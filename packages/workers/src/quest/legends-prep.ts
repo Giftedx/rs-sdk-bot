@@ -2838,15 +2838,6 @@ export async function leaveKaramjaForAltar(
 }
 
 export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<void> {
-    const pot = LEGENDS_PRAYER_POTS.find((id) => q.has(id));
-    if (pot !== undefined) {
-        const slot = q.slot(pot);
-        if (slot !== undefined) {
-            await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'drink prayer' });
-            await q.waitTicks(2);
-            return;
-        }
-    }
     await rechargeAtAltar(q, { reserveSegELaw: true });
 }
 

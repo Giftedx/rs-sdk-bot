@@ -290,7 +290,7 @@ const EARLY_LUNDAIL_BUY: { law: number; held: Readonly<Record<number, number>> }
 };
 /** The laws of an order with the cut `tutab-laws`. Lundail asks 3% more for each law and Tutab 1%: 94 laws cost 8,968 coins
  *  at Lundail, and 38 there with 95 at Tutab cost 7,973. Lundail sells those that the rows up to Monkey Madness cast. The
- *  rows from there to magic-alch-lundail take 62 (route run 52378149396), with 8 to spare. */
+ *  rows from there to magic-alch-lundail take 62, with 8 to spare. */
 export const TUTAB_CUT_LUNDAIL_LAWS = 38, TUTAB_QUEST_LAWS = 70;
 /** The runes of the casts from Magic 1 to 43 on the Ardougne cows (combat/magic.ts splashPlan): 32 to 34 Wind Strike, Confuse,
  *  Weaken and Curse casts at 25 times their XP, and spare runes for a cow that is still lowered. The airs of the two strikes
@@ -1853,6 +1853,12 @@ export const CURSE_START_STEP: RowStep = {
     text: 'scripts/aio-skiller.ts magic splash 43 400 SPLASH_SITE=ardougne-pack', extra: true,
     skipAtLevel: { skill: 'Magic', level: 43 }, needsOwnedId: 559,
 };
+/** Roving Elves casts Ardougne Teleport three times, for six laws. A visit takes about 310 ticks, and each way out of Tirannwn on foot about
+ *  280 more than a cast. The four laws beyond them are for the city teleports of The Golem. */
+const ROVING_RUNES_STEP: RowStep = {
+    text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, 10, { 555: 6 }), quest: 'Roving Elves',
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 6,
+};
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -2031,6 +2037,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'cooks-assistant': () => ({
             steps: [sweep('cook', "Cook's Assistant")],
             evidence: 'extra:cook-late-sweep (sweep cook from Varrock East bank with banked empty bucket and teleports)',
+        }),
+    },
+    'roving-elves': {
+        'fishing-contest': spec => ({
+            ...spec, steps: [...spec.steps, ROVING_RUNES_STEP, quester('roving', 'Roving Elves')],
+            evidence: `${spec.evidence}; Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-no-laws walks out of Tirannwn without a law rune, and extra:roving-lost-pebble goes to Golrie`,
         }),
     },
     'the-golem': { 'fishing-contest': spec => ({ ...spec, steps: [...spec.steps, quester('golem', 'The Golem')] }) },

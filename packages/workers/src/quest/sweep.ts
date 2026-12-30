@@ -11,7 +11,7 @@ import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core
 import { guardGatedSession } from '../../../core/src/loot';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
-import { entryCheck } from './entry-check';
+import { entryCheck, type EntryCheck } from './entry-check';
 import { bankShut, depositBatchFast, ensureBankOpen, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
@@ -22,7 +22,7 @@ import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { sellersByDistance } from '../../../core/src/shop-index';
-import { holdSessionEater, questFoodDefinitions, selectQuestFood, sessionPoisoned, startQuestSustain } from '../../../core/src/sustain';
+import { ANTIPOISON_IDS, holdSessionEater, questFoodDefinitions, selectQuestFood, sessionPoisoned, startQuestSustain } from '../../../core/src/sustain';
 import { USER_EVENT_CAP } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
@@ -298,6 +298,7 @@ export function stageOnCastleSide(
 }
 
 export const MAX_BANK_CLOSE_RETRIES = 3;
+const MAX_SUSTAIN_RESTARTS = 3;
 
 /** What the sweep eats on its walks. The game drops an eat on a log balance or another delayed step, so an eat with no
  *  effect is sent again two times, as in the quest scripts (quest-lib.ts). Without a retry one lost eat ended all eating:
@@ -1888,7 +1889,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const maxHp = () => st()?.skills?.find((k: any) => k.name === 'Hitpoints')?.baseLevel ?? 10;
         // The entry check (entry-check.ts) lifts the eat line, so the account eats on its walk to the start.
         let entryEatTo: number | null = null;
-        const sustain = startQuestSustain(
+        let entryCheckDone: EntryCheck | null = null;
+        const startSustain = () => startQuestSustain(
             {
                 sdk: s.sdk,
                 tick: () => s.tick(),
@@ -1901,10 +1903,18 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             },
             sweepEatPolicy((max) => (entryEatTo === null ? eatAtFor(max) : entryEatTo - 1), reservedEdible(need)),
         );
+        let sustain = startSustain();
+        let restarts = 0;
         void s.ended.then(() => sustain.stop());
-        sustain.aborted.addEventListener('abort', () =>
-            console.log(`QUEST_SWEEP_SUSTAIN_FAIL ${JSON.stringify({ failure: sustain.failure(), hp: st()?.player?.hp, at: atTile(s) })}`),
-        );
+        const watchSustain = (): void => sustain.aborted.addEventListener('abort', () => {
+            const failure = sustain.failure();
+            console.log(`QUEST_SWEEP_SUSTAIN_FAIL ${JSON.stringify({ failure, hp: st()?.player?.hp, at: atTile(s), restarts })}`);
+            // One lost food click must not leave the account without meals and doses for the rest of the staging.
+            if (handed || restarts++ >= MAX_SUSTAIN_RESTARTS || !/unobserved/.test(failure ?? '')) return;
+            sustain = startSustain();
+            watchSustain();
+        });
+        watchSustain();
         const danger = () => {
             const p = st()?.player;
             return !!p && (p.combat?.inCombat || p.hp <= eatAtFor(maxHp()));
@@ -3141,9 +3151,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (!viewRows) {
                 const left = rows().map((r) => ({ id: r.id, count: r.count - countItems(p.withdraw, r.id) }));
                 const check = entry(left, 28 - pack().length - inputSlots(s, inputRows()));
-                if (check.eatTo !== null || check.take.length) console.log(`QUEST_SWEEP_ENTRY ${JSON.stringify({ quest, hp: st()?.player?.hp, poisoned: sessionPoisoned(s.sdk, s.tick()), eatTo: check.eatTo, take: check.take })}`);
+                if (check.eatTo !== null || check.take.length) console.log(`QUEST_SWEEP_FEED ${JSON.stringify({ quest, hp: st()?.player?.hp, poisoned: sessionPoisoned(s.sdk, s.tick()), eatTo: check.eatTo, take: check.take })}`);
                 p.withdraw.push(...check.take);
-                entryEatTo = check.eatTo;
+                entryCheckDone = check;
             }
             p.withdraw = coalesceItems(p.withdraw);
             const withdrawRes = await runSweepWithdrawBatch(s, p.withdraw, waitBank, pack, rows);
@@ -3155,6 +3165,18 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // Each step after the bank pass walks or talks first (the server closes the bank for both at once); the kit
             // equip below waits for the close when no step ran.
             await leaveBank(s);
+            if (entryCheckDone) {
+                // The meals of the entry check start behind the bank: an eat closes the bank, and a withdrawal of the same
+                // food hides it. The dose goes in before the walk, because each 30 ticks of poison cost up to 6 Hitpoints.
+                await bankShut(s);
+                entryEatTo = entryCheckDone.eatTo;
+                entryCheckDone = null;
+                if (sessionPoisoned(s.sdk, s.tick()) && ANTIPOISON_IDS.some((id) => countItems(pack(), id) > 0)) {
+                    const from = s.tick();
+                    const cured = await waitUntil(s, () => !sessionPoisoned(s.sdk, s.tick()), { timeoutTicks: 12 });
+                    console.log(`QUEST_SWEEP_CURE ${JSON.stringify({ quest, cured: !!cured, ticks: s.tick() - from, hp: st()?.player?.hp })}`);
+                }
+            }
             if (emptied.steps.length) {
                 await bankShut(s);
                 const error = await emptyInPack(s, emptied.steps);

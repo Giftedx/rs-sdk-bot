@@ -206,7 +206,8 @@ export async function runTeleportLoop(s: Session, target: number, o: TeleportLoo
     };
     /** Body runes and a spent air talisman take slots of the next essence load. */
     const dropWaste = async () => {
-        const spent = airTalismanSpent(xp(), level(), count(AIR_RUNE), goal);
+        // Up to the target level and not to `goal`: the lamps that shorten the loop can fail, and then an air batch pays the rest.
+        const spent = airTalismanSpent(xp(), level(), count(AIR_RUNE), xpForLevel(target));
         const waste = inv().filter(i => i.id === loopAltar(20).rune || (spent && i.id === loopAltar(1).talisman));
         for (const i of waste) await s.sdk.sendDropItem(i.slot);
     };

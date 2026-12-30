@@ -113,9 +113,30 @@ got no XP in 61 ticks, and it was not investigated. The fish patch therefore dro
 Failure mode: a Fishing-only preset (10 Hitpoints) died at the Lumbridge river spot at tick 460 and respawned at
 3222,3216. The script stops when the player is at the respawn point. The fish presets have combat 70.
 
+## Live timing of the 3-tick beats
+
+**Claim:** late beats do not cost the live 3-tick rows anything that a send offset can win back. **Conditions:** live server, the PC
+line of the Iron Man accounts, the knife, Make 1 and the click sent as one group on the arrival of the state. A beat is on
+time when the knife animation (1248) shows one tick after the send. **Evidence:** the tick records of Haggisnt and WeeHaggis in
+`.practice/ticks`:
+
+| Row | Beats | Late or not seen | Other causes of a cycle over 3 ticks |
+|---|---:|---:|---|
+| wc-3t-draynor (Haggisnt) | 1,180 | 3 | 6 bank trips 122 ticks, 8 walks to a tree 22, level boxes 7, a tree that another player felled 5 beats |
+| fish-3t-shilo (Haggisnt) | 732 | 4 | 21 cook trips |
+| mine-zoo-iron (Haggisnt, WeeHaggis, HaggisNew) | 1,647 | 3 | crowd and rock respawn |
+
+The live woodcutting row takes more ticks than practice because of the dice: 594 logs took 1,180 beats live and 1,133, 1,110 and
+1,086 in practice (hosted run 52378149396, seeds 7, 8, 9), and from level 90 on both hit 0.56 to 0.59 of the beats.
+**Gap:** one line only. A line with a longer round trip is not measured. The records of the slower row of HaggisNew
+(1,396 beats, 6,348 ticks) are gone.
+
+**Claim:** no live beat lost its log. **Conditions:** 3,561 knife uses in rows with 3-tick mining, same records. **Evidence:** no
+record shows 15 arrow shafts in place of the log. A lost log leaves the rotation at about 6 ticks an ore, so
+`scripts/route/zoo-iron.ts` cuts a new one while 6 or more ores are left. **Gap:** the new log is proved in unit tests only.
+
 ## Open
 
-- Live timing (400 ms tick, network latency) of the 4-input fly tick and the 3-tick woodcut cycle is not measured.
 - Woodcut moves: a closer group of oaks, or a site where the trees stand within reach of each other, could save
   some of the 450-530 move ticks.
 - The base `fish` row (1 -> 99, used when the `rival-sea-slug` lever is off) is ESTIMATE.

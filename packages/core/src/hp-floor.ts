@@ -41,7 +41,7 @@ import { completedQuestUnlocks } from './guild-facts';
 import { logout, LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
 import { clientHasNpcMatch, hasLazyOwnGetter, splatReader } from './own-hitsplats';
 import { meleeGap, PROTECT, protectSessionPrayer, pulseCoversMelee } from './prayer-guard';
-import { allFoodIds, consumeInputDelayMap, selectQuestFood } from './sustain';
+import { allFoodIds, consumeInputDelayMap, noteSessionPoison, selectQuestFood } from './sustain';
 
 // Named Ape Atoll patrol captains (aa_monkey_guard.rs2:35-36) knock out to jail with zero Hitpoints damage.
 const KNOCKOUT_ONLY_GUARDS = new Set([1442, 1443, 1444, 1445, 1446]);
@@ -550,7 +550,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
 
         const poisonOnly = splats.fresh(s.client)?.poisonOnly === true;
         if (lastHp !== undefined && h.hp < lastHp) {
-            if (poisonOnly) lastPoisonTick = now;
+            if (poisonOnly) { lastPoisonTick = now; noteSessionPoison(s.sdk, now); }
             else { drops.push({ tick: now, damage: lastHp - h.hp }); lastDropTick = now; }
         }
         lastHp = h.hp;

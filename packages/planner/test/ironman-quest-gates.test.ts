@@ -6,7 +6,7 @@ import { expect, test } from 'bun:test';
 import { QUEST_SKILLS } from '../../workers/src/quest/chain';
 import { QUEST_PREREQUISITES } from '../../workers/src/quest/modes';
 import { QUEST_POINTS_REQUIRED } from '../../workers/src/quest/resume';
-import { ORDER_CUTS } from '../src/ironman-schedule';
+import { LATE_QUESTS, ORDER_CUTS } from '../src/ironman-schedule';
 import { withPublicIronmanActivities, loadIronmanActivities, type IronmanActivity } from '../src/ironman-model';
 
 // The quests each quest row completes, by the worker's quest key where the worker tables name one.
@@ -34,7 +34,7 @@ const DONE_INSIDE: Readonly<Record<string, string | null>> = {
 };
 
 /** Quests that no row has: the cut of this name plays one at the end of a row (ORDER_CUTS), and only an account order with the cut has its point. */
-const DONE_BY_CUT: Readonly<Record<string, string>> = { golem: 'the-golem' };
+const DONE_BY_CUT: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(LATE_QUESTS).map(([cut, q]) => [q.quest, cut]));
 
 const cost = { source: 'gate test', coins: 50, relogs: { floor: 0, realistic: 0 } };
 const rows = withPublicIronmanActivities(loadIronmanActivities(), {

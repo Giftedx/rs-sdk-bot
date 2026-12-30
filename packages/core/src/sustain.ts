@@ -510,6 +510,8 @@ const HELD_CLICK_TICKS=30;
 const POISON_MAX_TICKS=27*30;
 const poisonedAt=new WeakMap<object,number>();
 export const sessionPoisoned=(sdk:object,tick:number):boolean=>{const at=poisonedAt.get(unwrapGuarded(sdk));return at!==undefined&&tick-at<POISON_MAX_TICKS;};
+/** A poison hitsplat (hp-floor.ts): the poison of an earlier login gives no message. */
+export const noteSessionPoison=(sdk:object,tick:number):void=>{poisonedAt.set(unwrapGuarded(sdk),tick);};
 export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{success:boolean;message?:string}>},options:Omit<ComboFoodPolicy,'reserved'>&{reserved?:Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>);timeoutTicks?:number;dropRetries?:number;inputLocked?:QuestInputLock;curePoison?:boolean;onConsumed?:(effect:{id:number;hpBefore:number;hpAfter:number})=>void}){
  // `dropRetries`: how many times in a row an eat with no effect at all (the food count and the next item unchanged) is
  // sent again before the eater fails. The game drops an eat sent while the player is delayed or a window is open
@@ -557,7 +559,8 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
     const e=p.entries[i]!;
     const debit=e.before-count(state,e.selected.item.id),next=e.selected.definition.next;
     const transformed=next===undefined||count(state,next)===e.nextBefore+1;
-    if(debit!==0||(next!==undefined&&count(state,next)!==e.nextBefore))anyChange=true;
+    // A withdrawal of the same food in these ticks hides the debit. It proves no eat, so the click counts as lost.
+    if(debit>0||(next!==undefined&&count(state,next)!==e.nextBefore))anyChange=true;
     if(!(e.accepted&&debit===1&&transformed)){
      allDone=false;
      if(next!==undefined&&!transformed)transformFail=true;
@@ -580,6 +583,7 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
   }
   if(draining)return;
   if(curePoison){
+   if(!poisoned&&sessionPoisoned(s.sdk,s.tick()))poisoned=true;
    if(cure&&count(state,cure.id)<cure.before){setPoisoned(false);cure=undefined;}
    const msgs=(state as any)?.gameMessages;
    if(Array.isArray(msgs)){

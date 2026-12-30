@@ -2262,6 +2262,28 @@ test('the last load keeps ore for Smithing without a full pack or an extra swing
     }
 });
 
+test('a knife cut that finishes ends the run when the route can take a new log, and slows it to the pickaxe rate otherwise', async () => {
+    const run = async (endWithoutLog: boolean) => {
+        const s = rotationSim({ rate: 2, respawn: 4, rocks: ZOO, start: { x: 1, z: 1 } });
+        let clicks = 0;
+        // The rock click behind the 20th knife cut is lost, so the cut finishes and uses the log.
+        const late: MiningDriver = {
+            ...s.d,
+            send: async actions => {
+                const cut = actions.some(a => a.type === 'useItemOnItem');
+                await s.d.send!(cut && ++clicks === 20 ? actions.filter(a => a.type !== 'interactLoc') : actions);
+            },
+        };
+        const r = (await runAtSiteMining(late, iron(), { maximum: 200, cap: 5000, idleTicks: 500, rotation: { knife: true, drop: true, endWithoutLog, make1: MAKE1, players: 1, rocks: ZOO } })) as any;
+        return { r, fletches: s.fletches() };
+    };
+    const slow = await run(false), ended = await run(true);
+    expect([slow.fletches, ended.fletches]).toEqual([1, 1]);
+    expect(slow.r.made).toBe(200);
+    expect(ended.r.made).toBeLessThan(30);
+    expect(slow.r.ticks).toBeGreaterThan(200 * 3.8);
+});
+
 test('rune pickaxe, plenty of rocks: 3 ticks an ore with the knife, over 4 without; the pack stays open', async () => {
     const plain = await runRot(false, 2, 4);
     const knife = await runRot(true, 2, 4);

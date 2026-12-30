@@ -1930,13 +1930,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // One roll of 60 kills from Chaeldar at the Slayer level that the monster needs, one camp each.
     // The first SLAYER_TASK_TICKS line prices the camp against a skip (SLAYER_SKIP_LOSS). Monkeys come from Turael. The goal is
     // a little above the XP of the task, so the way back to a master is played too. `FIGHT_TICKS` gives the ticks between kills.
+    // The infernal mages start at their camp: away from it, the run takes that task to Turael (SLAYER_SKIP_MARGIN). They prove
+    // Protect from Magic.
     ...([['infernal mages', 40, 60, 48, 60], ['black demons', 30, 60, 63, 74],
       ['cockatrice', 44, 60, 40, 53], ['lesser demons', 28, 60, 45, 62], ['hellhounds', 31, 60, 60, 71], ['bloodveld', 48, 60, 50, 67], ['monkeys', 1, 40, 1, 18]] as const).map(([name, task, left, from, target]): BenchCase => ({
       key: 'extra:slayer-site-' + name.replace(' ', '-'), script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=12000'], timeoutMs: 300_000,
       pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + name + ' credited=' + left + ' ') && !/HP_FLOOR escape/.test(s),
       output: /SLAYER_TASK_TICKS \{"task":"[a-z ]+","ticks":(\d+)/,
-      presetConfig: { position: { x: task === 1 ? 2931 : 3212, z: task === 1 ? 3536 : 9550, level: 0 },
+      presetConfig: { position: task === 40 ? { x: 3440, z: 3565, level: 1 } : { x: task === 1 ? 2931 : 3212, z: task === 1 ? 3536 : 9550, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: from },
         varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: left, 395: task },
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
@@ -1992,6 +1994,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         position: { x: 2655, z: 3283, level: 0 }, varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
         skills: { Runecraft: 98, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
         bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 2 }, { id: 555, count: 20 }, { id: 1383, count: 1 }, { id: 563, count: 208 }],
+      } },
+    // Mining 40 cannot use the rune pickaxe of the bank: the loop takes the adamant one.
+    { key: 'extra:rc-body-loop-mining-40', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
+      output: /"totalTicks":(\d+)/, pass: s => ok(s),
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 }, varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
+        skills: { Runecraft: 98, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 40, Attack: 99 },
+        bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 1271, count: 1 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 1383, count: 1 }, { id: 563, count: 208 }],
       } },
     // The Magic Guild shelf was empty, and the laws end inside the Air altar at Runecraft 19: the bank batches come from Varrock.
     { key: 'extra:rc-body-loop-99-laws-end', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=48000', 'KEEP_LAWS=100'], timeoutMs: 900_000,
