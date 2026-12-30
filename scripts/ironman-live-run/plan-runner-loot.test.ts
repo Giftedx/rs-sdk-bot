@@ -1002,7 +1002,7 @@ describe('the first decision of a row after a session with no confirmed logout',
     });
     /** Plays `row` on a status file and a session with `pack`. It ends at the first step to run: at the start of the step with `stop`, else where the step takes its session. */
     const play = async (row: string, lastLogout: LogoutProof['state'], opts: {
-        status: Record<string, unknown>; pack?: { id: number; count: number }[]; carried?: boolean; journal?: boolean; stop?: 'now' | 'login';
+        status: Record<string, unknown>; pack?: { id: number; count: number }[]; carried?: boolean; journal?: boolean; stop?: 'now' | 'login'; ownLogout?: LogoutProof['state'];
     }) => {
         const account = `End${lastLogout.slice(0, 2)}${Date.now().toString(36)}`;
         const statusRoot = mkdtempSync(join(tmpdir(), 'unclean-end-')), statusPath = statusFileFor(account, statusRoot), flag = abortFlagPath(account);
@@ -1032,7 +1032,7 @@ describe('the first decision of a row after a session with no confirmed logout',
             if (opts.stop === 'now') writeFileSync(flag, 'stopped');
             const session = opts.carried ? open() : null;
             const result = await runPlanRow(ctx, {
-                row, session, onLine: l => lines.push(l), statusRoot, lastLogout: () => { asked++; return lastLogout; },
+                row, session, onLine: l => lines.push(l), statusRoot, lastLogout: () => (asked++ ? opts.ownLogout ?? lastLogout : lastLogout),
             }).then(r => ({ ...r, error: '' }), e => ({ session: null, offline: false, error: (e as Error).message }));
             return { logins, asked, session, result, crash, said: (tag: string) => lines.filter(l => l.startsWith(`${tag} `)) };
         } finally {
@@ -1072,6 +1072,30 @@ describe('the first decision of a row after a session with no confirmed logout',
         const carried = await play('waterfall', 'held', { ...opts, carried: true });
         expect(carried).toMatchObject({ logins: 0, asked: 0 });
         expect(carried.result.session).toBe(carried.session);
+    }, 20_000);
+
+    // The login of the fake session is at the respawn tile with full Hitpoints and an empty pack.
+    test('a death in the time alone counts for the row, and a teleport to Lumbridge before it does not', async () => {
+        const before = process.env[PLAN_ACCOUNT_ENV];
+        const last = (x: number, z: number) => ({ inventory: [PURSE, CHEESE], quests: [], pos: { x, z, level: 0 }, skills: [{ name: 'Hitpoints', xp: 1154, level: 10, currentLevel: 7 }] });
+        const row = (account: string, x: number, z: number) => {
+            process.env[PLAN_ACCOUNT_ENV] = account;
+            return play('waterfall', 'held', { status: last(x, z), ownLogout: 'confirmed' });
+        };
+        try {
+            const died = await row('NextSafe', 2512, 3466);
+            // The row starts again on a new login, with the death counted.
+            expect(died.said('PLAN_ROW_DEATH_AGAIN')).toHaveLength(1);
+            expect(died.logins).toBe(2);
+            expect(died.said('DEATH')).toHaveLength(1);
+            expect(JSON.parse(died.said('DEATH')[0]!.slice('DEATH row '.length))).toMatchObject({ at: '2512,3466,0', seen: 'at login', lost: { 995: 900_000, 1985: 1 }, end: 'failed' });
+            const home = await row('NextSafe', 3222, 3219);
+            expect(home.said('DEATH')).toEqual([]);
+            expect(home.logins).toBe(1);
+        } finally {
+            if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else process.env[PLAN_ACCOUNT_ENV] = before;
+        }
     }, 20_000);
 
     // Probe of qp-fenkenstrain at seed 48: the status file held the 50 coins that the step before had paid, so the farm brought 558 coins for a quest that asks for 600.

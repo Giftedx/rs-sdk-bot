@@ -75,7 +75,7 @@ import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
-import { deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type RowDeathRecord, type RowDeaths } from './row-death';
+import { deathAtLogin, deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type LastSeen, type RowDeathRecord, type RowDeaths } from './row-death';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
@@ -1466,7 +1466,36 @@ export function stopFilesFor(account: string): string[] {
     return [isLocalServer(server) ? simStopFile(account) : liveStopFile(account)];
 }
 
+/** Each login that settleForOfflineWait ended, as it was before the logout: a death in the logout moves the account. */
+const beforeLogout = new WeakMap<Session, LastSeen>();
+/** What a login holds in its last state. Undefined with no state, or for an account that is dead in it. */
+function lastSeenOf(s: Session): LastSeen | undefined {
+    const p = s.sdk?.getState?.()?.player, hp = s.sdk?.getSkill?.('Hitpoints');
+    if (!p || p.isDead || !hp) return undefined;
+    const carried = new Map<number, number>();
+    for (const { id, count } of [...s.sdk.getInventory(), ...s.sdk.getEquipment()]) carried.set(id, (carried.get(id) ?? 0) + count);
+    return { at: { x: p.worldX, z: p.worldZ, level: p.level }, hp: { now: hp.level, max: hp.baseLevel }, combat: p.combatLevel ?? 0, carried };
+}
+/** What the account held when the login `s` ended: before its logout, else in the last state of a lost connection. */
+const leftBy = (s: Session): LastSeen | undefined => beforeLogout.get(s) ?? lastSeenOf(s);
+/** The same from the status row of a login that another process lost. */
+function leftByStatus(v: AccountView): LastSeen | undefined {
+    if (!v.pos || !v.hp || !v.ownedCounts) return undefined;
+    const carried = new Map([...v.ownedCounts].map(([id, n]) => [id, n - (v.bank?.counts.get(id) ?? 0)] as const).filter(([, n]) => n > 0));
+    return { at: v.pos, hp: v.hp, combat: 0, carried };
+}
+/** The death of an account between `before` and the first state of the login `s`, with what it carries there. */
+async function diedBefore(s: Session, before: LastSeen | undefined): Promise<{ record: RowDeathRecord; carried: LastSeen['carried'] } | undefined> {
+    if (!before) return undefined;
+    await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
+    const now = packObserved(s.client, s.sdk.getInventory().length) ? lastSeenOf(s) : undefined;
+    const record = now && deathAtLogin(before, now);
+    return record && { record, carried: now.carried };
+}
+
 export async function settleForOfflineWait(ctx: Pick<RunnerContext, 'settle'>, session: Session, stage: string): Promise<void> {
+    const seen = lastSeenOf(session);
+    if (seen) beforeLogout.set(session, seen);
     if (!await ctx.settle([session], true, `wait-offline logout (${stage})`)) {
         // The controller holds an overdue stop until a repair mark. The other name lets a new release start the row again.
         if (isForcedOut(session)) throw new Error(`PLAN_ROW_STOP_OVERDUE ${stage}: stop overdue: forced logout=${await forceOut(session, 'wait-offline')}`);
@@ -2523,7 +2552,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         emit(deathReport(stage.id, deaths.first, end, observedView()?.ownedCounts ?? new Map(), why));
     };
     deaths.report = reportDeath;
+    /** The last login of the row, and what the account held at its end until a step takes the next login. */
+    let lastLogin: Session | null = null, left: LastSeen | undefined;
     const watchSessionEnd = (s: Session) => {
+        if (lastLogin && lastLogin !== s) left = leftBy(lastLogin);
+        lastLogin = s;
         if (deaths.first && !deaths.first.logins.includes(s)) deaths.first.logins.push(s);
         void s.ended?.then(() => {
             if (activeSession === s) activeEnded = true;
@@ -2588,8 +2621,13 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     const accountKey = ctx.account.toLowerCase();
     /** The death that a step in a child process reported. */
     let childDeath: RowDeathRecord | undefined;
+    /** The death that the login of a step found, and the step that played before that login. */
+    let deathAway: { record: RowDeathRecord; carried: LastSeen['carried']; step: string } | undefined, lastStep: string | undefined;
     const runOnce = async (text: string): Promise<string> => {
         childDeath = undefined;
+        deathAway = undefined;
+        const stepBefore = lastStep ?? text;
+        lastStep = text;
         abortIfFlagged();
         await holdIfReleaseMoved();
         const step = await resolveInProcessStep(text, stage.needsAlt ? ctx.alt : undefined);
@@ -2634,6 +2672,13 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                     onLoggedOut: () => { activeEnded = true; },
                     log: emit,
                 });
+                // Without the death rule of endStepDeath the row goes on from the account that it finds.
+                const before = planCuts().includes('quest-again') ? left : undefined;
+                left = undefined;
+                const death = await diedBefore(real, before);
+                if (death) deathAway = { ...death, step: stepBefore };
+                // A script that opens again after this error gets the same answer.
+                if (deathAway) throw new Error('died before this login, seen at login');
                 await releaseSpentBait(real);
                 if (real.sdk?.getDialog?.()?.isOpen) {
                     await real.bot?.dismissBlockingUI?.().catch(() => undefined);
@@ -2803,33 +2848,36 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
         // The account is logged out, and the cause is not known: no rule below plays this step or the next one.
         if (isStopOverdue(result)) throw new Error(`PLAN_ROW_STOP_OVERDUE ${stage.id}: ${text}: ${result.slice(0, 200)}`);
-        if (deaths.first && text === deaths.first.step && stepResultOk(step, result)) reportDeath('passed');
-        const died = !stepResultOk(step, result) && stepDied(result, { record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
+        const away = deathAway as { record: RowDeathRecord; carried: LastSeen['carried']; step: string } | undefined;
+        if (!away && deaths.first && text === deaths.first.step && stepResultOk(step, result)) reportDeath('passed');
+        const died = !!away || !stepResultOk(step, result) && stepDied(result, { record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
         if (died && planCuts().includes('quest-again')) {
             const login = activeSession;
             await endStepDeath({
-                deaths, stage: stage.id, step: text, result, login, emit,
+                deaths, stage: stage.id, step: away?.step ?? text, result, login, emit,
                 // The partner of Hero's Quest logs in again with each try (quest-hero.ts).
                 partner: !!stage.needsAlt && row !== 'heroes-quest',
                 logOut: async () => {
                     if (!login || activeEnded) return dropEndedLogin();
-                    await endDeadLogin(login, 'died', () => settleForOfflineWait(ctx, login, stage.id));
+                    const logout = () => settleForOfflineWait(ctx, login, stage.id);
+                    await (away ? logout() : endDeadLogin(login, 'died', logout));
                     activeSession = null;
                     activeEnded = false;
                 },
-                record: () => (login ? deathRecordOf(login) : undefined) ?? childDeath,
+                record: () => away?.record ?? (login ? deathRecordOf(login) : undefined) ?? childDeath,
                 goods: () => {
                     const after = view(), owned = after?.ownedCounts ?? new Map<number, number>();
-                    return { owned, carried: new Map([...owned].map(([id, n]) => [id, n - (after?.bank?.counts.get(id) ?? 0)] as const)) };
+                    return { owned, carried: away?.carried ?? new Map([...owned].map(([id, n]) => [id, n - (after?.bank?.counts.get(id) ?? 0)] as const)) };
                 },
                 waitFree: async wait => {
                     (await rest(wait, parseWaitOffline(wait)!, 1))();
                     return !isLiveWorld(serverOf(ctx.account)) || process.env[SITE_CLEARED_ENV] === parseSiteToken(wait);
                 },
             });
-            if (!mealDeath(text, result) && afterFailure(step, attempt) === 'stop') {
-                emit(`PLAN_ROW_DEATH_AGAIN ${JSON.stringify({ stage: stage.id, step: text })}`);
-                throw new RowDeathAgain(stage.id, text);
+            // The meals of a wait start on the login that finds the death of the step before them: that step decides.
+            if ((away || !mealDeath(text, result)) && afterFailure(step, attempt) === 'stop') {
+                emit(`PLAN_ROW_DEATH_AGAIN ${JSON.stringify({ stage: stage.id, step: away?.step ?? text })}`);
+                throw new RowDeathAgain(stage.id, away?.step ?? text);
             }
         }
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
@@ -2923,9 +2971,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     const uncleanEnd = !activeSession && lastLogout() === 'held';
     const openAndRead = async (): Promise<void> => {
         abortIfFlagged();
+        const status = lastLogin ? null : view();
         const s = activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
         activeEnded = false;
         watchSessionEnd(s);
+        if (uncleanEnd && status) left = leftByStatus(status);
         await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
     };
     // Each row sets or removes it, so it never carries into the next row (sweep.ts afterCrash).
