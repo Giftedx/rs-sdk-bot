@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
+import { openBankFast } from '../../../core/src/bank-fast';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { objPack, objPackIds } from '../../../core/src/obj-pack';
 import { combatTeleportAllowed, depositObserved, eatBetweenCasts } from './survivability';
@@ -494,7 +495,7 @@ export async function combatTrip(
             if ((!booth || !option) && !(banker && banker.distance <= 5)) throw Error('combat stand beside usable bank booth');
             mark('bank-open');
             if (booth && option) await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, option.opIndex);
-            else await s.bot.openBank();
+            else await openBankFast(sess, { timeoutTicks: 12 });
             if (!(await waitUntil(s, () => !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 15 }))) {
                 throw Error('combat fresh bank unavailable');
             }

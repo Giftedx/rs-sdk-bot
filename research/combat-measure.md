@@ -461,7 +461,7 @@ Ranged it adds is not needed at that point.
   The camp turns Protect from Magic on for that window (`packages/core/src/prayer-guard/pulse.ts`), so one prayer
   potion lasts for a trip. Seed 10 had one breath without the prayer in its 6 kills. The other nine seeds had none.
 - **Claim.** Mithril arrows are not faster than iron arrows in a trip. **Evidence.** `extra:kbd-trip-mithril`: 633 and
-  729 ticks a kill in two trips of 5 kills, on an earlier version of the camp.
+  729 ticks a kill in two trips of 5 kills. They ran without the wait at 2717,9802.
 - **Claim.** A sword and thrown knives cost more than the bow. **Evidence (practice).** One kill with a sword
   (`extra:kbd-melee`, seeds 7, 8 and 9): 574, 823 and 566 ticks in the lair and 4 to 6 sharks. Seed 7, three kills, with
   the anti-dragon shield and no prayer: 208 rune knives in 1,349 ticks (`extra:kbd-camp-rune-knives`), or 314 adamant
@@ -488,7 +488,8 @@ Ranged it adds is not needed at that point.
   hitpoints 28. Seeds 9 and 16 opened the chest with five brothers after 40 doors.
 - **Claim.** The prayer points go to Dharok and Karil. **Conditions.** The crypts drain 8 points and 1 for each
   brother killed, every 30 ticks. Dharok comes first. When Karil comes from his own crypt he is second. When Karil is
-  the one in the tunnel, no points are left for him, and he takes 96 hitpoints or more.
+  the one in the tunnel, no points are left for him. That cost 96, 133, 144 and 343 hitpoints in 4 of 20 chests, the last
+  one with 21 sharks.
 - **Claim.** One pack holds the food for one chest. **Evidence.** Each of the ten trips ended with fewer than 14 sharks
   after its first chest.
 - **Estimate: coins a tick.** By the roll table in `barrows_chest.rs2` at the measured potentials, a chest holds 75 death,
