@@ -380,6 +380,20 @@ test('a protection that a script asks for comes on at once after a button of a s
     guard.stop();
 });
 
+test('a steady Protect from Missiles for a walk is on in the walk and off 5 ticks after its release', () => {
+    const { w, s, advance } = world({ prayers: [] });
+    const guard = startPrayerGuard(s, {});
+    const scope = protectSessionPrayer(s.sdk, PROTECT.missiles, 'steady');
+    advance(4);
+    expect(on(w)).toEqual([PROTECT.missiles]);
+    advance(20);
+    expect(on(w)).toEqual([PROTECT.missiles]);
+    scope.release();
+    advance(5);
+    expect(on(w)).toEqual([]);
+    guard.stop();
+});
+
 test('a script that sends a prayer input in each tick ends with the prayers it chose, at no cost', () => {
     const { w, s, client, advance } = world({ prayers: [10] });
     startPrayerGuard(s, { protect: false });
