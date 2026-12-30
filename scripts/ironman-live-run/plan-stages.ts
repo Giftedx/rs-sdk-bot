@@ -364,9 +364,11 @@ export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRA
 export const LAMP_ROW_AIRS = 380, LAMP_ROW_EARTHS = 12, LAMP_ROW_COINS = 300;
 /** Two guam, one marentill and one harralander for the tea of One Small Favour. */
 export const TEA_HERB_RESERVE = '249:2,251:1,255:1';
-/** The laws that its batch leaves: 29 for the teleports of the quest, 137 for the Slayer row (one for 7,300 XP) and 26 for the last
+/** The laws that its batch leaves: FAVOUR_LAWS for the teleports of the quest, 137 for the Slayer row (one for 7,300 XP) and 26 for the last
  *  quests. With 20 fewer the Slayer row makes a batch of its own. A batch trip of 25 essence gives 24 more for about 110 ticks. */
 export const LAMP_KEEP_LAWS = 192;
+/** The laws that the quest itself casts of LAMP_KEEP_LAWS. */
+export const FAVOUR_LAWS = 29;
 export const LAMP_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${LAMP_ROW_AIRS},557:${LAMP_ROW_EARTHS},561:${PICKAXE_SALE_NATURES}`;
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
@@ -1966,6 +1968,18 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             steps: spec.steps.map(s => s.text === FAVOUR_STEP_TEXT ? { ...s, tries: 2 } : s),
             evidence: 'extra:slayer-row plays the row from Slayer 1 and the bank of a whole run, extra:slayer-row-lamp-left a lamp that the row before left, and extra:slayer-row-sale-bare the kit of its start',
         }),
+    },
+    // One Small Favour right after the law batch, not at the end of the Runecraft row. Its points are the last ones of an order
+    // with the late quests before Runecraft, so the public Quest Points board closes there. The lamps want Runecraft 30, and the
+    // Law altar wants 54. The last loop makes the same trips, with the laws that the quest left.
+    'favour-at-batch': {
+        'rc-fire-yanille': spec => {
+            const [guild, loop, quest, rest] = spec.steps as RowStep[];
+            if (quest?.text !== FAVOUR_RUNECRAFT_STEP || !rest) throw new Error('order cut: favour-at-batch needs favour-runecraft before it');
+            const keep = (step: RowStep) => step.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${LAMP_KEEP_LAWS - FAVOUR_LAWS}`);
+            return { ...spec, steps: [guild!, { ...loop!, text: `${loop!.text} UNTIL_BATCH=1`, skipAtLevel: { skill: 'Runecraft', level: 60 } }, quest, { ...rest, text: keep(rest) }],
+                evidence: 'extra:rc-row-favour-at-batch plays the row from the bank of a whole run' };
+        },
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
     // A load of 28 takes 196 ticks at the Gnome Stronghold and 218 at Seers' Village. The worker picks the site by the walk alone,

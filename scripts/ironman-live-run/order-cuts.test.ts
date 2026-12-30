@@ -333,6 +333,27 @@ describe('the cuts of an account order', () => {
         }
     });
 
+    test('Runecraft stands before Slayer in both next orders, because its row is the shorter one', () => {
+        for (const name of ['NextSafe', 'NextQuests']) {
+            const order = loadIronmanAccountOrder(name)!, at = ['rc-fire-yanille', 'slayer-99'].map(row => order.indexOf(row));
+            expect([name, at[0]! >= 0 && at[0]! < at[1]!]).toEqual([name, true]);
+        }
+    });
+
+    test('favour-at-batch plays One Small Favour right after the law batch, and only in NextQuests', () => {
+        const steps = (own: readonly string[]) => (planRowSpec('rc-fire-yanille', loadIronmanAccountOrder('NextQuests')!, own) as { steps: RowStep[] }).steps;
+        const at = ['favour-runecraft', 'favour-at-batch'], [guild, loop, quest, rest] = steps(at), today = steps(at.slice(0, 1));
+        expect([guild, quest]).toEqual([today[0]!, today[2]!]);
+        // The loop sizes its batch as today, stops there, and does not run again after it: the batch ends at Runecraft 72.
+        expect(loop!.text).toBe(`${today[1]!.text} UNTIL_BATCH=1`);
+        expect([53, 54, 72, 93].map(level => stepDecision(loop!, view({ Runecraft: xpForLevel(level) })).run)).toEqual([true, true, false, false]);
+        // The quest casts 29 of the 192 laws, so the last loop keeps the others for Slayer and makes no batch for the missing ones.
+        expect(rest).toEqual({ ...today[3]!, text: today[3]!.text.replace('KEEP_LAWS=100', 'KEEP_LAWS=163') });
+        expect(() => steps(['favour-at-batch'])).toThrow('needs favour-runecraft before it');
+        const { cuts } = seeds as unknown as { cuts: Record<string, string[]> };
+        expect(Object.keys(cuts).filter(name => cuts[name]!.includes('favour-at-batch'))).toEqual(['NextQuests']);
+    });
+
     test('favour-runecraft ends the Runecraft loop where the two lamps of One Small Favour give the rest', () => {
         const cuts = ['favour-runecraft'], spec = (row: string, own: string[]) => planRowSpec(row, NEXT, own) as { steps: RowStep[] };
         const [guild, loop, quest, rest] = spec('rc-fire-yanille', cuts).steps;
@@ -609,7 +630,7 @@ describe('the cuts of an account order', () => {
             const { accounts, cuts } = seeds as unknown as Record<'accounts' | 'cuts', Record<string, string[]>>;
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
-                expect(cuts[name]).toEqual([...cuts[run]!, 'favour-runecraft', 'tutab-laws']);
+                expect(cuts[name]).toEqual([...cuts[run]!, 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : [])]);
             }
         });
 

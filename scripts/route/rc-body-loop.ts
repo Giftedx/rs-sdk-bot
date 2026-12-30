@@ -4,10 +4,12 @@
 // Needs: Rune Mysteries, Plague City with the read scroll, the body talisman, and three air runes a trip.
 // LAMP_XP=<n>: a later step gives up to this Runecraft XP from the lamps of One Small Favour, so the loop and its batches stop
 // that much below the level. The lamps that the account has used already do not count.
+// UNTIL_BATCH=1: the loop ends after the first batch at the Law altar, and a later step plays the rest. An account with the laws
+// of all its trips makes no batch, and the loop then goes on to its level.
 // LAW_STOCK=<n>: no loop. One batch at the Law altar until the account owns this many laws, for the teleports of a later step.
 // It needs the law talisman, Runecraft 54 and a pickaxe, and leaves the whole pack and the gear in the bank. The banked
 // essence and laws of a stopped batch count, so a new start makes only the rest.
-// Usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>] [LAW_STOCK=<n>]
+// Usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>] [UNTIL_BATCH=1] [LAW_STOCK=<n>]
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -117,20 +119,25 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
     return essence;
 }
 
-export async function runBodyLoop(account: string, level = 99, cap = 60_000, maxTrips?: number, keepLaws = 0, lampXp = 0): Promise<void> {
+export async function runBodyLoop(account: string, level = 99, cap = 60_000, maxTrips?: number, keepLaws = 0, lampXp = 0, untilBatch = false): Promise<void> {
     const s = await openBot(account);
     const varp = (n: number): number => (s.client as { var?: number[] } | undefined)?.var?.[n] ?? 0;
     const goalXp = Math.max(0, xpForLevel(level) - Math.min(lampXp, lampXpToCome(varp(FAVOUR_VARP), varp(FAVOUR_MULTI_VARP))));
     const start = s.tick();
     const left = () => cap - (s.tick() - start);
     const total = { trips: 0, essence: 0, xp: 0, batches: 0 };
-    let result: Awaited<ReturnType<typeof runTeleportLoop>> | undefined, failure: string | undefined;
+    let result: Awaited<ReturnType<typeof runTeleportLoop>> | undefined, failure: string | undefined, atBatch = false;
+    /** True when that batch gave laws and ends this step. */
+    const batch = async (runes: 'law' | 'air' = 'law'): Promise<boolean> => {
+        const laws = runes === 'law' && (s.sdk.getSkill('Runecraft')?.baseLevel ?? 1) >= 54, essence = await bankBatch(s, account, left(), keepLaws, goalXp, runes);
+        total.batches++;
+        return atBatch = untilBatch && laws && essence > 0;
+    };
     try {
         while ((s.sdk.getSkillXp('Runecraft') ?? 0) < goalXp) {
             const kit = packReady(s) ? 'ready' : await takeKit(s, account, left());
             if (kit !== 'ready') {
-                await bankBatch(s, account, left(), keepLaws, goalXp, kit);
-                total.batches++;
+                if (await batch(kit)) break;
                 continue;
             }
             // A restarted run that lacks the laws of later rows makes them now. A trip that is under way ends first.
@@ -139,8 +146,7 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
             const topUp = maxTrips === undefined && total.batches === 0 && lawTopUp(xp, held(LAW_RUNE), keepLaws, goalXp);
             const inTrip = held(ESSENCE) > 0 || inEssenceMine(p) || insideRuneAltar(loopAltar(s.sdk.getSkill('Runecraft')?.baseLevel ?? 1), p);
             if (topUp && !inTrip) {
-                await bankBatch(s, account, left(), keepLaws, goalXp);
-                total.batches++;
+                if (await batch()) break;
                 continue;
             }
             result = await runTeleportLoop(s, level, { cap: left(), goalXp, maxTrips: maxTrips === undefined ? (topUp ? 1 : undefined) : maxTrips - total.trips });
@@ -154,8 +160,8 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
     }
     // A law batch can pass the goal itself, after a trip that ended with no teleport runes.
     const reached = (s.sdk.getSkillXp('Runecraft') ?? 0) >= goalXp;
-    if (reached && !failure && result) result = { ...result, ok: true, failure: undefined };
-    await finish([s], !failure && (reached || !!result?.ok), `rc-body-loop ${JSON.stringify({ ...result, ...total, ...(failure ? { failure } : {}), totalTicks: s.tick() - start })}`);
+    if ((reached || atBatch) && !failure && result) result = { ...result, ok: true, failure: undefined };
+    await finish([s], !failure && (reached || atBatch || !!result?.ok), `rc-body-loop ${JSON.stringify({ ...result, ...total, ...(atBatch ? { ended: 'law batch' } : {}), ...(failure ? { failure } : {}), totalTicks: s.tick() - start })}`);
 }
 
 /** One batch at the Law altar up to `stock` owned laws. */
@@ -178,10 +184,10 @@ if (import.meta.main) {
     const arg = (name: string) => { const v = rest.map(a => new RegExp(`^${name}=(\\d+)$`).exec(a)?.[1]).find(Boolean); return v ? Number(v) : undefined; };
     const level = rest.find(a => /^\d+$/.test(a));
     if (!account) {
-        console.error('RESULT fail usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>] [LAW_STOCK=<n>]');
+        console.error('RESULT fail usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>] [UNTIL_BATCH=1] [LAW_STOCK=<n>]');
         process.exit(2);
     }
     const stock = arg('LAW_STOCK');
     if (stock) await runLawStock(account, stock, arg('CAP'));
-    else await runBodyLoop(account, level ? Number(level) : 99, arg('CAP'), arg('MAX_TRIPS'), arg('KEEP_LAWS'), arg('LAMP_XP'));
+    else await runBodyLoop(account, level ? Number(level) : 99, arg('CAP'), arg('MAX_TRIPS'), arg('KEEP_LAWS'), arg('LAMP_XP'), arg('UNTIL_BATCH') === 1);
 }
