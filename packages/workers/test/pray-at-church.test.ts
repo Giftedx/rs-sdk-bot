@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { LUMBRIDGE_CHURCH, prayAtChurch } from '../src/quest/helpers';
+import { PRAYER_ALTARS } from '../../core/src/altar-catalog';
+import { ARDOUGNE_CHURCH, LUMBRIDGE_CHURCH, VARROCK_CHURCH, prayAtChurch } from '../src/quest/helpers';
 
 function account(points: number, base = 47) {
     const calls: string[] = [];
@@ -30,4 +31,11 @@ test('the bot does not leave its way with enough points, or with full points at 
         expect(await prayAtChurch(a.q, LUMBRIDGE_CHURCH, 40, a.walk)).toBe(false);
         expect(a.calls).toEqual([]);
     }
+});
+
+test('The Grand Tree prays in a church on its last trip to the demon', async () => {
+    const quest = await Bun.file('scripts/generated/quest-grandtree.ts').text();
+    expect(quest).toContain('if (n === 2) await demonChurch(VARROCK_CHURCH);');
+    // Each church has an altar in the catalog; without one prayAtChurch does nothing.
+    for (const church of [VARROCK_CHURCH, ARDOUGNE_CHURCH]) expect(PRAYER_ALTARS.some(a => a.x === church.x && a.z === church.z)).toBe(true);
 });

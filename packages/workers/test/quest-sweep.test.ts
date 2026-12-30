@@ -2997,22 +2997,35 @@ test('a base Prayer level that covers a fight quest restores drained points at t
  // Below the cover the sweep stages the potions and makes no altar trip.
  expect(prayerWanted('tree',43)).toBeUndefined();
  expect(prayerWanted('zanaris',99)).toBeUndefined();
- expect(prayerWanted('zanaris',81,false,true)).toBe(75);
- expect(prayerShort(67,81,prayerWanted('zanaris',81,false,true)!)).toBe(true);
+ // The cave monk takes 95% of the points, so Lost City wants only what its entry check asks for.
+ expect(prayerWanted('zanaris',81,false,true)).toBe(43);
+ expect(prayerShort(67,81,prayerWanted('zanaris',81,false,true)!)).toBe(false);
  expect(prayerWanted('tbwt',81,false,true)).toBe(43);
- expect(prayerWanted('grail',47,false,true)).toBe(10);
+ expect(prayerWanted('grail',47,false,true)).toBe(27);
  expect(prayerWanted('grail',42,false,true)).toBe(PRAYER_QUESTS.grail);
  expect(prayerWanted('grail',47,false,false)).toBe(PRAYER_QUESTS.grail);
  // Shilo Village needs the points for its boss, so the altar comes before it.
- expect(prayerWanted('zombiequeen',81,false,true)).toBe(45);
+ expect(prayerWanted('zombiequeen',81,false,true)).toBe(47);
  for (const quest of ['scorpion','elemental','chompybird']) {
-  expect(prayerWanted(quest,81,false,true)).toBe(PRAYER_MARGIN);
+  expect(prayerWanted(quest,81,false,true)).toBeGreaterThanOrEqual(8);
   expect(prayerShort(6,81,prayerWanted(quest,81,false,true)!)).toBe(true);
   expect(prayerShort(42,81,prayerWanted(quest,81,false,true)!)).toBe(false);
   expect(prayerWanted(quest,42,false,true)).toBeUndefined();
   expect(prayerWanted(quest,81,false,false)).toBeUndefined();
  }
  expect(prayerWanted('merlin',1)).toBe(PRAYER_QUESTS.merlin);
+});
+test('with the prayer guard each fight quest wants the most points that it used and a margin for a slow fight', async () => {
+ const {prayerWanted,GUARDED_USED,GRANDTREE_DEMON_POINTS}=await import('../src/quest/sweep-plan');
+ for (const [quest,used] of Object.entries(GUARDED_USED)) expect(prayerWanted(quest,81,false,true)!).toBeGreaterThanOrEqual(used+5);
+ // Witch's House used 24 points, so 10 at the start were too few.
+ expect(prayerWanted('ball',47,false,true)).toBe(30);
+ // A quest with no potion row gets its altar stop too.
+ expect(prayerWanted('regicide',81,false,true)).toBe(37);
+ // The Grand Tree prays in a church on its way to the demon. A resume behind that church prays before it starts.
+ expect(prayerWanted('grandtree',47,false,true)).toBe(9);
+ expect(prayerWanted('grandtree',47,false,true,100)).toBe(GRANDTREE_DEMON_POINTS);
+ expect(prayerWanted('grandtree',47,false,true,140)).toBe(9);
 });
 test('a preset antipoison is a food row, never a need: Monkey Madness carries its superantipoison only when held', async () => {
  const {ANTIPOISONS}=await import('../src/quest/sweep');
