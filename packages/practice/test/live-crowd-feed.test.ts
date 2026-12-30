@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { addFeed, crowdOf, crowdSums, withFeed } from '../../../tools/live-crowd';
-import { feedWatch, regionsFor, SIDE, type FeedTick } from '../../../tools/live-crowd-feed';
+import { feedWatch, passOf, regionsFor, SIDE, type FeedTick } from '../../../tools/live-crowd-feed';
 import { feedTapes, withFeed as tapesWithFeed } from '../../../tools/live-tapes';
 import type { Crowd } from '../src/live-crowd';
 import type { Tape } from '../src/live-tapes';
@@ -47,6 +50,32 @@ test('a rock counts its empty time and each time another player empties it', () 
     expect(sums.stock.has('3400 9800 0')).toBe(false);
     const ours = play([{ p: [{ i: 7, f: 1, x: 2909, z: 9800, l: 0 }] }, ...quiet(9), { w: [empty] }, ...quiet(9)], [7]);
     expect(ours.sums.stock.get(ROCK)).toMatchObject({ takes: 0, emptyTicks: 0, fullTicks: 10 });
+});
+
+test('a pass in which nobody came lowers the chance of a take', () => {
+    const empty = { e: 'la', x: 2910, z: 9800, l: 0, id: 450 }, full = { ...empty, id: 2092 };
+    const busy = passOf(play([...quiet(20), { w: [empty] }, ...quiet(9), { w: [full] }, ...quiet(20), { w: [empty] }, ...quiet(9), { w: [full] }, ...quiet(20), { w: [empty] }, ...quiet(9)]).sums), still = passOf(play(quiet(301)).sums);
+    expect(still.stock).toEqual([[ROCK, { full: 2092, empty: 0, fullTicks: 300, emptyTicks: 0, takes: 0 }]]);
+    const chance = (passes: (typeof busy)[]) => crowdOf(addFeed(passes)).stock[ROCK]![2];
+    expect(chance([busy, still, still, still])).toBeLessThan(chance([busy]) / 5);
+});
+
+test('a rock of the Wilderness is unknown, for the feed never tells of it', () => {
+    const watch = feedWatch({ x: 2944, z: 3456 }, new Map([['3020 3700 0', 2092], ['3020 3500 0', 2092]]), new Set(), () => false);
+    for (let k = 0; k < 9; k++) watch.tick({ t: 'tick', k });
+    expect([...watch.close().sums.stock.keys()]).toEqual(['3020 3500 0']);
+});
+
+test('a feed is read on a checkout that holds no tick record', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'crowd-feed-'));
+    try {
+        const file = join(dir, 'feed.jsonl');
+        writeFileSync(file, JSON.stringify({ at: '2026-12-30T22:10:00.000Z', npcs: [], stock: [], tapes: [] }) + '\n');
+        for (const tool of ['live-crowd', 'live-tapes']) {
+            const run = Bun.spawnSync([process.execPath, resolve(import.meta.dir, `../../../tools/${tool}.ts`), '--feed', file, '--base', dir], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+            expect({ tool, code: run.exitCode, error: run.stderr.toString() }).toEqual({ tool, code: 0, error: '' });
+        }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the feed replaces the places that it watched for long enough and keeps the others', () => {

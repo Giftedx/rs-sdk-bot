@@ -142,7 +142,7 @@ if (import.meta.main) {
     const root = resolve(import.meta.dir, '..');
     const { values } = parseArgs({ options: { write: { type: 'boolean' }, base: { type: 'string', default: mainCheckout(root) }, ticks: { type: 'string', default: '1500' }, part: { type: 'string' }, square: { type: 'string' }, feed: { type: 'string' } } });
     const dir = join(values.base, '.practice', 'ticks');
-    const files = (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).sort().map(f => join(dir, f)).filter(f => statSync(f).size > 20_000);
+    const files = values.feed ? [] : (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).sort().map(f => join(dir, f)).filter(f => statSync(f).size > 20_000);
     if (values.part) {
         const [k, of] = values.part.split('/').map(Number) as [number, number], tapes: Tape[] = [];
         let torn = 0;
