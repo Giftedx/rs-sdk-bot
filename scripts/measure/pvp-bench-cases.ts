@@ -844,12 +844,12 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...Array.from({ length: Math.ceil(BUILD_PAIRS.length / BUILD_CASE_PAIRS) }, (_, n) => sparMatrix(`extra:spar-builds-${n + 1}`, BUILD_PAIRS.slice(n * BUILD_CASE_PAIRS, (n + 1) * BUILD_CASE_PAIRS), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 })),
     sparMatrix('extra:spar-head-tank-dragon-x14', Array.from({ length: 14 }, (_, i) => (i % 2 ? ['dragon', 'tank-range'] : ['tank-range', 'dragon']) as [string, string]), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 }),
     ...Array.from({ length: Math.ceil(BUILD_PAIRS_2.length / BUILD_CASE_PAIRS) }, (_, n) => sparMatrix(`extra:spar-builds2-${n + 1}`, BUILD_PAIRS_2.slice(n * BUILD_CASE_PAIRS, (n + 1) * BUILD_CASE_PAIRS), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 })),
-    // Five groups of a walker with 8 sharks and no weapon, a hunter 6 tiles behind it and a guard beside it, at Wilderness level 30
+    // Five groups of a walker with 8 sharks and no weapon, a hunter 2 tiles behind it and a guard beside it, at Wilderness level 30
     // in single-way land. The -off case leaves the guard standing.
     ...(['1', '0'] as const).map((guard): BenchCase => {
       const letters = 'bcdefghijklmnopqrstuvwxyz'.slice(0, 14).split('');
       const walker = (): SaveConfig => { const c = sparFixture(3105, 3755, { food: 8 }); return { ...c, equipment: c.equipment!.filter(e => ![2, 3, 5, 13].includes(e.slot)), inventory: c.inventory!.filter(i => i.id === 385 || i.id === 2434) }; };
-      const at = (i: number): SaveConfig => (i % 3 === 0 ? walker() : i % 3 === 1 ? kitFixture('tribrid', 3105, 3761) : kitFixture('tribrid', 3106, 3756));
+      const at = (i: number): SaveConfig => (i % 3 === 0 ? walker() : i % 3 === 1 ? kitFixture('tribrid', 3105, 3757) : kitFixture('tribrid', 3106, 3756));
       return { key: `extra:spar-bodyguard-${guard === '1' ? 'on' : 'off'}-x5`, engineEnv: sparEngine, script: 'scripts/measure/pk-bodyguard-proof.ts', preset: 'fresh_lumbridge',
         scriptArgs: [...letters.map(l => `{bot:${l}}`), `GUARD=${guard}`], presetConfig: at(0), companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: at(i + 1) })),
         pass: s => ok(s) && /^BODYGUARD_SUM ok=true /m.test(s), timeoutMs: 240_000 };

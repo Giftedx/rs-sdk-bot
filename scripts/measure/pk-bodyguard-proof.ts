@@ -1,5 +1,5 @@
 // Native practice measure of a bodyguard in single-way land. In each group a walker runs south out of the Wilderness, a
-// hunter attacks it, and a guard attacks the hunter. A player who was hit in the last 8 ticks can attack only the player
+// hunter who freezes a runner attacks it, and a guard attacks the hunter. A player who was hit in the last 8 ticks can attack only the player
 // who hit him last (pvp_combat.rs2 pvp_in_combat_check), so a guard that keeps hitting the hunter keeps him off the walker.
 // The idea is the strike rule of UberMouse conductor/lib/strike-rule.ts (MIT); this code is ours.
 // GUARD=0 leaves the guard standing, for the comparison. A helper trip only: help breaks the rules of a strict solo run.
@@ -41,7 +41,7 @@ async function group(walker: Session, hunter: Session, guard: Session) {
         return last;
     };
     const runs = Promise.all([
-        until(hunter, () => fightPlayer(hunter, walker.name, {...sparOptions('champion', undefined, kit, CAP), stop, log: log(hunter)})),
+        until(hunter, () => fightPlayer(hunter, walker.name, {...sparOptions('hunter', undefined, kit, CAP), stop, log: log(hunter)})),
         guardOn ? until(guard, () => fightPlayer(guard, hunter.name, {...sparOptions('champion', undefined, kit, CAP), stop, log: log(guard)}))
             : until(guard, async () => ({outcome: 'stood'})),
     ]);
