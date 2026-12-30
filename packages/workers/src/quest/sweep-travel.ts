@@ -109,6 +109,7 @@ import { countById } from '../../../core/src/inventory-count';
 import { hpFloorOf } from '../../../core/src/hp-floor';
 import { hasPlainFood } from '../../../core/src/eat-guard';
 import { inGlarialsTomb, tombWayOut } from './resume';
+import { canSessionLootGroundItem } from '../../../core/src/loot/own-kill';
 
 type Item = { id: number; count: number };
 
@@ -1715,7 +1716,8 @@ function goToReserved(
 /**
  * Out of Glarial's tomb by its ladder. A stopped Waterfall Quest logs in between the giants, and with 10 Hitpoints and no
  * prayer point the danger check of the trip planner refuses each walk: it finds "no route" to any bank. The walk to the
- * ladder is the escape, so the danger check and the HP floor leave it alone.
+ * ladder is the escape, so the danger check and the HP floor leave it alone. The runes that the tomb does not let in lie
+ * at the tombstone. The bot takes them back when they are still its own drop.
  */
 export async function leaveGlarialsTomb(s: Session, to: Tile, signal?: AbortSignal): Promise<Walked> {
     const inside = () => inGlarialsTomb(atTile(s));
@@ -1732,6 +1734,12 @@ export async function leaveGlarialsTomb(s: Session, to: Tile, signal?: AbortSign
             if (!ladder) break;
             await s.bot.interactLoc(ladder, ladder.optionsWithIndex!.find(o => /climb-up/i.test(o.text))!.opIndex);
             await waitUntil(s, () => !inside(), { timeoutTicks: 8, signal });
+        }
+        const runes = () => (s.sdk.getState()?.groundItems ?? []).filter(g => [556, 557, 555].includes(g.id) && g.distance <= 3 && canSessionLootGroundItem(s, { id: g.id, x: g.x, z: g.z }));
+        for (let i = 0; i < 12 && !inside() && !signal?.aborted && runes().length; i++) {
+            const g = runes()[0]!, had = countById(s.sdk.getInventory(), g.id);
+            await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
+            await waitUntil(s, () => countById(s.sdk.getInventory(), g.id) > had, { timeoutTicks: 3, signal });
         }
         const at = atTile(s);
         console.log(`QUEST_SWEEP_TOMB_EXIT ${JSON.stringify({ at, ticks: s.tick() - from, hp: s.sdk.getState()?.player?.hp, points: s.sdk.getState()?.prayers?.prayerPoints })}`);
