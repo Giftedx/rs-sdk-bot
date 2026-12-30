@@ -2284,7 +2284,7 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 | The quest behind Haggisnt's last quests, with live shelves and other players | 8,721, 6,367, 6,593 | 52689539041 |
 | The same with the coins and the goods | 13,124, 11,151, 11,713 | the same |
 
-Each run keeps the ground rule and the loss rule of an Iron Man. The quest without a death rune in the bank (`extra:treasure-bolts`) takes 7,999 to 10,825 ticks. The slow seed ate its whole stock at the chest and fished again.
+Each run keeps the ground rule and the loss rule of an Iron Man. The quest without a death rune in the bank (`extra:treasure-bolts`) takes 8,134, 8,380 and 10,825 ticks. The slow seed ate its whole stock at the chest and fished again.
 
 - The server refuses a cast from right beside Fareed and takes the weapon (`dt_fareed.rs2` dt_fareed_disarm). With an empty hand it refuses nothing, so the water runes pay in place of the staff.
 - The five ice trolls take a whole prayer bar: Protect from Melee costs a point in 5 ticks and the cold one in 10. Without a prayer potion the script makes two trips. The server keeps the dead trolls.
