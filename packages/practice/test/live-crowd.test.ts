@@ -157,3 +157,18 @@ test('a bench case turns the crowd on by its engine settings', () => {
     expect(cmd()).not.toContain('live-crowd');
     expect(cmd({ SIM_LIVE_CROWD: '1' })).toContain('live-crowd');
 });
+
+test('an account that comes back after a short wait finds the rocks as empty as one that stayed', () => {
+    const random = shelfRandom('back');
+    let gone = 0;
+    for (let i = 0; i < 2_000; i++) {
+        let taken = false;
+        const step = stockTicks({ '2910 9800 0': [2092, 450, 2_300, 284] }, () => { taken = true; }, random), at = [{ x: 2904, z: 9800, level: 0 }];
+        step(at, 0);
+        taken = false;
+        step(at, 62);
+        if (taken) gone++;
+    }
+    // 87% in the long run, and 80% of that after 62 ticks.
+    expect(gone / 2_000).toBeWithin(0.65, 0.75);
+});

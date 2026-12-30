@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
-import { appendShopSeen } from '../../core/src/shop-seen';
+import { advancePracticeShops, resetDrainedShopsForTest, shelfClock, startPracticeShops } from '../../core/src/shop-memory';
+import { appendShopSeen, shopSeenWatcher } from '../../core/src/shop-seen';
 import { startQuestSustain } from '../../core/src/sustain';
 import { offlineWaitMs } from '../../core/src/wait-offline';
 import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, keepsItem, mealPlan, morttonBuildOf, morttonNextWall, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
@@ -233,6 +234,29 @@ test('a cast rune that the last guild open showed at 0 has no shelf on the next 
         // The plan then takes the next spell down: death has three sellers, Betty and Aubury not seen, so Fire Blast.
         expect(hauntedMineCastRunes(40, 99, () => 0, 55_099, (id) => castShelfEmpty('IronKilt', id, HAUNTED_CASTS[id]!.casts, varrock, at + 815_000, base)).rune).toBe(560);
     } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test('in practice a look at a shelf ages by the ticks of the chain, and not by the host time', () => {
+    const base = mkdtempSync(join(tmpdir(), 'cast-shelf-chain-')), old = process.env.SIM_LOCKSTEP;
+    try {
+        process.env.SIM_LOCKSTEP = '1';
+        startPracticeShops({ remaining: {} });
+        const varrock = { x: 3252, z: 3420, level: 0 }, items = [{ id: 565, name: 'Blood rune', count: 0 }];
+        const look = shopSeenWatcher('chainbot')({ isOpen: true, title: 'Magic Guild Store', shopItems: items }, 424)!;
+        expect(look.at).toBe(shelfClock());
+        appendShopSeen('live', look, base);
+        const empty = () => castShelfEmpty('chainbot', 565, 40, varrock, undefined, base);
+        expect(empty()).toBe(true);
+        for (let tick = 1; tick < 12_000; tick++) advancePracticeShops(400);
+        expect(empty()).toBe(true);
+        advancePracticeShops(400);
+        expect(empty()).toBe(false);
+    } finally {
+        resetDrainedShopsForTest();
+        if (old === undefined) delete process.env.SIM_LOCKSTEP;
+        else process.env.SIM_LOCKSTEP = old;
         rmSync(base, { recursive: true, force: true });
     }
 });

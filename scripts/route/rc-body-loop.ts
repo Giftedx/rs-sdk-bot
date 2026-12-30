@@ -7,12 +7,14 @@
 // UNTIL_BATCH=1: the loop ends after the first batch at the Law altar, and a later step plays the rest. An account with the laws
 // of all its trips makes no batch, and the loop then goes on to its level.
 // LAW_STOCK=<n>: no loop. One batch at the Law altar until the account owns this many laws, for the teleports of a later step.
-// It needs the law talisman, Runecraft 54 and a pickaxe, and leaves the whole pack and the gear in the bank. The banked
+// It needs the law talisman (Dunstan gives a lost one again), Runecraft 54 and a pickaxe, and leaves the whole pack and the gear in the bank. The banked
 // essence and laws of a stopped batch count, so a new start makes only the rest.
 // Usage: bun scripts/route/rc-body-loop.ts <account> [runecraft level] [CAP=<ticks>] [MAX_TRIPS=<n>] [KEEP_LAWS=<n>] [LAMP_XP=<n>] [UNTIL_BATCH=1] [LAW_STOCK=<n>]
-import { finish, openBot } from '../../packages/core/src/bot';
+import { finish, getWorld, openBot } from '../../packages/core/src/bot';
+import { gatherItems } from '../../packages/core/src/gather';
 import type { Session } from '../../packages/core/src/inprocess';
 import { countById } from '../../packages/core/src/inventory-count';
+import { questFlags } from '../../packages/core/src/quest-status';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { runEssenceGatherer } from '../../packages/workers/src/gather/mining';
@@ -21,7 +23,7 @@ import { bankCounts, closeBankChecked, depositAllExcept, fromBank, openBankCheck
 import { FAVOUR_MULTI_VARP, FAVOUR_VARP, lampXpToCome } from '../../packages/workers/src/quest/favour';
 import { ESSENCE, insideRuneAltar } from '../../packages/workers/src/runecraft/altars';
 import { runRuneBankCraft } from '../../packages/workers/src/runecraft/bank-craft';
-import { airBatchEssence, castTeleport, FALADOR, inEssenceMine, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
+import { airBatchEssence, castTeleport, FALADOR, inEssenceMine, laterBatchEssence, lawBatchEssence, lawTalismanSource, lawTopUp, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
 import { openQuest } from '../generated/quest-lib';
 
 const PICKAXES: readonly number[] = MINING_PICKAXES_DESC;
@@ -91,10 +93,11 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
     };
     const xp0 = s.sdk.getSkillXp('Runecraft') ?? 0, level = s.sdk.getSkill('Runecraft')?.baseLevel ?? 1;
     const altar = runes === 'air' ? 'air' : level >= 54 ? 'law' : loopAltar(level).name;
-    let essence = 0, held = 0, falador = false;
+    let essence = 0, held = 0, falador = false, talisman = 'bank' as ReturnType<typeof lawTalismanSource>;
     const hasFalador = (owned: Record<number, number>) => FALADOR_RUNES.every(r => (owned[r.id] ?? 0) >= r.amount);
     await banked(async (q, owned) => {
-        if (altar === 'law' && !owned[LAW_TALISMAN]) await q.fail('the bank has no law talisman for the law batch');
+        if (altar === 'law') talisman = lawTalismanSource(owned[LAW_TALISMAN] ?? 0, !!questFlags(s.client)?.some(f => f.name === 'Troll Stronghold' && f.state === 'complete'));
+        if (talisman === 'none') await q.fail('the bank has no law talisman for the law batch');
         essence = runes === 'air' ? airBatchEssence(xp0, level, owned[AIR_RUNE] ?? 0, goalXp) : altar === 'law' ? lawBatchEssence(xp0, owned[LAW_RUNE] ?? 0, goalXp, keepLaws) : lowBatchEssence(xp0);
         held = owned[ESSENCE] ?? 0;
         falador = hasFalador(owned);
@@ -114,6 +117,12 @@ async function bankBatch(s: Session, account: string, cap: number, keepLaws: num
         await withdrawIdsChecked(q, FALADOR_RUNES);
         await fromBank(q, async () => { await castTeleport(s, FALADOR, () => false); });
     });
+    // Burthorpe is north of the Falador bank of the Law altar route.
+    if (talisman === 'dunstan') {
+        const from = s.tick(), why = await gatherItems(s, await getWorld(), [{ id: LAW_TALISMAN, count: 1, how: 'npc' }]);
+        console.log(`RUNE_LOOP_TALISMAN ${JSON.stringify({ ok: !why, ...(why ? { why } : {}), ticks: s.tick() - from })}`);
+        if (why) throw Error(`the law talisman: ${why}`);
+    }
     const r = await runRuneBankCraft(s, 99, { altar, essenceTarget: essence, cap: left() });
     if (!r.ok) throw Error(`${altar} batch: ${'failure' in r ? r.failure : `craft failed ${JSON.stringify(r.ledger)}`}`);
     return essence;

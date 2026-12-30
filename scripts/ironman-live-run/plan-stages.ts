@@ -125,7 +125,8 @@ export interface RowStep {
     skipIfCoins?: number;
     /** The coins that a step beside the quest sweeps pays. The farm of the row adds them to the floor of its sweeps, or to its cost. */
     coins?: number;
-    /** The coins that the step needs beside it. Short of them the row farms right before the step, so that no board of an earlier step waits. */
+    /** The coins that the step needs beside it. Short of them the row farms right before the step, so that no board of an earlier step waits.
+     *  A quest step asks for them only while its quest has not started. */
     ownCoins?: number;
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
@@ -2297,6 +2298,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
 const GHOSTS_AHOY = 'Ghosts Ahoy';
 /** The first talks of Ghosts Ahoy draw the colours of the flag. */
 const AHOY_TALKS_STEP: RowStep = { text: 'scripts/generated/quest-ahoy.ts AHOY_PART=talks', quest: GHOSTS_AHOY, skipIfStarted: GHOSTS_AHOY, extra: true };
+/** The coins of The Feud at its start: the camels, the drinks, the small coins of the way and the disguise of Ali Morrisane (feudNeeds). */
+const FEUD_COINS = 600;
 /** The steps of each late quest (ironman-schedule.ts LATE_QUESTS). They end the row lateQuestRow in the order of the cuts. */
 export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep[]; stock: LateStock; evidence: string }>> = {
     'roving-elves': {
@@ -2323,7 +2326,7 @@ export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep
     },
     // The Feud ends beside Ali Morrisane, where The Golem buys its papyrus.
     // The camels, the drinks and the small coins (feudNeeds). Two Lumbridge Teleports.
-    'the-feud': { steps: [quester('feud', 'The Feud')], stock: { laws: 2, coins: 600, heal: 40, runes: { 556: 6, 557: 2 } }, evidence: 'The Feud: extra:feud-full, extra:feud-full-pack and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
+    'the-feud': { steps: [quester('feud', 'The Feud')], stock: { laws: 2, coins: FEUD_COINS, heal: 40, runes: { 556: 6, 557: 2 } }, evidence: 'The Feud: extra:feud-full, extra:feud-full-pack and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
     // Dondakan's last word is followed by Camelot Teleport, one cast from the bank of Roving Elves.
     'between-a-rock': {
         steps: [quester('dwarfrock', 'Between a Rock...')],
@@ -2410,6 +2413,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
             : ends.flatMap(q => q.steps);
         spec = { ...spec, steps: [...steps, ...late], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
     }
+    if (cuts.includes('feud-coins')) spec = { ...spec, steps: spec.steps.map(step => (step.quest === 'The Feud' ? { ...step, ownCoins: FEUD_COINS } : step)) };
     if (cuts.includes('quest-again')) spec = questsAgain(spec);
     // Take the sword on the first pass through Al Kharid when the course opens the tree before the desert.
     if (cuts.includes('two-smithing-picks') && order.includes('grand-tree') && order.indexOf('grand-tree') < order.indexOf('tourist-trap')) {

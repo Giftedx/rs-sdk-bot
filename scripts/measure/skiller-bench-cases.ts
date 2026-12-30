@@ -481,6 +481,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2692, z: 3426, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1359, count: 1 }, { id: 1513, count: 1 }], bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }] },
       pass: s => ok(s) && /RESULT ok .*\bbanked=12 held=0\b/.test(s),
     }),
+    // The 12 logs from the Seers bank against the players of the live server at each grove, over the logged-out waits of the step, with
+    // the adamant axe of live Haggisnt. `-stronghold`: the feed names 40 players at Seers, so the account goes to the Stronghold.
+    ...([['', '18,2,4,1'], ['-stronghold', '40,2,4,1']] as const).map(([tag, crowd]): BenchCase => ({
+      key: 'extra:wc-magic-logs-12-rivals' + tag, preset: 'fresh_lumbridge', timeoutMs: 900_000, engineEnv: { SIM_LIVE_CROWD: '1' }, offlineWait: true, solo: true,
+      script: 'scripts/measure/cut-step.ts', scriptArgs: ['waits', `scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1 GROVE_CROWD=${crowd}`],
+      output: /RESULT ok step-waits .*"ticks":(\d+)/, pass: (s: string) => /RESULT ok .*\bbanked=12 held=0\b/.test(s) && /^RESULT ok step-waits /m.test(s),
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 99, Magic: 99, Agility: 99 }, inventory: [{ id: 1357, count: 1 }],
+        bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }, { id: 563, count: 20 }, { id: 556, count: 200 }, { id: 555, count: 50 }, { id: 557, count: 20 }, { id: 995, count: 9000 }] },
+    })),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
       key: 'extra:fletch-magic-shortbow-cut', timeoutMs: 300_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1513, count: 1 }] },
@@ -4218,6 +4227,24 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         : new RegExp(`^MORYTANIA_PREP_CHECK \\{"bank":\\{"x":${mode === 'stay' ? '3512,"z":3480' : '2613,"z":3092'},"level":0\\},"work":\\[\\],`, 'm').test(s)
           && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"stayed":true,/m.test(s)),
     })),
+    // The row before In Search of the Myreque after a death took the blessed sickle, the mould and the druid pouch: the prep
+    // makes a silver sickle, the quest blesses it and takes a new pouch in the grotto, and the Haunted Mine follows.
+    {
+      key: 'extra:morytania-prep-lost-sickle',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/ironman-live-run/run-module.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-morytania-chain'],
+      timeoutMs: 900_000,
+      presetConfig: (() => {
+        const st = IRONKILT_MORYTANIA_RESUME(), kit = [[1295, 1], [1281, 2], [1207, 1], [1424, 1], [1339, 1], [1539, 30], [960, 6]] as const;
+        const lost = (i: { id: number }) => [2957, 2958, 2961, 2963, 2976].includes(i.id);
+        return { ...st, varps: completeQuestVarps(['hauntedmine', 'routequest']), inventory: st.inventory.filter(i => !lost(i)),
+          bank: [...st.bank.filter(i => !lost(i) && !kit.some(([id]) => id === i.id)), ...kit.map(([id, count]) => ({ id, count }))] };
+      })(),
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":true,/m.test(s) && /^MYREQUE_GROTTO \{"bless":true,"pouch":true,"blessed":true,"empty":true,/m.test(s)
+        && /^PLAN_ROW_STEP .*sweep routequest.*"result":"RESULT ok qp=2/m.test(s) && /^PLAN_ROW_STEP .*sweep hauntedmine.*"result":"RESULT ok qp=2/m.test(s),
+    },
     // FastHaggis' restart in Shades of Mort'ton: at Catherby, the serums made, 5 sharks, no tarromin and no ashes. The prep
     // fishes the missing sharks there and goes nowhere else.
     {

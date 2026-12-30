@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { clearShopItemDrained, DEFAULT_SHOP_DRAINED_COOLDOWN_MS, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
 import { sellersByDistance, sellerShelf } from '../../../core/src/shop-index';
-import { shopUnitPrice } from '../market/shop-price';
+import { mostShopPrice, shopUnitPrice } from '../market/shop-price';
 import { waitShelfBuying } from '../../../core/src/shop-stock-wait';
 import { accountOf, sessionDied } from '../../../core/src/bot';
 import { crossesSea, landmass, SEA } from '../../../core/src/spawn-index';
@@ -3295,9 +3295,6 @@ export function drainedSellersWait(
  * multiplier at 100/1000 or more, so a unit costs at least a tenth of its value, and never less than 1 coin.
  */
 export const leastShopPrice = (cost: number): number => Math.max(1, Math.floor(cost / 10));
-
-/** The most coins a shop takes for one unit: a shelf far below its stock sells at 6 times the value (chaos runes 90, water runes 24). */
-export const mostShopPrice = (cost: number): number => Math.max(1, cost * 6);
 
 /**
  * The coins to take from the bank for a shop trip that is planned to take `take`: the highest price of the whole order

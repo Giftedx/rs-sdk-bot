@@ -47,8 +47,9 @@ export async function confirmedLogout(s: Session, o: {
     let out = 'timeout', tries = 0;
     while (tries < max) {
         tries++;
-        // One recovery between windows. Keep the remaining attempts for actual server confirmation.
-        const recover = tries === 1 && tries < max ? o.onAttack : undefined;
+        // Two recoveries between windows: the first one can end within reach of another attacker. The remaining attempts
+        // only wait for the server.
+        const recover = tries <= 2 && tries < max ? o.onAttack : undefined;
         out = await press(adapter, o.windowMs ?? 15_000, { interrupt: recover?.targeted }).catch(e => `error ${String(e)}`);
         if (out === 'interrupted' && recover) {
             await recover.escape();

@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_RESUME, questEntry, resumeStart, ROUTEQUEST_MET, routequestJournalStage } from '../src/quest/resume';
+import { grottoWork, POUCH_SPAWN } from '../src/quest/prep-utils';
+import { myrequeSickleNeeds } from '../src/quest/sweep-plan';
 import { REPO_ROOT } from '../src/quest/types';
 
 const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_routequest';
@@ -82,4 +84,25 @@ describe('In Search of the Myreque resume', () => {
         expect(resume.spent!(55)).toEqual([2963, 960, 1539, 2347]);
         expect(resume.spent!(85)).toEqual([2963, 960, 1539, 2347, 1295, 1281, 1207, 1424, 1339]);
     });
+});
+
+test('the sweep takes a silver sickle for the grotto when the blessed one is gone', () => {
+    const base = new Map([[2963, 1], [960, 6]]), silver = [{ id: 2961, count: 1 }], blessed = [{ id: 2963, count: 1 }];
+    expect([...myrequeSickleNeeds(base, [], silver)]).toEqual([[960, 6], [2961, 1]]);
+    expect([...myrequeSickleNeeds(base, silver, [])]).toEqual([[960, 6], [2961, 1]]);
+    expect(myrequeSickleNeeds(base, blessed, silver)).toEqual(base);
+    expect(myrequeSickleNeeds(base, [], blessed)).toEqual(base);
+    // With neither, the sweep names the blessed sickle as missing. From stage 20 the quest needs none.
+    expect(myrequeSickleNeeds(base, [], [])).toEqual(base);
+    expect(myrequeSickleNeeds(new Map([[960, 3]]), [], silver)).toEqual(new Map([[960, 3]]));
+});
+
+test('the empty druid pouch lies in the grotto on both levels, and the quest takes it there', () => {
+    const map = readFileSync(join(REPO_ROOT, 'vendor/rs-sdk/server/content/maps/m53_152.jm2'), 'utf8').split('==== OBJ ====')[1]!;
+    const spawns = [...map.matchAll(/^(\d) (\d+) (\d+): 2957 1$/gm)].map(m => ({ level: Number(m[1]), x: 53 * 64 + Number(m[2]), z: 152 * 64 + Number(m[3]) }));
+    expect(spawns).toEqual([0, 1].map(level => ({ level, ...POUCH_SPAWN })));
+    expect(grottoWork({ blessed: false, silver: true, pouch: true })).toEqual({ bless: true, pouch: false });
+    expect(grottoWork({ blessed: true, silver: false, pouch: false })).toEqual({ bless: false, pouch: true });
+    expect(grottoWork({ blessed: false, silver: true, pouch: false })).toEqual({ bless: true, pouch: true });
+    expect(grottoWork({ blessed: true, silver: true, pouch: true })).toBeNull();
 });

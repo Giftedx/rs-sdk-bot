@@ -4,6 +4,8 @@ import { journalText } from '../../../core/src/quest-journal';
 import { foodTotalHeal } from '../../../core/src/sustain';
 import { mealIdsBySlot } from '../../../core/src/meals';
 import { relogTicksPerBoard } from '../../../core/src/relog-cost';
+import { SAFE_ALTARS, type Altar } from '../logistics/preflight';
+import { nearestAltar } from '../logistics/recover';
 import { LUMBRIDGE_CHURCH, VARROCK_CHURCH } from './helpers';
 
 export interface Point2D {
@@ -1116,7 +1118,21 @@ export const MM_TUNNEL_POINTS = 32;
 export const MM_SIGIL_POINTS = 22;
 /** The points for the way from the landing through the archers at the ravine: a walk with 47 reached the cell with 38. */
 export const MM_GATE_POINTS = 12;
-/** Fills the prayer points to `need` before the sigil: the doses in the pack first, then the Gorilla Statue. */
+const GROUND_ALTARS = SAFE_ALTARS.filter(a => a.level === 0);
+/**
+ * The altar that fills the points before the sigil, or null for the Gorilla Statue of Ape Atoll. A start after a stop or a
+ * lost fight can stand on the mainland. The sigil works there, and the way back to the statue goes through the jail.
+ */
+export const mmSigilAltar = (at: { x: number; z: number; level: number }): Altar | null =>
+    ['mainland', 'stronghold'].includes(mmPlace(at)) ? nearestAltar(at, GROUND_ALTARS) : null;
+/** The largest hit of a wave of the Jungle Demon (mm_demon.rs2). Protect from Magic sets it to 0. */
+export const DEMON_WAVE_MAX = 31;
+/**
+ * True while a planned stop waits for the Jungle Demon (q.holdStop): from the sigil to the way out of the arena, with
+ * Hitpoints above one wave. An escape from the arena starts the fight again, with the prayer points of the first one gone.
+ */
+export const demonStopHolds = (o: { inArena: boolean; down: boolean; hp: number }): boolean => o.hp > DEMON_WAVE_MAX && (o.inArena || !o.down);
+/** Fills the prayer points to `need` before the sigil: the doses in the pack first, then the altar (`statue`). */
 export async function mmFillPoints(io: { points(): number; hasDose(): boolean; drink(): Promise<boolean>; statue(): Promise<void> }, need = MM_SIGIL_POINTS): Promise<boolean> {
     for (let i = 0; i < 12 && io.points() < need && io.hasDose(); i++) if (!(await io.drink())) break;
     if (io.points() < need && !io.hasDose()) await io.statue();

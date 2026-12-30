@@ -136,7 +136,6 @@
   "setProtectMelee",
   "shopAccessible",
   "shopCatalog",
-  "shopUnitPrice",
   "shouldAttemptShopUpgrade",
   "skillInfo",
   "skillLevel",

@@ -78,8 +78,4 @@ export const cost = (c: Partial<Cost>): Cost => ({
 export const oldest = (times: readonly (string | null)[]): string | null =>
     times.length && times.every(t => t !== null) ? [...times as string[]].sort()[0]! : null;
 
-// Marginal price of buying one unit at stock `stock` of normal stock `base` (shop.rs2 calc_shop_value, price_mod).
-export function shopUnitPrice(objCost: number, sell: number, delta: number, stock: number, base: number): number {
-    const mod = Math.min(1000, Math.max(-5000, (stock - base) * delta));
-    return Math.max(1, Math.floor((Math.max(100, sell - mod) * objCost) / 1000));
-}
+export { shopUnitPrice } from '../catalog-shops';

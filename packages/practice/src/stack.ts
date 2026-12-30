@@ -102,6 +102,7 @@ export function engineCommand(
         env[ENGINE_SHELVES_ENV] = held!;
     }
     // SIM_LIVE_CROWD=1: other players fight the monsters and use the obstacles, as on the live server (live-crowd.ts).
+    // A bench case names it in its engineEnv.
     if (opts.lockstep && crowdOn(opts.engineEnv?.[CROWD_ENV] ?? crowd)) {
         timers.push('--preload', LIVE_CROWD);
         env[ENGINE_CROWD_ENV] = '1';
