@@ -95,7 +95,7 @@ async function eachLine(stream: ReadableStream<Uint8Array>, take: (line: string)
     if (rest) take(rest);
 }
 
-type Handoff = { ticks: number; raised: boolean; shops: Record<string, number>; /** The Hitpoints at each tick of the entry, and the combat levels beside the character. */ hp: number[]; near: number[] };
+type Handoff = { ticks: number; raised: boolean; shops: Record<string, number>; /** The Hitpoints at each tick of the entry, and the combat levels beside the character. */ hp: number[]; near: number[]; tile: number[] | null };
 
 /** The time a crashed character stood alone: its logged-in ticks, its tile at the crash, its Hitpoints then and at the end, and the lowest. */
 export interface CutCrash { stood: number; from: number[]; hp: [number, number]; low: number | null }
@@ -130,6 +130,8 @@ export async function passGap(gap: number, online: boolean, stand: (most: number
 
 /** A tick of a row, its Hitpoints, the Hitpoints lost in the ticks that follow, and for a tick of threatTicks the combat levels beside the character. */
 export interface Danger { at: number; hp: number; loss: number; near?: number }
+/** A longer row plays fewer cuts, so that its job ends in time. */
+const LONG_ROW_TICKS = 20_000;
 /** A monster so near reaches a character that stands still. */
 const THREAT_TILES = 5;
 /** Two dangers of one row are at least so far apart, so that they are two fights. */
@@ -207,7 +209,8 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
     const flag = abortFlagPath(cut.account);
     let ticks = 0, raised = false;
     const hp: number[] = [], near: number[] = [];
-    const handOver = () => writeFileSync(handoff, JSON.stringify({ ticks, raised, shops: practiceShopSnapshot(), hp, near } satisfies Handoff));
+    let tile: number[] | null = null;
+    const handOver = () => writeFileSync(handoff, JSON.stringify({ ticks, raised, shops: practiceShopSnapshot(), hp, near, tile } satisfies Handoff));
     // An abort ends the process as soon as the logout is confirmed, so the hand-over is written at the exit.
     process.on('exit', handOver);
     const res = await runStageModule({
@@ -218,6 +221,7 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
                 advancePracticeShops(LIVE_TICK_MS);
                 const state = s.sdk.getState();
                 hp.push(state?.player?.hp ?? hp.at(-1) ?? 0);
+                if (state?.player) tile = [state.player.worldX, state.player.worldZ, state.player.level];
                 near.push((state?.nearbyNpcs ?? []).reduce((n, k) => n + (k.distance <= THREAT_TILES && k.optionsWithIndex.some(o => /^attack$/i.test(o.text)) ? k.combatLevel : 0), 0));
                 if (++ticks < cut.tick || raised) return;
                 raised = true;
@@ -269,7 +273,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         return await out.json() as AttackRun[];
     };
     if (tries.attacks.length) await attack({ clock: at.startPlaytime, attacks: tries.attacks.map(a => ({ ...a, at: Math.round(a.at * percent / 100) })) });
-    const ledgers: string[] = [], stops: { at: number; ticks: number; how: string; stood?: number; hp?: number | null; low?: number | null }[] = [];
+    const ledgers: string[] = [], stops: { at: number; ticks: number; how: string; stood?: number; hp?: number | null; low?: number | null; from?: number[] | null }[] = [];
     // `away`: the ticks that the character stood with no client. The live records do not have them, and no attack comes in them.
     let start = process.env.BENCH_START_SAVE!, played = 0, answered = 0, away = 0;
     const tell = (runs: AttackRun[]) => console.log('ROW_TRIES ' + JSON.stringify({ stops, of: tries.stops.length, attacks: runs, armed: tries.attacks.length }));
@@ -292,8 +296,8 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         if (!again) {
             tell(runs);
             if (alone) {
-                const full = Array.from(hp, (h, i) => h ?? hp[i - 1] ?? 0), hits = dangerTicks(full, alone, 3);
-                console.log('ROW_DANGER ' + JSON.stringify([...hits, ...threatTicks(full, Array.from(near, n => n ?? 0), hits, 3)]));
+                const full = Array.from(hp, (h, i) => h ?? hp[i - 1] ?? 0), most = full.length > LONG_ROW_TICKS ? 2 : 3, hits = dangerTicks(full, alone, most);
+                console.log('ROW_DANGER ' + JSON.stringify([...hits, ...threatTicks(full, Array.from(near, n => n ?? 0), hits, most)]));
             }
             return code;
         }
@@ -316,7 +320,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
             console.log(line);
         }
         const { x, z, level } = parsePracticeSave(bytes).position;
-        const from = stood ? { stood, hp: first.hp.at(-1) ?? null, low } : {};
+        const from = stood ? { stood, hp: first.hp.at(-1) ?? null, low, from: first.tile } : {};
         stops.push({ at: played, ticks: first.ticks, how, ...from });
         console.log('ROW_TRY ' + JSON.stringify({ at: played, how, position: [x, z, level], ...from }));
     }

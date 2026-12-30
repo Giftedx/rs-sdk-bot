@@ -98,9 +98,9 @@ export interface CutResult extends Cut {
     dangers?: Danger[];
     drops?: DropResult[];
 }
-/** `hp`: at the lost connection. `low`: the lowest while the character stood alone, 0 for a death. */
+/** `hp` and `position`: at the lost connection. `low`: the lowest while the character stood alone, 0 for a death. */
 export interface DropResult extends Danger { stood: number; low: number | null; position: number[] | null; ok: boolean; ticks: number | null; line: string | null }
-interface RowTries { stops: { at: number; how: string; stood?: number; hp?: number | null; low?: number | null }[]; of: number; attacks: { at: number; hits: number; end: string | null }[]; armed: number }
+interface RowTries { stops: { at: number; how: string; stood?: number; hp?: number | null; low?: number | null; from?: number[] | null }[]; of: number; attacks: { at: number; hits: number; end: string | null }[]; armed: number }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 3) + '...' : s);
 
@@ -168,9 +168,9 @@ export function sweepTable(results: readonly CutResult[]): string {
 }
 
 /** The replay of a lost connection at `d`, read from the row that was played with it: its last drop. */
-export function dropResult(d: Danger, r: CutResult, log: string): DropResult {
-    const last = r.tries?.stops.findLast(s => s.how === 'drop'), at = log.split(/\r?\n/).findLast(l => /^ROW_TRY .*"how":"drop"/.test(l));
-    return { ...d, hp: last?.hp ?? d.hp, stood: last?.stood ?? 0, low: last?.low ?? null, position: at ? (JSON.parse(at.slice(8)) as { position: number[] }).position : null, ok: r.ok, ticks: r.ticks, line: r.line };
+export function dropResult(d: Danger, r: CutResult): DropResult {
+    const last = r.tries?.stops.findLast(s => s.how === 'drop');
+    return { ...d, hp: last?.hp ?? d.hp, stood: last?.stood ?? 0, low: last?.low ?? null, position: last?.from ?? null, ok: r.ok, ticks: r.ticks, line: r.line };
 }
 
 /** One line for each lost connection, the deadly ones first. */
@@ -230,8 +230,7 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         if (args.alone && result.dangers) {
             result.drops = [];
             for (const d of result.dangers) {
-                const cutOff = await play(again ?? cut, false, d);
-                result.drops.push(dropResult(d, cutOff.result, cutOff.log));
+                result.drops.push(dropResult(d, (await play(again ?? cut, false, d)).result));
             }
         }
         if (!result.ok) failed++;
