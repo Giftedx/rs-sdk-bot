@@ -2964,6 +2964,9 @@ export const PROTECT_MELEE = { index: 14, level: 43 } as const;
 // and 9 of extra:sweep-troll-general-weak), and the prayer must not end between them. Every other zone keeps Protect from Melee.
 export const refusedLegPrayer = (detail: string | undefined): { readonly index: number; readonly level: number; readonly points?: number } =>
     /route danger to \d+,\d+,\d+: Thrower Troll /.test(detail ?? '') ? { index: 13, level: 40, points: 20 } : PROTECT_MELEE;
+/** Whether an account with this Prayer level and these points may retry the refused walk under that protection. */
+export const praysRefusedLeg = (protection: { readonly level: number; readonly points?: number }, level: number, points: number): boolean =>
+    level >= protection.level && points >= (protection.points ?? 1);
 // QUEST_SWEEP_STRICT_SOURCES=1: the gather plan counts every shop as empty, so a spawn, kill, recipe, mine or NPC source
 // wins however far it is. Only an item with no such source goes to the shop plan. IrnBru's live logs found the rune,
 // vial, eye of newt, thread, feather and bait shelves empty in all 283 out-of-stock snapshots
