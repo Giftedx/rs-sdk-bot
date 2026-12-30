@@ -1151,8 +1151,8 @@
       "slayer-scimitar",
       "karamja-visit",
       "toad-legs-pass",
-      "knight-food",
-      "monk-robes"
+      "monk-robes",
+      "knight-food"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1239,9 +1239,10 @@
       "horror-meals",
       "slayer-scimitar",
       "toad-legs-pass",
+      "monk-robes",
       "knight-food",
       "ecto-bones",
-      "monk-robes"
+      "law-batch"
     ],
     "NextQuests": [
       "camp-99",
@@ -1273,8 +1274,8 @@
       "horror-meals",
       "slayer-scimitar",
       "toad-legs-pass",
-      "knight-food",
-      "monk-robes"
+      "monk-robes",
+      "knight-food"
     ]
   },
   "next": [

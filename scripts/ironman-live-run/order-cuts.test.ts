@@ -293,7 +293,7 @@ describe('the cuts of an account order', () => {
 
     test('slayer-scimitar buys the scimitar before the grind and prices it instead of the dagger', () => {
         const steps = (cuts: string[]) => (planRowSpec('slayer-99', NEXT, cuts) as { steps: RowStep[] }).steps;
-        const trip = 'scripts/route/tutab-runes.ts LAWS=180 SCIMITAR=1';
+        const trip = 'scripts/route/tutab-runes.ts LAWS=200 SCIMITAR=1';
         expect(steps([]).map(s => s.text)).not.toContain(trip);
         expect(steps(['slayer-scimitar'])[0]!.text).toBe(trip);
         const rich = (slayer: number, items: [number, number][]): AccountView => ({ ...view({ Slayer: slayer, Attack: xpForLevel(99) }, items), coins: 120_000, completeQuests: new Set(['monkey madness']) });
@@ -308,7 +308,10 @@ describe('the cuts of an account order', () => {
         expect([runs(buy!, rich(0, [[4587, 1]])), runs(buy!, rich(0, [[1215, 1]])), runs(buy!, rich(xpForLevel(85), []))]).toEqual([false, false, false]);
         expect([runs(poison!, { ...rich(0, [[4587, 1]]), skills: { Slayer: 0, Herblore: xpForLevel(99) } }), runs(poison!, { ...rich(0, []), skills: { Slayer: 0, Herblore: xpForLevel(99) } })]).toEqual([false, true]);
         const price = (at: AccountView, scimitar: boolean) => purchaseCost('slayer-99', 999_999, at, scimitar);
-        expect(price(rich(0, []), true) - price(rich(0, []), false)).toBe(SCIMITAR_EXTRA_COINS);
+        const extra = (laws: number) => price(rich(0, [[563, laws]]), true) - price(rich(0, [[563, laws]]), false);
+        expect(extra(201)).toBe(SCIMITAR_EXTRA_COINS);
+        // The laws that Tutab sells on that trip are in the farm: 36 for a bank of 165, one of them for the way home.
+        expect(extra(165)).toBe(SCIMITAR_EXTRA_COINS + 1_706);
         // The scimitar leaves the coins of 250 air runes, as the dagger does.
         expect(SCIMITAR_EXTRA_COINS).toBe(DRAGON_SCIMITAR_COINS - SLAYER_DAGGER_COINS + 2_250);
         expect(price(rich(0, [[4587, 1]]), true)).toBe(price(rich(0, [[1215, 1]]), false));
@@ -813,8 +816,8 @@ describe('the cuts of an account order', () => {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                // Its laws of Lundail and Tutab reach the last quests, so it makes no batch at the Law altar in front of them.
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass', 'knight-food', ...(name === 'NextSafe' ? ['ecto-bones'] : []), 'monk-robes']);
+                // NextSafe makes a batch at the Law altar in front of the last quests when the laws of Lundail and Tutab do not reach them.
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass', 'monk-robes', 'knight-food', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch'] : [])]);
             }
         });
 

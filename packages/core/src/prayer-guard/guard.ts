@@ -519,6 +519,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let lastMsgHead: unknown = null;
     let lastMsgTail: unknown = null;
     const hunterIdMatch = o.hunters ? (id: number) => o.hunters!.has(id) : undefined;
+    const believedIndex = (st: any, now: number) => activeProtectionIndex(believedPrayers(st, intents, now, STATE_LAG - 1).reduce<boolean[]>((arr, idx) => { arr[idx] = true; return arr; }, []));
+    // The guard does not act for a dead player, so it reads the deadly hit after the respawn. This is the state of the hit.
+    let death: { tick: number; tile: number[]; worn: number; believed: number; points: number; by: ReturnType<typeof findDamageSourceNpc>; source: string } | null = null;
     const tickBody = () => {
         // Each return below leaves the account without the cover of the pulse.
         markPulseCover(s.sdk, false);
@@ -527,6 +530,13 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // One button of a script must not end the protection for the rest of the login.
         if ((stats.manual || stats.yielded) && s.tick() - scriptPrayerAt > SCRIPT_PRAYER_TICKS && prayers?.activePrayers?.some?.(Boolean) === false) takeBack();
         if (stats.yielded) return;
+        if (p?.isDead && Array.isArray(prayers?.activePrayers) && (!death || s.tick() - death.tick > 20)) {
+            const slot = (s.client as any)?.selfSlot;
+            death = {
+                tick: s.tick(), tile: [p.worldX, p.worldZ, p.level], worn: activeProtectionIndex(prayers.activePrayers as boolean[]),
+                believed: believedIndex(st, s.tick()), points: prayers.prayerPoints, by: findDamageSourceNpc(st, slot), source: damageSourceName(st, p, slot),
+            };
+        }
         if (!p || p.isDead || !prayers || !Array.isArray(prayers.activePrayers)) return;
         const now = s.tick();
         // The server dropped the button (a wall, a chant): no state of the STATE_LAG ticks after it shows the prayer on.
@@ -605,10 +615,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 if (e.tick > lastEvent) {
                     taken += e.damage;
                     if (e.damage > 0) {
-                        const worn = wornNow;
-                        const believed = activeProtectionIndex(believedPrayers(st, intents, now, STATE_LAG - 1).reduce<boolean[]>((arr, idx) => { arr[idx] = true; return arr; }, []));
-                        const by = findDamageSourceNpc(st, selfSlot);
-                        const key = `${fell ? 'fall' : damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
+                        const fatal = death && Math.abs(e.tick - death.tick) <= 1 ? death : null;
+                        const worn = fatal?.worn ?? wornNow;
+                        const believed = fatal?.believed ?? believedIndex(st, now);
+                        const by = fatal ? fatal.by : findDamageSourceNpc(st, selfSlot);
+                        const key = `${fell ? 'fall' : fatal?.source ?? damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
                         const forced = forcedProtects.at(-1)?.index;
                         const needed = forced ?? (by && o.protect ? o.protect(by, st) : 14);
@@ -628,10 +639,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         if (o.log && (traceDamage || reason === 'protectable')) {
                             // The splat has no attacker. Facing and a nearby NPC targeting us are separate observations.
                             o.log(`PRAYER_DAMAGE ${JSON.stringify({
-                                tick: e.tick, observedAt: now, tile: [p.worldX, p.worldZ, p.level], damage: e.damage,
+                                tick: e.tick, observedAt: now, tile: fatal?.tile ?? [p.worldX, p.worldZ, p.level], damage: e.damage,
                                 target: e.targetIndex, facing: e.sourceIndex, facingType: e.sourceType,
                                 candidate: by ? { id: by.id, index: by.index, name: by.name, distance: by.distance } : null,
-                                worn, believed, needed, forced: forced ?? null, points: prayers.prayerPoints, reason,
+                                worn, believed, needed, forced: forced ?? null, points: fatal?.points ?? prayers.prayerPoints, reason,
                                 pending: pending.kind === 'other' ? pending.type : pending.kind,
                                 expected: expect, expectedAt: expect ? expectAt : null,
                             })}`);
