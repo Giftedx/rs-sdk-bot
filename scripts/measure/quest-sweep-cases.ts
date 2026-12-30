@@ -2865,6 +2865,8 @@ ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-few-laws',
 ROVING_CASES.push({ ...ROVING_CASES[2]!, key: 'extra:roving-lost-pebble',
   presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2660, z: 3301, level: 0 }, inventory: rovingKitPack(3, 954, 952, 329, 329, 329, 329, 329, 329, 329, 329), bank: ROVING_BANK.filter(i => i.id !== 294) } });
 
+/** A strict sweep that may buy what a far spawn has too. */
+const SHOP_SWEEP_ENV = STRICT_SWEEP_CASE_ENV.filter(e => e !== 'QUEST_SWEEP_STRICT_SOURCES=1');
 // Ghosts Ahoy with the goods of a late strict solo account: the whole quest from Fenkenstrain's castle, the first
 // talks and then the kit from the shops and fields with the 40 ectotokens of eight worships waiting (the state after the cut ecto-bones), then a start in the hull
 // of the wreck, on Dragontooth Island and among the villagers with the petition. Varp 408 holds the stage in bits 28 to 31
@@ -2880,8 +2882,8 @@ const AHOY_CASES: BenchCase[] = ([
   ['extra:ahoy-petition', AHOY_GATHER | (2 << 24) | (8 << 19) | (4 << 10), AHOY_WRECK_FLAG, [3660, 3499, 0], [4248, 4249, 4283, 4285], [[4278, 4]]],
 ] as const).map(([key, one, two, [x, z, level], pack, stacks]) => ({
   key, preset: 'quest_ahoy', timeoutMs: 1_200_000,
-  ...(one === 40 ? { script: 'scripts/chain.ts', scriptArgs: ['scripts/generated/quest-ahoy.ts AHOY_PART=talks', `scripts/aio-quester.ts sweep ahoy ${STRICT_SWEEP_CASE_ENV.join(' ')}`] }
-    : { script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'ahoy', ...STRICT_SWEEP_CASE_ENV] }),
+  ...(one === 40 ? { script: 'scripts/chain.ts', scriptArgs: ['scripts/generated/quest-ahoy.ts AHOY_PART=talks', `scripts/aio-quester.ts sweep ahoy ${SHOP_SWEEP_ENV.join(' ')}`] }
+    : { script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'ahoy', ...SHOP_SWEEP_ENV] }),
   // The chain writes the results of its steps behind its own words, and the ticks of the two steps are in the case log.
   pass: (s: string) => ok(s) && (one === 40 ? /^CHAIN .* RESULT ok Ghosts Ahoy talks /m.test(s) && /^CHAIN .* RESULT ok Ghosts Ahoy  /m.test(s) : /^RESULT ok Ghosts Ahoy /m.test(s)),
   presetConfig: { ...PRESETS.quest_ahoy!, position: { x, z, level }, coins: 0, skills: { ...FAVOUR_LIVE.skills, Slayer: 75 },

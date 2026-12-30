@@ -63,7 +63,7 @@ try {
     const state = () => ahoyState(word(AHOY_VARP), word(AHOY_FLAG_VARP));
     const stage = () => state().stage;
     const board = () => runeDraw(word(RUNEDRAW_VARPS[0]), word(RUNEDRAW_VARPS[1]));
-    const { wearing: worn, shut, wear, takeOff, itemOnItem: use, itemOp, talk: talkAt, pickUp } = errandKit(q, 'AHOY', (label, to) => go(label, to));
+    const { wearing: worn, shut, wear, takeOff, itemOnItem: use, itemOp, talk: talkAt, pickUp, banked, bankStop: kitStop } = errandKit(q, 'AHOY', (label, to) => go(label, to));
     const held = (id: number): number => q.cnt(id) + (worn(id) ? 1 : 0);
     const here = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, level: q.lvl() ?? 0 });
     const modal = (): number => (q.s.client as any)?.mainModalId ?? -1;
@@ -489,8 +489,11 @@ try {
 
     if (journal() === 'complete') await q.end(true, 'Ghosts Ahoy');
     // The talk with Velorina draws the colours of the flag, so after the first talks the sweep fetches only the dyes that it takes
-    // (ahoyNeeds). They need the amulet, which Creature of Fenkenstrain leaves on, and the tokens of the last worships.
+    // (ahoyNeeds). They need the tokens of the last worships and the amulet, which an order without Creature of Fenkenstrain
+    // before this quest leaves in the bank.
     const TALKS = (process.argv.find(a => a.startsWith('AHOY_PART='))?.slice(10) ?? process.env.AHOY_PART) === 'talks';
+    if (TALKS && stage() < AHOY.findCrone && !held(I.amulet) && banked(I.amulet) !== 0)
+        await kitStop('bank with the amulet', q.inv().map((i: any) => i.id), bank => [I.amulet, I.tokens].filter(id => bank(id) > 0).map(id => [id, bank(id) + q.cnt(id)] as const));
     if (TALKS && (stage() >= AHOY.findCrone || !held(I.amulet) || q.cnt(I.tokens) + state().tokensWaiting < TALK_TOKENS)) {
         console.log(`AHOY_TALKS ${JSON.stringify({ stage: stage(), amulet: held(I.amulet), tokens: q.cnt(I.tokens) + state().tokensWaiting })}`);
         await q.end(true, 'Ghosts Ahoy talks');
