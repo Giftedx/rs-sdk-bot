@@ -50,6 +50,7 @@ function makeAccount(overrides: Partial<WorkerAccountView> = {}): WorkerAccountV
         quests: {
             'Waterfall Quest': 'complete',
             'Nature Spirit': 'complete',
+            'Priest in Peril': 'complete',
             'Big Chompy Bird Hunting': 'complete',
             'Dwarf Cannon': 'complete',
             'Dragon Slayer': 'complete',
@@ -65,12 +66,19 @@ function makeAccount(overrides: Partial<WorkerAccountView> = {}): WorkerAccountV
                 379: 50, // Lobster
                 995: 50_000, // Coins
                 1540: 1, // Anti-dragon shield
+                952: 1, // Spade
+                1201: 1, // Rune kiteshield
+                1387: 1, // Staff of fire
+                562: 200, // Chaos rune
                 1289: 1, // Rune sword
+                861: 1, // Magic shortbow
+                884: 700, // Iron arrow
+                175: 1, // Antipoison(3)
                 2448: 2, // Super antipoison(4)
                 2452: 2, // Antifire potion(4)
                 2434: 5, // Prayer potion(4)
                 563: 20, // Law rune
-                556: 30, // Air rune
+                556: 600, // Air rune
                 554: 20, // Fire rune
                 1590: 1, // Dusty key
                 837: 1, // Crossbow
@@ -180,6 +188,8 @@ describe('combatWorkerModule contracts and preflight', () => {
         const unquested = makeAccount({ quests: { 'Nature Spirit': 'started' } });
         // Shade allows Nature Spirit started, whereas Cannon requires Dwarf Cannon complete.
         expect(combatPreflight(unquested, { mode: 'shade' }, emptyWorld).ok).toBe(true);
+        // A Barrows trip needs the altar of the Nature Grotto, which opens at the end of the quest.
+        expect(combatPreflight(unquested, { mode: 'barrows' }, emptyWorld).blockers.some(b => b.kind === 'quest_incomplete' && b.quest === 'Nature Spirit')).toBe(true);
         const cannonUnquested = combatPreflight(unquested, { mode: 'cannon' }, emptyWorld);
         expect(cannonUnquested.ok).toBe(false);
         expect(cannonUnquested.blockers.some(b => b.kind === 'quest_incomplete' && b.quest === 'Dwarf Cannon')).toBe(true);
@@ -196,7 +206,7 @@ describe('combatWorkerModule contracts and preflight', () => {
         expect(kbdFail.ok).toBe(false);
         expect(kbdFail.blockers.some(b => b.kind === 'combat_survivability' && b.reason === 'hitpoints')).toBe(true);
         expect(kbdFail.blockers.some(b => b.kind === 'combat_survivability' && b.reason === 'prayer')).toBe(true);
-        expect(kbdFail.blockers.some(b => b.kind === 'skill_level' && b.skill === 'Attack')).toBe(true);
+        expect(kbdFail.blockers.some(b => b.kind === 'skill_level' && b.skill === 'Ranged')).toBe(true);
 
         const broke = makeAccount({ bank: { items: { 1540: 1, 385: 10, 995: 400 }, observedAt: Date.now(), trusted: true } });
         const wildFail = combatPreflight(broke, { mode: 'green-dragon' }, emptyWorld);
@@ -249,6 +259,18 @@ describe('combatWorkerModule contracts and preflight', () => {
         const generic = { ok: false, kills: 0, itemsLooted: 0, bankTrips: 1, walkTicks: 0, detail };
         expect(parseModeResult('wizard', 'CombatTester', 10, 10, {}, {}, { ...generic, failure: detail }).kind).toBe('missing_supply');
         expect(parseModeResult('wizard', 'CombatTester', 10, 10, {}, {}, generic).kind).toBe('worker_defect');
+    });
+
+    test('a boss trip reports the kills or chests of its fight, with and without a bank trip', () => {
+        const units = (mode: 'kbd' | 'barrows', raw: unknown) => parseModeResult(mode, 'CombatTester', 10, 10, {}, {}, raw).unitsCompleted;
+        expect(units('barrows', { ok: true, chests: [{}, {}] })).toBe(2);
+        expect(units('barrows', { ok: true, result: { ok: true, chests: [{}] } })).toBe(1);
+        expect(units('kbd', { ok: true, result: { ok: true, kills: 6 } })).toBe(6);
+        // The shapes of extra:kbd-cap and of a Barrows trip that runs out of food before its chest.
+        expect(units('kbd', { ok: true, kind: 'kbd', failure: '', banked: true, escaped: false, result: { ok: true, kills: 1, reason: 'cap' } })).toBe(1);
+        const early = { ok: false, kind: 'barrows', failure: 'combat incomplete', banked: true, escaped: true, result: { ok: false, chests: [], reason: 'out of food' } };
+        expect(units('barrows', early)).toBe(0);
+        expect(parseModeResult('barrows', 'CombatTester', 10, 10, {}, {}, early).kind).toBe('missing_supply');
     });
 
     test('estimate produces valid RateEstimate across all combat modes and fallback unknown mode', () => {
@@ -389,7 +411,7 @@ describe('combatWorkerModule contracts and preflight', () => {
     test('router steps, fighter profiles, boss encounters, and readiness assessment match unified dispatch', () => {
         expect(FIGHTER_PROFILES.some(p => p.target === 'chicken' && p.script === 'scripts/aio-fighter.ts')).toBe(true);
         expect(FIGHTER_PROFILES.some(p => p.target === 'cannon' && p.script === 'scripts/aio-fighter.ts')).toBe(true);
-        expect(BOSS_ENCOUNTERS.map(b => b.boss)).toEqual(['kbd', 'black-dragon', 'blue-dragon', 'green-dragon', 'trawler', 'trawler-at-site']);
+        expect(BOSS_ENCOUNTERS.map(b => b.boss)).toEqual(['kbd', 'black-dragon', 'blue-dragon', 'green-dragon', 'trawler', 'trawler-at-site', 'barrows']);
 
         expect(resolveBossStep('blue-dragon')).toEqual({
             script: 'scripts/aio-boss.ts',

@@ -59,6 +59,7 @@ export const ORDINARY_COMBAT_MODES = [
     'green-dragon',
     'trawler',
     'trawler-at-site',
+    'barrows',
     'magic-order',
     'magic-npc',
     'magic-splash',

@@ -247,8 +247,13 @@ export function parseModeResult(
     const r = (rawResult && typeof rawResult === 'object' ? rawResult : {}) as Record<string, unknown>;
     const ok = typeof rawResult === 'boolean' ? rawResult : Boolean(r.ok);
     const died = Boolean(r.died) || Boolean(opts.sessionDied);
+    // combatTrip has the result of its fight in `result`. A Barrows run counts chests.
+    const fight = (r.result && typeof r.result === 'object' ? r.result : r) as Record<string, unknown>;
     const failure =
-        typeof r.failure === 'string' && r.failure !== '-'
+        // The trip came home, and only the fight says why it ended early.
+        r.failure === 'combat incomplete' && typeof fight.reason === 'string' && fight.reason
+            ? fight.reason
+            : typeof r.failure === 'string' && r.failure !== '-'
             ? r.failure
             : typeof r.reason === 'string'
                 ? r.reason
@@ -257,6 +262,8 @@ export function parseModeResult(
                     : '';
     const units = Number(
         r.kills ??
+            fight.kills ??
+            (Array.isArray(fight.chests) ? fight.chests.length : undefined) ??
             r.creditedKills ??
             r.completed ??
             r.made ??
@@ -308,7 +315,7 @@ export function parseModeResult(
             detail: failure || `${mode} stopped or unsettled`,
         };
     }
-    if (/missing|absent|short|need|exhaust|suppl|require/i.test(failure)) {
+    if (/missing|absent|short|need|exhaust|suppl|require|out of food/i.test(failure)) {
         return {
             kind: 'missing_supply',
             activityId: site.activityId,
@@ -587,14 +594,13 @@ export async function runCombatModuleSession(
                 break;
             }
             case 'kbd': {
-                const { runKbdOne } = await import('./boss-minigame');
-                result =
-                    env.STAGED === '1'
-                        ? await runKbdOne(session, { cap, stop: isStopped })
-                        : await combatTrip(session, 'kbd', tripStop => runKbdOne(session, { cap, stop: () => tripStop() || isStopped() }), {
-                              cap: Number(env.TRIP_CAP ?? 5000),
-                              stop: isStopped,
-                          });
+                const { runKbd } = await import('./boss-minigame');
+                result = await runKbd(session, { ...(env.CAP ? { cap } : {}), stop: isStopped, ...(cfg.maxKills === undefined ? {} : { kills: cfg.maxKills }) }, env);
+                break;
+            }
+            case 'barrows': {
+                const { runBarrowsJob } = await import('./barrows');
+                result = await runBarrowsJob(session, { chests: cfg.maxKills ?? Number(env.CHESTS ?? 1), cap, stop: isStopped }, env);
                 break;
             }
             case 'black-dragon': {
@@ -964,6 +970,9 @@ export async function runCombatModeCli(
             return;
         case 'black-dragon':
             await (await import('./boss-minigame')).runBlackDragonCli([account, ...positional], env);
+            return;
+        case 'barrows':
+            await (await import('./barrows')).runBarrowsCli([account, ...positional], env);
             return;
         case 'blue-dragon':
             await (await import('./ranged')).runRangedCampCli(account, positional, env);

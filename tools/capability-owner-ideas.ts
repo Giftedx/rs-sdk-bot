@@ -777,8 +777,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "we need to be collecting higher value, more difficult and rarer things. flax, cowhide and oak log are all total noob behaviour man. we want more ambitious goals", source: "owner, 10 messages on 3 days; owner-ideas audit" }],
         words: ["collect high-value useful items fleet-wide", "supply-logistics"],
         scope: "Every fleet account that is not a scored speedrun (not MoreHaggis, HaggisIron, IronKilt or Haggis): its collection, kill and skill targets, ranked by item value and use.",
-        served: "Demand-driven acquisition: `packages/brain/src/planner.ts` and `packages/brain/src/acquire.ts` (items a goal needs). Useful-items scoreboard record: `packages/core/src/owner-goals.ts`. Best-in-slot lookup: `tools/gear.ts`.",
-        modules: ["packages/brain/src/planner.ts", "packages/brain/src/acquire.ts", "packages/core/src/owner-goals.ts", "tools/gear.ts"],
+        served: "Demand-driven acquisition: `packages/brain/src/planner.ts` and `packages/brain/src/acquire.ts` (items a goal needs). Useful-items scoreboard record: `packages/core/src/owner-goals.ts`. Best-in-slot lookup: `tools/gear.ts`. Dragon med helm: the King Black Dragon trip `runKbd` in `packages/workers/src/combat/boss-minigame.ts`. Barrows chests: `runBarrows` in `packages/workers/src/combat/barrows.ts`.",
+        modules: ["packages/brain/src/planner.ts", "packages/brain/src/acquire.ts", "packages/core/src/owner-goals.ts", "tools/gear.ts", "packages/workers/src/combat/boss-minigame.ts", "packages/workers/src/combat/barrows.ts"],
         places: [
             { place: "no code ranks collection targets by item value or rarity (rg -i \"high.?value/rare\" packages/brain/src: no hit)", kind: "need-kind", files: [] },
             { place: "no fleet account has a collection job", kind: "need-kind", files: [] },

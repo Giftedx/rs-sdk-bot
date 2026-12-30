@@ -394,8 +394,8 @@ export const COMBAT_SITES: Readonly<Record<CombatMode, CombatSiteMeta>> = {
         activityId: 'combat:kbd',
         anchor: { x: 3092, z: 3496, level: 0 },
         membersOnly: true,
-        minCombatStats: { Attack: 40, Defence: 40, Magic: 25, Prayer: 43, Hitpoints: 70 },
-        minFood: 6,
+        minCombatStats: { Ranged: 70, Defence: 40, Magic: 25, Prayer: 43, Hitpoints: 70 },
+        minFood: 5,
         minFreeSlots: 2,
         riskPerHour: 0.25,
         defaultCapTicks: 1000,
@@ -455,6 +455,17 @@ export const COMBAT_SITES: Readonly<Record<CombatMode, CombatSiteMeta>> = {
         membersOnly: true,
         minCombatStats: { Fishing: 15, Hitpoints: 10 },
         defaultCapTicks: 2200,
+    },
+    barrows: {
+        mode: 'barrows',
+        family: 'combat',
+        kind: 'gather',
+        activityId: 'combat:barrows',
+        requiredQuests: ['Priest in Peril', 'Nature Spirit'],
+        anchor: { x: 3565, z: 3290, level: 0 },
+        membersOnly: true,
+        minCombatStats: { Hitpoints: 70, Defence: 70, Ranged: 70, Magic: 35, Prayer: 43 },
+        defaultCapTicks: 5000,
     },
     'magic-order': {
         mode: 'magic-order',
@@ -574,14 +585,13 @@ function requiredModeSupplies(acct: WorkerAccountView, mode: CombatMode): Supply
             ];
         }
         case 'kbd': {
-            const { DRAGONFIRE_SHIELD_ID } = loadSurvivabilityMod();
             return [
-                { itemId: DRAGONFIRE_SHIELD_ID, itemName: 'Anti-dragon shield', required: 1 },
-                { itemId: 1289, itemName: 'Rune sword', required: 1 },
-                { itemId: 2448, itemName: 'Superantipoison(4)', required: 1 },
-                { itemId: 2452, itemName: 'Antifire potion(4)', required: 1 },
-                { itemId: 2434, itemName: 'Prayer potion(4)', required: 2 },
-                { itemId: 385, itemName: 'Shark', required: 6 },
+                { itemId: 861, itemName: 'Magic shortbow', required: 1 },
+                { itemId: 884, itemName: 'Iron arrow', required: 700 },
+                { itemId: 2452, itemName: 'Antifire potion(4)', required: 2 },
+                { itemId: 2434, itemName: 'Prayer potion(4)', required: 1 },
+                { itemId: 175, itemName: 'Antipoison(3)', required: 1 },
+                { itemId: 385, itemName: 'Shark', required: 8 },
                 { itemId: 563, itemName: 'Law rune', required: 1 },
                 { itemId: 556, itemName: 'Air rune', required: 3 },
                 { itemId: 554, itemName: 'Fire rune', required: 1 },
@@ -589,6 +599,18 @@ function requiredModeSupplies(acct: WorkerAccountView, mode: CombatMode): Supply
         }
         case 'black-dragon':
             return agility < 70 ? [{ itemId: 1590, itemName: 'Dusty key', required: 1 }] : [];
+        case 'barrows':
+            return [
+                { itemId: 861, itemName: 'Magic shortbow', required: 1 },
+                { itemId: 884, itemName: 'Iron arrow', required: 500 },
+                { itemId: 952, itemName: 'Spade', required: 1 },
+                { itemId: 1387, itemName: 'Staff of fire', required: 1 },
+                { itemId: 1201, itemName: 'Rune kiteshield', required: 1 },
+                { itemId: 562, itemName: 'Chaos rune', required: 200 },
+                { itemId: 556, itemName: 'Air rune', required: 600 },
+                { itemId: 2434, itemName: 'Prayer potion(4)', required: 1 },
+                { itemId: 385, itemName: 'Shark', required: 20 },
+            ];
         case 'blue-dragon': {
             const { DRAGONFIRE_SHIELD_ID } = loadSurvivabilityMod();
             return [
@@ -774,14 +796,17 @@ export function combatPreflight(acct: WorkerAccountView, cfg: CombatConfig, worl
         });
     }
 
+    // The gate of Mort Myre opens once Nature Spirit is started.
+    // A Barrows trip recharges prayer in the Nature Grotto, which opens at the end of Nature Spirit.
+    const swampMode = cfg.mode === 'shade';
     for (const quest of site.requiredQuests ?? []) {
         const state = acct.quests[quest] ?? 'not_started';
-        const allowed = cfg.mode === 'shade' && quest === 'Nature Spirit' ? state === 'started' || state === 'complete' : state === 'complete';
+        const allowed = swampMode && quest === 'Nature Spirit' ? state === 'started' || state === 'complete' : state === 'complete';
         if (!allowed) {
             blockers.push({
                 kind: 'quest_incomplete',
                 quest,
-                requiredState: cfg.mode === 'shade' && quest === 'Nature Spirit' ? 'started' : 'complete',
+                requiredState: swampMode && quest === 'Nature Spirit' ? 'started' : 'complete',
                 currentState: state,
                 message: `quest "${quest}" is ${state}`,
             });

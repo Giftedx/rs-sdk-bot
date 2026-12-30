@@ -427,9 +427,10 @@ test('combat survivability, trip-kit, and magic cached lookups and selectors pre
     expect(tp2.runes[554]).toBe(1);
     expect(tp2.to.x).toBeGreaterThan(3000);
     expect(validateCombatKit(KBD_KIT)).toEqual([
-        { skill: 'Attack', level: 40 },
-        { skill: 'Defence', level: 40 },
-        { skill: 'Defence', level: 40 },
+        { skill: 'Ranged', level: 50 },
+        { skill: 'Ranged', level: 70 },
+        { skill: 'Ranged', level: 70 },
+        { skill: 'Ranged', level: 70 },
     ]);
 });
 

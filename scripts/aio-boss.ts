@@ -43,7 +43,7 @@ export const BOSS_ENCOUNTERS: readonly BossEncounterSpec[] = [
     {
         boss: 'kbd',
         script: 'scripts/aio-boss.ts',
-        description: 'King Black Dragon full trip: KBD_KIT withdraw, Lava Maze lever entry, antifire/prayer/melee fight, loot, and escape',
+        description: 'King Black Dragon full trip: KBD_KIT withdraw, Lava Maze lever entry, several bow kills from the safe tile, loot, and escape (STYLE=melee: one kill with a sword)',
     },
     {
         boss: 'black-dragon',
@@ -69,6 +69,11 @@ export const BOSS_ENCOUNTERS: readonly BossEncounterSpec[] = [
         boss: 'trawler-at-site',
         script: 'scripts/aio-boss.ts',
         description: 'At-dock Fishing Trawler minigame loop',
+    },
+    {
+        boss: 'barrows',
+        script: 'scripts/aio-boss.ts',
+        description: 'Barrows chests from the six hills: spells for the four melee brothers, a bow for Ahrim, Karil and the monsters, the door puzzle and the chest',
     },
 ];
 
@@ -124,7 +129,7 @@ if (import.meta.main) {
         process.exit(0);
     }
     if (!account || !rest.length) {
-        console.log('RESULT fail usage: bun scripts/aio-boss.ts <account> <kbd|black-dragon|blue-dragon|green-dragon|trawler|trawler-at-site> [args...]');
+        console.log('RESULT fail usage: bun scripts/aio-boss.ts <account> <kbd|black-dragon|blue-dragon|green-dragon|trawler|trawler-at-site|barrows> [args...]');
         process.exit(2);
     }
     const [boss, ...args] = rest;

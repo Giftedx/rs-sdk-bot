@@ -1815,16 +1815,51 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:loot-trip', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['loot-trip', '.practice/sim/aio-bench/jobs/{bot}-loot-trip.json'], pass: ok,
       presetConfig: { position: { x: 3185, z: 3436, level: 0 } },
       jobFiles: { '.practice/sim/aio-bench/jobs/{bot}-loot-trip.json': { target: 2, batch: 2, cap: 1200, returnTicks: 300, members: true, bank: { x: 3185, z: 3436, level: 0 }, site: { x: 3152, z: 3399, level: 0 }, policy: { mode: 'list', ids: [1573], names: [], minimumValue: 0, maximumValue: 2147483647, radius: 8, idleTicks: 20 } } } },
-    { key: 'boss:kbd', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', '1000', 'STAGED=1'], pass: ok,
+    { key: 'extra:kbd-melee', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', '1000', 'STAGED=1', 'STYLE=melee'], pass: ok,
       presetConfig: { position: { x: 2717, z: 9802, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99 },
         equipment: [{ id: 1289, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
         inventory: [{ id: 2448, count: 1 }, { id: 2452, count: 1 }, { id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2434, count: 1 }, { id: 2434, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, ...Array.from({ length: 12 }, () => ({ id: 385, count: 1 }))] } },
+    // The King Black Dragon from the tile that it cannot stand beside: three kills in one stay, then the teleport home.
+    // Thrown knives leave a hand for the anti-dragon shield. The bow needs both hands, so it holds Protect from Magic.
+    ...([['boss:kbd', 861, 884], ['extra:kbd-camp-rune-knives', 868, 0], ['extra:kbd-camp-adamant-knives', 867, 0], ['extra:kbd-camp-bow-adamant', 861, 890]] as const).map(([key, weapon, arrow]): BenchCase => ({
+      key, script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', 'STAGED=1', 'KILLS=3', 'TRIP_CAP=3000'],
+      pass: s => ok(s) && /kbd-camp kills=3 /.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 2717, z: 9802, level: 0 }, skills: { Ranged: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99 },
+        equipment: [...(arrow ? [{ id: 861, count: 1, slot: 3 }, { id: arrow, count: 500, slot: 13 }] : [{ id: weapon, count: 500, slot: 3 }, { id: 1540, count: 1, slot: 5 }]),
+          { id: 2503, count: 1, slot: 4 }, { id: 2497, count: 1, slot: 7 }, { id: 2491, count: 1, slot: 9 }, { id: 1731, count: 1, slot: 2 }],
+        inventory: [{ id: 2452, count: 1 }, { id: 2434, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 385, count: 1 }))] } })),
+    // The whole trip from the bank of Varrock: the kit, the Wilderness walk, six kills, the teleport and the deposit.
+    ...([['extra:kbd-trip', 'iron_arrow', 884], ['extra:kbd-trip-mithril', 'mithril_arrow', 888]] as const).map(([key, arrow, id]): BenchCase => ({
+      key, script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', 'TRIP_CAP=6000', `ARROW=${arrow}`], pass: s => ok(s) && /kbd-camp kills=6 /.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Ranged: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99 },
+        bank: [{ id: 861, count: 1 }, { id, count: 700 }, { id: 2503, count: 1 }, { id: 2497, count: 1 }, { id: 2491, count: 1 }, { id: 2452, count: 2 }, { id: 2434, count: 1 }, { id: 175, count: 1 },
+          { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, { id: 385, count: 8 }] } })),
+    // The cap of the job ends the fight, not the trip: the account still teleports home and banks its kills.
+    { key: 'extra:kbd-cap', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', '1000', 'TRIP_CAP=6000'], pass: s => ok(s) && /kbd-camp kills=[1-3] .* campTicks=10\d\d .*reason=cap/.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Ranged: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99 },
+        bank: [{ id: 861, count: 1 }, { id: 884, count: 700 }, { id: 2503, count: 1 }, { id: 2497, count: 1 }, { id: 2491, count: 1 }, { id: 2452, count: 2 }, { id: 2434, count: 1 }, { id: 175, count: 1 },
+          { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, { id: 385, count: 8 }] } },
     { key: 'boss:black-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['black-dragon', '1500', 'STAGED=1', 'KILLS=1'], pass: s => ok(s) && /kills=1 hides=1 bones=1/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2835, z: 9820, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 99, Prayer: 60 },
         equipment: [{ id: 861, count: 1, slot: 3 }, { id: 888, count: 400, slot: 13 }], inventory: [{ id: 385, count: 1 }, { id: 385, count: 1 }, { id: 385, count: 1 }] } },
     { key: 'extra:black-dragon-rune', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['black-dragon', '1500', 'STAGED=1', 'KILLS=1'], pass: s => ok(s) && /kills=1 hides=1 bones=1/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2835, z: 9820, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 99, Prayer: 60 },
         equipment: [{ id: 861, count: 1, slot: 3 }, { id: 892, count: 400, slot: 13 }], inventory: [{ id: 385, count: 1 }, { id: 385, count: 1 }, { id: 385, count: 1 }] } },
+    // Barrows from a hill: black dragonhide, a rune helmet, a bow with iron arrows, a fire staff and a shield in the pack for the spells on
+    // the melee brothers, and 99 prayer points from an altar. No potion.
+    { key: 'boss:barrows', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['barrows', 'STAGED=1', 'CHESTS=1', 'CAP=4000'], pass: s => ok(s) && /barrows chests=1 /.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 3574, z: 3297, level: 0 }, skills: { Ranged: 99, Magic: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
+        equipment: [{ id: 861, count: 1, slot: 3 }, { id: 884, count: 500, slot: 13 }, { id: 1163, count: 1, slot: 0 }, { id: 2503, count: 1, slot: 4 }, { id: 2497, count: 1, slot: 7 }, { id: 2491, count: 1, slot: 9 }, { id: 1731, count: 1, slot: 2 }],
+        inventory: [{ id: 952, count: 1 }, { id: 1387, count: 1 }, { id: 1201, count: 1 }, { id: 562, count: 300 }, { id: 556, count: 900 }, { id: 563, count: 1 }, { id: 554, count: 1 }, { id: 2434, count: 1 }, ...Array.from({ length: 20 }, () => ({ id: 385, count: 1 }))] } },
+    // The whole trip from the bank of Canifis: the kit, the swamp both ways, one chest and the deposit.
+    // extra:barrows-drained starts with no prayer points, as each trip after the first one: it visits the altar of the Nature Grotto.
+    // extra:barrows-karil starts a run with Karil as the brother of the tunnel: his bit, the ladder in chamber a, and all doors of the
+    // server's shuffle locked but a and e.
+    ...([['extra:barrows-trip', {}, 99], ['extra:barrows-karil', { 452: 2_897_992 }, 99], ['extra:barrows-drained', {}, 0]] as [string, Record<number, number>, number][]).map(([key, barrows, prayer]): BenchCase => ({
+      key, script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['barrows', 'CHESTS=2', 'CAP=5000'], pass: s => ok(s) && /barrows chests=[12] /.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 3512, z: 3480, level: 0 }, skills: { Ranged: 99, Magic: 99, Defence: 99, Hitpoints: 99, Prayer: 99 }, varps: { 302: 61, 307: 110, ...barrows }, current: { Prayer: prayer },
+        bank: [{ id: 861, count: 1 }, { id: 884, count: 500 }, { id: 1163, count: 1 }, { id: 2503, count: 1 }, { id: 2497, count: 1 }, { id: 2491, count: 1 }, { id: 952, count: 1 }, { id: 1387, count: 1 }, { id: 1201, count: 1 },
+          { id: 562, count: 200 }, { id: 556, count: 600 }, { id: 563, count: 1 }, { id: 554, count: 1 }, { id: 2434, count: 1 }, { id: 385, count: 20 }] } })),
     { key: 'boss:blue-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['blue-dragon', '1400', 'STAGED=1'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 2895, z: 9792, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 99 },
         equipment: [{ id: 837, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 877, count: 500, slot: 13 }] } },
