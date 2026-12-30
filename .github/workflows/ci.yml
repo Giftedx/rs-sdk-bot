@@ -572,7 +572,7 @@ jobs:
             dir=$(ls -d .practice/route-chain/probes/seed-*/"$row"/*/ | tail -1)
             line=$(bun scripts/measure/row-odds.ts "$dir" "$seed" || echo "ROW_ODDS_FAILED $seed")
             echo "$line"
-            if echo "$line" | grep -vq '"ok":true.*"deaths":\[\]'; then
+            if [ "$row" = waterfall ] || echo "$line" | grep -vq '"ok":true.*"deaths":\[\]'; then
               mkdir -p ".practice/row-odds/$row-$seed"; cp "/tmp/$seed.txt" ".practice/row-odds/$row-$seed/"
               rm -f "$dir"/trace/*/packets*; cp -r "$dir" ".practice/row-odds/$row-$seed/"
             fi
