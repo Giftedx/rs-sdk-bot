@@ -148,6 +148,8 @@ export interface IronmanActivity {
     /** Foreground ticks a `train` step pays when it still has XP to gain (supply trips). A step with setup is never
      *  absorbed into an `inside` host, because its supplies arrive only after the host window. */
     setupTicks?: Range;
+    /** Ticks after the last board of the row (LATE_QUESTS). They delay the next rows and no board of this one. */
+    lateTicks?: number;
     evidence: Evidence;
     source: string;
     /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
@@ -1465,8 +1467,8 @@ export function trySimulate(
         t += ownRelogs * RELOG_PENALTY_TICKS;
 
         const start = t;
-        const end = start + workTicks;
-        t = end;
+        const end = start + workTicks, lateTicks = a.lateTicks ?? 0;
+        t = end + lateTicks;
         totalAbsorbed += absorbed;
 
         const xpBefore = annotate ? { ...xp } : xp;
@@ -1521,8 +1523,8 @@ export function trySimulate(
             kind: a.kind,
             place: a.place,
             start,
-            end,
-            workTicks,
+            end: t,
+            workTicks: workTicks + lateTicks,
             travelTicks,
             absorbedTicks: absorbed,
             qpGained: qpDelta,
@@ -1678,17 +1680,17 @@ const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
-export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: string; /** The planner row that it ends. */ row: string; qp: number; ticks: number; xp: Partial<Record<Skill, number>> }
-/** Quests that no planner row has. The cut of this name plays one at the end of `row`, and only an account order with the cut has its points.
+export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: string; qp: number; ticks: number; xp: Partial<Record<Skill, number>> }
+/** Quests that no planner row has. The cut of this name plays one at the end of lateQuestRow, and only an account order with the cut has its points.
  *  They come after 99 in the skills that they train, so their points move the Quest Points board alone. */
 export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     // From Varrock to the reward and out of Tirannwn: 1,732, 1,758 and 1,706 ticks (extra:roving-full, hosted run 52644050771, seeds 7, 8, 9).
-    'roving-elves': { quest: 'roving', row: 'fishing-contest', qp: 1, ticks: 1_732, xp: { strength: 250_000 } },
+    'roving-elves': { quest: 'roving', qp: 1, ticks: 1_732, xp: { strength: 250_000 } },
     // From the shore of Karamja to Ali Morrisane: 936, 993 and 1,057 ticks (extra:feud-full, hosted run 52650142009, seeds 7, 8, 9).
     // Its Thieving XP saves 573 ticks of thieve-knights. Before Thieving 99 the rest would cost each open board.
-    'the-feud': { quest: 'feud', row: 'fishing-contest', qp: 1, ticks: 993, xp: { thieving: 375_000 } },
+    'the-feud': { quest: 'feud', qp: 1, ticks: 993, xp: { thieving: 375_000 } },
     // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
-    'the-golem': { quest: 'golem', row: 'fishing-contest', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
+    'the-golem': { quest: 'golem', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
 };
 /** The points of the late quests that `cuts` name. */
 export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
@@ -1703,7 +1705,7 @@ const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
 /** A quest that no planner row has, played at the end of this row. */
 const addQuest = (qp: number, ticks: number, xp: Partial<Record<Skill, number>>) => (row: IronmanActivity): IronmanActivity =>
-    work(ticks)((Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), { ...row, qp: (row.qp ?? 0) + qp }));
+    (Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), { ...row, qp: (row.qp ?? 0) + qp, lateTicks: (row.lateTicks ?? 0) + ticks });
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
 const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
@@ -1837,7 +1839,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
-    ...Object.fromEntries(Object.entries(LATE_QUESTS).map(([cut, q]) => [cut, { rows: { [q.row]: addQuest(q.qp, q.ticks, q.xp) } }])),
+    // Their row depends on the order (withQuestMoves).
+    ...Object.fromEntries(Object.keys(LATE_QUESTS).map(cut => [cut, {}])),
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {
@@ -1867,12 +1870,26 @@ export function questMoves(order: readonly string[], cuts: readonly string[] = [
     return [...own, ...skillsFirst].filter((m, i, all) => all.findIndex(o => o.quest === m.quest) === i);
 }
 
+/** The row that ends with the late quests of `order`: the last one that gives quest points or is the first way to 99 in a skill.
+ *  There all 22 boards are done, so a late quest delays none of them. */
+export function lateQuestRow(order: readonly string[], activities: readonly IronmanActivity[]): string | undefined {
+    const byId = new Map(activities.map(a => [a.id, a])), at99 = new Set<Skill>();
+    let last: string | undefined;
+    for (const id of order) {
+        const row = byId.get(id), skill = row?.train?.toLevel === 99 ? row.train.skill : undefined;
+        if ((row?.qp ?? 0) > 0 || (skill && !at99.has(skill))) last = id;
+        if (skill) at99.add(skill);
+    }
+    return last ?? order.at(-1);
+}
+
 const movedLists = new WeakSet<readonly IronmanActivity[]>();
 /** `activities` with the points, ticks and XP of each moved quest in the row that plays it in `order`, and with the rows of its cuts. A second call changes nothing. */
 export function withQuestMoves(order: readonly string[], activities: readonly IronmanActivity[], cuts: readonly string[] = []): readonly IronmanActivity[] {
     const moves = questMoves(order, cuts), changed = orderCuts(cuts).flatMap(c => (c.rows ? [c.rows] : []));
-    if ((!moves.length && !changed.length) || movedLists.has(activities)) return activities;
-    const out = activities.map(a => {
+    const late = cuts.flatMap(cut => (Object.hasOwn(LATE_QUESTS, cut) ? [LATE_QUESTS[cut]!] : []));
+    if ((!moves.length && !changed.length && !late.length) || movedLists.has(activities)) return activities;
+    const moved = activities.map(a => {
         const own = (row: IronmanActivity) => changed.reduce((r, c) => c[a.id]?.(r) ?? r, row);
         const here = moves.filter(m => m.to === a.id || m.from === a.id);
         if (!here.length) return own(a);
@@ -1889,6 +1906,8 @@ export function withQuestMoves(order: readonly string[], activities: readonly Ir
             ...(here.some(m => m.xp) ? { xp } : {}),
         });
     });
+    const end = late.length ? lateQuestRow(order, moved) : undefined;
+    const out = moved.map(a => (a.id === end ? late.reduce((row, q) => addQuest(q.qp, q.ticks, q.xp)(row), a) : a));
     movedLists.add(out);
     return out;
 }

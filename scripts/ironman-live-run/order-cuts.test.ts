@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
-import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, LATE_QUESTS, ORDER_CUTS, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
@@ -11,7 +11,7 @@ import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, pu
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    legendsPrayerPickMinShortXp, lundailRowBuy, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
+    LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
 
@@ -599,39 +599,55 @@ describe('the cuts of an account order', () => {
         expect(lateSim.boardTickSum).toBeLessThan(baseSim.boardTickSum);
     });
 
-    test('roving-elves plays Roving Elves after the last quest of its row, for one quest point, and only where an order names it', () => {
-        expect(loadIronmanNextCuts()).toContain('roving-elves');
-        const plain = planRowSpec('fishing-contest', planOrder())!, roving = planRowSpec('fishing-contest', planOrder(), ['roving-elves'])!;
-        if (!('steps' in plain) || !('steps' in roving)) throw Error('fishing-contest plays steps');
-        expect(roving.steps.slice(0, plain.steps.length)).toEqual(plain.steps);
-        const [runes, quest, ...rest] = roving.steps.slice(plain.steps.length);
-        expect([quest, rest]).toEqual([{ text: 'scripts/aio-quester.ts roving', quest: 'Roving Elves' }, []]);
+    test('each late quest gives its points at the end of the last open row, and only where an order names it', () => {
+        const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, plain = planRowSpec(row, order)!;
+        expect(Object.keys(LATE_QUEST_STEPS).sort()).toEqual(Object.keys(LATE_QUESTS).sort());
+        if (!('steps' in plain)) throw Error(`${row} plays steps`);
+        for (const [cut, quest] of Object.entries(LATE_QUESTS)) {
+            expect(loadIronmanNextCuts()).toContain(cut);
+            const spec = planRowSpec(row, order, [cut])!;
+            if (!('steps' in spec)) throw Error(`${row} plays steps`);
+            expect(spec.steps).toEqual([...plain.steps, ...LATE_QUEST_STEPS[cut]!.steps]);
+            expect(spec.steps.at(-1)!.text).toBe(`scripts/aio-quester.ts ${quest.quest}`);
+            const read = (cuts: string[]) => withQuestMoves(order, loadIronmanActivities(), cuts).find(a => a.id === row)!;
+            expect(read([cut]).qp! - (read([]).qp ?? 0)).toBe(quest.qp);
+            expect(read([cut]).xp).toMatchObject(quest.xp);
+        }
+        const runes = LATE_QUEST_STEPS['roving-elves']!.steps[0];
         expect(runes).toMatchObject({ quest: 'Roving Elves', extra: true, skipIfOwnedIds: [563], skipIfOwnedMin: 4 });
-        const row = (cuts: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), cuts).find(a => a.id === 'fishing-contest')!;
-        expect(row(['roving-elves']).qp! - row([]).qp!).toBe(1);
-        expect(row(['roving-elves']).ticks!.realistic).toBeGreaterThan(row([]).ticks!.realistic);
-        for (const account of ['Haggisnt', 'HardRockCafe']) expect(loadIronmanAccountCuts(account)).not.toContain('roving-elves');
     });
 
-    test('the-golem plays The Golem after the last quest of its row, for one quest point, and only where an order names it', () => {
-        expect(loadIronmanNextCuts()).toContain('the-golem');
-        const plain = planRowSpec('fishing-contest', planOrder())!, golem = planRowSpec('fishing-contest', planOrder(), ['the-golem'])!;
-        if (!('steps' in plain) || !('steps' in golem)) throw Error('fishing-contest plays steps');
-        expect(golem.steps).toEqual([...plain.steps, { text: 'scripts/aio-quester.ts golem', quest: 'The Golem' }]);
-        const row = (cuts: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), cuts).find(a => a.id === 'fishing-contest')!;
-        expect(row(['the-golem']).qp! - row([]).qp!).toBe(1);
-        expect(row(['the-golem']).ticks!.realistic).toBeGreaterThan(row([]).ticks!.realistic);
-        expect(row(['the-golem']).xp).toMatchObject({ crafting: 25_000, thieving: 25_000 });
+    test('the late quests delay no board of the schedule, and their row still holds their ticks', () => {
+        for (const account of ['Haggisnt', 'HardRockCafe']) {
+            asAccount(account, () => {
+                const order = planOrder(), late = Object.keys(LATE_QUESTS), row = lateQuestRow(order, loadIronmanActivities())!;
+                const read = (cuts: string[]) => simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
+                const own = planCuts().filter(cut => !late.includes(cut)), plain = read(own), full = read([...own, ...late]);
+                expect(full.boards.map(board => [board.id, board.finish])).toEqual(plain.boards.map(board => [board.id, board.finish]));
+                const ticks = (r: typeof plain) => r.order.find(step => step.id === row)!.workTicks;
+                expect(ticks(full) - ticks(plain)).toBe(Object.values(LATE_QUESTS).reduce((sum, quest) => sum + quest.ticks, 0));
+            });
+        }
     });
 
-    test('the last quest row plays The Feud, The Golem and then Roving Elves, which leaves few hitpoints', () => {
-        const cuts = loadIronmanNextCuts(), spec = planRowSpec('fishing-contest', planOrder(), cuts)!;
-        if (!('steps' in spec)) throw Error('fishing-contest plays steps');
-        const quests = spec.steps.map(step => step.quest).filter(quest => quest && quest !== 'Fishing Contest');
-        expect([...new Set(quests)]).toEqual(['The Feud', 'The Golem', 'Roving Elves']);
-        const row = (own: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), own).find(a => a.id === 'fishing-contest')!;
-        expect(row(['the-feud']).qp! - row([]).qp!).toBe(1);
-        expect(row(['the-feud']).xp).toMatchObject({ thieving: 375_000 });
+    test('the late quests stand after the 147 quest points and the last open skill of each order', () => {
+        const last = { HaggisNew: 'qp-fenkenstrain', Haggisnt: 'qp-fenkenstrain', HardRockCafe: 'slayer-99', IronKilt: 'slayer-99', MoreHaggis: 'slayer-99' };
+        for (const [account, row] of Object.entries(last)) {
+            asAccount(account, () => {
+                const order = planOrder(), cuts = [...planCuts().filter(cut => !Object.hasOwn(LATE_QUESTS, cut)), 'the-feud', 'the-golem', 'roving-elves'];
+                const done = planSchedule().order.filter(step => step.qpGained > 0 || step.skillsCompletedHere.length).at(-1)!.id;
+                expect([account, done]).toEqual([account, row]);
+                const playing = order.filter(id => {
+                    const spec = planRowSpec(id, order, cuts);
+                    return !!spec && 'steps' in spec && spec.steps.some(step => step.quest === 'The Feud');
+                });
+                expect([account, playing]).toEqual([account, [row]]);
+                const spec = planRowSpec(row, order, cuts)!;
+                if (!('steps' in spec)) throw Error(`${row} plays steps`);
+                // Roving Elves leaves few hitpoints, so it comes last.
+                expect([...new Set(spec.steps.map(step => step.quest))].slice(-3)).toEqual(['The Feud', 'The Golem', 'Roving Elves']);
+            });
+        }
     });
 
     test('the next account plays every planner row once', () => {
