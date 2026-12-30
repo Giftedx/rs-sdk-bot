@@ -357,6 +357,13 @@ Ranged it adds is not needed at that point.
   **Conditions.** Ranged 92, 155 iron arrows, 70 longbows and 403 coins. **Evidence.** `extra:ranged-dragons-poor`, seeds 7 to 9:
   4,105, 4,258 and 4,131 ticks (hosted run 52624145250), and 4,504, 4,597 and 4,396 with a refill trip (52620686383).
   **Gap.** The practice shelf is full.
+- **Claim.** A camp loses 8.8 arrows for each 10,500 Ranged XP on average, 14.7 in one camp of ten and 21.0 in the worst. The
+  visit buys for 20, and the steel and mithril arrows count, because the camp shoots them first. With them in the count, no
+  camp becomes short, and 33 of 63 keep 2,850 coins on average. **Conditions.** 97 camps of hosted whole routes, Ranged 89 to
+  94 to 99, 6 of them with the live crowd. **Evidence.** `RESULT ok ranged-dragons` (`ammoUsed`, `xpGain`) and `RANGED_DRAGONS_ARMOUR` in the
+  logs; the 63 have a save before the row. **Gap.** The coins are the plan of the visit, not a paired run.
+- **Claim.** Better arrows pay for themselves: a camp takes 109.6 ticks for each 10,500 XP with iron only (14 camps), 104.4 with
+  steel (19) and 103.5 with steel and mithril (41). **Evidence.** The same logs, one-trip camps without a crowd.
 - **Claim.** A run that rests logged out from a crowd resumes on the safespot and finishes the camp. **Conditions.** Three other
   players at the camp until the rest. **Evidence.** `extra:ranged-dragons-poor-crowd`, seeds 7 to 9: 4,117, 4,282 and 4,013 ticks
   for both logins (hosted run 52624145250). **Gap.** Practice only.
