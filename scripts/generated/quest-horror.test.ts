@@ -36,11 +36,11 @@ test('the torch of the lighthouse is tarred when the tar is gone, or when the se
 test('a planned stop waits for the end of the fight below the lighthouse', () => {
     // The cavern has no way out that the logout step knows, and the mother reaches each tile of it.
     const src = readFileSync('scripts/generated/quest-horror.ts', 'utf8');
-    const order = ['FIGHT_START_HP, \'mother\'', 'await q.holdStop()', 'junior.wake()', 'mother.wake()', 'MOTHER casts=', 'fight?.release()'].map(part => src.indexOf(part));
+    const order = ['FIGHT_START_HP, \'mother\'', 'await q.holdStop({ closed: true })', 'junior.wake()', 'mother.wake()', 'MOTHER casts=', 'fight?.release()'].map(part => src.indexOf(part));
     expect(order).toEqual(order.toSorted((a, b) => a - b));
     expect(order[0]).toBeGreaterThan(0);
     // A login that finds the mother holds the stop too.
-    expect(src.split('await q.holdStop()').length - 1).toBe(2);
+    expect(src.split('await q.holdStop({ closed: true })').length - 1).toBe(2);
 });
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {

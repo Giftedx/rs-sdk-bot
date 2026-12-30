@@ -1144,6 +1144,14 @@ test('safe: Hitpoints above half of the maximum and above two of the largest hit
     w.inventory.length = 0;
     advance();
     expect(floor.safe()).toBe(false);
+    // In a room with no way out the fight goes on with no food and under half, down to the floor of two hits.
+    expect(floor.safe({ closed: true })).toBe(true);
+    hit(12);
+    advance();
+    expect([w.hp, floor.safe(), floor.safe({ closed: true })]).toEqual([28, false, true]);
+    hit(4);
+    advance();
+    expect([w.hp, floor.safe({ closed: true })]).toEqual([24, false]);
 });
 
 test('safe without food: only under a protection prayer that lets no hit through', () => {

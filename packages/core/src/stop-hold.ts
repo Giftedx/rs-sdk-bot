@@ -9,6 +9,7 @@
 //   process and each reason that is not named here do not wait,
 // - the account is safe (hp-floor.ts `safe`): enough Hitpoints, no escape, and food in the pack or a protection prayer
 //   that lets no hit through. A `calm` hold is for a talk where nothing attacks, and it needs no food.
+//   A `closed` hold is for a room with no way out: it lasts down to the Hitpoints floor.
 //
 // A script also holds the stop for a talk that the server plays one time only: a stage that moves before the talk gives
 // its item (quest-druidspirit.ts).
@@ -48,7 +49,7 @@ type HoldSession = Pick<Session, 'sdk' | 'tick' | 'onTick' | 'ended'>;
  * `holds`: each hold with the signal that ends its step. `over`: a stop went on. `asked` and `lastAsk`: the first and the
  * last tick on which a stop asked. `waiting` wakes each stop that waits.
  */
-interface Entry { holds: Map<object, { ended?: AbortSignal; calm: boolean }>; stay: boolean; over: boolean; asked: number; lastAsk: number; waiting: Set<() => void> }
+interface Entry { holds: Map<object, { ended?: AbortSignal; calm: boolean; closed: boolean }>; stay: boolean; over: boolean; asked: number; lastAsk: number; waiting: Set<() => void> }
 const entries = new WeakMap<object, Entry>();
 const entryOf = (sdk: object): Entry => {
     const key = unwrapGuarded(sdk);
@@ -60,17 +61,20 @@ const entryOf = (sdk: object): Entry => {
 const stillAsks = (e: Entry, now: number): boolean => now - e.lastAsk <= 2;
 const held = (e: Entry): boolean => [...e.holds.values()].some(h => !h.ended?.aborted);
 const calm = (e: Entry): boolean => [...e.holds.values()].some(h => h.calm && !h.ended?.aborted);
+const closed = (e: Entry): boolean => [...e.holds.values()].some(h => h.closed && !h.ended?.aborted);
 /** The stop goes on for good, and each one that waits does so now, with no tick between. */
 const goOn = (e: Entry): void => { e.over = true; for (const wake of e.waiting) wake(); };
 
 export interface StopHoldOptions {
     /** Nothing attacks where the account stands: the hold needs neither food nor a protection prayer. */
     calm?: boolean;
+    /** The fight is in a room with no way out: the hold needs only Hitpoints above the floor. */
+    closed?: boolean;
 }
 
 export function holdSessionStop(sdk: object, o: StopHoldOptions = {}): StopHold {
     const e = entryOf(sdk), token = {};
-    e.holds.set(token, { ended: executionContext.getStore()?.signal, calm: o.calm === true });
+    e.holds.set(token, { ended: executionContext.getStore()?.signal, calm: o.calm === true, closed: o.closed === true });
     e.stay = false;
     return {
         release: o => {
@@ -101,7 +105,7 @@ export function stopWaits(s: Pick<HoldSession, 'sdk' | 'tick'>, reason: string):
     const e = entryOf(s.sdk), now = s.tick();
     if (!stillAsks(e, now)) e.asked = now;
     e.lastAsk = now;
-    if (!e.over && !(held(e) && now - e.asked < STOP_HOLD_TICKS && stopMayWait(reason) && (calm(e) || hpFloorOf(s)?.safe() === true))) goOn(e);
+    if (!e.over && !(held(e) && now - e.asked < STOP_HOLD_TICKS && stopMayWait(reason) && (calm(e) || hpFloorOf(s)?.safe({ closed: closed(e) }) === true))) goOn(e);
     return !e.over;
 }
 

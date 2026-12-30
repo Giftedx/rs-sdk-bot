@@ -285,7 +285,7 @@ try {
         try {
             if (FROM !== 'mother') {
                 await q.feedTo(FIGHT_START_HP, 'mother');
-                fight = await q.holdStop();
+                fight = await q.holdStop({ closed: true });
                 setMotherProt(14);
                 junior.wake();
                 await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
@@ -333,7 +333,7 @@ try {
                 // She arrives a few ticks after the junior's death dialog (spawn_dagmother: p_delay 0, 1, 1, 1).
                 await q.converse([], () => !!mother.find() && !q.dialogOpen(), 60);
             } else {
-                fight = await q.holdStop();
+                fight = await q.holdStop({ closed: true });
                 setMotherProt(13, true);
                 if (!mother.find()) {
                     await q.feedTo(FIGHT_START_HP, 'mother');

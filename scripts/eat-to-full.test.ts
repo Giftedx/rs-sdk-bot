@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bankMeals, nextMeal } from './eat-to-full';
+import { bankMeals, nextMeal, teleportsFrom } from './eat-to-full';
 import { walkToFundingBank } from './ironman-live-run/plan-row-live';
 
 test('the next meal is the cheapest that does not waste half its heal, else the cheapest held', () => {
@@ -59,6 +59,11 @@ describe('the bank trip of a login where no route starts', () => {
         const { walks, done } = trip({ ok: true });
         await done;
         expect(walks).toEqual(['mage arena', 'seers']);
+    });
+    test('a teleport takes over when no route leads to the bank or the walk there is too dangerous', () => {
+        expect(teleportsFrom('PLAN_ROW_BANK no route to 2534,4714,0')).toBe(true);
+        expect(teleportsFrom('PLAN_ROW_BANK walk danger from 2599,3608,0: route danger to 2727,3493,0: Wolf 2647,3584 needs 13 heal of food')).toBe(true);
+        expect(teleportsFrom('PLAN_ROW_BANK funding balance unobserved')).toBe(false);
     });
     test('keeps the text of the missing route when no way out is known or it fails', async () => {
         await expect(trip({ ok: true }, false).done).rejects.toThrow('PLAN_ROW_BANK no route to 2534,4714,0');

@@ -248,8 +248,10 @@ export interface HpFloor {
      * True while the account is in no danger, for a part of a script that a stop waits for (stop-hold.ts): Hitpoints above
      * half of the maximum and above FLOOR_HITS of the largest hit that landed, no escape, and food above its reserve in the
      * pack. Without food, a protection prayer with points must be on, and no Hitpoints were lost for COVERED_TICKS ticks.
+     * `closed`: a fight in a room with no way out, where an escape takes more hits than the end of the fight. Hitpoints
+     * above FLOOR_HITS of that hit are then enough.
      */
-    safe(): boolean;
+    safe(o?: { closed?: boolean }): boolean;
     /** True while the floor will eat from this pack: food above its reserve, and the server takes the eats. */
     feeds(): boolean;
     /** True until the floor's inventory request settles and its input cooldown expires. */
@@ -887,7 +889,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         stats: () => ({ ...stats }),
         line: () => ({ floor: curFloor, maxHit: curMaxHit }),
         escaping: () => escape !== null,
-        safe: () => {
+        safe: o => {
             const st = s.sdk.getState(), h = hpOf(st);
             if (stopped || cfg.plannedLowHp?.() || escape || !h || st.player.isDead) return false;
             // A hit of this tick that onTick has not read yet.
@@ -895,6 +897,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             const biggest = drops.reduce((most, d) => Math.max(most, d.damage), fresh);
             const covered = (): boolean => fresh <= 0 && s.tick() - Math.max(lastDropTick, lastPoisonTick) >= COVERED_TICKS
                 && (st.prayers?.prayerPoints ?? 0) > 0 && (pulseCoversMelee(s.sdk) || Object.values(PROTECT).some(i => st.prayers.activePrayers?.[i] === true));
+            if (o?.closed) return h.hp > floorLine(biggest);
             return h.hp > Math.max(floorLine(biggest), h.max / 2) && (holdsFood(st) || covered());
         },
         feeds: () => !stopped && feeds(s.sdk.getState()),
