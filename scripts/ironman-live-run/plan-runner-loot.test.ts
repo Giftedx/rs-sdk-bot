@@ -7,7 +7,7 @@ import { assertStageGuards, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePla
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
 import { forceOut, openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
-import { deathRecords } from '../../packages/core/src/bot/monitors';
+import { deathRecords, deathRecoveries } from '../../packages/core/src/bot/monitors';
 import { deathRecord } from '../../packages/core/src/death-recovery';
 import type { Session } from '../../packages/core/src/inprocess';
 import type { LogoutProof } from '../../packages/core/src/session-lifecycle';
@@ -1072,12 +1072,13 @@ describe('the first decision of a row after a session with no confirmed logout',
     });
     /** Plays `row` on a status file and a session with `pack`. It ends at the first step to run: at the start of the step with `stop`, else where the step takes its session. */
     const play = async (row: string, lastLogout: LogoutProof['state'], opts: {
-        status: Record<string, unknown>; pack?: { id: number; count: number }[]; carried?: boolean; journal?: boolean; stop?: 'now' | 'login'; /** The error of the first login's step. */ firstEnd?: (s: Session) => string; ownLogout?: LogoutProof['state'];
+        status: Record<string, unknown>; pack?: { id: number; count: number }[]; carried?: boolean; journal?: boolean; stop?: 'now' | 'login'; /** The error of the first login's step. */ firstEnd?: (s: Session) => string; /** The status file after the first login's step. */ laterStatus?: Record<string, unknown>; ownLogout?: LogoutProof['state'];
     }) => {
         const account = `End${lastLogout.slice(0, 2)}${Date.now().toString(36)}`;
         const statusRoot = mkdtempSync(join(tmpdir(), 'unclean-end-')), statusPath = statusFileFor(account, statusRoot), flag = abortFlagPath(account);
         for (const file of [statusPath, flag]) mkdirSync(join(file, '..'), { recursive: true });
-        writeFileSync(statusPath, JSON.stringify({ name: account, bank: [], ...opts.status }));
+        const save = (saved: Record<string, unknown>) => writeFileSync(statusPath, JSON.stringify({ name: account, bank: [], ...saved }));
+        save(opts.status);
         const lines: string[] = [], pack = opts.pack ?? [];
         let logins = 0, asked = 0, crash: string | undefined;
         const open = () => {
@@ -1085,7 +1086,7 @@ describe('the first decision of a row after a session with no confirmed logout',
             Object.assign(session, { name: account });
             Object.assign(session.sdk, {
                 getInventory: () => pack, getSkillXp: () => null, getState: () => ({ ...state, inventory: pack }),
-                getDialog: () => { crash = process.env.QUEST_SWEEP_AFTER_CRASH; throw Error(logins === 1 && opts.firstEnd ? opts.firstEnd(session) : REACHED); },
+                getDialog: () => { crash = process.env.QUEST_SWEEP_AFTER_CRASH; if (logins === 1 && opts.laterStatus) save(opts.laterStatus); throw Error(logins === 1 && opts.firstEnd ? opts.firstEnd(session) : REACHED); },
             });
             setEquipmentObserved((session as unknown as { client: object }).client, true);
             return session;
@@ -1177,6 +1178,46 @@ describe('the first decision of a row after a session with no confirmed logout',
         expect((await steps())[0]).toBe('scripts/eat-to-full.ts AT=5 BANK=1');
         expect((await steps('scripts/aio-quester.ts sweep waterfall'))[0]).toBe('scripts/aio-skiller.ts foraging spawn 1965 8 ');
     }, 20_000);
+
+    // Replay of qp-fenkenstrain at 43%: the result named the walk that the death ended, and the wires were not made again.
+    describe('the next try of a quest after a death that only the login saw', () => {
+        const WIRE = 1794, SHARK = 385, food = { id: SHARK, count: 14 };
+        const next = async (dead: boolean) => {
+            const before = process.env[PLAN_ACCOUNT_ENV];
+            process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
+            const saved = (inventory: { id: number; count: number }[], currentLevel: number) => ({
+                inventory, quests: [{ name: 'Jungle Potion', state: 'complete' }], pos: { x: 3222, z: 3218, level: 0 }, skills: [{ name: 'Hitpoints', xp: 1154, level: 10, currentLevel }],
+            });
+            try {
+                return await play('shilo-village', 'confirmed', {
+                    status: saved([PURSE, food, { id: WIRE, count: 4 }], 10), laterStatus: saved([PURSE], 2), pack: [PURSE],
+                    firstEnd: session => {
+                        if (dead) {
+                            deathRecords.set(session, deathRecord({ tick: 193, at: { x: 2850, z: 2990, level: 0 }, pack: [{ id: WIRE, count: 4 }], worn: [] }, 'by=unknown taken=99 hits=1', 126));
+                            deathRecoveries.set(session, Promise.resolve('done'));
+                        }
+                        return 'Shilo walk failed: quest corridor stopped/deadline';
+                    },
+                });
+            } finally {
+                if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+                else process.env[PLAN_ACCOUNT_ENV] = before;
+            }
+        };
+        const step = (line: string) => JSON.parse(line.slice(line.indexOf('{'))).step as string;
+
+        test('it takes cabbages when the account has no food', async () => {
+            const steps = (await next(true)).said('PLAN_ROW_STEP').map(step);
+            expect(steps[0]).toBe('scripts/aio-quester.ts sweep zombiequeen');
+            expect(steps[1]).toStartWith('scripts/aio-skiller.ts foraging spawn 1965 ');
+        }, 20_000);
+
+        test('it brings the supplies of the quest again', async () => {
+            const again = (await next(true)).said('PLAN_ROW_SUPPLY_AGAIN');
+            expect(again.map(l => JSON.parse(l.slice(l.indexOf('{'))).steps)).toEqual([['scripts/route/bronze-wire.ts 4']]);
+            expect((await next(false)).said('PLAN_ROW_SUPPLY_AGAIN')).toEqual([]);
+        }, 20_000);
+    });
 
     // Replay of magic-alch-lundail at 70%, seed 8: the wait for the contested course hid the death, and the row spent no entry.
     test('a death of a step that asks for a logged-out wait counts at the next login', async () => {
