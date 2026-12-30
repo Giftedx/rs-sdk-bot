@@ -662,15 +662,11 @@ export interface SplashSite {
     target: (n: { id: number; name: string }) => boolean;
     size: number;
     bank: boolean;
-    /** Each target takes Curse, Weaken and Confuse in turn. A site with a bank always does this. */
-    debuffs?: true;
     hpFloor?: number;
 }
 
 export const SPLASH_SITES: Readonly<Record<string, SplashSite>> = {
     ardougne: { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: true },
-    // The runes are in the pack (lundail-laws.ts PACK_KEEP), so the run goes to no bank before or after the casts.
-    'ardougne-pack': { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: false, debuffs: true },
     coop: { tile: { x: 3229, z: 3292 }, target: n => /^chicken$/i.test(n.name), size: 1, bank: false, hpFloor: 5 },
 };
 
@@ -708,7 +704,7 @@ export const bankedSplashSpells = (level: number, pack: readonly ItemCount[], fr
 
 /** The spells of the next cast at a site, best first. None when the pack pays for no spell. */
 export const siteSpells = (site: SplashSite, level: number, pack: readonly ItemCount[], freeRunes?: ReadonlySet<number>): readonly (typeof SPLASH_SPELLS)[number][] => {
-    if (site.bank || site.debuffs) return bankedSplashSpells(level, pack, freeRunes);
+    if (site.bank) return bankedSplashSpells(level, pack, freeRunes);
     const spell = packSpell(level, pack, freeRunes);
     return hasSpellRunes(spell, pack, freeRunes) ? [spell] : [];
 };

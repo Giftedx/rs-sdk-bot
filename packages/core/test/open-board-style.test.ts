@@ -104,15 +104,3 @@ test('openBoardFocus: a closed board or no kit falls back to melee', () => {
     expect(openBoardFocus(levels({ Attack: 99, Strength: 99, Defence: 99, Ranged: 50, Magic: 50 }), {})).toBe('melee');
     expect(openBoardFocus(levels({ Attack: 99, Strength: 99, Defence: 99, Ranged: 99, Magic: 99 }), { ranged: true, magic: true })).toBe('melee');
 });
-
-test('REWARDED_LATER leaves a skill to a later quest reward, so the fight trains the lowest other board', async () => {
-    const sent: number[] = [];
-    const sdk = {
-        getState: () => ({ combatStyle: { known: true, currentStyle: 0, styles: [{ index: 0, trainsSkills: ['Attack'] }, { index: 1, trainsSkills: ['Strength'] }, { index: 3, trainsSkills: ['Defence'] }] } }),
-        getSkill: (name: string) => ({ baseLevel: name === 'Attack' ? 98 : name === 'Strength' ? 83 : 1 }),
-        sendSetCombatStyle: async (style: number) => { sent.push(style); },
-    };
-    expect(await applyOpenBoardStyle(sdk, 'test', 'keep-open', {})).toBeUndefined();
-    expect(await applyOpenBoardStyle(sdk, 'test', 'keep-open', { REWARDED_LATER: 'Attack' })).toBe(3);
-    expect(sent).toEqual([3]);
-});

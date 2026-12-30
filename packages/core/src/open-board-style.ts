@@ -71,11 +71,8 @@ type StyleSdk = {
 };
 
 // Sets the open-board style on the account's current weapon. Returns the index set, or undefined when it kept the style.
-// REWARDED_LATER=Attack names the skills that a later quest reward takes to 99. A fight does not train them, so its XP goes
-// to another open board and raises the combat level, and fewer monsters attack.
-export async function applyOpenBoardStyle(sdk: StyleSdk, reason: string, policy: StylePolicy = 'keep-open', env: Readonly<Record<string, string | undefined>> = process.env): Promise<number | undefined> {
-    const later = env.REWARDED_LATER?.split(',') ?? [];
-    const style = openBoardStyle(sdk.getState()?.combatStyle, (skill) => (later.includes(skill) ? BOARD_DONE : sdk.getSkill(skill)?.baseLevel ?? 1), policy);
+export async function applyOpenBoardStyle(sdk: StyleSdk, reason: string, policy: StylePolicy = 'keep-open'): Promise<number | undefined> {
+    const style = openBoardStyle(sdk.getState()?.combatStyle, (skill) => sdk.getSkill(skill)?.baseLevel ?? 1, policy);
     if (style === undefined) return undefined;
     await sdk.sendSetCombatStyle(style).catch(() => undefined);
     console.log(`OPEN_BOARD_STYLE ${JSON.stringify({ style, reason })}`);

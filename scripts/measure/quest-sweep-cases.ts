@@ -573,13 +573,6 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 2601, z: 3190, level: 0 }, skills: { Attack: 98, Strength: 83, Hitpoints: 44, Prayer: 47 },
         equipment: [AMULET_WORN, SWORD_WORN, { id: 1171, count: 1, slot: 5 }] },
       pass: (s: string) => /strict-imp-beads .*beads=1\/1\/1\/1/.test(s) },
-    // Imp Catcher after Clock Tower, with the levels and the scimitar of the late quests: the hunt for the beads, then the quest.
-    { key: 'extra:imp-catcher-late', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
-      scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217', `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_CASE_ENV.join(' ')}`],
-      presetConfig: { position: { x: 2568, z: 3249, level: 0 }, varps: { 172: 1 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99, Agility: 99 },
-        equipment: [AMULET_WORN, { id: 1333, count: 1, slot: 3 }],
-        inventory: [{ id: 563, count: 6 }, { id: 556, count: 30 }, { id: 557, count: 10 }, { id: 555, count: 10 }, { id: 995, count: 500 }], bank: [{ id: 995, count: 5000 }] },
-      pass: (s: string) => /ok=2 failed=0/.test(s) } as BenchCase,
     // From the imps to the Ardougne bank with the four beads, at the levels and with the pack of live HaggisNew plan-08.
     // 'aemad' buys the ropes of Digsite Quest and Shilo Village and the wool of Monkey Madness on the way (passing-stops.ts).
     ...(['plain', 'aemad'] as const).map(mode => ({ key: `extra:imp-exit-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
