@@ -1,5 +1,7 @@
 // Agility course definitions, progressive tier selection, resume positions, and obstacle settlement rules.
 import { xpForLevel } from '../../../core/src/xp-curve';
+import type { Session } from '../../../core/src/inprocess';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { canonicalCourseName, type AgilityCourseId, type AgilityOptions, type Course, type CourseDefinition, type Step } from './types';
 
 export type Pos = { worldX: number; worldZ: number; level: number };
@@ -152,6 +154,39 @@ export function onCourse(c: Course | 'brimhaven', p: Pos): boolean {
         && p.worldX <= x + w
         && p.worldZ >= z
         && p.worldZ <= z + h;
+}
+
+/**
+ * The ground between the log and the rocks of the Wilderness course, and the log, which ends there. Its skeletons
+ * (m46_61.jm2 npc 92) attack, and the server takes no logout for 16 ticks after a hit. No monster crosses an obstacle.
+ */
+export const bySkeletons = (p: Pos): boolean => p.level === 0 && p.worldZ >= 3936 && p.worldZ <= 3950
+    && p.worldX >= 2985 && (p.worldX <= 2997 || (p.worldZ === 3945 && p.worldX <= 3001));
+/** The ticks for the walk to the rocks and the climb, with the clicks that the server drops on the log. */
+const ROCKS_TICKS = 40;
+/**
+ * Puts an account on the Wilderness course where the skeletons do not reach it, and tells if it stands there. A click on
+ * the log that the server still carries out would walk the account to them, so a walk to the own tile takes its place.
+ * From their ground the rocks lead to the start of the course (wilderness_course.rs2 wilderness_rocks: no slip).
+ */
+export async function leaveSkeletons(s: Pick<Session, 'sdk' | 'direct' | 'tick' | 'onTick' | 'ended'>): Promise<boolean> {
+    const at = (): (Pos & { isDead?: boolean }) | undefined => s.sdk.getState()?.player as never;
+    const here = at();
+    if (!here || !onCourse('wilderness', here)) return false;
+    if (!bySkeletons(here)) {
+        await s.direct({ type: 'walkTo', x: here.worldX, z: here.worldZ, running: true, reason: 'SDK' });
+        await waitTicks(s as Session, 2);
+    }
+    const until = s.tick() + ROCKS_TICKS, rocks = COURSES.wilderness.steps.find(step => step.name === 'rocks')!;
+    for (;;) {
+        const p = at();
+        if (!p || p.isDead) return false;
+        if (!bySkeletons(p)) return true;
+        if (s.tick() >= until) return false;
+        const x = Math.min(2995, Math.max(2993, p.worldX));
+        await s.direct({ type: 'interactLoc', x, z: rocks.z, locId: rocks.id, optionIndex: 1, reason: 'SDK' });
+        await waitUntil(s as Session, () => { const now = at(); return !now || !bySkeletons(now); }, { timeoutTicks: 6 });
+    }
 }
 
 // Read the next reachable obstacle from the actual landing tile, including saves after a fall.

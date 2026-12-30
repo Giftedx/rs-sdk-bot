@@ -16,6 +16,7 @@ import { isDiskFull, noteWrite } from '../../packages/core/src/log-rotate';
 import { hasSessionPrayerGuard, protectByStyle } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { stopBorrower } from '../../packages/core/src/worker-execution';
+import { leaveSkeletons } from '../../packages/workers/src/agility/courses';
 import { npcAttackStyles, type AttackStyle } from '../../packages/knowledge/src/npc-attack-styles';
 import { countWhere } from '../../packages/core/src/inventory-count';
 import { abortFlagPath } from './live-flags';
@@ -359,6 +360,10 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
     const stWild = s.sdk.getState();
     const wp = stWild?.player;
     const inDeepWildy = isInDeepWildy(wp);
+    // On the Wilderness course the obstacles stop each monster, so there the logout only waits for the last hit. A player
+    // follows, and that fight goes on below.
+    const outOfReach = inDeepWildy && await leaveSkeletons(s).catch(() => false);
+    if (outOfReach && attacker && p.combat?.targetType !== 'player') return;
     if (inDeepWildy && stWild && wp) {
         try {
             const exitLoc = (stWild.nearbyLocs ?? []).find((l: any) =>

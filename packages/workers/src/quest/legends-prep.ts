@@ -40,7 +40,7 @@ import {
     lundailShelfCost,
 } from '../market/lundail-shelf';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
-import { COURSES, onCourse } from '../agility/courses';
+import { bySkeletons, COURSES, leaveSkeletons, onCourse } from '../agility/courses';
 import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYanilleDungeon } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
@@ -814,8 +814,6 @@ export interface WildLaps {
     combat?: () => number | undefined;
 }
 
-/** The ground between the log and the rocks: its skeletons (m46_61.jm2 npc 92) attack, and an attack holds the logout. */
-const bySkeletons = (p: { worldX: number; worldZ: number }): boolean => p.worldX <= 2997 && p.worldZ >= 3936 && p.worldZ <= 3950;
 /** The logged-out wait for the players near the course, before the census of the site holds the login (gateRerunLogin). */
 const WILD_HUNTER_OFFLINE_TICKS = 75;
 /** Live, `players` reached the course from Edgeville in 95 s and killed the account. The rerun goes on from the tile of the stop. */
@@ -885,7 +883,10 @@ export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters, c
     // The course holds the account until it is logged out: a hunter follows a player who walks on, and the ridge and the way
     // to the lever take longer than his way here.
     const near = hunters?.() ?? [];
-    if (near.length && left(1) > 0) await q.fail(wildHunterError(near, combat?.()));
+    if (near.length && left(1) > 0) {
+        await leaveSkeletons(q.s).catch(() => false);
+        await q.fail(wildHunterError(near, combat?.()));
+    }
     // The gate on the north side runs the player over the ridge to the door south of it (open_course_gates). A slip ends
     // in the wolf pit, which is open to the east.
     if (onCourse('wilderness', q.pos()!)) {

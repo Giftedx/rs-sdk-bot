@@ -9,8 +9,10 @@ import {
     agilityOptions,
     barbarianStarted,
     brimhavenPlatformZone,
+    bySkeletons,
     courseStarted,
     gnomeStarted,
+    leaveSkeletons,
     nextWildernessProgress,
     freeStepTarget,
     resolveStepTarget,
@@ -1099,5 +1101,56 @@ describe('B6: the Gnome pipes hold one player at a time', () => {
             await runAgility(f.s, agilityOptions('gnome', '2', {}));
             expect(f.sent.every(c => c.locId === 4058)).toBe(true);
         } finally { f.stop(); }
+    });
+});
+
+describe('the ground of the skeletons on the Wilderness course', () => {
+    const course = (x: number, z: number, o: { onInput?: (a: any, move: (x: number, z: number) => void) => void; carried?: [number, number][] } = {}) => {
+        let tick = 0, at = { worldX: x, worldZ: z, level: 0 };
+        const inputs: any[] = [], listeners = new Set<() => void>(), carried = [...(o.carried ?? [])];
+        const s = {
+            tick: () => tick, ended: new Promise(() => {}),
+            onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+            sdk: { getState: () => ({ tick, player: at }) },
+            direct: async (a: any) => { inputs.push(a); o.onInput?.(a, (nx, nz) => { at = { worldX: nx, worldZ: nz, level: 0 }; }); return { success: true }; },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            const next = carried.shift();
+            if (next) at = { worldX: next[0], worldZ: next[1], level: 0 };
+            for (const cb of [...listeners]) cb();
+        }, 1);
+        return { s: s as any, inputs, at: () => [at.worldX, at.worldZ], end: () => clearInterval(timer) };
+    };
+
+    test('covers the log, which leads there, and not the tiles before it', () => {
+        const by = (worldX: number, worldZ: number) => bySkeletons({ worldX, worldZ, level: 0 });
+        expect([by(2995, 3945), by(2998, 3945), by(3001, 3945), by(2994, 3937)]).toEqual([true, true, true, true]);
+        expect([by(3002, 3945), by(2996, 3960), by(2994, 3933), by(3004, 3945)]).toEqual([false, false, false, false]);
+    });
+
+    test('a click on the log that is still pending is dropped where the laps end', async () => {
+        const c = course(3002, 3945);
+        try { expect(await leaveSkeletons(c.s)).toBe(true); } finally { c.end(); }
+        expect(c.inputs).toEqual([expect.objectContaining({ type: 'walkTo', x: 3002, z: 3945 })]);
+    });
+
+    test('an account that the log carries over leaves by the rocks', async () => {
+        const c = course(3002, 3945, {
+            carried: [[3000, 3945], [2997, 3945], [2994, 3945]],
+            onInput: (a, move) => { if (a.type === 'interactLoc' && c.at()[0]! <= 2994) move(2994, 3933); },
+        });
+        try { expect(await leaveSkeletons(c.s)).toBe(true); } finally { c.end(); }
+        expect(c.at()).toEqual([2994, 3933]);
+        expect(c.inputs.filter(a => a.type === 'interactLoc').every(a => a.locId === 2328 && a.z === 3936)).toBe(true);
+    });
+
+    test('does nothing off the course, and says so when the rocks do not take the account', async () => {
+        const off = course(3090, 3956), stuck = course(2994, 3940);
+        try {
+            expect(await leaveSkeletons(off.s)).toBe(false);
+            expect(off.inputs).toEqual([]);
+            expect(await leaveSkeletons(stuck.s)).toBe(false);
+        } finally { off.end(); stuck.end(); }
     });
 });
