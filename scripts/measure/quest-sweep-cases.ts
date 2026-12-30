@@ -3455,3 +3455,5 @@ const TREASURE_CASES: BenchCase[] = [
     inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),
     bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[560, 185], [562, 30], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
 ];
+// The whole row again on the shelves and with the other players of the live server.
+TREASURE_CASES.push({ ...TREASURE_CASES.find(c => c.key === 'extra:treasure-row')!, key: 'extra:treasure-row-live', engineEnv: { SIM_LIVE_SHELVES: '1', SIM_LIVE_CROWD: '1' } });

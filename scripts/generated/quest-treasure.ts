@@ -3,7 +3,7 @@
 // Reward: 3 QP, 500,172 Magic XP after the server rate of 25 (dt_azzanadra.rs2 stat_advance 200069), and Ancient Magicks.
 // The three words of the quest (varps 440 to 442) are transmitted, so a new login goes on where the last one stopped.
 // packages/workers/src/quest/treasure.ts reads them and names the next leg.
-// Bench: extra:treasure-live-rest plays it from the bank of a live account.
+// Bench: extra:treasure-live-rest plays it from the bank of a live account, extra:treasure-row-live the row with its goods.
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis), chest or start.
 import { openQuest } from './quest-lib';
 import {
