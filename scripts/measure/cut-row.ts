@@ -66,11 +66,11 @@ const CRASH_STATUS_MS = 25;
 
 export interface CutArgs { account: string; tick: number; crash: boolean; die: boolean; how?: DieHow; tasks: number; gap: number; first: boolean; live?: { account: string; percent: number }; drops?: DropRule; module: string[] }
 
-export type DieHow = { kind: 'again'; ticks: number } | { kind: 'player' } | { kind: 'stuck' };
+export type DieHow = { kind: 'again'; ticks: number } | { kind: 'player' } | { kind: 'stuck' } | { kind: 'gone' };
 export function dieHow(text: string): DieHow {
-    const m = /^(?:(player|stuck)|again:([1-9]\d{0,5}))$/.exec(text);
-    if (!m) throw Error('--die-how takes again:<ticks>, player or stuck');
-    return m[2] ? { kind: 'again', ticks: Number(m[2]) } : { kind: m[1] as 'player' | 'stuck' };
+    const m = /^(?:(player|stuck|gone)|again:([1-9]\d{0,5}))$/.exec(text);
+    if (!m) throw Error('--die-how takes again:<ticks>, player, gone or stuck');
+    return m[2] ? { kind: 'again', ticks: Number(m[2]) } : { kind: m[1] as 'player' | 'stuck' | 'gone' };
 }
 
 /** Reads the arguments, and refuses every run that is not a lockstep bench of one bench account. */
@@ -417,7 +417,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     };
     if (tries.attacks.length) await attack({ clock: at.startPlaytime, attacks: tries.attacks.map(a => ({ ...a, at: Math.round(a.at * percent / 100) })) });
     const dying = async (clock?: number) => {
-        const out = await fetch(`http://127.0.0.1:${port}/die/${cut.account}`, { ...(clock === undefined ? {} : { method: 'POST', body: JSON.stringify({ clock, ...(cut.how?.kind === 'again' ? { again: cut.how.ticks } : cut.how?.kind === 'player' ? { player: true } : {}) }) }), signal: AbortSignal.timeout(10_000) });
+        const out = await fetch(`http://127.0.0.1:${port}/die/${cut.account}`, { ...(clock === undefined ? {} : { method: 'POST', body: JSON.stringify({ clock, ...(cut.how?.kind === 'again' ? { again: cut.how.ticks } : cut.how?.kind === 'player' ? { player: true } : cut.how?.kind === 'gone' ? { gone: true } : {}) }) }), signal: AbortSignal.timeout(10_000) });
         if (!out.ok) throw Error(`the practice world took no death: ${out.status} ${await out.text()}`);
         return await out.json() as { at: number; tile: number[]; save: string; second?: RowDeath['second'] } | null;
     };

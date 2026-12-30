@@ -19,7 +19,8 @@
 //                  script of the server, and the row goes on as live: the item recovery, the retries of the row, and up to
 //                  two more entries. The goods that it lost stand beside the end of the uncut row
 //                  --how again:<ticks> kills it a second time, --how player lets another player kill it at its first tick in
-//                  the Wilderness from the cut on (--set SIM_LIVE_CROWD=1), --how stuck lets the item recovery never end
+//                  the Wilderness from the cut on (--set SIM_LIVE_CROWD=1), --how stuck lets the item recovery never end,
+//                  --how gone takes the dropped goods off the ground at once
 //        bun tools/cut-sweep.ts [rows...] --hydrate-run <id> --without 2963,1458    each whole row that starts with one of
 //                  these items, without them: what a later row does after such a loss. A row that has none is not played
 //        bun tools/cut-sweep.ts --run <id>                        the results of a sweep that was started before
@@ -111,7 +112,7 @@ export const LIVE_SETS = ['IRONMAN_ELIGIBLE=1', 'SIM_LIVE_SHELVES=1', 'SIM_LIVE_
 export const sweepRouteArgs = (a: SweepArgs): string =>
     `--probe-cuts ${a.rows.join(',')} --at ${a.at.join(',')} --hydrate-run ${a.run} --shards ${a.shards}${a.crash ? ' --crash' : ''}${a.live ? ` --live ${a.live}` : ''}${a.alone ? ` --alone ${a.alone}` : ''}${a.random ? ` --random ${a.random.join('-')}` : ''}${a.die ? ' --die' : ''}${a.how ? ` --how ${a.how}` : ''}${a.without?.length ? ` --without ${a.without.join(',')}` : ''}${a.sets.map(s => ` --set ${s}`).join('')}`;
 export function parseSweepArgs(text: string): SweepArgs {
-    const m = /^--probe-cuts ([a-z0-9-]+(?:@\d{1,6})?(?:,[a-z0-9-]+(?:@\d{1,6})?)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)(?: --crash| --live [A-Za-z0-9_]{1,12}(?: --alone [1-9]\d{0,2})?| --random \d{1,4}-\d{1,4}| --die(?: --how (?:player|stuck|again:[1-9]\d{0,5}))?| --without \d{1,5}(?:,\d{1,5})*)?((?: --set (?:(?:IRONMAN_ELIGIBLE|SIM_LIVE_SHELVES|SIM_LIVE_CROWD)=1|SIM_LIVE_DOORS=(?:1|hard)|SIM_LATE_CLICKS=(?:1|0\.\d{1,4})))*)$/.exec(text.trim());
+    const m = /^--probe-cuts ([a-z0-9-]+(?:@\d{1,6})?(?:,[a-z0-9-]+(?:@\d{1,6})?)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)(?: --crash| --live [A-Za-z0-9_]{1,12}(?: --alone [1-9]\d{0,2})?| --random \d{1,4}-\d{1,4}| --die(?: --how (?:player|gone|stuck|again:[1-9]\d{0,5}))?| --without \d{1,5}(?:,\d{1,5})*)?((?: --set (?:(?:IRONMAN_ELIGIBLE|SIM_LIVE_SHELVES|SIM_LIVE_CROWD)=1|SIM_LIVE_DOORS=(?:1|hard)|SIM_LATE_CLICKS=(?:1|0\.\d{1,4})))*)$/.exec(text.trim());
     if (!m || m[1]!.split(',').some(word => /^\d+$/.test(word))) throw Error('expected --probe-cuts <row,row@percent> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16 [--crash | --live <account> [--alone <ticks>] | --random <first>-<last> | --die [--how again:<ticks>|player|stuck] | --without <ids>]');
     const alone = Number(/ --alone (\d+)/.exec(text)?.[1] ?? 0);
     const live = / --live (\w+)/.exec(text)?.[1];
