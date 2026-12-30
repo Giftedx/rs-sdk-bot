@@ -731,7 +731,9 @@ export const KBD_KNIVES = [868, 867, 866] as const;
 const KNIFE_RANGE = 4;
 const BOW_RANGE = 7;
 /** An antifire dose works for 600 ticks (anti_fire.rs2). */
-const ANTIFIRE_TICKS = 590;
+const ANTIFIRE_TICKS = 600;
+/** The next dose goes down this many ticks before the end of the last one: a fight can hold it up for a few ticks. */
+const ANTIFIRE_LEAD = 15;
 /** The prayer points that a kill with the bow must find: the prayer stays on until the dragon breathes. */
 const KBD_KILL_PRAYER = 30;
 /** dragon_firebreath_middle_attack: the breath from a distance (kbd_dragonfire_far in king_black_dragon.rs2). */
@@ -772,12 +774,12 @@ export function kbdCamp(st: BotWorldState, mates: ReadonlySet<string>): DragonCa
         shared: true,
         lootAll: { respawn: KING_BLACK_DRAGON.respawn - 20 },
         potions: [
-            { doses: KBD_ANTIFIRE, due: (_, since) => since >= ANTIFIRE_TICKS, needed: (_, since) => since >= ANTIFIRE_TICKS },
+            { doses: KBD_ANTIFIRE, due: (_, since) => since >= ANTIFIRE_TICKS - ANTIFIRE_LEAD, needed: (_, since) => since >= ANTIFIRE_TICKS - ANTIFIRE_LEAD },
             { doses: KBD_RANGING, due: v => (level(v, 'Ranged')?.level ?? 0) <= (level(v, 'Ranged')?.baseLevel ?? 0) + 3 },
             { doses: KBD_PRAYER, due: v => !shield && v.prayers.prayerPoints <= 20, needed: v => !shield && v.prayers.prayerPoints < KBD_KILL_PRAYER },
         ],
         // The far fire then hits 5 at most, and the camp itself leaves below half of the hitpoints.
-        covered: (v, since, timed) => since(KBD_ANTIFIRE) < ANTIFIRE_TICKS && (shield || timed || (v.prayers.prayerPoints > 0 && !!v.prayers.activePrayers[PROTECT_MAGIC])),
+        covered: (v, since, timed) => since(KBD_ANTIFIRE) < ANTIFIRE_TICKS - 2 && (shield || timed || (v.prayers.prayerPoints > 0 && !!v.prayers.activePrayers[PROTECT_MAGIC])),
         retreat: v => kbdRetreat(v, mates) ?? (!shield && v.prayers.prayerPoints <= 0 ? 'no prayer' : null),
         label: 'KBD_CAMP',
     };

@@ -485,14 +485,17 @@ test('knives with the shield need no prayer, a bow does, and an antifire dose la
     expect(bow.prayFight).toBe(true);
     // The hitpoint floor of the session stands back only under a dose, with the shield or the prayer.
     const praying = lair({ equipment: [], prayers: { prayerPoints: 40, activePrayers: Array.from({ length: 15 }, (_, i) => i === 12) } });
-    expect(knives.covered!(lair(), () => 10)).toBe(true);
-    expect(knives.covered!(lair(), () => 600)).toBe(false);
-    expect(bow.covered!(praying, () => 10)).toBe(true);
-    expect(bow.covered!(lair(), () => 10)).toBe(false);
+    expect(knives.covered!(lair(), () => 10, false)).toBe(true);
+    expect(knives.covered!(lair(), () => 600, false)).toBe(false);
+    expect(bow.covered!(praying, () => 10, false)).toBe(true);
+    expect(bow.covered!(lair(), () => 10, false)).toBe(false);
     expect(bow.bowSpecial).toBeUndefined();
     const [antifire, ranging, prayer] = knives.potions!;
     expect(antifire!.due(lair(), 500)).toBe(false);
     expect(antifire!.due(lair(), 595)).toBe(true);
+    // The next dose goes down while the old one still works, or the hitpoint floor ends the trip between the two.
+    const due = Array.from({ length: 601 }, (_, n) => n).find(n => antifire!.due(lair(), n))!;
+    expect(knives.covered!(lair(), () => due + 5, false)).toBe(true);
     expect(ranging!.due(lair({ skills: [{ name: 'Ranged', level: 103, baseLevel: 99 }] }), 0)).toBe(false);
     expect(prayer!.due(lair({ prayers: { prayerPoints: 5 } }), 0)).toBe(false);
 });
