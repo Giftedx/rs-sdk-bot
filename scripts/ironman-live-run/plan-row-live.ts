@@ -38,7 +38,7 @@ import { readLogoutProof, type LogoutProof } from '../../packages/core/src/sessi
 import { optionalWrite } from '../../packages/core/src/log-rotate';
 import { componentId } from '../../packages/core/src/logout';
 import { isAnyWindowOpen } from '../../packages/core/src/windows';
-import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
+import { liveStopFile, readStatusFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
 import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
@@ -2437,8 +2437,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const rubySoldOut = row === 'legends-quest' ? legendsRubySoldOut(ctx.account) : undefined;
     const withShelf = (v: AccountView | null) => (v && (guildLaws !== undefined || guildShelf || rubySoldOut) ? { ...v, guildLaws, guildShelf, rubySoldOut } : v);
     const view = (): AccountView | null => {
-        if (!existsSync(statusPath)) return null;
-        try { return withShelf(parseStatusView(JSON.parse(readFileSync(statusPath, 'utf8')), ctx.account)); } catch { return null; }
+        try { return withShelf(parseStatusView(readStatusFile(statusPath), ctx.account)); } catch { return null; }
     };
     const abortIfFlagged = () => {
         if (existsSync(ABORT_FLAG)) throw new Error(`LIVE_ANOMALY_ABORT: ${readFileSync(ABORT_FLAG, 'utf8').trim() || 'graceful abort flag present'}`);
