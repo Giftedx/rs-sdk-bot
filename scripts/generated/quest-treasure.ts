@@ -24,6 +24,14 @@ type Fixed = { id: number; x: number; z: number };
 const ARCHAEOLOGIST: Spot = { x: 3178, z: 3042 };
 const TERRY: Spot = { x: 3355, z: 3334 };
 const BARTENDER: Spot = { x: 3159, z: 2980 };
+// Goods that lie beside the way: a tray of the Digsite gives charcoal in one search of eleven (area_digsite.rs2 specimen_tray)
+// to who has a sample jar, the spice stall of East Ardougne gives spice each time, and Dunstan spikes climbing boots for an iron bar.
+const JAR_CUPBOARD = { x: 3354, z: 3332, stand: { x: 3355, z: 3333, tol: 1 } };
+const SPECIMEN_TRAY: Fixed = { id: 2375, x: 3353, z: 3386 };
+const SPICE_STALL: Fixed = { id: 2564, x: 2658, z: 3297 };
+const SMITHY_DOOR = { x: 2921, z: 3571 };
+const DUNSTAN: Spot = { x: 2919, z: 3574 };
+const JAR = 669, CLIMBING_BOOTS = 3105, IRON_BAR = 2351;
 const EBLIS: Spot = { x: 3185, z: 2982 };
 const EBLIS_HILL: Spot = { x: 3214, z: 2954 };
 const SHANTAY_BANK = { x: 3308, z: 3120, level: 0 };
@@ -327,6 +335,51 @@ try {
     };
     const desertKit = (): Take[] => [{ ids: [ITEM.coins], count: 700 }, { ids: WATERSKINS, count: 2 }, { ids: [ITEM.shantayPass], count: 1 }];
 
+    // ---- Goods beside the way, for an account whose bank does not hold them.
+    const charcoal = async () => {
+        if (state().stage > TREASURE.ingredients || !ingredientsLeft(state()).some(n => n.id === ITEM.charcoal) || owned(ITEM.charcoal)) return;
+        const t0 = q.T();
+        if (!held(JAR)) {
+            await go('jar cupboard', JAR_CUPBOARD.stand);
+            await q.step('sample jar', async () => {
+                await shut();
+                const c = q.findLoc((l: any) => l.x === JAR_CUPBOARD.x && l.z === JAR_CUPBOARD.z && /cupboard/i.test(l.name ?? ''));
+                if (c) await q.opLoc(c, q.opIndex(c, /search|open/i));
+                await q.waitUntil(() => held(JAR) > 0 || q.dialogOpen(), 5);
+            }, () => held(JAR) > 0, 2, 8);
+        }
+        await go('specimen tray', { x: 3353, z: 3385, tol: 2 });
+        let searches = 0;
+        const junk = [526, 1203, 687, 690, 691, 674, 678];
+        for (; !held(ITEM.charcoal) && searches < 80; searches++) {
+            await q.guard('specimen tray');
+            await shut();
+            for (const id of junk) if (28 - q.inv().length < 2 && held(id)) await q.s.direct({ type: 'dropItem', slot: q.slot(id)!, reason: 'SDK' });
+            await q.opLoc(SPECIMEN_TRAY, 2);
+            await q.waitTicks(4);
+        }
+        note('CHARCOAL', { searches, got: held(ITEM.charcoal), ticks: q.T() - t0 });
+    };
+    const spice = async () => {
+        if (state().blood >= BLOOD.dessousDead || owned(ITEM.spice) || POT_IDS.some(id => owned(id) > 0 && potStep(i => i === id ? 1 : 0) === 'pour')) return;
+        await go('spice stall', { x: 2658, z: 3299, tol: 3 });
+        await q.step('spice', async () => {
+            await clearAttackers();
+            const l = q.findLoc((k: any) => k.id === SPICE_STALL.id && k.x === SPICE_STALL.x && k.z === SPICE_STALL.z);
+            return l ? q.opLoc(l, q.opIndex(l, /steal/i)) : q.waitTicks(3);
+        }, () => held(ITEM.spice) > 0, 6, 40);
+    };
+    const spikes = async () => {
+        if (owned(ITEM.spikedBoots)) return;
+        await load('boots for Dunstan', [{ ids: [CLIMBING_BOOTS], count: 1, must: true }, { ids: [IRON_BAR], count: 1, must: true }], 4);
+        const boots = worn().find((i: any) => i.id === CLIMBING_BOOTS);
+        if (!held(CLIMBING_BOOTS) && boots) await q.step('boots off', () => q.s.bot.unequipItem(boots as any), () => held(CLIMBING_BOOTS) > 0, 4);
+        await go('smithy of Burthorpe', { x: 2921, z: 3570, tol: 0 });
+        await q.openDoor('smithy door', SMITHY_DOOR.x, SMITHY_DOOR.z);
+        await within('Dunstan', { x: 2921, z: 3573, tol: 1 });
+        await talk('Dunstan', /^dunstan$/i, DUNSTAN, [/spikes on my climbing boots/i, /^Yes/i], () => held(ITEM.spikedBoots) > 0);
+    };
+
     // ---- The start: the archaeologist, Terry Balando, the Bandit Camp and Eblis.
     const start = async () => {
         const s = state();
@@ -334,8 +387,12 @@ try {
             await load('desert start', desertKit(), 4, SHANTAY_BANK);
             return talk('archaeologist', NPC.archaeologist, ARCHAEOLOGIST, [/^Do you have any quests/i, /^Yes, I'll help you/i], () => state().stage >= TREASURE.etchings);
         }
-        if (s.stage < TREASURE.translation) return talk('Terry Balando', NPC.terry, TERRY, [/Desert Treasure/i], () => state().stage > s.stage);
+        if (s.stage < TREASURE.translation) {
+            await talk('Terry Balando', NPC.terry, TERRY, [/Desert Treasure/i], () => state().stage > s.stage);
+            return state().stage >= TREASURE.translation ? charcoal() : undefined;
+        }
         if (s.stage < TREASURE.bandits) {
+            if (!south()) await charcoal();
             if (!south()) await load('desert kit', [...ingredients(true), ...desertKit(), ...smokeKit()], 7, SHANTAY_BANK);
             return talk('archaeologist book', NPC.archaeologist, ARCHAEOLOGIST, [/^Don't read book/i, /^Help him/i], () => state().stage >= TREASURE.bandits);
         }
@@ -345,6 +402,7 @@ try {
         if (s.stage === TREASURE.heard) return talk('Eblis', NPC.eblis, EBLIS, [/four diamonds of Azzanadra/i, /^Yes, I will go get those/i, /^Yes$/i], () => state().stage >= TREASURE.ingredients);
         if (s.stage === TREASURE.ingredients) {
             const left = () => ingredientsLeft(state());
+            if (left().some(n => held(n.id) + held(n.cert) < n.count)) await charcoal();
             if (left().some(n => held(n.id) + held(n.cert) < n.count)) await load('ingredients', [...ingredients(true), ...desertKit(), ...smokeKit()], 7, SHANTAY_BANK);
             await goEblis();
             for (const n of left()) {
@@ -432,6 +490,8 @@ try {
     // ---- The Diamond of Shadow.
     // His first question has a "Yes" of its own, for his shop.
     const rasool = async () => {
+        // The Ardougne teleport ends beside the stall.
+        await spice();
         if (state().shadow < SHADOW.heard) {
             await go('Rasool', { ...RASOOL, tol: 3 });
             await q.talk('Rasool diamonds', NPC.rasool, [/^Ask about the Diamonds of Azzanadra/i], () => state().shadow >= SHADOW.heard, { x: RASOOL.x, z: RASOOL.z }, 60, true);
@@ -510,6 +570,7 @@ try {
         const s = state();
         if (s.ice >= ICE.parentsFree || s.placed.ice) return talk('troll child diamond', NPC.child, TROLL_CHILD, [], () => held(ITEM.iceDiamond) > 0);
         if (!icy()) {
+            await spikes();
             await load('ice kit', [{ ids: [ITEM.spikedBoots], count: 1, must: true }, { ids: RESTORES, count: 1 }, ...(s.ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: PRAYER_POTIONS, count: 2 }], 12);
             await pray();
             await go('troll child', TROLL_CHILD);
@@ -635,6 +696,7 @@ try {
         const s = state();
         if (s.blood >= BLOOD.dessousDead) return talk('Malak pays', NPC.malak, MALAK, [/don't need to know anything/i], () => held(ITEM.bloodDiamond) > 0);
         if (s.blood < BLOOD.agreed) {
+            await spice();
             await load('blood kit', [{ ids: [ITEM.silverBar], count: 1, must: true }, { ids: [ITEM.spice], count: 1, must: true }, { ids: [ITEM.garlic, ITEM.garlicPowder], count: 1 }, { ids: [ITEM.pestle], count: 1, must: true }], 4);
             // The pub starts a scene of its own (dt_blood.rs2 hair_of_the_dog_entered) that ends in the talk with Malak.
             await go('Hair of the Dog', { ...MALAK, tol: 3 });

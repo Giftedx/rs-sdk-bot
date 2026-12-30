@@ -2929,7 +2929,8 @@ export type EntranaGlassOptions = {
     /** Keep one blown Unpowered orb (567) at completion so Legends' Quest skips a second Entrana trip (default true when targetLevel >= 46). */
     keepOrb: boolean;
     /** Keep one unblown Molten glass (1775) at completion so Horror from the Deep skips cross-world glassmaking (default true when targetLevel >= 46). */
-    keepMoltenGlass?: boolean;
+    /** Molten glass (1775) that stays unblown for a quest: KEEP_MOLTEN_GLASS=<count>. */
+    keepMoltenGlass?: number | boolean;
 };
 
 /** Pick the level-0 mainland bank that minimizes travel from `at` to the bank plus the Port Sarim Entrana dock. */
@@ -3017,6 +3018,12 @@ export function entranaTelegrabRunes(remaining: number, bucketCount: number, mag
     return Math.min(Math.max(0, banked - reserve), 2 * (Math.ceil(remaining / bucketCount) + 1));
 }
 
+function keptGlass(value: string): number {
+    const kept = Number(value);
+    if (!Number.isSafeInteger(kept) || kept < 0 || kept > 13) throw Error(`KEEP_MOLTEN_GLASS=${value}: expected 0..13`);
+    return kept;
+}
+
 export function entranaGlassOptions(env: Record<string, string | undefined>): EntranaGlassOptions {
     const maximum = env.MAX_MAKE !== undefined ? Number(env.MAX_MAKE) : undefined;
     const targetLevel = env.TARGET_LEVEL !== undefined ? Number(env.TARGET_LEVEL) : undefined;
@@ -3052,7 +3059,7 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
         relogRespawn: env.SEAWEED_RELOG === '1',
         seaweedBatch,
         keepOrb: env.KEEP_ORB !== undefined ? env.KEEP_ORB === '1' : (targetLevel !== undefined && targetLevel >= 46),
-        keepMoltenGlass: env.KEEP_MOLTEN_GLASS !== undefined ? env.KEEP_MOLTEN_GLASS === '1' : (targetLevel !== undefined && targetLevel >= 46),
+        keepMoltenGlass: env.KEEP_MOLTEN_GLASS !== undefined ? keptGlass(env.KEEP_MOLTEN_GLASS) : (targetLevel !== undefined && targetLevel >= 46),
     };
 }
 
@@ -3070,15 +3077,15 @@ export function entranaTotalNeededUnits(o: {
     remXp?: number;
     level: number;
     maxRemaining?: number;
-    keepMoltenGlass: boolean;
+    keepMoltenGlass: number | boolean;
     heldMoltenGlass: number;
 }): number {
-    const extraGlass = o.keepMoltenGlass && o.heldMoltenGlass < 1 ? 1 : 0;
+    const extraGlass = Math.max(0, Number(o.keepMoltenGlass) - o.heldMoltenGlass);
     if (o.remXp !== undefined) {
         if (o.remXp <= 0) return extraGlass;
         const prod = entranaGlassProduct(o.level);
         const need = extraGlass > 0
-            ? Math.ceil((o.remXp + prod.blowXp) / prod.totalXp)
+            ? Math.ceil((o.remXp + extraGlass * prod.blowXp) / prod.totalXp)
             : Math.ceil(o.remXp / prod.totalXp);
         return o.maxRemaining !== undefined ? Math.max(0, Math.min(o.maxRemaining + extraGlass, need)) : need;
     }
@@ -3092,7 +3099,7 @@ export function entranaBatchTarget(o: {
     level: number;
     maxRemaining?: number;
     bucketCount: number;
-    keepMoltenGlass: boolean;
+    keepMoltenGlass: number | boolean;
     heldMoltenGlass: number;
 }): number {
     return Math.max(0, Math.min(o.bucketCount, entranaTotalNeededUnits(o)));
@@ -3297,8 +3304,8 @@ export async function runEntranaGlass(
         return true;
     };
     const targetReached = () => o.targetLevel !== undefined && craftingLvl() >= o.targetLevel;
-    const keepMoltenGlass = o.keepMoltenGlass === true;
-    const needReserveGlass = () => keepMoltenGlass && held(1775) < 1;
+    const keepMoltenGlass = Number(o.keepMoltenGlass ?? 0);
+    const needReserveGlass = () => held(1775) < keepMoltenGlass;
     let made = 0;
     let smelted = 0;
     let filled = 0;
@@ -3993,7 +4000,7 @@ export async function runEntranaGlass(
             if (held(1775) > 0 && !over()) {
                 const needBlows = remainingBlowCount();
                 const moreBlowsAfter = !blowsDone() && needBlows > held(1775);
-                const moreCyclesAfter = moreBlowsAfter || (keepMoltenGlass && held(1775) - needBlows < 1);
+                const moreCyclesAfter = moreBlowsAfter || held(1775) - needBlows < keepMoltenGlass;
                 const keepOrbNow = o.keepOrb && !moreBlowsAfter;
                 if (fastLevelUp() && moreCyclesAfter) {
                     const end = shoreEnd();

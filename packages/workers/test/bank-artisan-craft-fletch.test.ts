@@ -108,8 +108,8 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '46' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '45' })).toMatchObject({ keepOrb: false, keepMoltenGlass: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', KEEP_ORB: '0', KEEP_MOLTEN_GLASS: '0' })).toMatchObject({ keepOrb: false, keepMoltenGlass: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', KEEP_ORB: '1', KEEP_MOLTEN_GLASS: '1' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', KEEP_ORB: '0', KEEP_MOLTEN_GLASS: '0' })).toMatchObject({ keepOrb: false, keepMoltenGlass: 0 });
+    expect(entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', KEEP_ORB: '1', KEEP_MOLTEN_GLASS: '1' })).toMatchObject({ keepOrb: true, keepMoltenGlass: 1 });
 });
 
 test('entranaBatchTarget and entranaRemainingBlowCount size the final cycle to keep 1 unblown Molten glass (1775)', () => {
@@ -124,6 +124,10 @@ test('entranaBatchTarget and entranaRemainingBlowCount size the final cycle to k
     expect(entranaTotalNeededUnits({ remXp: 17_500, level: 98, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(11);
     expect(entranaBatchTarget({ remXp: 17_500, level: 98, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(10);
     expect(entranaBatchTarget({ remXp: 0, level: 99, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(1);
+    // Desert Treasure takes 6 (KEEP_MOLTEN_GLASS=6).
+    expect(entranaTotalNeededUnits({ remXp: 0, level: 99, keepMoltenGlass: 6, heldMoltenGlass: 1 })).toBe(5);
+    expect(entranaGlassOptions({ MEMBERS: '1', KEEP_MOLTEN_GLASS: '6' })).toMatchObject({ keepMoltenGlass: 6 });
+    expect(() => entranaGlassOptions({ MEMBERS: '1', KEEP_MOLTEN_GLASS: '14' })).toThrow('KEEP_MOLTEN_GLASS');
     expect(entranaBatchTarget({ remXp: 0, level: 99, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 1 })).toBe(0);
 });
 
