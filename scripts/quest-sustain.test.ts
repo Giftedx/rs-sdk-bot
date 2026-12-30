@@ -245,3 +245,18 @@ test('a poison hit with no message makes the running eater drink a dose', async 
  expect(g.sent).toEqual([{type:'useInventoryItem',slot:0,optionIndex:1,reason:'SDK antipoison'}]);
  e.stop();
 });
+
+test('no dose is lost on an open bank after a poison hit, and it goes in when the bank closes', async () => {
+ const at=(hp:number,open:boolean)=>({skills:[{name:'Hitpoints',level:hp,baseLevel:99}],inventory:[{id:175,slot:0,count:1,optionsWithIndex:[{text:'Drink',opIndex:1}]}],gameMessages:[],bank:{isOpen:open}}) as any;
+ const g=game(at(80,true));
+ const e=startQuestSustain(g.s,{food:[385],eatAt:40});
+ noteSessionPoison(g.s.sdk,g.s.tick());
+ await g.step();
+ g.set(at(74,true));
+ await g.step();
+ expect(g.sent).toEqual([]);
+ g.set(at(74,false));
+ await g.step();
+ expect(g.sent).toEqual([{type:'useInventoryItem',slot:0,optionIndex:1,reason:'SDK antipoison'}]);
+ e.stop();
+});

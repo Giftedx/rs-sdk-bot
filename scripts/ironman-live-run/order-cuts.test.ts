@@ -593,13 +593,23 @@ describe('the cuts of an account order', () => {
         test('questsLate gives each stored order the quest moves and the holds of an order that plays them behind Slayer 99', () => {
             const { orders, accounts, next } = seeds as unknown as { orders: Record<string, string[]>; accounts: Record<string, string[]>; next: string[] };
             const stored = { ...orders, ...accounts, next };
+            // They play the late quests before Runecraft.
+            const questsFirst = ['HardRockCafe', 'NextQuests'];
             expect(Object.keys(stored).length).toBeGreaterThanOrEqual(12);
             for (const [name, order] of Object.entries(stored)) {
                 const slayer = order.indexOf('slayer-99');
                 const behind = slayer >= 0 && ['herb-druids', 'rc-fire-yanille', 'slayer-99'].every(row => order.includes(row) && order.indexOf(row) < order.indexOf('qp-free-late'));
-                expect({ name, late: questsLate(order) }).toEqual({ name, late: behind || name === 'HardRockCafe' });
-                if (name === 'HardRockCafe') continue;
+                expect({ name, late: questsLate(order) }).toEqual({ name, late: behind || questsFirst.includes(name) });
+                if (questsFirst.includes(name)) continue;
                 for (const hold of RUNE_HOLDS.filter(h => h.optional)) expect({ name, until: hold.until, late: slayer >= 0 && slayer < order.indexOf(hold.until) }).toEqual({ name, until: hold.until, late: behind });
+            }
+        });
+
+        test('the two played orders of the next account differ from their run in the lamps of One Small Favour alone', () => {
+            const { accounts, cuts } = seeds as unknown as Record<'accounts' | 'cuts', Record<string, string[]>>;
+            for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
+                expect(accounts[name]).toEqual(accounts[run]!);
+                expect(cuts[name]).toEqual([...cuts[run]!, 'favour-runecraft']);
             }
         });
 

@@ -840,7 +840,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-chompybird-hurt', script: 'scripts/aio-quester.ts', preset: 'quest_chompybird', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
       presetConfig: { ...PRESETS.quest_chompybird!, position: { x: 2701, z: 3404, level: 3 }, current: { Hitpoints: 55, Prayer: 32 },
-        inventory: [[995, 150], [2128, 1], [1957, 1], [329, 4]].map(([id, count]) => ({ id: id!, count: count! })),
+        inventory: [[995, 150], [2128, 1], [1957, 1], [329, 1], [329, 1], [329, 1], [329, 1]].map(([id, count]) => ({ id: id!, count: count! })),
         bank: [[995, 1700], [563, 100], [556, 120], [555, 5], [554, 30], [557, 5], [558, 60], [329, 36], [841, 1], [882, 39], [1351, 1], [946, 1], [1982, 1], [314, 200]]
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_SWEEP_FEED .*"eatTo":75/m.test(s) && !/^QUEST_SWEEP_SUSTAIN_FAIL/m.test(s) },
@@ -848,7 +848,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-chompybird-poisoned', script: 'scripts/aio-quester.ts', preset: 'quest_chompybird', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
       presetConfig: { ...PRESETS.quest_chompybird!, position: { x: 2701, z: 3404, level: 3 }, varps: { ...PRESETS.quest_chompybird!.varps, 102: 27 }, current: { Hitpoints: 55, Prayer: 32 },
-        inventory: [[995, 150], [2128, 1], [1957, 1], [329, 4]].map(([id, count]) => ({ id: id!, count: count! })),
+        inventory: [[995, 150], [2128, 1], [1957, 1], [329, 1], [329, 1], [329, 1], [329, 1]].map(([id, count]) => ({ id: id!, count: count! })),
         bank: [[995, 1700], [563, 100], [556, 120], [555, 5], [554, 30], [557, 5], [558, 60], [329, 36], [841, 1], [882, 39], [1351, 1], [946, 1], [1982, 1], [314, 200], [175, 1]]
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_SWEEP_CURE .*"cured":true/m.test(s) && !/^QUEST_SWEEP_SUSTAIN_FAIL/m.test(s) },
