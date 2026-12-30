@@ -837,8 +837,9 @@ export function coinFarmStep(cost: number, view: AccountView | null, menMax = EA
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}${gems ? ` SELL_DIAMONDS=${gems}` : ''}`, short };
 }
 
-/** A step after its coin farm. Another buyer can raise the prices again, and the row farms once: a Guild visit then takes what its coins pay. */
-export const repeatedText = (text: string): string => text.replace(/ NEED_ALL=1\b/, '');
+/** A step after its coin farm. Another buyer can raise the prices again, and the row farms once: a Guild visit then takes what its coins pay.
+ *  The runes of a fight (an order with chaos runes) still wait for an empty shelf. */
+export const repeatedText = (text: string): string => text.replace(/ NEED_ALL=1\b/, /\bRUNES_HELD=\S*\b562:/.test(text) ? ' NEED_ALL=paid' : '');
 
 /** The fares and antipoison of the rest of a Slayer row. The runner repairs a step once, so the farm covers all of them. */
 export const SLAYER_REPAIR_COINS = 3_000;
@@ -1538,6 +1539,17 @@ export function fightOnInArena(s: Session, floor: typeof hpFloorOf = hpFloorOf):
     if (!arenaLockedNow(s)) return false;
     floor(s)?.configure({ plannedLowHp: () => arenaLockedNow(s) });
     return true;
+}
+
+/**
+ * The live login of a row, or the next one. A refused login leaves the old one ended: relogSession tries again, and a
+ * try that finds the old login marked live gets a dead session (`session ended: logged-out`).
+ */
+export async function rowLogin(live: Session | null, open: () => Promise<Session>, hold: (s: Session) => void): Promise<Session> {
+    if (live) return live;
+    const next = await open();
+    hold(next);
+    return next;
 }
 
 /** Sends the stops of a session from openRoutedSession to `callbacks` until the returned release runs. */
@@ -2455,6 +2467,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         });
     };
     if (activeSession) watchSessionEnd(activeSession);
+    const login = (open: () => Promise<Session>) => rowLogin(activeEnded ? null : activeSession, open, s => {
+        activeSession = s;
+        activeEnded = false;
+        watchSessionEnd(s);
+    });
     // A session carried from a quest stage still has its eat guard held: a quest worker holds it with no release. A
     // stage with no quest gets the guard back, as a new login would (session-plan.ts canShareLiveSession).
     if (restoreGuardForStage(stage, activeSession?.sdk, restoreSessionEater)) {
@@ -2537,12 +2554,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                     if (tripRequest) tripRequest.unsafe = true;
                     return callRealOpenBot(name, openOpts);
                 }
-                if (!activeSession || activeEnded) {
-                    activeEnded = false;
-                    activeSession = await openRoutedSession(o => callRealOpenBot(name, o), openOpts);
-                    watchSessionEnd(activeSession);
-                }
-                const real = activeSession;
+                const real = await login(() => openRoutedSession(o => callRealOpenBot(name, o), openOpts));
                 const release = adoptStopRoute(real, openOpts);
                 const handle = borrowSession(real, { restoreEater: !stageUsesQuest(stage) });
                 const prevRelease = releaseStopRoute;
@@ -2929,12 +2941,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     }
     const fundingBank = rowFundingBank(info.spec, info.coinCost);
     if (!idle && ((row === 'pray-finish' && !curView?.bankObserved) || checkWool)) {
-        if (!activeSession || activeEnded) {
-            abortIfFlagged();
-            activeEnded = false;
-            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-            watchSessionEnd(activeSession);
-        }
+        if (!activeSession || activeEnded) abortIfFlagged();
+        await login(() => openRoutedSession(o => ctx.openBot(ctx.account, o)));
         curView = sessionView() ?? curView;
     }
     const checkBank = prayerBank ?? stockBank ?? fundingBank;
@@ -2942,11 +2950,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     // that the pack already holds need no bank read.
     if (checkBank === 'nearest' && !curView) {
         abortIfFlagged();
-        if (!activeSession || activeEnded) {
-            activeEnded = false;
-            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-            watchSessionEnd(activeSession);
-        }
+        await login(() => openRoutedSession(o => ctx.openBot(ctx.account, o)));
         curView = observedView();
     }
     const heal = idle ? null : healStep(curView);
@@ -3256,13 +3260,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         emit(`PLAN_ROW_OFFLINE ${JSON.stringify({ stage: stage.id, skipped })}`);
         return { session: null, usedQuest, offline: true };
     }
-    if (!activeSession || activeEnded) {
-        activeEnded = false;
-        activeSession = await ctx.openBot(ctx.account);
-        watchSessionEnd(activeSession);
-    }
-    await waitForJournalIfNeeded(activeSession, 25);
-    return { session: activeSession, usedQuest };
+    const last = await login(() => ctx.openBot(ctx.account));
+    await waitForJournalIfNeeded(last, 25);
+    return { session: last, usedQuest };
 }
 
 export default run;

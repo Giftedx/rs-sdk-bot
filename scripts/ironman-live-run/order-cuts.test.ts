@@ -1121,6 +1121,7 @@ describe('the cuts of an account order', () => {
         expect(coinRepairStep(text, 'RESULT fail guild-runes {"ok":true,"missing":9370} missing 995:9370', poor)).toContain('thieving knights TARGET_COINS=7772 ');
         // The repeated visit takes what its coins pay, so a dearer shelf does not stop the row.
         expect(repeatedText(text)).toBe('scripts/route/guild-runes.ts ALCH=1 KEEP_COINS=4850 LAWS=23 RUNES_HELD=556:62');
+        expect(repeatedText('scripts/route/guild-runes.ts ALCH=1 NEED_ALL=1 KEEP_COINS=1500 LAWS=0 RUNES_HELD=562:280')).toBe('scripts/route/guild-runes.ts ALCH=1 NEED_ALL=paid KEEP_COINS=1500 LAWS=0 RUNES_HELD=562:280');
         expect(repeatedText('scripts/aio-quester.ts sweep viking')).toBe('scripts/aio-quester.ts sweep viking');
     });
 

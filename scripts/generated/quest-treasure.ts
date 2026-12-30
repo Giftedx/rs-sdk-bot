@@ -10,10 +10,12 @@
 import { openQuest } from './quest-lib';
 import {
     BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, SPELLBOOK_VARP, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST, WATER_BOLT, banked, boltsFor, deathsKept, runesLast,
-    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, damisHp, firePower, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type Guardian, type GuardianSpell, type Leg,
+    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, buyRunesForDamis, damisHp, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type Guardian, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { lightFire, takeAshes } from '../../packages/workers/src/gather/foraging';
+import { chopRiverLog } from '../../packages/workers/src/gather/river-fire';
+import { WOODCUTTING_AXES_DESC } from '../../packages/workers/src/gather/tools';
 import { questSail } from '../../packages/workers/src/quest/helpers';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { isMorytaniaTile, reachStart } from '../../packages/workers/src/quest/sweep-travel';
@@ -24,7 +26,7 @@ import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { getWorld } from '../../packages/core/src/bot';
 import { sessionPoisoned } from '../../packages/core/src/sustain';
-import { LAW_REFILL_TICKS, runGuildRunes } from '../../packages/workers/src/market/spare-alch';
+import { DEATH_REFILL_TICKS, LAW_REFILL_TICKS, runGuildRunes } from '../../packages/workers/src/market/spare-alch';
 import { crossTrollArena, TROLL_ARENA_WEST } from '../../packages/workers/src/combat/slayer-training';
 import { clearShelfWaits, shelfWaitText } from '../../packages/core/src/wait-offline';
 import { declarePlannedWait } from '../../packages/core/src/status';
@@ -43,6 +45,8 @@ const JAR_CUPBOARD = { x: 3354, z: 3332, stand: { x: 3355, z: 3333, tol: 1 } };
 const SPECIMEN_TRAY: Fixed = { id: 2375, x: 3353, z: 3386 };
 const MASK_CUPBOARD = { x: 2574, z: 3334 };
 const LOGS = 1511;
+/** Normal trees near the market of East Ardougne. */
+const MARKET_TREES: Spot = { x: 2664, z: 3289, tol: 2 };
 const SMITHY_DOOR = { x: 2921, z: 3571 };
 const DUNSTAN: Spot = { x: 2919, z: 3574 };
 const STRENGTH_AMULET = 1725;
@@ -635,11 +639,18 @@ try {
         if (!mask && !sweet && !ash) return;
         const t0 = q.T();
         // The steps before the quest leave their coins in the bank, and the cake, the spice and the passes are bought.
-        await load('market errand', [...(ash ? [{ ids: [LOGS], count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }] : []), { ids: [ITEM.coins], count: ash ? 1_000 : 100 }], 4);
+        await load('market errand', [...(ash ? [{ ids: [LOGS], count: 1 }, { ids: WOODCUTTING_AXES_DESC, count: 1 }, { ids: [ITEM.tinderbox], count: 1, must: true }] : []), { ids: [ITEM.coins], count: ash ? 1_000 : 100 }], 4);
         // A run without a status file learns what the bank holds only there.
         ({ mask, sweet } = lacks());
         if (!mask && !sweet && !ash) return;
         await go('market of Ardougne', { x: 2662, z: 3305, tol: 2 });
+        // No step of the row brings the log.
+        if (ash && !held(LOGS)) {
+            if (!WOODCUTTING_AXES_DESC.some(id => held(id) || wears(id))) await q.fail('no log and no axe for the ashes');
+            await go('trees of Ardougne', MARKET_TREES);
+            const got = await chopRiverLog(q.s, { log: LOGS, over: () => false, pick: trees => trees.sort((a, b) => a.distance - b.distance)[0] });
+            note('ASH_LOG', { got });
+        }
         const fire = ash ? await lightFire(q.s, () => false) : undefined;
         if (ash && !fire) await q.fail('no fire for the ashes');
         if (mask) {
@@ -862,22 +873,28 @@ try {
     };
     const inShadow = () => z() >= 5056 && z() < 5120 && x() >= 2624 && x() < 2752;
     // Lost fights with Dessous and the cold can take the runes of the last guardian, and no step of the row buys them inside the quest.
-    const runesForDamis = async () => {
-        const enough = () => firePower(owned(ITEM.deathRune), owned(FIRE_BOLT.key), owned(ITEM.airRune)) >= 1.15 * damisHp(state());
-        if (enough()) return;
-        // The Magic Guild asks for the level of now (magic_guild.rs2).
-        if (magicNow() >= 66) {
-            const casts = blastCasts(damisHp(state()), FIRE_BLAST.maxHit);
-            const r = await runGuildRunes(q.s, { alch: false, laws: 0, held: { 556: 4 * casts + HOME_AIRS, 560: casts, 562: blastCasts(damisHp(state()), FIRE_BOLT.maxHit) }, keepCoins: PURSE });
-            note('RUNES', { bought: r.bought, coins: r.coins, ticks: r.ticks });
-            bank = await openBankChecked(p, 'after the runes');
-            await closeBankChecked(p);
-        }
-        if (!enough()) await q.fail(`the runes do not last for Damis: ${owned(ITEM.deathRune)} death, ${owned(FIRE_BOLT.key)} chaos, ${owned(ITEM.airRune)} air`);
+    const fillForDamis = async () => {
+        const key = `treasure-damis:${q.s.name.toLowerCase()}`;
+        const lack = await buyRunesForDamis({
+            hp: damisHp(state()), spareAirs: HOME_AIRS,
+            have: () => ({ deaths: owned(ITEM.deathRune), chaos: owned(FIRE_BOLT.key), airs: owned(ITEM.airRune) }),
+            buy: async order => {
+                // The Magic Guild asks for the level of now (magic_guild.rs2).
+                if (magicNow() < 66) return {};
+                const r = await runGuildRunes(q.s, { alch: false, laws: 0, held: order, keepCoins: PURSE });
+                note('RUNES', { bought: r.bought, coins: r.coins, ticks: r.ticks });
+                bank = await openBankChecked(p, 'after the runes');
+                await closeBankChecked(p);
+                return 'missing' in r ? { missing: r.missing } : {};
+            },
+            wait: deaths => magicNow() < 66 ? null : shelfWaitText(key, { missing: deaths, every: DEATH_REFILL_TICKS }),
+        });
+        if (lack) await q.fail(lack);
+        clearShelfWaits(key);
     };
     const damis = async () => {
         if (!inShadow()) {
-            await runesForDamis();
+            await fillForDamis();
             await load('shadow kit', shadowKit(), 10);
             // The skeletons and hounds of his hall join in, and only Protect from Melee stops them all.
             if (state().shadow < SHADOW.complete) await pray(true);

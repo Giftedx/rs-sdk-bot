@@ -3518,4 +3518,6 @@ for (const [tag, coins, seen] of [['no-laws', 100, 'NO_LAWS'], ['law-shop', 5000
   treasureCase(`extra:treasure-ice-${tag}`, [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 24)], [2725, 3491, 0], ['ONLY=ice'], new RegExp(`^TREASURE_${seen} [\\s\\S]*^MILESTONE .*ice diamond`, 'm'),
     { inventory: treasureItems([[995, 100], [556, 200], [554, 60], [555, 60], [557, 20]]), bank: treasureItems([...TREASURE_BANK.filter(([id]) => ![995, 563, 2434].includes(id)), [995, coins]]) }));
 // The whole row again on the shelves and with the other players of the live server.
-TREASURE_CASES.push({ ...TREASURE_CASES.find(c => c.key === 'extra:treasure-row')!, key: 'extra:treasure-row-live', engineEnv: { SIM_LIVE_SHELVES: '1', SIM_LIVE_CROWD: '1' } });
+TREASURE_CASES.push({ ...TREASURE_CASES.find(c => c.key === 'extra:treasure-row')!, key: 'extra:treasure-row-live', offlineWait: true, engineEnv: { SIM_LIVE_SHELVES: '1', SIM_LIVE_CROWD: '1' },
+    // The players of the live server at each magic grove. Without the count the step waits at the stumps in the game, as no live run does.
+    scriptArgs: TREASURE_CASES.find(c => c.key === 'extra:treasure-row')!.scriptArgs.map(text => `${text} GROVE_CROWD=18,2,4,1`) });
