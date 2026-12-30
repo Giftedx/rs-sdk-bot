@@ -84,6 +84,40 @@ test('walkPath clicks ahead before the route runs out, so the bot gains 2 tiles 
     expect(Math.max(...perTick.values())).toBe(1);
 });
 
+test('a cast that delays the player costs the walk no tick and sees no click before the delay ends', async () => {
+    const plain = await run(road(), 3200);
+    const w = road();
+    const casts: { tick: number; left: number }[] = [];
+    w.deps.weave = left => {
+        if (left < 6) return 0;
+        casts.push({ tick: w.tick(), left });
+        return 5;
+    };
+    const r = await run(w, 3200);
+    expect(r.ok).toBe(true);
+    expect(r.ticks).toBe(plain.ticks);
+    expect(r.still).toBe(0);
+    expect(casts.length).toBeGreaterThanOrEqual(14);
+    for (const c of casts) expect(w.inputs.filter(i => i.tick >= c.tick && i.tick < c.tick + 5)).toEqual([]);
+});
+
+test('no cast starts beside a hunter, in a fight or before a shut door', async () => {
+    for (const block of [
+        (d: PathDeps) => { d.hunters = () => [{ x: 3040, z: 3230, r: 3 }]; },
+        (d: PathDeps) => { d.inCombat = () => true; },
+        (d: PathDeps) => { d.locs = () => [{ x: 3012, z: 3200, id: 1597, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }]; },
+    ]) {
+        const w = road();
+        let casts = 0;
+        block(w.deps);
+        w.deps.weave = () => { casts++; return 5; };
+        const p = walkPath(w.deps, [{ x: 3020, z: 3200, tol: 1 }]);
+        for (let i = 0; i < 8; i++) { await Promise.resolve(); w.step(); }
+        expect(casts).toBe(0);
+        void p;
+    }
+});
+
 test('walkPath opens a shut door on the path and clicks past it on the tick it opens', async () => {
     const w = road({ doorX: 3030, openDelay: 1 });
     const r = await run(w, 3060);

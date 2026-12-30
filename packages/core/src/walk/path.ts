@@ -60,6 +60,10 @@ export interface PathDeps {
     // other than the path are to clear the pending action and close the modal (MoveClickHandler clearPendingAction),
     // so then a walk to the tile the bot stands still on changes nothing. Absent or false: every walk is sent.
     idle?(): boolean;
+    // Casts a spell that delays the player and keeps the walk queue (High Alchemy: OpHeldTHandler, then p_delay), while
+    // the last click still gives `left` ticks of movement. Returns the ticks to send nothing, because the server refuses
+    // each click of a delayed player, or 0 with no cast.
+    weave?(left: number): number;
 }
 export interface PathOptions {
     signal?: AbortSignal;
@@ -84,6 +88,8 @@ interface HunterSquare { x: number; z: number; r: number }
 export const DEFAULT_RUN_THRESHOLD = 20;
 const RUN_TOGGLE_COOLDOWN = 2;
 const DETOUR = 15, HOLD = 30, SHORT = 4;
+// The tiles left of the last click at which a weaving walk clicks again, so that the next cast has a full route.
+const WEAVE_RECLICK = 12;
 const d8 = (a: PathTile, b: PathTile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const tileKey = (x: number, z: number) => (x + 131072) * 262144 + (z + 131072);
 // Open chests and cupboards are not route edges. Legacy path adapters omit names;
@@ -494,6 +500,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         let sentThisTick = false;
         let lastSendWalk = false;
         let replanning = false;
+        let wovenUntil = 0;   // the first tick at which the server takes a click after a woven cast
         let movementEpoch = 0, rejectedWalks = 0, movementRepaths = 0;
         let rejectionReplan = false, rejectionReplanned = false;
         let dodged = '', dodges = 0;
@@ -627,6 +634,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 if (!rejectionReplanned) rejectionReplan = true;
             };
             const continueDecide = (p: { x: number; z: number; level: number }) => {
+                if (ticks < wovenUntil) return;
                 const curSeg = seg[Math.max(0, idx)] ?? 0;
                 const advancedSeg = curSeg > maxSeg;
                 if (advancedSeg) maxSeg = curSeg;
@@ -852,7 +860,11 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     clickAhead(span);
                     return;
                 }
-                if (still >= 1 || target < 0 || target - idx <= reclickAt) {
+                if (deps.weave && !sentThisTick && still === 0 && ticks > 0 && target >= 0 && !squares.length && deps.inCombat?.() !== true) {
+                    const busy = deps.weave(Math.floor((target - idx) / (deps.runState?.()?.enabled === false ? 1 : 2)));
+                    if (busy > 0) { sentThisTick = true; lastSendWalk = false; wovenUntil = ticks + busy; return; }
+                }
+                if (still >= 1 || target < 0 || target - idx <= (deps.weave ? Math.max(reclickAt, WEAVE_RECLICK) : reclickAt)) {
                     // The last click already ends at the goal, and the bot is still moving toward it.
                     if (target === tiles.length - 1 && still === 0) return;
                     const span = rejectedWalks >= 2

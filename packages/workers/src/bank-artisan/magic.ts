@@ -14,7 +14,7 @@ import { nativeNpcSpell as coreNativeNpcSpell } from '../../../core/src/magic-da
 import { questFoodDefinitions, startQuestSustain } from '../../../core/src/sustain';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
-import { applyKnownDoorBlocks, expandPath, goTo, sessionWalker, walkPath, walkRoute } from '../../../core/src/walk';
+import { applyKnownDoorBlocks, expandPath, goTo, sessionWalker, setWalkWeave, walkPath, walkRoute } from '../../../core/src/walk';
 import { interactionApproach } from '../../../core/src/world';
 import { findNearestBank } from '../../../core/src/bank-trip';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
@@ -386,6 +386,50 @@ export async function runItemMagic(s: Session, recipe: ItemMagicRecipe, o: { cou
         }
     }
     return { ok: casts === o.count, stop, casts, ticks: s.tick() - start, magicXp: xp() - xp0, product: recipe.product, produced: casts * recipe.output };
+}
+
+const COINS = 995;
+// The refused or lost casts in a row that end the weave.
+const WALK_ALCH_MISSES = 3;
+
+/**
+ * High Alchemy on every walk of this session (core walk `setWalkWeave`), until `stop`. The walk keeps its queue during
+ * the cast, so a cast costs no tick. It needs a worn staff of fire or fire runes, nature runes and one of `items` in the
+ * pack, noted or not. It casts nothing past Magic `toLevel`, or with no slot for the coins.
+ */
+export function startWalkAlch(s: Session, o: { items: readonly string[]; max: number; toLevel?: number }): { casts(): number; stop(): number } {
+    const recipes = o.items.map(name => itemMagicRecipe('high-alch', name));
+    const busy = spellDelay('high-alch') + 2;
+    const natures = () => invCount(s.sdk.getInventory(), NATURE);
+    let casts = 0, misses = 0, before = -1;
+    // The state after the cast says whether it took its nature rune.
+    const settle = () => {
+        if (before < 0) return;
+        if (natures() < before) { casts++; misses = 0; } else misses++;
+        before = -1;
+    };
+    setWalkWeave(s, left => {
+        settle();
+        // One tick more than the delay: the next click must reach the server before the route ends.
+        if (left < busy + 1 || casts >= o.max || misses >= WALK_ALCH_MISSES) return 0;
+        const magic = s.sdk.getSkill('Magic');
+        if ((magic?.baseLevel ?? 0) >= (o.toLevel ?? 99)) return 0;
+        const inv = s.sdk.getInventory();
+        if (invCount(inv, COINS) < 1 && inv.length >= 28) return 0;
+        for (const base of recipes) {
+            const recipe = heldAlchRecipe(base, inv);
+            if ((magic?.level ?? 0) < recipe.level) return 0;
+            const costs = itemSpellCosts(recipe, s.sdk.getState()?.equipment ?? []);
+            if (Object.entries(costs).some(([id, n]) => invCount(inv, Number(id)) < n)) continue;
+            const item = inv.find(i => i.id === recipe.target);
+            if (!item) continue;
+            before = natures();
+            void Promise.resolve(s.direct({ type: 'spellOnItem', slot: item.slot, spellComponent: componentId(recipe.spell), reason: 'SDK' })).catch(() => undefined);
+            return busy;
+        }
+        return 0;
+    });
+    return { casts: () => { settle(); return casts; }, stop: () => { settle(); setWalkWeave(s, undefined); return casts; } };
 }
 
 export type WalkWeaveSuperheatMode = 'stationary' | 'weave';

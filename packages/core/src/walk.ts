@@ -26,6 +26,6 @@ export type {
     PathDeps, PathLoc, PathOptions, PathPoint, PathResult, PathTile,
 } from './walk/path';
 export { DEFAULT_RUN_THRESHOLD, doorOutsideSafeOpLocBounds, expandPath, fareGateCrossed, walkPath } from './walk/path';
-export { applyKnownDoorBlocks, sessionWalker } from './walk/session';
+export { applyKnownDoorBlocks, sessionWalker, setWalkWeave } from './walk/session';
 export type { RouteHarm } from './walk/harm';
 export { eatBeforeWalk, foodToTake, routeDangerText, routeHarm, stageFood, walkEat } from './walk/harm';

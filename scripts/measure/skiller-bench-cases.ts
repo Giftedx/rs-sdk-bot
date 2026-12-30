@@ -3241,6 +3241,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
       pass: s => ok(s) && /"casts":54,/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 90 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 54 }], bank: [{ id: 1115, count: 54 }] } },
+    // Ardougne south bank to Seers bank and back, with and without High Alchemy on the walk: the ticks of both arms give
+    // the loss of a walk that casts.
+    ...(['plain', 'alch'] as const).map(mode => ({ key: `extra:walk-alch-${mode}`, script: 'scripts/measure/walk-alch.ts', preset: 'fresh_lumbridge', scriptArgs: [mode], timeoutMs: 600_000,
+      pass: (s: string) => ok(s) && (mode === 'plain' || Number(s.match(/^WALK_ALCH .*"casts":(\d+),"magicXp"/m)?.[1] ?? 0) >= 20),
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Magic: 80, Agility: 75, Hitpoints: 99 }, equipment: [{ id: 1387, count: 1, slot: 3 }],
+        inventory: [{ id: 561, count: 200 }, { id: 848, count: 200 }, { id: 995, count: 100 }] } })),
     // The ironman row magic-alch-lundail with 465 coins, no fire staff, no natures or laws, 10 iron platebodies and 354
     // willow longbows banked (live FastHaggis before it) at the Varrock west bank: bows sold there pay the staff and the
     // first natures (market/stock-staff.ts), then the Lundail trip casts and buys every rune. The row's stage receipt needs the plan's

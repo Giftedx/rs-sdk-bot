@@ -26,6 +26,14 @@ const packCoins = (sdk: any): number | null => {
     return Array.isArray(inv) ? countById(inv, 995, { missing: 0 }) : null;
 };
 
+const walkWeaves = new WeakMap<object, NonNullable<PathDeps['weave']>>();
+
+/** Gives every walk of this session a cast to weave (PathDeps.weave). `undefined` takes it away. */
+export function setWalkWeave(s: { sdk: object }, weave: PathDeps['weave'] | undefined): void {
+    if (weave) walkWeaves.set(s.sdk, weave);
+    else walkWeaves.delete(s.sdk);
+}
+
 // PathDeps for an in-process session (packages/core/src/inprocess.ts). Inputs go straight to the client, not
 // through the SDK action queue, so a click leaves on the tick it is decided.
 export async function sessionWalker(s: {
@@ -79,6 +87,7 @@ export async function sessionWalker(s: {
         pos,
         ...(reach ? { reach } : {}),
         onTick: cb => s.onTick(cb),
+        ...(walkWeaves.has(s.sdk) ? { weave: (left: number) => walkWeaves.get(s.sdk)?.(left) ?? 0 } : {}),
         ended: s.ended,
         walk: (x, z) => s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }),
         interactLoc: (l, op) => s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }),
