@@ -2586,6 +2586,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       output: /RESULT ok morytania-exit \{[^}]*"ticks":(\d+)/,
       pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && s.includes('RESULT ok morytania-exit {"exited":true,"tele":true') && / trips=1 /.test(s)
         && /QUEST_SWEEP_WITHDRAW \{"id":995,"count":12000,/.test(s) } as BenchCase,
+    // The way out when the fight for the serum put the staff of fire back into the pack: its worn staff was the fire rune.
+    { key: 'extra:morytania-exit-staff-in-pack', script: 'scripts/route/morytania-prep.ts', preset: 'quest_mortton', scriptArgs: ['exit'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_mortton!, position: { x: 3488, z: 3296, level: 0 }, varps: { ...PRESETS.quest_mortton!.varps, 302: 61, 307: 0 }, coins: 0,
+        equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 1387, count: 1 }], bank: [] },
+      pass: (s: string) => s.includes('RESULT ok morytania-exit {"exited":true,"tele":true') } as BenchCase,
     // The repair again after a stop in Varrock with an empty purse and one dose of serum (live HaggisNew plan-58).
     { key: 'extra:sweep-mortton-coins-again', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'mortton', 'MORYTANIA_EXIT=1', ...STRICT_SWEEP_CASE_ENV],
