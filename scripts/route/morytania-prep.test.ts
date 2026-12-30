@@ -112,17 +112,17 @@ test('an account that can fish sharks makes the trip for the Treus fight only, n
     expect(prep(15, [], false).needFallbackSharks).toBe(true);
     expect(prep(13, [], true).needFallbackSharks).toBe(true);
     // Shades of Mort'ton and In Search of the Myreque are open, the Haunted Mine is done.
-    expect(prep(5, ['haunted mine'], true).needFallbackSharks).toBe(false);
-    expect(prep(4, ['haunted mine'], true).needFallbackSharks).toBe(true);
+    expect(prep(2, ['haunted mine'], true).needFallbackSharks).toBe(false);
+    expect(prep(1, ['haunted mine'], true).needFallbackSharks).toBe(true);
 });
 
 test('trout and cakes are spare meals of an account that can fish sharks, because the sweep stages them', () => {
     const done = new Set(['haunted mine']);
-    // The banks before Priest in Peril of the whole route 52664401271, seeds 7 and 9: a shark trip of about 675 ticks.
+    // The bank before Priest in Peril of the whole route 52664401271, seed 7, without its sharks: the trip took about 675 ticks.
     const bank = (stock: Record<number, number>) => (id: number) => stock[id] ?? 0;
-    expect(planMorytaniaPrep(bank({ 333: 10, 1891: 3, 2309: 1 }), 99, 99, done, true).needFallbackSharks).toBe(false);
-    expect(planMorytaniaPrep(bank({ 333: 10, 2309: 4 }), 99, 99, done, true).needFallbackSharks).toBe(false);
-    expect(planMorytaniaPrep(bank({ 333: 4 }), 99, 99, done, true).needFallbackSharks).toBe(true);
+    expect(planMorytaniaPrep(bank({ 1891: 11, 1895: 1 }), 99, 99, done, true).needFallbackSharks).toBe(false);
+    expect(planMorytaniaPrep(bank({ 333: 1, 2309: 1 }), 99, 99, done, true).needFallbackSharks).toBe(false);
+    expect(planMorytaniaPrep(bank({ 333: 1 }), 99, 99, done, true).needFallbackSharks).toBe(true);
     expect(planMorytaniaPrep(bank({ 333: 10, 1891: 3 }), 99, 99, done, false).needFallbackSharks).toBe(true);
 });
 
