@@ -57,6 +57,7 @@ import {
     combatFoodHeld,
     combatFoodWanted,
     combatEntryNoFood,
+    combatFoodFor,
     combatLifeWatch,
     combatNoFood,
     combatOutOfFood,
@@ -863,6 +864,15 @@ test('a Black Knight run with too few Prayer points refuses before it walks or b
    expect(isNoProgressFailure(`RESULT fail ${r.detail}`)).toBe(true);
   }else{expect(walks).toBe(3);expect(r.detail).toContain('travel blocked');}
  }
+});
+
+test('bread keeps the run in the fight while the Hitpoints floor of the session eats it', () => {
+ const pack=[{id:2309,count:8}],bare={sdk:{getInventory:()=>pack}};
+ const floor=(feeds:boolean)=>({...bare,[Symbol.for('rs-sdk.hpFloor')]:{feeds:()=>feeds}});
+ expect([combatFoodFor(bare),combatFoodFor(floor(false)),combatFoodFor(floor(true))]).toEqual([0,0,1]);
+ expect(combatEntryNoFood('ardougne_guard',21,38,combatFoodFor(floor(true)),5)).toBeUndefined();
+ expect(combatEntryNoFood('ardougne_guard',21,38,combatFoodFor(bare),5)).toContain('no food:');
+ expect(combatFoodFor({sdk:{getInventory:()=>[{id:329,count:3}]}})).toBe(3);
 });
 
 test('the run food is PLAIN_FOOD by heal, it leaves the fight with no food at the eat level, and a no-food refusal keeps its words',()=>{

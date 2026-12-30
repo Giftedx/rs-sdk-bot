@@ -55,17 +55,21 @@ import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
-import { mmBankMeals, GRAND_TREE_BANK, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts } from '../../packages/workers/src/quest/mm-helpers';
+import { TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
+import { mmBankMeals, GRAND_TREE_BANK, MM_GLIDER_TOLL, MM_MEAL_COINS, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
+import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
+import { SLAYER_SCIMITAR_STEP } from './plan-stages';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
@@ -597,7 +601,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.skipIfCoins !== undefined && view.coins >= step.skipIfCoins) return { run: false, why: `${view.coins} coins >= ${step.skipIfCoins}` };
     // A bury step after its bones were spent (a rerun of a row that stopped part way) has nothing to do: BURY_HELD fails
     // on an empty stock, which would stop the row before its giant steps.
-    if (step.needsOwnedId !== undefined && view.ownedCounts) {
+    if (step.needsOwnedId !== undefined && view.ownedCounts && !(step.orOwnedId && view.ownedCounts.get(step.orOwnedId))) {
         const have = view.ownedCounts.get(step.needsOwnedId) ?? 0;
         const min = step.needsOwnedMin ?? 1;
         if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
@@ -612,7 +616,9 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.skipIfOwnedIds?.length && ownedMin > 1) {
         const min = ownedMin;
         const have = view.ownedCounts ? step.skipIfOwnedIds.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0) : 0;
-        if (have >= min) return { run: false, why: `items ${step.skipIfOwnedIds.join(',')} owned ${have} >= ${min}` };
+        const lost = step.casts && view.ownedCounts ? castsLost(step.casts, id => view.ownedCounts!.get(id) ?? 0) : 0;
+        if (have >= min && lost * LATE_CAST_TICKS < LATE_VISIT_TICKS) return { run: false, why: `items ${step.skipIfOwnedIds.join(',')} owned ${have} >= ${min}` };
+        if (have >= min) return { run: true, why: `${lost} of ${step.casts!.length} teleports lack a rune` };
     } else {
         const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
         if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
@@ -630,6 +636,19 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         return { run: false, why: `pack has ${28 - view.packUsed} free slots >= ${step.needsFreeSlots}` };
     }
     return { run: true, why: 'outputs not met' };
+}
+
+/** The walk that a teleport of the last quests saves, and the Magic Guild visit from the Seers bank (extra:guild-runes-glass). */
+const LATE_CAST_TICKS = 90, LATE_VISIT_TICKS = 288;
+/** The teleports of `casts`, in their order, that the owned runes do not pay. */
+export function castsLost(casts: readonly string[], own: (id: number) => number): number {
+    const spent = new Map<number, number>();
+    return casts.filter(comp => {
+        const runes = Object.entries(spellRunes(comp) ?? {}).map(([id, n]) => [Number(id), n] as const);
+        if (runes.some(([id, n]) => own(id) - (spent.get(id) ?? 0) < n)) return true;
+        for (const [id, n] of runes) spent.set(id, (spent.get(id) ?? 0) + n);
+        return false;
+    }).length;
 }
 
 /** Skips trailing ALCH_ALLOW_EMPTY=1 alch-train steps after cellar self-fund alching already spent all natures. */
@@ -681,9 +700,10 @@ export const SLAYER_REPAIR_COINS = 3_000;
 
 /**
  * The farm step after a step that failed for want of coins. The row prices its shops before the first visit, and a shelf
- * that other players keep low costs more, so the last purchase of the row can find no coins. Null for any other failure.
+ * that other players keep low costs more, so the last purchase of the row can find no coins. `rowFloor` is what the open
+ * quests of the row still spend: one trip pays them all. Null for any other failure.
  */
-export function coinRepairStep(text: string, result: string, view: AccountView | null): string | null {
+export function coinRepairStep(text: string, result: string, view: AccountView | null, rowFloor = 0): string | null {
     const missing = /\bmissing (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const withdraw = /\bwithdraw short (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const unpaid = /\bstop=(?:coin-reserve|bounded-purchase-unaffordable)\b/.test(result);
@@ -694,7 +714,7 @@ export function coinRepairStep(text: string, result: string, view: AccountView |
     if (!missing && !withdraw && !unpaid && !slayerUnpaid) return null;
     const env = parseStep(text).env;
     const need = slayerUnpaid ? SLAYER_REPAIR_COINS : missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
-    const farm = coinFarmStep(need, view);
+    const farm = coinFarmStep(missing || withdraw ? Math.max(need, rowFloor) : need, view);
     return farm && !('error' in farm) ? farm.text : null;
 }
 
@@ -750,21 +770,39 @@ export const SLAYER_RESUME_LAWS = 10;
 /** The part of the Slayer cost that buys the dragon dagger (slayer-training.ts DRAGON_DAGGER_COINS), and the least XP left
  *  with which the worker buys it (chooseSlayerWeaponUpgrade). */
 export const SLAYER_DAGGER_COINS = 30_500, SLAYER_DAGGER_XP = 150_000;
+/** The scimitar step of the row still runs once the coins are there. */
+const scimitarPays = (view: AccountView): boolean => stepDecision(SLAYER_SCIMITAR_STEP, { ...view, coins: DRAGON_SCIMITAR_COINS }).run;
+/** The coins a tick below which the farm for the scimitar does not pay. The scimitar saves 11,846 ticks of the grind and its trip takes
+ *  401; at 9 coins a tick the farm of 70,400 more coins leaves 3,620, above twice the error of 1,562 (12 whole rows, run 52664235308).
+ *  A bench case sets SCIMITAR_MIN_PACE to force the dagger. */
+export const SCIMITAR_MIN_PACE = Number(process.env.SCIMITAR_MIN_PACE ?? 9);
 /** A law rune from a Magic Guild shelf below half of its stock (shopUnitPrice: six times the cost of 40). */
 const EMPTY_SHELF_LAW_COINS = 240;
 
+/** The coins of the Monkey Madness kit and meals. At the Grand Tree the bar, wool, three return teleports and food are already paid for. */
+function mmKitCost(cost: number, view: AccountView | null): number {
+    if (!view?.bankObserved || !view.ownedCounts || view.startedQuests?.has('monkey madness')) return cost;
+    const have = (id: number) => view.ownedCounts!.get(id) ?? 0, magic = view.skills.Magic ?? 0;
+    if (!have(2357) || !have(1759) || !((magic >= xpForLevel(25) && mmVarrockCasts(have) >= MM_VARROCK_CASTS)
+        || (magic >= xpForLevel(31) && mmLumbridgeCasts(have) >= MM_VARROCK_CASTS))) return cost;
+    const plan = mmBankMeals(levelForXp(view.skills.Hitpoints ?? 0), have);
+    return plan ? Math.min(cost, plan.coins) : cost;
+}
+
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
-export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
-    if (row === 'monkey-madness' && view?.bankObserved && view.ownedCounts && !view.startedQuests?.has('monkey madness')) {
-        const have = (id: number) => view.ownedCounts!.get(id) ?? 0;
-        // At the Grand Tree the bar, wool, three return teleports and food are already paid for.
-        if (have(2357) && have(1759) && (((view.skills.Magic ?? 0) >= xpForLevel(25) && mmVarrockCasts(have) >= MM_VARROCK_CASTS)
-            || ((view.skills.Magic ?? 0) >= xpForLevel(31) && mmLumbridgeCasts(have) >= MM_VARROCK_CASTS))) {
-            const plan = mmBankMeals(levelForXp(view.skills.Hitpoints ?? 0), have);
-            if (plan) return Math.min(cost, plan.coins);
-        }
+export function purchaseCost(row: string, cost: number, view: AccountView | null, scimitar = planCuts().includes('slayer-scimitar')): number {
+    // The order cut tutab-laws: the row also buys laws at Tutab, on top of its kit and meals. A started quest can be past
+    // the shop, so it gets no coins for them.
+    const lawOrder = row === 'monkey-madness' && planCuts().includes('tutab-laws') ? TUTAB_QUEST_LAWS + RUNECRAFT_LAWS : 0;
+    if (lawOrder && view?.bankObserved && view.ownedCounts) {
+        const kit = cost - TUTAB_LAWS_MM_COINS;
+        const laws = tutabLawPlan({ want: lawOrder, owned: view.ownedCounts.get(LAW_RUNE) ?? 0, casts: MM_VARROCK_CASTS, coins: Infinity, meals: 0 }).coins;
+        const started = view.startedQuests?.has('monkey madness'), rest = mmKitCost(kit, view);
+        // quest-mm.ts keeps MM_MEAL_COINS and the glider tolls before it buys a law.
+        return started || !laws ? rest : Math.max(rest, MM_MEAL_COINS + MM_VARROCK_CASTS * MM_GLIDER_TOLL) + laws;
     }
+    if (row === 'monkey-madness') return mmKitCost(cost, view);
     if (row === 'smith-iron-furnace' && view?.bankObserved) {
         // Price only the arrows the owned parts do not make. Keep the arrows-own reserve
         // and the Shilo furnace fares separate from the later quest kit.
@@ -780,7 +818,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // 30,500 coins, which are 1,860 ticks of knights. A law saves about 180 ticks for 240 coins. The mirror shield gets no
         // farm: its 5,000 coins are 300 ticks and save less.
         const rest = Math.max(0, xpForLevel(99) - (view.skills.Slayer ?? 0)), started = rest < xpForLevel(99);
-        const weapon = rest < SLAYER_DAGGER_XP || DRAGON_DAGGERS.some(id => have(id) > 0) ? 0 : SLAYER_DAGGER_COINS;
+        const weapon = rest < SLAYER_DAGGER_XP || [DRAGON_SCIMITAR, ...DRAGON_DAGGERS].some(id => have(id) > 0) ? 0
+            : scimitar && scimitarPays(view) ? DRAGON_SCIMITAR_COINS : SLAYER_DAGGER_COINS;
         const laws = Math.max(0, Math.ceil(rest / SLAYER_LAW_XP) - have(LAW_RUNE) - (started ? SLAYER_RESUME_LAWS : 0));
         const spec = planRowSpec(row, planOrder(), planCuts());
         const runes = [...((spec && 'steps' in spec && spec.spareAlch) || SLAYER_SALE_RUNES).matchAll(/\b(\d+):(\d+)/g)].map(([, id, n]) => ({ id: Number(id), short: Math.max(0, Number(n) - have(Number(id))) }));
@@ -2279,6 +2318,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         clearSiteWait(ctx.account);
         return endHold;
     };
+    /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
+    let questFloor = () => 0;
     const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
@@ -2321,7 +2362,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
-        const farm = repaired || stepResultOk(step, result) ? null : coinRepairStep(text, result, observedView());
+        const farm = repaired || stepResultOk(step, result) ? null : coinRepairStep(text, result, observedView(), questFloor());
         if (farm) {
             emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: farm, for: 'coins-short' })}`);
             await runStep(farm, null, true);
@@ -2499,8 +2540,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         if (!curView?.bankObserved) throw new Error(`PLAN_ROW_BANK ${stage.id}: no bank observation after deposit`);
     }
     const spec = info.spec;
+    let scimitar = row === 'slayer-99' && planCuts().includes('slayer-scimitar');
     const price = (curView: AccountView | null) => {
-        const cost = purchaseCost(row, info.coinCost, curView);
+        const cost = purchaseCost(row, info.coinCost, curView, scimitar);
         // Holding the four beads does not satisfy the coin gain required by the knight trip.
         const itemOnlySatisfied = row !== 'knight-coins' && (row !== 'curse-kit' || cost === 0)
             && spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(spec.items, curView);
@@ -2518,6 +2560,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm };
     };
+    questFloor = () => price(observedView()).supply?.coins.floor ?? 0;
     let quote: ReturnType<typeof price> = idle ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null } : price(curView);
     if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
         let fundingView: AccountView | null | void = undefined;
@@ -2591,10 +2634,17 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const { cost, itemOnlySatisfied, supply, farm } = quote;
     if (supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...supply })}`);
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
-    const runFarm = async (q: typeof quote) => {
+    const runFarm = async (q: typeof quote): Promise<void> => {
         if (!q.farm || 'error' in q.farm) return;
-        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: q.cost, supply: q.supply?.coins.floor ?? 0, short: q.farm.short, step: q.farm.text })}`);
-        await runStep(q.farm.text);
+        const step = scimitar && curView && scimitarPays(curView) ? `${q.farm.text} MIN_PACE=${SCIMITAR_MIN_PACE}` : q.farm.text;
+        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: q.cost, supply: q.supply?.coins.floor ?? 0, short: q.farm.short, step })}`);
+        await runStep(step);
+        if (step === q.farm.text) return;
+        // A crowded market ends the farm for the scimitar early: the row then pays for the dagger.
+        curView = observedView() ?? curView;
+        if (!curView || curView.coins >= DRAGON_SCIMITAR_COINS) return;
+        scimitar = false;
+        await runFarm(price(curView));
     };
     // A started quest's own steps run before the farm (resumeBeforeFarm); the farm is priced again before the next step.
     // The quest's floor counts its preset coins until its journal stage shows them spent (resumedSweepFloor).

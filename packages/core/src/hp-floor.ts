@@ -157,6 +157,15 @@ export const hpFloorOff = (env: Readonly<Record<string, string | undefined>>, lo
 export const playerMaxHitEstimate = (combatLevel: number | null | undefined): number =>
     typeof combatLevel === 'number' && combatLevel > 0 ? Math.max(4, Math.ceil(combatLevel / 4) + 1) : 10;
 
+/**
+ * True when Hitpoints are below `start`. A job that ends on any hit asks this and does not compare for equality: a natural
+ * point comes back at any tick (stat.rs2 stat_regen), and so does a Hitpoints level.
+ */
+export const healthFell = (now: number | undefined, start: number | undefined): boolean => (now ?? 0) < (start ?? 0);
+
+/** True when Hitpoints are at `expected`, or one natural point above it: that point can come back in the tick of the hit. */
+export const healthAt = (now: number, expected: number): boolean => now === expected || now === expected + 1;
+
 /** The Hitpoints at or under which the floor acts: FLOOR_HITS hits of the largest hit in reach. 0 with no hit known. */
 export const floorLine = (maxHit: number): number => maxHit > 0 ? FLOOR_HITS * maxHit : 0;
 
@@ -229,6 +238,8 @@ export interface HpFloor {
      * pack. Without food, a protection prayer with points must be on, and no Hitpoints were lost for COVERED_TICKS ticks.
      */
     safe(): boolean;
+    /** True while the floor will eat from this pack: food above its reserve, and the server takes the eats. */
+    feeds(): boolean;
     /** True until the floor's inventory request settles and its input cooldown expires. */
     mealInFlight(): boolean;
     isPlannedLowHp(): boolean;
@@ -248,6 +259,13 @@ export const anyPlannedLowHp = (): boolean => {
 /** The HP floor of a session, or undefined when none was installed. */
 export const hpFloorOf = (s: object): HpFloor | undefined =>
     floors.get(s) ?? (s as Record<symbol, HpFloor | undefined>)[HP_FLOOR_SYMBOL];
+
+/**
+ * True while a guard of the session eats from the pack, so no other guard runs from the fight. The floor eats each food, cake
+ * among them. A session without a floor has only the eat guard, which eats plain food.
+ */
+export const sessionFeeds = (s: object, inventory: Parameters<typeof hasPlainFood>[0]): boolean =>
+    hpFloorOf(s)?.feeds() ?? hasPlainFood(inventory);
 
 /** Installs the HP floor in `s` once; a second call returns the first floor. */
 export function installHpFloor(s: HpFloorSession, cfg: HpFloorConfig = {}): HpFloor {
@@ -447,6 +465,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         }
         return false;
     };
+
+    const feeds = (st: any): boolean => holdsFood(st) && refusedStreak < REFUSED_EATS;
 
     const pickDest = (me: Tile, danger: { x: number; z: number }, refused: ReadonlySet<string>): Tile | null => {
         const here = cheb(me, danger);
@@ -657,7 +677,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const lairRetreat = !escape && hitLanded && lair && food > 0 &&
             h.hp <= Math.max(h.max * FLEE_HP, floorLine(fleeHit(elvarg, false))) &&
             !hasPlainFood(st.inventory ?? []);
-        if (!escape && hitLanded && (lairRetreat || (h.hp <= curFloor && !(holdsFood(st) && refusedStreak < REFUSED_EATS)))) {
+        if (!escape && hitLanded && (lairRetreat || (h.hp <= curFloor && !feeds(st)))) {
             stats.escapes++;
             escape = {
                 at: now, from: { x: me.x, z: me.z, level: me.level }, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity,
@@ -827,6 +847,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
                 && (st.prayers?.prayerPoints ?? 0) > 0 && (pulseCoversMelee(s.sdk) || Object.values(PROTECT).some(i => st.prayers.activePrayers?.[i] === true));
             return h.hp > Math.max(floorLine(biggest), h.max / 2) && (holdsFood(st) || covered());
         },
+        feeds: () => !stopped && feeds(s.sdk.getState()),
         mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
         poisonHit: () => lastPoisonTick > lastDropTick,

@@ -273,6 +273,32 @@ export function fireMeleeWeapon(
     return best?.id;
 }
 
+// The magic shortbow with iron arrows for the seven kills of Underground Pass (quest-upass.ts fights with the bow when the
+// pack holds a stack of iron arrows), when it does more damage in a tick than the best owned melee weapon. Its bridge shot
+// takes the same bow, so the shop shortbow stays out. The arrows come from a stack that stays large enough for later rows.
+const PASS_BOW = 861, PASS_ARROW = 884, PASS_SHOTS = 220, PASS_ARROWS_OWNED = 300;
+// The demons (upass.npc): Defence 77, no bonus against melee or arrows.
+const passDamage = (level: number, attack: number, strength: number, rate: number): number => {
+    const eff = level + 8, roll = eff * (attack + 64), def = (77 + 9) * 64;
+    const hit = roll > def ? 1 - (def + 2) / (2 * (roll + 1)) : roll / (2 * (def + 1));
+    return (hit * Math.floor(0.5 + (eff * (strength + 64)) / 640)) / 2 / rate;
+};
+export function withPassBow(base: ReadonlyMap<number, number>, owned: readonly Item[], level: (skill: string) => number): Map<number, number> {
+    const out = new Map(base);
+    if (level('Ranged') < 50 || countItems(owned, PASS_BOW) === 0 || countItems(owned, PASS_ARROW) < PASS_ARROWS_OWNED) return out;
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const bow = gearById.get(PASS_BOW), arrow = gearById.get(PASS_ARROW);
+    if (!bow || !arrow) return out;
+    const id = fireMeleeWeapon(owned, level), g = id === undefined ? undefined : gearById.get(id);
+    const melee = g ? passDamage(Math.min(level('Attack'), level('Strength')), Math.max(g.bonuses.stabAttack, g.bonuses.slashAttack, g.bonuses.crushAttack), g.bonuses.strength, g.attackRate ?? 4) : 0;
+    // Rapid shoots one tick sooner than the rate of the bow.
+    if (passDamage(level('Ranged'), bow.bonuses.rangeAttack, arrow.bonuses.rangeStrength, (bow.attackRate ?? 4) - 1) <= melee) return out;
+    out.delete(841);
+    out.set(PASS_BOW, 1);
+    out.set(PASS_ARROW, PASS_SHOTS);
+    return out;
+}
+
 /** Whether the item is a weapon that slashes a web (Gear.slashes, from param slashattack_anim; slash_checker.rs2). */
 export function slashesWeb(id: number): boolean {
     gearById ??= new Map(loadGear().map((g) => [g.id, g]));
@@ -395,7 +421,7 @@ export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
 // Quests with a melee fight that wield the account's best one-handed weapon (fireMeleeWeapon). In Dragon Slayer the
 // anti-dragon shield takes the other hand. Witch's House and The Tourist Trap wield it in place of the one scimitar that
 // their WORN_KIT names.
-// In The Fremennik Trials the weapon is for the Draugen (armedStage): bare hands took 121 to 210 ticks.
+// In The Fremennik Trials the weapon is for the Draugen (armedStage).
 export const ARMED_QUESTS: ReadonlySet<string> = new Set(['dragon', 'ball', 'desertrescue', 'viking']);
 /** False for a resumed stage after the fight: Thorvald's ladder refuses a weapon, and Peer has banked it. */
 export const armedStage = (quest: string, stage = 0): boolean => ARMED_QUESTS.has(quest) && (quest !== 'viking' || stage <= 4);
@@ -404,6 +430,18 @@ export function questWornKit(quest: string, melee: boolean, weapon?: number): Wo
     if (ARMED_QUESTS.has(quest)) return [...(WORN_KIT[quest] ?? []).filter((i) => i.required), ...(weapon ? [{ id: weapon, required: true }] : [])];
     if (!melee || !FIRE_QUESTS.has(quest)) return WORN_KIT[quest] ?? [];
     return weapon ? [{ id: weapon, required: true }] : [];
+}
+
+// Quests with a melee fight that start with the tool or the staff of an earlier quest in the hand. Priest in Peril is not
+// here: its essence leaves no slot for a weapon in the pack.
+export const TOOL_HANDED_QUESTS: ReadonlySet<string> = new Set([
+    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'routequest', 'vampire',
+]);
+/** The best weapon in place of that tool. The worn items of the other slots stay in the kit. */
+export function toolHandedKit(quest: string, weapon?: number): WornKit {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const kit = (WORN_KIT[quest] ?? []).filter((i) => i.required || gearById!.get(i.id)?.slot !== 'righthand');
+    return [...kit, ...(weapon ? [{ id: weapon, required: true }] : [])];
 }
 
 export const PRINCE_SAFE_ATTACK_LEVEL = 60;
@@ -979,6 +1017,18 @@ export function dragonExitRunes(o: { magic: number; bank: readonly Item[]; pack:
 export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number {
     return quest === 'dragon' ? Math.max(0, countItems(pack, 1891) - (DRAGON_CAKES - DRAGON_CAKE_RESERVE)) : 0;
 }
+/** The pack that the Agility potion step takes around Karamja: coins, law runes, the small net and the toad's legs. */
+export const LAKE_KIT: ReadonlySet<number> = new Set([COINS, 563, 303, 2152]);
+/**
+ * True when Tribal Totem comes before Tai Bwo Wannai Trio, whose Agility potion is still to be made. That step stays on
+ * Karamja only with 22 free slots (tbwt-agility-potion.ts LAKE_FREE_SLOTS). The leftovers of the quests before the totem
+ * held up to ten slots, so the step went to the Ardougne bank and back.
+ */
+export const karamjaVisit = (quest: string, upcoming: readonly string[], owned: readonly Item[], env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
+    quest === 'totem' && upcoming[0] === 'tbwt' && env.QUEST_KARAMJA_VISIT === '1' && countItems(owned, 3032) < 1;
+/** What the bank stop of Tribal Totem deposits for that step. Food stays: the totem can eat it, and the step drops the rest. */
+export const lakeDeposits = (pack: readonly Item[], keep: (id: number) => boolean): Item[] =>
+    [...new Set(pack.map(i => i.id))].filter(id => !LAKE_KIT.has(id) && !isEdible(id) && !keep(id)).map(id => ({ id, count: -1 }));
 // A meal in the pack stays there for a quest with a fight: mealPlan counts pack meals before it withdraws more, so a
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
@@ -1021,6 +1071,8 @@ export const fightMeals = (quest: string, maxHp: number): number => {
 // Kilron's ladder on foot; a failed walk there left accounts at 2546,3325 with no route out.
 export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly Item[]; optional?: boolean }> = {
     biohazard: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }] },
+    // From the place where Iban's death throws the account out to King Lathas: about 150 ticks on foot.
+    upass: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }], optional: true },
     zanaris: { magic: 31, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }] },
     regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
     // Falador Teleport from the Observatory, whose hill has no way down but the dungeon: two live runs walked 177 ticks to
@@ -1835,6 +1887,15 @@ export function demonBankBoneNeeds(
     return out;
 }
 
+/**
+ * The runes that a full pack of Demon Slayer leaves in the bank. The 25 bones, a weapon for the bones that the account still
+ * kills for, the coins and the law and fire rune of the Varrock Teleport need 29 slots. quest-demon.ts takes the runes at the
+ * Draynor bank on its way back when the pack cannot cast.
+ */
+export function demonRunesForBones(quest: string, rows: readonly Item[]): number[] {
+    return quest === 'demon' && rows.some((r) => r.id === BONES) ? DEMON_CASTS.map((r) => r.id).filter((id) => rows.some((r) => r.id === id)) : [];
+}
+
 const CLAY = 434, SOFT_CLAY = 1761, PINK_SKIRT = 1013;
 
 /**
@@ -2003,6 +2064,8 @@ export const PRAYER_QUESTS: Record<string, number> = {
     // Witch's House: quest-ball.ts fails at its Protect from Melee step with no points ("You need to recharge your prayer
     // at an altar", hosted run 47489620475 seed 7, 0 points); seeds 8 and 9 used 1 of 42.
     ball: 10,
+    // Protect from Melee stays on in the two fights of The Feud: up to 134 and 118 ticks, a point for each 5.
+    feud: 60,
 };
 /** True when the quest passes an altar before its first fight: The Fremennik Trials pray in Seers' Village (quest-viking.ts east2). */
 export const praysOnTheWay = (quest: string, stage = 0): boolean => quest === 'viking' && stage < 3;

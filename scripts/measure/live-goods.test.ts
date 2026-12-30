@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { ironmanOfSave, parsePracticeSave, parseSaveMeta, saveClock, withIronmanBlock } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { parseStatusView } from '../ironman-live-run/plan-row-live';
-import { decodeGoods, encodeGoods, goodsId, goodsOf, goodsStatusRow, withGoods, type GoodsStatus } from './live-goods';
+import { decodeGoods, encodeGoods, goodsId, goodsOf, goodsOfSave, goodsStatusRow, questsOfSave, withGoods, type GoodsStatus } from './live-goods';
 
 const status = (): GoodsStatus => ({
   skills: Array.from({ length: 21 }, (_, i) => ({ currentLevel: i === 3 ? 10 : 1, xp: i === 3 ? 1154 : 0 })),
@@ -62,10 +62,22 @@ test('the plan reads the bank, the coins and the XP of the live account before t
   expect([view!.ownedCounts!.get(554), view!.ownedCounts!.get(1383), view!.ownedCounts!.get(1437)]).toEqual([41_026, 1, 27]);
 });
 
+test('a save gives the goods that its account owns, and none before its first bank', () => {
+  const goods = goodsOf(status());
+  expect(goodsOfSave(withGoods(withIronmanBlock(old), goods))).toEqual(goods);
+  expect(goodsOfSave(createSaveData({ inventory: [{ id: 995, count: 25 }] }))).toBeNull();
+});
+
 test('goods that no account can hold are refused', () => {
   expect(() => goodsOf({ ...status(), bank: null })).toThrow('no bank');
   expect(() => goodsOf({ ...status(), skills: [] })).toThrow('21 skills');
   expect(() => goodsOf({ ...status(), inventory: [{ slot: 0, id: 995, count: 0 }] })).toThrow('invalid pack');
   expect(() => goodsOf({ ...status(), inventory: [{ slot: 1, id: 995, count: 1 }, { slot: 1, id: 556, count: 1 }] })).toThrow('invalid pack');
   expect(() => withGoods(createSaveData({ bank: [{ id: 995, count: 1 }] }), goodsOf({ ...status(), inventory: [{ slot: 28, id: 995, count: 1 }] }))).toThrow('28 slots');
+});
+
+test('the complete quests of a save come from a varp, from the bits of one, and from a value after the completion', () => {
+  // Plague City ends at 29 and its scroll makes 30, The Golem has 5 bits and other state above them, Horror from the Deep 11.
+  expect(questsOfSave(createSaveData({ varps: { 165: 30, 437: 10 | 1 << 18, 351: 10 | 3 << 11 } })).sort()).toEqual(['Horror from the Deep', 'Plague City', 'The Golem']);
+  expect(questsOfSave(createSaveData({ varps: { 165: 28, 437: 9 | 1 << 18, 351: 9 | 3 << 11 } }))).toEqual([]);
 });

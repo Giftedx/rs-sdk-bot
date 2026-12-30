@@ -1,5 +1,5 @@
 // The hitpoints, food and poison that the sweep checks before a quest. The prayer points are in sweep-plan.ts (prayerWanted).
-// Practice: extra:sweep-chompybird-hurt, extra:sweep-chompybird-poisoned.
+// Practice: extra:sweep-chompybird-hurt, extra:sweep-chompybird-stocked, extra:sweep-chompybird-poisoned.
 import { ANTIPOISON_IDS } from '../../../core/src/sustain';
 import { countById } from '../../../core/src/inventory-count';
 import { STAGING_FOODS, stagingFoodPlan } from '../combat/trip-kit';
@@ -9,6 +9,34 @@ import { eatAtFor, NO_FIGHT_QUESTS, type Item } from './sweep-plan';
 export const ENTRY_HP = 0.75;
 /** The hitpoints of extra meals for an account that goes on with a poison and owns no dose. */
 export const POISON_MEAL_HP = 30;
+
+/** The part of the hitpoints level that an account eats to when the kit of the quest leaves too few slots for its meals. */
+export const NO_SLOT_HP = 0.9;
+const CAKE = 1891, SALMON_HP = 9;
+
+/** The pack slots that a bank pass leaves for meals: the slots free now and after the deposits, less those of the kit. */
+export function mealSlots(o: { pack: readonly Item[]; deposits: readonly Item[]; required: number }): number {
+    const left = o.deposits.reduce((sum, d) => {
+        const rows = o.pack.filter((i) => i.id === d.id).length;
+        return sum + (d.count < 0 ? rows : Math.min(rows, d.count));
+    }, 0);
+    return 28 - o.pack.length + left - o.required;
+}
+
+/**
+ * The hitpoints to eat to before the kit goes into the pack, or null when salmon in the free slots lift the account to
+ * ENTRY_HP. Eadgar's Ruse fills the pack: an account put ten salmon
+ * into the bank at 66 of 99, left with none and lost 68 hitpoints to trolls that Protect from Melee lets through
+ * (extra:sweep-eadgar-hurt). `below` is the part of the level under which the eat starts.
+ */
+export function eatFirst(o: { quest: string; hp: number; maxHp: number; slots: number; below: number }): number | null {
+    const room = o.slots > 0 && o.hp + o.slots * SALMON_HP >= Math.ceil(o.maxHp * ENTRY_HP);
+    return room || NO_FIGHT_QUESTS.has(o.quest) || o.hp >= Math.ceil(o.maxHp * o.below) ? null : Math.ceil(o.maxHp * NO_SLOT_HP);
+}
+
+/** The meals of the bank for that eat, cake last. */
+export const firstMeals = (bank: readonly Item[], hp: number, goal: number, free: number): Item[] =>
+    stagingFoodPlan(bank, hp, goal, free, [...STAGING_FOODS, [CAKE, 12]]).map(({ id, n }) => ({ id, count: n }));
 
 export type EntryCheck = {
     /** The hitpoints to eat to on the way to the start, or null when the account has them. */

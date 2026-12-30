@@ -1,3 +1,4 @@
+import { healthAt, healthFell } from '../src/hp-floor';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1148,4 +1149,9 @@ test('a hit from before a dungeon ladder starts no escape above it (Glarial, 1 o
     expect(run(3444)).toBe(0);
     // A step inside the dungeon leaves nobody behind.
     expect(run(9843)).toBe(1);
+});
+
+test('a job that ends on a hit goes on when a natural Hitpoint comes back', () => {
+    expect([healthFell(9, 10), healthFell(10, 10), healthFell(11, 10), healthFell(undefined, 10)]).toEqual([true, false, false, true]);
+    expect([healthAt(9, 9), healthAt(10, 9), healthAt(11, 9), healthAt(8, 9)]).toEqual([true, true, false, false]);
 });

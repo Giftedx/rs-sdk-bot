@@ -11,7 +11,7 @@ import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core
 import { guardGatedSession } from '../../../core/src/loot';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
-import { entryCheck, type EntryCheck } from './entry-check';
+import { eatFirst, ENTRY_HP, entryCheck, firstMeals, mealSlots, NO_SLOT_HP, type EntryCheck } from './entry-check';
 import { bankShut, depositBatchFast, ensureBankOpen, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
@@ -108,6 +108,8 @@ import {
     fares,
     fightMeals,
     dragonCakeDeposit,
+    karamjaVisit,
+    lakeDeposits,
     dropSpareMeals,
     fightMealsShort,
     fluffsKittenGiven,
@@ -127,6 +129,8 @@ import {
     shopKnownEmpty,
     START_SHOP_REACH,
     startShopReach,
+    toolHandedKit,
+    TOOL_HANDED_QUESTS,
     zombiequeenLightNeeds,
     noTollBank,
     sweepCarry,
@@ -182,10 +186,12 @@ import {
     keepsFightMeal,
     fullFightWithdrawal,
     withExitRunes,
+    withPassBow,
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
     squirePieNeeds,
     demonBankBoneNeeds,
+    demonRunesForBones,
     scorpionAntipoisonNeeds,
     digOpalKitNeeds,
     scorpionShopBeforeBank,
@@ -1167,6 +1173,17 @@ export function morytaniaExitRunes(opts: {
     return out;
 }
 
+/** The reachable coin spawns give one coin each, and a round of them costs a boat trip. */
+const COIN_SPAWN_MAX = 10;
+/**
+ * The failure of a quest whose coins would come from ground spawns, null when few are missing. It names all the coins that
+ * the quest needs, so the plan row farms them and plays the step again (plan-row-live.ts coinRepairStep).
+ */
+export function coinSpawnShort(gathers: readonly { id: number; count: number; how: string }[], held: number, shopCoins: number): string | null {
+    const short = gathers.find((g) => g.id === COINS && g.how === 'spawn')?.count ?? 0;
+    return short > COIN_SPAWN_MAX ? `missing ${COINS}:${held + short + shopCoins} for the quest (pack and bank ${held})` : null;
+}
+
 // The coins a chaos rune buy of `count` needs: three times the value (15) and 100 more, the budget shopPlan takes for
 // stock that has run down. The Magic Guild sold 40 chaos for 758 coins live (plan-45 `"coinsBefore":5368,"coins":4610`).
 export const horrorChaosCoins = (count: number): number => 3 * 15 * count + 100;
@@ -1693,6 +1710,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         return finish([s], false, `quest-sweep ${quest} ${why}`);
     };
     let handed = false;
+    /** The bank stop of Tribal Totem prepared the Karamja visit of the next quest (sweep-plan.ts karamjaVisit). */
+    let lakeVisit = false;
     // Quest items of a resumed stage that the script needs (packages/workers/src/quest/resume.ts QuestResume.held).
     let held: readonly number[] = [];
     // The kit items that a resumed stage spent (QuestResume.spent): the later packs below do not add them back.
@@ -1834,6 +1853,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const melee = fireQuestMelee(quest, baseLevel);
         const fireKit = (bank: readonly { id: number; count: number }[]) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
+            if (TOOL_HANDED_QUESTS.has(quest)) return toolHandedKit(quest, fireMeleeWeapon(owned, baseLevel, { oneHanded: true }));
             if (quest === 'ikov') return ikovWornKit(owned, baseLevel('Ranged'));
             const armed = armedStage(quest, resumed?.stage);
             return questWornKit(quest, melee, melee || armed ? fireMeleeWeapon(owned, baseLevel, { oneHanded: armed }) : undefined);
@@ -1891,6 +1911,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         // The entry check (entry-check.ts) lifts the eat line, so the account eats on its walk to the start.
         let entryEatTo: number | null = null;
         let entryCheckDone: EntryCheck | null = null;
+        const fed = () => (st()?.player?.hp ?? 0) >= (entryEatTo ?? 0) || !pack().some((i) => MEALS.includes(i.id) && i.count > (reservedEdible(need)[i.id] ?? 0));
         const startSustain = () => startQuestSustain(
             {
                 sdk: s.sdk,
@@ -2140,6 +2161,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (viewRows) console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: true, rows: viewRows.length, missing: plan(need, pack(), viewRows).missing, at: here() })}`);
             const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
             const sustainFoodIds = [...questFoodDefinitions().keys()];
+            // The slots for meals in the plan from the last bank view, and whether the account ate at the bank.
+            let slotsForMeals: number | null = null, ateAtBank = false;
             let bankCloseRetries = 0;
             const retryClosedBank = async (reason: string): Promise<boolean> => {
                 if (!shouldRetryClosedBankPass(!!st()?.bank?.isOpen, bankCloseRetries)) return false;
@@ -2175,9 +2198,17 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 return result;
             };
+            // The walk to the bank takes the ticks of these eats. An account with no food in the pack eats at the bank, below.
+            entryEatTo = slotsForMeals === null ? null : eatFirst({ quest, hp: st()?.player?.hp ?? maxHp(), maxHp: maxHp(), slots: slotsForMeals, below: NO_SLOT_HP });
+            if (entryEatTo !== null) console.log(`QUEST_SWEEP_EAT_FIRST ${JSON.stringify({ quest, hp: st()?.player?.hp, eatTo: entryEatTo })}`);
             let walked = await findBank();
             if (!walked.ok && countItems(pack(), COINS) < 200 && (await raiseFare(s, world))) walked = await findBank();
             if (!walked.ok) return fail(`bank walk failed at ${JSON.stringify(here())}: ${walked.reason} ${walked.detail}`);
+            if (entryEatTo !== null) {
+                // An eat closes the bank, so the meals end before it opens.
+                await waitUntil(s, fed, { timeoutTicks: 30 });
+                entryEatTo = null;
+            }
             // The Etceteria banker answers over the counter only from the tile two west of it (quest-misc.ts MISC_BANK).
             const atIsleBank = !!questIsleBank(quest, here()) && landmass(here()) === 'isles';
             if (atIsleBank && (here().x !== ETCETERIA_BANK.x || here().z !== ETCETERIA_BANK.z)) {
@@ -2385,7 +2416,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
             base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'), quest);
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
-            if (quest === 'upass') base = withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged'));
+            if (quest === 'upass') base = withPassBow(withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged')), ownedAll, baseLevel);
             if (quest === 'regicide') base = withSpareBridgeArrows(base, ownedAll, baseLevel('Ranged'), resumed?.stage);
             if (quest === 'crest') base = withOwnedCrestMoulds(base, ownedAll);
             if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
@@ -2635,6 +2666,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const consumable = new Set(tools.missing.filter((t) => STACKS.has(t.id)).map((t) => t.id));
             for (const b of shop.buys) if (consumable.has(b.id)) b.atLeast = Math.max(pMissingById.get(b.id) ?? 0, Math.ceil(b.count * 0.9));
             if (gather.gathers.length) console.log(`QUEST_SWEEP_GATHER_PLAN ${JSON.stringify(gather)}`);
+            const poor = coinSpawnShort(gather.gathers, countItems(pack(), COINS) + countItems(rows(), COINS), shop.coins);
+            if (poor) {
+                if (viewRows) {
+                    dropView('coins short');
+                    continue bankPass;
+                }
+                await s.bot.closeBank();
+                return fail(poor);
+            }
             if (shop.unsold.length) {
                 if (viewRows) {
                     dropView('unsold');
@@ -2956,6 +2996,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());
             if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
+            lakeVisit = karamjaVisit(quest, upcomingQuests, [...pack(), ...rows()]);
+            if (lakeVisit) {
+                for (const d of lakeDeposits(pack(), (id) => keep(id) || p.withdraw.some((w) => w.id === id))) if (!planDeposits.some((x) => x.id === d.id)) planDeposits.push(d);
+            }
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
                 planDeposits.push({ id: 560, count: -1 });
             }
@@ -3006,6 +3050,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         // The open bank pass replans from the observed pack, including a missed purchase.
                     }
                     bankOnward = stageStops[0] ?? teleDest;
+                    slotsForMeals = mealSlots({ pack: pack(), deposits: net.deposits, required: inputSlots(s, inputRows()) });
                     dropView(work);
                     continue bankPass;
                 }
@@ -3086,6 +3131,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     capacity = await reserve(true);
                 }
             }
+            const boneRunes = capacity?.startsWith('input capacity short') ? demonRunesForBones(quest, inputRows()) : [];
+            if (boneRunes.length) {
+                for (const id of boneRunes) need.delete(id);
+                p.withdraw = p.withdraw.filter((w) => !boneRunes.includes(w.id));
+                console.log(`QUEST_SWEEP_BONE_ROOM ${JSON.stringify({ quest, left: boneRunes })}`);
+                capacity = await reserve(true);
+            }
             // The weapon is already planned for the kill. Wear it before the first purchase
             // rather than spending an inventory slot needed for the shop's coin stack.
             // If a leftover non-quest weapon/shield (e.g. Staff of fire from a prior stage) occupies
@@ -3151,7 +3203,26 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (p.withdraw !== planned) console.log(`QUEST_SWEEP_PICKUP_ROOM ${JSON.stringify({ quest, planned, withdraw: p.withdraw })}`);
             if (!viewRows) {
                 const left = rows().map((r) => ({ id: r.id, count: r.count - countItems(p.withdraw, r.id) }));
-                const check = entry(left, 28 - pack().length - inputSlots(s, inputRows()));
+                const free = 28 - pack().length, slots = free - inputSlots(s, inputRows()), hp = st()?.player?.hp ?? maxHp();
+                const eatTo = ateAtBank ? null : eatFirst({ quest, hp, maxHp: maxHp(), slots, below: ENTRY_HP });
+                const meals = eatTo === null ? [] : firstMeals(left, hp, eatTo, free);
+                if (eatTo !== null && meals.length) {
+                    ateAtBank = true;
+                    console.log(`QUEST_SWEEP_EAT_FIRST ${JSON.stringify({ quest, hp, eatTo, take: meals })}`);
+                    const took = await runSweepWithdrawBatch(s, meals, waitBank, pack, rows);
+                    if (!took.ok) {
+                        if (took.bankClosed && (await retryClosedBank(took.reason))) continue bankPass;
+                        return fail(took.reason);
+                    }
+                    await leaveBank(s);
+                    await bankShut(s);
+                    entryEatTo = eatTo;
+                    await waitUntil(s, fed, { timeoutTicks: 40 });
+                    entryEatTo = null;
+                    dropView('ate first');
+                    continue bankPass;
+                }
+                const check = entry(left, slots);
                 if (check.eatTo !== null || check.take.length) console.log(`QUEST_SWEEP_FEED ${JSON.stringify({ quest, hp: st()?.player?.hp, poisoned: sessionPoisoned(s.sdk, s.tick()), eatTo: check.eatTo, take: check.take })}`);
                 p.withdraw.push(...check.take);
                 entryCheckDone = check;
@@ -3342,6 +3413,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         // The bank pass leaves the bank with no wait (leaveBank). With no walk since, the bank still reads open and an
         // equip would be dropped: bankShut waits for the closed state then, and costs nothing after a walk.
         await bankShut(s);
+        // An account with its kit and its meals makes no bank trip, and the bank pass can plan with a closed bank. The
+        // hitpoints to eat to need no bank.
+        if (entryEatTo === null) {
+            entryEatTo = entry(null, 0).eatTo;
+            if (entryEatTo !== null) console.log(`QUEST_SWEEP_FEED ${JSON.stringify({ quest, hp: st()?.player?.hp, eatTo: entryEatTo, bank: false })}`);
+        }
         const worn = await wearQuestKit(s, wornKit.wear);
         if (worn) return fail(worn);
         for (const id of bareAfterGathers(quest, gatherWeapon, s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), wornKit.wear)) {
@@ -3370,7 +3447,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!exit.ok) return fail(exit.detail!);
         const reachReserve = stagingReserve(need, food);
         // On the shared crossing, restore Shilo's protection before leaving the mainland.
-        const unprayed = praysOnTheWay(quest, resumed?.stage) ? null : await prayBefore(s, world, jungle ? 'zombiequeen' : quest, reachReserve, start, resumed?.stage);
+        // Tai Bwo Wannai Trio starts on Karamja after Tribal Totem, and no altar stands there: the church is on the way to the ship.
+        const unprayed = praysOnTheWay(quest, resumed?.stage) ? null
+            : await prayBefore(s, world, jungle ? 'zombiequeen' : lakeVisit ? 'tbwt' : quest, reachReserve, start, lakeVisit ? undefined : resumed?.stage);
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();
@@ -3395,7 +3474,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         observeQuestFlags(s);
         if (entryEatTo !== null) {
             // A start near the bank: the last meals go in before the quest takes over.
-            const fed = () => (st()?.player?.hp ?? 0) >= entryEatTo! || !pack().some((i) => MEALS.includes(i.id) && i.count > (reservedEdible(need)[i.id] ?? 0));
             await waitUntil(s, fed, { timeoutTicks: 30 });
         }
         sustain.stop();

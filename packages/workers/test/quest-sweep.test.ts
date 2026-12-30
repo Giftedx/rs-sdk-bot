@@ -2947,7 +2947,7 @@ import {
 import { parseWaitOffline } from '../../core/src/wait-offline';
 test('an account short of prayer points prays at the Seers altar before the Camelot quests, and Holy Grail goes bare',()=>{
  // Practice: with no points Merlin's Crystal ended `step protect from melee on` in Keep Le Faye.
- expect(Object.keys(PRAYER_QUESTS).sort()).toEqual(['ball','dragon','eadgar','grail','hauntedmine','horror','ikov','magearena','merlin','troll','trolllove','viking']);
+ expect(Object.keys(PRAYER_QUESTS).sort()).toEqual(['ball','dragon','eadgar','feud','grail','hauntedmine','horror','ikov','magearena','merlin','troll','trolllove','viking']);
  expect(prayerShort(0,77,PRAYER_QUESTS.merlin!)).toBe(true);
  expect(prayerShort(PRAYER_QUESTS.merlin!-1,77,PRAYER_QUESTS.merlin!)).toBe(true);
  expect(prayerShort(PRAYER_QUESTS.merlin!,77,PRAYER_QUESTS.merlin!)).toBe(false);
@@ -3088,6 +3088,14 @@ test('rune swaps only for the fire-spell quests', async () => {
  expect(FIRE_QUESTS.has('magearena')).toBe(false);
 });
 
+test('a quest that starts with a tool or a staff in the hand wields the best weapon',async()=>{
+ const {TOOL_HANDED_QUESTS,toolHandedKit}=await import('../src/quest/sweep-plan');
+ for(const quest of TOOL_HANDED_QUESTS) expect(toolHandedKit(quest,1329).some(i=>i.id===1329&&i.required)).toBe(true);
+ // A worn item in another slot stays in the kit.
+ expect(toolHandedKit('chompybird',1329)).toEqual([{id:2866,required:false},{id:1329,required:true}]);
+ // Entrana refuses a weapon, and Holy Grail and Demon Slayer bring their own.
+ expect(['zanaris','grail','demon','priestperil'].filter(q=>TOOL_HANDED_QUESTS.has(q))).toEqual([]);
+});
 test('a melee fire quest packs no cast runes and wears the best melee weapon owned in place of the staff', async () => {
  const {fireQuestPack,fireQuestMelee,questWornKit,fireMeleeWeapon,wornKitPlan}=await import('../src/quest/sweep');
  const {armedStage,praysOnTheWay}=await import('../src/quest/sweep-plan');

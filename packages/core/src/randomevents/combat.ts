@@ -1,6 +1,5 @@
-import { hasPlainFood } from '../eat-guard';
 import { guardProtectsMelee, protectedFromMelee } from '../danger';
-import { fleeHit, npcMaxHitEstimate } from '../hp-floor';
+import { fleeHit, npcMaxHitEstimate, sessionFeeds } from '../hp-floor';
 import { npcTooStrongSkipped } from '../loot';
 import { meleeGap, pulseCoversMelee } from '../prayer-guard';
 import { isHostedPool } from '../route-query';
@@ -290,7 +289,7 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
             && (hp > strongest || attackers.every((x: any) => meleeGap(x, st) > FLEE_CONTACT))
             && attackers.every((x: any) => fleeHit(x, true) === 0)) strongest = 0;
         if (strongest === 0 || hp > fleeHpLine(max, fleeOpt.hp, null, strongest)) return;
-        if (hasPlainFood(invOf(st))) return;
+        if (sessionFeeds(ctx.session, invOf(st))) return;
         const n = attackers.sort((a: any, b: any) => a.distance - b.distance)[0];
         fleeing = true;
         fleeKey = `flee:${n.index}`;

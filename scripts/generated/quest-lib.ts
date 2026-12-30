@@ -1179,7 +1179,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return finishRetreat(how);
     };
     // Before a fight the quest script starts: a fight under half the base hitpoints with no food fails the run here,
-    // before the first blow, not at the retreat floor in the fight.
+    // before the first blow, not at the retreat floor in the fight. The staff of a teleport on the way goes back too.
     const fightReady = async (label: string): Promise<void> => {
         await guard(label);
         const refusal = fightRefusal(hp(), maxHp(), foodLeft());
@@ -1187,6 +1187,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         // bot retreats first.
         if (refusal && (pos()?.combat?.inCombat || (lastHitAt >= 0 && T() - lastHitAt <= COMBAT_LOGOUT_TICKS))) await retreat(`${label} (no fight at ${refusal})`);
         if (refusal) await fail(`${label}: no fight at ${refusal}`);
+        await wieldWeaponBack();
     };
     const guard = async (label: string): Promise<void> => {
         if(opts.stop?.())await fail(`stopped during ${label}`);
@@ -1923,7 +1924,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let lastStrikeAt = -Infinity;
     const strikeKit = (): MagicKit | null => {
         const magic = st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1;
-        return magicKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count })), magic, 1);
+        // The runes that the quest keeps for a later step are no ammunition: a Fire Strike at a druid took the mind rune of
+        // the Legends' Quest rune wall.
+        const held = new Map<number, number>();
+        for (const i of [...(st()?.inventory ?? []), ...s.sdk.getEquipment()] as any[]) held.set(i.id, (held.get(i.id) ?? 0) + i.count);
+        return magicKit([...held].map(([id, count]) => ({ id, count: count - (questKeep?.get(id) ?? 0) })).filter(i => i.count > 0), magic, 1);
     };
     const attackNpc = async (n: any, opts?: { keepTarget: boolean }) => {
         if (isDyingNpc(n)) return;

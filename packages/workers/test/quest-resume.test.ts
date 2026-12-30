@@ -6,7 +6,7 @@ import { arenaFloor, canResumeArenaOgre, tombWayOut, waterfallWayOn } from '../s
 import { resolveQuestScript } from '../src/quest/modes';
 import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
-import { UPASS_STAGES } from '../src/quest/upass-resume';
+import { UPASS_ENTRIES, UPASS_STAGES } from '../src/quest/upass-resume';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
 
@@ -1135,6 +1135,15 @@ describe('tbwt resume', () => {
         expect(vikingJournalStage(vikingJournal('two', navigator, hunter, merchantOpen, wool))).toBe(2);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, wool))).toBe(3);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, wool, lyre))).toBe(5);
+        // The server prints the wool line for each open Bard trial, before the line of the lyre part that the account holds
+        // (viking_journal.rs2, OLAF TRIAL). Each part without the enchanted lyre goes on at east2.
+        const journal = readFileSync(join(REPO_ROOT, 'vendor/rs-sdk/server/content/scripts/quests/quest_viking/scripts/viking_journal.rs2'), 'utf8');
+        const olaf = journal.slice(journal.indexOf('// OLAF TRIAL'), journal.indexOf('get_viking_olaf_progress = ^olaf_not_started'));
+        const printed = (rs2: string) => [...rs2.matchAll(/append\(\$text, "([^"]*)"\)/g)].map(m => m[1]!);
+        const open = printed(olaf.slice(olaf.indexOf('} else if'), olaf.indexOf('if(~obj_gettotal'))), held = printed(olaf.slice(olaf.indexOf('if(~obj_gettotal')));
+        expect(open).toContain(wool);
+        expect(held).toHaveLength(5);
+        for (const part of ['', ...held]) expect([part, vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, ...open, part))]).toEqual([part, part === held[0] ? 5 : 3]);
         expect(vikingJournalStage(vikingJournal('five', navigator, merchant, hunter, reveller, bard))).toBe(7);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, draugenOpen, reveller))).toBeUndefined();
         expect([5, 6, 7].map(st => resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', st))).toMatchObject([
@@ -1382,7 +1391,7 @@ describe('underground pass resume', () => {
     const render = (v: number, bits: string[] = [], procs: Record<string, boolean> = {}) =>
         renderJournal(JOURNAL, CONST, { varps: { upass: v }, bits, procs });
 
-    test('the started bit is stage 0, Koftik 1, and every later varp value reads as 2 or later', () => {
+    test('the journal names every value of %upass; 8 reads as 7, because the doll parts name both', () => {
         expect(upassJournalStage(render(0))).toBeUndefined();
         expect(upassJournalStage(render(0, ['upass_started_bit']))).toBe(0);
         expect(upassJournalStage(render(1, ['upass_started_bit']))).toBe(1);
@@ -1390,25 +1399,33 @@ describe('underground pass resume', () => {
         const bits = ['upass_started_bit', 'upass_blood_on_doll', 'upass_dove_on_doll', 'upass_ashes_on_doll', 'upass_shadow_on_doll',
             'upass_read_journal_of_randas', 'upass_read_well_inscription', 'upass_koftik_gone_insane', 'upass_read_history'];
         for (const v of [2, 3, 4, 5, 6, 7, 8, 9]) {
-            expect([v, upassJournalStage(render(v, ['upass_started_bit']))]).toEqual([v, 2]);
-            expect([v, upassJournalStage(render(v, bits))]).toEqual([v, 2]);
+            const read = v === 8 ? 7 : v;
+            expect([v, upassJournalStage(render(v, ['upass_started_bit']))]).toEqual([v, read]);
+            expect([v, upassJournalStage(render(v, bits))]).toEqual([v, read]);
         }
         expect(upassJournalStage(render(10))).toBe(10);
     });
 
-    test('stage 0 starts at the STAGES index of koftik, stage 1 at cave; stage 2 and later refuse from the start tile', () => {
+    test('stage 0 starts at koftik, stage 1 at cave, 2 to 7 cross the pass again and 9 goes to King Lathas', () => {
         const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-upass.ts'), 'utf8');
         const stages: readonly string[] = UPASS_STAGES;
         expect(upassFrom(0)).toBe(stages.indexOf('koftik'));
         expect(upassFrom(1)).toBe(stages.indexOf('cave'));
         expect(stages.slice(0, 4)).toEqual(['start', 'koftik', 'cave', 'bridge']);
         expect(src).toContain('UPASS_STAGES as STAGES');
-        expect(src).toContain("const FROM = q.stageName('UP_FROM', STAGES);");
-        expect([2, 3, 9, 10].map(upassFrom)).toEqual([undefined, undefined, undefined, undefined]);
+        expect(src).toContain("const NAMED = q.stageName('UP_FROM', UPASS_ENTRIES);");
+        const entries: readonly string[] = UPASS_ENTRIES;
+        expect(entries.slice(0, stages.length)).toEqual([...stages]);
+        expect([2, 3, 4, 5, 6, 7, 9].map(v => entries[upassFrom(v)!])).toEqual(['again 2', 'again 3', 'again 4', 'again 5', 'again 6', 'again 7', 'lathas']);
+        expect(upassFrom(10)).toBeUndefined();
         const r = QUEST_RESUME.upass!;
         expect(questEntry('upass', 'Underground Pass', 'started')).toEqual({ kind: 'resume', resume: r });
         expect(resumeStart(r, 'Underground Pass', 1)).toEqual({ kind: 'resume', from: 2, spent: [], held: [], extra: [] });
-        expect(resumeStart(r, 'Underground Pass', 2)).toEqual({ kind: 'refuse', reason: 'refused: Underground Pass journal stage 2 has no resume from the start tile' });
+        // No journal stage of a started quest ends the row at a tile outside the pass.
+        for (const v of [0, 1, 2, 3, 4, 5, 6, 7, 9]) expect([v, resumeStart(r, 'Underground Pass', v).kind]).toEqual([v, 'resume']);
+        // The bank pass keeps the quest items that a second crossing uses.
+        expect(resumeStart(r, 'Underground Pass', 4)).toMatchObject({ held: [1487] });
+        expect(resumeStart(r, 'Underground Pass', 7)).toMatchObject({ held: [1492, 1495, 1035, 1033] });
         const j = readFileSync(join(REPO_ROOT, JOURNAL), 'utf8');
         expect(j).toContain('[if_button,questlist:upass]');
         expect(j).toContain('def_string $n = "Underground Pass";');
@@ -1463,4 +1480,10 @@ test('the walk out of the tomb needs no prayer point, but no food either', () =>
     expect(tombWayOut(tombState(2543, 9818, 0, false), false)).toBe(true);
     expect(tombWayOut(tombState(2543, 9818, 0, false), true)).toBe(false);
     for (const [x, z] of [[2561, 9844], [2565, 3444], [2527, 3413], [2575, 9863]] as const) expect(tombWayOut(tombState(x, z), false)).toBe(false);
+});
+
+test('the desert quests and Roving Elves go on from a started journal through the sweep', () => {
+    for (const [slug, name] of [['golem', 'The Golem'], ['feud', 'The Feud'], ['roving', 'Roving Elves']] as const) {
+        expect(questEntry(slug, name, 'started')).toEqual({ kind: 'run' });
+    }
 });

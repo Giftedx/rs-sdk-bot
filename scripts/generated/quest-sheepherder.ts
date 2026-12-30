@@ -92,6 +92,8 @@ try {
                 await q.walk('to pen gate', [{ x: 2593, z: 3361, tol: 0 }]);
                 q.milestone('gate');
                 await gateIn();
+                // The worn suit leaves the armour in the pack: with no free slot the prod stays on the ground.
+                await q.overflow.makeRoom('cattle prod');
                 await pickup('cattle prod', ITEM.prod);
                 q.milestone('picked');
                 await gateOut();
@@ -131,6 +133,8 @@ try {
             await q.step(`feed ${item.n}`, () => { const k = (q.st()?.nearbyNpcs ?? []).filter((o: any) => o.name === `Sick-looking sheep (${item.n})` && inPen(o.x, o.z))[0]; return k ? q.useOnNpc(ITEM.feed, k) : q.waitTicks(1); }, () => q.dialogOpen() || !!ground(bones), 10, 4);
             await q.converse([], () => !q.dialogOpen(), 6);
             await q.waitUntil(() => !!ground(bones), 6);
+            // The suit puts the worn armour into the pack, so a full pack has no slot for the bones: food leaves it first.
+            await q.overflow.makeRoom(`bones ${item.n}`);
             await pickup(`bones ${item.n}`, bones);
             q.milestone(`fed${item.n}`);
         }

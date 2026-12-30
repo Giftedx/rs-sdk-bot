@@ -2,7 +2,9 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { shopRules } from '../src/market/shop-price';
-import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
+import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, ENTRANA_VIAL_STAND, ENTRANA_VIALS, entranaVialsShort, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort, HORROR_RUNES, horrorRuneCoins, horrorRunesShort, SARIM_SHOPS_ENV, sarimPurse } from '../src/quest/passing-stops';
+import { ENTRANA_SANDPIT_STAND } from '../src/bank-artisan/crafting';
+import { resolveHorrorCastRunes } from '../src/quest/sweep';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -39,6 +41,23 @@ describe('passing stops', () => {
         expect(outpostPlankPlan(flags('complete', 'not started'), 0)).toBeNull();
     });
 
+    test('the Entrana stop takes the empty vials of the Digsite Quest and Heroes\' Quest from the two spawns of the map', () => {
+        const of = (dig: string, hero: string) => [{ name: 'Digsite Quest', state: dig }, { name: "Hero's Quest", state: hero }];
+        expect(entranaVialsShort(of('not started', 'not started'), 0)).toBe(2);
+        expect(entranaVialsShort(of('not started', 'not started'), 1)).toBe(1);
+        expect(entranaVialsShort(of('complete', 'not started'), 0)).toBe(1);
+        expect(entranaVialsShort(of('complete', 'complete'), 0)).toBe(0);
+        expect(entranaVialsShort(null, 0)).toBe(0);
+        const map = readFileSync('vendor/rs-sdk/server/content/maps/m43_52.jm2', 'utf8');
+        for (const t of ENTRANA_VIALS) {
+            expect(map).toMatch(new RegExp(`^0 ${t.x - 43 * 64} ${t.z - 52 * 64}: 229 `, 'm'));
+            // Both lie on a table: the take reaches them only from the tile beside it.
+            expect(Math.abs(t.x - ENTRANA_VIAL_STAND.x) + Math.abs(t.z - ENTRANA_VIAL_STAND.z)).toBe(1);
+            // The sandpit of the glass stands beside them.
+            expect(Math.max(Math.abs(t.x - ENTRANA_SANDPIT_STAND.x), Math.abs(t.z - ENTRANA_SANDPIT_STAND.z))).toBeLessThanOrEqual(8);
+        }
+    });
+
     test('the Holy Grail sweep withdraws one bucket for the Entrana glass, and only then', () => {
         const bank = [{ id: BUCKET, count: 10 }], pack: { id: number; count: number }[] = [];
         expect(passingWithdraw('grail', NEW, { pack, bank, free: 19 }, ON)).toEqual([{ id: BUCKET, count: 1 }]);
@@ -59,6 +78,10 @@ describe('passing stops', () => {
         const chompy = (state: string) => [{ name: 'Big Chompy Bird Hunting', state }], TOMATO = 1982, COINS = 995;
         expect(hudoShort(chompy('not started'), id => id === TOMATO ? 1 : 0).map(i => i.id)).toEqual([2128, 1957]);
         expect(hudoShort(chompy('complete'), () => 0)).toEqual([]);
+        // The stew of The Fremennik Trials takes an onion too, and a row with the Port Sarim shops passes no onion field after it.
+        const trials = [...chompy('not started'), { name: 'The Fremennik Trials', state: 'not started' }], onions = (env: Record<string, string>, own = 0) => hudoShort(trials, () => own, env).find(i => i.id === 1957)?.count;
+        expect([onions({}), onions({ [SARIM_SHOPS_ENV]: '1' }), onions({ [SARIM_SHOPS_ENV]: '1' }, 1), onions({}, 1)]).toEqual([1, 2, 1, undefined]);
+        expect(needs(presetFor('viking'), false, 'viking').get(1957)).toBe(1);
         const rich = [{ id: COINS, count: 2_000 }], pack: { id: number; count: number }[] = [];
         expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: rich, free: 19 }, ON)).toEqual([{ id: COINS, count: HUDO_COINS }]);
         expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: [{ id: COINS, count: 100 }], free: 19 }, ON)).toEqual([]);
@@ -85,6 +108,37 @@ describe('passing stops', () => {
         // The coins of the two shops come as one withdrawal.
         const both = [...horror('not started'), { name: 'Big Chompy Bird Hunting', state: 'not started' }];
         expect(passingWithdraw('scorpion', both, { pack, bank: bank(48_000, 0), free: 19 }, ON)).toEqual([{ id: COINS, count: HORROR_MEAL_COINS + HUDO_COINS }]);
+    });
+
+    test('the bar tour buys the runes that the preparation of Horror from the Deep lacks', () => {
+        const horror = (state: string) => [{ name: 'Horror from the Deep', state }], COINS = 995;
+        // The account before Scorpion Catcher (hosted run 52644549592, seed 8): 131 air, 23 water and 19 earth runes were left.
+        const left: Record<number, number> = { 556: 140, 555: 25, 557: 20 }, own = (id: number) => left[id] ?? 0;
+        const short = horrorRunesShort(horror('not started'), own);
+        expect(short.map(i => [i.id, i.count])).toEqual([[562, 50], [557, 85], [555, 80], [556, 90]]);
+        expect(horrorRunesShort(horror('complete'), own)).toEqual([]);
+        expect(horrorRunesShort(horror('not started'), id => id === 565 ? 40 : own(id))).toEqual([]);
+        // The preparation then goes to no shop: each rune that it stages is owned.
+        const all = HORROR_RUNES.map(i => ({ id: i.id, count: i.count }));
+        const staged = resolveHorrorCastRunes(new Map([[556, 200], [555, 100], [557, 100], [565, 40]]), [...all, { id: 554, count: 200 }], 99, { liveServer: false });
+        for (const [id, count] of staged) if (id !== 554) expect([id, all.find(i => i.id === id)!.count >= count]).toEqual([id, true]);
+        // Betty took 911 coins for 50 chaos runes there.
+        expect(horrorRuneCoins([{ id: 562, name: /x/, count: 50 }])).toBe(911);
+        const cost = Math.ceil(1.25 * horrorRuneCoins(short)), pack = Object.entries(left).map(([id, count]) => ({ id: Number(id), count })), env = { ...ON, [SARIM_SHOPS_ENV]: '1' };
+        const bank = (coins: number) => [{ id: COINS, count: coins }, { id: 329, count: 9 }];
+        expect(sarimPurse(horror('not started'), { pack, bank: bank(9_000) }, env)).toEqual({ coins: cost, slots: 1 });
+        // A shelf that other players emptied asks more, and the stop then leaves it.
+        expect(horrorRuneCoins(short, () => 400)).toBeGreaterThan(cost);
+        // The feathers of Big Chompy Bird Hunting come from Gerrant, on the way to the ship.
+        const both = [...horror('not started'), { name: 'Big Chompy Bird Hunting', state: 'not started' }];
+        expect(sarimPurse(both, { pack, bank: bank(9_000) }, env)).toEqual({ coins: cost + 250, slots: 2 });
+        expect(sarimPurse(both, { pack: [...pack, { id: 314, count: 68 }], bank: bank(9_000) }, env)).toEqual({ coins: cost, slots: 1 });
+        expect(needs(presetFor('chompybird'), false, 'chompybird').get(314)).toBe(68);
+        expect(sarimPurse(horror('not started'), { pack, bank: bank(9_000) }, ON).coins).toBe(0);
+        expect(sarimPurse(horror('not started'), { pack, bank: bank(cost + 500) }, env).coins).toBe(0);
+        expect(passingWithdraw('scorpion', horror('not started'), { pack, bank: bank(9_000), free: 19 }, env)).toEqual([{ id: COINS, count: cost }]);
+        // The chaos runes take the one new slot.
+        expect(passingSlots('scorpion', horror('not started'), { pack, bank: bank(9_000) }, env)).toBe(1);
     });
 
     test('the Scorpion Catcher sweep takes the best pickaxe for the coal of Elemental Workshop', () => {

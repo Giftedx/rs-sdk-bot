@@ -36,7 +36,7 @@ import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { writePracticeShops } from '../../packages/core/src/shop-memory';
 import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
-import { decodeGoods, withGoods, writeSeenGoods } from './live-goods';
+import { decodeGoods, goodsOfSave, questsOfSave, withGoods, writeSeenGoods } from './live-goods';
 import { probeSetsOk } from './route-probe';
 export { PROBE_SETS, probeSetsOk } from './route-probe';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
@@ -365,8 +365,9 @@ function goodsStart(save: string, seed: number, id: string): string {
   const dir = join(OUT_ROOT, 'probes', `seed-${seed}`), copy = join(dir, `goods-${id}.sav`);
   mkdirSync(dir, { recursive: true });
   const goods = decodeGoods(process.env.ROUTE_GOODS ?? '', id);
-  writeFileSync(copy, withGoods(readFileSync(save), goods));
-  writeSeenGoods(copy, goods);
+  const raw = readFileSync(save);
+  writeFileSync(copy, withGoods(raw, goods));
+  writeSeenGoods(copy, { quests: questsOfSave(raw), ...goods });
   // The empty shops belong to the exact save (shop-memory.ts). A saved run without them starts with full shops.
   const shops = save + '.shops.json';
   writePracticeShops(copy, existsSync(shops) ? JSON.parse(readFileSync(shops, 'utf8')).remaining : {});
@@ -381,6 +382,19 @@ export function spanStart(save: string, seed: number, out = join(OUT_ROOT, 'prob
   mkdirSync(out, { recursive: true });
   writeFileSync(copy, readFileSync(save));
   writePracticeShops(copy, {});
+  return copy;
+}
+
+/** The start save of a probe with the goods beside it that its account owns. The stage before the row has seen the bank,
+ *  and a row with no bank view plans other coin and shop steps. The save of a new account is empty. */
+export function seenStart(save: string, seed: number, out = join(OUT_ROOT, 'probes', `seed-${seed}`)): string {
+  const raw = readFileSync(save), goods = raw.length ? goodsOfSave(raw) : null, shops = save + '.shops.json';
+  if (!goods) return save;
+  const copy = join(out, 'seen-' + basename(save));
+  mkdirSync(out, { recursive: true });
+  writeFileSync(copy, raw);
+  writeSeenGoods(copy, { ...goods, quests: questsOfSave(raw) });
+  if (existsSync(shops)) writeFileSync(copy + '.shops.json', readFileSync(shops));
   return copy;
 }
 
@@ -1257,7 +1271,7 @@ if (import.meta.main) {
     console.log(`ROUTE_CHAIN_SEEDS ${JSON.stringify({ route: route.name, seeds: list, ticks, failed: reports.map(r => r?.failed ?? null), median: okTicks.length ? okTicks[Math.floor((okTicks.length - 1) / 2)] : null })}`);
     process.exit(ticks.every(t => t !== null) ? 0 : 1);
   }
-  const probeSave = (save: string) => goods ? goodsStart(save, seed, goods) : probeTo ? spanStart(save, seed) : save;
+  const probeSave = (save: string) => goods ? goodsStart(save, seed, goods) : seenStart(probeTo ? spanStart(save, seed) : save, seed);
   const opts: ChainOpts = probe
     ? { from: probeFrom, to: probeTo ?? probeFrom, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, probeFile: probeSave(probeStart(hydrateFrom!, seed, probeFrom!)) }
     : { from, to, cache: !noCache, verify, trace, sets, hydrateFrom, parallelCheckpoints };

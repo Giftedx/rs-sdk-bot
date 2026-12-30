@@ -29,7 +29,14 @@ function publicSkillFor(row: string): keyof typeof publicTraining {
 }
 const publicBoards: readonly BoardId[] = [...publicSkills, 'overall', 'questpoints'];
 const historical = { skills: SKILLS, boards: CLOCKED_BOARDS, maxQp: MAX_QP };
-const expanded = { skills: publicSkills, boards: publicBoards, maxQp: publicHiscores.maxQuestPoints };
+/**
+ * The Quest Points at which our score closes the board. WeeHaggis ended with all 147 points of its game version, and the
+ * score of a later run stays comparable only at the same target. The points of LATE_QUESTS stand apart from the score.
+ * The public board does not stop there: it ranks by points first, and each new point sets its time again (LoginServer.ts
+ * updateQuestHiscore).
+ */
+export const SCORED_QUEST_POINTS = 147;
+const expanded = { skills: publicSkills, boards: publicBoards, maxQp: SCORED_QUEST_POINTS };
 
 // A snapshot changes rank projections only. The rows decide which clocks actually run.
 export function ironmanTarget(byId: ReadonlyMap<string, IronmanActivity>) {
@@ -133,6 +140,8 @@ export interface IronmanActivity {
     /** Where the step leaves the account, when that is not `place`: the next step's travel starts here. */
     endPlace?: string;
     qp?: number;
+    /** The part of `qp` above SCORED_QUEST_POINTS, from quests that no planner row has (LATE_QUESTS). */
+    extraQp?: number;
     requires?: string[];
     minLevel?: Partial<Record<Skill, number>>;
     minQp?: number;
@@ -148,6 +157,8 @@ export interface IronmanActivity {
     /** Foreground ticks a `train` step pays when it still has XP to gain (supply trips). A step with setup is never
      *  absorbed into an `inside` host, because its supplies arrive only after the host window. */
     setupTicks?: Range;
+    /** Ticks after the last board of the row (LATE_QUESTS). They delay the next rows and no board of this one. */
+    lateTicks?: number;
     evidence: Evidence;
     source: string;
     /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
@@ -687,10 +698,11 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
     if (ids.has(publicTraining.slayer) !== ids.has('qp-fenkenstrain')) throw new Error('Public Ironman requires both Slayer and Creature of Fenkenstrain');
     if (ids.has(publicTraining.slayer)) {
         const train = byId.get(publicTraining.slayer)!.train;
-        if (train?.skill !== publicSkillFor(publicTraining.slayer) || train.toLevel !== 99 || byId.get('qp-fenkenstrain')!.qp !== 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
+        if (train?.skill !== publicSkillFor(publicTraining.slayer) || train.toLevel !== 99 || (byId.get('qp-fenkenstrain')!.qp ?? 0) < 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
     }
-    if (totalQp !== maxQp) {
-        throw new Error(`Ironman quest QP sum ${totalQp} does not equal ${maxQp}`);
+    const above = [...byId.values()].reduce((sum, a) => sum + (a.extraQp ?? 0), 0);
+    if (totalQp - above !== maxQp) {
+        throw new Error(`Ironman quest QP sum ${totalQp - above} does not equal ${maxQp}`);
     }
 }
 
@@ -1465,8 +1477,8 @@ export function trySimulate(
         t += ownRelogs * RELOG_PENALTY_TICKS;
 
         const start = t;
-        const end = start + workTicks;
-        t = end;
+        const end = start + workTicks, lateTicks = a.lateTicks ?? 0;
+        t = end + lateTicks;
         totalAbsorbed += absorbed;
 
         const xpBefore = annotate ? { ...xp } : xp;
@@ -1521,8 +1533,8 @@ export function trySimulate(
             kind: a.kind,
             place: a.place,
             start,
-            end,
-            workTicks,
+            end: t,
+            workTicks: workTicks + lateTicks,
             travelTicks,
             absorbedTicks: absorbed,
             qpGained: qpDelta,
@@ -1678,6 +1690,20 @@ const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
+export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: string; qp: number; ticks: number; xp: Partial<Record<Skill, number>>; /** The planner rows and the levels that its script asks for. */ requires?: readonly string[]; minLevel?: Partial<Record<Skill, number>> }
+/** Quests that no planner row has. The cut of this name plays one at the end of lateQuestRow, and only an account order with the cut has its points.
+ *  They come after 99 in the skills that they train, so their points move the Quest Points board alone. */
+export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
+    // From Varrock to the reward and out of Tirannwn: 1,732, 1,758 and 1,706 ticks (extra:roving-full, hosted run 52644050771, seeds 7, 8, 9).
+    'roving-elves': { quest: 'roving', qp: 1, ticks: 1_732, xp: { strength: 250_000 }, requires: ['regicide', 'waterfall'], minLevel: { agility: 56 } },
+    // From the shore of Karamja to Ali Morrisane: 936, 993 and 1,057 ticks (extra:feud-full, hosted run 52650142009, seeds 7, 8, 9).
+    // Its Thieving XP saves 573 ticks of thieve-knights. Before Thieving 99 the rest would cost each open board.
+    'the-feud': { quest: 'feud', qp: 1, ticks: 993, xp: { thieving: 375_000 } },
+    // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
+    'the-golem': { quest: 'golem', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 }, minLevel: { crafting: 20, thieving: 25 } },
+};
+/** The points of the late quests that `cuts` name. */
+export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1687,40 +1713,73 @@ const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     return { ...row, ticks: { ...rest, floor: floor + ticks, realistic: realistic + ticks } };
 };
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
+/** A quest that no planner row has, played at the end of this row. */
+const addQuest = ({ qp, ticks, xp, requires = [], minLevel = {} }: LateQuest) => (row: IronmanActivity): IronmanActivity =>
+    (Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), {
+        ...row, lateTicks: (row.lateTicks ?? 0) + ticks, qp: (row.qp ?? 0) + qp, extraQp: (row.extraQp ?? 0) + qp, requires: [...new Set([...row.requires ?? [], ...requires])],
+        minLevel: (Object.entries(minLevel) as [Skill, number][]).reduce((least, [skill, n]) => ({ ...least, [skill]: Math.max(least[skill] ?? 1, n) }), row.minLevel ?? {}),
+    });
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
 const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
     ...row,
-    label: 'Loop C2: 3-Tick Fly Fishing and the fire at the Lumbridge river -> Fishing 99 and Cooking 99',
+    label: 'Loop C2: 3-Tick Fly Fishing and fires of its own at the Lumbridge river -> Fishing 99 and Cooking 99',
     place: 'lumbridge', minLevel: { fishing: 20, cooking: 25 }, requires: ['sea-slug'],
-    coins: { cost: 4412, source: 'extra:river-order-kit (hosted run 51752929176, seeds 7, 8 and 9): 20,708 coins before the kit and 16,296 after it, for the two boats to Port Sarim (60), the fly fishing rod and 596 feathers at Gerrant' },
+    coins: { cost: 4612, source: 'extra:river-order-kit at seeds 7, 8 and 9: 20,708 coins before the kit and 16,296 after it, for the two boats to Port Sarim (60), the fly fishing rod and 596 feathers at Gerrant (hosted run 51752929176), and 200 for the steel axe of Bob (hosted run 52640624325)' },
     train: {
         skill: 'fishing', toLevel: 99, side: { cooking: 1.2101 },
         xpPerTick: {
-            floor: 211.87, realistic: 208.68, evidence: 'MEASURED',
-            source: "extra:river-order-kit, hosted lockstep run 51752929176: the fish step takes 4,036, 3,955 and 4,050 ticks at seeds 7, 8 and 9 from the Wizards' Tower, for 819,083 Fishing XP (74 to 99) and Cooking 30 to 99. Rate = train XP / (step ticks - 89 ticks of travel from Draynor to Lumbridge); realistic the pooled seeds, floor the best seed.",
+            floor: 204.72, realistic: 203.05, evidence: 'MEASURED',
+            source: "extra:river-order-kit, hosted lockstep run 52640624325: the fish step takes 4,096, 4,183 and 4,090 ticks at seeds 7, 8 and 9 from the Wizards' Tower, for 819,083 Fishing XP (74 to 99) and Cooking 30 to 99. Rate = train XP / (step ticks - 89 ticks of travel from Draynor to Lumbridge); realistic the pooled seeds, floor the best seed.",
         },
     },
     setupTicks: {
-        floor: 18, realistic: 20, evidence: 'MEASURED',
-        source: 'The kit on the way to Imp Catcher (hosted run 51752929176): the kit step and the Imp Catcher step of extra:river-order-kit take 370, 370 and 379 ticks, the Imp Catcher step of extra:river-order-plain 352, 352 and 354.',
+        floor: 30, realistic: 31, evidence: 'MEASURED',
+        source: 'The kit on the way to Imp Catcher (hosted runs 52640624325 and 52641524760): the kit step and the Imp Catcher step of extra:river-order-kit take 384, 387 and 384 ticks, the Imp Catcher step of extra:river-order-plain 354, 355 and 354.',
     },
     evidence: 'MEASURED',
-    source: 'extra:fish-cook-lumbridge-fire 4,143/4,068/4,102 ticks against extra:fish-cook-shilo-fire 4,277/4,246/4,216 at seeds 7/8/9 (hosted run 51752929176)',
+    source: 'extra:fish-cook-lumbridge-fire 4,125/4,127/4,130 ticks against extra:fish-cook-shilo-fire 4,265/4,135/4,283 at seeds 7/8/9 (hosted run 52640624325)',
 });
 /** A quest of qp-early-late that gives its points before Legends' Quest, for the points of the quests that wait. */
 const early = (quest: string, qp: number, ticks: number, to: string): OrderCut => ({ moves: [{ quest, qp, ticks, from: 'qp-early-late', to }] });
 /** The coins of plan-stages.ts EARLY_LUNDAIL_BUY from a full shelf, less the runes of the tutorial. */
 const EARLY_LUNDAIL_COINS = 14_054;
+/** The coins of the 56 laws that plan-stages.ts TUTAB_CUT_LUNDAIL_LAWS takes off that buy, from a full shelf. */
+const TUTAB_LAWS_LUNDAIL_COINS = 6_619;
+/** The coins of the 95 laws that Monkey Madness then buys at Tutab, with 14 left at its start (mm-helpers.ts tutabLawPlan). */
+export const TUTAB_LAWS_MM_COINS = 5_624;
 /** Raw sardines from Gerrant for Cooking 1 -> 15 on the river fire before trout and salmon (cook-late: pooled 9-seed delta +41 t on fish-3t-shilo across runs 52277427238/52277432963, 52281247341/52281252473, and 52284935581/52284940779). */
 const COOK_LATE_SARDINE_TICKS = 41, COOK_LATE_SARDINE_COINS = 180;
+/** extra:mortton-ectofuntus-before against -none (hosted run 52622729978): 461, 453 and 458 ticks more at seeds 7, 8 and 9. */
+const ECTO_TICKS = 460, ECTO_PRAYER_XP = 8 * (7_200 - 1_800);
+/** The Slayer row with a dragon scimitar and no dagger against the dagger: 64,007 and 74,460 ticks at one mix of monsters
+ *  (extra:slayer-row-lamps-runecraft and -scimitar, hosted runs 52645672342, 52652468642 and 52657721232). The trip to Daga takes
+ *  364 and 415 ticks from East Ardougne to the Camelot bank (extra:atoll-scimitar and extra:slayer-row-buys-scimitar, run 52661987857). */
+const SCIMITAR_PACE = 74_460 / 64_007, SCIMITAR_TRIP_TICKS = 390;
+/** The 100,000 coins of the scimitar less the 30,500 of the dagger. */
+export const SCIMITAR_EXTRA_COINS = 69_500;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
+    // A dragon scimitar from Ape Atoll for the Slayer row in place of the dragon dagger: 69,500 coins more.
+    'slayer-scimitar': {
+        rows: {
+            'slayer-99': row => {
+                const { xpPerTick, ...train } = row.train!, { floor, realistic, ...rest } = xpPerTick;
+                return { ...row, setupTicks: { floor: SCIMITAR_TRIP_TICKS, realistic: SCIMITAR_TRIP_TICKS, evidence: 'MEASURED', source: 'hosted run 52661987857: 364 and 415 ticks' }, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + SCIMITAR_EXTRA_COINS },
+                    train: { ...train, xpPerTick: { ...rest, floor: floor * SCIMITAR_PACE, realistic: realistic * SCIMITAR_PACE } } };
+            },
+        },
+    },
     // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
     'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },
     // The Wilderness bone yard gives the Prayer XP that the shorter camp leaves, and Legends' Quest keeps its Herblore pick.
     'bone-yard': {},
+    // Eight dragon bones of the camp at the Ectofuntus, in the Morytania chain: 7,200 Prayer XP each instead of 1,800.
+    'ecto-bones': { rows: { 'qp-morytania-chain': row => work(ECTO_TICKS)(moreXp('prayer', ECTO_PRAYER_XP)(row)) } },
     // The Lundail trip before Imp Catcher, with the runes of the Smithing rows. It needs no Magic: the rows after it cast.
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
+    // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
+    'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),
+        'monkey-madness': row => ({ ...row, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + TUTAB_LAWS_MM_COINS } }) } },
     // The first rows take the kit of the later ones on their way.
     'first-quests-carry': {},
     // The Fremennik Trials wait for Throne of Miscellania, the one row that needs them. Laps of the Wilderness course on
@@ -1748,8 +1807,13 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         moves: [{ quest: 'Big Chompy Bird Hunting', qp: 2, ticks: 1_127, from: 'qp-mid-skilling', to: 'qp-mid-late', first: true, xp: { ranged: 18_375, fletching: 6_550, cooking: 36_750 } }],
         rows: { 'qp-mid-skilling': ({ minLevel: { ranged, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, requires: row.requires?.filter(id => id !== 'ranged-30-unlock') }) },
     },
+    // The bar tour of Scorpion Catcher buys the runes of Horror from the Deep and the feathers of Big Chompy Bird Hunting in Port
+    // Sarim, for an order that plays the quests in one row.
+    'sarim-shops': {},
     // The Superheat row banks 4 iron bars and 100 arrowtips for later rows, where it banked 119 and 750.
     'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
+    // Tribal Totem's bank stop makes room for the lake, so the Agility potion of the next quest stays on Karamja.
+    'karamja-visit': {},
     // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests. With the kit the
     // Superheat row takes 700 ticks more at ten open boards, and the two quests take 1,240 less (hosted runs 51777681705 and
     // 51772684753, new order). So the cut pays with up to five boards open at those quests.
@@ -1767,6 +1831,10 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     },
     // A second try for a quest that can go on from its journal (plan-stages.ts questsAgain).
     'quest-again': {},
+    // The rune visits before the last quests look at each rune of the teleports, not at the laws alone (plan-stages.ts withCasts).
+    'late-casts': {},
+    // Ten meals from the river step of the troll row.
+    'troll-meals': {},
     // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
     'favour-runecraft': {
         rows: {
@@ -1782,6 +1850,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             }),
         },
     },
+    // The same row with the quest right after the law batch: no board of the score moves, only the public Quest Points clock.
+    'favour-at-batch': {},
     // Two laws stay in the bank for the ring trip and the anvil walk of the Superheat row.
     'forging-laws': { rows: { 'smith-superheat-shop-99': setup(-FORGING_LAWS_TICKS) } },
     // Both picks of The Tourist Trap go to Smithing. The gnome course gives the Agility 25 that The Grand Tree needs, and
@@ -1837,6 +1907,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
+    // Their row depends on the order (withQuestMoves).
+    ...Object.fromEntries(Object.keys(LATE_QUESTS).map(cut => [cut, {}])),
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {
@@ -1866,12 +1938,26 @@ export function questMoves(order: readonly string[], cuts: readonly string[] = [
     return [...own, ...skillsFirst].filter((m, i, all) => all.findIndex(o => o.quest === m.quest) === i);
 }
 
+/** The row that ends with the late quests of `order`: the last one that gives quest points or is the first way to 99 in a skill.
+ *  There all 22 boards are done, so a late quest delays none of them. */
+export function lateQuestRow(order: readonly string[], activities: readonly IronmanActivity[]): string | undefined {
+    const byId = new Map(activities.map(a => [a.id, a])), at99 = new Set<Skill>();
+    let last: string | undefined;
+    for (const id of order) {
+        const row = byId.get(id), skill = row?.train?.toLevel === 99 ? row.train.skill : undefined;
+        if ((row?.qp ?? 0) > 0 || (skill && !at99.has(skill))) last = id;
+        if (skill) at99.add(skill);
+    }
+    return last ?? order.at(-1);
+}
+
 const movedLists = new WeakSet<readonly IronmanActivity[]>();
 /** `activities` with the points, ticks and XP of each moved quest in the row that plays it in `order`, and with the rows of its cuts. A second call changes nothing. */
 export function withQuestMoves(order: readonly string[], activities: readonly IronmanActivity[], cuts: readonly string[] = []): readonly IronmanActivity[] {
     const moves = questMoves(order, cuts), changed = orderCuts(cuts).flatMap(c => (c.rows ? [c.rows] : []));
-    if ((!moves.length && !changed.length) || movedLists.has(activities)) return activities;
-    const out = activities.map(a => {
+    const late = cuts.flatMap(cut => (Object.hasOwn(LATE_QUESTS, cut) ? [LATE_QUESTS[cut]!] : []));
+    if ((!moves.length && !changed.length && !late.length) || movedLists.has(activities)) return activities;
+    const moved = activities.map(a => {
         const own = (row: IronmanActivity) => changed.reduce((r, c) => c[a.id]?.(r) ?? r, row);
         const here = moves.filter(m => m.to === a.id || m.from === a.id);
         if (!here.length) return own(a);
@@ -1888,8 +1974,13 @@ export function withQuestMoves(order: readonly string[], activities: readonly Ir
             ...(here.some(m => m.xp) ? { xp } : {}),
         });
     });
-    movedLists.add(out);
-    return out;
+    const end = late.length ? lateQuestRow(order, moved) : undefined;
+    return asMoved(moved.map(a => (a.id === end ? late.reduce((row, q) => addQuest(q)(row), a) : a)));
+}
+/** Marks rows made from a result of withQuestMoves, so that a later call does not move their quests again. */
+export function asMoved<T extends readonly IronmanActivity[]>(rows: T): T {
+    movedLists.add(rows);
+    return rows;
 }
 
 /** Validate prerequisites/levels/QP and simulate an explicit activity execution order. */

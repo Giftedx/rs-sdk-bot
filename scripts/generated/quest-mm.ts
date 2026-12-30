@@ -89,7 +89,10 @@ import {
     restockTripFits,
     type PatrolGuardState,
     templeGuardToClear,
+    DRAGON_SCIMITAR,
     tutabTravelBudget,
+    tutabLawPlan,
+    tutabLawOrder,
     atollRestock,
     atollPrayer,
     pastSkeletons,
@@ -162,7 +165,8 @@ export interface QuestMMOptions {
     keepAlive?: boolean;
     daeroOption?: 1 | 2;
     onBattleOrders?: (s: Session) => Promise<void>;
-    /** Goes to Tutab's rune shop on the atoll after the quest and its training, buys these runes and casts Camelot Teleport. */
+    /** Goes to Tutab's rune shop and Daga's scimitar shop on the atoll after the quest and its training, buys these items and casts
+     *  Camelot Teleport. */
     shop?: readonly { id: number; count: number }[];
 }
 
@@ -175,6 +179,8 @@ interface MMLeg {
     session?: Session;
     weapon0?: number;
     travelCoins: number;
+    /** The laws of MM_LAWS that Tutab's shop still has to sell (tutabLawPlan). travelCoins pays for them. */
+    travelLaws: number;
     /** Relogs spent on the jail wait that the leg starts in. */
     jailRelogs: number;
     /** Ticks from the login to each exit of the jail guards that the last session left open. */
@@ -199,7 +205,7 @@ const AUNT_LOGIN_SPARE = 6;
  */
 export async function runQuestMM(opts: QuestMMOptions = {}): Promise<void> {
     const mayRelog = !opts.session && !opts.keepAlive && process.env.MM_RELOG !== '0';
-    let leg: MMLeg = { from: process.env.MM_FROM === undefined ? undefined : Number(process.env.MM_FROM), travelCoins: 0, jailRelogs: 0, toyReady: false };
+    let leg: MMLeg = { from: process.env.MM_FROM === undefined ? undefined : Number(process.env.MM_FROM), travelCoins: 0, travelLaws: 0, jailRelogs: 0, toyReady: false };
     for (;;) {
         const next = await runMMLeg(opts, leg, mayRelog);
         if (!next) return;
@@ -610,7 +616,7 @@ try {
         freeAlKharidToll() || !q.canCast('magic:lumbridge_teleport')
             ? 0
             : Math.min(MM_VARROCK_CASTS, mmLumbridgeCasts(id => q.cnt(id))) * MM_GLIDER_TOLL;
-    let travelCoins = leg.travelCoins;
+    let travelCoins = leg.travelCoins, travelLaws = leg.travelLaws;
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
         const reserve = travelCoins + tollReserve();
@@ -665,7 +671,8 @@ try {
         const kit = [{ id: ITEM.goldBar, re: /^gold bar$/i }, { id: ITEM.wool, re: /^ball of wool$/i }].filter(k => !q.has(k.id));
         const coins = Math.max(0, MEAL_COINS - q.cnt(995));
         const unused = () => ((q.inv() ?? []) as any[]).filter(i => !KEEP.has(i.id));
-        if (!kit.length && !coins && !unused().length) return;
+        const lawsWant = Number(process.env.MM_LAWS ?? 0);
+        if (!kit.length && !coins && !unused().length && !lawsWant) return;
         await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
         const o = await q.s.bot.openBank();
         if (!o.success) { console.log(`WARN grand tree bank: ${o.message}`); return; }
@@ -687,7 +694,11 @@ try {
             : 0;
         const lawsReady = q.cnt(563) + (runes.find(r => r.id === 563)?.amount ?? 0);
         // Laws packed here cover every teleport, so Tutab's shelf is no stop.
-        const extra = process.env.MM_TRAVEL_RUNES === '1' && lawsReady < MM_VARROCK_CASTS ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
+        // MM_LAWS=<count> is the exception: the bank holds that many after the quest, for the teleports of the later rows.
+        const lawPlan = tutabLawPlan({ want: lawsWant, owned: totalHave(563), casts: MM_VARROCK_CASTS, coins: q.cnt(995) + bankCoins - gliderToll, meals: MEAL_COINS });
+        const extra = lawsWant ? lawPlan.coins
+            : process.env.MM_TRAVEL_RUNES === '1' && lawsReady < MM_VARROCK_CASTS ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
+        if (lawsWant) console.log(`MM_LAW_PLAN ${JSON.stringify({ want: lawsWant, owned: totalHave(563), coins: q.cnt(995) + bankCoins, buy: lawPlan.laws, cost: lawPlan.coins })}`);
         const takeCoins = Math.min(bankCoins, Math.max(0, MEAL_COINS + extra + gliderToll - q.cnt(995)));
         const batch: { id: number; amount: number }[] = [];
         let addedSlots = 0;
@@ -718,6 +729,7 @@ try {
             await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
         }
         travelCoins = Math.min(extra, Math.max(0, q.cnt(995) - MEAL_COINS));
+        travelLaws = lawsWant ? lawPlan.laws : 0;
         await q.s.bot.closeBank();
         console.log(`NOTE kit from bank: goldBar=${q.cnt(ITEM.goldBar)} wool=${q.cnt(ITEM.wool)} coins=${q.cnt(995)} meals=${meals()} pack=${q.inv()?.length ?? 0}`);
     };
@@ -1379,7 +1391,7 @@ try {
         console.log(`NOTE relog ${label} from=${next.from} at=${t0} logout=${q.T() - t0} offline=${waited} elapsed=${Math.round(clock.elapsed())}`);
         // In a lockstep bench the login itself is not on the clock.
         const gone = Math.round(clock.elapsed()) + (process.env.SIM_LOCKSTEP === '1' ? clock.dialTicks : 0);
-        throw new MMRelogged({ journal, weapon0, travelCoins, jailRelogs: 0, toyReady: false, ...next, jailExits: exits.map(e => e - gone), session });
+        throw new MMRelogged({ journal, weapon0, travelCoins, travelLaws, jailRelogs: 0, toyReady: false, ...next, jailExits: exits.map(e => e - gone), session });
     };
     const newClock = (): OfflineClock | null => offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => q.s.tick() });
     // `reentry`: the stage that starts with this knockout, so a new session can go on from the cell. Without it the wait
@@ -2703,22 +2715,27 @@ try {
         if (!greegree()) await wearGreegree('shop greegree');
         if (q.has(ITEM.amulet)) await wear('amulet', ITEM.amulet);
         if (place() !== 'village') await throughGate('shop gate');
-        await walk('to Tutab', [{ x: 2757, z: 2770, tol: 3 }]);
         const before = q.cnt(995), bought: { id: number; count: number; got: number }[] = [];
-        for (let i = 0; i < 3 && !q.st()?.shop?.isOpen; i++) await q.s.bot.openShop(/^tutab$/i);
-        if (!q.st()?.shop?.isOpen) await q.fail('Tutab: no shop');
-        try {
-            for (const { id, count } of opts.shop) {
-                const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
-                const had = q.cnt(id), amount = shelf ? tutabAffordable(id, count, shelf.count, shelf.buyPrice, q.cnt(995)) : 0;
-                console.log(`TUTAB_SHELF ${JSON.stringify({ id, shelf: shelf?.count ?? 0, price: shelf?.buyPrice ?? 0, want: count, buy: amount, coins: q.cnt(995) })}`);
-                if (amount > 0) {
-                    await q.s.bot.buyFromShop(shelf!, amount);
-                    await q.waitUntil(() => q.cnt(id) >= had + amount, 8);
+        const buyFrom = async (seller: string, at: { x: number; z: number; tol: number }, lines: readonly { id: number; count: number }[]) => {
+            if (!lines.length) return;
+            await walk(`to ${seller}`, [at]);
+            for (let i = 0; i < 3 && !q.st()?.shop?.isOpen; i++) await q.s.bot.openShop(new RegExp(`^${seller}$`, 'i'));
+            if (!q.st()?.shop?.isOpen) await q.fail(`${seller}: no shop`);
+            try {
+                for (const { id, count } of lines) {
+                    const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
+                    const had = q.cnt(id), amount = shelf ? tutabAffordable(id, count, shelf.count, shelf.buyPrice, q.cnt(995)) : 0;
+                    console.log(`TUTAB_SHELF ${JSON.stringify({ id, shelf: shelf?.count ?? 0, price: shelf?.buyPrice ?? 0, want: count, buy: amount, coins: q.cnt(995) })}`);
+                    for (let i = 0; amount > 0 && i < 2 && q.cnt(id) < had + amount; i++) {
+                        await q.s.bot.buyFromShop(shelf!, had + amount - q.cnt(id));
+                        await q.waitUntil(() => q.cnt(id) >= had + amount, 8);
+                    }
+                    bought.push({ id, count, got: q.cnt(id) - had });
                 }
-                bought.push({ id, count, got: q.cnt(id) - had });
-            }
-        } finally { await q.s.bot.closeShop(); }
+            } finally { await q.s.bot.closeShop(); }
+        };
+        await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, opts.shop.filter(l => l.id !== DRAGON_SCIMITAR));
+        await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, opts.shop.filter(l => l.id === DRAGON_SCIMITAR));
         console.log(`TUTAB_RUNES ${JSON.stringify({ bought, spent: before - q.cnt(995), ticks: q.T() })}`);
         q.milestone('shop bought');
         if (q.cnt(563) > 0 && q.cnt(556) >= 5) {
@@ -2855,7 +2872,7 @@ try {
     if (FROM < 120) {
       want = 'auto';
       if (FROM < 118) {
-        if (travelCoins) zooBites = tutabBananas(28 - q.inv().length, id => q.cnt(id), q.cnt(ITEM.banana),
+        if (travelCoins) zooBites = tutabBananas(28 - q.inv().length, id => travelLaws && id !== 563 ? 1 : q.cnt(id), q.cnt(ITEM.banana),
             (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) - q.hp());
        if (offAtoll()) {
         if (place() === 'mainland') {
@@ -2870,26 +2887,29 @@ try {
         if (place() !== 'village') await throughGate('gate2');
         // Tutab trades with a transformed player (mm_shopkeepers.rs2 opnpc3). This crossing already passes
         // the shop. Empty shelves leave the quest's normal walk out of the battle zone available.
-        const order = travelCoins ? tutabTravelOrder(28 - q.inv().length, id => q.cnt(id)) : [];
+        const order = travelLaws ? tutabLawOrder(28 - q.inv().length, q.cnt(563), travelLaws)
+            : travelCoins ? tutabTravelOrder(28 - q.inv().length, id => q.cnt(id)) : [];
         if (order.length && greegree()) {
             await walk('to Tutab', [{ x: 2757, z: 2770, tol: 3 }]);
-            const before = q.cnt(995);
+            const before = q.cnt(995), lawsBefore = q.cnt(563), shopAt = q.T();
             if (greegree() && (await q.s.bot.openShop(/^tutab$/i)).success) {
                 try {
                     for (const { id, count } of order) {
                         if (id !== 563 && !q.cnt(563)) break;
                         const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
                         if (!shelf?.count || !shelf.buyPrice) continue;
-                        // Tutab's shop_delta is 1% of base value per unit. Allow the full increase for every unit.
-                        const unit = shelf.buyPrice + Math.ceil(count * (id === 563 ? 40 : 4) / 100);
-                        const amount = Math.min(count, shelf.count, Math.floor((travelCoins - before + q.cnt(995)) / unit));
-                        if (amount > 0) await q.s.bot.buyFromShop(shelf, amount);
+                        const had = q.cnt(id), amount = tutabAffordable(id, count, shelf.count, shelf.buyPrice, travelCoins - before + q.cnt(995));
+                        if (amount > 0) {
+                            await q.s.bot.buyFromShop(shelf, amount);
+                            await q.waitUntil(() => q.cnt(id) >= had + amount, 8);
+                        }
                     }
                 } finally {
                     await q.s.bot.closeShop();
                 }
             }
-            console.log(`MM_TRAVEL_RUNES spent=${before - q.cnt(995)} laws=${q.cnt(563)} air=${q.cnt(556)}`);
+            console.log(`MM_TRAVEL_RUNES spent=${before - q.cnt(995)} laws=${q.cnt(563)} air=${q.cnt(556)} bought=${q.cnt(563) - lawsBefore} ticks=${q.T() - shopAt}`);
+            travelLaws = 0;
         }
       if (FROM < 118) {
         if (!inThrone()) await walk('to elder 2', [{ x: 2802, z: 2755, tol: 1 }]);

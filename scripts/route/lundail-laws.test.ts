@@ -1,8 +1,12 @@
 import { parseSiteToken } from '../../packages/core/src/site-census';
 import { shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { appendShopSeen } from '../../packages/core/src/shop-seen';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailNatureShelfShort, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -124,6 +128,35 @@ test('LUNDAIL_SHELF matches the content: mage_arena.inv stock, item cost, the np
         expect([item.debugname, item.cost, rule!.stock.get(item.debugname)]).toEqual([item.debugname, line.cost, line.base]);
     }
     expect(Object.keys(LUNDAIL_SHELF).length).toBe(rule!.stock.size);
+});
+
+test('a trip for natures alone waits until the shelf can hold them (live Haggisnt: 286 ticks for a shelf of 5)', () => {
+    const base = mkdtempSync(join(tmpdir(), 'lundail-seen-'));
+    try {
+        const seen = (at: number, count: number) => appendShopSeen('live', { at, tick: 1, bot: 'Haggisnt', shop: "lundails-arena-side-rune-shop", items: [{ id: 561, name: 'Nature rune', count }] }, base);
+        const short = (natures: number, now: number) => lundailNatureShelfShort('Haggisnt', natures, now, base);
+        const pays = (lawShort: number, natures: number, now: number, laps = 0) => lundailTripPays(lawShort, [{ id: 561, short: natures }], {}, laps, (n) => short(n, now));
+        const empty = 1_798_514_839_596, back = 1_798_518_389_752;
+        expect(pays(0, 35, back)).toBe(true); // No look on record: the shelf counts as full.
+        seen(empty - 10_000, 250);
+        expect(pays(0, 35, back)).toBe(true);
+        seen(empty, 0);
+        expect(pays(0, 35, back)).toBe(false);
+        expect(pays(1, 35, back)).toBe(true); // Laws or laps carry the trip.
+        expect(pays(0, 35, back, 3)).toBe(true);
+        expect(pays(0, 35, empty + 36 * 300 * 400 * 1.2)).toBe(true);
+        // A large shortfall does not wait for the whole shelf.
+        expect(pays(0, 240, empty + 90 * 300 * 400)).toBe(false);
+        expect(pays(0, 240, empty + 101 * 300 * 400 * 1.2)).toBe(true);
+    } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test('the trip reports the laws that came, not the laws that it asked for', () => {
+    expect(lundailLawsBought(0, 19, 94)).toEqual({ bought: 19, short: 75 }); // Live plan-10-lundail-runes: 19 on the shelf.
+    expect(lundailLawsBought(0, 94, 94)).toEqual({ bought: 94, short: 0 });
+    expect(lundailLawsBought(5, 34, 32)).toEqual({ bought: 27, short: 0 });
+    expect(lundailLawsBought(107, 107, 107)).toEqual({ bought: 0, short: 0 });
+    expect(lundailLawsBought(10, 8, 107)).toEqual({ bought: 0, short: 99 });
 });
 
 test('RUNES_HELD buys the teleport runes the bank lacks on the same trip, one stock line for each rune', () => {
