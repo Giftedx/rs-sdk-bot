@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,31 +19,56 @@ import { auditFrames } from './ironman-frames';
 import {
   boardClocks, checkBenchIdentity, checkPracticeManifest, checkPublicRoute, checkQualificationSkills,
   checkReceiptPartners, hostedSdkBytes, proofSettings, questTarget, resolvePlanRoute, resolveQualificationMode, scoreBoards,
-  sdkCheckoutReader, takeAccountArg, takeWorkflowShaArg, traceLength, verifyPractice, type Target, checkLatePoints, sparedDamage
+  sdkCheckoutReader, takeAccountArg, takeWorkflowShaArg, traceLength, verifyPractice, type Target, checkLatePoints, prayableHits
 } from './ironman-receipts';
 
-test('a spared hit counts only when its record proves that it was under a tenth of the Hitpoints with the prayer off', () => {
-  const good = {
-    tick: 100, damage: 7, reason: 'spared', candidate: { id: 95, index: 5 },
+describe('hits that prayer could have stopped', () => {
+  const spared = {
+    tick: 100, observedAt: 100, damage: 7, reason: 'spared', candidate: { id: 95, index: 5 }, hpAfter: 73,
     before: { at: 99, hp: 80, worn: -1, needed: null, manual: false, saw: { index: 5, id: 95, attacks: true, incoming: 7 } },
   };
-  const log = (hit: unknown) => `PLAN_ROW_START {"stage":"plan-08-slayer","row":"slayer"}\nPRAYER_DAMAGE ${JSON.stringify(hit)} bot=Main\n`;
-  const audit = (hit: unknown) => sparedDamage(log(hit), 'segment', () => 7);
-  expect(audit(good)).toEqual({ byRow: { slayer: 7 }, byActor: { main: 7 } });
-  const b = good.before;
-  for (const [fake, why] of [
-    [{ ...good, before: null }, /no record/],
-    [{ ...good, before: { ...b, at: 98 } }, /tick before/],
-    [{ ...good, before: { ...b, hp: undefined } }, /no Hitpoints/],
-    [{ ...good, before: { ...b, hp: 70 } }, /could take 7 of 70/],
-    [{ ...good, before: { ...b, saw: { ...b.saw, incoming: 6 } } }, /highest hit under 7/],
-    [{ ...good, before: { ...b, saw: { ...b.saw, index: 6 } } }, /another NPC/],
-    [{ ...good, before: { ...b, needed: 14 } }, /prayer off by the rule/],
-    [{ ...good, before: { ...b, worn: 13 } }, /prayer off by the rule/],
-    [{ ...good, before: { ...b, manual: true } }, /guard was off/],
-    [{ ...good, damage: 8 }, /more than 7/],
-  ] as const) expect(() => audit(fake)).toThrow(why);
-  expect(audit({ ...good, reason: 'first-hit' }).byRow).toEqual({});
+  const { before: b } = spared;
+  const rowStart = 'PLAN_ROW_START {"stage":"plan-08-slayer","row":"slayer"}\n';
+  const line = (hit: object) => `PRAYER_DAMAGE ${JSON.stringify(hit)} bot=Main\n`;
+  const audit = (...hits: object[]) => prayableHits(rowStart + hits.map(line).join(''), 'segment', () => 7);
+
+  test('a spared label counts only with a record that proves it', () => {
+    expect(audit(spared)).toEqual({ byRow: { slayer: { spared: { hits: 1, damage: 7, lowest: 73 } } }, byActor: { main: { spared: 7, missed: 0 } } });
+    for (const [fake, why] of [
+      [{ ...spared, before: null }, /no record/],
+      [{ ...spared, before: { ...b, at: 98 } }, /tick before/],
+      [{ ...spared, before: { ...b, hp: undefined } }, /no Hitpoints/],
+      [{ ...spared, before: { ...b, hp: 70 } }, /could take 7 of 70/],
+      [{ ...spared, before: { ...b, saw: { ...b.saw, incoming: 6 } } }, /highest hit under 7/],
+      [{ ...spared, before: { ...b, saw: { ...b.saw, index: 6 } } }, /another NPC/],
+      [{ ...spared, before: { ...b, needed: 14 } }, /prayer off by the rule/],
+      [{ ...spared, before: { ...b, worn: 13 } }, /prayer off by the rule/],
+      [{ ...spared, before: { ...b, manual: true } }, /guard was off/],
+      [{ ...spared, damage: 8 }, /more than 7/],
+    ] as const) expect(() => audit(fake)).toThrow(why);
+  });
+
+  test('each reason passes at 20 Hitpoints after the hit and fails at 19', () => {
+    for (const reason of ['first-hit', 'few-points', 'protectable']) {
+      const hit = (hpAfter: number, before: object | null = null) => ({ ...spared, reason, hpAfter, before });
+      expect(audit(hit(20)).byRow).toEqual({ slayer: { [reason]: { hits: 1, damage: 7, lowest: 20 } } });
+      expect(() => audit(hit(19))).toThrow(/left main at 19 Hitpoints, below 20/);
+      // A meal in the tick of the hit hides nothing.
+      expect(() => audit(hit(39, { ...b, hp: 26 }))).toThrow(/at 19 Hitpoints/);
+    }
+    expect(audit({ ...spared, reason: 'worn', hpAfter: 5 }).byRow).toEqual({});
+    expect(audit()).toEqual({ byRow: {}, byActor: {} });
+  });
+
+  test('a hit without Hitpoints for its tick fails, and the state of its tick can name them', () => {
+    const late = { ...spared, reason: 'protectable', observedAt: 140, hpAfter: undefined, hp: 60, before: null };
+    expect(() => audit(late)).toThrow(/at tick 100 has no Hitpoints/);
+    expect(() => audit({ ...late, observedAt: 100, hp: undefined })).toThrow(/no Hitpoints/);
+    const states = (fall: string) => prayableHits(rowStart + fall + line(late), 'segment').byRow;
+    expect(states('HIT 37->30 t=99 at=2804,9129,0 near=Monkey Zombie\n')).toEqual({ slayer: { protectable: { hits: 1, damage: 7, lowest: 30 } } });
+    expect(() => states('HIT 26->19 t=99 at=2804,9129,0 near=Monkey Zombie\n')).toThrow(/at 19 Hitpoints/);
+    expect(() => states('HIT 37->30 t=98 at=2804,9129,0 near=Monkey Zombie\n')).toThrow(/no Hitpoints/);
+  });
 });
 
 test('the public proof includes start and every scheduled activity in order', () => {
@@ -974,7 +999,8 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
     // Require a clean report for every actor login. Other damage stays visible.
     mutateFile(seg0Log, t => t.replace('"protectableTaken":0', '"protectableTaken":1'), /protectableTaken/);
     mutateFile(seg0Log, t => t.replace(',"protectableTaken":0', ''), /protectableTaken/);
-    mutateFile(seg0Log, t => t.replace('"protectableTaken":0', '"protectableTaken":0,"sparedTaken":2'), /spared damage without a checked hit/);
+    mutateFile(seg0Log, t => t.replace('"protectableTaken":0', '"protectableTaken":0,"sparedTaken":2'), /differs from the recorded hits/);
+    mutateFile(seg0Log, t => t + 'DEATH at=3200,3200,0 wild=0 hp=0/10\n', /has a death/);
     mutateFile(seg0Log, t => t.replace(/^PRAYER_GUARD .+\n/m, ''), /prayer guard count/);
     mutateFile(seg2Log, t => t.replace(/^(PRAYER_GUARD .+ bot=aiobf)p$/m, '$1q'), /prayer guard count/);
     mutateFile(seg2Log, t => t + t.match(/^PRAYER_GUARD .+\n/m)![0], /prayer guard count/);

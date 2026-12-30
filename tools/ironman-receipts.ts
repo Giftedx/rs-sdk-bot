@@ -316,43 +316,101 @@ export function checkSparedHit(hit: any, where: string, maxHitOf = (id: number) 
   ok(hit.damage <= saw.incoming, `${at} took ${hit.damage}, more than ${saw.incoming}`);
 }
 
-/** The damage of the checked `spared` hits by row, and by actor for the total of its guards. */
-export function sparedDamage(log: string, group: string, maxHitOf?: (id: number) => number | undefined) {
-  const byRow: Record<string, number> = {}, byActor: Record<string, number> = {};
+/** The owner accepts a hit that prayer could have stopped when it leaves the account at this many Hitpoints or more. */
+export const HIT_HP_FLOOR = 20;
+/** Printed at each death of an account (packages/core/src/death-recovery.ts), also inside a step of a chain. */
+const DEATH = /^(?:\s*\|\s*)?DEATH at=/m;
+/** The reasons of a hit that prayer could have stopped (packages/core/src/prayer-guard/guard.ts). */
+const PRAYABLE = new Set(['spared', 'first-hit', 'few-points', 'protectable']);
+export interface HitSum { hits: number; damage: number; lowest: number }
+/** For each row and reason, the hits that prayer could have stopped. */
+export type HitReport = Record<string, Record<string, HitSum>>;
+
+/**
+ * The Hitpoints after a hit, from the state of its tick. `states` holds the falls that a script printed for its row
+ * (`HIT 46->42 t=277`, one tick behind the event), for a hit that the guard read later and whose record has no Hitpoints.
+ * A meal in the same tick does not raise the number: the Hitpoints before the hit, less its damage, count too.
+ */
+function hitpointsAfter(hit: any, states: ReadonlyMap<string, number>, row: string): number | null {
+  // A record without `hpAfter` has the Hitpoints of the tick that read the hit.
+  const recorded = hit.hpAfter ?? (hit.observedAt === hit.tick ? hit.hp : undefined);
+  const hp = recorded ?? states.get(`${row} ${hit.tick - 1}`);
+  if (!Number.isSafeInteger(hp) || hp! < 0 || !Number.isSafeInteger(hit.damage)) return null;
+  const b = hit.before;
+  return b?.at === hit.tick - 1 && Number.isSafeInteger(b.hp) ? Math.min(hp!, b.hp - hit.damage) : hp!;
+}
+
+/** Checks each hit of a segment that prayer could have stopped, and returns their sums by row and by actor. */
+export function prayableHits(log: string, group: string, maxHitOf?: (id: number) => number | undefined) {
+  const byRow: HitReport = {}, byActor: Record<string, { spared: number; missed: number }> = {};
+  const rowOf = (line: string) => /^PLAN_ROW_START .*?"row":"([^"]+)"/.exec(line)?.[1];
+  const lines = [...log.matchAll(/^(?:PLAN_ROW_START|PRAYER_DAMAGE|HIT) .*$/gm)].map(m => m[0]);
+  const states = new Map<string, number>();
   let row = group;
-  for (const [line] of log.matchAll(/^(?:PLAN_ROW_START|PRAYER_DAMAGE) .*$/gm)) {
-    const started = /^PLAN_ROW_START .*?"row":"([^"]+)"/.exec(line);
-    if (started) row = started[1]!;
+  for (const line of lines) {
+    row = rowOf(line) ?? row;
+    const fall = /^HIT \d+->(\d+) t=(\d+) /.exec(line);
+    if (fall) states.set(`${row} ${fall[2]}`, Number(fall[1]));
+  }
+  row = group;
+  for (const line of lines) {
+    row = rowOf(line) ?? row;
+    if (!line.startsWith('PRAYER_DAMAGE ')) continue;
     const match = /^PRAYER_DAMAGE (\{.*\}) bot=(\S+)$/.exec(line);
-    if (!match) continue;
+    ok(match, group + ' invalid prayer damage');
     const hit = JSON.parse(match[1]!), actor = match[2]!.toLowerCase();
-    if (hit.reason !== 'spared') continue;
-    checkSparedHit(hit, `${group} ${row}`, maxHitOf);
-    byRow[row] = (byRow[row] ?? 0) + hit.damage;
-    byActor[actor] = (byActor[actor] ?? 0) + hit.damage;
+    if (!PRAYABLE.has(hit.reason)) continue;
+    const where = `${group} ${row}`;
+    if (hit.reason === 'spared') checkSparedHit(hit, where, maxHitOf);
+    const hp = hitpointsAfter(hit, states, row);
+    ok(hp !== null, `${where} hit at tick ${hit.tick} has no Hitpoints`);
+    ok(hp >= HIT_HP_FLOOR, `${where} hit at tick ${hit.tick} left ${actor} at ${hp} Hitpoints, below ${HIT_HP_FLOOR}`);
+    addHits(byRow, { [row]: { [hit.reason]: { hits: 1, damage: hit.damage, lowest: hp } } });
+    (byActor[actor] ??= { spared: 0, missed: 0 })[hit.reason === 'spared' ? 'spared' : 'missed'] += hit.damage;
   }
   return { byRow, byActor };
 }
 
-function checkPrayerGuards(log: string, traces: string[], group: string): Record<string, number> {
+function addHits(into: HitReport, from: HitReport): void {
+  for (const [row, reasons] of Object.entries(from)) for (const [reason, sum] of Object.entries(reasons)) {
+    const old = (into[row] ??= {})[reason];
+    into[row]![reason] = old
+      ? { hits: old.hits + sum.hits, damage: old.damage + sum.damage, lowest: Math.min(old.lowest, sum.lowest) } : { ...sum };
+  }
+}
+
+/** The sums of a run by reason. */
+export function hitTotals(report: HitReport): Record<string, HitSum> {
+  const all: HitReport = {};
+  for (const reasons of Object.values(report)) addHits(all, { total: reasons });
+  return all.total ?? {};
+}
+
+function checkPrayerGuards(log: string, traces: string[], group: string): HitReport {
   // Each login stops its own guard. Match the suffix from the worker to the actor
   // in the trace so a second main report cannot stand in for a missing helper.
   const expected = traces.map(f => f.split('-')[0]!.toLowerCase()).sort();
   const reported: string[] = [];
-  const spared = sparedDamage(log, group), claimed: Record<string, number> = {};
+  ok(!DEATH.test(log), group + ' has a death');
+  const { byRow, byActor } = prayableHits(log, group), claimed: typeof byActor = {};
   for (const [line] of log.matchAll(/^PRAYER_GUARD\b.*$/gm)) {
     const match = /^PRAYER_GUARD (\{.*\}) bot=(\S+)$/.exec(line);
     ok(match, group + ' invalid prayer guard');
     const actor = match[2]!.toLowerCase();
-    const guard = JSON.parse(match[1]!);
-    ok(Number.isSafeInteger(guard?.taken) && guard.taken >= 0, group + ' invalid damage for ' + actor);
-    eq(guard.protectableTaken, 0, group + ' protectableTaken for ' + actor);
-    if (guard.sparedTaken) claimed[actor] = (claimed[actor] ?? 0) + guard.sparedTaken;
+    const guard = JSON.parse(match[1]!), { taken, protectableTaken: missed, sparedTaken: spared = 0 } = guard ?? {};
+    ok(Number.isSafeInteger(taken) && taken >= 0, group + ' invalid damage for ' + actor);
+    ok([missed, spared].every(n => Number.isSafeInteger(n) && n >= 0), group + ' invalid protectableTaken for ' + actor);
+    if (missed || spared) {
+      const sum = claimed[actor] ??= { spared: 0, missed: 0 };
+      sum.spared += spared;
+      sum.missed += missed;
+    }
     reported.push(actor);
   }
   deepStrictEqual(reported.sort(), expected, group + ' prayer guard count by actor');
-  deepStrictEqual(claimed, spared.byActor, group + ' spared damage without a checked hit');
-  return spared.byRow;
+  // The totals of the guards: a hit without a record cannot pass.
+  deepStrictEqual(claimed, byActor, group + ' protectableTaken or sparedTaken differs from the recorded hits');
+  return byRow;
 }
 
 // Saved pre-Slayer runs remain readable. Only the public schema can qualify a current run.
@@ -793,7 +851,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     checkPublicRoute(order, groupedIds, stageIds);
   }
 
-  const spared: Record<string, number> = {};
+  const prayable: HitReport = {};
   const report = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8'));
   eq(report.route, route);
   eq(report.seed, seed);
@@ -887,7 +945,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       const actors = new Set(traces.map(f => f.split('-')[0]!.toLowerCase()));
       deepStrictEqual(actors, new Set([account, ...(segment.companions ?? []).map(c => account + c.suffix.toLowerCase())]), name + ' trace identities');
       const frameAudit = auditSegmentFrames(dir, log, segment, name);
-      for (const [row, damage] of Object.entries(checkPrayerGuards(log, traces, name))) spared[row] = (spared[row] ?? 0) + damage;
+      addHits(prayable, checkPrayerGuards(log, traces, name));
       for (const s of frameAudit.sessions) {
         ok(s.complete, `${name} incomplete packet evidence for ${s.actor}/${s.session}`);
       }
@@ -1053,8 +1111,8 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     reconnectOrTakeoverLogins,
     receipts: receiptIds.length,
     packetAudit: target ? 'verified' as const : 'not evaluated' as const,
-    // Damage under a tenth of the Hitpoints that the prayer guard let through, by row.
-    ...(target ? { spared: { total: Object.values(spared).reduce((sum, n) => sum + n, 0), byRow: spared } } : {}),
+    // The hits that prayer could have stopped, with their damage and the lowest Hitpoints after one, by reason and by row.
+    ...(target ? { prayableHits: { floor: HIT_HP_FLOOR, deaths: 0, total: hitTotals(prayable), byRow: prayable } } : {}),
     damageByReason: Object.fromEntries(Object.entries(damage).sort((a, b) => b[1] - a[1])),
     boards: scored,
     timings,
