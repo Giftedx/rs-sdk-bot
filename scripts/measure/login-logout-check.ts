@@ -1,6 +1,7 @@
 // Practice-only checks of the login slot and of the logout under poison, against a real server. The live login takes a
 // slot (packages/core/src/live-account-cap.ts); a practice login takes none, so `slot` calls it around two real logins.
 // Usage: bun scripts/measure/login-logout-check.ts <account> slot|poison
+// Bench cases: extra:login-slot-takeover and extra:logout-after-poison.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
