@@ -18,7 +18,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath, withoutSpells } from '../../packages/core/src/walk';
 import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
-import { classifyDruidRefusal, druidRefusalStep, messageCursor, type DruidRefusalStep } from '../../packages/workers/src/bank-artisan/druid-loop-steps';
+import { classifyDruidRefusal, COMBAT_WINDOW_TICKS, druidRefusalStep, messageCursor, type DruidRefusalStep } from '../../packages/workers/src/bank-artisan/druid-loop-steps';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { AL_KHARID_FURNACE, AMULET_MOULD, amuletSpec, BALL_OF_WOOL, buyFromDommik, DOMMIK_SHOP, FAMILY_CREST_EARTH_RESERVE, GOLD_BAR, GOLD_ORE, makeAmuletAtFurnace, mineGoldOre, openShopNpc, planAmulet, SHEARS, smeltGoldOre, spinOneWool, WOOL, type AmuletWalk } from '../../packages/workers/src/bank-artisan/amulet-trip';
 import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
@@ -878,6 +878,16 @@ export function huntRefusalStep(o: {
     }
     return null;
 }
+/**
+ * Whether the hunt still stands after a refused attack. The death of the NPC that fought the player ends the 8 ticks at once
+ * (npc_death.rs2 sets %lastcombat to null), so the wait ends when `fallen` is gone or at 0 Hitpoints.
+ */
+export function waitsForAttack(o: { now: number; until: number; fallen?: number; npcs: readonly { index: number; hp?: number | null }[] }): boolean {
+    if (o.now >= o.until) return false;
+    if (o.fallen === undefined) return true;
+    const npc = o.npcs.find(n => n.index === o.fallen);
+    return npc !== undefined && npc.hp !== 0;
+}
 /** A hunt takes all its arrows: 20 roots cost about 800, and each return to the bank for more costs about 200 ticks. */
 export const HUNT_ARROW_CARRY = 2_000;
 /** Longest walk to a drop. The way between the two rooms of the ice dungeon is about 26 tiles round the wall. */
@@ -1055,6 +1065,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         const failedLootUntil = new Map<string, number>();
         const failedNpcUntil = new Map<number, number>();
         let attackAgainAt = 0;
+        /** The last target that the fired arrows killed: it can still stand for some ticks. */
+        let fallen: number | undefined, fallenAt = 0;
         let tripKills = 0;
         let lastSpecAt = -99;
         const wantedDrop = (g: { id: number; x: number; z: number; distance: number; reachable?: boolean }, st: unknown, now: number) =>
@@ -1129,7 +1141,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 continue;
             }
 
-            if (now < attackAgainAt) {
+            if (waitsForAttack({ now, until: attackAgainAt, fallen, npcs: st?.nearbyNpcs ?? [] })) {
                 await waitTicks(s, 1);
                 continue;
             }
@@ -1221,12 +1233,18 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 if (refused) {
                     refusals++;
                     if (refused.kind === 'block') failedNpcUntil.set(monster.index, s.tick() + refused.ticks);
-                    else if (refused.kind === 'wait') attackAgainAt = s.tick() + refused.ticks;
+                    else if (refused.kind === 'wait') {
+                        attackAgainAt = s.tick() + refused.ticks;
+                        // An older kill is not the fight that the game still counts.
+                        if (s.tick() - fallenAt > COMBAT_WINDOW_TICKS) fallen = undefined;
+                    }
                     break;
                 }
                 if (npc && npc.hp !== 0 && firedArrowsKill({ hitpoints: targetHp, rangedXpGained: rangedXp() - rangedXpBefore })) {
                     kills++;
                     tripKills++;
+                    fallen = monster.index;
+                    fallenAt = s.tick();
                     failedNpcUntil.set(monster.index, s.tick() + 8);
                     break;
                 }
