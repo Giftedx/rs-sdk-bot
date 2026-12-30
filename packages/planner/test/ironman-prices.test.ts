@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
+import { routePrices, type ChainRow } from '../../../tools/ironman-calibrate';
 import practice from '../../../scripts/ironman-live-run/practice-ticks.json';
-import { loadIronmanAccountCuts, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
+import { ironmanTarget, lateQuestPoints, loadIronmanAccountCuts, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
+import { priceAge } from '../src/ironman-cli';
+import { optimizeIronmanSchedule } from '../src/ironman-model';
 import { loadIronmanPrices, newerRuns, pricedIronmanRows, wholeRoutes } from '../src/ironman-prices';
 
 const prices = loadIronmanPrices(), order = Object.keys(prices.rows), noRanks = { takenAt: 'none', boards: new Map() };
@@ -40,6 +43,30 @@ test('live prices give the ticks of the live rows', () => {
     const rows = Object.keys(prices.live), pace = rows.reduce((n, r) => n + prices.live[r]!, 0) / rows.reduce((n, r) => n + mean(prices.rows[r]!), 0);
     expect(pace).toBeGreaterThan(1);
     expect(at('live') / at('mean')).toBeCloseTo(pace, 2);
+});
+
+test('the planner says when a whole route passed after the prices', () => {
+    const list = JSON.stringify([{ databaseId: Number(prices.run) + 1, displayTitle: 'Rehearsal CI route=ironman-plan-stages seeds=7 args=', conclusion: 'success' }]);
+    expect(priceAge(prices.run, list)).toContain(`WARNING: the row prices are from run ${prices.run}`);
+    expect(priceAge(prices.run, '[]')).toContain('the last whole route that passed');
+    expect(priceAge(prices.run, null)).toContain('not excluded');
+});
+
+test('a new whole route replaces the prices and the single rows that are older', () => {
+    const chain = (seed: number, cached = false): ChainRow[] => ['start', 'a', 'b'].map((row, i) => ({ seed, row, ticks: seed * 10 + i, logins: 0, cached }));
+    const old = { ...prices, newer: [{ row: 'a', run: '5', source: 'x' }, { row: 'b', run: '20', source: 'y' }] };
+    const now = routePrices(old, '10', ['camp-99'], new Map([[8, chain(8)], [7, chain(7)], [9, chain(9, true)]]));
+    expect(now).toEqual({ run: '10', cuts: ['camp-99'], seeds: [7, 8], rows: { a: [71, 81], b: [72, 82] }, live: prices.live, newer: [{ row: 'b', run: '20', source: 'y' }] });
+    expect(() => routePrices(old, '10', [], new Map([[7, chain(7, true)]]))).toThrow(/no seed/);
+});
+
+test('more random starts never end above one, and the late quests of the next order raise the Quest Point target', () => {
+    const next = loadIronmanNextOrder()!, rows = pricedIronmanRows(next, loadIronmanNextCuts());
+    const search = (options: object) => optimizeIronmanSchedule(rows, noRanks, 'realistic', [next], undefined, options);
+    const log: number[] = [], one = search({ kicks: 4 }), many = search({ kicks: 4, starts: 2, kickSeeds: [12345, 7], slack: 5_000, kickLog: (_: number, __: number, ___: number, sum: number) => log.push(sum) });
+    expect(many.boardTickSum).toBeLessThanOrEqual(one.boardTickSum);
+    expect(log.length).toBeGreaterThanOrEqual(2);
+    expect(ironmanTarget(new Map(rows.map(row => [row.id, row]))).maxQp).toBe(147 + lateQuestPoints(loadIronmanNextCuts()));
 });
 
 test('a newer price needs its cut, and the high seed costs more than the mean', () => {

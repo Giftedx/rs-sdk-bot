@@ -84,7 +84,9 @@ export function pricedIronmanRows(
         }
         const measured = (whole !== undefined ? whole * pace : luck === 'high' ? Math.max(...seeds) : luck === 'live' ? prices.live[row.id] ?? mean(seeds) * usual : mean(seeds)) - saves - step.travelTicks - step.coinFarmTicks;
         if (fixed(row)) {
-            const ticks = Math.max(1, Math.round(measured + row.ticks!.realistic - (ran.ticks?.realistic ?? 0)));
+            const change = whole !== undefined ? 0 : row.ticks!.realistic - (ran.ticks?.realistic ?? 0);
+            if (measured > 0 && measured + change <= 0) throw new Error(`A cut of this order sets the ticks of ${row.id} below what run ${prices.run} can compare. Give the row a newer price with that cut.`);
+            const ticks = Math.max(1, Math.round(measured + change));
             const { tools: _, ...rest } = out;
             return { ...rest, ticks: { ...row.ticks!, floor: ticks, realistic: ticks } };
         }

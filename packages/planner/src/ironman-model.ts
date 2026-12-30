@@ -2608,6 +2608,7 @@ export function optimizeIronmanTail(
     keep: number,
     seeds: readonly (readonly string[])[] = [],
     live?: LiveStart,
+    search?: KickSearch,
 ): IronmanScheduleResult {
     if (live && live.at !== keep) throw new Error(`optimizeIronmanTail: the live state is after ${live.at} rows, not the ${keep} kept rows`);
     const ids = new Set(activities.map(a => a.id));
@@ -2620,7 +2621,7 @@ export function optimizeIronmanTail(
         return extra.length ? { ...a, requires: [...(a.requires ?? []), ...extra] } : a;
     });
     const tail = (order: readonly string[]) => [...kept, ...order.filter(id => ids.has(id) && !keptSet.has(id))];
-    const result = optimizeIronmanSchedule(pinned, snapshot, mode, [tail(base), ...seeds.map(tail)], live);
+    const result = optimizeIronmanSchedule(pinned, snapshot, mode, [tail(base), ...seeds.map(tail)], live, search);
     const order = result.order.map(s => s.id);
     if (order.slice(0, keep).join() !== kept.join()) throw new Error('optimizeIronmanTail: the search moved a kept row');
     return simulateIronmanSchedule(order, activities, snapshot, mode, live);
