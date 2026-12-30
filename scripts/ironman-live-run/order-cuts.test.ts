@@ -9,7 +9,7 @@ import { RESTOCK_WAIT_MAX_TICKS } from '../../packages/core/src/wait-offline';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinFarmStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, parseStatusView, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, deathSupplySteps, stepsToFund, superheatNatures, superheatReserve, stepShort } from './plan-row-live';
+import { deathLawFarm, SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinFarmStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, parseStatusView, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, deathSupplySteps, stepsToFund, superheatNatures, superheatReserve, stepShort } from './plan-row-live';
 import {
     ARROWS_OWN_GOAL, HUNT_PICKUP_ARROWS, IRON_ARROW_NEED, FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LAW_FLOOR, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
@@ -492,6 +492,21 @@ describe('the cuts of an account order', () => {
             expect(price(cuts, want + 3)).toBe(7 * 212);
             // A started quest can be past the shop: no farm for the laws.
             expect(price(cuts, 14, true)).toBe(coins('monkey-madness', plain));
+
+            // A death takes the coins for Tutab's laws (run 52775059040). The next try farms them once, while his shop is ahead.
+            const farm = (own: string[], laws: number, purse: number, milestones: string, row = 'monkey-madness') => {
+                process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: NEXT, measurements, cuts: own });
+                const at = { ...view({ Thieving: xpForLevel(99) }), coins: purse, bankObserved: true, startedQuests: new Set(['monkey madness']), ownedCounts: new Map([[563, laws]]) };
+                return deathLawFarm(row, `RESULT fail died during x xp= ticks=336 died=true milestones=${milestones} jumps=109:2764,2703->2764,9103,0 msgs=`, at);
+            };
+            const due = MM_MEAL_COINS + 3 * MM_GLIDER_TOLL + laws(3);
+            expect(farm(cuts, 3, 35, 'talisman')).toContain(`thieving knights TARGET_COINS=${due - 35} `);
+            // A full pack of food leaves no slot for the wool, the bananas and the laws of the quest (run 52779484030).
+            expect(farm(cuts, 3, 35, 'talisman')).toEndWith(' MAX_FOOD=4');
+            for (const none of [farm(cuts, 3, due, 'talisman'), farm(cuts, want + 3, 35, 'talisman'), farm(plain, 3, 35, 'talisman'),
+                farm(cuts, 3, 35, 'zoo,awowogei done,120'), farm(cuts, 3, 35, 'battle'),
+                // A try that starts with the sigil passes no 120. It names that itself.
+                farm(cuts, 3, 35, 'past tutab'), farm(cuts, 3, 35, 'past tutab,sigil again'), farm(cuts, 3, 35, 'talisman', 'grand-tree')]) expect(none).toBeNull();
         } finally {
             if (plan === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = plan;
         }
