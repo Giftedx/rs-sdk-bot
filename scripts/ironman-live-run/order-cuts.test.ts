@@ -501,6 +501,8 @@ describe('the cuts of an account order', () => {
             };
             const due = MM_MEAL_COINS + 3 * MM_GLIDER_TOLL + laws(3);
             expect(farm(cuts, 3, 35, 'talisman')).toContain(`thieving knights TARGET_COINS=${due - 35} `);
+            // A full pack of food leaves no slot for the wool, the bananas and the laws of the quest (run 52779484030).
+            expect(farm(cuts, 3, 35, 'talisman')).toEndWith(' MAX_FOOD=4');
             for (const none of [farm(cuts, 3, due, 'talisman'), farm(cuts, want + 3, 35, 'talisman'), farm(plain, 3, 35, 'talisman'),
                 farm(cuts, 3, 35, 'zoo,awowogei done,120'), farm(cuts, 3, 35, 'battle'), farm(cuts, 3, 35, 'talisman', 'grand-tree')]) expect(none).toBeNull();
         } finally {

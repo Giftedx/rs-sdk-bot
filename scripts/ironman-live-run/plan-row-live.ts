@@ -989,7 +989,8 @@ export function deathLawFarm(row: string, result: string, view: AccountView | nu
     if (!want || !view?.bankObserved || !view.ownedCounts || /\bmilestones=[^=]*\b(?:120|battle|140|150)\b/.test(result)) return null;
     const laws = tutabOrderCoins(want, view.ownedCounts.get(LAW_RUNE) ?? 0);
     const farm = laws ? coinFarmStep(TUTAB_KEPT_COINS + laws, view) : null;
-    return farm && !('error' in farm) ? farm.text : null;
+    // The wool, the bananas and the laws of the quest need free slots.
+    return farm && !('error' in farm) ? `${farm.text} MAX_FOOD=4` : null;
 }
 
 /** The coins of the Monkey Madness kit and meals. At the Grand Tree the bar, wool, three return teleports and food are already paid for. */
