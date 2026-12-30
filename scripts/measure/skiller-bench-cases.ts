@@ -3098,6 +3098,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2581, z: 3298, level: 0 }, varps: { 147: 6 }, bank: [{ id: 772, count: 1 }, { id: 995, count: 400000 }, { id: 1601, count: 1 }] },
       companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 2484, z: 4453, level: 0 }, varps: { 147: 6 }, inventory: [{ id: 995, count: 3000000 }] } }],
     })),
+    // The Iron Man shop guard at Lundail's laws: alone, beside a player who sells nothing, and while that player fills the shelf.
+    ...(['alone', 'watched', 'fill'] as const).map((mode): BenchCase => ({
+      key: `extra:shop-fill-${mode}`, script: 'scripts/measure/shop-fill.ts', preset: 'fresh_lumbridge', scriptArgs: ['{bot:b}', mode],
+      pass: s => ok(s) && s.includes(`shop-fill mode=${mode} `), timeoutMs: 600_000,
+      presetConfig: { position: { x: 2534, z: 4717, level: 0 }, inventory: [{ id: 995, count: 50000 }] },
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 2535, z: 4717, level: 0 }, inventory: [{ id: 563, count: 400 }] } }],
+    })),
     // The strict Ironman smith-magic shopping trip: from the Ardougne south bank to the Magic Guild store (Magic 66 door),
     // a staff of fire, then the row's 595 nature runes, each banked at Yanille, then the walk to the zoo iron rocks
     // (one login a step, scripts/chain.ts).
