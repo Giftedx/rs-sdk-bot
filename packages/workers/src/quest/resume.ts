@@ -413,6 +413,11 @@ export function miscSpent(stage: number, held?: (id: number) => number, varp?: R
     const pen = stage >= 90 || has(3898);
     return [2472, 841, 1635, ...(pen || has(3897) ? [2351] : []), ...(pen ? [1511] : [])];
 }
+/** The needs of a bank pass of the resumed quest: `owned` counts the pack and the bank, because a banked nib or pen also took its items. */
+export function miscNeeds(base: ReadonlyMap<number, number>, stage: number | undefined, owned: (id: number) => number): Map<number, number> {
+    const spent = stage === undefined ? [] : miscSpent(stage, owned);
+    return new Map([...base].filter(([id]) => !spent.includes(id)));
+}
 export function miscHeld(stage: number): readonly number[] {
     const quest = stage - (stage % 10);
     return quest === 50 ? [3894] : quest === 60 ? [3895] : quest === 70 ? [3896] : quest === 80 ? [3897, 3898] : [];
