@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fallsWayOut, goOnInFalls, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { fallsWayOut, goOnInFalls, runWaterfall, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
@@ -58,6 +58,48 @@ test('a spider hit in the falls at 0 prayer points and 10 of 10 Hitpoints eats t
     const now = await spiderHit(true);
     expect(now.lines.filter(l => /flee_guard flee|HP_FLOOR (escape|stop|dead)/.test(l))).toEqual([]);
     expect(now).toMatchObject({ ate: true, turned: false, walk: true });
+});
+
+// Hosted run 52698333641 seed 15: the quest is complete, and the account stands behind the fire giants at 2566,9901.
+async function leaveAfterQuest(points: number) {
+    let tick = 1, x = 2566, z = 9901, keyDoor = true;
+    const listeners = new Set<() => void>(), sent: any[] = [];
+    const skills: Record<string, number> = { Hitpoints: 10, Prayer: 47, Magic: 1, Attack: 60, Strength: 60 };
+    const state = () => ({
+        tick, player: { index: 1, name: 'x', worldX: x, worldZ: z, level: 0, hp: 10, maxHp: 10, lifeId: 1, respawnCount: 0, isDead: false, animId: -1 },
+        prayers: { prayerPoints: points, prayerLevel: 47, activePrayers: Array.from({ length: 15 }, (_, i) => i === 14 && points > 0) },
+        skills: Object.entries(skills).map(([name, level]) => ({ name, level: name === 'Prayer' ? points : level, baseLevel: level })),
+        inventory: [{ id: 298, slot: 20, count: 1, name: 'Key', optionsWithIndex: [] }], equipment: [], nearbyNpcs: [], nearbyPlayers: [], groundItems: [], gameMessages: [], combatEvents: [], recentDialogs: [],
+        nearbyLocs: keyDoor ? [{ id: 2002, x: 2568, z: 9893, distance: 1, optionsWithIndex: [] }] : [],
+    });
+    const act = (a: any) => {
+        sent.push(a);
+        if (a.type === 'useItemOnLoc' && a.locId === 2002) { keyDoor = false; x = 2568; z = 9893; }
+        if (a.type === 'walkTo') { x = a.x; z = a.z; }
+        if (a.type === 'interactLoc' && a.locId === 2000) { x = 2511; z = 3463; }
+        if (a.type === 'interactLoc' && a.locId === 2022) { x = 2527; z = 3413; }
+        return { success: true };
+    };
+    const skill = (name: string) => ({ name, level: skills[name] ?? 1, baseLevel: skills[name] ?? 1 });
+    const s: any = {
+        name: 'x', bot: {}, questFrom: 10, client: { selfSlot: 1, executeBotAction: act }, tick: () => tick, ended: new Promise(() => {}), direct: async (a: any) => act(a),
+        sdk: { getState: state, getSkill: skill, getSkillXp: () => 0, getInventory: () => state().inventory, getEquipment: () => [], getDialog: () => null, send: () => {}, handleMessage: () => {} },
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); },
+    };
+    const clock = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 0);
+    try {
+        const error = await runWaterfall({ session: s, keepAlive: true, exitFalls: true, cap: 200 }).then(() => undefined, e => String(e));
+        return { error, at: [x, z], sent };
+    } finally { clearInterval(clock); }
+}
+
+for (const points of [19, 2, 0]) test(`an account inside the falls after the quest leaves by the ledge exit and the barrel with ${points} prayer points`, async () => {
+    const out = await leaveAfterQuest(points);
+    expect(out.error).toBeUndefined();
+    expect(out.at).toEqual([2527, 3413]);
+    // The key door, the two walks through the giant room, the hall, the ledge exit and the barrel, in this order.
+    expect(out.sent.filter(a => ['useItemOnLoc', 'walkTo', 'interactLoc'].includes(a.type)).map(a => a.locId ?? `${a.x},${a.z}`))
+        .toEqual([2002, '2568,9891', '2565,9883', '2564,9880', '2575,9863', 2000, 2022]);
 });
 
 test('the falls hand the low Hitpoints to the script on each way in and on the way out', () => {

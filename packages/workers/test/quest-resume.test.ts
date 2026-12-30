@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
-import { arenaFloor, canResumeArenaOgre, tombWayOut, waterfallWayOn } from '../src/quest/resume';
+import { arenaFloor, canResumeArenaOgre, leavesFallsAfterQuest, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
 import { mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
@@ -1497,6 +1497,14 @@ test('the walk out of the tomb needs no prayer point, but no food either', () =>
     expect(tombWayOut(tombState(2543, 9818, 0, false), false)).toBe(true);
     expect(tombWayOut(tombState(2543, 9818, 0, false), true)).toBe(false);
     for (const [x, z] of [[2561, 9844], [2565, 3444], [2527, 3413], [2575, 9863]] as const) expect(tombWayOut(tombState(x, z), false)).toBe(false);
+});
+
+test('only a complete Waterfall account inside the falls still has its way out to play', () => {
+    for (const [x, z] of [[2566, 9901], [2603, 9912], [2565, 9883], [2575, 9863]] as const) expect(leavesFallsAfterQuest('waterfall', true, { x, z })).toBe(true);
+    expect(leavesFallsAfterQuest('waterfall', false, { x: 2566, z: 9901 })).toBe(false);
+    expect(leavesFallsAfterQuest('arena', true, { x: 2566, z: 9901 })).toBe(false);
+    expect(leavesFallsAfterQuest('waterfall', true, undefined)).toBe(false);
+    for (const [x, z] of [[2511, 3463], [2527, 3413], [2543, 9818]] as const) expect(leavesFallsAfterQuest('waterfall', true, { x, z })).toBe(false);
 });
 
 test('the desert quests and Roving Elves go on from a started journal through the sweep', () => {
