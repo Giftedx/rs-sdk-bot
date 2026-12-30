@@ -19,12 +19,15 @@ import { pointBotAt } from '../../packages/practice/src/rehearse/env';
 if (process.env.GITHUB_ACTIONS !== 'true') throw Error('launch-rehearsal.ts edits its checkout: run it on a clean hosted runner');
 const root = resolve(import.meta.dir, '..', '..'), arg = (flag: string, other: string) => { const i = process.argv.indexOf(flag); return i < 0 ? other : process.argv[i + 1]!; };
 type Act = 'cut' | 'stop' | 'kill' | `silent ${number}`;
-interface Part { stage?: string; steps?: string; shelves?: string; minutes: number; from?: string; save?: string; acts?: readonly (readonly [row: string, seconds: number, act: Act])[] }
+interface Part { after?: readonly [line: string, ms: number, seconds: number]; stage?: string; steps?: string; shelves?: string; minutes: number; from?: string; save?: string; acts?: readonly (readonly [row: string, seconds: number, act: Act])[] }
 const LAST = 'plan-17', PARTS: Record<string, Part> = {
     // Zaff has no staff at the first look: the shop step names its own wait, and the stock-staff step gets the one of the runner.
-    1: { minutes: 9, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', acts: [['plan-05', 3, 'silent 30']] },
-    2: { minutes: 9, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', acts: [['plan-05', 9, 'silent 30']] },
-    3: { minutes: 9, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', acts: [['plan-05', 30, 'silent 30']] },
+    1: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 0, 30] },
+    2: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 300, 30] },
+    3: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 600, 30] },
+    4: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 900, 30] },
+    5: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 1300, 30] },
+    6: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 2000, 30] },
 };
 const ORDER = 'NextSafe', tickMs = 400, part = PARTS[arg('--seed', '')]!, seed = arg('--seed', '');
 if (!part) throw Error('no such part');
@@ -51,11 +54,15 @@ const out = join(root, '.practice', 'route-chain', 'ironman-plan-stages', `seed-
 mkdirSync(out, { recursive: true });
 // The PC has the status folder of its fleet. Without the folder the release check refuses each login.
 mkdirSync(join(root, '.practice', 'live', 'status'), { recursive: true });
+const spin = `require('node:fs').appendFileSync(${JSON.stringify(join(out, 'spin.txt'))}, new Date().toISOString() + `;
+edit('packages/core/src/worker-execution.ts', t => t.replace("? new Promise(() => {}) : direct(action)", `? (${spin} ' PARKED direct ' + String(controller.signal.reason) + ' | ' + String(executionContext.getStore()?.signal.reason) + new Error().stack + '\\n'), new Promise(() => {})) : direct(action)`));
+edit('scripts/ironman-live-run/plan-row-live.ts', t => t.replace("executionContext.getStore()?.signal.aborted) return never;", `executionContext.getStore()?.signal.aborted) { ${spin} ' NEVER_OPEN ' + JSON.stringify({ finished, own: String(inst.execution.signal.reason), caller: String(executionContext.getStore()?.signal.reason) }) + new Error().stack + '\\n'); return never; }`)
+    .replace("        route.pending ??= { end, s, detail };", `        ${spin} ' PENDING_STOP ' + detail + '\\n');\n        route.pending ??= { end, s, detail };`));
 // Prints the stack of a loop that keeps the event loop busy, and the waits that are open while nothing else moves.
 edit('packages/core/src/bot/open.ts', t => t.replace('    const status = startStatus(', `    {
         const file = ${JSON.stringify(join(out, 'spin.txt'))}, put = (x: unknown) => require('node:fs').appendFileSync(file, new Date().toISOString() + ' ' + (typeof x === 'string' ? x : JSON.stringify(x)) + '\\n');
         Error.stackTraceLimit = 40;
-        const b = { t: performance.now(), n: 0, shown: 0, beats: 0 }, open = new Map<number, string>(); let key = 0;
+        const b = { t: performance.now(), n: 0, shown: 0, beats: 0, last: -1 }, open = new Map<number, string>(); let key = 0;
         const count = () => { if (++b.n > 20000 && performance.now() - b.t > 4000 && b.shown < 6) { b.shown++; b.n = 0; put('SPIN ' + new Error().stack); } };
         const any = s as any, tick = any.tick, state = any.sdk.getState, on = any.onTick;
         any.tick = function (...a: unknown[]) { count(); return tick.apply(this, a); };
@@ -63,7 +70,7 @@ edit('packages/core/src/bot/open.ts', t => t.replace('    const status = startSt
         any.onTick = function (...a: unknown[]) { const k = ++key; open.set(k, String(new Error().stack)); const off = on.apply(this, a); return () => { open.delete(k); return off?.(); }; };
         setInterval(() => { const t = performance.now(), gap = t - b.t; b.t = t; b.n = 0; if (gap > 4000) put('GAP ' + Math.round(gap));
             if (++b.beats % 40 === 0) put({ tick: tick.call(any), open: open.size, stopping });
-            if (b.beats % 240 === 0) for (const w of [...open.values()].slice(-4)) put('WAIT ' + w); }, 250);
+            if (b.beats % 40 === 0 && b.last === tick.call(any)) for (const w of [...open.values()].slice(-4)) put('WAIT ' + w); if (b.beats % 40 === 0) b.last = tick.call(any); }, 250);
     }
     const status = startStatus(`));
 // The job on the PC has no plan account and no setting of a practice world.
@@ -115,6 +122,13 @@ try {
         const child = Bun.spawn(cmd, { cwd: root, env: env as Record<string, string>, stdout: fd, stderr: fd });
         const stop = (why: string) => { asked = Date.now(); for (const f of stops) { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, `launch rehearsal: ${why}\n`); } say('stop file', why); };
         let asked = 0, row = '', since = 0, beat = 0, cut = false, planned = false;
+        const fast = setInterval(() => {
+            if (!part.after || !new RegExp(part.after[0], 'm').test(readFileSync(log, 'utf8'))) return;
+            clearInterval(fast);
+            const ms = part.after[2] * 1000;
+            setTimeout(() => { say('silent', part.after); cut = true; silentUntil = Date.now() + ms; for (const b of engineSide) b.pause(); setTimeout(speak, ms + 20); }, part.after[1]);
+            part.after = undefined;
+        }, 50);
         const timer = setInterval(() => {
             const at = readFileSync(log, 'utf8').matchAll(/>>> Starting (plan-\d+)/g), now = [...at].at(-1)?.[1] ?? '', next = acts[0];
             if (now !== row) { row = now; since = Date.now(); say('row', row); }
@@ -130,7 +144,7 @@ try {
             else { planned = true; Bun.spawnSync(['pkill', '-9', '-f', 'live-runner.ts']); }
         }, 1_000);
         const code = await child.exited;
-        clearInterval(timer);
+        clearInterval(timer); clearInterval(fast);
         closeSync(fd);
         const text = readFileSync(log, 'utf8').split(/\r?\n/);
         say(`end ${start}`, { code, row, rowSec: Math.round((Date.now() - since) / 1000), planned, cut, afterStopSec: asked ? (Date.now() - asked) / 1000 : null });
