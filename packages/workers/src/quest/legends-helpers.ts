@@ -5,6 +5,7 @@ import { fireMeleeWeapon } from './sweep-plan';
 import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
 import { journalText } from '../../../core/src/quest-journal';
 import { findAttackerNpc } from '../../../core/src/prayer-guard';
+import { foodStages } from '../../../core/src/sustain';
 import { censusTicksPerHerb, CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
 
 export const LEGENDS_ITEMS = {
@@ -130,6 +131,32 @@ export function needsLegendsCavesAltarRecharge(
 }
 export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as const;
 export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
+/** Every meal of the quest, the good ones first. The rest of a bank (pizzas, pies, cut cakes) fills the slots that fish left empty. */
+export const LEGENDS_MEALS = [...LEGENDS_FOOD_PRIORITY, 1897, 2293, 2323, 2289, 1893, 1899, 2327, 2295, 2335, 2291, 1895, 2331, 2309] as const;
+
+/** The meal to eat for a free slot: the one with the fewest bites. The last piece stays. */
+export function legendsRoomMeal(count: (id: number) => number): number | undefined {
+    const held = LEGENDS_MEALS.filter(id => count(id) > 0);
+    if (held.reduce((n, id) => n + count(id), 0) < 2) return undefined;
+    return held.sort((a, b) => foodStages(a).length - foodStages(b).length)[0];
+}
+
+/** Hitpoints beyond a full bar that the pack holds at the start of the last fight. */
+export const LEGENDS_FINAL_HEAL = 30;
+/** Under this part of the Hitpoints, with no meal left, the last fight goes on after a trip. The flee guard ends the run at 0.3. */
+export const LEGENDS_LEAVE_PART = 0.45;
+export const legendsLeavesFinal = (hp: number, maxHp: number, meals: number, canTeleport: boolean): boolean =>
+    canTeleport && meals === 0 && hp > 0 && hp <= maxHp * LEGENDS_LEAVE_PART;
+
+/**
+ * The Death wing to kill at the strength gate, or undefined when the gate is free. Each hit of a wing closes the pages of
+ * the gate, so the wings that hunt the player (`self`) and those beside it die first. A wing farther off that hunts nobody
+ * is left alone: a walk to it costs a fight of about 60 ticks.
+ */
+export function legendsGateWing<W extends { index: number; z: number; distance: number; targetIndex?: number }>(wings: readonly W[], self: number, current: number): W | undefined {
+    const near = wings.filter(w => w.z < 9314 && w.distance <= 5 && (w.targetIndex === self || w.distance <= 2));
+    return near.find(w => w.index === current) ?? near[0];
+}
 export const LEGENDS_SUPER_STRENGTH = [161, 159, 157, 2440];
 
 // The runes the cave wall takes, in its order (quest_legends.rs2 [oplocu,lgancientwalldoor]: soul, mind, earth, then
@@ -628,7 +655,7 @@ function addIfAvail(out: ItemAmount[], counts: Readonly<Record<number, number>>,
 
 function addFood(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {
     let rem = wantCount;
-    for (const fid of LEGENDS_FOOD_PRIORITY) {
+    for (const fid of LEGENDS_MEALS) {
         if (rem <= 0) break;
         const avail = counts[fid] ?? 0;
         if (avail > 0) {
