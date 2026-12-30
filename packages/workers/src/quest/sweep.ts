@@ -36,7 +36,7 @@ import { ahoyNeeds } from './ahoy';
 import { mdaughterNeeds } from './mdaughter';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, morttonOilLost, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -2969,7 +2969,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (shopTeleCoins > 0) shop.coins += shopTeleCoins;
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele, ...(shopTeleAdds.length ? { shopAdds: shopTeleAdds } : {}) })}`);
             if (quest === 'mortton') {
-                const brew = resumed ? morttonBrewKit(resumed.stage, (id) => countItems(pack(), id), (id) => countItems(rows(), id)) : [];
+                const brew = resumed ? morttonBrewKit(resumed.stage, (id) => countItems(pack(), id), (id) => countItems(rows(), id), morttonOilLost(resumed.stage, (id) => countItems(pack(), id) + countItems(rows(), id))) : [];
                 for (const { id, count } of brew) {
                     need.set(id, Math.max(need.get(id) ?? 0, count));
                     if (!countItems(pack(), id) && !p.withdraw.some((w) => w.id === id)) p.withdraw.push({ id, count });

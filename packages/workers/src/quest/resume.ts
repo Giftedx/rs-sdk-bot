@@ -1110,8 +1110,14 @@ export function morttonJournalStage(body: string): number | undefined {
 // repair the temple (to 60; sweep-plan.ts BUILD_PACK); the olive oil becomes the sacred oil (65); the tinderbox lights
 // the altar (60) and the pyre (80). The logs stay to 80: the pyre holds its logs for 49 ticks only
 // (mortton_pyre.rs2 add_logs_to_funeral_pyre), so a resume at 75 makes pyre logs again when it holds none.
-export function morttonSpent(stage: number): readonly number[] {
-    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [2347, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
+// Until the pyre is lit, a lost sacred oil is made again at the altar, and a cold altar takes the hammer first.
+// The pyre logs take two doses (mortton_pyre.rs2), so one dose (3436) is no oil.
+const MORTTON_OIL = [3432, 3430, 3434, 3438];
+export const morttonOilLost = (stage: number, count: (id: number) => number): boolean =>
+    stage >= 60 && stage < 80 && !MORTTON_OIL.some((id) => count(id) > 0);
+export function morttonSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const hammer = count && morttonOilLost(stage, count) ? [] : [2347];
+    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [...hammer, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
         ...(stage >= 80 ? [1511, 590] : [])];
 }
 // A serum 207 opens each talk with the afflicted Razmire and Ulsquire (razmire_keelgan.rs2:30-48,
@@ -1123,7 +1129,7 @@ export function morttonInPlace(stage: number, here: { x: number; z: number; leve
     if (!inTown || stage < 45 || stage >= 80) return undefined;
     const any = (ids: readonly number[]) => ids.some(id => held(id) > 0);
     const pyre = stage < 70 ? any([1511]) : any([3438]);
-    const oil = stage < 65 ? any([3424, 3422, 3426, 3428]) || held(995) >= 500 : stage >= 70 || any([3432, 3430, 3434, 3436]);
+    const oil = stage < 65 ? any([3424, 3422, 3426, 3428]) || held(995) >= 500 : stage >= 70 || any([3432, 3430, 3434]);
     const temple = stage >= 65 || held(2347) > 0;
     const remains = stage < 47 ? 3 : 1;
     return any([590]) && any([3414, 3412, 3410, 3408]) && held(3396) >= remains && pyre && oil && temple ? stage : undefined;

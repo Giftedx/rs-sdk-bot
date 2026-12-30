@@ -531,6 +531,8 @@ test("a Mort'ton store trip counts the pieces that the pack holds", async () => 
     expect(morttonSets(6, 5, 4, 4)).toBe(7);
     expect(morttonSets(28, 0, 0, 0)).toBe(8);
     expect(morttonSets(1, 0, 0, 0)).toBe(1);
+    // Eight planks of the next quest are held: their slots leave room for six bricks and the paste.
+    expect(morttonSets(7, 8, 0, 0)).toBe(6);
 });
 
 test('Shades of Mortton brews a serum even when the pack holds two, since only a brew sets the serum stage', async () => {

@@ -2986,12 +2986,22 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['65-sacred', 65, [], [3432, 3396]],
         ['75-relog', 75, [], [3438, 3396]],
         ['75-oil', 75, [], [3430, 3396]],
+        // A death took the sacred oil at 65, and the pyre logs at 75.
+        ['65-lost', 65, [], []],
+        ['75-lost', 75, [], []],
+        ['65-one-dose', 65, [3436], []],
     ] as const).map(([name, stage, pack, bank]) => ({ key: `extra:sweep-mortton-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_mortton!, varps: { ...PRESETS.quest_mortton!.varps, 339: stage },
         inventory: [...PRESETS.quest_mortton!.inventory!, ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && !/^QUEST_SWEEP_DEPOSIT .*"id":(3408|3410|3412|3414|3396),/m.test(s) } as BenchCase)),
+    // A death took the herbs of the table, which gives them once (%morttonmulti 340, bit 8): an Afflicted drops another one.
+    { key: 'extra:sweep-mortton-bare-table', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_mortton!, varps: { ...PRESETS.quest_mortton!.varps, 339: 5, 340: 1 << 8 },
+        inventory: PRESETS.quest_mortton!.inventory!.filter(i => ![253, 203, 3410, 3408, 3412, 3414].includes(i.id)), bank: [] },
+      pass: (s: string) => ok(s) && /^MORTTON_HERB_AGAIN .*"herb":true/m.test(s) } as BenchCase,
     // Live FastHaggis at stage 60 beside the broken altar: the script goes on where it stands, buys the oil and the sets, builds
     // until the altar lights, and pours the oil inside its 99 ticks.
     { key: 'extra:sweep-mortton-altar-in-place', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,

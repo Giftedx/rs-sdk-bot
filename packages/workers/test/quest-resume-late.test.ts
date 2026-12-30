@@ -7,9 +7,9 @@ import {
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
+    morttonOilLost, morttonSpent, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
 } from '../src/quest/resume';
-import { questLeftover } from '../src/quest/sweep-plan';
+import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -275,6 +275,13 @@ describe('troll romance resume', () => {
         expect([20, 22, 25].map(trollloveSpent)).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
         expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4084], [4086]]);
     });
+    test('Shades of Mort\'ton keeps the hammer and a second dose while the sacred oil is lost', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        for (const stage of [60, 65, 70, 75]) expect([stage, morttonSpent(stage, has()).includes(2347)]).toEqual([stage, false]);
+        for (const oil of [3432, 3430, 3438]) expect(morttonSpent(70, has(oil))).toContain(2347);
+        expect(morttonSpent(80, has())).toContain(2347);
+        expect([[55, false], [65, false], [65, true], [80, true]].map(([s, lost]) => morttonDosesNeeded(s as number, lost as boolean))).toEqual([2, 1, 2, 1]);
+    });
 });
 
 describe('fishing contest resume', () => {
@@ -461,4 +468,11 @@ test('Troll Stronghold goes on in place from the first rocks to the arena', () =
     expect(start(41, 2877, 3622)).not.toHaveProperty('inPlace');
     expect(start(10, 2877, 3622, () => 0)).not.toHaveProperty('inPlace');
     expect(start(10, 2880, 3594)).not.toHaveProperty('inPlace');
+});
+
+test("one dose of sacred oil makes no pyre logs, so the oil counts as lost (mortton_pyre.rs2 takes 2 doses)", () => {
+    const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+    expect(morttonOilLost(65, has(3436))).toBe(true);
+    expect(morttonOilLost(65, has(3434))).toBe(false);
+    expect(morttonOilLost(75, has(3438))).toBe(false);
 });
