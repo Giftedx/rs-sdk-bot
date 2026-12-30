@@ -975,7 +975,7 @@ try {
         if (step === 'pour') {
             // Everything that the fight needs is in the Canifis bank, on the way to the grave.
             // A second spice comes from Ardougne, and the bank step has no way over the Salve.
-            if (!isMorytaniaTile({ x: x(), z: z() })) await go('Canifis bank', { ...CANIFIS_BANK, tol: 4 });
+            if (!isMorytaniaTile({ x: x(), z: z(), level: q.lvl() })) await go('Canifis bank', { ...CANIFIS_BANK, tol: 4 });
             const later = runesFor(state()), casts = blastCasts(200, FIRE_BLAST.maxHit);
             await load('Dessous kit', [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }, { ids: [ITEM.staffFire], count: 1 },
                 { ids: [ITEM.deathRune], count: later.death + casts }, { ids: [ITEM.airRune], count: later.air + 4 * casts }, { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }], 16, CANIFIS_BANK);
@@ -1050,7 +1050,7 @@ try {
         await q.converse([], () => book() === 1, 12);
         if (book() === 1) await q.step('normal spellbook', async () => { await shut(); await q.opLoc(ZAROS_ALTAR, 1); }, () => book() === 0, 10, 4);
         const home = HOMES.find(([comp]) => q.canCast(comp));
-        if (home) await q.teleport('out of the pyramid', ...home);
+        if (home) await q.teleport('out of the pyramid', home[0], home[1], home[2]);
         if (hall()) {
             await q.step('portal of the hall', () => q.opLoc(HALL_PORTAL, 1), () => !hall(), 10, 4);
             await q.travel('Shantay', { ...SHANTAY_BANK, tol: 4 });
