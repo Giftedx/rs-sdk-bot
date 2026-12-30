@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerLogout, isServerStall, isSessionStand, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
+    EXIT_TRANSIENT, STALL_RERUNS, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerLogout, isServerStall, isSessionStand, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
     stageForScript, stateFileFor, type KeyedState, type StageDef, type StageState,
 } from './stage-receipt';
-import { borrowSession } from './plan-row-live';
+import { borrowSession, stalledRow } from './plan-row-live';
 import { planStages } from './plan-stages';
 
 const TEST_STAGES: readonly StageDef[] = [
@@ -265,6 +265,18 @@ test('a server tick stall in play is a rerun, not a stage fault', () => {
     expect(isServerStall(0, 'tick stream stalled')).toBe(false);
 });
 
+test('a step that ends on a quiet connection ends its row, and the runner plays the row again', () => {
+    const step = 'scripts/aio-quester.ts sweep arena';
+    for (const result of ['RESULT fail TickStallError: tick stream stalled: no new game tick for 12000ms  xp= at=2567,3199,0 died=false',
+        'RESULT fail walk to chest: tick stream stalled: no new game tick for 12000ms', 'RESULT fail tick stream stalled: 24 s without a game tick']) {
+        const { message } = stalledRow('plan-05-fight-arena', step, result)!;
+        // The rules for an optional step catch a message that starts with PLAN_ROW_STEP_FAILED, and play on in the quiet login.
+        expect(message.startsWith('PLAN_ROW_STEP_FAILED')).toBe(false);
+        expect(stallRerunsOf(1, `[run-module] Stage failed: ${message}`)).toBe(STALL_RERUNS);
+    }
+    expect(stalledRow('plan-05-fight-arena', step, 'RESULT fail walk to chest: no route')).toBeNull();
+});
+
 // Live HaggisIron, plan-32 (.practice/swarm-logs/HaggisIron.log): the server dropped the session in play, the runner held
 // the stage for a practice repair, and the player stood in the world.
 test('a session that the server dropped in play is a rerun at once, not a stage fault', () => {
@@ -382,6 +394,8 @@ describe('a stand of the script gets one more play', () => {
         expect(stallRerunsOf(1, 'RESULT fail session ended: disconnected')).toBe(2);
         expect(stallRerunsOf(1, 'RESULT fail died')).toBe(0);
         expect(stallRerunsOf(1, `${stall}\nRESULT fail died`)).toBe(0);
+        // The second death of a row holds the run, also when the line went quiet in the same step.
+        expect(stallRerunsOf(1, '[run-module] Stage failed: died in plan-73-x, the second death: PLAN_ROW_STEP_FAILED plan-73-x: sweep: RESULT fail TickStallError: tick stream stalled: no new game tick for 12000ms')).toBe(0);
         expect(stallRerunsOf(1, 'RESULT fail no progress: walk rejected 3 times')).toBe(0);
     });
 });

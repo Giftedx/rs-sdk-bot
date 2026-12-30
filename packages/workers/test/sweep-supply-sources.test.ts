@@ -439,6 +439,38 @@ test('Grand Tree carries the banked bar and wool for Monkey Madness without crow
     expect(take(5)).toEqual([]);
 });
 
+test('a sweep brings the kit of the step after it, with its runes on top of those of the quest', async () => {
+    const { nextStepKit } = await sweep();
+    const kit = [{ id: 1275, alts: [1265], amount: 1 }, { id: 946, amount: 1 }, { id: 561, amount: 7 }, { id: 554, amount: 28 }];
+    const bank = [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 561, count: 9 }, { id: 554, count: 40 }];
+    const fires = [{ id: 554, count: 3 }];
+    const items = (...args: Parameters<typeof nextStepKit>) => nextStepKit(...args).items;
+    expect(nextStepKit(kit, [], bank, fires, 3)).toEqual({ items: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 561, count: 7 }, { id: 554, count: 28 }], held: [] });
+    // The quest keeps its slots and its runes: without room or runes for all of it, no part of the kit comes.
+    expect(items(kit, [], bank, fires, 2)).toEqual([]);
+    expect(items(kit, [], bank, [{ id: 554, count: 13 }], 9)).toEqual([]);
+    expect(items([], [], bank, fires, 9)).toEqual([]);
+    const tools = [{ id: 1265, count: 1 }, { id: 946, count: 1 }];
+    // A tool of the kit in the pack takes a slot that the quest does not count.
+    expect(nextStepKit(kit, tools, bank, fires, 3)).toEqual({ items: [{ id: 561, count: 7 }, { id: 554, count: 28 }], held: [1265, 946] });
+    expect(nextStepKit(kit, tools, bank, fires, 2)).toEqual({ items: [], held: [] });
+    expect(nextStepKit(kit, tools, bank, fires, 2, id => id === 946)).toEqual({ items: [{ id: 561, count: 7 }, { id: 554, count: 28 }], held: [1265, 946] });
+});
+
+test('a full pack that makes room at the bank keeps the pickaxe of the next step', async () => {
+    const { nextStepKit, staysCount, slotNeed, depositPlan } = await sweep();
+    // The pickaxe stands in front of the junk, so a deposit plan that does not know it banks it first.
+    const pack = [{ id: 1265, count: 1 }, ...Array.from({ length: 27 }, (_, i) => ({ id: 4000 + i, count: 1 }))];
+    const kit = [{ id: 1265, amount: 1 }, { id: 561, amount: 7 }], bank = [{ id: 561, count: 9 }];
+    const next = nextStepKit(kit, pack, bank, [], 28), kept = new Set([...next.held, ...next.items.map(i => i.id)]);
+    const keep = (id: number) => kept.has(id), stays = staysCount(pack, keep);
+    expect(stays).toBe(1);
+    const need = slotNeed(next.items.length, stays), banked = depositPlan(pack, need, keep);
+    expect(banked.map(i => i.id)).not.toContain(1265);
+    expect(banked).toHaveLength(need);
+    expect(depositPlan(pack, need, id => id === 561).map(i => i.id)).toContain(1265);
+});
+
 test('worn arrows that the quest needs in the pack come off at the bank, so the plan buys no second stack: Underground Pass', async () => {
     const { wornStacksToPack, plan } = await sweep();
     // The live Underground Pass sweep owned 332 iron arrows, none in the pack or the bank, and bought 5 for the cloth arrow.
