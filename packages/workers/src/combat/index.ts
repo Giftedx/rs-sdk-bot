@@ -9,6 +9,7 @@ export * from './ranged';
 export * from './cannon';
 export * from './special-mobs';
 export * from './boss-minigame';
+export * from './barrows';
 export * from './magic';
 export * from './prayer-flick';
 export * from './tick-combat';

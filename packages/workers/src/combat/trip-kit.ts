@@ -143,6 +143,30 @@ export const KBD_MELEE_KIT: CombatKit[] = [
     kitItem('shark', 12),
 ];
 
+/** One Barrows chest (runBarrows) from the bank of Canifis: the bow for Ahrim, Karil and the monsters, the staff and the
+ *  shield with fire bolts for the four melee brothers. The runes of a Varrock teleport are for an escape only. */
+export const BARROWS_KIT: CombatKit[] = [
+    kitItem('magic_shortbow', 1, 3),
+    kitItem('iron_arrow', 500, 13),
+    kitItem('rune_full_helm', 1, 0),
+    kitItem('black_dragonhide_body', 1, 4),
+    kitItem('black_dragonhide_chaps', 1, 7),
+    kitItem('black_dragon_vambraces', 1, 9),
+    kitItem('spade'),
+    kitItem('staff_of_fire'),
+    kitItem('rune_kiteshield'),
+    kitItem('chaosrune', 150),
+    kitItem('airrune', 500),
+    kitItem('lawrune'),
+    kitItem('firerune'),
+    kitItem('shark', 21),
+];
+
+/** From the bank of Canifis through the gate of Mort Myre and the swamp to the hills. The gate opens after Priest in
+ *  Peril, once Nature Spirit is started (quest_druidspirit.rs2). */
+const ROTTEN_FOOD = 2959;
+const BARROWS_WAY = [[3512, 3480], [3444, 3457], [3425, 3335], [3432, 3292], [3507, 3291], [3565, 3300]] as const;
+
 export function validateCombatKit(kit: readonly CombatKit[]) {
     const { byName, ids } = ensureNativeItems();
     const tiers = tierRequirements();
@@ -381,7 +405,7 @@ export function tripMeals(read: () => { inventory: readonly { id: number; name: 
 // A blue trip resumes in the camp when the account already stands on (or beside) the safespot inside Taverley Dungeon:
 // a walk out to the bank and back to restock a kit it carries costs about 450 ticks (live IronKilt plan-45 rerun).
 export function blueTripResumes(
-    kind: 'blue' | 'kbd' | 'black',
+    kind: 'blue' | 'kbd' | 'black' | 'barrows',
     o: { resumeAtSafe?: boolean; safe?: { x: number; z: number } },
     p: { worldX: number; worldZ: number; level: number },
 ): boolean {
@@ -392,7 +416,7 @@ export function blueTripResumes(
 
 export async function combatTrip(
     s: CombatSession,
-    kind: 'blue' | 'kbd' | 'black',
+    kind: 'blue' | 'kbd' | 'black' | 'barrows',
     fight: (stopped: () => boolean) => Promise<{ ok: boolean; failure: string }>,
     o: {
         cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome; returnBy?: 'teleport' | 'walk'; safe?: { x: number; z: number };
@@ -572,7 +596,7 @@ export async function combatTrip(
             await open();
             const eaten = await healForStaging(70);
             initial = totals();
-            const wanted = o.kit ?? (kind === 'blue' ? BLUE_KIT : kind === 'black' ? BLACK_KIT : KBD_KIT);
+            const wanted = o.kit ?? (kind === 'blue' ? BLUE_KIT : kind === 'black' ? BLACK_KIT : kind === 'barrows' ? BARROWS_KIT : KBD_KIT);
             // The caller chose the food before the heal. The safespot camp starts with less food, a boss trip does not.
             const kit = kind === 'blue' ? kitAfterHeal(wanted, eaten, initial) : wanted;
             const needs = combatKitTotals(kit);
@@ -672,6 +696,8 @@ export async function combatTrip(
                     },
                 });
                 await pray(false);
+            } else if (kind === 'barrows') {
+                for (const [x, z] of BARROWS_WAY.slice(1)) await walk(x, z);
             } else {
                 if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
                     await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'kbd-trip' });
@@ -773,6 +799,8 @@ export async function combatTrip(
                             if (z! < state()!.player!.worldZ) await walk(x!, z!, true);
                         }
                         await walk(home.bank.x, home.bank.z, true);
+                    } else if (kind === 'barrows' && !escaped) {
+                        for (const [x, z] of BARROWS_WAY.toReversed().slice(1)) await walk(x, z, true);
                     } else if (!near(p0.worldX, p0.worldZ, 4)) {
                         await walk(home.bank.x, home.bank.z, true);
                     }
@@ -790,7 +818,7 @@ export async function combatTrip(
     }
     stopMeals?.();
     const delta: Record<number, number> = { ...meals?.delta };
-    const detail = result as { ammo?: number; ammoUsed?: number; ammoUsedById?: Record<number, number>; escaped?: boolean; drops?: Record<number, number>; potions?: Record<number, number> } | undefined;
+    const detail = result as { ammo?: number; ammoUsed?: number; ammoUsedById?: Record<number, number>; escaped?: boolean; drops?: Record<number, number>; potions?: Record<number, number>; supplies?: Record<number, number> } | undefined;
     // The trip's own teleport home reads the home's runes; a fight that escaped by itself read a Varrock teleport.
     if (escaped || detail?.escaped) {
         for (const [rune, n] of Object.entries(escaped ? home.runes : TRIP_HOMES.varrock.runes)) delta[kitItem(rune).id] = -n;
@@ -804,6 +832,15 @@ export async function combatTrip(
     }
     if (detail?.drops) for (const [id, n] of Object.entries(detail.drops)) delta[canonical(Number(id))] = (delta[canonical(Number(id))] ?? 0) + n;
     if (kind === 'kbd') for (const [id, n] of Object.entries(detail?.potions ?? {})) delta[Number(id)] = (delta[Number(id)] ?? 0) + n;
+    for (const [id, n] of Object.entries(detail?.supplies ?? {})) delta[Number(id)] = (delta[Number(id)] ?? 0) + n;
+    if (kind === 'barrows' && initial && final) {
+        // A ghast of the swamp turns food into rotten food.
+        const rotten = (final[ROTTEN_FOOD] ?? 0) - (initial[ROTTEN_FOOD] ?? 0);
+        if (rotten > 0) {
+            delta[ROTTEN_FOOD] = rotten;
+            delta[385] = (delta[385] ?? 0) - rotten;
+        }
+    }
     const assets = initial && final ? combatAssetIssues(initial, final, delta) : [];
     if (assets.length) failure += [failure ? '; ' : '', 'combat asset mismatch ' + JSON.stringify(assets)].join('');
     return { ok: !failure && !!result?.ok && banked && alive(), kind, failure, banked, escaped, initial, final, delta, assets, result, trace, ticks: s.tick() - start };
