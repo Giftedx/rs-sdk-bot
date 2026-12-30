@@ -26,7 +26,7 @@ import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
 import { eatBeforeWalk, sessionWalker, walkPath } from '../../../core/src/walk';
 
-import { CONTESTED_WORD, OFFLINE_WAIT_MAX_TICKS, restockWait, waitOfflineText, waitRestockText } from '../../../core/src/wait-offline';
+import { CONTESTED_WORD, OFFLINE_WAIT_MAX_TICKS, RESPAWN_MARGIN_TICKS, restockWait, waitOfflineText, waitRestockText } from '../../../core/src/wait-offline';
 import { ARDY_PICK_LOCK_TICKS, classifyDruidRefusal, druidRefusalStep, messageCursor, pickLockOutcome, type PickLockOutcome } from '../bank-artisan/druid-loop-steps';
 import { liveDruidSiteCensus } from '../bank-artisan/druid-site-census';
 import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
@@ -1524,10 +1524,18 @@ const SHILO_GEM_OFFLINE_TICKS = { kit: SPOT_SITES['shilo-gems'].respawnTicks, no
 export const shiloGemRivalError = (players: readonly string[], knifeKit: boolean): string =>
     `legends-prep shilo gem rocks taken by ${players.join(',')} ${waitOfflineText(SHILO_GEM_OFFLINE_TICKS[knifeKit ? 'kit' : 'noKit'])} ${CONTESTED_WORD} ${siteToken('shilo-gems')}`;
 
+/** The most relogs of one mining visit: 7 rocks a round and one ruby in 26 gems leave 1 visit in 300 without it. */
+const SHILO_GEM_MAX_RELOGS = 20;
+
+/**
+ * Mines and cuts the missing gems. With no other player at the site, each wait for the 7 rocks is logged out (relogWait of
+ * the handle), so all rocks are up at the next login. `relogs` counts those waits.
+ */
 export async function mineAndCutShiloGems(
     q: QuestPrepHandle,
     missingCutIds: readonly number[],
     pickId: number,
+    relogs = 0,
 ): Promise<void> {
     if (!missingCutIds.length) return;
     const missing = new Set(missingCutIds);
@@ -1542,7 +1550,7 @@ export async function mineAndCutShiloGems(
     };
     await cutPresent();
     if (missingCutIds.every((id) => q.has(id))) return;
-    await q.walk('to shilo gem rocks', [{ x: 2825, z: 2997, tol: 3 }]);
+    if (!relogs) await q.walk('to shilo gem rocks', [{ x: 2825, z: 2997, tol: 3 }]);
     const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
     let nextCutTick = q.s.tick(), idleCutAt = -SWING_TICKS;
     const siteTick = q.s.tick();
@@ -1584,6 +1592,7 @@ export async function mineAndCutShiloGems(
             }
         }
     };
+    let canRelog = relogs < SHILO_GEM_MAX_RELOGS, relogged = false;
     try { while (missingCutIds.some((id) => !q.has(id))) {
         await q.guard('shilo gem rocks');
         await shutDialog(q);
@@ -1602,6 +1611,12 @@ export async function mineAndCutShiloGems(
                 console.log(`LEGENDS_GEM_RACE ${JSON.stringify({ ...race, others })}`);
                 await q.fail(shiloGemRivalError(others, race.knifeKit));
             }
+        }
+        if (canRelog && !rocksUp() && !rivals().length) {
+            // The rock that went down last is the last one back. A wait logged out costs no board tick.
+            relogged = await q.relogWait?.('shilo gem rocks', SHILO_GEM_OFFLINE_TICKS.kit + RESPAWN_MARGIN_TICKS) ?? false;
+            if (relogged) break;
+            canRelog = false;
         }
         if (q.inv().length >= 25 || (calm && q.inv().length >= 20)) await dropExtras();
         const pos = q.pos();
@@ -1666,6 +1681,7 @@ export async function mineAndCutShiloGems(
             await q.waitTicks(1);
         }
     } } finally { stopLook?.(); }
+    if (relogged) await mineAndCutShiloGems(q, missingCutIds, pickId, relogs + 1);
 }
 
 const SNAPE_SPAWNS = [
