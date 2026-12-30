@@ -1112,6 +1112,19 @@ export function sturdyFoodTrim(
     if (fight > 0 || hitpoints < STURDY || defence < STURDY) return [];
     return withdraw.filter((w) => MEAL_SET.has(w.id) && !need.has(w.id));
 }
+/** The meals that a fight kit leaves in the bank when nothing else can make room: one for each missing slot, at most two, and only
+ *  while ten meals for each of them stay. A fight with one meal less beats a run that stops at the bank. */
+export function fightMealTrim(withdraw: readonly Item[], need: ReadonlyMap<number, number>, fight: number, capacity: string): Item[] | undefined {
+    const [, free, required] = /free (\d+), required (\d+)/.exec(capacity) ?? [];
+    let missing = Number(required) - Number(free);
+    const spare = (w: Item) => (MEAL_SET.has(w.id) && !need.has(w.id) ? w.count : 0);
+    if (fight <= 0 || !(missing > 0 && missing <= 2) || withdraw.reduce((n, w) => n + spare(w), 0) < 11 * missing) return undefined;
+    return withdraw.flatMap((w) => {
+        const left = Math.min(missing, spare(w));
+        missing -= left;
+        return w.count > left ? [{ ...w, count: w.count - left }] : [];
+    });
+}
 export const LOBSTER = 379;
 export const fightMeals = (quest: string, maxHp: number): number => {
     const damage = QUEST_FIGHT_DAMAGE[quest];

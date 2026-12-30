@@ -55,6 +55,7 @@ import {
     BUILD_MEALS,
     armMeleeKills,
     leaveKillWeapon,
+    fightMealTrim,
     canWearGatherWeaponEarly,
     displacedWornForEarlyWeapon,
     bareAfterGathers,
@@ -3233,6 +3234,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (capacity?.startsWith('input capacity short') && fullFightWithdrawal(fight, food, p.withdraw, need)) {
                 // The Myreque lobsters can fill the last slots even with all 21 Treus sharks in the withdrawal.
                 capacity = await reserve(true, requiredItem);
+            }
+            const lessMeals = capacity?.startsWith('input capacity short') ? fightMealTrim(p.withdraw, need, fight, capacity) : undefined;
+            if (lessMeals) {
+                console.log(`QUEST_SWEEP_FIGHT_MEAL_TRIM ${JSON.stringify({ quest, capacity })}`);
+                p.withdraw = lessMeals;
+                capacity = await reserve(true);
             }
             if (capacity) {
                 if (await retryClosedBank(capacity)) continue bankPass;

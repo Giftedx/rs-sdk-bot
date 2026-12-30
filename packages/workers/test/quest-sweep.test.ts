@@ -4646,6 +4646,40 @@ test('a kit with no free slot leaves the extra kill weapon in the bank when a me
  expect(mage.gathers[0]!.weapon).toBe(1359);
 });
 
+test('each quest kit that fills the pack has an item to leave when one slot is short', async () => {
+ const plan=await import('../src/quest/sweep-plan');
+ const {trimTeleRuneAdds}=await import('../src/quest/sweep');
+ type Kit={need:number[];extra:Item[];tele?:Item[]};
+ const LAW=563,AIR=556,FIRE=554;
+ // The kits with at most two free slots in the whole route: the quest items, the rest of the withdrawal and the teleport runes in it.
+ const kits:Record<string,Kit>={
+  eadgar:{need:[2015,1511,1947,590,233,227,207,946,2114],extra:[{id:333,count:3}],tele:[{id:LAW,count:3},{id:AIR,count:6}]},
+  demon:{need:[526],extra:[],tele:[{id:LAW,count:2},{id:FIRE,count:2},{id:AIR,count:3}]},
+  priestperil:{need:[1925,1436],extra:[{id:333,count:1}],tele:[{id:LAW,count:3},{id:AIR,count:9},{id:FIRE,count:3}]},
+  hauntedmine:{need:[560,562],extra:[{id:385,count:21}]},
+  dragon:{need:[2347,995,1265,1925],extra:[],tele:[{id:LAW,count:7},{id:AIR,count:21}]},
+  ikov:{need:[33,946,225],extra:[{id:329,count:2}],tele:[{id:LAW,count:2},{id:AIR,count:8}]},
+  regicide:{need:[884,954,841,590,233,1931,3211,1759,1409],extra:[{id:329,count:6},{id:333,count:2}],tele:[{id:LAW,count:5},{id:AIR,count:3}]},
+  crest:{need:[2365,1603,175],extra:[{id:385,count:12}],tele:[{id:LAW,count:8}]},
+ };
+ for(const [quest,{need:ids,extra,tele=[]}] of Object.entries(kits)){
+  const need=new Map(ids.map((id)=>[id,1]));
+  const kit=():Item[]=>[...ids.map((id)=>({id,count:1})),...extra,...tele].map((i)=>({...i}));
+  const fight=plan.fightMeals(quest,99);
+  const food=plan.sturdyFoodTrim(kit(),need,fight,99,99);
+  const less=plan.fightMealTrim(kit(),need,fight,'input capacity short: free 24, required 25');
+  const runes=trimTeleRuneAdds(kit(),tele);
+  expect([quest,food.length+runes.length>0||less!==undefined]).toEqual([quest,true]);
+  // The items that the quest itself names stay.
+  expect([...food,...runes].some((i)=>need.has(i.id))).toBe(false);
+ }
+ const sharks=[{id:560,count:22},{id:385,count:21}];
+ const short=(free:number,required:number)=>plan.fightMealTrim(sharks,new Map(),9,`input capacity short: free ${free}, required ${required}`);
+ expect(short(24,25)).toEqual([{id:560,count:22},{id:385,count:20}]);
+ expect(short(24,27)).toBeUndefined();
+ expect(plan.fightMealTrim([{id:385,count:5}],new Map(),9,'input capacity short: free 24, required 25')).toBeUndefined();
+});
+
 test('a bare quest takes off the weapon that its kill gather wielded', async () => {
  const {bareAfterGathers}=await import('../src/quest/sweep-plan');
  // MoreHaggis order, plan-17-tourist-trap seeds 7 and 9: the sweep went bare, the feather kills wielded the bronze
