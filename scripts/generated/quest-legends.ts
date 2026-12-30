@@ -70,6 +70,7 @@ import {
     LEGENDS_WATER_SUMMON_RE,
     classifyLegendsFightRefusal,
 } from '../../packages/workers/src/quest/legends-helpers';
+import { relogHandle, relogWait, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
 
@@ -124,7 +125,13 @@ const SOIL = { x: 2778, z: 2916 };
 
 type Q = Awaited<ReturnType<typeof openQuest>>;
 const helpers: Q[] = [];
-const q: Q = await openQuest({ cap: 12000, eatAt: 55, food: [...mealIds()], burst: true, others: () => helpers.map(h => h.s) });
+const openLegends = (session?: Q['s']) => openQuest({
+    ...(session ? { session, ownsSession: true } : {}), cap: 12000, eatAt: 55, food: [...mealIds()], burst: true, others: () => helpers.map(h => h.s),
+});
+let handle: Q = await openLegends();
+const login = relogHandle<Q & Pick<QuestPrepHandle, 'relogWait'>>(handle);
+const q = login.q;
+let relogs = 0, played = 0;
 try {
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
@@ -139,7 +146,7 @@ try {
     // Page text and game messages with a mark: a later step must not match an earlier page.
     const texts: string[] = [];
     let lastText = '', lastHit = -100, hp0 = q.hp(), questDone = false;
-    q.s.onTick(() => {
+    const watchTexts = () => q.s.onTick(() => {
         const d: any = q.s.sdk.getDialog();
         const t = d?.isOpen ? [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' ') : '';
         lastText = recordLegendsDialogPage(texts, lastText, t);
@@ -147,6 +154,22 @@ try {
         const h = q.hp(); if (h < hp0) lastHit = tick(); hp0 = h;
         if (q.msgCount(/quest complete|completed the.*legends/i) > 0) questDone = true;
     });
+    watchTexts();
+    const waitLoggedOut = async (label: string, ticks: number): Promise<boolean> => {
+        const old = handle, online = old.T();
+        const session = await relogWait(old.s, label, ticks);
+        if (!session) return false;
+        await old.dispose().catch(() => undefined);
+        handle = await openLegends(session);
+        login.swap(Object.assign(handle, { relogWait: waitLoggedOut }));
+        lastHit = -100;
+        hp0 = q.hp();
+        watchTexts();
+        relogs++;
+        played += online;
+        return true;
+    };
+    q.relogWait = waitLoggedOut;
     const mark = () => texts.length;
     const seen = (re: RegExp, m: number) => texts.slice(m).some(t => re.test(t));
     const npcsOf = (ids: number[]): any[] => (q.st()?.nearbyNpcs ?? []).filter((n: any) => ids.includes(n.id)).sort((a: any, b: any) => a.distance - b.distance);
@@ -1386,7 +1409,7 @@ try {
             }
         }
         for (let i = FROM; i <= TO; i++) await segs[i]!();
-        await q.end(TO < 4 || questDone, `qp=4 from=${ORDER[FROM]} to=${ORDER[TO]} questDone=${questDone}`);
+        await q.end(TO < 4 || questDone, `qp=4 from=${ORDER[FROM]} to=${ORDER[TO]} questDone=${questDone} relogs=${relogs} played=${played + q.T()}`);
     }
 } catch (e) {
     await q.fail(`error ${(e as Error).message}`);

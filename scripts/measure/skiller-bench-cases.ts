@@ -7,6 +7,7 @@ import { planProgressiveSkiller } from '../aio-skiller';
 import { agilityFixturePreset, bothEntries, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, slayerDelivery, stoppedAt, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 
 /** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
 const ERRAND_PROOFS: readonly (readonly [string, number, number, number, number])[] = [
@@ -1042,6 +1043,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       }),
       key,
     })),
+    // Legends' Quest at the golden bowl (journal stage 8) at the Shilo bank with every gem but the ruby and no coins for one:
+    // the gem rocks give it (LEGENDS_GEM_PAIRS, one gem in 26), and each empty site is a logged-out wait.
+    { key: 'extra:legends-shilo-ruby', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B', 'IRONMAN_ELIGIBLE=1'], timeoutMs: 900_000, output: /\bplayed=(\d+)/,
+      pass: (s: string) => ok(s) && /LEGENDS_GEM_SHOP .*"buy":\[\]/.test(s) && !/LEGENDS_GEM_RACE/.test(s) && /^MILESTONE book /m.test(s) && !/relog [^\n]*error/i.test(s),
+      presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, x: 2852, z: 2955 },
+        skills: { ...LEGENDS_PLANNER_LEVELS, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Smithing: 99, Thieving: 99, Mining: 99 },
+        equipment: [{ id: 1731, count: 1, slot: 2 }, { id: 1231, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [1265, LEGENDS_ITEMS.axe, 715, 975, 1755, 946, 1511, 1601, 1607, 1611, 716, 1609, 1613, 1605].map(id => ({ id, count: 1 })),
+        bank: [[995, 300], [563, 2], [556, 15], [555, 37], [557, 56], [558, 6], [554, 500], [566, 1], [2357, 2], [776, 1], [2347, 1], [1523, 1],
+          [1329, 1], [567, 1], [564, 4], [139, 44], [954, 1], [227, 1], [333, 17], [329, 100], [257, 4], [231, 10]].map(([id, count]) => ({ id: id!, count: count! })),
+        varps: { ...PRESETS.quest_legends!.varps, 139: 8, 140: 0b111 | 0b110000 } } },
     // The strict rune pickaxe: from Varrock east bank with the bronze starter, Nurmof's pickaxeshop (rune_pickaxe stock 1,
     // base 32,000), back to the bank, then one 28-essence trip (extra:essence-28-trip prices that trip).
     {
