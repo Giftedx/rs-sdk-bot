@@ -115,6 +115,41 @@ const QUEST_SWEEP_LEGENDS_WALL = { ...PRESETS.quest_legends_c!,
 // keeps in the bank: 4 salmon, a rune axe, a mithril scimitar and an anti-dragon shield.
 const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { id: 1329, count: 1 }, { id: 1540, count: 1 }];
 
+// extra:legends-lost-*: a death at Lumbridge's spawn with the pack gone, one case for each thing of Legends' Quest that the
+// player gets once. The bank holds the supplies, the map, the machete and the bull roarer, so a case times the way to the
+// lost thing. Varp 139 is the stage and 140 the bits: 26 to 28 the crystals in the furnace, 29 Viyeldi dead, 4 to 6 the
+// heroes of the last fight.
+function legendsLostCases(): BenchCase[] {
+  const bits = PRESETS.quest_legends_e!.varps![140]!, dead = 1 << 29, heroes = 0b1110000, smelted = 0b111 << 26;
+  const supplies: Array<[number, number]> = [[LEGENDS_ITEMS.coins, 20_000], [LEGENDS_ITEMS.axe, 1], [LEGENDS_ITEMS.lockpick, 1], [LEGENDS_ITEMS.pick, 1], [LEGENDS_ITEMS.bar, 6], [LEGENDS_ITEMS.hammer, 1],
+    [LEGENDS_ITEMS.rope, 1], [LEGENDS_ITEMS.vialWater, 1], [LEGENDS_ITEMS.orb, 1], [LEGENDS_ITEMS.glassPipe, 1], [LEGENDS_ITEMS.moltenGlass, 1], [LEGENDS_ITEMS.papyrus, 5], [LEGENDS_ITEMS.charcoal, 5],
+    [LEGENDS_ITEMS.soul, 1], [LEGENDS_ITEMS.mind, 1], [LEGENDS_ITEMS.earth, 60], [LEGENDS_ITEMS.law, 40], [LEGENDS_ITEMS.air, 200], [LEGENDS_ITEMS.water, 100], [LEGENDS_ITEMS.cosmic, 12],
+    [LEGENDS_ITEMS.machete, 1], [LEGENDS_ITEMS.bull, 1], [PRAYER_POTION_4, 6], [329, 150]];
+  const lost = (name: string, stage: number, bitsNow: number, bank: ReadonlyArray<number>, to: 'B' | 'C' | 'D' | 'E', milestones: readonly string[], map = true): BenchCase => ({
+    key: `extra:legends-lost-${name}`, solo: true, script: 'scripts/aio-quester.ts', preset: 'quest_legends_e', scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', `LEG_TO=${to}`], timeoutMs: 1_200_000,
+    pass: s => ok(s) && milestones.every(m => new RegExp(`^MILESTONE ${m} `, 'm').test(s)),
+    presetConfig: { ...PRESETS.quest_legends_e!, position: { level: 0, x: 3222, z: 3218 }, inventory: [], bank: [...supplies, ...[...bank, ...(map ? [LEGENDS_ITEMS.comp] : [])].map(id => [id, 1] as const)].map(([id, count]) => ({ id, count })),
+      skills: { ...PRESETS.quest_legends_e!.skills, Prayer: 83, Magic: 82, Herblore: 68, Agility: 91 }, varps: { ...PRESETS.quest_legends_e!.varps, 139: stage, 140: bitsNow } },
+  });
+  const wallBits = PRESETS.quest_legends_b2!.varps![140]!, notSmelted = bits & ~smelted, cutGems = [1609, 1611, 1613, 1607, 1601, 1603, 1605];
+  return [
+    lost('book', 11, wallBits, [LEGENDS_ITEMS.bowlBless, ...cutGems], 'B', ['wall resume', 'book', 'B']),
+    lost('bowl-fire', 11, wallBits, [LEGENDS_ITEMS.book], 'B', ['B']),
+    lost('bowl-seeds', 12, wallBits, [], 'C', ['seeds', 'C']),
+    lost('crystals', 16, notSmelted | (0b011 << 26), [LEGENDS_ITEMS.bowlBless], 'C', ['crystals', 'C']),
+    lost('crystal-one', 16, notSmelted | (0b001 << 26), [LEGENDS_ITEMS.bowlBless], 'C', ['crystals', 'C']),
+    lost('dagger-dark', 20, bits, [LEGENDS_ITEMS.bowlBless], 'D', ['viyeldi', 'nez water', 'D']),
+    lost('dagger-glowing', 20, bits | dead, [LEGENDS_ITEMS.bowlBless], 'D', ['holy force', 'nez water', 'D']),
+    lost('water', 22, bits | dead, [LEGENDS_ITEMS.bowlBless], 'D', ['totem', 'D']),
+    lost('bowl-tree', 25, bits | dead, [], 'D', ['totem', 'D']),
+    lost('totem', 30, (bits | dead) & ~heroes, [], 'D', ['totem', 'D']),
+    lost('totem-won', 35, bits | dead | heroes, [], 'D', ['totem', 'D']),
+    lost('totem-placed', 40, bits | dead | heroes, [], 'D', ['D']),
+    lost('gift', 45, bits | dead | heroes, [], 'E', ['gift again', 'E']),
+    lost('map', 45, bits | dead | heroes, [LEGENDS_ITEMS.gift], 'E', ['map', 'E'], false),
+  ];
+}
+
 // The solo Legends prep (legends-prep.ts prepSoloSegA) alone, from the places where live runs stopped, so a prep fix
 // proves on practice before a live retry. LEG_PREP_ONLY=1 ends the quest script at the guild gate. The bank holds 3
 // prayer potions, so these cases farm no ranarrs (ensurePrayerPots), except druid-ranarr.
@@ -1091,16 +1126,19 @@ export function buildQuestSweepCases(): BenchCase[] {
       })(),
       pass: s => ok(s) && /^MILESTONE 10 /m.test(s) && /^QUEST_OVERFLOW_PICKUP .*"ok":true/m.test(s) },
     // Dwarf Cannon stopped mid-quest (%mcannon varp 0, %mcannonmulti varp 1), which the script refused: it went on only
-    // from 0 or FROM=8. It now reads the journal. 2: the railings fixed (bits 5-10), the watchtower next. 5: the child
+    // from 0 or FROM=8. It now reads the journal. 1: three railings fixed, a start in Lumbridge. 2: the railings fixed (bits 5-10), the watchtower next. 5: the child
     // freed, the commander next. 7: the first inspect done, the pipe and the barrel fixed (bits 0-1), the tool kit held;
-    // the journal reads 6.
+    // the journal reads 6. 7-fixed: the four parts fixed, and a death before the last inspect.
     ...([
+      [1, 7 << 5, [], 1, /^MILESTONE railings /m, /^MILESTONE 1 /m],
       [2, 63 << 5, [], 2, /^MILESTONE 3 /m, /^MILESTONE (1|2|railings) /m],
       [5, 63 << 5, [], 5, /^MILESTONE 6 [\s\S]*^MILESTONE 8 /m, /^MILESTONE [1-5] /m],
       [7, (63 << 5) | 3, [1], 6, /^MILESTONE 8 /m, /^MILESTONE [1-6] /m],
+      [7, (63 << 5) | 15, [], 6, /^MILESTONE 8 /m, /^MILESTONE [1-6] /m],
     ] as const).map(([stage, multi, add, read, reached, skipped]) => ({
-      key: `extra:dwarfcannon-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
+      key: `extra:dwarfcannon-resume-${stage}${(multi & 15) === 15 ? '-fixed' : ''}`, script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dwarfcannon!, varps: { ...PRESETS.quest_dwarfcannon!.varps, 0: stage, 1: multi },
+        ...(stage === 1 ? { position: { x: 3221, z: 3219, level: 0 } } : {}),
         inventory: [...(PRESETS.quest_dwarfcannon!.inventory ?? []), ...add.map(id => ({ id, count: 1 }))] },
       pass: (s: string) => ok(s) && s.includes(`DC_FROM {"stage":${read},"done":false}`) && reached.test(s) && /^MILESTONE 11 /m.test(s) && !skipped.test(s) } as BenchCase)),
     { key: 'quester:mode:dusty-key', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'], pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 900_000,
@@ -2451,6 +2489,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...QUEST_SWEEP_LEGENDS_WALL.inventory, { id: 1359, count: 1 }],
         bank: [{ id: 995, count: 5000 }, { id: 329, count: 60 }, { id: 2434, count: 4 }] } },
     ...legendsPrepCases(),
+    ...legendsLostCases(),
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
     // Hitpoints, Fishing, Cooking, Woodcutting, Firemaking 99, Prayer 81, Magic 87, Crafting 82, Smithing 90, Agility 82,
     // Thieving 99, Mining 64, Herblore 48, Ranged 46). The kit stays the kit bench's; Magic XP / 862.5 counts the Fire

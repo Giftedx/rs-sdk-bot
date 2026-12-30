@@ -82,6 +82,9 @@ export function liveStopFile(
 // failed for a cause that clears by itself retries, every other failed stage holds.
 const TRANSIENT_STAGE = /Stage \S+ failed \(.*\); transient launch failure, safe to retry/;
 
+/** The same verdict as the whole last line of the runner. */
+const TRANSIENT_LINE = /^\[live-runner\] Stage \S+ failed \(.*\); transient launch failure, safe to retry\.?\s*$/;
+
 const HOLD: ReadonlyArray<[LiveRepairKind, RegExp]> = [
     // live-runner.ts stops before a partner stage whose partner needs an authenticated session recovery
     // (owner-hold.ts partnerClaimHold). A retry logs the main in again and stops at the same claim.
@@ -95,6 +98,9 @@ const HOLD: ReadonlyArray<[LiveRepairKind, RegExp]> = [
  * that threw before a RESULT line leaves only that).
  */
 export function classifyLiveEnd(o: { reason: string; result?: string; runnerLine?: string }): LiveRepair {
+    // The supervisor names each run `died` that holds a death of an open row. The runner tells what ended the row: after the
+    // first death a row goes on, and a server restart, a moved release or a refused login can end it then.
+    if (/^died\b/.test(o.reason) && o.runnerLine && TRANSIENT_LINE.test(o.runnerLine)) return { kind: 'transient-stage', retry: true, why: o.runnerLine.slice(0, 200) };
     if (/^died\b/.test(o.reason)) return { kind: 'died', retry: false, why: 'the account died; the route or the food plan needs a repair' };
     const texts = [o.result, o.runnerLine].filter((t): t is string => !!t && t.trim() !== '');
     // A stop that did not end (packages/core/src/bot/settle.ts): a new login can stand online in the same way.

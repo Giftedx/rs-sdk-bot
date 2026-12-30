@@ -19,21 +19,25 @@ export const START_TOOLS = {
     pickaxe: { ids: MINING_PICKAXES_DESC, replace: 1265, item: 'bronze_pickaxe', stop: /\b(?:no|missing) (?:usable |eligible owned native )?pickaxe\b/i },
     axe: { ids: WOODCUTTING_AXES_DESC, replace: 1351, item: 'bronze_axe', stop: /\bno (?:(?:owned )?woodcutting |bronze )?axe\b/i },
     tinderbox: { ids: [590], replace: 590, item: 'tinderbox', stop: /\b(?:no|an owned|needs a) tinderbox\b|\btinderbox (?:unaffordable|shop observed empty)\b/i },
-    hammer: { ids: [2347], replace: 2347, item: 'hammer', stop: /\bno hammer in (?:the )?(?:pack|bank)\b/i },
-    knife: { ids: [946], replace: 946, item: 'knife', stop: /\bno (?:slash weapon or )?knife\b(?! reset)|\bneeds (?:a )?knife and\b/i },
+    hammer: { ids: [2347], replace: 2347, item: 'hammer', stop: /\bno hammer in (?:the )?(?:pack|bank|Falador General Store|stock at)\b/i },
+    knife: { ids: [946], replace: 946, item: 'knife', stop: /\bno (?:slash weapon or )?knife\b(?! reset)|\bcould not pick up Lumbridge knife\b/i },
     bucket: { ids: [1925], replace: 1925, item: 'bucket_empty', stop: /\bno bucket for\b/i },
 } as const satisfies Record<string, { ids: readonly number[]; replace: number; item: string; stop: RegExp }>;
 export type StartTool = keyof typeof START_TOOLS;
+const TOOLS = Object.keys(START_TOOLS) as StartTool[];
+/** The words that name a missing tool in the same way for each tool: "missing knife", "needs an axe", "requires hammer and", "owned bucket missing", "pickaxe required". */
+const LACKS = Object.fromEntries(TOOLS.map(t => [t, new RegExp(`\\b(?:missing|needs|requires) (?:(?:an?|one|bronze|owned|usable) )*${t}\\b|\\b${t}\\b[^:;.]{0,40}\\b(?:missing|required|absent)\\b`, 'i')])) as Record<StartTool, RegExp>;
 export const isStartTool = (name: string | undefined): name is StartTool => name !== undefined && Object.hasOwn(START_TOOLS, name);
 
 /** The tool that a failed step names as missing, or undefined for a stop with another cause. */
 export const lostTool = (result: string): StartTool | undefined => {
     if (/^RESULT ok\b/.test(result)) return undefined;
-    // The bank trip of a quest (withdraw in generated-quest.ts) names the item by its id.
-    const short = Number(/\bbank withdraw short on item (\d+)\b/.exec(result)?.[1] ?? 0);
+    // The bank trips of a quest, the fishing trips and the quest preps name the item by its id, and the quest sweep names all that it lacks: "missing 1893:2,590:1".
+    const short = [...result.matchAll(/\b(?:short on item |no item |missing owned stock |next acquisition: item )(\d+)\b/g)].map(m => Number(m[1]));
+    for (const m of result.matchAll(/\bmissing ((?:\d+:\d+,? ?)+)/g)) short.push(...m[1]!.split(',').map(row => parseInt(row)));
     // A step with a choice of tools names them all: "no item of 1275/1271/1265 in the pack, the worn items or the bank".
     const choice = /\bno item of ([\d/]+) in the pack\b/.exec(result)?.[1]!.split('/').map(Number) ?? [];
-    return (Object.keys(START_TOOLS) as StartTool[]).find(t => { const { replace, stop } = START_TOOLS[t]; return replace === short || choice.includes(replace) || stop.test(result); });
+    return TOOLS.find(t => { const { replace, stop } = START_TOOLS[t]; return short.includes(replace) || choice.includes(replace) || stop.test(result) || LACKS[t].test(result); });
 };
 
 /** Coins that pay each tool in each shop. The caller takes them from the bank: with none, only a spawn is left. */

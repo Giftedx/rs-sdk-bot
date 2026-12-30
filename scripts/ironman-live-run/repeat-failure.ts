@@ -122,6 +122,8 @@ export function stageFailureText(log: string, fallback: string): string {
  * no progress, else a new streak of one.
  */
 const RELEASE_MOVED = /release source changed; live starts paused/;
+/** A step or a login that ended on a stop file. */
+const STOPPED = /(?:^|RESULT fail )(?:script threw: )?(?:Error: )?(?:live admission paused by )?stop file\b/;
 
 export function nextFailureStreak(
     prev: FailureStreak | undefined,
@@ -132,6 +134,8 @@ export function nextFailureStreak(
     state?: StageState | null,
     mark?: string,
 ): FailureStreak {
+    // A stop tells nothing about the stage: the streak and its mark stand as the attempt before left them.
+    if (prev && !progress.progressed && STOPPED.test(text)) return prev;
     const signature = normalizeFailure(text);
     // A worker that refuses to start on a moved release (worker-release/peers.ts) did not try the game: a deploy, not a
     // fault, so it never builds a streak. Live IronKilt plan-40 was blocked after two deploys in a row.
@@ -172,4 +176,18 @@ export function repeatFailureBlock(
     const mark = retryRepeatMark(args, stageId);
     if (mark && mark !== streak!.spentMark) return null;
     return repeatFailureResult(stageId, streak!);
+}
+
+/** The step of the first death of a row whose last entry ended for a cause outside the row, by stage. */
+export type RowDeathNotes = Record<string, string>;
+/** The runner hands a row its note, so the next death ends the row (row-death.ts deathBefore). */
+export const ROW_DEATH_ENV = 'IRONMAN_ROW_DEATH';
+/** Notes the first death in the output of a row entry, from its report line (row-death.ts deathReport). With none, the older note stays. */
+export function noteRowDeath(notes: RowDeathNotes, stage: string, text: string): void {
+    for (const [, json] of text.matchAll(/^DEATH row (\{.*\})\s*$/gm)) {
+        try {
+            const line = JSON.parse(json!) as { stage?: string; step?: string };
+            if (line.stage === stage && line.step) { notes[stage] = line.step; return; }
+        } catch { /* a cut line names no step */ }
+    }
 }

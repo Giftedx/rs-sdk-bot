@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { errorNamesDeath } from '../../../core/src/bot';
 import { accountEscrowCoins, accountOwnedItemCount, accountReserveFor, availableCoinsAfterReserves, preflightFail, preflightOk, reserveAdjustedStock, type PreflightBlocker, type PreflightResult, type RateEstimate, type RunOutcome, type SessionCore, type WorkerAccountView, type WorkerModule, type WorkerTile, type WorkerWorldView } from '../contracts';
 import type { Session } from '../../../core/src/inprocess';
 import { emitRunOutcome } from '../shared/run-outcome';
@@ -746,7 +747,7 @@ function classifyFailureOutcome(
     itemId = COINS,
 ): RunOutcome {
     const lower = message.toLowerCase();
-    if (lower.includes('died') || lower.includes('death')) {
+    if (errorNamesDeath(message)) {
         return {
             kind: 'death',
             activityId,

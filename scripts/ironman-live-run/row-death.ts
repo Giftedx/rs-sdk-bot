@@ -2,14 +2,14 @@
 // a quest step with a try left plays again (plan-stages.ts questsAgain), and for each other step the row starts again from its
 // first step, as a new entry does. So the account, its bank, the coins and the kit are read again, and each step decides on them.
 // The second death of the entry ends the row, and a repair mark starts it again (core/src/ironman-accounts.ts FAILED_STAGE_KINDS).
-import type { DeathRecord } from '../../packages/core/src/bot';
+import { namesDeath, type DeathRecord } from '../../packages/core/src/bot';
 import { inWilderness } from '../../packages/core/src/danger';
 import { RESOURCE_SITES, type ResourceSite, type SiteBox } from '../../packages/core/src/site-census';
 import { yardHunterError } from '../../packages/workers/src/gather/bone-yard';
 import { wildHunterError } from '../../packages/workers/src/quest/legends-prep';
 
-/** True for a result that names a death, and false for the reading `died=false`. */
-export const isDeath = (result: string): boolean => /\bdied\b(?!=false)/.test(result);
+/** True for a result that names a death, and false for the readings `died=false` and `"died":false`. */
+export const isDeath = namesDeath;
 /** True when a failed step died. The mining and Slayer workers name no death ("mining health or life changed", "Slayer hunt
  *  stopped"), so the record of the login counts too: `before` is the one that it held at the start of the step. */
 export const stepDied = (result: string, login: { record?: DeathRecord; before?: DeathRecord; dead?: boolean }): boolean =>
@@ -45,9 +45,13 @@ export class RowDeathAgain extends Error {
     constructor(stage: string, step: string) { super(`PLAN_ROW_DEATH_AGAIN ${stage}: ${step}`); }
 }
 
+/** The noted death of an older entry (repeat-failure.ts ROW_DEATH_ENV) as the first death of this one. The older entry reported it. */
+export const deathBefore = (step: string | undefined): RowDeath | null =>
+    step ? { step, record: undefined, lost: null, owned: new Map(), logins: [], reported: true } : null;
+
 /** Plays a row, and after a death that sends it back plays it once more from its first step, on a new login. */
-export async function playRowEntry<T>(play: (deaths: RowDeaths, again: boolean) => Promise<T>): Promise<T> {
-    const deaths: RowDeaths = { first: null };
+export async function playRowEntry<T>(play: (deaths: RowDeaths, again: boolean) => Promise<T>, before: RowDeath | null = null): Promise<T> {
+    const deaths: RowDeaths = { first: before };
     try {
         return await play(deaths, false).catch(error => {
             if (!(error instanceof RowDeathAgain)) throw error;
@@ -60,7 +64,7 @@ export async function playRowEntry<T>(play: (deaths: RowDeaths, again: boolean) 
 }
 
 const WILD_SITES = (Object.keys(RESOURCE_SITES) as ResourceSite[]).filter(site => (RESOURCE_SITES[site] as SiteBox).wildLevel !== undefined);
-/** The census that holds a login after a player killed the account at this tile, or null where no census counts players. */
+/** The census that holds a login after a death at this tile, or null where no census counts players. */
 export function hunterWait(record: RowDeathRecord): string | null {
     // The census needs the combat level.
     if (!record.combat) return null;
@@ -73,18 +77,20 @@ export function hunterWait(record: RowDeathRecord): string | null {
     return site === 'bone-yard' ? yardHunterError([killer], record.combat) : site === 'wild-course' ? wildHunterError([killer], record.combat) : null;
 }
 
-/** A player killed the account, or something without a name in the Wilderness. */
+/** A player killed the account, or something without a name in the Wilderness. A respawn with 1 Hitpoint names a player too, whoever
+ *  faced the account; one more can come back before the login reads them. */
 export const killedByPlayer = (record: RowDeathRecord | undefined): boolean =>
-    !!record && (record.by.startsWith('player:') || (record.by === 'unknown' && inWilderness(record.at.x, record.at.z)));
+    !!record && (record.by.startsWith('player:') || (inWilderness(record.at.x, record.at.z) && (record.by === 'unknown' || (record.respawnHp ?? Infinity) <= 2)));
 
 /** `again` with the logged-out wait that comes first (null for none), or why the row ends. */
 export type DeathVerdict = { again: true; wait: string | null } | { again: false; why: string };
 export function afterDeath(o: { first: RowDeath | null; record: RowDeathRecord | undefined; partner: boolean }): DeathVerdict {
     if (o.first) return { again: false, why: `the second death of this entry, after ${o.first.step.slice(0, 60)}` };
     if (o.partner) return { again: false, why: 'the partner is staged for one meeting' };
-    if (!killedByPlayer(o.record)) return { again: true, wait: null };
-    const wait = hunterWait(o.record!);
-    return wait ? { again: true, wait } : { again: false, why: `killed by ${o.record!.by}, and no census watches that place` };
+    // `by` can name a monster, or a banker that faced the account, when a player did the kill. The wait costs no logged-in tick.
+    const wait = o.record ? hunterWait(o.record) : null;
+    if (wait || !killedByPlayer(o.record)) return { again: true, wait };
+    return { again: false, why: `killed by ${o.record!.by}, and no census watches that place` };
 }
 
 /** Item counts of `had` that `now` does not hold any more. */
@@ -138,5 +144,6 @@ export async function endStepDeath(o: StepDeath): Promise<void> {
     const verdict = afterDeath({ first, record, partner: o.partner });
     if (!verdict.again) throw end(verdict.why);
     o.deaths.first = death;
-    if (verdict.wait && !await o.waitFree(verdict.wait)) throw end(`killed by ${record!.by}, and the census did not find the place free`);
+    // A monster hunts nobody: after its kill the row goes on when the census gives no clear answer.
+    if (verdict.wait && !await o.waitFree(verdict.wait) && killedByPlayer(record)) throw end(`killed by ${record!.by}, and the census did not find the place free`);
 }

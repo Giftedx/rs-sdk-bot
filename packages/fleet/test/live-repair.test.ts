@@ -337,6 +337,27 @@ describe('a failed live Ironman stage holds across release changes until a new r
         expect(start(end(ARGS, repair), [...ARGS, '--retry-repeat', 'plan-59-regicide']).start).toEqual([]);
     });
 
+    describe('a death in the open row of an ended run', () => {
+        const DIED = 'died after 1 runs', failed = (stage: string, tail: string) => `[live-runner] Stage ${stage} failed (exited with code 1); ${tail}.`;
+        const CLEARS = 'transient launch failure, safe to retry', REPAIR = 'trace and repair on practice before a retry';
+        test.each([
+            ['a server restart', 'RESULT fail session ended: logged-out'],
+            ['a moved release', 'RESULT fail worker finished: died'],
+            ['the account cap', 'RESULT fail script threw: Error: LIVE_ACCOUNT_CAP: 11 fleet accounts are online'],
+        ])('starts again after %s that the runner calls transient', (_, result) => {
+            expect(classifyLiveEnd({ reason: DIED, result, runnerLine: failed('plan-05-fight-arena', CLEARS) })).toMatchObject({ kind: 'transient-stage', retry: true });
+        });
+        test.each([
+            ['a second death', 'RESULT fail worker finished: died', failed('plan-05-fight-arena', REPAIR)],
+            ['another failed stage', 'RESULT fail no route', failed('plan-06-tree-gnome-village', REPAIR)],
+            ['the words in the result alone', `RESULT fail ${failed('plan-05-fight-arena', CLEARS)}`, undefined],
+            ['the words inside another runner line', undefined, `[live-runner] Stopped before plan-06: ${failed('plan-05-fight-arena', CLEARS)}`],
+            ['no runner line', 'RESULT fail session ended: logged-out', undefined],
+        ])('holds after %s', (_, result, runnerLine) => {
+            expect(classifyLiveEnd({ reason: DIED, result, runnerLine })).toMatchObject({ kind: 'died', retry: false });
+        });
+    });
+
     test('a run that ended after a death starts once on a new repair mark, and never by itself', () => {
         const DIED = 'died after 1 runs', died = classifyLiveEnd({ reason: DIED, result: STAGE_FAIL });
         expect(died).toMatchObject({ kind: 'died', retry: false });

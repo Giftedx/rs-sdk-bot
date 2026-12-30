@@ -188,3 +188,17 @@ test('a release change never starts a repeat failure again, and a mark starts it
     // A mark of another stage, or a stage whose name starts the same, is not this stage's mark.
     expect(repeatFailureBlock(legends, second, [RETRY_REPEAT_FLAG, 'plan-61-legends'])).not.toBeNull();
 });
+
+test('a stop file is no fault, so two stops in one step do not block the stage', () => {
+    const step = 'PLAN_ROW_STEP_FAILED plan-47-x: scripts/route/frem-ikov-misc-prep.ts ikov: RESULT fail ';
+    for (const stop of [`${step}stop file`, `${step}stop file  at=3093,3493,0 ticks=40`, `${step}script threw: Error: live admission paused by stop file`, 'RESULT fail stop file']) {
+        const text = stageFailureText(stop, ''), first = nextFailureStreak(undefined, text, 'r', 't1');
+        expect([stop, isRepeatFailure(nextFailureStreak(first, text, 'r', 't2'))]).toEqual([stop, false]);
+    }
+    const other = 'quest-sweep ikov Error: the clerk took no stop file';
+    expect(isRepeatFailure(nextFailureStreak(nextFailureStreak(undefined, other, 'r', 't1'), other, 'r', 't2'))).toBe(true);
+    // A stop between two equal failures does not hide them.
+    const door = nextFailureStreak(undefined, 'door shut', 'r', 't1');
+    const stopped = nextFailureStreak(door, stageFailureText(`${step}stop file`, ''), 'r', 't2');
+    expect(isRepeatFailure(nextFailureStreak(stopped, 'door shut', 'r', 't3'))).toBe(true);
+});
