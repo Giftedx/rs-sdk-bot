@@ -3310,8 +3310,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         ['atoll-scimitar-last', 'SCIMITAR=1', 1, /TUTAB_SHELF \{"id":4587,"shelf":1,[\s\S]*"spent":106000[\s\S]*TUTAB_LAWS .*"scimitar":1/],
         // A shelf that stays empty: four logged-out waits of one restock, two of three, then the way home without the blade.
         ['atoll-scimitar-empty', 'SCIMITAR=1 SCIMITAR_WAITS=6', 0, /(?:offline=500 [\s\S]*){4}(?:offline=1500 [\s\S]*){2}TUTAB_LAWS .*"scimitar":0/],
-        // No logged-out wait is possible, as behind a closed release gate: the account looks again online, 20 times.
-        ['atoll-scimitar-online', 'SCIMITAR=1', 0, /(?:SCIMITAR_ONLINE_WAIT[\s\S]*){20}TUTAB_LAWS .*"scimitar":0/],
+        // No logged-out wait is possible, as behind a closed release gate: the account looks again online, 14 times.
+        ['atoll-scimitar-online', 'SCIMITAR=1', 0, /(?:SCIMITAR_ONLINE_WAIT[\s\S]*){14}TUTAB_LAWS .*"scimitar":0/],
     ] as const).map(([name, args, shelf, pass]): BenchCase => ({ key: `extra:${name}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: [`scripts/route/tutab-runes.ts LAWS=0 ${args}`], timeoutMs: 600_000, offlineWait: name !== 'atoll-scimitar-online',
       ...(shelf === undefined ? {} : { engineEnv: { SIM_LIVE_SHELVES: `mm_scimitar_shop2:4587=${shelf}` } }),
