@@ -75,6 +75,43 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     chaeldar: { id: 1598, name: 'Chaeldar', pos: CHAELDAR_TILE },
 };
 const ULTIMATE_STRENGTH = 10;
+/** The Strength prayers: the percent that they add and the drain of a tick, of 60 for a point (prayers.dbrow, prayer_drain_effects). */
+const STRENGTH_PRAYERS = [{ prayer: 1, percent: 105, drain: 3 }, { prayer: 4, percent: 110, drain: 6 }, { prayer: ULTIMATE_STRENGTH, percent: 115, drain: 12 }] as const;
+/** param=strengthbonus of the weapons of this worker, and of the other worn items that an account of this route owns. */
+const WEAPON_STRENGTH: ReadonlyMap<number, number> = new Map([[1215, 40], [1231, 40], [5698, 40], [1287, 24], [1289, 39], [1333, 44], [1305, 71], [4587, 66], [4151, 82]]);
+const WORN_STRENGTH: ReadonlyMap<number, number> = new Map([[1725, 10], [1712, 6], [1710, 6], [1708, 6], [1706, 6], [1704, 6], [1731, 6],
+    [775, 2], [776, 2], [777, 2], [778, 2], [1495, 2], [3105, 2], [3107, 2], [3751, 3]]);
+/** An altar trip in the middle of a task, in ticks: 12 rows from Slayer 1 (hosted run 52645672342). Only the camps where the boost
+ *  of each swing pays for the trips. Lesser demons, pyrefiends and cockatrices lost 102, 177 and 149 ticks a task with it, because
+ *  the trip takes about 200 (hosted runs 52649372300 and 52649382785, 3 pairs each). */
+const BOOST_ALTAR_TICKS: Readonly<Record<string, number>> = { trolls: 30, 'blue dragons': 82 };
+/** What the laws of one trip are worth (ESTIMATE). */
+const BOOST_TRIP_LAW_TICKS = 40;
+/** The value of a point that no trip fills again: what Superhuman Strength gives for it. */
+const SPARE_POINT_TICKS = 2.2;
+/** Slayer XP that a row makes with one law (hosted runs of extra:slayer-row). */
+const BOOST_XP_PER_LAW = 7_300;
+
+/** The ticks of an altar trip that is worth its Strength prayer, or undefined: then the boost gets the spare points only. */
+export function slayerBoostTrips(o: { task: string; laws: number; remainingXp: number; canCast: boolean }): number | undefined {
+    return o.canCast && o.laws >= Math.ceil(o.remainingXp / BOOST_XP_PER_LAW) + 10 ? BOOST_ALTAR_TICKS[o.task] : undefined;
+}
+
+/** The Strength prayer that saves the most ticks for the swings of this kit, and its max hit (combat.rs2 combat_maxhit, aggressive).
+ *  Only a full point of max hit counts, so the best prayer changes with the bonus. `altarTicks`: a trip fills the points again.
+ *  Cases extra:slayer-strength-trolls and the other camps. */
+export function slayerStrengthBoost(worn: readonly number[], strength: number, prayerLevel: number, altarTicks?: number): { prayer: number; maxHit: number } {
+    const weapon = worn.map(id => WEAPON_STRENGTH.get(id)).find(b => b !== undefined);
+    if (weapon === undefined) return { prayer: ULTIMATE_STRENGTH, maxHit: 0 };
+    const bonus = weapon + worn.reduce((n, id) => n + (WORN_STRENGTH.get(id) ?? 0), 0);
+    const hit = (percent: number) => Math.floor(((Math.floor(strength * percent / 100) + 11) * (bonus + 64) + 320) / 640);
+    const point = altarTicks === undefined ? SPARE_POINT_TICKS : (altarTicks + BOOST_TRIP_LAW_TICKS) / 99;
+    // A swing takes 4 ticks. A part of each higher hit is lost on the last Hitpoints of the monster: 0.77 of it counts.
+    const value = (p: typeof STRENGTH_PRAYERS[number]) => 4 * 0.77 * (hit(p.percent) / hit(100) - 1) - p.drain / 60 * point;
+    const usable = STRENGTH_PRAYERS.filter(p => prayerLevel >= prayerLevelOf(p.prayer));
+    const best = usable.sort((a, b) => value(b) - value(a))[0] ?? STRENGTH_PRAYERS[0];
+    return { prayer: best.prayer, maxHit: hit(best.percent) };
+}
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const MIRROR_SHIELD_MIN_COINS = 5_100;
@@ -2781,8 +2818,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     let prayer = deferProtect ? null : forceProtect();
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
-    // Ultimate Strength takes the max hit of the dragon dagger from 20 to 22 and drains a point in 5 swings. An altar trip
-    // takes about 200 ticks, the gain of all its points, so the boost gets only the points that the protection does not need.
+    // With a cheap altar the boost takes each swing. Elsewhere it gets only the points that the protection does not need.
     // The pulse holds the guard: each trip and walk releases it first.
     let pulse: ReturnType<typeof createProtectPulse> | undefined, maxHit = 0;
     const endPulse = () => pulse?.release(prayer !== null);
@@ -2799,6 +2835,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         prayer ??= forceProtect();
         const splats = splatReader();
         let swingSeen = s.tick(), credited = 0;
+        const stock = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
+        const boostTrip = slayerBoostTrips({ task: task.name, laws: countById(stock, 563), remainingXp,
+            canCast: canCastLumbridge(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1) });
+        const boost = slayerStrengthBoost(s.sdk.getEquipment().map(i => i.id), s.sdk.getSkill('Strength')?.baseLevel ?? 1, s.sdk.getSkill('Prayer')?.baseLevel ?? 1, boostTrip);
+        console.log('SLAYER_BOOST ' + JSON.stringify({ task: task.name, ...boost, trip: boostTrip ?? null, laws: countById(stock, 563) }));
         pulse = createProtectPulse({
             tick: () => s.tick(),
             view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false,
@@ -2810,17 +2851,17 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             steady: !pulsed,
             careful: () => slayerHpCareful(s.sdk.getState()?.player, s.sdk.getInventory()),
             boost: {
-                prayer: ULTIMATE_STRENGTH,
+                prayer: boost.prayer,
                 speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
-                spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(ULTIMATE_STRENGTH)
-                    && points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed, { onTicks: pulse?.stats().onTicks ?? 0, kills: credited }),
+                spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(boost.prayer)
+                    && (boostTrip !== undefined && points > 0 || points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed, { onTicks: pulse?.stats().onTicks ?? 0, kills: credited })),
                 view: () => {
                     const st = s.sdk.getState(), fight = st?.player?.combat;
                     const own = (st?.combatEvents ?? []).filter(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc');
                     const swung = own.length > 0;
                     maxHit = Math.max(maxHit, ...own.map(e => e.damage));
                     swingSeen = Math.max(swingSeen, ...(st?.combatEvents ?? []).map(e => e.tick));
-                    return { on: !!st?.prayers?.activePrayers?.[ULTIMATE_STRENGTH], swung,
+                    return { on: !!st?.prayers?.activePrayers?.[boost.prayer], swung,
                         engaged: fight?.targetType === 'npc' && !!st?.nearbyNpcs.some(n => n.index === fight.targetIndex && n.hp !== 0 && n.distance <= 2) };
                 },
             },
