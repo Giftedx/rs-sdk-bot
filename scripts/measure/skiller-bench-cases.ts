@@ -3307,7 +3307,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     ...([
         ['atoll-scimitar', 'SCIMITAR=1', undefined, /TUTAB_LAWS .*"scimitar":1/],
         // The last one of the shelf, at 106,000 coins.
-        ['atoll-scimitar-last', 'SCIMITAR=1', 1, /TUTAB_SHELF \{"id":4587,"shelf":1,"price":106000[\s\S]*TUTAB_LAWS .*"scimitar":1/],
+        ['atoll-scimitar-last', 'SCIMITAR=1', 1, /TUTAB_SHELF \{"id":4587,"shelf":1,[\s\S]*"spent":106000[\s\S]*TUTAB_LAWS .*"scimitar":1/],
         // A shelf that stays empty: four logged-out restocks, then the way home without the blade.
         ['atoll-scimitar-empty', 'SCIMITAR=1', 0, /(?:NOTE relog scimitar restock from[\s\S]*){4}TUTAB_LAWS .*"scimitar":0/],
         // The look at both shelves for the plan of the next account: it buys nothing.
