@@ -3344,6 +3344,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         // The bank pass leaves the bank with no wait (leaveBank). With no walk since, the bank still reads open and an
         // equip would be dropped: bankShut waits for the closed state then, and costs nothing after a walk.
         await bankShut(s);
+        // An account with its kit and its meals makes no bank trip, and the bank pass can plan with a closed bank. The
+        // hitpoints to eat to need no bank.
+        if (entryEatTo === null) {
+            entryEatTo = entry(null, 0).eatTo;
+            if (entryEatTo !== null) console.log(`QUEST_SWEEP_FEED ${JSON.stringify({ quest, hp: st()?.player?.hp, eatTo: entryEatTo, bank: false })}`);
+        }
         const worn = await wearQuestKit(s, wornKit.wear);
         if (worn) return fail(worn);
         for (const id of bareAfterGathers(quest, gatherWeapon, s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), wornKit.wear)) {

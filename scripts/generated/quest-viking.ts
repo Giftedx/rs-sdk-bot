@@ -241,7 +241,7 @@ export function koscheiProtectHp(attack: number, strength: number): number {
 }
 /**
  * The prayer points that Koschei's first three forms leave to Protect from Melee. It takes one point in 5 ticks
- * (prayer.rs2), so they last about 100 ticks. Seed 13 of hosted run 52642584145 spent all on the offence prayers and died.
+ * (prayer.rs2), so they last about 100 ticks. The offence prayers take from the same points.
  */
 export const KOSCHEI_PROTECT_POINTS = 20;
 /** The Hitpoints below which the bot eats before Peer banks the food. The first three forms cost up to 45. */
