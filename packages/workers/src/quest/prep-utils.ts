@@ -720,6 +720,19 @@ export function chompyWolfPrayerOps(i: ChompyWolfPrayerInput): { toggles: number
 // Bloated toad placement (bloated_toad.rs2:78-79: p_delay(0) + ~push_player(coord) -> p_teleport + p_delay(0)) keeps
 // player.delayed = true for 2 ticks after inv_del(bloated_toad) arrives on T+1 (first accepted op/walk is T+3).
 export const CHOMPY_TOAD_PUSH_DELAY_TICKS = 2;
+// The server removes a placed toad after 101 ticks (bloated_toad.rs2: npc_add(coord, bloated_toad, 101)); it calls a bird
+// at one of 4 rolls, one each 25 ticks.
+export const CHOMPY_TOAD_LIFE_TICKS = 101;
+/** The planned wait for a chompy (status.ts declarePlannedWait): one a bait round, for the life of the last toad placed. */
+export function chompyBaitWait(declare: (maxTicks: number) => (outcome: string) => void) {
+    let until = -Infinity, end: ((outcome: string) => void) | undefined;
+    const finish = (outcome: string): void => { end?.(outcome); end = undefined; };
+    return {
+        placed(tick: number): void { finish('new toad'); until = tick + CHOMPY_TOAD_LIFE_TICKS; },
+        wait(tick: number): void { if (!end && until > tick) end = declare(until - tick); },
+        end: finish,
+    };
+}
 // Quest chompy spit-roast (raw_chompy.rs2:204-207, 217-218) runs p_delay(1) (2 ticks) after inv_add(cooked/ruined_chompy).
 export const CHOMPY_ROAST_POST_COOK_DELAY_TICKS = 2;
 

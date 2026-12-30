@@ -50,6 +50,8 @@ export interface LedgerLiveSnapshot {
     longestIdle: number;
     longestIdleAt: string | null;
     currentDialogTicks: number;
+    /** The ticks up to now that one dialogue stood open unchanged (dialogStand). 0 when none is open. */
+    currentSameDialogTicks: number;
     maxDialogTicks: number;
     currentWindowTicks: number;
     currentWindowKind: 'bank' | 'shop' | 'window' | null;
@@ -322,13 +324,31 @@ export const ledgerKeep = (stallLimit: number): number => Math.max(stallLimit, L
 // pageId does not tell a new page: the client makes a new pageId each time the server sends a page, also the same page
 // again (vendor/rs-sdk/server/webclient/src/bot/dialog-page.ts). A cook step that uses lobsters on a range below
 // Cooking 40 gets the same "You need a Cooking level of 40" box every 10 ticks, each with a new pageId.
-function dialogWords(d: any): string {
+export function dialogWords(d: any): string {
     let words = typeof d?.text === 'string' ? d.text : '';
     const parts = d?.allComponents;
     if (Array.isArray(parts)) for (let i = 0; i < parts.length; i++) words += '\u0001' + (parts[i]?.text ?? '');
     const options = d?.options;
     if (Array.isArray(options)) for (let i = 0; i < options.length; i++) words += '\u0002' + (options[i]?.text ?? '');
     return words;
+}
+
+// The actions that answer a dialogue.
+const DIALOG_ANSWERS: ReadonlySet<string> = new Set(['clickDialogOption', 'clickComponent', 'clickComponentWithOption', 'submitCountDialog', 'closeModal']);
+/** Counts the ticks in a row that one dialogue stands: open, with the same words and choices, no answer sent, no XP and no item. */
+export function dialogStand() {
+    let shown = '', ticks = 0, answered = false;
+    return {
+        sent(type: string): void { if (DIALOG_ANSWERS.has(type)) answered = true; },
+        /** One tick; `words` is null when no dialogue is open. */
+        tick(words: string | null, gained: boolean): number {
+            ticks = words === null ? 0 : ticks > 0 && !answered && !gained && words === shown ? ticks + 1 : 1;
+            shown = words ?? '';
+            answered = false;
+            return ticks;
+        },
+        ticks: (): number => ticks,
+    };
 }
 
 // `lastAction` returns the type of the last action the script sent, or null.
@@ -365,9 +385,11 @@ export function startLedger(
     };
     let effectiveAction: string | null = null;
     let lastExternalAction: string | null = null;
+    const stand = dialogStand();
     const noteDispatched = (action: any) => {
         if (stopped || !action || typeof action.type !== 'string' || action.type === 'togglePrayer') return;
         effectiveAction = action.reason === 'random-event' ? 'random-event' : action.type;
+        stand.sent(action.type);
     };
     const sessAny = s as any;
     const sdkAny = s.sdk as any;
@@ -613,6 +635,7 @@ export function startLedger(
             : cur.animId !== -1 ? 'anim'
             : cur.dialogOpen ? 'dialog'
             : tick <= stunUntil ? 'stun' : 'idle';
+        stand.tick(cur.dialogOpen ? cur.dialogWords : null, kind === 'xp' || kind === 'inventory');
         const explicitPhase = ledgerPhaseOf(s);
         const fallbackPhase = opts.phase?.() ?? null;
         let at: string;
@@ -674,6 +697,7 @@ export function startLedger(
             longestIdle: topIdle?.length ?? 0,
             longestIdleAt: topIdle?.at ?? null,
             currentDialogTicks: dlg.current,
+            currentSameDialogTicks: stand.ticks(),
             maxDialogTicks: dlg.max,
             currentWindowTicks: curWindowTicks,
             currentWindowKind: curWindowKind,
