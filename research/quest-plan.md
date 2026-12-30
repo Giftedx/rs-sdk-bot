@@ -1459,7 +1459,8 @@ The file names do not match the NPCs: `student2.rs2` holds student3's script and
 otherwise.** Conditions: each winch keeps its rope, and the client does not get the bits of the winches. Evidence:
 `area_digsite.rs2` (`[oplocu,digwinch1]`, `[oplocu,digwinch2]`), `digExtra` in `packages/workers/src/quest/resume.ts`, cases
 `extra:sweep-dig-resume-6-bank` and `extra:sweep-dig-resume-6-ropes-banked`. Other source of a rope at the dig: a workman's
-pocket (`digsite_workman.rs2`). Gap: no live proof.
+pocket (`digsite_workman.rs2`). The specimen tray gives charcoal only to an account with the specimen jar, so a run that
+lost both takes the jar from the cupboard again (`extra:sweep-dig-resume-6-jar`). Gap: no live proof.
 
 The tablet in the cave before the blast (3374,9811) is behind the bricks: the SDK path from the altar cave landing
 ends at 3378,9826. The private dig and the altar cave are not joined (the root at 3365,9829 is `reachable: false`

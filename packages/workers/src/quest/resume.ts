@@ -1715,13 +1715,13 @@ export function digHeld(stage: number, held: (id: number) => number = () => 0): 
     if (stage === 1) return [DIG.letter, DIG.stamped, DIG.jar];
     if (stage === 2) return [DIG.jar, DIG.brush, DIG.opal, DIG.uncutOpal];
     if (stage === 3 || stage === 4) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground, DIG.uncutOpal, DIG.opal];
-    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground, ...digCharcoal(held)];
+    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground, ...digCharcoal(held).filter((id) => id !== DIG.jar)];
     if (stage === 6) return [DIG.trowel, DIG.key, DIG.root, DIG.powder, DIG.nitrate, DIG.ground, ...DIG_LIQUID, ...digCharcoal(held)];
     if (stage === 8) return [DIG.tablet];
     return [];
 }
-/** The specimen tray gave the charcoal: a bank pass that stores it costs the sifting again. */
-const digCharcoal = (held: (id: number) => number): readonly number[] => ([DIG.ground, DIG.mix2, DIG.compound].some((id) => held(id) > 0) ? [] : [DIG.charcoal]);
+/** The specimen tray gave the charcoal: a bank pass that stores it costs the sifting again, which takes the specimen jar. */
+const digCharcoal = (held: (id: number) => number): readonly number[] => ([DIG.ground, DIG.mix2, DIG.compound].some((id) => held(id) > 0) ? [] : held(DIG.charcoal) > 0 ? [DIG.charcoal] : [DIG.charcoal, DIG.jar]);
 /**
  * Whether stage 6 needs one rope and not the two of the kit. Each winch keeps its rope (area_digsite.rs2 [oplocu,digwinch1],
  * [oplocu,digwinch2]): a pack with one rope has tied winch 2, and the compound comes after winch 2.
