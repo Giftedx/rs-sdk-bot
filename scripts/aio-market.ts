@@ -712,7 +712,7 @@ export async function runAioMarket(account: string, args: readonly string[], env
                 for (const id of itemIds) {
                     const q = await fetchQuote(id);
                     const pre = bidPlan({ quote: q, unitCost: q.basePrice, coins: Number.MAX_SAFE_INTEGER, reserve: 0, maxUnits, minNet });
-                    console.log(`QUOTE ${id} ${q.name} bid=${q.bid} want=${q.buyQuantity} base=${q.basePrice}${pre.units ? '' : ` skip: ${pre.refusal}`}`);
+                    console.log(`QUOTE ${id} ${q.name} bid=${q.bid} want=${q.buyQuantity} base=${q.basePrice}${pre.units ? ` sure=${pre.units} at ${pre.price}` : ` skip: ${pre.refusal}`}`);
                     if (pre.units) quotes.push(q);
                 }
                 if (!quotes.length) {
@@ -749,6 +749,19 @@ export async function runAioMarket(account: string, args: readonly string[], env
     });
 }
 
+async function runRestPrice(args: readonly string[]): Promise<number> {
+    const [item, stock, last] = args.map(Number);
+    if (![item, stock].every(n => Number.isSafeInteger(n) && n! >= 0) || !item || (last !== undefined && !(last > 0))) {
+        console.log('RESULT fail usage: bun scripts/aio-market.ts --rest-price <itemId> <own stock> [last price]');
+        return 2;
+    }
+    const { fetchDays, REST_MIN_DAYS, restingPrice } = await import('../packages/workers/src/market');
+    const r = restingPrice({ days: await fetchDays(item), stock: stock!, last });
+    console.log(r ? `RESULT ok rest-price item=${item} price=${r.price} base=${r.base.toFixed(1)} stockDays=${r.stockDays.toFixed(1)}`
+        : `RESULT fail rest-price item=${item}: fewer than ${REST_MIN_DAYS} days with fills in a week`);
+    return r ? 0 : 1;
+}
+
 async function runScan(args: readonly string[]): Promise<number> {
     const env: Record<string, string | undefined> = { ...process.env };
     for (const token of args) {
@@ -757,10 +770,10 @@ async function runScan(args: readonly string[]): Promise<number> {
     }
     const minNet = Number(env.MIN_NET ?? 50);
     if (!Number.isSafeInteger(minNet) || minNet < 0) throw Error('MIN_NET must be a whole number');
-    const { PROFILES, fetchMarket, scanProfiles } = await import('../packages/workers/src/market');
-    const rows = scanProfiles(PROFILES, await fetchMarket(), minNet);
+    const { PROFILES, fetchMarket, profileShelf, scanProfiles } = await import('../packages/workers/src/market');
+    const rows = scanProfiles(PROFILES, await fetchMarket(), minNet, profileShelf(PROFILES));
     for (const r of rows) {
-        console.log(`${r.profile.padEnd(14)} ${String(r.id).padStart(5)} ${r.name.padEnd(20)} bid ${r.bid} want ${r.want} margin ${r.margin}`);
+        console.log(`${r.profile.padEnd(14)} ${String(r.id).padStart(5)} ${r.name.padEnd(20)} bid ${r.bid} want ${r.want} sure ${r.units} at ${r.price} margin ${r.margin} profit ${r.profit}`);
     }
     console.log(`RESULT ok shop-to-bid scan: ${rows.length} items clear MIN_NET ${minNet}`);
     return 0;
@@ -775,6 +788,7 @@ if (import.meta.main) {
     if (account === '--scan' || (account === 'shop-to-bid' && rest[0] === '--scan')) {
         process.exit(await runScan(account === '--scan' ? rest : rest.slice(1)));
     }
+    if (account === '--rest-price') process.exit(await runRestPrice(rest));
     if (!account || !rest.length) {
         console.log('RESULT fail usage: bun scripts/aio-market.ts <account> <shop-buy|shop-trip|shop-sell|earth-shop|buy-sword|ge-buy|ge-sell|ge-buy-list|ge-trip|ge-plan|shop-to-bid|bank-seller> [args...]');
         process.exit(2);

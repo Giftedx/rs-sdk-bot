@@ -17,6 +17,11 @@ import {
     geSaleRequest,
     geTripAudit,
     lotValue,
+    PROFILES,
+    profileShelf,
+    restingPrice,
+    shelfCosts,
+    sureUnits,
     netPerUnit,
     parseBuyList,
     parseItems,
@@ -227,7 +232,7 @@ test('actual durable GE plan liquidates only previously-unsold owned quantity an
  }finally{rmSync(f.dir,{recursive:true});}
 });
 
-const bait = { id: 313, name: 'Fishing bait', basePrice: 3, bid: 218, buyQuantity: 38_334 };
+const bait = { id: 313, name: 'Fishing bait', basePrice: 3, bid: 218, buyQuantity: 38_334, buyValue: 218 * 38_334 };
 
 test('a unit clears the bid less the 5% seller tax', () => {
     expect(netPerUnit(218)).toBe(207.1);
@@ -236,9 +241,78 @@ test('a unit clears the bid less the 5% seller tax', () => {
 
 test('the plan buys what the bid wants, the coins pay for and UNITS allows', () => {
     const unitCost = 21;
-    expect(bidPlan({ quote: bait, unitCost, coins: 1_000_000, reserve: 10_000, maxUnits: 5000, minNet: 50 })).toEqual({ units: 5000 });
-    expect(bidPlan({ quote: { ...bait, buyQuantity: 120 }, unitCost, coins: 1_000_000, reserve: 10_000, maxUnits: 5000, minNet: 50 })).toEqual({ units: 120 });
-    expect(bidPlan({ quote: bait, unitCost, coins: 12_100, reserve: 10_000, maxUnits: 5000, minNet: 50 })).toEqual({ units: 100 });
+    expect(bidPlan({ quote: bait, unitCost, coins: 1_000_000, reserve: 10_000, maxUnits: 5000, minNet: 50 })).toMatchObject({ units: 5000, price: 218 });
+    expect(bidPlan({ quote: { ...bait, buyQuantity: 120, buyValue: 218 * 120 }, unitCost, coins: 1_000_000, reserve: 10_000, maxUnits: 5000, minNet: 50 })).toMatchObject({ units: 120, price: 218 });
+    expect(bidPlan({ quote: bait, unitCost, coins: 12_100, reserve: 10_000, maxUnits: 5000, minNet: 50 })).toMatchObject({ units: 100, price: 218 });
+});
+
+// GET /api/market/items/2353: the best bid is far above the average of all bids, 1,440,146 / 10,734 = 134.
+const steel = { id: 2353, name: 'Steel bar', basePrice: 100, bid: 2602, buyQuantity: 10_734, buyValue: 1_440_146 };
+
+test('the best bid is no price for all units: the depth bound counts what the bids surely pay', () => {
+    expect(sureUnits(steel, 2602)).toBe(1);
+    expect(sureUnits(steel, 100)).toBe(151);
+    expect(sureUnits(steel, 1)).toBe(554);
+    expect(sureUnits(steel, 2603)).toBe(0);
+    expect(sureUnits({ ...steel, buyValue: undefined }, 100)).toBe(1);
+    expect(bidPlan({ quote: steel, unitCost: 100, coins: 1e9, reserve: 0, maxUnits: 5000, minNet: 50 })).toMatchObject({ units: 1, price: 2602 });
+    expect(lotValue([{ re: /^steel bar$/i }], [steel])).toBeLessThan(2_400);
+    // Every split of the coins that the API row allows holds at least that many units at the price.
+    for (const bids of [[[30, 100], [10, 900]], [[10, 1], [9, 1000]], [[500, 40], [480, 60], [1, 900]]]) {
+        const quote = { id: 1, name: 'x', basePrice: 1, bid: bids[0]![0]!, buyQuantity: bids.reduce((s, b) => s + b[1]!, 0), buyValue: bids.reduce((s, b) => s + b[0]! * b[1]!, 0) };
+        for (let p = 1; p <= quote.bid; p++) expect(sureUnits(quote, p)).toBeLessThanOrEqual(bids.reduce((s, b) => s + (b[0]! >= p ? b[1]! : 0), 0));
+    }
+});
+
+test('a price under the best bid wins when more units surely sell there', () => {
+    const quote = { id: 1, name: 'x', basePrice: 10, bid: 500, buyQuantity: 100, buyValue: 48_001 };
+    const plan = bidPlan({ quote, unitCost: 10, coins: 1e9, reserve: 0, maxUnits: 100, minNet: 50 });
+    expect(plan.price).toBeLessThan(500);
+    expect(plan.units).toBe(sureUnits(quote, plan.price!));
+    expect(plan.units * (netPerUnit(plan.price!) - 10)).toBeGreaterThan(sureUnits(quote, 500) * (netPerUnit(500) - 10));
+});
+
+test('a shelf gets dearer as it empties, and the plan stops at the last unit that pays', () => {
+    const rule = { sell: 1000, delta: 10 };
+    const costs = shelfCosts(30, rule, 1000, 1000);
+    expect(costs).toHaveLength(1001);
+    expect(costs[1]).toBe(30);
+    expect(costs[1000]! - costs[999]!).toBe(180);
+    const quote = { id: 560, name: 'Death rune', basePrice: 30, bid: 200, buyQuantity: 5000, buyValue: 1_000_000 };
+    const plan = bidPlan({ quote, unitCost: 30, shelf: costs, coins: 1e9, reserve: 0, maxUnits: 5000, minNet: 50 });
+    // 190 after tax less MIN_NET 50 leaves 140 for the last unit.
+    expect(costs[plan.units]! - costs[plan.units - 1]!).toBeLessThanOrEqual(140);
+    expect(costs[plan.units + 1]! - costs[plan.units]!).toBeGreaterThan(140);
+    expect(plan.profit).toBe(Math.floor(plan.units * 190 - costs[plan.units]!));
+    expect(bidPlan({ quote, unitCost: 30, shelf: costs, coins: 100, reserve: 0, maxUnits: 5000, minNet: 50 }).units).toBe(3);
+    expect(bidPlan({ quote, unitCost: 30, shelf: [0], coins: 1e9, reserve: 0, maxUnits: 5000, minNet: 50 }).refusal).toBe('the shelf is empty');
+});
+
+test('the scan ranks by what the shelf holds, from the last look plus the restock', () => {
+    const profiles = { betty: { ...PROFILES.betty!, items: [{ re: /^death rune$/i }] }, sarim: { ...PROFILES.sarim!, items: [{ re: /^fishing bait$/i }] } };
+    const death = { id: 560, name: 'Death rune', basePrice: 30, bid: 1090, buyQuantity: 50_000, buyValue: 1090 * 50_000 };
+    const at = 1_000_000_000_000, look = (t: string) => /betty/i.test(t) ? [{ at, tick: 1, bot: 'a', shop: t, items: [{ id: 560, name: 'Death rune', count: 0 }] }] : [];
+    const full = profileShelf(profiles, at, () => []), later = profileShelf(profiles, at + 600 * 400, look);
+    expect(full('betty', death)).toHaveLength(1001);
+    expect(later('betty', death)!.length).toBeLessThan(10);
+    // Oziach sells the green Dragonhide body (1135), not the black one (2503) of the same name.
+    const body = (id: number) => profileShelf(PROFILES, at, () => [])('oziach', { id, name: 'Dragonhide body', basePrice: 13_480, bid: 20_024, buyQuantity: 1047, buyValue: 20_000_000 });
+    expect(body(1135)!.length).toBe(3);
+    expect(body(2503)).toEqual([0]);
+    expect(scanProfiles(profiles, [bait, death], 50, full).map(r => r.profile)).toEqual(['betty', 'sarim']);
+    expect(scanProfiles(profiles, [bait, death], 50, later).map(r => r.profile)).toEqual(['sarim', 'betty']);
+});
+
+test('a resting price follows the median day, the days of stock and a step limit', () => {
+    const now = 100 * 86_400_000, day = (ago: number, vwap: number, volume = 100) => ({ time: now - ago * 86_400_000, volume, vwap });
+    const days = [day(1, 100), day(2, 104), day(3, 1_000_000, 1), day(4, 96), day(5, 102)];
+    expect(restingPrice({ days: days.slice(0, 2), stock: 10, now })).toBeNull();
+    expect(restingPrice({ days, stock: 145, now })).toMatchObject({ base: 102, price: 102 });
+    expect(restingPrice({ days, stock: 600, now })!.price).toBe(97);
+    expect(restingPrice({ days, stock: 10, now })!.price).toBe(107);
+    expect(restingPrice({ days, stock: 10, last: 50, now })!.price).toBe(55);
+    expect(restingPrice({ days, stock: 10, last: 200, now })!.price).toBe(180);
+    expect(restingPrice({ days: days.map(d => ({ ...d, time: d.time - 30 * 86_400_000 })), stock: 10, now })).toBeNull();
 });
 
 test('the plan refuses with no bid, a thin margin or no spare coins', () => {
@@ -267,12 +341,12 @@ test('the scan lists exact profile items whose bid clears MIN_NET, the most coin
     const profiles = { sarim: { items: [{ re: /^fishing bait$/i }, { re: /^feather$/i }] }, betty: { items: [{ re: /death rune/i }, { re: /air rune/i }] } };
     const market = [bait,
         { id: 314, name: 'Feather', basePrice: 2, bid: null, buyQuantity: 0 },
-        { id: 560, name: 'Death rune', basePrice: 30, bid: 250, buyQuantity: 100_000 },
+        { id: 560, name: 'Death rune', basePrice: 30, bid: 250, buyQuantity: 100_000, buyValue: 25_000_000 },
         { id: 556, name: 'Air rune', basePrice: 4, bid: 17, buyQuantity: 1_333_958 },
         { id: 9999, name: 'Death rune pack', basePrice: 1, bid: 9000, buyQuantity: 5 }];
     expect(scanProfiles(profiles, market, 50)).toEqual([
-        { profile: 'betty', id: 560, name: 'Death rune', bid: 250, want: 100_000, margin: 207 },
-        { profile: 'sarim', id: 313, name: 'Fishing bait', bid: 218, want: 38_334, margin: 204 },
+        { profile: 'betty', id: 560, name: 'Death rune', bid: 250, want: 100_000, price: 250, units: 100_000, margin: 207, profit: 20_750_000 },
+        { profile: 'sarim', id: 313, name: 'Fishing bait', bid: 218, want: 38_334, price: 218, units: 38_334, margin: 204, profit: 7_823_969 },
     ]);
 });
 
@@ -284,7 +358,7 @@ test('a chunk is too dear when its real unit cost leaves less than MIN_NET', () 
 });
 
 test('fetchQuote reads the public market row and refuses a row for another item', async () => {
-    const row = { id: 313, name: 'Fishing bait', basePrice: 3, bid: 218, buyQuantity: 38334, ask: 271 };
+    const row = { id: 313, name: 'Fishing bait', basePrice: 3, bid: 218, buyQuantity: 38334, buyValue: 218 * 38334, ask: 271 };
     let asked = '';
     expect(await fetchQuote(313, async url => { asked = url; return row; })).toEqual(bait);
     expect(asked).toBe('https://rs-sdk.maxbittker.com/api/market/items/313');
@@ -332,12 +406,12 @@ test('a tick of a few units after the first means only the restock trickle is le
 test('lotValue counts only the quoted items the shop sells, at the base price, up to a shelf of units', () => {
     const sarim = [{ re: /^fishing bait$/i }, { re: /^feather$/i }];
     const quotes = [
-        { id: 313, name: 'Fishing bait', basePrice: 3, bid: 218, buyQuantity: 38_334 },
-        { id: 560, name: 'Death rune', basePrice: 30, bid: 250, buyQuantity: 100_000 },
+        { id: 313, name: 'Fishing bait', basePrice: 3, bid: 218, buyQuantity: 38_334, buyValue: 218 * 38_334 },
+        { id: 560, name: 'Death rune', basePrice: 30, bid: 250, buyQuantity: 100_000, buyValue: 25_000_000 },
     ];
     expect(lotValue(sarim, quotes)).toBe(1_020_500);
     expect(lotValue(sarim, quotes, 1500)).toBe(306_150);
     expect(lotValue(sarim, quotes.slice(1))).toBe(0);
-    expect(lotValue(sarim, [{ ...quotes[0]!, buyQuantity: 10 }])).toBe(2041);
+    expect(lotValue(sarim, [{ ...quotes[0]!, buyQuantity: 10, buyValue: 2180 }])).toBe(2041);
     expect(lotValue(sarim, [{ ...quotes[0]!, bid: null }])).toBe(0);
 });
