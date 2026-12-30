@@ -499,7 +499,9 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             await b.direct({ type: 'clickComponent', componentId: componentId(run.component), reason: 'SDK' });
             await waitUntil(s, () => arrived() || stop() || (s.tick() - sent >= 5 && laws() === held), { timeoutTicks: 12 });
         } finally {
-            if (swappedPrevWeaponId !== null && !stop()) {
+            // Also after an abort: a caller can stop its walk on the landing tick (slayer-training.ts pastWest), and a troll kill
+            // takes 84 ticks with the staff against 36 with the scimitar.
+            if (swappedPrevWeaponId !== null) {
                 const prevInInv = (st()?.inventory ?? []).find((i: any) => i.id === swappedPrevWeaponId);
                 if (prevInInv) await equipId(prevInInv).catch(() => {});
             }
