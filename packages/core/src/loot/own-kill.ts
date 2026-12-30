@@ -12,7 +12,6 @@ import {
     revealLedgerInstalled,
     setGroundDecider,
 } from '../ironman-ground-gate';
-import { isOwnDrop, OWN_DROP_BACK, ownDropBefore } from '../own-drop-record';
 import { waitTicks } from '../ticks';
 
 export interface FixedGroundSpawn {
@@ -1222,13 +1221,6 @@ export function attachOwnKillLootGuard(
                     return refuse('death pile tile also holds a pile that is not the account\'s own');
                 }
                 return { blocked: false, approve: { x, z, id: itemId, basis: 'death-recovery' } };
-            }
-            if (a.reason === OWN_DROP_BACK) {
-                // A stack that this account dropped in an earlier login, by its record (own-drop-record.ts).
-                const item = { id: itemId, x, z };
-                if (!isOwnDrop(ownDropBefore(s as { name?: string }), item, level, st.groundItems ?? [])
-                    || (guard.canTakeDeathPile && !guard.canTakeDeathPile(st, item, now))) return refuse('not a stack of the account\'s own drop record');
-                return { blocked: false, approve: { x, z, id: itemId, basis: OWN_DROP_BACK } };
             }
             guard.observe(st, now);
             const matched = (st.groundItems ?? []).find((g: any) => g && g.id === itemId && g.x === x && g.z === z);

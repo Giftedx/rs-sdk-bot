@@ -18,7 +18,6 @@ import { messageTally } from '../../packages/core/src/message-tally';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { forgetOwnDrop, keepOwnDrop } from '../../packages/core/src/own-drop-record';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { hasPlainFood } from '../../packages/core/src/eat-guard';
 import { guardProtectsMelee } from '../../packages/core/src/danger';
@@ -1087,7 +1086,6 @@ try {
                 await waitTicks(s, 1);
             }
         }
-        const tombDrops = inv().filter(x => tombHoldIds.includes(x.id)).map(x => ({ id: x.id, count: x.count })), dropAt = Date.now();
         const runeDrop = MIGHTY ? await dropWaterfallRunes(s, () => died || T() > CAP) : { x: pos()?.worldX, z: pos()?.worldZ };
         if (!MIGHTY) for (let i = 0; i < 8 && tombHoldIds.some(has); i++) {
             for (const r of inv().filter(x => tombHoldIds.includes(x.id)).slice(0, 5)) void s.direct({ type: 'dropItem', slot: r.slot, reason: 'SDK' });
@@ -1095,8 +1093,6 @@ try {
         }
         if (tombHoldIds.some(has)) await fail('could not drop the tomb-banned items');
         const dropTick = T();
-        // A lost connection in the tomb: the next login takes the runes back (sweep-travel.ts takeOwnDropBack).
-        if (runeDrop.x !== undefined && runeDrop.z !== undefined) keepOwnDrop(s, { at: dropAt, x: runeDrop.x, z: runeDrop.z, level: 0, items: tombDrops });
         const inTomb = () => inBox(2520, 9795, 2560, 9850);
         await step('pebble', () => useOnLoc(ITEM.pebble, LOC.tombstone), inTomb, 15, 3);
         milestone(4);
@@ -1135,7 +1131,6 @@ try {
             await waitUntil(s, () => cnt(id) >= need || (g?.count === 1 && cnt(id) > had) || died, { timeoutTicks: 3 });
         }
         if (tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1))) await fail(`runes not picked up: ${tombHoldIds.map(cnt).join('/')}`);
-        forgetOwnDrop(s);
         console.log(`WARN runes back after ${T() - dropTick} ticks on the ground`);
 
         if (process.env.IRONMAN_LIVE_STAGE === '1' && prayerMax() >= 43 && prayerPoints() < Math.min(WATERFALL_FALLS_PRAYER, prayerMax())) await rechargeAtAltar('falls');
