@@ -24,7 +24,7 @@ import { TBWT_SPEARS } from '../quest/sweep-plan';
 import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget, startDragonLootProtect, waitDragonLootProtect } from './ranged';
 import { DRAGON_BONES_ID } from './survivability';
 import { equipBatchFastOrBot } from './tick-combat';
-import { BLACK_ARROWS, TRIP_HOMES, blueTripResumes, combatTrip, homeTeleport, type CombatKit, type TripHome } from './trip-kit';
+import { BLACK_ARROWS, TRIP_HOMES, combatTrip, homeTeleport, type CombatKit, type TripHome } from './trip-kit';
 import type { CombatSession } from './types';
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
@@ -470,6 +470,17 @@ export function dropsFishForBone(fish: number, heldBones: number, bankedBones: n
     return fish > CAMP_FISH_KEPT && heldBones > 0 && heldBones + Math.max(0, bankedBones) <= keepBankedBones;
 }
 
+/**
+ * What makes room in the pack before a kill. The bone takes one slot, and the server refuses the arrows of a full pack, so
+ * they need a second one. `full`: the most slots that leave room for the bone. `excess`: the bones that can go when the next
+ * bone has no slot. `spare`: those that no later row wants, the only ones that go for the arrows. Null: shoot.
+ */
+export function campRoomStep(o: { pack: number; full: number; fish: number; bones: number; banked: number; keep: number; excess: number; spare: number }): 'fish' | 'bury' | null {
+    if (o.pack < o.full || o.excess <= 0) return null;
+    if (dropsFishForBone(o.fish, o.bones, o.banked, o.keep)) return 'fish';
+    return o.pack > o.full || o.spare > 0 ? 'bury' : null;
+}
+
 /** Highest-tier owned ranged armour per slot that passes native combat-kit validation and level requirements. */
 export function selectBlueDragonExtraWorn(
     stock: StockMap,
@@ -739,6 +750,13 @@ export function campArrowsAtArmourVisit(o: Parameters<typeof planRangingGuildArm
     const arrows = plan ? plan.buys.reduce((n, b) => n + b.qty, 0) : 0;
     return arrows + campArrowStock(o.stock, o.preferredArrow) >= campArrowsFor(o.targetXpShort, CAMP_COVER_ARROWS_PER_KILL) ? arrows : 0;
 }
+
+/** West of this x a camp starts at the Seers bank, and Hickton sells it the missing studded body and chaps on the way to Falador. */
+const SEERS_START_X = 2800, HICKTON_COINS = 1700;
+export const startsAtSeers = (at: { x: number; level: number }): boolean => at.level === 0 && at.x < SEERS_START_X;
+/** After this purchase the armour visit at Dargaud is not worth its way, so it buys no arrows either. */
+export const buysAtHickton = (stock: StockMap): boolean =>
+    ((stock[STUDDED_BODY_ID] ?? 0) === 0 || (stock[STUDDED_CHAPS_ID] ?? 0) === 0) && (stock[COINS_ID] ?? 0) >= HICKTON_COINS;
 
 /** campArrowsAtArmourVisit for an account that stands at its open bank, for the camp to Ranged 99 from Falador. */
 export function armourVisitArrows(s: CombatSession): number {
@@ -1634,11 +1652,13 @@ export async function campBlueDragonKills(
                 : [];
             const hidingDone = o.hidesNeeded !== undefined && (drops[BLUE_DRAGONHIDE_ID] ?? 0) >= o.hidesNeeded;
             const maxInvBeforeKill = hidingDone ? 27 : 26;
-            while (buryEnabled && !o.stop() && s.sdk.getInventory().length > maxInvBeforeKill && excessBones(o.leastBones) > 0) {
-                if (dropsFishForBone(campFish(), heldCount(s, DRAGON_BONES_ID), bankedBones, keepBankedBones)) {
-                    if (!await dropOneFish(o.stop)) break;
-                } else if (await buryOneDragonBone(o.stop)) bonesBuried++;
-                else break;
+            while (buryEnabled && !o.stop()) {
+                const step = campRoomStep({
+                    pack: s.sdk.getInventory().length, full: maxInvBeforeKill, fish: campFish(), bones: heldCount(s, DRAGON_BONES_ID),
+                    banked: bankedBones, keep: keepBankedBones, excess: excessBones(o.leastBones), spare: excessBones(),
+                });
+                if (!step || !await (step === 'fish' ? dropOneFish : buryOneDragonBone)(o.stop)) break;
+                if (step === 'bury') bonesBuried++;
             }
             if (s.sdk.getInventory().length > maxInvBeforeKill) break;
 
@@ -1872,7 +1892,17 @@ export async function campBlueDragonKills(
     };
 }
 
-// The arrows a run can shoot from where it stands: on the multi-combat safespot with the bow, the shield, a quiver of
+/** Most arrow refills between two trips of the camp. */
+export const MAX_EMERGENCY_ARROW_RESTOCKS = 6;
+/** The first trip of a resumed run shoots what it carries. Each later trip can wait for a refill. */
+export const campMayRestock = (o: { resumed: boolean; trips: number; restocks: number }): boolean =>
+    (!o.resumed || o.trips > 0) && o.restocks < MAX_EMERGENCY_ARROW_RESTOCKS;
+
+/** The ground of the blue dragons from the inside of the key gate (2923,9803) to the safespot, as the trip walks it. */
+export const inBlueDragonRoom = (p: { worldX: number; worldZ: number; level: number }): boolean =>
+    p.level === 0 && p.worldX >= 2901 && p.worldX <= 2923 && p.worldZ >= 9800 && p.worldZ <= 9811;
+
+// The arrows a run can shoot from where it stands: on the multi-combat safespot or on the way there from the gate, with the bow, the shield, a quiver of
 // at least MIN_ARROWS of the chosen arrow, room for loot and HP or food for the camp. Undefined sends the run to the bank.
 export function campResumeArrow(
     o: Pick<RangedDragonsOptions, 'arrow' | 'minArrows'>,
@@ -1881,7 +1911,7 @@ export function campResumeArrow(
     eq: readonly { id: number; count: number; slot: number }[],
     hp: number,
 ): { id: number; name: BlueArrowName; count: number } | undefined {
-    if (!p || !blueTripResumes('blue', { resumeAtSafe: true, safe: BLUE_DRAGON_MULTI_SAFE }, p)) return undefined;
+    if (!p || !inBlueDragonRoom(p)) return undefined;
     const has = (id: number) => countById(inv, id) + countById(eq, id) > 0;
     if (!has(MAGIC_SHORTBOW_ID) || !has(ANTIDRAGON_SHIELD_ID) || inv.length > 26) return undefined;
     if (hp < CAMP_EAT_TO_HP && !inv.some(i => BLUE_DRAGON_FOOD_ID_SET.has(i.id))) return undefined;
@@ -1962,14 +1992,15 @@ export async function runRangedDragons(
     };
 
     // A rerun that logs in on the safespot with the kit carried shoots at once: the first trip banks on its way out.
-    const resume = currentXp() < targetXp ? campResumeArrow(opts, s.sdk.getState()?.player, s.sdk.getInventory(), s.sdk.getEquipment(), s.sdk.getSkill('Hitpoints')?.level ?? 0) : undefined;
+    const carried = currentXp() < targetXp ? campResumeArrow(opts, s.sdk.getState()?.player, s.sdk.getInventory(), s.sdk.getEquipment(), s.sdk.getSkill('Hitpoints')?.level ?? 0) : undefined;
+    const resume = carried && await returnToCampSafe(s, BLUE_DRAGON_MULTI_SAFE, stop) ? carried : undefined;
     let stock: StockMap = combineStock([], s.sdk.getInventory(), s.sdk.getEquipment());
     if (resume) console.log('RANGED_DRAGONS_RESUME ' + JSON.stringify({ arrow: resume.name, arrows: resume.count }));
     else {
         // When starting near Seers Village (post magic-log MSB cut), bank clutter at Seers and pick up
         // Studded body + chaps from Hickton in Catherby right along the walk to Falador.
         const startPos = s.sdk.getState()?.player;
-        if (startPos && startPos.level === 0 && startPos.worldX < 2800 && !stop()) {
+        if (startPos && startsAtSeers({ x: startPos.worldX, level: startPos.level }) && !stop()) {
             const seersWalk = await goTo(s, world, SEERS_BANK, acct, { legTimeoutTicks: 40 }).catch(() => ({ ok: false }));
             if (seersWalk.ok) {
                 const openSeers = await ensureBankOpen(s as any, { targetBank: SEERS_BANK, boundsRadius: 5 }).catch(() => ({ ok: false }));
@@ -1979,7 +2010,7 @@ export async function runRangedDragons(
                     const seersStock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
                     const needBody = (seersStock[STUDDED_BODY_ID] ?? 0) === 0;
                     const needChaps = (seersStock[STUDDED_CHAPS_ID] ?? 0) === 0;
-                    if ((needBody || needChaps) && (seersStock[COINS_ID] ?? 0) >= 1700) {
+                    if (buysAtHickton(seersStock)) {
                         const coinRow = s.sdk.getState()?.bank.items.find(i => i.id === COINS_ID);
                         if (coinRow && (await s.bot.withdrawItem(coinRow, 2000)).success) {
                             const shopWalk = await walkFromBank(s, () => goTo(s, world, HICKTON_SHOP, acct, { legTimeoutTicks: 60 }).catch(() => ({ ok: false })));
@@ -2262,7 +2293,6 @@ export async function runRangedDragons(
     const fromRest = rested.delete(s.name);
     let mayRest = campRestPays(fromRest, fromRest ? campCrowd(s.sdk.getState(), s.sdk.getState()?.player?.name ?? s.name) : []);
     let bonesLater = false;
-    const MAX_EMERGENCY_ARROW_RESTOCKS = 6;
     let ironShelf: number | undefined;
     const runEmergencyArrowRestock = async (restockPlan: EmergencyDargaudRestockPlan): Promise<boolean> => {
         const t0 = s.tick();
@@ -2454,7 +2484,7 @@ export async function runRangedDragons(
         const remaining = opts.cap - (s.tick() - start);
         if (remaining < 400) break;
 
-        const tripMinArrows = bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides
+        let tripMinArrows = bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides
             ? opts.minArrows
             : campMinArrows(opts.minArrows, targetXp - currentXp());
         let arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
@@ -2463,7 +2493,7 @@ export async function runRangedDragons(
         // a refill for 4 bones took live HaggisBTW 596 ticks. pray-finish itself runs with no quest Prayer XP to come: it refills.
         const bonesWait = !arrow && bonesCanWait({ targetReached: currentXp() >= targetXp, prayerBones: !!opts.prayerBones, dragonBones: stock[DRAGON_BONES_ID] ?? 0, dragonBonesMin: opts.dragonBonesMin ?? 0 });
         // A low shelf can sell less than a trip needs, so one refill can follow another.
-        while (!arrow && !(bonesWait && prayerPending() > 0) && emergencyArrowRestocks < MAX_EMERGENCY_ARROW_RESTOCKS && !resume) {
+        while (!arrow && !(bonesWait && prayerPending() > 0) && campMayRestock({ resumed: !!resume, trips: tripSummaries.length, restocks: emergencyArrowRestocks })) {
             emergencyArrowRestocks++;
             const restockPlan = planEmergencyDargaudArrowRestock({
                 alchBows: campAlchBows(s, stock),
@@ -2479,6 +2509,16 @@ export async function runRangedDragons(
             if (!restockPlan || !await runEmergencyArrowRestock(restockPlan)) break;
             arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
             arrow = arrowChain[0];
+        }
+        // The shelf is empty and the refills are used up: a short trip gives the XP of the arrows in hand, and the shelf fills.
+        if (!arrow && !bonesWait) {
+            arrowChain = selectBlueArrowChain(stock, opts.arrow, CAMP_KILL_ARROWS);
+            arrow = arrowChain[0];
+            if (arrow) {
+                tripMinArrows = CAMP_KILL_ARROWS;
+                emergencyArrowRestocks = 0;
+                console.log('RANGED_DRAGONS_SHORT_TRIP ' + JSON.stringify({ arrows: sumCounts(arrowChain) }));
+            }
         }
         if (!arrow) {
             bonesLater = bonesWait;

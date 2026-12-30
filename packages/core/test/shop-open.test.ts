@@ -1,5 +1,6 @@
+import { emptyShelfOf, noteShelf } from '../src/shop-seen';
 import { describe, expect, test } from 'bun:test';
-import { installShopBuyBatch, installShopTradeResend, tickPackets, TRADE_DROPPED_TICKS, tradeClickDropped } from '../src/shop-open';
+import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend, tickPackets, TRADE_DROPPED_TICKS, tradeClickDropped } from '../src/shop-open';
 
 function shop(opts: { opensOnClick: number; dialog?: boolean; keeperGone?: boolean }) {
     let tick = 100;
@@ -134,4 +135,15 @@ describe('the Buy clicks of one tick go together', () => {
         expect(tickPackets(28)).toEqual([10, 10, 5, 1, 1]);
         expect(tickPackets(0)).toEqual([]);
     });
+});
+
+test('each purchase prints its shelf, and the units that did not come stay known for the restock wait', async () => {
+    const inventory = [{ id: 995, name: 'Coins', count: 100, slot: 0 }], state = { shop: { isOpen: true, title: "Jiminua's Jungle Store.", shopItems: [{ slot: 0, id: 175, name: 'Antipoison(3)', count: 1 }] } };
+    const bot = { buyFromShop: async () => { inventory.push({ id: 175, name: 'Antipoison(3)', count: 1, slot: 1 }); state.shop.shopItems[0]!.count = 0; return { success: false, message: '', amountBought: 1 }; } };
+    const lines: string[] = [], s = { name: 'BuyRecord', bot, sdk: { getState: () => state, getInventory: () => inventory } };
+    installShopBuyRecord(s as never, line => lines.push(line));
+    noteShelf('BuyRecord', state.shop, 1_000);
+    await (s.bot.buyFromShop as unknown as (t: RegExp, n: number) => Promise<unknown>)(/^antipoison/i, 3);
+    expect(lines).toEqual(['SHOP_BUY {"shop":"jiminuas-jungle-store","id":175,"name":"Antipoison(3)","want":3,"got":1,"stock":1}']);
+    expect(emptyShelfOf('BuyRecord', 'sold 2 antipoison too few', 900)).toEqual({ shop: 'jiminuas-jungle-store', id: 175, name: 'Antipoison(3)', missing: 2 });
 });

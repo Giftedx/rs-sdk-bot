@@ -13,7 +13,7 @@ import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
 import { FAR_WALK_TILES, sessionWalker, walkPath, walkRoute, withoutTeleports, type PathPoint } from '../../../core/src/walk';
 import { GROUND_SHEARS, inSheepPen, SHEEP_PEN_GATE_ENTRY, takeGroundShears } from '../gather/foraging';
-import { gatherQuestItems, hettyTravelChecks, type HettyTravelDebit } from './items-order';
+import { gatherQuestItems, HETTY_EYE_MAX, hettyTravelChecks, type HettyTravelDebit } from './items-order';
 import { LUMBRIDGE_KNIFE, takeLumbridgeKnife, takesLumbridgeKnife } from './helpers';
 import { questSpec } from './order';
 import { resolveCompleteCook, resolveCompleteHetty, resolveLeaveRuneStarter } from './runtime';
@@ -826,7 +826,7 @@ export async function runQuestCookJob(
     };
 }
 
-// Pinned prices: Betty eye=3, Wydin beef=1. Only missing inputs may be bought.
+// Betty asks 3 to HETTY_EYE_MAX for the eye, by her shelf, and Wydin 1 for the beef. Only missing inputs may be bought.
 export function hettyJobChecks(
     before: CookJobSnapshot,
     after: CookJobSnapshot,
@@ -850,9 +850,9 @@ export function hettyJobChecks(
         reward: after.magicXp !== undefined && before.magicXp !== undefined && after.magicXp - before.magicXp === 8125,
         purchases:
             purchases.length === eye + meat &&
-            purchases.filter((p) => p.id === 221 && p.coins === 3).length === eye &&
+            purchases.filter((p) => p.id === 221 && p.coins >= 1 && p.coins <= HETTY_EYE_MAX).length === eye &&
             purchases.filter((p) => p.id === 2132 && p.coins === 1).length === meat,
-        travel: hettyTravelChecks(travel) && debit <= 4 && travel.reduce((n, d) => n + d.coins, 0) + debit <= 64,
+        travel: hettyTravelChecks(travel) && debit <= HETTY_EYE_MAX + 1 && travel.reduce((n, d) => n + d.coins, 0) <= 60,
         coins: left(995) === owned(995) - debit - travel.reduce((n, d) => n + d.coins, 0),
         ingredients:
             [1957, 221, 300].every((id) => left(id) === Math.max(0, owned(id) - 1)) &&

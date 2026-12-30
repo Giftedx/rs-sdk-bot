@@ -9,6 +9,7 @@ import {
 } from '../../../vendor/rs-sdk/sdk/action-quantity';
 import { countById } from './inventory-count';
 import type { SessionCore } from './session-types';
+import { noteShort, shopSlug } from './shop-seen';
 
 /** The Buy clicks that the server handles in one tick: a shop button is a user event, and it reads 5 of them a tick. */
 export const SHOP_CLICKS_PER_TICK = 5;
@@ -88,6 +89,28 @@ export function installShopTradeResend(s: Pick<SessionCore, 'sdk' | 'bot' | 'tic
 }
 
 type BuyFromShop = SessionCore['bot']['buyFromShop'];
+
+/**
+ * Prints each purchase with its shelf, so a route log shows what a row needs from which shop:
+ * `SHOP_BUY {"shop","id","name","want","got","stock"}`. The units that did not come go to the shelf memory (shop-seen.ts
+ * emptyShelfOf), which lets a row wait for the restock.
+ */
+export function installShopBuyRecord(s: Pick<SessionCore, 'sdk' | 'bot'> & { name?: string }, log: (line: string) => void = console.log): void {
+    const buy = s.bot.buyFromShop;
+    if (typeof buy !== 'function') return;
+    s.bot.buyFromShop = async function (this: unknown, ...args: Parameters<BuyFromShop>): ReturnType<BuyFromShop> {
+        const [target, want = 1] = args, shop = s.sdk.getState()?.shop, lines = shop?.isOpen ? shop.shopItems : [];
+        const line = typeof target === 'object' && 'id' in target ? lines.find(i => i.id === target.id) : shortestNameMatch(lines, target);
+        const stock = line?.count, before = line ? countById(s.sdk.getInventory(), line.id) : 0;
+        const result = await buy.apply(s.bot, args);
+        if (shop && line) {
+            const got = Math.max(0, countById(s.sdk.getInventory(), line.id) - before);
+            log(`SHOP_BUY ${JSON.stringify({ shop: shopSlug(shop.title ?? ''), id: line.id, name: line.name, want, got, stock })}`);
+            if (got < want) noteShort(s.name, line.id, want - got);
+        }
+        return result;
+    };
+}
 
 /**
  * BotActions.buyFromShop sends one Buy click and waits for its items before the next one, so 1,000 arrows take 100

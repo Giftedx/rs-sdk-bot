@@ -10,7 +10,7 @@ import { chainTick, latestSession } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { bankCounts, depositAllExcept, openBankChecked, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
-import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS, MM_BANK_FOODS, TUTAB_RUNES } from '../../packages/workers/src/quest/mm-helpers';
+import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS, mmBankFoods, tutabCoins, TUTAB_RUNES } from '../../packages/workers/src/quest/mm-helpers';
 import { guildRunesOrder, guildRunesShort, type GuildRunesOrder } from '../../packages/workers/src/market/spare-alch';
 import { openQuest } from '../generated/quest-lib';
 import { runQuestMM } from '../generated/quest-mm';
@@ -37,6 +37,12 @@ export function lookRefusal(questDone: boolean, owns: (id: number) => boolean): 
     return names.length ? `the account holds no ${names.join(' and no ')} in the pack, the bank or worn` : null;
 }
 
+/** One trip's order. The way passes Tutab first, so his runes are left out when they could take the coins of the scimitar. */
+export function tripOrder(own: (id: number) => number, coins: number, o: Pick<GuildRunesOrder, 'laws' | 'held'>, scimitar: readonly { id: number; count: number }[]): { id: number; count: number }[] {
+    const runes = tutabOrder(own, o), cost = runes.reduce((sum, l) => sum + tutabCoins(l.id, l.count), 0);
+    return scimitar.length && coins < DRAGON_SCIMITAR_COINS + cost ? [...scimitar] : [...scimitar, ...runes];
+}
+
 if (import.meta.main) {
     const name = process.argv[2];
     if (!name) { console.error('RESULT fail usage: tutab-runes.ts <account> LAWS=<bank count> [RUNES_HELD=...]'); process.exit(2); }
@@ -60,7 +66,7 @@ if (import.meta.main) {
             const bank = bankCounts(q.s), own = (id: number) => bank[id] ?? 0;
             const worn = (id: number) => (q.st()?.equipment ?? []).some((e: { id?: number }) => e?.id === id);
             const scimitar = process.env.SCIMITAR === '1' && !worn(DRAGON_SCIMITAR) ? scimitarOrder(own, own(COINS) - (order.keepCoins ?? 0)) : [];
-            const lines = look ? [LAW, DRAGON_SCIMITAR].map(id => ({ id, count: 0 })) : [...scimitar, ...tutabOrder(own, order)];
+            const lines = look ? [LAW, DRAGON_SCIMITAR].map(id => ({ id, count: 0 })) : tripOrder(own, own(COINS) - (order.keepCoins ?? 0), order, scimitar);
             const kit = [GREEGREE, AMULET].filter(id => !worn(id));
             const coins = look ? 0 : own(COINS) - (order.keepCoins ?? 0);
             const refusal = look ? lookRefusal(true, id => worn(id) || own(id) > 0) : null;
@@ -72,7 +78,7 @@ if (import.meta.main) {
                 await q.end(true, `tutab-runes skipped ${JSON.stringify({ lines, coins, missing: kit.filter(id => own(id) < 1) })}`);
             } else {
                 let room = TRIP_MEALS;
-                const meals = MM_BANK_FOODS.flatMap(f => { const n = Math.min(room, own(f.id)); room -= n; return n > 0 ? [{ id: f.id, amount: n }] : []; });
+                const meals = mmBankFoods().flatMap(f => { const n = Math.min(room, own(f.id)); room -= n; return n > 0 ? [{ id: f.id, amount: n }] : []; });
                 await withdrawIdsChecked(handle, [...(coins > 0 ? [{ id: COINS, amount: coins }] : []), ...kit.map(id => ({ id, amount: 1 })), ...meals,
                     { id: LAW, amount: Math.min(own(LAW), 3) }, { id: AIR, amount: Math.min(own(AIR), 15) }, { id: 554, amount: Math.min(own(554), 3) }]);
                 await q.s.bot.closeBank();

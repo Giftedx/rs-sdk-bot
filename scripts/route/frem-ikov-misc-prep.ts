@@ -3,6 +3,7 @@
 // `exit` only leaves the lighthouse, where Horror from the Deep ends: no walk of another worker starts there.
 // Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov|exit> [CAP=<ticks>]
 import { accountOf, finish, getWorld, openBot, sessionDied, settle } from '../../packages/core/src/bot';
+import { isMeal, mealIds } from '../../packages/core/src/meals';
 import { bankOpenNow, bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -193,7 +194,6 @@ const RUNE_AXE = 1359;
 const FAST_MELEE_WEAPONS = [4587, 1305, 1333, 1331, 1289, ADAMANT_SWORD] as const;
 const HOBGOBLIN_UNARMED = 122;
 const HOBGOBLIN_ARMED = 123;
-const HOBGOBLIN_FOOD_IDS = [385, 373, 379, 329, 333] as const;
 /**
  * The meals of one hunt. The hobgoblins take 67 to 114 Hitpoints before the twentieth root (hosted runs 52671045118 and 52673951464),
  * and the bank does not heal: with one meal the hunt went back to Falador up to six times, about 150 ticks each. Four meals, 20 roots and
@@ -202,7 +202,7 @@ const HOBGOBLIN_FOOD_IDS = [385, 373, 379, 329, 333] as const;
 export const HUNT_MEALS = 4;
 /** The slot of a meal that heals in full, for a tick in which the game refuses the attack anyway. */
 export function mealWhileWaiting(o: { hp: number; maxHp: number; items: readonly { id: number; slot: number }[] }): number | undefined {
-    return o.items.find(i => (HOBGOBLIN_FOOD_IDS as readonly number[]).includes(i.id) && o.maxHp - o.hp >= (foodTotalHeal(i.id) ?? Infinity))?.slot;
+    return o.items.find(i => isMeal(i.id) && o.maxHp - o.hp >= (foodTotalHeal(i.id) ?? Infinity))?.slot;
 }
 const AXES = [RUNE_AXE, 1357, 1355, 1361, 1353, 1349, 1351] as const;
 const PICKAXES = [1275, 1271, 1273, 1269, 1267, 1265] as const;
@@ -391,7 +391,7 @@ export async function prepSharks(s: Session, deadlineTick: number) {
         await depositPack(s, () => false);
         const curHp = s.sdk.getSkill('Hitpoints')?.level ?? 99;
         if (curHp < 75) {
-            const foodIds = [...HOBGOBLIN_FOOD_IDS, 1891] as const;
+            const foodIds = mealIds();
             const toTake = Math.min(10, Math.max(1, Math.ceil((85 - curHp) / 7)));
             const reqs: Array<{ id: number; amount: number }> = [];
             let left = toTake;
@@ -1008,7 +1008,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             }
             const meals = job.meals ?? 1;
             let foodPicked = 0;
-            for (const fid of HOBGOBLIN_FOOD_IDS) {
+            for (const fid of mealIds()) {
                 if (foodPicked >= meals) break;
                 const row = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === fid && i.count > 0);
                 if (!row) continue;
@@ -1026,7 +1026,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         const born = p0 ? { lifeId: p0.lifeId, respawnCount: p0.respawnCount } : undefined;
         const died = () => (born ? sessionDied(born, s.sdk.getState()?.player) : s.sdk.getState()?.player?.isDead === true);
         const freeFoodSlot = async (): Promise<boolean> => {
-            const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
+            const food = inv(s).find(i => isMeal(i.id));
             if (!food) return false;
             await s.direct({ type: 'dropItem', slot: food.slot, reason: 'SDK' });
             await waitTicks(s, 1);
@@ -1103,7 +1103,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
             const maxHp = s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
             if (hp <= defaultEatAt(maxHp)) {
-                const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
+                const food = inv(s).find(i => isMeal(i.id));
                 if (!food) break;
                 await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
                 await waitTicks(s, 2);
@@ -1298,7 +1298,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 }
                 const curHp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
                 if (curHp <= defaultEatAt(maxHp)) {
-                    const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
+                    const food = inv(s).find(i => isMeal(i.id));
                     if (!food) break;
                     await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
                 }

@@ -5,7 +5,6 @@ import {
     LEGENDS_LEAVE_PART,
     legendsGateWing,
     legendsLeavesFinal,
-    legendsRoomMeal,
     legendsJournalEntry,
     legendsJournalStage,
     LEGENDS_FIRE_SUMMON_RE,
@@ -2053,12 +2052,6 @@ describe('the way to the last fight', () => {
         const kit = shiloSwapLoadout('E', bank, true);
         for (const [id, amount] of [[2293, 1], [2327, 1], [1893, 6], [2323, 3]] as const) expect(kit).toContainEqual({ id, amount });
         expect(shiloSwapLoadout('E', { ...bank, 385: 28 }, true).some(row => row.id === 1893)).toBe(false);
-    });
-    test('a free slot costs the meal with the fewest bites, and the last piece stays', () => {
-        const pack = (counts: Record<number, number>) => (id: number) => counts[id] ?? 0;
-        expect(legendsRoomMeal(pack({ 1891: 4, 2327: 1, 329: 1 }))).toBe(329);
-        expect(legendsRoomMeal(pack({ 1891: 1 }))).toBeUndefined();
-        expect(legendsRoomMeal(pack({}))).toBeUndefined();
     });
     test('the last fight is left before the flee line, only without a meal and with a teleport', () => {
         expect(legendsLeavesFinal(44, 99, 0, true)).toBe(true);

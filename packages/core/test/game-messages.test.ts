@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gameText, gameTextWatch, isGameText, messageCursor } from '../src/game-messages';
+import { gameText, gameTextWatch, isGameText, messageCursor, teleportRefused } from '../src/game-messages';
 import { startQuestSustain } from '../src/sustain';
 
 type Msg = { type: number; text: string; sender: string; tick: number };
@@ -129,4 +129,12 @@ test('gameText drops public and private player chat and keeps game text', () => 
     const msgs = [game(1, 'a'), chat(1, 'b'), { type: 1, text: 'c', sender: 'Mod', tick: 1 }, { type: 3, text: 'd', sender: 'X', tick: 1 }, { type: 6, text: 'e', sender: 'X', tick: 1 }, { type: 7, text: 'f', sender: 'X', tick: 1 }];
     expect(gameText(msgs).map(m => m.text)).toEqual(['a']);
     expect(isGameText({ text: 'no type' })).toBe(true);
+});
+
+test('a refused teleport counts only from the start of the escape and only as game text', () => {
+    const line = 'A magical force has stopped you from teleporting.';
+    expect(teleportRefused([game(100, line)], 90)).toBe(true);
+    expect(teleportRefused([game(80, line)], 90)).toBe(false);
+    expect(teleportRefused([chat(100, line)], 90)).toBe(false);
+    expect(teleportRefused([game(100, 'A magical force stops you from moving.')], 90)).toBe(false);
 });

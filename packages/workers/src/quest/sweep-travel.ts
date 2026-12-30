@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { clearShopItemDrained, DEFAULT_SHOP_DRAINED_COOLDOWN_MS, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
 import { sellersByDistance, sellerShelf } from '../../../core/src/shop-index';
+import { shopUnitPrice } from '../market/shop-price';
 import { waitShelfBuying } from '../../../core/src/shop-stock-wait';
 import { accountOf, sessionDied } from '../../../core/src/bot';
 import { crossesSea, landmass, SEA } from '../../../core/src/spawn-index';
@@ -27,6 +28,7 @@ import { loadTransports, type Account, type Tile, type World } from '../../../co
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
+import { FORTRESS_WEST_DOORS, fortressRoom, fortressWay } from './fortress';
 import { inFishingContest } from './resume';
 import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
@@ -586,8 +588,26 @@ export async function leaveFortress(
         return p ? `${p.worldX},${p.worldZ},${p.level}` : 'unknown';
     };
     const p = pos();
-    if (!p || !inBoxRoom(p)) return { ok: true };
+    const room = () => { const p = pos(); return p ? fortressRoom({ x: p.worldX, z: p.worldZ, level: p.level }) : undefined; };
     const log = (step: string, ok: boolean) => console.log(`QUEST_SWEEP_FORTRESS ${JSON.stringify({ step, ok, at: where() })}`);
+    // The rooms behind the first secret wall: the route service knows no way through it.
+    const from = room();
+    if (from && !['out', 'entry', 'hall', 'corridor', 'hole'].includes(from)) {
+        for (let tries = 0; tries < 24 && room() !== 'entry'; tries++) {
+            const next = fortressWay(room()!, 'entry')[0];
+            if (!next) break;
+            for (const d of room() === 'west' ? FORTRESS_WEST_DOORS : []) {
+                const shut = s.sdk.getState()?.nearbyLocs?.find((l) => l.x === d.x && l.z === d.z && l.optionsWithIndex.some((o) => /^open$/i.test(o.text)));
+                if (!shut) continue;
+                await s.direct({ type: 'interactLoc', x: d.x, z: d.z, locId: shut.id, optionIndex: 1, reason: 'SDK' });
+                await waitTicks(s, 3);
+            }
+            await s.direct({ type: 'interactLoc', x: next.loc.x, z: next.loc.z, locId: next.loc.id, optionIndex: 1, reason: 'SDK' });
+            log(next.name, await waitUntil(s, () => room() === next.to, { timeoutTicks: 12 }));
+        }
+        return room() === 'entry' ? { ok: true } : { ok: false, detail: `no way out of the fortress from ${where()}` };
+    }
+    if (!p || !inBoxRoom(p)) return { ok: true };
     if (!(await approach([{ x: 3030, z: 3509, level: 1 }])).ok || !at(3030, 3509, 1)) {
         log('wall tile', false);
         return { ok: false, detail: `fortress secret wall tile 3030,3509,1 unobserved at ${where()}` };
@@ -3156,7 +3176,8 @@ export const mostShopPrice = (cost: number): number => Math.max(1, cost * 6);
 /**
  * The failure text when the coins held cannot pay the rest of an order, or null when they can: at any shop, or at this
  * shelf, which still holds `shelfLeft` units that the coins did not pay. The sweep then walks to no further seller. The
- * text names the coins for the rest at the highest price, and the plan row farms them (plan-row-live.ts coinRepairStep).
+ * text names the coins for the rest at the highest price and `later`, the coins of the purchases after this one, and the
+ * plan row farms them all in one trip (plan-row-live.ts coinRepairStep).
  */
 export function outOfCoinsText(
     bought: number,
@@ -3165,11 +3186,28 @@ export function outOfCoinsText(
     coins: number,
     cost: number,
     shelfLeft = 0,
+    later = 0,
 ): string | null {
     const still = (b.atLeast ?? b.count) - bought;
     const unpaid = shelfLeft > 0 && coins < mostShopPrice(cost);
     if (still <= 0 || (coins >= still * leastShopPrice(cost) && !unpaid)) return null;
-    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left), missing 995:${coins + still * mostShopPrice(cost)}`;
+    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left), missing 995:${coins + still * mostShopPrice(cost) + later}`;
+}
+
+/** The coins of the purchases `buys` at the prices of the open shelf `open`, and at the value of an item that it does not sell. */
+export function laterBuyCoins(
+    buys: readonly Pick<Buy, 'id' | 'count' | 'atLeast'>[],
+    open: { npcId: number; items: readonly { id: number; count: number }[]; sell: number; delta: number } | null,
+): number {
+    let coins = 0;
+    for (const b of buys) {
+        const item = catalogItem(b.id), units = b.atLeast ?? b.count, row = open?.items.find(i => i.id === b.id);
+        if (!item || units <= 0) continue;
+        const base = row && open ? sellerShelf(open.npcId, item.debugname)?.stock : undefined;
+        const last = row && base !== undefined ? shopUnitPrice(item.cost ?? 1, open!.sell, open!.delta, Math.max(1, row.count - units + 1), base) : Math.max(1, item.cost ?? 1);
+        coins += units * last;
+    }
+    return coins;
 }
 
 // A seller is in reach within FAR_SELLER tiles of here or of the destination. A seller across the sea counts SEA tiles
@@ -3565,7 +3603,8 @@ export async function buyFromShops(
                     if (held(b.id) <= had && held(COINS) === coinsNow && bought?.reason !== 'out_of_stock' && afterCount > 0) break;
                 }
                 console.log(`QUEST_SWEEP_BUY ${JSON.stringify({ item: b.id, name: b.name, count: b.count, npc: c.npc, before: had0, after: held(b.id), coinsBefore, coins: held(COINS), stock })}`);
-                const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0, shelfNow(b.id));
+                const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0, shelfNow(b.id),
+                    laterBuyCoins(left, shelfNow(b.id) > 0 ? { npcId: c.npcId, items: st().shop.shopItems, sell: st().shop.shopConfig?.sellMultiplier ?? 1000, delta: st().shop.shopConfig?.haggle ?? 10 } : null));
                 if (broke) return broke;
                 const moreAtSameShop = held(b.id) >= target && left.some(x =>
                     !emptyAt.get(c.npcId)?.has(x.id)

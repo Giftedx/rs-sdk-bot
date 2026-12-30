@@ -1708,8 +1708,12 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     // From Catherby to the reward, the kit from the shop and the spawn included: 1,919, 1,927 and 1,910 ticks (extra:mdaughter-gather, hosted run 52655670847).
     'mountain-daughter': { quest: 'mdaughter', qp: 2, ticks: 1_919, xp: { prayer: 50_000, attack: 25_000 } },
 };
-/** The points of the late quests that `cuts` name. */
-export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
+/** The Quest Points of One Small Favour, which the cut favour-runecraft plays. */
+const FAVOUR_POINTS = 2;
+/** The points above SCORED_QUEST_POINTS of the quests that `cuts` name. */
+export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0) + (cut === 'favour-runecraft' ? FAVOUR_POINTS : 0), 0);
+/** The number of those quests. */
+export const lateQuestCount = (cuts: readonly string[]): number => cuts.filter(cut => cut === 'favour-runecraft' || Object.hasOwn(LATE_QUESTS, cut)).length;
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1824,6 +1828,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'toad-legs-pass': {},
     // Scorpion Catcher takes the monk's robes beside the scorpion of the monastery. Slayer wears them for the Prayer bonus.
     'monk-robes': {},
+    // One trip to the Law altar in front of the last quests, for an account that reaches them with few law runes.
+    'law-batch': {},
     // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests. With the kit the
     // Superheat row takes 700 ticks more at ten open boards, and the two quests take 1,240 less (hosted runs 51777681705 and
     // 51772684753, new order). So the cut pays with up to five boards open at those quests.
@@ -1845,6 +1851,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'late-casts': {},
     // The alch row waits logged out for the natures that Lundail lacks (plan-stages.ts NATURE_WAIT_TICKS).
     'nature-wait': {},
+    // The knight farm waits logged out for the bakery, and thieve-knights starts with no bank trip (plan-stages.ts).
+    'knight-food': {},
     // Ten meals from the river step of the troll row.
     'troll-meals': {},
     // plan-stages.ts looks for cakes when Scorpion Catcher ends hurt or poisoned (stall-cakes.ts hurtCakes).
@@ -1854,6 +1862,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         rows: {
             'rc-fire-yanille': row => ({
                 ...row,
+                // No planner row has this quest.
+                qp: (row.qp ?? 0) + FAVOUR_POINTS, extraQp: (row.extraQp ?? 0) + FAVOUR_POINTS,
                 train: {
                     ...row.train!,
                     xpPerTick: {
@@ -1883,9 +1893,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The fish row plays at the Lumbridge river, with the cooks on the fire beside it: it needs no Shilo Village and ends
     // Cooking 99 too. Gerrant sells its rod and feathers on the way from the boat to the Wizards' Tower.
     'river-fish': { rows: { 'fish-3t-shilo': riverFish } },
-    // Two more banked loads for the guards and Slayer. Each bank adds 97/132/92 ticks
-    // (extra:fish-cook-lumbridge-food against extra:fish-cook-lumbridge-fire, run 51783443348).
-    'river-reserve': { rows: { 'fish-3t-shilo': setup(214) } },
+    // Two more banked loads, which take 160, 208 and 223 ticks (seeds 14, 15, 16 of run 52685236220 against run 52685469996).
+    // The bank then holds 33 to 36 salmon before Dragon Slayer, which steals no cakes: 332, 548 and 380 ticks in run 52677289004.
+    'river-reserve': { rows: { 'fish-3t-shilo': setup(197), 'dragon-slayer': work(-420) } },
     // The glass row waits logged out for the seaweed: no Telekinetic Grab and no rune shop.
     'glass-relog': {
         rows: {

@@ -1151,6 +1151,7 @@
       "slayer-scimitar",
       "karamja-visit",
       "toad-legs-pass",
+      "knight-food",
       "monk-robes"
     ],
     "HardRockCafe": [
@@ -1201,7 +1202,8 @@
       "roving-elves",
       "ghosts-ahoy",
       "mountain-daughter",
-      "karamja-visit"
+      "karamja-visit",
+      "law-batch"
     ],
     "NextSafe": [
       "camp-99",
@@ -1229,6 +1231,7 @@
       "karamja-visit",
       "favour-runecraft",
       "tutab-laws",
+      "river-reserve",
       "quest-again",
       "late-casts",
       "nature-wait",
@@ -1236,6 +1239,8 @@
       "horror-meals",
       "slayer-scimitar",
       "toad-legs-pass",
+      "knight-food",
+      "ecto-bones",
       "monk-robes"
     ],
     "NextQuests": [
@@ -1268,6 +1273,7 @@
       "horror-meals",
       "slayer-scimitar",
       "toad-legs-pass",
+      "knight-food",
       "monk-robes"
     ]
   },

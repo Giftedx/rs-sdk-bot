@@ -1,7 +1,7 @@
 // Validate Ironman stage probe arguments before dispatch and checkpoint download.
 // The launcher and runner share the allowed settings without loading the route table or engine.
 
-export const PROBE_SETS = /^(?:IRONMAN_ELIGIBLE=1|ROUTE_PLAN_DELAY_MS=\d{1,5}|SIM_DROP_EVERY=\d{2,5}|SIM_LIVE_SHELVES=(?:1|\w+:\d+=\d+(?:,\w+:\d+=\d+)*)|SIM_LIVE_CROWD=1|PRACTICE_HUNTER_AT=\d{1,5})$/;
+export const PROBE_SETS = /^(?:IRONMAN_ELIGIBLE=1|ROUTE_PLAN_DELAY_MS=\d{1,5}|SIM_DROP_EVERY=\d{2,5}|SIM_LIVE_SHELVES=(?:(?:1|first[1-9]:\d{1,3}|\w+:\d+[=:]\d+)(?:,(?:first[1-9]:\d{1,3}|\w+:\d+[=:]\d+))*)|SIM_LIVE_CROWD=1|PRACTICE_HUNTER_AT=\d{1,5})$/;
 export const probeSetsOk = (sets: readonly string[]) => sets.every(s => PROBE_SETS.test(s));
 
 // The syntax parser also handles historical runs with other settings.
@@ -37,6 +37,6 @@ export function wrongOrder(run: string, saved: SavedRun, plan: PlanLogins, rows:
 export function parseHostedProbe(args: string) {
   const probe = parseProbeArgs(args);
   if (!probeSetsOk(probe.sets))
-    throw Error('A probe accepts only --set IRONMAN_ELIGIBLE=1, --set ROUTE_PLAN_DELAY_MS=<1 to 5 digits>, --set SIM_DROP_EVERY=<ticks>, --set SIM_LIVE_SHELVES=<1, or shop:item id=count with commas>, --set SIM_LIVE_CROWD=1 and --set PRACTICE_HUNTER_AT=<tick>');
+    throw Error('A probe accepts only --set IRONMAN_ELIGIBLE=1, --set ROUTE_PLAN_DELAY_MS=<1 to 5 digits>, --set SIM_DROP_EVERY=<ticks>, --set SIM_LIVE_SHELVES=<1, first<sellers>:<count>, shop:item id=count or shop:item id:count with commas>, --set SIM_LIVE_CROWD=1 and --set PRACTICE_HUNTER_AT=<tick>');
   return probe;
 }

@@ -30,11 +30,52 @@ export function fixedShelves(value: string): Shelves | null {
     if (value === '1') return null;
     const shelves: Record<string, Record<string, LiveShelf>> = {};
     for (const part of value.split(',')) {
+        if (part === '1' || firstLook(part) || HELD_SHELF.test(part)) continue;
         const m = FIXED_SHELF.exec(part);
-        if (!m) throw Error(`${SHELVES_ENV} takes 1, or <inv>:<item id>=<count> with commas between them`);
+        if (!m) throw Error(`${SHELVES_ENV} takes 1, <inv>:<item id>=<count>, <inv>:<item id>:<count> or first<sellers>:<count>, with commas between them`);
         (shelves[m[1]!] ??= {})[m[2]!] = { every: 0, seen: [Number(m[3])] };
     }
     return shelves;
+}
+
+/** `<inv>:<item id>:<count>`: that one line stands at the count until a player first opens the shop. */
+const HELD_SHELF = /^(\w+):(\d+):(\d+)$/;
+export const heldShelves = (value: string): Map<string, number> => new Map(value.split(',').flatMap(part => {
+    const m = HELD_SHELF.exec(part);
+    return m ? [[`${m[1]}:${m[2]}`, Number(m[3])] as const] : [];
+}));
+
+/**
+ * `first1:0`: each item that only one shop sells stands at 0 until a player first opens that shop. Then the shop's own rate fills
+ * the shelf. `first2` takes the items of up to two shops. The hard case for a purchase that a step cannot go on without.
+ */
+export function firstLook(value: string): { sellers: number; count: number } | null {
+    const m = /(?:^|,)first([1-9]):(\d{1,3})(?=,|$)/.exec(value);
+    return m && { sellers: Number(m[1]), count: Number(m[2]) };
+}
+interface StockType { debugname: string | null; restock: boolean; allstock: boolean; stockobj: ArrayLike<number> | null; stockcount: ArrayLike<number> | null; stockrate: ArrayLike<number> | null }
+/** The stock lines that a first look finds at `count`: `<inv>:<item id>`. A line with no restock or no more units than that keeps its count. */
+export function firstLookLines(types: readonly StockType[], first: { sellers: number; count: number }): Set<string> {
+    const shops = types.filter(t => t.debugname && t.restock && t.stockobj), sellers = new Map<number, Set<string>>();
+    for (const t of shops) for (const id of Array.from(t.stockobj!)) sellers.set(id, (sellers.get(id) ?? new Set()).add(t.debugname!));
+    return new Set(shops.flatMap(t => Array.from(t.stockobj!).flatMap((id, i) =>
+        sellers.get(id)!.size <= first.sellers && t.stockcount![i]! > first.count && t.stockrate![i]! > 0 ? [`${t.debugname}:${id}`] : [])));
+}
+
+/** One call for each world tick: holds each line at its count until `looked` says that a player has the shop open. */
+export function holdFirstLook(lines: ReadonlyMap<string, number>, nameOf: (type: number) => string | null | undefined, looked: (type: number) => boolean) {
+    const open = new Set<number>();
+    return (invs: ReadonlySet<ShelfInventory>): void => {
+        for (const inv of invs) {
+            if (open.has(inv.type)) continue;
+            if (looked(inv.type)) { open.add(inv.type); continue; }
+            const name = nameOf(inv.type);
+            inv.items.forEach((item, slot) => {
+                const count = item ? lines.get(`${name}:${item.id}`) : undefined;
+                if (count !== undefined && item!.count > count) inv.set(slot, { id: item!.id, count });
+            });
+        }
+    };
 }
 
 export function shelvesOn(value: string | undefined): boolean {
@@ -108,16 +149,22 @@ async function install(engineRoot: string) {
     const load = (p: string) => import(pathToFileURL(join(engineRoot, p)).href);
     // The import order of save-endpoint.ts: the pack tools first, then World.
     await load('tools/pack/PackAll.ts');
-    const World = (await load('src/engine/World.ts')).default as { currentTick: number; invs: Set<ShelfInventory>; processCleanup?: () => void };
-    const InvType = (await load('src/cache/config/InvType.ts')).default as { get(id: number): { debugname: string | null; stockcount: ArrayLike<number> | null } };
+    const World = (await load('src/engine/World.ts')).default as { currentTick: number; invs: Set<ShelfInventory>; players: ({ invListeners: { type: number }[] } | null | undefined)[]; processCleanup?: () => void };
+    const InvType = (await load('src/cache/config/InvType.ts')).default as { configs: StockType[]; get(id: number): StockType };
     const cleanup = World.processCleanup;
     if (!cleanup) throw Error('the engine has no processCleanup to wrap');
-    const shelves = fixedShelves(process.env[ENGINE_SHELVES_ENV]!) ?? JSON.parse(readFileSync(SHELVES_FILE, 'utf8')) as Shelves;
+    const value = process.env[ENGINE_SHELVES_ENV]!, first = firstLook(value);
+    const live = value.split(',').includes('1') ? JSON.parse(readFileSync(SHELVES_FILE, 'utf8')) as Shelves : {};
+    const shelves: Shelves = { ...live, ...fixedShelves(value.split(',').filter(p => p !== '1').join(',') || '1') };
+    const lines = new Map([...(first ? [...firstLookLines(InvType.configs, first)].map(line => [line, first.count] as const) : []), ...heldShelves(value)]);
+    const hold = lines.size > 0 && holdFirstLook(lines, type => InvType.get(type)?.debugname,
+        type => World.players.some(p => p?.invListeners.some(l => l.type === type)));
     // Each seed and each bench case meets other shelves, and a repeat of the case meets the same ones.
     const random = shelfRandom(`${process.env.SIM_SEED ?? 0} ${basename(process.env.SIM_TRACE_FILE ?? '')}`);
     const buy = shelfBuyers(shelves, type => InvType.get(type)?.debugname, (type, slot) => InvType.get(type).stockcount?.[slot] ?? 0, random);
     World.processCleanup = function (this: typeof World) {
         buy(World.invs, World.currentTick);
+        if (hold) hold(World.invs);
         cleanup.call(World);
     };
     console.log(`SIM_LIVE_SHELVES ${Object.keys(shelves).length} shops`);

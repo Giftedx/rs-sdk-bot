@@ -5,7 +5,7 @@ import { getWorld } from '../../packages/core/src/bot';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { acquireExperiment, castleStairs, clickPastDoor, conductorRunes, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, FENK_LUMBRIDGE, FENK_VARROCK, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, parted, type FrontDoorsIO, type WallDoor } from '../../packages/workers/src/quest/fenk';
+import { acquireExperiment, castleStairs, conductorRunes, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, FENK_LUMBRIDGE, FENK_VARROCK, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, throughCastle, type CastleIO, type FrontDoorsIO } from '../../packages/workers/src/quest/fenk';
 import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { fenkPackHolds, fenkRuneHolds } from '../../packages/workers/src/quest/sweep';
 import { openQuest, type Loc } from './quest-lib';
@@ -30,22 +30,20 @@ const operate = (label: string, l: Loc, done: () => boolean, op = 1, ticks = 18)
 const closePage = async () => {
     if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
 };
-const pastDoor = (l: { x: number; z: number }, past: WallDoor | undefined, done: () => boolean, click: (ok: () => boolean) => Promise<void>) => clickPastDoor({
-    done,
-    cutOff: () => !!past && !!shutDoor(past.x, past.z) && parted(past, { x: x(), z: z() }, l),
-    open: () => q.openDoor('door on the way', past!.x, past!.z),
-    click,
-}, past ? 6 : 1);
-const climb = (l: Loc, level: number, past?: WallDoor) => pastDoor(l, past, () => q.lvl() === level, ok => operate('change floor', l, ok));
-const stairIO = {
-    climb,
-    openDoor: (label: string, dx: number, dz: number, past?: WallDoor) => pastDoor({ x: dx, z: dz }, past, () => !shutDoor(dx, dz), ok => q.step(label, () => {
+const castleIO: CastleIO = {
+    here: () => ({ x: x(), z: z(), level: q.lvl() }),
+    shutAt: (dx, dz) => !!shutDoor(dx, dz),
+    openDoor: (dx, dz, done) => q.step(`castle door ${dx},${dz}`, () => {
         const d = shutDoor(dx, dz);
         return d ? q.opLoc(d, openOpt(d)!.opIndex) : undefined;
-    }, ok, 12, 4)),
+    }, done, 12, 4),
+    climb: (l, done) => operate('change floor', l, done),
+    walk: (to, done) => q.step(`castle walk ${to.x},${to.z}`, () => q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }), done, 30, 3),
 };
-const westUp = () => castleStairs(stairIO, true, false);
-const down = (east = false) => castleStairs(stairIO, false, east);
+// The stairs and ladders of the tower and the roof have no door that shuts by itself.
+const climb = (l: Loc, level: number) => operate('change floor', l, () => q.lvl() === level);
+const westUp = () => castleStairs(castleIO, true, false);
+const down = (east = false) => castleStairs(castleIO, false, east);
 
 const openOpt = (l: { optionsWithIndex?: readonly { text: string; opIndex: number }[] } | undefined) =>
     (l?.optionsWithIndex ?? []).find(o => /^open$/i.test(o.text));
@@ -82,10 +80,10 @@ async function getStar() {
     if (flag(8) || q.has(4183)) return;
     if (!q.has(4187) || !q.has(4188)) {
         const eastOnly = q.has(4187);
-        await castleStairs(stairIO, true, eastOnly);
+        await castleStairs(castleIO, true, eastOnly);
         if (!q.has(4187)) await select('marble amulet', () => q.opLoc(loc(5166, 3542, 3558)), /joy of gravedigging/i, () => q.has(4187));
         if (!q.has(4188)) {
-            if (!eastOnly) await crossLibraries(q);
+            if (!eastOnly) await crossLibraries(castleIO);
             await select('obsidian amulet', () => q.opLoc(loc(5166, 3555, 3558)), /maggot avoidance/i, () => q.has(4188));
         }
         await down(x() > 3548);
@@ -213,7 +211,6 @@ async function makeBrush() {
         if (!q.has(4189)) await operate('take cane', loc(5158, 3551, 3564), () => q.has(4189));
         await use('extend brush', 4189, brush, brush + 1);
     }
-    await q.openDoor('return through garden doors', 3548, 3558);
 }
 
 async function conductor() {
@@ -223,12 +220,12 @@ async function conductor() {
             await westUp();
             await q.step('sweep west chimney', () => q.useOnLoc(4193, loc(5165, 3544, 3555)), () => q.has(4200));
             await closePage();
-            await down();
         }
         const { leaveMorytania, reachStart } = await import('../../packages/workers/src/quest/sweep-travel');
         if (canTeleport(FENK_LUMBRIDGE)) {
             await q.teleport('conductor furnace', FENK_LUMBRIDGE, 3221, 3218);
         } else {
+            if (q.lvl() === 1) await down();
             await front(false);
             const left = await leaveMorytania(q.s);
             if (!left.ok) return q.fail(left.detail ?? 'Paterdomus outbound');
@@ -241,7 +238,7 @@ async function conductor() {
         await reachStart(q.s, await getWorld(), { x: 3548, z: 3534, level: 0 }, 'fenk', undefined, undefined, undefined, holds);
         await front(true);
     }
-    await castleStairs(stairIO, true, false, false);
+    await castleStairs(castleIO, true, false, false);
     const balcony = loc(5186, 3548, 3543);
     await operate('balcony', balcony, () => z() < 3543);
     await climb(loc(1747, 3548, 3539), 2);
@@ -250,19 +247,19 @@ async function conductor() {
     await closePage();
     await climb(loc(1746, 3548, 3539), 1);
     await operate('leave balcony', balcony, () => z() >= 3543);
-    await castleStairs(stairIO, false, false, false);
+    await castleStairs(castleIO, false, false, false);
 }
 
 async function tower() {
     if (!q.has(4185) && !flag(20)) await q.talk('lost tower key', doc, [], () => q.has(4185), lab);
-    await castleStairs(stairIO, true, false, false);
+    await castleStairs(castleIO, true, false, false);
     const door = loc(5172, 3548, 3551);
     await operate('enter tower', door, () => z() > 3551 && x() >= 3546 && x() <= 3551);
     await climb(loc(1747, 3548, 3554), 2);
     await q.talk('convince creature', /Fenkenstrain.s Monster/i, [], () => stage() === 6, { x: 3547, z: 3555 }, 75, true);
     await climb(loc(1746, 3548, 3554), 1);
     await operate('leave tower', door, () => z() <= 3551);
-    await castleStairs(stairIO, false, false, false);
+    await castleStairs(castleIO, false, false, false);
 }
 
 try {
@@ -291,15 +288,12 @@ try {
     }
     if (stage() === 5) { await tower(); q.milestone(6); }
     if (stage() === 6) {
-        await clickPastDoor({
-            done: () => stage() === 8 && q.has(4202) && journal() === 'complete',
-            cutOff: () => !!shutDoor(3548, 3551) && q.npc(doc)?.reachable === false,
-            open: () => q.openDoor('garden passage', 3548, 3551),
-            click: ok => q.step('pickpocket Ring of Charos', () => {
-                const n = q.npc(doc);
-                if (n) return q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: 3, reason: 'SDK' });
-            }, ok),
-        });
+        // The doctor walks about: through the open passage he also gets into the hall.
+        const doctor = () => { const n = q.npc(doc); return n ? { x: n.x, z: n.z } : lab; };
+        await throughCastle(castleIO, doctor, () => stage() === 8 && q.has(4202) && journal() === 'complete', ok => q.step('pickpocket Ring of Charos', () => {
+            const n = q.npc(doc);
+            if (n) return q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: 3, reason: 'SDK' });
+        }, ok));
         q.milestone(8);
     }
     await q.end(stage() === 8 && journal() === 'complete', 'Creature of Fenkenstrain');
