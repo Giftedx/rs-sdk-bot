@@ -9,6 +9,7 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { fluffsJournalStage } from '../../packages/workers/src/quest/resume';
 import { FLUFFS_FENCE, fluffsExit, inLumberYard } from '../../packages/workers/src/quest/sweep';
 import { fluffsTalkSettled } from '../../packages/workers/src/quest/sweep-plan';
+import { castRunes } from '../../packages/workers/src/quest/barcrawl';
 import { guardianLoadedSight } from '../../packages/workers/src/quest/clue-guardian-travel';
 
 const GERTRUDE = { x: 3151, z: 3410 };
@@ -78,6 +79,8 @@ try {
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
     const gert = /^gertrude$/i;
+    // The last leg, from the yard to Gertrude, is the longest: the walk to the boys casts only with a second set.
+    q.keepForQuest(castRunes(['magic:varrock_teleport']));
     const cat = () => q.npc(/^gertrudes cat$/i);
     const down = (label: string) => q.climb(label, () => q.findLoc(l => l.x === LADDER.x && l.z === LADDER.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))) ?? { ...LADDER, id: 1746 }, /climb-down/i, levelIs(0));
     // The way to the ladder that crosses no crate npc.

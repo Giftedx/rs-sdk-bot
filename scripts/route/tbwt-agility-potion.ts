@@ -8,6 +8,8 @@
 // Bench: extra:tbwt-agility-potion-resume (live HaggisIron plan-66 logout state, inside the druid tower).
 //        extra:tbwt-agility-potion-arena (live HaggisIron plan-66 retry 3: inside the agility arena, Tamayu holds the potion).
 import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { isMeal, mealIds } from '../../packages/core/src/meals';
+import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { gameTextWatch } from '../../packages/core/src/game-messages';
@@ -89,7 +91,6 @@ const GNOME_GATE_SOUTH = { x: 2461, z: 3381, level: 0 } as const;
 const GNOME_GATE_NORTH = { x: 2461, z: 3386, level: 0 } as const;
 const GNOME_SWAMP = { x: 2421, z: 3510, level: 0 } as const;
 
-const FOODS = [385, 373, 379, 329, 333, 1891, 315, 361] as const;
 
 // The best melee weapon in the bank that the account can wield, by the sweep's shared rule (sweep-plan fireMeleeWeapon).
 // A private id list here missed the adamant sword that the quest sweep brings for the jogres.
@@ -152,6 +153,16 @@ const DRUID_IGNORE_LOOT_IDS = [
 
 function edgeKey(ax: number, az: number, bx: number, bz: number): string {
     return ax < bx || (ax === bx && az < bz) ? `${ax},${az}-${bx},${bz}` : `${bx},${bz}-${ax},${az}`;
+}
+
+/**
+ * The next platform on the way to the centre while the arrow stands still, or undefined to stay. An arrow lasts 98 ticks and the
+ * centre is at most four platforms from each pillar. A failed trap or handhold costs 3 to 15 ticks of a wait of about 50, but an
+ * account that waits at 0,2, where each way out is one of them, can miss the next pillar. That ends the ticket chain: about 200 ticks.
+ * Bench case: extra:tbwt-agility-potion-tickets.
+ */
+export function idlePlatform(gx: number, gz: number, blocked?: ReadonlySet<string>): { nx: number; nz: number } | undefined {
+    return Math.abs(gx - 2) + Math.abs(gz - 2) >= 2 ? bfsNextPlatform(gx, gz, 2, 2, blocked) : undefined;
 }
 
 export function bfsNextPlatform(sx: number, sz: number, tx: number, tz: number, blocked?: ReadonlySet<string>): { nx: number; nz: number } | undefined {
@@ -658,7 +669,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
 
         const seenMsgs = new Set<string>();
         const tagRe = /more than one pillar|received an Agility Arena Ticket|only get one ticket at a time/i;
-        const arenaDeadline = s.tick() + 6500;
+        const arenaStart = s.tick(), arenaDeadline = arenaStart + 6500;
         let lastLog = s.tick();
         while (s.tick() < arenaDeadline && held(s, AGILITY_TICKET) < needTickets && !stop()) {
             if (s.tick() - lastLog >= 100) {
@@ -668,7 +679,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             }
             const hp = s.sdk.getSkill('Hitpoints')?.level ?? 99;
             if (hp <= 22) {
-                const food = s.sdk.getInventory().find(i => FOODS.includes(i.id as any));
+                const food = s.sdk.getInventory().find(i => isMeal(i.id));
                 if (food) await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
             }
             await closeDialog(s);
@@ -721,18 +732,13 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 }
                 await stepToward(hx!, hz!);
             } else {
-                // Idle between hints: step closer to central platform (2, 2) only via 99-100% safe non-handhold edges.
+                // Idle between hints: step closer to the central platform.
                 const pIdle = s.sdk.getState()!.player!;
                 const gIdle = toGrid(pIdle.worldX, pIdle.worldZ);
-                if (Math.abs(gIdle.gx - 2) + Math.abs(gIdle.gz - 2) >= 2 && pIdle.animId === -1) {
-                    const nxt = bfsNextPlatform(gIdle.gx, gIdle.gz, 2, 2, activeBlockedEdges());
-                    if (nxt) {
-                        const idleEk = edgeKey(gIdle.gx, gIdle.gz, nxt.nx, nxt.nz);
-                        if (TRAP_EDGE_COST[idleEk] === undefined && !HANDHOLDS_EDGES.has(idleEk)) {
-                            await stepToward(xs[nxt.nx]!, zs[nxt.nz]!);
-                            continue;
-                        }
-                    }
+                const nxt = pIdle.animId === -1 ? idlePlatform(gIdle.gx, gIdle.gz, activeBlockedEdges()) : undefined;
+                if (nxt) {
+                    await stepToward(xs[nxt.nx]!, zs[nxt.nz]!);
+                    continue;
                 }
                 await waitTicks(s, 2);
             }
@@ -740,6 +746,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
         if (held(s, AGILITY_TICKET) < needTickets) {
             throw Error(`earned ${held(s, AGILITY_TICKET)}/${needTickets} Agility Arena tickets`);
         }
+        console.log(`[TBWT_POT] arena tickets=${needTickets} ticks=${s.tick() - arenaStart}`);
 
         const exitDeadline = s.tick() + 400;
         while (s.tick() < exitDeadline && (inBrimhavenArena(s.sdk.getState()!.player!) || inBrimhavenPit(s.sdk.getState()!.player!))) {
@@ -867,7 +874,7 @@ async function gatherArdyDruidsVials(s: Session, wantVials: number, stop: () => 
         while (held(s, VIAL_WATER) < wantVials && s.tick() < deadline && !stop()) {
             await closeDialog(s);
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 18) {
-                const food = s.sdk.getInventory().find(i => FOODS.includes(i.id as any));
+                const food = s.sdk.getInventory().find(i => isMeal(i.id));
                 if (food) {
                     await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
                     await waitTicks(s, 1);
@@ -1054,7 +1061,10 @@ export async function takeToadLegsFirst(s: Session, stop: () => boolean) {
             await waitUntil(s, () => s.sdk.getInventory().length < n, { timeoutTicks: 4 });
         }
         await gatherSwampToads(s, 2, stop);
-        // Tribal Totem starts from the Ardougne bank. With the runes of the teleport the walk back through the gate falls away.
+    }
+    // Tribal Totem starts from the Ardougne bank. With the runes of the teleport the walk back through the gate falls away. The
+    // legs of the bar tour (passing-stops.ts toadLegsStop) leave only this teleport, from the end of the quest before.
+    if (want || (known(TOADS_LEGS) >= 2 && flag('Tribal Totem') === 'not started' && flag('Tai Bwo Wannai Trio') === 'not started')) {
         if (!stop() && held(s, 563) >= 2 && held(s, 555) >= 2) await walkToTile(s, ARDY_NORTH_BANK, 'Ardougne bank by teleport', 4);
     }
     return { ok: true, ticks: s.tick() - start, legs: known(TOADS_LEGS), needed: want };
@@ -1189,7 +1199,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
         const bankItems = s.sdk.getState()?.bank?.items ?? [];
         const wep = wornWep ? undefined : bankWeapon(s, bankItems);
         if (wep) await s.bot.withdrawItem(wep, 1);
-        const foodRow = FOODS.map(id => bankItems.find(i => i.id === id)).find(Boolean);
+        const foodRow = mealIds().map(id => bankItems.find(i => i.id === id)).find(Boolean);
         if (foodRow) await s.bot.withdrawItem(foodRow, Math.min(4, foodRow.count));
         if (onKaramjaIsland(s.sdk.getState()!.player!) && held(s, COINS) < BRIMHAVEN_SHIP_FARE) {
             await takeUpTo(COINS, BRIMHAVEN_SHIP_FARE);
@@ -1227,7 +1237,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
             if (!rBank.ok) throw Error('failed to open Falador bank after druids');
             bankVials = banked(s, VIAL_WATER);
             if (owned(s, VIAL_WATER) >= wantVials) break;
-            await depositPack(s, i => i.id === 2528 || i.id === 2875 || FOODS.includes(i.id as any) || i.id === VIAL_WATER);
+            await depositPack(s, i => i.id === 2528 || i.id === 2875 || isMeal(i.id) || i.id === VIAL_WATER);
             bankVials = banked(s, VIAL_WATER);
             await s.bot.closeBank();
         }
@@ -1244,7 +1254,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
     const wep = wornWep ? undefined : bankWeapon(s, bankItems);
     const coinRow = bankItems.find(i => i.id === COINS);
     if (coinRow) await takeUpTo(COINS, Math.min(600, coinRow.count));
-    if (held(s, COINS) < 260) throw Error(`need >= 260 coins for Brimhaven + boat, have ${held(s, COINS)}`);
+    if (held(s, COINS) < 260) throw Error(coinsMissing('The trip to Brimhaven', held(s, COINS), 260));
     const atKaramjaBank = onKaramjaIsland(s.sdk.getState()!.player!);
     await takeUpTo(VIAL_WATER, 2);
     // Only withdraw empty vials on the mainland (VIAL_WATER_SOURCES has no Karamja sink; Obli beside Shilo Bank sells
@@ -1265,7 +1275,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
     });
     console.log(`[TBWT_POT] lubufuOnTheWay=${lubufu}`);
     if (lubufu) await takeUpTo(SMALL_NET, 1);
-    else for (const fid of FOODS) {
+    else for (const fid of mealIds()) {
         if (held(s, fid) > 0) break;
         const row = bankItems.find(i => i.id === fid);
         if (row) {

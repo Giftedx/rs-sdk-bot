@@ -37,6 +37,11 @@ is not measured.
 quests' shops. **Conditions:** `scripts/route/strict-start.ts` (tutorial skip). **Evidence:** the start save's bank and
 the R&J sweep's `WALK_FARE_FLOAT took 995x21`. **Gap:** none.
 
+**Claim:** when Demon Slayer still kills for its bones with a weapon from the bank, the 25 bones, the weapon, the coins and the
+law and fire rune need 29 slots. The sweep then leaves the runes in the bank (`demonRunesForBones` in `sweep-plan.ts`), and
+the runner takes them at the Draynor bank. **Evidence:** seed 11 of 52652066903 stops with `input capacity short: free 22,
+required 23`. **Cases:** `extra:sweep-demon-no-bones`, `extra:sweep-demon-20-bones`.
+
 **Claim:** Demon Slayer at combat 3 needs a ranged answer to the dark wizards. Eleven dark wizards (levels 7 and 20,
 huntrange 3 and 5) stand within about 5 tiles of Delrith; at combat 3 they attack, and single-way combat then refuses
 Delrith ("I'm already under attack!"). Bare-handed chickens leave Strength 1 (melee max hit 1). The script buys Fire
@@ -110,6 +115,9 @@ altar trip of the second door check is proved by the source test only.
 
 ## legends-quest: a stop at the rune wall
 
+**Claim:** the druids of the preparation can spend the mind rune of the wall, because the quest attack casts a strike when
+the pack holds its runes. The runes that `keepForQuest` names are no ammunition for it. **Conditions:** the run buys the wall
+runes at the Magic Guild and holds 3 or more fire runes. **Evidence:** `extra:legends-wall-runes-bought`.
 **Claim:** a Legends run that stops in the Kharazi trial cave before the Book of Binding resumes at the rune wall in
 1273-1297 ticks to the end of segment B when the bank holds the 2 wall laws, and in 1644-1792 ticks when it holds none
 (the Lundail trip). **Conditions:** bench cases `extra:legends-wall-resume` and `extra:legends-wall-resume-laws` start at
@@ -203,9 +211,12 @@ What a strict account meets on this route, and what the route does about it:
   It checks that the worker cuts a log near Falador west bank, uses the knife to reset mining and banks both bars.
   `extra:smith-15-banked-ore` starts with both ores in the bank. The bank must close before the casts, because the server
   refuses a spell on an item while the bank is open (52301258235 failed, 52302122863 passes).
-- **Meals of Horror from the Deep:** an account with 3 meals or fewer buys 2 swordfish and 3 lobsters from Alfonse on the
-  Barcrawl (`horrorMealStop` in `passing-stops.ts`). The bank held no meal at that quest in 6 of 33 practice routes, and the
-  poisoned one lost the fight. Cases: `extra:sweep-scorpion-meals-short` buys, `extra:sweep-scorpion-meals-owned` does not.
+- **Meals of Horror from the Deep:** an account that owns less than 100 Hitpoints in meals buys up to 2 swordfish, 3 lobsters
+  and 4 tuna from Alfonse on the Barcrawl (`horrorMealStop` in `passing-stops.ts`). The bank held no meal at that quest in 6
+  of 33 practice routes, and the poisoned one lost the fight. Five meals went into the poison of one spider in hosted run
+  52670623080 seed 14, and that account died too. So with the cut `horror-meals` an account that ends Scorpion Catcher hurt,
+  or poisoned with no dose, steals cakes first (`stall-cakes.ts hurtCakes`), and the quest eats to 75 before Jossik calls the
+  daughter. Cases: `extra:sweep-scorpion-meals-short` buys, `extra:sweep-scorpion-meals-owned` does not.
 - The prayer altar search gives each altar a share of its budget: a far altar that ranked first spent the whole
   budget, and tree-gnome-village failed "no reachable safe prayer altar" (`packages/core/src/altar-catalog.ts`).
 - The Tourist Trap's Rowdy Guards (huntmode=cowardly, huntrange=1) attack a player within 1 tile. Three wander by the

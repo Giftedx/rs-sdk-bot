@@ -42,6 +42,8 @@ test('walk options: one of ground, boat or the fallbacks of a planned walk', () 
     expect(parseWalkOptions(['--ground']).ground).toBe(true);
     expect(parseWalkOptions(['--boat=npc:x']).boatId).toBe('npc:x');
     expect(parseWalkOptions(['--or=3185,3436,0;3013,3355,0', '--or-bank'])).toEqual({ ground: false, or: [VARROCK, { x: 3013, z: 3355, level: 0 }], orBank: true });
+    expect(parseWalkOptions(['--leave=995:20@2725,3491']).leave).toEqual({ id: 995, keep: 20, bank: { x: 2725, z: 3491, level: 0 } });
+    expect(() => parseWalkOptions(['--leave=995@2725,3491'])).toThrow('bad walk leave');
     expect(() => parseWalkOptions(['--ground', '--or-bank'])).toThrow('unknown walk option');
     expect(() => parseWalkOptions(['--ground', '--ground'])).toThrow('unknown walk option');
     expect(() => parseWalkOptions(['--boat=a', '--or=1,2,0'])).toThrow('unknown walk option');

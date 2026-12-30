@@ -8,8 +8,8 @@ import { startQuestSustain } from '../../core/src/sustain';
 import { offlineWaitMs } from '../../core/src/wait-offline';
 import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, keepsItem, mealPlan, morttonBuildOf, morttonNextWall, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { afterCrash, castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, leavePickupSlots, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, startStand, swapNeed, sweepEatPolicy } from '../src/quest/sweep';
-import { hauntedMineBossDoorPath, hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
+import { afterCrash, castShelfEmpty, castSwaps, coinSpawnShort, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineAirShort, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, leavePickupSlots, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, startStand, swapNeed, sweepEatPolicy } from '../src/quest/sweep';
+import { buyCastSwap, hauntedMineBossDoorPath, hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
 
@@ -116,6 +116,12 @@ test('Haunted Mine goes with two owned rune stacks instead of a shop trip', () =
     // A rune above the Magic level gives no cast.
     expect(hauntedMineOwnedCasts(50, owned({ 560: 40, 562: 37, 556: 300 }))).toBeUndefined();
     expect(hauntedMineOwnedCasts(99, owned({ 562: 80, 556: 260 }))).toEqual({ runes: [{ id: 562, count: 75 }], air: 225 });
+    // Haggisnt: 18 death and 36 chaos runes are enough, and 127 air runes are not. The trip buys 53 air runes alone.
+    const short = owned({ 560: 18, 562: 36, 556: 127 });
+    expect(hauntedMineOwnedCasts(99, short)).toBeUndefined();
+    expect(hauntedMineAirShort(99, short)).toEqual({ runes: [{ id: 560, count: 18 }, { id: 562, count: 36 }], air: 180 });
+    // Without enough cast runes the full kit stays.
+    expect(hauntedMineAirShort(99, owned({ 560: 16, 562: 20, 556: 100 }))).toBeUndefined();
 });
 
 test('Haunted Mine buys a cast rune only from a shelf that can supply it', () => {
@@ -129,6 +135,51 @@ test('Haunted Mine buys a cast rune only from a shelf that can supply it', () =>
     expect(hauntedMineCastRunes(40, 99, ironKilt, 49_000, (id) => id === 565).rune).toBe(560);
     // Owned runes need no shelf.
     expect(hauntedMineCastRunes(40, 99, owned({ 565: 40 }), 0, () => true)).toEqual({ rune: 565, count: 40, air: 200 });
+});
+
+describe('a cast-rune swap at a shelf that another player also buys from', () => {
+    // Replay 52697655284, seed 8, tick 2545: Horror from the Deep at Betty's shelf, chaos to mind.
+    const mind = { id: 558, count: 80, name: 'Mind rune', with: [{ id: 554, count: 120 }, { id: 555, count: 100 }, { id: 557, count: 100 }, { id: 556, count: 200 }] };
+    const at = (lose: (id: number) => number, buys = (_id: number) => true) => {
+        const pack = new Map([[554, 19], [555, 100], [557, 100], [556, 200]]), shelf = new Map([[554, 187], [558, 129], [562, 1]]), bought: [number, number][] = [];
+        return { pack, shelf, bought, io: {
+            held: (id: number) => pack.get(id) ?? 0, shelf: (id: number) => shelf.get(id) ?? 0,
+            buy: async (id: number, want: number) => {
+                bought.push([id, want]);
+                shelf.set(id, (shelf.get(id) ?? 0) - lose(id));
+                const got = buys(id) ? Math.min(want, shelf.get(id)!) : 0;
+                shelf.set(id, shelf.get(id)! - got); pack.set(id, (pack.get(id) ?? 0) + got);
+            },
+        } };
+    };
+    const b = { id: 562, swaps: [mind] };
+
+    test('a lost shelf pays for no other rune, and the next seller comes', async () => {
+        const run = at(id => (id === 558 ? 129 : 0));
+        expect(await buyCastSwap(b, () => 50, run.io)).toEqual({ swap: null, short: [], lost: [mind] });
+        expect(run.bought).toEqual([[558, 80]]);
+        expect(run.pack.get(554)).toBe(19);
+    });
+
+    test('a full shelf gives each rune once', async () => {
+        const run = at(() => 0);
+        expect(await buyCastSwap(b, () => 50, run.io)).toEqual({ swap: mind, short: [], lost: [] });
+        expect(run.bought).toEqual([[558, 80], [554, 101]]);
+    });
+
+    test('a buy that fails at a full shelf is not sent again', async () => {
+        const run = at(() => 0, id => id !== 558);
+        expect(await buyCastSwap(b, () => 50, run.io)).toEqual({ swap: mind, short: [mind, mind.with[0]].map(i => ({ id: i!.id, count: i!.count })), lost: [mind] });
+        expect(run.bought).toEqual([[558, 80]]);
+    });
+
+    test('the next spell of the same shelf comes after a lost one', async () => {
+        const death = { id: 560, count: 50, name: 'Death rune', with: [{ id: 556, count: 200 }] };
+        const run = at(id => (id === 560 ? 60 : 0));
+        run.shelf.set(560, 60);
+        expect(await buyCastSwap({ id: 565, swaps: [death, mind] }, () => 40, run.io)).toEqual({ swap: mind, short: [], lost: [death] });
+        expect(run.bought).toEqual([[560, 50], [558, 80], [554, 101]]);
+    });
 });
 
 test('a cast-rune buy at a shelf without the rune takes the next spell that the same shelf sells', () => {
@@ -430,6 +481,10 @@ test('morytaniaExitRunes takes one Varrock Teleport for the way out after Shades
     expect(morytaniaExitRunes({ ...plan, worn: [] })).toEqual([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }]);
     expect(morytaniaExitRunes({ ...plan, pack: [{ id: 563, count: 1 }], withdraw: [{ id: 556, count: 2 }] })).toEqual([{ id: 556, count: 1 }]);
     // The laws of a later row stay, and a short rune takes none.
+    // The Ectofuntus step leaves the runes of one Varrock Teleport in the pack. A stop outside Morytania casts them on its way.
+    const held = [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }];
+    expect(morytaniaExitRunes({ ...plan, worn: [], pack: held })).toEqual([]);
+    expect(morytaniaExitRunes({ ...plan, worn: [], pack: held, leavesFirst: true })).toEqual(held);
     expect(morytaniaExitRunes({ ...plan, spendableLaws: 0 })).toEqual([]);
     expect(morytaniaExitRunes({ ...plan, magicLevel: 24 })).toEqual([]);
     expect(morytaniaExitRunes({ ...plan, bank: [{ id: 563, count: 9 }] })).toEqual([]);
@@ -478,10 +533,30 @@ test('hauntedMineExitTelePlan swaps one salmon for the Law rune in the live bags
     const base = { magicLevel: 99, spendableLaws: 25, pack, bank: [{ id: 563, count: 33 }], worn: [{ id: 1387, count: 1 }],
         need: new Map([[1755, 1], [560, 16], [995, 7240]]), shopCoins: 4866 };
     expect(hauntedMineExitTelePlan({ ...base, withdraw })).toEqual({ addLaw: true, depositCoins: false, cutMeal: 329, cutCount: 1 });
-    // A bag with few meals keeps them all, and a bag that is 3 slots over does too.
+    // A bag with few meals keeps them all, and a bag that is 6 slots over does too.
     const tools = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 1000 + i, count: 1 }));
     expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 9 }, ...tools(10)] })).toEqual({ addLaw: false, depositCoins: false });
-    expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 21 }] })).toEqual({ addLaw: false, depositCoins: false });
+    expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 24 }] })).toEqual({ addLaw: false, depositCoins: false });
+});
+
+test('hauntedMineExitTelePlan banks meals of the pack when the withdrawal has too few for the slot of the Law rune', () => {
+    // The second try of the row: the first one left 19 sharks in the pack, so the withdrawal adds only two.
+    const pack = [1755, 1387, 556, 2958, 995, ...Array(19).fill(385)].map((id) => ({ id, count: id === 556 ? 205 : 1 }));
+    const withdraw = [{ id: 560, count: 18 }, { id: 562, count: 36 }, { id: 385, count: 2 }];
+    const base = { magicLevel: 99, spendableLaws: 3, pack, bank: [{ id: 563, count: 11 }], worn: [], withdraw, need: new Map([[995, 60]]), shopCoins: 60 };
+    expect(hauntedMineExitTelePlan(base)).toEqual({ addLaw: true, depositCoins: false, cutMeal: 385, cutCount: 2, depositCount: 1 });
+    // The meals that must stay keep their slots.
+    expect(hauntedMineExitTelePlan({ ...base, pack: [...pack.slice(0, 12), ...Array.from({ length: 12 }, (_, i) => ({ id: 1000 + i, count: 1 }))] }))
+        .toEqual({ addLaw: false, depositCoins: false });
+});
+
+test('the way out after Shades of Mort\'ton takes a law that the route holds for optional teleports', async () => {
+    const { exitSpendableLaws } = await import('../src/quest/sweep');
+    // 36 laws at a hold of 44: the walk out takes 350 ticks, more than a teleport of the hold saves.
+    expect(exitSpendableLaws({ owned: 36, exitLaws: 0, legendsDone: false })).toBe(28);
+    expect(exitSpendableLaws({ owned: 8, exitLaws: 0, legendsDone: false })).toBe(0);
+    expect(exitSpendableLaws({ owned: 1, exitLaws: 0, legendsDone: true })).toBe(1);
+    expect(exitSpendableLaws({ owned: 12, exitLaws: 10, legendsDone: false })).toBe(2);
 });
 
 test('the Observatory exit kit casts Varrock Teleport when the account owns no water rune', () => {
@@ -626,4 +701,23 @@ test('the sweep eats again after the game drops an eat on a log balance', async 
     }
     expect([sent, state.inventory.length, eater.failure()]).toEqual([2, 0, null]);
     eater.stop();
+});
+
+test('a quest that lacks many coins names them all and collects none from the ground', () => {
+    // The Fremennik Trials needs 5,302 coins. A round of the three reachable spawns gave three coins and cost a boat trip.
+    const pick = { id: 1965, count: 1, how: 'pick' };
+    expect(coinSpawnShort([{ id: 995, count: 999, how: 'spawn' }, pick], 4303, 0)).toStartWith('missing 995:5302 ');
+    expect(coinSpawnShort([{ id: 995, count: 999, how: 'spawn' }], 4303, 60)).toStartWith('missing 995:5362 ');
+    expect(coinSpawnShort([{ id: 995, count: 3, how: 'spawn' }], 0, 0)).toBeNull();
+    expect(coinSpawnShort([pick], 0, 0)).toBeNull();
+});
+
+test('the Law rune for the way out of Haunted Mine takes the slots of three of 21 sharks', () => {
+    // Beside Paterdomus with the goods of Nature Spirit in the pack and 24 slots to fill.
+    const items = (...rows: [number, number][]) => rows.map(([id, count]) => ({ id, count }));
+    const pack = items([2966, 1], [556, 160], [2958, 1], [995, 65], [1755, 1]);
+    const plan = (sharks: number) => hauntedMineExitTelePlan({ magicLevel: 99, spendableLaws: 9, pack, bank: items([563, 9]), worn: [], need: new Map(), shopCoins: 0,
+        withdraw: items([560, 21], [558, 51], [1387, 1], [385, sharks]) });
+    expect(plan(21)).toEqual({ addLaw: true, depositCoins: true, cutMeal: 385, cutCount: 3 });
+    expect(plan(16)).toEqual({ addLaw: true, depositCoins: true });
 });

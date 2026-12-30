@@ -130,7 +130,7 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
 }
 
 // The flee guard (randomevents.ts `flee`) starts at this share of the maximum Hitpoints or at FLEE_HITS estimated hits
-// of the attacker (randomevents/combat.ts fleeHpLine), whichever is higher, when the pack holds no PLAIN_FOOD.
+// of the attacker (randomevents/combat.ts fleeHpLine), whichever is higher, when no guard of the session eats from the pack (hp-floor.ts sessionFeeds).
 // A 30 Hitpoints account flees at 9 or more; a 10 Hitpoints account flees at 6 against a level 9 Wizard.
 export { FLEE_HP } from './hp-floor';
 

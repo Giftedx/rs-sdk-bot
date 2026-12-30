@@ -8,6 +8,7 @@
 // The sweep's resume (packages/workers/src/quest/resume.ts elementalJournalStage) or ELEMENTAL_FROM=<stage> skips the
 // parts the journal shows done: the water, the bellows, the furnace and the bar. Benches: extra:sweep-elemental-resume-*.
 import { ELEMENTAL_BELLOWS, ELEMENTAL_FURNACE, ELEMENTAL_INSIDE, ELEMENTAL_WATER, elementalInPlace } from '../../packages/workers/src/quest/resume';
+import { mealIdsBySlot } from '../../packages/core/src/meals';
 import { openQuest } from './quest-lib';
 
 const BOOKCASE = { id: 3389, x: 2716, z: 3481 };
@@ -107,8 +108,8 @@ try {
 
     const freeSlot = async () => {
         if (q.inv().length < 28) return;
-        const foods = [333, 329, 1891, 1893, 1895, 315, 361, 379, 373, 385];
-        const slot = foods.map(id => q.inv().find((i: any) => i.id === id)).find(Boolean);
+        // The meal that heals least.
+        const slot = [...mealIdsBySlot()].reverse().map(id => q.inv().find((i: any) => i.id === id)).find(Boolean);
         if (slot) {
             const c0 = q.inv().length;
             const dropOp = (slot.optionsWithIndex ?? []).find((o: any) => /^drop$/i.test(o.text))?.opIndex ?? 5;

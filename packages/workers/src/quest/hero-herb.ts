@@ -2,13 +2,12 @@
 // 20 kills. scripts/generated/quest-hero.ts hunts it on the way to the lava, because the druids stand between the
 // dungeon ladder and the deep gate; scripts/route/hero-prep.ts hunts it before the quest for an account with no vial.
 import type { Session } from '../../../core/src/inprocess';
+import { plainMealIds } from '../../../core/src/meals';
 import { runGenericCombatSession } from '../combat/melee-gather';
 import { equipFirstOwned, prepMeleeTier, type QuestPrepHandle } from './prep-utils';
 
 const HERB = { unf: 97, clean: 255, grimy: 205, vialWater: 227, vialEmpty: 229 } as const;
 export const FALADOR_WATERPUMP = { x: 2949, z: 3381, level: 0 } as const;
-/** The food an eat guard eats in the druid fights (combat/kit.ts PLAIN_FOOD), best first. */
-export const DRUID_PLAIN_FOOD = [385, 373, 379, 329, 361, 333] as const;
 /** The least food with which the hunt starts: with less the combat worker walks to its bank first. */
 export const DRUID_FOOD_MIN = 5;
 
@@ -30,9 +29,9 @@ const RUNE_LOOT = [561, 563, 556] as const;
 /** The pack slot to drop when the druid loot fills the pack: food above DRUID_FOOD_MIN, the worst first. With fewer
  *  than ROOM_MIN free slots and no such food, a herb. */
 export function druidRoomDrop(pack: readonly { id: number; slot: number }[]): number | undefined {
-    const food = pack.filter(i => (DRUID_PLAIN_FOOD as readonly number[]).includes(i.id));
+    const meals = plainMealIds(), food = pack.filter(i => meals.includes(i.id));
     if (food.length > DRUID_FOOD_MIN) {
-        return [...food].sort((a, b) => DRUID_PLAIN_FOOD.indexOf(b.id as 385) - DRUID_PLAIN_FOOD.indexOf(a.id as 385))[0]!.slot;
+        return [...food].sort((a, b) => meals.indexOf(b.id) - meals.indexOf(a.id))[0]!.slot;
     }
     if (28 - pack.length >= ROOM_MIN) return undefined;
     for (const id of SLOT_LOOT) {

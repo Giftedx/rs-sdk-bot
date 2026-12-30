@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {inflateSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 const dir=import.meta.dir,html=readFileSync(dir+'/index.html','utf8'),names=JSON.parse(readFileSync(dir+'/items.json','utf8'));
@@ -49,4 +49,13 @@ test('explicit invalid raw IDs cannot borrow a base ID or a safe alias; current 
  expect(iconFor({icons:{shark:385}})('Shark')).not.toContain('ico none');
  // An older response without the authoritative table retains its local-name sprite contract.
  expect(iconFor({})('Shark')).not.toContain('ico none');
+});
+
+test('the sheet and the map are those of the pinned game version',()=>{
+ const known=JSON.parse(readFileSync(dir+'/../../knowledge/items.json','utf8')) as {id:number;name:string;debugname:string}[];
+ expect(count).toBeGreaterThan(Math.max(...known.map(i=>i.id)));
+ expect([...new Set(known.filter(i=>i.name!==i.debugname&&names[i.name.toLowerCase()]===undefined).map(i=>i.name))]).toEqual([]);
+ expect(names['dharoks platebody']).toBe(4720);
+ // The Barrows tunnels (chest at 3551,9695) came with this version.
+ expect(existsSync(dir+'/map-squares/55_151.png')).toBe(true);
 });

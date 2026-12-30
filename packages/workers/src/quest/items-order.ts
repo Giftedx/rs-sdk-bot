@@ -1,5 +1,6 @@
 // Acquires and banks quest prerequisite items for supported orders (cook, hetty).
 import { isFleetAccountName } from '../../../core/src/account-name';
+import { shelfStop } from '../../../core/src/shop-seen';
 import { existsSync } from 'node:fs';
 import { accountOf, getWorld, openBot, settle } from '../../../core/src/bot';
 import { BANK_BATCH_MAX, depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
@@ -12,9 +13,11 @@ import { planTripOffThread } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
 import { COWS } from '../../../core/src/gather';
-import { FAR_WALK_TILES, goTo, sessionWalker, walkPath, walkRoute, withoutTeleports, type PathPoint } from '../../../core/src/walk';
+import { FAR_WALK_TILES, goTo, sessionWalker, walkPath, walkRoute, withoutJewelry, withoutTeleports, type PathPoint } from '../../../core/src/walk';
+import { envReserveCounts, withoutReserveCounts } from '../../../core/src/walk-leg';
 import type { Leg } from '../../../core/src/world';
 import { questSpec, savedQuest } from './order';
+import { coinsMissing } from './prep-utils';
 
 type Item = { id: number; count: number };
 type Save = PracticeSave;
@@ -63,6 +66,10 @@ export function itemEntry(key: string, save: Save) {
     return null;
 }
 
+/** The price of the last eye of newt on Betty's shelf (lastUnitPrice). A full shelf of 300 asks 3, and 222 asks 5. The client's
+ *  buyPrice shows 3 at each shelf. */
+export const HETTY_EYE_MAX = 11;
+
 export function itemSaveChecks(key: string, before: Save, after: Save, travel: HettyTravelDebit[] = []) {
     const r = itemRecipe(key);
     const spec = questSpec(key);
@@ -71,7 +78,7 @@ export function itemSaveChecks(key: string, before: Save, after: Save, travel: H
         const assets = (s: Save, id: number) => total(s.inventories[93], id) + total(s.inventories[95], id);
         const meat = [2146, 2142, 2132].find((id) => assets(before, id) > 0);
         const ids = new Set([before, after].flatMap((s) => [...(s.inventories[93] ?? []), ...(s.inventories[95] ?? [])].map((i) => i.id)));
-        const coins = (assets(before, 221) ? 0 : 3) + (meat ? 0 : 1);
+        const paid = assets(before, 995) - assets(after, 995) - travel.reduce((n, d) => n + d.coins, 0) - (meat ? 0 : 1);
         return {
             pack: r.items.every((id) => total(pack, id) === 1) && pack.every((i) => [1957, 221, 2146, 300, 995].includes(i.id)),
             quest: savedQuest(after, spec).progress === savedQuest(before, spec).progress && savedQuest(after, spec).qp === savedQuest(before, spec).qp,
@@ -80,7 +87,7 @@ export function itemSaveChecks(key: string, before: Save, after: Save, travel: H
                 assets(after, 2146) === Math.max(1, assets(before, 2146)) &&
                 [2132, 2142].every((id) => assets(after, id) === assets(before, id) - (meat === id ? 1 : 0)),
             travel: hettyTravelChecks(travel),
-            coins: assets(after, 995) === assets(before, 995) - coins - travel.reduce((n, d) => n + d.coins, 0),
+            coins: assets(before, 221) ? paid === 0 : paid >= 1 && paid <= HETTY_EYE_MAX,
             assets: [...ids].filter((id) => ![1957, 221, 2146, 2142, 2132, 995].includes(id)).every((id) => assets(before, id) === assets(after, id)),
             equipment: JSON.stringify(before.inventories[94] ?? []) === JSON.stringify(after.inventories[94] ?? []),
             alive: (after.skills.find((s) => s.index === 3)?.level ?? 0) > 0,
@@ -108,6 +115,13 @@ export function itemSaveChecks(key: string, before: Save, after: Save, travel: H
 
 // Barnaby uses karamja_sailor_dialogue (sailors.rs2); customs_pay charges 30.
 // Only these two ground-to-ground boats are authorized. Ship-deck walks are refused.
+/** What the casts of a walk cost: the runes that left the pack, and the Magic XP. */
+export interface CastDebit { runes: Record<number, number>; magicXp: number }
+const TELEPORT_RUNES = [554, 555, 556, 557, 563];
+/** The ticks that a cast must save: the Law altar gives a law rune in about 17 ticks (25 in 425), and a cast takes air runes too. */
+const CAST_SAVES = 20;
+const casts = (legs: readonly Leg[]) => legs.filter((l) => l.kind === 'travel' && l.travel.kind === 'spell').length;
+
 export type HettyTravelDebit = { id: string; coins: number; packBefore: number; packAfter: number };
 const barnaby = 'npc:captain_barnaby:brimhaven@2679,3275';
 const customs = ['npc:customs_officer:port-sarim@2953,3147', 'npc:customs_officer:port-sarim@2955,3146'];
@@ -123,13 +137,14 @@ export function hettyTravelChecks(debits: readonly HettyTravelDebit[]) {
     );
 }
 
-function hettyRouteAllowed(legs: readonly Leg[]) {
+function hettyRouteAllowed(legs: readonly Leg[], castAllowed = false) {
     const boats = legs.filter((l): l is Extract<Leg, { kind: 'travel' }> => l.kind === 'travel' && l.travel.kind === 'boat');
     const isAllowedBoat = (l: Leg) =>
         l.kind === 'travel' && l.travel.coins === 30 && l.travel.kind === 'boat' && l.travel.run.how === 'npc' && l.travel.run.deck === true;
     const isFreeGroundShortcut = (l: Leg) =>
         l.kind === 'travel' && l.travel.coins === 0 && l.travel.kind === 'shortcut' && l.travel.needs.length === 0 && l.travel.run.how === 'loc';
-    const hasUnexpectedTravel = legs.some((l) => l.kind === 'travel' && !isAllowedBoat(l) && !isFreeGroundShortcut(l));
+    const isCast = (l: Leg) => l.kind === 'travel' && l.travel.kind === 'spell' && l.travel.coins === 0;
+    const hasUnexpectedTravel = legs.some((l) => l.kind === 'travel' && !isAllowedBoat(l) && !isFreeGroundShortcut(l) && !(castAllowed && isCast(l)));
     return (
         !hasUnexpectedTravel &&
         legs.every((l) => l.to.level === 0) &&
@@ -283,7 +298,7 @@ export function canGatherHettyFromPack(
     const hasEye = total(pack, 221) >= 1;
     const hasMeat = total(pack, 2146) >= 1 || total(pack, 2142) >= 1 || total(pack, 2132) >= 1;
     const hasTail = total(pack, 300) >= 1;
-    const needCoins = (hasEye ? 0 : 3) + (hasMeat ? 0 : 1);
+    const needCoins = (hasEye ? 0 : HETTY_EYE_MAX) + (hasMeat ? 0 : 1);
     const hasCoins = total(pack, 995) >= needCoins;
     const needSlots = (hasEye ? 0 : 1) + (hasMeat ? 0 : 1) + (hasTail ? 0 : 1);
     return hasTool && hasOnion && hasCoins && 28 - pack.length >= needSlots;
@@ -310,7 +325,8 @@ export async function gatherQuestItems(
     // freshBinEmpty: skips the floor-0 flour bin probe when the caller knows %flour === 0 (fresh practice account).
     // westFirst: a pack gather from the west (cook-job routeWestFirst) takes the flour first, runs afterFlour, then
     // the egg and the milk from the east cows.
-    options: { onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number; freshBinEmpty?: boolean; westFirst?: { afterFlour: () => Promise<void> } } = {},
+    // onCast: Hetty's walks may take a teleport that the pack pays, and each cast reports what it cost. Without it they walk.
+    options: { onCast?: (debit: CastDebit) => void; onBank?: (bank: BankObservation) => void; stop?: () => boolean; fromPack?: boolean; stayAtFarm?: boolean; retainPackId?: number; freshBinEmpty?: boolean; westFirst?: { afterFlour: () => Promise<void> } } = {},
 ): Promise<GatherQuestItemsResult> {
     // Standalone gathers need the same ground ownership check as a carried stage.
     guardGatedSession(s);
@@ -354,9 +370,12 @@ export async function gatherQuestItems(
             const from = { x: p.worldX, z: p.worldZ, level };
             const to = { x, z, level };
             const remaining = 60 - travel.reduce((n, d) => n + d.coins, 0);
-            const actor = { ...accountOf(s), coins: key === 'hetty' ? Math.min(cnt(995), remaining) : 0 };
+            // No teleport is allowed below. With its runes in the pack the plan would hold one, and the ground has a way too.
+            const actor = { ...withoutTeleports(accountOf(s)), coins: key === 'hetty' ? Math.min(cnt(995), remaining) : 0 };
             let plan = await planTripOffThread(from, to, actor, undefined, undefined, 0, { recordTimeout: true });
             check();
+            let cast = false;
+            const laterRunes = envReserveCounts() ?? {};
             // The direct route can use a spirit tree. From Ardougne even a route to Taverley can
             // take a glider, so cross Seers first. Validate the combined trip before moving.
             if (key === 'hetty' && level === 0 && from.x < 2850 && from.z >= 3300 && x === 3092 && z === 3243
@@ -364,10 +383,9 @@ export async function gatherQuestItems(
                 const stops = [{ x: 2894, z: 3430, level }, to];
                 if (from.z < 3400) stops.unshift({ x: 2724, z: 3493, level });
                 const legs: Leg[] = [];
-                const ground = withoutTeleports(actor);
                 let at = from, cost = 0;
                 for (const stop of stops) {
-                    const part = await planTripOffThread(at, stop, ground);
+                    const part = await planTripOffThread(at, stop, actor);
                     check();
                     if (!part || part.bank) break;
                     legs.push(...part.legs);
@@ -377,8 +395,19 @@ export async function gatherQuestItems(
                 if (at === to) plan = { cost, legs };
             }
             check();
+            if (options.onCast && key === 'hetty' && TELEPORT_RUNES.some((id) => cnt(id) > 0) && cnt(563) > 0) {
+                // The laws that a later row needs stay in the pack.
+                const mage = { ...withoutReserveCounts(withoutJewelry(accountOf(s)), laterRunes), coins: 0 };
+                const quick = await planTripOffThread(from, to, mage);
+                check();
+                if (quick && !quick.bank && casts(quick.legs) && hettyRouteAllowed(quick.legs, true)
+                    && (!plan || quick.cost + CAST_SAVES * casts(quick.legs) <= plan.cost)) {
+                    plan = quick;
+                    cast = true;
+                }
+            }
             if (!plan) throw Error(`route: no funded HP-safe route ${from.x},${from.z} -> ${x},${z}`);
-            if (plan.bank || (key === 'hetty' ? !hettyRouteAllowed(plan.legs) : plan.legs.some((l) => l.kind === 'travel'))) {
+            if (plan.bank || (key === 'hetty' ? !hettyRouteAllowed(plan.legs, cast) : plan.legs.some((l) => l.kind === 'travel'))) {
                 throw Error(`route: unsupported route ${from.x},${from.z} -> ${x},${z}`);
             }
             const fares = plan.legs.reduce((n, l) => n + (l.kind === 'travel' ? l.travel.coins : 0), 0);
@@ -387,9 +416,11 @@ export async function gatherQuestItems(
                 check();
                 const coins = cnt(995);
                 const fare = leg.kind === 'travel' ? leg.travel.coins : 0;
+                const spell = leg.kind === 'travel' && leg.travel.kind === 'spell';
+                const held = new Map(TELEPORT_RUNES.map((id) => [id, cnt(id)])), magicXp = s.sdk.getSkillXp?.('Magic') ?? 0;
                 if (fare && coins < fare) throw Error('Hetty leg unfunded');
                 // Never retry a charged crossing. Observe its actual debit before continuing.
-                const result = await walkRoute(s, [leg], { maxRetriesPerLeg: fare ? 1 : 3, legTimeoutTicks: Math.min(100, deadline - s.tick()), signal: abort.signal });
+                const result = await walkRoute(s, [leg], { maxRetriesPerLeg: fare ? 1 : 3, legTimeoutTicks: Math.min(100, deadline - s.tick()), signal: abort.signal, ...(spell ? { reserveCounts: laterRunes } : {}) });
                 if (fare) {
                     await observe(() => cnt(995) === coins - fare, 'travel debit');
                     const debit = { id: (leg as Extract<Leg, { kind: 'travel' }>).travel.id, coins: fare, packBefore: coins, packAfter: cnt(995) };
@@ -397,6 +428,12 @@ export async function gatherQuestItems(
                     console.log('QUEST_HETTY_TRAVEL ' + JSON.stringify(debit));
                 } else if (cnt(995) !== coins) {
                     throw Error('unexpected walking coin delta');
+                }
+                if (spell) {
+                    const runes = Object.fromEntries(TELEPORT_RUNES.map((id) => [id, held.get(id)! - cnt(id)] as const).filter(([, n]) => n > 0));
+                    const debit = { runes, magicXp: (s.sdk.getSkillXp?.('Magic') ?? 0) - magicXp };
+                    if (Object.keys(runes).length) options.onCast?.(debit);
+                    console.log('QUEST_HETTY_CAST ' + JSON.stringify({ id: (leg as Extract<Leg, { kind: 'travel' }>).travel.id, ...debit }));
                 }
                 if (!result.ok) throw Error(`route: ${result.detail}`);
             }
@@ -618,8 +655,8 @@ export async function gatherQuestItems(
                 if (retained !== undefined && cnt(retained) === 0 && total(equip(), retained) === 0 && total(s.bankObservation?.()?.items, retained) > 0) reqs.push({ id: retained, amount: 1 });
                 const hasMeat = cnt(2146) > 0 || cnt(2142) > 0 || cnt(2132) > 0 || reqs.some((x) => x.id === 2146 || x.id === 2142 || x.id === 2132);
                 const hasEye = cnt(221) > 0 || reqs.some((x) => x.id === 221);
-                const budget = (!hasMeat ? 1 : 0) + (!hasEye ? 3 : 0);
-                if (budget > 0) reqs.push({ id: 995, amount: budget });
+                const budget = (!hasMeat ? 1 : 0) + (!hasEye ? HETTY_EYE_MAX : 0);
+                if (budget > 0) reqs.push({ id: 995, amount: Math.min(budget, Math.max(1, total(bankItems, 995))) });
             } else if (key === 'cook') {
                 const hasMilk = cnt(1927) > 0 || reqs.some((x) => x.id === 1927);
                 const hasFlour = cnt(1933) > 0 || reqs.some((x) => x.id === 1933);
@@ -680,14 +717,14 @@ export async function gatherQuestItems(
                 try {
                     const shelf = s.sdk.getState()?.shop.shopItems.find((i) => i.id === id);
                     if (!shelf || shelf.count < 1 || !Number.isSafeInteger(shelf.buyPrice) || shelf.buyPrice < 1 || shelf.buyPrice > limit || cnt(995) < shelf.buyPrice) {
-                        throw Error(`Hetty price/stock refused ${id}`);
+                        throw Error(shelfStop(s.name, id, 1, `Hetty price/stock refused ${id}`));
                     }
                     const coins = cnt(995);
                     const held = cnt(id);
-                    const price = shelf.buyPrice;
-                    await s.bot.buyFromShop(shelf, 1);
-                    await observe(() => cnt(id) === held + 1 && cnt(995) === coins - price, `purchase ${id}`);
-                    purchases.push({ id, coins: price });
+                    const sale = await s.bot.buyFromShop(shelf, 1);
+                    if (sale?.success === false && cnt(id) === held && coins < limit) throw Error(coinsMissing(`Hetty purchase ${id}`, coins, limit));
+                    await observe(() => cnt(id) === held + 1 && cnt(995) < coins && cnt(995) >= coins - limit, `purchase ${id}`);
+                    purchases.push({ id, coins: coins - cnt(995) });
                     bought = true;
                     console.log('QUEST_HETTY_PURCHASE ' + JSON.stringify(purchases.at(-1)));
                 } finally {
@@ -699,7 +736,7 @@ export async function gatherQuestItems(
                 }
             };
             // Each shop walk is one planned HP-safe leg from the current tile; fixed waypoints cost more tiles.
-            if (eye) await buy(221, /^betty$/i, 3013, 3258, 3);
+            if (eye) await buy(221, /^betty$/i, 3013, 3258, HETTY_EYE_MAX);
             if (meat) await buy(2132, /^wydin$/i, 3015, 3206, 1);
             if (!cnt(1957)) {
                 await walk(2950, 3255);

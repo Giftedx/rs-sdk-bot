@@ -3,6 +3,7 @@
 // smelts at Falador furnace, smiths bronze wire on an anvil (Smithing 4), and banks the wire.
 // Usage: bun scripts/route/bronze-wire.ts <account> [count=1]
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
+import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -65,7 +66,7 @@ export async function buyHammerAtStore(
         const item = s.sdk.getState()?.shop?.shopItems?.find(i => i.id === HAMMER);
         const cash = held(s, COINS);
         if (!item || item.count < 1) throw Error(`no hammer in stock at ${label}`);
-        if (item.buyPrice > cash) throw Error(`not enough coins (${cash}) for hammer (${item.buyPrice}) at ${label}`);
+        if (item.buyPrice > cash) throw Error(coinsMissing(`The hammer at ${label}`, cash, item.buyPrice));
         const bought = await s.bot.buyFromShop(item, 1);
         if (!bought.success) throw Error(`hammer purchase refused at ${label}: ${bought.message ?? 'unknown'}`);
         if (!(await waitUntil(s, () => held(s, HAMMER) >= 1, { timeoutTicks: 8 }))) {
