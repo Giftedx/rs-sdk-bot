@@ -992,6 +992,12 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
     });
 }
 
+/** The steps that the coins at the start of a row must pay: those before its own open farm for the rest (RowStep.fundsRest). */
+export function stepsToFund(steps: readonly RowStep[], view: AccountView | null): readonly RowStep[] {
+    const farm = steps.findIndex(s => s.fundsRest && stepDecision(s, view).run);
+    return farm < 0 ? steps : steps.slice(0, farm);
+}
+
 /** The coins that the steps still to play pay beside the quest sweeps (RowStep.coins). */
 export function openStepCoins(steps: readonly RowStep[], view: AccountView | null): number {
     return steps.reduce((sum, s) => sum + (s.coins && stepDecision(s, view).run ? s.coins : 0), 0);
@@ -2719,7 +2725,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             && spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(spec.items, curView);
         const prepay = row === 'smith-iron-furnace' && cost > 0 && curView?.bankObserved;
         const west = prepay ? planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id)!.spec : null;
-        const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : spec.steps, curView);
+        const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : stepsToFund(spec.steps, curView), curView);
         // Buy the next Varrock kit and fund the Family Crest sweep from the same knight visit.
         // The Fremennik quests can otherwise use the last coins before Zaff.
         const batch = (row === 'qp-frem-ikov-misc' || prepay) && sweeps.includes('viking');
@@ -2727,7 +2733,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins, undefined, curView.pos) : null;
         if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
         if (prepay && supply) supply.coins.floor += cost;
-        const stepCoins = openStepCoins(spec.steps, curView);
+        const stepCoins = openStepCoins(stepsToFund(spec.steps, curView), curView);
         if (supply) supply.coins.floor += stepCoins;
         const farm = itemOnlySatisfied ? null : rowCoinFarm(supply ? cost : cost + stepCoins, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm, floor: supply?.coins.floor ?? stepCoins };
