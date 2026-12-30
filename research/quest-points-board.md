@@ -1832,6 +1832,7 @@ The 20 roots of a strict account come from hobgoblins (`scripts/route/frem-ikov-
   pickup (52728876132, 52729372142) and 7,331, 8,637 and 6,821 without it (52729123494, 52729562009). With it the hunts end
   with 268, 349 and 218 arrows and one trip. Without it the arrows run out, the hunt goes back to the bank and ends with the
   sword. One hunt of the second group needed 197 kills, which is luck.
+- Beside other players (`SIM_LIVE_CROWD=1`, 52729936068) the hunt spends 4.0 and 4.5 arrows a kill, against 3.6 to 3.8 alone.
 - In the ice dungeon a wall parts the two rooms. The walk to a root in the other room takes up to 14 ticks and can pass
   out of its view (15 tiles).
 - The engine takes 5 clicks a tick (`ClientGameProtCategory.USER_EVENT`). A prayer flick, an attack and a pickup in one
