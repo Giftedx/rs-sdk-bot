@@ -44,7 +44,8 @@ import {
     type LifeFields,
     type OpenBotOptions,
 } from './rules';
-import { finish } from './settle';
+import { finish, isForcedOut, stopGuard } from './settle';
+import { outsideWorker } from '../worker-execution';
 import { accountOnline, currentHostedScope } from './host-scope';
 import { endLoginHold, holdForLogin } from '../login-hold';
 import { RELOG_GATE, RELOG_REOPEN, setRelogHook } from './relog';
@@ -386,7 +387,10 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const continueAfterDeath = opts.continueAfterDeath === true;
     // Every shop open prints its whole shelf and joins the shop's open record (shop-seen.ts), stocked or not.
     const shopSeen = shopSeenWatcher(name);
+    let stopWhy = '';
+    const overdue = (opts.stopLimit ?? !opts.onStop) ? stopGuard(s, { stopping: () => stopping || settling.has(s), why: () => stopWhy || 'settle', ended: stop, log }) : () => {};
     s.onTick(() => {
+        overdue();
         const st = s.sdk.getState();
         const seen = shopSeen(st?.shop, st?.tick ?? 0);
         noteShelf(name, st?.shop);
@@ -454,17 +458,19 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         }
         if (!stopping && !settling.has(s) && reason) {
             stopping = true;
+            stopWhy = reason;
             if (reason === 'died') logDeath();
             const watch = randomEvents.get(s), at = lastAlive ? { ...lastAlive, at: { ...lastAlive.at } } : null;
             if (reason !== 'died' || !deathOn || !watch || !at) { stop(reason); return; }
             // The walker's world loads during the respawn wait, not after it.
             const worldReady = getWorld();
-            const run = watch.exclusive(() => recoverDeath(s, at, {
+            // Outside the worker's scope: a wait in a stopped scope never ends, and the settle waits for this recovery.
+            const run = outsideWorker(() => watch.exclusive(() => recoverDeath(s, at, {
                 walk: async (to, signal, ticks) => (await import('../walk')).goTo(s, await worldReady, to, accountOf(s), { legTimeoutTicks: ticks, signal }),
                 tables: (cachedSharedLootTables ??= sharedLootTables()), danger: (dangerTable ?? (cachedDanger ??= randomEventsMod!.loadDanger())), friends: new Set(loadOwners().keys()), log: line => log(`${line} bot=${name}`),
-            })).catch(e => { log(`DEATH_RECOVERY error ${String(e)} bot=${name}`); return 'error'; });
+            }))).catch(e => { log(`DEATH_RECOVERY error ${String(e)} bot=${name}`); return 'error'; });
             deathRecoveries.set(s, run);
-            void run.then(() => stop(reason));
+            void run.then(() => { if (!isForcedOut(s)) stop(reason); });
         }
     });
     // A tick stream that stops arriving without a disconnect (tick-stall.ts) ends the session on the clock.
