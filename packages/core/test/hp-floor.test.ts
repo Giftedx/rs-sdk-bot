@@ -141,7 +141,7 @@ test('with a teleport in the pack, Elvarg gets the fight down to three breaths b
     floor.stop();
 });
 
-test.each([1893, 2309])('Elvarg takes the gate at the flee line with cake and item %i before a generic walk can take over', secondFood => {
+test.each([1893, 2309])('the fight with Elvarg goes on below the flee line with cake and item %i, and the gate is the way out when they end', secondFood => {
     const { w, s, advance, attacker, hit, client } = world({
         hp: 34, max: 99, at: { x: 2849, z: 9634 }, inventory: [food(1891, 0), food(secondFood, 1), { id: 35, slot: 2, count: 1 }],
     });
@@ -158,13 +158,17 @@ test.each([1893, 2309])('Elvarg takes the gate at the flee line with cake and it
     hit(1);
     advance();
     expect(w.hp).toBe(29);
-    expect(takeovers).toBe(1);
-    expect(w.sent.at(-1)).toMatchObject({ type: 'interactLoc', locId: 2607, x: 2847, z: 9636, reason: 'hp-floor' });
-    expect(client.executeBotAction({ type: 'walkTo', x: 2857, z: 9626, reason: 'random-event' }).success).toBe(false);
+    expect(floor.escaping()).toBe(false);
     hit(13);
     advance();
     expect(w.sent.at(-1)).toMatchObject({ type: 'useInventoryItem', reason: 'hp-floor' });
+    expect(floor.escaping()).toBe(false);
+    w.inventory.splice(0, w.inventory.length, { id: 35, slot: 2, count: 1 });
+    hit(1);
+    advance();
     expect(takeovers).toBe(1);
+    expect(w.sent.at(-1)).toMatchObject({ type: 'interactLoc', locId: 2607, x: 2847, z: 9636, reason: 'hp-floor' });
+    expect(client.executeBotAction({ type: 'walkTo', x: 2857, z: 9626, reason: 'random-event' }).success).toBe(false);
     floor.stop();
 });
 

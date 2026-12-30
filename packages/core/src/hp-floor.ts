@@ -694,12 +694,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         // An escape needs a hit that landed: aggressive NPCs that target the player without damage give a floor from
         // estimates alone, which can reach full Hitpoints while the player walks past them.
         const hitLanded = now - lastDropTick <= ATTACK_TICKS;
-        // When only emergency food remains, take the gate before the generic flee walks into the wall.
-        // The emergency eat above can still use that food during the retreat.
-        const lairRetreat = !escape && hitLanded && lair && food > 0 &&
-            h.hp <= Math.max(h.max * FLEE_HP, floorLine(fleeHit(elvarg, false))) &&
-            !hasPlainFood(st.inventory ?? []);
-        if (!escape && hitLanded && (lairRetreat || (h.hp <= curFloor && !feeds(st)))) {
+        if (!escape && hitLanded && h.hp <= curFloor && !feeds(st)) {
             stats.escapes++;
             escape = {
                 at: now, from: { x: me.x, z: me.z, level: me.level }, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity, casts: 0,
