@@ -1,4 +1,4 @@
-import { parseSiteToken } from '../../packages/core/src/site-census';
+import { parseSiteToken, siteBox } from '../../packages/core/src/site-census';
 import { restockWait, shouldWaitOffline, waitRestockText } from '../../packages/core/src/wait-offline';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'fs';
@@ -6,7 +6,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { appendShopSeen } from '../../packages/core/src/shop-seen';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { onlySlashInPack, LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -38,7 +38,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
-import { lundailExitLaws, lundailExitWaters, lundailLawWait } from '../../packages/workers/src/quest/legends-prep';
+import { lundailExitLaws, lundailExitWaters, lundailLawWait, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -645,9 +645,10 @@ test('an element rune of a preset starts no trip; one that the step orders does'
 test('laps stop for a hunter: the step asks for the logged-out wait at the course, and goes on when laps are done', async () => {
     const world = lundailWorld(2535, 4719, RUNE_SCIMITAR), lap = fakeLaps(world, 4);
     let near: string[] = [];
-    const laps = { ...lap, hunters: () => near, run: async () => { await lap.run(1); near = ['Goondelf']; return { ok: false, detail: 'session interrupted' }; } };
+    const laps = { ...lap, hunters: () => near, combat: () => 90, run: async () => { await lap.run(1); near = ['Goondelf']; return { ok: false, detail: 'session interrupted' }; } };
     const text = await lundailWayOut(world.q, RUNE_SCIMITAR, laps).then(() => '', (e) => String(e));
     expect(text).toContain('Goondelf');
+    expect(text).toContain('combat=90');
     expect(parseSiteToken(text)).toBe('wild-course');
     expect(shouldWaitOffline(text, 0)).toBe(75);
     // The account stays on the course: the ridge and the way to the lever are open to the hunter.
@@ -657,6 +658,35 @@ test('laps stop for a hunter: the step asks for the logged-out wait at the cours
     world.open();
     await lundailWayOut(world.q, RUNE_SCIMITAR, { ...lap, hunters: () => (lap.left() ? [] : ['Goondelf']) });
     expect(world.at).toMatchObject(ARDOUGNE_LEVER);
+});
+
+test('a hunter closes the way when he reaches a point of it before the account has left that point', () => {
+    const lever = { x: 3154, z: 3924 }, hut = { x: 3090, z: 3956 };
+    // A camper of the course and a player who comes from Edgeville both close the way before the first tile.
+    expect([lundailWayOpen(lever, true, [{ x: 3000, z: 3940 }]), lundailWayOpen(hut, false, [{ x: 3100, z: 3830 }])]).toEqual([false, false]);
+    expect([lundailWayOpen(lever, true, []), lundailWayOpen(hut, false, [])]).toEqual([true, true]);
+    // Two tiles before the lever the account goes on: the same player is too far away for the last ticks. One in view is not.
+    expect([lundailWayOpen({ x: 3154, z: 3926 }, false, [{ x: 3100, z: 3830 }]), lundailWayOpen({ x: 3154, z: 3926 }, false, [{ x: 3150, z: 3940 }])]).toEqual([true, false]);
+    // What he can reach only behind the account counts for nothing.
+    const behind = [{ x: 3240, z: 3900 }];
+    expect([lundailWayOpen({ x: 3092, z: 3957 }, true, behind), lundailWayOpen({ x: 3092, z: 3957 }, false, behind)]).toEqual([true, false]);
+});
+
+test('a hunter near the way holds the trip in the cellar, where nobody can attack', async () => {
+    const world = lundailWorld(2535, 4719, RUNE_SCIMITAR);
+    const guard: LundailGuard = { inward: true, blocked: (at) => (guard.inward || at.x !== 3090 ? undefined : wildHunterError(['Goondelf'], 90)) };
+    const text = await lundailWayOut(world.q, RUNE_SCIMITAR, undefined, guard).then(() => '', (e) => String(e));
+    expect(text).toContain('site=wild-course combat=90');
+    expect(shouldWaitOffline(text, 0)).toBe(75);
+    expect(inLundailCellar(world.at)).toBe(true);
+    // The census before the next login counts each player that the level of the account lets attack it.
+    expect([siteBox('wild-course', 90).minCombat, siteBox('wild-course').minCombat]).toEqual([34, 70]);
+});
+
+test('a weapon that a death left in the pack goes to the bank when it is the only one', () => {
+    const pack = [{ id: 1329 }, { id: 995 }];
+    expect(onlySlashInPack({ 995: 5000 }, [], pack)).toBe(true);
+    expect([onlySlashInPack({ 1329: 1 }, [], pack), onlySlashInPack({}, [{ id: 1329 }], pack), onlySlashInPack({}, [], [{ id: 995 }])]).toEqual([false, false, false]);
 });
 
 test('a trip that casts out of the cellar buys the runes of the cast above its order', () => {

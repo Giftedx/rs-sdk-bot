@@ -117,10 +117,10 @@ test('a case can hold one shelf at a count, and an empty shelf stays empty', () 
     }
 });
 
-test('first1=0 empties the shelves of one-seller items until a player opens the shop, and then the shop fills them', () => {
-    expect(firstLook('1,first1=0')).toEqual({ sellers: 1, count: 0 });
+test('first1:0 empties the shelves of one-seller items until a player opens the shop, and then the shop fills them', () => {
+    expect(firstLook('1,first1:0')).toEqual({ sellers: 1, count: 0 });
     expect(firstLook('mm_magic_shop:563=0')).toBeNull();
-    expect(shelvesOn('1,first2=1')).toBe(true);
+    expect(shelvesOn('1,first2:1')).toBe(true);
     const type = (debugname: string, ids: number[], restock = true) => ({ debugname, restock, allstock: false, stockobj: ids, stockcount: ids.map(() => 10), stockrate: ids.map(() => 100) });
     const types = [type('junglestore', [175, 954]), type('adventurershop', [954]), type('bank', [995], false)];
     const lines = firstLookLines(types, { sellers: 1, count: 0 });

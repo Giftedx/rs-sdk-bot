@@ -2018,6 +2018,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The scimitar needs no poison, and an account that already owns the dagger keeps it.
     'slayer-scimitar': {
         'slayer-99': spec => ({ ...spec, steps: spec.steps.flatMap(s => s.text === WEAPON_POISON_STEP.text ? [SLAYER_SCIMITAR_STEP, { ...s, skipIfOwnedIds: [...s.skipIfOwnedIds!, DRAGON_SCIMITAR] }] : [s]) }),
+        // The Slayer row buys the scimitar in its first steps, so a poison made here is never used (575 ticks, seeds 12 and 16 of 52685315548).
+        'rune-pickaxe': spec => ({ ...spec, steps: spec.steps.filter(s => s.text !== WEAPON_POISON_STEP.text) }),
     },
     // extra:river-order-kit against extra:river-order-plain, and extra:river-stops for a stop at 25, 50 and 75 percent.
     'river-fish': {
