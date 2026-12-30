@@ -118,6 +118,16 @@ export async function standAlone(port: number, account: string, fetchFn: typeof 
     return { ticks, left: false, low };
 }
 
+/**
+ * The ticks between two entries. The character of a dead client stands alone in the world, and so does one that could not
+ * log out under attack. The next login takes it over when it still stands at the end of the gap, as live.
+ */
+export async function passGap(gap: number, online: boolean, stand: (most: number) => Promise<CrashStand>, wait: (ticks: number) => Promise<unknown>): Promise<{ stood: number; standing: boolean }> {
+    const alone = online ? await stand(gap) : null, stood = alone?.ticks ?? 0, standing = alone ? !alone.left : false;
+    if (!standing) await wait(Math.max(1, gap - stood));
+    return { stood, standing };
+}
+
 /** Raises the abort flag with the words of a planned stop. A fresh runner has no folder for the flag. */
 export function raiseStop(flag: string, why: string): void {
     mkdirSync(dirname(flag), { recursive: true });
@@ -236,23 +246,17 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         answered = runs.length;
         startPracticeShops(first.shops);
         const how = first.raised ? stop!.crash ? 'drop' : 'stop' : 'attack', gap = first.raised ? stop!.gap : CUT_GAP_TICKS;
-        // The character of a dead client stands alone for the live gap. The next login takes it over, as live.
-        let stood = 0, standing = false;
-        if ((await onlineState(cut.account, port)).online && first.raised && stop!.crash) {
-            const stand = await standAlone(port, cut.account, fetch, gap);
-            stood = stand.ticks;
-            standing = !stand.left;
-            advancePracticeShops(stood * LIVE_TICK_MS);
-            away += stood;
-        }
-        if (!standing) await practiceOfflineWait(port, Math.max(1, gap - stood));
+        const { stood, standing } = await passGap(gap, first.raised && (await onlineState(cut.account, port)).online,
+            most => standAlone(port, cut.account, fetch, most), ticks => practiceOfflineWait(port, ticks));
+        advancePracticeShops(stood * LIVE_TICK_MS);
+        away += stood;
         const bytes = standing ? (await captureSave(cut.account, port)).bytes : readFileSync(playerSavePath(cut.account));
         writeFileSync(at.save, bytes);
         writePracticeShops(at.save, practiceShopSnapshot());
         start = at.save;
         const before = played;
         played = saveClock(bytes).playtime - at.startPlaytime;
-        if (first.raised && stop!.crash) {
+        if (first.raised && (stop!.crash || stood)) {
             const line = crashLedger(played - before, ledgers.slice(done), cut.account);
             ledgers.push(line);
             console.log(line);

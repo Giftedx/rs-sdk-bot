@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import { minEndPlaytime } from './bench-exec';
-import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, firstEntryLine, nextStop, parseCutArgs, raiseStop, standAlone} from './cut-row';
+import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, firstEntryLine, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 
@@ -66,6 +66,14 @@ describe('standAlone', () => {
         const busy = (async () => Response.json({ error: 'a client is connected' }, { status: 409 })) as unknown as typeof fetch;
         await expect(standAlone(8892, 'aiob_7', busy)).rejects.toThrow('a client is connected');
     });
+});
+
+test('a character that could not log out stands alone before the offline wait, and the next login can take it over', async () => {
+    const waits: number[] = [], wait = async (ticks: number) => { waits.push(ticks); };
+    expect(await passGap(836, true, async () => ({ ticks: 40, left: true, low: 60 }), wait)).toEqual({ stood: 40, standing: false });
+    expect(await passGap(23, true, async most => ({ ticks: most, left: false, low: 9 }), wait)).toEqual({ stood: 23, standing: true });
+    expect(await passGap(655, false, async () => { throw Error('nobody stands'); }, wait)).toEqual({ stood: 0, standing: false });
+    expect(waits).toEqual([796, 655]);
 });
 
 test('the stop after the Slayer tasks makes the folder of its flag', () => {
