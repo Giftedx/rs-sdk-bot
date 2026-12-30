@@ -153,8 +153,8 @@ describe('a live row', () => {
 test('a lost connection at a dangerous tick reads its own drop, and a death comes first in the table', () => {
     const tries = (low: number) => `ROW_TRIES {"stops":[{"at":100,"how":"drop","stood":23,"hp":30,"low":28},{"at":412,"how":"drop","stood":25,"hp":10,"low":${low},"from":[2604,3167,0]}],"of":2,"attacks":[],"armed":0}`;
     const cut = { row: 'fight-arena', at: 0, tick: 0, tasks: 0, uncut: 722 };
-    const drop = (low: number) => dropResult({ at: 387, hp: 11, loss: 9 }, readCut(cut, 7, 'AUDIT_STAGE {"i":5,"ok":true,"ticks":800}', tries(low), 1));
-    expect(drop(0)).toMatchObject({ at: 387, hp: 10, low: 0, stood: 25, position: [2604, 3167, 0], ok: true });
+    const drop = (low: number) => dropResult({ at: 387, hp: 11, loss: 9 }, readCut(cut, 7, 'AUDIT_STAGE {"i":5,"ok":true,"ticks":800}', tries(low), 1), tries(low) + '\nROW_AGAIN {"at":420,"ticks":8,"position":[1,2,0],"hp":9,"line":"RESULT fail x"}');
+    expect(drop(0)).toMatchObject({ at: 387, again: [{ ticks: 8, line: 'RESULT fail x' }], hp: 10, low: 0, stood: 25, position: [2604, 3167, 0], ok: true });
     const row = { ...readCut(cut, 7, 'AUDIT_STAGE {"i":5,"ok":true,"ticks":700}', '', 1), drops: [drop(4), drop(0)] };
-    expect(dropTable([row]).split('\n').map(l => l.slice(0, 5))).toEqual(['DEATH', 'lives']);
+    expect(dropTable([row]).split('\n').filter(l => !l.startsWith(' ')).map(l => l.slice(0, 5))).toEqual(['DEATH', 'lives']);
 });

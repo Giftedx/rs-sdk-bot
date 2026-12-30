@@ -277,8 +277,10 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     // `away`: the ticks that the character stood with no client. The live records do not have them, and no attack comes in them.
     let start = process.env.BENCH_START_SAVE!, played = 0, answered = 0, away = 0;
     const tell = (runs: AttackRun[]) => console.log('ROW_TRIES ' + JSON.stringify({ stops, of: tries.stops.length, attacks: runs, armed: tries.attacks.length }));
+    // Live enters a failed row again. CUT_AGAIN=<n> does it up to n times, each from the end state of the entry before.
+    let left = Number(process.env.CUT_AGAIN ?? 0);
     // Each stop and each attack ends at most one entry.
-    for (let entry = 0; entry <= tries.stops.length + tries.attacks.length; entry++) {
+    for (let entry = 0, most = tries.stops.length + tries.attacks.length + left; entry <= most; entry++) {
         const { stop } = nextStop(tries.stops, played - away, percent), lines: string[] = [], done = ledgers.length;
         rmSync(at.flag, { force: true });
         rmSync(at.handoff, { force: true });
@@ -290,7 +292,8 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         // The entry begins at `played - away`, on the clock of the live ticks.
         for (const [i, h] of (first?.hp ?? []).entries()) { hp[played - away + i] = h; near[played - away + i] = first!.near[i] ?? 0; }
         const runs = tries.attacks.length ? await attack() : [], struck = runs.filter(r => r.end).length > answered;
-        const again = !!first && (first.raised || code !== 0 && struck);
+        const retry = !!first && !first.raised && !struck && code !== 0 && !stop && left > 0, again = retry || !!first && (first.raised || code !== 0 && struck);
+        if (retry) left--;
         // Only the entry that ends the row speaks to the receipt check.
         for (const line of lines) console.log(again ? firstEntryLine(line) : line);
         if (!again) {
@@ -303,7 +306,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         }
         answered = runs.length;
         startPracticeShops(first.shops);
-        const how = first.raised ? stop!.crash ? 'drop' : 'stop' : 'attack', gap = first.raised ? stop!.gap : CUT_GAP_TICKS;
+        const how = first.raised ? stop!.crash ? 'drop' : 'stop' : retry ? 'failed' : 'attack', gap = first.raised ? stop!.gap : CUT_GAP_TICKS;
         const { stood, standing, low } = await passGap(gap, first.raised && (await onlineState(cut.account, port)).online,
             most => standAlone(port, cut.account, fetch, most), ticks => practiceOfflineWait(port, ticks));
         advancePracticeShops(stood * LIVE_TICK_MS);
@@ -320,6 +323,10 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
             console.log(line);
         }
         const { x, z, level } = parsePracticeSave(bytes).position;
+        if (retry) {
+            console.log('ROW_AGAIN ' + JSON.stringify({ at: played, ticks: first.ticks, position: [x, z, level], hp: first.hp.at(-1) ?? null, line: lines.find(l => /^RESULT fail/.test(l))?.slice(0, 260) ?? lines.at(-1)?.slice(0, 260) ?? null }));
+            continue;
+        }
         const from = stood ? { stood, hp: first.hp.at(-1) ?? null, low, from: first.tile } : {};
         stops.push({ at: played, ticks: first.ticks, how, ...from });
         console.log('ROW_TRY ' + JSON.stringify({ at: played, how, position: [x, z, level], ...from }));
