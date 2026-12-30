@@ -715,6 +715,6 @@ test('each tile inside the walls of Shilo Village knows its bank', () => {
     // A stop at the gem rock 2825,3003 went for a bank outside with no coin for the cart, and Legends' Quest stopped for good.
     const shilo = (x: number, z: number) => knownBanksFor({ x, z, level: 0 }).some(b => b.x === 2852 && b.z === 2955);
     for (const [x, z] of [[2824, 3003], [2876, 3004], [2822, 3006], [2870, 2972], [2852, 2957]] as const) expect(shilo(x, z)).toBe(true);
-    // The yard between the gates, the cart and the jungle.
-    for (const [x, z] of [[2870, 2952], [2879, 2951], [2820, 3006], [2816, 2941]] as const) expect(shilo(x, z)).toBe(false);
+    // The yards at the gates, the cart and the jungle.
+    for (const [x, z] of [[2870, 2952], [2872, 2957], [2876, 2958], [2879, 2951], [2820, 3006], [2816, 2941]] as const) expect(shilo(x, z)).toBe(false);
 });
