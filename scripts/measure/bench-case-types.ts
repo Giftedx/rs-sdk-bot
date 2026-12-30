@@ -21,7 +21,28 @@ export type BenchCase = {
   // The worker waits for a world event logged out (packages/core/src/wait-offline.ts offlineClock): the engine gets the
   // save port, which runs the parked world.
   offlineWait?: boolean;
+  // Why this case plays without the Iron Man rules (soloRule), for example a helper that trades.
+  notSolo?: string;
 };
+
+const caseText = (c: Pick<BenchCase, 'script' | 'scriptArgs'>): string => [c.script, ...c.scriptArgs].join(' ');
+
+/** The case names the rule itself. IRONMAN_LIVE_STAGE=1 has the ground rules without the packet gate of trades and shops. */
+export const namesSoloRule = (c: Pick<BenchCase, 'script' | 'scriptArgs'>): boolean => /\bIRONMAN_(?:ELIGIBLE|LIVE_STAGE)=1\b/.test(caseText(c));
+
+/**
+ * True when the bench gives the worker IRONMAN_ELIGIBLE=1, as the live run does: a case of a quest sweep or of a whole
+ * plan row, unless it has a `notSolo` reason. Without the rule a case can pass with a ground pickup that live refuses.
+ * Both attach the shop guard. Another worker does not, and there the rule refuses each shop buy, so such a case names
+ * the rule itself. A route segment takes the rule from its route (route-chain.ts --set).
+ */
+export const soloRule = (c: Pick<BenchCase, 'key' | 'script' | 'scriptArgs' | 'notSolo'>): boolean =>
+  !c.notSolo && !c.key.startsWith('extra:route:') && (c.script === 'scripts/aio-quester.ts' && c.scriptArgs[0] === 'sweep'
+    || c.script === 'scripts/ironman-live-run/run-module.ts' && c.scriptArgs.includes('--row'));
+
+/** The rule for the worker process of a case. A value from the caller stays, so --set IRONMAN_ELIGIBLE=0 compares both. */
+export const soloEnv = (c: Parameters<typeof soloRule>[0], env: Readonly<Record<string, string | undefined>> = process.env): Record<string, string> =>
+  (soloRule(c) ? { IRONMAN_ELIGIBLE: env.IRONMAN_ELIGIBLE ?? '1' } : {});
 
 /** True when a lockstep case needs the engine's save port (packages/practice/src/save-endpoint.ts). */
 export const needsSavePort = (c: Pick<BenchCase, 'key' | 'offlineWait'>): boolean =>

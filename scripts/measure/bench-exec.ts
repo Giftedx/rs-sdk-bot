@@ -21,7 +21,7 @@ import { playerSavePath } from '../../packages/practice/src/save-library';
 import { goodsStatusRow, readSeenGoods } from './live-goods';
 import { itemsById } from '../../packages/knowledge/src/catalog-items';
 import { resolveQuestScript } from '../../packages/workers/src/quest/modes';
-import { needsSavePort, type BenchCase } from './bench-case-types';
+import { needsSavePort, soloEnv, type BenchCase } from './bench-case-types';
 import { DEP_CACHE_VERSION, mergeModuleParts } from './dep-cache';
 
 const require = createRequire(import.meta.url);
@@ -467,6 +467,7 @@ export function caseHashPrefix(c: BenchCase, ctx: CaseHashEnv, harness: string, 
     preset: c.presetConfig ?? ctx.presets[c.preset],
     runs: ctx.runs,
     engineEnv: c.engineEnv,
+    ...soloEnv(c, envSrc),
     companions: c.companions?.map(k => ({ suffix: k.suffix, preset: k.presetConfig ?? ctx.presets[k.preset] })),
     jobFiles: c.jobFiles,
     sharedJobFiles: ctx.sharedJobFiles,
@@ -589,6 +590,7 @@ export async function runBenchCase(
             env: {
               ...process.env,
               TICK_RECORD: process.env.TICK_RECORD ?? '0',
+              ...soloEnv(c),
               ...(process.env.SIM_LOCKSTEP === '1' && needsSavePort(c) ? { BENCH_SNAPSHOT_PORT: String(enginePort + 4) } : {}),
               ...(opts.ackFile ? { SIM_ACK_FILE: opts.ackFile } : {}),
               ...(process.env.BENCH_PACKET_COUNTS === '1' && opts.ackFile && seenMains.has(name)

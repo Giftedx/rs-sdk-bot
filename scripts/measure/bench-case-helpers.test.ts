@@ -2,6 +2,9 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { agilityFixturePreset, bothEntries, NATIVE_NULL_VARPS } from './bench-case-helpers';
+import { namesSoloRule, soloEnv, soloRule } from './bench-case-types';
+import { allBenchCases } from './aio-bench-cases';
+import { PLAN_ROWS } from '../ironman-live-run/plan-stages';
 import { firstEntryLine } from './cut-row';
 import { EARLY_ORDER_BENCH_CASES } from './early-order-bench-cases';
 import { buildSkillerAndWorkerCases } from './skiller-bench-cases';
@@ -235,4 +238,27 @@ test('a stop case passes only when its two entries did what the settings of the 
     expect(nails([teleport, 'STEEL_NAILS_HEAT {"left":4,"err":"Error: worker finished: practice cut at tick 800"}'])).toBe(true);
     expect(nails([teleport, 'SMITH_SMELT {"bar":"steel","tries":0,"used":true,"ore":10,"bars":1,"want":6}'])).toBe(false);
     expect(nails([])).toBe(false);
+});
+
+test('a sweep or row case that forgets the Iron Man rule plays with it, unless its definition says why not', () => {
+    const sweep = { key: 'extra:ahoy-new', script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'ahoy'] };
+    expect(soloEnv(sweep, {})).toEqual({ IRONMAN_ELIGIBLE: '1' });
+    expect(soloEnv(sweep, { IRONMAN_ELIGIBLE: '0' })).toEqual({ IRONMAN_ELIGIBLE: '0' });
+    expect(soloEnv({ ...sweep, notSolo: 'a helper hands the item over' }, {})).toEqual({});
+    const row = { key: 'extra:row-ahoy', script: 'scripts/ironman-live-run/run-module.ts', scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'ghosts-ahoy'] };
+    expect(soloEnv(row, {})).toEqual({ IRONMAN_ELIGIBLE: '1' });
+    expect(soloEnv({ ...row, key: 'extra:route:ironman-plan-stages:64-slayer-99' }, {})).toEqual({});
+    expect(soloEnv({ key: 'x', script: 'scripts/aio-skiller.ts', scriptArgs: ['fishing', 'fly'] }, {})).toEqual({});
+});
+
+// The bench gives no rule to a chain or to one step of a plan row: such a worker attaches no shop guard, so the rule
+// would refuse each shop buy. A new case names IRONMAN_ELIGIBLE=1 itself or has a notSolo reason. The number only goes down.
+const STEP_CASES_WITHOUT_RULE = 546;
+test('no new chain or step case of the Iron Man route plays without the rule and without a reason', () => {
+    const words = (text: string) => text.replace(/"/g, '').split(/\s+/).filter(w => !/^[A-Z_0-9]+=/.test(w));
+    const step = (text: string) => { const w = words(text); return /\/(?:aio(?:-\w+)?|chain)\.ts$/.test(w[0]!) ? w.slice(0, 3).join(' ') : w[0]!; };
+    const steps = new Set(Object.values(PLAN_ROWS).flatMap(r => 'steps' in r ? r.steps.map(s => step(s.text)) : [step([r.script, ...r.args ?? []].join(' '))]));
+    const open = allBenchCases().filter(c => !c.key.startsWith('extra:route:') && !soloRule(c) && !c.notSolo && !namesSoloRule(c)
+        && [[c.script, ...c.scriptArgs].join(' '), ...c.scriptArgs].some(a => /aio-quester\.ts sweep /.test(a) || steps.has(step(a))));
+    expect(open.length).toBeLessThanOrEqual(STEP_CASES_WITHOUT_RULE);
 });
