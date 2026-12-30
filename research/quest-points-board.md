@@ -2257,18 +2257,25 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 
 | Part | Ticks at seeds 7, 8, 9 | Hosted run |
 |---|---|---|
-| Diamond of Smoke | 771, 751, 761 | 52648741079 |
-| Diamond of Ice, with prayer potions | 1,047, 949, 916 | 52651254647 |
-| Diamond of Shadow | 1,717, 1,524, 1,270 | 52655656091 |
-| Pyramid | 358, 357, 375 | 52655656091 |
+| Diamond of Smoke | 794, 749, 764 | 52680116564, 52680468512, 52679678856 |
+| Diamond of Ice, with prayer potions | 1,047, 949, 916 | the same |
+| Diamond of Blood | 1,217, 1,206, 1,197 | the same |
+| Diamond of Shadow | 1,253, 1,932, 1,586 | the same |
+| Pyramid | 358, 357, 375 | the same |
+| The quest from Haggisnt's bank, with the goods bought and made first | 7,259, 6,972, 7,116 | the same |
+| The coins, the goods and the quest | 10,603, 10,687, 10,625 | the same |
+
+Seeds 10, 11 and 12 of the last two lines: 9,224, 7,279 and 7,219; 12,767, 11,039 and 10,744 (52680812073, 52681149010, 52681497040). Each run keeps the ground rule and the loss rule of an Iron Man.
 
 - The server refuses a cast from right beside Fareed and takes the weapon (`dt_fareed.rs2` dt_fareed_disarm). With an empty hand it refuses nothing, so the water runes pay in place of the staff.
 - The five ice trolls take a whole prayer bar: Protect from Melee costs a point in 5 ticks and the cold one in 10. Without a prayer potion the script makes two trips. The server keeps the dead trolls.
-- The cold also takes Magic. Fire Blast wants 59, and Fire Bolt goes on from 35.
+- The cold also takes Magic. Fire Blast wants 59, and Fire Bolt goes on from 35. The Trollheim Teleport wants 61, so an account below 66 after the trolls leaves before Kamil and rests with Rapid Restore: 14 levels in 702 ticks (`quester:quest:treasure`, seed 8).
+- Damis walks one tile a tick and the player runs two. No tile of his hall hides the player and still gives a line for a spell, so the script plans its run 12 ticks ahead and stops only to cast. He never stood beside the player in 30 fights, and 39 or more of 99 prayer points were left. The altar before the fight costs about 21 ticks.
+- One try at Laheeb's chest succeeds one time in eight at Thieving 99 (three locks of 50.2%, `dt_rasool.rs2`), and only the pockets of the bandits give lockpicks. So the leg takes 128 to 1,696 ticks, and the script cooks new meals when the bank has none left (`extra:treasure-hungry`).
 - The straight line to Kamil ends in a valley without a way out at 2877,3740. The way goes round it over 2896,3740 and 2889,3760.
 - Laheeb's chest puts the Gilded Cross on the ground when the pack is full, so one slot stays free.
 - The scene that loads in the west of the pyramid floor ends at x 3255, and the way to the hall turns at x 3260. The script walks to 3246,9333 first.
-- The runes for 183 blasts are the largest cost: 17,164 coins at the Magic Guild store from the bank of a finished account, about 690 ticks of knights for the part that it lacks (ESTIMATE).
+- The runes for 183 blasts are the largest cost: 17,164 coins at the Magic Guild store from the bank of a finished account, and that account lacks 14,273 of them: 711 to 779 ticks of knights (`extra:treasure-row`).
 - Ancient Magicks do not pay for Slayer or Magic: a barrage costs about 280 coins and beats the poisoned dragon dagger only with four or more monsters in one place of multi-combat (ESTIMATE).
 
-**Gap:** the whole quest from the goods of a real account is not proved yet.
+**Gap:** no live run yet. Damis is proved only with the runes for Fire Blast: without them the script fights with the weapon, and no case plays that.
