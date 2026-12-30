@@ -57,7 +57,7 @@ import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-prox
 import { REST_HP } from '../../packages/core/src/walk';
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
-import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { isFleeStop } from '../../packages/practice/src/supervise';
 import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
 import { restockTicksAt } from '../../packages/core/src/shop-index';
@@ -83,7 +83,7 @@ import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/s
 import { resumableQuestOf, MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
-import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
+import { inLegendsJungle, legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
 import { ingredientsLeft, readTreasure, TREASURE_VARPS } from '../../packages/workers/src/quest/treasure';
 import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
@@ -1265,15 +1265,27 @@ export const FIGHT_TRIES = 2;
  * still holds the login: the step then ends with any text, for example a walk that the floor refused. A Treus fight that
  * runs out of meals ends outside the boss room, or in Varrock after the flee guard. Its `prep` walks out of the mine and
  * fishes what the fight needs. A death is no such end: its login is over. A walk that fled goes on from where it stands:
- * `feed` false leaves out the meals of a fight.
+ * `feed` false leaves out the meals of a fight, and `wait` is a logged-out wait before the next try.
  */
-export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null; feed?: boolean } | null {
+/** nezikchened.rs2 adds the demon at the totem pole for 500 ticks. */
+const NEZIKCHENED_STAY = 500;
+/**
+ * A flee from Nezikchened in the Kharazi Jungle. No walk of a food step leads out of the jungle. The quest cuts its own way
+ * through the belt, and its restock takes the meals and the prayer of the next fight (legends-prep.ts soloRestockE). The demon
+ * stands on that way, so the account waits logged out until it is gone.
+ */
+export function fledFromJungleDemon(result: string): boolean {
+    const m = /\bflee_guard id=934 at=(\d+),(\d+)\b/.exec(result);
+    return !!m && inLegendsJungle({ x: Number(m[1]), z: Number(m[2]) });
+}
+export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null; feed?: boolean; wait?: number } | null {
     const walk = text.startsWith('scripts/aio-logistics.ts walk-to');
     if (tries >= FIGHT_TRIES || !(walk || text.startsWith('scripts/aio-quester.ts')) || /\bdied\b(?!=false)/.test(result)) return null;
     const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b|\bretreat during\b/.test(result);
     if (sweepQuestName(text) === 'hauntedmine') {
         return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
     }
+    if (!walk && fledFromJungleDemon(result)) return { prep: null, feed: false, wait: NEZIKCHENED_STAY };
     return fled ? { prep: null, ...(walk ? { feed: false } : {}) } : null;
 }
 /**
@@ -2825,6 +2837,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             if (login) {
                 if (await endFledLogin(login, () => settleForOfflineWait(ctx, login, stage.id), hpFloorOf, result)) activeSession = null;
             } else await dropEndedLogin();
+            if (retry.wait) (await rest(waitOfflineText(retry.wait), retry.wait, 1))();
             if (retry.prep) await runStep(retry.prep);
             const meals = retry.feed === false ? healStep(view()) : null;
             if (meals) await runStep(meals);
