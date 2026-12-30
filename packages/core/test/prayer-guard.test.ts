@@ -854,7 +854,7 @@ test('a login that the guard sees late, or that shows a prayer after a button of
     const late = world({ level: 45, prayers: [10, PROTECT.melee] });
     const { getState } = late.s.sdk;
     let seen = false;
-    late.s.sdk.getState = () => seen ? getState() : { ...getState(), player: null };
+    late.s.sdk.getState = (() => seen ? getState() : { ...getState(), player: null }) as any;
     startPrayerGuard(late.s, { atLogin: true });
     late.advance(12);
     expect(late.w.active[10]).toBe(true);
