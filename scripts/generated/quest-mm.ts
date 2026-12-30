@@ -2683,8 +2683,8 @@ try {
                     const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
                     const had = q.cnt(id), amount = shelf ? tutabAffordable(id, count, shelf.count, shelf.buyPrice, q.cnt(995)) : 0;
                     console.log(`TUTAB_SHELF ${JSON.stringify({ id, shelf: shelf?.count ?? 0, price: shelf?.buyPrice ?? 0, want: count, buy: amount, coins: q.cnt(995) })}`);
-                    if (amount > 0) {
-                        await q.s.bot.buyFromShop(shelf!, amount);
+                    for (let i = 0; amount > 0 && i < 2 && q.cnt(id) < had + amount; i++) {
+                        await q.s.bot.buyFromShop(shelf!, had + amount - q.cnt(id));
                         await q.waitUntil(() => q.cnt(id) >= had + amount, 8);
                     }
                     bought.push({ id, count, got: q.cnt(id) - had });

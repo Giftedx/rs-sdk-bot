@@ -1715,9 +1715,9 @@ const EARLY_LUNDAIL_COINS = 14_054;
 /** Raw sardines from Gerrant for Cooking 1 -> 15 on the river fire before trout and salmon (cook-late: pooled 9-seed delta +41 t on fish-3t-shilo across runs 52277427238/52277432963, 52281247341/52281252473, and 52284935581/52284940779). */
 const COOK_LATE_SARDINE_TICKS = 41, COOK_LATE_SARDINE_COINS = 180;
 /** The Slayer row with a dragon scimitar and no dagger against the dagger: 64,007 and 74,460 ticks at one mix of monsters
- *  (extra:slayer-row-lamps-runecraft and -scimitar, hosted runs 52645672342, 52652468642 and 52657721232). The trip to Daga is an estimate
- *  from the walk of the quest in run 52624746112. */
-const SCIMITAR_PACE = 74_460 / 64_007, SCIMITAR_TRIP_TICKS = 220;
+ *  (extra:slayer-row-lamps-runecraft and -scimitar, hosted runs 52645672342, 52652468642 and 52657721232). The trip to Daga takes
+ *  364 and 415 ticks from East Ardougne to the Camelot bank (extra:atoll-scimitar and extra:slayer-row-buys-scimitar, run 52661987857). */
+const SCIMITAR_PACE = 74_460 / 64_007, SCIMITAR_TRIP_TICKS = 390;
 /** The 100,000 coins of the scimitar less the 30,500 of the dagger. */
 export const SCIMITAR_EXTRA_COINS = 69_500;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
@@ -1726,7 +1726,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         rows: {
             'slayer-99': row => {
                 const { xpPerTick, ...train } = row.train!, { floor, realistic, ...rest } = xpPerTick;
-                return { ...row, setupTicks: { floor: SCIMITAR_TRIP_TICKS, realistic: SCIMITAR_TRIP_TICKS, evidence: 'ESTIMATE', source: 'the walk of Monkey Madness in hosted run 52624746112' }, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + SCIMITAR_EXTRA_COINS },
+                return { ...row, setupTicks: { floor: SCIMITAR_TRIP_TICKS, realistic: SCIMITAR_TRIP_TICKS, evidence: 'MEASURED', source: 'hosted run 52661987857: 364 and 415 ticks' }, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + SCIMITAR_EXTRA_COINS },
                     train: { ...train, xpPerTick: { ...rest, floor: floor * SCIMITAR_PACE, realistic: realistic * SCIMITAR_PACE } } };
             },
         },
