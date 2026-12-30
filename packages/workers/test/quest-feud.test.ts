@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_VARP, feudNeeds, feudState, feudStep, feudWords, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudState, urchinToHire } from '../src/quest/feud';
+import { FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_VARP, feudNeeds, feudState, feudStep, feudWords, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudState, urchinToHire, feudWeak } from '../src/quest/feud';
 
 const at = (stage: number, over: Partial<FeudState> = {}): FeudState => ({ ...feudState(stage, 0), ...over });
 const holds = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -90,4 +90,13 @@ test('a witness behind a wall does not count, and of two quiet villagers the nea
     const order = (sees?: typeof wall) => quietVillagers([a, b], [a, b, guard], { x: 3361, z: 2960 }, sees).map(v => [v.npc.index, v.crowd]);
     expect(order()).toEqual([[2, 0], [1, 1]]);
     expect(order(wall)).toEqual([[1, 0], [2, 0]]);
+});
+
+test('the two fights wait for prayer points, and for food only with low hitpoints', () => {
+    const me = { points: 94, level: 99, hp: 99, maxHp: 99, heal: 0 };
+    expect(feudWeak(me)).toBe(false);
+    expect(feudWeak({ ...me, points: 0 })).toBe(true);
+    expect(feudWeak({ ...me, hp: 47 })).toBe(true);
+    expect(feudWeak({ ...me, hp: 47, heal: 70 })).toBe(false);
+    expect(feudWeak({ ...me, points: 0, hp: 47, heal: 70 })).toBe(true);
 });

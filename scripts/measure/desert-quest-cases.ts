@@ -44,6 +44,8 @@ const GOLEM_CASES: BenchCase[] = [
 const feudPass = (step: string) => (s: string) => ok(s) && new RegExp(`^FEUD_START \\{"step":"${step}"`, 'm').test(s) && /^RESULT ok .*The Feud 28/m.test(s);
 const feudVarps = (state: Parameters<typeof feudWords>[0]) => { const [main, multi] = feudWords(state); return { [FEUD_VARP]: main, [FEUD_MULTI_VARP]: multi }; };
 const F = FEUD_ITEM;
+/** The same case for an account that a fight left with half its hitpoints and no prayer point. */
+const weakened = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig, current: { Hitpoints: 47, Prayer: 0 } } } as BenchCase);
 const FEUD_CASES: BenchCase[] = [
   lateCase('extra:feud-full', 'scripts/aio-quester.ts', ['feud'], [2926, 3046, 0], {}, LATE_IRONMAN.pack, feudPass('start')),
   // By the camels with both receipts paid: the Operator, the pockets, the villa, the hag and the fights follow.
@@ -56,5 +58,9 @@ const FEUD_CASES: BenchCase[] = [
     one(329, 329, 329), feudPass('hag snake')),
   lateCase('extra:feud-resume-fight', 'scripts/generated/quest-feud.ts', [], [3336, 2952, 0], feudVarps({ stage: 24, asked: 3, paid: 3, doorOpen: true, traitorKnown: true, jewelsGiven: true }),
     one(329, 329, 329, 329, 329), feudPass('leader')),
+  // After Roving Elves: beside the Ardougne landing with half the hitpoints, no prayer point and no food.
+  weakened(lateCase('extra:feud-weak', 'scripts/aio-quester.ts', ['feud'], [2662, 3303, 0], {}, one(772, 177), feudPass('start'))),
+  // Before the first fight as weak as that, and without food.
+  weakened(lateCase('extra:feud-resume-weak', 'scripts/generated/quest-feud.ts', [], [3336, 2952, 0], feudVarps({ stage: 24, asked: 3, paid: 3, doorOpen: true, traitorKnown: true, jewelsGiven: true }), [], feudPass('leader'))),
 ];
 export const DESERT_QUEST_CASES: BenchCase[] = [...GOLEM_CASES, ...FEUD_CASES];

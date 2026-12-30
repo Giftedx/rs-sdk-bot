@@ -1,6 +1,8 @@
 // The Feud (vendor/rs-sdk quest_feud): what the state of the quest says about the next step and the goods it still uses.
 // The server transmits %main_feud_var (varp 435) and %feud_var_multi (436), so a new login resumes from them.
 
+import { fightNeeds, type FightState } from './favour';
+
 export const FEUD_VARP = 435;
 export const FEUD_MULTI_VARP = 436;
 export const FEUD_COMPLETE = 28;
@@ -108,4 +110,10 @@ export function urchinToHire<T extends Seen & { distance: number; reachable?: bo
     // One tile less than his sight, because both walk about.
     const sees = (u: T) => villagers.some(v => Math.max(Math.abs(v.x - u.x), Math.abs(v.z - u.z)) <= 9);
     return urchins.filter(u => u.reachable !== false && !refused.has(u.index) && sees(u)).sort((a, b) => a.distance - b.distance)[0];
+}
+
+/** True when the two fights need an altar or meals first: too few prayer points, or low hitpoints with too little food. */
+export function feudWeak(o: FightState): boolean {
+    const need = fightNeeds(o);
+    return need.pray || (o.hp < Math.ceil(o.maxHp * 0.7) && need.heal > 0);
 }

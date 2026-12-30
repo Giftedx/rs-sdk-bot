@@ -4,8 +4,13 @@
 // The snake, the basket and the camel dung have no stage of their own, so the town trips before the hag collect them.
 import { initPathfinding } from '../../vendor/rs-sdk/sdk/pathfinding';
 import { hasLineOfSight } from '../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
-import { openQuest } from './quest-lib';
-import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
+import { rechargePrayerNearest } from '../../packages/core/src/altar';
+import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
+import { getWorld } from '../../packages/core/src/bot';
+import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/sustain';
+import { fightNeeds, mealTakes } from '../../packages/workers/src/quest/favour';
+import { fightRefusal, openQuest } from './quest-lib';
+import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop } from '../../packages/workers/src/quest/prep-utils';
@@ -13,6 +18,9 @@ import { shouldFireSlayerSpec } from '../../packages/workers/src/combat/slayer-t
 import { componentId } from '../../packages/core/src/logout';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
+const LUMBRIDGE_CHURCH = PRAYER_ALTARS.find(a => a.name === 'Lumbridge Church Altar')!;
+/** The pack slots for meals. The goods of the quest need the others. */
+const MEAL_SLOTS = 6;
 const ALI: Spot = { x: 3304, z: 3209 };
 const SHANTAY: Spot = { x: 3304, z: 3123 };
 const SHANTAY_CHEST = { x: 3309, z: 3120, level: 0 };
@@ -57,6 +65,17 @@ try {
     // Some villagers stand behind a closed door, and a click on such a one sends nothing.
     const villagers = (look = 0) => npcs(NPC.villager).filter(n => n.reachable !== false).filter(n => !look || villagerLook(n.id) === look);
 
+    const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
+    const maxHp = () => q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
+    const strength = () => ({ points: q.st()?.prayers?.prayerPoints ?? 0, level: q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1, hp: q.hp(), maxHp: maxHp(), heal: totalAvailableHeal(q.inv() as { id: number; count: number }[], q.food) });
+    /** The altar beside the Lumbridge landing, on the way to Ali Morrisane. */
+    const pray = async () => {
+        if (!fightNeeds(strength()).pray || !q.near(LUMBRIDGE.x, LUMBRIDGE.z, 60)) return;
+        await shut();
+        const done = await rechargePrayerNearest(q.s, await getWorld(), { altars: [LUMBRIDGE_CHURCH], legTimeoutTicks: 150 });
+        console.log(`FEUD_PRAY ${JSON.stringify({ ok: done.ok, before: done.before, after: done.after, ticks: done.ticks, detail: done.detail })}`);
+    };
+
     // On the way south: the disguise and a bucket from Ali Morrisane, coins and gloves from the chest of Shantay, one pass.
     const supplies = async () => {
         const n = needs();
@@ -64,6 +83,7 @@ try {
         if (inDesert() || (stage() > 0 && !n.disguise && !n.pass)) return;
         if (stage() === 0 || n.disguise) {
             await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
+            await pray();
             await go('Ali Morrisane', { ...ALI, tol: 3 });
             const pats = stage() === 0
                 ? [/^If you are, then why are you still selling/i, /^I'd like to help you but/i, /^I'll find you your help/i, /^Okay\.$/i]
@@ -74,9 +94,10 @@ try {
                 ...(n.bucket ? [{ id: I.bucket, pattern: /^bucket$/i, wantTotal: 1 }] : []),
             ]);
         }
-        if (gloves || held(I.coins) < needs().coins || k.free() < 11) {
+        if (gloves || held(I.coins) < needs().coins || k.free() < 11 || feudWeak(strength())) {
             await k.bankStop('feud kit', [...Object.values(I), ...TELEPORT_RUNES, ...q.food, LEATHER_GLOVES, 1823, 1825, 1827, 1829],
-                () => [[I.coins, 1000], [LEATHER_GLOVES, gloves ? 1 : 0], [1823, 1], [556, 30], [557, 20], [563, 6]], SHANTAY_CHEST);
+                stock => [[I.coins, 1000], [LEATHER_GLOVES, gloves ? 1 : 0], [1823, 1], [556, 30], [557, 20], [563, 6],
+                    ...mealTakes(fightNeeds(strength()).heal, MEAL_SLOTS, meals, stock).map(m => [m.id, held(m.id) + m.amount] as const)], SHANTAY_CHEST);
             if (held(I.coins) < needs().coins) await q.fail(`The Feud needs ${needs().coins} coins`);
         }
         if (needs().pass) {
@@ -234,8 +255,17 @@ try {
     };
 
     /** The leader calls his fighter, who follows one player and leaves after 500 ticks or 17 tiles. */
+    let recovered = false;
     const duel = async (leader: RegExp, at: Spot, foe: RegExp, after: number) => {
         await shut();
+        if (!recovered && feudWeak(strength()) && q.canCast('magic:lumbridge_teleport')) {
+            recovered = true;
+            await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
+            await pray();
+            await supplies();
+        }
+        const refusal = strength().points < 10 ? fightRefusal(q.hp(), maxHp(), !!q.meal()) : undefined;
+        if (refusal) await q.fail(`too weak for ${foe.source}: ${refusal}`);
         await holdBlade();
         // The special of a dragon dagger hits twice for a quarter of the energy.
         let lastSpecial = -9;
