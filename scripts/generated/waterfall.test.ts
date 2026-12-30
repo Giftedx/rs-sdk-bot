@@ -293,3 +293,25 @@ test('sendWaterfallDialogBurst writes RS2 continue and choice packets and respec
         if (prev === undefined) delete process.env.Q_BURST; else process.env.Q_BURST = prev;
     }
 });
+
+test('the chest gives a second amulet once the first is worn, and the statue gets one from the pack', async () => {
+    const { takeSpareAmulet, packAmulet } = await import('./waterfall');
+    const world = (gives: boolean) => {
+        let tick = 0; const pack = [{ id: 295, slot: 0, count: 1 }], worn: { id: number; slot: number; count: number }[] = [];
+        const s = { tick: () => tick, onTick: (cb: () => void) => { const t = setInterval(() => { tick++; cb(); }, 1); return () => clearInterval(t); }, sdk: { getState: () => ({ tick, inventory: pack }), getInventory: () => pack, getEquipment: () => worn }, bot: {
+            equipItem: async () => { worn.push(...pack.splice(0, 1)); return { success: true }; },
+            unequipItem: async () => { pack.push(...worn.splice(0, 1)); return { success: true }; } } } as never;
+        // quest_waterfall.rs2: the chest looks at the pack only.
+        const search = async () => { tick++; if (gives && !pack.some(i => i.id === 295)) pack.push({ id: 295, slot: 0, count: 1 }); };
+        return { s, search, pack, worn };
+    };
+    const w = world(true);
+    expect(await takeSpareAmulet(w.s, w.search, () => false)).toBe(true);
+    expect([w.pack.length, w.worn.length]).toEqual([1, 1]);
+    await packAmulet(w.s);
+    expect([w.pack.length, w.worn.length]).toEqual([1, 1]);
+    const empty = world(false);
+    expect(await takeSpareAmulet(empty.s, empty.search, () => false)).toBe(false);
+    await packAmulet(empty.s);
+    expect([empty.pack.length, empty.worn.length]).toEqual([1, 0]);
+});
