@@ -59,6 +59,8 @@ Every worker family in `packages/workers/` implements `WorkerModule<Cfg>` (`pref
 3. Assets reconcile: nothing is lost beyond the declared costs.
 4. Missing supplies, a stop file, or a timeout end the run with a clear `RESULT` and a confirmed logout.
 
+**Damage in an Iron Man rehearsal.** The owner accepts hits that prayer could have stopped when nobody dies and each of these hits leaves the account at 20 Hitpoints or more. `bun tools/ironman-receipts.ts ... --qualify` checks this (`HIT_HP_FLOOR`). The prayer guard records the Hitpoints on the tick of each hit, and a hit without them fails. The output shows the hits, the damage and the lowest Hitpoints for each run, row and reason (`prayableHits`).
+
 Not required: proof of every failure window, independent decoders, purity of the proof tooling, or live results before the first live pilot.
 
 **Run records.** Every practice session that `openBot` opens, and each live session with `TICK_RECORD=1` (the Iron Man runner sets it), writes a per-tick record to `.practice/ticks/<script>/<account>-<startedAt>.ticks.ndjson.gz` (`packages/core/src/tick-record.ts`): each state publication as a delta of changed top-level keys, each command sent, and each result. Each script keeps its 24 newest records (`TICK_RECORD=0` turns recording off). `bun packages/core/src/replay.ts <record> [--entry <script>]` runs the current worker against a record and prints the first tick where it sends a different command.

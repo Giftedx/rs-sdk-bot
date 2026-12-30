@@ -529,11 +529,16 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const believedIndex = (st: any, now: number) => activeProtectionIndex(believedPrayers(st, intents, now, STATE_LAG - 1).reduce<boolean[]>((arr, idx) => { arr[idx] = true; return arr; }, []));
     // The guard does not act for a dead player, so it reads the deadly hit after the respawn. This is the state of the hit.
     let death: { tick: number; tile: number[]; worn: number; believed: number; points: number; by: ReturnType<typeof findDamageSourceNpc>; source: string } | null = null;
+    const HP_TICKS = 256, hpSeen: [number, number][] = [];
+    const hpAt = (tick: number): number | null => { const e = hpSeen[tick % HP_TICKS]; return e?.[0] === tick ? e[1] : null; };
     const tickBody = () => {
         // Each return below leaves the account without the cover of the pulse.
         markPulseCover(s.sdk, false);
-        if (stopped || holders > 0) return;
+        if (stopped) return;
         const st = s.sdk.getState(), p = st?.player, prayers = st?.prayers;
+        // Also while a script holds the guard: the record of a hit that the guard reads later names the Hitpoints of its tick.
+        if (typeof p?.hp === 'number') hpSeen[s.tick() % HP_TICKS] = [s.tick(), p.hp];
+        if (holders > 0) return;
         // One button of a script must not end the protection for the rest of the login.
         if ((stats.manual || stats.yielded) && s.tick() - scriptPrayerAt > SCRIPT_PRAYER_TICKS && prayers?.activePrayers?.some?.(Boolean) === false) takeBack();
         if (stats.yielded) return;
@@ -657,7 +662,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                                 worn, believed, needed, forced: forced ?? null, points: fatal?.points ?? prayers.prayerPoints, reason,
                                 pending: pending.kind === 'other' ? pending.type : pending.kind,
                                 expected: expect, expectedAt: expect ? expectAt : null,
-                                hp: p.hp, before, toggled: toggledAt < 0 ? null : { at: toggledAt, prayers: toggled },
+                                hpAfter: hpAt(e.tick), before, toggled: toggledAt < 0 ? null : { at: toggledAt, prayers: toggled },
                             })}`);
                         }
                     }
