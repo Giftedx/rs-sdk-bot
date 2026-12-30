@@ -3064,6 +3064,7 @@ test('rune swaps only for the fire-spell quests', async () => {
 
 test('a melee fire quest packs no cast runes and wears the best melee weapon owned in place of the staff', async () => {
  const {fireQuestPack,fireQuestMelee,questWornKit,fireMeleeWeapon,wornKitPlan}=await import('../src/quest/sweep');
+ const {armedStage,praysOnTheWay}=await import('../src/quest/sweep-plan');
  // The strict Ironman state at Tree Gnome Village: Attack 88, Strength 83 (Waterfall), Magic 44 (Imp Catcher).
  const strict=(k:string)=>({Attack:88,Strength:83,Magic:44} as Record<string,number>)[k]??1;
  const haggis=(k:string)=>({Attack:94,Magic:99} as Record<string,number>)[k]??1;
@@ -3090,6 +3091,11 @@ test('a melee fire quest packs no cast runes and wears the best melee weapon own
  expect(questWornKit('ball',false,1357)).toEqual([{id:1059,required:true},{id:1357,required:true}]);
  expect(questWornKit('ball',false)).toEqual([{id:1059,required:true}]);
  expect(questWornKit('desertrescue',false,1329).map(i=>i.id)).toEqual([1833,1835,1837,1329]);
+ // The Fremennik Trials wield it for the Draugen (stage 4). Thorvald's ladder refuses a weapon in the stages after it.
+ expect(questWornKit('viking',false,1329)).toEqual([{id:1329,required:true}]);
+ expect([armedStage('viking'),armedStage('viking',4),armedStage('viking',8),armedStage('dragon',9),armedStage('grail')]).toEqual([true,true,false,true,false]);
+ // The Fremennik Trials pray in Seers' Village, before the first fight. A resume after that village prays first.
+ expect([praysOnTheWay('viking'),praysOnTheWay('viking',2),praysOnTheWay('viking',4),praysOnTheWay('grail')]).toEqual([true,true,false,false]);
  // The banked sword is withdrawn to be worn; no staff of fire is asked for.
  const plan=wornKitPlan('tree',fireQuestPack('tree',base,strict),[],[{id:1277,count:1}],[],questWornKit('tree',true,1277));
  expect(plan.need.get(1277)).toBe(1);

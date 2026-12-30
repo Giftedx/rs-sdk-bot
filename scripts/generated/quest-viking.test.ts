@@ -14,12 +14,15 @@ import {
     decideKoscheiAttack,
     vikingMeleePrayerOps,
     KOSCHEI_PROTECT_HP,
+    KOSCHEI_PROTECT_HP_SLOW,
+    koscheiProtectHp,
     koscheiEatBelow,
-    locateRepeats,
+    DraugenHunt,
+    trackedButterfly,
+    openTileNear,
     vikingTrials,
     vikingChainBackFrom,
     VIKING_CHAIN_BACK,
-    DRAUGEN_CYCLE_REPEATS,
     VIKING_CAMELOT_DEST,
     shouldVikingCamelotTele,
     SEER_HEAD_HOLES,
@@ -80,12 +83,37 @@ test('the text of a head without its disk is told from the head that still has i
     }
 });
 
-test('a Draugen search that walks back and forth along a fence counts as stuck', () => {
-    // The locate tiles of a search held at x=2664 west of the Seers forest.
-    const fence = ['2665,3596', '2663,3588', '2664,3585', '2664,3585', '2664,3585', '2665,3593', '2664,3597', '2664,3597', '2664,3597'];
-    expect(locateRepeats(fence)).toBeGreaterThanOrEqual(DRAUGEN_CYCLE_REPEATS);
-    // A search that moves to a new tile at each locate is not stuck.
-    expect(locateRepeats(['2660,3590', '2672,3592', '2684,3594', '2696,3596', '2700,3600', '2704,3604', '2708,3608', '2712,3612'])).toBe(0);
+test('the Draugen hunt halves the odds until the butterfly is in sight', () => {
+    // Hosted run 52640882589 seed 9 walked 400 ticks in this forest, most of them along its west fence.
+    const fly = { x: 2672, z: 3584 }, at = { x: 2626, z: 3599 }, hunt = new DraugenHunt();
+    const sign = (p: { x: number; z: number }) => [Math.sign(fly.x - p.x), Math.sign(fly.z - p.z)] as [number, number];
+    let hops = 0;
+    for (; Math.max(Math.abs(fly.x - at.x), Math.abs(fly.z - at.z)) > 15; hops++) {
+        hunt.locate(at.x, at.z, sign(at));
+        const to = hunt.middle();
+        expect([Math.sign(to.x - at.x), Math.sign(to.z - at.z)]).toEqual(sign(at));
+        Object.assign(at, to);
+        expect(hops).toBeLessThan(8);
+    }
+    // A sign that no odds are left for starts the search again on that side.
+    hunt.locate(2700, 3600, [1, 1]);
+    hunt.locate(2690, 3590, [-1, -1]);
+    expect(hunt.middle().x).toBeLessThan(2690);
+    expect(hunt.middle().z).toBeLessThan(3590);
+});
+
+test('the tracked butterfly is the one on the side that the talisman points to', () => {
+    const at = { x: 2665, z: 3587 };
+    expect(trackedButterfly(at, [1, -1], [{ x: 2664, z: 3588 }, { x: 2674, z: 3580 }, { x: 2670, z: 3584 }])).toEqual({ x: 2670, z: 3584 });
+    expect(trackedButterfly(at, [1, 0], [{ x: 2670, z: 3587 }])).toEqual({ x: 2670, z: 3587 });
+    expect(trackedButterfly(at, [1, -1], [{ x: 2664, z: 3588 }])).toBeUndefined();
+});
+
+test('the hunt walks to an open tile by its goal, not to a tree', () => {
+    const goal = { x: 2676, z: 3581 }, from = { x: 2665, z: 3587 };
+    expect(openTileNear(goal, from, 3, () => true)).toEqual(goal);
+    expect(openTileNear(goal, from, 3, t => t.x !== 2676)).toEqual({ x: 2675, z: 3582 });
+    expect(openTileNear(goal, from, 3, () => false)).toBeUndefined();
 });
 
 // Lines of viking_journal.rs2, joined as readQuestJournalStage joins the journal components.
@@ -149,8 +177,11 @@ test('Koschei forms 1 to 3 above the Hitpoints floor take the offence prayers wi
     // At the floor the protected flick takes over: Protect from Melee first.
     expect(vikingMeleePrayerOps({ ...off, protect: true, protectOn: false, activeOffence: [10, 11], needFlick: true })).toEqual({ toggles: [14], flicked: false });
     // Form 3 (strength 60, no bonus) hits at most 7.
-    expect(KOSCHEI_PROTECT_HP).toBeGreaterThanOrEqual(5 * 7);
-    expect(koscheiEatBelow(47)).toBe(KOSCHEI_PROTECT_HP + 10);
+    expect(KOSCHEI_PROTECT_HP).toBeGreaterThan(3 * 7);
+    expect(KOSCHEI_PROTECT_HP_SLOW).toBeGreaterThanOrEqual(5 * 7);
+    expect([koscheiProtectHp(99, 99), koscheiProtectHp(7, 99), koscheiProtectHp(99, 60)]).toEqual([KOSCHEI_PROTECT_HP, KOSCHEI_PROTECT_HP_SLOW, KOSCHEI_PROTECT_HP_SLOW]);
+    expect(koscheiEatBelow(47)).toBe(KOSCHEI_PROTECT_HP_SLOW + 10);
+    expect(koscheiEatBelow(99, koscheiProtectHp(99, 99))).toBe(KOSCHEI_PROTECT_HP + 10);
     expect(koscheiEatBelow(42)).toBe(80);
 });
 

@@ -54,7 +54,7 @@ import {
     displacedWornForEarlyWeapon,
     bareAfterGathers,
     COINS,
-    ARMED_QUESTS,
+    armedStage,
     fireMeleeWeapon,
     fireQuestMelee,
     fireQuestPack,
@@ -155,6 +155,7 @@ import {
     plan,
     missingAfterGather,
     prayerCovers,
+    praysOnTheWay,
     presetFor,
     prestageBankHubItems,
     prestageSharedHubItems,
@@ -1831,7 +1832,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const fireKit = (bank: readonly { id: number; count: number }[]) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
             if (quest === 'ikov') return ikovWornKit(owned, baseLevel('Ranged'));
-            const armed = ARMED_QUESTS.has(quest);
+            const armed = armedStage(quest, resumed?.stage);
             return questWornKit(quest, melee, melee || armed ? fireMeleeWeapon(owned, baseLevel, { oneHanded: armed }) : undefined);
         };
         if (melee) console.log(`QUEST_SWEEP_FIRE_MELEE ${JSON.stringify({ quest, strength: baseLevel('Strength'), magic: baseLevel('Magic'), kit: fireKit([]) })}`);
@@ -3332,7 +3333,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!exit.ok) return fail(exit.detail!);
         const reachReserve = stagingReserve(need, food);
         // On the shared crossing, restore Shilo's protection before leaving the mainland.
-        const unprayed = await prayBefore(s, world, jungle ? 'zombiequeen' : quest, reachReserve, start);
+        const unprayed = praysOnTheWay(quest, resumed?.stage) ? null : await prayBefore(s, world, jungle ? 'zombiequeen' : quest, reachReserve, start);
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();

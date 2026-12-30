@@ -397,7 +397,10 @@ export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
 // Witch's House and The Tourist Trap wield it in place of the one scimitar that their WORN_KIT names. With bare hands Melzar's maze and Elvarg
 // took 410 to 737 ticks, and one of nine runs reached the limit of the fight with her alive (hosted runs 52626794042,
 // 52630791976 and 52631734889).
-export const ARMED_QUESTS: ReadonlySet<string> = new Set(['dragon', 'ball', 'desertrescue']);
+// In The Fremennik Trials the weapon is for the Draugen (armedStage): bare hands took 121 to 210 ticks.
+export const ARMED_QUESTS: ReadonlySet<string> = new Set(['dragon', 'ball', 'desertrescue', 'viking']);
+/** False for a resumed stage after the fight: Thorvald's ladder refuses a weapon, and Peer has banked it. */
+export const armedStage = (quest: string, stage = 0): boolean => ARMED_QUESTS.has(quest) && (quest !== 'viking' || stage <= 4);
 
 export function questWornKit(quest: string, melee: boolean, weapon?: number): WornKit {
     if (ARMED_QUESTS.has(quest)) return [...(WORN_KIT[quest] ?? []).filter((i) => i.required), ...(weapon ? [{ id: weapon, required: true }] : [])];
@@ -1996,6 +1999,8 @@ export const PRAYER_QUESTS: Record<string, number> = {
     // at an altar", hosted run 47489620475 seed 7, 0 points); seeds 8 and 9 used 1 of 42.
     ball: 10,
 };
+/** True when the quest passes an altar before its first fight: The Fremennik Trials pray in Seers' Village (quest-viking.ts east2). */
+export const praysOnTheWay = (quest: string, stage = 0): boolean => quest === 'viking' && stage < 3;
 export const prayerShort = (points: number, level: number, wanted: number) => points < Math.min(level, wanted);
 // The prayer points that the sweep restores at the Seers' Village altar before a quest: PRAYER_QUESTS, or for a fight
 // quest whose Prayer level covers its fights (prayerCovers on the base level) the points that the fights use with the
