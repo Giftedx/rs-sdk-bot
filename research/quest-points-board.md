@@ -2239,13 +2239,15 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 
 ### Between a Rock
 
-**Claim:** from Varrock with its kit in the bank, the quest takes 2,723, 2,795 and 2,832 logged-in ticks and no relog (MEASURED practice, seeds 7, 8, 9). Conditions: the skills and goods of a late Iron Man account, a mithril pickaxe bought on the way, and eight law runes. It gives 2 Quest Points, 125,000 XP each in Defence, Mining and Smithing, and a rune pickaxe. Evidence: `extra:dwarfrock-full`, hosted run 52657004912.
+**Claim:** from Varrock with its kit in the bank, the quest takes 2,719, 2,783 and 2,836 logged-in ticks and no relog (MEASURED practice, seeds 7, 8, 9). Conditions: the skills and goods of a late Iron Man account, a mithril pickaxe bought on the way, and eight law runes. It gives 2 Quest Points, 125,000 XP each in Defence, Mining and Smithing, and a rune pickaxe. Evidence: `extra:dwarfrock-full`, hosted run 52660643578.
 
-- A start in the middle goes on without a second purchase: `extra:dwarfrock-resume-pages` (2,345, 2,295, 2,121), `extra:dwarfrock-resume-told` (1,574, 1,706, 1,559), `extra:dwarfrock-resume-parts` (1,062, 1,112, 969), `extra:dwarfrock-resume-inside` (393, 400, 395) and `extra:dwarfrock-resume-lost`, which has no quest item left (2,905, 2,130, 2,178).
+- A start in the middle goes on without a second purchase: `extra:dwarfrock-resume-pages` (2,244, 2,412, 2,121), `extra:dwarfrock-resume-told` (1,574, 1,734, 1,559), `extra:dwarfrock-resume-parts` (1,070, 1,112, 973), `extra:dwarfrock-resume-inside` (385, 384, 395) and `extra:dwarfrock-resume-lost`, which has no quest item left (2,335, 2,260, 2,073).
 - The way to the river is the cave mouth at 2731,3712, beside Rellekka. The router alone aims at the tile above the river and walks through the Troll country first. From Falador with all the parts but one, the rest of the quest took 1,497 ticks that way (hosted run 52651124168, seed 7) and 1,075 through the cave mouth (52655658392, seed 7). The full quest makes four such trips.
 - The pack keeps two free slots. The engineer gives his part to no full pack (`dwarfrock_engineers.rs2`), and a page that finds no slot falls on the ground.
 - The page behind a rock comes with one ore in eight, and the page of a scorpion with one corpse in two (`dwarfrock_pages.rs2`). They make most of the spread between the seeds before the ball.
 - Inside the rock 15 gold ore start the fight. With a mithril pickaxe the full case mines them in 282, 292 and 324 ticks.
+
+- The avatar hits for at most 8, and the prayer guard spends points only on a hit of a tenth of the hitpoints or more. From 99 hitpoints the quest uses 2 to 9 points, eats nothing and stays at 57 or more. `extra:dwarfrock-weak` (2,798, 2,944, 2,849) and `extra:dwarfrock-resume-weak` (678, 702, 705) start with 47 hitpoints and no prayer point: they fill the points at the altar of Seers' Village and stay at 43 or more.
 
 **Gap:** no live run. The quest stands after the last board of the order, so its ticks move no board. Before the row `rune-pickaxe` it would save the purchase, 984 to 995 ticks, and cost its own ticks on each open board.
 

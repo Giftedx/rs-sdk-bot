@@ -1684,10 +1684,10 @@ export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: st
 /** Quests that no planner row has. The cut of this name plays one at the end of lateQuestRow, and only an account order with the cut has its points.
  *  They come after 99 in the skills that they train, so their points move the Quest Points board alone. */
 export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
-    // From Varrock to the reward and out of Tirannwn: 1,732, 1,758 and 1,706 ticks (extra:roving-full, hosted run 52644050771, seeds 7, 8, 9).
-    'roving-elves': { quest: 'roving', qp: 1, ticks: 1_732, xp: { strength: 250_000 } },
-    // From Varrock to the rune pickaxe and back to Camelot: 2,723, 2,795 and 2,832 ticks (extra:dwarfrock-full, hosted run 52657004912, seeds 7, 8, 9).
-    'between-a-rock': { quest: 'dwarfrock', qp: 2, ticks: 2_783, xp: { defence: 125_000, mining: 125_000, smithing: 125_000 } },
+    // From Varrock to the reward and out of Tirannwn: 1,760, 1,775 and 1,753 ticks (extra:roving-full, hosted run 52660643578, seeds 7, 8, 9).
+    'roving-elves': { quest: 'roving', qp: 1, ticks: 1_763, xp: { strength: 250_000 } },
+    // From Varrock to the rune pickaxe and back to Camelot: 2,719, 2,783 and 2,836 ticks (extra:dwarfrock-full, hosted run 52660643578, seeds 7, 8, 9).
+    'between-a-rock': { quest: 'dwarfrock', qp: 2, ticks: 2_779, xp: { defence: 125_000, mining: 125_000, smithing: 125_000 } },
     // From the shore of Karamja to Ali Morrisane: 936, 993 and 1,057 ticks (extra:feud-full, hosted run 52650142009, seeds 7, 8, 9).
     // Its Thieving XP saves 573 ticks of thieve-knights. Before Thieving 99 the rest would cost each open board.
     'the-feud': { quest: 'feud', qp: 1, ticks: 993, xp: { thieving: 375_000 } },
