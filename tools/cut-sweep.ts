@@ -121,7 +121,7 @@ export function cutFailure(log: string): { step: string | null; line: string | n
 }
 
 /** A row with no work left logs in nothing, so the bench finds no end save and calls it failed. Live takes 0 to 3 ticks there. */
-const endedOffline = (log: string | null): boolean => !!log && /^PLAN_ROW_IDLE \{/m.test(log) && /^RESULT ok live \S+ complete offline\r?$/m.test(log);
+const endedOffline = (log: string | null): boolean => !!log && /^PLAN_ROW_IDLE \{/m.test(log) && /^RESULT ok live \S+ complete offline\r?$/m.test(log) && !/^(?:START|LOGOUT|LEDGER) /m.test(log);
 
 /** Reads one `route-chain.ts --probe <row> --cut-tick <n>` run: its AUDIT_STAGE line and the worker log. */
 export function readCut(cut: Cut, seed: number, out: string, log: string | null, wallMs: number): CutResult {

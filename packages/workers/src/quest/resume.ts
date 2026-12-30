@@ -7,12 +7,15 @@
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { mazeRoom } from './melzar-maze';
 import { journalText } from '../../../core/src/quest-journal';
+import { mealIds } from '../../../core/src/meals';
 import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
 import { regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
+import { elenaPlace, ernestPlace } from './closed-rooms';
 import { blackknightInPlace, blackknightJournalStage, blackknightSpent, FORTRESS_FRONT } from './fortress';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { onTreusFloor, treusCovered } from './treus';
 import { ahoyJournalStage, ahoyResumeInPlace } from './ahoy';
 import { mdaughterJournalStage, mdaughterResumeInPlace } from './mdaughter';
 import { BARCRAWL_CARD, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlCostFrom, barcrawlDoneByCage, castRunes } from './barcrawl';
@@ -401,11 +404,19 @@ export function miscCourted(step: keyof typeof MISC_COURT, varp: ReadVarp, n = 0
     const base = Math.floor((((varp(361) ?? 0) >>> 25) & 0x7f) / 10);
     return base > s.base || (base === s.base && s.bit !== undefined && (((varp(363) ?? 0) >>> (s.bit + n)) & 1) === 1);
 }
-// Astrid's flowers, bow and ring after she agrees, and before that each gift that she took; the iron bar and the logs after the pen signed the treaty. Held:
+// Astrid's flowers, bow and ring after she agrees, and before that each gift that she took; the iron bar and the logs after the pen signed the treaty.
+// At 80 the journal does not show Derrik's work, so the item tells it: the nib took the bar (derrik.rs2), and the pen the nib and the logs (misc_quest.rs2). Held:
 // the item that each peace stage hands on (prince_brand.rs2, advisor_ghrim.rs2, queen_sigrid.rs2, derrik.rs2).
-export function miscSpent(stage: number, _held?: (id: number) => number, varp?: ReadVarp): readonly number[] {
+export function miscSpent(stage: number, held?: (id: number) => number, varp?: ReadVarp): readonly number[] {
     if ((stage % 10 & MISC_AGREED) === 0) return varp ? [...(miscCourted('flowers', varp) ? [2472] : []), ...(miscCourted('bow', varp) ? [841] : [])] : [];
-    return stage >= 90 ? [2472, 841, 1635, 2351, 1511] : [2472, 841, 1635];
+    const has = (id: number) => stage >= 80 && (held?.(id) ?? 0) > 0;
+    const pen = stage >= 90 || has(3898);
+    return [2472, 841, 1635, ...(pen || has(3897) ? [2351] : []), ...(pen ? [1511] : [])];
+}
+/** The needs of a bank pass of the resumed quest: `owned` counts the pack and the bank, because a banked nib or pen also took its items. */
+export function miscNeeds(base: ReadonlyMap<number, number>, stage: number | undefined, owned: (id: number) => number): Map<number, number> {
+    const spent = stage === undefined ? [] : miscSpent(stage, owned);
+    return new Map([...base].filter(([id]) => !spent.includes(id)));
 }
 export function miscHeld(stage: number): readonly number[] {
     const quest = stage - (stage % 10);
@@ -843,6 +854,16 @@ export function hauntedHeld(stage: number): readonly number[] {
     return stage >= 1 ? [277, 271, 276, 275, 274] : [];
 }
 
+// A run in the manor goes on there: the front door opens from the south only, the secret room by its lever, and the
+// cellar by its levers. The script has the gauge before it goes in, the tube before the cellar and the oil before the
+// stairs up. The poison, the fish food and the spade are outside.
+export function hauntedInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const place = ernestPlace(here), oil = held(277) > 0, gauge = held(271) > 0, tube = held(276) > 0;
+    if (!place || stage < 1 || stage >= HAUNTED_COMPLETE || !gauge) return undefined;
+    if (place === 'manor') return tube || held(275) > 0 ? stage : undefined;
+    return tube && (place !== 'upstairs' || oil) ? stage : undefined;
+}
+
 // Death Plateau: two independent tracks in death_journal.rs2:
 //   %death_equiproom (0, 10, 20, 30, 40, 50, 55, 60, 70, 80=complete)
 //   ~death_get_map   (0..8)
@@ -1259,6 +1280,25 @@ export function hauntedmineJournalStage(body: string): number | undefined {
 export function hauntedmineHeld(stage: number): readonly number[] {
     return [...(stage >= 1 && stage < 5 ? [4078] : []), ...(stage >= 3 ? [4075] : []), ...(stage >= 9 ? [4077] : [])];
 }
+
+/**
+ * A stop in the Treus fight leaves the account on the boss level (treus.ts onTreusFloor), and a login there wakes a new
+ * ghost with the key. The walk out of the mine, the bank pass and the way back take about 1,000 ticks. The account goes
+ * on in place with the chisel, the staff of fire, the runes for a fight and the food for the worst one.
+ */
+export function hauntedmineInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if ((stage !== 7 && stage !== 8) || !onTreusFloor(here)) return undefined;
+    // The fight casts the dearest spell first (quest-hauntedmine.ts spellFor), so each stack takes its air before the next.
+    let air = held(556), casts = 0;
+    for (const [rune, each] of [[565, 5], [560, 4], [562, 3], [558, 2]] as const) {
+        const n = Math.min(held(rune), Math.floor(air / each));
+        casts += n;
+        air -= n * each;
+    }
+    return held(1755) > 0 && held(1387) > 0 && casts >= TREUS_CASTS && treusCovered(60, mealIds().map(id => ({ id, count: held(id) }))) ? stage : undefined;
+}
+/** The casts that a fight in place needs. A live fight with a second round took 29 (sweep.ts). */
+const TREUS_CASTS = 30;
 
 // Troll Romance: %troll_love (varp 385), quests/quest_troll_love/configs/quest_troll_love.constant (complete 45);
 // troll_love_journal.rs2 prints the current stage's line in @dbl@ after the struck-through ones.
@@ -2154,6 +2194,18 @@ export function elenaHeld(stage: number): readonly number[] {
     return [];
 }
 
+// A run in the sewer or in West Ardougne goes on there: nobody has a way over the wall before Biohazard, so the bank pass
+// ends at the manhole. The pack must hold what the stages up to the plague house take.
+export function elenaInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const place = elenaPlace(here);
+    if (!place || stage < 8 || elenaFrom(stage) === undefined) return undefined;
+    if (stage === 28) return stage;
+    if (stage === 27) return held(ELENA_WARRANT) > 0 && (place !== 'sewer' || held(ELENA_MASK) > 0) ? stage : undefined;
+    const cure = held(ELENA_CURE) > 0 || (held(ELENA_SNAPE) > 0 && (held(ELENA_CHOC) > 0 || (held(ELENA_DUST) > 0 && held(ELENA_MILK) > 0)));
+    const kit = cure && (stage > 10 || held(ELENA_PICTURE) > 0) && (stage !== 8 || held(ELENA_ROPE) > 0);
+    return kit && (place !== 'sewer' || held(ELENA_MASK) > 0) ? stage : undefined;
+}
+
 // Biohazard: %biohazard (varp 68), quests/quest_biohazard/configs/quest_biohazard.constant and quest.constant:6 (complete
 // 16). Each stage of biohazard_journal.rs2 has a line of its own; from the highest stage down.
 export function biohazardJournalStage(body: string): number | undefined {
@@ -2565,7 +2617,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         },
     },
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
-    haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld },
+    haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld, inPlace: hauntedInPlace },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151), and the sword takes the bars at 6.
     squire: {
         key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7,
@@ -2609,7 +2661,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // The script reads each finer step from the varps, and the sweep's kit comes from them too (ahoy.ts ahoyNeeds).
     ahoy: { key: 'ahoy', title: /Ghosts Ahoy/i, stage: ahoyJournalStage, complete: 8, inPlace: ahoyResumeInPlace },
     mdaughter: { key: 'mdaughter', title: /Mountain Daughter/i, stage: mdaughterJournalStage, complete: 70, inPlace: mdaughterResumeInPlace },
-    hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld },
+    hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld, inPlace: hauntedmineInPlace },
     // The candles and Excalibur are tradeable=no (quest_arthur.obj:16,63,94): an earlier run at stage 4 can have made
     // the candle (candle_maker.rs2:11) or got Excalibur (beggar.rs2:122), and the sweep withdraws a banked one. A banked
     // Excalibur also hides the Lady's offer (lady_of_the_lake.rs2:4). The candle maker takes the wax before Thrantax
@@ -2743,7 +2795,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         // In the Seer's trial everything is in the bank, and quest-viking.ts goes on from any room of the house.
         inPlace: (stage, here) => (stage === 7 && vikingSeerHouse(here) ? 7 : undefined),
     },
-    elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld },
+    elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld, inPlace: elenaInPlace },
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld, inPlace: biohazardInPlace },
     upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, held: upassHeld, inPlace: upassEntry },
     // quest-cog.ts reads the struck cog lines itself (cogJournalPlaced) and skips each cog that is on its spindle.

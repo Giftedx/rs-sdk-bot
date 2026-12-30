@@ -28,6 +28,7 @@ import { loadTransports, type Account, type Tile, type World } from '../../../co
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
+import { elenaPlace } from './closed-rooms';
 import { FORTRESS_WEST_DOORS, fortressRoom, fortressWay } from './fortress';
 import { inFishingContest } from './resume';
 import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
@@ -779,7 +780,7 @@ export async function leaveKeepLeFaye(s: Session): Promise<{ ok: boolean; detail
 const inMournerHq = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 2539 && p.worldX <= 2557 && p.worldZ >= 3321 && p.worldZ <= 3330;
 type ExitPoint = Tile & { tol?: number };
-export type WestArdougneDeps = { approach: (to: readonly ExitPoint[]) => Promise<{ ok: boolean }>; canTeleport: () => boolean; walled: () => boolean };
+export type WestArdougneDeps = { approach: (to: readonly ExitPoint[]) => Promise<{ ok: boolean }>; canTeleport: () => boolean; walled: () => boolean; manhole: () => boolean };
 
 export async function leaveWestArdougne(s: Session, deps: Partial<WestArdougneDeps> = {}): Promise<{ ok: boolean; detail?: string }> {
     const W = WEST_ARDOUGNE;
@@ -795,7 +796,12 @@ export async function leaveWestArdougne(s: Session, deps: Partial<WestArdougneDe
     };
     const out = () => (pos()?.worldX ?? 0) >= W.landing.x;
     const p0 = pos();
-    if (!p0 || p0.level > 1 || !inWestArdougne({ x: p0.worldX, z: p0.worldZ })) return { ok: true };
+    if (!p0) return { ok: true };
+    // Kilron takes nobody over the wall before Biohazard (kilron.rs2). Until Plague City is complete the way out is the
+    // manhole, the sewer and the mud pile to Edmond's garden (manhole.rs2, mud_pile.rs2).
+    const manhole = deps.manhole ?? (() => questFlags(s.client)?.find((f) => f.name === 'Plague City')?.state === 'started');
+    const sewer = () => { const t = tile(); return !!t && elenaPlace(t) === 'sewer'; };
+    if (!(sewer() && manhole()) && (p0.level > 1 || !inWestArdougne({ x: p0.worldX, z: p0.worldZ }))) return { ok: true };
     const approach = deps.approach ?? (async (to) => walkPath(await sessionWalker(s), to.map((t) => ({ x: t.x, z: t.z, tol: t.tol ?? 0 })), { maxTicks: 150 }));
     const magic = () => st()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     const held = (id: number) => countById((st()?.inventory ?? []), id);
@@ -803,6 +809,22 @@ export async function leaveWestArdougne(s: Session, deps: Partial<WestArdougneDe
     const walled = deps.walled ?? (() => questFlags(s.client)?.find((f) => f.name === 'Biohazard')?.state !== 'complete');
     if (!walled()) return { ok: true };
     const from = tile();
+    if (manhole()) {
+        const click = async (ids: readonly number[], at: { x: number; z: number }, done: () => boolean) => {
+            for (let i = 0; i < 6 && !done(); i++) {
+                const shown = () => (st()?.nearbyLocs ?? []).find((l: any) => ids.includes(l.id) && l.x === at.x && l.z === at.z)?.id ?? ids[0]!, id = shown();
+                await s.direct({ type: 'interactLoc', x: at.x, z: at.z, locId: id, optionIndex: 1, reason: 'SDK' });
+                // The first click on the closed manhole opens it.
+                await waitUntil(s, () => done() || shown() !== id, { timeoutTicks: 25 });
+            }
+            return done();
+        };
+        const H = W.manhole, garden = () => { const t = tile(); return !!t && !elenaPlace(t); };
+        const reached = sewer() || ((await approach([{ x: H.x, z: H.z + 1, level: 0, tol: 1 }])).ok && await click(H.ids, H, sewer));
+        const ok = reached && await click([W.mudPile.id], W.mudPile, garden);
+        console.log(`QUEST_SWEEP_WEST_ARDOUGNE_EXIT ${JSON.stringify({ from, method: 'manhole', ok, at: tile() })}`);
+        return ok ? { ok: true } : { ok: false, detail: `west ardougne exit: ${reached ? 'mud pile' : 'manhole'} unobserved at ${where()}` };
+    }
     const report = (method: string) => {
         console.log(`QUEST_SWEEP_WEST_ARDOUGNE_EXIT ${JSON.stringify({ from, method, ok: out(), at: tile() })}`);
     };
