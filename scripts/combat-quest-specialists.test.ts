@@ -24,6 +24,7 @@ import {
     pickCourtyardMagicTarget,
     rankKeepRelogTanks,
     rubRingOfDueling,
+    companionStops,
     runSpecialistWaterfall,
     specialistWaterfallSteps,
     walkCastleWarsNorth,
@@ -514,6 +515,15 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             { id: 385, name: 'Shark', count: 17 },
         ]);
         expect(() => planTankFoodWithdrawals([{ id: 385, count: 10 }], 27)).toThrow(/missing bank tank food stock/);
+    });
+
+    test('a tank ends its role on a stop that its session asked for, such as a lost lease', () => {
+        const o = { ticks: 10, cap: 4_000, requested: false, stopFiles: [resolve(import.meta.dir, 'no-such-stop-file')] };
+        expect(companionStops(o)).toBe(false);
+        expect(companionStops({ ...o, requested: true })).toBe(true);
+        expect(companionStops({ ...o, ticks: 4_000 })).toBe(true);
+        expect(companionStops({ ...o, stopFiles: [import.meta.path] })).toBe(true);
+        expect(readFileSync(resolve(import.meta.dir, 'companion-tank.ts'), 'utf8')).toContain('stopRequested: () => stopped');
     });
 
     test('rubRingOfDueling clears stale non-ring dialogs cleanly without hanging on the same tick', async () => {

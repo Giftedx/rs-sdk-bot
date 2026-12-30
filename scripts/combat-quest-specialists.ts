@@ -1969,6 +1969,10 @@ async function pullKeepLeverOutAndRebank(s: Session, stop: StopFn, extra: readon
     return true;
 }
 
+/** True when a tank or a supplier ends its role: the cap, a stop that its session asked for, or a stop file. */
+export const companionStops = (o: { ticks: number; cap: number; requested: boolean; stopFiles: readonly string[] }): boolean =>
+    o.ticks >= o.cap || o.requested || o.stopFiles.some(f => existsSync(f));
+
 export async function runCompanionRole(
     s: Session,
     opts: {
@@ -1987,6 +1991,8 @@ export async function runCompanionRole(
         keepKit?: readonly KitSpecItem[];
         /** Kept by the caller over a new login of a duel tank. */
         memo?: TankMemo;
+        /** A stop that the session asked for, such as a lost lease. It ends the role like a stop file. */
+        stopRequested?: () => boolean;
         /** Our accounts. An idle tank attacks any other player who attacks the specialist. Default: our trade partners. */
         ownedNames?: readonly string[];
     },
@@ -1995,11 +2001,12 @@ export async function runCompanionRole(
     const root = resolve(import.meta.dir, '..');
     const serverHost = readServerHost(root, s.name);
     const t0 = s.tick();
-    const stop: StopFn = () =>
-        s.tick() - t0 >= opts.cap ||
-        (!!opts.stopFile && existsSync(resolve(root, opts.stopFile))) ||
-        existsSync(join(root, '.practice', `stop-${s.name}`)) ||
-        (!isLocalServer(serverHost) && existsSync(join(root, '.practice', 'stop-swarm')));
+    const stopFiles = [
+        ...(opts.stopFile ? [resolve(root, opts.stopFile)] : []),
+        join(root, '.practice', `stop-${s.name}`),
+        ...(isLocalServer(serverHost) ? [] : [join(root, '.practice', 'stop-swarm')]),
+    ];
+    const stop: StopFn = () => companionStops({ ticks: s.tick() - t0, cap: opts.cap, requested: opts.stopRequested?.() ?? false, stopFiles });
 
     await waitUntil(s, st => (st?.inGame ?? false) && !!st?.player, { timeoutTicks: 20 });
     await setAutoRetaliate(s, false);

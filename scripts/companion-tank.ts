@@ -37,6 +37,7 @@ async function runCompanionMain([tank, specialist, post = '0', cap = '4000', sto
             postTileOffsetX: Number(post),
             cap: Number(cap),
             stopFile,
+            stopRequested: () => stopped,
             memo,
         }),
         relog: session => returnAfterCut(session, readServerHost(resolve(import.meta.dir, '..'), tank), () => stopped),
