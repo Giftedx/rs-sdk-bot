@@ -18,6 +18,12 @@ import { QUEST_RESUME } from './resume';
 import { fireMeleeWeapon } from './sweep-plan';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 
+/**
+ * The failure text of a quest that cannot pay: `need` is the sum that the account must own, not the gap. The row runner reads
+ * "missing 995:<need>" (plan-row-live.ts coinRepairStep), farms the coins and plays the step again. Any other words end the row.
+ */
+export const coinsMissing = (what: string, have: number, need: number): string => `${what} has ${have} coins: missing 995:${need}`;
+
 export interface QuestPrepHandle {
     s: Session;
     st: () => any;

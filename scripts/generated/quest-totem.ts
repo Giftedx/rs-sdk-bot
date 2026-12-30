@@ -7,6 +7,7 @@
 // (wizard_cromperty.rs2:66-81); the combination KURT (quest_totem.rs2:35-47), the stairs trap found with Search
 // (:142-154), the chest on level 1 (:156-170); Kangai Mau takes the totem and queues completion (kangai_mau.rs2:66-74).
 import { openQuest, teleportRefusal } from './quest-lib';
+import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { BARNABY_BRIMHAVEN, crompertyTalkPlan, onKaramja, TOTEM_BUTTONS, TOTEM_REPLY_TICKS, totemTravel } from '../tribal-totem-route';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { loadTravel } from '../../packages/core/src/travel';
@@ -66,7 +67,7 @@ export async function readTotemStage(q: Pick<Quest, 's' | 'waitUntil'>): Promise
 export async function totemBoat(q: Pick<Quest,'s'|'walk'|'guard'|'cnt'|'lvl'|'near'>, id: string, route = walkRoute) {
     const t = loadTravel().find(t => t.id === id);
     if (!t?.from) throw Error('Totem boat unavailable: '+id);
-    if (q.cnt(995) < t.coins) throw Error('Totem missing fare '+t.coins);
+    if (q.cnt(995) < t.coins) throw Error(coinsMissing('Tribal Totem', q.cnt(995), t.coins));
     await q.guard('Totem boat');
     await q.walk('Totem boat approach', [{x:t.from.x,z:t.from.z,tol:2}]);
     if (q.lvl() !== t.from.level || !q.near(t.from.x,t.from.z,8)) throw Error('Totem boat approach unobserved');
