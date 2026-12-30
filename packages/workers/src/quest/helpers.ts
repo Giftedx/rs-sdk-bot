@@ -45,6 +45,7 @@ export async function searchGaugeFountain<L>(q: {
 export const LUMBRIDGE_CHURCH = { x: 3243, z: 3207 };
 export const VARROCK_CHURCH = { x: 3253, z: 3486 };
 export const ARDOUGNE_CHURCH = { x: 2617, z: 3309 };
+export const SEERS_CHURCH = { x: 2694, z: 3462 };
 /** Walks to the altar at `church` and prays when fewer than `below` points are left. Returns whether the points are full. */
 export async function prayAtChurch(q: ChurchIO, church: { x: number; z: number }, below: number, walk: (label: string, to: { x: number; z: number; tol: number }[]) => Promise<void>): Promise<boolean> {
     const points = (): number => q.st()?.prayers?.prayerPoints ?? 0;

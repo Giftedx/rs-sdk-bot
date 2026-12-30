@@ -56,7 +56,7 @@ test('Waterfall resumes at the player after reading the book and rejects later s
     const r = QUEST_RESUME.waterfall!;
     const book = "From what I understand @dre@Glarial's pebble@dbl@ was hidden in a cave under the @dre@Tree Gnome Village@dbl@ by Golrie's ancestors.";
     expect(r.stage(book)).toBe(3);
-    expect(r.stage('I found Hudon a short raft ride down the river.')).toBeUndefined();
+    expect(r.stage('I found Hudon a short raft ride down the river.')).toBe(2);
     expect(r.stage(book + '|I have managed to enter the tomb of Glarial.')).toBe(4);
     expect(r.stage(book + '|QUEST COMPLETE!')).toBe(10);
     const at = { x: 2520, z: 3179, level: 0 };
@@ -71,6 +71,8 @@ test('Waterfall goes on from each stage by the tile and the items', () => {
     const bag = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
     const bank = { x: 2655, z: 3283 }, room = { x: 2566, z: 9908 }, raised = { x: 2603, z: 9912 };
     expect(waterfallWayOn(undefined, bank, bag(295, 296))).toBeUndefined();
+    // Almera's talk and the raft are done at 2: the bookcase gives the book at every stage from 2 on.
+    expect([1, 2].map(stage => waterfallWayOn(stage, bank, bag(292)))).toEqual([undefined, 'book']);
     expect(waterfallWayOn(3, bank, bag())).toBe('golrie');
     expect([bag(), bag(294), bag(294, 296), bag(295, 296)].map(b => waterfallWayOn(4, bank, b))).toEqual(['golrie', 'tomb', 'tomb', 'ledge']);
     expect(waterfallWayOn(6, room, bag(295, 296, 298))).toBe('puzzle');
@@ -88,7 +90,7 @@ test('Waterfall goes on from each stage by the tile and the items', () => {
 test('Waterfall reads every journal stage and goes on in place at stage 5 with the ledge kit', () => {
     const k = constants(`${QUESTS}/quest_waterfall/configs/quest_waterfall.constant`, 'vendor/rs-sdk/server/content/scripts/general/configs/quest.constant');
     const r = QUEST_RESUME.waterfall!;
-    const expected: Record<number, number | undefined> = { 0: undefined, 1: undefined, 2: undefined, 3: 3, 4: 4, 5: 5, 6: 6, 8: 8, 10: 10 };
+    const expected: Record<number, number | undefined> = { 0: undefined, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 8: 8, 10: 10 };
     const cases = journalCases(`${QUESTS}/quest_waterfall/scripts/waterfall_journal.rs2`);
     expect(cases.length).toBe(9);
     for (const c of cases) {
@@ -1207,7 +1209,7 @@ describe('tbwt resume', () => {
         expect(vikingJournalStage(vikingJournal('five', navigator, merchant, hunter, reveller, bard))).toBe(7);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, draugenOpen, reveller))).toBeUndefined();
         expect([5, 6, 7].map(st => resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', st))).toMatchObject([
-            { kind: 'resume', from: 5, held: [3690, 3712, 3713] }, { kind: 'resume', from: 6, held: [3690] }, { kind: 'resume', from: 7, held: [3689] },
+            { kind: 'resume', from: 5, held: [3690, 3712, 3713, 3711, 3714] }, { kind: 'resume', from: 6, held: [3690] }, { kind: 'resume', from: 7, held: [] },
         ]);
     });
 });
