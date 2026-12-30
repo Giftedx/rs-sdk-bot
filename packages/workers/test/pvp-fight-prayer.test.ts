@@ -12,7 +12,7 @@ import { fightPlayer, PRAYER } from '../src/pvp/fight';
 // `guard` starts the prayer guard of the session (packages/core/src/bot/open.ts starts one in every session).
 // `dieAt`: the fighter dies that many ticks into the fight, skulled (head icon 1). `prayers`: the prayers on at the
 // start. `fight`: more fight options.
-async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?: number[]; dieAt?: number; prayers?: number[]; foe?: number; foeAt?: (tick: number) => number; fight?: Record<string, unknown> }) {
+async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?: number[]; dieAt?: number; prayers?: number[]; foe?: number; foeAt?: (tick: number) => number; pack?: number[]; fight?: Record<string, unknown> }) {
     const lag = o.lag ?? 0, ticks = o.ticks ?? 60;
     let tick = 10, dead = false;
     const active: boolean[] = new Array(15).fill(false);
@@ -31,7 +31,7 @@ async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?:
         player: { worldX: 3094, worldZ: 3555, level: 0, combatLevel: 126, hp: 99, maxHp: 99, runEnergy: 100, lifeId: dead ? 2 : 1, isDead: false, animId: -1, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } },
         skills: ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Magic', 'Prayer'].map(name => ({ name, level: 99, baseLevel: 99 })),
         prayers: { prayerPoints: 99, prayerLevel: 99, activePrayers: [...active] },
-        inventory: [{ slot: 0, id: 385, name: 'Shark', count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }, { slot: 1, id: 1381, name: 'Staff of air', count: 1, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }],
+        inventory: [...(o.pack ?? []).map((id, i) => ({ slot: 5 + i, id, name: 'Rune', count: 20, optionsWithIndex: [] })), { slot: 0, id: 385, name: 'Shark', count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }, { slot: 1, id: 1381, name: 'Staff of air', count: 1, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }],
         equipment: [{ slot: 3, id: 1231, name: 'Dragon dagger(p)', count: 1, optionsWithIndex: [] }],
         nearbyPlayers: [{ index: 1, name: 'Dummy', combatLevel: 126, x: 3095, z: 3555, distance: 1 }],
         nearbyNpcs: [], combatEvents: [], gameMessages: [],
@@ -251,4 +251,15 @@ test("contactMelee 'read' waits for one decoy, and follows the staff of an oppon
     // A caster wears the staff for the whole cooldown of its spell: no decoy, so the prayers are those without the option.
     const caster = (t: number) => (t % 9 < 5 ? 1381 : 1231);
     expect((await arena({ guard: false, foeAt: caster, fight: { contactMelee: 'read' } })).prayed).toEqual((await arena({ guard: false, foeAt: caster })).prayed);
+});
+
+test('teleBlockShare: a member casts no Tele Block while another one of its group has one on the way or on the target', async () => {
+    const pack = [563, 562, 560], casts = (r: { read: { type: string }[] }) => r.read.filter(a => a.type === 'spellOnPlayer').length;
+    const share = { clock: () => 0, until: 1 };
+    expect(casts(await arena({ guard: false, pack, fight: { teleBlock: true, teleBlockShare: share } }))).toBe(0);
+    share.until = 0;
+    // The clock stands still, so the first cast closes the share for the rest of the fight.
+    expect(casts(await arena({ guard: false, pack, fight: { teleBlock: true, teleBlockShare: share } }))).toBe(1);
+    expect(share.until).toBe(3);
+    expect(casts(await arena({ guard: false, pack, fight: { teleBlock: true } }))).toBeGreaterThan(1);
 });

@@ -409,6 +409,8 @@ export const HOLD_IMPACT: readonly number[] = [179, 180, 181], SPLASH_IMPACT = 8
 export const STUNNED_SHOVE_SPOTANIM = 254;
 // tele_block_impact, on the target of a Tele Block that landed.
 const TELE_BLOCK_IMPACT = 345;
+// The ticks to the next Tele Block on one target: the block holds 500 ticks, and the target is immune for 100 more (tele_block.constant).
+const TELE_BLOCK_TICKS = 600;
 // The hold spell of each impact graphic (magic_combat_spells.dbrow spotanim_target): its freeze_time sets the hold.
 export const IMPACT_SPELL: Readonly<Record<number, number>> = { 179: SPELLS.entangle, 180: SPELLS.snare, 181: SPELLS.bind, 363: SPELLS.iceBlitz, 369: SPELLS.iceBarrage };
 export function observePlayer(client: unknown, index: number): Observed | null {
@@ -1078,7 +1080,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     // The bow turn's style index and the melee turn's (meleeStyle, rangedStyle); a set rangedStyle gives melee its own.
     const rangedIdx = o.rangedStyle ?? 1, meleeIdx = o.meleeStyle ?? (o.rangedStyle !== undefined ? 1 : undefined);
     let seenEvent = 0, seenMessage = 0, lastSeen = start, unattackableSince = -1, poisoned = carriedPoison(s.client, start), poisonSeenAt = start, splatUsed = carriedSplat(s.client), rapidSet = false, pjedByNpc = false;
-    let target: NearbyPlayer | undefined, rubbed = -1, teleBlocked = false, teleBlockAt = -1, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
+    let target: NearbyPlayer | undefined, rubbed = -1, teleBlocked = false, teleBlockAt = -1, teleBlockCastAt = -10, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
     const predictor = new StylePredictor();
     let decoySeen = false;
     let oppStyle: Style | null = null, oppChangedAt = start, earlyFreezes = 0;
@@ -1314,7 +1316,11 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             // an impact graphic a hold, failedspell_impact a splash (of ours only within 3 ticks of our cast). The tile read
             // below cannot tell a hold from a target that stands still (SPOT_READ=0 leaves only the tile read).
             const spotRead = process.env.SPOT_READ !== '0', seenNow = observePlayer(s.client, target.index), spot = spotRead ? seenNow?.spotanim ?? -1 : -1;
-            if (spot !== lastSpot && spot === TELE_BLOCK_IMPACT) { teleBlockAt = now + 600; log('PK Tele Block holds'); }
+            if (spot !== lastSpot && spot === TELE_BLOCK_IMPACT) {
+                teleBlockAt = now + TELE_BLOCK_TICKS; log('PK Tele Block holds');
+                if (o.teleBlockShare) o.teleBlockShare.until = o.teleBlockShare.clock() + TELE_BLOCK_TICKS;
+            }
+            if (o.teleBlockShare && spot !== lastSpot && spot === SPLASH_IMPACT && now - teleBlockCastAt <= 3) o.teleBlockShare.until = o.teleBlockShare.clock();
             if (spot !== lastSpot && HOLD_IMPACT.includes(spot)) {
                 const dur = freezeDuration(IMPACT_SPELL[spot]!, protectedStyles(seenNow?.headicons).has('magic'));
                 frozenUntil = Math.max(frozenUntil, now + dur); freezeReady = Math.max(freezeReady, now + dur + 5); frozenTile = null;
@@ -1822,7 +1828,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             && !!seen && seen.totalHealth > 0 && seen.health > 0 && seen.health / seen.totalHealth <= o.freezeFloor;
         const smiteBurstNow = !!o.smiteBurst?.();
         const holdSpecForDrainNow = !!o.holdSpecForDrain?.();
-        const teleBlockDue = o.teleBlock === true && !dying && magicLevel >= 85 && now >= teleBlockAt && cheb(at, target) <= 10
+        const teleBlockDue = o.teleBlock === true && !dying && magicLevel >= 85 && now >= teleBlockAt && (!o.teleBlockShare || o.teleBlockShare.clock() >= o.teleBlockShare.until) && cheb(at, target) <= 10
             && [ITEMS.lawRune, ITEMS.chaosRune, ITEMS.deathRune].every(id => inv.some(i => i.id === id));
         const freezeWindowDue = teleBlockDue || freeze !== null && !dying && !belowFreezeFloor && (hasStyle(o.kit, 'magic') || hasFreezeRunes) && now >= freezeReady && now >= frozenUntil
             && (freezeRule === true || smiteBurstNow || now < fleeingUntil || (o.openFreeze === true && !hasAttacked) || (freezeRule === 'low' && earlyFreezes < (o.freezeEarlyMax ?? Infinity) && lowHealth(seen, o.freezeBelow ?? 0.62)))
@@ -2185,7 +2191,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             void sdk.sendSpellOnPlayer(target.index, spell);
             if (castFreeze && teleBlockDue) {
                 // The hit rolls in the next tick; a graphic that names no result by then is a miss.
-                teleBlockAt = now + 6;
+                teleBlockAt = now + 6; teleBlockCastAt = now;
+                if (o.teleBlockShare) o.teleBlockShare.until = o.teleBlockShare.clock() + 3;
                 log(`PK Tele Block cast at distance ${cheb(at, target)}`);
             } else if (castFreeze) {
                 log(`PK freeze cast at distance ${cheb(at, target)}, target health ${seen?.health}/${seen?.totalHealth}, target protects ${[...guarded].join('+') || 'nothing'}`);

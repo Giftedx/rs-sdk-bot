@@ -5,6 +5,7 @@
 // Usage: bun scripts/pk-team.ts <bot> <bot ...> [CAP ticks]: groups of 2 x SPAR_TEAM accounts, side A first.
 // SPAR_A, SPAR_B, SPAR_A_OPTS, SPAR_B_OPTS and SPAR_KITS=<kit A>:<kit B> as in scripts/pk-gang.ts; a side's kit may
 // be kits joined by `+` (tribrid-snare-spear+tribrid-snare), taken in turn by its members.
+// SPAR_A_HOLDS=1 and SPAR_A_BLOCKERS=<n> (and SPAR_B_*) set the plan of a side against enemies that leave (TeamPlan).
 // Prints one `TEAM <json>` line for each group and one RESULT: wins (side A left standing), losses, draws.
 import type { Session } from '../../../core/src/inprocess';
 import { isGameText } from '../../../core/src/game-messages';
@@ -214,6 +215,24 @@ export function maxOverkillAttackers(hpFrac: number): number {
     return Infinity;
 }
 
+// How a side keeps its enemies in the fight. `holds`: one shared freeze for each enemy, so the next member casts when the last hold and
+// its immunity end, and no two members freeze one enemy at once. `blockers`: the first n members cast Tele Block on an enemy that has
+// none, each on its own enemy. The others attack a blocked enemy, and wait up to BLOCK_WAIT ticks for the first block, because an
+// enemy that is outnumbered leaves by its glory on the hits of two players.
+export type TeamPlan = { holds?: boolean; blockers?: number };
+export const BLOCK_WAIT = 20;
+export type BlockShare = NonNullable<FightOptions['teleBlockShare']>;
+
+/** The enemies that a member may attack under a plan with blockers. An empty list is a wait. */
+export function blockPool<X>(live: readonly X[], o: { blocker: boolean; member: number; blocked: (x: X) => boolean; claimed: (x: X) => boolean; age: number }): readonly X[] {
+    const open = live.filter(x => !o.blocked(x)), done = live.filter(o.blocked);
+    if (o.blocker) {
+        const free = open.filter(x => !o.claimed(x));
+        if (free.length) return [free[o.member % free.length]!];
+    }
+    return done.length ? done : o.blocker || o.age >= BLOCK_WAIT ? live : [];
+}
+
 /** Shared target-assignment tracker for multi-way team stacks (24v49) so overflow attackers focus-fire the next priority target without overkill waste. */
 export function createTeamFocus() {
     const memberTarget = new Map<string, string>();
@@ -318,7 +337,7 @@ async function disableTeamAutoRetaliate(s: Session): Promise<void> {
 // optionsA and optionsB: one side's options, or a function of the member's place on its side (per-member kits).
 type SideOptions = FightOptions | ((member: number) => FightOptions);
 export async function team(a: readonly Session[], b: readonly Session[], optionsA: SideOptions, optionsB: SideOptions, cap: number,
-    log: (line: string) => void = l => console.log(l), halt: () => boolean = () => false, picks: { a: TeamPick; b: TeamPick } = { a: 'low', b: 'low' }, wait = 100, pickup?: ReadonlySet<number>, pickupRadius = 3, daggerOptions?: DaggerOptions): Promise<TeamResult> {
+    log: (line: string) => void = l => console.log(l), halt: () => boolean = () => false, picks: { a: TeamPick; b: TeamPick } = { a: 'low', b: 'low' }, wait = 100, pickup?: ReadonlySet<number>, pickupRadius = 3, daggerOptions?: DaggerOptions, plans: { a?: TeamPlan; b?: TeamPlan } = {}): Promise<TeamResult> {
     // A new practice world refuses player attacks for its first 8 ticks (pvp_combat.rs2:110).
     for (let i = 0; i < 10; i++) if ((await Promise.all([...a, ...b].map(s => nextTick(s)))).some(t => !t)) break;
     const lives = new Map([...a, ...b].map(s => [s, s.sdk.getState()?.player?.lifeId] as const));
@@ -345,6 +364,9 @@ export async function team(a: readonly Session[], b: readonly Session[], options
     const side = (mine: readonly Session[], foes: readonly Session[], sideOptions: SideOptions, key: 'a' | 'b') => {
         const teamFocus = mine.length >= 4 ? createTeamFocus() : undefined;
         const foeNames = new Set(foes.map(f => f.name.toLowerCase()));
+        const plan = plans[key] ?? {}, clock = () => mine[0]!.tick();
+        const freezes = new Map(foes.map(f => [f, { clock, until: -1, stagger: 2 }] as const)), blocks = new Map<Session, BlockShare>(foes.map(f => [f, { clock, until: -1 }]));
+        const isBlocked = (f: Session) => blocks.get(f)!.until > clock() + 3, claims = new Map<number, Session>();
         return mine.map(async (s, member) => {
         const options = typeof sideOptions === 'function' ? sideOptions(member) : sideOptions;
         const allies = mine.filter(x => x !== s).map(x => x.name.toLowerCase());
@@ -428,7 +450,10 @@ export async function team(a: readonly Session[], b: readonly Session[], options
                 .map(f => ({ f, p: view.find(v => v.name.toLowerCase() === f.name.toLowerCase()) }))
                 .filter(x => x.p && !isDying(observePlayer(s.client, x.p.index)));
             const live = skullGuard ? liveAll.filter(x => skullGuard.canAttackSafely(x.f.name, s.tick())) : liveAll;
-            const pool = preferUnheldTargets(live, sideDagger ? x => sideDagger.held(x.f.name, s.tick()) : undefined);
+            const blocker = member < (plan.blockers ?? 0);
+            claims.delete(member);
+            const allowed = plan.blockers ? blockPool(live, { blocker, member, blocked: x => isBlocked(x.f), claimed: x => [...claims.values()].includes(x.f), age: s.tick() - start }) : live;
+            const pool = preferUnheldTargets(allowed, sideDagger ? x => sideDagger.held(x.f.name, s.tick()) : undefined);
             const health = (x: { p?: { index: number } }) => { const o = x.p ? observePlayer(s.client, x.p.index) : null; return o && o.totalHealth > 0 ? o.health / o.totalHealth : 1; };
             const pick = pickEnemy(pool, foes[member], picks[key], health, teamFocus ? {
                 focus: teamFocus,
@@ -466,9 +491,14 @@ export async function team(a: readonly Session[], b: readonly Session[], options
             teamFocus?.assign(s.name, pick.f.name);
             activeTarget = pick.f.name.toLowerCase();
             holdCancelledFor = null;
-            const began = s.tick();
+            const began = s.tick(), blocking = blocker && !isBlocked(pick.f);
+            if (blocking) claims.set(member, pick.f);
+            // A blocker goes to the next enemy without a block when its own block holds.
+            const blockDone = () => blocking && isBlocked(pick.f) && liveAll.some(x => x.f !== pick.f && !isOut(x.f) && !isBlocked(x.f) && ![...claims].some(([m, f]) => m !== member && f === x.f));
             const r = await fightPlayer(s, pick.f.name, {
                 ...options,
+                ...(plan.holds ? { freezeShare: freezes.get(pick.f)! } : {}),
+                ...(blocker ? { teleBlock: true, teleBlockShare: blocks.get(pick.f)! } : plan.blockers ? { teleBlockShare: blocks.get(pick.f)! } : {}),
                 ...(skullGuard ? {
                     provokedBy: (name: string) => skullGuard.canAttackSafely(name, s.tick()) && !(sideDagger?.held(name, s.tick()) ?? false),
                     onUnexpectedSkull: () => { skulledSet[key].add(s.name.toLowerCase()); },
@@ -480,7 +510,7 @@ export async function team(a: readonly Session[], b: readonly Session[], options
                 stopOnDying: shouldStopOnDying(teamFocus !== undefined, liveAll.length, key, pickup !== undefined),
                 allies,
                 cap: Math.max(1, cap - (s.tick() - start)),
-                stop: () => ended() || isOut(pick.f) || refusedAt > began
+                stop: () => ended() || isOut(pick.f) || refusedAt > began || blockDone()
                     || (home !== null && driftedFromHome(s.sdk.getState()?.player, home))
                     || (!!sideDagger?.held(pick.f.name, s.tick()) && hasUnheldAlternative(pick.f)),
                 log: l => log(`[${s.name}] ${l}`),
@@ -602,9 +632,11 @@ export async function runPkTeamCli(
         }
     } finally { tickWaits.active--; }
     for (const s of groups.flat()) (s.client as { setReachabilityEnabled?: (on: boolean) => void } | undefined)?.setReachabilityEnabled?.(false);
+    const planOf = (holds?: string, blockers?: string): TeamPlan => ({ holds: holds === '1', blockers: Number(blockers ?? 0) });
     const pickOf = (v?: string): TeamPick => (v === 'near' || v === 'pair' ? v : 'low');
     const results = await Promise.all(groups.map((g, i) => team(g.slice(0, size), g.slice(size), options(false, i), options(true, i), cap, undefined, () => halted !== undefined,
-        { a: pickOf(env.SPAR_A_PICK), b: pickOf(env.SPAR_B_PICK) }, Number(env.SPAR_TEAM_WAIT ?? 100), env.SPAR_PICKUP === '1' ? new Set(PICKUP_ITEMS) : undefined, Number(env.SPAR_PICKUP_RADIUS ?? 3), daggerOptions)));
+        { a: pickOf(env.SPAR_A_PICK), b: pickOf(env.SPAR_B_PICK) }, Number(env.SPAR_TEAM_WAIT ?? 100), env.SPAR_PICKUP === '1' ? new Set(PICKUP_ITEMS) : undefined, Number(env.SPAR_PICKUP_RADIUS ?? 3), daggerOptions,
+        { a: planOf(env.SPAR_A_HOLDS, env.SPAR_A_BLOCKERS), b: planOf(env.SPAR_B_HOLDS, env.SPAR_B_BLOCKERS) })));
     for (const r of results) console.log(`TEAM ${JSON.stringify({ profiles: { a: nameA, b: nameB }, kits: { a: kitA, b: kitB }, ...r })}`);
     const wins = results.filter(r => r.winner === 'a').length, losses = results.filter(r => r.winner === 'b').length;
     const totalSkulledA = results.reduce((n, r) => n + r.skulled.a, 0);

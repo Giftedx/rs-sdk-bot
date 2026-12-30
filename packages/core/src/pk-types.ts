@@ -241,6 +241,9 @@ export type FightOptions = {
     // true: cast Tele Block (Magic 85; a law, a chaos and a death rune) before anything else until it holds, so a target
     // that runs has no glory and no teleport for 500 ticks (tele_block.rs2).
     teleBlock?: boolean;
+    // One Tele Block for a group on one target: nobody casts before `until` of the shared `clock`. A cast sets it 3 ticks
+    // on, a splash sets it back, and the graphic of a block that holds sets it to the end of the block and its immunity.
+    teleBlockShare?: { clock: () => number; until: number };
     // false: no run after a target that flees or is out of view. An account that waits for its opponents to come to
     // it stays on its tile.
     chase?: boolean;
