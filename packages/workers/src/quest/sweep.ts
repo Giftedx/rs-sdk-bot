@@ -56,6 +56,7 @@ import {
     BUILD_MEALS,
     armMeleeKills,
     leaveKillWeapon,
+    fightMealSurplus,
     fightMealTrim,
     canWearGatherWeaponEarly,
     displacedWornForEarlyWeapon,
@@ -3281,6 +3282,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw = lessMeals;
                 capacity = await reserve(true);
             }
+            const surplus = capacity?.startsWith('input capacity short') ? fightMealSurplus(pack(), p.withdraw, need, fight, capacity) : [];
+            if (surplus.length) {
+                console.log(`QUEST_SWEEP_FIGHT_MEAL_BANK ${JSON.stringify({ quest, capacity, deposit: surplus })}`);
+                const banked = await depositBatchFast(s, surplus.map((m) => ({ id: m.id, amount: m.count })), waitBank, { timeoutTicks: 10 });
+                capacity = banked.ok ? await reserve(true) : 'sweep meal deposit unobserved';
+            }
             if (capacity) {
                 if (await retryClosedBank(capacity)) continue bankPass;
                 await s.bot.closeBank();
@@ -3453,7 +3460,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
                 // again. A shop buy in the replan is paid from the pack's coins only.
                 if (why) {
-                    const short = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon);
+                    const short = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon, earlyWeapon);
                     const plan = short.length ? shopFailedSpawns(gatherWith(1, short), why, (id) => titles(id).length > 0) : undefined;
                     const again = plan && { ...plan, ...creditFilledInputs(plan, need, pack()) };
                     if (again) again.gathers = creditSpawnInputs(again.gathers, need, pack()).remaining;
@@ -3476,7 +3483,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const why = await trainFishing(s, world, training.level);
                 if (why) return fail(why);
             }
-            const left = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon);
+            const left = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon, earlyWeapon);
             if (left.length) return fail('withdraw short ' + left.map((i) => `${i.id}:${i.count}`).join(','));
             const carry = sweepCarry().filter((c) => !need.has(c.id));
             if (carry.length) {
