@@ -392,11 +392,9 @@ export function withTbwtMonkeyKit(base: ReadonlyMap<number, number>, stock: read
 export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
     [{ id: ikovBowFor(owned, ranged) ?? 861, required: true }];
 
-// Quests with a melee fight that wield the account's best one-handed weapon (fireMeleeWeapon), because the anti-dragon
-// shield takes the other hand. The Tourist Trap leaves the weapon in the bank.
-// Witch's House and The Tourist Trap wield it in place of the one scimitar that their WORN_KIT names. With bare hands Melzar's maze and Elvarg
-// took 410 to 737 ticks, and one of nine runs reached the limit of the fight with her alive (hosted runs 52626794042,
-// 52630791976 and 52631734889).
+// Quests with a melee fight that wield the account's best one-handed weapon (fireMeleeWeapon). In Dragon Slayer the
+// anti-dragon shield takes the other hand. Witch's House and The Tourist Trap wield it in place of the one scimitar that
+// their WORN_KIT names.
 export const ARMED_QUESTS: ReadonlySet<string> = new Set(['dragon', 'ball', 'desertrescue']);
 
 export function questWornKit(quest: string, melee: boolean, weapon?: number): WornKit {

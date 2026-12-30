@@ -1217,7 +1217,7 @@ try {
     // The guard prays from an NPC's first attack on, and most of the tunnel's hits are first attacks: a walk of 200 ticks
     // passes a new zombie each few ticks. So in the tunnel, and only there, Protect from Melee is on while one is near.
     // The walk out of the battle zone on foot uses it too: no later leg needs the points, and an account with no food that
-    // falls to its Hitpoints floor there stops short of Lumdo (hosted run 52629843684, seed 8).
+    // falls to its Hitpoints floor there stops short of Lumdo.
     let meleeCover: { release(): void } | undefined, coverExit = false;
     const coverTick = (): void => {
         const p = q.pos();
