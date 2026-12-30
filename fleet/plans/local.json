@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798674355454,
+ "at": 1798674979294,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -334,7 +334,7 @@
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Hitpoints specialist haggismelee: duel tank 0",
    "role": "specialist-tank"
@@ -353,7 +353,7 @@
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Hitpoints specialist haggismelee: duel tank 1",
    "role": "specialist-tank"
@@ -392,7 +392,7 @@
     "FLEET_RUN_ID": "specialist-haggismelee-1798674317",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Hitpoints specialist haggismelee: hand over the attack-pvp-scim kit",
    "role": "specialist-supplier"
