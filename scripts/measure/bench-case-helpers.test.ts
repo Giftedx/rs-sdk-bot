@@ -257,7 +257,7 @@ const STEP_CASES_WITHOUT_RULE = 546;
 test('no new chain or step case of the Iron Man route plays without the rule and without a reason', () => {
     const words = (text: string) => text.replace(/"/g, '').split(/\s+/).filter(w => !/^[A-Z_0-9]+=/.test(w));
     const step = (text: string) => { const w = words(text); return /\/(?:aio(?:-\w+)?|chain)\.ts$/.test(w[0]!) ? w.slice(0, 3).join(' ') : w[0]!; };
-    const steps = new Set(Object.values(PLAN_ROWS).flatMap(r => 'steps' in r ? r.steps.map(s => step(s.text)) : [step([r.script, ...r.args ?? []].join(' '))]));
+    const steps = new Set(Object.values(PLAN_ROWS).flatMap(r => 'steps' in r ? r.steps.map(s => step(s.text)) : 'script' in r ? [step([r.script, ...r.args ?? []].join(' '))] : []));
     const open = allBenchCases().filter(c => !c.key.startsWith('extra:route:') && !soloRule(c) && !c.notSolo && !namesSoloRule(c)
         && [[c.script, ...c.scriptArgs].join(' '), ...c.scriptArgs].some(a => /aio-quester\.ts sweep /.test(a) || steps.has(step(a))));
     expect(open.length).toBeLessThanOrEqual(STEP_CASES_WITHOUT_RULE);
