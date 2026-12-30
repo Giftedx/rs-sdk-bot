@@ -27,6 +27,7 @@
 // runner instead. --guess-slice i/n runs only slice i of n of those segments, one at a time, writes the variant folders
 // it stored to seed-<n>/guess-stored.txt and exits; CI's route-chain-guess jobs run the slices on n runners and the
 // route-chain job adds their folders to its cache before the chain walk.
+import { watchEvents } from '../../packages/practice/src/world-events';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -449,6 +450,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
   let tracker: ReturnType<typeof import('./bench-stop').runTracker> | null = null;
   let startStackFn: typeof import('../../packages/practice/src/stack').startStack | null = null;
   let stopStackFn: typeof import('../../packages/practice/src/stack').stopStack | null = null;
+  let eventFileFn: typeof import('../../packages/practice/src/stack').eventFile | null = null;
   let runBenchCaseFn: typeof import('./bench-exec').runBenchCase | null = null;
   let presets: Record<string, import('../../packages/practice/src/presets').SaveConfig> | null = null;
   let simBenchDirFn: typeof import('../../packages/core/src/practice-paths').simBenchDir | null = null;
@@ -462,7 +464,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
     if (initPromise) return initPromise;
     initPromise = (async () => {
       const [
-        { startStack, stopStack },
+        { startStack, stopStack, eventFile },
         { runTracker },
         { runBenchCase },
         { PRESETS },
@@ -534,6 +536,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
       tracker = runTracker(proc => { void killTree(proc.pid); });
       startStackFn = startStack;
       stopStackFn = stopStack;
+      eventFileFn = eventFile;
       runBenchCaseFn = runBenchCase;
       // runBenchCase registers start:<case> here, and proveInProcess checks the START line against PRESETS in prove.ts:
       // both must be the same object.
@@ -617,6 +620,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
     const engineStartMs = Date.now() - engineAt;
     const room = Math.max(1, ...(o.c.companions ?? []).map(k => k.suffix.length));
     const base = 'aiobf'.slice(0, Math.max(4, 6 - room));
+    const events = watchEvents(o.key, eventFileFn!(instanceOf(o.slot)));
     try {
       const { row, phase } = await runBenchCaseFn!(o.c, base, {
         enginePort: slotPort(o.slot),
@@ -631,7 +635,9 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
       });
       const timingLine = `AIO_BENCH_TIMING ${JSON.stringify({ case: o.key, engineStartMs, warmReset, ...phase, otherMs: row.elapsedMs - phase.prepareMs - phase.scriptMs - phase.cleanupMs })}`;
       const resultLine = `AIO_BENCH_RESULT ${JSON.stringify(row)}`;
-      const out = `${timingLine}\n${resultLine}\n`;
+      const happened = events();
+      for (const line of happened) console.log(line);
+      const out = [timingLine, ...happened, resultLine, ''].join('\n');
       mkdirSync(dirname(o.benchLog), { recursive: true });
       writeFileSync(o.benchLog, out);
       mkdirSync(dirname(o.benchOut), { recursive: true });

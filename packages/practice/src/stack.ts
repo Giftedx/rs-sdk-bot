@@ -10,6 +10,7 @@ import { DROP_EVERY_ENV, dropEvery, ENGINE_DROP_ENV } from './drop-actions';
 import { CROWD_ENV, crowdOn, ENGINE_CROWD_ENV } from './live-crowd';
 import { ENGINE_LATE_ENV, LATE_ENV, lateShare } from './late-clicks';
 import { DOORS_ENV, doorOdds, ENGINE_DOORS_ENV } from './live-doors';
+import { EVENTS_ENV } from './world-events';
 import { ENGINE_SHELVES_ENV, SHELVES_ENV, shelvesOn } from './live-shelves';
 
 export interface Stack {
@@ -113,6 +114,8 @@ export function engineCommand(
         timers.push('--preload', LIVE_DOORS);
         env[ENGINE_DOORS_ENV] = doors;
     }
+    // The engine counts what these switches do, and the bench names one that did nothing (world-events.ts).
+    if (Object.keys(env).some(key => key.startsWith('SIM_ENGINE_'))) env[EVENTS_ENV] = eventFile(opts.instance);
     const pre = opts.enginePreload;
     if (!pre) return { cmd: ['bun', ...timers, MARKERS.engine], env };
     if (!isAbsolute(pre.module) || !existsSync(pre.module)) throw new Error(`engine preload not found: ${pre.module}`);
@@ -204,6 +207,9 @@ type Saved = Record<string, { pid: number; marker: string }>;
 export function simStatFile(instance?: string): string {
     return join(practiceDir(), 'logs', `sim-stat${suffix(instance)}.log`);
 }
+
+/** The counts of the world switches of a stack instance (world-events.ts). */
+export const eventFile = (instance?: string): string => join(practiceDir(), 'logs', `sim-events${suffix(instance)}.json`);
 
 function suffix(instance?: string): string {
     if (instance === undefined) return '';

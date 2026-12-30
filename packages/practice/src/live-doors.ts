@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
 import { shelfRandom } from './live-shelves';
+import { countEvent } from './world-events';
 
 export const DOORS_ENV = 'SIM_LIVE_DOORS';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_LIVE_DOORS and may import this module. */
@@ -132,6 +133,7 @@ async function install(engineRoot: string, odds: DoorOdds) {
                 }
             }
             write(JSON.stringify({ t: World.currentTick, door: door.key, ...(door.open ? { to: 'shut' } : { to: 'open', left }) }));
+            countEvent('doors');
         }
     };
     console.log(`${DOORS_ENV} ${process.env[ENGINE_DOORS_ENV]}`);

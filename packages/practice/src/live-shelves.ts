@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
+import { countEvent } from './world-events';
 
 export const SHELVES_ENV = 'SIM_LIVE_SHELVES';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_LIVE_SHELVES and may import this module. */
@@ -91,11 +92,25 @@ export function shelfBuyers(shelves: Shelves, nameOf: (type: number) => string |
     };
 }
 
+interface ShopVisitor { username: string; invListeners: readonly { type: number }[] }
+
+/** How many players opened a shop with live buyers since the last tick. A buyer in a shop that nobody opens is no event of the case. */
+export function shopVisits(nameOf: (type: number) => string, shelves: Shelves): (players: Iterable<ShopVisitor>) => number {
+    let open = new Set<string>();
+    return players => {
+        const now = new Set<string>();
+        for (const p of players) for (const { type } of p.invListeners) if (shelves[nameOf(type)]) now.add(`${p.username} ${type}`);
+        const fresh = [...now].filter(k => !open.has(k)).length;
+        open = now;
+        return fresh;
+    };
+}
+
 async function install(engineRoot: string) {
     const load = (p: string) => import(pathToFileURL(join(engineRoot, p)).href);
     // The import order of save-endpoint.ts: the pack tools first, then World.
     await load('tools/pack/PackAll.ts');
-    const World = (await load('src/engine/World.ts')).default as { currentTick: number; invs: Set<ShelfInventory>; processCleanup?: () => void };
+    const World = (await load('src/engine/World.ts')).default as { currentTick: number; invs: Set<ShelfInventory>; playerLoop: { all(): Iterable<ShopVisitor> }; processCleanup?: () => void };
     const InvType = (await load('src/cache/config/InvType.ts')).default as { get(id: number): { debugname: string | null; stockcount: ArrayLike<number> | null } };
     const cleanup = World.processCleanup;
     if (!cleanup) throw Error('the engine has no processCleanup to wrap');
@@ -103,8 +118,10 @@ async function install(engineRoot: string) {
     // Each seed and each bench case meets other shelves, and a repeat of the case meets the same ones.
     const random = shelfRandom(`${process.env.SIM_SEED ?? 0} ${basename(process.env.SIM_TRACE_FILE ?? '')}`);
     const buy = shelfBuyers(shelves, type => InvType.get(type)?.debugname, (type, slot) => InvType.get(type).stockcount?.[slot] ?? 0, random);
+    const visits = shopVisits(type => InvType.get(type)?.debugname ?? '', shelves);
     World.processCleanup = function (this: typeof World) {
         buy(World.invs, World.currentTick);
+        for (let n = visits(World.playerLoop.all()); n > 0; n--) countEvent('shelves');
         cleanup.call(World);
     };
     console.log(`SIM_LIVE_SHELVES ${Object.keys(shelves).length} shops`);

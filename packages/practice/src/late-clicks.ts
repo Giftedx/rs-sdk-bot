@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
 import { shelfRandom } from './live-shelves';
+import { countEvent } from './world-events';
 
 export const LATE_ENV = 'SIM_LATE_CLICKS';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_LATE_CLICKS and may import this module. */
@@ -52,6 +53,7 @@ export function holdLateWrites(
         // One byte is the answer of an idle bot (NO_TIMEOUT).
         if (bytes <= 1 || !late(this.username, world.currentTick - world.simAnchorTick)) return decodeIn.call(this);
         write(JSON.stringify({ t: world.currentTick, player: this.username, bytes }));
+        countEvent('late');
         // What decodeIn leaves when nothing came.
         this.userPath = [];
         this.opcalled = false;
