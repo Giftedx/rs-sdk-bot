@@ -136,7 +136,7 @@ export async function connectInProcess(opts: {
         sharedAccount: live ? { root: repoRoot, side: side!, recover: !!opts.recoverSwarm, admission: opts.recoverSwarm, trade: opts.trade } : undefined,
         ...(opts.patientClaim ? { patientClaim: true } : {}),
     });
-    void session.then(s => settlePlace?.(s), () => settlePlace?.(null));
+    void session.then(s => settlePlace?.(s), () => settlePlace?.());
     return session;
 }
 
