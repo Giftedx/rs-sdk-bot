@@ -1755,6 +1755,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2895, z: 9792, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 70, Prayer: 43 },
         equipment: [{ id: 861, count: 1, slot: 3 }, { id: arrow, count: 500, slot: 13 }], inventory: [{ id: 1540, count: 1 }] },
     })),
+    // The camp with the kit of the Iron Man row, from the Taverley tile and from a tile in the ogre cave of Watch Tower.
+    ...([['taverley', 2904, 9808], ['ogre-cave', 2599, 9439]] as const).map(([name, x, z]): BenchCase => ({
+      key: `extra:blue-dragon-tile-${name}`, script: 'scripts/measure/blue-dragon-bow.ts', preset: 'fresh_lumbridge', scriptArgs: ['8', 'CAP=2500', `SAFE=${x},${z}`, 'BOW_TRACE=1'],
+      pass: (s: string) => ok(s) && /kills=8 /.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x, z, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Attack: 99, Strength: 99, Defence: 99, Prayer: 81 },
+        equipment: [{ id: 861, count: 1, slot: 3 }, { id: 884, count: 500, slot: 13 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }],
+        inventory: [{ id: 1540, count: 1 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] },
+    })),
     // The same camp with its bank trip: from the Falador west bank (TRIP_HOMES.falador) to the safespot and back on foot
     // (no runes: the strict account crafts its own law runes only after the law talisman), camp kills until the pack is full.
     // Iron: the arrows ranged-dragons shoots (arrows-own makes them from the account's own iron bars).

@@ -30,6 +30,10 @@ if (!bot || !Number.isSafeInteger(KILLS) || KILLS < 1 || !Number.isSafeInteger(C
     process.exit(2);
 }
 
+/** SAFE=x,z: another tile to shoot from. */
+const SAFE = process.env.SAFE?.split(',').map(Number);
+const CAMP = SAFE ? { ...BLUE_DRAGON, safe: { x: SAFE[0]!, z: SAFE[1]! } } : BLUE_DRAGON;
+
 let stopped = '';
 const s = await openBot(bot, { onStop: async (_session, detail) => { stopped = String(detail); } }).catch(e => finish([], false, `login: ${String(e)}`));
 try {
@@ -47,8 +51,8 @@ try {
     if (process.env.BOW_TRACE === '1') {
         s.onTick(() => {
             const st = s.sdk.getState();
-            const d = (st?.nearbyNpcs ?? []).filter(n => n.id === BLUE_DRAGON.npc).map(n => `${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}${n.inCombat ? 'c' + n.targetIndex : ''}${n.hp ?? '?'}a${n.animId}`);
-            const foes = (st?.nearbyNpcs ?? []).filter(n => n.id !== BLUE_DRAGON.npc && (n.inCombat || n.targetIndex === 32768 + own!)).map(n => `${n.name}#${n.id}:${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}t${n.targetIndex}`);
+            const d = (st?.nearbyNpcs ?? []).filter(n => n.id === CAMP.npc).map(n => `${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}${n.inCombat ? 'c' + n.targetIndex : ''}${n.hp ?? '?'}a${n.animId}`);
+            const foes = (st?.nearbyNpcs ?? []).filter(n => n.id !== CAMP.npc && (n.inCombat || n.targetIndex === 32768 + own!)).map(n => `${n.name}#${n.id}:${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}t${n.targetIndex}`);
             console.log(`TRACE t=${s.tick() - start} me=${st?.player?.worldX},${st?.player?.worldZ} ${d.join(' ')}${foes.length ? ' FOES ' + foes.join(' ') : ''}`);
             for (const m of st?.gameMessages ?? []) {
                 const key = `${m.observationId ?? m.tick}:${m.text}`;
@@ -64,7 +68,7 @@ try {
     };
     // Camp kills from the safespot: `kills` of them, or (untilFull) until the pack has no room for a hide and bones.
     const campKills = async (o: { kills: number; cap: number; stop: () => boolean; untilFull: boolean }) => {
-        const shootable = campShootable(BLUE_DRAGON, s.sdk.getEquipment().find(i => i.slot === 3)?.id);
+        const shootable = campShootable(CAMP, s.sdk.getEquipment().find(i => i.slot === 3)?.id);
         const arrow = s.sdk.getEquipment().find(i => i.slot === 13)?.id ?? -1;
         const t0 = s.tick();
         const out = { kills: 0, misses: 0, ammoUsed: 0, arrow, failure: '', drops: {} as Record<number, number> };
@@ -74,18 +78,18 @@ try {
             const left = o.cap - (s.tick() - t0);
             if (left < 1) { out.failure = `cap ${o.cap} ticks`; break; }
             // A dragon respawns 60 ticks after its death (respawnrate=60); wait for one the bow reaches from the safespot.
-            const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], BLUE_DRAGON, own, shootable);
+            const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], CAMP, own, shootable);
             if (!(await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: Math.min(left, 200) })) || !ready()) {
                 out.failure = o.stop() ? 'stopped' : 'no dragon in bow range for 200 ticks';
                 break;
             }
             const me = s.sdk.getState()?.player;
-            const t = selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], BLUE_DRAGON, own, shootable)!;
+            const t = selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], CAMP, own, shootable)!;
             console.log(`AIM tick=${s.tick() - start} at=${me?.worldX},${me?.worldZ} target=${t.tileX ?? t.x},${t.tileZ ?? t.z} distance=${t.distance} index=${t.index} hp=${t.hp}/${t.maxHp} anim=${t.animId}`);
             // Drops are counted from the pack and worn items, not the camp's report: a camp call that fails after its
             // pickup reports none, and combatTrip checks every item against the bank.
             const before = carried(arrow);
-            const r = await runRangedCamp(s, BLUE_DRAGON, { cap: Math.min(left, 10000), stop: o.stop });
+            const r = await runRangedCamp(s, CAMP, { cap: Math.min(left, 10000), stop: o.stop });
             out.ammoUsed += r.ammoUsed;
             for (const [id, n] of carried(arrow)) {
                 const gain = n - (before.get(id) ?? 0);
@@ -98,9 +102,9 @@ try {
                 const p = s.sdk.getState()?.player;
                 if (r.injured || !p || p.isDead || o.stop() || ++out.misses > MAX_MISSES) { out.failure = why; break; }
                 console.log(`MISS ${out.misses} tick=${s.tick() - start} rangedXp=${r.rangedXp} ammoUsed=${r.ammoUsed} ${why}`);
-                if (p.worldX !== BLUE_DRAGON.safe.x || p.worldZ !== BLUE_DRAGON.safe.z) {
-                    await s.sdk.sendWalk(BLUE_DRAGON.safe.x, BLUE_DRAGON.safe.z);
-                    await waitUntil(s, () => s.sdk.getState()?.player?.worldX === BLUE_DRAGON.safe.x && s.sdk.getState()?.player?.worldZ === BLUE_DRAGON.safe.z, { timeoutTicks: 10 });
+                if (p.worldX !== CAMP.safe.x || p.worldZ !== CAMP.safe.z) {
+                    await s.sdk.sendWalk(CAMP.safe.x, CAMP.safe.z);
+                    await waitUntil(s, () => s.sdk.getState()?.player?.worldX === CAMP.safe.x && s.sdk.getState()?.player?.worldZ === CAMP.safe.z, { timeoutTicks: 10 });
                 }
                 continue;
             }
