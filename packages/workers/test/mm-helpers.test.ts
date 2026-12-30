@@ -1222,6 +1222,25 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(only()).toBeUndefined();
     });
 
+    test('a resume with no teleport goes to the bank for one, and never into the dungeon of Waymottin without it', () => {
+        const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8').replaceAll('\r', '');
+        const from = src.indexOf('const resumeAtoll = async'), resume = src.slice(from, src.indexOf('\n    };', from));
+        // A law rune alone casts nothing: the spells decide on the bank pass.
+        expect(resume).toContain('.length || !wayOut()))');
+        const order = ['await resumeBank(KIT_BANK)', '&& !wayOut()) await q.fail(', 'await hangarToAtoll()'].map(part => resume.indexOf(part));
+        expect(order.every(i => i > 0)).toBe(true);
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
+    });
+
+    test('the guard gets the prayer back before the magic loop, and the kite takes its hold before the opening one ends', () => {
+        const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
+        const order = ['openHold = q.prayerGuardOn()', 'const worn = wieldNext();', 'await kiteDemon(demon)', 'if (!meleeFight) openHold?.release();', 't < 1500 && !meleeFight'].map(part => src.indexOf(part));
+        expect(order.every(i => i > 0)).toBe(true);
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
+        // No release stands between the opening and the kite.
+        expect(src.slice(order[0], order[2])).not.toContain('openHold?.release()');
+    });
+
     test('Protect from Magic goes on at the page of Garkor, before the demon shows', () => {
         const ask = (o: Partial<Parameters<typeof demonOpeningPrayer>[0]>) => demonOpeningPrayer({ tick: 1405, readyAt: undefined, visible: false, on: false, points: 27, askedAt: -9, ...o });
         expect(ask({})).toBe(false);

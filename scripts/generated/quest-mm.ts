@@ -1818,15 +1818,19 @@ try {
         await hangarToAtoll(to === 'gate');
     };
     const offAtoll = (): boolean => /^(mainland|stronghold|hangar|crash)$/.test(place());
+    const wayOut = () => mmWayOut(c => q.canCast(c));
     /** Back to the landing for a resume. The zoo monkey does not survive a teleport or a spirit tree: that leg walks (below). */
     const resumeAtoll = async (): Promise<void> => {
         if (!journal || !offAtoll() || q.has(ITEM.backpackMonkey)) return;
         await toStronghold('resume');
         await resumeBones();
-        if (place() === 'stronghold' && (mmResumeKit(FROM, journal, id => q.cnt(id) + wornCnt(id)).length || !q.cnt(563))) {
+        if (place() === 'stronghold' && (mmResumeKit(FROM, journal, id => q.cnt(id) + wornCnt(id)).length || !wayOut())) {
             await treeTo(1);
             await resumeBank(KIT_BANK);
         }
+        // The tunnel to Waymottin takes nearly all of 47 prayer points, and the walk back out without them failed in 4 of 6 plays
+        // (hosted run 52763642419). So a pack with no teleport does not go in.
+        if (mmSigilLost(FROM, id => q.cnt(id) + wornCnt(id), place()) && !wayOut()) await q.fail('resume: no runes for the Varrock or Lumbridge Teleport out of the dungeon of Waymottin');
         await hangarToAtoll();
     };
     /** A human gets into the village only through the jail. */
@@ -3105,7 +3109,7 @@ try {
         await shutDialog();
         q.milestone('sigil again');
         // The points for the demon come from the church beside a mainland bank.
-        const out = mmWayOut(c => q.canCast(c));
+        const out = wayOut();
         if (out) {
             want = PFM;
             await q.teleport('waymottin tele', out.spell, out.x, out.z);
@@ -3189,7 +3193,7 @@ try {
         try {
         for (let t = 0; t < 3000; t++) {
             await q.guard('demon');
-            const out = mmWayOut(c => q.canCast(c));
+            const out = wayOut();
             if (out && demonRetreat({ points: points(), hp: q.hp(), canTeleport: true })) {
                 console.log(`NOTE demon left at ${q.T()} points=${points()} hp=${q.hp()} blows=${blows}`);
                 setTo(PFMAGIC, points() > 0);
@@ -3351,6 +3355,8 @@ try {
                 if (demon()) await q.fail('demon: not dead');
                 console.log(`NOTE demon down after ${fightTicks} ticks casts=0 melee=${blows} waves=${k.waves} demonMelee=${k.demonMelee} inRange=${k.inRange} prayer=${points()} potions=${potions} hp=${q.hp()} hpMin=${k.hpMin}`);
             }
+            // The magic loop leaves the prayer to the guard. The kite has its own hold, and the opening one ends after it.
+            if (!meleeFight) openHold?.release();
             for (let t = 0; t < 1500 && !meleeFight; t++) {
                 await q.guard('demon');
                 const d: any = q.s.sdk.getDialog();
