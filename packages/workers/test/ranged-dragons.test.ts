@@ -295,6 +295,10 @@ describe('ranged-dragons helpers', () => {
         expect(parseRangedDragonsOptions(['99', 'DRAGON_BONES_MIN=1'], {})).toMatchObject({ targetLevel: 99, dragonBonesMin: 1 });
         expect(parseRangedDragonsOptions([], {}).dragonBonesMin).toBeUndefined();
         expect(() => parseRangedDragonsOptions(['DRAGON_BONES_MIN=-1'], {})).toThrow();
+        // The kept bones add no trip, so the camp goes on with the burial of the others.
+        const keep = parseRangedDragonsOptions(['99', 'KEEP_BONES=9'], {});
+        expect([keep.keepBones, keep.dragonBonesMin, shouldBuryExcessDragonBones(keep)]).toEqual([9, undefined, true]);
+        expect(() => parseRangedDragonsOptions(['KEEP_BONES=-1'], {})).toThrow();
         expect(() => parseRangedDragonsOptions(['40'], {})).toThrow();
         expect(() => parseRangedDragonsOptions(['99'], { TRIP_CAP: '15000' })).toThrow();
     });

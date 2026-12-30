@@ -593,7 +593,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.skipIfCoins !== undefined && view.coins >= step.skipIfCoins) return { run: false, why: `${view.coins} coins >= ${step.skipIfCoins}` };
     // A bury step after its bones were spent (a rerun of a row that stopped part way) has nothing to do: BURY_HELD fails
     // on an empty stock, which would stop the row before its giant steps.
-    if (step.needsOwnedId !== undefined && view.ownedCounts) {
+    if (step.needsOwnedId !== undefined && view.ownedCounts && !(step.orOwnedId && view.ownedCounts.get(step.orOwnedId))) {
         const have = view.ownedCounts.get(step.needsOwnedId) ?? 0;
         const min = step.needsOwnedMin ?? 1;
         if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
@@ -671,6 +671,9 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     const gems = diamondsForCoins(short, view);
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}${gems ? ` SELL_DIAMONDS=${gems}` : ''}`, short };
 }
+
+/** A step after its coin farm. Another buyer can raise the prices again, and the row farms once: a Guild visit then takes what its coins pay. */
+export const repeatedText = (text: string): string => text.replace(/ NEED_ALL=1\b/, '');
 
 /** The fares and antipoison of the rest of a Slayer row. The runner repairs a step once, so the farm covers all of them. */
 export const SLAYER_REPAIR_COINS = 3_000;
@@ -912,6 +915,12 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
     });
 }
 
+/** The steps that the coins at the start of a row must pay: those before its own open farm for the rest (RowStep.fundsRest). */
+export function stepsToFund(steps: readonly RowStep[], view: AccountView | null): readonly RowStep[] {
+    const farm = steps.findIndex(s => s.fundsRest && stepDecision(s, view).run);
+    return farm < 0 ? steps : steps.slice(0, farm);
+}
+
 /** The coins that the steps still to play pay beside the quest sweeps (RowStep.coins). */
 export function openStepCoins(steps: readonly RowStep[], view: AccountView | null): number {
     return steps.reduce((sum, s) => sum + (s.coins && stepDecision(s, view).run ? s.coins : 0), 0);
@@ -991,6 +1000,47 @@ export function inPlaceResumeStepIndex(
     const start = resumeStart(r, r.key, stage, at);
     if (start.kind !== 'resume' || !start.inPlace) return -1;
     return steps.findIndex((s) => sweepQuestName(s.text) === quest);
+}
+
+/**
+ * The sweep step of a started quest that plays first when the row's coin farm found no way out of where the account
+ * stands, or -1. A login can put the account in an area that only the quest's own exit opens (the Haunted Mine, the
+ * Myreque caves), and the sweep takes that exit before its bank pass. A search that ran out of time is no such area.
+ */
+export function shutInQuestIndex(steps: readonly RowStep[], view: AccountView | null, failure: string): number {
+    return /\bno route to \d/.test(failure) ? startedSweepIndex(steps, view) : -1;
+}
+
+/** The index of the first sweep step of a quest that the account has started, or -1. */
+export function startedSweepIndex(steps: readonly RowStep[], view: AccountView | null): number {
+    return steps.findIndex(s => !!s.quest && !!view?.startedQuests?.has(s.quest.toLowerCase()) && !!sweepQuestName(s.text) && stepDecision(s, view).run);
+}
+
+/**
+ * Logs a login out after its hitpoint floor escaped and tells if it did. From the escape to the logout the floor refuses
+ * each move of a script (packages/core/src/hp-floor.ts), so a step that starts on this login ends with `Stuck at`.
+ */
+export async function endFledLogin(s: Session, logout: () => Promise<void>, floor = hpFloorOf): Promise<boolean> {
+    if (!floor(s)?.escaping()) return false;
+    await logout();
+    return true;
+}
+
+/** The new tries of Haunted Mine in one row after a lost Treus fight. */
+export const TREUS_RETRIES = 2;
+/**
+ * The steps before a new try of Haunted Mine, or null when the failure ends the row. A fight that runs out of meals ends
+ * outside the boss room, or in Varrock after the flee guard, with no meal left. The Morytania prep walks out of the mine
+ * and fishes what the fight needs, and then the account eats, because no quest fight starts under half the hitpoints.
+ * A death is no such end: its login is over.
+ */
+export function treusRetrySteps(text: string, result: string, tries: number, hp: { now: number; max: number } | undefined): { prep: string; meals: string | null } | null {
+    if (tries >= TREUS_RETRIES || sweepQuestName(text) !== 'hauntedmine' || /\bdied\b(?!=false)/.test(result)) return null;
+    if (!/Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|fled at low hitpoints|\bfood short: /.test(result)) return null;
+    return {
+        prep: 'scripts/route/morytania-prep.ts fenk',
+        meals: hp && hp.now * 2 < hp.max ? `scripts/eat-to-full.ts AT=${Math.ceil(hp.max * 0.6)} BANK=1` : null,
+    };
 }
 
 /**
@@ -2275,6 +2325,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     };
     /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
     let questFloor = () => 0;
+    let treusTries = 0;
     const runStep = async (text: string, step: RowStep | null = null, repaired = false): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
@@ -2321,7 +2372,20 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         if (farm) {
             emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: farm, for: 'coins-short' })}`);
             await runStep(farm, null, true);
-            return runStep(text, step, true);
+            return runStep(repeatedText(text), step, true);
+        }
+        const retry = stepResultOk(step, result) ? null : treusRetrySteps(text, result, treusTries, observedView()?.hp);
+        if (retry) {
+            treusTries++;
+            emit(`PLAN_ROW_FIGHT_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: treusTries, ...retry })}`);
+            const fled = activeEnded ? null : activeSession;
+            if (fled && await endFledLogin(fled, () => settleForOfflineWait(ctx, fled, stage.id))) {
+                activeSession = null;
+                activeEnded = false;
+            }
+            await runStep(retry.prep);
+            if (retry.meals) await runStep(retry.meals);
+            return runStep(text, step);
         }
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };
@@ -2487,7 +2551,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             && spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(spec.items, curView);
         const prepay = row === 'smith-iron-furnace' && cost > 0 && curView?.bankObserved;
         const west = prepay ? planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id)!.spec : null;
-        const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : spec.steps, curView);
+        const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : stepsToFund(spec.steps, curView), curView);
         // Buy the next Varrock kit and fund the Family Crest sweep from the same knight visit.
         // The Fremennik quests can otherwise use the last coins before Zaff.
         const batch = (row === 'qp-frem-ikov-misc' || prepay) && sweeps.includes('viking');
@@ -2495,7 +2559,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins, undefined, curView.pos) : null;
         if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
         if (prepay && supply) supply.coins.floor += cost;
-        if (supply) supply.coins.floor += openStepCoins(spec.steps, curView);
+        if (supply) supply.coins.floor += openStepCoins(stepsToFund(spec.steps, curView), curView);
         const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm };
     };
@@ -2606,7 +2670,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             emit(`PLAN_ROW_RESUME_STAGE_UNREAD ${JSON.stringify({ stage: stage.id, quest: resumeSweep, error: (error as Error).message.slice(0, 120) })}`);
         }
     }
-    const inPlaceIndex = inPlaceResumeStepIndex(info.spec.steps, resumeSweep, resumeStage, liveAt);
+    let inPlaceIndex = inPlaceResumeStepIndex(info.spec.steps, resumeSweep, resumeStage, liveAt);
     // Away from the quest's place the supply step comes first, as in any other start.
     if (behindPrep && inPlaceIndex < 0) resumeSweep = undefined;
     if (inPlaceIndex >= 0) {
@@ -2618,11 +2682,34 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             return q === resumeSweep ? resumedSweepFloor(q, resumeStage, floor, k => levelForXp(startView.skills[k] ?? 0)) : floor;
         })
         : 0;
-    const farmBefore = inPlaceIndex >= 0 ? Math.max(baseFarmBefore, inPlaceIndex + 1) : baseFarmBefore;
+    let farmBefore = inPlaceIndex >= 0 ? Math.max(baseFarmBefore, inPlaceIndex + 1) : baseFarmBefore;
     if (resumeSweep) emit(`PLAN_ROW_RESUME_FIRST ${JSON.stringify({ stage: stage.id, quest: resumeSweep, journalStage: resumeStage ?? null, before: farmBefore ? info.spec.steps[farmBefore]?.text ?? 'row end' : null })}`);
+    // The farm's walk out of the Haunted Mine can end at a cart, and the sweep has its own way out.
+    if (farm && farmBefore === 0 && startView?.pos) {
+        const { inHauntedMineGrid } = await import('../../packages/workers/src/quest/sweep-travel');
+        const quest = inHauntedMineGrid({ worldX: startView.pos.x, worldZ: startView.pos.z, level: startView.pos.level }) ? startedSweepIndex(info.spec.steps, startView) : -1;
+        if (quest >= 0 && sweepQuestName(info.spec.steps[quest]!.text) === 'hauntedmine') {
+            inPlaceIndex = quest;
+            farmBefore = quest + 1;
+            resumeSweep = 'hauntedmine';
+            emit(`PLAN_ROW_SHUT_IN ${JSON.stringify({ stage: stage.id, quest: resumeSweep, stepIndex: quest, at: startView.pos })}`);
+        }
+    }
     let farmDeferred = !!farm && farmBefore > 0;
     if (farmDeferred) emit(`PLAN_ROW_FARM_DEFER ${JSON.stringify({ stage: stage.id, short: farm && !('error' in farm) ? farm.short : 0, before: info.spec.steps[farmBefore]?.text ?? null })}`);
-    else await runFarm(quote);
+    else {
+        try {
+            await runFarm(quote);
+        } catch (error) {
+            const shutIn = shutInQuestIndex(info.spec.steps, startView, (error as Error).message);
+            if (shutIn < 0) throw error;
+            inPlaceIndex = shutIn;
+            farmBefore = shutIn + 1;
+            farmDeferred = true;
+            resumeSweep = sweepQuestName(info.spec.steps[shutIn]!.text);
+            emit(`PLAN_ROW_SHUT_IN ${JSON.stringify({ stage: stage.id, quest: resumeSweep, stepIndex: shutIn })}`);
+        }
+    }
     const deferredFarm = async () => {
         farmDeferred = false;
         curView = observedView() ?? curView;

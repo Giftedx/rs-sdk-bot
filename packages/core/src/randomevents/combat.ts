@@ -241,7 +241,7 @@ export function createFleeJob(ctx: WatcherContext, idx: number, onSafe?: (detail
 }
 
 /** Create the low-HP flee guard scanner and last-seen tracker for non-event attackers. */
-export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSafe(detail: string): void; plannedLowHp?: () => boolean }) {
+export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSafe(detail: string): void; plannedLowHp?: () => boolean; holdsFood?: () => boolean }) {
     let fleeing = false;
     let fleeKey: string | null = null;
     // Hitpoints when the current attack began; the flicked-protection credit ends once HP falls below it.
@@ -290,7 +290,8 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
             && (hp > strongest || attackers.every((x: any) => meleeGap(x, st) > FLEE_CONTACT))
             && attackers.every((x: any) => fleeHit(x, true) === 0)) strongest = 0;
         if (strongest === 0 || hp > fleeHpLine(max, fleeOpt.hp, null, strongest)) return;
-        if (hasPlainFood(invOf(st))) return;
+        // A quest eats cakes and bread too (hp-floor.ts holdsQuestFood). When the meals end or do nothing, the HP floor escapes.
+        if (hasPlainFood(invOf(st)) || fleeOpt.holdsFood?.()) return;
         const n = attackers.sort((a: any, b: any) => a.distance - b.distance)[0];
         fleeing = true;
         fleeKey = `flee:${n.index}`;

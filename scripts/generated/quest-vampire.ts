@@ -5,6 +5,7 @@
 // Server truth: areas/area_draynor/scripts/morgan.rs2, areas/area_varrock/scripts/harlow.rs2,
 // quests/quest_vampire/scripts/quest_vampire.rs2 (coffin loc_2614 spawns the Count), count_draynor.rs2.
 import { openQuest } from './quest-lib';
+import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { questFlags, type QuestFlag } from '../../packages/core/src/quest-status';
 
 const MORGAN = { x: 3098, z: 3268 };
@@ -58,8 +59,8 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         if (!await q.waitUntil(() => state() !== 'unknown' && Array.isArray(q.st()?.inventory) && !!q.pos(), 20))
             throw Error('Vampire entry state unobserved within deadline');
         const opening = vampireOpening(state(), q.has(ITEM.stake));
-        if (!q.has(ITEM.hammer) || !q.has(ITEM.garlic) || (opening.harlow && !vampireHasBeerOrCoins(q.has(ITEM.beer), q.cnt(ITEM.coins))))
-            throw Error(`Vampire requires hammer, garlic${opening.harlow ? ' and beer (or 2 coins)' : ''}`);
+        if (!q.has(ITEM.hammer) || !q.has(ITEM.garlic)) throw Error('Vampire requires hammer and garlic');
+        if (opening.harlow && !vampireHasBeerOrCoins(q.has(ITEM.beer), q.cnt(ITEM.coins))) throw Error(coinsMissing('The beer for Dr Harlow', q.cnt(ITEM.coins), 2));
         let beer0 = q.cnt(ITEM.beer);
         const harlow = /^dr harlow$/i;
 

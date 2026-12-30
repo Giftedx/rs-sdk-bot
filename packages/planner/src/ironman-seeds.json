@@ -973,8 +973,14 @@
       "glass-relog",
       "small-reserve",
       "tutab-laws",
+      "ecto-bones",
+      "late-stock",
+      "lundail-stock",
+      "ghosts-ahoy",
+      "mountain-daughter",
       "the-feud",
       "the-golem",
+      "between-a-rock",
       "roving-elves",
       "karamja-visit"
     ],
@@ -1019,10 +1025,15 @@
       "glass-relog",
       "cook-late",
       "goblin-late",
+      "late-stock",
       "the-feud",
       "the-golem",
+      "between-a-rock",
       "roving-elves",
-      "karamja-visit"
+      "ghosts-ahoy",
+      "mountain-daughter",
+      "karamja-visit",
+      "law-batch"
     ]
   },
   "next": [
