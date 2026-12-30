@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798671355730,
+ "at": 1798673734543,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -302,6 +302,83 @@
    "repeat": false,
    "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside DeadHaggis, NotHaggis, FastHaggis and HaggisAgain: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
    "role": "rehearsal"
+  },
+  {
+   "account": "mmtha0205",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "specialist-supplier",
+    "haggismelee",
+    "--kit=attack-pvp-scim"
+   ],
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggismelee-1798673423",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": false,
+   "repeat": false,
+   "goal": "Hitpoints specialist haggismelee: hand over the attack-pvp-scim kit",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "Shaftsinker",
+   "script": "scripts/companion-tank.ts",
+   "args": [
+    "haggismelee",
+    "0",
+    "15500"
+   ],
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggismelee-1798673423",
+    "SWING_MODE": "normal",
+    "SWING_PLACE": "duel",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": false,
+   "repeat": false,
+   "goal": "Hitpoints specialist haggismelee: duel tank 0",
+   "role": "specialist-tank"
+  },
+  {
+   "account": "YewGotWood",
+   "script": "scripts/companion-tank.ts",
+   "args": [
+    "haggismelee",
+    "1",
+    "15500"
+   ],
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggismelee-1798673423",
+    "SWING_MODE": "normal",
+    "SWING_PLACE": "duel",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": false,
+   "repeat": false,
+   "goal": "Hitpoints specialist haggismelee: duel tank 1",
+   "role": "specialist-tank"
+  },
+  {
+   "account": "Bigchopper",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "BowBeforeMe",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
   }
  ],
  "army": [
