@@ -33,6 +33,8 @@ const RENEW_MS = 30_000;
 // A reconnect trusts its slot for a little less than another login keeps it, so no prune can cross the renewal.
 const KEPT_MS = SLOT_MS - 10_000;
 const ONLINE = 'online';
+/** The start of the text while a reconnect that kept its place is on its way. */
+const RETURNING = `${ONLINE} again`;
 let logins = 0;
 
 const key = (name: string) => name.trim().toLowerCase().replace(/[\s_\u00a0]+/g, '_');
@@ -100,8 +102,8 @@ export async function takeLiveAccountPlace(name: string, deps: {
     const now = deps.now ?? Date.now, cap = deps.cap ?? LIVE_ACCOUNT_CAP;
     const readOnline = deps.online ?? (async () => (await readWorldRoster(FEED_MS)).map(row => row[1]));
     const noCount = (error: unknown) => log(`LIVE_ACCOUNT_CAP no count for ${name}: ${error instanceof Error ? error.message : error}`);
-    const id = `${process.pid}-${++logins}`, entering = `login ${id}`, playing = `${ONLINE} ${id}`;
-    const mine = (text: string | null) => text === entering || text === playing;
+    const id = `${process.pid}-${++logins}`, entering = `login ${id}`, playing = `${ONLINE} ${id}`, returning = `${RETURNING} ${id}`;
+    const mine = (text: string | null) => text === entering || text === playing || text === returning;
     const free = () => { if (mine(slotText(slot))) rmSync(slot, { force: true }); };
     // A slot file that Windows locks for a moment must not end a live session or stop a reconnect.
     const quiet = (work: () => void) => { try { work(); } catch (error) { log(`LIVE_ACCOUNT_CAP slot of ${name}: ${error instanceof Error ? error.message : error}`); } };
@@ -111,7 +113,7 @@ export async function takeLiveAccountPlace(name: string, deps: {
     const renew = () => quiet(() => {
         const text = slotText(slot);
         if (mine(text) || (text === null && !taken)) writeFileSync(slot, playing);
-        else if (text?.startsWith(ONLINE)) taken = true;
+        else if (text?.startsWith(ONLINE) && !text.startsWith(RETURNING)) taken = true;
     });
     const kept = keptSlot(slot, now());
     const giveBack = () => {
@@ -128,7 +130,7 @@ export async function takeLiveAccountPlace(name: string, deps: {
         void session.ended.then(({ reason }) => { clearInterval(timer); if (reason === 'logged-out') quiet(free); else renew(); });
     };
     if (kept) {
-        quiet(() => writeFileSync(slot, playing));
+        quiet(() => writeFileSync(slot, returning));
         void (async () => {
             const others = otherAccounts(name, await readOnline(), pendingLogins(dir, now()), deps.owned ?? fleetAccounts());
             log(`LIVE_ACCOUNT_CAP ${name} keeps its place: ${others.size + 1} fleet accounts of ${cap}`);

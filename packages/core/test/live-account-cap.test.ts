@@ -171,3 +171,19 @@ test('a second login that fails does not take the place of the session that came
     await Bun.sleep(60);
     expect(readdirSync(dir)).toEqual(['ann']);
 });
+
+test('a reconnect that never ends does not take the place of the live session beside it', async () => {
+    const dir = slots(), deps = { owned, dir, online: async () => [], renewMs: 10 };
+    (await takeLiveAccountPlace('Ann', deps))({ ended: new Promise(() => {}) });
+    const second = await takeLiveAccountPlace('Ann', deps);
+    await Bun.sleep(60);
+    // The process of the second login died, and its slot got too old.
+    rmSync(join(dir, 'ann'));
+    await Bun.sleep(60);
+    expect(readdirSync(dir)).toEqual(['ann']);
+    // A login that fails gives the slot back to the live session, which renews it.
+    ago(dir, 'ann', 100);
+    second();
+    await Bun.sleep(60);
+    expect(Date.now() - statSync(join(dir, 'ann')).mtimeMs).toBeLessThan(5_000);
+});
