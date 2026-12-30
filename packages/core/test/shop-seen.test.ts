@@ -1,8 +1,9 @@
-import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appendShopSeen, opportunisticShopDecision, readShopSeen, readShopSeenFor, recentStockChance, SHOP_RETRY_TICKS, SHOP_SEEN_RECENT_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, shopVisitCost, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen, emptyShelfOf, noteShelf, noteShort, shelfStop } from '../src/shop-seen';
+import { appendShopSeen, opportunisticShopDecision, readShopSeen, readShopSeenFor, recentStockChance, SHOP_RETRY_TICKS, SHOP_SEEN_RECENT_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, shopVisitCost, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen, emptyShelfOf, noteShelf, noteShort, shelfNow, shelfStop, SHOP_SEEN_MAX_BYTES } from '../src/shop-seen';
+import { advancePracticeShops, practiceShopSnapshot, resetDrainedShopsForTest, shelfClock, startPracticeShops, type PracticeShops } from '../src/shop-memory';
 
 const shelf = (title: string, items: { id: number; name: string; count: number }[]) => ({ isOpen: true, title, shopItems: items });
 const air = (count: number) => ({ id: 556, name: 'Air rune', count });
@@ -106,9 +107,6 @@ test("an account's opens come from its own world: practice for a practice bot, l
         appendShopSeen('live', rec('lbot', 5), base);
         expect(readShopSeenFor('pbot', "Aubury's Rune Shop.", base).map(r => r.bot)).toEqual(['pbot']);
         expect(readShopSeenFor('lbot', "Aubury's Rune Shop.", base).map(r => r.bot)).toEqual(['lbot']);
-        // A chain runs faster than the host, so its looks can stand after the start of the next chain. They are not of this world.
-        appendShopSeen('localhost:8888', { ...rec('earlier', 3), at: Date.now() + 3_600_000 }, base);
-        expect(readShopSeenFor('pbot', "Aubury's Rune Shop.", base).map(r => r.bot)).toEqual(['pbot']);
     } finally {
         rmSync(base, { recursive: true, force: true });
     }
@@ -213,4 +211,85 @@ test('a failure that names the item by its id finds the empty shelf', () => {
     for (const text of ['Slayer stock, cash or pack space short for 175: want 1 stock 0', 'Slayer purchase unobserved 175', 'shop Jiminua out of stock 175 (closed)', 'not bought 175'])
         expect(emptyShelfOf('byid', text, 900)?.id).toBe(175);
     for (const text of ['no route in 175 ticks', 'price 175 coins 10', 'short for 1755']) expect(emptyShelfOf('byid', text, 900)).toBeNull();
+});
+
+describe('the looks of a practice chain', () => {
+    const SHOP = "Aubury's Rune Shop.", START: PracticeShops = { remaining: {}, clock: 1_000_000 }, HOUR = 3_600_000;
+    let base = '', lockstep: string | undefined;
+    beforeEach(() => { lockstep = process.env.SIM_LOCKSTEP; process.env.SIM_LOCKSTEP = '1'; base = mkdtempSync(join(tmpdir(), 'shop-worlds-')); });
+    afterEach(() => {
+        resetDrainedShopsForTest();
+        if (lockstep === undefined) delete process.env.SIM_LOCKSTEP;
+        else process.env.SIM_LOCKSTEP = lockstep;
+        rmSync(base, { recursive: true, force: true });
+    });
+    const look = (count: number, bot = 'b') => appendShopSeen('localhost:8888', { at: shelfClock(), tick: 1, bot, shop: 'auburys-rune-shop', items: [air(count)] }, base);
+    const seen = () => readShopSeen('localhost:8888', SHOP, base);
+    const onShelf = () => shelfNow(seen(), 556, { stock: 100, refillTicks: 1_000_000 });
+
+    test('an older chain with an empty shelf at a later time never wins over a look of this chain', () => {
+        startPracticeShops({ ...START, clock: START.clock! + HOUR });
+        look(0);
+        startPracticeShops(START);
+        look(100);
+        expect(onShelf()).toBe(100);
+        advancePracticeShops(2 * HOUR);
+        expect(onShelf()).toBe(100);
+        expect(seen()).toHaveLength(1);
+    });
+
+    test('the next login reads the looks of the logins before it, and two plays from one save do not read each other', () => {
+        startPracticeShops(START);
+        look(100);
+        advancePracticeShops(400);
+        const save = JSON.parse(JSON.stringify(practiceShopSnapshot())) as PracticeShops;
+        // The login that wrote the save plays on, and then one play from the save.
+        advancePracticeShops(400);
+        look(1);
+        startPracticeShops(save);
+        advancePracticeShops(800);
+        look(2);
+        expect(seen().map(r => r.items[0]!.count)).toEqual([100, 2]);
+        startPracticeShops(save);
+        advancePracticeShops(HOUR);
+        expect(seen().map(r => r.items[0]!.count)).toEqual([100]);
+        startPracticeShops(practiceShopSnapshot());
+        expect(seen().map(r => r.items[0]!.count)).toEqual([100]);
+    });
+
+    test('a look without an identity is of another world in a chain, and a bench case with no chain still reads it', () => {
+        look(0);
+        expect(seen()).toHaveLength(1);
+        startPracticeShops({ ...START, clock: Date.now() + HOUR });
+        expect(seen()).toEqual([]);
+        // The live record has no worlds.
+        appendShopSeen('live', { at: 1, tick: 1, bot: 'b', shop: 'auburys-rune-shop', items: [air(7)] }, base);
+        expect(readShopSeen('live', SHOP, base).map(r => r.items[0]!.count)).toEqual([7]);
+        expect(readFileSync(join(shopSeenDir('live', base), 'auburys-rune-shop.jsonl'), 'utf8')).toContain('"count":7');
+    });
+
+    test('the looks of a parallel seed do not push out the looks of this chain', () => {
+        startPracticeShops(START);
+        look(100);
+        const mine = practiceShopSnapshot();
+        startPracticeShops(START);
+        const many = 'x'.repeat(100_000);
+        for (let i = 0; i <= SHOP_SEEN_MAX_BYTES / 100_000; i++) look(0, many);
+        startPracticeShops(mine);
+        expect(seen().map(r => r.items[0]!.count)).toEqual([100]);
+    });
+
+    test('the first look of a login drops the folders of logins that nobody plays on', () => {
+        const worlds = join(shopSeenDir('localhost:8888', base), 'worlds'), old = join(worlds, 'old'), fresh = join(worlds, 'fresh'), week = Date.now() / 1_000 - 8 * 86_400;
+        for (const dir of [old, fresh]) mkdirSync(dir, { recursive: true });
+        utimesSync(old, week, week);
+        startPracticeShops(START);
+        look(1);
+        expect([existsSync(old), existsSync(fresh)]).toEqual([false, true]);
+        expect(seen()).toHaveLength(1);
+    });
+
+    test('a save with a wrong identity stops the replay', () => {
+        expect(() => startPracticeShops({ ...START, worlds: [{ id: '../../live/shop-seen', until: 1 }] })).toThrow('world');
+    });
 });

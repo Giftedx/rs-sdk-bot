@@ -2,14 +2,15 @@
 // players on the world, so the record of past opens gives the chance that a shop has an item when an account gets
 // there. A plan uses that chance to decide whether a shop visit pays (shouldLookInShop); with no record it plans the
 // item as if the shelf is empty.
-// The open.ts tick hook prints `SHOP_SEEN {...}` and appends the same record to <sim|live>/shop-seen/<shop>.jsonl.
+// The open.ts tick hook prints `SHOP_SEEN {...}` and appends the same record to <sim|live>/shop-seen/<shop>.jsonl, and in a
+// practice chain to sim/shop-seen/worlds/<login>/<shop>.jsonl.
 // A file over SHOP_SEEN_MAX_BYTES keeps its newest SHOP_SEEN_KEEP_LINES lines.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isLocalServer } from './localserver';
 import { liveRoot, repoRoot, simBotsDir, simRoot } from './practice-paths';
 import { relogTicksPerBoard } from './relog-cost';
-import { shelfClock } from './shop-memory';
+import { shelfClock, shelfWorlds, type ShelfWorld } from './shop-memory';
 
 export type ShopSeenItem = { readonly id: number; readonly name: string; readonly count: number };
 /** `at` is the shelf clock (shop-memory.ts shelfClock): each age of a look compares it with that clock. */
@@ -111,9 +112,28 @@ export function emptyShelfOf(bot: string, text: string, since: number): ShortShe
     return null;
 }
 
+/**
+ * The folders of the looks that a reader of `server` takes, the one that a new look goes to last. A practice chain plays a
+ * world of its own, so each login of it has a folder, and no other chain on this host reads it or cuts its files short.
+ */
+function lookFolders(server: string, base: string): { dir: string; until: number }[] {
+    const dir = shopSeenDir(server, base), worlds: readonly ShelfWorld[] | undefined = isLocalServer(server) ? shelfWorlds() : undefined;
+    return worlds?.map(w => ({ dir: join(dir, 'worlds', w.id), until: w.until })) ?? [{ dir, until: Infinity }];
+}
+
+/** The looks of a practice login have no reader after this time. */
+const WORLD_KEEP_MS = 7 * 24 * 3_600_000;
+function dropOldWorlds(worlds: string): void {
+    for (const id of readdirSync(worlds)) {
+        const dir = join(worlds, id);
+        try { if (statSync(dir).mtimeMs < Date.now() - WORLD_KEEP_MS) rmSync(dir, { recursive: true, force: true }); } catch { /* another process took it */ }
+    }
+}
+
 export function appendShopSeen(server: string, rec: ShopSeen, base = repoRoot): void {
-    const dir = shopSeenDir(server, base);
+    const { dir } = lookFolders(server, base).at(-1)!, first = !existsSync(dir);
     mkdirSync(dir, { recursive: true });
+    if (first && dir !== shopSeenDir(server, base)) dropOldWorlds(join(dir, '..'));
     const file = join(dir, `${rec.shop}.jsonl`);
     appendFileSync(file, `${JSON.stringify(rec)}\n`);
     if (statSync(file).size > SHOP_SEEN_MAX_BYTES) {
@@ -123,7 +143,10 @@ export function appendShopSeen(server: string, rec: ShopSeen, base = repoRoot): 
 }
 
 export function readShopSeen(server: string, shop: string, base = repoRoot): ShopSeen[] {
-    const file = join(shopSeenDir(server, base), `${shopSlug(shop)}.jsonl`);
+    return lookFolders(server, base).flatMap(({ dir, until }) => readLooks(join(dir, `${shopSlug(shop)}.jsonl`)).filter(r => r.at <= until));
+}
+
+function readLooks(file: string): ShopSeen[] {
     if (!existsSync(file)) return [];
     const out: ShopSeen[] = [];
     for (const line of readFileSync(file, 'utf8').split('\n')) {
@@ -151,13 +174,11 @@ export function shouldLookInShop(o: { chance: number; ticksSaved: number; detour
 
 /**
  * The opens on record for an account's world: a practice account (a .practice/sim/bots/<name>/bot.env, the rule of
- * bot/open.ts) reads the practice records, any other account the live ones. A practice look after now is of another world.
+ * bot/open.ts) reads the practice records, any other account the live ones.
  */
 export function readShopSeenFor(account: string, shop: string, base = repoRoot): ShopSeen[] {
     const practice = existsSync(join(simBotsDir(base), account, 'bot.env'));
-    if (!practice) return readShopSeen('live', shop, base);
-    const now = shelfClock();
-    return readShopSeen('localhost:8888', shop, base).filter(r => r.at <= now);
+    return readShopSeen(practice ? 'localhost:8888' : 'live', shop, base);
 }
 
 /** Live ticks run up to this part slower than LIVE_TICK_MS, so a refill counts only this much later. */

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { writeAtomicFile } from './atomic-file';
 
 // Shared drained-shop shelf cooldown memory across live quest and prep workers so depleted shops are not retried in tight loops.
@@ -17,16 +17,31 @@ let practiceMs: number | undefined;
  */
 export const shelfClock = (): number => practiceMs ?? Date.now();
 
-/** The shop state beside a save: the time left on each drained mark, and the shelf clock. A save without a clock starts at the wall clock. */
-export interface PracticeShops { remaining: Record<string, number>; clock?: number }
+/** One login of a practice chain, and the shelf clock at its end. */
+export interface ShelfWorld { id: string; until: number }
+let practiceWorlds: readonly ShelfWorld[] | undefined;
+/**
+ * The logins whose looks at a shelf belong to this practice world: those that the save holds, and this one, the last. Each
+ * login has an identity of its own, because two plays can start from one save. Undefined live and with no replay.
+ */
+export const shelfWorlds = (): readonly ShelfWorld[] | undefined => practiceWorlds;
 
-/** A lockstep replay inherits only the remaining cooldowns and the clock in its own save. */
-export function startPracticeShops({ remaining, clock = Date.now() }: PracticeShops): void {
+/**
+ * The shop state beside a save: the time left on each drained mark, the shelf clock and the logins before it. A save without
+ * a clock starts at the wall clock, and one without logins has no look on record.
+ */
+export interface PracticeShops { remaining: Record<string, number>; clock?: number; worlds?: readonly ShelfWorld[] }
+
+/** A lockstep replay inherits only the shop state in its own save. */
+export function startPracticeShops({ remaining, clock = Date.now(), worlds = [] }: PracticeShops): void {
     if (process.env.SIM_LOCKSTEP !== '1') throw Error('Shop replay requires lockstep');
     if (!Number.isSafeInteger(clock) || clock < 0) throw Error('Invalid shelf clock');
+    // The identity is a folder name (shop-seen.ts).
+    if (!worlds.every(w => /^[0-9a-f-]{36}$/.test(w.id) && Number.isSafeInteger(w.until))) throw Error('Invalid practice world');
     configureShopMemoryFile(null);
     drainedShopItems.clear();
     practiceMs = clock;
+    practiceWorlds = [...worlds, { id: randomUUID(), until: Infinity }];
     for (const [key, ms] of Object.entries(remaining)) {
         if (!Number.isSafeInteger(ms) || ms <= 0 || ms > DEFAULT_SHOP_DRAINED_COOLDOWN_MS) throw Error('Invalid shop cooldown');
         drainedShopItems.set(key, clock + ms - DEFAULT_SHOP_DRAINED_COOLDOWN_MS);
@@ -39,18 +54,18 @@ export function advancePracticeShops(elapsedMs: number): void {
 
 export function practiceShopSnapshot(): PracticeShops {
     if (practiceMs === undefined) throw Error('Shop replay has not started');
-    const remaining: Record<string, number> = {};
+    const clock = practiceMs, remaining: Record<string, number> = {};
     for (const [key, marked] of drainedShopItems) {
-        const ms = DEFAULT_SHOP_DRAINED_COOLDOWN_MS - (practiceMs - marked);
+        const ms = DEFAULT_SHOP_DRAINED_COOLDOWN_MS - (clock - marked);
         if (ms > 0) remaining[key] = ms;
     }
-    return { remaining, clock: practiceMs };
+    return { remaining, clock, worlds: practiceWorlds!.map(w => ({ ...w, until: Math.min(w.until, clock) })) };
 }
 
-/** Store durations and the shelf clock beside the exact save. Never use host wall time to age a paused world. */
-export function writePracticeShops(save: string, { remaining, clock }: PracticeShops): void {
+/** Store the shop state beside the exact save. Never use host wall time to age a paused world. */
+export function writePracticeShops(save: string, { remaining, clock, worlds }: PracticeShops): void {
     const sha256 = createHash('sha256').update(readFileSync(save)).digest('hex');
-    writeFileSync(save + '.shops.json', JSON.stringify({ sha256, remaining, clock }));
+    writeFileSync(save + '.shops.json', JSON.stringify({ sha256, remaining, clock, worlds }));
 }
 
 export function restorePracticeShops(save: string, allowLegacyProbe: boolean): void {
@@ -66,7 +81,7 @@ export function restorePracticeShops(save: string, allowLegacyProbe: boolean): v
         !data.remaining || typeof data.remaining !== 'object' || Array.isArray(data.remaining)) {
         throw Error('Invalid practice shop checkpoint');
     }
-    startPracticeShops({ remaining: data.remaining, clock: data.clock });
+    startPracticeShops({ remaining: data.remaining, clock: data.clock, worlds: data.worlds });
 }
 
 function activeMemoryFile(): string | null {
@@ -181,6 +196,7 @@ export function advancePracticeShopWait(elapsedMs: number, now = Date.now()): vo
 
 export function resetDrainedShopsForTest(): void {
     practiceMs = undefined;
+    practiceWorlds = undefined;
     drainedShopItems.clear();
     loadedFilePath = null;
 }
