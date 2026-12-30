@@ -2907,9 +2907,9 @@ ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-weak', presetConfig:
 ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-cakes',
   presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2559, z: 3441, level: 0 }, current: { Hitpoints: 56 },
     inventory: rovingKitPack(3, 295, 298, 954, 952, 4205, ...Array.from({ length: 8 }, () => 1891)), bank: ROVING_BANK } });
-// Between the dire wolves of Isafdar at the line of the flee guard: 38 hitpoints and seven cakes.
+// Before the tripwire and the dire wolves of Isafdar near the line of the flee guard: 38 hitpoints and seven cakes.
 ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-wolves',
-  presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2287, z: 3188, level: 0 }, current: { Hitpoints: 38 },
+  presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2303, z: 3250, level: 0 }, current: { Hitpoints: 38 },
     inventory: rovingKitPack(3, 295, 298, 954, 952, 4205, ...Array.from({ length: 7 }, () => 1891)), bank: ROVING_BANK } });
 ROVING_CASES.push({ ...ROVING_CASES[2]!, key: 'extra:roving-lost-pebble',
   presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2660, z: 3301, level: 0 }, inventory: rovingKitPack(3, 954, 952, 329, 329, 329, 329, 329, 329, 329, 329), bank: ROVING_BANK.filter(i => i.id !== 294) } });
