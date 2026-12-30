@@ -8,6 +8,7 @@ export {
     releaseLine,
     serverFromEnv,
     sessionDied,
+    unseenDeath,
     stopReasonOf,
     watchUnexpectedEnd,
     type BotRecord,

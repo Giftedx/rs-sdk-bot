@@ -72,6 +72,20 @@ export function sessionDied(initial: any, now: any): boolean {
         || (initial?.lifeId !== undefined && now.lifeId !== undefined && now.lifeId !== initial.lifeId));
 }
 
+interface LifeTile { worldX: number; worldZ: number; level?: number; isDead?: boolean }
+/**
+ * True on the tick of a respawn whose death the Hitpoints never showed. The server gives 1 Hitpoint back on a clock of its own,
+ * also between the lethal hit and the respawn. Then the client reads 1 in place of 0, and the state has no death and no new
+ * life. The jump to the respawn tile and the death message of that tick remain. `messages` is read only after such a jump.
+ */
+export function unseenDeath(from: { x: number; z: number; level: number } | undefined, now: LifeTile | null | undefined, tick: number,
+    messages: () => readonly { type: number; text: string; tick: number }[] | undefined): boolean {
+    if (!from || !now || now.isDead) return false;
+    const away = (x: number, z: number) => Math.max(Math.abs(x - 3221), Math.abs(z - 3218));
+    if ((now.level ?? 0) !== 0 || away(now.worldX, now.worldZ) > 3 || (from.level === 0 && away(from.x, from.z) <= 10)) return false;
+    return !!messages()?.some(m => m.type === 0 && tick - m.tick <= 2 && /^oh dear,? you are dead/i.test(m.text));
+}
+
 /** True when a death goes to .practice/alerts.jsonl: a live death that `planned` does not name. */
 export const deathNeedsAlert = (localServer: boolean, at: { x: number; z: number; level: number } | null, planned: OpenBotOptions['plannedDeath']): boolean =>
     !localServer && !(at !== null && planned?.(at) === true);

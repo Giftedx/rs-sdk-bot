@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { deathNeedsAlert, deathStep, sessionDied, stopReasonOf } from '../src/bot';
+import { deathNeedsAlert, deathStep, sessionDied, stopReasonOf, unseenDeath } from '../src/bot';
 
 const alive = (lifeId: number, respawnCount = 0) => ({ isDead: false, respawnCount, lifeId });
 const dead = (lifeId: number, respawnCount = 0) => ({ isDead: true, respawnCount, lifeId });
@@ -9,6 +9,20 @@ test('by default a death is a stop', () => {
     expect(deathStep(born, alive(1), false, false)).toEqual({ died: false, born, seen: false, announce: false });
     expect(deathStep(born, dead(1), false, false).died).toBe(true);
     expect(deathStep(born, alive(2, 1), false, false).died).toBe(true);
+});
+
+test('a respawn is a death when the Hitpoints never read 0', () => {
+    // Cut sweep 52755604525, rc-fire-yanille seed 7: 99 Hitpoints, 1 at the lethal hit in the Body altar, 99 in Lumbridge.
+    const altar = { x: 2892, z: 4814, level: 0 }, home = { worldX: 3222, worldZ: 3218, level: 0, isDead: false };
+    const said = (tick: number, text = 'Oh dear you are dead!', type = 0) => () => [{ type, text, tick }];
+    expect(unseenDeath(altar, home, 9135, said(9135))).toBe(true);
+    // A home teleport, an old death, the words of a player, and a tick with no jump.
+    expect(unseenDeath(altar, home, 9135, () => [])).toBe(false);
+    expect(unseenDeath(altar, home, 9135, said(9000))).toBe(false);
+    expect(unseenDeath(altar, home, 9135, said(9135, 'Oh dear you are dead!', 2))).toBe(false);
+    expect(unseenDeath({ x: 3222, z: 3218, level: 0 }, home, 9136, said(9135))).toBe(false);
+    expect(unseenDeath(altar, { ...home, isDead: true }, 9135, said(9135))).toBe(false);
+    expect(unseenDeath(undefined, home, 9135, said(9135))).toBe(false);
 });
 
 test('with continueAfterDeath a death asks for one DEATH line, moves the baseline to the new life and is not a stop', () => {

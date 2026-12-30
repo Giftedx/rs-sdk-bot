@@ -1092,13 +1092,14 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Dwarf Cannon stopped mid-quest (%mcannon varp 0, %mcannonmulti varp 1), which the script refused: it went on only
     // from 0 or FROM=8. It now reads the journal. 2: the railings fixed (bits 5-10), the watchtower next. 5: the child
     // freed, the commander next. 7: the first inspect done, the pipe and the barrel fixed (bits 0-1), the tool kit held;
-    // the journal reads 6.
+    // the journal reads 6. 7-fixed: the four parts fixed, and a death before the last inspect.
     ...([
       [2, 63 << 5, [], 2, /^MILESTONE 3 /m, /^MILESTONE (1|2|railings) /m],
       [5, 63 << 5, [], 5, /^MILESTONE 6 [\s\S]*^MILESTONE 8 /m, /^MILESTONE [1-5] /m],
       [7, (63 << 5) | 3, [1], 6, /^MILESTONE 8 /m, /^MILESTONE [1-6] /m],
+      [7, (63 << 5) | 15, [], 6, /^MILESTONE 8 /m, /^MILESTONE [1-6] /m],
     ] as const).map(([stage, multi, add, read, reached, skipped]) => ({
-      key: `extra:dwarfcannon-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
+      key: `extra:dwarfcannon-resume-${stage}${(multi & 15) === 15 ? '-fixed' : ''}`, script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dwarfcannon!, varps: { ...PRESETS.quest_dwarfcannon!.varps, 0: stage, 1: multi },
         inventory: [...(PRESETS.quest_dwarfcannon!.inventory ?? []), ...add.map(id => ({ id, count: 1 }))] },
       pass: (s: string) => ok(s) && s.includes(`DC_FROM {"stage":${read},"done":false}`) && reached.test(s) && /^MILESTONE 11 /m.test(s) && !skipped.test(s) } as BenchCase)),
