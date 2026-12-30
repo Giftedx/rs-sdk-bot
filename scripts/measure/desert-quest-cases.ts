@@ -71,6 +71,8 @@ const rockVarps = (stage: number, heard = false) => ({ ...completeQuestVarps(OPE
 const rockCase = (name: string, at: readonly [number, number, number], stage: number, heard: boolean, ids: number[], step: string) =>
   lateCase(`extra:dwarfrock-${name}`, 'scripts/generated/quest-dwarfrock.ts', [], at, rockVarps(stage, heard), one(...ids), rockPass(step));
 const R = ROCK_ITEM, FISH = [329, 329, 329, 329, 329, 329];
+const lawless = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig,
+  inventory: c.presetConfig!.inventory!.filter(i => i.id !== 563).map(i => (i.id === 995 ? { ...i, count: 1_536 } : i)) } } as BenchCase);
 const DWARFROCK_CASES: BenchCase[] = [
   lateCase('extra:dwarfrock-full', 'scripts/aio-quester.ts', ['dwarfrock'], [3185, 3436, 0], rockVarps(ROCK.notStarted), LATE_IRONMAN.pack, rockPass('offer')),
   rockCase('resume-pages', [3016, 3455, 0], ROCK.pages, false, [1265, R.page2, ...FISH], 'scorpion'),
@@ -81,5 +83,8 @@ const DWARFROCK_CASES: BenchCase[] = [
   weakened(lateCase('extra:dwarfrock-weak', 'scripts/aio-quester.ts', ['dwarfrock'], [2662, 3303, 0], rockVarps(ROCK.notStarted), one(772, 177), rockPass('offer'))),
   weakened(rockCase('resume-weak', [2824, 10167, 0], ROCK.inside, true, [1271, R.helmet], 'inside')),
   rockCase('resume-lost', [2965, 3378, 0], ROCK.schematics, true, [], 'part 1'),
+  // No law rune: every way is on foot, and the ferry south is the only way off the bank of Dondakan.
+  lawless(lateCase('extra:dwarfrock-no-laws', 'scripts/aio-quester.ts', ['dwarfrock'], [3185, 3436, 0], rockVarps(ROCK.notStarted), LATE_IRONMAN.pack, rockPass('offer'))),
+  lawless(rockCase('resume-no-laws', [2824, 10167, 0], ROCK.toldDondakan, false, [1271, R.mould, R.hammer, R.ore, ...FISH], 'cast ball')),
 ];
 export const DESERT_QUEST_CASES: BenchCase[] = [...GOLEM_CASES, ...FEUD_CASES, ...DWARFROCK_CASES];

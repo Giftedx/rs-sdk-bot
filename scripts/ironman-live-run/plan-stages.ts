@@ -1811,10 +1811,16 @@ const ROVING_RUNES_STEP: RowStep = {
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 4,
 };
 /** Between a Rock casts eight city teleports, and each saves 150 ticks or more. One visit also buys the laws of the quests that follow.
- *  The coins stay for the pickaxe at Nurmof (3,520), the ferries and the ammo mould. */
+ *  The coins stay for the pickaxe at Nurmof (3,520), the ferries and the ammo mould. A stop inside the quest goes on without the visit:
+ *  no router leaves the bank of the river where Dondakan stands. */
 const ROCK_RUNES_STEP: RowStep = {
     text: guildRunes('ALCH=1 KEEP_COINS=4000 ', 18, { 555: 9, 556: 60 }), quest: 'Between a Rock...',
-    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 8,
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 8, skipIfStarted: 'Between a Rock...',
+};
+/** The coins of that visit: a run ends its last board with 1,536 to 3,676 coins (hosted probe 52661805609), and 18 laws cost up to 4,320. */
+const ROCK_COINS_STEP: RowStep = {
+    text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=2000', quest: 'Between a Rock...', skipIfCoins: 8_000,
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 8, skipIfStarted: 'Between a Rock...',
 };
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
@@ -1942,8 +1948,8 @@ export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep
     'the-feud': { steps: [quester('feud', 'The Feud')], evidence: 'The Feud: extra:feud-full and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
     // Dondakan's last word is followed by Camelot Teleport, one cast from the bank of Roving Elves.
     'between-a-rock': {
-        steps: [ROCK_RUNES_STEP, quester('dwarfrock', 'Between a Rock...')],
-        evidence: 'Between a Rock: extra:dwarfrock-full from Varrock with the goods of a late account, and extra:dwarfrock-resume-pages, extra:dwarfrock-resume-told, extra:dwarfrock-resume-parts, extra:dwarfrock-resume-inside and extra:dwarfrock-resume-lost from a stop inside it',
+        steps: [ROCK_COINS_STEP, ROCK_RUNES_STEP, quester('dwarfrock', 'Between a Rock...')],
+        evidence: 'Between a Rock: extra:dwarfrock-full from Varrock with the goods of a late account, and extra:dwarfrock-resume-pages, extra:dwarfrock-resume-told, extra:dwarfrock-resume-parts, extra:dwarfrock-resume-inside and extra:dwarfrock-resume-lost from a stop inside it. extra:dwarfrock-no-laws and extra:dwarfrock-resume-no-laws have no law rune and few coins',
     },
     'the-golem': { steps: [quester('golem', 'The Golem')], evidence: 'The Golem: extra:golem-full, and extra:golem-resume-elissa, extra:golem-resume-turn and extra:golem-resume-lost from a stop inside it' },
 };

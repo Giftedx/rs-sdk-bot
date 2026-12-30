@@ -112,7 +112,12 @@ try {
         const problem = await prayBefore(q.s, await getWorld(), 'dwarfrock', new Map([[563, 99]]), { x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, level: 0 });
         if (problem) console.log(`DWARFROCK_PRAY ${JSON.stringify({ problem })}`);
     };
-    const toCamelot = async () => { await k.teleportNear('to Camelot', 'magic:camelot_teleport', CAMELOT); await supplies(); await pray(); };
+    /** City Teleport. Without its runes the way out is the ferry south: no router leaves the north bank, and from the south bank it finds the cave mouth. */
+    const cityOr = async (label: string, comp: string, to: Spot) => {
+        await k.teleportNear(label, comp, to);
+        if (river() === 'north') await ferry('south');
+    };
+    const toCamelot = async () => { await cityOr('to Camelot', 'magic:camelot_teleport', CAMELOT); await supplies(); await pray(); };
     /** An account that arrives hurt, without food or prayer points, goes to the bank and the altar before the flight. */
     const fit = async () => {
         const points = q.st()?.prayers?.prayerPoints ?? 0, left = q.hp() + packHeal();
@@ -120,7 +125,7 @@ try {
         console.log(`DWARFROCK_WEAK ${JSON.stringify({ hp: q.hp(), heal: packHeal(), points })}`);
         await toCamelot();
     };
-    const toFalador = () => k.teleportNear('to Falador', 'magic:falador_teleport', FALADOR);
+    const toFalador = () => cityOr('to Falador', 'magic:falador_teleport', FALADOR);
 
     // The router walks to the tile above the river, in the Troll country, before it turns to the cave mouth beside Rellekka: 400 ticks a trip.
     const toRiver = async () => {
@@ -440,10 +445,7 @@ try {
     });
     await shut();
     // No router leaves the north bank.
-    if (river() === 'north') {
-        await k.teleportNear('home', 'magic:camelot_teleport', CAMELOT);
-        if (river() === 'north') await ferry('south');
-    }
+    if (river() === 'north') await cityOr('home', 'magic:camelot_teleport', CAMELOT);
     await q.end(state().stage >= ROCK.complete, `Between a Rock ${state().stage} pickaxe=${held(I.runePickaxe)}`);
 } finally {
     if (prevQuestId === undefined) delete handoff.QUEST_SCRIPT_ID; else handoff.QUEST_SCRIPT_ID = prevQuestId;
