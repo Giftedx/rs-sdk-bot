@@ -455,6 +455,55 @@ export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold
     return outside ? 'hold' : 'door';
 }
 
+/** The sleeping guard's zone (mm_sleeping_monkey_guard.rs2:5). */
+export const inSleeperZone = (x: number, z: number): boolean => x >= 2762 && x <= 2767 && z >= 2767 && z <= 2772;
+
+/** Ticks from the state that sends the rope op (from the tile beside the rope) to the state that shows the landing. */
+export const ROPE_CLIMB_TICKS = 4;
+
+/**
+ * Whether this tick is a tick of the jail patrol's timer: a patrol guard makes its first step off a route stop only when
+ * its timer runs (mm_jail.rs2:204-246). A guard in the rest room wanders on any tick. The sleeping guard, Aberab and
+ * Trefaji all have timer=2 from the start of the world (quest_mm.npc), so their timers run in the same ticks.
+ */
+export function patrolTimerTick(before: { x: number; z: number; stood: number }, now: { x: number; z: number }): boolean {
+    return before.stood >= 5 && !inRestRoom(before) && Math.max(Math.abs(now.x - before.x), Math.abs(now.z - before.z)) === 1;
+}
+
+/**
+ * Ticks to wait with the rope op, so that the sleeping guard's timer runs in the landing tick, before the landing. Its
+ * next run is then 2 ticks later, after one run tick of the bot. With the other parity it runs before the first step.
+ */
+export function ropeClickWait(now: number, timerTick: number | undefined): 0 | 1 {
+    return timerTick !== undefined && Math.abs(now + ROPE_CLIMB_TICKS - timerTick) % 2 === 1 ? 1 : 0;
+}
+
+/**
+ * The way from a rope landing to the door front. The first run tick (`reach` tiles) must end outside the zone, and so must
+ * the third. `hide` is true when no such way exists: then the bot eats a meal with a p_delay in the second tick. The guard
+ * calls only a player that p_finduid can take (PlayerOps.ts), and a delayed player still walks its path (OpHeldHandler.ts).
+ */
+export function ropeExitPlan(
+    land: { x: number; z: number },
+    path: (from: { x: number; z: number }, to: { x: number; z: number }) => readonly { x: number; z: number }[] | null,
+    reach = 2,
+): { stops: Point2D[]; hide: boolean } {
+    const door = WAREHOUSE_DOOR_FRONT;
+    let best: { stops: Point2D[]; ticks: number } | null = null;
+    for (let x = land.x - reach; x <= land.x + reach; x++) for (let z = land.z - reach; z <= land.z + reach; z++) {
+        if (inSleeperZone(x, z) || !inWarehouse({ x, z })) continue;
+        const out = path(land, { x, z });
+        if (!out || out.length > reach) continue;
+        const rest = path({ x, z }, door);
+        if (!rest) continue;
+        const third = rest[Math.min(2 * reach, rest.length) - 1];
+        if (third && inSleeperZone(third.x, third.z)) continue;
+        const ticks = 1 + Math.ceil(rest.length / reach);
+        if (!best || ticks < best.ticks) best = { stops: [{ x, z, tol: 0 }, ...(rest.length ? [door] : [])], ticks };
+    }
+    return best ? { stops: best.stops, hide: false } : { stops: [door], hide: true };
+}
+
 // Three Varrock or Lumbridge Teleports: out of the dungeon after each Zooknock visit, and the return after the demon.
 const VARROCK_CAST = [[563, 1], [554, 1], [556, 3]] as const;
 const LUMBRIDGE_CAST = [[563, 1], [557, 1], [556, 3]] as const;
