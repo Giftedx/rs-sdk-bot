@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkArchitecture, closeThenWalkLines, PARALLEL_COPIES_RATCHET, parallelCopyErrors, ROUTE_SLOW_BANK_RATCHET, WORKER_SLOW_BANK_RATCHET } from './check-architecture';
+import { checkArchitecture, closeThenWalkLines, PARALLEL_COPIES_RATCHET, parallelCopyErrors, ROUTE_SLOW_BANK_RATCHET, WORKER_SLOW_BANK_RATCHET, INLINE_COUNT_SUM_RE } from './check-architecture';
 
 const repoRoot = resolve(import.meta.dir, '..');
 
@@ -70,6 +70,22 @@ test('check-architecture blocks new guard disables, duplicate window checks, orp
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('the inline sum gate counts items, and leaves a sum of coins or weighted points alone', () => {
+    const counts = (line: string) => line.match(INLINE_COUNT_SUM_RE)?.length ?? 0;
+    for (const items of [
+        'rows.reduce((sum, i) => sum + i.count, 0);',
+        'rows.reduce((sum, i) => sum + (i.count ?? 1), 0);',
+        'short.reduce((sum, i) => sum + (i.count - held(i.id)), 0);',
+        'rows.reduce((n, i) => n + i.count, 0) * 3;',
+    ]) expect([items, counts(items)]).toEqual([items, 1]);
+    for (const coins of [
+        'short.reduce((sum, i) => sum + (i.count - held(i.id)) * most(i.id), 0);',
+        'short.reduce((sum, i) => sum + most(i.id) * (i.count - held(i.id)), 0);',
+        'rows.reduce((n, r) => n + r.count * price(r.id), 0);',
+        'rows.reduce((n, r) => n + (r.count ?? 1) * price(r.id), 0);',
+    ]) expect([coins, counts(coins)]).toEqual([coins, 0]);
 });
 
 test('check-architecture flags a hand-rolled window check in any file and a route named only by a bare word or a comment', () => {

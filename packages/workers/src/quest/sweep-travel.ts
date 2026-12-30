@@ -27,6 +27,7 @@ import { loadTransports, type Account, type Tile, type World } from '../../../co
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
+import { inFishingContest } from './resume';
 import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
@@ -106,6 +107,9 @@ import {
 } from './sweep-plan';
 import { castable } from './teleport-runes';
 import { countById } from '../../../core/src/inventory-count';
+import { hpFloorOf } from '../../../core/src/hp-floor';
+import { hasPlainFood } from '../../../core/src/eat-guard';
+import { inGlarialsTomb, tombWayOut } from './resume';
 
 type Item = { id: number; count: number };
 
@@ -606,6 +610,43 @@ export async function leaveFortress(
     const out = (await approach([{ x: 3016, z: 3512, level: 0 }])).ok && at(3016, 3512, 0, 1);
     log('front', out);
     return out ? { ok: true } : { ok: false, detail: `fortress front 3016,3512,0 unobserved at ${where()}` };
+}
+
+/**
+ * Out of the Hemenster fishing contest by Morris's gate. During the contest Bonzo asks first, and "Yes" sets the journal back
+ * to the entry (bonzo.rs2 bonzo_quits); before it and after the win the gate opens at once. The caller reads the journal again.
+ */
+export async function leaveFishingContest(
+    s: Session,
+    approach: (to: Tile) => Promise<{ ok: boolean }> = async (to) => walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 0 }], { maxTicks: 60 }),
+): Promise<{ ok: boolean; moved: boolean; detail?: string }> {
+    const gate = { x: 2642, z: 3442 }, quit = /compete again another day/i;
+    const here = () => {
+        const p = s.sdk.getState()?.player;
+        return p ? { x: p.worldX, z: p.worldZ, level: p.level } : undefined;
+    };
+    const inside = () => {
+        const p = here();
+        return !p || inFishingContest(p);
+    };
+    const from = here();
+    if (!from || !inFishingContest(from)) return { ok: true, moved: false };
+    for (let tries = 0; tries < 3 && inside(); tries++) {
+        await approach({ ...gate, level: 0 });
+        await s.direct({ type: 'interactLoc', ...gate, locId: 47, optionIndex: 1, reason: 'SDK' });
+        // The last chat page can stay open after the teleport, and an open page blocks the journal read of the caller.
+        for (let t = 0; t < 30 && (inside() || s.sdk.getDialog()?.isOpen); t++) {
+            const d: any = s.sdk.getDialog();
+            if (d?.isOpen && !d.isWaiting) {
+                if ((d.options ?? []).some((o: any) => quit.test(o.text))) await s.sdk.clickDialogByText(quit);
+                else await s.sdk.sendClickDialog(0);
+            }
+            if (inside() || s.sdk.getDialog()?.isOpen) await waitTicks(s, 1);
+        }
+    }
+    const ok = !inside();
+    console.log(`QUEST_SWEEP_CONTEST_EXIT ${JSON.stringify({ from, ok, at: here() })}`);
+    return ok ? { ok, moved: true } : { ok, moved: false, detail: `fishing contest exit unobserved at ${JSON.stringify(here())}` };
 }
 
 // The raft (loc 2849) at the hideout end drifts back to 2567,9680 at the cave mouth, where the stairs are
@@ -1709,6 +1750,33 @@ function goToReserved(
     return goTo(s, world, to, acct, { ...opts, ...(reserveCounts ? { reserveCounts } : {}) });
 }
 
+/**
+ * Out of Glarial's tomb by its ladder. A stopped Waterfall Quest logs in between the giants, and with 10 Hitpoints and no
+ * prayer point the danger check of the trip planner refuses each walk: it finds "no route" to any bank. The walk to the
+ * ladder is the escape, so the danger check and the HP floor leave it alone. Bench: extra:sweep-waterfall-resume-4-tomb-empty.
+ */
+export async function leaveGlarialsTomb(s: Session, to: Tile, signal?: AbortSignal): Promise<Walked> {
+    const inside = () => inGlarialsTomb(atTile(s));
+    if (!inside() || inGlarialsTomb(to)) return { ok: true };
+    const from = s.tick();
+    const floor = hpFloorOf(s);
+    floor?.configure({ plannedLowHp: () => tombWayOut(s.sdk.getState(), hasPlainFood(s.sdk.getInventory())) });
+    try {
+        const walker = await sessionWalker(s);
+        const clear: NonNullable<PathDeps['danger']> = () => ({ verdict: 'clear', start: false, summary: { zone: '', damage: 0, need: 0, needHeal: 0 } });
+        await walkPath({ ...walker, hunters: () => [], danger: clear }, [{ x: 2556, z: 9843, tol: 1 }], { maxTicks: 80, stop: () => signal?.aborted === true || !inside() });
+        for (let i = 0; i < 3 && inside() && !signal?.aborted; i++) {
+            const ladder = s.sdk.getState()?.nearbyLocs?.find(l => l.x === 2556 && l.z === 9844 && l.optionsWithIndex?.some(o => /climb-up/i.test(o.text)));
+            if (!ladder) break;
+            await s.bot.interactLoc(ladder, ladder.optionsWithIndex!.find(o => /climb-up/i.test(o.text))!.opIndex);
+            await waitUntil(s, () => !inside(), { timeoutTicks: 8, signal });
+        }
+        const at = atTile(s);
+        console.log(`QUEST_SWEEP_TOMB_EXIT ${JSON.stringify({ at, ticks: s.tick() - from, hp: s.sdk.getState()?.player?.hp, points: s.sdk.getState()?.prayers?.prayerPoints })}`);
+        return inside() ? { ok: false, reason: 'transition', detail: `the ladder of Glarial's tomb not climbed at ${at.x},${at.z}` } : { ok: true };
+    } finally { floor?.configure({ plannedLowHp: undefined }); }
+}
+
 // A restock logout can resume in either room. A corridor click can open the
 // employee door on the way out and strand the player west of the counter.
 export async function leaveWydin(s: Session, to: Tile, signal?: AbortSignal): Promise<Walked> {
@@ -1881,6 +1949,8 @@ async function walkFarLegs(
     if (stopped()) return STOPPED;
     const exit = await leaveWydin(s, to, signal);
     if (!exit.ok) return exit;
+    const tomb = await leaveGlarialsTomb(s, to, signal);
+    if (!tomb.ok) return tomb;
     const tree = await exitTreeFor(s, world, to, reserve);
     if (!tree.ok) return tree;
     // After buying runes upstairs the only exit to the street is the local staircase.

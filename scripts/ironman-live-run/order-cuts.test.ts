@@ -7,13 +7,13 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
-    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
-import { MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
+import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { questResumable } from '../../packages/workers/src/quest/resume';
 import { XP_99 } from './stage-receipt';
@@ -64,7 +64,7 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => Object.fromEntries(order.slice(63).map(row => [row, rowDigest(row)])))).toEqual(HAGGIS_NEW_ROWS);
     });
 
-    // Haggisnt plays these rows on the live server. The cuts karamja-visit and sarim-shops change qp-mid-late alone.
+    // Haggisnt plays these rows on the live server. The cut karamja-visit changes qp-mid-late alone.
     const HAGGISNT_ROWS: Record<string, string> = {
         'curse-kit': '8712394ef72b',
         'dwarf-cannon': 'a10e1366d367',
@@ -74,7 +74,7 @@ describe('the cuts of an account order', () => {
         'qp-early-late': 'b59b807a247f',
         'qp-fenkenstrain': '6874c1ff7906',
         'qp-free-late': 'decccc8ccc32',
-        'qp-mid-late': 'c2aa1107d7bb',
+        'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
         'sheep-shearer': '63bef9c34794',
         'slayer-99': '1b2ae9623866',
@@ -281,13 +281,15 @@ describe('the cuts of an account order', () => {
         const rich = (slayer: number, items: [number, number][]): AccountView => ({ ...view({ Slayer: slayer, Attack: xpForLevel(99) }, items), coins: 120_000, completeQuests: new Set(['monkey madness']) });
         const [buy, poison] = steps(['slayer-scimitar']);
         const runs = (step: RowStep, at: AccountView) => stepDecision(step, at).run;
-        expect([runs(buy!, rich(0, [])), runs(buy!, { ...rich(0, []), coins: 99_999 }), runs(buy!, { ...rich(0, []), completeQuests: new Set() })]).toEqual([true, false, false]);
+        expect([runs(buy!, rich(0, [])), runs(buy!, { ...rich(0, []), coins: 105_999 }), runs(buy!, { ...rich(0, []), completeQuests: new Set() })]).toEqual([true, false, false]);
         const weak = { ...rich(0, []), skills: { Slayer: 0, Attack: xpForLevel(59) } };
         expect(runs(buy!, weak)).toBe(false);
         expect([runs(buy!, rich(0, [[4587, 1]])), runs(buy!, rich(0, [[1215, 1]])), runs(buy!, rich(xpForLevel(85), []))]).toEqual([false, false, false]);
         expect([runs(poison!, { ...rich(0, [[4587, 1]]), skills: { Slayer: 0, Herblore: xpForLevel(99) } }), runs(poison!, { ...rich(0, []), skills: { Slayer: 0, Herblore: xpForLevel(99) } })]).toEqual([false, true]);
         const price = (at: AccountView, scimitar: boolean) => purchaseCost('slayer-99', 999_999, at, scimitar);
         expect(price(rich(0, []), true) - price(rich(0, []), false)).toBe(SCIMITAR_EXTRA_COINS);
+        // The scimitar leaves the coins of 250 air runes, as the dagger does.
+        expect(SCIMITAR_EXTRA_COINS).toBe(DRAGON_SCIMITAR_COINS - SLAYER_DAGGER_COINS + 2_250);
         expect(price(rich(0, [[4587, 1]]), true)).toBe(price(rich(0, [[1215, 1]]), false));
         // A grind that is nearly done, or an account without the quest, still prices the dagger.
         expect(price(rich(xpForLevel(85), []), true)).toBe(price(rich(xpForLevel(85), []), false));
@@ -312,6 +314,17 @@ describe('the cuts of an account order', () => {
         expect(laws('qp-free-late', [])).toEqual([QUESTS_FIRST_LAWS, 44]);
         expect(QUESTS_FIRST_LAWS - RUNECRAFT_LAWS).toBeGreaterThanOrEqual(41);
         expect(asAccount('HaggisNew', () => laws('dwarf-cannon', []))).toEqual(cannon);
+    });
+
+    test('nature-wait lets the alch row of the next account wait six hours for natures, and changes no other row', () => {
+        const cuts = loadIronmanAccountCuts('NextSafe').filter(cut => cut !== 'nature-wait');
+        const env = (own: string[]) => (planRowSpec('magic-alch-lundail', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text)).find(s => s.script.endsWith('/lundail-laws.ts'))!.env;
+        const { NATURE_WAIT, ...rest } = env([...cuts, 'nature-wait']);
+        expect(NATURE_WAIT).toBe('54000');
+        expect(rest).toEqual(env(cuts));
+        expect(planRowSpec('lundail-runes', NEXT, [...cuts, 'nature-wait'])).toEqual(planRowSpec('lundail-runes', NEXT, cuts)!);
+        expect(loadIronmanNextCuts()).toContain('nature-wait');
+        expect(loadIronmanAccountCuts('Haggisnt')).not.toContain('nature-wait');
     });
 
     test('late-casts keeps the Magic Guild visit when the teleports lack another rune than laws', () => {
@@ -354,6 +367,9 @@ describe('the cuts of an account order', () => {
         expect(lundailRowBuy(cuts).law).toBe(TUTAB_CUT_LUNDAIL_LAWS);
         expect(lundailRowBuy(cuts).held).toEqual(lundailRowBuy(['early-lundail']).held);
         expect(law('lundail-runes', 'lundail-laws.ts', cuts)).toContain(`lundail-laws.ts ${TUTAB_CUT_LUNDAIL_LAWS} `);
+        // The rows up to Monkey Madness cast 12 to 14 laws: a poor shelf gets one logged-out wait for them.
+        expect(parseStep(law('lundail-runes', 'lundail-laws.ts', cuts)).env.LAWS_MIN).toBe(String(TUTAB_CUT_LAWS_MIN));
+        expect(parseStep(law('lundail-runes', 'lundail-laws.ts', ['early-lundail'])).env).not.toHaveProperty('LAWS_MIN');
         expect(parseStep(law('monkey-madness', ' mm ', cuts)).env.MM_LAWS).toBe(String(TUTAB_QUEST_LAWS + RUNECRAFT_LAWS));
         expect(parseStep(law('monkey-madness', ' mm ', ['early-lundail'])).env).not.toHaveProperty('MM_LAWS');
         // The alch row and its fallbacks keep the laws of the Runecraft row on top of their own.
@@ -427,6 +443,16 @@ describe('the cuts of an account order', () => {
         expect(loadIronmanNextCuts()).toContain('troll-meals');
     });
 
+    test('horror-meals looks at the Hitpoints between Scorpion Catcher and Horror from the Deep', () => {
+        const steps = (own: string[]) => (planRowSpec('qp-mid-late', NEXT, own) as { steps: RowStep[] }).steps.map(s => s.text);
+        const late = ['horror-scorpion-late'], fed = steps([...late, 'horror-meals']), at = fed.indexOf('scripts/route/stall-cakes.ts 6 hurt');
+        expect(fed.filter((_, i) => i !== at)).toEqual(steps(late));
+        expect(fed[at + 1]).toContain(' sweep horror');
+        // An order with Horror from the Deep in an earlier row keeps the row.
+        expect(steps(['horror-meals'])).toEqual(steps([]));
+        expect(loadIronmanNextCuts()).toContain('horror-meals');
+    });
+
     test('quest-again gives a quest that can go on from its journal a second try, and then the row stops', () => {
         const sweep = (own: string[]) => (planRowSpec('waterfall', NEXT, own) as { steps: RowStep[] }).steps.find(s => s.text.includes(' sweep waterfall '))!;
         const again = sweep(['first-quests-carry', 'quest-again']);
@@ -449,6 +475,10 @@ describe('the cuts of an account order', () => {
         expect(parseStep(loop!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=192', 'LAMP_XP=500000']);
         expect(quest).toMatchObject({ text: 'scripts/generated/quest-favour.ts LAMP_SKILL=runecraft', needsQuests: ['Rune Mysteries Quest', 'Druidic Ritual', 'Shilo Village'] });
         expect(rest).toEqual(spec('rc-fire-yanille', []).steps[1]!);
+        // The Guild visit left 7 coins (hosted run 52670623080, seed 14), and the smithy and the bed take 120. The farm of the row pays them.
+        const ready = { ...view({ Runecraft: 0 }), completeQuests: new Set(quest!.needsQuests!.map(q => q.toLowerCase())) } as AccountView;
+        expect(openStepCoins(spec('rc-fire-yanille', cuts).steps, ready)).toBe(300);
+        expect(openStepCoins(spec('rc-fire-yanille', []).steps, ready)).toBe(0);
         expect(parseStep(spec('herb-34-unlock', cuts).steps[0]!.text).env).toMatchObject({ HERB_RESERVE: '249:2,251:1,255:1' });
         expect(NEXT.indexOf('herb-34-unlock')).toBeLessThan(NEXT.indexOf('rc-fire-yanille'));
         // Its quests are done before the row, so the last step runs only after a quest that gave no lamp.
@@ -733,7 +763,7 @@ describe('the cuts of an account order', () => {
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'troll-meals', 'slayer-scimitar']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar']);
             }
         });
 

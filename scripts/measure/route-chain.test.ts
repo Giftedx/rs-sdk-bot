@@ -7,6 +7,7 @@ import { ironmanOfSave, withIronmanBlock, withSavePlaytime } from '../../package
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { readSeenGoods } from './live-goods';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
+import { parseHostedProbe } from './route-probe';
 import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, seenStart, sessionRowTicks, spanStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
 
 test('single and span probes record client packets with live clocks and random events off', () => {
@@ -584,6 +585,10 @@ test('a probe accepts the Iron Man guards and a live plan latency, and no other 
   for (const bad of ['ROUTE_SERVICE=1', 'IRONMAN_ELIGIBLE=0', 'ROUTE_PLAN_DELAY_MS=', 'ROUTE_PLAN_DELAY_MS=123456', 'X=1 ROUTE_PLAN_DELAY_MS=5']) expect(PROBE_SETS.test(bad)).toBe(false);
   expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_PLAN_DELAY_MS=2500', 'PRACTICE_HUNTER_AT=330'])).toBe(true);
   expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_SERVICE=1'])).toBe(false);
+  // A probe can hold one shelf at a count, in the form of live-shelves.ts fixedShelves.
+  const held = 'SIM_LIVE_SHELVES=magearena_runeshop:563=12,mm_magic_shop:563=0';
+  expect(parseHostedProbe(`--probe lundail-runes --hydrate-run 123 --set IRONMAN_ELIGIBLE=1 --set ${held}`).sets).toEqual(['IRONMAN_ELIGIBLE=1', held]);
+  expect(() => parseHostedProbe('--probe lundail-runes --hydrate-run 123 --set SIM_LIVE_SHELVES=magearena_runeshop')).toThrow('accepts only');
 });
 
 test('a segment that plays rows in one login splits its ticks at each row checkpoint', () => {

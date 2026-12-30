@@ -266,6 +266,16 @@ export function atollRestock(transformed: boolean, hp: number, maxHp: number, me
     };
 }
 
+/** The banked meals for `want` slots, the best first. A crossing with no coins left eats these. */
+export function atollBankMeals(want: number, have: (id: number) => number): { id: number; amount: number }[] {
+    let left = Math.max(0, want);
+    return MM_BANK_FOODS.flatMap(({ id }) => {
+        const amount = Math.min(left, have(id));
+        left -= amount;
+        return amount > 0 ? [{ id, amount }] : [];
+    });
+}
+
 const ATOLL_MELEE = /scorpion|spider|snake|zombie|skeleton|^monkey guard$/i;
 /**
  * The protection for the NPCs near a human on the atoll: 14 Melee, 13 Missiles, or null. A melee NPC within 2 tiles comes
@@ -302,8 +312,12 @@ export function tutabTravelBudget(meals: number, coins: number): number {
     return coins >= meals + 15_000 + 2_000 ? 2_000 : 0;
 }
 
-/** Daga's shelf on Ape Atoll (mm_scimitar_shop2, after Monkey Madness): four dragon scimitars at 100,000 coins, 2,000 more for each one short. */
-export const DRAGON_SCIMITAR = 4587, DRAGON_SCIMITAR_COINS = 100_000;
+/** Daga's shelf on Ape Atoll (mm_scimitar_shop2, after Monkey Madness): four dragon scimitars at 100,000 coins, 2,000 more for each
+ *  one short, so the last one costs 106,000. One comes back in 500 world ticks. */
+export const DRAGON_SCIMITAR = 4587, DRAGON_SCIMITAR_COINS = 106_000, SCIMITAR_RESTOCK_TICKS = 500, SCIMITAR_RESTOCK_WAITS = 4;
+/** True when a logged-out restock can still sell the scimitar: the shelf is empty, or its price is above the coins. */
+export const waitsForScimitar = (line: { id: number; count: number }, got: number, waits: number): boolean =>
+    line.id === DRAGON_SCIMITAR && got < line.count && waits < SCIMITAR_RESTOCK_WAITS;
 /** The base cost of each rune that Tutab sells (mm_magic_shop: fire, water, air, earth, law). */
 export const TUTAB_RUNES: Readonly<Record<number, number>> = { 554: 4, 555: 4, 556: 4, 557: 4, 563: 40 };
 /** The most units that the shelf and the coins allow. Each unit sold adds 1% of the base cost to the price, rounded up here. */

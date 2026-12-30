@@ -42,7 +42,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
             for (const a of inbox.splice(0, 5)) {
                 // OpHeldHandler.ts and p_finduid: a player in the delay of a meal takes no input, and a prayer button is lost.
                 if (w.holds && tick < w.busyUntil) { if (a.type === 'togglePrayer') w.lost++; continue; }
-                if (w.holds && a.type === 'useInventoryItem') w.busyUntil = tick + opHeldActionInputDelay(a, published);
+                if (w.holds && a.type === 'useInventoryItem') w.busyUntil = tick + opHeldActionInputDelay(a, published as any);
                 if (a.type === 'togglePrayer') {
                     w.toggles++;
                     w.fish.mode = null;
@@ -782,6 +782,46 @@ test('a hit of another player on an NPC is no hit on the account', () => {
 });
 
 const duel = () => ({ attacks: 0, open: 0, swings: 0, strong: 0, protectedTicks: 0, strongTicks: 0 });
+
+test('the prayers that a lost connection left on get the pulse of a fight, and go off after it', () => {
+    const { w, s, client, advance } = world({ level: 45, prayers: [10, PROTECT.melee] });
+    w.npcs = [cow(32768 + 7)];
+    w.hp = 40;
+    startPrayerGuard(s, { offence: true, atLogin: true, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+    advance(2);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    w.duel = duel();
+    advance(16);
+    Object.assign(w.duel, duel());
+    advance(60);
+    expect(w.duel.open).toBe(0);
+    expect(w.duel.protectedTicks).toBeLessThanOrEqual(16);
+    expect(w.duel.strongTicks).toBeLessThanOrEqual(16);
+    w.npcs = []; w.duel = null; w.interaction = null;
+    advance(30);
+    expect(w.active.some(Boolean)).toBe(false);
+});
+
+test('the guard waits some ticks for the prayers of a login, and a login without prayers changes nothing', () => {
+    const late = world({ level: 45 });
+    startPrayerGuard(late.s, { atLogin: true });
+    late.advance(2);
+    late.w.active[10] = true;
+    late.advance(12);
+    expect(late.w.active[10]).toBe(false);
+    const fight = (atLogin: boolean) => {
+        const { w, s, client, advance } = world({ level: 45 });
+        w.npcs = [cow(32768 + 7)];
+        w.hp = 40;
+        startPrayerGuard(s, { offence: true, atLogin, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+        w.duel = duel();
+        const ticks: string[] = [];
+        for (let i = 0; i < 80; i++) { advance(); ticks.push(w.active.map(Number).join('')); }
+        return { ticks, toggles: w.toggles, duel: w.duel };
+    };
+    expect(fight(true)).toEqual(fight(false));
+});
 
 test('a fight: protection on at each attack of the NPC, strength on at each own swing, both off between them, all off after', () => {
     const { w, s, client, advance } = world({ level: 45 });

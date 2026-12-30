@@ -1756,10 +1756,10 @@ const ECTO_TICKS = 460, ECTO_PRAYER_XP = 8 * (7_200 - 1_800);
  *  (extra:slayer-row-lamps-runecraft and -scimitar, hosted runs 52645672342, 52652468642 and 52657721232). The trip to Daga takes
  *  364 and 415 ticks from East Ardougne to the Camelot bank (extra:atoll-scimitar and extra:slayer-row-buys-scimitar, run 52661987857). */
 const SCIMITAR_PACE = 74_460 / 64_007, SCIMITAR_TRIP_TICKS = 390;
-/** The 100,000 coins of the scimitar less the 30,500 of the dagger. */
-export const SCIMITAR_EXTRA_COINS = 69_500;
+/** The 106,000 coins of the last scimitar on the shelf less the 30,500 of the dagger, and 2,250 for air runes (plan-row-live.ts SCIMITAR_AIR_COINS). */
+export const SCIMITAR_EXTRA_COINS = 77_750;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
-    // A dragon scimitar from Ape Atoll for the Slayer row in place of the dragon dagger: 69,500 coins more.
+    // A dragon scimitar from Ape Atoll for the Slayer row in place of the dragon dagger: 75,500 coins more, and 2,250 for the 250 air runes of the grind.
     'slayer-scimitar': {
         rows: {
             'slayer-99': row => {
@@ -1833,8 +1833,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'quest-again': {},
     // The rune visits before the last quests look at each rune of the teleports, not at the laws alone (plan-stages.ts withCasts).
     'late-casts': {},
+    // The alch row waits logged out for the natures that Lundail lacks (plan-stages.ts NATURE_WAIT_TICKS).
+    'nature-wait': {},
     // Ten meals from the river step of the troll row.
     'troll-meals': {},
+    // plan-stages.ts looks for cakes when Scorpion Catcher ends hurt or poisoned (stall-cakes.ts hurtCakes).
+    'horror-meals': {},
     // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
     'favour-runecraft': {
         rows: {

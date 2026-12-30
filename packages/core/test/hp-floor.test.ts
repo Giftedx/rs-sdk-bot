@@ -843,6 +843,22 @@ test('plannedLowHp skips eating and escaping while tracking Hitpoints drops and 
     floor.stop();
 });
 
+test('a plan for low Hitpoints ends an escape that began before it', () => {
+    const { w, s, advance, hit, attacker } = world({ hp: 17, max: 17, inventory: [] });
+    let lowPlanned = false;
+    const { floor, stops } = start(s, { plannedLowHp: () => lowPlanned });
+    w.npcs = [attacker({ index: 3, id: 99010, combatLevel: 60 })];
+    advance(1);
+    hit(8);
+    advance(1);
+    expect(floor.escaping()).toBe(true);
+    lowPlanned = true;
+    advance(1);
+    expect(floor.escaping()).toBe(false);
+    expect(stops).toEqual([]);
+    floor.stop();
+});
+
 test('unreachable, distant melee-only, knockout-only, and non-attackable NPCs do not bloat HP floor estimate', () => {
     const { w, s, advance, attacker } = world({ hp: 78, max: 78, inventory: [food(SHARK, 0)] });
     const { floor } = start(s);
@@ -1128,6 +1144,27 @@ test('eats that a knockout drops never start an escape once the server carries t
     expect(jailed.eaten).toBeGreaterThan(0);
     // The same dropped eats with no jump still start the escape.
     expect(run(false).floor.escaping()).toBe(true);
+});
+
+test('a hit from before a dungeon ladder starts no escape above it (Glarial, 1 of 10 Hitpoints, no food)', () => {
+    const run = (z: number) => {
+        const { w, s, advance, hit } = world({ hp: 10, max: 10, inventory: [], at: { x: 2557, z: 9844 } });
+        let planned = true;
+        const { floor, lines } = start(s, { plannedLowHp: () => planned });
+        advance(2);
+        hit(9);
+        advance(2);
+        w.x = 2557; w.z = z;
+        advance(1);
+        planned = false;
+        advance(4);
+        const escapes = lines.filter(l => l.startsWith('HP_FLOOR escape ')).length;
+        floor.stop();
+        return escapes;
+    };
+    expect(run(3444)).toBe(0);
+    // A step inside the dungeon leaves nobody behind.
+    expect(run(9843)).toBe(1);
 });
 
 test('a job that ends on a hit goes on when a natural Hitpoint comes back', () => {

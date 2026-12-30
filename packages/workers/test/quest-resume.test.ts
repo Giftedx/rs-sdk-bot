@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
-import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
+import { arenaFloor, canResumeArenaOgre, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
 import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
@@ -41,16 +41,15 @@ test('quest-ikov fights the next Fire Warrior when one leaves with no kill, and 
     expect(fight).toContain("if (!through()) await q.fail('fire warrior door shut');");
 });
 
-test('the arena floor handoff requires the ogre journal, protection budget and entry kit', () => {
+test('the arena floor handoff requires the ogre journal and the entry kit, with any prayer points', () => {
     const at = { worldX: 2598, worldZ: 3160, level: 0 };
     const kit = [74, 75, 76].map(id => ({ id }));
-    expect(canResumeArenaOgre(6, arenaFloor(at), kit, true)).toBe(true);
-    for (const stage of [5, 8, 9, 10, 11, 12]) expect(canResumeArenaOgre(stage, true, kit, true)).toBe(false);
+    expect(canResumeArenaOgre(6, arenaFloor(at), kit)).toBe(true);
+    for (const stage of [5, 8, 9, 10, 11, 12]) expect(canResumeArenaOgre(stage, true, kit)).toBe(false);
     for (const p of [null, { ...at, level: 1 }, { ...at, worldX: 2617 }, { ...at, worldZ: 3142 }]) {
-        expect(canResumeArenaOgre(6, arenaFloor(p), kit, true)).toBe(false);
+        expect(canResumeArenaOgre(6, arenaFloor(p), kit)).toBe(false);
     }
-    expect(canResumeArenaOgre(6, true, kit, false)).toBe(false);
-    for (const item of kit) expect(canResumeArenaOgre(6, true, kit.filter(i => i !== item), true)).toBe(false);
+    for (const item of kit) expect(canResumeArenaOgre(6, true, kit.filter(i => i !== item))).toBe(false);
 });
 
 test('Waterfall resumes at the player after reading the book and rejects later struck journal lines', () => {
@@ -63,7 +62,26 @@ test('Waterfall resumes at the player after reading the book and rejects later s
     const at = { x: 2520, z: 3179, level: 0 };
     expect(r.start!(3, () => 0, at)).toEqual(at);
     expect(resumeStart(r, 'Waterfall Quest', 3)).toMatchObject({ kind: 'resume', from: 3 });
-    for (const stage of [4, 6, 8]) expect(resumeStart(r, 'Waterfall Quest', stage).kind).toBe('refuse');
+    expect(resumeStart(r, 'Waterfall Quest', 4)).toMatchObject({ kind: 'resume', from: 4, spent: [] });
+    // The statue took the amulet and the pillars the runes.
+    expect(resumeStart(r, 'Waterfall Quest', 8)).toMatchObject({ kind: 'resume', from: 8, spent: [556, 557, 555], held: [296, 294, 298] });
+});
+
+test('Waterfall goes on from each stage by the tile and the items', () => {
+    const bag = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
+    const bank = { x: 2655, z: 3283 }, room = { x: 2566, z: 9908 }, raised = { x: 2603, z: 9912 };
+    expect(waterfallWayOn(undefined, bank, bag(295, 296))).toBeUndefined();
+    expect(waterfallWayOn(3, bank, bag())).toBe('golrie');
+    expect([bag(), bag(294), bag(294, 296), bag(295, 296)].map(b => waterfallWayOn(4, bank, b))).toEqual(['golrie', 'tomb', 'tomb', 'ledge']);
+    expect(waterfallWayOn(6, room, bag(295, 296, 298))).toBe('puzzle');
+    expect(waterfallWayOn(6, bank, bag(295, 296, 298))).toBe('ledge');
+    // The ledge door asks for an amulet again after the statue took it.
+    expect(waterfallWayOn(8, raised, bag(296))).toBe('raised');
+    expect(waterfallWayOn(8, bank, bag(296, 294))).toBe('tomb');
+    const r = QUEST_RESUME.waterfall!;
+    expect(resumeStart(r, 'Waterfall Quest', 6, { here: { ...room, level: 0 }, held: bag(295, 296, 298, 555) })).toMatchObject({ from: 6, inPlace: true });
+    expect(resumeStart(r, 'Waterfall Quest', 8, { here: { ...raised, level: 0 }, held: bag(296, 298) })).toMatchObject({ from: 8, inPlace: true });
+    expect(resumeStart(r, 'Waterfall Quest', 8, { here: { ...bank, level: 0 }, held: bag(296, 298) })).not.toHaveProperty('inPlace');
 });
 
 // Live MoreHaggis plan-05-waterfall: a login at 2527,3413 at stage 5 failed "waterfall stage unobserved within deadline".
@@ -81,7 +99,7 @@ test('Waterfall reads every journal stage and goes on in place at stage 5 with t
     const here = { x: 2527, z: 3413, level: 0 };
     const held = (id: number) => kit[id] ?? 0;
     expect(resumeStart(r, 'Waterfall Quest', 5, { here, held })).toEqual({ kind: 'resume', from: 5, spent: [], held: [], extra: [], inPlace: true });
-    expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 296 ? 0 : held(id) })).toMatchObject({ kind: 'resume', from: 5, held: [295, 296] });
+    expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 296 ? 0 : held(id) })).toMatchObject({ kind: 'resume', from: 5, held: [295, 296, 294, 298] });
     expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 556 ? 5 : held(id) }).kind).toBe('resume');
     expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 556 ? 5 : held(id) })).not.toHaveProperty('inPlace');
 });
@@ -1454,6 +1472,13 @@ describe('Clock Tower resumes from a started journal', () => {
         expect(resumeStart(r, 'Clock Tower', 5)).toMatchObject({ kind: 'resume', from: 5 });
         expect(resumeStart(r, 'Clock Tower', 8).kind).toBe('refuse');
     });
+});
+
+const tombState = (worldX: number, worldZ: number, points = 30, on = true) => ({ player: { worldX, worldZ }, prayers: { prayerPoints: points, activePrayers: Array.from({ length: 15 }, (_, i) => i === 14 && on) } });
+test('the walk out of the tomb needs no prayer point, but no food either', () => {
+    expect(tombWayOut(tombState(2543, 9818, 0, false), false)).toBe(true);
+    expect(tombWayOut(tombState(2543, 9818, 0, false), true)).toBe(false);
+    for (const [x, z] of [[2561, 9844], [2565, 3444], [2527, 3413], [2575, 9863]] as const) expect(tombWayOut(tombState(x, z), false)).toBe(false);
 });
 
 test('the desert quests and Roving Elves go on from a started journal through the sweep', () => {

@@ -91,6 +91,8 @@ import {
     type PatrolGuardState,
     templeGuardToClear,
     DRAGON_SCIMITAR,
+    SCIMITAR_RESTOCK_TICKS,
+    waitsForScimitar,
     tutabTravelBudget,
     tutabLawPlan,
     tutabLawOrder,
@@ -102,7 +104,7 @@ import {
     battleWieldReady,
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
-    MM_BANK_FOODS, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
+    MM_BANK_FOODS, atollBankMeals, mmBankMeals, GRAND_TREE_BANK as KIT_BANK,
     tutabTravelOrder,
     tutabAffordable,
     tutabBananas,
@@ -188,6 +190,8 @@ interface MMLeg {
     jailExits?: readonly number[];
     /** The child has the bananas and the relog cleared his toy timer. */
     toyReady: boolean;
+    /** The shop trip so far, after a logged-out wait at an empty shelf: the lines that are left, and the coins at its start. */
+    shop?: { lines: readonly { id: number; count: number }[]; bought: { id: number; count: number; got: number }[]; coins: number; waits: number };
 }
 /** Thrown by a leg when its session was replaced: the next leg starts on the new one. */
 class MMRelogged { constructor(readonly leg: MMLeg) {} }
@@ -202,6 +206,7 @@ const AUNT_LOGIN_SPARE = 6;
 /**
  * Plays Monkey Madness. A leg that relogs (the jail's exit window, the child's toy timer) hands the new session to the
  * next leg. A caller that passes its own session keeps using it, so that run never relogs. MM_RELOG=0 turns relogs off.
+ * A shop trip relogs on a passed session too: its caller goes on with latestSession.
  * With no MM_FROM, a started quest goes on from its journal, the quest items and the place (mmResumeFrom).
  */
 export async function runQuestMM(opts: QuestMMOptions = {}): Promise<void> {
@@ -1737,8 +1742,13 @@ try {
                 const o = await q.s.bot.openBank();
                 if (o.success) {
                     await q.waitTicks(1);
-                    const available = countById(q.st()?.bank?.items ?? [], 995);
-                    if (available) await q.s.bot.withdrawItem(/^coins$/i, Math.min(available, food.withdraw));
+                    const banked = (id: number) => countById(q.st()?.bank?.items ?? [], id);
+                    const slots = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS;
+                    const batch = atollBankMeals(Math.min(food.target - meals(), slots), banked);
+                    const coins = Math.min(banked(995), food.withdraw);
+                    if (coins > 0) batch.push({ id: 995, amount: coins });
+                    if (batch.length) await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
+                    console.log(`NOTE restock from bank: ${JSON.stringify(batch)} meals=${meals()} coins=${q.cnt(995)}`);
                     await q.waitTicks(1);
                     await q.s.bot.closeBank();
                 }
@@ -2726,11 +2736,14 @@ try {
         if (inCell() && !greegree()) await knockout('shop jail', 115);
         if (!greegree()) await wearGreegree('shop greegree');
         if (q.has(ITEM.amulet)) await wear('amulet', ITEM.amulet);
+        // A meal goes down during the walk to the shop: the account comes from the knights at 55 to 61 Hitpoints.
+        gardenReserve = 81;
         if (place() !== 'village') await throughGate('shop gate');
-        const before = q.cnt(995), bought: { id: number; count: number; got: number }[] = [];
+        const lines = leg.shop?.lines ?? opts.shop, before = leg.shop?.coins ?? q.cnt(995), bought = [...leg.shop?.bought ?? []];
         const buyFrom = async (seller: string, at: { x: number; z: number; tol: number }, lines: readonly { id: number; count: number }[]) => {
             if (!lines.length) return;
             await walk(`to ${seller}`, [at]);
+            gardenReserve = 0;
             for (let i = 0; i < 3 && !q.st()?.shop?.isOpen; i++) await q.s.bot.openShop(new RegExp(`^${seller}$`, 'i'));
             if (!q.st()?.shop?.isOpen) await q.fail(`${seller}: no shop`);
             try {
@@ -2746,13 +2759,27 @@ try {
                 }
             } finally { await q.s.bot.closeShop(); }
         };
-        await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, opts.shop.filter(l => l.id !== DRAGON_SCIMITAR));
-        await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, opts.shop.filter(l => l.id === DRAGON_SCIMITAR));
+        await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, lines.filter(l => l.id !== DRAGON_SCIMITAR));
+        const blade = lines.filter(l => l.id === DRAGON_SCIMITAR), waits = leg.shop?.waits ?? 0;
+        await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, blade);
+        // The monkey guards leave a worn greegree alone, and a login keeps the form (equip.rs2 update_all): the wait is safe here.
+        if (blade[0] && waitsForScimitar(blade[0], bought.at(-1)!.got, waits)) {
+            const clock = greegree() && await relogAllowed(q.s) ? newClock() : null;
+            if (clock) await relogTo('scimitar restock', clock, () => SCIMITAR_RESTOCK_TICKS,
+                { from: 170, shop: { lines: blade, bought: bought.slice(0, -1), coins: before, waits: waits + 1 } });
+        }
         console.log(`TUTAB_RUNES ${JSON.stringify({ bought, spent: before - q.cnt(995), ticks: q.T() })}`);
         q.milestone('shop bought');
         if (q.cnt(563) > 0 && q.cnt(556) >= 5) {
-            await unwearGreegree();   // the greegree hides the spellbook
+            // The greegree hides the spellbook. An archer shoots each time that it comes off here, up to 28, and the knights leave the
+            // account 55 to 61 Hitpoints: Protect from Missiles goes on in the same tick.
+            const shield = pts() > 0 && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 40;
+            if (shield && !prayOn(PFMISS)) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
+            if (shield) want = PFMISS;
+            await unwearGreegree();
             await q.teleport('camelot tele', 'magic:camelot_teleport', 2757, 3478, { noWalkFallback: true });
+            want = null;
+            if (shield && prayOn(PFMISS)) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
         }
         if (!offAtoll()) {
             // No teleport: the way back is the bridge, Lumdo and Waydar.

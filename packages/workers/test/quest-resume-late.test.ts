@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    DIG_STAGES, digFrom, digHeld, digJournalStage, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
+    DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
@@ -187,10 +187,10 @@ describe("eadgar's ruse resume", () => {
         expect(eadgarJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
         expect(eadgarJournalStage('@red@QUEST COMPLETE!')).toBe(110);
     });
-    test('each stage maps to its start, spent and held items; 15 and 71 refuse', () => {
+    test('each stage maps to its start, spent and held items', () => {
         expect(scriptStages('eadgar')).toEqual([...EADGAR_STAGES]);
-        for (const s of [10, 20, 30, 50, 60, 70, 71, 80, 85, 86, 87, 90, 100, 101]) expect(EADGAR_STAGES[eadgarFrom(s)!] as string).toBe(`j${s}`);
-        expect([0, 15, 110].map(eadgarFrom)).toEqual([undefined, undefined, undefined]);
+        for (const s of [10, 15, 20, 30, 50, 60, 70, 71, 80, 85, 86, 87, 90, 100, 101]) expect(EADGAR_STAGES[eadgarFrom(s)!] as string).toBe(`j${s}`);
+        expect([0, 110].map(eadgarFrom)).toEqual([undefined, undefined]);
         // At 71 Eadgar still owes part of the grain or the chickens, so the sweep stages them.
         expect([0, 10, 70, 71, 80].map(s => eadgarSpent(s))).toEqual([[], [2116, 2015], [2116, 2015, 1947, 2138], [2116, 2015], [2116, 2015, 1947, 2138]]);
         // A death took the parrot: the chunks and the vodka catch a new one, until Eadgar has seen it.
@@ -230,12 +230,22 @@ describe('fishing contest resume', () => {
         expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313, 25]))).toEqual({ ...inPlace, from: 3 });
         expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313, 338]))).toEqual({ ...inPlace, from: 3 });
         expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25, 1550]))).toEqual({ ...inPlace, from: 2 });
-        // Without the worm and the carp the contest cannot be won, and outside the fence Morris stands in the way.
-        expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313])).kind).toBe('refuse');
-        expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25])).kind).toBe('refuse');
-        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 25])).kind).toBe('refuse');
+        // Behind the gate and not entered: the fee, the worm, the rod and the garlic are all that the contest asks for.
+        const entered = { here: { x: 2642, z: 3442, level: 0 }, held: (id: number) => (id === 995 ? 5 : [307, 313, 25, 1550].includes(id) ? 1 : 0) };
+        expect(resumeStart(fc, 'Fishing Contest', 1, entered)).toEqual({ ...inPlace, from: 1 });
+        expect(resumeStart(fc, 'Fishing Contest', 1, at(2642, 3442, [307, 313, 25, 1550]))).toMatchObject({ kind: 'resume', from: 1, held: [27, 25] });
+    });
+    test('a stop outside the contest, or in it without the kit, goes back in through the gate', () => {
+        const fc = QUEST_RESUME.fishingcompo!;
+        const at = (x: number, z: number, ids: readonly number[]) => ({ here: { x, z, level: 0 }, held: (id: number) => (ids.includes(id) ? 1 : 0) });
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 25]))).toEqual({ kind: 'resume', from: 3, spent: [995, 952, 1550], held: [27, 25], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 338]))).toEqual({ kind: 'resume', from: 3, spent: [995, 952, 1550], held: [27, 338], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 2, at(3222, 3218, []))).toEqual({ kind: 'resume', from: 2, spent: [995], held: [27], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25]))).toMatchObject({ kind: 'resume', from: 2 });
+        // With the worm or the carp the run goes to the gate, without them to the loose railing.
+        expect([25, 338, 0].map(id => fc.start!(3, n => (n === id ? 1 : 0)))).toEqual([{ x: 2645, z: 3459, level: 0 }, { x: 2645, z: 3459, level: 0 }, { x: 2660, z: 3505, level: 0 }]);
         const src = readFileSync('scripts/generated/quest-fishingcompo.ts', 'utf8');
-        const order = ["if (FROM < 2 && !q.has(ITEM.worm)) {", "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
+        const order = ['if (FROM < 4 && !inside() && !bait()) {', "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
         expect(order.map((text) => src.lastIndexOf(text)).every((at, i, all) => at > 0 && (i === 0 || at > all[i - 1]!))).toBe(true);
     });
     test('a stage item that the way to the bank used makes the sweep read the journal again', () => {
@@ -249,7 +259,7 @@ describe('fishing contest resume', () => {
         expect(moved).toBeGreaterThan(0);
         expect(start).toBeGreaterThan(moved);
     });
-    test('each %fishingcompo journal names its stage; 2 and 3 have no start outside the contest', () => {
+    test('each %fishingcompo journal names its stage, and each started stage has a way on', () => {
         const pre = journal(F, '@str@The Dwarves will let me');
         expect(fishingcompoJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
         expect(fishingcompoJournalStage(pre + journal(F, 'Fishing Contest Pass@dbl@'))).toBe(1);
@@ -257,7 +267,7 @@ describe('fishing contest resume', () => {
         expect(fishingcompoJournalStage(pre + journal(F, 'next to the pipes'))).toBe(3);
         expect(fishingcompoJournalStage(pre + journal(F, '@str@I easily won', 'I should take the @dre@Trophy'))).toBe(4);
         expect(fishingcompoJournalStage(journal(F, 'I scared away a vampire', 'QUEST COMPLETE!'))).toBe(5);
-        expect([1, 2, 3, 4].map(fishingcompoFrom)).toEqual([1, undefined, undefined, 4]);
+        expect([1, 2, 3, 4].map(fishingcompoFrom)).toEqual([1, 2, 3, 4]);
         const fc = QUEST_RESUME.fishingcompo!;
         expect(resumeStart(fc, 'Fishing Contest', 1)).toEqual({ kind: 'resume', from: 1, spent: [], held: [27], extra: [] });
         // At 1 the run goes on outside the loose railing of McGrubor's Wood, with the worm that it dug.
@@ -303,11 +313,33 @@ describe('dig site resume', () => {
         expect(digJournalStage(pre + journal(F, '|@str@I need to ignite', '|@dbl@I should look for an interesting'))).toBe(8);
         expect(digJournalStage(pre + journal(F, '|@str@I need a find from the site'))).toBeUndefined();
     });
-    test('stages 1-5 start at their block; the cave stages refuse', () => {
+    test('each stage starts at its block (benches: extra:sweep-dig-resume-*)', () => {
         expect(scriptStages('dig', 'ORDER')).toEqual([...DIG_STAGES]);
-        expect([1, 2, 3, 4, 5].map((s) => DIG_STAGES[digFrom(s)!])).toEqual(['', 'errands', 'e2', 'e3', 'talisman']);
-        expect([0, 6, 7, 8, 9].map(digFrom)).toEqual([undefined, undefined, undefined, undefined, undefined]);
-        expect([1, 5, 6].map(digHeld)).toEqual([[682, 683, 669], [669, 670, 676, 681, 696, 702, 703, 704], []]);
+        expect([1, 2, 3, 4, 5, 6, 7, 8].map((s) => DIG_STAGES[digFrom(s)!])).toEqual(['', 'errands', 'e2', 'e3', 'talisman', 'cave', 'ignite', 'tablet']);
+        expect([0, 9].map(digFrom)).toEqual([undefined, undefined]);
+        expect([1, 5, 8].map(digHeld)).toEqual([[682, 683, 669], [669, 670, 676, 681, 696, 702, 703, 704], [699]]);
+    });
+    const pack = (...ids: number[]) => (id: number) => ids.filter((i) => i === id).length;
+    test('the caves need only the rope, the vial and the charcoal that the pack has not used', () => {
+        const kit = [954, 229, 973, 233, 590];
+        const need = (stage: number, ...ids: number[]) => kit.filter((id) => !digSpent(stage, pack(...ids)).includes(id));
+        expect(digSpent(5, pack())).toEqual([]);
+        // A death took the pack: everything again.
+        expect(need(6)).toEqual(kit);
+        expect(need(6, 954, 703, 704, 590)).toEqual([590]);
+        expect(need(6, 954, 954, 702)).toEqual([973, 233, 590]);
+        expect(need(6, 707)).toEqual([590]);
+        expect([need(7), need(8)]).toEqual([[590], []]);
+    });
+    test('a stop in a cave goes on there with what the rest of it takes', () => {
+        const dug = { x: 3353, z: 9818 }, bricks = { x: 3379, z: 9826 }, blown = { x: 3368, z: 9767 }, examiner = { x: 3361, z: 3341 };
+        expect(digInPlace(6, dug, pack(590, 703))).toBe(5);
+        expect(digInPlace(6, dug, pack(590))).toBeUndefined();
+        expect(digInPlace(7, bricks, pack(590))).toBe(6);
+        expect(digInPlace(7, bricks, pack())).toBeUndefined();
+        expect(digInPlace(8, blown, pack())).toBe(7);
+        expect(digInPlace(5, dug, pack(590, 703))).toBeUndefined();
+        expect(digInPlace(8, examiner, pack(699))).toBeUndefined();
     });
 });
 

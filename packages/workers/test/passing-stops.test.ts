@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { shopRules } from '../src/market/shop-price';
-import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, ENTRANA_VIAL_STAND, ENTRANA_VIALS, entranaVialsShort, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort, HORROR_RUNES, horrorRuneCoins, horrorRunesShort, SARIM_SHOPS_ENV, sarimPurse } from '../src/quest/passing-stops';
+import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, ENTRANA_VIAL_STAND, ENTRANA_VIALS, entranaVialsShort, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, mealsThatFit, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort, HORROR_RUNES, horrorRuneCoins, horrorRunesShort, SARIM_SHOPS_ENV, sarimPurse } from '../src/quest/passing-stops';
 import { ENTRANA_SANDPIT_STAND } from '../src/bank-artisan/crafting';
 import { resolveHorrorCastRunes } from '../src/quest/sweep';
 import { needs } from '../src/quest/sweep-needs';
@@ -92,18 +92,22 @@ describe('passing stops', () => {
     test('the Scorpion Catcher sweep takes coins for the meals of Horror from the Deep only when meals are short', () => {
         const horror = (state: string) => [{ name: 'Horror from the Deep', state }], COINS = 995, SALMON = 329;
         const own = (n: number) => (id: number) => id === SALMON ? n : 0;
-        expect(horrorMealsShort(horror('not started'), own(3)).map(i => [i.id, i.count])).toEqual([[373, 2], [379, 3]]);
-        expect(horrorMealsShort(horror('not started'), own(4))).toEqual([]);
+        const buys = (n: number) => horrorMealsShort(horror('not started'), own(n)).map(i => [i.id, i.count]);
+        expect([buys(0), buys(3), buys(9)]).toEqual([[[373, 2], [379, 3], [361, 4]], [[373, 2], [379, 3], [361, 1]], [[373, 2]]]);
+        expect(horrorMealsShort(horror('not started'), own(12))).toEqual([]);
+        // A full pack takes the best meals first.
+        expect(mealsThatFit(horrorMealsShort(horror('not started'), own(0)), 4).map(i => [i.id, i.count])).toEqual([[373, 2], [379, 2]]);
+        expect(mealsThatFit(horrorMealsShort(horror('not started'), own(0)), -1)).toEqual([]);
         expect(horrorMealsShort(horror('complete'), own(0))).toEqual([]);
         const pack: { id: number; count: number }[] = [], bank = (coins: number, salmon: number) => [{ id: COINS, count: coins }, { id: SALMON, count: salmon }];
         const take = (coins: number, salmon: number, env: Record<string, string> = ON) => passingWithdraw('scorpion', horror('not started'), { pack, bank: bank(coins, salmon), free: 19 }, env);
         expect(take(48_000, 3)).toEqual([{ id: COINS, count: HORROR_MEAL_COINS }]);
-        expect(take(48_000, 4)).toEqual([]);
+        expect(take(48_000, 12)).toEqual([]);
         expect(take(1_000, 3)).toEqual([]);
         expect(take(48_000, 3, {})).toEqual([]);
-        // The bank visit keeps the slots of the five meals free of the next quests' kit.
+        // The bank visit keeps the slots of the meals free of the next quests' kit.
         const slots = (coins: number, salmon: number, env: Record<string, string> = ON) => passingSlots('scorpion', horror('not started'), { pack, bank: bank(coins, salmon) }, env);
-        expect([slots(48_000, 3), slots(48_000, 4), slots(1_000, 3), slots(48_000, 3, {})]).toEqual([5, 0, 0, 0]);
+        expect([slots(48_000, 3), slots(48_000, 12), slots(1_000, 3), slots(48_000, 3, {})]).toEqual([6, 0, 0, 0]);
         expect(passingSlots('grail', horror('not started'), { pack, bank: bank(48_000, 3) }, ON)).toBe(0);
         // The coins of the two shops come as one withdrawal.
         const both = [...horror('not started'), { name: 'Big Chompy Bird Hunting', state: 'not started' }];
@@ -125,7 +129,7 @@ describe('passing stops', () => {
         // Betty took 911 coins for 50 chaos runes there.
         expect(horrorRuneCoins([{ id: 562, name: /x/, count: 50 }])).toBe(911);
         const cost = Math.ceil(1.25 * horrorRuneCoins(short)), pack = Object.entries(left).map(([id, count]) => ({ id: Number(id), count })), env = { ...ON, [SARIM_SHOPS_ENV]: '1' };
-        const bank = (coins: number) => [{ id: COINS, count: coins }, { id: 329, count: 9 }];
+        const bank = (coins: number) => [{ id: COINS, count: coins }, { id: 329, count: 12 }];
         expect(sarimPurse(horror('not started'), { pack, bank: bank(9_000) }, env)).toEqual({ coins: cost, slots: 1 });
         // A shelf that other players emptied asks more, and the stop then leaves it.
         expect(horrorRuneCoins(short, () => 400)).toBeGreaterThan(cost);

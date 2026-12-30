@@ -115,6 +115,8 @@ export interface HpFloorConfig {
 export const FLOOR_HITS = 2;
 export const HIT_WINDOW = 300;
 export const ATTACK_TICKS = 16;
+// A jump of this many tiles leaves every attacker behind (NPCs give up within their wander range).
+const LEFT_BEHIND = 64;
 export const CALM_TICKS = LOGOUT_QUIET_TICKS;
 /** A protection prayer that let no hit through for this long stands in for food (`safe`). */
 export const COVERED_TICKS = 100;
@@ -582,6 +584,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         // A jump across a locked door (or a teleport) breaks the walkable trail.
         const jumped = !!last && (last.level !== me.level || cheb(last, me) > 2 * (now - last.tick));
         if (jumped) { trail.length = 0; trailHead = 0; }
+        // No attacker follows a teleport or a dungeon ladder, so a hit from before it is no reason to escape after it.
+        if (jumped && !escape && cheb(last!, me) >= LEFT_BEHIND) { drops.length = 0; lastDropTick = -Infinity; }
         const curLast = trail.length > trailHead ? trail[trail.length - 1] : undefined;
         if (!curLast || curLast.x !== me.x || curLast.z !== me.z || curLast.level !== me.level) trail.push({ x: me.x, z: me.z, level: me.level, tick: now });
         else curLast.tick = now;
@@ -649,7 +653,17 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         // Ape Atoll knock the player out and carry it to the jail (aa_monkey_guard.rs2 aa_guard_knockout): three dropped
         // eats there ended Monkey Madness with 7 meals in the pack (hosted run 52313530465 seed 10).
         if (jumped) refusedStreak = 0;
-        if (cfg.plannedLowHp?.()) return;
+        if (cfg.plannedLowHp?.()) {
+            // The worker plans this fight at low Hitpoints. An escape from before its plan, as in the first ticks of a login,
+            // would refuse each attack of the worker.
+            if (escape && !escape.stopSent) {
+                log(`HP_FLOOR planned hp=${h.hp}/${h.max} escapeTicks=${now - escape.at}${s.name ? ` bot=${s.name}` : ''}`);
+                escape = null;
+                escapeCover?.release();
+                escapeCover = undefined;
+            }
+            return;
+        }
 
         // The eat: at or under the floor while damage arrives, with no eat of the session in the last EAT_TICKS ticks.
         if (h.hp <= curFloor && attacked && !pendingEat && now - consumedAt >= EAT_TICKS) {

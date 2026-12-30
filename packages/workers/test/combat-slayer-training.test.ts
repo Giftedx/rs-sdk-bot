@@ -1604,7 +1604,7 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
     specialEnergy = 500;
     expect(isInputDelayed(session, tick)).toBe(false);
 
-    // Full PRAYER_GUARD integration: flick on DDS spec tick defers interactNpc resend to tick+1.
+    // Full PRAYER_GUARD integration: the tick of a DDS special takes no flick, and interactNpc goes again in the next tick.
     const guard = startPrayerGuard(session, { every: 2 });
     try {
         weaponId = 1215;
@@ -1619,13 +1619,14 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
         observeSpecialAttackInputDelay(session, tick);
         tickCb?.();
 
-        // Tick 112: flick due AND DDS spec just fired (energy 750 -> 500, p_delay(0)).
+        // Tick 112: flick due and DDS spec just fired (energy 750 -> 500, p_delay(0)).
         sent.length = 0;
         tick = 112;
         specialEnergy = 500;
         animId = PUNCTURE_ANIM_ID;
         tickCb?.();
-        expect(sent.some(a => a.tick === 112 && a.type === 'togglePrayer')).toBe(true);
+        // The server refuses a prayer button too until the player's turn of tick 113 ends the delay (World.ts, delayedUntil).
+        expect(sent.some(a => a.tick === 112 && a.type === 'togglePrayer')).toBe(false);
         expect(sent.some(a => a.tick === 112 && a.type === 'interactNpc')).toBe(false);
 
         // Tick 113: p_delay(0) cleared -> deferred interactNpc flushes cleanly!
@@ -2124,4 +2125,31 @@ test('a low air rune stock is filled again, and the pack takes a law for each ca
     // Lumbridge, Falador and Varrock take 3 airs: 264 airs pay 88 laws, and with 52 in the pack the rest stayed in the bank.
     const bank = [{ id: 563, count: 88 }, { id: 556, count: 264 }, { id: 557, count: 25 }];
     expect(slayerWithdrawals([], bank, 99, 90)).toMatchObject([{ id: 563, amount: 88 }, { id: 556, amount: 264 }, { id: 557, amount: 25 }]);
+});
+
+test('a task takes the laws for its altar trips from the bank before it starts', async () => {
+    const { slayerTaskLaws, lawReloadDue } = await import('../src/combat/slayer-training');
+    expect([slayerTaskLaws('hellhounds', 82), slayerTaskLaws('fire giants', 70), slayerTaskLaws('trolls', 57)]).toEqual([9, 7, 3]);
+    const pack = (laws: number, airs: number) => [{ id: 563, count: laws }, { id: 556, count: airs }];
+    // Seed 18 of extra:slayer-row-buys-scimitar: 4 laws and 60 airs in the pack, 97 and 46 in the bank, and three trips on foot.
+    expect(lawReloadDue('hellhounds', 82, pack(4, 60), pack(97, 46), 99)).toBe(true);
+    expect(lawReloadDue('trolls', 57, pack(4, 60), pack(97, 46), 99)).toBe(false);
+    expect(lawReloadDue('hellhounds', 82, pack(30, 90), pack(60, 90), 99)).toBe(false);
+    // Laws with no air runes pay no cast, in the pack or in the bank.
+    expect(lawReloadDue('hellhounds', 82, pack(0, 0), pack(60, 0), 99)).toBe(false);
+    expect(lawReloadDue('hellhounds', 82, pack(20, 6), pack(60, 90), 99)).toBe(true);
+    expect(lawReloadDue('hellhounds', 82, pack(4, 60), pack(97, 46), 44)).toBe(false);
+});
+
+test('a purse that pays no air runes is filled at the knights', async () => {
+    const { airPurseGoal } = await import('../src/combat/slayer-training');
+    // 73 laws and 43 airs: 250 airs cost 2,250 above the floor of 3,500 without a mirror shield.
+    expect(airPurseGoal(430_000, 73, 43, 3_400, 0, false)).toBe(5_750);
+    expect(airPurseGoal(430_000, 73, 43, 3_400, 200, false)).toBe(5_950);
+    expect(airPurseGoal(430_000, 73, 43, 4_100, 0, false)).toBe(0);
+    expect(airPurseGoal(430_000, 73, 43, 1_000, 0, true)).toBe(3_950);
+    // Enough airs, too few laws and the end of the row need no purse.
+    expect(airPurseGoal(430_000, 73, 60, 0, 0, false)).toBe(0);
+    expect(airPurseGoal(430_000, 7, 0, 0, 0, false)).toBe(0);
+    expect(airPurseGoal(49_000, 73, 0, 0, 0, false)).toBe(0);
 });

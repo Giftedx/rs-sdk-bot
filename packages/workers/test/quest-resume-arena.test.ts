@@ -23,7 +23,7 @@ describe('Fight Arena resume', () => {
         for (const [p, place] of [
             [FLOOR, 'floor'], [at(2602, 3154), 'floor'], [at(2603, 3155), 'floor'],
             [CELL, 'cells'], [at(2600, 3141), 'cells'],
-            [at(2605, 3141), 'inside'], [at(2585, 3141), 'inside'], [GUARD, 'inside'], [CORRIDOR, 'inside'], [at(2617, 3171), 'inside'], [OUTSIDE_DOOR, 'inside'],
+            [at(2605, 3141), 'inside'], [at(2585, 3141), 'inside'], [GUARD, 'inside'], [CORRIDOR, 'inside'], [at(2617, 3171), 'inside'], [OUTSIDE_DOOR, 'inside'], [at(2606, 3151), 'inside'], [at(2606, 3152), 'floor'],
             [at(2584, 3141), undefined], [at(2617, 3172), undefined], [CHEST, undefined], [BARMAN, undefined], [SERVIL, undefined],
             // The yard between the cells and the arena, and the strip north of the cages, are open ground.
             [at(2595, 3148), undefined], [at(2612, 3170), undefined], [at(2598, 3160, 1), undefined],
