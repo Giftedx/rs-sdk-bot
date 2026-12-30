@@ -968,6 +968,8 @@ export type IkovCombatJob = {
     eatAt?: number;
     /** The least arrows of an own pile that a bow hunt picks up again, HUNT_ARROW_PILE without a value, 0 for none. */
     arrowPile?: number;
+    /** Told of each meal that the hunt drops for room, for a caller that counts its food. */
+    onMealDropped?: (id: number) => void;
     expectsDropOnKill?: boolean;
     nearFinalDrop: () => boolean;
     goalMet: () => boolean;
@@ -1063,8 +1065,9 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
             if (await buryOne()) return inv(s).length < 28;
             const food = inv(s).find(i => isMeal(i.id));
             if (!food) return false;
+            const before = held(s, food.id);
             await s.direct({ type: 'dropItem', slot: food.slot, reason: 'SDK' });
-            await waitTicks(s, 1);
+            if (await waitUntil(s, () => died() || held(s, food.id) < before, { timeoutTicks: 4 }) && !died()) job.onMealDropped?.(food.id);
             return inv(s).length < 28;
         };
 

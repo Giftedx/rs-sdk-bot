@@ -30,6 +30,7 @@ export const huntBabyDragons: HuntAfterBones = async (combat, o) => {
     const pile = babyArrowPile({ carried: o.arrows.reduce((n, id) => n + countById(s.sdk.getInventory(), id) + countById(s.sdk.getEquipment(), id), 0), xpShort: o.xpShort() });
     const bones = !process.argv.includes('BABY_BONES=0');
     let kills = 0;
+    const dropped: Record<number, number> = {};
     for (const arrow of o.arrows) {
         if (over()) break;
         const carried = () => s.sdk.getInventory().some(i => i.id === arrow), worn = () => s.sdk.getEquipment().some(e => e.slot === 13 && e.id === arrow);
@@ -44,11 +45,12 @@ export const huntBabyDragons: HuntAfterBones = async (combat, o) => {
             idleRecenterRadius: 4,
             arrowPile: pile, eatAt: BABY_EAT_AT,
             wantLootId: id => bones && id === BABY.bones, bury: BABY.bones,
+            onMealDropped: id => { dropped[id] = (dropped[id] ?? 0) + 1; },
             nearFinalDrop: () => false,
             goalMet: () => over() || (rangedAmmoLeft(s.sdk.getEquipment()) < 1 && !carried()),
         }, s.tick() + 10_000);
     }
-    return kills;
+    return { kills, dropped };
 };
 
 if (import.meta.main) {

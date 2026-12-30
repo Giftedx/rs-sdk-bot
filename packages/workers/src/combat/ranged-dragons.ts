@@ -222,7 +222,9 @@ export type RangedDragonsOptions = {
 };
 
 /** A hunt inside the camp's trip. It starts at the safespot, takes the arrows of `arrows` in their order, and returns its kills. */
-export type HuntAfterBones = (s: CombatSession, o: { stop: () => boolean; done: () => boolean; xpShort: () => number; arrows: readonly number[] }) => Promise<number>;
+export type HuntAfterBones = (s: CombatSession, o: { stop: () => boolean; done: () => boolean; xpShort: () => number; arrows: readonly number[] }) => Promise<HuntResult>;
+/** `dropped`: the meals that the hunt dropped for room. The trip counts the eaten ones itself. */
+export type HuntResult = { kills: number; dropped: Readonly<Record<number, number>> };
 
 export type BlueDragonTripSummary = {
     trip: number;
@@ -1948,11 +1950,12 @@ export const campHasItsBones = (o: { bones: number; keep: number; hides: number;
 
 /** Adds a hunt to the counts of the camp: the trip checks each arrow and each drop against them. */
 async function withHunt(
-    s: CombatSession, camp: Awaited<ReturnType<typeof campBlueDragonKills>>, chain: readonly number[], hunt: (arrows: readonly number[]) => Promise<number>,
+    s: CombatSession, camp: Awaited<ReturnType<typeof campBlueDragonKills>>, chain: readonly number[], hunt: (arrows: readonly number[]) => Promise<HuntResult>,
 ): Promise<Awaited<ReturnType<typeof campBlueDragonKills>>> {
     const food = new Set(BLUE_DRAGON_FOOD_TIERS.map(t => t.id)), before = snapshotCarried(s), xp0 = s.sdk.getSkillXp('Ranged') ?? 0, from = s.tick();
-    const kills = await hunt(chain);
+    const { kills, dropped } = await hunt(chain);
     const after = snapshotCarried(s), used: Record<number, number> = { ...(camp.ammoUsedById ?? { [camp.ammo]: camp.ammoUsed }) }, drops = { ...camp.drops };
+    for (const [id, n] of Object.entries(dropped)) drops[Number(id)] = (drops[Number(id)] ?? 0) - n;
     for (const id of new Set([...before.keys(), ...after.keys()])) {
         const gain = (after.get(id) ?? 0) - (before.get(id) ?? 0);
         if (!gain || food.has(id)) continue;
