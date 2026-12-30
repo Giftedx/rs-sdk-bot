@@ -943,15 +943,15 @@ async function rescueRun(
 // The items of a dead member lie on its tile for 200 ticks (lootdrop.constant), and for the first 100 only its killer sees
 // them (Obj.REVEAL). So the nearest member with no fight goes there for the second half. One member takes each death.
 // The idea is `looterNext` of Rs-harness kq.ts (Apache-2.0); this code is ours.
-export type MemberDrop = { name: string; x: number; z: number; tick: number; taken?: string };
+export type MemberDrop = { name: string; x: number; z: number; tick: number; kit: readonly number[]; taken?: string };
 export const DROP_PUBLIC_TICKS = 100, DROP_GONE_TICKS = 200, DROP_REACH = 20;
 export class MemberDrops {
     private drops: MemberDrop[] = [];
     private ready = new Map<string, { x: number; z: number; tick: number }>();
     constructor(readonly clock: () => number) {}
-    died(name: string, at: { x: number; z: number } | null | undefined): void {
+    died(name: string, at: { x: number; z: number } | null | undefined, kit: readonly number[] = []): void {
         this.ready.delete(name);
-        if (at) this.drops.push({ name, x: at.x, z: at.z, tick: this.clock() });
+        if (at) this.drops.push({ name, x: at.x, z: at.z, tick: this.clock(), kit });
     }
     // Call on each tick with no fight. It returns a death to walk to, early enough to stand there when the items show.
     claim(name: string, me: { x: number; z: number }): MemberDrop | undefined {
@@ -1765,7 +1765,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     const recover = async (): Promise<boolean> => {
         stats.deaths++;
         skullGuard.resetOnOwnDeath();
-        o.drops?.died(s.name, lastTile);
+        o.drops?.died(s.name, lastTile, wornAtStart.map(w => w.id));
         try { o.onDeath?.(lastTile); } catch (error) { o.log(`[${s.name}] SQUAD death ledger write failed: ${String(error)}`); }
         if (o.run && ++o.run.deaths >= o.run.limit) { o.log(`[${s.name}] SQUAD death ${o.run.deaths} of the run reaches the run limit of ${o.run.limit}`); return false; }
         if (stats.deaths > (o.maxDeaths ?? 0)) { o.log(`[${s.name}] SQUAD death ${stats.deaths}: over the limit of ${o.maxDeaths ?? 0}`); return false; }
@@ -2309,12 +2309,13 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
                         holdPrayAt = holdNow;
                     }
                 }
-                const left = o.pickup ? o.drops?.claim(s.name, { x: p.worldX, z: p.worldZ }) : undefined;
+                const left = o.pickup && p.hp > 65 ? o.drops?.claim(s.name, { x: p.worldX, z: p.worldZ }) : undefined;
                 if (left) {
                     const before = s.tick(), stop = () => o.stopped() || fallbackDue() || radarMove() || (me()?.hp ?? 99) <= 65
                         || (s.sdk.getState()?.nearbyPlayers ?? []).some(q => allTargets.has(q.name.toLowerCase()));
                     await locs.withLocs(() => walkPath(walker, [{ x: left.x, z: left.z, tol: 1 }], { maxTicks: 40, idleMs: 9000, stop }));
-                    const got = stop() ? {} : await pickUp(s, wanted, { radius: 3, maxTicks: 60, wait: Math.max(0, DROP_PUBLIC_TICKS + 3 - (o.drops!.clock() - left.tick)), stop });
+                    const got = stop() ? {} : await pickUp(s, new Set([...wanted, ...left.kit]), { radius: 3, maxTicks: 60, wait: Math.max(0, DROP_PUBLIC_TICKS + 3 - (o.drops!.clock() - left.tick)), stop });
+                    if (stop() && !Object.keys(got).length) left.taken = undefined; // a fight came first: any member may go again
                     for (const [id, n] of Object.entries(got)) stats.picked[id] = (stats.picked[id] ?? 0) + n;
                     o.log(`[${s.name}] SQUAD picks up what ${left.name} lost: ${JSON.stringify(got)}`);
                     if (s.tick() === before && !await nextTick(s)) break;

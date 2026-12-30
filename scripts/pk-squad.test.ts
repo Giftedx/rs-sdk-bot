@@ -2176,4 +2176,10 @@ test('the nearest member with no fight fetches the items of a dead member, once,
     drops.died('away', { x: 3200, z: 3640 });
     now += 120;
     expect(ask()).toEqual([undefined, undefined]); // out of reach
+    drops.died('again', { x: 3100, z: 3640 }, [1127]);
+    now += 100;
+    const first = drops.claim('near', near)!;
+    expect(first).toMatchObject({ name: 'again', kit: [1127], taken: 'near' });
+    first.taken = undefined; // a fight stopped the pickup
+    expect(drops.claim('near', near)?.name).toBe('again');
 });

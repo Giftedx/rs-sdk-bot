@@ -79,7 +79,7 @@ async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?:
         published = state();
         // After 4 ticks of set-up, each tick of the fight should hold Protect Item.
         if (tick - start > 4) { counted++; if (!active[PRAYER.item]) itemOff++; }
-        if (tick - start > 6) for (const p of [PRAYER.magic, PRAYER.ranged, PRAYER.melee]) if (active[p]) overheads.add(p);
+        if (tick - start > 6) for (const p of [PRAYER.magic, PRAYER.missiles, PRAYER.melee]) if (active[p]) overheads.add(p);
         for (const cb of [...listeners]) cb();
         await new Promise(r => setTimeout(r, 0));
     }
@@ -236,5 +236,5 @@ test('contactMelee holds Protect from Melee at an adjacent opponent that shows a
     expect((await arena({ guard: false, foe: 1381 })).overheads).toEqual([PRAYER.magic]);
     expect((await arena({ guard: false, foe: 1381, fight: { contactMelee: true } })).overheads).toEqual([PRAYER.melee]);
     // A bow at contact still gets Protect from Missiles.
-    expect((await arena({ guard: false, foe: 861, fight: { contactMelee: true } })).overheads).toEqual([PRAYER.ranged]);
+    expect((await arena({ guard: false, foe: 861, fight: { contactMelee: true } })).overheads).toEqual([PRAYER.missiles]);
 });
