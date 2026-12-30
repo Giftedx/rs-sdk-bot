@@ -545,7 +545,7 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...(['off', 'holds', 'auto'] as const).flatMap(plan => ([['multi', 3150, 3560, 10], ['rocks', 3058, 3883, 50]] as const).map(([land, x, z, wild]): BenchCase => {
       const kits = armyPlanKits(5).map(k => (plan === 'auto' ? k : ARMY_TARGET_KIT)), at = (i: number) => ({ x: x + 2 - (i % 2), z: z + (i >> 1) - 1 });
       return { key: `extra:army-plan-${land}-${plan}`, engineEnv: { ...sparEngine, WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' }, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge',
-        scriptArgs: ['{bot:f},{bot:g},{bot:h}', 'army', '{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', `MAX_MINUTES=${land === 'multi' ? 0.5 : 0.8}`, `MAX_WILD=${wild}`, 'FRIENDS=', 'TARGET_PROFILE=champion', `ARMY_PLAN=${plan}`],
+        scriptArgs: ['{bot:f},{bot:g},{bot:h}', 'army', '{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', `MAX_MINUTES=${land === 'multi' ? 0.5 : 0.8}`, `MAX_WILD=${wild}`, 'FRIENDS=', 'TARGET_PROFILE=champion', `ARMY_PLAN=${plan}`, 'ARMY_STAND=1'],
         pass: s => /ROUTE_RESULT \w+ PK army: \d+ kills/.test(s), output: /PK army: (\d+) kills/,
         presetConfig: kitFixture(kits[0]!, at(0).x, at(0).z),
         companions: ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: i < 4 ? kitFixture(kits[i + 1]!, at(i + 1).x, at(i + 1).z) : kitFixture('late-whip-dagger', x - 1, z + i - 5) })) };
@@ -557,6 +557,11 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       const plan = (side: 'A' | 'B') => [`SPAR_${side}_BLOCKERS=${blockers}`, ...(holds ? [`SPAR_${side}_HOLDS=1`] : []), ...(arm.startsWith('one') ? [`SPAR_${side}_ONE=1`] : []), `SPAR_${side === 'A' ? 'B' : 'A'}_OPTS=${land === 'single' ? '{"escapeAt":60}' : '{"flee":true}'}`];
       return [teamCase(`extra:team-5v3-${land}-${arm}-x3`, five, three, 3, { x: 3058, z: 3883 }, 5, [...profiles, ...plan('A')], 3), teamCase(`extra:team-3v5-${land}-${arm}-x3`, three, five, 3, { x: 3058, z: 3883 }, 3, [...profiles, ...plan('B')], 5)];
     })),
+    // The run out on foot from the places above level 30 where accounts stand: three run from the first tick with five after them. `straight` clicks
+    // south, `route` follows the computed path.
+    ...([['rocks', 3058, 3883], ['temple', 2950, 3821], ['dragons', 3092, 3808], ['ruins', 3288, 3886], ['pit', 3233, 3945]] as const).flatMap(([place, x, z]) => (['straight', 'route'] as const).map(how =>
+      teamCase(`extra:escape-${place}-${how}-x3`, 'late-whip-dagger-rune-boots', 'late-whip-dagger', 3, { x, z }, 5,
+        ['SPAR_A=champion', 'SPAR_B=champion', `SPAR_B_OPTS=${how === 'route' ? '{"flee":true}' : '{"flee":true,"escapeRoute":false}'}`], 3))),
     // The five against three that leave a larger team (finding 101): shared holds, Tele Block by one or three members first, and both;
     // `one` keeps the five on one enemy at a time.
     ...([['none', 0, false], ['holds', 0, true], ['block1', 1, false], ['block3', 3, false], ['both1', 1, true], ['both3', 3, true], ['one', 0, false], ['oneholds', 0, true], ['oneblock', 3, true]] as const).flatMap(([arm, blockers, holds]) => {

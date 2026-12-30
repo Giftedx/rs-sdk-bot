@@ -17,7 +17,7 @@ import { teleportRefused } from '../../../core/src/game-messages';
 import { openBot, settle } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
-import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { sessionWalker, walkPath, wildEscapeGoal } from '../../../core/src/walk';
 import { attackable, bestFood, defaultSpec, defaultStunSpec, fightPlayer, isMulti, neverSkullOf, newVolley, nextTick, observePlayer, STUNNED_SHOVE_SPOTANIM, wildernessLevel, type FightOptions, type VolleyState } from './fight';
 import { escapeStep, hasVarrockTeleport, kitFrom, pickScoutTargetForSquad, readScoutIntel, wearGlory, type Cfg, type ScoutIntel } from './wild-rules';
 import { huntOnce } from './roam';
@@ -217,13 +217,17 @@ export function armyEscapeMethod<I extends { name: string; count?: number }, E e
     return { how, glory, worn };
 }
 
+// The Wilderness level where a teleport of the account works: a glory 30, Varrock Teleport 20, none 0.
+export const armyEscapeReach = (...[magic, inventory, equipment, removeTries, teleBlocked]: [number, Parameters<typeof armyEscapeMethod>[2], Parameters<typeof armyEscapeMethod>[3], number, boolean?]): number =>
+    ([30, 20].find(level => armyEscapeMethod(magic, 3519 + 8 * level, inventory, equipment, removeTries, teleBlocked).how !== 'run')) ?? 0;
+
 // Eat the best food in the pack during Wilderness retreat whenever HP is more than one shark below max.
 export function armyEscapeFood<I extends { name: string; optionsWithIndex: { text: string }[] }>(hp: number, maxHp: number, inventory: readonly I[]): I | undefined {
     return hp < maxHp - 20 ? bestFood(inventory) : undefined;
 }
 
 async function leave(s: Session, walker: Awaited<ReturnType<typeof sessionWalker>>, emit: (e: object) => void): Promise<boolean> {
-    let removeTries = 0;
+    let removeTries = 0, start: { x: number; z: number } | undefined;
     const since = s.tick();
     for (let step = 0; step < 120; step++) {
         const p = s.sdk.getState()?.player;
@@ -251,7 +255,7 @@ async function leave(s: Session, walker: Awaited<ReturnType<typeof sessionWalker
         } else if (how === 'teleport') {
             await s.sdk.sendClickComponent(componentId('magic:varrock_teleport'));
             await s.sdk.waitForTicks(6);
-        } else await walkPath(walker, [{ x: p.worldX, z: Math.max(3510, p.worldZ - 20), tol: 2 }], { maxTicks: 12, idleMs: 9000 });
+        } else await walkPath(walker, [{ ...wildEscapeGoal(start ??= { x: p.worldX, z: p.worldZ }, armyEscapeReach(magic, s.sdk.getInventory(), s.sdk.getEquipment(), removeTries, teleportRefused(s.sdk.getState()?.gameMessages, since))), tol: 2 }], { maxTicks: 12, idleMs: 9000 });
     }
     return false;
 }
@@ -336,6 +340,8 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
             }
             return landOf.get(key) ?? null;
         } });
+    // With a plan the army stands against a group no larger than itself. Without one the leader leaves two enemies in multi-way land, as a solo hunter does.
+    if (plan || arg(args, 'ARMY_STAND', '0') === '1') cfg.army = new Set(army);
     if (plan) cfg.fightFor = target => {
         const planned = plan.optionsFor(leader!.name, target);
         const own = cfg.fight?.holdFire;

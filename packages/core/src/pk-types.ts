@@ -237,6 +237,8 @@ export type FightOptions = {
     // to Wilderness level 30), or with no glory cast `escapeSpell` (level 20). Under Tele Block the way out is the walk
     // south: the first refused teleport shows the block.
     escapeAt?: number;
+    // false: an escape on foot clicks straight south and follows no path (the control of the escape bench).
+    escapeRoute?: false;
     escapeSpell?: number;
     // true: cast Tele Block (Magic 85; a law, a chaos and a death rune) before anything else until it holds, so a target
     // that runs has no glory and no teleport for 500 ticks (tele_block.rs2).

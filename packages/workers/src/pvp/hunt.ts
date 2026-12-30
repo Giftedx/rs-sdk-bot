@@ -18,7 +18,7 @@ import { teleportRefused } from '../../../core/src/game-messages';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { pvpDeathRefusal, recordPvpDeath } from '../../../core/src/pvp-deaths';
-import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { sessionWalker, walkPath, wildEscapeGoal } from '../../../core/src/walk';
 import { assessZeroRiskKit, attackable, bestFood, rewearStart, castableFreeze, createNeverSkullGuard, defaultSpec, fightPlayer, getObjNames as objNames, isMulti, itemCostOf, ITEMS, localPlayerSlot, neverSkullOf, nextTick, observePlayer, observeProvocations, packGain, postLootBankDue, recordKillLoot, SPELLS, wildernessLevel, type FightOptions, type FightResult, type Kit, type Style } from './fight';
 import { armourDefence } from './pk-read';
 import { accountServerBeforeLogin, assessWildernessThreat, connectRadar, hasVarrockTeleport, itemCost, planWildernessEscape, Radar, slashWebThrough, wildernessCombatMargin, wildernessDepth } from './wild-rules';
@@ -112,6 +112,7 @@ export async function hunt(s: Session, o: HuntOptions) {
     const far = () => { const p = s.sdk.getState()?.player; return !p || Math.max(Math.abs(p.worldX - EDGEVILLE_BANK.x), Math.abs(p.worldZ - EDGEVILLE_BANK.z)) > 60; };
     const exitWilderness = async (why: string): Promise<'out' | 'died' | 'failed'> => {
         const position = () => { const p = s.sdk.getState()?.player; return p ? `${p.worldX},${p.worldZ}` : ''; };
+        let start: { x: number; z: number } | undefined;
         const since = s.tick(), blocked = () => teleportRefused(s.sdk.getState()?.gameMessages, since);
         for (let step = 0; step < 30 && !over(); step++) {
             const p = s.sdk.getState()?.player;
@@ -162,7 +163,7 @@ export async function hunt(s: Session, o: HuntOptions) {
             }
             if (wild > 0) {
                 log(`HUNT ${why} walking south from level ${wild}`);
-                await walk(s, { x: p.worldX, z: Math.max(3518, p.worldZ - 24) }, over, 80);
+                await walk(s, wildEscapeGoal(start ??= { x: p.worldX, z: p.worldZ }, blocked() ? 0 : glory ? 30 : teleSpell !== undefined ? 20 : 0), over, 40);
                 continue;
             }
             return 'failed';

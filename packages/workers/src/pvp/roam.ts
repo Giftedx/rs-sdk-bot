@@ -15,7 +15,7 @@ import { teleportRefused } from '../../../core/src/game-messages';
 import { openBot, settle } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { lootCapacity } from '../../../core/src/loot-policy';
-import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { sessionWalker, walkPath, wildEscapeGoal } from '../../../core/src/walk';
 import { tradePartners } from '../../../core/src/tradeguard';
 import { readOpponent, readOpponents } from '../../../core/src/opponent';
 import { componentId } from '../../../core/src/logout';
@@ -176,7 +176,7 @@ export async function huntOnce(session: Session, cfg: Cfg, stopped: () => boolea
         stats.escapes++;
         emit({ e: 'escape', why, hp: me()?.hp, wild: me() ? wildLevel(me()!.x, me()!.z) : 0 });
         // A stop request does not end the escape: live, a stop file froze Mightyrod at level 36 and it died.
-        let blocked = 0, removeTries = 0;
+        let blocked = 0, removeTries = 0, start: { x: number; z: number } | undefined;
         const since = session.tick();
         for (let step = 0; step < 120; step++) {
             const m = me();
@@ -232,7 +232,8 @@ export async function huntOnce(session: Session, cfg: Cfg, stopped: () => boolea
                 }
                 // A walk that moved us nowhere goes 10 tiles to the side, east and west in turn, before south again.
                 const side = blocked ? (blocked % 2 ? 10 : -10) : 0;
-                await walkPath(walker, [{ x: m.x + side, z: Math.max(3510, m.z - (side ? 4 : 20)), tol: 2 }], { maxTicks: 12, idleMs: 9000 });
+                start ??= { x: m.x, z: m.z };
+                await walkPath(walker, [{ ...(side ? { x: m.x + side, z: Math.max(3510, m.z - 4) } : wildEscapeGoal(start, has.glory ? 30 : has.teleport ? 20 : 0)), tol: 2 }], { maxTicks: 12, idleMs: 9000 });
                 const n = me();
                 blocked = n && n.x === m.x && n.z === m.z ? blocked + 1 : 0;
             }
@@ -261,7 +262,7 @@ export async function huntOnce(session: Session, cfg: Cfg, stopped: () => boolea
             const threat = (sdk.getState()?.nearbyPlayers ?? []).find(p => !friends.has(p.name.toLowerCase()) && p.distance <= 12 && outclasses(
                 { combat: m.combat, weaponValue: myWeaponValue() }, { combatLevel: p.combatLevel, weapon: seen.get(p.name.toLowerCase())?.worn.rhand }));
             if (threat) { await escape(`threat: ${threat.name} (combat ${threat.combatLevel}) at ${threat.distance} tiles`); return 'flee'; }
-            const pile = multiPileThreat(m, sdk.getState()?.nearbyPlayers ?? [], friends);
+            const pile = multiPileThreat(m, sdk.getState()?.nearbyPlayers ?? [], friends, isMulti, undefined, cfg.army);
             if (pile) { await escape(pile); return 'flee'; }
             // The threat radar: an escape that it decides, else the armour swap (it uses the tick).
             if (threats?.act && radarKit && swapper) {

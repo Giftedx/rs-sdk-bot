@@ -2409,6 +2409,10 @@ export function wildDragonEscapeAction(state: BotWorldState) {
     return planWildernessEscape({ x: p.worldX, z: p.worldZ }, { glory: hasPackGlory || (hasWornGlory && state.inventory.length < 28), teleport });
 }
 
+/** The Wilderness level where the teleport of the account works: a glory 30, Varrock Teleport 20, none 0. */
+export const wildDragonEscapeReach = (state: BotWorldState): number =>
+    [30, 20].find(level => ['glory', 'teleport'].includes(wildDragonEscapeAction({ ...state, player: state.player && { ...state.player, worldZ: 3519 + 8 * level } }).kind)) ?? 0;
+
 export function wildDragonEscapeKeep(item: { id: number }, escapeLawReserve = 0): boolean {
     if ((DRAGON_FOOD_IDS as readonly number[]).includes(item.id)) return true;
     if ((WILD_GLORY_IDS as readonly number[]).includes(item.id)) return true;
