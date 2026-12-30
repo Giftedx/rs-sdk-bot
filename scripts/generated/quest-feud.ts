@@ -262,11 +262,24 @@ try {
         join: async () => { await operator('join', () => stage() > 5, [/^Yes, of course, those bandits/i]); await snake(); await dung(); },
         'first pocket': () => pocket('first pocket', 0, () => stage() > 6),
         urchin: async () => {
-            for (const at of URCHINS) {
-                if (stage() !== 7) return;
-                if (!q.npc(NPC.urchin)) await go('street urchin', { ...at, tol: 4 });
-                if (q.npc(NPC.urchin)) await q.talk('street urchin', NPC.urchin, [], () => stage() > 7, { x: at.x, z: at.z }, 40, true);
+            // An urchin looks 10 tiles around for a villager in his sight, and refuses the job without one.
+            const refused = new Set<number>();
+            const hire = () => npcs(NPC.urchin).filter(u => u.reachable !== false && !refused.has(u.index)
+                && npcs(NPC.villager).some(v => Math.max(Math.abs(v.x - u.x), Math.abs(v.z - u.z)) <= 9)).sort((a, b) => a.distance - b.distance)[0];
+            for (let i = 0; i < 3 * URCHINS.length && stage() === 7; i++) {
+                if (!hire()) {
+                    refused.clear();
+                    await go('street urchin', { ...URCHINS[i % URCHINS.length]!, tol: 4 });
+                    await q.waitUntil(() => !!hire(), 10);
+                }
+                const urchin = hire();
+                if (!urchin) continue;
+                await k.npcOp('street urchin', n => n.index === urchin.index, /^talk/i, () => q.dialogOpen(), 12);
+                await q.converse([], () => stage() > 7, 40, true, refused.size ? undefined : q.planFor('street urchin'));
+                await shut();
+                if (stage() === 7) refused.add(urchin.index);
             }
+            if (stage() === 7) await q.fail('no street urchin sees a villager');
         },
         'second pocket': () => pocket('second pocket', state().look, () => stage() > 8),
         'knock out': knockOut,
