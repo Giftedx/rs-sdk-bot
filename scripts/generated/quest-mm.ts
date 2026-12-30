@@ -92,6 +92,7 @@ import {
     mmWayOut,
     WAYMOTTIN,
     mmReturnAltar,
+    mmResumeAltar,
     type MMReturnTo,
     MM_CHILD_LENDS,
     mmJournal,
@@ -879,7 +880,13 @@ try {
     /** From the mainland to the stronghold spirit tree (2461,3443), with the bank pass on the way. */
     const toStronghold = async (label: string): Promise<void> => {
         if (place() !== 'mainland') return;
+        const church = async (): Promise<void> => {
+            const p = q.pos(), altar = p && mmResumeAltar(q.st()?.prayers?.prayerPoints ?? 0, FROM, { x: p.worldX, z: p.worldZ });
+            if (altar && !ITEM.prayerPot.some(id => q.has(id))) await prayAtChurch(q, altar, Infinity, walk);
+        };
+        await church();
         if (Math.min(away(VARROCK_TREE), away(VILLAGE_TREE)) > 150 && q.cnt(563) > 0 && q.canCast('magic:varrock_teleport')) await varrockTele(label);
+        await church();
         if (away(VARROCK_TREE) < away(VILLAGE_TREE)) await resumeBank(VARROCK_WEST);
         await toVillageTree();
         await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
@@ -1841,7 +1848,8 @@ try {
         // The tunnel to Waymottin takes nearly all of 47 prayer points, and the walk back out without them failed in 4 of 6 plays
         // (hosted run 52763642419). So a pack with no teleport does not go in.
         if (mmSigilLost(FROM, id => q.cnt(id) + wornCnt(id), place()) && !wayOut()) await q.fail('resume: no runes for the Varrock or Lumbridge Teleport out of the dungeon of Waymottin');
-        await hangarToAtoll();
+        // Before Zooknock's second spell the garden and the tunnel are ahead, as on the return trip of a whole quest.
+        await hangarToAtoll(FROM < 110);
     };
     /** A human gets into the village only through the jail. */
     const enterVillage = async (label: string, reentry: number): Promise<void> => {

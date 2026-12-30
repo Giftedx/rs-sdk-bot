@@ -105,7 +105,7 @@ import {
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
     tutabTravelBudget,
-    tutabLawPlan, tutabResumePlan,
+    tutabLawPlan, tutabResumePlan, mmResumeAltar,
     tutabLawOrder,
     atollBankMeals,
     atollRestock,
@@ -1227,7 +1227,7 @@ describe('a stopped Monkey Madness goes on', () => {
         const from = src.indexOf('const resumeAtoll = async'), resume = src.slice(from, src.indexOf('\n    };', from));
         // A law rune alone casts nothing: the spells decide on the bank pass.
         expect(resume).toContain('.length || !wayOut()))');
-        const order = ['await resumeBank(KIT_BANK)', '&& !wayOut()) await q.fail(', 'await hangarToAtoll()'].map(part => resume.indexOf(part));
+        const order = ['await resumeBank(KIT_BANK)', '&& !wayOut()) await q.fail(', 'await hangarToAtoll('].map(part => resume.indexOf(part));
         expect(order.every(i => i > 0)).toBe(true);
         expect(order).toEqual(order.toSorted((a, b) => a - b));
     });
@@ -1374,6 +1374,24 @@ describe('pageCutWatch', () => {
 
     test('a script that moves the player is not cut', () => {
         expect(play([{ open: true }, { open: false, at: '7,5' }, { open: false, at: '7,5' }, { open: false, at: '9,5' }])).toEqual([false, false, false, false]);
+    });
+});
+
+describe('the prayer of a resumed quest', () => {
+    const LUMBRIDGE = { x: 3222, z: 3217 }, VARROCK = { x: 3213, z: 3424 }, ARDOUGNE = { x: 2653, z: 3302 };
+    const lumbridgeChurch = { x: 3243, z: 3207 }, varrockChurch = { x: 3253, z: 3486 };
+    test('a stop in the tunnel leaves no points, and the way back prays in the church near the teleport', () => {
+        expect(mmResumeAltar(0, 107, LUMBRIDGE)).toEqual(lumbridgeChurch);
+        expect(mmResumeAltar(0, 107, VARROCK)).toEqual(varrockChurch);
+        expect(mmResumeAltar(31, 90, VARROCK)).toEqual(varrockChurch);
+        expect(mmResumeAltar(0, 107, ARDOUGNE)).toBeNull();
+    });
+    test('enough points, as after a respawn, make no way to a church', () => {
+        expect(mmResumeAltar(32, 107, LUMBRIDGE)).toBeNull();
+        // From 110 on no tunnel is left, but the archers at the ravine are.
+        expect(mmResumeAltar(12, 110, LUMBRIDGE)).toBeNull();
+        expect(mmResumeAltar(11, 110, LUMBRIDGE)).toEqual(lumbridgeChurch);
+        expect(mmResumeAltar(0, 120, LUMBRIDGE)).toBeNull();
     });
 });
 

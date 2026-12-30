@@ -1253,6 +1253,14 @@ export function mmReturnAltar(points: number, to: MMReturnTo, lumbridge: boolean
     return lumbridge ? LUMBRIDGE_CHURCH : VARROCK_CHURCH;
 }
 /**
+ * The church for a resumed quest on the mainland, or null. A stop in the tunnel leaves no points, and the way back does not
+ * pass the Gorilla Statue. A church counts when it is within 80 tiles, which holds for the landings of both teleports.
+ */
+export function mmResumeAltar(points: number, from: number, at: { x: number; z: number }): { x: number; z: number } | null {
+    if (from >= 120 || points >= (from < 110 ? MM_TUNNEL_POINTS : MM_GATE_POINTS)) return null;
+    return [LUMBRIDGE_CHURCH, VARROCK_CHURCH].find(c => Math.max(Math.abs(c.x - at.x), Math.abs(c.z - at.z)) <= 80) ?? null;
+}
+/**
  * The options that get the talisman from the Monkey Child again after a death took it (mm_monkey_child.rs2:58-98): he
  * cries for 100 ticks, or until a relog, and then lends his new toy.
  */
