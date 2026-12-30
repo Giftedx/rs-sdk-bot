@@ -2705,7 +2705,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // alone against the camp that leaves for the baby dragons with its 11 bones. -now: the shares of the world feed for both places.
     ...(['', '-now'] as const).flatMap(now => (['', '-babies', '-babies-no-bones', '-babies-few', '-one', '-babies-one'] as const).map((after): BenchCase => ({
       key: `extra:ranged-dragons-whole${after}${now}`, script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
-      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: '55 45_153=0.62,52 45_153=0.13,52 45_152=0.13' } } : {}),
+      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: '55 45_153=0.47,52 45_153=0.13,52 45_152=0.13' } } : {}),
       scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', `KEEP_BONES=${after.includes('one') ? 1 : 11}`, ...(after.includes('babies') ? ['AFTER_BONES=babies'] : []), ...(after.includes('no-bones') ? ['BABY_BONES=0'] : [])],
       pass: (s: string) => ok(s) && (after.includes('one') ? / bones=1 / : /ranged-dragons ranged=93->99 .*bones=11 /).test(s) && (!after.includes('babies') || /^RANGED_DRAGONS_HUNT \{"kills":[1-9]/m.test(s)), output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 99, Prayer: 57, Magic: 99, Thieving: 99, Herblore: 34 },
