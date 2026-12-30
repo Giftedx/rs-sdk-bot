@@ -998,7 +998,7 @@
       "cook-late",
       "goblin-late"
     ],
-    "Haggisnt": [ "ecto-bones",
+    "Haggisnt": [
       "camp-99",
       "bone-yard",
       "horror-scorpion-late",
@@ -1017,7 +1017,7 @@
       "first-quests-carry",
       "glass-relog",
       "cook-late",
-      "goblin-late"
+      "goblin-late", "ecto-bones"
     ]
   },
   "next": [
