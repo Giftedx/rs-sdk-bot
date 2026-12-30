@@ -488,6 +488,13 @@ const SLAYER_LAW_MIN_XP = 75_000;
 /** Coins that stay: Chaeldar's antipoison and 500 for the fares (slayerMinCoinReserve).
  *  A law costs 240 on the empty live shelf, so the least spend buys 6 laws: three tasks with teleports. */
 const SLAYER_LAW_KEEP_COINS = CHAELDAR_MIN_COINS + 500, SLAYER_LAW_MIN_SPEND = 1_500, SLAYER_LAW_PRICE = 240;
+/** With less XP left, fewer than one basilisk or cockatrice task is to come. */
+const MIRROR_LEAST_XP = 300_000;
+/** The mirror shield is bought on the first talk with Chaeldar that can pay it: later the purse of the row is too low, and Turael replaces the
+ *  basilisks and the cockatrices. In 18 rows the purse held 9,167 coins or more after the runes (hosted routes 52670562783 to 52689955067). */
+export const buyMirrorNow = (o: { scimitar: boolean; owned: boolean; zanaris: boolean; coins: number; keepCoins: number; freeSlots: number; remainingXp: number }): boolean =>
+    o.scimitar && !o.owned && o.zanaris && o.freeSlots >= 2 && o.remainingXp >= MIRROR_LEAST_XP && o.coins >= MIRROR_SHIELD_MIN_COINS + o.keepCoins;
+
 /** Coins that a mirror shield must leave: the next Chaeldar task and the laws that the rest of the row lacks. A law saves
  *  about 180 ticks for 240 coins. The shield saves about 260 ticks a cockatrice task for 5,000. Case extra:slayer-row-few-coins. */
 export const slayerCoinReserve = (remainingXp: number, magic: number, laws: number): number => magic < 66 || remainingXp < SLAYER_LAW_MIN_XP
@@ -3614,6 +3621,12 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             antipoisonPaid: houndDosesPaid(task.left, countById(inv, 995) + countById(bank, 995), [...inv, ...bank]),
             atCamp, left: task.left, remainingXp,
         };
+        const beside = s.sdk.getState()?.player;
+        if (buyMirrorNow({ scimitar: skipOpts.scimitar, owned: skipOpts.hasMirrorShield, zanaris: !!beside && inZanarisRealm(beside), coins: skipOpts.coins, keepCoins: skipOpts.keepCoins, freeSlots: 28 - inv.length, remainingXp })) {
+            // The task does not need the shield yet, so a dropped purchase waits for the next visit.
+            await slayerSupplies(s, 'basilisks', walk, stop, 1, poison).catch(e => { if (stop()) throw e; console.log('SLAYER_MIRROR_FAILED ' + String(e)); });
+            skipOpts.hasMirrorShield = countById(s.sdk.getInventory(), MIRROR_SHIELD) > 0;
+        }
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
             skips++;
             console.log('MILESTONE slayer skip=' + task.name + ' left=' + task.left);
