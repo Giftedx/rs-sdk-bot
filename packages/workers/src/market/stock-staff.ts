@@ -93,10 +93,21 @@ export function stockStaffWanted(o: { pos?: { x: number; z: number; level: numbe
         && (o.own(COINS) >= o.coins || salePlan(o.own, o.coins - o.own(COINS)) !== null);
 }
 
+/** `empty`: the account had the coins and Zaff had no staff. */
+export interface StockStaff { ok: boolean; sold: Record<number, number>; coins: number; ticks: number; empty?: boolean }
+
+/**
+ * The end text of the visit. The runner waits logged out for a shelf that a failure names (plan-row-live.ts shelfWait), and
+ * takes the word "coins" for a lack of coins. Zaff gets a staff each 1,000 ticks (varrock.inv); the Magic Guild is 489 ticks away.
+ */
+export const staffDetail = (r: StockStaff): string => r.empty ? `no Staff of fire at Zaff after ${r.ticks} ticks` : JSON.stringify(r);
+
 /** Sells stock until the pack holds `coins`, then buys the staff at Zaff. The next step banks what is left. */
-export async function runStockStaff(s: Session, coins: number, stop: () => boolean = () => false) {
+export async function runStockStaff(s: Session, coins: number, stop: () => boolean = () => false): Promise<StockStaff> {
     const start = s.tick(), zaff = PROFILES.zaff!;
     const { over, held, walk } = storeTrip(s, stop);
+    // The row bought the staff at the counter after a wait for the restock (shelf-buy.ts), and plays this step again.
+    if (held(STAFF_OF_FIRE) > 0) return { ok: true, sold: {}, coins: held(COINS), ticks: 0 };
     if (!s.sdk.getState()?.bank.isOpen) await walk(zaff.bankSpot!, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok || over()) throw Error('Stock staff bank unavailable');
     await depositPack(s, i => i.id === COINS);
@@ -123,16 +134,18 @@ export async function runStockStaff(s: Session, coins: number, stop: () => boole
         } finally { await s.bot.closeShop(); }
         await walk(zaff.npcSpot!, 3);
     } else await walkFromBank(s, () => walk(zaff.npcSpot!, 3));
+    let empty = false;
     if (held(COINS) >= ZAFF_STAFF_COINS && !over() && (await s.bot.openShop(zaff.npc)).success) {
         try {
-            const row = s.sdk.getState()?.shop.shopItems.find(i => i.id === STAFF_OF_FIRE && i.count > 0);
+            const items = s.sdk.getState()?.shop.shopItems ?? [], row = items.find(i => i.id === STAFF_OF_FIRE && i.count > 0);
+            empty = items.length > 0 && !row;
             if (row) {
                 await s.bot.buyFromShop(row, 1);
                 await waitUntil(s, () => held(STAFF_OF_FIRE) > 0, { timeoutTicks: 8 });
             }
         } finally { await s.bot.closeShop(); }
     }
-    return { ok: held(STAFF_OF_FIRE) > 0, sold, coins: held(COINS), ticks: s.tick() - start };
+    return { ok: held(STAFF_OF_FIRE) > 0, sold, coins: held(COINS), ticks: s.tick() - start, ...(empty ? { empty } : {}) };
 }
 
 /** `argv` comes from the entry script: a live row runs it in process, where this file's process.argv is the row's own. */
@@ -146,7 +159,7 @@ export async function runStockStaffCli(argv: readonly string[]) {
     try {
         const r = await runStockStaff(s, coins, () => isStopFilePresent(account, holds));
         ok = r.ok;
-        detail = JSON.stringify(r);
+        detail = staffDetail(r);
     } catch (e) { detail = String(e); }
     return await finish([s], ok, 'stock-staff ' + detail);
 }

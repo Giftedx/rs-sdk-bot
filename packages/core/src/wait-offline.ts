@@ -19,6 +19,10 @@ export const RESTOCK_LOOK_TICKS = 9_000, RESTOCK_MAX_RERUNS = 12;
 export const waitRestockText = (ticks: number): string => `wait_restock=${Math.round(ticks)}`;
 const isRestockWait = (result: string): boolean => /(?:^|[\s(\[])wait_restock=\d/.test(result);
 
+/** A step that waits for more than one shelf names each in its result (`shelf=laws`), and each has its own count of RESTOCK_MAX_RERUNS. */
+export const shelfText = (name: string): string => `shelf=${name}`;
+export const waitedShelf = (result: string): string | undefined => (isRestockWait(result) ? /(?:^|\s)shelf=(\w+)/.exec(result)?.[1] : undefined);
+
 /** The wall time of a logged-out wait of `ticks` live ticks. */
 export const offlineWaitMs = (ticks: number): number => ticks * LIVE_TICK_MS;
 

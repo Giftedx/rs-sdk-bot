@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, cutWords, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -15,6 +15,11 @@ describe('cutPlan', () => {
     });
     test('a row with a percentage has that one cut', () => {
         expect(plan('rune-axe@30', 'rune-axe@60', 'slayer-99@30').map(c => [c.row, c.at, c.tick, c.tasks])).toEqual([['rune-axe', 30, 180, 0], ['rune-axe', 60, 360, 0], ['slayer-99', 30, 18_000, 2]]);
+    });
+    test('a number after a comma is one more place of the same row', () => {
+        expect(cutWords(['rune-axe@30,53', 'slayer-99@10', 'legends-quest,rune-axe@75'])).toEqual(['rune-axe@30', 'rune-axe@53', 'slayer-99@10', 'legends-quest', 'rune-axe@75']);
+        expect(plan(...cutWords(['rune-axe@30,60'])).map(c => c.tick)).toEqual([180, 360]);
+        for (const bad of ['53', '30,53', 'rune-axe,53', 'rune-axe@', 'rune-axe@x']) expect(() => cutWords([bad])).toThrow('<row>@<percent>');
     });
     test('has no cut for a row that only logs in, and names a row the rehearsal did not reach', () => {
         expect(plan('herb-34-unlock')).toEqual([]);
@@ -38,7 +43,7 @@ test('the dispatch input round-trips, and other text is refused', () => {
     expect(parseSweepArgs(sweepRouteArgs(args))).toEqual(args);
     expect(parseSweepArgs(sweepRouteArgs({ ...args, sets: [] })).sets).toEqual([]);
     expect(parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toEqual({ ...args, crash: true });
-    for (const bad of ['--probe-cuts a;b --at 25 --hydrate-run 1 --shards 8', '--probe-cuts a --at 25 --hydrate-run 1 --shards 3', '--probe-cuts a --at 25 --hydrate-run 1 --shards 8 --set PATH=x'])
+    for (const bad of ['--probe-cuts a;b --at 25 --hydrate-run 1 --shards 8', '--probe-cuts a --at 25 --hydrate-run 1 --shards 3', '--probe-cuts a --at 25 --hydrate-run 1 --shards 8 --set PATH=x', '--probe-cuts a@30,53 --at 25 --hydrate-run 1 --shards 8'])
         expect(() => parseSweepArgs(bad)).toThrow('--probe-cuts');
 });
 
