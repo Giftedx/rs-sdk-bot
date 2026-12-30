@@ -133,7 +133,8 @@ test('each click names the door that can shut on the way, and the bot opens it o
             .map(m => [`${m[1]}:${3520 + Number(m[2])},${3520 + Number(m[3])}`, Number(m[4] ?? 0)]));
         for (const d of parts) {
             const angle = angles.get(`${d.x === landing ? 1 : 0}:${d.x},${d.z}`)!;
-            expect([d.axis, d.wall]).toEqual([['x', d.x - 0.5], ['z', d.z + 0.5], ['x', d.x + 0.5]][angle]!);
+            const walls: [WallDoor['axis'], number][] = [['x', d.x - 0.5], ['z', d.z + 0.5], ['x', d.x + 0.5]];
+            expect([d.axis, d.wall]).toEqual(walls[angle]!);
         }
     }
     // Hosted run 52652555263 seed 9: the stairwell door shut with the bot west of it, and the hall door had no route.
