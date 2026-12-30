@@ -1123,14 +1123,15 @@ describe('the first decision of a row after a session with no confirmed logout',
         expect((await steps('scripts/aio-quester.ts sweep waterfall'))[0]).toBe('scripts/aio-skiller.ts foraging spawn 1965 8 ');
     }, 20_000);
 
-    // Replay of magic-alch-lundail at 70%, seed 8: the wait for the contested course hid the death, and the row spent no entry.
+    // Replays of magic-alch-lundail at 70%, seed 8, and of pray-finish at 50%, seed 12: the wait for the contested place hid the
+    // death, and the row spent no entry. The result of the bone yard does not name the death.
     test('a death of a step that asks for a logged-out wait counts at the next login', async () => {
         const before = process.env[PLAN_ACCOUNT_ENV];
         process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
         try {
             const firstEnd = (dead: boolean) => (session: Session) => {
                 if (dead) deathRecords.set(session, deathRecord({ tick: 193, at: { x: 2512, z: 3466, level: 0 }, pack: [{ id: 329, count: 20 }], worn: [] }, 'by=unknown taken=99 hits=1', 126));
-                return `contested wait_offline=1 died=${dead}`;
+                return 'contested wait_offline=1';
             };
             const held = { ...status([PURSE]), quests: [] };
             const died = await play('waterfall', 'confirmed', { status: held, pack: [PURSE], firstEnd: firstEnd(true) });
