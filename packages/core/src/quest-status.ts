@@ -33,6 +33,7 @@ const SCRIPT_ALIAS: Record<string, string> = {
     quest_itexam: 'quest-dig.ts',
     quest_waterfall: 'waterfall.ts',
     quest_elemental_workshop: 'quest-elemental.ts',
+    quest_ghostsahoy: 'quest-ahoy.ts',
 };
 
 export const questScript = (folder: string): string =>

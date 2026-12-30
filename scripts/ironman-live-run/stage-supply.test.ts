@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
+import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, TREUS_RETRIES, treusRetrySteps, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
@@ -395,6 +395,37 @@ test('a Shilo Village row that stopped during Jungle Potion goes on with Jungle 
     const wireRuns = (counts: readonly [number, number][]) => stepDecision(steps[0]!, { ...late, ownedCounts: new Map(counts), questStages: new Map([['shilo village', SHILO_STAGE.dolmen]]) }).run;
     expect(wireRuns([[WIRE, wires - 1]])).toBe(true);
     expect(wireRuns([[WIRE, wires - 1], [BEADS, 1]])).toBe(false);
+});
+
+test('a farm with no way out of the Haunted Mine gives the turn to the started quest', () => {
+    const info = planRowInfo(planStageForRow('qp-morytania-chain')!.id);
+    if (!info || 'gap' in info.spec) throw new Error('qp-morytania-chain has no row');
+    const steps = info.spec.steps, quest = steps.findIndex(s => s.text.startsWith('scripts/aio-quester.ts sweep hauntedmine'));
+    const inMine = { ...view(1_131, 2_985_027, ['Nature Spirit', 'In Search of the Myreque']), startedQuests: new Set(['haunted mine']) };
+    const noWay = 'PLAN_ROW_STEP_FAILED plan-73: scripts/aio-skiller.ts thieving knights: RESULT fail Error: travel to Ardougne from 2791,4454,0 failed: precondition no route to 2654,3283,0';
+    expect(quest).toBeGreaterThan(0);
+    expect(shutInQuestIndex(steps, inMine, noWay)).toBe(quest);
+    // Any other failure of the farm, and an account with no started quest in the row, end the row as before.
+    expect(shutInQuestIndex(steps, inMine, noWay.replace('no route to', 'no route (search over 45000 ms) to'))).toBe(-1);
+    expect(shutInQuestIndex(steps, { ...inMine, startedQuests: new Set() }, noWay)).toBe(-1);
+    expect(shutInQuestIndex(steps, null, noWay)).toBe(-1);
+});
+
+test('a lost Treus fight fetches food and plays Haunted Mine again', () => {
+    const sweep = 'scripts/aio-quester.ts sweep hauntedmine', low = { now: 26, max: 99 };
+    const lost = [
+        'RESULT fail Treus healing reserve reached, exited boss room  xp= at=2808,4453,0 ticks=840 hpMin=46 eats=11 died=false',
+        'RESULT fail walk center to boss door: quest corridor exhausted bounded retries; the routed walk to its start did not arrive  at=3215,3422,0 died=false',
+        'RESULT fail quest-sweep hauntedmine food short: 9 meals for the fight, 7 short',
+    ];
+    for (const result of lost) {
+        expect(treusRetrySteps(sweep, result, 0, low)).toEqual({ prep: 'scripts/route/morytania-prep.ts fenk', meals: 'scripts/eat-to-full.ts AT=60 BANK=1' });
+        expect(treusRetrySteps(sweep, result, 0, { now: 51, max: 99 })!.meals).toBeNull();
+        expect(treusRetrySteps(sweep, result, TREUS_RETRIES, low)).toBeNull();
+        expect(treusRetrySteps('scripts/aio-quester.ts sweep fenk', result, 0, low)).toBeNull();
+    }
+    expect(treusRetrySteps(sweep, 'RESULT fail worker finished: died', 0, low)).toBeNull();
+    expect(treusRetrySteps(sweep, 'RESULT fail quest-sweep hauntedmine bought 60 of 75 Chaos rune from 1 sellers: out of coins (1 left)', 0, low)).toBeNull();
 });
 
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {
