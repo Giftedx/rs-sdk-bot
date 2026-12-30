@@ -40,7 +40,9 @@ const WALLS: Array<[number, number]> = [[3504, 3314], [3504, 3315], [3504, 3316]
     [3507, 3314], [3507, 3318], [3508, 3314], [3508, 3315], [3508, 3316], [3508, 3317], [3508, 3318]];
 const wallLevel = (id: number): number => (id >= 4068 && id <= 4078 ? id - 4068 : id >= 4079 && id <= 4089 ? id - 4079 : -1);
 
-const q = await openQuest({ cap: 5000, burst: true });
+// A bare herb table adds two hunts of at most HERB_HUNT ticks (herbFromAfflicted) to the 5000 of the quest.
+const HERB_HUNT = 6000;
+const q = await openQuest({ cap: 5000 + 2 * HERB_HUNT, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/completed a quest|quest complete/i) > 0) questDone = true; });
@@ -242,7 +244,7 @@ try {
     const herbFromAfflicted = async () => {
         const herb = 203, had = q.cnt(herb), t0 = q.T();
         let dead = 0;
-        while (q.cnt(herb) <= had && q.T() - t0 < 6000) {
+        while (q.cnt(herb) <= had && q.T() - t0 < HERB_HUNT) {
             await q.guard('afflicted');
             const lies = () => (q.st()?.groundItems ?? []).find((g: any) => g.id === herb && g.distance <= 8 && !badLoot.has(`${g.x},${g.z}`) && canSessionLootGroundItem(q.s, g));
             const ground = lies();
