@@ -114,6 +114,10 @@ describe('the cuts of an account order', () => {
         expect(stepDecision(step(['camp-99']), rich(134)).why).toMatch(/^the armour visit of the camp buys \d+ arrows$/);
         expect(stepDecision(step(['camp-99']), rich(2)).run).toBe(true);
         expect(stepDecision(step([]), rich(134)).run).toBe(true);
+        // From Seers the camp buys the studded body and chaps of Hickton first. Then there is no armour visit, and no arrows from it.
+        const seers = (owned: [number, number][] = []) => ({ ...rich(134), ownedCounts: new Map([...rich(134).ownedCounts!, ...owned]), pos: { x: 2725, z: 3493, level: 0 } }) as AccountView;
+        expect(stepDecision(step(['camp-99']), seers()).run).toBe(true);
+        expect(stepDecision(step(['camp-99']), { ...seers(), pos: { x: 3179, z: 3479, level: 0 } } as AccountView).run).toBe(false);
         // A dropped session on the safespot goes on there with 100 arrows or more (live WeeHaggis walked out for more).
         const at = (n: number, x = 2904, z = 9808) => ({ ...view({ Ranged: 788_475, Prayer: 330_125 }, [[884, n]], 11_619), pos: { x, z, level: 0 } }) as AccountView;
         expect(stepDecision(step(['camp-99']), at(260))).toEqual({ run: false, why: 'at the camp with 260 arrows' });

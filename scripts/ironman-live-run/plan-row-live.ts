@@ -79,7 +79,7 @@ import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/wor
 import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
 import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
-import { BLUE_DRAGON_MULTI_SAFE, campArrowsAtArmourVisit } from '../../packages/workers/src/combat/ranged-dragons';
+import { BLUE_DRAGON_MULTI_SAFE, buysAtHickton, campArrowsAtArmourVisit, startsAtSeers } from '../../packages/workers/src/combat/ranged-dragons';
 import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { alchBowReserve } from '../../packages/workers/src/market/lundail-shelf';
 import { blueTripResumes } from '../../packages/workers/src/combat/trip-kit';
@@ -709,6 +709,7 @@ function saleBows(view: AccountView, step: RowStep): number {
 /** The arrows that the camp's armour visit buys (armourVisitArrows), read before a walk to a bank. The step asks the same there. */
 function visitArrows(view: AccountView, step: RowStep): number {
     const stock: Record<number, number> = { ...Object.fromEntries(view.ownedCounts ?? []), 995: view.coins }, env = parseStep(step.text).env;
+    if (view.pos && startsAtSeers(view.pos) && buysAtHickton(stock)) return 0;
     const xp = view.skills.Ranged ?? 0, level = (skill: string) => levelForXp(view.skills[skill] ?? 0);
     return campArrowsAtArmourVisit({
         stock, rangedLevel: levelForXp(xp), defenceLevel: level('Defence'), magicLevel: level('Magic'), reserve: envReserveCounts(),
