@@ -61,6 +61,29 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => Object.fromEntries(order.slice(63).map(row => [row, rowDigest(row)])))).toEqual(HAGGIS_NEW_ROWS);
     });
 
+    // Haggisnt plays these rows on the live server. The cuts karamja-visit and sarim-shops change qp-mid-late alone.
+    const HAGGISNT_ROWS: Record<string, string> = {
+        'curse-kit': '8712394ef72b',
+        'dwarf-cannon': 'a10e1366d367',
+        'fishing-contest': 'c575b53ce24e',
+        'magic-66-curse': 'a68e1c3f0328',
+        'magic-curse-99': '08c6c801628e',
+        'qp-early-late': 'b59b807a247f',
+        'qp-fenkenstrain': '6874c1ff7906',
+        'qp-free-late': 'decccc8ccc32',
+        'qp-mid-late': 'c2aa1107d7bb',
+        'ranged-30-unlock': 'a7fefa8c62a0',
+        'sheep-shearer': '63bef9c34794',
+        'slayer-99': '1b2ae9623866',
+        'vampire-slayer': '88c390aed93a',
+        'water-talisman': 'eb296e93de5c',
+        'witchs-potion': '738d456c2aed',
+    };
+    test('the rows of Haggisnt from Slayer on stay as the live run reads them', () => {
+        const order = loadIronmanAccountOrder('Haggisnt')!;
+        expect(asAccount('Haggisnt', () => Object.fromEntries(order.slice(order.indexOf('slayer-99')).map(row => [row, rowDigest(row)])))).toEqual(HAGGISNT_ROWS);
+    });
+
     test('an account that names no cut plays the rows of the tables; the next account alone names cuts', () => {
         expect(loadIronmanAccountCuts(undefined)).toEqual([]);
         expect(loadIronmanAccountCuts('NoSuchAcct')).toEqual([]);
