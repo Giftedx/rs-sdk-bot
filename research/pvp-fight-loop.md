@@ -3347,7 +3347,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     to 66% longer from the rocks, and one that aims 20 tiles on never leaves the bone yard or the pit. The miners of the rune rocks go back along
     their own measured way in. No path leads south from the lever at 3154,3924 or the bank of Lundail: the way out there is a lever (`planWildernessEscape`).
     An account whose glory rub gets no answer runs on after four rubs: at the ruins such accounts stood and rubbed 31 to 138 times.
-    Conditions: `extra:escape-*-x3`, seeds 25 and 26, cap 900. Evidence: hosted run 52683672631; seed 24 and four other
+    Conditions: bench `^extra:escape-`, seeds 25 and 26, cap 900. Evidence: hosted run 52683672631; seed 24 and four other
     plans at the rocks 52674470926 and 52675344534; `packages/workers/test/pvp-escape-route.test.ts`. Gap: the change in the roamer, the hunter and
     the dragon worker is proved on the collision map only; why a rub gets no answer is not shown; live play is not tested.
 105. **The army worker with the plan kills three and a half times as many enemies that leave.** Claim: `ARMY_PLAN=auto` of
@@ -3370,7 +3370,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     difference that 15 runs can show. With a plan the leader also stands against a group no larger than the army near it; without one it leaves two enemies
     in multi-way land at once, as a solo hunter does (`ARMY_STAND=1` in the bench gives both arms the same rule).
     Kits: `ARMY_PLAN_KITS` in `packages/core/src/pk-kits/kits.ts`; the caster kit costs 63,690 coins more than the member kit at the asks of the market file.
-    Conditions: `extra:army-plan-*`, 3150,3560 and 3058,3883, cap 700 and 900 ticks, enemies `champion`, seeds 25 to 39, rows 1 and 2 also 40 to 69. Evidence: hosted runs
+    Conditions: bench `^extra:army-plan-`, 3150,3560 and 3058,3883, cap 700 and 900 ticks, enemies `champion`, seeds 25 to 39, rows 1 and 2 also 40 to 69. Evidence: hosted runs
     52685467096 and 52686036775; `packages/workers/test/pvp-army.test.ts`. Gap: the enemies here fight alone and leave sooner than the team of
     finding 102, which may be why fewer die than there; no live army ran.
 106. **Two guards on the way out of the Lava Maze do not pay.** Claim: each path from the rune rocks to level 30 goes over 3022,3870
@@ -3386,5 +3386,5 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     | west bend, with Tele Block | 0 | 0 | 0 |
 
     The best number is not clearly above no guard. A runner with a Tele Block goes on to the south edge on foot and gets there at tick 206 in the median
-    with 99 HP. Conditions: `extra:team-*-guard-*-x3`, seeds 25 to 39, kits of finding 102. Evidence: hosted run 52684990541. Gap: with
+    with 99 HP. Conditions: bench `^extra:team-.*-guard-`, seeds 25 to 39, kits of finding 102. Evidence: hosted run 52684990541. Gap: with
     Tele Block the three chasers wait up to 20 ticks for the block, so a chase and a block at the same time is not measured.

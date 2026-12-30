@@ -9,9 +9,11 @@
 // each follower's fights.
 // With two or more followers on the dragon spear the army opens with the spear lock (ARMY_PROFILE army-alpha,
 // OPEN_TOGETHER=1, OPEN_RANGE=1; research/pvp-fight-loop.md finding 67) unless those settings are given.
-// ARMY_PLAN=auto keeps enemies that leave (findings 102 and 103): on a target in multi-way land the army shares its holds,
+// ARMY_PLAN=auto keeps enemies that leave (findings 102, 103 and 105): on a target in multi-way land the army shares its holds,
 // three members that carry Tele Block runes cast it first, and all stay on one target; in single-way land there is no plan.
 // ARMY_PLAN=holds only shares the holds, for an army that must not lose members. The default is off. Kits: ARMY_PLAN_KITS.
+// ARMY_STAND=1 lets the leader stand in multi-way land against a group no larger than the army near it, as every plan does. MAX_TICKS bounds
+// the run in game ticks.
 import { isStopFilePresent } from '../stop';
 import { teleportRefused } from '../../../core/src/game-messages';
 import { openBot, settle } from '../../../core/src/bot';
