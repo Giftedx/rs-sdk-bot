@@ -20,7 +20,9 @@ let over = false;
 void child.exited.then(() => { over = true; });
 while (!over && !rival.sdk.getState()?.nearbyPlayers.length) await waitTicks(rival, 1, { idleMs });
 for (let i = 0; !over && guardian() && i < 200; i++) {
-    if (i % 10 === 0) await rival.bot.attackNpc(guardian()!);
+    const dog = guardian()!;
+    const option = dog.optionsWithIndex.find(o => /attack/i.test(o.text));
+    if (i % 5 === 0 && option) await rival.direct({ type: 'interactNpc', npcIndex: dog.index, optionIndex: option.opIndex, reason: 'SDK' });
     await waitTicks(rival, 1, { idleMs });
 }
 console.log(`MILESTONE rival ${guardian() ? 'no kill' : 'kill'}`);
