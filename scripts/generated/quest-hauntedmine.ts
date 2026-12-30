@@ -200,11 +200,10 @@ try {
     if (cartFree > q.T()) await q.waitTicks(cartFree - q.T());
     await go('secondary entrance', LOC.secondary!, () => z() > 9000, { x: 3441, z: 3232 });
     if (STAGE < 3) q.milestone(3);
-    // From 8 the dark stairs lead to the boss level with no fungus (hauntedmine_darkstairs.rs2:36), and a fungus
-    // held from before the relog lights them below 8: either way the cart puzzle is not needed. The journal prints one
-    // text for 7 and 8 (hauntedmine_journal.rs2:81), and only the few ticks from the stairs to the boss key are 7, so a
-    // 7 from the journal counts as 8. An account that is at 7 with no fungus fails at the dark stairs.
-    if (STAGE >= 7 || q.has(ITEM.fungus)) {
+    // Both dark stairs take a fungus in the pack at each stage, also after the boss (hauntedmine_darkstairs.rs2), and each way
+    // out of the mine turns it to dust. So each entry without one plays the cart puzzle.
+    // Bench: extra:sweep-hauntedmine-resume-8-room, -8-boss, -9-key, -10-door.
+    if (q.has(ITEM.fungus)) {
         await go('ladder area 1', LOC.top1!, () => sq() === '43_71', { x: 3414, z: 9633 });
         await go('ladder 43_71 north', LOC.swN!, () => sq() === '42_70', { x: 2797, z: 4598 });
     } else {
@@ -620,8 +619,7 @@ try {
         await go('light stairs', LOC.lightE!, () => sq() === '42_69', { x: 2811, z: 4453 });
         offPray();
     } else if (!q.has(ITEM.rewardKey)) {
-        // From 9 the boss key gives the reward key again (hauntedmine_boss_ghost.rs2:18-31), and the dark stairs need
-        // no fungus (hauntedmine_darkstairs.rs2:36).
+        // From 9 the boss key gives the reward key again (hauntedmine_boss_ghost.rs2:18-31).
         await go('dark stairs east', LOC.darkE!, () => sq() === '43_69', { x: 2745, z: 4437 });
         await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
         await q.walk('to key', [{ x: 2788, z: 4454, tol: 0 }]);
