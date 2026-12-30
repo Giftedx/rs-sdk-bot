@@ -30,7 +30,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { grailBellTile, grailTitanProgress, questSail } from '../../packages/workers/src/quest/helpers';
 
 import { bartenderStop, entranaGlassStop, outpostPlankStop, passingStopsOn, woadStop } from '../../packages/workers/src/quest/passing-stops';
-import { closeBankChecked, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { closeBankChecked, coinsMissing, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { grailPlace } from '../../packages/workers/src/quest/resume';
 import { GRAIL_WEAPONS, STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
 
@@ -237,7 +237,8 @@ try {
             await closeBankChecked(bank);
             if (q.has(ITEM.excalibur)) return;
         }
-        if (q.cnt(ITEM.coins) < 560) await q.fail(`excalibur lost: the Lady of the Lake takes 500 coins and the ships 60, the pack holds ${q.cnt(ITEM.coins)}`);
+        // The Lady of the Lake takes 500 coins and the ships 60.
+        if (q.cnt(ITEM.coins) < 560) await q.fail(coinsMissing('Excalibur is lost: the account', q.cnt(ITEM.coins), 560));
         await teleOrTravel('falador teleport excalibur', 'magic:falador_teleport', FALADOR, { x: LADY.x, z: LADY.z - 1, tol: 2 });
         await q.talk('lady', /^(the )?lady of the lake$/i, [/seek the sword excalibur/i], () => q.has(ITEM.excalibur), LADY, 40);
         q.milestone('excalibur again');
