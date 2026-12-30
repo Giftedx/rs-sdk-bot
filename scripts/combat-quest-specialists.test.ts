@@ -329,6 +329,8 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             'extra:specialist-launch-duel-cut-tank',
             'extra:specialist-launch-duel-cut-specialist',
             'extra:specialist-launch-duel-stop',
+            'extra:tomb-visits-hall',
+            'extra:tomb-visits-south',
             'extra:specialist-swings-def1',
             'extra:specialist-swings-def40',
             'extra:specialist-swings-killer',

@@ -37,7 +37,15 @@ import {
     pullArdougneLeverToWildy,
     runCompanionRole,
     runWildyPvpSwings,
+    PROTECT_MELEE_INDEX,
+    SUPER_ENERGY_IDS,
     skillInfo,
+    setPrayerState,
+    specialistWaterfallSteps,
+    createPfmSustainer,
+    visitGlarialTomb,
+    walkWaypoints,
+    type TombPath,
     swingKitsNeeded,
     type KitSpecItem,
     type SwingMode,
@@ -301,6 +309,24 @@ const launchCase = (key: string, variant: LaunchVariant): BenchCase => ({
     pass: s => ok(s) && (variant === 'stop' ? /\bstopWait=\d+/.test(s) : beatsThreeBoards(s)),
 });
 
+/** Repeated visits of Glarial's tomb with 99 Hitpoints: how often a guardian (npc 1681) attacks and hits on each path. */
+const TOMB_VISIT_TICKS = 2_400;
+const tombVisitCase = (path: TombPath): BenchCase => ({
+    key: `extra:tomb-visits-${path}`,
+    script: SELF,
+    preset: 'fresh_lumbridge',
+    presetConfig: {
+        position: { x: 2557, z: 3444, level: 0 },
+        skills: { Hitpoints: 99, Prayer: 99, Agility: 99, Defence: 1 },
+        varps: { 65: 3 },
+        equipment: [{ id: 1725, count: 1, slot: 2 }],
+        inventory: [{ id: 294, count: 1 }, ...Array.from({ length: 9 }, () => ({ id: 2434, count: 1 })), ...Array.from({ length: 12 }, () => ({ id: 3016, count: 1 }))],
+    },
+    scriptArgs: [`tomb:${path}`],
+    timeoutMs: 600_000,
+    pass: s => ok(s) && loggedOutOnce(s),
+});
+
 /** Swings only: the specialist starts at the Keep post, and its first potions come from a tank there. */
 const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 'swing-killer', minRate: number): BenchCase => {
     const skills = { ...TANK_SKILLS, Defence: tankDefence };
@@ -362,6 +388,8 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     launchCase('extra:specialist-launch-duel-cut-specialist', 'cut-specialist'),
     launchCase('extra:specialist-launch-duel-stop', 'stop'),
     // The plan needs 316 XP a tick at Defence 1 and 286 at Defence 40 when the Strength stage starts.
+    tombVisitCase('hall'),
+    tombVisitCase('south'),
     swingProbeCase('extra:specialist-swings-def1', 1, 'swing-probe', 280),
     swingProbeCase('extra:specialist-swings-def40', 40, 'swing-probe', 250),
     swingProbeCase('extra:specialist-swings-killer', 1, 'swing-killer', 0),
@@ -468,6 +496,56 @@ async function runKillerRole(s: Session, specialist: string, stopFile: string | 
 
 const gameMessageNow = (s: Session, re: RegExp): boolean =>
     ((s.sdk.getState()?.gameMessages ?? []) as { text?: string; tick?: number }[]).some(m => re.test(m.text ?? '') && s.tick() - (m.tick ?? -99) <= 0);
+
+async function runTombVisits(bot: string, path: TombPath): Promise<void> {
+    configureSpecialistGuardEnv();
+    const s = await openBot(bot);
+    const stop = () => s.tick() > TOMB_VISIT_TICKS + 200;
+    const pos = () => s.sdk.getState()?.player;
+    let drankAt = -10;
+    const energy = () => {
+        if ((pos()?.runEnergy ?? 100) > 40 || s.tick() - drankAt < 4) return;
+        const dose = s.sdk.getInventory().find(i => (SUPER_ENERGY_IDS as readonly number[]).includes(i.id));
+        if (!dose) return;
+        drankAt = s.tick();
+        void s.direct({ type: 'useInventoryItem', slot: dose.slot, optionIndex: 1, reason: 'SDK' });
+    };
+    const { stepAct } = specialistWaterfallSteps(s, stop, { onEnergy: energy });
+    const pfm = createPfmSustainer(s);
+    let visits = 0, hits = 0, damage = 0, lowest = 99, lastHp = 99, ticks = 0, inside = false;
+    const off = s.onTick(() => {
+        const p = pos(), hp = skillInfo(s, 'Hitpoints').level;
+        inside = !!p && p.worldZ > 9000;
+        if (inside) {
+            ticks++;
+            const guards = s.sdk.getNearbyNpcs().filter(n => n.id === 1681).map(n => `${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}/${n.animId ?? -1}`);
+            console.log(`TOMB ${visits} ${s.tick()} ${p!.worldX},${p!.worldZ} hp=${hp} spot=${p!.spotanimId} run=${p!.runEnergy} pray=${s.sdk.getState()?.prayers?.prayerPoints} ${guards.join(' ')}`);
+        }
+        if (hp < lastHp) { hits++; damage += lastHp - hp; lowest = Math.min(lowest, hp); }
+        lastHp = hp;
+    });
+    try {
+        while (s.tick() < TOMB_VISIT_TICKS) {
+            await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
+            await visitGlarialTomb(s, stop, {
+                stepAct, pfm: () => pfm(true), path,
+                walkFast: (pts, max, label) => walkWaypoints(s, pts, max, stop, label, { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true, onTickExtra: () => { energy(); pfm(true); } }),
+                climb: (label, x, z, dir, done) => stepAct(label, async () => {
+                    const l = (s.sdk.getState()?.nearbyLocs ?? []).find(k => Math.max(Math.abs(k.x - x), Math.abs(k.z - z)) <= 3 && k.optionsWithIndex.some(o => dir.test(o.text)));
+                    if (l) await s.sdk.sendInteractLoc(l.x, l.z, l.id, l.optionsWithIndex.find(o => dir.test(o.text))!.opIndex);
+                }, done, 10, 4),
+            });
+            visits++;
+            for (const id of [295, 296, 229]) for (const item of s.sdk.getInventory().filter(i => i.id === id)) await s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' });
+            await waitTicks(s, 2);
+        }
+        off();
+        await finish([s], true, `path=${path} visits=${visits} tombTicks=${ticks} hits=${hits} damage=${damage} lowest=${lowest}`);
+    } catch (e) {
+        off();
+        await finish([s], false, `path=${path} visits=${visits} ${String(e)}`);
+    }
+}
 
 /** Swings of a specialist that starts at the Keep. The rate counts from the hand-over of the potions. */
 async function runSwingProbe(bot: string): Promise<void> {
@@ -1019,6 +1097,8 @@ if (import.meta.main) {
         ? runCompanionMain(args.slice(1))
         : args[0] === '--probe'
             ? runSwingProbe(args[1]!)
+        : args[1]?.startsWith('tomb:')
+            ? runTombVisits(args[0]!, args[1].slice('tomb:'.length) as TombPath)
         : args[1] === '--companion'
             ? runCompanionMain([args[0]!, ...args.slice(2)])
             : args[0] === '--rehearse'
