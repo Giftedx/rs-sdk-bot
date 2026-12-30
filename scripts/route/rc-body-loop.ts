@@ -21,7 +21,7 @@ import { bankCounts, closeBankChecked, depositAllExcept, fromBank, openBankCheck
 import { FAVOUR_MULTI_VARP, FAVOUR_VARP, lampXpToCome } from '../../packages/workers/src/quest/favour';
 import { ESSENCE, insideRuneAltar } from '../../packages/workers/src/runecraft/altars';
 import { runRuneBankCraft } from '../../packages/workers/src/runecraft/bank-craft';
-import { airBatchEssence, castTeleport, FALADOR, inEssenceMine, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
+import { airBatchEssence, castTeleport, FALADOR, inEssenceMine, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, parksAirTalisman, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
 import { openQuest } from '../generated/quest-lib';
 
 const PICKAXES: readonly number[] = MINING_PICKAXES_DESC;
@@ -44,6 +44,13 @@ function packReady(s: Session): boolean {
     const held = staff ? inv : s.sdk.getEquipment();
     return usablePickaxe(id => countById(held, id), pickLevels(s, staff)) !== undefined
         && inv.every(i => kit.has(i.id)) && count(loopAltar(level).talisman) > 0 && Object.entries(runes).every(([id, n]) => count(Number(id)) >= n);
+}
+
+/** Between two trips above the air altar, with an air talisman that only a failed lamp would need (parksAirTalisman). */
+function parkTalisman(s: Session, goalXp: number, target: number): boolean {
+    const p = s.sdk.getState()?.player, level = s.sdk.getSkill('Runecraft')?.baseLevel ?? 1, held = (id: number) => countById(s.sdk.getInventory(), id);
+    return held(ESSENCE) === 0 && !inEssenceMine(p) && !insideRuneAltar(loopAltar(level), p)
+        && parksAirTalisman(s.sdk.getSkillXp('Runecraft') ?? 0, level, held(AIR_RUNE), goalXp, xpForLevel(target));
 }
 
 /** Banks the pack and takes the kit. `law` or `air` when those runes are short: a batch from the bank comes first. */
@@ -135,7 +142,8 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
     };
     try {
         while ((s.sdk.getSkillXp('Runecraft') ?? 0) < goalXp) {
-            const kit = packReady(s) ? 'ready' : await takeKit(s, account, left());
+            const lampTalisman = maxTrips === undefined && goalXp < xpForLevel(level) && countById(s.sdk.getInventory(), loopAltar(1).talisman) > 0;
+            const kit = !(lampTalisman && parkTalisman(s, goalXp, level)) && packReady(s) ? 'ready' : await takeKit(s, account, left());
             if (kit !== 'ready') {
                 if (await batch(kit)) break;
                 continue;
@@ -143,15 +151,17 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
             // A restarted run that lacks the laws of later rows makes them now. A trip that is under way ends first.
             const p = s.sdk.getState()?.player, xp = s.sdk.getSkillXp('Runecraft') ?? 0;
             const held = (id: number) => countById(s.sdk.getInventory(), id);
+            // Each trip up to the body altar ends in Ardougne, where the bank takes the air talisman.
+            const toBody = lampTalisman && (s.sdk.getSkill('Runecraft')?.baseLevel ?? 1) < 20;
             const topUp = maxTrips === undefined && total.batches === 0 && lawTopUp(xp, held(LAW_RUNE), keepLaws, goalXp);
             const inTrip = held(ESSENCE) > 0 || inEssenceMine(p) || insideRuneAltar(loopAltar(s.sdk.getSkill('Runecraft')?.baseLevel ?? 1), p);
             if (topUp && !inTrip) {
                 if (await batch()) break;
                 continue;
             }
-            result = await runTeleportLoop(s, level, { cap: left(), goalXp, maxTrips: maxTrips === undefined ? (topUp ? 1 : undefined) : maxTrips - total.trips });
+            result = await runTeleportLoop(s, level, { cap: left(), goalXp, maxTrips: maxTrips === undefined ? (topUp || toBody ? 1 : undefined) : maxTrips - total.trips });
             total.trips += result.trips; total.essence += result.essence; total.xp += result.xp;
-            if (topUp && result.ok && (s.sdk.getSkillXp('Runecraft') ?? 0) < goalXp) continue;
+            if ((topUp || toBody) && result.ok && (s.sdk.getSkillXp('Runecraft') ?? 0) < goalXp) continue;
             // packReady is false now, so the next round banks and makes the laws or the levels, or names the runes that are missing.
             if (result.failure !== 'no teleport runes' || total.batches >= 5) break;
         }

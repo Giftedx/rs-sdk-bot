@@ -333,6 +333,13 @@ describe('the cuts of an account order', () => {
         }
     });
 
+    test('Runecraft stands before Slayer in both next orders, because its row is the shorter one', () => {
+        for (const name of ['NextSafe', 'NextQuests']) {
+            const order = loadIronmanAccountOrder(name)!, at = ['rc-fire-yanille', 'slayer-99'].map(row => order.indexOf(row));
+            expect([name, at[0]! >= 0 && at[0]! < at[1]!]).toEqual([name, true]);
+        }
+    });
+
     test('favour-at-batch plays One Small Favour right after the law batch, and only in NextQuests', () => {
         const steps = (own: readonly string[]) => (planRowSpec('rc-fire-yanille', loadIronmanAccountOrder('NextQuests')!, own) as { steps: RowStep[] }).steps;
         const at = ['favour-runecraft', 'favour-at-batch'], [guild, loop, quest, rest] = steps(at), today = steps(at.slice(0, 1));

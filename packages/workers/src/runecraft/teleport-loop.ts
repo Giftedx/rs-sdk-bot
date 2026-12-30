@@ -85,6 +85,11 @@ export function airBatchEssence(xp: number, level: number, held: number, goal = 
 export const airTalismanSpent = (xp: number, level: number, airs: number, goal = xpForLevel(99)): boolean =>
     level >= 20 && airBatchEssence(xp, level, airs, goal) === 0;
 
+/** Whether a bank visit pays that leaves the air talisman there: the air runes last up to `goal`, where lamps give the rest, but not
+ *  up to `target`. An air batch needs the talisman when the lamps fail, and in the pack it takes one essence of each trip. */
+export const parksAirTalisman = (xp: number, level: number, airs: number, goal: number, target = xpForLevel(99)): boolean =>
+    goal < target && airTalismanSpent(xp, level, airs, goal) && !airTalismanSpent(xp, level, airs, target);
+
 export interface TeleportLoopOptions {
     cap: number;
     maxTrips?: number;

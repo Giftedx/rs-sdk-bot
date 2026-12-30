@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
-import { airBatchEssence, airTalismanSpent, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, runTeleportLoop, tripRunes } from '../src/runecraft/teleport-loop';
+import { airBatchEssence, airTalismanSpent, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, parksAirTalisman, runTeleportLoop, tripRunes } from '../src/runecraft/teleport-loop';
 
 const goal = xpForLevel(99);
 
@@ -123,6 +123,16 @@ test('the air talisman stays for an air batch when lamps shorten the loop, becau
     // 380 air runes cover the trips up to the lamps, but not those up to 99.
     expect((await play(9, undefined, early, { xp: from, airs: 380 })).drops).not.toContain(27);
     expect((await play(9, undefined, early, { xp: from, airs: 700 })).drops).toContain(27);
+});
+
+test('the air talisman goes to the bank for the trips up to the lamps, and only when an air batch could need it', () => {
+    const lamps = goal - 500_000;
+    // 374 air runes at Runecraft 26 cover the 110 trips up to the lamps, and not the 221 up to 99.
+    expect(parksAirTalisman(5_750, 26, 374, lamps)).toBe(true);
+    // Below the body altar the loop crafts air runes, with no lamps there is no shorter goal, and 700 runes last to 99.
+    expect([parksAirTalisman(2_875, 19, 377, lamps), parksAirTalisman(5_750, 26, 374, goal), parksAirTalisman(5_750, 26, 700, lamps)]).toEqual([false, false, false]);
+    // With too few runes for the trips up to the lamps the loop makes an air batch, so the talisman stays.
+    expect(parksAirTalisman(5_750, 26, 200, lamps)).toBe(false);
 });
 
 test('a cast that the server drops goes out again after 5 ticks, and a paid one goes out once', async () => {
