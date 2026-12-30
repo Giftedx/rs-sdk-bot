@@ -8,6 +8,7 @@ import {
     campArrowGoal,
     campArrowsPay,
     ironArrowCoins,
+    CANDLE_COINS,
     COINS_AFTER_ARROWS,
     coinsKeptFromLowe,
     ironArrowSupplyCoins,
@@ -73,7 +74,9 @@ test('the coin price is Lowe for his shelf and Gerrant feathers past it, or the 
 
 test('an arrow buy keeps coins for the next quest only past the arrows the row needs', () => {
     expect(coinsKeptFromLowe(9_000, 616)).toBe(COINS_AFTER_ARROWS);
-    expect(coinsKeptFromLowe(loweArrowCost(616) + 100, 616)).toBe(0);
+    expect(coinsKeptFromLowe(loweArrowCost(616) + 100, 616)).toBe(CANDLE_COINS);
+    expect(coinsKeptFromLowe(loweArrowCost(616) + 2, 616)).toBe(2);
+    expect(coinsKeptFromLowe(loweArrowCost(616), 616)).toBe(0);
     expect(coinsKeptFromLowe(0, 100)).toBe(0);
 });
 
