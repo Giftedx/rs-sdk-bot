@@ -2222,7 +2222,11 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 
 **Claim:** the tomb of Glarial admits no weapon, armour or rune. The script banks them, puts the runes for the way out on the ground at the tombstone, and fights the guardian with bare hands, Protect from Melee and food. The reward is 1 Quest Point, 250,000 Strength XP and a crystal bow or shield.
 
+**Claim:** a start with 47 hitpoints and no prayer point fills its points at the altar beside its bank, and the quest takes 1,842, 1,778 and 1,748 ticks. Evidence: `extra:roving-weak`, hosted run 52660643578, seeds 7, 8, 9.
+
 **Claim:** a lost pebble comes back from Golrie. After Islwyn's word the ladder in the maze leads to his second cellar, where he stands on 2579,4451 (`roving_golrie.rs2`). Evidence: `extra:roving-lost-pebble`, hosted run 52644913199, 3 of 3.
+
+**Claim:** the walks before and in Isafdar pass with cakes alone. From the tombstone with 56 hitpoints and eight cakes, and from before the tripwire with 42 hitpoints and seven cakes, 12 of 12 seeds pass each. Evidence: `extra:roving-cakes` and `extra:roving-wolves`, hosted run 52676595892, seeds 7 to 18. Gap: the code without the earlier meals also passes these cases, so they do not prove the flee rule. Its unit test does.
 
 **Gap:** no live run. The Strength XP moves no board of the route, because the quest needs Regicide and Strength is at 99 long before it.
 
@@ -2236,6 +2240,21 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 - With Fishing Contest in one row the two quests take 1,455, 1,439 and 1,438 ticks from the saves of a whole route (hosted probe 52640972193).
 
 **Gap:** movement is 707 of the ticks. The server has no carpet ride, so the desert is walked on each visit to Uzer.
+
+### Between a Rock
+
+**Claim:** from Varrock with its kit in the bank, the quest takes 2,719, 2,783 and 2,836 logged-in ticks and no relog (MEASURED practice, seeds 7, 8, 9). Conditions: the skills and goods of a late Iron Man account, a mithril pickaxe bought on the way, and eight law runes. It gives 2 Quest Points, 125,000 XP each in Defence, Mining and Smithing, and a rune pickaxe. Evidence: `extra:dwarfrock-full`, hosted run 52660643578.
+
+- A start in the middle goes on without a second purchase: `extra:dwarfrock-resume-pages` (2,244, 2,412, 2,121), `extra:dwarfrock-resume-told` (1,574, 1,734, 1,559), `extra:dwarfrock-resume-parts` (1,070, 1,112, 973), `extra:dwarfrock-resume-inside` (385, 384, 395) and `extra:dwarfrock-resume-lost`, which has no quest item left (2,335, 2,260, 2,073).
+- The way to the river is the cave mouth at 2731,3712, beside Rellekka. The router alone aims at the tile above the river and walks through the Troll country first. From Falador with all the parts but one, the rest of the quest took 1,497 ticks that way (hosted run 52651124168, seed 7) and 1,075 through the cave mouth (52655658392, seed 7). The full quest makes four such trips.
+- The pack keeps two free slots. The engineer gives his part to no full pack (`dwarfrock_engineers.rs2`), and a page that finds no slot falls on the ground.
+- The page behind a rock comes with one ore in eight, and the page of a scorpion with one corpse in two (`dwarfrock_pages.rs2`). They make most of the spread between the seeds before the ball.
+- Inside the rock 15 gold ore start the fight. With a mithril pickaxe the full case mines them in 282, 292 and 324 ticks.
+- The avatar hits for at most 8, and the prayer guard spends points only on a hit of a tenth of the hitpoints or more. From 99 hitpoints the quest uses 2 to 9 points, eats nothing and stays at 57 or more. `extra:dwarfrock-weak` (2,798, 2,944, 2,849) and `extra:dwarfrock-resume-weak` (678, 702, 705) start with 47 hitpoints and no prayer point: they fill the points at the altar of Seers' Village and stay at 43 or more.
+- Without a law rune every way is on foot, and the ferry south is the only way off the bank of Dondakan. The quest then takes 4,625, 4,706 and 4,689 ticks (`extra:dwarfrock-no-laws`), and 3,191, 3,098 and 3,121 from the visit with the golden ball (`extra:dwarfrock-resume-no-laws`). The way passes Seers' Village, because the router's direct way to Falador goes over Death Plateau and stops at the house behind the stile.
+- One stock serves all late quests (cut `late-stock`): coins from the knights, 19 cakes and one Guild visit (with the cut `lundail-stock` a trip to Lundail before it: 247, 239 and 239 ticks for 15 to 19 laws, hosted run 52671886689). In front of The Feud, The Golem, Between a Rock and Roving Elves it buys 23 laws and leaves 4,850 coins or more (hosted probe 52666237479 of the last row of Haggisnt, seeds 7, 8, 9, 3 of 3). `extra:stall-cakes-full-pack` starts with too few free slots for the cakes.
+
+**Gap:** no live run. The quest stands after the last board of the order, so its ticks move no board. Before the row `rune-pickaxe` it would save the purchase, 984 to 995 ticks, and cost its own ticks on each open board.
 
 ### The Feud
 

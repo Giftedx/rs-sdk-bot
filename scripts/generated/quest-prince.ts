@@ -9,6 +9,7 @@
 // PRINCE_FROM=<stage>: it skips each talk done, and at 20 each disguise part it holds; Leela first, who gives the key
 // when Osman made it. Benches: extra:sweep-prince-resume-*.
 import { openQuest, type PlanToken } from './quest-lib';
+import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { PRINCE_BEER_MIN, princeBeerTarget, princeGoesOnOutside } from '../../packages/workers/src/quest/sweep-needs';
 
 const HASSAN = { x: 3302, z: 3163 };
@@ -209,7 +210,7 @@ try {
         const missing = target - q.cnt(ITEM.beer);
         if (q.cnt(ITEM.coins) < missing * 2) {
             if (q.cnt(ITEM.beer) >= PRINCE_BEER_MIN) return;
-            await q.fail(`short of coins for rusty anchor beers: need ${missing * 2} gp, have ${q.cnt(ITEM.coins)}`);
+            await q.fail(coinsMissing('The beer of the Rusty Anchor', q.cnt(ITEM.coins), missing * 2));
         }
         await q.walk('to rusty anchor', [{ x: RUSTY_ANCHOR_STAND.x, z: RUSTY_ANCHOR_STAND.z, tol: 2 }]);
         for (let b = 0; b < 6 && q.cnt(ITEM.beer) < target && q.cnt(ITEM.coins) >= 2; b++) {

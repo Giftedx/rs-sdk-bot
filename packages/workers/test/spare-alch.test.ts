@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
+import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildMissingCoins, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -118,6 +118,24 @@ test('the Guild visit buys what its coins pay for and no more', () => {
     expect(guildAffordable(563, 62, 0, 1_000_000)).toBe(0);
 });
 
+test('a visit names the coins that its order still needs, and not a shelf that is empty', () => {
+    const lines = [{ id: 563, short: 18, got: 0 }], cost = guildRunesCost(lines);
+    expect(guildMissingCoins(lines, () => 1000, 1_598, 4_000)).toBe(4_000 + cost);
+    expect(guildMissingCoins(lines, () => 1000, 4_000 + cost, 4_000)).toBeNull();
+    // The farm trip casts four laws: 16 of 28 laws came at 240 coins each, and the second visit was four short.
+    expect(guildMissingCoins([{ id: 563, short: 28, got: 16 }], () => 100, 6_454, 6_450, 4)! - guildMissingCoins([{ id: 563, short: 28, got: 16 }], () => 100, 6_454, 6_450)!).toBe(4 * 240);
+    expect(guildMissingCoins(lines, () => 1000, 4_000 + cost, 4_000, 4)).toBeNull();
+    // Four spare laws are worth no second trip. A fifth one sends the row for all of them.
+    expect(guildMissingCoins([{ id: 563, short: 28, got: 24 }], () => 760, 6_450, 6_450, 4, 4)).toBeNull();
+    expect(guildMissingCoins([{ id: 563, short: 28, got: 23 }], () => 100, 6_450, 6_450, 4, 4)).toBe(6_450 + 9 * 240);
+    expect(guildRunesOrder({ LAWS: '28', NEED_ALL: '1', LAW_SPARE: '4' })).toMatchObject({ needAll: true, spareLaws: 4 });
+    expect(() => guildRunesOrder({ LAW_SPARE: 'x' })).toThrow('LAW_SPARE');
+    expect(guildMissingCoins(lines, () => 0, 0)).toBeNull();
+    expect(guildMissingCoins([{ id: 563, short: 18, got: 18 }], () => 982, 0)).toBeNull();
+    expect(guildRunesOrder({ LAWS: '18', NEED_ALL: '1' }).needAll).toBe(true);
+    expect(guildRunesOrder({ LAWS: '18' })).not.toHaveProperty('needAll');
+});
+
 test('the Guild casts stop where a cast pays less than the knight farm', () => {
     // Live FastHaggis: 10 iron platebodies and 354 willow longbows.
     const plan = guildAlchPlan(owned({ 1115: 10, 847: 354 }));
@@ -146,6 +164,14 @@ test('the Guild visit is skipped while the last look and the refill give too few
     expect(guildLawsTooFew(order, [look(0, 0)], hour)).toBe(30);
     expect(guildLawsTooFew(order, [look(0, 0)], 2 * hour)).toBeNull();
     expect(guildLawsTooFew(order, [], hour)).toBeNull();
+    // The stock of the late quests goes by the last five looks: other players took each law that came back (live-server looks).
+    const stock = guildRunesOrder({ LAWS: '28', NEED_ALL: '1' }), camped = [1000, 1, 2, 0, 0, 3].map((laws, i) => look(i * hour, laws));
+    expect(guildLawsTooFew(stock, camped, 8 * hour)).toBe(3);
+    expect(guildLawsTooFew({ ...stock, needAll: false }, camped, 8 * hour)).toBeNull();
+    // The death runes of Desert Treasure come from no other step, so an empty law shelf does not cancel that visit.
+    expect(guildLawsTooFew({ ...stock, held: { 560: 185 } }, camped, 8 * hour)).toBeNull();
+    expect(guildLawsTooFew(stock, camped.slice(0, 5), 8 * hour)).toBeNull();
+    expect(guildLawsTooFew(stock, [...camped, look(6 * hour, 40)], 6 * hour)).toBeNull();
     expect(guildLawsTooFew(guildRunesOrder({ RUNES_HELD: '556:20' }), [look(0, 0)], hour)).toBeNull();
     // The Runecraft loop makes its own laws, but it cannot run without the staff of water and the air runes of the store.
     expect(guildLawsTooFew(guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '555:40,556:620' }), [look(0, 0)], 0)).toBeNull();

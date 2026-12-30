@@ -383,6 +383,8 @@ test('planned walk refuses a fare or bank-stop route and an unplannable one, and
   expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('no HP-safe route 3222,3218 -> 3092,3243');
   expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('unsupported route 3222,3218 -> 3092,3243');
   expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('unsupported route 3222,3218 -> 3092,3243');
+  // The plan never sees the runes of the pack: a teleport would only be refused.
+  for(const call of plan.mock.calls)expect((call as any)[2]).toMatchObject({coins:0,counts:{lawrune:0}});
   plans.push({cost:1,legs:[{kind:'walk',to}]});
   expect(await walkPlanned(s,to,{deadline:100,stop:()=>true})).toEqual({ok:false,detail:'stopped'});
   expect(route).not.toHaveBeenCalled();

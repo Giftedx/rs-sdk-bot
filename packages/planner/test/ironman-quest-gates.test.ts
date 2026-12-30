@@ -67,6 +67,12 @@ test('every quest row is mapped and every worker quest key has a row', () => {
     }
 });
 
+test('the late quests stand behind the last open board of an order', () => {
+    // An order with its quests before Runecraft and Slayer, and one with its quests behind them.
+    expect(lateQuestRow(['qp-fenkenstrain', 'rc-fire-yanille', 'slayer-99'], rows)).toBe('slayer-99');
+    expect(lateQuestRow(['rc-fire-yanille', 'slayer-99', 'qp-fenkenstrain'], rows)).toBe('qp-fenkenstrain');
+});
+
 test("each quest row's gates cover the quest worker's level, QP and quest gates", () => {
     const gaps: string[] = [];
     for (const [rowId, quests] of Object.entries(ROW_QUESTS)) {

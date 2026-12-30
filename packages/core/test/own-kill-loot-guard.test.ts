@@ -177,6 +177,9 @@ describe('OwnKillLootGuard in core loot', () => {
         expect(EXPLICIT_GROUND_SPAWNS.some(e => e.id === 2401 && e.playerPrivate)).toBe(true);
         expect(isAllowlistedGroundSpawn({ id: 2401, x: 3225, z: 9897 }, 0)).toBe(true);
         expect(isAllowlistedGroundSpawn({ id: 2966, x: 3437, z: 3337 }, 0)).toBe(true);
+        // The bone key falls where Necrovarus stands (ahoy_necrovarus.rs2, wander range 2).
+        expect(isAllowlistedGroundSpawn({ id: 4272, x: 3661, z: 3517 }, 0)).toBe(true);
+        expect(isAllowlistedGroundSpawn({ id: 4272, x: 3690, z: 3466 }, 0)).toBe(false);
 
         const fullInv = Array.from({ length: 28 }, (_, slot) => ({ slot, id: 314, count: 10 }));
         expect(canFitGroundItem({ inventory: fullInv }, { id: 1931, count: 1 }, false)).toBe(false);

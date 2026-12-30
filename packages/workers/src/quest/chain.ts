@@ -27,7 +27,7 @@ export const QUEST_NAMES: Record<string, string> = {
     tbwt: "Tai Bwo Wannai Trio", totem: "Tribal Totem", troll: "Troll Stronghold", trolllove: "Troll Romance",
     favour: 'One Small Favour', golem: 'The Golem', feud: 'The Feud', upass: "Underground Pass", viking: "The Fremennik Trials", zanaris: "Lost City", zombiequeen: "Shilo Village",
     waterfall: "Waterfall Quest",
-    fenk: "Creature of Fenkenstrain", roving: 'Roving Elves', treasure: 'Desert Treasure',
+    fenk: "Creature of Fenkenstrain", ahoy: "Ghosts Ahoy", mdaughter: "Mountain Daughter", roving: 'Roving Elves', treasure: 'Desert Treasure', dwarfrock: 'Between a Rock...',
 };
 
 export const QUEST_SKILLS: Record<string, Record<string, number>> = {
@@ -44,6 +44,8 @@ export const QUEST_SKILLS: Record<string, Record<string, number>> = {
     mortton: { crafting: 20, herblore: 15, firemaking: 5 },
     routequest: { agility: 25 },
     fenk: { crafting: 20, thieving: 25 },
+    ahoy: { agility: 25, cooking: 20 },
+    mdaughter: { agility: 20 },
     troll: { agility: 15, thieving: 30, prayer: 43 },
     trolllove: { agility: 28, prayer: 43 },
     eadgar: { herblore: 31, prayer: 40 },
@@ -56,6 +58,7 @@ export const QUEST_SKILLS: Record<string, Record<string, number>> = {
     golem: { crafting: 20, thieving: 25 },
     feud: { thieving: 30 },
     treasure: { magic: 59, thieving: 53, firemaking: 50, prayer: 43 },
+    dwarfrock: { defence: 30, mining: 40, smithing: 50 },
 };
 
 // The skills a quest needs that the account lacks, as "skill have/need"; empty when it can run.

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, canRelog, relogAllowed, relogSession, setRelogHook } from '../../packages/core/src/bot';
 import { loginWaitOf } from '../../packages/core/src/relog-chain';
 import type { Session } from '../../packages/core/src/inprocess';
-import { borrowSession, CLAIM_LEAD_MS, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
+import { borrowSession, CLAIM_LEAD_MS, endFledLogin, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
 
 test('a contested wait ends early for the fleet claim, and the login holds the rest', async () => {
     let near = false, up = false;
@@ -155,4 +155,15 @@ test('relogAllowed asks the live release gate before the logout', async () => {
     setRelogHook(real, RELOG_GATE, async () => { throw Error('worker release changed'); });
     expect(await relogAllowed(real)).toBe(false);
     expect(await relogAllowed({ name: 'x' } as unknown as Session)).toBe(false);
+});
+
+test('a login whose hitpoint floor escaped is logged out before the next step', async () => {
+    const s = { name: 'Fled' } as unknown as Session;
+    let outs = 0;
+    const logout = async () => { outs++; };
+    expect(await endFledLogin(s, logout, () => undefined)).toBe(false);
+    expect(await endFledLogin(s, logout, () => ({ escaping: () => false }) as never)).toBe(false);
+    expect(outs).toBe(0);
+    expect(await endFledLogin(s, logout, () => ({ escaping: () => true }) as never)).toBe(true);
+    expect(outs).toBe(1);
 });

@@ -562,6 +562,8 @@ try {
         }
         if (s.stage < TREASURE.bandits) {
             if (!south()) { await market(); await charcoal(); }
+            // The late quests can end without a prayer point, and Fareed comes with no altar on the way to him.
+            if (!south()) await pray(false, SHANTAY_BANK);
             if (!south()) await load('desert kit', [...ingredients(true), ...desertKit(), ...smokeKit()], 7, SHANTAY_BANK);
             return talk('archaeologist book', NPC.archaeologist, ARCHAEOLOGIST, [/^Don't read book/i, /^Help him/i], () => state().stage >= TREASURE.bandits);
         }
@@ -593,6 +595,7 @@ try {
     const inSmoke = () => z() >= 9344 && z() < 9408 && x() >= 3200 && x() < 3328;
     const smoke = async () => {
         if (!inSmoke()) {
+            if (!state().fareedDead && !hasPotion()) await pray(false, SHANTAY_BANK);
             await market();
             await load('smoke kit', [...smokeKit(), ...desertKit()], 7, SHANTAY_BANK);
             await go('smoky well', { x: 3310, z: 2960, tol: 2 });
