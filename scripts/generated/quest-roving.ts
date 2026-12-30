@@ -48,6 +48,8 @@ const PFM = 14;
 const RUNES = [ITEM.law, ITEM.water, ITEM.air, ITEM.earth];
 /** Hitpoints of food for the guardian: about 25 blows of 0 to 16, and Protect from Melee does not stop half of them. */
 const FIGHT_HEAL = 130;
+/** More meals when a law is short: the ways out of Isafdar then go on foot past its traps and wolves. */
+const FOOT_HEAL = 100;
 const ISLWYN = /^islwyn$/i, ELUNED = /^eluned$/i, GUARDIAN = /^moss giant$/i;
 const GIFT = (process.argv.find(a => a.startsWith('ROVING_GIFT='))?.slice(12) ?? process.env.ROVING_GIFT ?? 'bow').toLowerCase();
 /** Logged-out waits for the elves in one run. Two are enough unless they leave in the middle of a talk. */
@@ -167,7 +169,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
             const slots = want.filter(t => !held(t.id)).length;
             // Two slots stay free for the amulet and the seed.
-            want.push(...mealTakes((tombAhead() ? FIGHT_HEAL : 60) - packHeal(), 26 - q.inv().length - slots, meals, stock));
+            const foot = runes(stock).some(r => r.id === ITEM.law && stock(r.id) < r.count) ? FOOT_HEAL : 0;
+            want.push(...mealTakes((tombAhead() ? FIGHT_HEAL : 60) + foot - packHeal(), 26 - q.inv().length - slots, meals, stock));
             await withdrawIdsChecked(p, want);
             banked = true;
             console.log(`ROVING_BANK ${JSON.stringify({ stage, t: q.T(), took: want, short: runes(stock) })}`);

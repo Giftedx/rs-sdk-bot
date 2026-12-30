@@ -4,7 +4,8 @@
 // Usage: bun scripts/route/tutab-runes.ts <account> LAWS=<bank count> [RUNES_HELD=<rune id>:<bank count>,...] [KEEP_COINS=<count>]
 //   Runes that Tutab does not sell are left out. SCIMITAR=1 also buys a dragon scimitar from Daga beside him.
 //   LOOK=1 buys nothing: it opens both shops, which prints and records their shelves (SHOP_SEEN), and goes home.
-//   Practice: extra:tutab-runes, extra:atoll-look, extra:atoll-scimitar, extra:atoll-scimitar-hurt, extra:atoll-scimitar-last and extra:atoll-scimitar-empty.
+//   Practice: extra:tutab-runes, extra:atoll-look, extra:atoll-scimitar, extra:atoll-scimitar-hurt, extra:atoll-scimitar-last, extra:atoll-scimitar-empty and
+//   extra:atoll-scimitar-online. SCIMITAR_WAITS=<count> lowers the 30 logged-out waits at an empty shelf.
 import { chainTick, latestSession } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';

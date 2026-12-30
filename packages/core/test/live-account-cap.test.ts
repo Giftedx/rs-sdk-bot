@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fleetAccounts, LIVE_ACCOUNT_CAP, liveAccountCapRefusal, takeLiveAccountPlace } from '../src/live-account-cap';
@@ -44,7 +44,7 @@ test('a failed login gives its place back, and an old place ends', async () => {
     const settle = await takeLiveAccountPlace('Ann', deps);
     await expect(takeLiveAccountPlace('Bob', deps)).rejects.toThrow('the cap is 1');
     expect(readdirSync(dir)).toEqual(['ann']);
-    settle(false);
+    settle();
     expect(readdirSync(dir)).toEqual([]);
     writeFileSync(join(dir, 'cat'), '1');
     utimesSync(join(dir, 'cat'), 1, 1);
@@ -56,4 +56,72 @@ test('a feed that does not answer lets the login go on and says so', async () =>
     const lines: string[] = [];
     await takeLiveAccountPlace('Ann', { owned, dir: slots(), cap: 0, online: async () => { throw Error('no roster'); }, log: l => lines.push(l) });
     expect(lines).toEqual(['LIVE_ACCOUNT_CAP no count for Ann: no roster']);
+});
+
+const ago = (dir: string, name: string, seconds: number) => { const at = Date.now() / 1000 - seconds; utimesSync(join(dir, name), at, at); };
+const never = () => new Promise<string[]>(() => {});
+async function online(dir: string, name: string) {
+    let end!: (v: { reason: string }) => void;
+    const ended = new Promise<{ reason: string }>(r => { end = r; });
+    (await takeLiveAccountPlace(name, { owned, dir, online: async () => [] }))({ ended });
+    return async (reason: string) => { end({ reason }); await Bun.sleep(0); };
+}
+
+test('a reconnect 60 s after a lost connection starts at once, with a feed that never answers and no free place', async () => {
+    const dir = slots();
+    await (await online(dir, 'Ann'))('connection lost');
+    ago(dir, 'ann', 60);
+    const settle = await Promise.race([takeLiveAccountPlace('Ann', { owned, dir, cap: 0, online: never }), Bun.sleep(1_000)]);
+    expect(settle).toBeFunction();
+    // A reconnect that fails keeps the place for the next try.
+    (settle as () => void)();
+    expect(readdirSync(dir)).toEqual(['ann']);
+});
+
+test('the count runs beside a reconnect as a log line, also when the feed fails', async () => {
+    const dir = slots(), lines: string[] = [], log = (l: string) => lines.push(l);
+    await (await online(dir, 'Ann'))('connection lost');
+    await takeLiveAccountPlace('Ann', { owned, dir, log, online: async () => ['Bob', 'Stranger'] });
+    await takeLiveAccountPlace('Ann', { owned, dir, log, online: async () => { throw Error('no roster'); } });
+    await Bun.sleep(5);
+    expect(lines.sort()).toEqual(['LIVE_ACCOUNT_CAP Ann keeps its place: 2 fleet accounts of 11', 'LIVE_ACCOUNT_CAP no count for Ann: no roster']);
+});
+
+test('every other login counts the place of a lost connection, so a reconnect never makes one too many', async () => {
+    const dir = slots(), deps = { owned, dir, cap: 1, online: async () => [] };
+    await (await online(dir, 'Ann'))('connection lost');
+    ago(dir, 'ann', 160);
+    await expect(takeLiveAccountPlace('Bob', deps)).rejects.toThrow('the cap is 1');
+    await takeLiveAccountPlace('Ann', deps);
+});
+
+test('an account that is gone for 10 minutes is counted and can be refused', async () => {
+    const dir = slots();
+    await (await online(dir, 'Ann'))('connection lost');
+    ago(dir, 'ann', 600);
+    await expect(takeLiveAccountPlace('Ann', { owned, dir, cap: 1, online: async () => ['Bob'] })).rejects.toThrow('the cap is 1');
+});
+
+test('a login that never came online keeps no place, and a confirmed logout gives the place back at once', async () => {
+    const dir = slots();
+    await takeLiveAccountPlace('Ann', { owned, dir, online: async () => [] });
+    await expect(takeLiveAccountPlace('Ann', { owned, dir, cap: 1, online: async () => ['Bob'] })).rejects.toThrow('the cap is 1');
+    const end = await online(dir, 'Ann');
+    expect(readdirSync(dir)).toEqual(['ann']);
+    await end('logged-out');
+    expect(readdirSync(dir)).toEqual([]);
+});
+
+test('a fresh login is refused when 11 others are online, and allowed at 10', async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `bot${i}`), deps = { owned: new Set(names), dir: slots() };
+    await expect(takeLiveAccountPlace('bot11', { ...deps, online: async () => names.slice(0, 11) })).rejects.toThrow('11 fleet accounts are online');
+    await takeLiveAccountPlace('bot11', { ...deps, online: async () => names.slice(0, 10) });
+});
+
+test('a live session renews its place, so a crashed process leaves a fresh one', async () => {
+    const dir = slots();
+    (await takeLiveAccountPlace('Ann', { owned, dir, online: async () => [], renewMs: 10 }))({ ended: new Promise(() => {}) });
+    ago(dir, 'ann', 600);
+    await Bun.sleep(60);
+    expect(Date.now() - statSync(join(dir, 'ann')).mtimeMs).toBeLessThan(5_000);
 });

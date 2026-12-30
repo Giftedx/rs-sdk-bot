@@ -5,6 +5,7 @@
 // A quest in QUEST_RESUME reads its stage from the journal text and starts the script at that stage (q.stageFrom in
 // scripts/generated/quest-lib.ts). A quest in SELF_RESUME reads the started journal in its own script or sweep branch.
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
+import { mazeRoom } from './melzar-maze';
 import { journalText } from '../../../core/src/quest-journal';
 import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
@@ -288,6 +289,12 @@ export function arenaInPlace(stage: number, here: { x: number; z: number; level:
 /** The floor and the cells have no way out before Bouncer is dead: the account can only fight on, with the points and the
  *  Hitpoints that it has. */
 export const arenaLocked = (p?: { x: number; z: number; level: number } | null): boolean => ['floor', 'cells'].includes(arenaPlace(p) ?? '');
+
+/** arenaLocked for the tile of a session. */
+export function arenaLockedNow(s?: { sdk: { getState(): { player?: { worldX: number; worldZ: number; level: number } | null } | null } }): boolean {
+    const p = s?.sdk.getState()?.player;
+    return !!p && arenaLocked({ x: p.worldX, z: p.worldZ, level: p.level });
+}
 
 // The arena floor has its own resume of the ogre fight. The key and both pieces of the disguise prove the entry kit.
 export function arenaFloor(p?: { worldX: number; worldZ: number; level: number } | null): boolean {
@@ -717,7 +724,7 @@ export function dragonFrom(stage: number): number | undefined {
 
 const MELZAR_KEY = 1542, DS_PART1 = 1535, DS_PART2 = 1536, DS_PART3 = 1537, DS_MAP = 1538, ANTIDRAGON_SHIELD = 1540;
 const DS_DOOR_ITEMS = [1907, 1791, 301, 950]; // wizard's mind bomb, unfired bowl, lobster pot, silk
-const DS_PLANK = 960, DS_NAILS = 1539;
+const DS_PLANK = 960, DS_NAILS = 1539, DS_HAMMER = 2347;
 
 // Quest items (quest_dragon.obj tradeable=no) that the account got before a stage and still needs. Oziach does not give
 // a second Melzar's key while one is in the bank (oziach.rs2:122). Pieces 1 and 3 and the shield come before the ship,
@@ -758,6 +765,10 @@ export function dragonInPlace(
     here: { x: number; z: number; level: number },
     held: (id: number) => number,
 ): number | undefined {
+    // Melzar's Maze has no way back to a bank. The pack holds what the ship, Wormbrain and the map still take.
+    if (stage === 23 && mazeRoom(here)) {
+        return held(DS_PLANK) >= 3 && held(DS_NAILS) >= 12 && held(DS_HAMMER) > 0 && held(995) >= 12_000 && held(DS_PART3) > 0 ? 4 : undefined;
+    }
     if (stage !== 90 || held(ANTIDRAGON_SHIELD) <= 0 || here.level !== 0) return undefined;
     const onCrandorSurface = here.x >= 2816 && here.x < 2880 && here.z >= 3215 && here.z <= 3315;
     const inCrandorDungeon = here.x >= 2816 && here.x < 2880 && here.z >= 9536 && here.z < 9664;
@@ -1201,6 +1212,13 @@ export function eadgarSpent(stage: number, held?: (id: number) => number): reado
     if (stage >= 70 && stage !== 71) return [EA.chunks, EA.vodka, EA.grain, EA.chicken];
     if (stage < 50 && held?.(EA.parrot) === 0) return [];
     return stage >= 10 ? [EA.chunks, EA.vodka] : [];
+}
+/**
+ * Eadgar's Ruse catches the parrot before Sanfew starts the quest, so the journal of a run that stopped between the two
+ * reads "not started". The server gives no second one while the pack or the bank holds it.
+ */
+export function caughtBeforeStart(quest: string, owned: (id: number) => number): { held: readonly number[]; spent: readonly number[]; start: { x: number; z: number; level: number } } | undefined {
+    return quest === 'eadgar' && owned(EA.parrot) > 0 ? { held: [EA.parrot], spent: [EA.chunks, EA.vodka], start: { x: 2899, z: 3429, level: 0 } } : undefined;
 }
 export function eadgarHeld(stage: number): readonly number[] {
     if (stage >= 10 && stage <= 50) return [EA.parrot, EA.ground];
@@ -2172,11 +2190,25 @@ export function biohazardMainland(here: { x: number; z: number; level: number })
     return here.level === 0 && here.x >= 2880 && here.x <= 3330 && here.z >= 3200 && here.z <= 3520;
 }
 
+export type MournerHqRoom = 'hall' | 'stairs' | 'landing' | 'ward' | 'crate';
+
+// The room of the mourners' headquarters in West Ardougne (maps/m39_51.jm2). Its street door is at 2551,3320, the stairs
+// room door at 2546,3325, the door of the ward upstairs at 2547,3325 and the key gate at 2551,3325.
+export function mournerHqRoom(here: { x: number; z: number; level: number }): MournerHqRoom | undefined {
+    if (here.z > 3327 || here.x > 2555) return undefined;
+    if (here.x >= 2542 && here.x <= 2546 && here.z >= 3324) return here.level === 0 ? 'stairs' : here.level === 1 ? 'landing' : undefined;
+    if (here.x < 2547 || here.z < 3321) return undefined;
+    if (here.level === 1) return here.x >= 2552 && here.z >= 3325 ? 'crate' : 'ward';
+    return here.level === 0 ? 'hall' : undefined;
+}
+
 const BIO_SAMPLE = 418, BIO_PAPER = 419, BIO_PRIEST_GOWN = 426, BIO_PRIEST_ROBE = 428;
 
 // A stage-12 account on that land with the plague sample and the priest gown and robe walks on from where it stands: a
-// staging teleport would destroy the sample (teleport.rs2:94-97).
+// staging teleport would destroy the sample (teleport.rs2:94-97). A stage-6 account in the headquarters with the doctors'
+// gown goes on there: the bank pass leaves West Ardougne by teleport, and the way back goes over the wall.
 export function biohazardInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage === 6) return held(BIO_DOCTOR) > 0 && mournerHqRoom(here) ? 6 : undefined;
     const kit = held(BIO_SAMPLE) > 0 && held(BIO_PRIEST_GOWN) > 0 && held(BIO_PRIEST_ROBE) > 0;
     return stage === 12 && kit && biohazardMainland(here) ? 12 : undefined;
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { arenaContactTick, arenaFoe, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
-import { ARENA_RETRIGGER_TICKS, arenaAltarFirst, arenaPostKillDialog } from '../generated/quest-arena';
+import { ARENA_RETRIGGER_TICKS, arenaAltarFirst, arenaPostKillDialog, arenaSteady } from '../generated/quest-arena';
 import { bfsNextPlatform, idlePlatform } from './tbwt-agility-potion';
 
 // Route chain 52348248792 seed 21: the bot hit General Khazard, who faced it after his talk, and then clicked him for 60
@@ -87,4 +87,9 @@ test('an idle player leaves a platform whose ways out are all traps or handholds
     expect(idlePlatform(0, 2)).toEqual({ nx: 0, nz: 1 });
     expect(idlePlatform(0, 2, new Set(['0,1-0,2']))).toEqual({ nx: 0, nz: 3 });
     for (let x = 0; x < 5; x++) for (let z = 0; z < 5; z++) expect(!!idlePlatform(x, z)).toBe(Math.abs(x - 2) + Math.abs(z - 2) >= 2);
+});
+
+test('the prayer stays on in the ogre fight while the points also pay for the other two', () => {
+    expect([32, 33, 47].map(points => arenaSteady('ogre', points))).toEqual([false, true, true]);
+    expect([arenaSteady('scorpion', 47), arenaSteady('bouncer', 47)]).toEqual([false, false]);
 });

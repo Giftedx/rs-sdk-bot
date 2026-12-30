@@ -34,6 +34,7 @@ import {
     SHILO_RELOG_TICKS,
     shiloGemUp,
     type CrestPrepHandle,
+    buyAntipoison,
 } from './crest-prep';
 import { ARDOUGNE_RUBY_RESTOCK_TICKS, ardougneRubyGone, lastArdougneRubyOpen } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
@@ -1745,4 +1746,25 @@ test('leaveGoldRooms takes the door that the levers open and leaves the main cav
     const outside = leverRooms({ x: 2722, z: 9700, north: false, south: false, room: false });
     await leaveGoldRooms(outside.q);
     expect(outside.ticks()).toBe(0);
+});
+
+test('a thin shelf of Jiminua names the antipoison, and too few coins name the coins', async () => {
+    // Whole route 52685315548 seed 11: the shelf held 1 antipoison, the quest needs 2, and the row ended.
+    const buy = async (shelf: number, coins: number) => {
+        const id = CREST_PREP_ITEMS.antipoison3;
+        let held = 0, left = shelf, open = true;
+        const st = () => ({ shop: { isOpen: open, shopItems: [{ id, name: 'Antipoison(3)', count: left, slot: 0 }] } });
+        const q = {
+            st, inv: () => [], cnt: (i: number) => (i === id ? held : i === CREST_PREP_ITEMS.coins ? coins : 0), guard: async () => undefined,
+            waitTicks: async () => undefined, waitUntil: async (done: () => boolean) => done(), fail: async (why: string) => { throw Error(why); },
+            s: { client: {}, name: 'thinshelf', bot: {
+                openShop: async () => { open = true; return { success: true }; }, closeShop: async () => { open = false; return { success: true }; },
+                buyFromShop: async (_: RegExp, n: number) => { const got = coins < 432 ? 0 : Math.min(n, left); held += got; left -= got; return { success: got > 0 }; },
+            } },
+        } as unknown as CrestPrepHandle;
+        return buyAntipoison(q, 2).then(() => 'bought', (e: Error) => e.message);
+    };
+    expect(await buy(10, 2000)).toBe('bought');
+    expect(await buy(1, 2000)).toBe('crest-prep Jiminua sold 1 antipoison too few');
+    expect(await buy(10, 200)).toContain('missing 995:966');
 });

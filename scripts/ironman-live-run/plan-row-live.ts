@@ -45,7 +45,7 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
 import { isMixedReleaseError, loadedRelease, restoreGuardForStage, stageUsesQuest, stepReleaseHold, stepSpawnsChild } from './session-plan';
 import { foodTotalHeal, restoreSessionEater } from '../../packages/core/src/sustain';
-import { mealCount, mealHeal } from '../../packages/core/src/meals';
+import { mealHeal, mealIds } from '../../packages/core/src/meals';
 import { ENTRY_HP } from '../../packages/workers/src/quest/entry-check';
 import { CAKE, CAKES } from '../route/stall-cakes';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
@@ -55,7 +55,9 @@ import { setLoginWait } from '../../packages/core/src/relog-chain';
 import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
-import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { clearShelfWaits, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
+import { restockTicksAt } from '../../packages/core/src/shop-index';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
@@ -77,7 +79,7 @@ import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
-import { arenaLocked, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
+import { arenaLocked, arenaLockedNow, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -87,10 +89,9 @@ import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/wor
 import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
 import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
-import { BLUE_DRAGON_MULTI_SAFE, buysAtHickton, campArrowsAtArmourVisit, startsAtSeers } from '../../packages/workers/src/combat/ranged-dragons';
+import { buysAtHickton, campArrowsAtArmourVisit, inBlueDragonRoom, startsAtSeers } from '../../packages/workers/src/combat/ranged-dragons';
 import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { alchBowReserve } from '../../packages/workers/src/market/lundail-shelf';
-import { blueTripResumes } from '../../packages/workers/src/combat/trip-kit';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
@@ -513,6 +514,21 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
+/**
+ * A step that ended because a shelf held too few of an item it needs: the result with a logged-out wait for the restock, and
+ * the step that buys the rest at the same counter. Null when the result asks for its own wait, names coins or a death, or
+ * when the row goes on without the step: a useful item never waits. After SHELF_LOOKS waits the result names the shelf.
+ */
+export function shelfWait(account: string, step: RowStep | null, result: string, since: number): { result: string; buy: string | null; key: string } | null {
+    if (stepResultOk(step, result) || parseWaitOffline(result) !== null || afterFailure(step, Infinity) === 'on') return null;
+    const why = result.split(/\s{2}xp=/)[0]!;
+    if (/\bdied\b(?!=false)/.test(result) || /\b995:\d|\bcoins?\b/i.test(why)) return null;
+    const shelf = emptyShelfOf(account, why, since), every = shelf && restockTicksAt(shelf.shop, shelf.id, shopSlug);
+    if (!shelf || !every) return null;
+    const key = `${account.toLowerCase()}:${shelf.shop}:${shelf.id}`, wait = shelfWaitText(key, { missing: shelf.missing, every });
+    if (!wait) return { result: result.replace(/^RESULT fail /, `RESULT fail ${shelf.shop} had no ${shelf.name} on ${SHELF_LOOKS} looks: `), buy: null, key };
+    return { result: `${result} ${wait}`, buy: `scripts/route/shelf-buy.ts SHELF_SHOP=${shelf.shop} SHELF_ITEM=${shelf.id} SHELF_COUNT=${shelf.missing}`, key };
+}
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
 export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && /\bdied\b(?!=false)/.test(result);
 
@@ -582,7 +598,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const owned = CAMP_ARROW_IDS.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0);
         // A dropped session at the camp goes on from its safespot (campResumeArrow). The way to Lowe and back takes about
         // 450 ticks, and a refill of the camp 106 to 547 only if the arrows run out.
-        if (owned >= CAMP_START_ARROWS && view.pos && blueTripResumes('blue', { resumeAtSafe: true, safe: BLUE_DRAGON_MULTI_SAFE }, { worldX: view.pos.x, worldZ: view.pos.z, level: view.pos.level })) {
+        if (owned >= CAMP_START_ARROWS && view.pos && inBlueDragonRoom({ worldX: view.pos.x, worldZ: view.pos.z, level: view.pos.level })) {
             return { run: false, why: `at the camp with ${owned} arrows` };
         }
         const goal = campArrowGoal(view.skills.Ranged ?? 0, parseStep(step.text).env.CAMP_BONES === '0' ? 0 : prayerBonesShort(view));
@@ -976,6 +992,12 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
     });
 }
 
+/** The steps that the coins at the start of a row must pay: those before its own open farm for the rest (RowStep.fundsRest). */
+export function stepsToFund(steps: readonly RowStep[], view: AccountView | null): readonly RowStep[] {
+    const farm = steps.findIndex(s => s.fundsRest && stepDecision(s, view).run);
+    return farm < 0 ? steps : steps.slice(0, farm);
+}
+
 /** The coins that the steps still to play pay beside the quest sweeps (RowStep.coins). */
 export function openStepCoins(steps: readonly RowStep[], view: AccountView | null): number {
     return steps.reduce((sum, s) => sum + (s.coins && stepDecision(s, view).run ? s.coins : 0), 0);
@@ -1092,7 +1114,7 @@ export const FIGHT_TRIES = 2;
  */
 export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null } | null {
     if (tries >= FIGHT_TRIES || !text.startsWith('scripts/aio-quester.ts') || /\bdied\b(?!=false)/.test(result)) return null;
-    const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b/.test(result);
+    const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b|\bretreat during\b/.test(result);
     if (sweepQuestName(text) === 'hauntedmine') {
         return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
     }
@@ -1100,13 +1122,16 @@ export function fightAgain(text: string, result: string, escaping: boolean, trie
 }
 /**
  * What the account lacks for the next try, in hitpoints: three quarters of its hitpoints (entry-check.ts ENTRY_HP) and
- * meals for `carry` of them more. The meals of the bank count, because the feeding step takes them.
+ * meals for half of them more. The meals of the bank count, because the feeding step takes them.
  */
-export function fightFoodLack(view: Pick<AccountView, 'hp' | 'ownedCounts'> | null | undefined, carry = 0.5): number {
+export function fightFoodLack(view: Pick<AccountView, 'hp' | 'ownedCounts'> | null | undefined): number {
     if (!view?.hp) return 0;
     const { now, max } = view.hp, rows = [...view.ownedCounts ?? []].map(([id, count]) => ({ id, count }));
-    return Math.max(0, Math.ceil(max * ENTRY_HP) + Math.ceil(max * carry) - now - mealHeal(rows));
+    return Math.max(0, Math.ceil(max * ENTRY_HP) + Math.ceil(max / 2) - now - mealHeal(rows));
 }
+/** True when the next try can start: three quarters of the hitpoints, and a meal in the pack itself. A meal in the bank feeds no fight. */
+export const fightReady = (view: Pick<AccountView, 'hp' | 'packIds'> | null | undefined): boolean =>
+    !view?.hp || (view.hp.now >= Math.ceil(view.hp.max * ENTRY_HP) && (!view.packIds || mealIds().some(id => view.packIds!.has(id))));
 /** The step that eats to three quarters and takes meals for half of the hitpoints more from the nearest bank. */
 export const fightFeedStep = (max: number): string => `scripts/eat-to-full.ts AT=${Math.ceil(max * ENTRY_HP)} CARRY=${Math.ceil(max / 2)} BANK=1`;
 
@@ -1308,7 +1333,16 @@ export async function openRoutedSession(open: (o: OpenBotOptions) => Promise<Ses
     };
     const s = await open({ ...openOpts, onStop: deliver(false), onSessionEnd: deliver(true) });
     stopRoutes.set(s, route);
+    fightOnInArena(s);
     return s;
+}
+
+/** A login on the floor of the fight arena fights on at each Hitpoints level: the flee guard would leave the fight before the
+ *  quest starts, and the floor has no way out. The rule ends with the floor. Bench: extra:sweep-arena-low-prayer-floor. */
+export function fightOnInArena(s: Session, floor: typeof hpFloorOf = hpFloorOf): boolean {
+    if (!arenaLockedNow(s)) return false;
+    floor(s)?.configure({ plannedLowHp: () => arenaLockedNow(s) });
+    return true;
 }
 
 /** Sends the stops of a session from openRoutedSession to `callbacks` until the returned release runs. */
@@ -2422,17 +2456,35 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         if (arenaLocked(before?.pos)) return;
         await runStep(fightFeedStep(max));
         const fed = observedView(), lack = fightFoodLack(fed);
-        if (lack <= 0) return;
+        if (lack <= 0 && fightReady(fed)) return;
         const cakes = Math.ceil(lack / foodTotalHeal(CAKE)!) + CAKES.reduce((n, id) => n + (fed?.ownedCounts?.get(id) ?? 0), 0);
-        const why = await runStep(`scripts/route/stall-cakes.ts ${cakes}`).then(() => '', e => `: ${String(e).slice(0, 160)}`);
-        await runStep(fightFeedStep(max));
-        const now = observedView(), meals = mealCount([...now?.ownedCounts ?? []].map(([id, count]) => ({ id, count })));
-        if (!meals || fightFoodLack(now, 0) > 0) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${meals} meals, so the next try would lose the fight again${why}`);
+        const why = lack <= 0 ? ': no room for the meals of the bank' : await runStep(`scripts/route/stall-cakes.ts ${cakes}`).then(() => '', e => `: ${String(e).slice(0, 160)}`);
+        if (lack > 0) await runStep(fightFeedStep(max));
+        const now = observedView();
+        if (!fightReady(now)) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${mealIds().some(id => now?.packIds?.has(id)) ? 'a meal' : 'no meal'} in the pack, so the next try would lose the fight again${why}`);
     };
     const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
-        const execute = () => recoverTrip(() => runOnce(text), step?.trains);
+        let shelf: { buy: string; key: string } | null = null;
+        const asked = (result: string, since: number): string => {
+            const wait = shelfWait(ctx.account, step, result, since);
+            shelf = wait?.buy ? { buy: wait.buy, key: wait.key } : null;
+            if (wait) emit(`PLAN_ROW_SHELF_WAIT ${JSON.stringify({ stage: stage.id, step: text, buy: wait.buy })}`);
+            return wait?.result ?? result;
+        };
+        const execute = async (): Promise<string> => {
+            if (shelf) {
+                const { key, buy } = shelf, from = Date.now(), bought = await runOnce(buy);
+                if (stepResultOk(null, bought)) { clearShelfWaits(key); shelf = null; }
+                else {
+                    const short = asked(bought, from);
+                    if (short !== bought) return short;
+                }
+            }
+            const from = Date.now();
+            return asked(await recoverTrip(() => runOnce(text), step?.trains), from);
+        };
         let result = await execute();
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
         let previous: string | undefined;
@@ -2673,7 +2725,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             && spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(spec.items, curView);
         const prepay = row === 'smith-iron-furnace' && cost > 0 && curView?.bankObserved;
         const west = prepay ? planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id)!.spec : null;
-        const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : spec.steps, curView);
+        const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : stepsToFund(spec.steps, curView), curView);
         // Buy the next Varrock kit and fund the Family Crest sweep from the same knight visit.
         // The Fremennik quests can otherwise use the last coins before Zaff.
         const batch = (row === 'qp-frem-ikov-misc' || prepay) && sweeps.includes('viking');
@@ -2681,7 +2733,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins, undefined, curView.pos) : null;
         if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
         if (prepay && supply) supply.coins.floor += cost;
-        const stepCoins = openStepCoins(spec.steps, curView);
+        const stepCoins = openStepCoins(stepsToFund(spec.steps, curView), curView);
         if (supply) supply.coins.floor += stepCoins;
         const farm = itemOnlySatisfied ? null : rowCoinFarm(supply ? cost : cost + stepCoins, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm, floor: supply?.coins.floor ?? stepCoins };

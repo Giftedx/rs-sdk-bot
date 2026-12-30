@@ -42,6 +42,49 @@ export function shopSeenWatcher(bot: string, now: () => number = Date.now) {
     };
 }
 
+/** The shelves that the steps of this process looked at: a row runs its steps, and each new try of one, in one process. */
+interface ShelfLook { at: number; items: readonly ShopSeenItem[]; short: Map<number, number> }
+const looks = new Map<string, Map<string, ShelfLook>>();
+const lastShop = new Map<string, string>();
+
+/** One tick with a shop open. */
+export function noteShelf(bot: string, shop: ShopView, now = Date.now()): void {
+    if (!shop?.isOpen || !shop.shopItems?.length) return;
+    bot = bot.toLowerCase();
+    const slug = shopSlug(shop.title ?? ''), own = looks.get(bot) ?? new Map<string, ShelfLook>();
+    own.set(slug, { at: now, items: shop.shopItems, short: own.get(slug)?.short ?? new Map() });
+    looks.set(bot, own);
+    lastShop.set(bot, slug);
+}
+
+/** The units of `id` that a buyer still wants from the shop it opened last; 0 when it has them all. */
+export function noteShort(bot: string | undefined, id: number, missing: number): void {
+    const own = bot?.toLowerCase() ?? '';
+    const short = looks.get(own)?.get(lastShop.get(own) ?? '')?.short;
+    if (missing > 0) short?.set(id, missing);
+    else short?.delete(id);
+}
+
+/** An item in a failure text, by its name ("failed to buy antipoison" is Antipoison(3)) or as a short count ("missing 175:1"). */
+const names = (text: string, { id, name }: ShopSeenItem): boolean => {
+    if (new RegExp(`(?:^|[\\s,])${id}:\\d`).test(text)) return true;
+    const bare = name.toLowerCase().replace(/\s*\(\d+\)$/, '');
+    return bare.length > 2 && new RegExp(`(?:^|[^a-z])${bare.replace(/[^a-z0-9]+/g, '[^a-z0-9]+')}s?(?:[^a-z]|$)`).test(text.toLowerCase());
+};
+
+/**
+ * The empty shelf that ended a step: an item with no unit left in a shop that it opened since `since`, and that its failure
+ * text names. The last shop comes first. Null when no shelf explains the failure.
+ */
+export function emptyShelfOf(bot: string, text: string, since: number): { shop: string; id: number; name: string; missing: number } | null {
+    const own = [...(looks.get(bot.toLowerCase()) ?? [])].filter(([, l]) => l.at >= since).sort((a, b) => b[1].at - a[1].at);
+    for (const [shop, l] of own) for (const i of l.items) {
+        if (i.count > 0 || !names(text, i)) continue;
+        return { shop, id: i.id, name: i.name, missing: l.short.get(i.id) ?? 1 };
+    }
+    return null;
+}
+
 export function appendShopSeen(server: string, rec: ShopSeen, base = repoRoot): void {
     const dir = shopSeenDir(server, base);
     mkdirSync(dir, { recursive: true });

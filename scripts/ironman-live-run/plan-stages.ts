@@ -100,6 +100,8 @@ export interface RowStep {
     legendsPick?: 'Prayer' | 'Herblore';
     /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
     needsLevel?: { skill: string; level: number };
+    /** A coin farm that pays for each later quest of the row, so the farm at the start of the row leaves those quests out. */
+    fundsRest?: true;
     /** The row is complete without this step: its needsLevel is no gate of the planner row. */
     extra?: true;
     /** A later step of the row does the same work slower: after this many failures the row goes on. */
@@ -304,8 +306,9 @@ export const TUTAB_CUT_LUNDAIL_LAWS = 38, TUTAB_QUEST_LAWS = 70;
 export const TUTAB_CUT_LAWS_MIN = 15;
 /** Half of the live looks show no bread, so three waits in a row fail at about one bakery in eight. */
 export const KNIGHT_SHOP_WAITS = 3;
-/** Six hours logged out give 180 natures at Lundail. */
-export const NATURE_WAIT_TICKS = 54_000;
+/** The 12 looks that a row may ask for (wait-offline.ts RESTOCK_MAX_RERUNS) give 360 natures at Lundail. With 6 looks a row that found
+ *  6 natures ended 69 short, and Magic 99 came 44,000 ticks later (hosted run 52685315548, seed 14). */
+export const NATURE_WAIT_TICKS = 108_000;
 /** What the row lundail-runes buys in an order with `cuts`. */
 export const lundailRowBuy = (cuts: readonly string[] = planCuts()): { law: number; held: Readonly<Record<number, number>> } => {
     const buy = cuts.includes('early-lundail') ? EARLY_LUNDAIL_BUY : LUNDAIL_ROW_BUY;
@@ -782,6 +785,13 @@ const FLETCH_40_STEP: RowStep = {
 /** One batch at the Law altar for the teleports of the tasks left (plan-row-live.ts slayerLawStep fills in the count).
  *  The script reads its settings as arguments, so they stand behind `--`. */
 export const SLAYER_LAW_STEP = 'scripts/route/rc-body-loop.ts -- LAW_STOCK=0 CAP=6000';
+/** The laws to own after the batch in front of the last quests. The batch makes whole loads of 25. */
+export const LATE_OWNED_LAWS = 25;
+/** The batch in front of the last quests: a start inside the row makes only the laws that are short, and none after the first quest. */
+const LATE_LAW_STEP: RowStep = {
+    text: `scripts/route/rc-body-loop.ts -- LAW_STOCK=${LATE_OWNED_LAWS} CAP=6000`, quest: 'Hazeel Cult', skipIfStarted: 'Hazeel Cult', extra: true,
+    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LATE_OWNED_LAWS, needsLevel: { skill: 'Runecraft', level: 54 },
+};
 /** One Small Favour with both reward lamps on Slayer (scripts/generated/quest-favour.ts). LAMP_SKILL names the skill, and its level must be 30 or more. */
 export const FAVOUR_STEP_TEXT = 'scripts/generated/quest-favour.ts LAMP_SKILL=slayer';
 export const FAVOUR_RUNECRAFT_STEP = 'scripts/generated/quest-favour.ts LAMP_SKILL=runecraft';
@@ -1894,20 +1904,25 @@ const CAKE_ID = 1891, CAKE_HEAL = 12, LUMBRIDGE_CAST = '563:2,556:6,557:2';
  * coins and what is left of its food (hosted probe 52661805609). No board is open, so the knights cost no score. Meals come back
  * uneaten from most fights, so the stock holds those of the hardest fight and of one more. A start inside a quest makes no trip.
  */
-function lateStockSteps(quests: readonly { steps: readonly RowStep[]; stock: LateStock }[], lundail: boolean): RowStep[] {
+function lateStockSteps(quests: readonly { steps: readonly RowStep[]; stock: LateStock }[], from: { lundail: boolean; batch: boolean }): RowStep[] {
     const first = quests[0]!.steps.at(-1)!.quest!, sum = (of: (s: LateStock) => number) => quests.reduce((n, q) => n + of(q.stock), 0);
     const runes: Record<number, number> = {};
     for (const q of quests) for (const [id, n] of Object.entries(q.stock.runes ?? {})) runes[Number(id)] = (runes[Number(id)] ?? 0) + n;
     const coins = sum(s => s.coins), laws = sum(s => s.laws) + LATE_SPARE_LAWS, heals = quests.map(q => q.stock.heal).sort((a, b) => b - a);
     const cakes = Math.ceil(((heals[0] ?? 0) + (heals[1] ?? 0)) / CAKE_HEAL);
     const once = { quest: first, skipIfStarted: first, extra: true } as const;
+    // The Law altar takes no coins. Below this count one load of 25 gives all laws and one spare.
+    const batchLaws = laws - 2 * LATE_SPARE_LAWS;
+    const [steal, enough] = from.batch ? [coins, coins] : [coins + LATE_RUNE_COINS - 1_500, coins + LATE_RUNE_COINS];
     return [
-        { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${coins + LATE_RUNE_COINS - 1_500} TICKS=2000`, ...once, skipIfCoins: coins + LATE_RUNE_COINS },
+        { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${steal} TICKS=2000`, ...once, skipIfCoins: enough, fundsRest: true },
         ...(cakes ? [{ text: `scripts/route/stall-cakes.ts ${cakes} BANK_PACK=1`, ...once, skipIfOwnedIds: [CAKE_ID, ...DRAGON_STALL_SKIP_FISH], skipIfOwnedMin: cakes }] : []),
+        // The essence wizard of Yanille is about 60 ticks from the knights. The batch banks the whole pack and ends in Falador.
+        ...(from.batch ? [{ text: `scripts/route/rc-body-loop.ts -- LAW_STOCK=${batchLaws} CAP=6000`, ...once, needsLevel: { skill: 'Runecraft', level: 54 }, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: batchLaws }] : []),
         // With the cut `lundail-stock` Lundail first, by the lever beside the knights: 28 laws cost 1,563 coins on his full shelf of 250, the median of 88 live looks.
         // The Guild had no law on 54 of 134 looks, and below about 700 laws it asks 240 coins each. It sells what Lundail lacks.
         // The pack keeps the runes of the teleport to Lumbridge, on the way to the desert.
-        ...(lundail ? [{ text: `scripts/route/lundail-laws.ts ${laws} RUNES_HELD=${runeArg(runes)} PACK_KEEP=${LUMBRIDGE_CAST}`, ...once }] : []),
+        ...(from.lundail ? [{ text: `scripts/route/lundail-laws.ts ${laws} RUNES_HELD=${runeArg(runes)} PACK_KEEP=${LUMBRIDGE_CAST}`, ...once }] : []),
         { text: `${guildRunes(`ALCH=1 NEED_ALL=1 LAW_SPARE=${LATE_SPARE_LAWS} KEEP_COINS=${coins} `, laws, runes)} CARRY=${LUMBRIDGE_CAST}`, ...once, needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: laws - LATE_SPARE_LAWS },
     ];
 }
@@ -1985,6 +2000,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The bar tour passes the swamp of the toad's legs, wherever the order plays Scorpion Catcher.
     'toad-legs-pass': Object.fromEntries(['qp-mid-skilling', 'qp-mid-late'].map(row => [row, (spec: StepRow): StepRow =>
         spec.steps.some(s => s.text.includes(' sweep scorpion')) ? stepSetting(spec, ' sweep scorpion', 'QUEST_TOAD_LEGS=1') : spec])),
+    // The last quests cast about one law in 100 ticks, and the Magic Guild shelf holds none of them while other players buy there.
+    'law-batch': { 'qp-early-late': spec => ({ ...spec, steps: [LATE_LAW_STEP, ...spec.steps] }) },
     'karamja-visit': { 'qp-mid-late': spec => stepSetting(spec, ' sweep totem', 'QUEST_KARAMJA_VISIT=1') },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
@@ -2026,6 +2043,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The scimitar needs no poison, and an account that already owns the dagger keeps it.
     'slayer-scimitar': {
         'slayer-99': spec => ({ ...spec, steps: spec.steps.flatMap(s => s.text === WEAPON_POISON_STEP.text ? [SLAYER_SCIMITAR_STEP, { ...s, skipIfOwnedIds: [...s.skipIfOwnedIds!, DRAGON_SCIMITAR] }] : [s]) }),
+        // The Slayer row buys the scimitar in its first steps, so a poison made here is never used (575 ticks, seeds 12 and 16 of 52685315548).
+        'rune-pickaxe': spec => ({ ...spec, steps: spec.steps.filter(s => s.text !== WEAPON_POISON_STEP.text) }),
     },
     // extra:river-order-kit against extra:river-order-plain, and extra:river-stops for a stop at 25, 50 and 75 percent.
     'river-fish': {
@@ -2154,7 +2173,7 @@ export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep
     },
     // The Feud ends beside Ali Morrisane, where The Golem buys its papyrus.
     // The camels, the drinks and the small coins (feudNeeds). Two Lumbridge Teleports.
-    'the-feud': { steps: [quester('feud', 'The Feud')], stock: { laws: 2, coins: 600, heal: 40, runes: { 556: 6, 557: 2 } }, evidence: 'The Feud: extra:feud-full and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
+    'the-feud': { steps: [quester('feud', 'The Feud')], stock: { laws: 2, coins: 600, heal: 40, runes: { 556: 6, 557: 2 } }, evidence: 'The Feud: extra:feud-full, extra:feud-full-pack and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
     // Dondakan's last word is followed by Camelot Teleport, one cast from the bank of Roving Elves.
     'between-a-rock': {
         steps: [quester('dwarfrock', 'Between a Rock...')],
@@ -2231,7 +2250,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         const steps = spec.steps.map(step => (own.length && !step.quest && !step.trains && !step.skipAtLevel ? { ...step, skipIfQuestsDone: own } : step));
         // With the shared stock no quest visits the Guild for itself.
         const late = cuts.includes('late-stock')
-            ? [...lateStockSteps(ends, cuts.includes('lundail-stock')), ...ends.flatMap(q => q.steps.filter(step => !step.text.startsWith('scripts/route/guild-runes.ts ')))]
+            ? [...lateStockSteps(ends, { lundail: cuts.includes('lundail-stock'), batch: cuts.includes('law-batch') }), ...ends.flatMap(q => q.steps.filter(step => !step.text.startsWith('scripts/route/guild-runes.ts ')))]
             : ends.flatMap(q => q.steps);
         spec = { ...spec, steps: [...steps, ...late], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
     }

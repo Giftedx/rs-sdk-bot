@@ -17,7 +17,9 @@ import {
     MM_SKELETON_POINTS,
     pastSkeletons,
     tunnelPrayer,
+    gardenCrossingHp,
     gardenCrossingReady,
+    nearestPest,
     gardenWalkPrayer,
     gardenGuardThreat,
     GARDEN_BEND,
@@ -1164,4 +1166,20 @@ test('a session that starts inside the dungeon goes on along the corridor', () =
     // At the ladder the whole way stays, and with no walk to any stop too.
     expect(dungeonStopsFrom('inward', { x: 2764, z: 9103 }, alongOf('inward'))).toEqual(mmDungeonStops('inward'));
     expect(dungeonStopsFrom('outward', { x: 1, z: 1 }, () => null)).toEqual(out);
+});
+
+test('with no meal left the garden way needs less than the reserve', () => {
+    const reserve = gardenEntryHp(75);
+    expect(gardenCrossingHp(reserve, 1)).toBe(53);
+    expect(gardenCrossingHp(reserve, 0)).toBe(29);
+    expect(gardenCrossingReady(52, gardenCrossingHp(reserve, 0), 21, true)).toBe(true);
+    expect(gardenCrossingReady(28, gardenCrossingHp(reserve, 0), 21, true)).toBe(false);
+});
+
+test('a scorpion behind the rocks of Crash Island is no pest', () => {
+    const at = { worldX: 2899, worldZ: 2727 }, behind = { name: 'Scorpion', x: 2902, z: 2727, reachable: false };
+    expect(nearestPest([behind], /scorpion/i, at, 3)).toBeUndefined();
+    const free = { name: 'Scorpion', x: 2899, z: 2724, reachable: true }, near = { name: 'Scorpion', x: 2898, z: 2727 };
+    expect(nearestPest([behind, free, near, { name: 'Monkey Guard', x: 2899, z: 2727 }], /scorpion|monkey/i, at, 3)).toBe(near);
+    expect(nearestPest([{ ...free, z: 2723 }], /scorpion/i, at, 3)).toBeUndefined();
 });
