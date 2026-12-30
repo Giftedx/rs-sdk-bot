@@ -74,6 +74,21 @@ test('a login that fails ends its hold, and one that hangs lets the world go on 
     expect(loginHoldLeft(performance.now() + LOGIN_HOLD_MS + 1)).toBe(0);
 });
 
+test('an account that is online gives its session back with no login, so it holds nothing', () => {
+    setLockstep(true);
+    holdForLogin('partner', () => true);
+    expect(loginHoldLeft()).toBe(0);
+});
+
+test('a second call for the same login keeps the first bound', () => {
+    setLockstep(true);
+    const start = performance.now();
+    holdForLogin('partner');
+    Bun.sleepSync(5);
+    holdForLogin('partner');
+    expect(loginHoldLeft(start + LOGIN_HOLD_MS + 4)).toBe(0);
+});
+
 test('each of two logins holds until its own block is out, and other sockets and later packets end no hold', () => {
     setLockstep(true);
     holdForLogin('partner');

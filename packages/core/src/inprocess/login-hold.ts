@@ -38,8 +38,9 @@ function watchLoginBlocks(): void {
     };
 }
 
-export function holdForLogin(name: string): void {
-    if (!lockstep()) return;
+/** Starts the hold of a login, or keeps the one that runs. `online`: the account has a session to give back, so nothing logs in. */
+export function holdForLogin(name: string, online: () => boolean = () => false): void {
+    if (!lockstep() || dialing.has(name.toLowerCase()) || online()) return;
     watchLoginBlocks();
     dialing.set(name.toLowerCase(), performance.now());
 }
