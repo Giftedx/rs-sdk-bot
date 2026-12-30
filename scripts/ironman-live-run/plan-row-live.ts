@@ -618,10 +618,10 @@ export async function playPastWaits(o: {
 }
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
 export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && isDeath(result);
-/** How often the walk to the meals at a bank plays again after a flee: each login goes on from where the flee ended. */
+/** How often the walk to the meals at a bank, or to the cakes, plays again after a flee: each login goes on from where the flee ended. */
 const MEAL_FLEES = 3;
 export const mealFlee = (text: string, result: string, attempt: number): boolean =>
-    /^scripts\/eat-to-full\.ts\b.*\bBANK=1\b/.test(text) && isFleeStop(result) && attempt <= MEAL_FLEES;
+    /^scripts\/(?:eat-to-full\.ts\b.*\bBANK=1\b|route\/stall-cakes\.ts \d+$)/.test(text) && isFleeStop(result) && attempt <= MEAL_FLEES;
 
 /** Slayer XP that one law serves in a whole row, the laws of the quests after the row, and the least laws short that a batch pays for. */
 export const SLAYER_BATCH_LAW_XP = 7_300, AFTER_SLAYER_LAWS = 26, SLAYER_LAW_BATCH_MIN = 20;

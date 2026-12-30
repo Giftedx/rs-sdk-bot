@@ -147,6 +147,8 @@ describe('healStep', () => {
         // A flee on the way to the bank ends the login a few tiles on: the walk to the meals goes on from there.
         const fled = 'RESULT fail fled at low hitpoints: flee_guard id=95 at=2659,3580 ticks=5', walk = 'scripts/eat-to-full.ts AT=50 BANK=1';
         expect([1, 2, 3, 4].map(attempt => mealFlee(walk, fled, attempt))).toEqual([true, true, true, false]);
+        expect([1, 3, 4].map(attempt => mealFlee('scripts/route/stall-cakes.ts 5', fled, attempt))).toEqual([true, true, false]);
+        expect(mealFlee('scripts/route/stall-cakes.ts 6 hurt', fled, 1)).toBe(false);
         expect(mealFlee(walk, 'RESULT fail no route', 1)).toBe(false);
         expect(mealFlee('scripts/aio-quester.ts sweep viking', fled, 1)).toBe(false);
     });
