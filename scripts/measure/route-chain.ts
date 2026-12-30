@@ -49,6 +49,8 @@ import { planStages } from '../ironman-live-run/plan-stages';
 import { chainRoute, ROUTES, routeCases, segmentKey, segmentOfRow, type Route } from './route-cases';
 import { buildRouteManifest, canHydrateSegment, normalizeSets, ROUTE_MANIFEST_FILE, segmentSignature, type RouteManifest, type SegmentManifest } from './route-manifest';
 
+// This branch is for the rehearsal of the start alone. It is never merged.
+if (process.argv[1]?.endsWith('route-chain.ts')) await import('./launch-rehearsal');
 const root = resolve(import.meta.dir, '..', '..');
 const OUT_ROOT = process.env.ROUTE_CHAIN_OUT ?? '.practice/route-chain';
 const CACHE_ROOT = process.env.ROUTE_CHAIN_CACHE ?? join(OUT_ROOT, 'cache');
