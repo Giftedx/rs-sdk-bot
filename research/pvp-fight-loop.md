@@ -3209,14 +3209,31 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
 
     No gain shows against `clone-sugma`, and no loss: the difference is 0.8 with a standard error of 2.4. The trick is in
     the champion (`scripts/pk-champion.json`); a kit with no staff does not change. An opponent that has the trick beats the
-    champion without it by 8.94 (119 fights, t 4.83). With `contactMelee` (Protect from Melee at an adjacent opponent that
-    shows a staff) and the trick, the champion leads an opponent that has the trick by 9.74 (112 fights, t 5.41). On the same
-    seeds, 24 to 39, the champion with the trick alone reads -3.45 (112 fights, t -1.51), so `contactMelee` is worth 13.2 with
-    a standard error of 2.9. The hits of the opponent that meet the right prayer rise from 6% to 37%. `contactMelee` stays off:
-    it prays wrong against an adjacent opponent that does cast, and that is not measured.
+    champion without it by 8.94 (119 fights, t 4.83).
+
+    The answer to the trick is `contactMelee`: Protect from Melee at an adjacent opponent that shows a staff. `true` holds it at
+    each staff. `'read'` holds it only after the opponent has shown one decoy (a staff for 1 or 2 ticks, then a melee weapon
+    next to us), and only in the first 2 ticks of a staff. Net of the champion for each 100 ticks, 112 fights in each cell, seeds
+    24 to 39:
+
+    | Opponent | Off | `true` | `'read'` | Standard error of each |
+    |---|---|---|---|---|
+    | `champion`, has the trick | +2.83 | +11.35 | +13.15 | 1.9 to 2.3 |
+    | a mage in splitbark, Fire Wave only | +66.83 | +20.34 | +62.40 | 3.0 to 3.2 |
+    | `base` with magic only, in rune armour | +34.74 | +37.42 | +35.17 | 2.4 to 2.6 |
+    | `base`, turns through three styles | +31.96 | +30.40 | +28.65 | 2.1 to 2.5 |
+    | `ganker` | +12.90 | +15.80 | +12.00 | 1.6 to 1.8 |
+    | `clone-goondelf` | +13.68 | +14.80 | +14.62 | 1.6 to 1.8 |
+    | `clone-ligma` | +13.24 | +14.56 | +17.18 | 1.7 to 2.0 |
+    | `clone-sugma` | +12.78 | +10.75 | +16.11 | 1.6 to 1.7 |
+
+    Against the mage `true` loses 46.5 and dies in 29 of 112 fights; `'read'` and off die in none. No opponent shows a loss of
+    `'read'` above twice its error, and it gains 10.3 (standard error 3.2) against the trick, so the champion has `'read'`. The
+    last four opponents fight with melee only and show no staff, so their differences are the noise of the bench.
     The idea is that of notdiogenes (MIT, `ENCOUNTER.md`); the code is ours. Conditions: `extra:spar-x8` with `SPAR_A_OPTS`,
     `SPAR_SWAP=1`, `SPAR_OPTS_FROM=1`, cap 500, seeds 7 to 23, all opponents in the tribrid kit of the spar. Evidence: hosted
-    runs 52647054661, 52648557509, 52649704846, 52655763828, 52663359052 and 52663752679. Gap: the copies have the prayer and food habits of the rivals and
+    runs 52647054661, 52648557509, 52649704846, 52655763828, 52665966879, 52666389981, 52666977203, 52667401933,
+    52667833579 and 52669003696. Gap: the copies have the prayer and food habits of the rivals and
     not their levels or gear; squad fights are not measured.
 97. **Ice Barrage has no shown gain over Entangle as the hold, and loses as an attack.** Claim: on the whip kit against
     `late-whip-dagger`, with one hold cast a fight, Ice Blitz reads +1.46 (t 0.51, 25 kills to 29 deaths) and Ice Barrage
@@ -3247,10 +3264,24 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     | `late-whip-dagger-no-boots` | 119 | -3.12 | 2.21 | 44 to 69 | 62.0M | 1.61 |
 
     Less the control, rune boots read +2.8 (standard error 3.1) and no boots -4.6 (standard error 3.1). No boots win 39% of the
-    decided fights and the control 53%, a difference of 2.1 standard errors, so a loss is likely and not shown. Rune boots
-    cost 0.9M and give 12 to 14 melee defence and Magic -3; ranger boots cost 45M and give Ranged +8 and Magic -10. Conditions:
+    decided fights and the control 53%, a difference of 2.1 standard errors, so a loss is likely and not shown. So
+    `ARMY_TARGET_KIT` has rune boots. The asks of the target kit: whip 50M, dragon platelegs 9M, 300 rune arrows 2.4M, rune
+    boots 0.9M, glory 0.5M, 20 sharks, 2 prayer potions and runes 0.1M. Rune boots cost 0.9M and give 12 to 14 melee defence and Magic -3; ranger boots cost 45M and give Ranged +8 and Magic -10. Conditions:
     `extra:spar-boots-*-x8`, both sides `champion`, cap 900, seeds 24 to 40, pair 0 left out, places swapped on every second
     pair group. The second place leads the first by about 6 in the control, so a kit is read against the control and not
     against 0. Evidence: hosted runs 52661902555, 52662256813 and 52662630519; asks from the market file of the main checkout.
     Gap: the asks leave out six pieces with no ask and the Saradomin cape, for all three kits alike; the market shows 8 rune
-    boots, 6 ranger boots and 22 whips; the choice to run seeds 33 to 40 used the result of the first nine; group fights are not measured.
+    boots, 6 ranger boots and 22 whips; the choice to run seeds 33 to 40 used the result of the first nine. Finding 101 has the group fights.
+101. **For the same coins, five members with rune boots beat three with ranger boots.** Claim: 5 x 62.9M is 315M and 3 x 107.0M
+    is 321M. In multi-way combat the five win 184 of 186 meetings:
+
+    | Rule of both sides | Meetings | Wins of the five | Dead of the five | Dead of the three |
+    |---|---|---|---|---|
+    | `champion`, leaves a larger team | 90 | 89 | 0 of 450 | 23 of 270 |
+    | `attacker-fight`, no escape | 96 | 95 | 31 of 480 | 287 of 288 |
+
+    So the coins go to members first. With the escape most of the three get away. Conditions: `extra:team-5v3-army-coins-x3` and
+    `extra:team-3v5-army-coins-x3` with the places swapped, and the same with `-stand`; three groups a case, both teams start
+    two tiles apart at 3150,3560, 20 sharks each, seeds 24 to 39 (24 to 30 and 32 to 39 for the first row). Evidence: hosted
+    runs 52665966879, 52667401933 and 52669003696. Gap: both teams stand together at the start; the second row has one draw;
+    single-way land, larger teams, and the cost of the levels of two more members are not measured.
