@@ -1,6 +1,6 @@
 import { emptyShelfOf, noteShelf } from '../src/shop-seen';
 import { describe, expect, test } from 'bun:test';
-import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend, tickPackets, TRADE_DROPPED_TICKS, tradeClickDropped } from '../src/shop-open';
+import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend, SHOP_LOST_TICKS, tickPackets, TRADE_DROPPED_TICKS, tradeClickDropped } from '../src/shop-open';
 
 function shop(opts: { opensOnClick: number; dialog?: boolean; keeperGone?: boolean }) {
     let tick = 100;
@@ -66,7 +66,7 @@ describe('a dropped Trade click is sent again (route chain 51583938254 seed 12)'
 });
 
 /** A server that handles five Buy clicks a tick, and gives what the shelf, the coins and the pack allow. */
-function shelf(opts: { count?: number; coins?: number; refuse?: boolean; items?: number } = {}) {
+function shelf(opts: { count?: number; coins?: number; refuse?: boolean; items?: number; /** another player takes this many before the first click */ rival?: number } = {}) {
     let tick = 100, coins = opts.coins ?? 1e6, held = 0;
     const row = { id: 884, name: 'Iron arrow', slot: 1, count: opts.count ?? 1500 };
     const state = { shop: { isOpen: true, shopItems: [row, { id: 1, name: 'Iron arrowtips', slot: 2, count: 5 }] } };
@@ -74,6 +74,7 @@ function shelf(opts: { count?: number; coins?: number; refuse?: boolean; items?:
     let singles = 0;
     const step = () => {
         tick++;
+        if (tick === 101) row.count -= opts.rival ?? 0;
         for (const n of queue.splice(0, 5)) {
             const got = Math.min(n, row.count, coins);
             row.count -= got; coins -= got; held += got;
@@ -114,6 +115,14 @@ describe('the Buy clicks of one tick go together', () => {
             expect(await run.buy('Iron arrow', 500)).toMatchObject({ success: false, partial: true, amountBought: 73, reason: 'partial_fill' });
             expect(run.ticks()).toBeLessThanOrEqual(5);
         }
+    });
+
+    test('a shelf that another player empties in the tick of the clicks ends the wait', async () => {
+        // Replay 52697655284, seed 8, tick 2545: Betty showed 129 Mind runes and had 1 left when the clicks arrived.
+        const run = shelf({ count: 129, rival: 129 });
+        expect(await run.buy('Iron arrow', 80)).toMatchObject({ success: false, amountBought: 0 });
+        expect(run.clicks).toHaveLength(5);
+        expect(run.ticks()).toBe(SHOP_LOST_TICKS);
     });
 
     test('a refused click buys nothing and says why', async () => {

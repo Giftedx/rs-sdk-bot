@@ -9,7 +9,7 @@ import { offlineWaitMs } from '../../core/src/wait-offline';
 import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, keepsItem, mealPlan, morttonBuildOf, morttonNextWall, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
 import { afterCrash, castShelfEmpty, castSwaps, coinSpawnShort, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineAirShort, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, leavePickupSlots, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, startStand, swapNeed, sweepEatPolicy } from '../src/quest/sweep';
-import { hauntedMineBossDoorPath, hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
+import { buyCastSwap, hauntedMineBossDoorPath, hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
 
@@ -135,6 +135,51 @@ test('Haunted Mine buys a cast rune only from a shelf that can supply it', () =>
     expect(hauntedMineCastRunes(40, 99, ironKilt, 49_000, (id) => id === 565).rune).toBe(560);
     // Owned runes need no shelf.
     expect(hauntedMineCastRunes(40, 99, owned({ 565: 40 }), 0, () => true)).toEqual({ rune: 565, count: 40, air: 200 });
+});
+
+describe('a cast-rune swap at a shelf that another player also buys from', () => {
+    // Replay 52697655284, seed 8, tick 2545: Horror from the Deep at Betty's shelf, chaos to mind.
+    const mind = { id: 558, count: 80, name: 'Mind rune', with: [{ id: 554, count: 120 }, { id: 555, count: 100 }, { id: 557, count: 100 }, { id: 556, count: 200 }] };
+    const at = (lose: (id: number) => number, buys = (_id: number) => true) => {
+        const pack = new Map([[554, 19], [555, 100], [557, 100], [556, 200]]), shelf = new Map([[554, 187], [558, 129], [562, 1]]), bought: [number, number][] = [];
+        return { pack, shelf, bought, io: {
+            held: (id: number) => pack.get(id) ?? 0, shelf: (id: number) => shelf.get(id) ?? 0,
+            buy: async (id: number, want: number) => {
+                bought.push([id, want]);
+                shelf.set(id, (shelf.get(id) ?? 0) - lose(id));
+                const got = buys(id) ? Math.min(want, shelf.get(id)!) : 0;
+                shelf.set(id, shelf.get(id)! - got); pack.set(id, (pack.get(id) ?? 0) + got);
+            },
+        } };
+    };
+    const b = { id: 562, swaps: [mind] };
+
+    test('a lost shelf pays for no other rune, and the next seller comes', async () => {
+        const run = at(id => (id === 558 ? 129 : 0));
+        expect(await buyCastSwap(b, () => 50, run.io)).toEqual({ swap: null, short: [], lost: [mind] });
+        expect(run.bought).toEqual([[558, 80]]);
+        expect(run.pack.get(554)).toBe(19);
+    });
+
+    test('a full shelf gives each rune once', async () => {
+        const run = at(() => 0);
+        expect(await buyCastSwap(b, () => 50, run.io)).toEqual({ swap: mind, short: [], lost: [] });
+        expect(run.bought).toEqual([[558, 80], [554, 101]]);
+    });
+
+    test('a buy that fails at a full shelf is not sent again', async () => {
+        const run = at(() => 0, id => id !== 558);
+        expect(await buyCastSwap(b, () => 50, run.io)).toEqual({ swap: mind, short: [mind, mind.with[0]].map(i => ({ id: i!.id, count: i!.count })), lost: [mind] });
+        expect(run.bought).toEqual([[558, 80]]);
+    });
+
+    test('the next spell of the same shelf comes after a lost one', async () => {
+        const death = { id: 560, count: 50, name: 'Death rune', with: [{ id: 556, count: 200 }] };
+        const run = at(id => (id === 560 ? 60 : 0));
+        run.shelf.set(560, 60);
+        expect(await buyCastSwap({ id: 565, swaps: [death, mind] }, () => 40, run.io)).toEqual({ swap: mind, short: [], lost: [death] });
+        expect(run.bought).toEqual([[560, 50], [558, 80], [554, 101]]);
+    });
 });
 
 test('a cast-rune buy at a shelf without the rune takes the next spell that the same shelf sells', () => {
