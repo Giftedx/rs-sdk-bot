@@ -13,6 +13,7 @@ import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, pr
 import { questSail } from '../../packages/workers/src/quest/helpers';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { isMorytaniaTile, reachStart } from '../../packages/workers/src/quest/sweep-travel';
+import { walkFromBank } from '../../packages/core/src/bank-trip';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
@@ -91,6 +92,8 @@ const NPC = {
 const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM.lawRune, ITEM.deathRune, FIRE_BOLT.key];
 const PROTECT = { magic: 12, melee: 14 } as const;
 const PRAYER_POTIONS = [2434, 139, 141, 143];
+/** What the pockets of the bandits and the desert leave in the pack: one dose of antipoison, an empty vial, an empty waterskin. */
+const CHEST_JUNK = [179, 229, 1831];
 const ANTIPOISON = [2448, 181, 183, 185, 2446, 175, 177, 179];
 const WATERSKINS = [1823, 1825, 1827, 1829];
 const SWEETS = [ITEM.applePie, 2335, ITEM.cake, 1893, 1895, ITEM.chocolateCake, 1899, 1901, 1973, 2325, 2333, 1955, 1963, 2108];
@@ -468,6 +471,7 @@ try {
         await within('well rope', { x: 3206, z: 9379, tol: 1 });
         await q.step('climb the rope', () => q.opLoc(WELL_ROPE, 1), () => z() < 6400, 10, 4);
     };
+    const onGround = (id: number): boolean => (q.st()?.groundItems ?? []).some((g: any) => g.id === id);
     const takeDrop = async (id: number, area: { x: number; z: number }, wait = 25) => {
         const drop = () => (q.st()?.groundItems ?? []).find((g: any) => g.id === id);
         await q.waitUntil(() => !!drop() || held(id) > 0, 4);
@@ -511,13 +515,20 @@ try {
         let tries = 0, pockets = 0;
         for (const t0 = q.T(); !held(ITEM.cross) && q.T() - t0 < 1500;) {
             await q.guard('Laheeb chest');
+            // The pockets fill the pack, and the server puts a cross that has no slot on the ground.
+            if (onGround(ITEM.cross) || q.inv().length >= 28) {
+                const spare = CHEST_JUNK.find(id => held(id) > 0) ?? (held(ITEM.lockpick) > 1 ? ITEM.lockpick : undefined);
+                if (q.inv().length >= 28 && spare !== undefined) { await q.s.direct({ type: 'dropItem', slot: q.slot(spare)!, reason: 'SDK' }); await q.waitTicks(1); }
+                if (onGround(ITEM.cross) && q.inv().length < 28) await takeDrop(ITEM.cross, { x: 3169, z: 2968 });
+                continue;
+            }
             if (state().crossChestOpen || held(ITEM.lockpick)) {
                 const picks = held(ITEM.lockpick);
                 await within('Laheeb chest', { x: 3169, z: 2968, tol: 1 });
                 tries++;
                 if (picks && !state().crossChestOpen) await q.useOnLoc(ITEM.lockpick, LAHEEB_CHEST); else await q.opLoc(LAHEEB_CHEST, 1);
                 await q.waitUntil(() => held(ITEM.lockpick) < picks || held(ITEM.cross) > 0, 14);
-                const cure = ANTIPOISON.find(id => held(id) > 0);
+                const cure = [...ANTIPOISON].reverse().find(id => held(id) > 0);
                 if (cure !== undefined && (q.st()?.player as any)?.poisoned) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(cure)!, optionIndex: 1, reason: 'SDK' });
                 continue;
             }
@@ -642,7 +653,7 @@ try {
         }
         if (!state().kamilDead) await q.fail('Kamil stands');
         await pages(() => true, 15);
-        if (q.inv().length < 28 && (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.superRestore)) await takeDrop(ITEM.superRestore, { x: x(), z: z() }, 1);
+        if (q.inv().length < 28 && onGround(ITEM.superRestore)) await takeDrop(ITEM.superRestore, { x: x(), z: z() }, 1);
         q.milestone('kamil');
         protect(attacker() ? PROTECT.melee : undefined);
         for (let k = 0; k < 6 && q.lvl() < 2; k++) {
@@ -730,10 +741,7 @@ try {
                 await unequipAll(p);
                 await depositAllExcept(p, new Set([...POT_IDS, ITEM.garlic, ITEM.garlicPowder, ITEM.spice, ITEM.pestle, ITEM.coins, ...RUNES, ...q.food]));
                 bank = Object.fromEntries((q.st()?.bank?.items ?? []).map((r: any) => [r.id, r.count]));
-                await closeBankChecked(p);
-            }
-            if (!onIsland()) {
-                await go('Entrana dock', { x: 3047, z: 3236, tol: 2 });
+                await walkFromBank(q.s, () => go('Entrana dock', { x: 3047, z: 3236, tol: 2 }));
                 await questSail(q as any)('Entrana monk', /^monk of entrana$/i, [/ready to go/i], { x: 3047, z: 3235 }, { x: 2834, z: 3331 });
             }
             const plain = pot();
