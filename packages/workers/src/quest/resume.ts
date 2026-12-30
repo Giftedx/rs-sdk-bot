@@ -5,6 +5,7 @@
 // A quest in QUEST_RESUME reads its stage from the journal text and starts the script at that stage (q.stageFrom in
 // scripts/generated/quest-lib.ts). A quest in SELF_RESUME reads the started journal in its own script or sweep branch.
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
+import { mazeRoom } from './melzar-maze';
 import { journalText } from '../../../core/src/quest-journal';
 import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
@@ -713,7 +714,7 @@ export function dragonFrom(stage: number): number | undefined {
 
 const MELZAR_KEY = 1542, DS_PART1 = 1535, DS_PART2 = 1536, DS_PART3 = 1537, DS_MAP = 1538, ANTIDRAGON_SHIELD = 1540;
 const DS_DOOR_ITEMS = [1907, 1791, 301, 950]; // wizard's mind bomb, unfired bowl, lobster pot, silk
-const DS_PLANK = 960, DS_NAILS = 1539;
+const DS_PLANK = 960, DS_NAILS = 1539, DS_HAMMER = 2347;
 
 // Quest items (quest_dragon.obj tradeable=no) that the account got before a stage and still needs. Oziach does not give
 // a second Melzar's key while one is in the bank (oziach.rs2:122). Pieces 1 and 3 and the shield come before the ship,
@@ -754,6 +755,10 @@ export function dragonInPlace(
     here: { x: number; z: number; level: number },
     held: (id: number) => number,
 ): number | undefined {
+    // Melzar's Maze has no way back to a bank. The pack holds what the ship, Wormbrain and the map still take.
+    if (stage === 23 && mazeRoom(here)) {
+        return held(DS_PLANK) >= 3 && held(DS_NAILS) >= 12 && held(DS_HAMMER) > 0 && held(995) >= 12_000 && held(DS_PART3) > 0 ? 4 : undefined;
+    }
     if (stage !== 90 || held(ANTIDRAGON_SHIELD) <= 0 || here.level !== 0) return undefined;
     const onCrandorSurface = here.x >= 2816 && here.x < 2880 && here.z >= 3215 && here.z <= 3315;
     const inCrandorDungeon = here.x >= 2816 && here.x < 2880 && here.z >= 9536 && here.z < 9664;
