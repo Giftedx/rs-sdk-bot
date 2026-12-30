@@ -39,7 +39,7 @@ import {
     shiloSwapLoadout,
     legendsOrbKeep,
     legendsOrbSpell,
-    legendsWaterShort,
+    legendsRunesShort,
     legendsBoulderApproachWaypoints,
     legendsRockPocket,
     LEGENDS_DRIVE_POST_DIALOG_TICKS,
@@ -553,7 +553,9 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         const spent = count({ ...all, [LEGENDS_ITEMS.water]: 26 });
         expect(legendsOrbKeep(count(all), 56)).toEqual(new Map([[LEGENDS_ITEMS.water, 30]]));
         expect(legendsOrbKeep(spent, 56).size).toBe(0);
-        expect([legendsWaterShort(39), legendsWaterShort(60)]).toEqual([5, 0]);
+        // A death took 25 air runes, and the last kit then had no teleport out of the jungle.
+        expect(legendsRunesShort(count({ [LEGENDS_ITEMS.water]: 39, [LEGENDS_ITEMS.air]: 6 }))).toEqual({ water: 5, air: 39 });
+        expect(legendsRunesShort(() => 60)).toEqual({ water: 0, air: 0 });
         expect(legendsTrialGoodsLost('C', spent)).toEqual({ lockpick: false, bars: 0, orb: false, charge: true, soul: 0, mind: 0 });
         expect(legendsTrialGoodsLost('B', spent)).toBeNull();
         expect(legendsTrialGoodsLost('B', noOrb)).toBeNull();

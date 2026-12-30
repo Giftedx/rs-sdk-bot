@@ -75,7 +75,7 @@ import {
     guildLawTarget,
     LEGENDS_ORB_RUNES,
     legendsOrbKeep,
-    legendsWaterShort,
+    legendsRunesShort,
     legendsOrbSpell,
     legendsArdougneGemShopPlan,
     LEGENDS_ARDY_GEM_SHOP_ITEMS,
@@ -2648,7 +2648,8 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promi
         ]);
         await closeBankChecked(q);
         if (slash !== undefined && slash !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slash]);
-        await acquireLockpickAndMagicGuild(q, lost.soul, legendsWaterShort(bank[LEGENDS_ITEMS.water] ?? 0), lost.mind, 0, 0, 0, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
+        const runes = legendsRunesShort(id => bank[id] ?? 0);
+        await acquireLockpickAndMagicGuild(q, lost.soul, runes.water, lost.mind, 0, 0, runes.air, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
         bank = await openBankChecked(q, 'post second lockpick bank');
     }
     if (lost.orb || lost.charge) {

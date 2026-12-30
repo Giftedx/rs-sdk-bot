@@ -710,8 +710,13 @@ export const legendsOrbKeep = (count: (id: number) => number, magicLevel: number
 /** The water runes that the rest of the quest takes after a visit to the Magic Guild: 30 for the gate, 2 for the way out of
  *  the lower caves, and 2 for each of 6 Ardougne teleports. */
 const LEGENDS_WATER_AHEAD = LEGENDS_ORB_RUNES + 14;
-/** The water runes that a visit to the guild's shop buys, so that no second trip to a rune shop is needed. */
-export const legendsWaterShort = (owned: number): number => Math.max(0, LEGENDS_WATER_AHEAD - owned);
+/** The air runes of the kit of segment C: the Camelot teleport is the way out of the jungle when the water runes are gone. */
+const LEGENDS_AIR_AHEAD = 45;
+/** The water and air runes that a visit to the guild's shop buys, so that no second trip to a rune shop is needed. */
+export const legendsRunesShort = (count: (id: number) => number): { water: number; air: number } => ({
+    water: Math.max(0, LEGENDS_WATER_AHEAD - count(LEGENDS_ITEMS.water)),
+    air: Math.max(0, LEGENDS_AIR_AHEAD - count(LEGENDS_ITEMS.air)),
+});
 
 /** Picks the solo Shilo/pre-quest bank withdrawal loadout for a Legends segment so total slots stay within 28. */
 export function shiloSwapLoadout(
@@ -799,7 +804,7 @@ export function shiloSwapLoadout(
         if (orbRune === LEGENDS_ITEMS.earth || orbRune === LEGENDS_ITEMS.fire) addIfAvail(out, bank, orbRune, LEGENDS_ORB_RUNES);
         addIfAvail(out, bank, LEGENDS_ITEMS.cosmic, 6);
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 15);
-        addIfAvail(out, bank, LEGENDS_ITEMS.air, 45);
+        addIfAvail(out, bank, LEGENDS_ITEMS.air, LEGENDS_AIR_AHEAD);
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
         // What the caves gave before a teleport out of them. A hero gives no second crystal while the first one is in the
         // bank (obj_gettotal).
