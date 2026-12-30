@@ -58,6 +58,7 @@ import {
     legendsCaveEscapeStep,
     legendsClock,
     legendsKitHeld,
+    legendsOrbKeep,
     legendsOrbSpell,
     legendsJournalEntry,
     legendsJournalStage,
@@ -1049,9 +1050,12 @@ try {
         q.milestone('C');
     };
     // The kit, the potion, the trials and the winch. The bravery potion works for good (%legends_bits), so with the kit in
-    // the pack and no part of the potion left, it is drunk.
-    const toLowerCaves = async () => {
-        const kitHeld = AT >= 15 && (caveStep() === 'winch' || legendsKitHeld('C', owns));
+    // the pack and no part of the potion left, it is drunk. The same goes for an account that stands behind the rune wall. A
+    // pack that cannot pay for the magic gate goes back to the bank once (`again`).
+    const toLowerCaves = async (again = false): Promise<void> => {
+        const magic = q.s.sdk.getSkill('Magic')?.level ?? 1, charged = () => !!legendsOrbSpell(q.cnt, magic);
+        const kitHeld = AT >= 15 && (caveStep() === 'winch' || (legendsKitHeld('C', owns) && charged()));
+        const brave = again || (AT >= 15 && caveDepth() >= 5);
         if (!kitHeld) {
             await escapeCave();
             await beltNorth('out C');
@@ -1069,7 +1073,9 @@ try {
                 }
             }
         }
-        if (!kitHeld || [ITEM.vialWater, ITEM.weedSol, ITEM.ardrigalSol, ITEM.bravery].some(q.has)) await drinkBravery(kitHeld);
+        q.keepForQuest(legendsOrbKeep(q.cnt, magic));
+        if (kitHeld ? [ITEM.vialWater, ITEM.weedSol, ITEM.ardrigalSol, ITEM.bravery].some(q.has) : !brave) await drinkBravery(kitHeld);
+        else if (!kitHeld) await toBelt(2816);
         await beltSouth('in C');
         if (!inCave()) {
             await walk('cave rocks', { x: 2781, z: 2933 }, 1);
@@ -1081,8 +1087,12 @@ try {
             await opUntil('rune door', LOC.markIn, 1, () => q.near(2774, 9301, 1), [], 40, 8);
         }
         if (depth < 6) {
+            if (SOLO && !again && !(charged() && q.has(ITEM.orb))) {
+                console.log(`LEGENDS_GATE_SHORT ${JSON.stringify({ orb: q.has(ITEM.orb), water: q.cnt(ITEM.water), at: { x: x(), z: z() } })}`);
+                return toLowerCaves(true);
+            }
             await walk('magic gate', { x: 2763, z: 9312 }, 0);
-            const orbSpell = legendsOrbSpell(q.cnt, q.s.sdk.getSkill('Magic')?.level ?? 1)?.spell ?? 'magic:water_orb';
+            const orbSpell = legendsOrbSpell(q.cnt, magic)?.spell ?? 'magic:water_orb';
             await must('magic gate', drive('magic gate', [], () => z() >= 9320 && !open(), 40, () => {
                 // The SDK has no spell-on-loc action: OPLOCT is x, z, loc id, spell component (Client.ts TGT_LOC).
                 const c: any = (q.s as any).client, g = LOC.magicGate;
@@ -1090,6 +1100,7 @@ try {
             }, 12));
             q.milestone('magic gate');
         }
+        q.keepForQuest();
         await walk('winch', { x: 2760, z: 9328 }, 2);
         // The winch keeps the first rope and takes no second one.
         const atWinch = mark();

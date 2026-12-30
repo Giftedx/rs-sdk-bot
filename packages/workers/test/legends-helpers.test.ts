@@ -37,7 +37,9 @@ import {
     LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
     shiloSwapLoadout,
+    legendsOrbKeep,
     legendsOrbSpell,
+    legendsWaterShort,
     legendsBoulderApproachWaypoints,
     legendsRockPocket,
     LEGENDS_DRIVE_POST_DIALOG_TICKS,
@@ -549,6 +551,9 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         expect(legendsTrialGoodsLost('C', noOrb)).toEqual({ lockpick: false, bars: 0, orb: true, charge: false, soul: 0, mind: 0 });
         // Two Ardougne teleports took water runes, and the gate then answered "You do not have enough Water Runes".
         const spent = count({ ...all, [LEGENDS_ITEMS.water]: 26 });
+        expect(legendsOrbKeep(count(all), 56)).toEqual(new Map([[LEGENDS_ITEMS.water, 30]]));
+        expect(legendsOrbKeep(spent, 56).size).toBe(0);
+        expect([legendsWaterShort(39), legendsWaterShort(60)]).toEqual([5, 0]);
         expect(legendsTrialGoodsLost('C', spent)).toEqual({ lockpick: false, bars: 0, orb: false, charge: true, soul: 0, mind: 0 });
         expect(legendsTrialGoodsLost('B', spent)).toBeNull();
         expect(legendsTrialGoodsLost('B', noOrb)).toBeNull();
@@ -2094,6 +2099,11 @@ describe('Legends prep route & altar optimizations', () => {
         const landedCam = await leaveKaramjaForAltar(q as any, { waterReserve: 30, reserveSegELaw: true });
         expect(landedCam).toBe('camelot');
         expect(castComps).toEqual([ardyComp, componentId('magic:camelot_teleport')]);
+        // The keep of the quest and the reserve are the same 30 runes, so 32 pay for the teleport.
+        pos = { worldX: 2853, worldZ: 2956 };
+        waterCount = 32;
+        const keeps = { ...q, keptForQuest: () => legendsOrbKeep(q.cnt, 56) };
+        expect(await leaveKaramjaForAltar(keeps as any, { waterReserve: 30, reserveSegELaw: true })).toBe('ardougne');
     });
 
     test('deferred Obli Shilo buy fits segA loadout alongside notes+machete and segE altarTrip carries 2 waters in 27 slots', () => {

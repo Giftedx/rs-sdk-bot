@@ -702,6 +702,16 @@ const LEGENDS_ORB_SPELLS = [
 /** The first orb spell that the runes and the Magic level pay for. */
 export const legendsOrbSpell = (count: (id: number) => number, magicLevel: number) =>
     LEGENDS_ORB_SPELLS.find(s => magicLevel >= s.level && count(s.rune) >= LEGENDS_ORB_RUNES);
+/** What the walks to the magic gate keep: the runes of the charge. Empty when the pack cannot pay for one. */
+export const legendsOrbKeep = (count: (id: number) => number, magicLevel: number): ReadonlyMap<number, number> => {
+    const spell = legendsOrbSpell(count, magicLevel);
+    return new Map(spell ? [[spell.rune, LEGENDS_ORB_RUNES]] : []);
+};
+/** The water runes that the rest of the quest takes after a visit to the Magic Guild: 30 for the gate, 2 for the way out of
+ *  the lower caves, and 2 for each of 6 Ardougne teleports. */
+const LEGENDS_WATER_AHEAD = LEGENDS_ORB_RUNES + 14;
+/** The water runes that a visit to the guild's shop buys, so that no second trip to a rune shop is needed. */
+export const legendsWaterShort = (owned: number): number => Math.max(0, LEGENDS_WATER_AHEAD - owned);
 
 /** Picks the solo Shilo/pre-quest bank withdrawal loadout for a Legends segment so total slots stay within 28. */
 export function shiloSwapLoadout(
