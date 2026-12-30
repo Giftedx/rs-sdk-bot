@@ -1134,6 +1134,7 @@
       "small-reserve",
       "tutab-laws",
       "ecto-bones",
+      "camp-babies",
       "favour-runecraft",
       "late-stock",
       "lundail-stock",
@@ -1248,7 +1249,8 @@
       "knight-food",
       "steel-scimitar",
       "ecto-bones",
-      "law-batch"
+      "law-batch",
+      "camp-babies"
     ],
     "NextQuests": [
       "camp-99",
@@ -1282,7 +1284,8 @@
       "toad-legs-pass",
       "monk-robes",
       "knight-food",
-      "steel-scimitar"
+      "steel-scimitar",
+      "camp-babies"
     ]
   },
   "next": [
