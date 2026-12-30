@@ -933,9 +933,13 @@ export function huntsOnInPlace(o: { site: HobgoblinSite | undefined; weapon: num
     return o.site !== undefined && (FAST_MELEE_WEAPONS as readonly (number | undefined)[]).includes(o.weapon) && o.limps < 20 && o.freeSlots >= 20 - o.limps;
 }
 
-type IkovCombatJob = {
+export type IkovCombatJob = {
     /** The first trip starts at the spot with the kit worn: no bank visit and no walk before it. */
     inPlace?: boolean;
+    /** The kit worn at a start in place, melee without a value. */
+    inPlaceStyle?: 'melee' | 'ranged';
+    /** The hunt ends at the spot: no walk to the bank after the goal. */
+    stayAtEnd?: boolean;
     bankTile: { x: number; z: number; level: number };
     spotTile: { x: number; z: number; level: number };
     label: string;
@@ -947,7 +951,7 @@ type IkovCombatJob = {
     preferNpc?: (a: any, b: any) => number;
     /** Full hitpoints of a target: a bow hunt leaves a target that its fired arrows kill. */
     npcHitpoints?: (id: number) => number | undefined;
-    wantLootId: (id: number) => boolean;
+    wantLootId: (id: number, drop?: { count?: number; distance?: number }) => boolean;
     expectsDropOnKill?: boolean;
     nearFinalDrop: () => boolean;
     goalMet: () => boolean;
@@ -980,7 +984,7 @@ function gatherStyle(s: Session): 'melee' | 'ranged' {
 export const hunterBuysSword = (o: { style: 'melee' | 'ranged'; ownsFastMelee: boolean; coins: number }) =>
     o.style === 'melee' && !o.ownsFastMelee && o.coins >= 2150;
 
-async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
+export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
     let inPlace = job.inPlace === true;
     if (!inPlace) await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
     let kills = 0, trips = 0, missedLoot = 0, turnedBack = 0, refusals = 0;
@@ -995,7 +999,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             break;
         }
         // A bow once every melee board is complete and Ranged is open (open-board-kit.ts); the fast melee weapon otherwise.
-        const loadoutStyle = atSpot ? 'melee' : gatherStyle(s);
+        const loadoutStyle = atSpot ? job.inPlaceStyle ?? 'melee' : gatherStyle(s);
         if (!atSpot) {
             const weaponPin = loadoutStyle === 'ranged' ? undefined : ownedFastMeleeWeapon(s);
             const kit = await reconcileCombatLoadout(s, {
@@ -1086,8 +1090,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         let fallen: number | undefined, fallenAt = 0;
         let tripKills = 0;
         let lastSpecAt = -99;
-        const wantedDrop = (g: { id: number; x: number; z: number; distance: number; reachable?: boolean }, st: unknown, now: number) =>
-            job.wantLootId(g.id)
+        const wantedDrop = (g: { id: number; x: number; z: number; distance: number; count?: number; reachable?: boolean }, st: unknown, now: number) =>
+            job.wantLootId(g.id, g)
             && g.reachable !== false && g.distance <= 16
             && (failedLootUntil.get(`${g.x},${g.z},${g.id}`) ?? 0) <= now
             && (!guard || guard.canLoot(st, g, now));
@@ -1226,7 +1230,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                         const tickNow = s.tick();
                         return (cur?.groundItems ?? []).some(
                             g =>
-                                job.wantLootId(g.id)
+                                job.wantLootId(g.id, g)
                                 && g.reachable !== false
                                 && Math.max(Math.abs(g.x - lastNpcX), Math.abs(g.z - lastNpcZ)) <= 3
                                 && (!guard || guard.canLoot(cur, g, tickNow)),
@@ -1311,6 +1315,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             }
         }
 
+        if (job.stayAtEnd) break;
         await enterAndExit(false);
         await ensureBankOpen(s as any, { targetBank: job.bankTile, boundsRadius: 5 });
         await depositPack(s, () => false);
