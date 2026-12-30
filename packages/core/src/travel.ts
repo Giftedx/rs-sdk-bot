@@ -643,10 +643,12 @@ export function travelAllowed(t: Travel, a: Account): boolean {
             // spirit_tree.rs2:2,65 checks only %grandtree = ^grandtree_complete and map_members = ^true, identical to grandtree-glider.
             const publicSpiritTree = grandTreeComplete
                 && t.kind === 'spirit_tree' && t.id.startsWith('spirit_tree:ent:') && t.run.how === 'loc' && t.run.loc === 'ent';
+            // quest_grandtree.rs2 [oploc1,grandtree_rootdoor] checks only the completed quest.
+            const rootDoor = grandTreeComplete && t.run.how === 'loc' && t.run.loc === 'grandtree_rootdoor';
             // A finished quest whose stage is unknown meets =/>=/>/in requirements satisfied by its completion value.
             const completeVal = v === undefined && a.unlocks?.includes(`complete:${n.varp}`) === true ? questCompleteValue(n.varp) : undefined;
             const completed = completeVal !== undefined && (n.op === '=' || n.op === '>=' || n.op === '>' || n.op === 'in') && compare(completeVal, n.op, n.value);
-            if (!publicGlider && !publicSpiritTree && !completed && (v === undefined || !compare(v, n.op, n.value))) return false;
+            if (!publicGlider && !publicSpiritTree && !rootDoor && !completed && (v === undefined || !compare(v, n.op, n.value))) return false;
         }
         else if ('skill' in n) { if ((a.skills[n.skill] ?? 1) < n.level) return false; }
         else if ('held' in n) {
