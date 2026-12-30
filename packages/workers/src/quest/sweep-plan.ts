@@ -1038,10 +1038,13 @@ export const wormbrainKill = (magic: number, count: (id: number) => number, on =
 export function wormbrainNeeds(base: ReadonlyMap<number, number>, owned: readonly Item[], magic: number, spare: number, on?: boolean): Map<number, number> {
     const next = new Map(base), have = (id: number) => countItems(owned, id), coins = base.get(995) ?? 0;
     if (coins < WORMBRAIN_PRICE || !wormbrainKill(magic, have, on)) return next;
-    const casts = Math.min(WORMBRAIN_CASTS, have(562));
-    next.set(562, casts);
-    next.set(563, (base.get(563) ?? 0) + 1);
-    next.set(556, (base.get(556) ?? 0) + 2 * casts + 1);
+    // Each bank pass of the sweep comes here. The chaos runes in the need show that an earlier pass added the runes.
+    if (!base.has(562)) {
+        const casts = Math.min(WORMBRAIN_CASTS, have(562));
+        next.set(562, casts);
+        next.set(563, (base.get(563) ?? 0) + 1);
+        next.set(556, (base.get(556) ?? 0) + 2 * casts + 1);
+    }
     next.set(995, have(995) >= coins ? coins : Math.max(coins - WORMBRAIN_PRICE, have(995) - spare));
     return next;
 }
