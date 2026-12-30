@@ -1215,6 +1215,26 @@ export function resolveNextBoards(first: MeleeBoard, raw = process.env.NEXT_BOAR
     return boards as MeleeBoard[];
 }
 
+/**
+ * All boards of one account in the order that it trains them: FIRST_BOARDS, its own board, then NEXT_BOARDS. The own
+ * board is the one that the launch gate checks. Its rehearsal ends with the run, so a run of several boards has its last
+ * board as its own one.
+ */
+export function resolveBoardOrder(own: MeleeBoard, env: Readonly<Record<string, string | undefined>> = process.env): MeleeBoard[] {
+    const first = resolveNextBoards(own, env.FIRST_BOARDS ?? '');
+    const next = resolveNextBoards(own, env.NEXT_BOARDS ?? '');
+    const twice = next.find(b => first.includes(b));
+    if (twice) throw Error(`${twice} is in FIRST_BOARDS and in NEXT_BOARDS`);
+    return [...first, own, ...next];
+}
+
+/** False for a run with SWING_POTIONS=0: no tank brings potions. The end of each duel still refills the prayer points. */
+export function resolveSwingPotions(raw = process.env.SWING_POTIONS): boolean {
+    if (raw === undefined || raw === '' || raw === '1') return true;
+    if (raw === '0') return false;
+    throw Error(`SWING_POTIONS must be 0 or 1, got ${raw}`);
+}
+
 export const SUPER_ATTACK_IDS = [2436, 145, 147, 149] as const;
 export const SUPER_STRENGTH_IDS = [2440, 157, 159, 161] as const;
 const VIAL_ID = 229;
@@ -1240,6 +1260,8 @@ export interface SwingUpkeepInput {
     readonly inventory: readonly { id: number; slot: number }[];
     /** The end of a duel takes the boost away, so a dose in the middle of one pays for less than its price. */
     readonly oneDosePerDuel?: boolean;
+    /** The tank has Defence 1 (SWING_TANKS.duel): 97.2% of the swings hit with no attack prayer and 97.5% with it, so the points go to strength. */
+    readonly noAttackPrayer?: boolean;
 }
 
 /** What to drink, drop and switch on in this tick. A potion has no delay, but it ends the attack: click again after it. */
@@ -1260,14 +1282,15 @@ export function planSwingUpkeep(i: SwingUpkeepInput): { drinkSlot: number | null
     const prayers: number[] = [];
     if (i.prayerPoints > 0) {
         if (i.prayerBase >= 31 && !i.active.has(ULTIMATE_STRENGTH_INDEX)) prayers.push(ULTIMATE_STRENGTH_INDEX);
-        if (i.prayerBase >= 34 && !i.active.has(INCREDIBLE_REFLEXES_INDEX)) prayers.push(INCREDIBLE_REFLEXES_INDEX);
+        if (!i.noAttackPrayer && i.prayerBase >= 34 && !i.active.has(INCREDIBLE_REFLEXES_INDEX)) prayers.push(INCREDIBLE_REFLEXES_INDEX);
     }
     return { drinkSlot, prayers, dropSlot: drinkSlot === null ? lowest([VIAL_ID]) : null };
 }
 
 /** The attack style for normal swings. The style stays on between boards, so each board needs its own click. */
 export function normalSwingStyle(board: MeleeBoard, weaponId: MeleeWeaponId, strengthBaseLevel: number): number {
-    return meleeStyleComponent(board, weaponId, strengthBaseLevel) ??
+    // Each style gives the same Hitpoints XP for one point of damage, and the aggressive one has the highest hit.
+    return meleeStyleComponent(board === 'hitpoints' ? 'strength' : board, weaponId, strengthBaseLevel) ??
         componentId(weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'combat_hacksword:hack0' : 'combat_heavysword:heavy0');
 }
 
@@ -1352,6 +1375,10 @@ export function resolveSwingPlace(raw = process.env.SWING_PLACE): SwingPlace {
 /** Landing tile of the ring of dueling, and the tile between the bank chest and the place where a duel ends. */
 export const DUEL_RING_LAND = { x: 3315, z: 3235, level: 0 } as const;
 export const DUEL_MEET = { x: 3376, z: 3269, level: 0 } as const;
+/** The walk from the landing of the ring to DUEL_MEET has no door, so it needs no planner: a first plan holds the tick for about 0.7 s. */
+export const DUEL_RING_WALK = [
+    { x: 3324, z: 3250, tol: 2 }, { x: 3328, z: 3265, tol: 2 }, { x: 3350, z: 3265, tol: 2 }, { x: DUEL_MEET.x, z: DUEL_MEET.z, tol: 0 },
+] as const;
 /** The tanks wait on another tile: two players on one tile cannot challenge each other. */
 export const DUEL_TANK_SPOT = { x: 3378, z: 3268, level: 0 } as const;
 
@@ -1427,6 +1454,11 @@ async function goToDuelLobby(s: Session, stop: StopFn): Promise<void> {
             await waitUntil(s, () => s.sdk.getInventory().some(isRing) || stop(), { timeoutTicks: 6 });
         }
         if (s.sdk.getInventory().some(isRing)) await rubRingOfDueling(s, /duel arena/i, DUEL_RING_LAND, stop);
+    }
+    const landed = posOf(s);
+    if (landed && landed.level === 0 && d8({ x: landed.worldX, z: landed.worldZ }, DUEL_RING_LAND) <= 2) {
+        const walked = await walkPath(await sessionWalker(s), DUEL_RING_WALK.map(q => ({ ...q })), { maxTicks: 120, stop });
+        if (walked.ok && inDuelLobby(posOf(s))) return;
     }
     const r = await goTo(s, await getWorld(), { ...DUEL_MEET }, accountOf(s), { planBudgetMs: 60_000, legTimeoutTicks: 240 });
     if (!r.ok && !inDuelLobby(posOf(s))) throw Error(`walk to the Duel Arena failed: ${r.detail}`);
@@ -1796,6 +1828,7 @@ export async function runWildyPvpSwings(
             active: new Set(activePrayers.flatMap((on, i) => (on ? [i] : []))),
             inventory: s.sdk.getInventory(),
             oneDosePerDuel: duel,
+            noAttackPrayer: duel,
         });
         // A run with the prayer guard on leaves the swing prayers to the guard.
         if (!hasSessionPrayerGuard(s.sdk)) for (const prayerIndex of upkeep.prayers) void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
@@ -2789,8 +2822,8 @@ export async function runMeleePvpSpecialist(
         swingMode?: SwingMode;
         /** Where the swings happen (SWING_PLACE). The Duel Arena needs normal swings. */
         place?: SwingPlace;
-        /** Boards that the same account trains to 99 after `board`, in this order (NEXT_BOARDS). Normal swings only. */
-        nextBoards?: readonly MeleeBoard[];
+        /** All boards of the account in their order (resolveBoardOrder). More than one needs normal swings. */
+        boards?: readonly MeleeBoard[];
         /** Ends at the Keep post, before the first swing, to measure the setup alone (SETUP_ONLY=1). */
         setupOnly?: boolean;
         onRetireSession?: (sess: Session) => void;
@@ -2803,11 +2836,11 @@ export async function runMeleePvpSpecialist(
     const skill = opts.board === 'attack' ? 'Attack' : opts.board === 'strength' ? 'Strength' : opts.board === 'defence' ? 'Defence' : 'Hitpoints';
     const weaponId = opts.weaponId ?? resolveMeleeWeaponId();
     const swingMode = opts.swingMode ?? resolveSwingMode(weaponId);
-    const nextBoards = opts.nextBoards ?? resolveNextBoards(opts.board);
+    const boards = opts.boards ?? resolveBoardOrder(opts.board);
     const setupOnly = opts.setupOnly ?? process.env.SETUP_ONLY === '1';
     const place = opts.place ?? resolveSwingPlace();
     if (place === 'duel' && swingMode !== 'normal') throw Error('SWING_PLACE=duel needs normal swings (SWING_MODE=normal)');
-    if (nextBoards.length > 0 && swingMode !== 'normal') throw Error('NEXT_BOARDS needs normal swings (SWING_MODE=normal)');
+    if (boards.length > 1 && swingMode !== 'normal') throw Error('FIRST_BOARDS and NEXT_BOARDS need normal swings (SWING_MODE=normal)');
     const kit = meleePvpCoreKit(weaponId);
     const targetTicks = SPECIALIST_TARGETS[opts.board].targetTicks;
     const elapsed = () => s.tick() - opts.t0;
@@ -2831,7 +2864,7 @@ export async function runMeleePvpSpecialist(
         try {
             const done: string[] = [];
             const reports: string[] = [];
-            for (const board of [opts.board, ...nextBoards]) {
+            for (const board of boards) {
                 const report = await runWildyPvpSwings(s, {
                     board,
                     weaponId,
@@ -2851,7 +2884,7 @@ export async function runMeleePvpSpecialist(
             // The server refuses a logout during a duel (logout.rs2), so fight the last one out. All boards are complete.
             if (place === 'duel') {
                 await runWildyPvpSwings(s, {
-                    board: [opts.board, ...nextBoards].at(-1)!, weaponId, targetLevel: 100, tankNames: opts.tankNames, supplierName: potionCarrier(opts.supplierName, opts.tankNames),
+                    board: boards.at(-1)!, weaponId, targetLevel: 100, tankNames: opts.tankNames, supplierName: potionCarrier(opts.supplierName, opts.tankNames),
                     place, shouldStop: stop, ownedNames, until: () => !inDuelPit(posOf(s)),
                 });
             }
@@ -3330,11 +3363,11 @@ export async function runMagicDefenceSpecialist(
 }
 
 /**
- * The run of the Strength and the Defence specialist: the Waterfall Quest, then the swings of `board` and of NEXT_BOARDS.
+ * The run of a melee specialist: the Waterfall Quest, then the swings of each board (resolveBoardOrder).
  * At the Duel Arena (SWING_PLACE=duel) a lost connection does not end the run: the same process logs in again, and the
  * gate of the launch decides (packages/core/src/specialist-launch.ts).
  */
-export async function runMeleeSpecialistMain(o: { board: 'strength' | 'defence'; defaultCap: number }): Promise<void> {
+export async function runMeleeSpecialistMain(o: { board: 'strength' | 'defence' | 'hitpoints'; defaultCap: number }): Promise<void> {
     const bot = process.argv[2] ?? '';
     const capArg = process.argv.slice(3).find(a => /^\d+$/.test(a));
     const CAP = Number(capArg ?? process.env.CAP ?? o.defaultCap);

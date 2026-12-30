@@ -326,6 +326,9 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             'extra:specialist-three-boards-def40',
             'extra:specialist-duel-boards',
             'extra:specialist-duel-boards-def99',
+            'extra:specialist-duel-hitpoints',
+            'extra:specialist-duel-defence',
+            'extra:specialist-duel-defence-def99',
             'extra:specialist-launch-duel',
             'extra:specialist-launch-duel-cut-tank',
             'extra:specialist-launch-duel-cut-specialist',
@@ -642,7 +645,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
     });
 
     test('a scimitar swings normally and a Rune 2h relogs, unless SWING_MODE says otherwise', async () => {
-        const { normalSwingStyle, resolveNextBoards, resolveSwingMode } = await import('./combat-quest-specialists');
+        const { normalSwingStyle, resolveBoardOrder, resolveNextBoards, resolveSwingMode, resolveSwingPotions } = await import('./combat-quest-specialists');
         const { componentId } = await import('../packages/core/src/logout');
         expect(resolveSwingMode(1333, '')).toBe('normal');
         expect(resolveSwingMode(1319, '')).toBe('relog');
@@ -652,10 +655,15 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(resolveNextBoards('strength', 'defence, hitpoints')).toEqual(['defence', 'hitpoints']);
         expect(() => resolveNextBoards('strength', 'defence,strength')).toThrow('twice');
         expect(() => resolveNextBoards('strength', 'magic')).toThrow('unknown board');
-        // The style of the board before stays on in one session, so Hitpoints and Attack name the accurate style.
+        expect(resolveBoardOrder('hitpoints', { FIRST_BOARDS: 'strength,defence' })).toEqual(['strength', 'defence', 'hitpoints']);
+        expect(resolveBoardOrder('strength', { NEXT_BOARDS: 'defence' })).toEqual(['strength', 'defence']);
+        expect(() => resolveBoardOrder('hitpoints', { FIRST_BOARDS: 'strength', NEXT_BOARDS: 'strength' })).toThrow('in FIRST_BOARDS and in NEXT_BOARDS');
+        expect([resolveSwingPotions(''), resolveSwingPotions('1'), resolveSwingPotions('0')]).toEqual([true, true, false]);
+        expect(() => resolveSwingPotions('no')).toThrow('SWING_POTIONS must be 0 or 1');
+        // The style of the board before stays on in one session, so each board names its own. Hitpoints takes the highest hit.
         expect(normalSwingStyle('strength', 1333, 83)).toBe(componentId('combat_hacksword:hack1'));
         expect(normalSwingStyle('defence', 1333, 99)).toBe(componentId('combat_hacksword:hack3'));
-        expect(normalSwingStyle('hitpoints', 1333, 99)).toBe(componentId('combat_hacksword:hack0'));
+        expect(normalSwingStyle('hitpoints', 1333, 99)).toBe(componentId('combat_hacksword:hack1'));
         expect(normalSwingStyle('attack', 1333, 83)).toBe(componentId('combat_hacksword:hack0'));
     });
 
@@ -676,6 +684,25 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(inDuelLobby({ worldX: 3315, worldZ: 3235 })).toBe(false);
         expect([resolveSwingPlace(''), resolveSwingPlace('duel')]).toEqual(['keep', 'duel']);
         expect(() => resolveSwingPlace('arena')).toThrow('SWING_PLACE');
+    });
+
+    test('the walk from the ring landing to the duel chest needs no planner', async () => {
+        const { DUEL_MEET, DUEL_RING_LAND, DUEL_RING_WALK } = await import('./combat-quest-specialists');
+        const { expandPath } = await import('../packages/core/src/walk');
+        const { findLongPath, getDoorAt } = await import('../vendor/rs-sdk/sdk/pathfinding');
+        const steps = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+            const way = findLongPath(0, a.x, a.z, b.x, b.z);
+            expect(way.at(-1)).toMatchObject({ x: b.x, z: b.z });
+            const tiles = expandPath(a, way);
+            expect(tiles.filter(q => getDoorAt(0, q.x, q.z))).toEqual([]);
+            return tiles.length;
+        };
+        for (const [dx, dz] of [[0, 0], [-2, -2], [2, -2], [-2, 2], [2, 2]] as const) {
+            const start = { x: DUEL_RING_LAND.x + dx, z: DUEL_RING_LAND.z + dz };
+            let at = start, walked = 0;
+            for (const p of DUEL_RING_WALK) { walked += steps(at, p); at = p; }
+            expect(walked).toBeLessThanOrEqual(steps(start, DUEL_MEET) + 6);
+        }
     });
 
     test('the specialist challenges a tank that asked, and never a stranger', async () => {
@@ -702,6 +729,8 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(planSwingUpkeep({ ...full, active: new Set(), prayerPoints: 0 })).toEqual({ drinkSlot: 1, prayers: [], dropSlot: null });
         expect(planSwingUpkeep({ ...full, strength: { level: 99, baseLevel: 83 } }).drinkSlot).toBeNull();
         expect(planSwingUpkeep({ ...full, oneDosePerDuel: true, strength: { level: 92, baseLevel: 83 } }).drinkSlot).toBeNull();
+        const off = { ...full, active: new Set<number>() };
+        expect([planSwingUpkeep(off).prayers.length, planSwingUpkeep({ ...off, noAttackPrayer: true }).prayers.length]).toEqual([2, 1]);
         expect(planSwingUpkeep({ ...full, oneDosePerDuel: true, strength: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(2);
         expect(planSwingUpkeep({ ...full, strength: { level: 98, baseLevel: 83 }, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(2);
         expect(planSwingUpkeep({ ...full, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(3);
@@ -790,9 +819,9 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
     test('the three-board case passes only when each board beats its live first place by 2%', () => {
         const c = SPECIALIST_COMBAT_QUESTS_CASES.find(x => x.key === 'extra:specialist-three-boards')!;
         const line = (a: number, b: number, h: number) => `RESULT ok strength=99@${a} defence=99@${b} hitpoints=99@${h} ticks=${h}\n`;
-        expect(c.pass!(line(4866, 7814, 16722))).toBe(true);
-        expect(c.pass!(line(4867, 7814, 16722))).toBe(false);
-        expect(c.pass!(line(4000, 7815, 16722))).toBe(false);
+        expect(c.pass!(line(4759, 6855, 15532))).toBe(true);
+        expect(c.pass!(line(4760, 6855, 15532))).toBe(false);
+        expect(c.pass!(line(4000, 6856, 15532))).toBe(false);
         expect(c.pass!('RESULT ok strength=99@4000 ticks=4000\n')).toBe(false);
         const swings = SPECIALIST_COMBAT_QUESTS_CASES.find(x => x.key === 'extra:specialist-swings-def1')!;
         expect(swings.pass!('RESULT ok rate=280 restRate=1\n')).toBe(true);

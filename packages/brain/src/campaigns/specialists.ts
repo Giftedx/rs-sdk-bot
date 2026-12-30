@@ -49,7 +49,7 @@ function fromPlannerSpec(spec: SpecialistSpec): SpecialistCampaignSpec {
 }
 
 /**
- * Declarative launch specifications for all 19 reserved specialist accounts,
+ * Declarative launch specifications for all reserved specialist accounts,
  * unified with Wave 1's canonical `packages/planner/src/specialists.ts`.
  */
 export const SPECIALIST_CAMPAIGN_SPECS: readonly SpecialistCampaignSpec[] =

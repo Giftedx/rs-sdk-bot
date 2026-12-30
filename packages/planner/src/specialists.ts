@@ -102,6 +102,16 @@ export const MELEE_PVP_SPECIALIST_SUPPLIES = (stage: string): readonly Specialis
     supply(2552, 'Ring of dueling(8)', 1, stage),
 ];
 
+/** The kit of a run with normal swings: a rune scimitar and three sharks. */
+export const MELEE_SCIM_SPECIALIST_SUPPLIES = (stage: string): readonly SpecialistSupplyItem[] =>
+    MELEE_PVP_SPECIALIST_SUPPLIES(stage).map(s =>
+        s.itemId === 1319 ? supply(1333, 'Rune scimitar', 1, stage) : s.itemId === 385 ? { ...s, count: 3 } : s);
+
+/** Normal swings in duels with two of our tanks. No tank brings potions: the end of each duel refills the prayer points. */
+const DUEL_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0' } as const;
+export const DUEL_MELEE_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength', CAP: '15500' } as const;
+export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, CAP: '7500' } as const;
+
 export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
     {
         account: 'hiltsdeep',
@@ -516,6 +526,36 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(1446, 'Body talisman', 1, 'Runecraft'),
             supply(1712, 'Amulet of glory(4)', 1, 'Runecraft'),
         ],
+    },
+    {
+        account: 'haggismelee',
+        board: SPECIALIST_BOARDS.haggismelee!.name,
+        category: SPECIALIST_BOARDS.haggismelee!.category,
+        skill: 'hitpoints',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/hp-specialist.ts',
+        defaultEnv: DUEL_MELEE_ENV,
+        planTicks: 14450,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: MELEE_SCIM_SPECIALIST_SUPPLIES('Hitpoints'),
+    },
+    {
+        account: 'haggisdef',
+        board: SPECIALIST_BOARDS.haggisdef!.name,
+        category: SPECIALIST_BOARDS.haggisdef!.category,
+        skill: 'defence',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/defence-specialist.ts',
+        defaultEnv: DUEL_DEFENCE_ENV,
+        planTicks: 6430,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: MELEE_SCIM_SPECIALIST_SUPPLIES('Defence'),
     },
 ];
 

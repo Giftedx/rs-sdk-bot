@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
+import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -39,6 +40,8 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'RockSolid',
     'BigSwinger',
     'FullBlooded',
+    'HaggisMelee',
+    'HaggisDef',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -181,6 +184,17 @@ function combatPvpSuppliers(mode: CombatPvpMode, rangedTank = false): readonly S
             save: () => tankPostPresetConfig(2),
         },
     ];
+}
+
+/** Two duel tanks with the levels of our own tanks. The first one hands over the kit too. */
+function duelSuppliers(mode: 'duel-hitpoints' | 'duel-defence'): readonly SpecialistSupplierDef[] {
+    const { COMBAT_BENCH_MODES, duelTankSaves } = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases');
+    return (['supplier-tank', 'tank'] as const).map((role, i): SpecialistSupplierDef => ({
+        script: 'scripts/measure/specialist-combat-quests-cases.ts',
+        args: ['--companion', '{ACTOR}', role, mode, i === 0 ? '1' : '0'],
+        env: PVP_COMPANION_GUARD_ENV,
+        save: () => duelTankSaves(COMBAT_BENCH_MODES[mode].kit)[i]!,
+    }));
 }
 
 interface SpecialistSpecDefinition {
@@ -585,6 +599,28 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             planTicks: 4168,
             planSource: '400ms rehearsals SIM_SEED=7 SIM_SEED_ANCHOR=^$ 4035t..4302t (<=5263t vs #1 5371t, Waterfall + 1-tick Rune scimitar 1333 relog Keep PvP)',
         },
+    },
+    {
+        account: 'HaggisMelee',
+        id: 'haggismelee-hitpoints',
+        script: 'scripts/hp-specialist.ts',
+        env: DUEL_MELEE_ENV,
+        suppliers: () => duelSuppliers('duel-hitpoints'),
+        defaultSeed: 7,
+        planTicks: 14450,
+        planSource: 'hosted-bench extra:specialist-duel-hitpoints 14529/14377/14434t, Strength 4392/4350/4243t on the way (<=15532t vs #1 15849t)',
+        targetCap: 15532,
+    },
+    {
+        account: 'HaggisDef',
+        id: 'haggisdef-defence',
+        script: 'scripts/defence-specialist.ts',
+        env: DUEL_DEFENCE_ENV,
+        suppliers: () => duelSuppliers('duel-defence'),
+        defaultSeed: 7,
+        planTicks: 6430,
+        planSource: 'hosted-bench extra:specialist-duel-defence 6397/6465/6419t (<=6855t vs #1 6995t)',
+        targetCap: 6855,
     },
 ];
 

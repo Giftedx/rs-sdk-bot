@@ -1,4 +1,5 @@
 import { test, expect } from 'bun:test';
+import { isProtectedIronmanName } from '../src/ironman-accounts';
 import { NAMES, pickName } from '../src/names';
 import { RECYCLED_SPECIALISTS, RESERVED_ACCOUNTS, SPECIALIST_BOARDS, isActiveSpecialist } from '../src/specialist-boards';
 import { SPECIALIST_BOARDS as LAUNCH_BOARDS } from '../src/specialist-launch';
@@ -7,20 +8,23 @@ test('the launch gate reads the same specialist registry', () => {
     expect(LAUNCH_BOARDS).toBe(SPECIALIST_BOARDS);
 });
 
-test('each specialist has its own skill board and a name from the name lists', () => {
+test('each skill board has a specialist, and each specialist a name from the name lists', () => {
     const names = Object.values(NAMES).flat().map(n => n.toLowerCase());
-    const boards = Object.values(SPECIALIST_BOARDS).map(b => b.name);
-    expect(new Set(boards).size).toBe(boards.length);
+    const boards = Object.values(SPECIALIST_BOARDS);
+    expect(new Set(boards.map(b => b.name)).size).toBe(19);
+    // One board has one category, whatever account plays it.
+    expect(new Set(boards.map(b => `${b.name}:${b.category}`)).size).toBe(19);
     for (const account of Object.keys(SPECIALIST_BOARDS)) {
         expect(account).toBe(account.toLowerCase());
         expect(names).toContain(account);
+        expect(isProtectedIronmanName(account)).toBe(false);
     }
 });
 
 test('the reserved list is the main account and every specialist that has never logged in', () => {
     expect([...RESERVED_ACCOUNTS].sort()).toEqual([
         'bigboner', 'bigswinger', 'castmyload', 'cutmyjewels', 'fullblooded',
-        'grindmyherb', 'haggis', 'lightmylog',
+        'grindmyherb', 'haggis', 'haggisdef', 'haggismelee', 'lightmylog',
         'morningwood', 'polevaulter', 'pouchstuffed', 'rocksolid',
         'saltysausage', 'steelrod', 'stickyfinger', 'tipmyshaft',
     ]);

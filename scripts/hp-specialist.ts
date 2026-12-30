@@ -32,7 +32,9 @@ import {
     readServerHost,
     rubRingOfDueling,
     awaitHolderBeforeLogin,
+    resolveSwingPlace,
     runMeleePvpSpecialist,
+    runMeleeSpecialistMain,
     setPrayerState,
     skillInfo,
     startAndExitTutorial,
@@ -457,4 +459,8 @@ async function main(): Promise<void> {
     }
 }
 
-if (import.meta.main) await main();
+// The run at the Duel Arena is the shared one: it trains several boards and survives a lost connection.
+if (import.meta.main) {
+    if (resolveSwingPlace() === 'duel') await runMeleeSpecialistMain({ board: 'hitpoints', defaultCap: 14_000 });
+    else await main();
+}

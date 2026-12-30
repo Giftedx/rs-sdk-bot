@@ -24,6 +24,7 @@ import {
     DUEL_POTION_KIT,
     DUEL_TANK_SPOT,
     POTION_TANK,
+    resolveSwingPotions,
     SWING_TANKS,
     KEEP_POTION_KIT,
     KEEP_SPECIALIST_POST,
@@ -57,6 +58,8 @@ import { takeSpareAmulet, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND
 import type { BenchCase } from './bench-case-types';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
+import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV } from '../../packages/planner/src/specialists';
+
 const SELF = 'scripts/measure/specialist-combat-quests-cases.ts';
 
 const ok = (s: string) => /^RESULT ok\b/m.test(s);
@@ -171,6 +174,8 @@ export type CombatBenchMode =
     | 'strength-setup'
     | 'three-boards'
     | 'duel-boards'
+    | 'duel-hitpoints'
+    | 'duel-defence'
     | 'swing-probe'
     | 'swing-killer'
     | 'defence'
@@ -199,6 +204,8 @@ export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec
     'strength-setup': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', SETUP_ONLY: '1' }, swingMode: 'normal' },
     'three-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000' }, swingMode: 'normal' },
     'duel-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000', SWING_PLACE: 'duel' }, swingMode: 'normal', place: 'duel' },
+    'duel-hitpoints': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_KIT, env: DUEL_MELEE_ENV, swingMode: 'normal', place: 'duel' },
+    'duel-defence': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_SCIM_KIT, env: DUEL_DEFENCE_ENV, swingMode: 'normal', place: 'duel' },
     'swing-probe': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     'swing-killer': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     defence: { script: 'scripts/defence-specialist.ts', board: 'defence', kit: DEFENCE_SPECIALIST_KIT, env: {} },
@@ -252,29 +259,33 @@ const MAXED_TANK = { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Praye
 // The accounts own sharks and no manta rays.
 const DUEL_TANK_BANK = [{ id: 563, count: 100 }, { id: 2552, count: 50 }, { id: 385, count: 1500 }, ...DUEL_POTION_KIT.map(k => ({ id: k.id, count: k.count * 6 }))];
 
-/** The three boards in duels against two tanks. The first one is the supplier too. */
-const duelCase = (key: string, tanks: readonly [SaveConfig['skills'], SaveConfig['skills']]): BenchCase => ({
+/** The saves of two duel tanks. The first one is the supplier too. */
+export function duelTankSaves(kit: readonly KitSpecItem[], tanks: readonly [SaveConfig['skills'], SaveConfig['skills']] = OWNED_DUEL_TANKS): [SaveConfig, SaveConfig] {
+    return [
+        { ...tankSupplierPresetConfig(kit, tanks[0]), bank: DUEL_TANK_BANK },
+        {
+            position: { ...DUEL_TANK_SPOT },
+            skills: tanks[1],
+            inventory: Array.from({ length: 28 }, () => ({ id: 385, count: 1 })),
+            equipment: [],
+            bank: DUEL_TANK_BANK,
+        },
+    ];
+}
+
+/** The boards of `mode` in duels against two tanks. */
+const duelCase = (key: string, tanks: readonly [SaveConfig['skills'], SaveConfig['skills']], mode: CombatBenchMode = 'duel-boards', pass: (s: string) => boolean = beatsThreeBoards): BenchCase => ({
     key,
     script: SELF,
     preset: 'fresh_lumbridge',
     presetConfig: {},
-    scriptArgs: ['duel-boards', '{bot:s}', '{bot:t}'],
+    scriptArgs: [mode, '{bot:s}', '{bot:t}'],
     companions: [
-        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: { ...tankSupplierPresetConfig(MELEE_PVP_SCIM_KIT, tanks[0]), bank: DUEL_TANK_BANK } },
-        {
-            suffix: 't',
-            preset: 'fresh_lumbridge',
-            presetConfig: {
-                position: { ...DUEL_TANK_SPOT },
-                skills: tanks[1],
-                inventory: Array.from({ length: 28 }, () => ({ id: 385, count: 1 })),
-                equipment: [],
-                bank: DUEL_TANK_BANK,
-            },
-        },
+        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: duelTankSaves(MELEE_PVP_SCIM_KIT, tanks)[0] },
+        { suffix: 't', preset: 'fresh_lumbridge', presetConfig: duelTankSaves(MELEE_PVP_SCIM_KIT, tanks)[1] },
     ],
     timeoutMs: 900_000,
-    pass: s => ok(s) && beatsThreeBoards(s),
+    pass: s => ok(s) && pass(s),
 });
 
 // The live accounts stand logged out at the Varrock West bank with an empty pack.
@@ -381,7 +392,10 @@ const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 
 
 const boardAt = (s: string, board: string): number => Number(new RegExp(`^RESULT .*\\b${board}=99@(\\d+)`, 'm').exec(s)?.[1] ?? Number.POSITIVE_INFINITY);
 /** 2% under the first place of each live board (4,966 / 7,974 / 17,064 ticks). */
-export const THREE_BOARD_LIMITS = { strength: 4866, defence: 7814, hitpoints: 16722 } as const;
+export const THREE_BOARD_LIMITS = { strength: 4759, defence: 6855, hitpoints: 15532 } as const;
+
+/** 2% under the first place of the Defence board (6,995 ticks), for an account that trains Defence first. */
+const DEFENCE_FIRST_LIMIT = 6855;
 
 const beatsThreeBoards = (s: string): boolean => Object.entries(THREE_BOARD_LIMITS).every(([b, max]) => boardAt(s, b) <= max);
 
@@ -391,6 +405,9 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     normalSwingCase('extra:specialist-three-boards-def40', 'three-boards', beatsThreeBoards, 900_000, { ...TANK_SKILLS, Defence: 40 }),
     duelCase('extra:specialist-duel-boards', OWNED_DUEL_TANKS),
     duelCase('extra:specialist-duel-boards-def99', [MAXED_TANK, MAXED_TANK]),
+    duelCase('extra:specialist-duel-hitpoints', OWNED_DUEL_TANKS, 'duel-hitpoints', s => boardAt(s, 'strength') <= 4759 && boardAt(s, 'hitpoints') <= 15_532),
+    duelCase('extra:specialist-duel-defence', OWNED_DUEL_TANKS, 'duel-defence', s => boardAt(s, 'defence') <= DEFENCE_FIRST_LIMIT),
+    duelCase('extra:specialist-duel-defence-def99', [MAXED_TANK, MAXED_TANK], 'duel-defence', s => boardAt(s, 'defence') <= DEFENCE_FIRST_LIMIT),
     launchCase('extra:specialist-launch-duel', 'route'),
     launchCase('extra:specialist-launch-duel-cut-tank', 'cut-tank'),
     launchCase('extra:specialist-launch-duel-cut-specialist', 'cut-specialist'),
@@ -460,7 +477,7 @@ async function runCompanionMain(args: string[]): Promise<void> {
     }
     const role = roleRaw as 'supplier' | 'supplier-tank' | 'tank';
     const owned = (process.env.OWNED_AT_KEEP ?? '').split(',').filter(Boolean);
-    const carriesPotions = spec.swingMode === 'normal' && Number(offsetRaw ?? 0) === 1;
+    const carriesPotions = spec.swingMode === 'normal' && resolveSwingPotions(spec.env.SWING_POTIONS ?? '') && Number(offsetRaw ?? 0) === 1;
     try {
         const res = await runCompanionRole(s, {
             role,
