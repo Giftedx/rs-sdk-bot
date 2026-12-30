@@ -74,6 +74,8 @@ import {
     type LegendsSummon,
     guildLawTarget,
     LEGENDS_ORB_RUNES,
+    legendsOrbKeep,
+    legendsWaterShort,
     legendsOrbSpell,
     legendsArdougneGemShopPlan,
     LEGENDS_ARDY_GEM_SHOP_ITEMS,
@@ -2644,7 +2646,7 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promi
     let bank = bankCounts(q.s);
     // The boulders need a pickaxe. The row runner reads these words (gather/start-tools.ts), gets one, and plays the quest again.
     if (!PICK_TIERS.some(id => q.has(id) || (bank[id] ?? 0) > 0 || q.s.sdk.getEquipment().some(e => e.id === id))) await q.fail('no pickaxe in the pack or the bank for the boulders');
-    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0));
+    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0), q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1);
     if (!lost) return false;
     console.log(`LEGENDS_TRIAL_GOODS ${JSON.stringify({ seg, ...lost })}`);
     // The pack is empty before the gear comes off, so each worn piece has a slot.
@@ -2672,10 +2674,10 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promi
         ]);
         await closeBankChecked(q);
         if (slash !== undefined && slash !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slash]);
-        await acquireLockpickAndMagicGuild(q, lost.soul, 0, lost.mind, 0, 0, 0, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
+        await acquireLockpickAndMagicGuild(q, lost.soul, legendsWaterShort(bank[LEGENDS_ITEMS.water] ?? 0), lost.mind, 0, 0, 0, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
         bank = await openBankChecked(q, 'post second lockpick bank');
     }
-    if (lost.orb) {
+    if (lost.orb || lost.charge) {
         await depositAllExcept(q, new Set());
         await orbAgain(q, bankCounts(q.s));
     }
@@ -2879,11 +2881,11 @@ export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
     await exitShiloVillage(q);
 }
 
-/** Makes a second orb, with the runes of its charge, from an open bank. The bank is open again after it. */
+/** Makes a second orb when the bank has none, and buys the runes of its charge when they are short, from an open bank. The bank is open again after it. */
 async function orbAgain(q: QuestPrepHandle, bank: Record<number, number>): Promise<Record<number, number>> {
     const spell = legendsOrbSpell(id => bank[id] ?? 0, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1)?.spell;
     console.log(`LEGENDS_ORB_AGAIN ${JSON.stringify({ spell: spell ?? null, cosmic: bank[LEGENDS_ITEMS.cosmic] ?? 0, glass: bank[LEGENDS_ITEMS.moltenGlass] ?? 0 })}`);
-    await acquireUnpoweredOrb(q, bank);
+    if (!bank[LEGENDS_ITEMS.orb]) await acquireUnpoweredOrb(q, bank);
     bank = await openBankChecked(q, 'legends gear bank');
     if (!spell) {
         await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(1000, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
@@ -2942,6 +2944,8 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
 // The first summon drains 90% of base Prayer. Recharge before the crystal caves while the ship fare and teleport
 // runes are available, then stop at Brimhaven dock (skipping Hajedy + Shilo exit) to walk directly to Palm -> Vine.
 export async function rechargeForLegendsCaves(q: QuestPrepHandle): Promise<boolean> {
+    // Each walk of this trip can cast a teleport of its own, not only the first one.
+    q.keepForQuest?.(legendsOrbKeep(q.cnt, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1));
     const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
     const points = q.st()?.prayers?.prayerPoints ?? 0;
     const water = summonPrayer(q, 'water');
@@ -3024,7 +3028,7 @@ export async function leaveKaramjaForAltar(
     if (z(q) < 2900 || z(q) > 3050 || x(q) < 2750 || x(q) > 2950) return null;
     const choice = chooseLegendsAltarTeleport({
         freeLaws: q.cnt(LEGENDS_ITEMS.law) - kept(LEGENDS_ITEMS.law),
-        freeWaters: q.cnt(LEGENDS_ITEMS.water) - kept(LEGENDS_ITEMS.water) - (opts.waterReserve ?? 0),
+        freeWaters: q.cnt(LEGENDS_ITEMS.water) - Math.max(kept(LEGENDS_ITEMS.water), opts.waterReserve ?? 0),
         freeAirs: q.cnt(LEGENDS_ITEMS.air) - kept(LEGENDS_ITEMS.air),
         magicLevel: q.s.sdk.getSkill('Magic')?.baseLevel ?? 1,
         plagueCityComplete: isQuestComplete(q, 'Plague City'),
