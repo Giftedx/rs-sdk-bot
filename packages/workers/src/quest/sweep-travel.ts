@@ -3071,6 +3071,14 @@ export const leastShopPrice = (cost: number): number => Math.max(1, Math.floor(c
 export const mostShopPrice = (cost: number): number => Math.max(1, cost * 6);
 
 /**
+ * The coins to take from the bank for a shop trip that is planned to take `take`: the highest price of the whole order
+ * when the bank holds it, else all that the bank can spare beside `planned`, the coins that the quest takes. `free` are the
+ * coins in the pack that the quest does not need. The coins that stay over go on in the pack.
+ */
+export const lowShelfTake = (buys: readonly { count: number; cost: number }[], take: number, free: number, planned: number, bank: number): number =>
+    Math.max(take, Math.min(buys.reduce((n, b) => n + b.count * mostShopPrice(b.cost), 0) - free, bank - planned));
+
+/**
  * The failure text when the coins held cannot pay the rest of an order, or null when they can: at any shop, or at this
  * shelf, which still holds `shelfLeft` units that the coins did not pay. The sweep then walks to no further seller. The
  * text names the coins for the rest at the highest price, and the plan row farms them (plan-row-live.ts coinRepairStep).

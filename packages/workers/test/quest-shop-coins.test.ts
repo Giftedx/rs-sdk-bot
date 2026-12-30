@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buyFromShops, leastShopPrice, outOfCoinsText } from '../src/quest/sweep-travel';
+import { buyFromShops, leastShopPrice, lowShelfTake, outOfCoinsText } from '../src/quest/sweep-travel';
 
 test('a unit costs at least a tenth of its value and at least 1 coin (shop.rs2 calc_shop_value)', () => {
     expect(leastShopPrice(4)).toBe(1);
@@ -92,4 +92,17 @@ test('buyFromShops walks to no other seller when the coins run out at a stocked 
     } finally {
         clearInterval(timer);
     }
+});
+
+test('a shop trip takes the coins of a low shelf from the bank when the bank has them', () => {
+    // 101 earth runes (value 4) at a shelf of 107: 24 coins each. The plan took 1,616 of 10,103 coins and got 67 runes.
+    const earth = [{ count: 101, cost: 4 }];
+    expect(lowShelfTake(earth, 1616, 0, 0, 10_103)).toBe(2424);
+    // Never less than the plan, and never more than the bank holds beside the coins of the quest.
+    expect(lowShelfTake(earth, 3000, 0, 0, 10_103)).toBe(3000);
+    expect(lowShelfTake(earth, 1000, 0, 500, 2000)).toBe(1500);
+    expect(lowShelfTake(earth, 1616, 0, 0, 2000)).toBe(2000);
+    // Free coins in the pack pay a part. No shop trip takes nothing.
+    expect(lowShelfTake(earth, 616, 1000, 0, 10_103)).toBe(1424);
+    expect(lowShelfTake([], 0, 0, 0, 10_103)).toBe(0);
 });
