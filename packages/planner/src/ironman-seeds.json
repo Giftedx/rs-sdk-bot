@@ -972,7 +972,10 @@
       "river-reserve",
       "glass-relog",
       "small-reserve",
-      "ecto-bones"
+      "ecto-bones",
+      "the-feud",
+      "the-golem",
+      "roving-elves"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1014,7 +1017,10 @@
       "first-quests-carry",
       "glass-relog",
       "cook-late",
-      "goblin-late"
+      "goblin-late",
+      "the-feud",
+      "the-golem",
+      "roving-elves"
     ]
   },
   "next": [

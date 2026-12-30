@@ -1209,7 +1209,7 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
         if (s.sdk.getEquipment().some((i) => i.id === 3105)) {
             const acctNow = accountOf(s);
             const canPray = (acctNow.baseSkills?.prayer ?? acctNow.skills.prayer ?? 1) >= 40 && (st()?.prayers?.prayerPoints ?? 0) > 0;
-            const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13) : null;
+            const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13, 'steady') : null;
             try {
                 if (scope) await waitUntil(s, () => st()?.prayers?.activePrayers?.[13] === true, { timeoutTicks: 8 });
                 if ((pos()?.worldZ ?? 0) >= 3613) {
@@ -1628,9 +1628,10 @@ export async function prayBefore(
     quest: string,
     reserve?: ReadonlyMap<number, number>,
     destination?: Tile,
+    stage = 0,
 ): Promise<string | null> {
     const level = s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-    const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1), process.env.PRAYER_GUARD !== '0');
+    const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1), process.env.PRAYER_GUARD !== '0', stage);
     if (wanted === undefined) return null;
     const points = (): number => (s.sdk.getState() as any)?.prayers?.prayerPoints ?? 0;
     const before = points();
@@ -2406,7 +2407,7 @@ export async function reachStart(
         const w = await walkFar(s, world, { x: 2880, z: 3593, level: 0 }, 150, { reserve });
         if (!w.ok) throw Error(`Troll Romance approach failed: ${w.reason} ${w.detail}`);
         const canPray = (acctNow.baseSkills?.prayer ?? acctNow.skills.prayer ?? 1) >= 40 && (st()?.prayers?.prayerPoints ?? 0) > 0;
-        const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13) : null;
+        const scope = canPray && process.env.PRAYER_GUARD !== '0' ? protectSessionPrayer(s.sdk, 13, 'steady') : null;
         try {
             if (scope) await waitUntil(s, () => st()?.prayers?.activePrayers?.[13] === true, { timeoutTicks: 8 });
             await useLoc('death rocks up', 3723, 2880, 3594, () => (pos()?.worldZ ?? 0) >= 3596);

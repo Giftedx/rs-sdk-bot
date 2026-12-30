@@ -746,10 +746,12 @@
     "#3176",
     "#3198",
     "#3202",
-    "#3205"
+    "#3205",
+    "#3866",
+    "#3871"
    ],
-   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 72444/72324/80000 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
-   "method": "KEEP: scripts/route/slayer-training.ts 99 with Vannaka tasks, Turael skip (#2927), Taverley Baby Blue Dragons + Hellhounds + dungeon tele-exits (#3144), DDS + spec + 3-prayer flick (#3151), Antipoison (#3154), DDS/Waterfall delay guards (#3176), uncapped mandatory altar recharge (#3198), 40k coin reserve (#3202), and wall-aware Hellhounds + stall blacklist + patrol + own-kill Law looting (#3205); 72324-80000 t against planner 120682 t, completing Slayer 99 with protectableTaken=0 and eats=0 (#3134)."
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 72444/72324/80000 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass; law batch: hosted runs 52628960965 and 52628954263 (extra:slayer-row-law-batch, seeds 7 to 18 each, 24/24 pass, 39469-45817 t of batch and tasks, mean 41822) against the same row with no batch (24 rows, mean 45899), and extra:law-stock-resume-mine and extra:law-stock-resume-entrana (run 52628072645, 4/4 pass); way out of the troll camp with no food: hosted run 52634838447 (extra:slayer-trolls-hungry-exit, seeds 7,8,9, 3/3 pass; 0/3 without the prayer, 52634829777)",
+   "method": "KEEP: one law batch before the tasks when 20 or more laws are short (#3866). KEEP: scripts/route/slayer-training.ts 99 with Vannaka tasks, Turael skip (#2927), Taverley Baby Blue Dragons + Hellhounds + dungeon tele-exits (#3144), DDS + spec + 3-prayer flick (#3151), Antipoison (#3154), DDS/Waterfall delay guards (#3176), uncapped mandatory altar recharge (#3198), 40k coin reserve (#3202), and wall-aware Hellhounds + stall blacklist + patrol + own-kill Law looting (#3205); 72324-80000 t against planner 120682 t, completing Slayer 99 with protectableTaken=0 and eats=0 (#3134)."
   },
   "body-talisman": {
    "reviews": [
@@ -794,7 +796,7 @@
  },
  "orders": {
   "Haggisnt": {
-   "practice": "hosted route chain 52378149396 (commit a9ad6b2e0e, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account Haggisnt --qualify (79/79 receipts a seed, packet audit verified, clocks 236872/240395/234131 t)",
+   "practice": "hosted route chain 52378149396 (commit a9ad6b2e0e, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account Haggisnt --qualify (79/79 receipts a seed, packet audit verified, clocks 236872/240395/234131 t); row qp-fenkenstrain with The Feud, The Golem and Roving Elves after its quests: hosted probe 52655771870, 3/3 pass, 10469/10250/10653 t",
    "cuts": [
     "camp-99",
     "bone-yard",
@@ -814,7 +816,10 @@
     "first-quests-carry",
     "glass-relog",
     "cook-late",
-    "goblin-late"
+    "goblin-late",
+    "the-feud",
+    "the-golem",
+    "roving-elves"
    ]
   },
   "HardRockCafe": {

@@ -10,13 +10,13 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-route';
-import { RANGED_30_ARROWS, RANGED_30_ARROW_STEP, assertStageGuards, stageProfile, STAGE_GUARDS } from './plan-stages';
+import { RANGED_30_ARROWS, RANGED_30_ARROW_STEP, assertStageGuards, stageProfile, STAGE_GUARDS, SLAYER_LAW_STEP } from './plan-stages';
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW, chooseSlayerWeaponUpgrade } from '../../packages/workers/src/combat/slayer-training';
 import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinRepairStep, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
-import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
+import { lateQuestPoints, loadIronmanNextCuts, shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
 import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
@@ -45,6 +45,29 @@ const splashPlanFor66 = () => {
     return { body: p.runes[BODY]!, water: p.runes[WATER]! };
 };
 const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, completeQuests: new Set(), coins: 0, ...o });
+
+test('the Slayer row makes the laws that its tasks and the last quests lack in one batch', async () => {
+    const { slayerLawStep } = await import('./plan-row-live');
+    const spec = planRowInfo(planStageForRow('slayer-99')!.id)!.spec as { steps: RowStep[] };
+    const step = spec.steps.find(s => s.text === SLAYER_LAW_STEP)!;
+    expect(spec.steps.indexOf(step)).toBe(spec.steps.length - 2);
+    const at = (owned: [number, number][], o: Partial<AccountView> = {}) => {
+        const v = view({ skills: { Slayer: 434_374, Runecraft: 1_000_250 }, bankObserved: true, ownedCounts: new Map(owned), ...o });
+        const s = slayerLawStep(step, v), d = stepDecision(s, v);
+        return d.run ? s.text : d.why;
+    };
+    expect(at([[1458, 1], [563, 40]])).toBe('scripts/route/rc-body-loop.ts -- LAW_STOCK=104 CAP=6000');
+    // The runner makes environment values of the settings before `--`, which the script does not read.
+    expect(parseStep(at([[1458, 1], [563, 40]])).args).toEqual(['LAW_STOCK=104', 'CAP=6000']);
+    // One batch only: a short of less than a trip waits, but the essence of a stopped batch is crafted.
+    expect(at([[1458, 1], [563, 90]])).toBe('90 laws owned of 104');
+    expect(at([[1458, 1], [563, 90], [1436, 25]])).toContain('LAW_STOCK=104');
+    expect(at([[1458, 1], [563, 104], [1436, 10]])).toBe('104 laws owned of 104');
+    expect(at([[563, 40]])).toBe('no law talisman');
+    expect(at([[1458, 1]], { bankObserved: false })).toContain('no bank read');
+    expect(at([[1458, 1]], { skills: { Slayer: 434_374, Runecraft: 40_000 } })).toContain('Runecraft 54');
+    expect(at([[1458, 1]], { skills: { Slayer: 998_458, Runecraft: 1_000_250 } })).toContain('level 99');
+});
 
 describe('the optimized-order stage plan', () => {
     test('Jungle Potion opens Shilo before the long quest sweeps and supplies both early 99s', () => {
@@ -243,7 +266,7 @@ describe('the optimized-order stage plan', () => {
             expect(order.indexOf('slayer-99')).toBeGreaterThan(order.indexOf('monkey-madness'));
             expect(order[order.indexOf('qp-morytania-chain') + 1]).toBe('qp-fenkenstrain');
             expect(planRowTicks('slayer-99')).toBeUndefined();
-            expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(147);
+            expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(147 + lateQuestPoints(loadIronmanNextCuts()));
             expect(planStages().at(-1)?.outputs.skillsAt99).toContain('Slayer');
             expect(planRowInfo(planStageForRow('slayer-99')!.id)?.train).toEqual({ skill: 'Slayer', level: 99 });
             const spec = planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec;
@@ -695,7 +718,7 @@ describe('the optimized-order stage plan', () => {
     test('the Slayer row plays One Small Favour from level 30 before the tasks, and only with its three quests', () => {
         const row = planRowInfo(planStageForRow('slayer-99')!.id)!.spec;
         const steps = 'steps' in row ? row.steps : [];
-        expect(steps.map(s => s.text).slice(-3)).toEqual(['scripts/route/slayer-training.ts 30', FAVOUR_STEP_TEXT, 'scripts/route/slayer-training.ts 99']);
+        expect(steps.map(s => s.text).slice(-4)).toEqual(['scripts/route/slayer-training.ts 30', FAVOUR_STEP_TEXT, SLAYER_LAW_STEP, 'scripts/route/slayer-training.ts 99']);
         const favour = steps.find(s => s.text === FAVOUR_STEP_TEXT)!, quests = favour.needsQuests!;
         const view = (done: readonly string[], xp: number) => ({ skills: { Slayer: xp }, completeQuests: new Set(done.map(q => q.toLowerCase())), startedQuests: new Set<string>(), coins: 0 }) as never;
         expect(stepDecision(favour, view(quests, 195_120)).run).toBe(true);

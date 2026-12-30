@@ -34,6 +34,7 @@ import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types
 import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { CHAELDAR_TILE, inZanarisRealm } from '../../../core/src/zanaris';
 import { PROFILES } from '../market/preflight';
+import { KNIGHT_SPOT, pickKnightCoins } from '../gather/thieving';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
 import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, lastArdougneRubyOpen, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, RUBY, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
@@ -254,14 +255,85 @@ const SLAYER_LOOT_LAW_AIR_BUFFER = 20;
 export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
 type Task = { name: string; left: number };
 
-/** Coins for a Chaeldar task: a cave crawler roll buys five bottles of antipoison (2,290), and 500 stay for the fares.
- *  Turael refuses to replace cave crawlers, so below these coins the row takes its tasks from Vannaka. */
+/** Coins that a purchase leaves for Chaeldar's tasks: four bottles of antipoison and the fares. */
 export const CHAELDAR_MIN_COINS = 2_800;
-export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity): MasterKey {
+/** Coins that each purchase of the row leaves: the fares (ships, carts, the Shantay pass) and one bottle at 432, because
+ *  Turael gives cave crawlers too, and he does not replace his own tasks. */
+const SLAYER_FARE_COINS = 700;
+/** The most cave crawlers that Chaeldar gives (chaeldar_cavecrawlers in slayer_tasks.dbrow). */
+export const CHAELDAR_MOST_CRAWLERS = 85;
+/** Coins with which the next task comes from Chaeldar. Turael refuses to replace cave crawlers, so the largest crawler task
+ *  must be payable: the bottles that the owned doses do not cover, and the fares. The first crawler task buys for the next
+ *  ones too. A floor that ignores those bottles sends the rest of the row to Vannaka. */
+export const chaeldarCoins = (owned: Stock): number => SLAYER_FARE_COINS
+    + Math.ceil(Math.max(0, crawlerBudget(CHAELDAR_MOST_CRAWLERS) - cover(owned)) / bottle) * ANTIDOTE_MAX_PRICE;
+/** Bottles to buy when a task lacks `deficit`: more for the crawler tasks to come, as far as the coins stay above the floor
+ *  of the next Chaeldar task. */
+export const crawlerBottles = (deficit: number, coins: number): number =>
+    Math.max(deficit, Math.min(CRAWLER_BOTTLES, Math.floor((coins - SLAYER_FARE_COINS - ANTIDOTE_MAX_PRICE) / ANTIDOTE_MAX_PRICE)));
+/** The owned doses and the coins pay the hellhound task: the spiders of the corridor poison on each way in, and a task has one
+ *  altar trip for each 14 kills at most (hosted run 52621299191, seed 8: five trips and six doses in 57 kills). */
+export const houndDosesPaid = (left: number, coins: number, owned: Stock): boolean =>
+    cover(owned) + Math.max(0, Math.floor((coins - SLAYER_FARE_COINS) / ANTIDOTE_MAX_PRICE)) * bottle >= (1 + Math.ceil(left / 14)) * DOSE;
+/** No dose is owned and the coins pay no bottle at Jiminua (432 coins, and her counter keeps 60 for a fare). Turael gives cave
+ *  crawlers too and does not replace them, so the knights fill the purse first. When they cannot, the task goes on: food
+ *  carries the 8 HP that the poison takes each 30 ticks. Case extra:slayer-crawlers-no-coins. */
+export const crawlersOnFood = (coins: number, owned: Stock): boolean => coins < 432 + 60 && cover(owned) === 0;
+/** The coins of an own kill to pick up (about 2 ticks): a purse below SLAYER_COIN_STOCK runs out of antipoison and of Chaeldar's
+ *  tasks before level 99. A larger pile first. Case extra:slayer-row-few-laws. */
+export const SLAYER_COIN_STOCK = 3_000, SLAYER_LEAST_DROP = 40;
+export const slayerCoinDrop = <T extends { id: number; count?: number; distance: number }>(ground: readonly T[], coins: number): T | undefined =>
+    coins >= SLAYER_COIN_STOCK ? undefined
+        : ground.filter(g => g.id === 995 && (g.count ?? 0) >= SLAYER_LEAST_DROP && g.distance <= 5).sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0];
+/** With less, and with the skill for it, the coins come from the knights of Ardougne: a trip takes about 160 ticks and 1,000 coins
+ *  about 50. One skip at Turael loses about 380. */
+export const purseTripDue = (coins: number, thieving: number): boolean => coins < SLAYER_FARE_COINS && thieving >= 90;
+export const SLAYER_PURSE_GOAL = 4_000;
+export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity, owned: Stock = []): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
     if (remainingXp <= 3_000) return 'turael';
-    // Chaeldar gives 55 to 85 kills a task against Vannaka's 10 to 60, so fewer trips carry the same XP.
-    return reachesChaeldar && coins >= CHAELDAR_MIN_COINS ? 'chaeldar' : 'vannaka';
+    // Chaeldar gives 55 to 85 kills a task against Vannaka's 10 to 60, so fewer trips and laws carry the same XP.
+    return reachesChaeldar && coins >= chaeldarCoins(owned) ? 'chaeldar' : 'vannaka';
+}
+
+/** Slayer XP a tick of the row with trips, skips and the walks to the master. The draw odds of Chaeldar's table and
+ *  TASK_PACE give it (slayer-task-odds.test.ts). */
+export const SLAYER_ROW_PACE = 13.4;
+/** The replacement that Turael gives after a skip, from the last kill to the end of his task, `way` ticks of them outside
+ *  the fights (141 tasks). */
+export const TURAEL_SKIP = { xp: 7_956, ticks: 971, way: 413 } as const;
+/** Slayer XP a kill, ticks a kill with the altar trips, and ticks of the way to the master and to the camp. Dragon dagger(p),
+ *  combat levels 99, row slayer-99 on practice (21 rows, hosted runs 52599797153, 52601797504, 52618517761, 52609891624,
+ *  52600651523, 52598859617 and 52598475502). Jellies also count one live task (83 kills in 3,891 ticks). */
+export const TASK_PACE: Readonly<Record<string, { xp: number; kill: number; way: number; tasks: number }>> = {
+    'blue dragons': { xp: 500, kill: 35.8, way: 430, tasks: 37 },
+    'fire giants': { xp: 1_110, kill: 63.2, way: 477, tasks: 35 },
+    bloodveld: { xp: 1_200, kill: 60.5, way: 653, tasks: 35 },
+    'shadow warriors': { xp: 670, kill: 38.5, way: 306, tasks: 31 },
+    hellhounds: { xp: 1_160, kill: 81.4, way: 639, tasks: 29 },
+    trolls: { xp: 900, kill: 45.4, way: 254, tasks: 23 },
+    'lesser demons': { xp: 790, kill: 47.7, way: 298, tasks: 23 },
+    'ice giants': { xp: 700, kill: 40.2, way: 293, tasks: 14 },
+    'crawling hands': { xp: 175, kill: 11.1, way: 427, tasks: 11 },
+    'moss giant': { xp: 600, kill: 32.9, way: 240, tasks: 10 },
+    pyrefiends: { xp: 450, kill: 21.3, way: 462, tasks: 9 },
+    'cave crawlers': { xp: 220, kill: 13.6, way: 547, tasks: 8 },
+    banshees: { xp: 220, kill: 17, way: 403, tasks: 6 },
+    jellies: { xp: 750, kill: 51, way: 886, tasks: 5 },
+    'infernal mages': { xp: 600, kill: 47.9, way: 1_114, tasks: 3 },
+    'black demons': { xp: 1_570, kill: 144.9, way: 513, tasks: 2 },
+    werewolves: { xp: 1_000, kill: 52.1, way: 536, tasks: 2 },
+    kalphite: { xp: 400, kill: 26.9, way: 289, tasks: 1 },
+};
+/** Ticks that a skip must save. Below them the measured paces do not tell the two choices apart, and the skip casts 2 laws. */
+export const SLAYER_SKIP_MARGIN = 300;
+/** Ticks to the goal that a skip to Turael saves against `left` kills of this task, null for a task with no measured pace. */
+export function slayerSkipGain(name: string, left: number, remainingXp = Infinity): number | null {
+    const pace = Object.hasOwn(TASK_PACE, name) ? TASK_PACE[name]! : null;
+    if (!pace) return null;
+    const kills = Math.min(left, Math.ceil(remainingXp / pace.xp));
+    const keep = kills * pace.kill + pace.way, skip = TURAEL_SKIP.way + (TURAEL_SKIP.ticks - TURAEL_SKIP.way) * Math.min(1, remainingXp / TURAEL_SKIP.xp);
+    return keep - skip - (Math.min(kills * pace.xp, remainingXp) - Math.min(TURAEL_SKIP.xp, remainingXp)) / SLAYER_ROW_PACE;
 }
 
 export function shouldSkipSlayerTask(
@@ -285,10 +357,16 @@ export function shouldSkipSlayerTask(
         keepCoins?: number;
         /** The bot stands at a camp: the trip is paid. */
         atCamp?: boolean;
+        /** The antipoison of a hellhound task is owned or affordable (houndDosesPaid). */
+        antipoisonPaid?: boolean;
+        /** Kills of the task and Slayer XP to the goal: with them a slow task goes to Turael (slayerSkipGain). */
+        left?: number;
+        remainingXp?: number;
     },
 ): boolean {
     if (Object.hasOwn(SLAYER_CAMPS, name)) return false; // Turael cannot skip his own table (~has_turael_task).
     if (!Object.hasOwn(VANNAKA_CAMPS, name)) return true;
+    if (opts.left !== undefined && !opts.atCamp && (slayerSkipGain(name, opts.left, opts.remainingXp) ?? 0) > SLAYER_SKIP_MARGIN) return true;
     // Four live basilisk tasks gave 13.0 Slayer XP a tick, the 117 live tasks 15.9 and a Turael task after a skip 10.2 with
     // half the ticks: a skip saves about 293 ticks (extra:slayer-basilisks-skipped). At the camp the trip is paid, and the fight alone gives the mean rate.
     if (name === 'basilisks' && !opts.atCamp) return true;
@@ -297,6 +375,7 @@ export function shouldSkipSlayerTask(
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
     if (name === 'dagannoth') return !opts.hasLighthouseAccess;
     if (name === 'trolls') return !opts.hasTrollAccess;
+    if (name === 'hellhounds' && opts.antipoisonPaid === false && !opts.atCamp) return true;
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
     if (MIRROR_TASKS.has(name)) {
@@ -319,6 +398,11 @@ export function shouldSkipSlayerTask(
 
 /** The teleports of a whole row took 2.8 to 3.0 air runes a law (hosted run 51705098341, 3 rows, 78 to 95 laws). */
 const SLAYER_AIRS_PER_LAW = 3.5;
+/** A hellhound task takes up to 12 teleports. Below this stock it can end with no way out but the walk: 54 of 70 such tasks from
+ *  Slayer 1 did, at 50 ticks a kill more (hosted runs 52634297304, 52634304395 and 52634310882).
+ *  Case extra:slayer-hellhounds-low-airs. */
+const SLAYER_LOW_AIRS = 60;
+const SLAYER_EARTH_RUNES = 40;
 
 export function shouldBuyTeleportRunes(
     remainingXp: number,
@@ -327,8 +411,10 @@ export function shouldBuyTeleportRunes(
     airs: number,
     waters: number,
     coins: number,
-): { air: number; water: number } | null {
+    earths = Infinity,
+): { air: number; water: number; earth?: number } | null {
     if (magic < 45 || laws < 8) return null;
+    const wantedEarths = Math.min(SLAYER_EARTH_RUNES, laws), earth = earths < 10 && earths < wantedEarths ? { earth: wantedEarths - earths } : {};
     if (remainingXp >= 150_000 && coins >= 7_000) {
         // Cover all starting Laws plus looted-Law teleports across the full 1-99 grind in one shop visit.
         const targetAirs = Math.min(SLAYER_MAX_AIR_RUNES, Math.ceil((laws + SLAYER_LOOT_LAW_AIR_BUFFER) * SLAYER_AIRS_PER_LAW));
@@ -336,15 +422,15 @@ export function shouldBuyTeleportRunes(
         if (airs >= targetAirs && waters >= targetWaters) return null;
         const air = airs < targetAirs ? Math.min(SLAYER_MAX_AIR_RUNES, targetAirs - airs + 15) : 0;
         const water = waters < targetWaters ? Math.min(SLAYER_MAX_WATER_RUNES, targetWaters - waters) : 0;
-        return { air, water };
+        return { air, water, ...earth };
     }
     // Mid-grind / resume top-up if pack+bank Airs ever run dry while banked Laws remain.
-    if (remainingXp >= 50_000 && coins >= 3_000 && airs < 25) {
+    if (remainingXp >= 50_000 && coins >= 3_000 && airs < SLAYER_LOW_AIRS) {
         const targetAirs = Math.min(SLAYER_MAX_AIR_RUNES, laws * 5);
         const targetWaters = Math.min(SLAYER_MAX_WATER_RUNES, laws);
         const air = airs < targetAirs ? Math.min(250, targetAirs - airs + 15) : 0;
         const water = waters < targetWaters ? Math.min(40, targetWaters - waters) : 0;
-        return air > 0 || water > 0 ? { air, water } : null;
+        return air > 0 || water > 0 ? { air, water, ...earth } : null;
     }
     return null;
 }
@@ -360,8 +446,9 @@ export function affordableRunes(want: number, stock: number, price: number, coin
 }
 
 /** The pack coins that a rune purchase leaves: the reserve, a mirror shield included, and the `keep` coins of the weapon bought next. */
-export const runeCoinFloor = (ownsMirror: boolean, keep: number, banked: number): number => {
-    const reserve = ownsMirror ? 1_000 : 5_200;
+export const runeCoinFloor = (ownsMirror: boolean, keep: number, banked: number, airs = Infinity): number => {
+    // Teleports are worth more than the shield: without it Turael replaces the cockatrices and the basilisks.
+    const reserve = ownsMirror ? 1_000 : airs < SLAYER_LOW_AIRS ? SLAYER_LAW_KEEP_COINS : 5_200;
     return keep > 0 ? keep + Math.max(0, reserve - banked) : reserve;
 };
 
@@ -575,6 +662,8 @@ const SKIP_CHOICE = /^(i need another assignment\.?|yes, please\.?|no that's oka
 /** The page of the gem opens 2 ticks after its use. A prayer click in the tick between leaves no page, and the prayer flicks come
  *  every 3 ticks under attack, so the interval of the next use must not be a multiple of 3. */
 const GEM_AGAIN_TICKS = 4;
+/** Between several monsters each hit closes the page of the gem. After this time the account asks a master, away from them. */
+const GEM_SILENT_TICKS = 24;
 
 const dialogueCursor = (s: Session) => Math.max(0, ...(s.sdk.getState()?.recentDialogs ?? []).map(d => d.observationId ?? 0));
 
@@ -585,8 +674,8 @@ export async function readSlayerDialogue(
     gem: boolean,
     stop: () => boolean,
     cursor: number,
-    opts?: { skip?: boolean; master?: MasterKey; again?: () => Promise<unknown> },
-): Promise<Task | 'unassigned' | 'open'> {
+    opts?: { skip?: boolean; master?: MasterKey; again?: () => Promise<unknown>; silentAfter?: number },
+): Promise<Task | 'unassigned' | 'open' | 'silent'> {
     let result: Task | 'unassigned' | 'open' | undefined;
     const read = (text: string) => {
         const task = readSlayerTask(text);
@@ -643,6 +732,7 @@ export async function readSlayerDialogue(
                 clickedAt = s.tick();
             }
         } else if (opts?.again && s.tick() - pageAt >= GEM_AGAIN_TICKS) {
+            if (s.tick() - start >= (opts.silentAfter ?? Infinity)) return 'silent';
             pageAt = s.tick();
             sent = undefined;
             console.log('SLAYER_GEM_AGAIN ' + JSON.stringify({ after: s.tick() - start }));
@@ -908,7 +998,10 @@ export const slayerFoodHeal = (items: Stock) => SLAYER_FOOD_HEAL.reduce((sum, [i
  *  stop: the food first restores that HP, and an unlucky task loses 8 HP a kill (extra:slayer-dagannoth-trout seed 7). */
 export function dagannothFood(pack: Stock, bank: Stock, left: number, lostHp?: number): { id: number; amount: number }[] {
     const perKill = lostHp === undefined ? DAGANNOTH_HEAL_PER_KILL : 2 * DAGANNOTH_HEAL_PER_KILL;
-    let need = left * perKill + DAGANNOTH_EXIT_HEAL + (lostHp ?? 0) - slayerFoodHeal(pack), slots = 27 - pack.length;
+    return foodFor(left * perKill + DAGANNOTH_EXIT_HEAL + (lostHp ?? 0) - slayerFoodHeal(pack), 27 - pack.length, bank);
+}
+/** Bank requests for food that heals `need` in `slots` slots, the strongest food first. */
+function foodFor(need: number, slots: number, bank: Stock): { id: number; amount: number }[] {
     const out: { id: number; amount: number }[] = [];
     for (const [id, heal] of SLAYER_FOOD_HEAL) {
         const amount = Math.min(Math.ceil(need / heal), slots, countById(bank, id));
@@ -988,6 +1081,11 @@ async function walkLocal(s: Session, dest: Point, radius: number, stop: () => bo
 export const lighthouseGuardDue = (p: Parameters<typeof inLighthouseCavern>[0], dest: Point): boolean =>
     inLighthouseCavern(p) && !inLighthouseCavern({ worldX: dest.x, worldZ: dest.z, level: dest.level });
 
+const inTrollGround = (p: Pos) => inBox(p, 2820, 3600, 2925, 3725);
+/** A travel out of the troll camp. The Thrower Trolls beside the way only shoot, and the planner refuses the walk to an account
+ *  with 64 Hitpoints and no food unless Protect from Missiles is on. Case extra:slayer-trolls-hungry-exit. */
+export const trollGuardDue = (p: Pos, dest: Point): boolean => inTrollGround(p) && !inTrollGround({ worldX: dest.x, worldZ: dest.z, level: dest.level });
+
 async function travel(s: Session, dest: Point, radius: number, stop: () => boolean) {
     if (stop()) throw Error('Slayer travel stopped');
     const pastWest = () => dest === TROLL_ARENA_WEST && trollApproach(s.sdk.getState()?.player) !== 'west';
@@ -995,13 +1093,16 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
     const ac = new AbortController();
     // The end of a hunt drops its prayer, and the small dagannoths shoot: a teleport out took 15 unprotected hits, from 38 to
     // 19 HP, and the run stopped (extra:slayer-row-spare-alch seed 7). The prayer holds until the account is out.
-    let guard = lighthouseGuardDue(s.sdk.getState()?.player, dest) ? protectSessionPrayer(s.sdk, PROTECT.missiles) : null;
+    const trolls = trollGuardDue(s.sdk.getState()?.player, dest);
+    let guard = trolls || lighthouseGuardDue(s.sdk.getState()?.player, dest) ? protectSessionPrayer(s.sdk, PROTECT.missiles, 'steady') : null;
     const off = s.onTick(() => {
         if (stop() || pastWest()) ac.abort();
-        if (guard && !inLighthouseCavern(s.sdk.getState()?.player)) { guard.release(); guard = null; }
+        if (guard && !(trolls ? inTrollGround : inLighthouseCavern)(s.sdk.getState()?.player)) { guard.release(); guard = null; }
     });
     try {
         const world = await getWorld();
+        // The planner prices the walk by the prayers that are on.
+        if (trolls) await waitUntil(s, st => st.prayers?.activePrayers?.[PROTECT.missiles] === true, { timeoutTicks: 4 });
         const p = s.sdk.getState()?.player;
         if (!p) throw Error('Slayer travel needs player location');
         // Fast local pathing inside enclosed dungeons avoids multi-hop planner detours.
@@ -1085,7 +1186,7 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
             } finally { edge.close(); }
         }
         // The 8 charges are for the way to Turael. The planner also rubbed on the way to the crawlers, 24 ticks slower than on foot.
-        const noJewelry = holdsGamesNecklace(s.sdk.getInventory()) && dest.x !== MASTERS.turael.pos.x;
+        const noJewelry = holdsGamesNecklace([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])]) && dest.x !== MASTERS.turael.pos.x;
         const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal, ...(noJewelry ? { noJewelry } : {}) });
         if (stop()) throw Error('Slayer travel stopped');
         if (!step.ok && !near(s, dest, radius) && !pastWest()) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
@@ -1360,7 +1461,7 @@ async function leaveLighthouseCavern(s: Session, stop: () => boolean) {
     const p = () => s.sdk.getState()?.player;
     if (inLighthouseCavern(p())) {
         // The small dagannoths shoot, so every way out keeps the missile prayer up to the ladder.
-        const guard = protectSessionPrayer(s.sdk, PROTECT.missiles);
+        const guard = protectSessionPrayer(s.sdk, PROTECT.missiles, 'steady');
         try {
             await walkLocal(s, { x: 2515, z: 10009, level: 0 }, 1, stop, 120);
             await clickLocUntil(s, LIGHTHOUSE_LADDER_UP, () => inLighthouseBasement(p()), stop, 'lighthouse cavern ladder up');
@@ -1631,9 +1732,11 @@ export async function rechargeSlayerPrayer(
     // On foot the way out of the hellhound chambers passes the poison spiders, and the dose of the task covers the way in
     // alone. Each other dungeon and upper floor has a walk to its exit that the Lumbridge Teleport saves.
     const from = s.sdk.getState()?.player, magic = s.sdk.getSkill('Magic')?.level ?? 1;
+    const runes = Object.fromEntries([563, 556, 554, 555, 557].map(id => [id, countById(s.sdk.getInventory(), id)]));
     const teleport = inHellhoundChambers(from)
         ? canTeleportOutOfMorytania(s.sdk.getInventory(), magic)
         : !!from && (from.worldZ >= 6400 || from.level !== 0) && canCastLumbridge(s.sdk.getInventory(), magic);
+    console.log('SLAYER_ALTAR_WAY ' + JSON.stringify({ at: from && [from.worldX, from.worldZ, from.level], teleport, runes }));
     if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
     // The altar search serves the ground of the surface only: Chaeldar gives her task in Zanaris, and the store of the
     // Magic Guild, where the row buys its runes, is on floor 1.
@@ -1680,14 +1783,14 @@ async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: 
 }
 
 /** Reads the open task from the enchanted gem in the pack (extra:slayer-resume-under-attack). */
-async function askSlayerGem(s: Session, stop: () => boolean) {
+async function askSlayerGem(s: Session, stop: () => boolean, silentAfter?: number) {
     const cursor = dialogueCursor(s);
     const use = async () => {
         const gem = s.sdk.getInventory().find(i => i.id === GEM);
         return Boolean(gem && (await s.sdk.sendUseItem(gem.slot, 1)).success);
     };
     if (!(await use())) throw Error('Slayer gem rejected');
-    return await readSlayerDialogue(s, true, stop, cursor, { again: use });
+    return await readSlayerDialogue(s, true, stop, cursor, { again: use, ...(silentAfter === undefined ? {} : { silentAfter }) });
 }
 
 /**
@@ -1710,8 +1813,9 @@ export async function buySlayerGem(s: Session, master: string, stop: () => boole
 async function assignment(s: Session, walk: Walk, stop: () => boolean, resume: boolean, preferred: MasterKey): Promise<Task> {
     const gem = s.sdk.getInventory().some(i => i.id === GEM);
     if (resume && gem) {
-        const active = await askSlayerGem(s, stop);
+        const active = await askSlayerGem(s, stop, resumesAtCamp(s.sdk.getState()?.player) ? GEM_SILENT_TICKS : undefined);
         if (typeof active !== 'string') return active;
+        if (active === 'silent') console.log('SLAYER_GEM_SILENT ' + JSON.stringify({ after: GEM_SILENT_TICKS }));
     }
     if (!gem && s.sdk.getInventory().length >= 28) throw Error('reserve one slot for the enchanted gem');
     return await talkToMaster(s, preferred, walk, stop, false);
@@ -1755,6 +1859,13 @@ const CRAWLER_CURE_HP = 65;
 // One dose holds for 111 ticks and the poison then takes about 200 more to reach CRAWLER_CURE_HP again: 4 doses for 66 kills
 // of 14 ticks. Check again between kills because a contested spawn or slow kill can run past this estimate.
 const crawlerBudget = (left: number) => 5 * left + 60;
+/** The food that a crawler task lacks. With doses the poison takes about 1 HP a kill: one hit of 8 HP before each dose, and a
+ *  dose covers 8 kills. 40 HP stay for the way out. */
+export const crawlerFoodNeed = (hp: number, pack: Stock, left: number): number => Math.max(0, 40 + left - hp - slayerFoodHeal(pack));
+/** True after the last dose when more kills are left than it covers. The next poison needs a dose in any case, and a cured account
+ *  walks to Jiminua without a loss. A poisoned one lost about 35 HP on the way. Case extra:slayer-crawlers-last-dose. */
+export const crawlerTripDue = (pack: Stock, left: number): boolean => cover(pack) === 0 && left > CRAWLER_KILLS_A_DOSE;
+const CRAWLER_KILLS_A_DOSE = 8;
 /** Jiminua is 99 ticks out of the way, so one visit buys for the crawler tasks to come too. */
 const CRAWLER_BOTTLES = 4;
 // extra:slayer-crawlers-full spends up to 12 points in 50 kills. Keep the four-point
@@ -1819,6 +1930,22 @@ const KALPHITE_SPARE_SLOTS = 4;
 
 /** With `poison`, a poisoned account drinks a dose at the end of the trip: the way back to the camp costs about 30 Hitpoints.
  *  Case extra:slayer-crawlers-poisoned-trip. */
+async function fillPurse(s: Session, walk: Walk, stop: () => boolean, short: boolean): Promise<boolean> {
+    const owned = () => countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995), before = owned(), from = s.tick();
+    if (!purseTripDue(short ? 0 : before, s.sdk.getSkill('Thieving')?.baseLevel ?? 1)) return false;
+    if (!countById(s.sdk.getInventory(), 995) && s.sdk.getInventory().length >= 28) return false;
+    try {
+        await leaveCamp(s, walk, stop, false, true);
+        await walk({ x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, level: 0 }, 3);
+        await pickKnightCoins(s, countById(s.sdk.getInventory(), 995) + Math.max(0, SLAYER_PURSE_GOAL - before), to => walk({ ...to, level: 0 }, 2), stop);
+    } catch (e) {
+        if (stop()) throw e;
+        console.log('SLAYER_PURSE_FAILED ' + String(e));
+    }
+    console.log('SLAYER_PURSE ' + JSON.stringify({ before, after: owned(), ticks: s.tick() - from }));
+    return owned() > before;
+}
+
 export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12, poison?: PoisonState) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
@@ -1907,17 +2034,31 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             await buyFromMaster(LEAF_BLADED_SPEAR);
         }
     }
-    if (name === 'cave crawlers') {
+    const crawlerStock = () => [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
+    if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())) await fillPurse(s, walk, stop, true);
+    if (name === 'cave crawlers' && crawlersOnFood(countById(crawlerStock(), 995), crawlerStock())) {
+        const lost = 99 - (s.sdk.getState()?.player?.hp ?? 99), food = dagannothFood(s.sdk.getInventory(), s.bankView?.() ?? [], left, lost);
+        console.log('SLAYER_CRAWLERS_ON_FOOD ' + JSON.stringify({ left, coins: countById(crawlerStock(), 995), lost, food }));
+        if (food.length) {
+            await leaveCamp(s, walk, stop, false, true);
+            await withdrawFromNearestBank(s, walk, stop, food, 'Slayer crawler food');
+        }
+    } else if (name === 'cave crawlers') {
         const short = (ticks: number) => Math.ceil((ticks - cover(s.sdk.getInventory())) / bottle);
         if (short(crawlerBudget(left)) <= 0) return;
         const budget = crawlerBudget(left) + (poison?.poisoned ? DOSE : 0);
         const deficit = () => short(budget);
         await leaveCamp(s, walk, stop);
+        const foodNeed = () => crawlerFoodNeed(s.sdk.getState()?.player?.hp ?? 99, s.sdk.getInventory(), left);
+        const fish = foodFor(foodNeed(), 27 - s.sdk.getInventory().length - Math.max(0, deficit()), s.bankView?.() ?? []);
+        if (fish.length) await withdrawFromNearestBank(s, walk, stop, fish, 'Slayer crawler food');
         if (cover(s.bankView?.() ?? []) || s.sdk.getInventory().length + deficit() > 28) {
             await bankAntidotes(s, walk, stop, budget);
         }
-        if (deficit() > 0) await buyAntidotes(Math.max(deficit(), CRAWLER_BOTTLES));
+        if (deficit() > 0) await buyAntidotes(crawlerBottles(deficit(), held(995) + countById(s.bankView?.() ?? [], 995)));
         if (!cover(s.sdk.getInventory())) throw Error('Slayer antipoison shortage after resupply');
+        // Alfonse is on the way back from Jiminua.
+        if (foodNeed() > 0 && !stop()) await buySlayerMeals(s, walk, stop);
     }
     if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
         await leaveCamp(s, walk, stop);
@@ -2376,8 +2517,13 @@ async function makeGamesNecklace(s: Session, plan: NecklacePlan, walk: Walk, sto
             await walk(VAULT_GATE, 0);
             const lies = () => (s.sdk.getState()?.groundItems ?? []).some(i => i.id === GOLD_BAR && i.x === VAULT_BAR.x && i.z === VAULT_BAR.z);
             if (!await waitUntil(s, lies, { timeoutTicks: 4 })) throw Error('no gold bar in the vault');
-            await s.sdk.sendSpellOnGroundItem(VAULT_BAR.x, VAULT_BAR.z, GOLD_BAR, componentId('magic:telekinetic_grab'));
-            if (!await waitUntil(s, () => held(GOLD_BAR) > 0, { timeoutTicks: 12 })) throw Error('no gold bar from the vault');
+            // The walk can click the gate as its last step. The gate holds the player for some ticks and drops the first cast.
+            for (let cast = 0; cast < 3 && !held(GOLD_BAR) && lies() && !stop(); cast++) {
+                await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 5 });
+                await s.sdk.sendSpellOnGroundItem(VAULT_BAR.x, VAULT_BAR.z, GOLD_BAR, componentId('magic:telekinetic_grab'));
+                await waitUntil(s, () => held(GOLD_BAR) > 0, { timeoutTicks: 8 });
+            }
+            if (!held(GOLD_BAR)) throw Error('no gold bar from the vault');
             await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 3 });
         }
         await walk(FALADOR_FURNACE, 1);
@@ -2408,11 +2554,11 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
     const magic = s.sdk.getSkill('Magic')?.level ?? 1;
     const owned = (id: number) => countById(inv, id) + countById(bank, id);
     const ownsMirror = eq.some(i => i.id === MIRROR_SHIELD) || owned(MIRROR_SHIELD) > 0;
-    const plan = shouldBuyTeleportRunes(remainingXp, magic, owned(563), owned(556), owned(555), owned(995) - keep);
+    const plan = shouldBuyTeleportRunes(remainingXp, magic, owned(563), owned(556), owned(555), owned(995) - keep, owned(557));
     if (!plan || countById(inv, 995) < 1_500) return false;
-    const minReserve = runeCoinFloor(ownsMirror, keep, countById(bank, 995));
+    const minReserve = runeCoinFloor(ownsMirror, keep, countById(bank, 995), owned(556));
     if (countById(inv, 995) <= minReserve + 200) return false;
-    const extraSlots = (plan.air > 0 && countById(inv, 556) === 0 ? 1 : 0) + (plan.water > 0 && countById(inv, 555) === 0 ? 1 : 0);
+    const extraSlots = (plan.air > 0 && countById(inv, 556) === 0 ? 1 : 0) + (plan.water > 0 && countById(inv, 555) === 0 ? 1 : 0) + (plan.earth && countById(inv, 557) === 0 ? 1 : 0);
     if (inv.length + extraSlots > 28) return false;
     const inGuild = atGuildStore(s.sdk.getState()?.player);
     if (!inGuild) {
@@ -2422,7 +2568,7 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
     if (stop() || !(await openShopAgain(s, inGuild ? PROFILES.magic_guild!.npc : /^Aubury$/i, stop)).success) return false;
     let bought = false;
     try {
-        for (const [id, want] of [[556, plan.air], [555, plan.water]] as const) {
+        for (const [id, want] of [[557, plan.earth ?? 0], [555, plan.water], [556, plan.air]] as const) {
             if (want <= 0 || stop()) continue;
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = countById(s.sdk.getInventory(), 995);
@@ -2630,7 +2776,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     // A melee camp gets the protection on the attack ticks only (prayer-guard/pulse.ts), and the guard protects the ways by
     // the monsters in view. The other camps hold the protection: Magic for the infernal mages, Missiles for the dagannoths.
     const pulsed = slayerPulses(protection, site.ids);
-    const forceProtect = () => (pulsed ? null : protectSessionPrayer(s.sdk, protection));
+    const forceProtect = () => (pulsed ? null : protectSessionPrayer(s.sdk, protection, 'steady'));
     let prayer = deferProtect ? null : forceProtect();
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
@@ -2730,12 +2876,20 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                         );
                         if (laws) await s.bot.pickupItem(laws);
                     }
+                    const coins = slayerCoinDrop((state.groundItems ?? []).filter(g => g.reachable !== false && canSessionLootGroundItem(s, g)),
+                        countById(invNow, 995) + countById(s.bankView?.() ?? [], 995));
+                    if (coins && (invNow.length < 28 || countById(invNow, 995) > 0)) await s.bot.pickupItem(coins);
                 }
                 if (credited === task.left || done()) {
                     await bones.last();
                     return credited;
                 }
-                if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())) {
+                const owned = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
+                const lastDose = crawlers && !poison.poisoned && s.tick() < poison.immuneUntil && !crawlersOnFood(countById(owned, 995), owned)
+                    && crawlerTripDue(s.sdk.getInventory(), task.left - credited);
+                if (lastDose) console.log('SLAYER_CRAWLER_TRIP ' + JSON.stringify({ hp: player.hp, left: task.left - credited, immune: poison.immuneUntil - s.tick() }));
+                if (lastDose || crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())
+                    && (!crawlersOnFood(countById(owned, 995), owned) || dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory()) && slayerFoodHeal(s.bankView?.() ?? []) > 0)) {
                     endPulse();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited, poison);
                     await enterSite();
@@ -2764,7 +2918,18 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (!stop() && slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) await rechargeSlayerPrayer(s, walk, stop, 'Slayer again');
                 if (stop()) break;
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
-                // Each way into the hellhound chambers needs a dose of its own.
+                // Each way into the hellhound chambers needs a dose of its own. When the purse cannot pay the rest, the knights do (case extra:slayer-hellhounds-purse), or
+                // Turael replaces the task.
+                const paid = () => {
+                    const stock = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
+                    return houndDosesPaid(task.left - credited, countById(stock, 995), stock);
+                };
+                // The knight trip can end early with too few coins.
+                if (task.name === 'hellhounds' && !paid() && !(await fillPurse(s, walk, stop, true) && paid())) {
+                    console.log('SLAYER_HOUNDS_UNPAID ' + JSON.stringify({ kills: credited, left: task.left - credited }));
+                    crowd.leave = true;
+                    return credited;
+                }
                 if (taverleyTask) await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                 await enterSite();
                 activeSite = site;
@@ -3041,7 +3206,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     // in one visit (plus Air buffer for mid-grind looted Laws) so later tasks need no bank stop.
     const owned = (id: number) => have(id) + countById(bank, id);
     const pair = Math.min(2, owned(563), Math.floor(owned(556) / 3));
-    const casts = magic >= 45 ? Math.max(pair, Math.min(maxCasts, owned(563), Math.floor(owned(556) / 5))) : pair;
+    const casts = magic >= 45 ? Math.max(pair, Math.min(maxCasts, owned(563), Math.floor(owned(556) / 3))) : pair;
     if (magic >= 25 && casts && (owned(554) || (magic >= 31 && owned(557)) ||
         (magic >= 37 && owned(555)) || (magic >= 45 && owned(556) >= 5))) {
         take(563, casts - have(563));
@@ -3143,6 +3308,9 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
 const ALFONSE = { x: 2793, z: 3188, level: 0 };
 /** Six meals at Alfonse's prices, the boats and the coins that the next bank stop asks for. */
 const MEAL_COINS = 1_500;
+/** True for an account that has no fish in the pack or the bank and too few coins for Alfonse. */
+export const mealCoinsShort = (pack: Stock, bank: Stock): boolean =>
+    countById([...pack, ...bank], PLAIN_FOOD) === 0 && countById([...pack, ...bank], 995) < MEAL_COINS;
 /**
  * Cooked fish from Alfonse in Brimhaven (brimhaven.inv karamja_fishrestaurant) for an account that holds none in the pack or
  * the bank: the eat guard eats only fish, and a run from 3 swordfish ate them before Slayer 99 (extra:slayer-row-sale-bare,
@@ -3238,7 +3406,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (stop() || points() < 12) throw Error('Slayer needs at least 12 Prayer points before the next assignment');
         // Each hit closes the gem's dialog, so a login inside the lighthouse cavern leaves before it reads the task.
         if (tasks === 0 && inLighthouseCavern(s.sdk.getState()?.player)) {
-            const guard = protectSessionPrayer(s.sdk, PROTECT.missiles);
+            const guard = protectSessionPrayer(s.sdk, PROTECT.missiles, 'steady');
             try {
                 await leaveCamp(s, walk, stop, false, true);
                 await walk(SEERS_BANK, 4);
@@ -3254,7 +3422,11 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (tasks === 0 && !bankUnknown && atGuildStore(s.sdk.getState()?.player)) runesBought = await maybeBuyTeleportRunes(s, remainingXp, walk, stop, weaponCoins());
         await provision(s, walk, stop, bankUnknown || kitBanked, maxCasts, poison);
         kitBanked = false;
-        if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) await buySlayerMeals(s, walk, stop);
+        if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) {
+            // The knights pay the meals of an account with too few coins. Case extra:slayer-no-food-no-coins.
+            if (mealCoinsShort(s.sdk.getInventory(), s.bankView?.() ?? [])) await fillPurse(s, walk, stop, true);
+            await buySlayerMeals(s, walk, stop);
+        }
         if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) throw Error('Slayer needs food');
         if (atCamp) {
             console.log('SLAYER_RESUME at camp');
@@ -3274,7 +3446,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             if (!runesBought && await maybeBuyTeleportRunes(s, remainingXp, walk, stop) || crafted) {
                 await provision(s, walk, stop, true, maxCasts);
             }
-        } else if (countById(s.sdk.getInventory(), 556) < 20 && countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) >= 8) {
+        } else if (countById([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])], 556) < SLAYER_LOW_AIRS && countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) >= 8) {
             if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop)) {
                 await provision(s, walk, stop, true, maxCasts);
             }
@@ -3284,10 +3456,11 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             lawVisits++;
             await provision(s, walk, stop, true, maxCasts, poison);
         }
+        if (!atCamp) await fillPurse(s, walk, stop, false);
         const carriesStaff = countById(s.sdk.getInventory(), DRAMEN_STAFF) > 0;
         const lostCity = (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete');
         const preferred = chooseSlayerMaster(remainingXp, carriesStaff && lostCity,
-            countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995));
+            countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995), [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])]);
         // One read of the feed during the walk to the master counts the players at every camp. It costs no tick.
         let census: Census | null = null;
         let censusRead = false;
@@ -3321,7 +3494,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1,
             totalCoins: countById(inv, 995) + countById(bank, 995),
             keepCoins: slayerCoinReserve(remainingXp, s.sdk.getSkill('Magic')?.baseLevel ?? 1, countById(inv, 563) + countById(bank, 563)),
-            atCamp,
+            antipoisonPaid: houndDosesPaid(task.left, countById(inv, 995) + countById(bank, 995), [...inv, ...bank]),
+            atCamp, left: task.left, remainingXp,
         };
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
             skips++;
@@ -3359,7 +3533,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         tasks++;
         kitBanked = taskKitBanked(s.bankView?.() ?? [], [...s.sdk.getInventory(), ...s.sdk.getEquipment()]);
         console.log('MILESTONE slayer task=' + activeName + ' credited=' + credited + ' xp=' + (skill()!.experience - before));
-        console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: now() - taskFrom, at: now() - start }));
+        console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: now() - taskFrom, at: now() - start, laws: countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) }));
         taskFrom = now();
     }
     atGoal = true;

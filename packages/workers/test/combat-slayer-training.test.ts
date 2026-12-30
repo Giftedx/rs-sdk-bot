@@ -17,7 +17,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { crawlerTripDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -463,8 +463,6 @@ test('the antidote stock takes two bottles at most, and a banked task kit asks f
     for (const id of [229, 145, 4156, 954]) expect(spareForTask('hellhounds', id)).toBe(true);
     for (const id of [1590, 1540, 4155, 995, 563, 772, 329, 175]) expect(spareForTask('hellhounds', id)).toBe(false);
     expect(spareForTask('basilisks', 4156)).toBe(false);
-    expect(chooseSlayerMaster(500_000, true, CHAELDAR_MIN_COINS)).toBe('chaeldar');
-    expect(chooseSlayerMaster(500_000, true, CHAELDAR_MIN_COINS - 1)).toBe('vannaka');
     expect(taskKitBanked([{ id: 295, count: 1 }, { id: 179, count: 3 }], [{ id: 295, count: 1 }])).toBe(false);
 });
 
@@ -491,6 +489,30 @@ test('a Prayer trip from an upper floor goes to the ground before the altar sear
     at = { worldX: 2651, worldZ: 3290, level: 0 };
     expect(await trip()).toBe(true);
     expect(walks).toEqual([3207]);
+});
+
+test('a low purse takes the coins of a kill, the larger pile first', () => {
+    const pile = (count: number, distance = 1, id = 995) => ({ id, count, distance });
+    expect(slayerCoinDrop([pile(60), pile(200), pile(450, 9), pile(1, 1, 563)], 500)?.count).toBe(200);
+    expect(slayerCoinDrop([pile(39)], 500)).toBeUndefined();
+    expect(slayerCoinDrop([pile(450)], 3_000)).toBeUndefined();
+});
+
+test('Protect from Missiles covers the way out of the troll camp', () => {
+    const camp = { worldX: 2842, worldZ: 3682, level: 0 };
+    expect(trollGuardDue(camp, { x: 2725, z: 3493, level: 0 })).toBe(true);
+    expect(trollGuardDue(camp, { x: 2848, z: 3678, level: 0 })).toBe(false);
+    expect(trollGuardDue({ worldX: 2725, worldZ: 3493, level: 0 }, { x: 2848, z: 3678, level: 0 })).toBe(false);
+});
+
+test('an empty purse is filled at the knights when the account can pick them', () => {
+    expect([purseTripDue(62, 99), purseTripDue(700, 99), purseTripDue(62, 70)]).toEqual([true, false, false]);
+});
+
+test('cave crawlers go on without antipoison only when no dose is owned and no bottle can be paid', () => {
+    expect(crawlersOnFood(100, [])).toBe(true);
+    expect(crawlersOnFood(492, [])).toBe(false);
+    expect(crawlersOnFood(100, [{ id: 179, count: 1 }])).toBe(false);
 });
 
 // Hosted route run 51789265475 seed 9: the way out on foot and the second way in poisoned an account without a dose, and the row ended.
@@ -727,7 +749,7 @@ test('extra:slayer-bats-carried and extra:slayer-bats-banked compare the third t
     expect(slayerWithdrawals([{ id: 563, count: 2 }, { id: 556, count: 9 }], bank, 45).slice(0, 2))
         .toEqual([{ id: 563, amount: 13 }, { id: 556, amount: 66 }]);
     expect(slayerWithdrawals([], [bank[0]!, { id: 556, count: 25 }], 45))
-        .toEqual([{ id: 563, amount: 5 }, { id: 556, amount: 25 }]);
+        .toEqual([{ id: 563, amount: 8 }, { id: 556, amount: 25 }]);
     expect(slayerWithdrawals([], bank, 44)[0]).toEqual({ id: 563, amount: 2 });
 });
 
@@ -791,7 +813,7 @@ test('extra:slayer-crawlers-full needs 50 credits, and one shop visit buys the d
     expect(slayerGoal({ baseLevel: 58, experience: 46_534 + 50 * 220 }, 58)).toBe(true);
     const supplies = async (left: number, ids: number[], stock = 10) => {
         const cash = { id: 995, count: 15_000 };
-        const inventory = [cash, ...ids.map(id => ({ id, count: 1 }))];
+        const inventory = [cash, { id: 329, count: 6 }, ...ids.map(id => ({ id, count: 1 }))];
         const item = { id: 175, count: stock, buyPrice: 432 };
         const purchases: number[] = [];
         let walks = 0;
@@ -1109,7 +1131,7 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyTeleportRunes(998_458, 99, 64, 420, 60, 10_000)).toBeNull();
     expect(shouldBuyTeleportRunes(80_000, 99, 20, 10, 10, 5_000)).toEqual({ air: 105, water: 10 });
     expect(shouldBuyTeleportRunes(34_500, 99, 30, 25, 10, 10_000)).toBeNull();
-    expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 6_000)).toBeNull();
+    expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 6_000)).toEqual({ air: 140, water: 20 });
     // Live NotHaggis at Slayer 94 with its laws spent: 21 laws for the 269,018 XP left, and 3,300 coins stay.
     expect(slayerLawOrder(269_018, 99, 0, 11_121)).toEqual({ alch: false, laws: 21, held: { 556: 105, 555: 11, 557: 11, 554: 10 }, keepCoins: 3_300 });
     expect(slayerLawOrder(998_457, 99, 3, 20_000)).toMatchObject({ laws: 77, keepCoins: 3_300 });
@@ -1910,7 +1932,7 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
 
 test('the gem is used again when its page does not open', async () => {
     // Live Haggisnt logged in beside lesser demons: a prayer click in the tick after the gem left no page for 65 ticks.
-    const run = async (openAt: number) => {
+    const run = async (openAt: number, silentAfter?: number) => {
         let tick = 0;
         const uses: number[] = [];
         const session = {
@@ -1921,11 +1943,31 @@ test('the gem is used again when its page does not open', async () => {
                 getDialog: () => null,
             },
         } as unknown as Session;
-        return { task: await readSlayerDialogue(session, true, () => false, 40, { again: async () => { uses.push(tick); } }), uses };
+        return { task: await readSlayerDialogue(session, true, () => false, 40, { again: async () => { uses.push(tick); }, silentAfter }), uses };
     };
     expect(await run(2)).toEqual({ task: { name: 'lesser demons', left: 22 }, uses: [] });
     expect(await run(10)).toEqual({ task: { name: 'lesser demons', left: 22 }, uses: [4, 8] });
     await expect(run(99)).rejects.toThrow('Slayer assignment not observed');
+    // Between the trolls no use opens the page: 24 ticks are enough, and a master names the task.
+    expect(await run(99, 24)).toEqual({ task: 'silent', uses: [4, 8, 12, 16, 20] });
+    expect(await run(10, 24)).toEqual({ task: { name: 'lesser demons', left: 22 }, uses: [4, 8] });
+});
+
+test('the crawler trip starts while the last dose holds, unless it covers the kills left', () => {
+    const salmon = (count: number) => Array.from({ length: count }, () => ({ id: 329, count: 1 }));
+    // Hosted run 52634310882 seed 10 had 16 kills left. Run 52638540936 seed 7 left poisoned with 3.
+    expect(crawlerTripDue([], 16)).toBe(true);
+    expect(crawlerTripDue(salmon(6), 9)).toBe(true);
+    expect(crawlerTripDue([], 8)).toBe(false);
+    expect(crawlerTripDue([{ id: 179, count: 1 }], 40)).toBe(false);
+    expect(crawlerFoodNeed(65, [], 25)).toBe(0);
+    expect(crawlerFoodNeed(49, salmon(1), 25)).toBe(7);
+});
+
+test('an account with no fish and too few coins for Alfonse needs the knights first', () => {
+    expect(mealCoinsShort([{ id: 995, count: 900 }], [])).toBe(true);
+    expect(mealCoinsShort([{ id: 995, count: 900 }], [{ id: 995, count: 600 }])).toBe(false);
+    expect(mealCoinsShort([{ id: 995, count: 900 }], [{ id: 329, count: 1 }])).toBe(false);
 });
 
 test('wantsAmuletParts sends the grind to Aemad when only the wool of the amulet is missing', () => {
@@ -2007,4 +2049,20 @@ test('the protection stays on when the food is out and the Hitpoints are below 6
     expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [])).toBe(true);
     expect(slayerHpCareful({ hp: 51, maxHp: 85 }, [])).toBe(false);
     expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [{ id: 329, count: 1 }])).toBe(false);
+});
+
+test('a low air rune stock is filled again, and the pack takes a law for each cast that the airs pay', async () => {
+    const { runeCoinFloor, affordableRunes } = await import('../src/combat/slayer-training');
+    // extra:slayer-row-lamps-runecraft: one purchase left 5,210 coins, the floor of the mirror shield, and no row bought again.
+    expect(shouldBuyTeleportRunes(600_000, 99, 90, 59, 60, 5_210)).toEqual({ air: 250, water: 0 });
+    expect(shouldBuyTeleportRunes(600_000, 99, 90, 60, 60, 5_210)).toBeNull();
+    // The Lumbridge Teleport of the altar trips takes an earth rune. Earth runes alone are worth no stop.
+    expect(shouldBuyTeleportRunes(600_000, 99, 90, 59, 60, 5_210, 1)).toEqual({ air: 250, water: 0, earth: 39 });
+    expect(shouldBuyTeleportRunes(600_000, 99, 90, 60, 60, 5_210, 1)).toBeNull();
+    expect([runeCoinFloor(false, 0, 0, 59), runeCoinFloor(false, 0, 0, 60), runeCoinFloor(true, 0, 0, 59), runeCoinFloor(false, 30_500, 0, 59)])
+        .toEqual([3_300, 5_200, 1_000, 33_800]);
+    expect(affordableRunes(250, 2_000, 4, 5_210 - runeCoinFloor(false, 0, 0, 59))).toBeGreaterThan(200);
+    // Lumbridge, Falador and Varrock take 3 airs: 264 airs pay 88 laws, and with 52 in the pack the rest stayed in the bank.
+    const bank = [{ id: 563, count: 88 }, { id: 556, count: 264 }, { id: 557, count: 25 }];
+    expect(slayerWithdrawals([], bank, 99, 90)).toMatchObject([{ id: 563, amount: 88 }, { id: 556, amount: 264 }, { id: 557, amount: 25 }]);
 });
