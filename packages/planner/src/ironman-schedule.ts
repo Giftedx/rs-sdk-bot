@@ -1765,6 +1765,23 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             },
         },
     },
+    // A second try for a quest that can go on from its journal (plan-stages.ts questsAgain).
+    'quest-again': {},
+    // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
+    'favour-runecraft': {
+        rows: {
+            'rc-fire-yanille': row => ({
+                ...row,
+                train: {
+                    ...row.train!,
+                    xpPerTick: {
+                        floor: 40.98, realistic: 40.63, evidence: 'MEASURED',
+                        source: 'extra:rc-row with the quest and both lamps inside (hosted run 52634466204, seeds 7, 8 and 9): 24,404, 24,575 and 24,366 ticks from Runecraft 1 to 99',
+                    },
+                },
+            }),
+        },
+    },
     // Two laws stay in the bank for the ring trip and the anvil walk of the Superheat row.
     'forging-laws': { rows: { 'smith-superheat-shop-99': setup(-FORGING_LAWS_TICKS) } },
     // Both picks of The Tourist Trap go to Smithing. The gnome course gives the Agility 25 that The Grand Tree needs, and

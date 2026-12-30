@@ -1976,6 +1976,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 620 }, { id: 555, count: 40 }, { id: 1383, count: 1 },
           ...(laws ? [{ id: 563, count: laws }] : [])],
       } })),
+    // The air runes end late in the loop: a small batch at the Air altar gives those of the trips that are left.
+    { key: 'extra:rc-body-loop-99-airs-end', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
+      output: /"totalTicks":(\d+)/, pass: s => ok(s) && /RUNE_LOOP_BATCH .*"altar":"air"/.test(s),
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 }, varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
+        skills: { Runecraft: 98, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
+        bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 2 }, { id: 555, count: 20 }, { id: 1383, count: 1 }, { id: 563, count: 208 }],
+      } },
+    // Mining 40 cannot use the rune pickaxe of the bank: the loop takes the adamant one.
+    { key: 'extra:rc-body-loop-mining-40', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
+      output: /"totalTicks":(\d+)/, pass: s => ok(s),
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 }, varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
+        skills: { Runecraft: 98, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 40, Attack: 99 },
+        bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 1271, count: 1 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 1383, count: 1 }, { id: 563, count: 208 }],
+      } },
     // The Magic Guild shelf was empty, and the laws end inside the Air altar at Runecraft 19: the bank batches come from Varrock.
     { key: 'extra:rc-body-loop-99-laws-end', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=48000', 'KEEP_LAWS=100'], timeoutMs: 900_000,
       output: /"totalTicks":(\d+)/, pass: s => ok(s) && /RUNE_LOOP_BATCH .*"site":"aubury"/.test(s),
@@ -2614,6 +2630,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:herb-34-unlock', script: 'scripts/route/herb-34-unlock.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['34', 'CAP=15000'],
       pass: (s: string) => ok(s) && /herblore-34 herblore=22->3[4-9] /.test(s),
+      timeoutMs: 900_000, output: /herblore-34 herblore=22->\d+ .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2616, z: 3332, level: 0 }, skills: { Herblore: 22, Thieving: 99, Attack: 70, Strength: 70, Defence: 65, Hitpoints: 70, Prayer: 45 },
+        bank: [{ id: 1333, count: 1 }, { id: 385, count: 10 }] },
+    },
+    {
+      key: 'extra:herb-34-unlock-reserve', script: 'scripts/route/herb-34-unlock.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['34', 'CAP=15000', 'HERB_RESERVE=249:2,251:1,255:1'],
+      pass: (s: string) => ok(s) && /HERB_RESERVE_SHORT \{"249":0,"251":0,"255":0\}/.test(s) && /herblore-34 herblore=22->3[4-9] /.test(s),
       timeoutMs: 900_000, output: /herblore-34 herblore=22->\d+ .*ticks=(\d+)/,
       presetConfig: { position: { x: 2616, z: 3332, level: 0 }, skills: { Herblore: 22, Thieving: 99, Attack: 70, Strength: 70, Defence: 65, Hitpoints: 70, Prayer: 45 },
         bank: [{ id: 1333, count: 1 }, { id: 385, count: 10 }] },
