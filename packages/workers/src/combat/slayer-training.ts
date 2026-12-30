@@ -1744,7 +1744,8 @@ export async function rechargeSlayerPrayer(
     const teleport = inHellhoundChambers(from)
         ? canTeleportOutOfMorytania(s.sdk.getInventory(), magic)
         : !!from && (from.worldZ >= 6400 || from.level !== 0) && canCastLumbridge(s.sdk.getInventory(), magic);
-    // Each way back to the lighthouse starts at Camelot too.
+    // From the Slayer Tower the way on foot goes to Paterdomus (case extra:slayer-tower-altar-foot). With laws the church of Lumbridge
+    // is as fast (case extra:slayer-tower-altar-laws). Each way back to the lighthouse starts at Camelot.
     const camelot = !!from && inLighthouseCavern(from) && canCastCamelot(s.sdk.getInventory(), magic);
     if (camelot) await walk(CAMELOT_LANDING, 4);
     else if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
