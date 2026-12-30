@@ -2784,8 +2784,7 @@ export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
     // The way to Ardougne can leave only the two laws of the rune wall, so the ways to the shop and to Shilo keep them.
     q.keepForQuest?.(LEGENDS_RUNE_WALL);
     if (q.has(ruby) && onKaramja()) return;
-    // The bank search does not know the way out of the village: from the gem rocks it went to Yanille and back.
-    await openBankChecked(q, 'gem shop bank', inShiloVillage({ x: x(q), z: z(q), level: q.lvl() }) ? SHILO_BANK : undefined);
+    await openBankChecked(q, 'gem shop bank');
     await depositAllExcept(q, new Set());
     const bank = bankCounts(q.s);
     const shop = legendsArdougneGemShopPlan(bank, gemSoldOut(q));
@@ -2796,6 +2795,7 @@ export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
     // The fares to Shilo leave with the coins of the shop, as in soloSwapB.
     await withdrawIdsChecked(q, [...[...LEGENDS_RUNE_WALL].map(([id, n]) => ({ id, amount: Math.min(n, bank[id] ?? 0) })).filter(w => w.amount > 0), { id: LEGENDS_ITEMS.coins, amount: Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, (buy ? shop.totalCost : 0) + 400) }]);
     if (buy) {
+        if (inShiloVillage({ x: x(q), z: z(q), level: q.lvl() })) await fromBank(q, () => exitShiloVillage(q));
         await fromBank(q, () => q.travel('to ardougne gem merchant', { ...ARDOUGNE_GEM_MERCHANT, tol: 2 }));
         await buyFromNpcShop(q, /^gem merchant$/i, shop.specs);
     }

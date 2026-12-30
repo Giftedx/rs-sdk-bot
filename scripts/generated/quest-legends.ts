@@ -15,6 +15,7 @@ import { openQuest } from './quest-lib';
 import { boostSessionPrayer, type ProtectMode } from '../../packages/core/src/prayer-guard';
 import { mealCount, mealForRoom, mealHeal, mealIds } from '../../packages/core/src/meals';
 import { inferWeaponSpeedTicks } from '../../packages/core/src/weapon-speed';
+import { inShiloVillage } from '../../packages/core/src/trip';
 import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -801,7 +802,8 @@ try {
         if (!askWater && !kitHeld) {
             await escapeCave();
             await beltNorth('out B');
-            if (AT) await toOpenGround();
+            // The gem rocks are in Shilo Village. From outside its walls the nearest bank is in Yanille.
+            if (AT && !inShiloVillage({ x: x(), z: z(), level: q.lvl() })) await toOpenGround();
             await (await loadPrep()).buyGemsBeforeBowl(q as any);
         }
         q.keepForQuest(LEGENDS_RUNE_WALL);
