@@ -54,7 +54,7 @@ import {
     planYommiSeedStep,
     recordLegendsDialogPage,
 } from '../src/quest/legends-helpers';
-import { campReservedSlots, enterLegendsOctagram, legendsHandInGoods, soloSwapBFight, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
+import { campReservedSlots, enterLegendsOctagram, legendsHandInGoods, soloSwapBFight, mineAndCutShiloGems, prepareLegendsSummon, SHILO_GEM_DRY_TICKS, SHILO_GEM_EMPTY_VISITS, SHILO_GEM_MAX_RELOGS, shiloGemsBuyable, shiloGemsEmptyError, shiloGemsLeave } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsTrialGoodsLost, legendsWallRunesShort, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
@@ -1973,6 +1973,70 @@ async function gemSiteWithRival(rollsWanted: number, players: { name: string; x:
     await mineAndCutShiloGems(q, [1609], 1265);
     return { rolls, logsSpent, most, listeners: listeners.size };
 }
+
+/** The site with each rock down and nobody in view. `gemAt`: the tick at which one gem is mined. */
+async function emptyGemSite(name: string, o: { relog: boolean; missing?: number[]; gemAt?: number }) {
+    let tick = 0, relogs = 0;
+    const q: any = {
+        s: {
+            name, tick: () => tick, direct: async () => ({ success: true }),
+            sdk: { getSkill: () => ({ baseLevel: 99 }), getSkillXp: () => (tick >= (o.gemAt ?? Infinity) ? 65 : 0) },
+        },
+        st: () => ({ nearbyLocs: [], nearbyPlayers: [] }),
+        fail: async (why: string) => { throw Error(why); },
+        pos: () => ({ worldX: 2823, worldZ: 3000 }),
+        inv: () => [], has: () => false, cnt: () => 0, dialogOpen: () => false,
+        guard: async () => undefined, walk: async () => undefined, findLoc: () => undefined,
+        waitTicks: async (n: number) => { tick += n; if (tick > 2_000) throw Error('no end'); },
+        waitUntil: async () => false,
+        relogWait: async () => { if (o.relog) { relogs++; tick += 2; } return o.relog; },
+    };
+    const why = await mineAndCutShiloGems(q, o.missing ?? [1609], 1265).then(() => '', (e: Error) => e.message);
+    return { why, tick, relogs };
+}
+
+describe('Shilo gem rocks that stay empty with nobody in view', () => {
+    test('a visit ends after its relogs as a lost race, and does not stand online', async () => {
+        const visit = await emptyGemSite('empty-one', { relog: true });
+        expect(visit.relogs).toBe(SHILO_GEM_MAX_RELOGS);
+        expect(visit.tick).toBeLessThan(60);
+        expect(isContestedWait(visit.why)).toBe(true);
+        expect(parseSiteToken(visit.why)).toBe('shilo-gems');
+        expect(visit.why).toContain('wait_offline=3000');
+    });
+
+    test('with no relog the visit ends below the stall limit of 450 ticks', async () => {
+        const visit = await emptyGemSite('empty-refused', { relog: false });
+        expect(visit.relogs).toBe(0);
+        expect(visit.tick).toBeGreaterThanOrEqual(SHILO_GEM_DRY_TICKS);
+        expect(visit.tick).toBeLessThan(400);
+        expect(isContestedWait(visit.why)).toBe(true);
+    });
+
+    test('the visits without a gem have a bound, and the last one names the cause and asks for no wait', async () => {
+        for (let i = 1; i < SHILO_GEM_EMPTY_VISITS; i++) expect(isContestedWait((await emptyGemSite('empty-bound', { relog: true })).why)).toBe(true);
+        const { why } = await emptyGemSite('empty-bound', { relog: true });
+        expect(why).toContain(`empty in ${SHILO_GEM_EMPTY_VISITS} visits with no player in view, missing gems 1609, and no shop to buy them`);
+        expect(parseWaitOffline(why)).toBeNull();
+        expect(isContestedWait(why)).toBe(false);
+    });
+
+    test('a mined gem starts the count again', async () => {
+        for (let i = 1; i < SHILO_GEM_EMPTY_VISITS; i++) await emptyGemSite('empty-gem', { relog: true });
+        const visit = await emptyGemSite('empty-gem', { relog: false, gemAt: 50 });
+        expect(visit.why).toContain('empty in 1 visits');
+        expect(visit.tick).toBeGreaterThanOrEqual(50 + SHILO_GEM_DRY_TICKS);
+    });
+
+    test('at the bound the shop is tried once when it sells each missing gem', () => {
+        const open = () => false;
+        expect(shiloGemsBuyable([1603, 1605], open)).toBe(true);
+        expect(shiloGemsBuyable([1603, 1609], open)).toBe(false);
+        expect(shiloGemsBuyable([1603], (id) => id === 1603)).toBe(false);
+        expect(isContestedWait(shiloGemsEmptyError(SHILO_GEM_EMPTY_VISITS, [1605], true))).toBe(true);
+        expect(parseWaitOffline(shiloGemsEmptyError(SHILO_GEM_EMPTY_VISITS + 1, [1605], true))).toBeNull();
+    });
+});
 
 describe('Shilo gem rocks beside a rival that takes each rock 4 ticks after it opens', () => {
     test('a round without a gem beside another player ends in a logged-out wait at the site', async () => {
