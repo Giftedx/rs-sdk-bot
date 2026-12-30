@@ -5,11 +5,17 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { respawnWatch } from '../../core/src/wait-offline';
 import type { Session } from '../../core/src/inprocess';
 import * as cargo from '../../core/src/cargo';
+import * as proxy from '../../core/src/websocket-proxy';
+import * as questComplete from '../../core/src/quest-complete';
+import * as siteCensus from '../../core/src/site-census';
 import * as walking from '../../core/src/walk';
 import { at, fakeSession } from '../../core/test/fake';
 import {
     chopProcessingTree,
+    endGroveVisit,
+    magicGroveTicks,
     magicGroveWait,
+    pickMagicGrove,
     observeMagicGrove,
     SEERS_MAGIC_TREES,
     decomposeInstantBankAmounts,
@@ -507,6 +513,91 @@ describe('the camped Seers magic grove', () => {
         // 400 * (4000 - 1000) / 4000 = 300 ticks from tick 30, and 2 ticks of margin.
         expect(magicGroveWait(watch, 1_000, 60)).toBe('wait_offline=272');
         expect(magicGroveWait(watch, 1_000, 320)).toBeNull();
+    });
+
+    const live = { seers: 18, 'stronghold-east': 2, 'stronghold-middle': 4, 'stronghold-west': 1 };
+    const empty = { seers: 0, 'stronghold-east': 0, 'stronghold-middle': 0, 'stronghold-west': 0 };
+    test('the grove with the lowest price in ticks: the way counts, and so do the rivals at each tree', () => {
+        // Six rivals at each tree of Seers cost less than 10% more than the way to the Stronghold.
+        expect(pickMagicGrove({ logs: 12, crowd: live, near: false })).toBe('seers');
+        expect(pickMagicGrove({ logs: 12, crowd: empty, near: false })).toBe('seers');
+        expect(pickMagicGrove({ logs: 12, crowd: { ...live, seers: 40 }, near: false })).toBe('stronghold-west');
+        expect(pickMagicGrove({ logs: 1, crowd: live, near: false })).toBe('seers');
+        // Live: 34 visits to Seers, 618 ticks and a relog each brought 7 logs.
+        expect(magicGroveTicks('seers', 7, 18, false)).toBeWithin(480, 860);
+    });
+    test('visits without a log end a grove when they cost as much as the walk to the next one', () => {
+        const v = { site: 'seers' as const, empty: 0, tried: new Set<any>(), crowd: live } as Parameters<typeof endGroveVisit>[0];
+        const dry = () => { const from = v.site; let n = 1; while (!endGroveVisit(v, 0, 11)) n++; return `${from} ${n}`; };
+        for (let i = 0; i < 20; i++) expect(endGroveVisit(v, 0, 11)).toBe(false);
+        expect(endGroveVisit(v, 1, 11)).toBe(false);
+        // The walk to the Stronghold takes 145 ticks, and a visit 7. Its three trees stand 31 to 60 ticks apart.
+        expect([dry(), dry(), dry(), dry()]).toEqual(['seers 21', 'stronghold-west 9', 'stronghold-east 4', 'stronghold-middle 5']);
+        expect(v.site).toBe('stronghold-west');
+    });
+    test('the last logs stay at their grove: the way costs more than the visits', () => {
+        const v = { site: 'seers' as const, empty: 30, tried: new Set<any>(), crowd: live } as Parameters<typeof endGroveVisit>[0];
+        expect(endGroveVisit(v, 0, 3)).toBe(false);
+        expect(v.site).toBe('seers');
+    });
+    test('one tree waits its full respawn when nobody saw the cut', () => {
+        const watch = respawnWatch(), west = [{ x: 2371, z: 3426 }];
+        expect(observeMagicGrove([tree(2371, 3426, false)], watch, 10, west)).toBe(true);
+        expect(magicGroveWait(watch, 1_000, 10, 1)).toBe('wait_offline=302');
+    });
+
+    /** Live lines: `chops=1 banked=1 held=0 bankTrips=1` ended `yews 3000 12 ... MAX_TRIPS=1` with ok, and the quest then lacked 11 logs. */
+    const trip = async (o: { held: number; logs: number }) => {
+        let tick = 0, logs = o.logs, bankOpen = false;
+        const listeners = new Set<() => void>();
+        const timer = setInterval(() => { tick++; for (const fn of [...listeners]) fn(); }, 1);
+        const LOG = { id: 1513, name: 'Magic logs', count: 1 };
+        const pos = { worldX: 2692, worldZ: 3425, level: 0, isDead: false, lifeId: 1, respawnCount: 0, combatLevel: 100 };
+        const pack: any[] = [{ id: 1359, name: 'Rune axe', count: 1 }, ...Array.from({ length: o.held }, () => ({ ...LOG }))], bank: any[] = [];
+        const skill = (name: string) => ({ name, level: 99, baseLevel: 99, xp: 0 });
+        const s: any = {
+            name: 'MagicTrip', tick: () => tick, ended: new Promise(() => {}),
+            onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+            bankObservation: () => null, direct: async () => ({ success: true }),
+            sdk: {
+                getState: () => ({
+                    player: pos, inventory: pack, equipment: [], bank: { isOpen: bankOpen, items: bank }, nearbyLocs: grove(logs > 0, false, false),
+                    nearbyPlayers: [], dialog: { isOpen: false, options: [] }, interface: { isOpen: false }, modalOpen: false, skills: [skill('Woodcutting'), skill('Attack')],
+                }),
+                getInventory: () => pack, getEquipment: () => [], getSkill: skill, getSkillXp: () => 0,
+                sendInteractLoc: async () => { if (logs > 0) { logs--; pack.push({ ...LOG }); } return { success: true }; },
+            },
+            bot: {
+                openBank: async () => { bankOpen = true; return { success: true }; }, closeInterface: async () => { bankOpen = false; return { success: true }; },
+                depositItem: async (re: RegExp | string) => {
+                    for (let i = pack.length - 1; i >= 0; i--) if (typeof re === 'string' ? pack[i].name === re : re.test(pack[i].name)) bank.push(...pack.splice(i, 1));
+                    return { success: true };
+                },
+            },
+        };
+        const spies = [
+            spyOn(cargo, 'bankCargo').mockResolvedValue(), spyOn(questComplete, 'accountServer').mockReturnValue('rs2b2t.com' as any), spyOn(proxy, 'isLiveWorld').mockReturnValue(true),
+            spyOn(siteCensus, 'readWorldRoster').mockResolvedValue([[0, 'Someone', 3200, 3200, 0, 3]]),
+            spyOn(walking, 'walkPath').mockImplementation(async (_w: any, to: readonly { x: number; z: number }[]) => { pos.worldX = to[0]!.x; pos.worldZ = to[0]!.z; return { ok: true } as any; }),
+        ];
+        try {
+            const r = await runYewsGather(s as Session, normalizeGatherConfig({
+                skill: 'woodcutting', method: 'yews', args: ['3000', '12'], env: { TREE: 'magic', WOOD_GROVE: 'seers-magic', WC_BURY: '0', WC_KNIFE: '0', MAX_TRIPS: '1' },
+            }), () => tick > 2_000);
+            const count = (rows: any[]) => rows.filter(i => i.id === LOG.id).length;
+            return { r, held: count(pack), banked: count(bank) };
+        } finally { clearInterval(timer); for (const spy of spies) spy.mockRestore(); }
+    };
+    test('a trip with 1 of 12 logs is not ok: it asks for the wait and keeps the log in the pack', async () => {
+        const { r, held, banked } = await trip({ held: 0, logs: 1 });
+        expect(r.ok).toBe(false);
+        expect(r.resultLine).toMatch(/ chops=1 banked=0 held=1 .* wanted=12 contested magic grove progress=1 wait_offline=\d+$/);
+        expect([held, banked]).toEqual([1, 0]);
+    });
+    test('the next login cuts only the rest and banks all 12', async () => {
+        const { r, held, banked } = await trip({ held: 5, logs: 20 });
+        expect(r.ok).toBe(true);
+        expect([held, banked]).toEqual([0, 12]);
     });
 
     test('a tree out of view is no stump, so a login that has not drawn the grove yet does not leave', () => {

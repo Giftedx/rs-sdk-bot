@@ -1,8 +1,9 @@
-// The Golem and The Feud on a late Iron Man account: every skill but Slayer 99, with the pack, the worn kit and the bank of live Haggisnt.
+// The Golem, The Feud and Between a Rock on a late Iron Man account: every skill but Slayer 99, with the pack, the worn kit and the bank of live Haggisnt.
 // The full case starts far from the desert. The resume cases start with the quest items of that state in the pack; 'lost'
 // stands beside the golem at its last question with nothing in the pack but runes and coins.
 import { FEUD_ITEM, FEUD_MULTI_VARP, FEUD_VARP, feudWords } from '../../packages/workers/src/quest/feud';
 import { GOLEM_VARP, golemWord } from '../../packages/workers/src/quest/golem';
+import { DWARFROCK_VARP, ROCK, ROCK_ITEM, rockWord } from '../../packages/workers/src/quest/dwarfrock';
 import type { BenchCase } from './bench-case-types';
 import { ok } from './bench-case-helpers';
 import { completeQuestVarps } from './skiller-bench-cases';
@@ -32,12 +33,15 @@ const GOLEM_CASES: BenchCase[] = [
   lateCase('extra:golem-full', 'scripts/aio-quester.ts', ['golem'], [2926, 3046, 0], {}, LATE_IRONMAN.pack, golemPass('offer')),
   // Beside the Varrock bank after the first visit to Uzer: Elissa is next.
   lateCase('extra:golem-resume-elissa', 'scripts/generated/quest-golem.ts', [], [3213, 3424, 0],
-    { [GOLEM_VARP]: golemWord({ a: 2, b: 1, clay: 4, turned: [0, 0, 0, 0], temple: true }) }, one(4619, 4623, 970, 1854, 1848), golemPass('elissa')),
+    { [GOLEM_VARP]: golemWord({ a: 2, b: 1, clay: 4, turned: [0, 0, 0, 0], temple: true, taken: false }) }, one(4619, 4623, 970, 1854, 1848), golemPass('elissa')),
   // In the temple with the statuette in its alcove and one of the four turned.
   lateCase('extra:golem-resume-turn', 'scripts/generated/quest-golem.ts', [], [2722, 4886, 0],
-    { [GOLEM_VARP]: golemWord({ a: 4, b: 3, clay: 4, turned: [1, 0, 0, 1], temple: true }) }, one(4619, 4623, 970), golemPass('turn')),
+    { [GOLEM_VARP]: golemWord({ a: 4, b: 3, clay: 4, turned: [1, 0, 0, 1], temple: true, taken: true }) }, one(4619, 4623, 970), golemPass('turn')),
   lateCase('extra:golem-resume-lost', 'scripts/generated/quest-golem.ts', [], [3488, 3088, 0],
-    { [GOLEM_VARP]: golemWord({ a: 7, b: 3, clay: 4, turned: [1, 1, 0, 2], temple: true }) }, [], golemPass('implement')),
+    { [GOLEM_VARP]: golemWord({ a: 7, b: 3, clay: 4, turned: [1, 1, 0, 2], temple: true, taken: true }) }, [], golemPass('implement')),
+  // Beside the Varrock bank after a death that took the statuette and the key of the display case.
+  lateCase('extra:golem-resume-statuette', 'scripts/generated/quest-golem.ts', [], [3213, 3424, 0],
+    { [GOLEM_VARP]: golemWord({ a: 3, b: 3, clay: 4, turned: [0, 0, 0, 0], temple: true, taken: true }) }, [], golemPass('key')),
 ];
 
 const feudPass = (step: string) => (s: string) => ok(s) && new RegExp(`^FEUD_START \\{"step":"${step}"`, 'm').test(s) && /^RESULT ok .*The Feud 28/m.test(s);
@@ -45,11 +49,14 @@ const feudVarps = (state: Parameters<typeof feudWords>[0]) => { const [main, mul
 const F = FEUD_ITEM;
 /** The same case for an account that a fight left with half its hitpoints and no prayer point. */
 const weakened = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig, current: { Hitpoints: 47, Prayer: 0 } } } as BenchCase);
+const moneyless = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig, inventory: c.presetConfig!.inventory!.filter(i => i.id !== FEUD_ITEM.coins) } } as BenchCase);
 const FEUD_CASES: BenchCase[] = [
   lateCase('extra:feud-full', 'scripts/aio-quester.ts', ['feud'], [2926, 3046, 0], {}, LATE_IRONMAN.pack, feudPass('start')),
   // By the camels with both receipts paid: the Operator, the pockets, the villa, the hag and the fights follow.
   lateCase('extra:feud-resume-join', 'scripts/generated/quest-feud.ts', [], [3343, 2966, 0], feudVarps({ stage: 5, asked: 3, paid: 3 }),
     [...one(F.beard, F.headpiece, F.bucket), { id: 329, count: 3 }], feudPass('join')),
+  // In Lumbridge after a death that took the last receipt and the disguise: the bandits have their camel, the Menaphites not.
+  lateCase('extra:feud-resume-receipt', 'scripts/generated/quest-feud.ts', [], [3222, 3218, 0], feudVarps({ stage: 4, asked: 3, paid: 1 }), [], feudPass('lost receipt')),
   // By the villa with the keys and no disguise: the way back to Ali Morrisane and a new pass come first.
   lateCase('extra:feud-resume-bare', 'scripts/generated/quest-feud.ts', [], [3366, 2968, 0], feudVarps({ stage: 13, asked: 3, paid: 3 }), one(F.keys, 329, 329, 329), feudPass('stake out')),
   // By the bar without one quest item, after the third pocket: the pack has only runes, coins and food.
@@ -57,9 +64,38 @@ const FEUD_CASES: BenchCase[] = [
     one(329, 329, 329), feudPass('hag snake')),
   lateCase('extra:feud-resume-fight', 'scripts/generated/quest-feud.ts', [], [3336, 2952, 0], feudVarps({ stage: 24, asked: 3, paid: 3, doorOpen: true, traitorKnown: true, jewelsGiven: true }),
     one(329, 329, 329, 329, 329), feudPass('leader')),
+  // The end of the cake stall beside the knights: no room for the goods of Ali Morrisane, and no runes in the pack.
+  lateCase('extra:feud-full-pack', 'scripts/aio-quester.ts', ['feud'], [2662, 3303, 0], {}, one(772, 177, 1590, 3859, 946, 590, 1755, 233, ...Array<number>(19).fill(1891)), feudPass('start')),
   // After Roving Elves: beside the Ardougne landing with half the hitpoints, no prayer point and no food.
   weakened(lateCase('extra:feud-weak', 'scripts/aio-quester.ts', ['feud'], [2662, 3303, 0], {}, one(772, 177), feudPass('start'))),
+  // No coin in the pack or the bank: the knights of Ardougne pay exactly the coins that the quest names.
+  moneyless(lateCase('extra:feud-farmed', 'scripts/chain.ts', ['scripts/aio-skiller.ts thieving knights TARGET_COINS=600 TICKS=1101', 'scripts/aio-quester.ts feud'],
+    [2662, 3303, 0], {}, LATE_IRONMAN.pack, s => /^RESULT ok chain rounds=1 ok=2 /m.test(s) && /coinsGained=600 /.test(s) && /^  \| RESULT ok The Feud 28 /m.test(s))),
   // Before the first fight as weak as that, and without food.
   weakened(lateCase('extra:feud-resume-weak', 'scripts/generated/quest-feud.ts', [], [3336, 2952, 0], feudVarps({ stage: 24, asked: 3, paid: 3, doorOpen: true, traitorKnown: true, jewelsGiven: true }), [], feudPass('leader'))),
 ];
-export const DESERT_QUEST_CASES: BenchCase[] = [...GOLEM_CASES, ...FEUD_CASES];
+// Between a Rock follows on Fishing Contest and Dwarf Cannon. 'pages' stands beside Rolad, 'told' beside Dondakan with one ore,
+// 'parts' at Falador with the gold and the sheets so far, 'inside' beside Dondakan after a first flight, and 'lost' has the
+// stage of 'parts' with none of its goods.
+const rockPass = (step: string) => (s: string) => ok(s) && new RegExp(`^DWARFROCK_START \\{"step":"${step}"`, 'm').test(s) && /^RESULT ok .*Between a Rock 110 pickaxe=1/m.test(s);
+const rockVarps = (stage: number, heard = false) => ({ ...completeQuestVarps(OPEN_QUESTS.filter(v => v !== 'fishingcompo' && v !== 'mcannon')), [DWARFROCK_VARP]: rockWord({ stage, heard }) });
+const rockCase = (name: string, at: readonly [number, number, number], stage: number, heard: boolean, ids: number[], step: string) =>
+  lateCase(`extra:dwarfrock-${name}`, 'scripts/generated/quest-dwarfrock.ts', [], at, rockVarps(stage, heard), one(...ids), rockPass(step));
+const R = ROCK_ITEM, FISH = [329, 329, 329, 329, 329, 329];
+const lawless = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig,
+  inventory: c.presetConfig!.inventory!.filter(i => i.id !== 563).map(i => (i.id === 995 ? { ...i, count: 1_536 } : i)) } } as BenchCase);
+const DWARFROCK_CASES: BenchCase[] = [
+  lateCase('extra:dwarfrock-full', 'scripts/aio-quester.ts', ['dwarfrock'], [3185, 3436, 0], rockVarps(ROCK.notStarted), LATE_IRONMAN.pack, rockPass('offer')),
+  rockCase('resume-pages', [3016, 3455, 0], ROCK.pages, false, [1265, R.page2, ...FISH], 'scorpion'),
+  rockCase('resume-told', [2824, 10167, 0], ROCK.toldDondakan, false, [1271, R.mould, R.hammer, R.ore, ...FISH], 'cast ball'),
+  rockCase('resume-parts', [2965, 3378, 0], ROCK.schematics, true, [1271, R.hammer, R.bar, R.bar, R.ore, R.part1, R.part2, R.book, ...FISH], 'tear'),
+  rockCase('resume-inside', [2824, 10167, 0], ROCK.inside, true, [1271, R.helmet, ...FISH], 'inside'),
+  // After another quest: far from Seers' Village with half the hitpoints, no prayer point and no food. Then the same beside Dondakan.
+  weakened(lateCase('extra:dwarfrock-weak', 'scripts/aio-quester.ts', ['dwarfrock'], [2662, 3303, 0], rockVarps(ROCK.notStarted), one(772, 177), rockPass('offer'))),
+  weakened(rockCase('resume-weak', [2824, 10167, 0], ROCK.inside, true, [1271, R.helmet], 'inside')),
+  rockCase('resume-lost', [2965, 3378, 0], ROCK.schematics, true, [], 'part 1'),
+  // No law rune: every way is on foot, and the ferry south is the only way off the bank of Dondakan.
+  lawless(lateCase('extra:dwarfrock-no-laws', 'scripts/aio-quester.ts', ['dwarfrock'], [3185, 3436, 0], rockVarps(ROCK.notStarted), LATE_IRONMAN.pack, rockPass('offer'))),
+  lawless(rockCase('resume-no-laws', [2824, 10167, 0], ROCK.toldDondakan, false, [1271, R.mould, R.hammer, R.ore, ...FISH], 'cast ball')),
+];
+export const DESERT_QUEST_CASES: BenchCase[] = [...GOLEM_CASES, ...FEUD_CASES, ...DWARFROCK_CASES];

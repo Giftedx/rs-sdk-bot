@@ -1,5 +1,6 @@
 // Strict Watch Tower item-acquisition & bank-staging helpers (pure planners + live runner).
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
+import { mealHeal, mealIds, mealsToTake, plainMealIds } from '../../../core/src/meals';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
 import { accountForSdk } from '../../../core/src/door-policy';
@@ -84,7 +85,8 @@ export const WATCHTOWER_QUEST_ITEMS = [2378, 2377, 2393, 2373, 2374, 2375, 2372,
 const WATCHTOWER_JANGERBERRIES = 247;
 // The shared pickaxe order (gather/tools MINING_PICKAXES_DESC): adamant above mithril.
 const PICK_TIERS: readonly number[] = MINING_PICKAXES_DESC;
-const FOOD_TIERS = [385, 373, 379, 1891, 1901, 329, 361, 333] as const;
+/** Ten meals of a salmon each. Weaker meals count for what they heal. */
+const mealsOf = (count: (id: number) => number): number => Math.floor(mealHeal(mealIds().map(id => ({ id, count: count(id) }))) / 9);
 const HELMS = [3751, 1163, 1151, 1147] as const;
 const AMULETS = [1712, 1731, 1725, 1727, 1704] as const;
 const BODIES = [1127, 1113, 1125] as const;
@@ -143,7 +145,7 @@ export function missingWatchtowerSupplies(owned: Readonly<Record<number, number>
         needCandle: !hasCandle,
         needPickaxe: !PICK_TIERS.some((id) => cnt(id) > 0),
         needShield: cnt(WATCHTOWER_PREP_ITEMS.antiDragonShield) === 0,
-        foodCount: FOOD_TIERS.reduce((sum, id) => sum + cnt(id), 0),
+        foodCount: mealsOf(cnt),
     };
 }
 
@@ -181,7 +183,7 @@ export function watchtowerCanRunEastGold(bank: Readonly<Record<number, number>>,
 /** Whether Taverley Chaos Druids can run in the East phase (requires >= 10 banked food; otherwise buy cakes at Baker first). */
 export function watchtowerCanRunEastGuam(bank: Readonly<Record<number, number>>, spent: readonly number[] = []): boolean {
     return !spent.includes(WATCHTOWER_PREP_ITEMS.guam) && (bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0
-        && FOOD_TIERS.reduce((sum, id) => sum + (bank[id] ?? 0), 0) >= 10;
+        && mealsOf(id => bank[id] ?? 0) >= 10;
 }
 
 /** Coins (and banked bat bones, if any) to withdraw before visiting Jatix in Taverley for a pestle and mortar. */
@@ -207,9 +209,8 @@ export function watchtowerCombinedJatixGuamWithdraw(
 ): Array<{ id: number; amount: number }> | null {
     const foodReqs: Array<{ id: number; amount: number }> = [];
     let needFood = DRUID_COMBINED_FOOD;
-    for (const fid of FOOD_TIERS) {
+    for (const fid of plainMealIds()) {
         if (needFood <= 0) break;
-        if (!PLAIN_FOOD.includes(fid)) continue;
         const avail = bank[fid] ?? 0;
         if (avail > 0) {
             const take = Math.min(avail, needFood);
@@ -333,6 +334,16 @@ export function watchtowerPrepCoinCost(owned: Readonly<Record<number, number>>):
     return Math.max(150, exact);
 }
 
+/** Whether a ground tile is on the closed ledge of the city guard. The ground before the east gate is east of x 2546 and north of z 3036. */
+export const onWatchtowerLedge = (x: number, z: number): boolean => x >= 2526 && x <= 2546 && z >= 3028 && z <= 3036;
+
+/**
+ * Whether a ground tile is in the closed pocket between the battlement and the chasm of Gu'Tanoth. The terrace of the
+ * sixth skavid cave (2529 to 2549, 3012 to 3013) is in the same box, and no way on foot joins the two.
+ */
+export const inWatchtowerJumpPocket = (x: number, z: number): boolean =>
+    x >= 2508 && x <= 2535 && z >= 3005 && z <= 3027 && !(x >= 2529 && z <= 3013);
+
 /**
  * Next Enclave patrol waypoint for finding an undissolved Ogre shaman (all 6 spawns in m40_147.jm2, including the
  * northern 2599,9461 shaman that sits outside the 15-tile viewport from 2592,9439). Skips waypoints within 4 tiles.
@@ -396,16 +407,7 @@ export function watchtowerPackRequest(bank: Readonly<Record<number, number>>, sp
     // Quest items a stopped run left in the bank (a later step's bank trip deposits them): the resumed script needs them.
     for (const id of WATCHTOWER_QUEST_ITEMS) add(id, bank[id] ?? 0);
     add(WATCHTOWER_JANGERBERRIES, 1);
-    let foodWant = 10;
-    for (const fid of FOOD_TIERS) {
-        if (foodWant <= 0) break;
-        const avail = bank[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, foodWant);
-            out.push({ id: fid, amount: take });
-            foodWant -= take;
-        }
-    }
+    out.push(...mealsToTake(bank, Infinity, 10));
     return out;
 }
 
@@ -1063,9 +1065,9 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<boolean>
 
     const owned: Record<number, number> = { ...bank };
     for (const it of q.inv()) owned[it.id] = (owned[it.id] ?? 0) + it.count;
-    // The ogres, the city guard and the mad skavid give a lost quest item again, but the quest script does not ask: it
-    // would brew and win the other crystals, and end at the wizard.
-    const lost = stage < 3 ? [] : itwatchtowerHeld(stage).filter((id) => !((owned[id] ?? 0) > 0));
+    // Up to 10 the quest script asks the ogres, the wizard, the city guard and the mad skavid for a lost quest item. At 11
+    // it goes to the lever with the four crystals.
+    const lost = stage < 11 ? [] : itwatchtowerHeld(stage).filter((id) => !((owned[id] ?? 0) > 0));
     if (lost.length) await q.fail(`Watch Tower journal stage ${stage}: quest items ${lost.join(',')} are not in the pack or the bank`);
     const spent = itwatchtowerSpent(stage, (id) => owned[id] ?? 0);
     const short = (id: number) => !spent.includes(id) && (bank[id] ?? 0) === 0;
@@ -1244,7 +1246,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<boolean>
                 const deferredGuam = short(WATCHTOWER_PREP_ITEMS.guam);
                 if (deferredGold || deferredGuam) {
                     const needPickForGold = deferredGold && !PICK_TIERS.some((id) => (bank[id] ?? 0) > 0);
-                    const needFoodForGuam = deferredGuam && FOOD_TIERS.reduce((sum, id) => sum + (bank[id] ?? 0), 0) < 10;
+                    const needFoodForGuam = deferredGuam && mealsOf(id => bank[id] ?? 0) < 10;
                     if (needPickForGold || needFoodForGuam) {
                         await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
                         if (needPickForGold) {

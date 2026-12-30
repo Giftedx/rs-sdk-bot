@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerLogout, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
+    EXIT_TRANSIENT, STALL_RERUNS, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerLogout, isServerStall, isSessionStand, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
     stageForScript, stateFileFor, type KeyedState, type StageDef, type StageState,
 } from './stage-receipt';
-import { borrowSession } from './plan-row-live';
+import { borrowSession, stalledRow } from './plan-row-live';
 import { planStages } from './plan-stages';
 
 const TEST_STAGES: readonly StageDef[] = [
@@ -151,6 +151,7 @@ describe('stage receipts', () => {
         expect(isTransientStageFailure(0, 'ETIMEDOUT')).toBe(false);
         // The stage played: a checkpoint, a loop marker or an anomaly abort makes it a gameplay failure.
         expect(isTransientStageFailure(1, 'CHECKPOINT_S6 {}\nETIMEDOUT')).toBe(false);
+        expect(isTransientStageFailure(1, 'connect ETIMEDOUT 1.2.3.4:443\nRESULT fail stop overdue: forced logout=timeout')).toBe(false);
         expect(isTransientStageFailure(1, 'LOOP_D_BODY_FALADOR_TRIP {}\nECONNRESET')).toBe(false);
         expect(isTransientStageFailure(1, 'LIVE_ANOMALY_ABORT: ZERO_PROGRESS_LOOP')).toBe(false);
         expect(isTransientStageFailure(1, 'Error: no path to the bank')).toBe(false);
@@ -264,6 +265,18 @@ test('a server tick stall in play is a rerun, not a stage fault', () => {
     expect(isServerStall(0, 'tick stream stalled')).toBe(false);
 });
 
+test('a step that ends on a quiet connection ends its row, and the runner plays the row again', () => {
+    const step = 'scripts/aio-quester.ts sweep arena';
+    for (const result of ['RESULT fail TickStallError: tick stream stalled: no new game tick for 12000ms  xp= at=2567,3199,0 died=false',
+        'RESULT fail walk to chest: tick stream stalled: no new game tick for 12000ms', 'RESULT fail tick stream stalled: 24 s without a game tick']) {
+        const { message } = stalledRow('plan-05-fight-arena', step, result)!;
+        // The rules for an optional step catch a message that starts with PLAN_ROW_STEP_FAILED, and play on in the quiet login.
+        expect(message.startsWith('PLAN_ROW_STEP_FAILED')).toBe(false);
+        expect(stallRerunsOf(1, `[run-module] Stage failed: ${message}`)).toBe(STALL_RERUNS);
+    }
+    expect(stalledRow('plan-05-fight-arena', step, 'RESULT fail walk to chest: no route')).toBeNull();
+});
+
 // Live HaggisIron, plan-32 (.practice/swarm-logs/HaggisIron.log): the server dropped the session in play, the runner held
 // the stage for a practice repair, and the player stood in the world.
 test('a session that the server dropped in play is a rerun at once, not a stage fault', () => {
@@ -362,6 +375,31 @@ describe('row items after the supply level', () => {
     });
 });
 
+// Practice: bun tools/hosted-bench.ts 'extra:stall-rerun' --seeds 7.
+describe('a stand of the script gets one more play', () => {
+    const stall = 'RESULT fail no progress: 450 ticks without xp, items, a new dialog or a journey';
+    const abort = (codes: string) => `RESULT fail LIVE_ANOMALY_ABORT: [LIVE_ANOMALY] ${codes} :: tick=5473 pos=2782,4456,0 hp=99/99`;
+    test('the stall limit of the session, bare or in the line of a failed step', () => {
+        expect(stallRerunsOf(1, `LOGOUT logged-out\n${stall}`)).toBe(1);
+        expect(stallRerunsOf(1, `${stall}\nRESULT fail Error: PLAN_ROW_STEP_FAILED plan-73-x: sweep hauntedmine: ${stall}`)).toBe(1);
+        expect(stallRerunsOf(0, stall)).toBe(0);
+    });
+    test('a stand that the live watch saw, and nothing worse', () => {
+        expect(stallRerunsOf(1, abort('STALL_HIGH_IDLE(idle=60/60t xp=0)'))).toBe(1);
+        expect(stallRerunsOf(1, abort('STALL_HIGH_IDLE(idle=60/60t xp=0) | ZERO_PROGRESS_LOOP(no_xp_inv_quest_for=480t box=4)'))).toBe(1);
+        expect(stallRerunsOf(1, abort('STALL_HIGH_IDLE(idle=60/60t xp=0) | HP_EMERGENCY(hp=3/99)'))).toBe(0);
+        expect(stallRerunsOf(1, 'RESULT fail LIVE_ANOMALY_ABORT: planned stop: owner')).toBe(0);
+    });
+    test('a fault of the server keeps its two plays, and each other failure gets none', () => {
+        expect(stallRerunsOf(1, 'RESULT fail session ended: disconnected')).toBe(2);
+        expect(stallRerunsOf(1, 'RESULT fail died')).toBe(0);
+        expect(stallRerunsOf(1, `${stall}\nRESULT fail died`)).toBe(0);
+        // The second death of a row holds the run, also when the line went quiet in the same step.
+        expect(stallRerunsOf(1, '[run-module] Stage failed: died in plan-73-x, the second death: PLAN_ROW_STEP_FAILED plan-73-x: sweep: RESULT fail TickStallError: tick stream stalled: no new game tick for 12000ms')).toBe(0);
+        expect(stallRerunsOf(1, 'RESULT fail no progress: walk rejected 3 times')).toBe(0);
+    });
+});
+
 // Live HaggisIron, plan-69-herb-druids: the stand watch ended the session in the Ardougne druid tower, and the runner
 // held the whole Herblore grind as a stage fault.
 test('a session that the stand watch ended is a rerun at once, not a stage fault', () => {
@@ -372,4 +410,35 @@ test('a session that the stand watch ended is a rerun at once, not a stage fault
     expect(isSessionStand(0, stand)).toBe(false);
     expect(isSessionStand(1, 'RESULT fail session ended: disconnected')).toBe(false);
     expect(isSessionStand(1, 'RESULT fail Error: worker finished: stand still at the bank')).toBe(false);
+});
+
+// A row logs in again after each logged-out wait, so a login can be refused after steps that played.
+test('a login that is refused inside a row is transient, as one before the first step is', () => {
+    const played = 'STAGE_STATE {"qp":10}\nPLAN_ROW_STEP {"stage":"plan-20-x","step":"a","result":"RESULT ok a"}';
+    const step = 'PLAN_ROW_STEP_FAILED plan-20-x: scripts/aio-quester.ts sweep cog: RESULT fail script threw: Error: ';
+    for (const refusal of [
+        'no worker progress: release peer state unknown; verify offline before rollout',
+        'no worker progress: release build in progress; live starts paused',
+        'fleet controller lease unavailable',
+        'fleet swarm claim authority timed out',
+        'fleet swarm claim authority unavailable or changed',
+        'LIVE_ACCOUNT_CAP: 11 fleet accounts are online or on their way in, and the cap is 11. Log one out before X logs in',
+    ]) for (const prefix of ['', step]) {
+        const text = `${played}\nRESULT fail script threw: Error: ${refusal}\n[run-module] Stage failed: ${prefix}${refusal}`;
+        expect([refusal, prefix, isTransientStageFailure(1, text)]).toEqual([refusal, prefix, true]);
+        expect(isTransientStageFailure(1, `${text}\nLIVE_ANOMALY_ABORT: STALL_HIGH_IDLE`)).toBe(false);
+        // Only the failure that ended the stage counts, not a refusal that the row played past.
+        expect(isTransientStageFailure(1, `${played}\nRESULT fail script threw: Error: ${refusal}\n[run-module] Stage failed: no path to the bank`)).toBe(false);
+    }
+    // These need a person or a session recovery, and a text that nobody knows is a fault of the stage.
+    for (const held of ['fleet account claim held by swarm (x by pid 1; logout held)', 'live admission paused by stop file', 'the door did not open']) {
+        expect(isTransientStageFailure(1, `${played}\n[run-module] Stage failed: ${step}${held}`)).toBe(false);
+    }
+});
+
+// The server can log the account out in the same step that took its second life.
+test('the death that ends a row is no transient end, also when its step ended on a logout by the server', () => {
+    const logout = 'RESULT fail session ended: logged-out', step = `PLAN_ROW_STEP_FAILED plan-05-fight-arena: scripts/aio-quester.ts sweep arena: ${logout}`;
+    expect(isTransientStageFailure(1, `${logout}\n[run-module] Stage failed: ${step}`)).toBe(true);
+    expect(isTransientStageFailure(1, `${logout}\n[run-module] Stage failed: died in plan-05-fight-arena, the second death of this entry, after x: ${step}`)).toBe(false);
 });

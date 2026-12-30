@@ -20,8 +20,10 @@ import { goTo } from '../../packages/core/src/walk';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { componentId } from '../../packages/core/src/logout';
 import { countById } from '../../packages/core/src/inventory-count';
+import { isMeal } from '../../packages/core/src/meals';
 import { spawnsByDistance } from '../../packages/core/src/spawn-index';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { TOOL_COINS, replaceTool } from '../../packages/workers/src/gather/start-tools';
 
 export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
 export const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 };
@@ -199,12 +201,12 @@ export async function smelt(s: Session, bar: string, ore: number, wantBars: numb
 }
 
 /** `within`: the gather stays in this area and ends short rather than walk to a mine elsewhere. */
-export async function mine(s: Session, gathers: Gather[], within?: { x: number; z: number; tiles: number }) {
+export async function mine(s: Session, gathers: Gather[], within?: { x: number; z: number; tiles: number; /** Ends each walk to a rock. */ signal?: AbortSignal }) {
     const world = await getWorld();
     const err = await gatherItems(s, world, gathers, within && (async to =>
         Math.max(Math.abs(to.x - within.x), Math.abs(to.z - within.z)) > within.tiles
             ? { ok: false, reason: 'outside', detail: 'outside the mine of this trip' }
-            : goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100 })));
+            : goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100, ...(within.signal && { signal: within.signal }) })));
     if (err) throw Error(`mining: ${err}`);
 }
 
@@ -328,6 +330,8 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
             && banked(BUCKET) + held(s, BUCKET) + banked(BUCKET_OF_WATER) + held(s, BUCKET_OF_WATER) === 0
             && banked(COINS) >= 10,
         );
+        // A death can take the pickaxe of the start kit. The new one lies on the way from Falador to the mine.
+        const lostPickaxe = !pickaxe() && !PICKAXES.some(id => banked(id) > 0), coins = lostPickaxe ? TOOL_COINS : needBucketCoins ? 10 : 0;
         const tools = [...(pickaxe() ? [] : [PICKAXES.find(id => banked(id) > 0) ?? 0]), ...[KNIFE, NORMAL_LOG].filter(id => held(s, id) === 0)];
         if (!lacks) {
             await withdrawManyFast(s as any, [
@@ -336,11 +340,11 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
                 { id: FIRE_RUNE, amount: Math.max(0, FIRES_A_CAST * n - held(s, FIRE_RUNE)) },
                 { id: IRON_ORE, amount: Math.max(0, Math.min(banked(IRON_ORE), ironLeft() - held(s, IRON_ORE))) },
                 ...(teleNow ? FALADOR_TELEPORT_RUNES.map(r => ({ id: r.id, amount: Math.max(0, r.amount - held(s, r.id)) })) : []),
-                ...(needBucketCoins ? [{ id: COINS, amount: Math.max(0, 10 - held(s, COINS)) }] : []),
+                { id: COINS, amount: Math.max(0, Math.min(banked(COINS), coins - held(s, COINS))) },
             ].filter(r => r.amount > 0));
         }
         console.log(`SMITH_SUPERHEAT_KIT ${JSON.stringify({ bank: prepBank.name, tele: teleNow, lacks, pickaxe: pickaxe(), pack: s.sdk.getInventory().length, casts: n, ticks: s.tick() - start })}`);
-        if (lacks || !pickaxe() || runesShort(id => held(s, id))) { await leaveBank(s); await bankShut(s); return null; }
+        if (lacks || (!pickaxe() && !lostPickaxe) || runesShort(id => held(s, id))) { await leaveBank(s); await bankShut(s); return null; }
         if (teleNow) {
             await leaveBank(s);
             await bankShut(s);
@@ -351,6 +355,11 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
                     await buyBucket(s).catch(err => console.log(`SMITH_BUCKET ${JSON.stringify({ err: String(err) })}`));
                 }
             }
+        }
+        if (lostPickaxe) {
+            await leaveBank(s);
+            await bankShut(s);
+            await replaceTool(s, 'pickaxe');
         }
     }
     const made = casts();
@@ -397,6 +406,19 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
     return receipt(made);
 }
 
+/** The pack slots of the meals that make room for `kit` pickups: the fishing row can leave a pack full of its catch. */
+export const kitRoomSlots = (pack: readonly { id: number; slot: number }[], kit: number): number[] =>
+    pack.filter(i => isMeal(i.id)).slice(0, Math.max(0, kit - (28 - pack.length))).map(i => i.slot);
+
+async function dropForKit(s: Session, kit: number): Promise<void> {
+    for (const slot of kitRoomSlots(s.sdk.getInventory(), kit)) {
+        const item = s.sdk.getInventory().find(i => i.slot === slot), before = s.sdk.getInventory().length;
+        if (!item || !isMeal(item.id) || !(await s.bot.dropItem(item, 1)).success) return;
+        await waitUntil(s, () => s.sdk.getInventory().length < before, { timeoutTicks: 3 });
+        console.log(`SMITH_KIT_ROOM ${JSON.stringify({ dropped: item.id, free: freeSlots(s) })}`);
+    }
+}
+
 /** `teleport`: UNLOCK_TELEPORT=1. `superheat`: UNLOCK_SUPERHEAT=1. `bucket`: UNLOCK_BUCKET=1. `keep`: PACK_KEEP. */
 export async function smithUnlock(s: Session, opts: { teleport?: boolean; superheat?: boolean; bucket?: boolean; keep?: ReturnType<typeof parsePackKeep> } = {}) {
     const start = s.tick();
@@ -407,6 +429,7 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
     };
     const startAtVarrock = near(VARROCK_EAST_BANK, 30);
     const kit = startAtVarrock ? [] : knifeKitGathers(s.sdk.getInventory().map(i => i.id), s.bankView?.()?.map(i => i.id), pos() ?? undefined);
+    await dropForKit(s, kit.length);
     for (const g of kit) {
         // The reset only saves ticks: a refused pickup leaves plain mining.
         const why = await gatherItems(s, await getWorld(), [g]).catch(String);
@@ -430,8 +453,10 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
     const worn = s.sdk.getEquipment().some(e => PICKAXES.includes(e.id));
     if (!worn) {
         const row = s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id));
-        if (!row) throw Error('no pickaxe in the bank');
-        if (!(await s.bot.withdrawItem(row, 1)).success) throw Error('pickaxe withdraw refused');
+        // With none in the bank, replaceTool gets one beside the mine.
+        const coins = row ? undefined : s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
+        if (row && !(await s.bot.withdrawItem(row, 1)).success) throw Error('pickaxe withdraw refused');
+        if (coins) await withdrawFast(s, coins, Math.min(TOOL_COINS, coins.count));
     }
     if (held(s, KNIFE) === 0) {
         const knifeRow = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
@@ -495,6 +520,7 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
     }
     if (!near(FALADOR_WEST_BANK, 60)) await walk(s, FALADOR_WEST_BANK, 'Falador bank');
     await bankShut(s);
+    await replaceTool(s, 'pickaxe');
 
     const bronze = bronzeBarsFor(s.sdk.getSkillXp('Smithing') ?? 0);
     let bronzeMade = 0;

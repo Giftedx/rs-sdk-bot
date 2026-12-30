@@ -2,13 +2,23 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+    LEGENDS_LEAVE_PART,
+    legendsGateWing,
+    legendsLeavesFinal,
+    legendsDaggerStep,
+    legendsFurnaceCrystals,
+    legendsHeroesToFight,
     legendsJournalEntry,
     legendsJournalStage,
+    legendsViyeldiDead,
     LEGENDS_FIRE_SUMMON_RE,
     LEGENDS_WATER_SUMMON_RE,
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
     LEGENDS_CAVES_MIN_PRAYER,
+    legendsBoostReserve,
+    legendsDaggerThrown,
+    legendsHoldPrayer,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
     quietBullroarerSpot,
@@ -31,7 +41,9 @@ import {
     LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
     shiloSwapLoadout,
+    legendsOrbKeep,
     legendsOrbSpell,
+    legendsRunesShort,
     legendsBoulderApproachWaypoints,
     legendsRockPocket,
     LEGENDS_DRIVE_POST_DIALOG_TICKS,
@@ -42,10 +54,11 @@ import {
     planYommiSeedStep,
     recordLegendsDialogPage,
 } from '../src/quest/legends-helpers';
-import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
+import { campReservedSlots, enterLegendsOctagram, legendsHandInGoods, soloSwapBFight, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
-import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
+import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsTrialGoodsLost, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
+import { FLEE_HP } from '../../core/src/hp-floor';
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
 import { acquireUnpoweredOrb, soloOrbForCaves, exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
@@ -54,6 +67,7 @@ import { classifyDruidRefusal, druidRefusalStep } from '../src/bank-artisan/drui
 import { DRUID_CENSUS_SITES } from '../src/bank-artisan/druid-site-census';
 import { parseSiteToken, RESOURCE_SITES } from '../../core/src/site-census';
 import { isContestedWait, parseWaitOffline } from '../../core/src/wait-offline';
+import { relogHandle } from '../src/quest/prep-utils';
 import { componentId } from '../../core/src/logout';
 import { questDefinitions } from '../../core/src/quest-status';
 
@@ -369,11 +383,46 @@ describe('Nezikchened summons', () => {
     };
     test('scripted losses use base Prayer even when partly depleted, and partial bottles count by dose', () => {
         const count = (id: number) => Number(id === 141 || id === 143);
-        expect(legendsSummonPrayer('fire', 83, 0, count)).toMatchObject({ drain: 74, doses: 3, needed: 3, covered: true });
+        expect(legendsSummonPrayer('fire', 83, 0, count)).toMatchObject({ drain: 74, doses: 3, needed: 0, covered: true, after: true });
         expect(legendsSummonPrayer('water', 83, 18, count).drain).toBe(18);
-        expect(legendsSummonPrayer('final', 83, 61, count)).toMatchObject({ drain: 62, needed: 1 });
-        expect(legendsSummonPrayer('fire', 83, 42, id => Number(id === 143)).covered).toBe(false);
+        // One dose stays for the points after the drain; the heroes before the final drain need 70 points.
+        expect(legendsSummonPrayer('final', 83, 71, count)).toMatchObject({ drain: 62, needed: 0, after: true });
+        expect(legendsSummonPrayer('final', 83, 20, count)).toMatchObject({ needed: 2, covered: true, after: true });
+        expect(legendsSummonPrayer('final', 83, 20, id => Number(id === 143)).covered).toBe(false);
+        // Full points do not replace the dose after the drain (hosted runs 52638297594 and 52638404001).
+        expect(legendsSummonPrayer('final', 83, 83, () => 0)).toMatchObject({ needed: 0, covered: false });
+        expect(legendsSummonPrayer('final', 83, 83, id => Number(id === 143))).toMatchObject({ needed: 0, covered: true, after: true });
+        expect(legendsSummonPrayer('fire', 83, 42, id => Number(id === 143))).toMatchObject({ needed: 0, covered: true, after: true });
+        expect(legendsSummonPrayer('fire', 83, 42, () => 0)).toMatchObject({ covered: false, after: false });
         expect(legendsSummonPrayer('fire', 43, 43, count)).toMatchObject({ drain: 38, needed: 0 });
+    });
+    test('the prayer is on before a hero dies and through the summon, where the server drops its button', () => {
+        expect(legendsHoldPrayer({ healthPercent: 90 }, false)).toBe(false);
+        expect(legendsHoldPrayer({ healthPercent: null }, false)).toBe(false);
+        expect(legendsHoldPrayer({ healthPercent: 20 }, false)).toBe(true);
+        expect(legendsHoldPrayer(undefined, false)).toBe(true);
+        expect(legendsHoldPrayer({ healthPercent: 100 }, true)).toBe(true);
+        // The quest ends with Nezikchened, so no prayer has to stay on for a summon after him.
+        expect(legendsHoldPrayer({ healthPercent: 20 }, false, true)).toBe(false);
+        expect(legendsHoldPrayer({ healthPercent: 20 }, true, true)).toBe(true);
+        const thrown = { tick: 4865, text: 'The demon takes out a dark dagger and throws it at you.' };
+        expect(legendsDaggerThrown({ tick: 4865, gameMessages: [thrown, { tick: 4865, text: 'But you neatly manage to dodge the attack.' }] })).toBe(true);
+        expect(legendsDaggerThrown({ tick: 4867, gameMessages: [thrown] })).toBe(false);
+        expect(legendsDaggerThrown({ tick: 4865, gameMessages: [{ tick: 4865, text: 'You hit Viyeldi squarely with the dagger.' }] })).toBe(false);
+    });
+    test('the boost of a Legends fight leaves the points of the later fights that have no refill before them', () => {
+        // The caves: 85 points at the first hero. The water summon needs 22 after the last one, and its fight 20 more.
+        expect(legendsBoostReserve('hero 936', 'san', 100)).toBe(74);
+        expect(legendsBoostReserve('hero 938', 'ranalph', 0)).toBeGreaterThanOrEqual(42);
+        expect(legendsBoostReserve('nezikchened water', 'nez', 0)).toBe(Infinity);
+        // The final fight: each hero keeps the protection of the next ones, and the summon after them drains the rest.
+        expect(legendsBoostReserve('final', 'san', 0)).toBe(legendsBoostReserve('final', 'irvig', 100));
+        expect(legendsBoostReserve('final', 'irvig', 0)).toBe(legendsBoostReserve('final', 'ranalph', 100));
+        expect(legendsBoostReserve('final', 'nez', 50)).toBe(9);
+        // No boost makes a fight drink a dose (below 6 points) that a later drain needs.
+        for (const [fight, foe] of [['nezikchened', 'nez'], ['final', 'ranalph']]) expect(legendsBoostReserve(fight!, foe, 0)).toBeGreaterThanOrEqual(8);
+        // No known foe in view: no boost.
+        expect(legendsBoostReserve('final', undefined, 100)).toBe(Infinity);
     });
     test('needsLegendsCavesAltarRecharge catches MoreHaggis s7/s8 36-pt dry caves entry and counts partial doses', () => {
         const zero = () => 0;
@@ -402,46 +451,43 @@ describe('Nezikchened summons', () => {
     });
     test('each summon verifies the minimum sips, leaves positive Prayer after the drain and skips redundant drinks', async () => {
         for (const [fight, points, doses, used, drain] of [
-            ['fire', 42, 3, 2, 74], ['water', 18, 2, 1, 18], ['final', 61, 1, 1, 62], ['final', 83, 1, 0, 62],
+            ['fire', 42, 3, 0, 74], ['fire', 79, 0, 0, 74], ['water', 18, 2, 1, 18], ['final', 20, 3, 2, 62], ['final', 71, 1, 0, 62],
         ] as const) {
             const a = actor(points, doses);
             await prepareLegendsSummon(a.q, fight);
             expect(a.sent).toEqual(Array(used).fill(6));
-            expect(a.points() - drain).toBeGreaterThan(0);
+            // The points after the drain, with the dose that is left for them.
+            expect(Math.max(0, a.points() - drain) + a.remaining() * 27).toBeGreaterThan(0);
             expect(a.remaining()).toBe(doses - used);
         }
     });
-    test('seed 8 spaces both doses and the wall click by the potion input delay, counting receipt time once', async () => {
+    test('two sips and the summon are spaced by the potion input delay, counting receipt time once', async () => {
         for (const receipt of [1, 2, 3, 4]) {
-            const a = actor(49, 3, 'both', receipt);
+            const a = actor(20, 3, 'both', receipt);
             const spacing = Math.max(3, receipt);
-            await enterLegendsOctagram(a.q, async () => {
-                expect(a.inputs).toEqual([0, spacing]);
-                expect(a.q.s.tick()).toBe(2 * spacing);
-                expect(a.remaining()).toBe(1);
-                expect(a.points()).toBe(83);
-            });
+            await prepareLegendsSummon(a.q, 'final');
+            expect(a.inputs).toEqual([0, spacing]);
+            expect(a.q.s.tick()).toBe(2 * spacing);
+            expect(a.remaining()).toBe(1);
         }
     });
-    test('fire wall gets the dose before teleport and the book on the first unblocked input cycle', async () => {
+    test('the fire wall takes no dose before its drain, and the book waits for the first unblocked input cycle', async () => {
         const a = actor(54, 1);
         await enterLegendsOctagram(a.q, async () => {
-            expect(a.points()).toBe(81);
-            expect(a.remaining()).toBe(0);
-            expect(a.q.s.tick()).toBe(3);
+            expect(a.remaining()).toBe(1);
+            expect(a.q.s.tick()).toBe(0);
         });
-        expect(a.q.s.tick() + 1).toBe(6);
-        expect(a.sent).toEqual([6]);
-        const rejected = actor(54, 1, 'inventory');
+        expect(a.q.s.tick() + 1).toBe(3);
+        expect(a.sent).toEqual([]);
         let crossed = false;
-        await expect(enterLegendsOctagram(rejected.q, async () => { crossed = true; })).rejects.toThrow('unconfirmed prayer dose');
+        await expect(enterLegendsOctagram(actor(54, 0).q, async () => { crossed = true; })).rejects.toThrow('insufficient Prayer');
         expect(crossed).toBe(false);
     });
     test('a missing or unverified dose cannot start a summon or trigger a duplicate input', async () => {
         await expect(prepareLegendsSummon(actor(62, 0).q, 'final')).rejects.toThrow('insufficient Prayer');
         for (const effect of ['points', 'inventory'] as const) {
-            const a = actor(42, 2, effect);
-            await expect(prepareLegendsSummon(a.q, 'fire')).rejects.toThrow('unconfirmed prayer dose');
+            const a = actor(18, 2, effect);
+            await expect(prepareLegendsSummon(a.q, 'final')).rejects.toThrow('unconfirmed prayer dose');
             expect(a.sent).toEqual([6]);
         }
     });
@@ -488,13 +534,61 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
     });
 
     test('the kit of the caves takes the crystals out of the bank, for a hero gives each one once', () => {
-        const bank = { [LEGENDS_ITEMS.crystalA]: 1, [LEGENDS_ITEMS.crystalB]: 1, [LEGENDS_ITEMS.shark]: 20 };
+        const bank = { [LEGENDS_ITEMS.crystalA]: 1, [LEGENDS_ITEMS.crystalB]: 1, [LEGENDS_ITEMS.shark]: 20, [LEGENDS_ITEMS.bowlBless]: 1 };
         expect(shiloSwapLoadout('C', { [LEGENDS_ITEMS.daggerDone]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.daggerDone, amount: 1 });
         const kit = shiloSwapLoadout('C', bank);
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.crystalA, amount: 1 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.crystalB, amount: 1 });
         // The pieces take the place of food, so the kit needs no more slots.
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 6 });
+    });
+
+    test('a death that took the lockpick, the bowl or the wall runes names them, and the kit then has the parts of a bowl', () => {
+        const count = (o: Record<number, number>) => (id: number) => o[id] ?? 0;
+        const all = { [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.water]: 30, [LEGENDS_ITEMS.axe]: 1 };
+        expect(legendsTrialGoodsLost('C', count(all))).toBeNull();
+        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bar]: 2, [LEGENDS_ITEMS.axe]: 1 }))).toBeNull();
+        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1 }))).toEqual({ lockpick: false, bars: 2, axe: true, orb: true, charge: false, soul: 1, mind: 1 });
+        expect(legendsTrialGoodsLost('C', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.earth]: 30, [LEGENDS_ITEMS.axe]: 1 }), 60)).toEqual({ lockpick: true, bars: 0, axe: false, orb: false, charge: false, soul: 0, mind: 0 });
+        // The magic gate takes the orb, so a lost one alone counts for the caves.
+        const noOrb = count({ [LEGENDS_ITEMS.axe]: 1, [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.water]: 30 });
+        expect(legendsTrialGoodsLost('C', noOrb)).toEqual({ lockpick: false, bars: 0, axe: false, orb: true, charge: false, soul: 0, mind: 0 });
+        // Two Ardougne teleports took water runes, and the gate then answered "You do not have enough Water Runes".
+        const spent = count({ ...all, [LEGENDS_ITEMS.water]: 26 });
+        expect(legendsOrbKeep(count(all), 56)).toEqual(new Map([[LEGENDS_ITEMS.water, 30]]));
+        expect(legendsOrbKeep(spent, 56).size).toBe(0);
+        // A death took 25 air runes, and the last kit then had no teleport out of the jungle.
+        expect(legendsRunesShort(count({ [LEGENDS_ITEMS.water]: 39, [LEGENDS_ITEMS.air]: 6 }))).toEqual({ water: 5, air: 39 });
+        expect(legendsRunesShort(() => 60)).toEqual({ water: 0, air: 0 });
+        expect(legendsTrialGoodsLost('C', spent)).toEqual({ lockpick: false, bars: 0, axe: false, orb: false, charge: true, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('B', spent)).toBeNull();
+        expect(legendsTrialGoodsLost('B', noOrb)).toBeNull();
+        const kit = shiloSwapLoadout('C', { [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 9, [LEGENDS_ITEMS.shark]: 20 });
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 4 });
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.hammer, amount: 1 });
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 3 });
+        // The Yommi tree asks for the rune axe and the bowl alone.
+        expect(legendsTrialGoodsLost('TREE', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.axe]: 1 }))).toBeNull();
+        expect(legendsTrialGoodsLost('TREE', count({}))).toEqual({ lockpick: false, bars: 2, axe: true, orb: false, charge: false, soul: 0, mind: 0 });
+    });
+
+    test('the kit of the Yommi tree has the seeds and the bowl, or the gold of one, with slots for the reed and the totem', () => {
+        const bank = { [LEGENDS_ITEMS.comp]: 1, [LEGENDS_ITEMS.bull]: 1, [LEGENDS_ITEMS.axe]: 1, [LEGENDS_ITEMS.machete]: 1, [LEGENDS_ITEMS.seedsGerm]: 3, [LEGENDS_ITEMS.seeds]: 3,
+            [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 9, [LEGENDS_ITEMS.law]: 20, [LEGENDS_ITEMS.air]: 90, [LEGENDS_ITEMS.coins]: 900, [LEGENDS_ITEMS.shark]: 99, 2434: 4 };
+        const slots = (kit: Array<{ id: number; amount: number }>) => kit.reduce((n, i) => n + ([LEGENDS_ITEMS.law, LEGENDS_ITEMS.air, LEGENDS_ITEMS.coins].includes(i.id as 563) ? 1 : i.amount), 0);
+        const gold = shiloSwapLoadout('TREE', bank), bowl = shiloSwapLoadout('TREE', { ...bank, [LEGENDS_ITEMS.bowlBless]: 1 });
+        for (const id of [LEGENDS_ITEMS.comp, LEGENDS_ITEMS.axe, LEGENDS_ITEMS.machete, LEGENDS_ITEMS.seedsGerm, LEGENDS_ITEMS.seeds]) expect([id, gold.some(i => i.id === id)]).toEqual([id, true]);
+        expect(gold).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 4 });
+        expect(bowl).toContainEqual({ id: LEGENDS_ITEMS.bowlBless, amount: 1 });
+        expect(bowl.some(i => i.id === LEGENDS_ITEMS.bar)).toBe(false);
+        for (const kit of [gold, bowl]) { expect(slots(kit)).toBeLessThanOrEqual(26); expect(kit.find(i => i.id === LEGENDS_ITEMS.shark)!.amount).toBeGreaterThan(3); }
+    });
+
+    test('the kits take what the quest gave last out of the bank', () => {
+        expect(shiloSwapLoadout('C', { [LEGENDS_ITEMS.holyforce]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.holyforce, amount: 1 });
+        expect(shiloSwapLoadout('A', { [LEGENDS_ITEMS.gift]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.gift, amount: 1 });
+        // Without the bowl, the fight before the fire wall takes the gold of another one.
+        expect(shiloSwapLoadout('B_FIGHT', { [LEGENDS_ITEMS.book]: 1, [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 2 })).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 2 });
     });
 
     test('the Shilo fight restock keeps an evaporated blessed bowl for the refill at the pool', () => {
@@ -1363,6 +1457,33 @@ describe('Legends journal', () => {
         expect(legendsJournalEntry(15)).toEqual({ from: 'C', env: 'LEG_C2' });
         expect(legendsJournalEntry(25)).toEqual({ from: 'D', env: 'LEG_D_WATER' });
     });
+    // Hosted cut sweep, legends-quest at 70% on seed 9: the death took the glowing dagger after Viyeldi fell, and the run
+    // waited at the hat for a Viyeldi that comes once.
+    test('stage 20 goes on from what is left of the dagger', () => {
+        const dead = [...D, '@str@The spirit gave me a dagger', "@str@I've killed Viyeldi with a dagger", 'said I should return the @dre@dagger@dbl@ to him.', 'I need to find a way to get some'];
+        const alive = [...D, '@str@The spirit gave me a dagger', 'once I had @dre@killed Viyeldi', 'I need to find a way to get some'];
+        expect([legendsJournalStage(page(dead)), legendsViyeldiDead(page(dead)), legendsViyeldiDead(page(alive))]).toEqual([20, true, false]);
+        const step = (killed: boolean, ...ids: number[]) => legendsDaggerStep(killed, id => ids.includes(id));
+        expect(step(false, LEGENDS_ITEMS.dagger)).toBe('viyeldi');
+        expect(step(false)).toBe('spirit');
+        expect(step(true, LEGENDS_ITEMS.daggerDone)).toBe('boulder');
+        // A second dagger never glows: the shaman trades it for the spell that shows the demon.
+        expect(step(true)).toBe('spirit');
+        expect(step(true, LEGENDS_ITEMS.dagger)).toBe('shaman');
+        expect(step(true, LEGENDS_ITEMS.holyforce)).toBe('boulder');
+        expect(LEGENDS_WATER_SUMMON_RE.test('Nezikchened: Perish, Vacu!')).toBe(true);
+    });
+    test('stage 16 fights only the heroes whose crystal is neither held nor in the furnace', () => {
+        const S16 = [...D, "I'm able to access the @dre@Viyeldi Caves"];
+        const one = page([...S16, "I've placed a @dre@crystal@dbl@ chunk"]), more = page([...S16, "I've place some @dre@crystal chunks"]);
+        expect([legendsFurnaceCrystals(page(S16)), legendsFurnaceCrystals(one), legendsFurnaceCrystals(more)]).toEqual([0, 1, 2]);
+        expect(legendsJournalStage(more)).toBe(16);
+        expect(legendsHeroesToFight([false, false, false], 0)).toEqual([0, 1, 2]);
+        expect(legendsHeroesToFight([true, true, false], 0)).toEqual([2]);
+        expect(legendsHeroesToFight([false, false, false], 1)).toEqual([1, 2]);
+        expect(legendsHeroesToFight([false, false, true], 1)).toEqual([1]);
+        expect(legendsHeroesToFight([false, false, false], 2)).toEqual([2]);
+    });
     test('a run that still holds the kit of a segment skips the bank trip', () => {
         const kit = (seg: 'B' | 'C') => new Set(shiloSwapLoadout(seg, Object.fromEntries([...Object.values(LEGENDS_ITEMS), ...LEGENDS_GEM_PAIRS.map(([cut]) => cut)].map(id => [id, 50]))).map(i => i.id));
         for (const seg of ['B', 'C'] as const) {
@@ -1554,8 +1675,8 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
             { id: LEGENDS_ITEMS.earth, name: 'Earth rune', count: 99 },
             scimitar,
         ], []);
-        // The glass menu is a chat box (chat.rs2 skill_multi3): its buttons are options of the dialog, not a modal window.
-        const orbButton = componentId('skill_multi3:make1_c');
+        // The glass menu is a chat box (glass.rs2 craft_glass_interface): its buttons are options of the dialog, not a modal window.
+        const orbButton = componentId('glass_crafting:com_11');
         let menu = false;
         q.useOnItem = async () => { menu = true; };
         q.s.sdk.getDialog = () => ({ isOpen: menu, options: menu ? [{ text: 'Orb', componentId: orbButton }] : [] });
@@ -1586,6 +1707,21 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
         } finally {
             end();
         }
+    });
+
+    test('stage 11 without the book of binding asks for the trials again, and stage 45 takes the two hand-ins', async () => {
+        const fight = atBank([{ id: LEGENDS_ITEMS.bowlBless, name: 'Blessed gold bowl', count: 1 }], []);
+        Object.assign(fight.state.player, { worldX: 2852, worldZ: 2955 });
+        Object.assign(fight.q, { lvl: () => 0, cheb: () => 0 });
+        try {
+            expect(await soloSwapBFight(fight.q)).toBe(false);
+            expect(fight.state.bank.isOpen).toBe(false);
+        } finally { fight.end(); }
+        const last = atBank([{ id: LEGENDS_ITEMS.gift, name: 'Gilded totem', count: 1 }, { id: LEGENDS_ITEMS.comp, name: 'Complete map', count: 1 }], []);
+        try {
+            await legendsHandInGoods(last.q);
+            expect(last.state.inventory.map((i: any) => i.id).sort()).toEqual([LEGENDS_ITEMS.comp, LEGENDS_ITEMS.gift]);
+        } finally { last.end(); }
     });
 
     test('a banked orb needs no second one', async () => {
@@ -1856,6 +1992,77 @@ describe('Shilo gem rocks beside a rival that takes each rock 4 ticks after it o
     });
 });
 
+/** The 7 Shilo gem rocks for one player: a click gives a gem after 10 ticks, and the rock comes back 200 ticks later. */
+async function gemSiteAlone(o: { rubyAt: number; relog: boolean; players?: { name: string; x: number; z: number }[] }) {
+    const RESPAWN = 200;
+    const rocks = [[2820, 2998], [2821, 2998], [2821, 3000], [2823, 2999], [2823, 3002], [2825, 3001], [2825, 3003]].map(([x, z]) => ({ x: x!, z: z!, back: 0 }));
+    let world = 1_000, online = 0, gems = 0;
+    const waits: { label: string; ticks: number; rocksUp: number }[] = [];
+    const inv: Array<{ id: number; slot: number; count: number }> = [{ id: 1265, slot: 0, count: 1 }, { id: 1755, slot: 1, count: 1 }];
+    const up = () => rocks.filter(r => r.back <= world);
+    const locs = () => up().map(r => ({ id: 2111, x: r.x, z: r.z, reachable: true, distance: 1 }));
+    const step = () => { world++; online++; if (online > 5_000) throw Error('no ruby'); };
+    const q: any = {
+        s: { tick: () => online, direct: async () => ({ success: true }), sdk: { getSkill: () => ({ baseLevel: 1 }), getSkillXp: () => gems * 65 } },
+        st: () => ({ nearbyLocs: locs(), nearbyPlayers: o.players ?? [] }),
+        fail: async (why: string) => { throw Error(why); },
+        pos: () => ({ worldX: 2823, worldZ: 3000 }),
+        inv: () => inv,
+        has: (id: number) => inv.some(i => i.id === id),
+        cnt: (id: number) => inv.filter(i => i.id === id).length,
+        dialogOpen: () => false,
+        guard: async () => undefined,
+        walk: async () => undefined,
+        findLoc: (pred: (l: any) => boolean) => locs().find(pred),
+        opLoc: async (l: any) => {
+            for (let i = 0; i < 10; i++) step();
+            rocks.find(r => r.x === l.x && r.z === l.z)!.back = world + RESPAWN;
+            if (++gems === o.rubyAt) inv.push({ id: 1619, slot: 2, count: 1 });
+        },
+        useOnItem: async (_a: number, uncut: number) => { inv.find(i => i.id === uncut)!.id = 1603; },
+        waitTicks: async (n: number) => { for (let i = 0; i < n; i++) step(); },
+        waitUntil: async (pred: () => boolean, max: number) => { for (let i = 0; i < max && !pred(); i++) step(); return pred(); },
+    };
+    if (o.relog) q.relogWait = async (label: string, ticks: number) => { waits.push({ label, ticks, rocksUp: up().length }); world += ticks; return true; };
+    await mineAndCutShiloGems(q, [1603], 1265);
+    return { online, waits };
+}
+
+describe('Shilo gem rocks without another player', () => {
+    test('each empty site is a logged-out wait of one respawn, and the quest goes on at the rocks', async () => {
+        const run = await gemSiteAlone({ rubyAt: 16, relog: true });
+        expect(run.waits.map(w => w.rocksUp)).toEqual([0, 0]);
+        for (const w of run.waits) expect(w.ticks).toBeGreaterThanOrEqual(200);
+        // 16 gems of 10 ticks, and no wait for a respawn.
+        expect(run.online).toBeLessThan(16 * 10 + 20);
+    });
+
+    test('a session that cannot relog waits at the rocks', async () => {
+        const run = await gemSiteAlone({ rubyAt: 16, relog: false });
+        expect(run.online).toBeGreaterThan(16 * 10 + 200);
+    });
+
+    test('beside another player the mining stays online until its own rule ends it', async () => {
+        await expect(gemSiteAlone({ rubyAt: 16, relog: true, players: [{ name: 'Rival', x: 2820, z: 2999 }] })).rejects.toThrow(/taken by Rival/);
+    });
+});
+
+describe('a quest handle that goes on after a relog', () => {
+    test('all calls reach the new handle, with the items that the quest keeps', () => {
+        const made = (name: string) => {
+            let keep: ReadonlyMap<number, number> | undefined;
+            return { name, s: { name }, keepForQuest: (k?: ReadonlyMap<number, number>) => { keep = k; }, keptForQuest: () => keep };
+        };
+        const h = relogHandle(made('first'));
+        const name = () => h.q.name;
+        h.q.keepForQuest(new Map([[563, 2]]));
+        h.swap(made('second'));
+        expect(name()).toBe('second');
+        expect(h.q.s.name).toBe('second');
+        expect(h.q.keptForQuest()?.get(563)).toBe(2);
+    });
+});
+
 describe('Legends Yommi seed planting and Ungadulu refill recovery', () => {
     test('recordLegendsDialogPage captures consecutive identical mesboxes after a dialog closes', () => {
         const texts: string[] = [];
@@ -1962,6 +2169,11 @@ describe('Legends prep route & altar optimizations', () => {
         const landedCam = await leaveKaramjaForAltar(q as any, { waterReserve: 30, reserveSegELaw: true });
         expect(landedCam).toBe('camelot');
         expect(castComps).toEqual([ardyComp, componentId('magic:camelot_teleport')]);
+        // The keep of the quest and the reserve are the same 30 runes, so 32 pay for the teleport.
+        pos = { worldX: 2853, worldZ: 2956 };
+        waterCount = 32;
+        const keeps = { ...q, keptForQuest: () => legendsOrbKeep(q.cnt, 56) };
+        expect(await leaveKaramjaForAltar(keeps as any, { waterReserve: 30, reserveSegELaw: true })).toBe('ardougne');
     });
 
     test('deferred Obli Shilo buy fits segA loadout alongside notes+machete and segE altarTrip carries 2 waters in 27 slots', () => {
@@ -2019,4 +2231,29 @@ test('a guard behind the fence is passed over for one that the player can reach'
     expect(legendsGuardToAsk([inside, outside])).toBe(outside);
     expect(legendsGuardToAsk([inside])).toBeUndefined();
     expect(legendsGuardToAsk([outside, { id: 398, distance: 2 }])?.id).toBe(398);
+});
+
+// Hosted route run 52677289004 seed 13: the Death wings took 84 Hitpoints, the bank held no fish, and the last fight began at 34 of 99.
+describe('the way to the last fight', () => {
+    test('a wing that hunts nobody and stands apart is left alone', () => {
+        const self = 32769;
+        const wing = (index: number, distance: number, targetIndex = -1, z = 9310) => ({ index, distance, targetIndex, z });
+        expect(legendsGateWing([wing(15, 5), wing(16, 5)], self, 19)).toBeUndefined();
+        expect(legendsGateWing([wing(15, 5), wing(19, 3, self)], self, -1)?.index).toBe(19);
+        expect(legendsGateWing([wing(15, 1), wing(19, 1, self)], self, 19)?.index).toBe(19);
+        expect(legendsGateWing([wing(20, 2, self, 9316)], self, -1)).toBeUndefined();
+    });
+    test('the last kit takes the pizzas, pies and cut cakes that a bank without fish holds', () => {
+        const bank = { 749: 1, 995: 5000, 563: 48, 556: 28, 2293: 1, 2327: 1, 1893: 6, 2323: 3 };
+        const kit = shiloSwapLoadout('E', bank, true);
+        for (const [id, amount] of [[2293, 1], [2327, 1], [1893, 6], [2323, 3]] as const) expect(kit).toContainEqual({ id, amount });
+        expect(shiloSwapLoadout('E', { ...bank, 385: 28 }, true).some(row => row.id === 1893)).toBe(false);
+    });
+    test('the last fight is left before the flee line, only without a meal and with a teleport', () => {
+        expect(legendsLeavesFinal(44, 99, 0, true)).toBe(true);
+        expect(legendsLeavesFinal(50, 99, 0, true)).toBe(false);
+        expect(legendsLeavesFinal(44, 99, 1, true)).toBe(false);
+        expect(legendsLeavesFinal(44, 99, 0, false)).toBe(false);
+        expect(99 * LEGENDS_LEAVE_PART).toBeGreaterThan(99 * FLEE_HP + 10);
+    });
 });

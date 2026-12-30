@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
 import { loadIronmanNextOrder } from '../../packages/planner/src/ironman-schedule';
 import { readyOrderKey, readyRowCheck, readyStopOf } from '../../packages/core/src/ironman-ready-rows';
-import { cutOrder, PLAN_ACCOUNT_ENV, planCuts, planStages, usePlanAccount } from './plan-stages';
+import { cutOrder, orderRefusal, PLAN_ACCOUNT_ENV, planCuts, planStages, usePlanAccount } from './plan-stages';
 import { READY_ROWS_FILE, loadReadyRows, parseReadyRows, readyCut, readyStopLines, stageRowId } from './ready-gate';
 
 const ok = { reviews: ['#2630'], practice: 'hosted run 47615381221 seeds 7,8,9', method: 'bronze axe is the best axe owned at the row' };
@@ -36,6 +36,31 @@ describe('ready gate', () => {
             else usePlanAccount(prevAcc);
             if (prevPub === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
             else process.env.IRONMAN_PUBLIC_PLAN = prevPub;
+        }
+    });
+
+    test('a strict run of an account with no order of its own refuses to start, and each registered account keeps its order', () => {
+        const prevAcc = process.env[PLAN_ACCOUNT_ENV];
+        try {
+            for (const strict of [{ readyOnly: true }, { readyOnly: false }]) {
+                for (const name of ['MoreHaggis', 'IronKilt', 'HaggisIron', 'DeadHaggis', 'NotHaggis', 'FastHaggis', 'HaggisAgain', 'HaggisBTW', 'HaggisNew', 'WeeHaggis', 'Haggisnt']) {
+                    expect(orderRefusal(name, strict.readyOnly)).toBeNull();
+                }
+            }
+            // The shared order without cuts passes every row check, so the missing entry must stop the run by itself.
+            const why = orderRefusal('FreshName', true)!;
+            for (const part of ['FreshName', 'IRONMAN_ORDER_OF', 'ironman-seeds.json']) expect(why).toContain(part);
+            expect(orderRefusal('haggisnt', true)).toContain('haggisnt');
+            // A protected name is strict without the flag too. An old account outside the list still plays the shared order.
+            expect(orderRefusal('haggisnt', false)).toContain('haggisnt');
+            expect(orderRefusal('IronHaggis', false)).toBeNull();
+            usePlanAccount('FreshName');
+            expect(() => cutOrder()).toThrow('FreshName');
+            usePlanAccount('Haggisnt');
+            expect(cutOrder()!.key).toStartWith('order:Haggisnt:');
+        } finally {
+            if (prevAcc === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else usePlanAccount(prevAcc);
         }
     });
 

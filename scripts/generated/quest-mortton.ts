@@ -17,6 +17,7 @@ import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import {
     MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, morttonDoses, morttonDosesNeeded, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonSets, morttonShadeLost, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
 } from '../../packages/workers/src/quest/sweep-plan';
+import { morttonOilLost } from '../../packages/workers/src/quest/resume';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 import { razmireVisitPlanks } from '../../packages/workers/src/quest/horror';
@@ -24,7 +25,7 @@ import { razmireVisitPlanks } from '../../packages/workers/src/quest/horror';
 const ITEM = {
     book: 3395, remains: 3396, serum: [3414, 3412, 3410, 3408], tarromin: 253, vial: 227, ashes: 592, unf: 95,
     plank: 960, brick: 3420, paste: 1941, hammer: 2347, tinderbox: 590, logs: 1511, olive: [3424, 3422, 3426, 3428],
-    sacred: [3432, 3430, 3434, 3436], pyreLogs: 3438, coins: 995,
+    sacred: [3432, 3430, 3434], pyreLogs: 3438, coins: 995,
 };
 const SHELF = { id: 4062, x: 3481, z: 3279 };
 const VIAL_EMPTY = 229;
@@ -39,7 +40,9 @@ const WALLS: Array<[number, number]> = [[3504, 3314], [3504, 3315], [3504, 3316]
     [3507, 3314], [3507, 3318], [3508, 3314], [3508, 3315], [3508, 3316], [3508, 3317], [3508, 3318]];
 const wallLevel = (id: number): number => (id >= 4068 && id <= 4078 ? id - 4068 : id >= 4079 && id <= 4089 ? id - 4079 : -1);
 
-const q = await openQuest({ cap: 5000, burst: true });
+// A bare herb table adds two hunts of at most HERB_HUNT ticks (herbFromAfflicted) to the 5000 of the quest.
+const HERB_HUNT = 6000;
+const q = await openQuest({ cap: 5000 + 2 * HERB_HUNT, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/completed a quest|quest complete/i) > 0) questDone = true; });
@@ -235,8 +238,40 @@ try {
             if (kills <= 12) console.log(`SHADE ${q.T()} t=${t.name}@${t.x},${t.z} reach=${t.reachable} after=${JSON.stringify((q.st()?.nearbyNpcs ?? []).filter((n: any) => n.index === idx).map((n: any) => [n.name, n.hp, n.maxHp]))} ground=${JSON.stringify((q.st()?.groundItems ?? []).filter((g: any) => g.distance <= 6).map((g: any) => [g.id, g.name]))} msg=${(q.st()?.gameMessages ?? []).slice(-1)[0]?.text}`);
         }
     };
+    // The table beside the diary gives its herbs once. The Afflicted of the town drop a random herb on 23 of 128 kills
+    // (afflicted.rs2) and 18 of 128 of those are tarromin (shared_droptables.rs2 randomherb): one of 40 kills. 29 live here.
+    // Bench extra:sweep-mortton-bare-table.
+    const herbFromAfflicted = async () => {
+        const herb = 203, had = q.cnt(herb), t0 = q.T();
+        let dead = 0;
+        while (q.cnt(herb) <= had && q.T() - t0 < HERB_HUNT) {
+            await q.guard('afflicted');
+            const lies = () => (q.st()?.groundItems ?? []).find((g: any) => g.id === herb && g.distance <= 8 && !badLoot.has(`${g.x},${g.z}`) && canSessionLootGroundItem(q.s, g));
+            const ground = lies();
+            if (ground) {
+                const pr = await q.s.bot.pickupItem(ground);
+                if (!pr.success || !(await q.waitUntil(() => q.cnt(herb) > had, 5))) badLoot.add(`${ground.x},${ground.z}`);
+                continue;
+            }
+            const t = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^afflicted$/i.test(n.name) && (n.hp ?? 1) > 0 && n.reachable !== false && !isNpcTargetingOtherPlayer(q.st(), n, self()))
+                .sort((a: any, b: any) => a.distance - b.distance)[0];
+            if (!t) {
+                await q.walk('afflicted', [{ ...PATROL[patrol++ % PATROL.length]!, tol: 2 }]);
+                await q.waitTicks(2);
+                continue;
+            }
+            await q.s.direct({ type: 'interactNpc', npcIndex: t.index, optionIndex: q.opIndex(t, /attack/i), reason: 'SDK' });
+            const prey = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.index === t.index && /^afflicted$/i.test(n.name));
+            await q.waitUntil(() => morttonShadeLost(prey(), onMe) || !!lies(), 40);
+            if (prey() && (prey().hp ?? 1) > 0) continue;
+            dead++;
+            await q.waitUntil(() => !!lies(), 5);
+        }
+        console.log(`MORTTON_HERB_AGAIN ${JSON.stringify({ kills: dead, ticks: q.T() - t0, herb: q.cnt(herb) > had })}`);
+        if (q.cnt(herb) <= had) await q.fail(`no tarromin from ${dead} Afflicted`);
+    };
     // A resumed quest with too few doses for the store and the last talk brews once more (sweep-plan.ts morttonBrewKit).
-    if (STAGE >= 10 && morttonDoses(id => q.cnt(id)) < morttonDosesNeeded(STAGE) && q.has(ITEM.ashes) && (q.has(ITEM.tarromin) || q.has(203)) && (q.has(ITEM.vial) || q.has(VIAL_EMPTY))) {
+    if (STAGE >= 10 && morttonDoses(id => q.cnt(id)) < morttonDosesNeeded(STAGE, morttonOilLost(STAGE, id => q.cnt(id))) && q.has(ITEM.ashes) && (q.has(ITEM.tarromin) || q.has(203)) && (q.has(ITEM.vial) || q.has(VIAL_EMPTY))) {
         const d0 = morttonDoses(id => q.cnt(id));
         if (!q.has(ITEM.tarromin)) {
             await q.step('clean tarromin', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(203)!, optionIndex: 1, reason: 'SDK' }), () => q.has(ITEM.tarromin), 5, 2);
@@ -272,11 +307,14 @@ try {
                 const dirty = 203, purse = 1533;
                 if (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) {
                     if (q.inv().length > 25) await q.fail('Mortton table needs three free slots');
-                    const before = q.cnt(dirty), other = q.cnt(purse);
+                    const before = q.cnt(dirty), other = q.cnt(purse), bare0 = q.msgCount(/search the table but find nothing/i);
+                    const bare = () => q.msgCount(/search the table but find nothing/i) > bare0;
                     await q.step('herb table', () => q.opLoc({ id: 4064, x: 3482, z: 3278 }, 5),
-                        () => q.cnt(dirty) >= before + 2 && q.cnt(purse) > other, 8, 2);
+                        () => (q.cnt(dirty) >= before + 2 && q.cnt(purse) > other) || bare(), 8, 2);
                     await shut();
-                    await q.step('free table slot', () => q.s.direct({ type: 'dropItem', slot: q.slot(purse)!, reason: 'SDK' }),
+                    if (bare()) {
+                        while (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) await herbFromAfflicted();
+                    } else await q.step('free table slot', () => q.s.direct({ type: 'dropItem', slot: q.slot(purse)!, reason: 'SDK' }),
                         () => q.cnt(purse) === other, 4, 2);
                 }
                 while (q.cnt(ITEM.tarromin) < need) {
@@ -527,7 +565,8 @@ try {
 
     // 8. The altar lit with the tinderbox (flamtaer_temple.rs2:167-234); olive oil from Razmire's general store,
     // sanctified in the flame (65, :280-304); the sacred oil on the logs (70, mortton_pyre.rs2:1-42).
-    if (STAGE < 65 && !first(ITEM.sacred)) {
+    // A death at 65 to 75 took the oil or the pyre logs: the altar gives the oil again (flamtaer_temple.rs2:280-304 from 60 on).
+    if (STAGE < 80 && !first(ITEM.sacred) && !q.has(ITEM.pyreLogs)) {
         await shut();
         for (let t = 0; t < 6 && !first(ITEM.sacred); t++) {
             await shut();

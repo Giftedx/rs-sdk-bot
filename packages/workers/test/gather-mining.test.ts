@@ -2073,7 +2073,7 @@ test('the Wilderness hobgoblin mine: eight rocks, and the path to a stand tile g
     expect(pathSteps({ x: 3100, z: 3767 }, rocks[7]!, rocks)).toBe(1);
 });
 
-function rotationSim(o: { rate: number; respawn: number; rocks: MiningRotationTile[]; start: { x: number; z: number }; dropLag?: number }) {
+function rotationSim(o: { rate: number; respawn: number; rocks: MiningRotationTile[]; start: { x: number; z: number }; dropLag?: number; rival?: number }) {
     let lagged: { at: number; slot: number }[] = [];
     const rocks = o.rocks.map(r => ({ ...r, up: true, back: 0 }));
     let tick = 0;
@@ -2086,6 +2086,7 @@ function rotationSim(o: { rate: number; respawn: number; rocks: MiningRotationTi
     let levelUp = false;
     let opensAt = -1;
     let ores = 0;
+    let armed = 0;
     let pos = { ...o.start };
     let target: { x: number; z: number } | undefined;
     let interaction: { rock: (typeof rocks)[number]; first: boolean } | undefined;
@@ -2125,6 +2126,13 @@ function rotationSim(o: { rate: number; respawn: number; rocks: MiningRotationTi
     };
     const step = () => {
         tick++;
+        // Another player takes the rock of the click in the tick of its packets, so the client still showed it.
+        const click = pending.find(a => a.type === 'interactLoc' && pending.some(b => b.type === 'clickComponent'));
+        if (o.rival && click?.type === 'interactLoc' && ++armed % o.rival === 0) {
+            const lost = rocks.find(r => r.x === click.x && r.z === click.z)!;
+            lost.up = false;
+            lost.back = tick + o.respawn;
+        }
         for (const a of pending) {
             if (a.type === 'dropItem') {
                 if (o.dropLag) lagged.push({ at: tick + o.dropLag, slot: a.slot });
@@ -2137,8 +2145,10 @@ function rotationSim(o: { rate: number; respawn: number; rocks: MiningRotationTi
                 if (delay < tick) delay = tick + 2;
                 weak = tick + 2;
             } else if (a.type === 'interactLoc') {
-                clear();
                 const r = rocks.find(r => r.x === a.x && r.z === a.z)!;
+                // OpLocHandler returns before clearPendingAction() for a loc that is gone.
+                if (!r.up) continue;
+                clear();
                 interaction = { rock: r, first: true };
                 target = standTiles(r, rocks).sort(
                     (p, q) => Math.max(Math.abs(p.x - pos.x), Math.abs(p.z - pos.z)) - Math.max(Math.abs(q.x - pos.x), Math.abs(q.z - pos.z)),
@@ -2207,6 +2217,15 @@ const runRot = async (knife: boolean, rate: number, respawn: number, rocks = ZOO
     return { per: (r.rolls.at(-1) - r.rolls[0]) / (r.rolls.length - 1), r, fletches: s.fletches() };
 };
 
+test('a rock that another player takes in the tick of the reset costs no log', async () => {
+    // With another rock up, the click on that rock clears the cut in time.
+    const rocks = ZOO.slice(0, 1);
+    const s = rotationSim({ rate: 2, respawn: 19, rocks, start: { x: 1, z: 0 }, rival: 1 });
+    const r = (await runAtSiteMining(s.d, iron(), { maximum: 40, cap: 5000, idleTicks: 500, rotation: { knife: true, drop: true, make1: MAKE1, players: 1, rocks } })) as any;
+    expect(r.made).toBe(40);
+    expect(s.fletches()).toBe(0);
+});
+
 test('a click that the server drops beside the rock is sent again', async () => {
     const { d } = rotationSim({ rate: 2, respawn: 19, rocks: ZOO, start: { x: 1, z: 1 } });
     let clicks = 0;
@@ -2260,6 +2279,28 @@ test('the last load keeps ore for Smithing without a full pack or an extra swing
         expect(s.d.state()!.inventory.length).toBeLessThan(28);
         expect(s.fletches()).toBe(0);
     }
+});
+
+test('a knife cut that finishes ends the run when the route can take a new log, and slows it to the pickaxe rate otherwise', async () => {
+    const run = async (endWithoutLog: boolean) => {
+        const s = rotationSim({ rate: 2, respawn: 4, rocks: ZOO, start: { x: 1, z: 1 } });
+        let clicks = 0;
+        // The close and the rock click of the 20th knife cut are lost, so the cut finishes and uses the log.
+        const late: MiningDriver = {
+            ...s.d,
+            send: async actions => {
+                const cut = actions.some(a => a.type === 'useItemOnItem');
+                await s.d.send!(cut && ++clicks === 20 ? actions.filter(a => a.type !== 'interactLoc' && a.type !== 'closeModal') : actions);
+            },
+        };
+        const r = (await runAtSiteMining(late, iron(), { maximum: 200, cap: 5000, idleTicks: 500, rotation: { knife: true, drop: true, endWithoutLog, make1: MAKE1, players: 1, rocks: ZOO } })) as any;
+        return { r, fletches: s.fletches() };
+    };
+    const slow = await run(false), ended = await run(true);
+    expect([slow.fletches, ended.fletches]).toEqual([1, 1]);
+    expect(slow.r.made).toBe(200);
+    expect(ended.r.made).toBeLessThan(30);
+    expect(slow.r.ticks).toBeGreaterThan(200 * 3.8);
 });
 
 test('rune pickaxe, plenty of rocks: 3 ticks an ore with the knife, over 4 without; the pack stays open', async () => {

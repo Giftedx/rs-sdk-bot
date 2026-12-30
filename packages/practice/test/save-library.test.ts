@@ -3,6 +3,7 @@ import {Database} from 'bun:sqlite';
 import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
+import {RESTOCK_WAIT_MAX_TICKS} from '../../core/src/wait-offline';
 import {createSaveData} from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import {advanceWhileAlone, advanceWhileOffline, frameReceiptsEnabled, handleSaveRequest, observePracticeFrames, observeQuestPoints, observeWorldPhases, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
 
@@ -121,6 +122,40 @@ test('practice snapshots carry the QP transition clock and relogs only for the p
     expect(await response.bytes()).toEqual(new Uint8Array([23]));
     expect(JSON.parse(response.headers.get('x-quest-clock')!)).toEqual({ before: 144, qp: 145, playtime: 11, playtimeMs: 4400, relogs: 2 });
     expect(changes).toEqual([[player, JSON.parse(response.headers.get('x-quest-clock')!)]]);
+    // A later quest keeps the change that closed the board before it.
+    player.setVar(101, 147);
+    player.playtime += 4;
+    player.playtimeMs += 1600;
+    player.setVar(101, 150);
+    expect(JSON.parse(get(player).headers.get('x-quest-clock')!)).toEqual({ before: 147, qp: 150, playtime: 18, playtimeMs: 7200, relogs: 5, earlier: [
+        { before: 144, qp: 145, playtime: 11, playtimeMs: 4400, relogs: 2 },
+        { before: 145, qp: 147, playtime: 14, playtimeMs: 5600, relogs: 5 },
+    ] });
+    expect(changes.at(-1)).toEqual([player, { before: 147, qp: 150, playtime: 18, playtimeMs: 7200, relogs: 5 }]);
+    // The next login of the same name goes on with the history, and a reset to an older save starts a new one.
+    const login = (username: string, qp: number, playtime: number) => {
+        const next: InstanceType<typeof Player> & { username?: string } = new Player();
+        next.username = username;
+        next.vars[101] = qp;
+        next.playtime = playtime;
+        return next;
+    };
+    const steps = (p: InstanceType<typeof Player>): number[] => {
+        const clock = JSON.parse(get(p).headers.get('x-quest-clock')!) as { qp: number; earlier?: { qp: number }[] };
+        return [...clock.earlier ?? [], clock].map(c => c.qp);
+    };
+    const one = login('ironrun', 145, 20);
+    one.setVar(101, 147);
+    const two = login('ironrun', 147, 30);
+    expect(get(two).headers.get('x-quest-clock')).toBeNull();
+    two.setVar(101, 148);
+    expect(steps(two)).toEqual([147, 148]);
+    const older = login('ironrun', 148, 10);
+    older.setVar(101, 150);
+    expect(steps(older)).toEqual([150]);
+    const other = login('ironrun', 145, 40);
+    other.setVar(101, 147);
+    expect(steps(other)).toEqual([147]);
     const legacyPlayer = new Player();
     legacyPlayer.relogs = undefined;
     legacyPlayer.vars[101] = 144;
@@ -147,7 +182,7 @@ test('offline wait starts after pending logout clears and advances only once', a
 test('only the idle lockstep world can advance a logged-out respawn', () => {
     const world: SaveWorld = { currentTick: 71, cycle() { this.currentTick++; }, getPlayerByUsername: () => undefined };
     expect(advanceWhileOffline(world, 102, false).ok).toBe(false);
-    expect(advanceWhileOffline(world, 3001, true).ok).toBe(false);
+    expect(advanceWhileOffline(world, RESTOCK_WAIT_MAX_TICKS + 1, true).ok).toBe(false);
     world.players = [{}];
     expect(advanceWhileOffline(world, 102, true).ok).toBe(false);
     world.players = [];
@@ -157,6 +192,8 @@ test('only the idle lockstep world can advance a logged-out respawn', () => {
     world.loginRequests.size = 0;
     expect(advanceWhileOffline(world, 102, true).ok).toBe(true);
     expect(world.currentTick).toBe(173);
+    // The longest wait that the runner takes whole.
+    expect(advanceWhileOffline(world, RESTOCK_WAIT_MAX_TICKS, true).ok).toBe(true);
 });
 
 test('a character with a dead client keeps the parked world running until the engine takes it out', async () => {

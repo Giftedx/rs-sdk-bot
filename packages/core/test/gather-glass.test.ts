@@ -25,3 +25,7 @@ test('an Entrana tile is never a gather source; Shilo and Entrana furnaces are n
     expect(furnaces).not.toContainEqual({ x: 2833, z: 3351, level: 0 });
     expect(furnaces).toContainEqual({ x: 2601, z: 3310, level: 0 });
 });
+
+test('a bowl of water has no open spawn: the one in the Desert Mining Camp is behind a gate without a route', () => {
+    expect(gatherPlan([{ id: 1921, count: 1 }], { x: 3185, z: 3436, level: 0 }, undefined, () => 300)).toMatchObject({ gathers: [], still: [{ id: 1921, count: 1 }] });
+});

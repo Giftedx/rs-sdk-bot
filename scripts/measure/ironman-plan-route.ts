@@ -9,7 +9,7 @@
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { sessionGroups } from '../ironman-live-run/session-plan';
 import type { StageDef } from '../ironman-live-run/stage-receipt';
-import { cutPassed } from './cut-row';
+import { cutPassed, dropsPassed } from './cut-row';
 import { PLAN_ROW_SCRIPT, STAGED_HELPER, assertStageGuards, assertStageProfile, planGaps, planRowInfo, planStages, stageProfile } from '../ironman-live-run/plan-stages';
 
 export interface PlanRouteSegment {
@@ -19,6 +19,7 @@ export interface PlanRouteSegment {
     script: string;
     args: string[];
     pass: (stdout: string) => boolean;
+    finished?: (stdout: string) => boolean;
     checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
     timeoutMs: number;
     goal: string;
@@ -36,12 +37,20 @@ export const PLAN_ROW_COMPANIONS: Readonly<Record<string, { suffix: string; pres
 export const PARTNER_SUFFIXES = ['p', 'q'] as const;
 const flagValue = (args: readonly string[], flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
 
-/** The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line. */
-export function planReceiptPassed(stdout: string, stage: string, expected: readonly string[] = [stage], opts: { staged?: boolean; eligible?: boolean } = {}): boolean {
+/** The lines of an account that left a fight for its life. A route that holds one is not green. */
+const ESCAPE = /^(?:HP_FLOOR (?:escape|dead|stop) |EVENT flee_guard flee )/m;
+/** The own account died. The rows can recover from it, but the route is not green. */
+const DEATH = /^DEATH at=/m;
+
+/**
+ * The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line.
+ * With `escapes` an escape or a death that the rows recovered from is no fault: the chain can go on from the end save.
+ */
+export function planReceiptPassed(stdout: string, stage: string, expected: readonly string[] = [stage], opts: { staged?: boolean; eligible?: boolean; escapes?: boolean } = {}): boolean {
     const headers = stdout.match(/^IRONMAN_STAGE_GUARDS .*$/gm) ?? [];
     const logouts = stdout.match(/^LOGOUT .+$/gm) ?? [];
     if (headers.length !== 1 || !logouts.length || logouts.some(line => !/^LOGOUT( logged-out)+$/.test(line.trim()))) return false;
-    if (/^(?:HP_FLOOR (?:escape|dead|stop) |WARN logout did not complete|EVENT flee_guard flee )/m.test(stdout)) return false;
+    if (/^WARN logout did not complete/m.test(stdout) || (!opts.escapes && ESCAPE.test(stdout))) return false;
     const lines = stdout.match(/^(?:PLAN_ROW_DONE|STAGE_RECEIPT) .*$/gm) ?? [];
     if (!expected.length || lines.length !== expected.length * 2) return false;
     try {
@@ -78,17 +87,18 @@ const timeoutFor = (row: string) => (planRowInfo(row)?.train?.level === 99 ? 2_4
  * plays the session edges of the live run. `perRow` gives one segment and one login for each row: the independent
  * stage audit and the stage probe of route-chain.ts replay single rows. `staged` gives the partner rows the staged
  * partner presets of the session rehearsal. `cut` plays each row in two entries with a logout or a crash at `tick` between
- * them (cut-row.ts), for the stage probe.
+ * them (cut-row.ts), for the stage probe. `drops` plays each login of a chain with lost connections at random ticks
+ * (cut-row.ts --drops, PRACTICE_DROPS): a row that failed and passed in its second entry leaves the chain not green.
  */
-export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: string; to?: string; cut?: RowCut };
+export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: string; to?: string; cut?: RowCut; drops?: string };
 /** `live`: the failed tries of this live account in place of one cut (cut-row.ts --cut-live). */
-export type RowCut = { tick: number; tasks: number; crash?: true; live?: string };
+export type RowCut = { tick: number; tasks: number; crash?: true; live?: string; /** The account dies at `tick` (cut-row.ts --cut-die). */ die?: true; /** cut-row.ts --die-how */ how?: string };
 
 /** The cut of route-chain.ts --cut-tick, --cut-crash and --cut-tasks, which its bench child reads from the environment. */
 export function rowCutOf(env: Readonly<Record<string, string | undefined>>): RowCut | undefined {
     if (env.PRACTICE_CUT_LIVE) return { tick: 0, tasks: 0, live: env.PRACTICE_CUT_LIVE };
     if (!env.PRACTICE_CUT_TICK) return undefined;
-    const cut: RowCut = { tick: Number(env.PRACTICE_CUT_TICK), tasks: Number(env.PRACTICE_CUT_TASKS || 0), ...(env.PRACTICE_CUT_CRASH === '1' ? { crash: true } : {}) };
+    const cut: RowCut = { tick: Number(env.PRACTICE_CUT_TICK), tasks: Number(env.PRACTICE_CUT_TASKS || 0), ...(env.PRACTICE_CUT_CRASH === '1' ? { crash: true } : {}), ...(env.PRACTICE_CUT_DIE ? { die: true } : {}), ...(env.PRACTICE_CUT_DIE && env.PRACTICE_CUT_DIE !== '1' ? { how: env.PRACTICE_CUT_DIE } : {}) };
     if (!Number.isSafeInteger(cut.tick) || cut.tick < 1 || !Number.isSafeInteger(cut.tasks) || cut.tasks < 0) throw new Error('Invalid practice cut');
     return cut;
 }
@@ -98,11 +108,16 @@ function cutSegment(seg: PlanRouteSegment, cut: RowCut): PlanRouteSegment {
     return {
         ...rest,
         script: 'scripts/measure/cut-row.ts',
-        args: cut.live ? ['--cut-live', cut.live, ...seg.args] : ['--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []), ...seg.args],
-        pass: s => cutPassed(s, cut.tasks, seg.pass, !!cut.live),
+        args: cut.live ? ['--cut-live', cut.live, ...seg.args] : ['--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...(cut.die ? ['--cut-die'] : []), ...(cut.how ? ['--die-how', cut.how] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []), ...seg.args],
+        // The death is the cut itself, so its line is no fault of the row.
+        pass: s => cutPassed(s, cut.tasks, cut.die ? seg.finished ?? seg.pass : seg.pass, !!cut.live || !!cut.die),
         // A second entry that ends after its Slayer tasks leaves the row open.
         ...(checkSaves && !cut.tasks ? { checkSaves } : {}),
     };
+}
+
+function dropSegment(seg: PlanRouteSegment, drops: string): PlanRouteSegment {
+    return { ...seg, script: 'scripts/measure/cut-row.ts', args: ['--drops', drops, ...seg.args], pass: s => dropsPassed(s, seg.pass) };
 }
 
 export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment[] {
@@ -125,7 +140,8 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
             rows: [row],
             script: 'scripts/ironman-live-run/run-module.ts',
             args: ['--script', PLAN_ROW_SCRIPT, '--row', row, ...(staged && partner ? ['--staged-helper', partner] : [])],
-            pass: s => planReceiptPassed(s, stage.id, [stage.id], proof),
+            pass: s => !DEATH.test(s) && planReceiptPassed(s, stage.id, [stage.id], proof),
+            finished: s => planReceiptPassed(s, stage.id, [stage.id], { ...proof, escapes: true }),
             ...(checkSaves ? { checkSaves } : {}),
             timeoutMs: timeoutFor(stage.id),
             goal: `planner row ${row}: its stage receipt passes (${JSON.stringify(stage.outputs)})`,
@@ -143,7 +159,7 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
     const from = rowIndex(opts.from, '--from');
     if (perRow) return opts.cut ? segments.map(s => cutSegment(s, opts.cut!)) : segments;
     const byRow = new Map(segments.map(s => [s.id, s]));
-    return sessionGroups(stages, from > 0 ? [stages[from]!.id] : []).map(group => {
+    const logins: PlanRouteSegment[] = sessionGroups(stages, from > 0 ? [stages[from]!.id] : []).map((group): PlanRouteSegment => {
         const rows = group.map(s => byRow.get(s.args![1]!)!);
         const first = rows[0]!;
         if (rows.length === 1) return first;
@@ -164,9 +180,11 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
                 ...(partners.length ? ['--partners', partners.map((r, i) => `${r.id}=${PARTNER_SUFFIXES[i]}`).join(',')] : []),
                 ...(helpers.length ? ['--staged-helper', helpers.join(',')] : [])],
             ...(companions.length ? { companions } : {}),
-            pass: stdout => planReceiptPassed(stdout, ids.at(-1)!, ids, proof),
+            pass: stdout => !DEATH.test(stdout) && planReceiptPassed(stdout, ids.at(-1)!, ids, proof),
+            finished: stdout => planReceiptPassed(stdout, ids.at(-1)!, ids, { ...proof, escapes: true }),
             goal: rows.map(r => r.goal).join(' / '),
             timeoutMs: rows.reduce((n, r) => n + r.timeoutMs, 0),
         };
     });
+    return opts.drops ? logins.map(l => dropSegment(l, opts.drops!)) : logins;
 }

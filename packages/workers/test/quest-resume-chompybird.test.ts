@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { bankedStage } from '../src/quest/resume';
 import { chompybirdJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -84,6 +85,15 @@ describe('Big Chompy Bird Hunting resume', () => {
         expect(resume.held!(60)).toEqual([2882]);
     });
 
+    test('a cooked chompy, a bow or the arrows that a death took come again', () => {
+        const { spent, held, extra } = QUEST_RESUME.chompybird!, has = (...ids: number[]) => (id: number) => Number(ids.includes(id));
+        // The hunt, the seasonings and the roast. With an ogre arrow left, no new arrows.
+        expect([spent!(60, has()), spent!(60, has(2866)), spent!(60, has(2882)).length]).toEqual([[], [2862, 2859, 1351, 314], 13]);
+        expect([spent!(50, has()), spent!(50, has(2866))]).toEqual([[], [2862, 2859, 1351, 314]]);
+        expect([held!(60, has()), held!(60, has(2882))]).toEqual([[2882, 2871, 2872, 2873, 2874, 2883, 2876], [2882]]);
+        // Rantz sells another bow.
+        expect([extra!(50, has()), extra!(50, has(2883)), extra!(60, has(2882)), extra!(40, has())]).toEqual([[{ id: 995, count: 550 }], [], [], []]);
+    });
     test('in the Feldip Hills with the kit of the stages left, the script goes on without a bank pass', () => {
         const resume = QUEST_RESUME.chompybird!;
         const start = (stage: number, here: { x: number; z: number }, pack: Record<number, number>) =>
@@ -97,7 +107,13 @@ describe('Big Chompy Bird Hunting resume', () => {
         expect(start(5, { x: 2622, z: 2965 }, { ...tools, 1351: 0 })).not.toHaveProperty('inPlace');
         // After Rantz took his six, the arrows left or the kit for new ones, on the grass and in his cave.
         expect(start(15, { x: 2637, z: 9397 }, { 2866: 6, ...season })).toMatchObject({ from: 15, inPlace: true });
-        expect(start(40, { x: 2634, z: 2968 }, { ...tools })).toMatchObject({ from: 40, inPlace: true });
+        expect(start(40, { x: 2634, z: 2968 }, { ...tools, 2871: 1 })).toMatchObject({ from: 40, inPlace: true });
+        expect(start(40, { x: 2634, z: 2968 }, { ...tools, 2873: 1 })).toMatchObject({ from: 40, inPlace: true });
+        // The bank holds the bellows or the bow: the chest gives no second bellows, and Rantz sells a second bow only for coins.
+        expect(start(40, { x: 2634, z: 2968 }, tools)).not.toHaveProperty('inPlace');
+        expect(start(50, { x: 2634, z: 2968 }, { ...tools, 2871: 1 })).not.toHaveProperty('inPlace');
+        expect(start(50, { x: 2634, z: 2968 }, { ...tools, 2871: 1, 2883: 1 })).toMatchObject({ from: 50, inPlace: true });
+        expect(start(55, { x: 2632, z: 2982 }, { 2866: 50, ...season })).not.toHaveProperty('inPlace');
         expect(start(40, { x: 2634, z: 2968 }, { ...season })).not.toHaveProperty('inPlace');
         // The raw chompy needs the three seasonings, the cooked one needs nothing.
         expect(start(50, { x: 2630, z: 2981 }, { 2876: 1, ...season })).toMatchObject({ from: 50, inPlace: true });
@@ -105,4 +121,13 @@ describe('Big Chompy Bird Hunting resume', () => {
         expect(start(60, { x: 2630, z: 2989 }, { 2882: 1 })).toMatchObject({ from: 60, inPlace: true });
         expect(start(5, { x: 2613, z: 3092 }, tools)).not.toHaveProperty('inPlace');
     });
+});
+
+test('a banked chompy, bow or arrow asks for no new one, and the bank pass takes it', () => {
+    const { spent } = QUEST_RESUME.chompybird!, none = () => 0;
+    const banked = (stage: number, ...ids: number[]) => bankedStage(QUEST_RESUME.chompybird!, stage, none, ids.map(id => ({ id, count: 1 })));
+    expect(banked(60, 2882)).toMatchObject({ spent: spent!(60, id => Number(id === 2882)), extra: [] });
+    expect([banked(50, 2866).spent, banked(50, 995).spent]).toEqual([[2862, 2859, 1351, 314], []]);
+    expect([banked(50, 2883).extra, banked(50, 995).extra]).toEqual([[], [{ id: 995, count: 550 }]]);
+    expect([banked(60, 2882).held.includes(2882), banked(50, 2866).held.includes(2866), banked(50, 2883).held.includes(2883)]).toEqual([true, true, true]);
 });

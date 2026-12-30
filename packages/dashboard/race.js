@@ -202,7 +202,17 @@
         return named.length ? `<div class="rc-then" title="Playing time from now to the forecast finish"><span>To go</span>${named.map((s, i) => `<b>${i > 1 ? 'the end' : esc(s.label)} ${about(s.ticks - r.clock, tickMs)}</b>`).join('')}</div>` : '';
     }
 
-    const stageStatus = (ticks, planned, tickMs) => `${planned != null ? ' of ' + num(planned) : ''} ticks${planned != null && ticks > planned ? `, <b class="behind">${num(ticks - planned)} over the usual</b>` : planned > ticks ? `, ${about(planned - ticks, tickMs)} left` : ''}`;
+    /** The failed tries of the stage: "6 failed tries, 5,011 ticks lost" and the last reason. */
+    const triesLine = t => t ? `<p class="rc-wait" title="The ticks after the last step or task that each failed try finished">${t.tries} failed tr${t.tries === 1 ? 'y' : 'ies'}, ${num(t.ticks)} ticks lost${t.reason ? `, last: ${esc(t.reason)}` : ''}</p>` : '';
+    /** What the account does at this moment: its Slayer task, the players near it and its food. Orange is slower than the usual. */
+    function nowLine(now) {
+        if (!now) return '';
+        const t = now.task, slow = t?.usual != null && t.ticks > t.usual;
+        const task = t ? `<b title="The kills come from the Slayer XP">${esc(t.name)} ${t.left == null ? `${t.of} kills` : `${t.left}/${t.of} left`}</b><b${slow ? ' class="behind"' : ''} title="The ticks of this task, with the way to the master and to the camp">${live(t.ticks, '')}${t.usual == null ? '' : ' of ' + num(t.usual)} ticks</b>` : '';
+        return `<div class="rc-then rc-right-now"><span>Now</span>${task}<b>${now.others ? `${now.others} other${now.others === 1 ? '' : 's'} near` : 'alone'}</b><b>${now.food ? `${now.food} food` : 'no food'}</b></div>`;
+    }
+
+    const stageStatus = (ticks, planned, tickMs, forecast = planned) => `${planned != null ? ' of ' + num(planned) : ''} ticks${planned != null && ticks > planned ? `, <b class="behind">${num(ticks - planned)} over the usual</b>` : planned != null && forecast > ticks ? `, ${about(forecast - ticks, tickMs)} left` : ''}`;
     function stageCard(race, r, tickMs) {
         const s = r.stage, waits = (r.waiting || []).map(w => `<p class="rc-wait">${esc(w)}</p>`).join('');
         if (r.state === 'done') return `<div class="rc-stage"><div class="rc-stage-top"><strong>All ${boards(r.splits.length)} done</strong>${r.score == null ? '' : `<span>${race.visitor ? esc(versus(r.delta, race.best?.account)) : placeOf(race, r)}</span>`}</div></div>`;
@@ -212,7 +222,7 @@
         const part = percent(s.ticks, s.planned || 0);
         return `<div class="rc-stage" data-race-stage title="${esc(s.detail)}"><div class="rc-stage-top"><strong>${esc(s.title)}</strong><span>stage ${s.place}/${s.of}</span></div>
 <div class="rc-bar${over ? ' over' : ''}" role="img" aria-label="${Math.round(part)}% of the usual ticks"><i style="width:${part.toFixed(1)}%"></i></div>
-<div class="rc-stage-foot"><span>${live(s.ticks, '')}<span class="rc-status">${stageStatus(s.ticks, s.planned, tickMs)}</span></span>${s.idlePct == null ? '' : `<span title="The share of the stage's ticks in which the account stood still. The cooldown of a weapon does not count.">idle ${s.idlePct}%</span>`}</div>${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
+<div class="rc-stage-foot"><span>${live(s.ticks, '')}<span class="rc-status">${stageStatus(s.ticks, s.planned, tickMs, s.forecast ?? undefined)}</span></span>${s.idlePct == null ? '' : `<span title="The share of the stage's ticks in which the account stood still. The cooldown of a weapon does not count.">idle ${s.idlePct}%</span>`}</div>${nowLine(s.now)}${triesLine(s.tries)}${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
     }
     const thenLine = r => r.next.length ? `<div class="rc-then"><span>Next</span>${r.next.map(n => `<b>${esc(n)}</b>`).join('')}</div>` : '';
 
@@ -317,7 +327,7 @@ ${splitTable(race, r, openOnly)}${lostList(race, r)}${finishedList(race, r)}`;
             bar.className = ticks > plan ? 'rc-bar over' : 'rc-bar';
             bar.firstElementChild.style.width = part.toFixed(1) + '%';
             bar.setAttribute('aria-label', Math.round(part) + '% of the usual ticks');
-            const status = el.querySelector('.rc-status'), text = stageStatus(ticks, plan, state.world?.tickMs);
+            const status = el.querySelector('.rc-status'), text = stageStatus(ticks, plan, state.world?.tickMs, r.stage.forecast ?? undefined);
             if (status.innerHTML !== text) status.innerHTML = text;
         }
         for (const el of all('[data-race-to]')) { const left = Number(el.dataset.raceTo) - clock; put(el, leftWords(left, race.best?.account)); if (el.className !== leftClass(left)) el.className = leftClass(left); }

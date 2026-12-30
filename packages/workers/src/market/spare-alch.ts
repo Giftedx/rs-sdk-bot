@@ -2,6 +2,7 @@
 // runGuildRunes: one visit for the runes of later rows, paid by casts on noted platebodies and bows.
 // Spare gear for coins: one High Alchemy cast on each banked item that no later row needs pays 60% of its cost.
 // The coins replace a knight farm (plan-row-live.ts), so the plan runs only for a coin shortfall of a row that names it.
+import { shelfClock } from '../../../core/src/shop-memory';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
 import { ensureBankOpen, findNearestBank, walkFromBank } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
@@ -19,6 +20,8 @@ import { heldAlchRecipe, itemMagicRecipe, runItemMagic } from '../bank-artisan/m
 import { withdrawFastOrBot } from '../combat/tick-combat';
 import { isStopFilePresent } from '../stop';
 import { LUNDAIL_SHELF, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, parseRunesHeld } from './lundail-shelf';
+import { boltsFor, FIRE_BOLT_CHAOS, readTreasure } from '../quest/treasure';
+import { clearShelfWaits, shelfWaitText } from '../../../core/src/wait-offline';
 import { PROFILES } from './preflight';
 import { shopUnitPrice } from './shop-price';
 
@@ -252,22 +255,26 @@ const GUILD_STORE_TITLE = 'Magic Guild Store';
 const KNIGHT_COINS = 20.5;
 export const GUILD_CAST_MIN_GAIN = Math.ceil(5.5 * KNIGHT_COINS);
 
-/** `keepCoins` stay unspent for the row that sends the visit. */
-export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number; carry?: Readonly<Record<number, number>> }
+/** `keepCoins` stay unspent for the row that sends the visit. With `needAll` a visit that lacks the coins fails and names them, but not for its last `spareLaws` laws. */
+export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number; carry?: Readonly<Record<number, number>>; needAll?: boolean; paid?: boolean; spareLaws?: number }
 
 /**
  * The settings of the step: ALCH=1 LAWS=<bank count> RUNES_HELD=<id>:<bank count>,... CARRY=<id>:<count>,...
  * CARRY names the runes that stay in the pack after the visit, for the teleports of the next step. KEEP_COINS=<count> stay unspent.
+ * With NEED_ALL=1 the step fails with `missing 995:<coins>` when the coins do not pay for the order, so the row farms them and repeats it.
+ * LAW_SPARE=<count> of the order are worth no such trip. NEED_ALL=paid is the visit after that farm: it asks for no more coins.
  */
 export function guildRunesOrder(env: Readonly<Record<string, string | undefined>>): GuildRunesOrder {
     const laws = Number(env.LAWS ?? 0);
     if (!Number.isSafeInteger(laws) || laws < 0 || laws > 500) throw Error(`LAWS=${env.LAWS}: expected 0..500`);
-    const held = { ...parseRunesHeld(env.RUNES_HELD), ...(env.WATER_STAFF === '1' ? { 1383: 1 } : {}) } as Record<number, number>;
+    const held = { ...parseRunesHeld(env.RUNES_HELD, [BLOOD_RUNE]), ...(env.WATER_STAFF === '1' ? { 1383: 1 } : {}) } as Record<number, number>;
     // The store sells no cosmic runes. Lundail does.
     if (held[564]) throw Error('RUNES_HELD: the Magic Guild store sells no cosmic runes');
     const keepCoins = Number(env.KEEP_COINS ?? 0);
     if (!Number.isSafeInteger(keepCoins) || keepCoins < 0) throw Error(`KEEP_COINS=${env.KEEP_COINS}: expected a count`);
-    return { alch: env.ALCH === '1', laws, held, ...(keepCoins ? { keepCoins } : {}), ...(env.CARRY ? { carry: parseCarry(env.CARRY) } : {}) };
+    const spareLaws = Number(env.LAW_SPARE ?? 0);
+    if (!Number.isSafeInteger(spareLaws) || spareLaws < 0) throw Error(`LAW_SPARE=${env.LAW_SPARE}: expected a count`);
+    return { alch: env.ALCH === '1', laws, held, ...(keepCoins ? { keepCoins } : {}), ...(env.CARRY ? { carry: parseCarry(env.CARRY) } : {}), ...(env.NEED_ALL === '1' ? { needAll: true } : env.NEED_ALL === 'paid' ? { paid: true } : {}), ...(spareLaws ? { spareLaws } : {}) };
 }
 
 function parseCarry(text: string): Record<number, number> {
@@ -307,9 +314,10 @@ export function guildOrderFrom<T extends Pick<GuildRunesOrder, 'laws'>>(o: T, at
 }
 
 /** The runes short of the order, laws first: a missing law costs the most ticks (craft-flax: 20 a law). The Runecraft loop
- *  makes its own laws and cannot start without the staff and the air runes, so its order puts the laws last. */
+ *  makes its own laws and cannot start without the staff and the air runes, so its order puts the laws last. The one blood rune of Desert
+ *  Treasure comes before the piles: a price that climbs takes the last coins there. */
 export function guildRunesShort(own: (id: number) => number, o: Pick<GuildRunesOrder, 'laws' | 'held'>): { id: number; short: number }[] {
-    const held = Object.entries(o.held).map(([id, n]) => [Number(id), n] as const).sort((a, b) => Number(b[0] in GUILD_STAFF) - Number(a[0] in GUILD_STAFF));
+    const held = Object.entries(o.held).map(([id, n]) => [Number(id), n] as const).sort((a, b) => Number(b[0] in GUILD_STAFF) - Number(a[0] in GUILD_STAFF) || Number(b[0] === BLOOD_RUNE) - Number(a[0] === BLOOD_RUNE));
     const law = [LAW_RUNE, o.laws] as const;
     return (held[0] && held[0][0] in GUILD_STAFF ? [...held, law] : [law, ...held])
         .map(([id, n]) => ({ id, short: n - own(id) })).filter(l => l.short > 0);
@@ -318,8 +326,10 @@ export function guildRunesShort(own: (id: number) => number, o: Pick<GuildRunesO
 /** The default count of a rune in the store (magic_guild.inv magicguildshop): laws, natures, deaths and chaos 1,000, the others 3,000. */
 /** The store's staff of water pays the water runes of the Runecraft loop. */
 const GUILD_STAFF: Readonly<Record<number, { cost: number; base: number }>> = { 1383: { cost: 1500, base: 2 } };
-const guildStock = (id: number) => GUILD_STAFF[id]?.base ?? ([LAW_RUNE, NATURE_RUNE, 560, 562].includes(id) ? 1000 : 3000);
-const guildPrice = (id: number, stock: number) => shopUnitPrice((GUILD_STAFF[id] ?? LUNDAIL_SHELF[id]!).cost, 1000, 10, stock, guildStock(id));
+/** The store sells the blood rune (magic_guild.inv stock15) and Lundail does not. */
+const BLOOD_RUNE = 565, BLOOD_COST = 50, DEATH_RUNE = 560;
+const guildStock = (id: number) => GUILD_STAFF[id]?.base ?? ([LAW_RUNE, NATURE_RUNE, BLOOD_RUNE, DEATH_RUNE, 562].includes(id) ? 1000 : 3000);
+const guildPrice = (id: number, stock: number) => shopUnitPrice((id === BLOOD_RUNE ? BLOOD_COST : (GUILD_STAFF[id] ?? LUNDAIL_SHELF[id]!).cost), 1000, 10, stock, guildStock(id));
 
 /** The low end of the shelves that live visits emptied in part: 774 to 3,000 water runes, 1,305 to 3,000 earth runes. Live
  *  HaggisNew paid 24 coins for each of 27 water runes, found no coins for 3 laws and lost about 450 ticks in the Runecraft loop. */
@@ -327,7 +337,7 @@ const LOW_SHELF: Readonly<Record<number, number>> = { 555: 774, 557: 1305 };
 
 /** The counts of fire, water, air and earth runes on the store's shelf now, by the visits on record (magic_guild.inv: one back per
  *  18 ticks). Each rune that others bought makes the next one dearer: 470 air runes cost 8,823 coins at 2,838 and 6,065 at 3,000. */
-export function guildElementShelf(seen: readonly ShopSeen[], now = Date.now()): Readonly<Record<number, number>> {
+export function guildElementShelf(seen: readonly ShopSeen[], now = shelfClock()): Readonly<Record<number, number>> {
     return Object.fromEntries([554, 555, 556, 557].flatMap(id => {
         const count = shelfNow(seen, id, { stock: guildStock(id), refillTicks: 18, now });
         return count === null ? [] : [[id, count]];
@@ -359,17 +369,70 @@ export function guildAffordable(id: number, want: number, stock: number, coins: 
     return n;
 }
 
+/**
+ * The coins that the rest of the order needs, `keep` included, by the shelf after the purchase. Null when the coins pay or the shelf
+ * is empty. `tripLaws`: the laws that the farm trip to Ardougne and back casts. The repeated visit buys them again. Null also when
+ * the coins lack no more than `spareLaws` laws: the farm and the second visit take about 350 ticks. `waits`: the runes that the row
+ * waits for, so one farm pays the units that the shelf lacks too, each at the price of the last one.
+ */
+export function guildMissingCoins(lines: readonly { id: number; short: number; got: number }[], shelf: (id: number) => number, coins: number, keep = 0, tripLaws = 0, spareLaws = 0, waits: (id: number) => boolean = () => false): number | null {
+    const price = (id: number, from: number, to: number) => {
+        let sum = 0;
+        for (let k = from, stock = shelf(id); k < (waits(id) ? to : Math.min(to, stock)); k++) sum += guildPrice(id, Math.max(1, stock - k));
+        return sum;
+    };
+    const cost = (spare: number) => lines.reduce((sum, l) => sum + price(l.id, 0, l.short - l.got - (l.id === LAW_RUNE ? spare : 0)), 0);
+    if (cost(spareLaws) <= Math.max(0, coins - keep)) return null;
+    const law = lines.find(l => l.id === LAW_RUNE), laws = law ? law.short - law.got : 0;
+    return keep + cost(0) + price(LAW_RUNE, laws, laws + tripLaws);
+}
+
 /** magic_guild.inv `stock16=lawrune,1000,300`: one law back per 300 ticks. */
-const LAW_REFILL_TICKS = 300;
+export const LAW_REFILL_TICKS = 300;
+/** The ticks that bring one death rune back to the shelf of the Magic Guild (magic_guild.inv). */
+export const DEATH_REFILL_TICKS = 150;
+/** Ticks until the store has one more of a rune (magic_guild.inv). */
+const GUILD_REFILL: Readonly<Record<number, number>> = { 554: 18, 555: 18, 556: 18, 557: 18, 562: 100, [BLOOD_RUNE]: LAW_REFILL_TICKS };
+/** The runes of the fights in Desert Treasure: an order with chaos runes that a row cannot go on without. */
+const fightOrder = (o: GuildRunesOrder): boolean => (o.needAll === true || o.paid === true) && (o.held[562] ?? 0) > 0;
+/** The chaos runes of a fight order. A bolt takes the place of each blast that the death runes do not pay, and an order with death runes keeps its count. */
+export const fightChaos = (o: Pick<GuildRunesOrder, 'held'>, deaths: number): number => o.held[DEATH_RUNE] ? o.held[562]!
+    : Math.min(o.held[562]!, FIRE_BOLT_CHAOS + Object.values(boltsFor(readTreasure(0, 0, 0), deaths)).reduce((a, b) => a + b, 0));
+/**
+ * The runes of a fight order that an empty shelf kept back: the count and the ticks that bring it back. The law altar gives the laws of the
+ * row and chaos runes take the place of death runes, so neither is waited for. The bolts hold a third for bad luck, and four fifths of them do.
+ */
+export function fightRunesShort(o: GuildRunesOrder, bought: readonly { id: number; short: number; got: number }[], chaos: number): { missing: number; every: number } | null {
+    if (!fightOrder(o)) return null;
+    const short = bought.flatMap(l => {
+        const missing = l.short - l.got - (l.id === 562 ? Math.floor(chaos / 5) : 0), every = GUILD_REFILL[l.id];
+        return every && missing > 0 ? [{ missing, every }] : [];
+    });
+    return short.sort((a, b) => b.missing * b.every - a.missing * a.every)[0] ?? null;
+}
+/** The looks without laws in a row that show a camped shelf. */
+const CAMPED_LOOKS = 5;
 /**
  * The laws on the store's shelf when a visit cannot bring a quarter of the order, else null. The next step of the row then
  * buys at Lundail. Live: 786 laws at 18:18 and 0 at 19:56, and NotHaggis paid 294 ticks for 0 laws. An order with the staff
- * of water always goes: no other step of the Runecraft row buys the staff, and the loop makes its own laws.
+ * of water always goes: no other step of the Runecraft row buys the staff, and the loop makes its own laws. An order with death
+ * runes goes too: they are the blasts of Desert Treasure, and no other step buys them.
  */
-export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], now = Date.now()): number | null {
-    const staff = Object.keys(o.held).some(id => id in GUILD_STAFF);
-    const laws = o.laws > 0 && !staff ? shelfNow(seen, LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS, now }) : null;
+export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], now = shelfClock()): number | null {
+    const only = Object.keys(o.held).some(id => id in GUILD_STAFF || Number(id) === DEATH_RUNE);
+    if (!(o.laws > 0) || only) return null;
+    // A shelf that other players camp does not fill between two looks. The stock visit (`needAll`) takes about 170 ticks, and its quests can play without.
+    const looks = o.needAll ? [...seen].sort((a, b) => b.at - a.at).slice(0, CAMPED_LOOKS).map(r => r.items.find(i => i.id === LAW_RUNE)?.count ?? 0) : [];
+    const laws = looks.length === CAMPED_LOOKS && Math.max(...looks) < o.laws / 4 ? Math.max(...looks)
+        : shelfNow(seen, LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS, now });
     return laws !== null && laws < o.laws / 4 ? laws : null;
+}
+/** The laws that the coins buy from a full shelf, when they are less than a quarter of those short and nothing owned pays by a cast, else null. */
+export function guildCoinsTooFew(o: GuildRunesOrder, view: SpareAlchView & { ownedCounts: ReadonlyMap<number, number> }): { buys: number; short: number } | null {
+    const own = (id: number) => view.ownedCounts.get(id) ?? 0, short = Math.max(0, o.laws - own(LAW_RUNE));
+    if (!short || o.needAll || (o.alch && SELF_FUND_FIRE_STAVES.some(id => own(id) > 0) && guildAlchPlan(own, spareGear(view)).length)) return null;
+    const buys = guildAffordable(LAW_RUNE, short, guildStock(LAW_RUNE), view.coins - (o.keepCoins ?? 0));
+    return buys < short / 4 ? { buys, short } : null;
 }
 /** The laws on the store's shelf now, by the store visits that the account's fleet recorded. Undefined with no visit. */
 export const guildLawShelf = (account: string): number | undefined =>
@@ -445,10 +508,16 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
         if (item.count <= 0) left.shift();
         else if (r.casts < 1) break;
     }
-    const lines = guildRunesShort(id => banked(id) + held(id), order);
+    const chaos = fightOrder(o) ? fightChaos(o, own(DEATH_RUNE)) : 0;
+    const lines = guildRunesShort(id => banked(id) + held(id), chaos ? { ...order, held: { ...order.held, 562: chaos } } : order);
     const bought: Record<number, number> = {}, spentFrom = held(COINS);
+    let missing: number | null = null;
     if (lines.length && !over() && await open()) {
-        try { for (const l of lines) bought[l.id] = await buy(l.id, l.short); } finally { await s.bot.closeShop(); }
+        try {
+            for (const l of lines) bought[l.id] = await buy(l.id, l.short);
+            const rows = s.sdk.getState()?.shop.shopItems ?? [];
+            missing = guildMissingCoins(lines.map(l => ({ ...l, got: bought[l.id] ?? 0 })), id => rows.find(i => i.id === id)?.count ?? 0, held(COINS), o.keepCoins, 2 * GUILD_TRAVEL_LAWS, o.spareLaws, id => chaos > 0 && o.needAll === true && id in GUILD_REFILL);
+        } finally { await s.bot.closeShop(); }
     }
     const endCoins = held(COINS);
     // Bank it all at the Yanille bank, on the way out: the next steps decide on the bank counts. The carried runes come out again.
@@ -463,21 +532,27 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
             if (carry.length && !(await withdrawManyFast(s, carry)).ok) console.log(`GUILD_RUNES_CARRY_SHORT ${JSON.stringify(carry)}`);
         } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     }
-    const r = { ok: !over(), casts, natures, bought: lines.map(l => ({ id: l.id, short: l.short, got: bought[l.id] ?? 0 })), coins: endCoins, runeCoins: spentFrom - endCoins, ticks: s.tick() - start };
+    const r = { ok: !over(), casts, natures, bought: lines.map(l => ({ id: l.id, short: l.short, got: bought[l.id] ?? 0 })), coins: endCoins, runeCoins: spentFrom - endCoins, ticks: s.tick() - start, ...(missing === null ? {} : { missing }), ...(chaos ? { chaos } : {}) };
     console.log('GUILD_RUNES ' + JSON.stringify(r));
     return r;
 }
 
 export async function runGuildRunesCli(account: string | undefined, env: Readonly<Record<string, string | undefined>>) {
-    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...] [CARRY=<id>:<count>,...] [KEEP_COINS=<count>]');
+    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...] [CARRY=<id>:<count>,...] [KEEP_COINS=<count>] [NEED_ALL=1 [LAW_SPARE=<count>]]');
     const order = guildRunesOrder(env), holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Guild runes owner stop before login');
     const s = await openBot(account);
     let detail: string, ok = false;
     try {
         const r = await runGuildRunes(s, order, () => isStopFilePresent(account, holds));
-        ok = r.ok;
-        detail = JSON.stringify(r);
+        const missing = order.needAll && 'missing' in r ? r.missing : undefined;
+        // The shelf refills while the account is logged out. After the last look the row goes on with what it has.
+        const key = `${account.toLowerCase()}:fight-runes`, short = 'missing' in r && r.missing ? null : fightRunesShort(order, r.bought, 'chaos' in r ? r.chaos ?? 0 : 0);
+        const wait = short && shelfWaitText(key, short);
+        if (!short && !missing) clearShelfWaits(key);
+        ok = r.ok && !missing && !wait;
+        // plan-row-live.ts coinRepairStep reads the coins from this text.
+        detail = JSON.stringify(r) + (missing ? ` missing 995:${missing}` : '') + (wait ? ` ${wait}` : '');
     } catch (e) { detail = String(e); }
     return await finish([s], ok, 'guild-runes ' + detail);
 }

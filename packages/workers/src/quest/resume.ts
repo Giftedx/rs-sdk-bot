@@ -5,12 +5,19 @@
 // A quest in QUEST_RESUME reads its stage from the journal text and starts the script at that stage (q.stageFrom in
 // scripts/generated/quest-lib.ts). A quest in SELF_RESUME reads the started journal in its own script or sweep branch.
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
+import { mazeRoom } from './melzar-maze';
 import { journalText } from '../../../core/src/quest-journal';
-import { UPASS_STAGES, upassInPlace } from './upass-resume';
+import { mealIds } from '../../../core/src/meals';
+import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
-import { regicidePart } from './regicide-place';
+import { regicideGathers, regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
+import { elenaPlace, ernestPlace } from './closed-rooms';
+import { blackknightInPlace, blackknightJournalStage, blackknightSpent, FORTRESS_FRONT } from './fortress';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { mineEndRoom, onTreusFloor, treusCovered } from './treus';
+import { ahoyJournalStage, ahoyResumeInPlace } from './ahoy';
+import { mdaughterJournalStage, mdaughterResumeInPlace } from './mdaughter';
 import { BARCRAWL_CARD, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlCostFrom, barcrawlDoneByCage, castRunes } from './barcrawl';
 
 export type QuestJournalState = 'not started' | 'started' | 'complete' | 'unknown';
@@ -26,6 +33,7 @@ export type QuestResume = {
     readonly complete: number;
     // Items of the start preset that the quest takes before a stage: the sweep does not stage them for that stage.
     // `count` gives the items that the account holds at entry (pack and worn), for a stage that the journal does not split.
+    // With the bank in view it also counts the banked quest items (bankedStage).
     readonly spent?: (stage: number, count?: (id: number) => number, varp?: ReadVarp) => readonly number[];
     // The script's FROM value for a varp stage (default: the stage itself). Undefined: the script cannot go on from the
     // start tile at that stage (the account stands in a cell, an arena or a cutscene), and the sweep refuses by name.
@@ -94,6 +102,8 @@ export const SCORPION_OUTPOST_WEST = { x: 2538, z: 3570, level: 0 } as const;
 export const SCORPION_SEERS = { x: 2702, z: 3473, level: 0 } as const;
 export const SCORPION_CAGE_EMPTY = 456;
 const SCORPION_CAGE_FULL = 463;
+/** Every Scorpion Catcher cage: empty 456, with any of the scorpions A, B and C 457-462, full 463. */
+export const SCORPION_CAGES: readonly number[] = [456, 457, 458, 459, 460, 461, 462, 463];
 
 export type ScorpionPlace = 'ladder' | 'cell' | 'gate' | 'room';
 /**
@@ -252,6 +262,8 @@ export type ArenaPlace = 'floor' | 'cells' | 'inside';
 export function arenaPlace(p?: { x: number; z: number; level: number } | null): ArenaPlace | undefined {
     if (!p || p.level !== 0) return undefined;
     const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    // The zone of the server holds 2606,3151 too, but the arena door at 2606,3152 shuts that tile out (fightarena_door2).
+    if (p.x === 2606 && p.z === 3151) return 'inside';
     if (within(2581, 2606, 3151, 3171)) return 'floor';
     if (within(2586, 2604, 3139, 3144)) return 'cells';
     if (within(2585, 2606, 3139, 3144) || within(2607, 2620, 3139, 3167) || within(2614, 2620, 3168, 3171)) return 'inside';
@@ -280,13 +292,23 @@ export function arenaInPlace(stage: number, here: { x: number; z: number; level:
     return stage >= 12 ? 12 : stage;
 }
 
+/** The floor and the cells have no way out before Bouncer is dead: the account can only fight on, with the points and the
+ *  Hitpoints that it has. */
+export const arenaLocked = (p?: { x: number; z: number; level: number } | null): boolean => ['floor', 'cells'].includes(arenaPlace(p) ?? '');
+
+/** arenaLocked for the tile of a session. */
+export function arenaLockedNow(s?: { sdk: { getState(): { player?: { worldX: number; worldZ: number; level: number } | null } | null } }): boolean {
+    const p = s?.sdk.getState()?.player;
+    return !!p && arenaLocked({ x: p.worldX, z: p.worldZ, level: p.level });
+}
+
 // The arena floor has its own resume of the ogre fight. The key and both pieces of the disguise prove the entry kit.
 export function arenaFloor(p?: { worldX: number; worldZ: number; level: number } | null): boolean {
     return !!p && arenaPlace({ x: p.worldX, z: p.worldZ, level: p.level }) === 'floor';
 }
 
-export function canResumeArenaOgre(stage: number, onFloor: boolean, held: readonly { id: number }[], prayerReady: boolean): boolean {
-    return stage === 6 && onFloor && prayerReady && [74, 75, 76].every(id => held.some(i => i.id === id));
+export function canResumeArenaOgre(stage: number, onFloor: boolean, held: readonly { id: number }[]): boolean {
+    return stage === 6 && onFloor && [74, 75, 76].every(id => held.some(i => i.id === id));
 }
 
 // Family Crest: %crestquest (varp 148), quests/quest_crest/configs/quest_crest.constant:1-11 and quest.constant:13
@@ -311,9 +333,9 @@ export function crestJournalStage(body: string): number | undefined {
 }
 
 // Caleb takes the 5 cooked fish at 2 -> 3 (crest_caleb.rs2:64-79). quest-crest.ts makes the ring and necklace from the
-// 2 'perfect' gold bars and 2 rubies after the gem trader (5) and before Avan's first talk (6), so they are spent from 6.
-// At 5 the journal does not tell whether the jewellery is made: the pack tells (`count`), and without both pieces in it
-// the bars and rubies are staged. Johnathon takes one
+// 2 'perfect' gold bars and 2 rubies after the gem trader (5) and before Avan's first talk (6). Avan takes the jewellery at
+// 7 -> 8. Until then the pack tells whether the account has it (`count`): a death takes it, and without both pieces the
+// bars and rubies are staged. With no pack to read, they count as spent from 6. Johnathon takes one
 // of the 2 antipoisons (crest_johnathon.rs2:21) and the script drinks the other, so neither is in `spent`.
 const CREST_FISH = [373, 365, 361, 329, 315]; // swordfish, bass, tuna, salmon, shrimp
 const CREST_BAR = 2365, CREST_RUBY = 1603;
@@ -327,8 +349,29 @@ export function crestJewelleryMade(count: (id: number) => number): boolean {
 }
 
 export function crestSpent(stage: number, count?: (id: number) => number): readonly number[] {
-    const made = stage >= 6 || (stage === 5 && count !== undefined && crestJewelleryMade(count));
+    const made = stage >= 8 || (count ? stage >= 5 && crestJewelleryMade(count) : stage >= 6);
     return [...(stage >= 3 ? CREST_FISH : []), ...(made ? [CREST_BAR, CREST_RUBY] : [])];
+}
+
+/** The needs of a bank pass of the resumed quest: `owned` counts the pack and the bank, because banked jewellery also took the bars and the rubies. Bench: extra:sweep-crest-banked-jewellery. */
+export function crestNeeds(base: ReadonlyMap<number, number>, stage: number | undefined, owned: (id: number) => number): Map<number, number> {
+    const spent = stage === undefined ? [] : crestSpent(stage, owned);
+    return new Map([...base].filter(([id]) => !spent.includes(id)));
+}
+
+/** The needs `base`, which hold the extra items `was` of the login (QuestResume.extra), with `now` in their place: the bank shows what is not lost. */
+export function withExtra(base: ReadonlyMap<number, number>, was: readonly { readonly id: number; readonly count: number }[], now: readonly { readonly id: number; readonly count: number }[]): Map<number, number> {
+    const next = new Map(base);
+    for (const [rows, sign] of [[was, -1], [now, 1]] as const) for (const i of rows) next.set(i.id, (next.get(i.id) ?? 0) + sign * i.count);
+    return new Map([...next].filter(([, count]) => count > 0));
+}
+
+/** The needs `base` without the items that the stage spent. An item that `extra` names too stays with that count: the last rope of The Dig Site. */
+export function withoutSpent(base: ReadonlyMap<number, number>, spent: readonly number[], extra: readonly { readonly id: number; readonly count: number }[] = []): Map<number, number> {
+    const next = new Map(base);
+    for (const id of spent) next.delete(id);
+    for (const i of extra) if (spent.includes(i.id)) next.set(i.id, i.count);
+    return next;
 }
 
 // The quest items of a stage that quest-crest.ts needs: Caleb's piece from 3 (crest_caleb.rs2:79); the 'perfect' ring
@@ -340,6 +383,16 @@ export function crestHeld(stage: number): readonly number[] {
     if (stage >= 5) return [CREST_PIECE_CALEB, CREST_RING, CREST_NECKLACE];
     if (stage >= 3) return [CREST_PIECE_CALEB];
     return [];
+}
+
+/**
+ * The runes, beyond the 6 laws of the preset, for a piece that a death took: Camelot Teleport to Caleb and Lumbridge
+ * Teleport to Avan (quest-crest.ts lostPieces).
+ */
+export function crestExtra(stage: number, count: (id: number) => number = () => 1): readonly { readonly id: number; readonly count: number }[] {
+    const caleb = stage >= 4 && count(CREST_PIECE_CALEB) === 0, avan = stage >= 8 && count(CREST_PIECE_AVAN) === 0;
+    if ((!caleb && !avan) || count(FAMILY_CREST) > 0) return [];
+    return [{ id: 556, count: (caleb ? 5 : 0) + (avan ? 3 : 0) }, ...(avan ? [{ id: 557, count: 1 }] : [])];
 }
 
 // Throne of Miscellania: %misc_quest (varp 359; quest_misc.constant: King 10, Sigrid 20, King 30, Sigrid 40, Brand's
@@ -385,11 +438,19 @@ export function miscCourted(step: keyof typeof MISC_COURT, varp: ReadVarp, n = 0
     const base = Math.floor((((varp(361) ?? 0) >>> 25) & 0x7f) / 10);
     return base > s.base || (base === s.base && s.bit !== undefined && (((varp(363) ?? 0) >>> (s.bit + n)) & 1) === 1);
 }
-// Astrid's flowers, bow and ring after she agrees, and before that each gift that she took; the iron bar and the logs after the pen signed the treaty. Held:
+// Astrid's flowers, bow and ring after she agrees, and before that each gift that she took; the iron bar and the logs after the pen signed the treaty.
+// At 80 the journal does not show Derrik's work, so the item tells it: the nib took the bar (derrik.rs2), and the pen the nib and the logs (misc_quest.rs2). Held:
 // the item that each peace stage hands on (prince_brand.rs2, advisor_ghrim.rs2, queen_sigrid.rs2, derrik.rs2).
-export function miscSpent(stage: number, _held?: (id: number) => number, varp?: ReadVarp): readonly number[] {
+export function miscSpent(stage: number, held?: (id: number) => number, varp?: ReadVarp): readonly number[] {
     if ((stage % 10 & MISC_AGREED) === 0) return varp ? [...(miscCourted('flowers', varp) ? [2472] : []), ...(miscCourted('bow', varp) ? [841] : [])] : [];
-    return stage >= 90 ? [2472, 841, 1635, 2351, 1511] : [2472, 841, 1635];
+    const has = (id: number) => stage >= 80 && (held?.(id) ?? 0) > 0;
+    const pen = stage >= 90 || has(3898);
+    return [2472, 841, 1635, ...(pen || has(3897) ? [2351] : []), ...(pen ? [1511] : [])];
+}
+/** The needs of a bank pass of the resumed quest: `owned` counts the pack and the bank, because a banked nib or pen also took its items. */
+export function miscNeeds(base: ReadonlyMap<number, number>, stage: number | undefined, owned: (id: number) => number): Map<number, number> {
+    const spent = stage === undefined ? [] : miscSpent(stage, owned);
+    return new Map([...base].filter(([id]) => !spent.includes(id)));
 }
 export function miscHeld(stage: number): readonly number[] {
     const quest = stage - (stage % 10);
@@ -529,11 +590,13 @@ export function grailLaws(stage: number, here: { x: number; z: number }, held: (
 /**
  * quest-grail.ts goes on where the account stands when the pack holds the law runes of the rest of the route. Before
  * the titan it also needs Excalibur; on Entrana and on the dock the sword lies where the script dropped it. A bank pass
- * from the realm costs the way back over Ardougne and the ship, and one from Entrana the 300 ticks of the dropped sword.
+ * from Entrana costs the 300 ticks of the dropped sword. The realm has no road out: only a whistle leaves it, so there the
+ * script goes on without the law runes and walks or sails where it cannot cast.
  */
 export function grailInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
     const from = grailFrom(stage), place = grailPlace(here);
-    if (from === undefined || stage < 2 || held(GRAIL_LAW) < grailLaws(stage, here, held)) return undefined;
+    if (from === undefined || stage < 2) return undefined;
+    if (place === 'realm' || place === 'restored' ? held(GRAIL_WHISTLE) === 0 : held(GRAIL_LAW) < grailLaws(stage, here, held)) return undefined;
     if (stage < 8 && held(EXCALIBUR) === 0 && place !== 'entrana' && place !== 'dock') return undefined;
     // King Arthur and Merlin stand in Camelot: a resume before Merlin goes on there only.
     if (stage === 2 && Math.max(Math.abs(here.x - 2764), Math.abs(here.z - 3508)) > 40) return undefined;
@@ -632,8 +695,9 @@ const IKOV_LIT_CANDLE = 33, IKOV_KNIFE = 946, IKOV_LIMPWURT = 225, IKOV_ICE_ARRO
 // Quest items that the script needs from a stage on: the pendant of Lucien for the door of fear north
 // (ikov_dungeon.rs2:15-23) at 10-60, the ice arrows for the Fire Warrior at 20-30, the pendant of Armadyl to attack
 // Lucien at 70 (quest_ikov.rs2:26).
-export function ikovHeld(stage: number): readonly number[] {
-    if (stage >= 70) return [PENDANT_ARMADYL];
+// Without the pendant of Armadyl the way to the guardian takes the pendant of Lucien again.
+export function ikovHeld(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 70) return count && count(PENDANT_ARMADYL) === 0 ? [PENDANT_ARMADYL, PENDANT_LUCIEN] : [PENDANT_ARMADYL];
     if (stage === 20 || stage === 30) return [PENDANT_LUCIEN, IKOV_ICE_ARROW];
     if (stage >= 10) return [PENDANT_LUCIEN];
     return [];
@@ -706,7 +770,7 @@ export function dragonFrom(stage: number): number | undefined {
 
 const MELZAR_KEY = 1542, DS_PART1 = 1535, DS_PART2 = 1536, DS_PART3 = 1537, DS_MAP = 1538, ANTIDRAGON_SHIELD = 1540;
 const DS_DOOR_ITEMS = [1907, 1791, 301, 950]; // wizard's mind bomb, unfired bowl, lobster pot, silk
-const DS_PLANK = 960, DS_NAILS = 1539;
+const DS_PLANK = 960, DS_NAILS = 1539, DS_HAMMER = 2347;
 
 // Quest items (quest_dragon.obj tradeable=no) that the account got before a stage and still needs. Oziach does not give
 // a second Melzar's key while one is in the bank (oziach.rs2:122). Pieces 1 and 3 and the shield come before the ship,
@@ -716,10 +780,20 @@ const DS_PLANK = 960, DS_NAILS = 1539;
 export function dragonHeld(stage: number): readonly number[] {
     if (stage === 20) return [MELZAR_KEY];
     if (stage >= 21 && stage <= 23) return [MELZAR_KEY, DS_PART3, DS_PART1, ANTIDRAGON_SHIELD];
-    if (stage === 30) return [DS_PART1, DS_PART3, ANTIDRAGON_SHIELD];
-    if (stage === 70) return [DS_PART1, DS_PART2, DS_PART3, DS_MAP, ANTIDRAGON_SHIELD];
+    if (stage === 30) return [DS_PART1, DS_PART3, DS_MAP, DS_PART2, MELZAR_KEY, ANTIDRAGON_SHIELD];
+    if (stage === 70) return [DS_PART1, DS_PART2, DS_PART3, DS_MAP, MELZAR_KEY, ANTIDRAGON_SHIELD];
     if (stage === 80 || stage === 90) return [ANTIDRAGON_SHIELD];
     return [];
+}
+
+/** The key of Melzar's Maze is gone and piece 1 is still in there. Oziach gives another one (oziach.rs2:122). */
+export const dragonNeedsKey = (from: number, held: (id: number) => boolean): boolean =>
+    from >= 2 && from < 14 && !held(MELZAR_KEY) && !held(DS_PART1) && !held(DS_MAP);
+/** The pieces and the shield that the quest still takes at milestone `from` and that the pack does not hold. */
+export function dragonLost(from: number, held: (id: number) => boolean): number[] {
+    if (from < 5 || from > 14) return [];
+    const pieces = from >= 14 || held(DS_MAP) ? [] : [DS_PART1, DS_PART3];
+    return [...pieces, ANTIDRAGON_SHIELD].filter(id => !held(id));
 }
 
 // The magic door takes its four items (magic_door.rs2:10-16) and opens freely after (:24-26). Each plank takes 4 nails
@@ -747,13 +821,20 @@ export function dragonInPlace(
     here: { x: number; z: number; level: number },
     held: (id: number) => number,
 ): number | undefined {
+    // Melzar's Maze has no way back to a bank. The pack holds what the ship, Wormbrain and the map still take.
+    if (stage === 23 && mazeRoom(here)) {
+        return held(DS_PLANK) >= 3 && held(DS_NAILS) >= 12 && held(DS_HAMMER) > 0 && held(995) >= 12_000 && held(DS_PART3) > 0 ? 4 : undefined;
+    }
     if (stage !== 90 || held(ANTIDRAGON_SHIELD) <= 0 || here.level !== 0) return undefined;
     const onCrandorSurface = here.x >= 2816 && here.x < 2880 && here.z >= 3215 && here.z <= 3315;
     const inCrandorDungeon = here.x >= 2816 && here.x < 2880 && here.z >= 9536 && here.z < 9664;
     return onCrandorSurface || inCrandorDungeon ? 15 : undefined;
 }
 
-const SQUIRE_PIE = 2325, SQUIRE_BAR = 2351, SQUIRE_SWORD = 667, SQUIRE_BLURITE = 668;
+const SQUIRE_PIE = 2325, SQUIRE_BAR = 2351, SQUIRE_SWORD = 667, SQUIRE_BLURITE = 668, SQUIRE_PORTRAIT = 666;
+// A step between two tries can bank them. Sir Vyvin's cupboard gives no portrait while the bank holds one (cupboards.rs2:27).
+export const squireHeld = (stage: number): readonly number[] =>
+    [...(stage >= 1 ? [SQUIRE_BLURITE] : []), ...(stage === 5 ? [SQUIRE_PORTRAIT] : []), ...(stage === 6 ? [SQUIRE_SWORD] : [])];
 // What quest-squire.ts bakes the pie from: the uncooked pie, or the shell, the dish or a burnt pie with the coins for the
 // redberries (3) and the flour (10) of Wydin's shop.
 const SQUIRE_RAW_PIE = 2321, SQUIRE_SHELLS = [2315, 2313, 2329], SQUIRE_SHOP_COINS = 20;
@@ -819,6 +900,16 @@ export function hauntedSpent(stage: number): readonly number[] {
 }
 export function hauntedHeld(stage: number): readonly number[] {
     return stage >= 1 ? [277, 271, 276, 275, 274] : [];
+}
+
+// A run in the manor goes on there: the front door opens from the south only, the secret room by its lever, and the
+// cellar by its levers. The script has the gauge before it goes in, the tube before the cellar and the oil before the
+// stairs up. The poison, the fish food and the spade are outside.
+export function hauntedInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const place = ernestPlace(here), oil = held(277) > 0, gauge = held(271) > 0, tube = held(276) > 0;
+    if (!place || stage < 1 || stage >= HAUNTED_COMPLETE || !gauge) return undefined;
+    if (place === 'manor') return tube || held(275) > 0 ? stage : undefined;
+    return tube && (place !== 'upstairs' || oil) ? stage : undefined;
 }
 
 // Death Plateau: two independent tracks in death_journal.rs2:
@@ -918,13 +1009,15 @@ export function princeJournalStage(body: string): number | undefined {
 // the rope for Keli. She is back 100 ticks after the rope and the cell door stays shut while she is near, so a resume
 // from 50 brings a rope too. The prince takes the key and the disguise (100).
 const PRINCE_KEY_KIT = [1761, 2349], PRINCE_WIG_KIT = [1759, 1765], PRINCE_PASTE_KIT = [592, 1951, 1933, 1929];
-export function princeSpent(stage: number): readonly number[] {
+// Until the prince is out, a wig or a paste that a death took is made again, and Leela sells another key (leela.rs2:15-29).
+export function princeSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 20 && stage < 30) {
         return [...((stage - 20) & PRINCE_HELD.key ? PRINCE_KEY_KIT : []), ...((stage - 20) & PRINCE_HELD.paste ? PRINCE_PASTE_KIT : []),
             ...((stage - 20) & PRINCE_HELD.wig ? PRINCE_WIG_KIT : [])];
     }
     if (stage < 30) return [];
-    return [...PRINCE_KEY_KIT, ...PRINCE_WIG_KIT, ...PRINCE_PASTE_KIT, ...(stage >= 40 ? [1917] : []), ...(stage >= 100 ? [954, 1013] : [])];
+    const lost = (id: number) => stage < 100 && count !== undefined && count(id) === 0;
+    return [...PRINCE_KEY_KIT, ...(lost(2419) ? [] : PRINCE_WIG_KIT), ...(lost(2424) ? [] : PRINCE_PASTE_KIT), ...(stage >= 40 ? [1917] : []), ...(stage >= 100 ? [954, 1013] : [])];
 }
 // The print, the plain wig, the key, the blond wig and the paste: a banked one is taken.
 export function princeHeld(stage: number): readonly number[] {
@@ -960,7 +1053,8 @@ export function regicideJournalStage(body: string): number | undefined {
 }
 
 // quest-regicide.ts STAGES: the debug stages, then j2-j14, one start for each journal stage. Every jN start begins at the
-// preset tile in King Lathas's room. j2-j10 and j12 cross the Underground Pass first (pass(1)), j11 teleports to Falador,
+// preset tile in King Lathas's room. j2-j10 and j12 cross the Underground Pass first (pass(1)), j11 teleports to Falador
+// (or crosses the pass first for parts that a death took, regicide-place.ts regicideGathers),
 // j13 walks down to the Arianwyn zone, j14 talks to King Lathas.
 export const REGICIDE_STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home',
     'j2', 'j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'j10', 'j11', 'j12', 'j13', 'j14'] as const;
@@ -979,6 +1073,7 @@ export function regicideMade(stage: number, count?: (id: number) => number): { l
 }
 // The lime dust took the pestle, the pot and the limestone, and the cloth took the wool; the second pass and the
 // Underground Pass kit (arrows, bow, tinderbox, spade, rope) are done at 13.
+// No script asks for the King's summons after stage 1. Bench: extra:sweep-regicide-no-summons.
 export function regicideSpent(stage: number, count?: (id: number) => number): readonly number[] {
     const made = regicideMade(stage, count);
     const burnt = made.lime || (count?.(RG.quicklime) ?? 0) > 0;
@@ -1029,8 +1124,14 @@ export function morttonJournalStage(body: string): number | undefined {
 // repair the temple (to 60; sweep-plan.ts BUILD_PACK); the olive oil becomes the sacred oil (65); the tinderbox lights
 // the altar (60) and the pyre (80). The logs stay to 80: the pyre holds its logs for 49 ticks only
 // (mortton_pyre.rs2 add_logs_to_funeral_pyre), so a resume at 75 makes pyre logs again when it holds none.
-export function morttonSpent(stage: number): readonly number[] {
-    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [2347, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
+// Until the pyre is lit, a lost sacred oil is made again at the altar, and a cold altar takes the hammer first.
+// The pyre logs take two doses (mortton_pyre.rs2), so one dose (3436) is no oil.
+const MORTTON_OIL = [3432, 3430, 3434, 3438];
+export const morttonOilLost = (stage: number, count: (id: number) => number): boolean =>
+    stage >= 60 && stage < 80 && !MORTTON_OIL.some((id) => count(id) > 0);
+export function morttonSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const hammer = count && morttonOilLost(stage, count) ? [] : [2347];
+    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [...hammer, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
         ...(stage >= 80 ? [1511, 590] : [])];
 }
 // A serum 207 opens each talk with the afflicted Razmire and Ulsquire (razmire_keelgan.rs2:30-48,
@@ -1042,7 +1143,7 @@ export function morttonInPlace(stage: number, here: { x: number; z: number; leve
     if (!inTown || stage < 45 || stage >= 80) return undefined;
     const any = (ids: readonly number[]) => ids.some(id => held(id) > 0);
     const pyre = stage < 70 ? any([1511]) : any([3438]);
-    const oil = stage < 65 ? any([3424, 3422, 3426, 3428]) || held(995) >= 500 : stage >= 70 || any([3432, 3430, 3434, 3436]);
+    const oil = stage < 65 ? any([3424, 3422, 3426, 3428]) || held(995) >= 500 : stage >= 70 || any([3432, 3430, 3434]);
     const temple = stage >= 65 || held(2347) > 0;
     const remains = stage < 47 ? 3 : 1;
     return any([590]) && any([3414, 3412, 3410, 3408]) && held(3396) >= remains && pyre && oil && temple ? stage : undefined;
@@ -1075,6 +1176,14 @@ export function trollFrom(stage: number): number | undefined {
     const at = TROLL_STAGES.indexOf(`j${stage}` as (typeof TROLL_STAGES)[number]);
     return at < 0 ? undefined : at;
 }
+/**
+ * From the rocks above Death Plateau to the arena the script goes on where the account stands. The way back to a bank takes
+ * the same rocks, and the client finds no path from the pass down to the troll rocks (2864,3621 to 2856,3613).
+ */
+export function trollInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const pass = here.level === 0 && here.x >= 2850 && here.x <= 2925 && here.z >= 3596 && here.z <= 3628;
+    return pass && stage >= 10 && stage <= 40 && held(3105) > 0 ? trollFrom(stage) : undefined;
+}
 // The prison key until the prison door takes it (quest_troll.rs2:221-230); the cell keys until their cells take them
 // (:283-305). Twig and Berry give a key only when the pack holds none (troll_stronghold_camp_guard.rs2:69-75).
 export function trollHeld(stage: number): readonly number[] {
@@ -1086,8 +1195,8 @@ export function trollHeld(stage: number): readonly number[] {
 
 // Eadgar's Ruse: %eadgar_quest (varp 335), quests/quest_eadgar/configs/quest_eadgar.constant and quest.constant (complete
 // 110); eadgar_journal.rs2 prints the reached stages struck through and the current one. Stage 71 is 70 with items other
-// than the dirty clothes still owed; stage 101 is 100 with the goutweed in the pack. Stage 15 (Eadgar before Burntmeat)
-// never comes from quest-eadgar.ts, which asks Burntmeat first; 20 and 25 share one journal line and read as 20.
+// than the dirty clothes still owed; stage 101 is 100 with the goutweed in the pack. Stage 15 is
+// 10 with Eadgar asked before Burntmeat (a hand-played start): Burntmeat then sets 25. 20 and 25 share one journal line and read as 20.
 export function eadgarJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 110;
@@ -1146,8 +1255,9 @@ export function druidspiritFrom(stage: number): number | undefined {
 }
 const NS = { sickle: 2961, blessed: 2963, pouchEmpty: 2957, pouch: 2958, journal: 2967, spell: 2968, usedSpell: 2969, mushroom: 2970, stem: 2972, pear: 2974 };
 // The grotto Search with the silver sickle turns it into the blessed sickle at 70 -> 75 (filliman.rs2:165-195).
-export function druidspiritSpent(stage: number): readonly number[] {
-    return stage >= 75 ? [NS.sickle] : [];
+// A lost blessed sickle asks for a silver one again: the grotto blesses it (quest_druidspirit.rs2:362-386).
+export function druidspiritSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    return stage >= 75 && (stage >= 105 || count?.(NS.blessed) !== 0) ? [NS.sickle] : [];
 }
 // The quest items that a stopped run can hold at each stage: the journal from the grotto tree (25), the bloom spell
 // (35-55; the cast turns it into the used spell, quest_druidspirit.rs2:196-233), the fungus (50-55), the blessed sickle
@@ -1168,7 +1278,7 @@ export function druidspiritHeld(stage: number, count: (id: number) => number = (
 
 // quest-eadgar.ts STAGES: the debug stages, then the starts beside Parroty Pete for each journal stage.
 export const EADGAR_STAGES = ['start', 'sanfew', 'leg1', 'rack1', 'items', 'robe', 'potion', 'rack2', 'fakeman', 'store',
-    'j10', 'j20', 'j30', 'j50', 'j60', 'j70', 'j71', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'] as const;
+    'j10', 'j15', 'j20', 'j30', 'j50', 'j60', 'j70', 'j71', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'] as const;
 export function eadgarFrom(stage: number): number | undefined {
     const at = EADGAR_STAGES.indexOf(`j${stage}` as (typeof EADGAR_STAGES)[number]);
     return at < 0 ? undefined : at;
@@ -1182,6 +1292,13 @@ export function eadgarSpent(stage: number, held?: (id: number) => number): reado
     if (stage >= 70 && stage !== 71) return [EA.chunks, EA.vodka, EA.grain, EA.chicken];
     if (stage < 50 && held?.(EA.parrot) === 0) return [];
     return stage >= 10 ? [EA.chunks, EA.vodka] : [];
+}
+/**
+ * Eadgar's Ruse catches the parrot before Sanfew starts the quest, so the journal of a run that stopped between the two
+ * reads "not started". The server gives no second one while the pack or the bank holds it.
+ */
+export function caughtBeforeStart(quest: string, owned: (id: number) => number): { held: readonly number[]; spent: readonly number[]; start: { x: number; z: number; level: number } } | undefined {
+    return quest === 'eadgar' && owned(EA.parrot) > 0 ? { held: [EA.parrot], spent: [EA.chunks, EA.vodka], start: { x: 2899, z: 3429, level: 0 } } : undefined;
 }
 export function eadgarHeld(stage: number): readonly number[] {
     if (stage >= 10 && stage <= 50) return [EA.parrot, EA.ground];
@@ -1197,8 +1314,7 @@ export function eadgarHeld(stage: number): readonly number[] {
 // Haunted Mine: %hauntedmine (varp 382), quests/quest_hauntedmine/configs/hauntedmine.constant (the Zealot 1, the
 // secondary entrance 3, the lift found 4, the lift used 5, the dark stairs 6, the light stairs 7, the boss 8, the boss
 // killed 9, the reward door 10) and quest.constant:30 (complete 11). hauntedmine_journal.rs2 prints one page for each
-// stage, and one page for 7 and 8: the reader gives that page as 7, where the dark stairs still need a fungus
-// (hauntedmine_darkstairs.rs2:36). The highest stage is tested first, since each page repeats the lower ones.
+// stage, and one page for 7 and 8, which the reader gives as 7. The highest stage is tested first, since each page repeats the lower ones.
 export function hauntedmineJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 11;
@@ -1218,12 +1334,44 @@ export function hauntedmineJournalStage(body: string): number | undefined {
 
 // The lift key opens the valve (hauntedmine_lift.rs2:72-91) until the lift is used (5), after which the lift needs no
 // power (:8-16); the Zealot gives another to a pickpocket whatever the bank holds (zealot.rs2:287-303). A glowing
-// fungus kept from before the relog lights the dark stairs to 7 (hauntedmine_darkstairs.rs2:36) and spares the cart
-// puzzle; from 8 the stairs need none, and the script takes the 7 of the journal for 8 (quest-hauntedmine.ts). The reward
-// key opens the reward door (hauntedmine_crystals.rs2:6-29).
+// fungus lights both dark stairs at each stage (hauntedmine_darkstairs.rs2), so a kept one spares the cart puzzle. The
+// reward key opens the reward door (hauntedmine_crystals.rs2:6-29).
 export function hauntedmineHeld(stage: number): readonly number[] {
-    return [...(stage >= 1 && stage < 5 ? [4078] : []), ...(stage >= 3 && stage < 7 ? [4075] : []), ...(stage >= 9 ? [4077] : [])];
+    return [...(stage >= 1 && stage < 5 ? [4078] : []), ...(stage >= 3 ? [4075] : []), ...(stage >= 9 ? [4077] : [])];
 }
+
+/** The runes of the Treus fight, which a stage after the fight does not stage. */
+export function hauntedmineSpent(stage: number): readonly number[] {
+    return stage >= 9 ? [565, 556] : [];
+}
+
+/**
+ * A stop in the Treus fight leaves the account on the boss level (treus.ts onTreusFloor), and a login there wakes a new
+ * ghost with the key. The walk out of the mine, the bank pass and the way back take about 1,000 ticks. The account goes
+ * on in place with the chisel, the staff of fire, the runes for a fight and the food for the worst one. After the fight
+ * (9) it needs the chisel, the reward key and, before the dark stairs west, the fungus.
+ */
+export function hauntedmineInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage >= 9) {
+        const room = mineEndRoom(here);
+        if (!room || !held(1755)) return undefined;
+        if (room === 'crystals') return stage;
+        if (room === 'reward-side') return held(4077) ? stage : undefined;
+        // The boss key gives another reward key (hauntedmine_boss_ghost.rs2:18-31).
+        return held(4075) ? stage : undefined;
+    }
+    if ((stage !== 7 && stage !== 8) || !onTreusFloor(here)) return undefined;
+    // The fight casts the dearest spell first (quest-hauntedmine.ts spellFor), so each stack takes its air before the next.
+    let air = held(556), casts = 0;
+    for (const [rune, each] of [[565, 5], [560, 4], [562, 3], [558, 2]] as const) {
+        const n = Math.min(held(rune), Math.floor(air / each));
+        casts += n;
+        air -= n * each;
+    }
+    return held(1755) > 0 && held(1387) > 0 && casts >= TREUS_CASTS && treusCovered(60, mealIds().map(id => ({ id, count: held(id) }))) ? stage : undefined;
+}
+/** The casts that a fight in place needs. A live fight with a second round took 29 (sweep.ts). */
+const TREUS_CASTS = 30;
 
 // Troll Romance: %troll_love (varp 385), quests/quest_troll_love/configs/quest_troll_love.constant (complete 45);
 // troll_love_journal.rs2 prints the current stage's line in @dbl@ after the struck-through ones.
@@ -1253,15 +1401,24 @@ export function trollloveFrom(stage: number): number | undefined {
 }
 // Dunstan takes the logs, iron bar and rope for the sled (22); the sled wax takes the wax and the swamp tar and gives
 // the cake tin back (quest_troll_love.rs2:67-98).
-export function trollloveSpent(stage: number): readonly number[] {
-    if (stage >= 25) return [1517, 2351, 954, 30, 1939];
-    return stage >= 22 ? [1517, 2351, 954] : [];
+const TL = { sled: 4083, waxed: 4084, sledWax: 4085, flower: 4086 };
+// What a death took is made again until Ug has the flower (30): Dunstan makes another sled of new materials
+// (death_smithy.rs2 trollromance_dunstan_lost_sled, trollromance_dunstan_another_sled), and a lost flower takes another ride.
+export function trollloveSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const sled = [1517, 2351, 954], wax = [30, 1939];
+    if (stage < 22) return [];
+    if (!count) return stage >= 25 ? [...sled, ...wax] : sled;
+    if (stage >= 35 || count(TL.waxed) > 0 || (stage === 30 && count(TL.flower) > 0)) return [...sled, ...wax];
+    return [...(count(TL.sled) > 0 ? sled : []), ...(count(TL.sledWax) > 0 ? wax : [])];
 }
 export function trollloveHeld(stage: number): readonly number[] {
-    if (stage === 22) return [4083, 4085];
-    if (stage === 25) return [4084];
-    if (stage === 30) return [4086];
-    return [];
+    if (stage < 22 || stage > 30) return [];
+    return [TL.sled, TL.sledWax, ...(stage >= 25 ? [TL.waxed] : []), ...(stage === 30 ? [TL.flower] : [])];
+}
+/** A run with no sled starts at Dunstan's smithy in Burthorpe. The preset start beside Ug is the wrong side of the mountain. */
+export function trollloveStart(stage: number, count: (id: number) => number): { x: number; z: number; level: number } | undefined {
+    const lost = stage >= 22 && stage <= 30 && ![TL.sled, TL.waxed, ...(stage === 30 ? [TL.flower] : [])].some((id) => count(id) > 0);
+    return lost ? { x: 2921, z: 3570, level: 0 } : undefined;
 }
 
 // In Search of the Myreque: %routequest (varp 387), quests/quest_routequest/configs/quest_routequest.constant (Vanstrom
@@ -1344,13 +1501,16 @@ export function grandtreeAway(here: { x: number; z: number; level: number }): 'j
 }
 export function grandtreeInPlace(stage: number, here: { x: number; z: number; level: number }): number | undefined {
     const away = grandtreeAway(here);
+    // At 80 the guard lets no player out of the stronghold gate (gnome_gate.rs2 gnome_areagate): only the glider leaves it.
+    if (stage === 80 && here.x >= 2369 && here.x <= 2505 && here.z >= 3385 && here.z <= 3524) return stage;
     return (away === 'jail' && stage === 70) || (away === 'karamja' && (stage === 80 || stage === 90))
         || (away === 'roots' && (stage === 140 || stage === 150)) ? stage : undefined;
 }
 
-// Fishing Contest: %fishingcompo (quest_fishingcompo.constant; complete 5). At 2 and 3 the account is in the contest:
-// Morris's gate opens Bonzo's "calling it quits" choice from inside (quest_fishingcompo.rs2:22-29), which the sweep's
-// walk to the start tile does not answer, so those stages go on in place or refuse.
+// Fishing Contest: %fishingcompo (quest_fishingcompo.constant; complete 5). At 2 and 3 the account has entered the
+// contest. Morris lets a pass in again at each stage (quest_fishingcompo.rs2:35-44), and the server keeps the paid fee, the
+// catches and the garlic, so a run outside the fence goes on through the gate. From inside, the gate opens Bonzo's "calling
+// it quits" choice (:22-29), which no walk answers: leaveFishingContest (sweep-travel.ts) takes a run without its kit out.
 export function fishingcompoJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 5;
@@ -1362,16 +1522,22 @@ export function fishingcompoJournalStage(body: string): number | undefined {
     return undefined;
 }
 export function fishingcompoFrom(stage: number): number | undefined {
-    return stage === 1 || stage === 4 ? stage : undefined;
+    return stage >= 1 && stage <= 4 ? stage : undefined;
 }
+/** The ground of the contest, from Morris's gate at 2642,3442 to the pipes. */
+export const inFishingContest = (here: { x: number; z: number; level: number }): boolean =>
+    here.level === 0 && here.x >= 2632 && here.x <= 2642 && here.z >= 3436 && here.z <= 3446;
+const RED_VINE_WORM = 25, RAW_GIANT_CARP = 338;
+/** The worm that catches the giant carp, or the carp. */
+export const contestCatch = (held: (id: number) => number): number[] => [RED_VINE_WORM, RAW_GIANT_CARP].filter((id) => held(id) > 0);
 /**
- * A stop inside the contest goes on where it stands, between Bonzo and the pipes. The server keeps the paid fee, the
- * catches and the garlic in the pipe. The run needs the rod, and the vine worm or the giant carp that it caught.
+ * A stop inside the contest goes on where it stands. The run needs the rod, and the vine worm or the giant carp that it
+ * caught; before the entry it also needs the garlic and Bonzo's fee.
  */
 export function fishingcompoInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
-    if (stage !== 2 && stage !== 3) return undefined;
-    const inside = here.level === 0 && here.x >= 2632 && here.x <= 2642 && here.z >= 3436 && here.z <= 3446;
-    return inside && held(307) > 0 && (held(25) > 0 || held(338) > 0) && (stage === 3 || held(1550) > 0) ? stage : undefined;
+    if (stage < 1 || stage > 3 || !inFishingContest(here) || held(307) === 0) return undefined;
+    if (stage === 1) return held(RED_VINE_WORM) > 0 && held(1550) > 0 && held(995) >= 5 ? 1 : undefined;
+    return contestCatch(held).length > 0 && (stage === 3 || held(1550) > 0) ? stage : undefined;
 }
 
 // Monk's Friend: %drunkmonkquest (quest_drunkmonk.constant: Omad 10, blanket 20, Cedric 30, water 40, given water 50,
@@ -1457,9 +1623,16 @@ const CHOMPY_KIT = [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 19
 // hosted run 50345252585 extra:sweep-chompybird-resume-60) and killed for 60 feathers (900 ticks, run 50345968850
 // extra:sweep-chompybird-resume-55-raw). The hunt keeps the 50 worn ogre arrows.
 const CHOMPY_ARROW_KIT = [2862, 2859, 1351, 314];
-export function chompybirdSpent(stage: number): readonly number[] {
-    return stage >= 60 ? [...CHOMPY_KIT, 1351] : stage >= 10 ? CHOMPY_ARROW_KIT : [];
+/** The cooked chompy is lost at 60: the hunt, the seasonings and the roast come again (raw_chompy.rs2:41-45). */
+const chompyLost = (stage: number, count?: (id: number) => number): boolean => stage >= 60 && count !== undefined && count(2882) === 0;
+export function chompybirdSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 60 && !chompyLost(stage, count)) return [...CHOMPY_KIT, 1351];
+    // With no ogre arrow left, the hunt makes new ones.
+    return stage < 10 || (count !== undefined && count(2866) === 0 && count(2876) === 0) ? [] : CHOMPY_ARROW_KIT;
 }
+/** From 45 Rantz sells another ogre bow for 500 to 550 coins (rantz.rs2:2-21). */
+export const chompybirdExtra = (stage: number, count: (id: number) => number = () => 1): readonly { id: number; count: number }[] =>
+    stage >= 45 && count(2883) === 0 && count(2876) === 0 && (stage < 60 || chompyLost(stage, count)) ? [{ id: 995, count: 550 }] : [];
 // The bellows (the chest gives none while one is held or banked, ogre_chest.rs2), Rantz's bow (from 45 he sells another
 // only for coins, rantz.rs2:2-21), the raw chompy, and at 60 the cooked one.
 // The onion, the equa leaves and the tomato: this engine's random(1) is always 0, so the ogres ask for no other seasoning
@@ -1467,21 +1640,26 @@ export function chompybirdSpent(stage: number): readonly number[] {
 const CHOMPY_SEASONINGS = [1957, 2128, 1982];
 /**
  * In the hills around Rantz (the wolves, the swamp bubbles, the clearing) and in his cave the script goes on where it stands
- * when the pack holds what the stages left need. The Yanille bank and a new load of feathers cost 469 ticks.
+ * when the pack holds what the stages left need. The Yanille bank and a new load of feathers cost 469 ticks. From 25 the account
+ * has had the bellows, and from 50 the bow. One that is not in the pack or worn can be in the bank, where the chest and Rantz
+ * give no second one, so the hunt then starts with a bank pass.
  */
 export function chompybirdInPlace(stage: number, here: { x: number; z: number }, held: (id: number) => number): number | undefined {
     const within = (x0: number, x1: number, z0: number, z1: number) => here.x >= x0 && here.x <= x1 && here.z >= z0 && here.z <= z1;
     if (stage < 5 || !(within(2580, 2680, 2930, 3020) || within(2624, 2687, 9344, 9407))) return undefined;
     if (stage >= 60) return held(2882) > 0 ? stage : undefined;
     if (!CHOMPY_SEASONINGS.every((id) => held(id) > 0)) return undefined;
+    if (stage >= 50 && held(2876) > 0) return stage;
+    if (stage >= 25 && ![2871, 2872, 2873, 2874].some((id) => held(id) > 0)) return undefined;
+    if (stage >= 50 && held(2883) === 0) return undefined;
     // Knife, chisel and bronze axe make arrows of the headless ones and of four feathers each (prep-utils.ts chompyNeedArrows).
     const arrows = held(2866);
     const craftable = [946, 1755, 1351].every((id) => held(id) > 0) ? held(2865) + Math.floor(held(314) / 4) : 0;
     if (stage < 10) return craftable > 0 && arrows + craftable >= 9 ? stage : undefined;
     return held(2876) > 0 || arrows + craftable > 0 ? stage : undefined;
 }
-export function chompybirdHeld(stage: number): readonly number[] {
-    if (stage >= 60) return [2882];
+export function chompybirdHeld(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 60) return chompyLost(stage, count) ? [2882, 2871, 2872, 2873, 2874, 2883, 2876] : [2882];
     return [
         ...(stage >= 15 ? [2871, 2872, 2873, 2874] : []),
         ...(stage >= 40 ? [2883] : []),
@@ -1520,22 +1698,50 @@ export function digJournalStage(body: string): number | undefined {
     return undefined;
 }
 // quest-dig.ts ORDER (DIG_FROM): every start is beside the examiner. Stage 1 runs the first block, which skips the
-// letter and the curator when the pack holds the stamped letter. Stages 6-8 refuse: at 6 a winch can hold a tied rope
-// already, and a rope used on a tied winch goes down into the other cave (area_digsite.rs2:652-661); quest-dig.ts has
-// no start after the compound for 7 and 8.
-export const DIG_STAGES = ['', 'errands', 'e2', 'e3', 'talisman', 'cave'] as const;
+// letter and the curator when the pack holds the stamped letter. At 6 the script reads from the winch itself whether it
+// holds a rope.
+export const DIG_STAGES = ['', 'errands', 'e2', 'e3', 'talisman', 'cave', 'ignite', 'tablet'] as const;
 export function digFrom(stage: number): number | undefined {
-    return stage >= 1 && stage <= 5 ? stage - 1 : undefined;
+    return stage >= 1 && stage <= 8 ? stage - 1 : undefined;
 }
 const DIG = { letter: 682, stamped: 683, jar: 669, brush: 670, trowel: 676, talisman: 681, cert1: 691, cert2: 692, cert3: 693,
-    invite: 696, tablet: 699, powder: 700, nitrate: 701, liquid: 702, nitro: 703, ground: 704, mix1: 705, mix2: 706, compound: 707, root: 708, key: 709, uncutOpal: 1625, opal: 1609 };
+    invite: 696, tablet: 699, powder: 700, nitrate: 701, liquid: 702, nitro: 703, ground: 704, mix1: 705, mix2: 706, compound: 707, root: 708, key: 709, uncutOpal: 1625, opal: 1609, tea: 1978, chisel: 1755, rope: 954, vial: 229, charcoal: 973,
+    pestle: 233, tinderbox: 590, law: 563, air: 556, fire: 554 };
+const DIG_LIQUID = [DIG.liquid, DIG.nitro, DIG.mix1, DIG.mix2, DIG.compound];
 // Student 2 takes the opal at 4 -> 5 (student2.rs2:253-283); the opal is not staged, so nothing is spent before 5.
-export function digHeld(stage: number): readonly number[] {
+export function digHeld(stage: number, held: (id: number) => number = () => 0): readonly number[] {
     if (stage === 1) return [DIG.letter, DIG.stamped, DIG.jar];
     if (stage === 2) return [DIG.jar, DIG.brush, DIG.opal, DIG.uncutOpal];
     if (stage === 3 || stage === 4) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground, DIG.uncutOpal, DIG.opal];
-    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground];
+    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground, ...digCharcoal(held)];
+    if (stage === 6) return [DIG.trowel, DIG.key, DIG.root, DIG.powder, DIG.nitrate, DIG.ground, ...DIG_LIQUID, ...digCharcoal(held)];
+    if (stage === 8) return [DIG.tablet];
     return [];
+}
+/** The specimen tray gave the charcoal: a bank pass that stores it costs the sifting again. */
+const digCharcoal = (held: (id: number) => number): readonly number[] => ([DIG.ground, DIG.mix2, DIG.compound].some((id) => held(id) > 0) ? [] : [DIG.charcoal]);
+/**
+ * Whether stage 6 needs one rope and not the two of the kit. Each winch keeps its rope (area_digsite.rs2 [oplocu,digwinch1],
+ * [oplocu,digwinch2]): a pack with one rope has tied winch 2, and the compound comes after winch 2.
+ */
+const digOneRope = (stage: number, held: (id: number) => number): boolean => stage === 6 && (held(DIG.compound) > 0 || held(DIG.rope) === 1);
+/** The rope of winch 1. The client does not get %itexam_bits, so it is asked for until the compound is on the bricks. */
+export const digExtra = (stage: number, held: (id: number) => number = () => 0): readonly { readonly id: number; readonly count: number }[] =>
+    digOneRope(stage, held) ? [{ id: DIG.rope, count: 1 }] : [];
+/** What a stage no longer needs from the kit. A pack that a death emptied gets both ropes again. digExtra asks for the last one. */
+export function digSpent(stage: number, held: (id: number) => number = () => 0): readonly number[] {
+    if (stage < 6) return [];
+    const surface = [DIG.tea, DIG.opal, DIG.chisel, DIG.law, DIG.air, DIG.fire];
+    if (stage > 6) return [...surface, DIG.rope, DIG.vial, DIG.charcoal, DIG.pestle, ...(stage > 7 ? [DIG.tinderbox] : [])];
+    const any = (ids: readonly number[]) => ids.some((id) => held(id) > 0);
+    return [...surface, ...(digOneRope(stage, held) ? [DIG.rope] : []), ...(any(DIG_LIQUID) ? [DIG.vial] : []),
+        ...(any([DIG.ground, DIG.mix2, DIG.compound]) ? [DIG.charcoal, DIG.pestle] : [])];
+}
+/** A stop in a cave of the dig (maps m52_152 and m52_153) goes on there when the pack holds what the rest of it takes. */
+export function digInPlace(stage: number, here: { x: number; z: number }, held: (id: number) => number): number | undefined {
+    if (stage < 6 || stage > 8 || here.x < 3328 || here.x > 3391 || here.z < 9728 || here.z > 9855) return undefined;
+    if (stage < 8 && held(DIG.tinderbox) === 0) return undefined;
+    return stage > 6 || DIG_LIQUID.some((id) => held(id) > 0) ? digFrom(stage) : undefined;
 }
 
 // Watch Tower: %itwatchtower (quest_itwatchtower.constant; quest.constant complete 13). quest-itwatchtower.ts gates its
@@ -1590,7 +1796,8 @@ export function itwatchtowerBrewed(stage: number, count?: (id: number) => number
 // (quest_itwatchtower.rs2:301): after the relic the script crosses only for berries that the account does not hold.
 export function itwatchtowerSpent(stage: number, count?: (id: number) => number): readonly number[] {
     const brewed = itwatchtowerBrewed(stage, count);
-    const crossed = brewed || (stage >= 3 && (count?.(247) ?? 0) > 0);
+    // Grew gives his crystal again on the island (grew.rs2), so an account that lost it crosses once more.
+    const crossed = (brewed || (stage >= 3 && (count?.(247) ?? 0) > 0)) && !(stage >= 3 && stage < 11 && count?.(2380) === 0);
     return [...(stage >= 3 ? [536] : []), ...(crossed ? [954] : []), ...(stage >= 6 ? [560] : []), ...(stage >= 7 ? [2357] : []),
         ...(brewed ? [249, 227, 2391, 247] : [])];
 }
@@ -1909,14 +2116,21 @@ export function shiloInPlace(stage: number, here: { x: number; z: number; level:
     return mound && beads && key && bones ? stage : undefined;
 }
 
-// Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70.
+// Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70. The client gets no varp 351. The
+// journal splits stage 1: HORROR_GOT_KEY when Gunnjorn gave the key, and HORROR_BRIDGE when the line of the bridge is struck,
+// because both halves stand (practice: extra:sweep-horror-bridge-banked with one half standing,
+// extra:sweep-horror-bridge-stands with both). The line split puts a colour tag after its @str@ (hauntedHeldPart).
+const HORROR_GOT_KEY = 1.25, HORROR_BRIDGE = 1.5;
 export function horrorJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 10;
     if (/I must defeat these sea monsters to save him!/i.test(text)) return 5;
     if (/I must search this place and find out what has happened/i.test(text)) return 4;
     if (/Now I need to find some way of fixing the lighthouse lamp/i.test(text)) return 2;
-    if (/Larrissa is very worried about her boyfriend Jossik/i.test(text)) return 1;
+    if (/Larrissa is very worried about her boyfriend Jossik/i.test(text)) {
+        if (/@str@(?:@[a-z]{3}@)*I need to repair the bridge/i.test(body)) return HORROR_BRIDGE;
+        return /use the key I got from Gunnjorn/i.test(text) ? HORROR_GOT_KEY : 1;
+    }
     if (/I can start this quest by speaking to Larrissa/i.test(text)) return 0;
     return undefined;
 }
@@ -1926,28 +2140,27 @@ export function horrorFrom(stage: number): number | undefined {
     if (stage === 5) return 5;
     if (stage === 4) return 3;
     if (stage === 2 || stage === 3) return 2;
-    if (stage === 1) return 1;
+    if (stage >= 1 && stage < 2) return 1;
     return undefined;
 }
 
 const HORROR_KEY = 3848, HORROR_PLANK = 960, HORROR_NAILS = 1539;
-/** A plank goes only on the bridge, after the key: with the key held, each plank less is a half of the bridge that stands. */
-const horrorHalves = (count?: (id: number) => number): number => (count && count(HORROR_KEY) > 0 ? Math.max(0, 2 - count(HORROR_PLANK)) : 0);
+/** A plank goes only on the bridge, after the key: with the key held, one plank means that one half stands. No plank means a lost kit. */
+const horrorHalf = (count?: (id: number) => number): boolean => !!count && count(HORROR_KEY) > 0 && count(HORROR_PLANK) === 1;
 export function horrorSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 5) return [960, 1539, 2347, 1939, 1775, 590, 1205, 882];
     if (stage >= 4) return [960, 1539, 2347, 1939, 1775, 590];
-    if (stage >= 2) return [960, 1539, 2347];
-    const halves = stage === 1 ? horrorHalves(count) : 0;
-    return halves === 2 ? [HORROR_PLANK, HORROR_NAILS, 2347] : halves === 1 ? [HORROR_PLANK, HORROR_NAILS] : [];
+    if (stage >= HORROR_BRIDGE) return [HORROR_PLANK, HORROR_NAILS, 2347];
+    return stage >= 1 && horrorHalf(count) ? [HORROR_PLANK, HORROR_NAILS] : [];
 }
-/** Gunnjorn's key, and the plank and the nails of the half that is left. */
+/** Gunnjorn's key, and the plank and the nails of the half that is left. A key that the pack misses can be in the bank, and then Gunnjorn gives no second one (gunnjorn.rs2:4). */
 export function horrorHeld(stage: number, count?: (id: number) => number): readonly number[] {
-    if (stage !== 1 || !count || count(HORROR_KEY) === 0) return [];
-    return [HORROR_KEY, ...(horrorHalves(count) === 1 ? [HORROR_PLANK, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS] : [])];
+    if (stage < 1 || stage >= 2 || !count || (stage < HORROR_GOT_KEY && count(HORROR_KEY) === 0)) return [];
+    return [HORROR_KEY, ...(stage < HORROR_BRIDGE && horrorHalf(count) ? [HORROR_PLANK, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS] : [])];
 }
 /** Without the key the quest goes on with Gunnjorn, in the Barbarian Outpost. Undefined: the preset start beside the lighthouse. */
 export function horrorStart(stage: number, held: (id: number) => number, here?: { x: number; z: number; level: number }): { x: number; z: number; level: number } | undefined {
-    if (stage !== 1 || held(HORROR_KEY) > 0) return undefined;
+    if (stage < 1 || stage >= 2 || held(HORROR_KEY) > 0) return undefined;
     return here && barbarianOutpost(here) ? here : OUTPOST_WEST;
 }
 
@@ -2011,7 +2224,18 @@ const VIKING_START: Readonly<Record<number, { x: number; z: number; level: numbe
 export function vikingFrom(stage: number): number | undefined {
     return stage >= 0 && stage <= 9 ? stage : undefined;
 }
-export const vikingSpent = (stage: number): readonly number[] => stage >= 8 ? VIKING_ALL_PRESET_ITEMS : stage >= 4 ? VIKING_EAST_SPENT : [];
+/** What a death took of the goods of east2 that a later trial needs: the lyre for the Bard (up to 6), the keg and the
+ * strange object for the Reveller (up to 5). The script makes them again before that trial. */
+export const vikingLost = (stage: number, count: (id: number) => number): { lyre: boolean; keg: boolean; cracker: boolean } => ({
+    lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && count(3712) === 0, cracker: stage <= 5 && count(3713) + count(3714) === 0,
+});
+export function vikingSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 8) return VIKING_ALL_PRESET_ITEMS;
+    if (stage < 4) return [];
+    const lost = count && vikingLost(stage, count);
+    if (lost?.lyre) return [];
+    return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 995 && id !== 1917) : VIKING_EAST_SPENT;
+}
 export const vikingHeld = (stage: number): readonly number[] => VIKING_HELD[stage] ?? [];
 export const vikingStart = (stage: number) => VIKING_START[stage];
 /**
@@ -2084,6 +2308,18 @@ export function elenaHeld(stage: number): readonly number[] {
     return [];
 }
 
+// A run in the sewer or in West Ardougne goes on there: nobody has a way over the wall before Biohazard, so the bank pass
+// ends at the manhole. The pack must hold what the stages up to the plague house take.
+export function elenaInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const place = elenaPlace(here);
+    if (!place || stage < 8 || elenaFrom(stage) === undefined) return undefined;
+    if (stage === 28) return stage;
+    if (stage === 27) return held(ELENA_WARRANT) > 0 && (place !== 'sewer' || held(ELENA_MASK) > 0) ? stage : undefined;
+    const cure = held(ELENA_CURE) > 0 || (held(ELENA_SNAPE) > 0 && (held(ELENA_CHOC) > 0 || (held(ELENA_DUST) > 0 && held(ELENA_MILK) > 0)));
+    const kit = cure && (stage > 10 || held(ELENA_PICTURE) > 0) && (stage !== 8 || held(ELENA_ROPE) > 0);
+    return kit && (place !== 'sewer' || held(ELENA_MASK) > 0) ? stage : undefined;
+}
+
 // Biohazard: %biohazard (varp 68), quests/quest_biohazard/configs/quest_biohazard.constant and quest.constant:6 (complete
 // 16). Each stage of biohazard_journal.rs2 has a line of its own; from the highest stage down.
 export function biohazardJournalStage(body: string): number | undefined {
@@ -2120,11 +2356,25 @@ export function biohazardMainland(here: { x: number; z: number; level: number })
     return here.level === 0 && here.x >= 2880 && here.x <= 3330 && here.z >= 3200 && here.z <= 3520;
 }
 
+export type MournerHqRoom = 'hall' | 'stairs' | 'landing' | 'ward' | 'crate';
+
+// The room of the mourners' headquarters in West Ardougne (maps/m39_51.jm2). Its street door is at 2551,3320, the stairs
+// room door at 2546,3325, the door of the ward upstairs at 2547,3325 and the key gate at 2551,3325.
+export function mournerHqRoom(here: { x: number; z: number; level: number }): MournerHqRoom | undefined {
+    if (here.z > 3327 || here.x > 2555) return undefined;
+    if (here.x >= 2542 && here.x <= 2546 && here.z >= 3324) return here.level === 0 ? 'stairs' : here.level === 1 ? 'landing' : undefined;
+    if (here.x < 2547 || here.z < 3321) return undefined;
+    if (here.level === 1) return here.x >= 2552 && here.z >= 3325 ? 'crate' : 'ward';
+    return here.level === 0 ? 'hall' : undefined;
+}
+
 const BIO_SAMPLE = 418, BIO_PAPER = 419, BIO_PRIEST_GOWN = 426, BIO_PRIEST_ROBE = 428;
 
 // A stage-12 account on that land with the plague sample and the priest gown and robe walks on from where it stands: a
-// staging teleport would destroy the sample (teleport.rs2:94-97).
+// staging teleport would destroy the sample (teleport.rs2:94-97). A stage-6 account in the headquarters with the doctors'
+// gown goes on there: the bank pass leaves West Ardougne by teleport, and the way back goes over the wall.
 export function biohazardInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage === 6) return held(BIO_DOCTOR) > 0 && mournerHqRoom(here) ? 6 : undefined;
     const kit = held(BIO_SAMPLE) > 0 && held(BIO_PRIEST_GOWN) > 0 && held(BIO_PRIEST_ROBE) > 0;
     return stage === 12 && kit && biohazardMainland(here) ? 12 : undefined;
 }
@@ -2148,10 +2398,16 @@ export function biohazardHeld(stage: number): readonly number[] {
 
 // Underground Pass: %upass (varp 161, quests/quest_upass/configs/quest_upass.constant; complete 10, quest.constant:58).
 // King Lathas sets only the started bit of %ibanmulti (king_lathas.rs2:104), and the journal of that state names Koftik
-// (upass_journal.rs2:20-27): stage 0 of a started quest. Every stage from 2 shows the bridge line, and returns 2.
+// (upass_journal.rs2:20-27): stage 0 of a started quest. Each later value adds its own line. The well line of 3 comes back
+// struck (@str@) once the unicorn is dead (4). 7 and 8 share their lines: the parts of the doll name what is left.
 export function upassJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 10;
+    if (/Throwing Iban's doll into the Well of the Damned/i.test(text)) return 9;
+    if (/After distracting the witch with her cat I was able to steal a/i.test(text)) return 7;
+    if (/I have met some dwarfs living here/i.test(text)) return 6;
+    if (/After 'feeding' crests and a horn to the well/i.test(text)) return 5;
+    if (/After destroying four orbs I was able to climb down a well/i.test(text)) return /@str@Something is watching me/i.test(body) ? 4 : 3;
     if (/I managed to cross the bridge by shooting the stay rope/i.test(text)) return 2;
     if (/I have met Koftik\. He fears these caves/i.test(text)) return 1;
     if (/King Lathas asked me to meet a tracker named Koftik/i.test(text)) return 0;
@@ -2193,6 +2449,13 @@ export function elementalSpent(stage: number): readonly number[] {
         ...(elementalFlag(stage, ELEMENTAL_BAR) ? [1275, 453] : []),
     ];
 }
+/**
+ * The leather and the needle for the bellows. Each box gives its item once (quest_elemental_workshop.rs2
+ * elemental_workshop_box_2 and box_4, bits 14 and 15, which no journal line shows) and the script opens both right after the
+ * stairs. So a bot that starts outside a workshop it was in, with neither item, lost them: the tanner and a shop have more.
+ */
+export const elementalExtra = (stage: number, count: (id: number) => number = () => 1): readonly { id: number; count: number }[] =>
+    stage >= ELEMENTAL_INSIDE && !elementalFlag(stage, ELEMENTAL_BELLOWS) ? [1741, 1733].filter(id => count(id) === 0).map(id => ({ id, count: 1 })) : [];
 // The book (the workbench needs it) and the key (the odd wall needs it) from the bank; inside, the ore, the bar and a
 // full lava bowl too. A lost book or key comes again from the bookcase and the knife (both check the inventory only).
 export function elementalHeld(stage: number): readonly number[] {
@@ -2250,27 +2513,64 @@ export function cogResumeInPlace(stage: number, here: { x: number; z: number; le
     return held(1929) > 0 || [20, 21, 22, 23].some(id => held(id) > 0) ? stage : undefined;
 }
 
-// The index in UPASS_STAGES: 'koftik' at stage 0, 'cave' at stage 1. Stage 2 (%upass 2-9) has no resume from the start
-// tile: the later blocks start inside the pass with no walk in from the entrance, and the bridge needs a new lit arrow.
-// Inside the pass, and with Iban's staff anywhere, upassInPlace names the block from the tile and the items held.
-export function upassFrom(stage: number): number | undefined {
-    if (stage === 0) return UPASS_STAGES.indexOf('koftik');
-    if (stage === 1) return UPASS_STAGES.indexOf('cave');
-    return undefined;
+// The index in UPASS_ENTRIES: 'koftik' at stage 0, 'cave' at stage 1, a second crossing at 2 to 8 and King Lathas at 9. A stop
+// inside the pass goes on at its tile (upassEntry). When that finds no way, the sweep has no walk from there to its bank.
+export function upassFrom(stage: number, here?: { x: number; z: number; level: number }): number | undefined {
+    const entry: UpassEntry | undefined = stage === 0 ? 'koftik' : stage === 1 ? 'cave' : stage === 9 ? 'lathas'
+        : stage >= 2 && stage <= 8 && !(here && (passStep(here) || inUpassMain(here))) ? `again ${stage === 8 ? 7 : stage}` as UpassEntry : undefined;
+    return entry && UPASS_ENTRIES.indexOf(entry);
 }
 
-export function upassResumeInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
-    const block = upassInPlace(stage, here, held);
-    return block === undefined ? undefined : UPASS_STAGES.indexOf(block);
-}
+// The quest items that a second crossing uses, when a bank holds them: the horn for the well of the paladins, then the doll,
+// the gauntlets and the robes of Iban's temple.
+export const upassHeld = (stage: number): readonly number[] => stage === 4 ? [UPASS_ITEM.horn]
+    : stage === 7 ? [UPASS_ITEM.doll, UPASS_ITEM.gauntlets, UPASS_ITEM.zamrobetop, UPASS_ITEM.zamrobebottom] : [];
 
 // The kit that takes a Waterfall account at stage 5 back into the falls and through steps 6-10: Glarial's amulet (the
 // ledge door, quest_waterfall.rs2:264), the urn of ashes (the chalice), a rope (the rock and the dead tree) and 6 each
 // of air, earth and water runes (waterfall_pillars.rs2: one of each on each of six pillars). Pack and worn.
-const WATERFALL_AMULET = 295, WATERFALL_URN = 296;
+const WATERFALL_AMULET = 295, WATERFALL_URN = 296, WATERFALL_PEBBLE = 294, WATERFALL_KEY = 298;
 const WATERFALL_LEDGE_KIT: readonly (readonly [number, number])[] = [[WATERFALL_AMULET, 1], [WATERFALL_URN, 1], [954, 1], [556, 6], [557, 6], [555, 6]];
 export function waterfallLedgeKit(held: (id: number) => number): boolean {
     return WATERFALL_LEDGE_KIT.every(([id, n]) => held(id) >= n);
+}
+
+// The places inside the falls with their own way on: the room of the six pillars, and the same room with the floor raised.
+export const WATERFALL_PUZZLE_ROOM = [2561, 9902, 2570, 9917] as const, WATERFALL_RAISED_ROOM = [2598, 9895, 2610, 9920] as const;
+const inTiles = (p: { x: number; z: number }, [x0, z0, x1, z1]: readonly [number, number, number, number]) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+// Glarial's tomb, and the ground around its tombstone, where no monster lives.
+const GLARIALS_TOMB = [2520, 9795, 2560, 9850] as const, TOMBSTONE_GROUND = [2550, 3438, 2564, 3450] as const;
+export const inGlarialsTomb = (at: { x: number; z: number }): boolean => inTiles(at, GLARIALS_TOMB);
+type LowHpState = { player?: { worldX: number; worldZ: number } | null; prayers?: { prayerPoints?: number; activePrayers?: readonly boolean[] } } | null | undefined;
+const stateTile = (state: LowHpState) => (state?.player ? { x: state.player.worldX, z: state.player.worldZ } : undefined);
+/** Whether the walk out of the tomb goes on with no prayer point left: a stop in the tomb logs in between the giants again. */
+export function tombWayOut(state: LowHpState, food: boolean): boolean {
+    const at = stateTile(state);
+    return !food && !!at && (inGlarialsTomb(at) || inTiles(at, TOMBSTONE_GROUND));
+}
+
+/** %waterfall_quest after the reward. */
+export const WATERFALL_COMPLETE = 10;
+/**
+ * True while an account stands inside the falls after the quest. The room behind the fire giants opens only with the key of
+ * the script, so the script takes the account out, and no other step may start there (hosted run 52698333641 seed 15).
+ */
+export const leavesFallsAfterQuest = (slug: string, complete: boolean, here: { x: number; z: number } | undefined): boolean =>
+    slug === 'waterfall' && complete && !!here && inTiles(here, [2550, 9855, 2610, 9925]);
+
+export type WaterfallWayOn = 'puzzle' | 'raised' | 'ledge' | 'tomb' | 'golrie';
+/**
+ * Where a started quest goes on, from %waterfall_quest (3 the book, 4 in the tomb, 5 in the falls, 6 in the pillar room,
+ * 8 the floor raised), the tile and the items. The ledge door asks for the amulet at every stage, and the statue took it
+ * at 8. The chest of the tomb gives another one, the coffin another urn, and Golrie another pebble
+ * (quest_waterfall.rs2, golrie.rs2 test only the pack).
+ */
+export function waterfallWayOn(stage: number | undefined, at: { x: number; z: number } | undefined, held: (id: number) => number): WaterfallWayOn | undefined {
+    if (stage === undefined || stage < 3) return undefined;
+    if (at && stage === 6 && inTiles(at, WATERFALL_PUZZLE_ROOM)) return 'puzzle';
+    if (at && stage === 8 && inTiles(at, WATERFALL_RAISED_ROOM)) return 'raised';
+    if (held(WATERFALL_AMULET) > 0 && held(WATERFALL_URN) > 0) return 'ledge';
+    return held(WATERFALL_PEBBLE) > 0 ? 'tomb' : 'golrie';
 }
 
 // Tree Gnome Village (quest-tree.ts), maps/m39_49.jm2 and m39_50.jm2.
@@ -2353,12 +2653,27 @@ const DR_HAMMER = 2347, DR_BAR = 2349, DR_FEATHER = 314, DR_GATE_KEY = 1839, DR_
 const DR_STAGE_ITEM: Readonly<Record<number, number>> = { 11: 1852, 12: 1850, 13: 1850, 14: 1853, 15: 1849 };
 const desertrescueStageItem = (stage: number): readonly number[] => (DR_STAGE_ITEM[stage] === undefined ? [] : [DR_STAGE_ITEM[stage]!]);
 
-export function desertrescueSpent(stage: number): readonly number[] {
-    return [...(stage >= 8 ? DR_DESERT_CLOTHES : []), ...(stage >= 14 ? [DR_HAMMER, DR_BAR] : []), ...(stage >= 15 ? [DR_FEATHER] : [])];
+/**
+ * The step from 11 to 15 that the quest items still allow. The anvil and the chest check items and not the stage
+ * (quest_desertrescue.rs2:344, 582-676), and Al Shabim gives another key to an account with neither the key nor the plans
+ * (al_shabim.rs2:17-23). So a lost dart is made again from the tip, a lost tip from the plans, and lost plans from the key.
+ */
+export function desertrescueStep(stage: number, count: (id: number) => number): number {
+    if (stage < 12 || stage > 15 || count(DR_STAGE_ITEM[stage]!) > 0) return stage;
+    if (stage === 15 && count(DR_STAGE_ITEM[14]!) > 0) return 14;
+    return stage > 12 && count(DR_STAGE_ITEM[13]!) > 0 ? 13 : 11;
 }
-export function desertrescueHeld(stage: number): readonly number[] {
+export function desertrescueSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    // The slave trades his clothes again for another desert set (mining_slave.rs2:16-23).
+    const clothes = stage >= 8 && !(count && stage < 27 && DR_SLAVE_CLOTHES.some((id) => count(id) === 0));
+    const step = count ? desertrescueStep(stage, count) : stage;
+    return [...(clothes ? DR_DESERT_CLOTHES : []), ...(step >= 14 ? [DR_HAMMER, DR_BAR] : []), ...(step >= 15 ? [DR_FEATHER] : [])];
+}
+export function desertrescueHeld(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 27) return [];
-    return [...(stage >= 8 ? DR_SLAVE_CLOTHES : []), ...(stage >= 4 ? [DR_GATE_KEY] : []), ...desertrescueStageItem(stage),
+    const lost = count !== undefined && desertrescueStep(stage, count) < stage;
+    const making = lost ? [11, 12, 14, 15].map((s) => DR_STAGE_ITEM[s]!).filter((id) => id !== DR_STAGE_ITEM[stage]) : [];
+    return [...(stage >= 8 ? DR_SLAVE_CLOTHES : []), ...(stage >= 4 ? [DR_GATE_KEY] : []), ...desertrescueStageItem(stage), ...making,
         ...(stage === 16 ? [DR_PINEAPPLE] : stage === 19 ? [DR_ANA] : [])];
 }
 
@@ -2401,9 +2716,12 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         inPlace: scorpionInPlace,
         key: 'scorpcatcher', title: /Scorpion Catcher/i, stage: scorpionJournalStage, complete: 6,
         from: (stage) => (stage >= 2 ? 2 : stage === 1 ? 1 : undefined),
-        held: (stage, count) => (stage === 1 && !(count && SCORPION_CAGES_WITH_C.some((id) => count(id) > 0)) ? [SCORPION_CAGE_EMPTY] : []),
+        // Without a cage, any banked cage comes along from stage 2 on. With none left, Thormac beside the Seers gives an empty
+        // one (thormac.rs2 thormac_lost_cage), and the three scorpions are caught again.
+        held: (stage, count) => (stage === 1 && !(count && SCORPION_CAGES_WITH_C.some((id) => count(id) > 0)) ? [SCORPION_CAGE_EMPTY]
+            : stage > 1 && count && !SCORPION_CAGES.some((id) => count(id) > 0) ? SCORPION_CAGES : []),
         start: (stage, held, here) => (here && (held(BARCRAWL_CARD) > 0 || (stage > 1 && barcrawlDoneByCage(held))) ? here
-            : stage === 1 ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
+            : stage === 1 || !SCORPION_CAGES.some((id) => held(id) > 0) ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
     },
     // On the quest ground the script goes on where the account stands: the prep has its kit, and the way to a bank is
     // longer than the rest of most stages. Montai takes the six logs at 2 (commander_montai.rs2). The chest gives the orb
@@ -2425,7 +2743,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // live MoreHaggis run left the falls at 2527,3413 at stage 5, and its next login failed with "waterfall stage
     // unobserved within deadline" because this reader knew stages 3 and 10 only.
     waterfall: {
-        key: 'waterfall', title: /Waterfall Quest/i, complete: 10,
+        key: 'waterfall', title: /Waterfall Quest/i, complete: WATERFALL_COMPLETE,
         stage: body => {
             const text = journalText(body);
             if (/QUEST COMPLETE!/i.test(text)) return 10;
@@ -2435,18 +2753,24 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
             if (/I have managed to enter the tomb of Glarial/i.test(text)) return 4;
             return /Glarial's pebble was hidden in a cave under the Tree Gnome Village/i.test(text) ? 3 : undefined;
         },
-        from: stage => stage === 3 || stage === 5 ? stage : undefined,
         start: (_stage, _held, here) => here,
-        held: stage => stage === 5 ? [WATERFALL_AMULET, WATERFALL_URN] : [],
-        inPlace: (stage, _here, held) => stage === 5 && waterfallLedgeKit(held) ? 5 : undefined,
+        held: stage => [...(stage === 8 ? [] : [WATERFALL_AMULET]), WATERFALL_URN, WATERFALL_PEBBLE, WATERFALL_KEY],
+        // The runes are on the pillars from stage 8.
+        spent: stage => stage === 8 ? [556, 557, 555] : [],
+        inPlace: (stage, here, held) => {
+            const way = waterfallWayOn(stage, here, held);
+            if (way === 'raised' && held(WATERFALL_URN) > 0) return stage;
+            if (way === 'puzzle' && held(WATERFALL_AMULET) > 0 && held(WATERFALL_URN) > 0) return stage;
+            return (stage === 5 || stage === 6) && waterfallLedgeKit(held) ? stage : undefined;
+        },
     },
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
-    haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld },
+    haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld, inPlace: hauntedInPlace },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151), and the sword takes the bars at 6.
     squire: {
         key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7,
         spent: (stage, count) => (stage < 3 ? [] : stage === 6 && count?.(SQUIRE_SWORD) ? [SQUIRE_PIE, SQUIRE_BAR] : [SQUIRE_PIE]),
-        start: squireStart, inPlace: squireInPlace, opener: SQUIRE_OPENER,
+        held: squireHeld, start: squireStart, inPlace: squireInPlace, opener: SQUIRE_OPENER,
     },
     // Sanfew takes the four enchanted meats at 2 -> 3 (sanfew.rs2:55-64). At 2 an earlier run can have dipped some
     // meats in the cauldron: the sweep withdraws a banked enchanted meat, and quest-druid.ts dips only the others.
@@ -2464,7 +2788,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     demon: { key: 'demon', title: /Demon Slayer/i, stage: demonJournalStage, complete: 30, spent: demonSpent, held: demonHeld },
     // quest-crest.ts goes on from the start tile beside Dimintheis at every stage 1-10: each later block starts with a
     // teleport (the Lumbridge teleport and the toll gate into Al Kharid at 5-7, the Varrock teleport at 10).
-    crest: { key: 'crest', title: /Family Crest/i, stage: crestJournalStage, complete: 11, spent: crestSpent, held: crestHeld },
+    crest: { key: 'crest', title: /Family Crest/i, stage: crestJournalStage, complete: 11, spent: crestSpent, held: crestHeld, extra: crestExtra },
     fenk: {
         key: 'creatureoffenkenstrain', title: /Creature of Fenkenstrain/i, complete: 8,
         stage(body) {
@@ -2482,7 +2806,10 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: stage => [...(stage >= 2 ? [952, 995] : []), ...(stage >= 3 ? [1733, 1734] : []), ...(stage >= 4 ? [1794, 2355] : [])],
         inPlace: fenkResumeInPlace,
     },
-    hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld },
+    // The script reads each finer step from the varps, and the sweep's kit comes from them too (ahoy.ts ahoyNeeds).
+    ahoy: { key: 'ahoy', title: /Ghosts Ahoy/i, stage: ahoyJournalStage, complete: 8, inPlace: ahoyResumeInPlace },
+    mdaughter: { key: 'mdaughter', title: /Mountain Daughter/i, stage: mdaughterJournalStage, complete: 70, inPlace: mdaughterResumeInPlace },
+    hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, spent: hauntedmineSpent, held: hauntedmineHeld, inPlace: hauntedmineInPlace },
     // The candles and Excalibur are tradeable=no (quest_arthur.obj:16,63,94): an earlier run at stage 4 can have made
     // the candle (candle_maker.rs2:11) or got Excalibur (beggar.rs2:122), and the sweep withdraws a banked one. A banked
     // Excalibur also hides the Lady's offer (lady_of_the_lake.rs2:4). The candle maker takes the wax before Thrantax
@@ -2493,7 +2820,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 4 ? [MERLIN_LIT_CANDLE, MERLIN_UNLIT_CANDLE, MERLIN_EXCALIBUR] : stage === 5 ? [MERLIN_EXCALIBUR] : []),
         spent: (stage) => (stage >= 6 ? [MERLIN_WAX, MERLIN_BREAD] : stage === 5 ? [MERLIN_WAX] : []),
     },
-    chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld, inPlace: chompybirdInPlace },
+    chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld, extra: chompybirdExtra, inPlace: chompybirdInPlace },
     dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, start: dragonStart, inPlace: dragonInPlace },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent, inPlace: ikovInPlace },
     // After Merlin the script starts from any tile: a bank pass does not go back to King Arthur.
@@ -2515,39 +2842,42 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     regicide: {
         key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld,
-        // The script begins stage 11 with a teleport, so the sweep does not walk to King Lathas's room first.
-        start: (stage, _held, here) => (stage === 11 ? here : undefined),
+        // The script begins stage 11 with a teleport, so the sweep does not walk to King Lathas's room first. A run that
+        // lost parts of the bomb crosses the pass first and starts in Ardougne.
+        start: (stage, held, here) => (stage === 11 && !regicideGathers(stage, held) ? here : undefined),
         inPlace: (stage, here, held) => (regicidePart(stage, here, held) === undefined ? undefined : regicideFrom(stage)),
     },
     prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
-    troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
+    troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld, inPlace: trollInPlace },
     mortton: { key: 'mortton', title: /Shades of Mort'ton/i, stage: morttonJournalStage, complete: 85, spent: morttonSpent, held: morttonHeld, inPlace: morttonInPlace },
-    // Stage 15 refuses: it never comes from quest-eadgar.ts, which asks Burntmeat first.
     eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
     druidspirit: {
         key: 'druidspirit', title: /Nature Spirit/i, stage: druidspiritJournalStage, complete: 110, from: druidspiritFrom, spent: druidspiritSpent,
         held: druidspiritHeld,
     },
-    trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld },
+    trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld, start: trollloveStart },
     routequest: { key: 'routequest', title: /In Search of the Myreque/i, stage: routequestJournalStage, complete: 105, spent: routequestSpent },
     // The blanket that the account took from the den before a stop at 10.
     drunkmonk: {
         key: 'drunkmonk', title: /Monk's Friend/i, stage: drunkmonkJournalStage, complete: 80, spent: drunkmonkSpent,
         held: (stage) => (stage === 10 ? [DRUNKMONK_BLANKET] : []),
     },
-    // The pass for Morris's gate at 1, and the red vine worm of a run that dug it; the trophy for the dwarf at 4, where the
-    // contest kit stays in the bank. At 1 the dwarf has nothing more to say: the run goes on outside the loose railing.
+    // The pass for Morris's gate at 1 to 3, and the red vine worm of a run that dug it or its giant carp; the trophy for the
+    // dwarf at 4, where the contest kit stays in the bank. A run without the pass gets another one from the dwarf
+    // (mountain_dwarf.rs2 tunnel_dwarf_spare_pass). With it the dwarf has nothing to say: the run goes on outside the loose
+    // railing, or in the contest with its worm or carp outside the gate. Practice: extra:fishing-contest-resume-2,
+    // extra:fishing-contest-resume-3, extra:fishing-contest-resume-3-no-kit.
     fishingcompo: {
         key: 'fishingcompo', title: /Fishing Contest/i, stage: fishingcompoJournalStage, complete: 5, from: fishingcompoFrom,
-        spent: (stage) => (stage >= 4 ? [952, 307, 313, 1550, 995] : []),
-        held: (stage, count) => (stage === 1 ? [27, ...(count && count(25) > 0 ? [25] : [])] : stage === 4 ? [26] : []),
-        start: (stage) => (stage === 1 ? { x: 2660, z: 3505, level: 0 } : undefined),
+        spent: (stage, count) => (stage >= 4 ? [952, 307, 313, 1550, 995] : stage >= 2 ? [995, ...(count && contestCatch(count).length ? [952] : []), ...(stage === 3 ? [1550] : [])] : []),
+        held: (stage, count) => (stage === 1 ? [27, ...(count && count(RED_VINE_WORM) > 0 ? [RED_VINE_WORM] : [])] : stage === 4 ? [26, ...(count && count(26) === 0 ? [27] : [])] : stage >= 2 ? [27, ...(count ? contestCatch(count) : [])] : []),
+        start: (stage, held) => (stage < 1 || stage > 3 ? undefined : held(27) === 0 ? { x: 2820, z: 3487, level: 0 } : stage >= 2 && contestCatch(held).length ? { x: 2645, z: 3459, level: 0 } : { x: 2660, z: 3505, level: 0 }),
         inPlace: fishingcompoInPlace,
     },
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion
     // (fred_the_farmer.rs2:64-84): the 20 staged balls cover every stage.
     sheep: { key: 'sheep', title: /Sheep Shearer/i, stage: sheepJournalStage, complete: 22, from: (stage) => (stage >= 1 && stage <= 20 ? 1 : undefined) },
-    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld },
+    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld, spent: digSpent, extra: digExtra, inPlace: digInPlace },
     itwatchtower: {
         key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom, spent: itwatchtowerSpent,
         held: itwatchtowerHeld,
@@ -2561,6 +2891,12 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: horrorSpent,
         held: horrorHeld,
         start: horrorStart,
+    },
+    // Stage 3 goes to Sir Amik (sweep.ts finishBlackKnight).
+    blackknight: {
+        key: 'fortress', title: /Black Knights?'?s? Fortress/i, stage: blackknightJournalStage, complete: 4,
+        from: (stage) => (stage >= 1 && stage <= 3 ? stage : undefined), spent: blackknightSpent,
+        start: (stage) => (stage < 3 ? FORTRESS_FRONT : undefined), inPlace: blackknightInPlace,
     },
     // A stop at sea leaves the account on the platform or the island, with no walk to a bank: the script goes on there.
     // Stage 5 lasts one crossing (platform Holgart sets it and rows to the island), so it goes on only from the island.
@@ -2609,11 +2945,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         // In the Seer's trial everything is in the bank, and quest-viking.ts goes on from any room of the house.
         inPlace: (stage, here) => (stage === 7 && vikingSeerHouse(here) ? 7 : undefined),
     },
-    elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld },
+    elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld, inPlace: elenaInPlace },
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld, inPlace: biohazardInPlace },
-    upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, inPlace: upassResumeInPlace },
+    upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, held: upassHeld, inPlace: upassEntry },
     // quest-cog.ts reads the struck cog lines itself (cogJournalPlaced) and skips each cog that is on its spindle.
-    elemental: { key: 'elemental_workshop', title: /Elemental Workshop/i, stage: elementalJournalStage, complete: ELEMENTAL_COMPLETE, spent: elementalSpent, held: elementalHeld, inPlace: elementalInPlace },
+    elemental: { key: 'elemental_workshop', title: /Elemental Workshop/i, stage: elementalJournalStage, complete: ELEMENTAL_COMPLETE, spent: elementalSpent, held: elementalHeld, extra: elementalExtra, inPlace: elementalInPlace },
     cog: { key: 'cog', title: /Clock Tower/i, stage: cogJournalStage, complete: 8, inPlace: cogResumeInPlace },
 };
 
@@ -2629,17 +2965,24 @@ export function fluffsJournalStage(body: string): number | undefined {
 }
 
 // Quests whose script or sweep branch reads a started journal itself: the journal stage parsers of mm (mm-helpers.ts
-// mmJournal), priestperil, zanaris, rj and totem, the journal-flag branches of cook, fluffs, hetty, hunt, priest, runemysteries, sheepherder
-// and vampire, the varps that golem, feud and roving read, the held armour and Ceril's greeting of hazeelcult, and the sweep's own Black Knight return to Amik
-// (sweep-plan.ts returnToAmik).
+// mmJournal), legends (legendsJournalStage), priestperil, zanaris, rj and totem, the journal-flag branches of cook, doric, fluffs, hetty, hunt, imp, priest, runemysteries, sheepherder and vampire, the varps that golem, feud, roving and treasure read, and the held armour and Ceril's greeting of hazeelcult.
 export const SELF_RESUME: ReadonlySet<string> = new Set([
-    'blackknight', 'cook', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj', 'roving',
-    'runemysteries', 'sheepherder', 'totem', 'vampire', 'zanaris',
+    'cook', 'doric', 'dwarfrock', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'imp', 'legends', 'mm', 'priest', 'priestperil', 'rj', 'roving',
+    'runemysteries', 'sheepherder', 'totem', 'treasure', 'vampire', 'zanaris',
 ]);
+
+// Dwarf Cannon runs its script alone (the sweep has no route to it) and reads the journal there (dwarfcannonJournal).
+const DIRECT_RESUME: ReadonlySet<string> = new Set(['dwarfcannon']);
+
+// Hetty has the ingredients and the potion waits in her cauldron (hetty_journal.rs2, stage 2): only the drink is left.
+export const hettyPotionWaits = (body: string): boolean | undefined => {
+    const text = journalText(body);
+    return /I should drink from the cauldron/i.test(text) ? true : /Hetty needs me to bring her/i.test(text) ? false : undefined;
+};
 
 // A quest that can go on from a started journal.
 export function questResumable(slug: string): boolean {
-    return SELF_RESUME.has(slug) || Object.hasOwn(QUEST_RESUME, slug);
+    return SELF_RESUME.has(slug) || DIRECT_RESUME.has(slug) || Object.hasOwn(QUEST_RESUME, slug);
 }
 
 // The quest points that the start of a quest tests: the Champions' Guild door before the guildmaster of Dragon Slayer
@@ -2675,6 +3018,39 @@ export function resumeStart(resume: QuestResume, name: string, stage: number, at
         return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} has no resume from the start tile${tile}` };
     }
     return { kind: 'resume', from, spent: resume.spent?.(stage, at?.held, at?.varp) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage, at?.held) ?? [] };
+}
+
+type StageRows = Pick<QuestResumeStart & { kind: 'resume' }, 'spent' | 'held' | 'extra'>;
+type ItemCount = (id: number) => number;
+
+/**
+ * The rows of a resumed stage with the bank in view. `login` counts the pack and the worn slots, where a banked quest
+ * item looks lost. `owned` is the pack, the worn slots and the bank now, so an item that a first pass took out still
+ * counts in the second one. The materials and the extra items are those of an account that carries its banked quest items, and
+ * `held` names each of these items, so that the bank pass withdraws it. `held` also keeps the rows of the login: Scorpion
+ * Catcher asks for a cage only while it counts none.
+ */
+export function bankedStage(resume: QuestResume, stage: number, login: ItemCount, owned: readonly { readonly id: number; readonly count: number }[], varp?: ReadVarp): StageRows {
+    const now = new Map<number, number>();
+    for (const i of owned) now.set(i.id, (now.get(i.id) ?? 0) + i.count);
+    const either = (id: number) => Math.max(login(id), now.get(id) ?? 0);
+    const held = [...(resume.held?.(stage, login) ?? [])];
+    held.push(...(resume.held?.(stage, either) ?? []).filter((id) => !held.includes(id)));
+    const asks = (more?: number) => {
+        const count = (id: number) => (id === more || held.includes(id) ? either(id) : login(id));
+        return { spent: resume.spent?.(stage, count, varp) ?? [], extra: resume.extra?.(stage, count) ?? [] };
+    };
+    // A material that a stage counts is no quest item: at the Dig Site a rope in the pack tells that the other one is tied.
+    const quest = (id: number) => { const was = asks(), rows = asks(id); return JSON.stringify(rows) !== JSON.stringify(was) && rows.spent.includes(id) === was.spent.includes(id); };
+    // An item can count only beside another one (the bone key of Shilo Village), so the search ends when it finds no more.
+    for (let id: number | undefined; (id = [...now.keys()].find((b) => !held.includes(b) && quest(b))) !== undefined;) held.push(id);
+    return { ...asks(), held };
+}
+
+/** The items that a stage asks for only because the pack and the worn slots miss an item of `held`. */
+export function lostItemAsks(resume: QuestResume, stage: number, login: ItemCount, varp?: ReadVarp): number[] {
+    const held = resume.held?.(stage, login) ?? [], now = resume.spent?.(stage, login, varp) ?? [];
+    return (resume.spent?.(stage, (id) => (held.includes(id) ? Infinity : login(id)), varp) ?? []).filter((id) => !now.includes(id));
 }
 
 /**

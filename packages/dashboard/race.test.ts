@@ -498,3 +498,17 @@ test('an account of a finished run still belongs to the race, so its step codes 
  expect(race.isRunner(s,'deadhaggis')).toBe(true);expect(race.isRunner(s,'MoreHaggis')).toBe(true);
  expect(race.isRunner(s,'Bankbot')).toBe(false);expect(race.isRunner(null,'MoreHaggis')).toBe(false);expect(race.isRunner(s,null)).toBe(false);
 });
+
+test('the stage card says what the run does now, against the usual pace, and what its failed tries lost',()=>{
+ const now={task:{name:'hellhounds',left:23,of:60,ticks:1200,usual:5523},last:null,others:0,food:6},stage=(over:any)=>state(run({stage:{...run().stage,...over}}));
+ const words=(html:string)=>html.replace(/<[^>]*>/g,' ').replace(/\s+/g,' '),card=(over:any)=>race.html(stage(over));
+ expect(words(card({now}))).toContain('Now hellhounds 23/60 left 1,200 of 5,523 ticks alone 6 food');
+ expect(card({now})).toContain('data-race-ticks="1200"');expect(card({now})).not.toContain('class="behind" title="The ticks of this task');
+ expect(card({now:{...now,task:{...now.task,ticks:5600}}})).toContain('class="behind" title="The ticks of this task');
+ expect(words(card({now:{...now,task:{...now.task,left:null,usual:null},others:2,food:0}}))).toContain('Now hellhounds 60 kills 1,200 ticks 2 others near no food');
+ expect(words(card({now:{...now,task:null,others:1}}))).toContain('Now 1 other near 6 food');
+ expect(words(card({tries:{tries:6,ticks:5011,reason:'no <guam>',open:false}}))).toContain('6 failed tries, 5,011 ticks lost, last: no &lt;guam&gt;');
+ for(const none of [card({}),card({now:null,tries:null})]){expect(none).not.toContain('rc-right-now');expect(none).not.toContain('failed tr');}
+ // The time left follows the forecast of the row, not its plan.
+ expect(words(card({ticks:9000,planned:60_000,forecast:69_000}))).toContain('7 h left');
+});

@@ -3,10 +3,11 @@
 // are stocked and staged at Achietties (2904,3510) with zero Entrana-restricted gear worn.
 // Usage: bun scripts/route/hero-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
+import { mealsToTake, plainMealIds } from '../../packages/core/src/meals';
 import { componentId } from '../../packages/core/src/logout';
 import { waitOfflineText } from '../../packages/core/src/wait-offline';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
-import { DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
+import { FALADOR_WATERPUMP, brewHarralander, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import {
     bankCounts,
@@ -21,9 +22,10 @@ import {
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest } from '../generated/quest-lib';
+import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { envReserveCounts } from '../../packages/core/src/walk-leg';
-import { HERO_ARMOUR, HERO_COIN_RESERVE, HERO_DEFER_GERRANT_MIN_COINS, HERO_POST_ARMOUR_COINS, HERO_PRICE_MARGIN, HERO_VIALS, heroHerbDeferred, heroIceWeaponId, heroResumeKitHeld, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
+import { HERO_ARMOUR, HERO_BLACKARM, HERO_COIN_RESERVE, HERO_DEFER_GERRANT_MIN_COINS, HERO_JOURNAL_TITLE, HERO_POST_ARMOUR_COINS, HERO_PRICE_MARGIN, HERO_QUEST_GOODS, HERO_VIALS, heroBlackArmStage, heroHerbDeferred, heroIceWeaponId, heroNeedsArmour, heroResumeKitHeld, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 
 export const HERO_PREP_ITEMS = {
     coins: 995,
@@ -55,12 +57,11 @@ const AUBURY_RUNE_SHOP = { x: 3253, z: 3401, level: 0 } as const;
 const PORT_SARIM_GERRANT = { x: 3013, z: 3225, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ACHIETTIES_SPOT = { x: 2904, z: 3510, level: 0 } as const;
-const FOOD_TIERS = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
 const AXES = [1359, 1357, 1355, 1353, 1351] as const;
 
 export function buildHeroPrepPackRequests(
     bank: Record<number, number>,
-    opts?: { attackLevel?: number; herbVial?: number },
+    opts?: { attackLevel?: number; herbVial?: number; stage?: number },
 ): Array<{ id: number; amount: number }> {
     // The laws of a later row stay in the bank (WALK_RESERVE_COUNTS).
     const laws = (bank[HERO_PREP_ITEMS.lawRune] ?? 0) - (envReserveCounts()?.lawrune ?? 0);
@@ -72,9 +73,8 @@ export function buildHeroPrepPackRequests(
         { id: HERO_PREP_ITEMS.pickaxe, amount: 1 },
         { id: HERO_PREP_ITEMS.logs, amount: 1 },
         { id: HERO_PREP_ITEMS.tinderbox, amount: 1 },
-        { id: HERO_PREP_ITEMS.blackHelm, amount: 1 },
-        { id: HERO_PREP_ITEMS.blackBody, amount: 1 },
-        { id: HERO_PREP_ITEMS.blackLegs, amount: 1 },
+        ...(heroNeedsArmour(opts?.stage ?? HERO_BLACKARM.notStarted) ? HERO_ARMOUR.map(a => ({ id: a.id, amount: 1 })) : []),
+        ...HERO_QUEST_GOODS.flatMap(g => (bank[g.id] ?? 0) > 0 ? [{ id: g.id, amount: Math.min(bank[g.id]!, g.amount) }] : []),
     ];
     const iceWeapon = opts?.attackLevel !== undefined ? heroIceWeaponId(id => bank[id] ?? 0, opts.attackLevel) : undefined;
     if (iceWeapon !== undefined) {
@@ -94,16 +94,7 @@ export function buildHeroPrepPackRequests(
         packRequests.push({ id: HERO_PREP_ITEMS.fireRune, amount: Math.min(bank[HERO_PREP_ITEMS.fireRune] ?? 0, 20) });
     }
     // Keep >=5 free slots so Trobert papers + Grip misc key/keys + 2 candlesticks fit without juggling.
-    let foodLeft = iceWeapon !== undefined ? 7 : 8;
-    for (const fid of FOOD_TIERS) {
-        if (foodLeft <= 0) break;
-        const avail = bank[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, foodLeft);
-            packRequests.push({ id: fid, amount: take });
-            foodLeft -= take;
-        }
-    }
+    packRequests.push(...mealsToTake(bank, Infinity, iceWeapon !== undefined ? 7 : 8));
     return packRequests;
 }
 
@@ -117,12 +108,12 @@ export function heroHerbVial(owned: Readonly<Record<number, number>>): number | 
  * The whole quest kit out of the start bank, with every coin for the armour shops: the prep then goes from Valaine to
  * Achietties with no second bank visit. Undefined when the bank lacks a part that no armour shop sells.
  */
-export function heroDirectKit(bank: Record<number, number>, attackLevel: number): Array<{ id: number; amount: number }> | undefined {
+export function heroDirectKit(bank: Record<number, number>, attackLevel: number, stage = 0): Array<{ id: number; amount: number }> | undefined {
     const has = (id: number) => (bank[id] ?? 0) > 0;
     const herbVial = heroHerbVial(bank);
     if (!has(HERO_PREP_ITEMS.harralanderUnf) && herbVial === undefined) return undefined;
     if (![HERO_PREP_ITEMS.pickaxe, HERO_PREP_ITEMS.logs, HERO_PREP_ITEMS.tinderbox].every(has)) return undefined;
-    return buildHeroPrepPackRequests(bank, { attackLevel, herbVial })
+    return buildHeroPrepPackRequests(bank, { attackLevel, herbVial, stage })
         .map(r => r.id === HERO_PREP_ITEMS.coins ? { id: r.id, amount: Math.min(bank[r.id] ?? 0, 10_000) } : r)
         .filter(r => has(r.id));
 }
@@ -237,7 +228,7 @@ export function buildDruidPrepWithdraw(
     const requests: Array<{ id: number; amount: number }> = [];
     if (wep && (bank[wep] ?? 0) > 0) requests.push({ id: wep, amount: 1 });
     let foodLeft = 5;
-    for (const fid of DRUID_PLAIN_FOOD) {
+    for (const fid of plainMealIds()) {
         if (foodLeft <= 0) break;
         const avail = bank[fid] ?? 0;
         if (avail > 0) {
@@ -395,7 +386,9 @@ export function gerrantEarlyBuy(coins: number, hasRod: boolean, bait: number): {
     return baitTotal >= HERO_BAIT_MIN ? { rod: !hasRod, baitTotal } : undefined;
 }
 
-export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
+/** `stage` is the %heroquest value of the journal: from HERO_BLACKARM.mansion the kit holds no black armour. */
+export async function ensureHeroPrep(q: QuestPrepHandle, stage: number = HERO_BLACKARM.notStarted): Promise<void> {
+    const armour = heroNeedsArmour(stage);
     const startPos = q.pos();
     const startsKaramja = !!startPos && startPos.level === 0 && startPos.worldX >= 2740 && startPos.worldX <= 2970 && startPos.worldZ >= 2870 && startPos.worldZ <= 3240;
     const nearPortSarim = !!startPos && startPos.level === 0 && q.cheb(PORT_SARIM_GERRANT.x, PORT_SARIM_GERRANT.z) <= 60;
@@ -416,17 +409,21 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
 
     const magicLvl = q.s.sdk.getSkill('Magic')?.level ?? 1;
-    const needBody = (bank[HERO_PREP_ITEMS.blackBody] ?? 0) === 0;
-    const needHelm = (bank[HERO_PREP_ITEMS.blackHelm] ?? 0) === 0;
-    const needLegs = (bank[HERO_PREP_ITEMS.blackLegs] ?? 0) === 0;
+    const needBody = armour && (bank[HERO_PREP_ITEMS.blackBody] ?? 0) === 0;
+    const needHelm = armour && (bank[HERO_PREP_ITEMS.blackHelm] ?? 0) === 0;
+    const needLegs = armour && (bank[HERO_PREP_ITEMS.blackLegs] ?? 0) === 0;
     let needTinder = (bank[HERO_PREP_ITEMS.tinderbox] ?? 0) === 0;
     const attackLevel = q.s.sdk.getSkill('Attack')?.baseLevel ?? 1;
     const wantTeleRunes = heroAuburyRuneBuy(bank, {}).length > 0;
     const coinPlan = planHeroArmourCoins(bank, { body: needBody, helm: needHelm, legs: needLegs, tinder: needTinder, teleRunes: wantTeleRunes });
+    // The row prices a started quest without the armour, so the coin farm gets the sum from here (coinRepairStep).
+    if (stage > HERO_BLACKARM.notStarted && coinPlan.shortfall > 0) {
+        await q.fail(`hero-prep armour missing ${HERO_PREP_ITEMS.coins}:${coinPlan.estimatedCost}`);
+    }
     const estimatedAfterHorvik = (bank[HERO_PREP_ITEMS.coins] ?? 0) - (needBody ? (ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackBody] ?? 0) : 0);
     const keepOf = (laws: number) => heroAuburyKeep(laws, { helm: needHelm, legs: needLegs });
     const mayBuyAubury = wantTeleRunes && estimatedAfterHorvik - keepOf(bank[HERO_PREP_ITEMS.lawRune] ?? 0) >= AUBURY_RUNE_COST;
-    const directKit = coinPlan.sell.length ? undefined : heroDirectKit(bank, attackLevel);
+    const directKit = coinPlan.sell.length ? undefined : heroDirectKit(bank, attackLevel, stage);
     let staged = false;
     if (needBody || needHelm || needLegs || needTinder || mayBuyAubury) {
         console.log(`HERO_PREP_COINS ${JSON.stringify({ coins: bank[HERO_PREP_ITEMS.coins] ?? 0, ...coinPlan, mayBuyAubury, direct: directKit !== undefined })}`);
@@ -478,16 +475,16 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             await buyFromNpcShop(q, /^louie legs$/i, [{ id: HERO_PREP_ITEMS.blackLegs, pattern: /^black platelegs$/i, wantTotal: 1 }]);
         }
         const fallyTeleOk = await castHeroTeleport(q, 'magic:falador_teleport', FALADOR_TELE_LAND);
-        staged = directKit !== undefined && heroKitStaged(q);
+        staged = directKit !== undefined && heroKitStaged(q, armour);
         if (!staged) {
             bank = await openBankChecked(q, 'post black armour bank', fallyTeleOk ? FALADOR_WEST_BANK : VARROCK_WEST_BANK);
             await depositAllExcept(q, new Set());
             bank = bankCounts(q.s);
         }
     }
-    if (!staged) await stageHeroKitFromBank(q, bank, magicLvl, attackLevel);
+    if (!staged) await stageHeroKitFromBank(q, bank, magicLvl, attackLevel, stage);
 
-    if (!heroKitStaged(q)) await q.fail(`hero-prep kit short: ${JSON.stringify(q.inv().map(i => [i.id, i.count]))}`);
+    if (!heroKitStaged(q, armour)) await q.fail(`hero-prep kit short: ${JSON.stringify(q.inv().map(i => [i.id, i.count]))}`);
     if ((q.s.sdk.getEquipment?.() ?? []).length > 0) {
         await q.fail('hero-prep finished with equipped gear');
     }
@@ -497,18 +494,18 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
 }
 
 /** True when the pack holds the quest kit, with coins for Gerrant's rod and bait when those are not held. */
-function heroKitStaged(q: QuestPrepHandle): boolean {
+function heroKitStaged(q: QuestPrepHandle, armour: boolean): boolean {
     const herb = q.has(HERO_PREP_ITEMS.harralanderUnf) || HERO_VIALS.some(id => q.has(id));
     const fishing = (q.has(HERO_PREP_ITEMS.rod) && q.cnt(HERO_PREP_ITEMS.bait) >= 15)
         || q.cnt(HERO_PREP_ITEMS.coins) >= heroDeferGerrantMinCoins(q.cnt(HERO_PREP_ITEMS.lawRune));
     return herb && fishing && [
         HERO_PREP_ITEMS.pickaxe, HERO_PREP_ITEMS.logs, HERO_PREP_ITEMS.tinderbox,
-        HERO_PREP_ITEMS.blackHelm, HERO_PREP_ITEMS.blackBody, HERO_PREP_ITEMS.blackLegs,
+        ...(armour ? HERO_ARMOUR.map(a => a.id) : []),
     ].every(id => q.has(id));
 }
 
 /** The kit by bank visits: the herb before the quest when no vial is owned, the missing supplies, then the pack. */
-async function stageHeroKitFromBank(q: QuestPrepHandle, startBank: Record<number, number>, magicLvl: number, attackLevel: number): Promise<void> {
+async function stageHeroKitFromBank(q: QuestPrepHandle, startBank: Record<number, number>, magicLvl: number, attackLevel: number, stage: number): Promise<void> {
     let bank = startBank;
     let needTinder: boolean;
     const herbVial = heroHerbVial(bank);
@@ -679,7 +676,7 @@ async function stageHeroKitFromBank(q: QuestPrepHandle, startBank: Record<number
         bank = bankCounts(q.s);
     }
 
-    await withdrawIdsChecked(q, buildHeroPrepPackRequests(bank, { attackLevel, herbVial }));
+    await withdrawIdsChecked(q, buildHeroPrepPackRequests(bank, { attackLevel, herbVial, stage }));
     await closeBankChecked(q);
 }
 
@@ -708,7 +705,14 @@ export async function runHeroPrep(account?: string, existingSession?: Session): 
         const state = questFlags((q.s as { client?: unknown }).client)?.find(f => /^hero(?:'s|es) quest$/i.test(f.name))?.state;
         const resume = state === 'started' && heroResumeKitHeld(id => heldCount(q, id));
         if (resume) console.log(`HERO_PREP_RESUME ${JSON.stringify({ state, at: [q.pos()?.worldX, q.pos()?.worldZ, q.lvl()] })}`);
-        else await ensureHeroPrep(handle);
+        else {
+            // A journal that names no stage counts as a started quest that needs the whole kit.
+            const stage = state === 'started'
+                ? Math.max(HERO_BLACKARM.started, await readQuestJournalStage(q, 'hero', HERO_JOURNAL_TITLE, heroBlackArmStage).catch(() => HERO_BLACKARM.started))
+                : HERO_BLACKARM.notStarted;
+            if (stage) console.log(`HERO_PREP_STAGE ${JSON.stringify({ stage, armour: heroNeedsArmour(stage) })}`);
+            await ensureHeroPrep(handle, stage);
+        }
         if (existingSession) return;
         await q.end(true, resume ? 'hero-prep resume: quest started, kit held' : 'hero-prep');
     } catch (e) {

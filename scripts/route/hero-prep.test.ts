@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { DRUID_FOOD_MIN, DRUID_IGNORE_NON_HARRA_IDS, druidLeanIgnore, druidRoomDrop } from '../../packages/workers/src/quest/hero-herb';
-import { HERO_ARMOUR, HERO_RUNE_PRICE_MAX, heroRowCoins, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
+import { HERO_ARMOUR, HERO_BLACKARM, HERO_RUNE_PRICE_MAX, heroRowCoins, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { shopRules } from '../../packages/workers/src/market/shop-price';
 import { unitsWithin } from '../../packages/workers/src/quest/prep-utils';
 import { auburyRunePrice, buildDruidPrepWithdraw, buildHeroPrepPackRequests, canDeferGerrantSupplies, HERO_COIN_RESERVE, HERO_PREP_ITEMS, heroAuburyKeep, heroAuburyRuneBuy, heroDirectKit, heroHerbVial, heroStartTeleRunes, planHeroArmourCoins, gerrantEarlyBuy } from './hero-prep';
@@ -125,6 +125,17 @@ test('the rune buy stops at the live shelf price that would take the coins of Va
     // The row's coins cover the bill at the highest price.
     const row = heroRowCoins(id => ({ [LAW]: 84 }[id] ?? 0));
     expect(row - 3840 - keep).toBeGreaterThanOrEqual(25 * HERO_RUNE_PRICE_MAX);
+});
+
+test('a started quest past Garv packs no armour and takes its quest goods along', () => {
+    const bank = { 995: 900, 97: 1, 307: 1, 313: 25, 1265: 1, 1511: 1, 590: 1, 563: 6, 1580: 1, 1577: 2, 329: 20 };
+    const ids = (stage: number) => buildHeroPrepPackRequests(bank, { attackLevel: 99, stage }).map(r => r.id);
+    expect(ids(9)).toContain(1125);
+    for (const id of [1125, 1165, 1077]) expect(ids(HERO_BLACKARM.mansion)).not.toContain(id);
+    expect(buildHeroPrepPackRequests(bank, { stage: 13 })).toContainEqual({ id: 1577, amount: 2 });
+    expect(ids(13)).toContain(1580);
+    // The row has no armour in the price of a started quest: hero-prep.ts names the coins before Garv.
+    expect(heroRowCoins(() => 0, true)).toBeLessThan(400);
 });
 
 test('heroRowCoins prices what is not owned and never less than the budget that sells armour', () => {

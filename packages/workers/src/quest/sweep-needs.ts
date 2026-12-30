@@ -41,10 +41,15 @@ export const QUEST_OPTIONAL: Record<string, number[]> = {
     viking: [1917],
 };
 // Extra coins staged by sweep when optional shop items are bought in-quest instead of pre-quest:
-// biohazard: 2x 5 gp priest gown/robe (+10 gp shelf-delta margin); vampire: 2 gp Jolly Boar Inn beer;
+// biohazard: 2x 6 gp priest gown/robe (+8 gp shelf-delta margin), and two crossings of the Al Kharid toll gate, because the way
+// to Ardougne can lead to the glider there; vampire: 2 gp Jolly Boar Inn beer;
 // prince: up to 5x 2 gp Rusty Anchor Inn beers (3 at safe Attack/combat, 5 for low-combat guard interruption buffer);
 // blackknight: 24 gp Peksa bronze med helm (+11 gp shelf-delta margin); viking: 2 gp Forester's Arms beer.
-export const QUEST_EXTRA_COINS: Record<string, number> = { biohazard: 20, vampire: 2, prince: 10, blackknight: 35, viking: 2 };
+export const QUEST_EXTRA_COINS: Record<string, number> = { biohazard: 40, vampire: 2, prince: 10, blackknight: 35, viking: 2 };
+// Quests whose preset holds coins that no step of the script pays. Merlin's Crystal: the Lady of the Lake wants 500 for a second
+// Excalibur only after the crystal (lady_of_the_lake.rs2:20-35), and by then the script needs none. The fares and the bread
+// have their own price (questSweepCoins). With them in the floor, a smaller purse starts a knight farm.
+const QUEST_UNPAID_COINS: ReadonlySet<string> = new Set(['merlin']);
 // Items of OPTIONAL that a quest's script cannot do without: Family Crest uses an antipoison on Johnathon
 // (crest_johnathon.rs2:21; hosted bench extra:sweep-crest-resume-s2 failed "step antipoison" with none staged).
 export const QUEST_REQUIRED: Record<string, number[]> = { crest: [2446] };
@@ -103,12 +108,22 @@ export function needs(preset: SaveConfig, food = false, quest = ''): Map<number,
             m.set(i.id, (m.get(i.id) ?? 0) + i.count);
         }
     }
-    const extraCoins = !food ? (QUEST_EXTRA_COINS[quest] ?? 0) : 0;
-    if (!food && (preset.coins || extraCoins)) m.set(COINS, (m.get(COINS) ?? 0) + (preset.coins ?? 0) + extraCoins);
+    const coins = food ? 0 : (QUEST_UNPAID_COINS.has(quest) ? 0 : preset.coins ?? 0) + (QUEST_EXTRA_COINS[quest] ?? 0);
+    if (coins) m.set(COINS, (m.get(COINS) ?? 0) + coins);
     return m;
 }
 
 let edible: Set<number> | undefined;
 export const isEdible = (id: number) => FOOD.has(id) || (edible ??= new Set(questFoodDefinitions().keys())).has(id);
-export const reservedEdible = (need: ReadonlyMap<number, number>): Record<number, number> =>
-    Object.fromEntries([...need].filter(([id]) => isEdible(id)));
+/**
+ * Edible items that a quest picks or makes after its start, so no preset names them. Without a reserve the eater takes
+ * them at low hitpoints between two steps, and the step that needs the item fails.
+ */
+const QUEST_MADE_EDIBLE: Readonly<Record<string, Readonly<Record<number, number>>>> = {
+    tbwt: { 1963: 1, 3162: 1 }, // the banana from the tree and its slices, for Tinsay's rum
+    elena: { 1977: 1 }, // the chocolatey milk of the hangover cure
+    hero: { 2149: 1 }, // the cooked lava eel
+    hunt: { 1963: 10 }, // Luthas' crate
+};
+export const reservedEdible = (need: ReadonlyMap<number, number>, quest = ''): Record<number, number> =>
+    ({ ...QUEST_MADE_EDIBLE[quest], ...Object.fromEntries([...need].filter(([id]) => isEdible(id))) });

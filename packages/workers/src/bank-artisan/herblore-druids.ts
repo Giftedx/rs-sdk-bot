@@ -27,7 +27,7 @@ import {
     pickupFastOrBot,
     weaveCooldownTick,
 } from '../combat/tick-combat';
-import { combatEntryNoFood, combatFoodHeld, createYanilleTravel, inYanilleDungeon, runGenericCombatSession, withdrawCombatFood } from '../combat/melee-gather';
+import { combatEntryNoFood, combatFoodFor, createYanilleTravel, inYanilleDungeon, runGenericCombatSession, withdrawCombatFood } from '../combat/melee-gather';
 import { createEdgevilleTravel, fleetNames } from '../combat/survivability';
 import { ARDY_DRUID_STAND, ardyDruidRoomWalk, pickpocketProfiles, runPickpockets } from '../gather/thieving';
 import { depositItemsBatchFast, hasDirectChannel, tryDirectBankOpen, trySingleTickBankTurnaround, withdrawItemsBatchFast } from './burst';
@@ -179,18 +179,48 @@ const TARROMIN_CLEAN_ID = 253;
 const TARROMIN_DIRTY_ID = 203;
 const TARROMIN_RESERVE_MIN = 2;
 
+/** Herbs that a later quest takes, by clean id. HERB_RESERVE=<clean id>:<count>,... keeps them beside the Tarromin. */
+export function parseHerbReserve(value: string | undefined): ReadonlyMap<number, number> {
+    const out = new Map<number, number>();
+    for (const part of value ? value.split(',') : []) {
+        const m = /^(\d+):(\d+)$/.exec(part);
+        if (!m || !HERB_CLEAN_SPECS.some(h => h.clean === Number(m[1]))) throw Error(`invalid HERB_RESERVE ${value}`);
+        out.set(Number(m[1]), Number(m[2]));
+    }
+    return out;
+}
+// Read at each use: a host gives each bot its own process.env, but loads this module once for all of them.
+const herbReserve = () => parseHerbReserve(process.env.HERB_RESERVE);
+const cleanHerbId = (id: number): number => HERB_CLEAN_BY_DIRTY.get(id)?.clean ?? id;
+/** The reserved herbs, clean or not, that `counts` does not hold yet. */
+export function herbReserveShort(counts: (id: number) => number, reserve = herbReserve()): Map<number, number> {
+    return new Map([...reserve].map(([clean, want]) => [clean, Math.max(0, want - counts(clean) - (counts(HERB_CLEAN_SPECS.find(h => h.clean === clean)!.dirty)))]));
+}
+/** Says for each pack herb in turn whether the reserve still takes it. */
+function reserveTaker(short: ReadonlyMap<number, number>): (id: number) => boolean {
+    const left = new Map(short);
+    return id => {
+        const clean = cleanHerbId(id), n = left.get(clean) ?? 0;
+        if (n > 0) left.set(clean, n - 1);
+        return n > 0;
+    };
+}
+
 /** Select junk clean herbs to drop while keeping up to `keepTarget` Tarromin (`253`/`203`) across bank + pack for mortton. */
 export function cleanDropJunkItems<T extends { id: number }>(
     inv: readonly T[],
     bankedTarromin = 0,
     keepTarget = TARROMIN_RESERVE_MIN,
+    short: ReadonlyMap<number, number> = new Map(),
 ): T[] {
+    const reserved = reserveTaker(short);
+    for (const item of inv) if (HERB_CLEAN_BY_DIRTY.has(item.id)) reserved(item.id);
     const heldDirty = inv.filter(i => i.id === TARROMIN_DIRTY_ID).length;
     let keepClean = Math.max(0, keepTarget - bankedTarromin - heldDirty);
     const out: T[] = [];
     for (const item of inv) {
         if (HERB_CLEAN_DROP_JUNK.has(item.id)) {
-            out.push(item);
+            if (!reserved(item.id)) out.push(item);
         } else if (item.id === TARROMIN_CLEAN_ID) {
             if (keepClean > 0) keepClean--;
             else out.push(item);
@@ -202,7 +232,7 @@ export function cleanDropJunkItems<T extends { id: number }>(
 /** Keep one input free for combat. Only drop herbs already clean in the observed inventory. */
 export function planDruidCooldownPackActions(
     inv: readonly { id: number; slot: number }[],
-    opts: { curXp: number; targetXp: number; dropJunk: boolean; bankedTarromin: number },
+    opts: { curXp: number; targetXp: number; dropJunk: boolean; bankedTarromin: number; short?: ReadonlyMap<number, number> },
 ) {
     const cleanSlots: number[] = [];
     const level = levelForXp(opts.curXp);
@@ -215,7 +245,7 @@ export function planDruidCooldownPackActions(
         xp += spec.xp25;
     }
     const dropSlots = opts.dropJunk && inv.length >= 18 && xp < opts.targetXp
-        ? cleanDropJunkItems(inv, opts.bankedTarromin).slice(0, 4 - cleanSlots.length).map(item => item.slot)
+        ? cleanDropJunkItems(inv, opts.bankedTarromin, TARROMIN_RESERVE_MIN, opts.short).slice(0, 4 - cleanSlots.length).map(item => item.slot)
         : [];
     return { cleanSlots, dropSlots };
 }
@@ -233,12 +263,14 @@ export function shouldLootEdgevilleUnlockItem(
         herbloreLevel: number;
         xpDone: boolean;
         totalTarromin: number;
+        /** Reserved herbs that neither the bank nor the pack holds. */
+        short?: ReadonlyMap<number, number>;
         droppedLootIds: ReadonlySet<number>;
     },
 ): boolean {
     if (opts.droppedLootIds.has(id) && id !== 563 && !RANARR_KEEP_IDS.has(id)) return false;
     if (opts.xpDone) {
-        if (UNLOCK_LAW_ONLY_IDS.has(id)) return true;
+        if (UNLOCK_LAW_ONLY_IDS.has(id) || (HERB_CLEAN_BY_DIRTY.has(id) && (opts.short?.get(cleanHerbId(id)) ?? 0) > 0)) return true;
         return opts.totalTarromin < TARROMIN_RESERVE_MIN && id === TARROMIN_DIRTY_ID;
     }
     if (!UNLOCK_LOOT_IDS.has(id)) return false;
@@ -1185,7 +1217,7 @@ export async function prepareSecondaryBank(
     // The combat guard checks the pack before its own bank trip. Goutweed can leave HP below the eat level.
     const refusal = () => {
         const hp = s.sdk.getSkill('Hitpoints');
-        return combatEntryNoFood(target, hp?.level ?? 0, hp?.baseLevel ?? 0, combatFoodHeld(s.sdk.getInventory()), 1);
+        return combatEntryNoFood(target, hp?.level ?? 0, hp?.baseLevel ?? 0, combatFoodFor(s), 1);
     };
     const deposit = held(s, STAFF_OF_WATER_ID) > 0;
     if (stop() || (!deposit && !refusal())) return;
@@ -3173,6 +3205,7 @@ async function runFastDruidRoomLoop(
                     const plan = planDruidCooldownPackActions(pack, {
                         curXp: s.sdk.getSkillXp('Herblore') ?? 0, targetXp: opts.targetXp, dropJunk: opts.dropJunk,
                         bankedTarromin: (bank?.[TARROMIN_CLEAN_ID] ?? 0) + (bank?.[TARROMIN_DIRTY_ID] ?? 0),
+                        short: herbReserveShort(id => bank?.[id] ?? 0),
                     });
                     inlineClean = plan.cleanSlots.map(slot => ({ slot, clean: HERB_CLEAN_BY_DIRTY.get(pack.find(i => i.slot === slot)!.id)!.clean }));
                     await Promise.allSettled([
@@ -3329,7 +3362,7 @@ async function cleanAndManagePackHerbs(
     if (opts.dropJunk && s.sdk.getInventory().length >= 20 && hasDirectChannel(s)) {
         const cachedBank = CACHED_BANK_BY_SESSION.get(s.sdk);
         const bankedTarromin = (cachedBank?.[TARROMIN_CLEAN_ID] ?? 0) + (cachedBank?.[TARROMIN_DIRTY_ID] ?? 0);
-        const junk = cleanDropJunkItems(s.sdk.getInventory(), bankedTarromin);
+        const junk = cleanDropJunkItems(s.sdk.getInventory(), bankedTarromin, TARROMIN_RESERVE_MIN, herbReserveShort(id => cachedBank?.[id] ?? 0));
         if (junk.length > 0) {
             await batchSend5PerTick(s, junk, opts.stop, item =>
                 s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' }),
@@ -3427,8 +3460,9 @@ async function gatherEdgevilleUnlock34(
                         const needPots = Math.min(pairs, Math.ceil((targetXp - curXp - hDirty * 157.5) / 1562.5));
                         if (needPots > 0) {
                             if (28 - s.sdk.getInventory().length < needPots && hasDirectChannel(s)) {
+                                const reserved = reserveTaker(herbReserveShort(id => CACHED_BANK_BY_SESSION.get(s.sdk)?.[id] ?? 0));
                                 const dropCands = s.sdk.getInventory().filter(i =>
-                                    !UNLOCK_KEEP_IDS.has(i.id) && !DRUID_STACK_IDS.has(i.id) && !UNLOCK_SPARE_FOODS.includes(i.id),
+                                    !reserved(i.id) && !UNLOCK_KEEP_IDS.has(i.id) && !DRUID_STACK_IDS.has(i.id) && !UNLOCK_SPARE_FOODS.includes(i.id),
                                 ).slice(0, needPots);
                                 for (const item of dropCands) droppedLootIds.add(item.id);
                                 await batchSend5PerTick(s, dropCands, localStop, item =>
@@ -3503,7 +3537,9 @@ async function gatherEdgevilleUnlock34(
                         }
                         return false;
                     };
+                    const reserved = reserveTaker(herbReserveShort(id => cachedBank?.[id] ?? 0));
                     const prefDrop = inv.filter(i =>
+                        !reserved(i.id) &&
                         !DRUID_STACK_IDS.has(i.id) && !RANARR_KEEP_IDS.has(i.id) && !UNLOCK_SPARE_FOODS.includes(i.id) && !(!xpDone && UNLOCK_KEEP_IDS.has(i.id)) && !isReservedTarromin(i.id),
                     );
                     const dropCands = (prefDrop.length > 0 ? prefDrop : inv.filter(i => !DRUID_STACK_IDS.has(i.id) && !RANARR_KEEP_IDS.has(i.id))).slice(0, 6);
@@ -3522,6 +3558,7 @@ async function gatherEdgevilleUnlock34(
                 herbloreLevel: levelForXp(curHerbXp),
                 xpDone: curHerbXp >= targetXp,
                 totalTarromin,
+                short: herbReserveShort(id => (cachedBankNow?.[id] ?? 0) + held(s, id)),
                 droppedLootIds,
             };
             const loot = (s.sdk.getState()?.groundItems ?? [])
@@ -4428,6 +4465,8 @@ export async function runHerbloreDruidsCli(
 ): Promise<void> {
     const [account, ...rest] = argv;
     if (!account) throw Error(`Usage: bun scripts/route/${defaultTarget <= 34 ? 'herb-34-unlock' : 'herb-druids'}.ts <account> [targetLevel=${defaultTarget}]`);
+    const reserve = rest.find(a => a.startsWith('HERB_RESERVE='));
+    if (reserve) process.env.HERB_RESERVE = reserve.slice(13);
     const opts = parseHerbloreDruidsOptions(herbloreDruidsCliArgs(defaultTarget, rest, env), env);
     if (opts.sites) {
         const census = await liveDruidSiteCensus(account, opts.sites, accountServer(account));
@@ -4443,6 +4482,7 @@ export async function runHerbloreDruidsCli(
     try {
         const result = await runHerbloreDruids(s, { ...opts, stop: () => stopped });
         console.log('HERBLORE_DRUIDS_RESULT ' + JSON.stringify(result));
+        if (herbReserve().size) console.log(`HERB_RESERVE_SHORT ${JSON.stringify(Object.fromEntries(herbReserveShort(id => (CACHED_BANK_BY_SESSION.get(s.sdk)?.[id] ?? 0) + held(s, id))))}`);
         await finish(
             [s],
             result.ok,

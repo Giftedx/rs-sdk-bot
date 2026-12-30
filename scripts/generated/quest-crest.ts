@@ -75,6 +75,24 @@ try {
         inDesert = true;
     };
 
+    // The brothers whose piece a death took. Caleb gives his again from stage 4 on, Avan only at 9 and 10, each when neither
+    // the pack nor the bank holds it (crest_caleb.rs2, crest_man.rs2). So the run asks them after Chronozon.
+    const calebAgain = async (): Promise<void> => {
+        await tele('camelot teleport (piece)', 'magic:camelot_teleport', 2757, 3478);
+        await q.walk('to caleb again', [{ x: CALEB.x, z: CALEB.z, tol: 3 }]);
+        await q.talk('caleb piece', /^caleb$/i, [/i have lost the piece you gave me/i], () => q.has(ITEM.avanPiece), CALEB, 60);
+        q.milestone('caleb piece');
+    };
+    const avanAgain = async (): Promise<void> => {
+        await tele('lumbridge teleport (piece)', 'magic:lumbridge_teleport', 3221, 3218);
+        await tollGate();
+        await q.walk('to avan again', [{ x: AVAN.x, z: AVAN.z - 2, tol: 2 }]);
+        await q.talk('avan piece', /^man$/i, [/i have lost the fragment you gave me/i], () => q.has(ITEM.calebPiece), AVAN, 60);
+        q.milestone('avan piece');
+    };
+    const lostPieces = (): Array<() => Promise<void>> => q.has(ITEM.crest) ? []
+        : [...(q.has(ITEM.avanPiece) ? [] : [calebAgain]), ...(q.has(ITEM.calebPiece) ? [] : [avanAgain])];
+
     // 1. Dimintheis: "dump", "So where is this crest?", "Ok, I will help you." sets 1.
     if (FROM < 1) {
         await q.talk('dimintheis 1', /^dimintheis$/i, [/dump like this/i, /so where is this crest/i, /ok, i will help you/i], () => q.sawText(/i thank you greatly|still loves him/i), DIMINTHEIS);
@@ -89,7 +107,8 @@ try {
             await q.talk('caleb 1', /^caleb$/i, [/are you caleb/i, /so can i have your bit/i, /ok, i will get those/i], () => q.sawText(/it would help me a lot/i), CALEB);
             q.milestone(2);
         }
-        await q.talk('caleb 2', /^caleb$/i, [/what happened to the rest/i], () => q.has(ITEM.avanPiece) && q.sawText(/ask around there for him|not prepared to hand over/i), CALEB, 60);
+        // At 3 he has given his piece. A death can have taken it, and he gives it again only from 4 on (lostPieces).
+        await q.talk('caleb 2', /^caleb$/i, [/what happened to the rest/i], () => (FROM === 3 || q.has(ITEM.avanPiece)) && q.sawText(/ask around there for him|not prepared to hand over/i), CALEB, 60);
         q.milestone(4);
     }
 
@@ -190,8 +209,9 @@ try {
     // ended after the kill), and else casts the Varrock teleport first: the start tile is behind Varrock's east gate.
     if (!q.has(ITEM.johnPiece) && !q.has(ITEM.crest)) {
         if (FROM >= 10) await tele('varrock teleport (resume)', 'magic:varrock_teleport', 3213, 3424);
-        // Reserve 1 law rune for varrock teleport 2 out of Chronozon's dungeon (otherwise goTo burns the 6th law on a short Jolly Boar -> Varrock hop).
-        await q.travel('to trapdoor', { x: TRAPDOOR.x, z: TRAPDOOR.z + 1, tol: 1 }, { reserve: new Map([[563, 1]]) });
+        // Reserve 1 law rune for varrock teleport 2 out of Chronozon's dungeon (otherwise goTo burns the 6th law on a short Jolly Boar -> Varrock hop),
+        // and 1 for each teleport to a brother.
+        await q.travel('to trapdoor', { x: TRAPDOOR.x, z: TRAPDOOR.z + 1, tol: 1 }, { reserve: new Map([[563, 1 + lostPieces().length]]) });
         const trap = () => named(/trapdoor/i, TRAPDOOR, 2);
         for (let i = 0; i < 4 && (q.pos()?.worldZ ?? 0) < 9000; i++) {
             await q.guard('trapdoor');
@@ -228,6 +248,9 @@ try {
         // Game messages are a capped list, so a message counts as new by its observation id, not by a count.
         const lastMsg = (re: RegExp): number => Math.max(-1, ...(q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && re.test(m.text)).map((m: any) => m.observationId ?? m.tick));
         const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+        // The server keeps his lost hitpoints and the blasts of a try that ended in a death (%crest_spells_levers_gauntlets), so
+        // a blast of the next try can kill him. The loot guard takes his piece for 90 ticks after the kill (own-kill.ts).
+        const pieceOnGround = () => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.johnPiece);
         // Single-way combat: a poison spider (3088-3090,9943-9945) that attacks first blocks every cast on Chronozon
         // ("I'm already under attack!"). Kill the attacker with the scimitar, then go on.
         let blocked = lastMsg(/already under attack/i);
@@ -244,7 +267,7 @@ try {
             if (foe()) await q.wieldWeaponBack();
             for (let t = 0; t < 120; t++) {
                 const n = foe();
-                if (!n || n.distance > 6 || q.T() - progress >= 16) break;
+                if (!n || n.distance > 6 || q.T() - progress >= 16 || pieceOnGround()) break;
                 await q.guard(`fight ${n.name}`);
                 if (q.xp('Hitpoints') !== xp) { xp = q.xp('Hitpoints'); progress = q.T(); }
                 if (t % 4 === 0 && !q.engaged(n)) await attack(n);
@@ -277,10 +300,10 @@ try {
             ready = sent + 5;
             return true;
         };
-        for (let b = 0; b < BLASTS.length; b++) {
+        for (let b = 0; b < BLASTS.length && !pieceOnGround(); b++) {
             let ok = false;
             const w0 = lastMsg(/chronozon weakens/i);
-            for (let t = 0; t < 80 && !ok; t++) {
+            for (let t = 0; t < 80 && !ok && !pieceOnGround(); t++) {
                 await q.guard(`blast ${b}`);
                 const n = chz();
                 if (!n) { await q.waitTicks(1); continue; }
@@ -292,13 +315,12 @@ try {
                 if (landed && !ok) console.log(`WARN blast ${b} no weaken at ${q.T()}`);
                 if (!ok) await clearAttackers();
             }
-            if (!ok) await q.fail(`blast ${b}`);
+            if (!ok && !pieceOnGround()) await q.fail(`blast ${b}`);
         }
         q.milestone('blasts');
         // Kill: fire blasts while the runes last (Fire Blast is the strongest hit here), then the scimitar.
         // "Chronozon regenerates" means a bit is missing.
         const regen0 = lastMsg(/chronozon regenerates/i);
-        const pieceOnGround = () => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.johnPiece);
         for (let t = 0; t < 300 && !pieceOnGround() && !q.has(ITEM.johnPiece); t++) {
             await q.guard('kill chronozon');
             const n = chz();
@@ -317,7 +339,8 @@ try {
     }
 
     // 12. Join the three pieces; Dimintheis takes the crest (queued completion, steel gauntlets).
-    await q.step('join crest', () => q.useOnItem(ITEM.avanPiece, ITEM.calebPiece), () => q.has(ITEM.crest), 4, 4);
+    for (const lost of lostPieces()) await lost();
+    if (!q.has(ITEM.crest)) await q.step('join crest', () => q.useOnItem(ITEM.avanPiece, ITEM.calebPiece), () => q.has(ITEM.crest), 4, 4);
     await tele('varrock teleport 2', 'magic:varrock_teleport', 3213, 3424);
     // His house is reached only through Varrock's east gate (guidorgatelclosed 2050 at 3264,3405, a teleport gate the walker
     // does not open; area_varrock/scripts/east_gate.rs2). One op from the west tile lands at x 3264 (rs-stun-toolkit

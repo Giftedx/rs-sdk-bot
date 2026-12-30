@@ -5,6 +5,7 @@
 // under Falador, smelts steel bars at the Falador furnace (coal used on a furnace makes a steel bar,
 // smelting.rs2:103, Smithing 30) and smiths the nails on Doric's anvil (2950,3451; Doric's Quest is complete). The nails
 // stay in the pack for the quest sweep. Run after knights-sword: Smithing 82.
+// BARS_ONLY=1: the trip ends at the furnace with one steel bar for each 2 nails of the count, for a quest that takes bars.
 // Usage: bun scripts/route/steel-nails.ts <account> [nails=12]
 import { OVERWORLD_BANKS, ensureBankOpen, findNearestBank, walkFromBank } from '../../packages/core/src/bank-trip';
 import { accountOf, openBot, settle } from '../../packages/core/src/bot';
@@ -316,7 +317,7 @@ export async function smithNails(s: Session, bars: number): Promise<number> {
     return held(s, STEEL_NAILS) - start;
 }
 
-/** The items spent at `stage`. The pack tells how far a stage with several parts is: with the lighthouse key and no plank, both halves of the bridge stand. */
+/** The items spent at `stage`. The pack tells how far a stage with several parts is: with the lighthouse key and one plank, one half of the bridge stands. */
 export const spentAt = (s: Session, r: Pick<QuestResume, 'spent'>, stage: number): readonly number[] => r.spent?.(stage, id => held(s, id)) ?? [];
 
 /** The items a started quest has spent at its journal stage; undefined when the quest is not started. */
@@ -391,17 +392,18 @@ export async function smithAxe(s: Session, tier: AxeTier = 'mithril'): Promise<v
 /**
  * Mines iron in the north chamber until Mining `to`, and drops the ore above `keep` with the gems. False when the rocks
  * give too little: the caller then makes the mithril axe. `late` keeps only the last ores before the level: a pack with
- * the coal has few free slots.
+ * the coal has few free slots. `laterXp`: the Mining XP that the trip gets after this pass.
  */
 export async function trainMiningOnIron(s: Session, to: number, keep: number,
-    dig: typeof mine = mine, capTicks = MINING_LEVEL_CAP_TICKS, late = false): Promise<boolean> {
+    dig: typeof mine = mine, capTicks = MINING_LEVEL_CAP_TICKS, late = false, laterXp = 0): Promise<boolean> {
     const start = s.tick();
     const skill = () => s.sdk.getSkill('Mining');
-    const oresLeft = () => Math.max(0, Math.ceil((xpForLevel(to) - (skill()?.experience ?? 0)) / IRON_ORE_XP));
+    const oresLeft = () => Math.max(0, Math.ceil((xpForLevel(to) - laterXp - (skill()?.experience ?? 0)) / IRON_ORE_XP));
     const drop = () => dropSpareOre(s, late ? Math.max(0, keep - oresLeft()) : keep);
     let stale = 0, ores = 0;
     if (late && oresLeft() > 0) await drop();
-    while ((skill()?.baseLevel ?? 0) < to && stale < 2 && s.tick() - start < capTicks) {
+    const trained = () => (skill()?.baseLevel ?? 0) >= to || (laterXp > 0 && oresLeft() === 0);
+    while (!trained() && stale < 2 && s.tick() - start < capTicks) {
         const xp = skill()?.experience ?? 0;
         const left = oresLeft();
         const count = Math.max(1, Math.min(left, 28 - s.sdk.getInventory().length));
@@ -412,7 +414,7 @@ export async function trainMiningOnIron(s: Session, to: number, keep: number,
         if (error) console.log(`STEEL_NAILS_TRAIN ${JSON.stringify({ error, stale })}`);
         await drop();
     }
-    const done = (skill()?.baseLevel ?? 0) >= to;
+    const done = trained();
     console.log(`STEEL_NAILS_TRAIN ${JSON.stringify({ done, mining: skill()?.baseLevel, ores, ticks: s.tick() - start })}`);
     return done;
 }
@@ -439,9 +441,9 @@ const adamantiteUp = (locs: readonly { id: number; x: number; z: number }[], t: 
  * Practice case: extra:steel-nails-12-adamant-axe-bare-rocks.
  */
 export async function takeAdamantite(s: Session, want: { need: number; coal: number; late?: boolean }, dig: typeof mine = mine,
-    respawn = adamantiteRespawn(s)): Promise<boolean> {
+    respawn = adamantiteRespawn(s), tiles = CHAMBER_ADAMANTITE): Promise<boolean> {
     const rocks = respawnSpotter<readonly { id: number; x: number; z: number }[]>({
-        tiles: CHAMBER_ADAMANTITE, isUp: adamantiteUp, tickMs: 1, maxRespawnTicks: ADAMANTITE_RESPAWN_TICKS, continuityTicks: 10, trackUnknown: true,
+        tiles, isUp: adamantiteUp, tickMs: 1, maxRespawnTicks: ADAMANTITE_RESPAWN_TICKS, continuityTicks: 10, trackUnknown: true,
     });
     const look = () => { rocks.observe(s.sdk.getState()?.nearbyLocs ?? [], s.tick()); return rocks.snapshot(s.tick()); };
     const gather = (id: number, count: number) => dig(s, [{ id, count, how: 'mine' }], NORTH_CHAMBER)
@@ -571,9 +573,11 @@ async function takeNextKit(s: Session, keep: readonly PackKeepItem[]) {
     await s.bot.closeBank();
 }
 
-export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean; adamantAxe?: boolean; guildCoal?: boolean; superheat?: boolean; keep?: readonly PackKeepItem[]; least?: number; bronzeWire?: number } = {}) {
+export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean; adamantAxe?: boolean; guildCoal?: boolean; superheat?: boolean; barsOnly?: boolean; keep?: readonly PackKeepItem[]; least?: number; bronzeWire?: number } = {}) {
     const start = s.tick();
-    let bars = steelBarsFor(nails, held(s, STEEL_NAILS));
+    const barsWanted = () => steelBarsFor(nails, opts.barsOnly ? 0 : held(s, STEEL_NAILS));
+    let bars = barsWanted();
+    if (opts.barsOnly && held(s, STEEL_BAR) >= bars) return { nails: held(s, STEEL_NAILS), bars, ticks: 0 };
     const axeWanted = (ids: Iterable<number>) =>
         wantedAxe(opts, ids, {
             mining: s.sdk.getSkill('Mining')?.baseLevel ?? 0,
@@ -597,7 +601,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     if (at && (inMine || loaded)) {
         const axe = axeWanted([...ownedIds(false), ...banked]);
         console.log(`STEEL_NAILS_IN_MINE ${JSON.stringify({ at: [at.worldX, at.worldZ], bars, axe, loaded })}`);
-        if (!tripDone(bars, axe)) return finishSteelTrip(s, { bars, nails, axe, spareLog: banked.includes(NORMAL_LOG), start, guildCoal, superheat, keep, bronzeWire });
+        if (!tripDone(bars, axe)) return finishSteelTrip(s, { bars, nails, axe, spareLog: banked.includes(NORMAL_LOG), start, barsOnly: opts.barsOnly, guildCoal, superheat, keep, bronzeWire });
     }
     const prepBank = async () => {
         await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
@@ -607,6 +611,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
         }
     };
     const withdrawBankedNails = async () => {
+        if (opts.barsOnly) return;
         const bankNailsRow = s.sdk.getState()?.bank?.items.find(i => i.id === STEEL_NAILS && i.count > 0);
         if (bankNailsRow && held(s, STEEL_NAILS) < nails) {
             const want = Math.min(nails - held(s, STEEL_NAILS), bankNailsRow.count);
@@ -632,7 +637,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
         if ((await ensureBankOpen(s as any, { targetBank: firstBank, boundsRadius: 6 })).ok) {
             await prepBank();
             await withdrawBankedNails();
-            bars = steelBarsFor(nails, held(s, STEEL_NAILS));
+            bars = barsWanted();
             const axeHere = axeWanted(ownedIds(true));
             if (tripDone(bars, axeHere)) {
                 await s.bot.closeBank();
@@ -649,7 +654,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
         await topUpCoinsFromBankPlates(s);
         await withdrawBankedNails();
     }
-    bars = steelBarsFor(nails, held(s, STEEL_NAILS));
+    bars = barsWanted();
     const axe = axeWanted(ownedIds(true));
     if (tripDone(bars, axe)) {
         await s.bot.closeBank();
@@ -687,7 +692,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
         if (lacks.length) await withdrawManyFast(s as any, lacks);
         console.log(`STEEL_NAILS_RUNES ${JSON.stringify({ casts, runes: runes.map(r => ({ ...r, held: held(s, r.id) })) })}`);
         nails = nailGoal(nails, opts.least, casts < 1 || heatRunes(casts).every(r => held(s, r.id) >= r.amount));
-        bars = steelBarsFor(nails, held(s, STEEL_NAILS));
+        bars = barsWanted();
     }
     const need = Math.max(0, bars - held(s, STEEL_BAR));
     if (need > 0) {
@@ -712,10 +717,10 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     }
     const spareLog = bankCount(s, NORMAL_LOG) > 0;
     await s.bot.closeBank();
-    return finishSteelTrip(s, { bars, nails, axe, spareLog, start, guildCoal, superheat, keep, bronzeWire });
+    return finishSteelTrip(s, { bars, nails, axe, spareLog, start, barsOnly: opts.barsOnly, guildCoal, superheat, keep, bronzeWire });
 }
 
-export async function finishSteelTrip(s: Session, plan: { bars: number; nails: number; axe: AxeTier | null; spareLog: boolean; start: number; guildCoal?: boolean; superheat?: boolean; keep?: readonly PackKeepItem[]; bronzeWire?: number }) {
+export async function finishSteelTrip(s: Session, plan: { bars: number; nails: number; axe: AxeTier | null; spareLog: boolean; start: number; barsOnly?: boolean; guildCoal?: boolean; superheat?: boolean; keep?: readonly PackKeepItem[]; bronzeWire?: number }) {
     const { bars, nails, start } = plan;
     let axe = plan.axe;
     // The adamant pack needs 29 slots with the tools and the coins. The next chop takes a new log from the trees.
@@ -842,6 +847,7 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
     } else if (heater && inMine()) await castFalador(s);
     heater?.off();
     if (held(s, STEEL_BAR) < bars) throw Error(`${held(s, STEEL_BAR)} steel bars of ${bars}`);
+    if (plan.barsOnly) return { nails: held(s, STEEL_NAILS), bars, ticks: s.tick() - start };
     const wireNeed = Math.max(0, (plan.bronzeWire ?? 0) - held(s, BRONZE_WIRE) - countById(s.bankView?.() ?? [], BRONZE_WIRE));
     const keepWithWire = wireNeed > 0 ? [{ id: BRONZE_BAR, amount: wireNeed }, ...(plan.keep ?? [])] : (plan.keep ?? []);
     if (keepWithWire.length) await takeNextKit(s, keepWithWire).catch(err => console.log(`STEEL_NAILS_KEEP ${JSON.stringify({ err: String(err) })}`));
@@ -870,13 +876,13 @@ if (import.meta.main) {
     const [name, count = '12'] = args.filter(a => !a.includes('='));
     const kv = new Map(args.filter(a => a.includes('=')).map(a => [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]));
     if (!name) {
-        console.error('RESULT fail steel-nails usage: steel-nails <account> [nails] [QUEST=<sweep key>] [MITHRIL_AXE=1] [ADAMANT_AXE=1] [GUILD_COAL=1] [STEEL_SUPERHEAT=1] [LEAST=<nails without the runes>] [PACK_KEEP=<item id>:<count>,...]');
+        console.error('RESULT fail steel-nails usage: steel-nails <account> [nails] [QUEST=<sweep key>] [MITHRIL_AXE=1] [ADAMANT_AXE=1] [GUILD_COAL=1] [STEEL_SUPERHEAT=1] [BARS_ONLY=1] [LEAST=<nails without the runes>] [PACK_KEEP=<item id>:<count>,...]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
         const questKey = kv.get('QUEST');
-        const mithrilAxe = kv.get('MITHRIL_AXE') === '1', adamantAxe = kv.get('ADAMANT_AXE') === '1', guildCoal = kv.get('GUILD_COAL') === '1', superheat = kv.get('STEEL_SUPERHEAT') === '1';
+        const mithrilAxe = kv.get('MITHRIL_AXE') === '1', adamantAxe = kv.get('ADAMANT_AXE') === '1', guildCoal = kv.get('GUILD_COAL') === '1', superheat = kv.get('STEEL_SUPERHEAT') === '1', barsOnly = kv.get('BARS_ONLY') === '1';
         const keep = parsePackKeep(kv.get('PACK_KEEP'));
         const least = kv.has('LEAST') ? Number(kv.get('LEAST')) : undefined;
         const bronzeWire = kv.has('BRONZE_WIRE') ? Number(kv.get('BRONZE_WIRE')) : 0;
@@ -884,7 +890,7 @@ if (import.meta.main) {
         // Spent nails leave an axe-only trip (0 nails) when the axe is asked for.
         const receipt = spent && !mithrilAxe && !adamantAxe
             ? { nails: held(s, STEEL_NAILS), bars: 0, ticks: 0, skipped: `${questKey} journal stage spent the nails` }
-            : await steelNails(s, spent ? 0 : Number(count), { mithrilAxe, adamantAxe, guildCoal, superheat, keep, least, bronzeWire });
+            : await steelNails(s, spent ? 0 : Number(count), { mithrilAxe, adamantAxe, guildCoal, superheat, barsOnly, keep, least, bronzeWire });
         const ok = await settle([s], true, `steel-nails ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} steel-nails ${JSON.stringify(receipt)}`);
         if (!ok) process.exitCode = 1;

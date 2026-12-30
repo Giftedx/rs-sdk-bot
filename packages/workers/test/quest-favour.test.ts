@@ -1,12 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, SPARE_PART_COINS, TEA_CUPS, bankedGoods, coinSource, coinTake, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
+import { converseDialogue } from '../../../scripts/generated/quest-lib';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const kit = (stage: number, multi = 0, held = pack()) => Object.fromEntries(favourKit(stage, multi, held).map(n => [n.key, n.count]));
 
 describe('One Small Favour state', () => {
+    test('a new quest without the fees of the smithy and the ship asks for the coins, and a started quest goes on', () => {
+        expect(favourUnpaid(0, 7)).toBe('One Small Favour has 7 coins: missing 995:300');
+        expect(favourUnpaid(0, 49)).toContain('missing 995:300');
+        expect(favourUnpaid(0, 50)).toBeNull();
+        expect(favourUnpaid(FAVOUR.apothecary, 7)).toBeNull();
+    });
+
     test('the kit of a fresh start, and what each state no longer needs', () => {
         expect(kit(0)).toEqual({ steel: 4, bronze: 1, iron: 1, guam: 2, marentill: 1, harralander: 1, bowl: 1, cup: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
         expect(kit(FAVOUR.apothecary).steel).toBe(1);
@@ -14,7 +23,52 @@ describe('One Small Favour state', () => {
         expect(kit(FAVOUR.lightsFixed).chisel).toBeUndefined();
         expect(kit(FAVOUR.vaneFixed)).toEqual({ pot: 1, cages: 5 });
         expect(kit(FAVOUR.horvikCages)).toEqual({ cages: 5 });
-        expect(kit(FAVOUR.backSeth)).toEqual({});
+        // New salts ask for another airtight pot (favour_apothecary.rs2).
+        expect(kit(FAVOUR.backHorvik)).toEqual({ pot: 1, cages: 5 });
+        expect(kit(FAVOUR.backHorvik, 0, pack(I.salts))).toEqual({ cages: 5 });
+        // Horvik converts one pigeon cage for each chicken cage that a death took (favour_horvik.rs2).
+        expect(kit(FAVOUR.backSeth)).toEqual({ cages: 5 });
+        expect(kit(FAVOUR.backSeth, 0, pack(I.chickenCage, I.chickenCage))).toEqual({ cages: 3 });
+        expect(kit(FAVOUR.backSeth, 0, pack(...Array(5).fill(I.chickenCage)))).toEqual({});
+        expect(kit(FAVOUR.backJohanhus)).toEqual({});
+    });
+
+    test('a lost item is paid from the pack, a bank with enough coins, or the knights of Ardougne', () => {
+        const from = (held: number, price: number, bank: number | undefined, knights = true) => coinSource({ held, price, bank, knights });
+        expect(from(150, 100, undefined)).toBeNull();
+        // The gate of Al Kharid took 10 of the 200 coins for the mahogany.
+        expect(from(200, 200, undefined)).toBe('knights');
+        expect(from(0, 100, 5000)).toBe('bank');
+        expect(from(60, 100, 90)).toBe('bank');
+        // A death took the 1,414 coins and the scroll: Cromperty gives another one only for 100 coins (favour_cromperty.rs2).
+        expect(from(0, 100, undefined)).toBe('knights');
+        expect(from(0, 100, 99)).toBe('knights');
+        expect(from(0, 100, undefined, false)).toBe('bank');
+        expect(from(0, 100, 99, false)).toBe('missing');
+    });
+
+    test('a bank that can pay a price fills the pack to that price in one stop', () => {
+        expect(SPARE_PART_COINS).toEqual([335, 670, 1000]);
+        for (const price of [100, 200, 500, ...SPARE_PART_COINS]) {
+            for (const held of [0, 1, price - 1]) for (const bank of [price - held, 1000, 1500, 80_000]) {
+                if (coinSource({ held, price, bank, knights: true }) !== 'bank') continue;
+                expect(held + coinTake(held, bank)).toBeGreaterThanOrEqual(price);
+            }
+        }
+        expect(coinSource({ held: 0, price: 1000, bank: 1050, knights: true })).toBe('bank');
+        expect(coinTake(0, 1050)).toBe(1050);
+        expect(coinTake(1500, 9000)).toBe(0);
+    });
+
+    test('an item of the quest in the bank comes back for the stages that use it', () => {
+        const goods = (stage: number, ...bank: number[]) => bankedGoods(stage, pack(...bank));
+        expect(goods(FAVOUR.slagilith, I.scroll, I.tincture)).toEqual([{ id: I.scroll, amount: 1 }, { id: I.tincture, amount: 1 }]);
+        expect(goods(FAVOUR.backPhantuwti, I.scroll)).toEqual([]);
+        expect(goods(FAVOUR.backSeth, I.chickenCage, I.chickenCage, I.airtightPot)).toEqual([{ id: I.chickenCage, amount: 2 }]);
+        expect(goods(FAVOUR.vaneParts, I.pillarBroken, I.ornamentFixed)).toHaveLength(2);
+        expect(goods(FAVOUR.complete, I.lamp)).toEqual([{ id: I.lamp, amount: 1 }]);
+        // A row without a loss has none of them in the bank and makes no stop.
+        for (const stage of Object.values(FAVOUR)) expect(goods(stage, I.coins, I.hammer, I.pot, I.steel, I.pigeonCage, ...TEA_CUPS)).toEqual([]);
     });
 
     test('a started tea asks only for its missing herbs, and a made part asks for no bar', () => {
@@ -25,6 +79,27 @@ describe('One Small Favour state', () => {
         expect(['marentill', 'harralander', 'bowl', 'cup'].filter(k => k in needs)).toEqual([]);
         expect(TEA_CUPS.every(id => teaHerbsLeft(id)!.length > 0)).toBe(true);
         expect(kit(FAVOUR.vaneParts, 1 << 22, pack(I.pillarFixed))).toEqual({ steel: 1, hammer: 1, pot: 1, cages: 5 });
+    });
+
+    test('the pickaxe for the ore follows the Mining level, and the one for the Slagilith the Attack level', () => {
+        const [RUNE, STEEL, BRONZE] = [1275, 1269, 1265];
+        const take = (held: number[], stock: number[], mining: number, attack = 60, mine = true, fight = true) =>
+            pickaxeTakes({ held: pack(...held), stock: pack(...stock), mine, fight, mining, attack });
+        expect(take([], [RUNE, BRONZE], 40)).toEqual([BRONZE]);
+        expect(take([], [RUNE, BRONZE], 41)).toEqual([RUNE]);
+        expect(take([RUNE], [STEEL], 40)).toEqual([STEEL]);
+        // No tool for the ore, but a weapon for the fight: any pickaxe in hand lifts the cut of two thirds.
+        expect(take([], [RUNE], 40)).toEqual([RUNE]);
+        expect(take([], [RUNE], 40, 60, true, false)).toEqual([]);
+        expect(take([], [RUNE, BRONZE], 41, 39, true, true)).toEqual([RUNE, BRONZE]);
+        expect(take([BRONZE], [RUNE], 1)).toEqual([]);
+    });
+
+    test('the Runecraft loop mines with a pickaxe that its levels allow', () => {
+        expect(usablePickaxe(pack(1275, 1271), { mining: 40 })).toBe(1271);
+        expect(usablePickaxe(pack(1275), { mining: 40 })).toBeUndefined();
+        expect(usablePickaxe(pack(1275, 1265), { mining: 99, attack: 1 })).toBe(1265);
+        expect(usablePickaxe(pack(1275, 1265), { mining: 99 })).toBe(1275);
     });
 
     test('a need counts each form, and the bank gives only what is short', () => {
@@ -83,14 +158,47 @@ describe('One Small Favour state', () => {
         expect(lightsLeft(0b111111110)).toEqual([]);
     });
 
+    // uncut_gem.rs2: the chisel can smash an opal, a jade or a red topaz at each Crafting level, and favour_gnormadium.rs2 gives
+    // no gem to a pack with fewer than 500 coins.
+    test('a broken gem with too few coins sends the account for the coins before the talk', () => {
+        const fixed = (...open: number[]) => [0, 1, 2, 3, 4, 5, 6, 7].reduce((word, i) => word | (open.includes(i) ? 0 : 1 << (i + 1)), 0b11111111 << 9);
+        expect([lightGemGoal(fixed(3), 119), lightGemGoal(fixed(3, 7), 0), lightGemGoal(fixed(3), 500)]).toEqual([1_000, 1_500, null]);
+        const text = readFileSync(new URL('../../../scripts/generated/quest-favour.ts', import.meta.url), 'utf8');
+        const at = text.indexOf("talk('Gnormadium gem'");
+        expect(text.slice(at - 200, at)).toContain('await gemCoins();');
+    });
+
     test('the vane parts and the lamps follow their bits', () => {
         expect(vanePartsLeft(0).map(p => p.name)).toEqual(['ornament', 'directionals', 'pillar']);
         expect(vanePartsLeft(1 << 21).map(p => p.name)).toEqual(['ornament', 'pillar']);
         expect(vanePartsLeft(7 << 20)).toEqual([]);
         expect(lampsLeft(FAVOUR.backYanni, 0)).toBe(0);
+        // The Runecraft loop stops below the level by the lamps to come: both before the end of the quest, none after the last lamp.
+        expect([lampXpToCome(0, 0), lampXpToCome(FAVOUR.backYanni, 0), ...[0, 1, 2].map(used => lampXpToCome(FAVOUR_COMPLETE, used << 29))]).toEqual([500_000, 500_000, 500_000, 250_000, 0]);
         expect([0, 1, 2].map(used => lampsLeft(FAVOUR_COMPLETE, used << 29))).toEqual([2, 1, 0]);
         // Bit 31 of the varp makes the word negative.
         expect(lampsLeft(FAVOUR_COMPLETE, (1 << 31) | (1 << 29))).toBe(1);
+    });
+
+    // rantz.rs2: after Big Chompy Bird Hunting he first asks an account with no ogre bow to buy a new one.
+    test('each talk with Rantz declines his bow and goes on', async () => {
+        const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+        const script = read('scripts/generated/quest-favour.ts'), rantz = read('vendor/rs-sdk/server/content/scripts/quests/quest_chompybird/scripts/rantz.rs2');
+        const page = /^if\(%chompybird >= \^chompybird_rantz_gave_player_bow[^]*?~p_choice2\("(.+?)", 1, "(.+?)", 2\)/m.exec(rantz)!.slice(1);
+        expect(page[0]).toContain('buy the bow');
+        const noBow = /^const NO_BOW = (.+);$/m.exec(script)?.[1] ?? 'undefined';
+        const talks = [...script.matchAll(/NPC\.rantz, RANTZ, \[(.+?)\](?=[,)])/g)].map(m => new Function('NO_BOW', `return [${m[1]}]`)(new Function(`return ${noBow}`)()) as RegExp[]);
+        expect(talks).toHaveLength(3);
+        for (const options of talks) {
+            const clicks: (string | undefined)[] = [];
+            let tick = 0;
+            await converseDialogue({
+                tick: () => tick, stopped: () => false, guard: async () => {}, live: () => undefined, planGrace: () => false, log: () => {},
+                dialog: () => ({ isOpen: true, isWaiting: false, options: page.map(text => ({ text, buttonType: 1 })) }),
+                click: async option => { clicks.push(option?.text); return { success: true }; }, wait: async () => { tick++; }, fail: async why => { throw Error(why); },
+            }, options, () => clicks.length > 0, 5);
+            expect(clicks).toEqual([page[1]]);
+        }
     });
 
     test('the script has a handler for every state, in rising order', () => {

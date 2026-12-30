@@ -10,12 +10,12 @@ export const LUNDAIL_SHELF: Readonly<Record<number, { base: number; cost: number
 };
 export const LUNDAIL_SELL = 1000, LUNDAIL_DELTA = 30;
 
-/** The coins `units` runes cost from a full Lundail shelf, bought one at a time. Lundail sells no units past the shelf count. */
-export function lundailShelfCost(id: number, units: number): number {
+/** The coins `units` runes cost from a Lundail shelf of `stock` (a full one by default), bought one at a time. Lundail sells no units past the shelf count. */
+export function lundailShelfCost(id: number, units: number, stock = LUNDAIL_SHELF[id]?.base ?? 0): number {
     const line = LUNDAIL_SHELF[id];
     if (!line) return 0;
     let coins = 0;
-    for (let k = 0; k < Math.min(units, line.base); k++) coins += shopUnitPrice(line.cost, LUNDAIL_SELL, LUNDAIL_DELTA, line.base - k, line.base);
+    for (let k = 0; k < Math.min(units, stock); k++) coins += shopUnitPrice(line.cost, LUNDAIL_SELL, LUNDAIL_DELTA, stock - k, line.base);
     return coins;
 }
 
@@ -194,11 +194,11 @@ export const LUNDAIL_RUNES: Readonly<Record<number, RegExp>> = {
 };
 /** RUNES_HELD=<id>:<count>,...: the bank count of each Lundail rune that a later row's teleports need. With it the
  *  trip buys these runes (and NATURES_TO_LEVEL natures) and not the preset runes. */
-export function parseRunesHeld(v: string | undefined): Record<number, number> {
+export function parseRunesHeld(v: string | undefined, alsoSold: readonly number[] = []): Record<number, number> {
     const out: Record<number, number> = {};
     for (const part of (v ?? '').split(',').filter(Boolean)) {
         const [id, count] = part.split(':').map(Number);
-        if (!Number.isSafeInteger(id) || !LUNDAIL_RUNES[id!] || !Number.isSafeInteger(count) || count! < 1) {
+        if (!Number.isSafeInteger(id) || (!LUNDAIL_RUNES[id!] && !alsoSold.includes(id!)) || !Number.isSafeInteger(count) || count! < 1) {
             throw Error(`RUNES_HELD=${v}: expected <Lundail rune id>:<count>,...`);
         }
         out[id!] = count!;

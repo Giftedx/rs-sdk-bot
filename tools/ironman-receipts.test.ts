@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,8 +19,55 @@ import { auditFrames } from './ironman-frames';
 import {
   boardClocks, checkBenchIdentity, checkPracticeManifest, checkPublicRoute, checkQualificationSkills,
   checkReceiptPartners, hostedSdkBytes, proofSettings, questTarget, resolvePlanRoute, resolveQualificationMode, scoreBoards,
-  sdkCheckoutReader, takeAccountArg, takeWorkflowShaArg, traceLength, verifyPractice, type Target,
+  sdkCheckoutReader, takeAccountArg, takeWorkflowShaArg, traceLength, verifyPractice, type Target, checkLatePoints, prayableHits
 } from './ironman-receipts';
+
+describe('hits that prayer could have stopped', () => {
+  const spared = {
+    tick: 100, observedAt: 100, damage: 7, reason: 'spared', candidate: { id: 95, index: 5 }, hpAfter: 73,
+    before: { at: 99, hp: 80, worn: -1, needed: null, manual: false, saw: { index: 5, id: 95, attacks: true, incoming: 7 } },
+  };
+  const { before: b } = spared;
+  const rowStart = 'PLAN_ROW_START {"stage":"plan-08-slayer","row":"slayer"}\n';
+  const line = (hit: object) => `PRAYER_DAMAGE ${JSON.stringify(hit)} bot=Main\n`;
+  const audit = (...hits: object[]) => prayableHits(rowStart + hits.map(line).join(''), 'segment', () => 7);
+
+  test('a spared label counts only with a record that proves it', () => {
+    expect(audit(spared)).toEqual({ byRow: { slayer: { spared: { hits: 1, damage: 7, lowest: 73 } } }, byActor: { main: { spared: 7, missed: 0 } } });
+    for (const [fake, why] of [
+      [{ ...spared, before: null }, /no record/],
+      [{ ...spared, before: { ...b, at: 98 } }, /tick before/],
+      [{ ...spared, before: { ...b, hp: undefined } }, /no Hitpoints/],
+      [{ ...spared, before: { ...b, hp: 70 } }, /could take 7 of 70/],
+      [{ ...spared, before: { ...b, saw: { ...b.saw, incoming: 6 } } }, /highest hit under 7/],
+      [{ ...spared, before: { ...b, saw: { ...b.saw, index: 6 } } }, /another NPC/],
+      [{ ...spared, before: { ...b, needed: 14 } }, /prayer off by the rule/],
+      [{ ...spared, before: { ...b, worn: 13 } }, /prayer off by the rule/],
+      [{ ...spared, before: { ...b, manual: true } }, /guard was off/],
+      [{ ...spared, damage: 8 }, /more than 7/],
+    ] as const) expect(() => audit(fake)).toThrow(why);
+  });
+
+  test('each reason passes at 20 Hitpoints after the hit and fails at 19', () => {
+    for (const reason of ['first-hit', 'few-points', 'protectable']) {
+      const hit = (hpAfter: number, before: object | null = null) => ({ ...spared, reason, hpAfter, before });
+      expect(audit(hit(20)).byRow).toEqual({ slayer: { [reason]: { hits: 1, damage: 7, lowest: 20 } } });
+      expect(() => audit(hit(19))).toThrow(/left main at 19 Hitpoints, below 20/);
+      // A meal in the tick of the hit hides nothing.
+      expect(() => audit(hit(39, { ...b, hp: 26 }))).toThrow(/at 19 Hitpoints/);
+    }
+    expect(audit({ ...spared, reason: 'worn', hpAfter: 5 }).byRow).toEqual({});
+    expect(audit()).toEqual({ byRow: {}, byActor: {} });
+  });
+
+  test('a hit without the Hitpoints of its own tick fails, whatever other lines say', () => {
+    const late = { ...spared, reason: 'protectable', observedAt: 140, hpAfter: null, hp: 60, before: null };
+    for (const hit of [late, { ...late, hpAfter: undefined }, { ...late, observedAt: 100, hpAfter: undefined }]) expect(() => audit(hit)).toThrow(/at tick 100 has no Hitpoints/);
+    // A script counts its ticks from its own start, so a fall of that tick can come from another session.
+    const falls = ['HIT 22->15 t=99 at=1,1,0 near=\n', 'HIT 52->45 t=99 at=1,1,0 near=\n'];
+    for (const all of [falls, falls.toReversed()]) expect(() => prayableHits(rowStart + all.join('') + line(late), 'segment')).toThrow(/no Hitpoints/);
+  });
+});
 
 test('the public proof includes start and every scheduled activity in order', () => {
   const prior = process.env.IRONMAN_PUBLIC_PLAN;
@@ -163,6 +210,8 @@ test('a late quest adds its points and itself to the end of the run only where t
   const cuts = ['camp-99', ...Object.keys(LATE_QUESTS)];
   const late = questTarget(true, cuts);
   expect(late).toEqual({ qp: plain.qp + lateQuestPoints(cuts), count: plain.count + Object.keys(LATE_QUESTS).length });
+  // One Small Favour in the Runecraft row gives 2 points.
+  expect(questTarget(true, ['favour-runecraft'])).toEqual({ qp: plain.qp + 2, count: plain.count + 1 });
 
   const levels = Array<number>(21).fill(7);
   levels[19] = 0;
@@ -203,7 +252,15 @@ test('the Quest Points board closes at the routed points, and the late points st
   expect(split.relogAccounting!.questTransition!.playtime).toBe(20);
   expect(split.relogAccounting!.questPublication.relogs).toBe(1);
 
-  // The stamp keeps the last change only: with the late quests in the same stage the board has a range and no exact tick.
+  // With the late quests in the same stage, the change that reached the routed points closes the board.
+  const exact = scoreBoards(clocks, [first, { ...last, questClock: { ...last.questClock, earlier: [
+    stamp(144, 145, 10, 0), stamp(145, board.qp, 25, 1), stamp(board.qp, late.qp - 1, 35, 1)] } }], cuts);
+  expect(exact.score).toBe(base + 25);
+  expect(exact.lastQuestPoint).toEqual({ playtime: 45, relogs: 1 });
+  for (const wrong of [stamp(145, board.qp, 15, 1), stamp(145, board.qp, 46, 1), stamp(145, board.qp, 25, 2)]) {
+    expect(() => scoreBoards(clocks, [first, { ...last, questClock: { ...last.questClock, earlier: [wrong] } }], cuts)).toThrow(/QP/);
+  }
+  // An old trace keeps the last change only, so the board has a range and no exact tick.
   const joined = scoreBoards(clocks, [first, last], cuts);
   expect(joined.score).toBeNull();
   expect(joined.questRange).toEqual([16, 44]);
@@ -940,10 +997,14 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
     // Require a clean report for every actor login. Other damage stays visible.
     mutateFile(seg0Log, t => t.replace('"protectableTaken":0', '"protectableTaken":1'), /protectableTaken/);
     mutateFile(seg0Log, t => t.replace(',"protectableTaken":0', ''), /protectableTaken/);
+    mutateFile(seg0Log, t => t.replace('"protectableTaken":0', '"protectableTaken":0,"sparedTaken":2'), /differs from the recorded hits/);
+    mutateFile(seg0Log, t => t + 'DEATH at=3200,3200,0 wild=0 hp=0/10\n', /has a death/);
     mutateFile(seg0Log, t => t.replace(/^PRAYER_GUARD .+\n/m, ''), /prayer guard count/);
     mutateFile(seg2Log, t => t.replace(/^(PRAYER_GUARD .+ bot=aiobf)p$/m, '$1q'), /prayer guard count/);
     mutateFile(seg2Log, t => t + t.match(/^PRAYER_GUARD .+\n/m)![0], /prayer guard count/);
     mutateFile(seg0Log, t => t.replace(/^PRAYER_GUARD .+$/m, 'PRAYER_GUARD broken'), /invalid prayer guard/);
+    // A row that failed and that practice entered again: the live run would wait there for a person.
+    mutateFile(seg0Log, t => t.replace(/^PLAN_ROW_START .+$/m, line => `CUT1| ${line}\nCUT1| RESULT fail Error: PLAN_ROW_STEP_FAILED x\nCUT1| [run-module] Stage failed: PLAN_ROW_STEP_FAILED x\n${line}`), /live run stops: ROUTE_LIVE_STOP/);
 
     // 1. Route identity: switching off IRONMAN_PUBLIC_PLAN dynamically re-resolves the stored route (no module-load freeze)
     delete process.env.IRONMAN_PUBLIC_PLAN;
@@ -1170,6 +1231,24 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
   } finally {
     fx.cleanup();
   }
+});
+
+test('saved points may lag only behind a quest that the journal ended, and the next checkpoint must count exactly them', () => {
+  const row = (stage: string, ...lines: string[]) => [`PLAN_ROW_START {"stage":"${stage}"}`, ...lines, `STAGE_STATE {"stage":"${stage}"}`];
+  const journal = 'QUEST_END_BY_JOURNAL {"quest":"Black Knight\'s Fortress","tick":14406}';
+  const log = [...row('plan-53', journal), ...row('plan-54', journal), ...row('plan-55')].join('\n');
+  const count = (before: number, qp: number, playtime: number) => ({ before, qp, playtime, playtimeMs: playtime * LIVE_TICK_MS });
+  const paid = { ...count(96, 97, 95449), earlier: [count(89, 93, 93156), count(93, 96, 94177)] };
+  const points = (questClock: typeof paid | null) => [{ stage: 'plan-54', playtime: 93714 }, { stage: 'plan-55', playtime: 95564, questClock }];
+  expect(() => checkLatePoints(log, points(paid), 0, 93, 96)).not.toThrow();
+  // Another row's journal line, no later checkpoint, no count, or a count of other points is no proof.
+  expect(() => checkLatePoints(log.replace(`plan-54"}\n${journal}`, 'plan-54"}'), points(paid), 0, 93, 96)).toThrow('no quest ended by the journal');
+  expect(() => checkLatePoints(log, points(paid).slice(0, 1), 0, 93, 96)).toThrow('no later checkpoint');
+  expect(() => checkLatePoints(log, points(null), 0, 93, 96)).toThrow('no later checkpoint');
+  for (const [saved, logged] of [[93, 97], [92, 96], [93, 95], [89, 93]] as const) {
+    expect(() => checkLatePoints(log, points(paid), 0, saved, logged)).toThrow('the next count is not');
+  }
+  expect(() => checkLatePoints(log, points({ ...paid, earlier: [count(93, 95, 94177), count(95, 96, 94200)] }), 0, 93, 96)).toThrow('the next count is not');
 });
 
 test('multi-relog segment brackets questPublication at transition relogs and segment-start under-stamping is rejected', () => {

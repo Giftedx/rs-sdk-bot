@@ -11,11 +11,11 @@ import {guildActorFacts} from './guild-facts';
 import {equipmentObserved} from './container-observation';
 import {readLogoutProof, resolveLifecycleRoot} from './session-lifecycle';
 import {observedDoorStates} from './door-policy';
-import {statusDirForServer} from './practice-paths';
+import { ownStatusFile, statusDirForServer } from './practice-paths';
 import { clearLoopBotPhase, createLiveLagSink, isLoopWatchdogRunning, noteLoopPhase, startLoopWatchdog, stopLoopWatchdog, watchStatusFile } from './loop-watchdog';
 import { ensureLiveProcessPriority } from './process-priority';
 import type { LedgerLiveSnapshot } from './ledger';
-import { PLANNED_WAIT_MAX_TICKS, type PlannedWait } from './planned-wait';
+import { activePlannedWait, PLANNED_WAIT_MAX_TICKS, type PlannedWait } from './planned-wait';
 
 // Live status for the dashboard (packages/dashboard): live bots write .practice/live/status/<name>.json
 // and practice bots write .practice/sim/status/<name>.json every few ticks.
@@ -112,6 +112,11 @@ export function declarePlannedWait(
         if (e && e.wait === wait) e.wait = null;
         log(`PLANNED_WAIT_END ${JSON.stringify({ reason, outcome, ticks: now() - from })}`);
     };
+}
+/** The planned wait that the account declared and that still runs, or null. */
+export function declaredWait(name: string, tick: number): PlannedWait | null {
+    const e = perBot.get(name.toLowerCase());
+    return activePlannedWait(e?.wait, e?.tick?.() ?? tick);
 }
 export function clearStatusLine(name: string): void {
     const key = name.toLowerCase(), e = perBot.get(key);
@@ -397,6 +402,9 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             coordinatorRunId: readEnv('FLEET_RUN_ID') ?? readEnv('COORDINATOR_RUN_ID') ?? null,
             // The producer's lifecycle attempt for this exact session (session-lifecycle.ts); null when absent.
             sessionAttemptId: (s as { lifecycle?: { attemptId?: unknown } }).lifecycle?.attemptId ?? null,
+            // The end reason when the connection of this session was lost with no stop and no finished work
+            // (session-lifecycle.ts cutReason). A result next to it is the result of a cut session.
+            sessionCut: (s as { lifecycle?: { cut?: string | null } }).lifecycle?.cut ?? null,
             pos: p ? { x: p.worldX, z: p.worldZ, level: p.level } : null,
             hp: hp ? { now: hp.level, max: hp.baseLevel } : null,
             // Run energy in percent, as the game's Run orb shows it.
@@ -434,9 +442,10 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         };
         return JSON.stringify(doc);
     };
-    const write = (sync = false, final = false) => {
+    /** Writes the row. Returns it when it did not reach the disk. */
+    const write = (sync = false, final = false): string | null => {
         const payload = buildPayload();
-        if (payload === null) return;
+        if (payload === null) return null;
         const writtenBankGen = lastBankGeneration;
         // Live periodic heartbeats coalesce asynchronously without blocking the pool event loop on Atomics.wait.
         // Final shutdown writes flush synchronously so peers and live acceptance always see durable status rows.
@@ -445,7 +454,8 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             else if (asyncWriter) asyncWriter.flushSync(payload, 4);
             else writeAtomicFile(file, payload, { maxRetries: sync ? 4 : 0 });
             lastWrittenBankGeneration = writtenBankGen;
-        } catch { /* the dashboard is optional */ }
+        } catch { return payload; }
+        return null;
     };
     observeQuests();
     // Initial row is written synchronously so release peers observe the session immediately; fall back to async if locked.
@@ -533,6 +543,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         startedWatchdogByStatus = isLoopWatchdogRunning();
     }
     const unwatch = watchStatusFile(file);
+    let endRow = ownStatusFile(file, buildPayload);
     activeLines.add(lines);
     return {
         drain: () => asyncWriter?.drain() ?? Promise.resolve(),
@@ -551,7 +562,14 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         stop: () => {
             clearInterval(beat);
             unwatch();
-            write(true, true);
+            const unwritten = write(true, true);
+            endRow();
+            // The last row did not reach the disk: a reader writes it first, unless another session has written a newer one.
+            if (unwritten !== null) endRow = ownStatusFile(file, () => {
+                try { if (JSON.parse(readFileSync(file, 'utf8')).at >= JSON.parse(unwritten).at) { endRow(); return null; } } catch { /* no row on the disk */ }
+                try { writeAtomicFile(file, unwritten, { maxRetries: 1 }); endRow(); } catch { /* the next reader tries again */ }
+                return unwritten;
+            });
             off();
             inputs.stop();
             for (const restore of restoredBotMethods) restore();

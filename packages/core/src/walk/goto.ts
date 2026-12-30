@@ -9,7 +9,7 @@ import type { TripPlan } from '../trip';
 import { topUpFareFloat, unpaidFaresNear } from './fare-float';
 import { bankBeyondHold, envReserveCounts, walkReserves, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
 import { blockedDoorsNear, installDoorPolicy, ROUTE_BUDGET_MS, type Account, type Tile, type World } from '../world';
-import { eatBeforeWalk, routeDangerText, routeHarm, stageFood } from './harm';
+import { eatBeforeWalk, restBeforeWalk, routeDangerText, routeHarm, stageFood } from './harm';
 import { leaveIkovArmadyl, needsIkovShinyKeyExit } from './ikov-exit';
 import { earnKaramjaFare, needsKaramjaFareEscape } from './karamja-fare';
 import { EARLY_WALK_GRACE_MS, nearPlanStart, settle, spliceWorth, unwrap, walkWhilePlanning } from './early-walk';
@@ -558,21 +558,25 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         } else if (harm.action === 'eat' && harm.eatAbove > 0 && !await eatBeforeWalk(s, harm.eatAbove, () => opts.signal?.aborted === true)) {
             return { ok: false, reason: 'precondition', detail: `${routeDangerText(from, to)}: the Hitpoints stay at or under ${harm.eatAbove} after eating`, ticks: s.tick() - started };
         } else if (harm.action === 'refuse') {
+            let rested = false;
             if (harm.needHeal > 0 && hasBank && !opts.noFoodStage && rawStock) {
                 const staged = await stageFood(s, world, to, acct, rawStock, harm.needHeal, opts, goTo);
                 if (staged) return { ...staged, ticks: s.tick() - started };
+                rested = await restBeforeWalk(s, harm.needHeal, () => opts.signal?.aborted === true);
             }
-            const detail = `${routeDangerText(from, to)}: ${harm.zone} needs ${harm.needHeal} heal of food (expected damage ${harm.damage})`;
-            if (harmKey) {
-                let cache = harmRefusalBySession.get(s);
-                if (!cache) harmRefusalBySession.set(s, cache = new Map());
-                if (cache.size >= ROUTE_HARM_REFUSAL_LIMIT) {
-                    const oldest = cache.keys().next().value;
-                    if (oldest !== undefined) cache.delete(oldest);
+            if (!rested) {
+                const detail = `${routeDangerText(from, to)}: ${harm.zone} needs ${harm.needHeal} heal of food (expected damage ${harm.damage})`;
+                if (harmKey) {
+                    let cache = harmRefusalBySession.get(s);
+                    if (!cache) harmRefusalBySession.set(s, cache = new Map());
+                    if (cache.size >= ROUTE_HARM_REFUSAL_LIMIT) {
+                        const oldest = cache.keys().next().value;
+                        if (oldest !== undefined) cache.delete(oldest);
+                    }
+                    cache.set(harmKey, { at: Date.now(), detail });
                 }
-                cache.set(harmKey, { at: Date.now(), detail });
+                return { ok: false, reason: 'precondition', detail, ticks: s.tick() - started };
             }
-            return { ok: false, reason: 'precondition', detail, ticks: s.tick() - started };
         } else if (harmKey) {
             harmRefusalBySession.get(s)?.delete(harmKey);
         }

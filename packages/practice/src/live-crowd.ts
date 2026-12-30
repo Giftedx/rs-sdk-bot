@@ -22,10 +22,13 @@ import { isMainThread } from 'node:worker_threads';
 import { nextBuyer, shelfRandom } from './live-shelves';
 import { attackTicks } from './live-attack';
 import { readTapes, tapeTicks, type Tape, type TapeWorld } from './live-tapes';
+import { countEvent } from './world-events';
 
 export const CROWD_ENV = 'SIM_LIVE_CROWD';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_LIVE_CROWD and may import this module. */
 export const ENGINE_CROWD_ENV = 'SIM_ENGINE_LIVE_CROWD';
+/** `<npc id> <square>=<share>,...`: the share of a feed watch in place of the one in the file. The recorded players of that square then stay away. */
+export const SHARES_ENV = 'SIM_CROWD_SHARES';
 export const CROWD_FILE = resolve(import.meta.dir, 'live-crowd.json');
 
 /** `share`: of the monsters in view, the part that other players fight. `hold`: mean ticks of one such fight. `dies`: the part of the fights that kill it. */
@@ -39,6 +42,11 @@ export interface Crowd {
     readonly stock: Readonly<Record<string, CrowdStock>>;
 }
 export type CrowdStock = readonly [full: number, empty: number, takes: number, hold: number];
+
+/** The magic trees with a bank near them. No live record shows them for long enough to fit them, so the rows are an estimate:
+ *  the players in the world feed beside each tree, 260 ticks for one player to fell it (34 live visits to Seers fit it), and its respawn of 400 ticks at ONLINE players. */
+export const MAGIC_STOCK: Crowd['stock'] = Object.fromEntries(([['2690 3427 0', 6], ['2691 3424 0', 6], ['2696 3423 0', 6], ['2490 3414 0', 2], ['2432 3410 0', 4], ['2371 3426 0', 1]] as const)
+    .map(([key, players]) => [key, [1306, 1342, Math.round(players * 100_000 / 260), 284]]));
 
 /** The players online on the live server. `/playercount` of that server names them. */
 export const ONLINE = 1163;
@@ -54,6 +62,18 @@ export const crowdKey = (id: number, x: number, z: number): string => `${id} ${x
 export function crowdOn(value: string | undefined): boolean {
     if (value && value !== '1') throw Error(`${CROWD_ENV} takes only 1`);
     return value === '1';
+}
+
+/** The crowd with the shares of SIM_CROWD_SHARES, and the squares that they name. */
+export function withShares(crowd: Crowd, value: string | undefined): { crowd: Crowd; squares: ReadonlySet<string> } {
+    const npcs = { ...crowd.npcs }, squares = new Set<string>();
+    for (const row of value ? value.split(',') : []) {
+        const m = /^(\d+ (\d+_\d+))=(0(?:\.\d+)?)$/.exec(row), fight = m && npcs[m[1]!];
+        if (!m || !fight) throw Error(`${SHARES_ENV} takes <npc id> <square>=<share below 1> of a place in live-crowd.json, not ${row}`);
+        npcs[m[1]!] = { ...fight, share: Number(m[3]) };
+        squares.add(m[2]!);
+    }
+    return { crowd: { ...crowd, npcs }, squares };
 }
 
 /** The chance for each tick that another player takes a free monster, so that `share` of them are taken over time. */
@@ -136,8 +156,9 @@ export function stockTicks(stock: Crowd['stock'], empty: (x: number, z: number, 
             for (const row of squares.get(`${(p.x >> 5) + dx}_${(p.z >> 5) + dz}`) ?? []) {
                 if (row.seen === tick || row.level !== p.level || Math.max(Math.abs(p.x - row.x), Math.abs(p.z - row.z)) > NEAR) continue;
                 const [full, none, takes, hold] = row.of, chance = takes / 100_000;
-                // Other players emptied some of them before an account arrives.
-                if (tick - row.seen > 100) { if (random() < chance * hold / (1 + chance * hold)) empty(row.x, row.z, row.level, full, none, 1 + Math.floor(random() * hold)); }
+                // Other players also emptied them while no account was near, and a short absence is enough for that.
+                const away = tick - row.seen;
+                if (away > 1) { if (random() < chance * hold / (1 + chance * hold) * (1 - Math.exp(-away * (chance + 1 / hold)))) empty(row.x, row.z, row.level, full, none, 1 + Math.floor(random() * hold)); }
                 else if (random() < chance) empty(row.x, row.z, row.level, full, none, hold);
                 row.seen = tick;
             }
@@ -204,7 +225,8 @@ async function install(engineRoot: string) {
         if (!(found >= 0)) throw Error(`the engine has no ${name}`);
         return found;
     };
-    const crowd = JSON.parse(readFileSync(CROWD_FILE, 'utf8')) as Crowd, tapes: Tape[] = readTapes();
+    const { crowd, squares } = withShares(JSON.parse(readFileSync(CROWD_FILE, 'utf8')) as Crowd, process.env[SHARES_ENV]);
+    const tapes: Tape[] = readTapes().filter(t => !squares.has(`${t.x >> 6}_${t.z >> 6}`));
     const cleanup = World.processCleanup, info = World.processInfo, total = World.getTotalPlayers;
     if (!cleanup || !info || !total) throw Error('the engine has no processCleanup, processInfo or getTotalPlayers to wrap');
     World.getTotalPlayers = () => total.call(World) && ONLINE;
@@ -244,6 +266,7 @@ async function install(engineRoot: string) {
             npc.vars[fighter] = NOBODY_UID;
             if (npc.faceEntity === face) return;
             count.taken++;
+            countEvent('crowd');
             turn(npc, face);
             // The engine turns a monster with no target away at its next turn.
             npc.setFaceEntity = () => {};
@@ -262,6 +285,7 @@ async function install(engineRoot: string) {
             },
             lock(name, tick) {
                 count.locked++;
+                countEvent('crowd');
                 World.vars[id(VarShared, name)] = tick;
             },
         };
@@ -291,6 +315,7 @@ async function install(engineRoot: string) {
                 rsbuf.addPlayer(slot);
                 people.set(person, player);
                 count.shown++;
+                countEvent('crowd');
                 enter(x, z, level);
             },
             move(person, x, z) {
@@ -349,7 +374,7 @@ async function install(engineRoot: string) {
             },
         });
         const rest = crowdTicks(crowd, all, world, random);
-        const stock = stockTicks(crowd.stock, (x, z, level, from, to, ticks) => {
+        const stock = stockTicks({ ...MAGIC_STOCK, ...crowd.stock }, (x, z, level, from, to, ticks) => {
             const loc = World.getLoc(x, z, level, from);
             if (!loc) return;
             count.emptied++;

@@ -1,11 +1,14 @@
 // Pure planning helpers, tables, item catalogs, routing geometry, and bank/shop/skill-training calculators for quest sweep.
 import { PASS_ORBS } from './upass-bow';
+import type { PackKeepItem } from '../../../core/src/bank-fast';
+import { isMeal, mealIds } from '../../../core/src/meals';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
 import { ARROWS, BOWS, BUCKET, BURN_SOURCES, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, killTourOrder, rangedKit, tourCost, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
+import { shelfClock } from '../../../core/src/shop-memory';
 import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
 import { offlineWaitMs } from '../../../core/src/wait-offline';
 import { crossesSea, landmass, locsByDistance, onKaramja, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
@@ -21,7 +24,10 @@ import { fireMelee, fireRunesFor, withoutFireRunes } from './fire-spells';
 import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_CARD, BARCRAWL_FULL_COST, SCORPION_CASTS, barcrawlCost, castRunes, type BarcrawlBar } from './barcrawl';
+import { spellLevel } from './teleport-runes';
 import { antipoisonRequired } from './scorpion-poison';
+import { AHOY_FINDS } from './ahoy';
+import { MDAUGHTER_FINDS } from './mdaughter';
 import { conductorRunes } from './fenk';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
@@ -52,6 +58,8 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         ...p,
         position: { x: p.position.x, z: p.position.z, level: p.position.level ?? 0 },
         ...(inventory ? { inventory } : {}),
+        // Juliet starts the quest and gives the message (juliet.rs2), so the way from the bank ends at her door, not at Romeo.
+        ...(quest === 'rj' ? { position: { x: 3161, z: 3441, level: 0 } } : {}),
         ...(quest === 'totem' ? { coins: 90, inventory: [...(p.inventory ?? []), { id: 1891, count: 8 }, { id: 1893, count: 1 }, { id: 1895, count: 2 }] } : {}),
         // The Waterfall script spends no coins (scripts/generated/waterfall.ts WATERFALL_PRE_RAFT_REQS: a rope and six
         // air, earth and water runes), and a strict account has 85 coins at this step of the 21-board order. One rope:
@@ -123,6 +131,19 @@ export function scorpionBarcrawlNeeds(
 export const GRAND_TREE_CASTS = 2;
 
 /**
+ * Quests that cast one teleport more than once, with the casts that save ticks: Gertrude's Cat to the boys and back,
+ * Romeo & Juliet out of Juliet's room twice and from the church, Fishing Contest to the wood and to the dwarf. The script
+ * keeps the set of its last cast (quest-lib keepForQuest), so a pack with one set casts on the longest leg.
+ * Practice, with 30 laws and with one: extra:sweep-rj-laws-30, extra:sweep-rj-laws-1, extra:sweep-fluffs-laws-30,
+ * extra:sweep-fluffs-laws-1, extra:sweep-fishingcompo-laws-30, extra:sweep-fishingcompo-laws-1.
+ */
+export const REPEAT_CASTS: Readonly<Record<string, { comp: string; casts: number }>> = {
+    fluffs: { comp: 'magic:varrock_teleport', casts: 2 },
+    rj: { comp: 'magic:varrock_teleport', casts: 3 },
+    fishingcompo: { comp: 'magic:camelot_teleport', casts: 2 },
+};
+
+/**
  * Stages optional teleport runes for quests that already teleport when runes are held (Scorpion Catcher post-barcrawl
  * Falador/Camelot legs, Gertrude's Cat, Pirate's Treasure, Murder Mystery, Black Knights' Fortress, Fremennik Trials
  * Lalli -> Poison Salesman Camelot leg), bounded by
@@ -138,7 +159,10 @@ export function stageQuestTeleRunes(
     food?: Map<number, number>,
     stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean; melee?: boolean },
 ): void {
-    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && coinsOwned < 500)) return;
+    const repeat = REPEAT_CASTS[quest];
+    // The coins pay for missing runes in a shop. Fenkenstrain, the Grand Tree, Holy Grail and the repeat casts take owned runes only.
+    const ownedOnly = quest === 'fenk' || quest === 'grandtree' || quest === 'grail' || !!repeat;
+    if ((quest !== 'grandtree' && spendableLaws <= 0) || (!ownedOnly && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
         for (const [id, n] of entries) {
             base.set(id, (base.get(id) ?? 0) + n);
@@ -149,6 +173,22 @@ export function stageQuestTeleRunes(
     };
     const haveLaws = base.get(563) ?? 0;
     const extraLaws = Math.max(0, spendableLaws - haveLaws);
+
+    if (repeat) {
+        // Owned runes only, so no shop trip is made for a cast: with none, the preset's one optional set stays in `food`.
+        const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0) - (stock?.reserve.get(id) ?? 0);
+        const set = [...castRunes([repeat.comp])];
+        const casts = magicLevel < (spellLevel(repeat.comp) ?? 99) ? 0
+            : Math.min(repeat.casts, extraLaws, ...set.map(([id, n]) => Math.floor(owned(id) / n)));
+        if (casts > 0) add(set.map(([id, n]): [number, number] => [id, n * casts]));
+        return;
+    }
+
+    if (quest === 'grail') {
+        // Lumbridge Teleport lands nearer to the gate of Draynor Manor than Falador Teleport. It takes one owned earth rune.
+        if (magicLevel >= (spellLevel('magic:lumbridge_teleport') ?? 99) && countItems(stock?.pack ?? [], 557) + countItems(stock?.bank ?? [], 557) > 0) add([[557, 1]]);
+        return;
+    }
 
     if (quest === 'fenk') {
         if (!stock || !base.has(2355)) return;
@@ -196,9 +236,7 @@ export function stageQuestTeleRunes(
         if (casts > 0) add([[563, casts], [556, casts * 3], [554, casts]]);
         return;
     }
-    if (quest === 'fluffs' && magicLevel >= 25 && extraLaws >= 1) {
-        add([[563, 1], [556, 3], [554, 1]]);
-    } else if (quest === 'hunt') {
+    if (quest === 'hunt') {
         if (magicLevel >= 37 && extraLaws >= 2) add([[563, 2], [556, 6], [554, 1], [555, 1]]);
         else if (magicLevel >= 25 && extraLaws >= 1) add([[563, 1], [556, 3], [554, 1]]);
     } else if (quest === 'murder' && magicLevel >= 45 && extraLaws >= 1) {
@@ -227,6 +265,7 @@ export const WORN_KIT: Record<string, readonly { id: number; required: boolean }
     ikov: [{ id: 861, required: true }],
     druidspirit: [{ id: 552, required: true }],
     fenk: [{ id: 552, required: true }],
+    ahoy: [{ id: 552, required: false }],
     desertrescue: [
         { id: 1833, required: true },
         { id: 1835, required: true },
@@ -273,6 +312,33 @@ export function fireMeleeWeapon(
     return best?.id;
 }
 
+// The magic shortbow with iron arrows for the seven kills of Underground Pass (quest-upass.ts fights with the bow when the
+// pack holds a stack of iron arrows), when it does more damage in a tick than the best owned melee weapon. Its bridge shot
+// takes the same bow, so the shop shortbow stays out. Seven hosted rows used 116 to 137 arrows with the bridge shot (PASS_USED). The
+// quest keeps the bow while the pack holds 10 arrows (quest-upass.ts RANGED_ARROWS): that reserve also covers Regicide, 5 at the most.
+const PASS_BOW = 861, PASS_ARROW = 884, PASS_SHOTS = 220, PASS_USED = 140, PASS_RESERVE = 10;
+// The demons (upass.npc): Defence 77, no bonus against melee or arrows.
+const passDamage = (level: number, attack: number, strength: number, rate: number): number => {
+    const eff = level + 8, roll = eff * (attack + 64), def = (77 + 9) * 64;
+    const hit = roll > def ? 1 - (def + 2) / (2 * (roll + 1)) : roll / (2 * (def + 1));
+    return (hit * Math.floor(0.5 + (eff * (strength + 64)) / 640)) / 2 / rate;
+};
+export function withPassBow(base: ReadonlyMap<number, number>, owned: readonly Item[], level: (skill: string) => number): Map<number, number> {
+    const out = new Map(base);
+    if (level('Ranged') < 50 || countItems(owned, PASS_BOW) === 0 || countItems(owned, PASS_ARROW) < PASS_USED + PASS_RESERVE) return out;
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const bow = gearById.get(PASS_BOW), arrow = gearById.get(PASS_ARROW);
+    if (!bow || !arrow) return out;
+    const id = fireMeleeWeapon(owned, level), g = id === undefined ? undefined : gearById.get(id);
+    const melee = g ? passDamage(Math.min(level('Attack'), level('Strength')), Math.max(g.bonuses.stabAttack, g.bonuses.slashAttack, g.bonuses.crushAttack), g.bonuses.strength, g.attackRate ?? 4) : 0;
+    // Rapid shoots one tick sooner than the rate of the bow.
+    if (passDamage(level('Ranged'), bow.bonuses.rangeAttack, arrow.bonuses.rangeStrength, (bow.attackRate ?? 4) - 1) <= melee) return out;
+    out.delete(841);
+    out.set(PASS_BOW, 1);
+    out.set(PASS_ARROW, Math.min(PASS_SHOTS, countItems(owned, PASS_ARROW)));
+    return out;
+}
+
 /** Whether the item is a weapon that slashes a web (Gear.slashes, from param slashattack_anim; slash_checker.rs2). */
 export function slashesWeb(id: number): boolean {
     gearById ??= new Map(loadGear().map((g) => [g.id, g]));
@@ -291,6 +357,16 @@ export function armMeleeKills(gathers: Gather[], owned: readonly Item[], worn: r
     if (weapon === undefined || countItems(worn, weapon) > 0) return undefined;
     for (const g of melee) g.weapon = weapon;
     return weapon;
+}
+
+/** Leaves the weapon of armMeleeKills in the bank when the account wears a melee weapon already: a kit with no slot to spare needs
+ *  the slot more. Drops it from `gathers` and `withdraw`, and returns true when it did. */
+export function leaveKillWeapon(gathers: Gather[], withdraw: Item[], weapon: number, worn: readonly Item[], level: (skill: string) => number): boolean {
+    const at = withdraw.findIndex((w) => w.id === weapon && w.count === 1);
+    if (at < 0 || fireMeleeWeapon(worn, level) === undefined) return false;
+    withdraw.splice(at, 1);
+    for (const g of gathers) if (g.weapon === weapon) delete g.weapon;
+    return true;
 }
 
 /**
@@ -406,9 +482,10 @@ export function questWornKit(quest: string, melee: boolean, weapon?: number): Wo
     return weapon ? [{ id: weapon, required: true }] : [];
 }
 
-// Quests with a melee fight that start with the tool or the staff of an earlier quest in the hand.
+// Quests with a melee fight that start with the tool or the staff of an earlier quest in the hand. Priest in Peril is not
+// here: its essence leaves no slot for a weapon in the pack.
 export const TOOL_HANDED_QUESTS: ReadonlySet<string> = new Set([
-    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'priestperil', 'routequest', 'vampire',
+    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'routequest', 'vampire',
 ]);
 /** The best weapon in place of that tool. The worn items of the other slots stay in the kit. */
 export function toolHandedKit(quest: string, weapon?: number): WornKit {
@@ -498,14 +575,12 @@ export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], b
 }
 
 // A kill gather can equip a weapon the script needs worn. Credit only that exact kit item.
-export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number) {
-    const equipped = killWeapon !== undefined && kit.some(i => i.id === killWeapon)
-        ? worn.filter(i => i.id === killWeapon) : [];
+export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number, earlyWeapon?: number, wornEarly: readonly number[] = []) {
+    // A bank pass with no free slot wears a weapon of the kit at once (sweep.ts earlyWeapon), so it is not in the pack.
+    // So is a kit item put on before the bulk gathers (`wornEarly`).
+    const equipped = worn.filter(i => (i.id === killWeapon || i.id === earlyWeapon || wornEarly.includes(i.id)) && kit.some(k => k.id === i.id));
     return plan(need, [...pack, ...equipped], []).missing;
 }
-
-export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309];
-const MEAL_SET = new Set(MEALS);
 
 export function mealPlan(
     food: ReadonlyMap<number, number>,
@@ -525,18 +600,16 @@ export function mealPlan(
     let left = 0;
     for (let i = 0; i < exact.missing.length; i++) {
         const m = exact.missing[i]!;
-        if (MEAL_SET.has(m.id)) left += m.count;
+        if (isMeal(m.id)) left += m.count;
     }
-    for (let i = 0; i < MEALS.length; i++) {
-        const id = MEALS[i]!;
+    for (const id of mealIds()) {
         if (!food.has(id)) {
             const spare = countItems(pack, id) - (need.get(id) ?? 0);
             if (spare > 0) left -= spare;
         }
     }
-    for (let i = 0; i < MEALS.length; i++) {
+    for (const id of mealIds()) {
         if (left <= 0) break;
-        const id = MEALS[i]!;
         if (food.has(id)) continue;
         const take = Math.min(left, countItems(bank, id) - countItems(questWithdraw, id));
         if (take > 0) {
@@ -584,7 +657,7 @@ export function foodShort(
     let meals = 0;
     let nonMeals: Map<number, number> | undefined;
     for (const [id, c] of food) {
-        if (MEAL_SET.has(id)) {
+        if (isMeal(id)) {
             meals += c;
         } else {
             nonMeals ??= new Map();
@@ -592,8 +665,7 @@ export function foodShort(
         }
     }
     let held = 0;
-    for (let i = 0; i < MEALS.length; i++) {
-        const id = MEALS[i]!;
+    for (const id of mealIds()) {
         const s = countItems(pack, id) - (need.get(id) ?? 0);
         if (s > 0) held += s;
     }
@@ -719,6 +791,8 @@ export const QUEST_KEEP: Record<string, number[]> = {
     hunt: [431, 432, 433],
     druidspirit: [2952],
     fenk: [4183, 4184, 4185, 4186, 4187, 4188, 4189, 4190, 4191, 4192, 4193, 4194, 4195, 4196, 4197, 4198, 4199, 4200, 4201],
+    ahoy: [...AHOY_FINDS],
+    mdaughter: [...MDAUGHTER_FINDS],
     routequest: [2957, 2958],
     hauntedmine: [2958], // A filled druid pouch protects the staged food on the swamp crossing.
     zanaris: [771, 772],
@@ -800,6 +874,16 @@ export function squirePieNeeds(base: ReadonlyMap<number, number>, pack: readonly
     return need;
 }
 
+/** In Search of the Myreque with a silver sickle in place of a lost blessed one: the quest blesses it in the grotto. */
+export function myrequeSickleNeeds(base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[]): Map<number, number> {
+    const need = new Map(base), owned = (id: number) => countItems(pack, id) + countItems(bank, id) > 0;
+    if (need.has(2963) && !owned(2963) && owned(2961)) {
+        need.delete(2963);
+        need.set(2961, 1);
+    }
+    return need;
+}
+
 // Family Crest needs 2 regular antipoisons (one given to Johnathon, one drunk at Chronozon); superantipoison is refused.
 // Johnathon has his from journal stage 10.
 export function crestAntipoisonNeeds(
@@ -827,6 +911,17 @@ export function crestAntipoisonNeeds(
 // Shades of Mort'ton's vials of water (227) are a find too: live vial shelves read 0 on most visits, and quest-mortton.ts
 // fills empty vials from the spawns in Herbi Flax's house at the Mort'ton sink. A banked vial is still withdrawn.
 export const QUEST_FINDS: Record<string, readonly number[]> = { dig: [1609, 973], mm: [3183], druidspirit: [2952], mortton: [3410, 227, 253], routequest: [2958], seaslug: [596], elemental: [1733, 1741], chompybird: [2862, 2859, 2866], tbwt: [3142, 3125, 3162, 3159, 1712, 561, 1239] };
+/** The finds go from the needs to the optional items. One that a resumed stage asks for (`asked`, QuestResume.extra) is gone from its place: it stays a need of that count. */
+export function optionalFinds(base: Map<number, number>, food: Map<number, number>, finds: readonly number[], asked: readonly { readonly id: number; readonly count: number }[]): void {
+    for (const id of finds) {
+        const gone = asked.find((i) => i.id === id);
+        if (gone) base.set(id, gone.count);
+        else if (base.has(id)) {
+            food.set(id, (food.get(id) ?? 0) + base.get(id)!);
+            base.delete(id);
+        }
+    }
+}
 // The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
 // 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
 // Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
@@ -861,13 +956,16 @@ export const MEAL_HEAL = 12;
 export const MEAL_FREE_HITPOINTS: Readonly<Record<string, number>> = { druidspirit: 90, routequest: 90 };
 function mealHealTotal(items: readonly Item[], need: ReadonlyMap<number, number> = new Map()): number {
     let total = 0;
-    for (const id of MEALS) {
+    for (const id of mealIds()) {
         const usable = Math.max(0, countItems(items, id) - (need.get(id) ?? 0));
         if (usable > 0) total += usable * Math.max(1, foodTotalHeal(id) ?? 4);
     }
     return total;
 }
 
+/** The meals beside the heal of the plan, when the account owns them. A fall from the ledge took 32 Hitpoints after 86 of the
+ *  undead, and the account left at 25 with no meal (hosted run 52670562783 seed 8). */
+const SHILO_SPARE_MEALS = 2;
 export function zombiequeenMealCap(
     hitpoints: number,
     pack: readonly Item[] = [],
@@ -879,13 +977,14 @@ export function zombiequeenMealCap(
     const heal = Math.max(0, (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(hitpoints / 2));
     const minMeals = fightMeals('zombiequeen', hitpoints);
     const breadCap = Math.max(minMeals, Math.ceil(heal / Math.max(1, foodTotalHeal(BREAD) ?? 4)));
-    const mealEntries = [...food].filter(([id]) => MEAL_SET.has(id));
+    const mealEntries = [...food].filter(([id]) => isMeal(id));
     if (!mealEntries.length) return breadCap;
+    const owned = (cap: number) => Math.min(cap, mealIds().reduce((n, id) => n + Math.max(0, countItems(pack, id) + countItems(bank, id) - countItems(questWithdraw, id) - (need.get(id) ?? 0)), 0));
     for (let cap = minMeals; cap <= breadCap; cap++) {
         const probe = new Map<number, number>(mealEntries.map(([id, count]) => [id, Math.min(count, cap)]));
         const withdrawn = mealPlan(probe, pack, bank, questWithdraw, need);
         const carried = fullFightWithdrawal(minMeals, probe, withdrawn, need) ? withdrawn : [...pack, ...withdrawn];
-        if (mealHealTotal(carried, need) >= heal) return cap;
+        if (mealHealTotal(carried, need) >= heal) return Math.max(cap, Math.min(breadCap, owned(cap + SHILO_SPARE_MEALS)));
     }
     return breadCap;
 }
@@ -898,13 +997,13 @@ export function dropSpareMeals(
     need: ReadonlyMap<number, number> = new Map(),
     questWithdraw: readonly Item[] = [],
 ): void {
-    if (hitpoints >= (MEAL_FREE_HITPOINTS[quest] ?? Infinity)) for (const id of MEALS) food.delete(id);
+    if (hitpoints >= (MEAL_FREE_HITPOINTS[quest] ?? Infinity)) for (const id of mealIds()) food.delete(id);
     // Shilo needs three empty slots at the dolmen for the pommel, crystal and notes.
     // The first search spends the free paper even when the notes do not fit
     // (quest_zombiequeen.rs2, oploc2 zqdolmen). Reserve enough meals even for bread.
     if (quest === 'zombiequeen') {
         const cap = zombiequeenMealCap(hitpoints, pack, bank, food, need, questWithdraw);
-        for (const id of MEALS) if ((food.get(id) ?? 0) > cap) food.set(id, cap);
+        for (const id of mealIds()) if ((food.get(id) ?? 0) > cap) food.set(id, cap);
     }
 }
 
@@ -927,6 +1026,19 @@ export function dragonShipFirst(at: { x: number; z: number } | null, sails: bool
     if (!lumbridgeTeleport) return true;
     return !!at && Math.abs(at.x - 2935) <= 40 && Math.abs(at.z - 3250) <= 40;
 }
+
+/**
+ * A surface tile of Crandor: x 2814 to 2864, z 3232 to 3310 (a flood fill of the map files from the crash tile). Karamja ends at z 3206.
+ * The way from the crash to the hole goes round the north, 68 tiles from the crash.
+ */
+export const onCrandor = (at: { x: number; z: number }): boolean => at.x >= 2814 && at.x <= 2864 && at.z >= 3225 && at.z <= 3310;
+
+/**
+ * Elvarg's fight starts with 210 effective Hitpoints and some prayer. A character that a lost connection left in the lair
+ * needs 120 and no prayer: with the shield she hits at most 10, one attack in 4 ticks, and the way back costs a new ship.
+ */
+export const elvargEntryShort = (o: { inLair: boolean; effective: number; prayer: number }): boolean =>
+    o.inLair ? o.effective < 120 : o.effective < 210 || o.prayer <= 0;
 
 // Elvarg's AP -> OP roll requires lineofwalk(npc_coord, coord) from the SW corner.
 // The skull at 2848,9634 blocks that ray to 2849,9634 despite valid melee contact.
@@ -961,9 +1073,18 @@ export const DRAGON_FISH = [385, 373, 379, 365, 361, 329, 333];
 export const DRAGON_STALL_SKIP_FISH = DRAGON_FISH.filter(id => id !== 333);
 export const DRAGON_STALL_SKIP_MIN = 22;
 
-export function dragonSailingMeals(bank: readonly Item[], occupied: number) {
+/** The two pack slots that the Crandor planks take (passing-stops.ts crandorPlankStop). */
+const CRANDOR_SLOTS = 2;
+/** The meals that the player eats on the walk to the ship: they fill the two slots of the Crandor planks until then, and a meal costs no tick of a walk. */
+export const dragonWalkMeals = (missingHp: number, heal: number): number => heal > 0 ? Math.min(CRANDOR_SLOTS, Math.floor(Math.max(0, missingHp) / heal)) : 0;
+/** What the Draynor bank takes to free slots for meals: the runes of the other teleports when the pack holds a Camelot Teleport, and the coins that no dye stop spends. */
+export const dragonSpareItems = (o: { magic: number; pack: readonly Item[]; dyes: boolean }): number[] => [
+    ...(o.magic >= 45 && countItems(o.pack, 563) >= 1 && countItems(o.pack, 556) >= 5 ? [554, 555, 557] : []),
+    ...(o.dyes ? [] : [995]),
+];
+export function dragonSailingMeals(bank: readonly Item[], occupied: number, walkMeals = 0) {
     const requests: { id: number; amount: number }[] = [];
-    let free = 26 - occupied;
+    let free = 28 - CRANDOR_SLOTS + walkMeals - occupied;
     for (const id of [...DRAGON_GNOME_MEALS, 1891, ...DRAGON_FISH]) {
         const amount = Math.min(free, countItems(bank, id), id === 1891 ? DRAGON_CAKES : Infinity);
         if (amount > 0) {
@@ -987,13 +1108,29 @@ export function dragonExitRunes(o: { magic: number; bank: readonly Item[]; pack:
     const meals = dragonSailingMeals(o.bank, o.pack.length + slots).map(m => ({ id: m.id, count: m.amount }));
     return o.hp + o.healOf([...o.pack, ...meals]) < o.floor ? [] : runes;
 }
+/** What a withdrawal of `want` still owes: the pack holds less than `before` plus the request, and the bank has more. */
+export const sailingShort = (want: readonly { id: number; amount: number }[], before: readonly Item[], pack: readonly Item[], bank: readonly Item[]): { id: number; amount: number }[] =>
+    want.map(r => ({ id: r.id, amount: Math.min(r.amount - (countItems(pack, r.id) - countItems(before, r.id)), countItems(bank, r.id)) })).filter(r => r.amount > 0);
 export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number {
     return quest === 'dragon' ? Math.max(0, countItems(pack, 1891) - (DRAGON_CAKES - DRAGON_CAKE_RESERVE)) : 0;
 }
+const TOADS_LEGS = 2152;
+/** The pack that the Agility potion step takes around Karamja: coins, law runes, the small net and the toad's legs. */
+export const LAKE_KIT: ReadonlySet<number> = new Set([COINS, 563, 303, TOADS_LEGS]);
+/**
+ * True when Tribal Totem comes before Tai Bwo Wannai Trio, whose Agility potion is still to be made. That step stays on
+ * Karamja only with 22 free slots (tbwt-agility-potion.ts LAKE_FREE_SLOTS). The leftovers of the quests before the totem
+ * held up to ten slots, so the step went to the Ardougne bank and back.
+ */
+export const karamjaVisit = (quest: string, upcoming: readonly string[], owned: readonly Item[], env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
+    quest === 'totem' && upcoming[0] === 'tbwt' && env.QUEST_KARAMJA_VISIT === '1' && countItems(owned, 3032) < 1;
+/** What the bank stop of Tribal Totem deposits for that step. Food stays: the totem can eat it, and the step drops the rest. */
+export const lakeDeposits = (pack: readonly Item[], keep: (id: number) => boolean): Item[] =>
+    [...new Set(pack.map(i => i.id))].filter(id => !LAKE_KIT.has(id) && !isEdible(id) && !keep(id)).map(id => ({ id, count: -1 }));
 // A meal in the pack stays there for a quest with a fight: mealPlan counts pack meals before it withdraws more, so a
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
-export const keepsFightMeal = (fight: number, id: number): boolean => fight > 0 && MEAL_SET.has(id);
+export const keepsFightMeal = (fight: number, id: number): boolean => fight > 0 && isMeal(id);
 
 // A full withdrawal replaces the pack's meals only if it supplies every requested type as well as the fight minimum.
 // Exclude edible quest inputs. A substituted or partial kit may depend on the food already in the pack.
@@ -1001,7 +1138,7 @@ export function fullFightWithdrawal(fight: number, food: ReadonlyMap<number, num
     if (fight <= 0) return false;
     let requested = 0;
     for (const [id, count] of food) {
-        if (!MEAL_SET.has(id)) continue;
+        if (!isMeal(id)) continue;
         if (countItems(withdraw, id) < count + (need.get(id) ?? 0)) return false;
         requested += count;
     }
@@ -1009,7 +1146,7 @@ export function fullFightWithdrawal(fight: number, food: ReadonlyMap<number, num
 }
 
 // The withdraw rows a sturdy account (STURDY Hitpoints and Defence) leaves in the bank when the quest inputs do not fit:
-// every MEALS row that is not a quest item. The meal plan can choose any meal the bank holds, not only the preset's
+// every meal that is not a quest item. The meal plan can choose any meal the bank holds, not only the preset's
 // food. A quest with a scripted fight (fightMeals) keeps its meals.
 export function sturdyFoodTrim(
     withdraw: readonly Item[],
@@ -1019,7 +1156,36 @@ export function sturdyFoodTrim(
     defence: number,
 ): Item[] {
     if (fight > 0 || hitpoints < STURDY || defence < STURDY) return [];
-    return withdraw.filter((w) => MEAL_SET.has(w.id) && !need.has(w.id));
+    return withdraw.filter((w) => isMeal(w.id) && !need.has(w.id));
+}
+/** The meals that a fight kit leaves in the bank when nothing else can make room: one for each missing slot, at most two, and only
+ *  while ten meals for each of them stay. A fight with one meal less beats a run that stops at the bank. */
+export function fightMealTrim(withdraw: readonly Item[], need: ReadonlyMap<number, number>, fight: number, capacity: string): Item[] | undefined {
+    const [, free, required] = /free (\d+), required (\d+)/.exec(capacity) ?? [];
+    let missing = Number(required) - Number(free);
+    const spare = (w: Item) => (isMeal(w.id) && !need.has(w.id) ? w.count : 0);
+    if (fight <= 0 || !(missing > 0 && missing <= 2) || withdraw.reduce((n, w) => n + spare(w), 0) < 11 * missing) return undefined;
+    return withdraw.flatMap((w) => {
+        const left = Math.min(missing, spare(w));
+        missing -= left;
+        return w.count > left ? [{ ...w, count: w.count - left }] : [];
+    });
+}
+/** The meals of the pack that go to the bank when nothing else makes room for a fight quest: one for each missing slot, the
+ *  smallest first, and only what the pack and the withdrawal hold above the meals of the fight. Empty when they do not suffice. */
+export function fightMealSurplus(pack: readonly Item[], withdraw: readonly Item[], need: ReadonlyMap<number, number>, fight: number, capacity: string): Item[] {
+    const [, free, required] = /free (\d+), required (\d+)/.exec(capacity) ?? [];
+    let missing = Number(required) - Number(free);
+    const rows = mealIds().map((id) => ({ id, heal: questFoodDefinitions().get(id)?.heal ?? 0, packed: countItems(pack, id), spare: countItems(pack, id) + countItems(withdraw, id) - (need.get(id) ?? 0) }))
+        .filter((r) => r.spare > 0);
+    if (fight <= 0 || !(missing > 0) || rows.reduce((n, r) => n + r.spare, 0) - fight < missing) return [];
+    const out: Item[] = [];
+    for (const r of rows.sort((a, b) => a.heal - b.heal)) {
+        const count = Math.min(missing, r.packed, r.spare);
+        if (count > 0) out.push({ id: r.id, count });
+        missing -= Math.max(0, count);
+    }
+    return missing > 0 ? [] : out;
 }
 export const LOBSTER = 379;
 export const fightMeals = (quest: string, maxHp: number): number => {
@@ -1032,6 +1198,8 @@ export const fightMeals = (quest: string, maxHp: number): number => {
 // Kilron's ladder on foot; a failed walk there left accounts at 2546,3325 with no route out.
 export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly Item[]; optional?: boolean }> = {
     biohazard: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }] },
+    // From the place where Iban's death throws the account out to King Lathas: about 150 ticks on foot.
+    upass: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }], optional: true },
     zanaris: { magic: 31, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }] },
     regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
     // Falador Teleport from the Observatory, whose hill has no way down but the dungeon: two live runs walked 177 ticks to
@@ -1098,15 +1266,14 @@ export function withFightMeals(food: ReadonlyMap<number, number>, quest: string,
     const out = new Map(food);
     const meals = fightMeals(quest, maxHp);
     if (!meals) return out;
-    const meal = [...out.keys()].find((id) => MEAL_SET.has(id)) ?? LOBSTER;
+    const meal = [...out.keys()].find((id) => isMeal(id)) ?? LOBSTER;
     out.set(meal, Math.max(out.get(meal) ?? 0, meals));
     return out;
 }
 // The meals that the pack and the planned withdrawals hold beyond the quest items, short of the fight's meals.
 export function fightMealsShort(meals: number, pack: readonly Item[], withdraw: readonly Item[], need: ReadonlyMap<number, number> = new Map()): number {
     let held = 0;
-    for (let i = 0; i < MEALS.length; i++) {
-        const id = MEALS[i]!;
+    for (const id of mealIds()) {
         const s = countItems(pack, id) + countItems(withdraw, id) - (need.get(id) ?? 0);
         if (s > 0) held += s;
     }
@@ -1218,16 +1385,36 @@ export function rollShopBuys(o: { quest: string; need: ReadonlyMap<number, numbe
 // product in the same slot (a bucket filled at a sink, a pie baked on a range, a ranarr vial or pineapple chunks): when an
 // ingredient is a planned gather, buy, or bank withdraw, its row holds the slot and the product adds none.
 // The gathers that take a new pack slot. A gather's count is the amount still missing, so each takes its slots. A
-// combine or identify whose source the pack holds, or another row brings, replaces that source in its slot.
+// combine or identify whose source the pack holds, or another row brings, replaces that source in its slot. So does a trade
+// with an NPC: Aggie takes three redberries for one red dye.
 export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[], withdraw: readonly Item[] = [], held: readonly Item[] = []): Gather[] {
     const planned = new Set([...gathers, ...buys, ...withdraw, ...held].map((g) => g.id));
     return gathers.filter(
         (g) =>
             g.how !== 'milk' &&
             !(g.how === 'use' && (USE_SOURCES[g.id]?.uses ?? []).some((u) => planned.has(u))) &&
+            !(g.how === 'npc' && (NPC_SOURCES[g.id]?.needs ?? []).some((u) => u.id !== 995 && planned.has(u.id))) &&
             !(g.how === 'combine' && (COMBINE_SOURCES[g.id] ?? []).some((u) => planned.has(u))) &&
             !(g.how === 'identify' && IDENTIFY_SOURCES[g.id] && planned.has(IDENTIFY_SOURCES[g.id]!.from)),
     );
+}
+/**
+ * The count of a withdrawal that also takes `more` for a later quest or a stop on the way: never more than the bank holds.
+ * After a death took the purse, the quest alone can take every coin that is left.
+ */
+export const withdrawMore = (count: number, more: number, banked: number): number => Math.max(count, Math.min(count + more, banked));
+/** A gather of this many items that do not stack is a bulk gather. */
+const BULK_GATHER = 3;
+/**
+ * The gathers to do after all others when the inputs do not fit the pack: until then the small inputs become one potion, a
+ * bowl of chunks or worn boots, and leave their slots. Eadgar's Ruse with nothing in the bank needs 28 slots beside the
+ * runes and the weapon. An item that another gather uses up is not one of them.
+ * Bench extra:sweep-eadgar-no-stock.
+ */
+export function bulkGathersLast(gathers: readonly Gather[], stackable: (id: number) => boolean): Gather[] {
+    const used = new Set(gathers.flatMap((g) => [...(COMBINE_SOURCES[g.id] ?? []), ...(USE_SOURCES[g.id]?.uses ?? []), ...(NPC_SOURCES[g.id]?.needs ?? []).map((n) => n.id)]));
+    const bulk = gathers.filter((g) => (g.how === 'pick' || g.how === 'kill') && g.count >= BULK_GATHER && !stackable(g.id) && !used.has(g.id));
+    return bulk.length < gathers.length ? bulk : [];
 }
 // The shop plan visits the first seller of each item no source covers. Such a shop sells its other items with no detour,
 // so they cost nothing to reach. Prince Ali Rescue buys its bronze bar from Shantay, and its two buckets of water come
@@ -1279,11 +1466,10 @@ export function ikovExcessMeals(
 ): { id: number; deposit: number }[] {
     let allowance = 0;
     for (const [id, c] of food) {
-        if (MEAL_SET.has(id)) allowance += c;
+        if (isMeal(id)) allowance += c;
     }
     const deposits: { id: number; deposit: number }[] = [];
-    for (let i = 0; i < MEALS.length; i++) {
-        const id = MEALS[i]!;
+    for (const id of mealIds()) {
         const held = countItems(pack, id);
         if (!held) continue;
         const keep = Math.min(held, allowance);
@@ -1295,6 +1481,12 @@ export function ikovExcessMeals(
 
 export const shopCoinTake = (shopCoins: number, packCoins: number, plannedCoins: number, questCoins: number) =>
     Math.max(0, shopCoins - Math.max(0, packCoins + plannedCoins - questCoins));
+
+/**
+ * The coins that a sweep asks for when it stops short of them. With no shop to pay it goes on from the fares of the trip,
+ * so it asks for no more: 60 coins are 20 Men and 120 are 40.
+ */
+export const shortCoins = (take: number, floorTake: number, buys: number) => (buys ? take : Math.min(take, floorTake));
 
 export function bareDeposits(
     quest: string,
@@ -1311,7 +1503,7 @@ export function bareDeposits(
         const id = pack[i]!.id;
         if (seen.has(id)) continue;
         seen.add(id);
-        if (id !== COINS && !need.has(id) && !food.has(id) && !MEAL_SET.has(id) && (!keepsItem(quest, id, tradeable) || (gearById.has(id) && !keep.has(id)))) {
+        if (id !== COINS && !need.has(id) && !food.has(id) && !isMeal(id) && (!keepsItem(quest, id, tradeable) || (gearById.has(id) && !keep.has(id)))) {
             out.push(id);
         }
     }
@@ -1329,7 +1521,7 @@ export function bareRoomDeposits(pack: readonly Item[], freeNeeded: number): num
         slotCounts.set(id, (slotCounts.get(id) ?? 0) + 1);
     }
     const order = [...slotCounts.entries()].sort(([idA, slotsA], [idB, slotsB]) => {
-        const rank = (id: number) => (MEAL_SET.has(id) ? 0 : id === COINS ? 3 : STACKS.has(id) ? 2 : 1);
+        const rank = (id: number) => (isMeal(id) ? 0 : id === COINS ? 3 : STACKS.has(id) ? 2 : 1);
         return rank(idA) - rank(idB) || slotsB - slotsA;
     });
     const out: number[] = [];
@@ -1361,6 +1553,14 @@ const QUEST_BANKS: Record<string, readonly number[]> = { mortton: [2952], tbwt: 
 export function keepsItem(quest: string, id: number, tradeable: (id: number) => boolean | undefined, spend = 0): boolean {
     if (QUEST_BANKS[quest]?.includes(id)) return false;
     return (id === COINS && spend > 0) || (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;
+}
+
+/**
+ * An untradeable item of an earlier run of the quest, which a new start puts in the bank. An item that the sweep holds for
+ * this start (`held`, resume.ts caughtBeforeStart) is no such item.
+ */
+export function questLeftover(quest: string, id: number, o: { journal: string | undefined; wanted: (id: number) => boolean; held: readonly number[]; tradeable: (id: number) => boolean | undefined }): boolean {
+    return o.journal === 'not started' && !o.held.includes(id) && !o.wanted(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && o.tradeable(id) === false;
 }
 
 // Worn items that wielding `id` early would return to the pack (null when `id` is not a right-hand weapon).
@@ -1840,6 +2040,15 @@ export function demonBankBoneNeeds(
     return out;
 }
 
+/**
+ * The runes that a full pack of Demon Slayer leaves in the bank. The 25 bones, a weapon for the bones that the account still
+ * kills for, the coins and the law and fire rune of the Varrock Teleport need 29 slots. quest-demon.ts takes the runes at the
+ * Draynor bank on its way back when the pack cannot cast.
+ */
+export function demonRunesForBones(quest: string, rows: readonly Item[]): number[] {
+    return quest === 'demon' && rows.some((r) => r.id === BONES) ? DEMON_CASTS.map((r) => r.id).filter((id) => rows.some((r) => r.id === id)) : [];
+}
+
 const CLAY = 434, SOFT_CLAY = 1761, PINK_SKIRT = 1013;
 
 /**
@@ -1931,6 +2140,9 @@ export const WEST_ARDOUGNE = {
     // 2 + 1). With a chair at 2548,3325 it walls the doorway tile off from the HQ, so the exit shuts it from that tile.
     stairsLeaf: { x: 2547, z: 3325 },
     kilron: { id: 349, x: 2556, z: 3266 },
+    // plaguemanholeclosed and plaguemanholeopen, and the mud pile at the garden end of the sewer.
+    manhole: { ids: [2543, 2544], x: 2529, z: 3303 },
+    mudPile: { id: 2533, x: 2561, z: 9738 },
     landing: { x: 2559, z: 3267 },
     teleport: { comp: 'magic:ardougne_teleport', x: 2661, z: 3301 },
 } as const;
@@ -2023,7 +2235,7 @@ export const prayerShort = (points: number, level: number, wanted: number) => po
 export const GUARDED_USED: Readonly<Record<string, number>> = {
     ball: 24, chompybird: 10, crest: 10, desertrescue: 10, dragon: 47, druidspirit: 43, elemental: 3, grail: 21, grandtree: 4, hero: 23,
     horror: 32, ikov: 29, itwatchtower: 19, legends: 29, merlin: 26, regicide: 29, routequest: 15, scorpion: 10, troll: 45, upass: 7,
-    vampire: 3, zombiequeen: 37, arena: 35, tree: 34, feud: 50, roving: 94,
+    vampire: 3, zombiequeen: 37, arena: 35, tree: 34, feud: 50, roving: 28, dwarfrock: 18,
 };
 /** The points before the last trip to the demon of The Grand Tree: 9 for the cutscene, up to 26 for the demon, and 12 for
  *  the archers of Monkey Madness, which follows. */
@@ -2781,20 +2993,20 @@ export const gatherSeller = (
             }
           : seller;
 // Whether the account's recent opens of `title` (SHOP_SEEN_MIN_OPENS or more) never listed the item in stock.
-export function shopKnownEmpty(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): boolean {
+export function shopKnownEmpty(account: string, title: string | undefined, id: number, now = shelfClock(), base?: string): boolean {
     if (!title) return false;
     const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS && chance <= 0;
 }
 // The share of an account's recent opens of `title` that listed the item in stock; 0 under SHOP_SEEN_MIN_OPENS opens.
-export function shopStockChance(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): number {
+export function shopStockChance(account: string, title: string | undefined, id: number, now = shelfClock(), base?: string): number {
     if (!title) return 0;
     const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS ? chance : 0;
 }
 // The live stock chance of `title` for the seller ranking (sellersByTravel): 1 with too few opens on record, as a shop
 // that no account has opened is taken at its config stock.
-export function sellerStockChance(account: string | undefined, title: string | undefined, id: number, now = Date.now(), base?: string): number {
+export function sellerStockChance(account: string | undefined, title: string | undefined, id: number, now = shelfClock(), base?: string): number {
     if (!account || !title) return 1;
     const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS ? chance : 1;
@@ -2803,7 +3015,7 @@ export function sellerStockChance(account: string | undefined, title: string | u
 // window) lists the item in stock on fewer than CAMPED_SHELF_CHANCE of the opens. Live shop-seen: Jatix's vial on 3 of
 // 24 opens and Aemad's vial of water on 2 of 22; Jiminua's vial on 6 of 6.
 export const CAMPED_SHELF_CHANCE = 0.25;
-export function shelfCamped(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): boolean {
+export function shelfCamped(account: string, title: string | undefined, id: number, now = shelfClock(), base?: string): boolean {
     if (!title) return false;
     const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS && chance < CAMPED_SHELF_CHANCE;
@@ -2821,7 +3033,7 @@ export function shelfShortSinceSeen(
     id: number,
     want: number,
     restockTicks: number | null | undefined,
-    now = Date.now(),
+    now = shelfClock(),
     base?: string,
 ): boolean {
     if (!title || !restockTicks || restockTicks <= 0) return false;
@@ -2838,7 +3050,7 @@ export function shelfShortSinceSeen(
  * both showed none, with no unit seen between them. The stock chance of the last hours stays high after a full shelf
  * empties. Live HaggisBTW plan-52 read 0 laws at the Magic Guild on each of 7 opens in 4 hours, and its chance was above 0.
  */
-export function shelfTaken(account: string, title: string | undefined, id: number, restockTicks: number, now = Date.now(), base?: string): boolean {
+export function shelfTaken(account: string, title: string | undefined, id: number, restockTicks: number, now = shelfClock(), base?: string): boolean {
     if (!title) return false;
     const seen = readShopSeenFor(account, title, base).filter((r) => r.at <= now && now - r.at < SHOP_SEEN_WINDOW_MS).sort((a, b) => b.at - a.at);
     const last = seen[0];
@@ -2855,13 +3067,13 @@ export const catalogItem = (id: number) => loadItemsById().get(id);
 // The Mining level each pickaxe needs (skill_mining configs): bronze, iron, steel, mithril, adamant, rune.
 export const PICKAXE_LEVEL: Record<number, number> = { 1265: 1, 1267: 1, 1269: 6, 1273: 21, 1271: 31, 1275: 41 };
 export const AXE_LEVEL: Record<number, number> = { 1351: 1, 1349: 1, 1353: 6, 1361: 11, 1355: 21, 1357: 31, 1359: 41 };
-function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>): Map<number, number> {
+/** The preset's tool gives way to the best owned one that the level uses, and with none owned to the cheapest (`bronze`): a quest buys no dearer variant. */
+function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>, bronze: number): Map<number, number> {
     const out = new Map(base);
     const wanted = [...out.keys()].find((id) => levels[id] !== undefined);
     if (wanted === undefined || countItems(owned, wanted) > 0) return out;
     const usable = owned.map((i) => i.id).filter((id) => (levels[id] ?? Infinity) <= skillLevel);
-    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0];
-    if (best === undefined) return out;
+    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0] ?? bronze;
     out.delete(wanted);
     out.set(best, 1);
     return out;
@@ -2869,13 +3081,13 @@ function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[]
 // A preset pickaxe is only a tool: any pickaxe mines a quest's ore (The Knight's Sword's blurite needs Mining 10, not a
 // rune pickaxe). The account's best owned pickaxe that its Mining level uses takes the preset's place, so the sweep
 // buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
-// pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
+// pickaxe in the bank). With no usable pickaxe owned, a bronze one takes the place.
 export const withOwnedPickaxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> =>
-    withOwnedTool(base, owned, mining, PICKAXE_LEVEL);
+    withOwnedTool(base, owned, mining, PICKAXE_LEVEL, 1265);
 // Lost City drops only the bronze axe after Shamus. A substitute stays in
 // the pack and the monk refuses passage. Source a bronze axe when short.
 export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number, quest?: string): Map<number, number> =>
-    quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
+    quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL, 1351);
 
 // The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
 // the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run
@@ -2883,9 +3095,10 @@ export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly 
 // stays, and so does the preset's weapon when the account owns no melee weapon. A preset tool stays too: Lost City's
 // bronze axe chops Shamus's tree (quest-zanaris.ts). A quest in QUEST_WEAPON_CHOICES takes only a listed weapon: Holy
 // Grail drops its weapons at the Entrana dock. The guard protects a rune scimitar (1333) from that drop.
-// Leave it banked when an adamant or mithril scimitar or Excalibur can take its place.
+// Leave it banked when an adamant or mithril scimitar or Excalibur can take its place. Horror from the Deep puts its
+// bronze dagger into the strange wall, so no other weapon takes that place.
 const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon|sickle)\b/i;
-export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1331, 1329, 35], routequest: [] };
+export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1331, 1329, 35], routequest: [], horror: [] };
 export function withOwnedWeapon(
     base: ReadonlyMap<number, number>,
     owned: readonly Item[],
@@ -2910,6 +3123,21 @@ export function withOwnedWeapon(
     out.delete(wanted);
     out.set(best, Math.max(1, out.get(best) ?? 0));
     return out;
+}
+
+/** The weapons of Holy Grail: Excalibur, then the scimitars that quest-grail.ts wields. No weapon goes to Entrana. */
+export const GRAIL_WEAPONS = [35, 1333, 1331, 1329] as const;
+/**
+ * The weapons that Holy Grail leaves in the bank from its first step. The script casts Camelot Teleport on Entrana and
+ * takes them at the Seers bank, on the way to Galahad. The other way drops them on the Port Sarim dock, where another
+ * player can take the scimitar, and goes back there by ship. Empty when the account cannot cast each teleport of the quest.
+ */
+export function grailBankWeapons(quest: string, resumed: boolean, magic: number, kit: ReadonlyMap<number, number>, owned: (id: number) => number): number[] {
+    const casts = QUEST_TELEPORT_WALKS.grail!;
+    if (quest !== 'grail' || resumed || magic < casts.magic || owned(35) === 0) return [];
+    // Falador three times with one water rune each, Camelot five air runes.
+    if ((kit.get(563) ?? 0) < casts.law || owned(563) < casts.law || owned(556) < 29 || owned(555) < 3) return [];
+    return GRAIL_WEAPONS.filter(id => owned(id) > 0);
 }
 
 // Top-level quest shortages already subtract inventory. A nested request for a spawn, a plant or an ore is a recipe quantity
@@ -2987,6 +3215,7 @@ export function creditFilledInputs(
 }
 
 type GatherArgs = Parameters<typeof gatherPlan>;
+const WATERFALL_RUNES: ReadonlySet<number> = new Set([555, 556, 557]);
 // Required worn kit comes from the bank or a shop, except in a strict sweep, which counts every shop as empty: Witch's
 // House's leather gloves then come from a ground spawn (Edgeville 3097,3486 or the Lumbridge swamp 3234,3151).
 export function questGatherPlan(
@@ -3004,6 +3233,8 @@ export function questGatherPlan(
             // The Fishing Platform rope has no walking exit to the bone
             // sources or Shilo. A missing banked rope can come from Ned.
             if ((quest === 'hunt' && id === 1005) || (quest === 'zombiequeen' && id === 954)) return [];
+            // Waterfall asks 18 runes, and a rune spawn gives one in 100 ticks. Betty sells them.
+            if (quest === 'waterfall' && WATERFALL_RUNES.has(id)) return [];
             if (!kitSpawns && WORN_KIT[quest]?.some(i => i.required && i.id === id)) return [];
             return spawnsByDistance(id, tile);
         },
@@ -3055,7 +3286,8 @@ export function generalStores(
 }
 
 export const questScriptId = (script: string) => String(script).replace(/^.*[\\/]/, '').replace(/\.ts$/, '');
-export const returnToAmik = (quest: string, state: string) => quest === 'blackknight' && state === 'started';
+/** The witch's potion is destroyed (journal stage 3): only the talk with Sir Amik is left. */
+export const returnToAmik = (quest: string, state: string, stage?: number) => quest === 'blackknight' && state === 'started' && stage === 3;
 
 export const STAIRS_DOWN = /(climb|walk)-down/i;
 export const STAIRS_UP = /(climb|walk)-up/i;
@@ -3226,7 +3458,7 @@ export function withJungleChainBread(
     const out = new Map(need);
     if (!jungleChainNeeds(quest, next)) return out;
     let left = (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(maxHp / 2);
-    for (const id of MEALS) left -= heal(id) * Math.max(0, countItems(pack, id) + countItems(bank, id) - (need.get(id) ?? 0));
+    for (const id of mealIds()) left -= heal(id) * Math.max(0, countItems(pack, id) + countItems(bank, id) - (need.get(id) ?? 0));
     if (left <= 0) return out;
     const bread = countItems(pack, BREAD) + countItems(bank, BREAD) + Math.ceil(left / Math.max(1, heal(BREAD)));
     out.set(BREAD, Math.max(out.get(BREAD) ?? 0, bread));
@@ -3283,20 +3515,24 @@ export const morttonExtraCoins = (pack: number, withdrawn: number, bank: number)
 
 /** The doses in the four vials of Serum 207. */
 export const morttonDoses = (held: (id: number) => number): number => held(3414) + 2 * held(3412) + 3 * held(3410) + 4 * held(3408);
-/** The doses that the quest still takes from a stage: one for the store until the temple stands, one for Ulsquire's last talk. */
-export const morttonDosesNeeded = (stage: number): number => (stage >= 60 ? 1 : 2);
+/** The doses that the quest still takes from a stage: one for the store until the temple stands or for new olive oil (`oilLost`), one for Ulsquire's last talk. */
+export const morttonDosesNeeded = (stage: number, oilLost = false): number => (stage < 60 || (stage < 80 && oilLost) ? 2 : 1);
 /** What one more brew takes from the bank when a resumed quest holds too few doses: a tarromin (clean, else unidentified),
  * the ashes and a vial (of water, else empty). Nothing when the account does not own all three. */
-export function morttonBrewKit(stage: number, pack: (id: number) => number, bank: (id: number) => number): Item[] {
-    if (stage < 10 || stage >= 85 || morttonDoses(pack) + morttonDoses(bank) >= morttonDosesNeeded(stage)) return [];
+export function morttonBrewKit(stage: number, pack: (id: number) => number, bank: (id: number) => number, oilLost = false): Item[] {
+    if (stage < 10 || stage >= 85 || morttonDoses(pack) + morttonDoses(bank) >= morttonDosesNeeded(stage, oilLost)) return [];
     const kit = [[253, 203], [592], [227, 229]].map((ids) => ids.find((id) => pack(id) > 0) ?? ids.find((id) => bank(id) > 0));
     return kit.some((id) => id === undefined) ? [] : kit.map((id) => ({ id: id!, count: 1 }));
 }
 
 /** The temple sets (a plank, a brick, 5 pastes in one stack) that the pack holds after a store trip, at most 8: the free
  * slots and the slots of the pieces that it holds now. Each more trip can cost the last dose of serum. */
-export const morttonSets = (free: number, planks: number, bricks: number, paste: number): number =>
-    Math.max(1, Math.min(8, Math.floor((free + planks + bricks + (paste > 0 ? 1 : 0) - 1) / 2)));
+export const morttonSets = (free: number, planks: number, bricks: number, paste: number): number => {
+    // Planks beyond the sets keep their slots, for example those of the next quest.
+    const slots = free - (paste > 0 ? 0 : 1);
+    for (let sets = 8; sets > 1; sets--) if (Math.max(0, sets - planks) + Math.max(0, sets - bricks) <= slots) return sets;
+    return 1;
+};
 
 export function morttonNpcOption(name: string, requested: 1 | 3 | 4, cured: boolean) {
     if (!cured) return null;
@@ -3390,12 +3626,17 @@ export const LATER_VIALS: readonly { id: number; count: number }[] = [{ id: 227,
  * showed 0 vials of water on 74 of 85 live opens, and that prep then fetched one through Taverley and Karamja: 759, 1,156
  * and 1,129 ticks live (FastHaggis, HaggisAgain, HaggisBTW) against 243 with the vial. `atLeast: 0` keeps an empty shelf
  * from failing the sweep. The row sets QUEST_LATER_VIALS=1 (plan-stages.ts shilo-village).
+ *
+ * `merlinWaits`: Merlin's Crystal is not started. The same shelf holds 10 breads, and that quest gives one to the beggar.
+ * An account with fish for the Shilo falls buys no bread there, and its Merlin sweep then takes one from a cellar below Ardougne.
+ * Bench: extra:jungle-shilo-loaf buys it, and extra:sweep-merlin-camelot-laws-8-loaf plays the quest with it
+ * (extra:sweep-merlin-camelot-laws-8 without it).
  */
-export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number }): { buys: Buy[]; extraCoins: number } {
+export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number; merlinWaits?: boolean }): { buys: Buy[]; extraCoins: number } {
     const stop = o.wanted && o.quest === 'junglepotion' ? o.buys.find((b) => KARAMJA_VIAL_NPCS.includes(b.npcId)) : undefined;
     const out: Buy[] = [];
     let slots = o.freeSlots, extraCoins = 0;
-    for (const v of stop ? LATER_VIALS : []) {
+    for (const v of stop ? [...LATER_VIALS, ...(o.merlinWaits ? [{ id: BREAD, count: 1 }] : [])] : []) {
         const it = catalogItem(v.id);
         const count = Math.min(slots, v.count - countItems(o.pack, v.id) - countItems(o.bank, v.id));
         if (!it || count <= 0 || o.buys.some((b) => b.id === v.id)) continue;
@@ -3484,6 +3725,40 @@ const NEXT_START_RUNES: Readonly<Record<string, { next: string; magic: number; i
     tbwt: { next: 'misc', magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
 };
 
+/**
+ * QUEST_SWEEP_NEXT_KIT=<item id>[|<item id>...]:<count>,...: what the step after this quest takes from the bank stop of the
+ * quest. A rune count comes on top of the runes of the quest. The kit comes whole or not at all: the next step then does
+ * without it, and the quest keeps its slots. `held` names the tools of the kit that the pack holds: the deposits of the stop
+ * must leave them, and `free` has no slot for them unless `keeps` names them.
+ */
+export function nextStepKit(kit: readonly PackKeepItem[], pack: readonly Item[], bank: readonly Item[], taken: readonly Item[], free: number,
+    keeps: (id: number) => boolean = () => false): { items: Item[]; held: number[] } {
+    const out: Item[] = [], held: number[] = [], none = { items: [], held: [] };
+    for (const want of kit) {
+        const ids = [want.id, ...(want.alts ?? [])];
+        const own = STACKS.has(want.id) ? undefined : ids.find(id => countItems(pack, id) + countItems(taken, id) >= want.amount);
+        if (own !== undefined) {
+            if (countItems(pack, own) > 0) held.push(own);
+            continue;
+        }
+        const id = ids.find(i => countItems(bank, i) - countItems(taken, i) >= want.amount);
+        if (id === undefined) return none;
+        out.push({ id, count: want.amount });
+    }
+    const slots = out.reduce((n, i) => n + (STACKS.has(i.id) ? Number(countItems(pack, i.id) + countItems(taken, i.id) === 0) : i.count), 0)
+        + held.reduce((n, id) => n + (keeps(id) ? 0 : countItems(pack, id)), 0);
+    return slots <= free ? { items: out, held } : none;
+}
+
+/** `reserve` with the runes of the kit on top, while the bank and the pack hold the whole kit. The teleports of the quest are
+ *  counted before the kit is taken, so without this hold one cast could take a rune that the kit cannot do without. */
+export function withNextKitHolds(kit: readonly PackKeepItem[], pack: readonly Item[], bank: readonly Item[],
+    reserve: ReadonlyMap<number, number> = new Map()): Map<number, number> {
+    const holds = new Map(reserve);
+    for (const { id, count } of nextStepKit(kit, pack, bank, [], 28).items) if (STACKS.has(id)) holds.set(id, (holds.get(id) ?? 0) + count);
+    return holds;
+}
+
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
 export function prestageBankHubItems(
     currentQuest: string,
@@ -3544,6 +3819,12 @@ export function prestageBankHubItems(
         if (take > 0 && slotsLeft >= slot) {
             extra.push({ id: COINS, count: take });
             slotsLeft -= slot;
+        }
+        // The toad's legs of an earlier row (passing-stops.ts toadLegsStop): without them the step goes to the Shilo Village bank.
+        const legs = Math.min(2 - countItems(pack, TOADS_LEGS), countItems(bank, TOADS_LEGS), slotsLeft);
+        if (legs > 0) {
+            extra.push({ id: TOADS_LEGS, count: legs });
+            slotsLeft -= legs;
         }
     }
     if (next) {

@@ -9,15 +9,18 @@ import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/susta
 import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { fightNeeds, mealTakes } from '../../packages/workers/src/quest/favour';
 import { openQuest } from './quest-lib';
-import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
+import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
-import { buyFromNpcShop } from '../../packages/workers/src/quest/prep-utils';
+import { buyFromNpcShop, coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { componentId } from '../../packages/core/src/logout';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
 /** The pack slots for meals. The goods of the quest need the others. */
 const MEAL_SLOTS = 6;
+/** The free slots for the goods of the shops, the drinks and the snake. */
+const PACK_ROOM = 11;
 const ALI: Spot = { x: 3304, z: 3209 };
 const SHANTAY: Spot = { x: 3304, z: 3123 };
 const SHANTAY_CHEST = { x: 3309, z: 3120, level: 0 };
@@ -72,12 +75,29 @@ try {
         if (problem) console.log(`FEUD_PRAY ${JSON.stringify({ problem })}`);
     };
 
+    const lacksGloves = () => stage() < 14 && !gloved() && !held(LEATHER_GLOVES);
+    /** Coins, gloves, water, the runes and the meals of the fights. A pack without room gives all other food back. */
+    const kitStop = (label: string, at?: { x: number; z: number; level: number }) => {
+        const tight = k.free() < PACK_ROOM;
+        const kept = (id: number) => tight ? 0 : held(id);
+        const heal = fightNeeds({ ...strength(), ...(tight ? { heal: 0 } : {}) }).heal;
+        return k.bankStop(label, [...Object.values(I), ...TELEPORT_RUNES, ...q.food, LEATHER_GLOVES, 1823, 1825, 1827, 1829],
+            stock => [[I.coins, 1000], [LEATHER_GLOVES, lacksGloves() ? 1 : 0], [1823, 1], [556, 30], [557, 20], [563, 6],
+                ...mealTakes(heal, MEAL_SLOTS, meals, id => stock(id) + (tight ? held(id) : 0)).map(m => [m.id, kept(m.id) + m.amount] as const)], at, tight ? q.food : []);
+    };
+
     // On the way south: the disguise and a bucket from Ali Morrisane, coins and gloves from the chest of Shantay, one pass.
     const supplies = async () => {
         const n = needs();
-        const gloves = stage() < 14 && !gloved() && !held(LEATHER_GLOVES);
         if (inDesert() || (stage() > 0 && !n.disguise && !n.pass)) return;
-        if (stage() === 0 || n.disguise) {
+        // The nearest bank first with a pack that has no room for the shops, and when only the walk leads to Lumbridge.
+        const shops = stage() === 0 || n.disguise;
+        if (shops && (k.free() < PACK_ROOM || held(I.coins) < ALI_COINS || (!q.near(LUMBRIDGE.x, LUMBRIDGE.z, 100) && !q.near(ALI.x, ALI.z, 100) && !q.canCast('magic:lumbridge_teleport')))) {
+            await kitStop('feud start');
+            // That stop takes all coins that the quest needs, so a lack of them shows here and not behind the desert.
+            if (held(I.coins) < n.coins) await q.fail(coinsMissing('The Feud', held(I.coins), n.coins));
+        }
+        if (shops) {
             await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
             await pray();
             await go('Ali Morrisane', { ...ALI, tol: 3 });
@@ -90,11 +110,9 @@ try {
                 ...(n.bucket ? [{ id: I.bucket, pattern: /^bucket$/i, wantTotal: 1 }] : []),
             ]);
         }
-        if (gloves || held(I.coins) < needs().coins || k.free() < 11 || feudWeak(strength())) {
-            await k.bankStop('feud kit', [...Object.values(I), ...TELEPORT_RUNES, ...q.food, LEATHER_GLOVES, 1823, 1825, 1827, 1829],
-                stock => [[I.coins, 1000], [LEATHER_GLOVES, gloves ? 1 : 0], [1823, 1], [556, 30], [557, 20], [563, 6],
-                    ...mealTakes(fightNeeds(strength()).heal, MEAL_SLOTS, meals, stock).map(m => [m.id, held(m.id) + m.amount] as const)], SHANTAY_CHEST);
-            if (held(I.coins) < needs().coins) await q.fail(`The Feud needs ${needs().coins} coins`);
+        if (lacksGloves() || held(I.coins) < needs().coins || k.free() < PACK_ROOM || feudWeak(strength())) {
+            await kitStop('feud kit', SHANTAY_CHEST);
+            if (held(I.coins) < needs().coins) await q.fail(coinsMissing('The Feud', held(I.coins), needs().coins));
         }
         if (needs().pass) {
             await go('Shantay', { ...SHANTAY, tol: 3 });
@@ -265,10 +283,11 @@ try {
         // prayer stays on instead: the row takes the same ticks and Roving Elves, which comes later, starts with more hitpoints.
         const protect = q.protectPrayer as (prayer: number, mode?: 'steady') => { release(): void };
         const guard = protect(PROTECT_FROM_MELEE, 'steady');
+        const fighter = q.ownNpc(OWN_NPCS.feudFighter).find;
         try {
             while (stage() < after) {
-                const n = npcs(foe)[0];
-                if (!n) { await talk(`${foe.source}`, leader, at, [], () => npcs(foe).length > 0 || stage() >= after); await shut(); continue; }
+                const n = fighter();
+                if (!n) { await talk(`${foe.source}`, leader, at, [], () => !!fighter() || stage() >= after); await shut(); continue; }
                 await q.attackNpc(n, { keepTarget: true });
                 await q.waitTicks(1);
             }
@@ -298,7 +317,8 @@ try {
         'ask menaphite': () => talk('ask a Menaphite', NPC.thug, THUG, [], () => (state().asked & 2) > 0 || stage() > 2),
         'ask bandit': () => talk('ask a bandit', NPC.bandit, BANDIT, [], () => stage() > 2),
         camels: () => talk('camel man', NPC.camel, CAMEL_MAN, [/^Are those camels around the side/i, /^What price do you want/i, /^Would 500 gold/i], () => stage() > 3),
-        'lost receipt': () => talk('camel man', NPC.camel, CAMEL_MAN, [/I've lost the receipt/i], () => held(I.receipt) > 0),
+        // Its own label: the recorded clicks of 'camel man' (talk-plans.json) buy the camels, and here they answer "I decided to get rid of the camels".
+        'lost receipt': () => talk('camel man, lost receipt', NPC.camel, CAMEL_MAN, [/I've lost the receipt/i], () => held(I.receipt) > 0),
         'receipt bandit': () => talk('receipt for the bandits', NPC.bandit, BANDIT, [], () => (state().paid & 1) > 0 || stage() > 4),
         'receipt menaphite': async () => { await pour(); await operator('receipt for the Menaphites', () => stage() > 4, [/^Yes, of course, those bandits/i]); },
         join: async () => { await operator('join', () => stage() > 5, [/^Yes, of course, those bandits/i]); await snake(); await dung(); },

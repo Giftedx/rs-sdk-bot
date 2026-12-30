@@ -19,6 +19,26 @@ export const BENCH_CASE_GB = 1.5;
 export function benchStartGB(o: { floorGB: number; reserveGB?: number; engines: number; fleet: boolean }): number {
     return o.floorGB + (o.reserveGB ?? 0) + o.engines * (o.fleet ? BENCH_CASE_GB : BENCH_ENGINE_GB);
 }
+/**
+ * The memory in GiB that Windows can still promise to programs, from the MEMORYSTATUSEX bytes. Windows refuses memory at
+ * this commit limit, not when the physical memory is full. The report shows it; no admission check reads it.
+ */
+export const commitFreeOf = (status: DataView): number => Number(status.getBigUint64(32, true)) / 2 ** 30;
+let commitRead: (() => number | null) | undefined;
+/** The free commit of this PC in GiB, or null on other systems and when the call fails. */
+export function freeCommitGB(): number | null {
+    commitRead ??= (() => {
+        if (process.platform !== 'win32') return () => null;
+        try {
+            const { dlopen, FFIType, ptr } = require('bun:ffi') as typeof import('bun:ffi');
+            const k32 = dlopen('kernel32.dll', { GlobalMemoryStatusEx: { args: [FFIType.ptr], returns: FFIType.i32 } });
+            const status = new Uint8Array(64), view = new DataView(status.buffer);
+            view.setUint32(0, 64, true);
+            return () => k32.symbols.GlobalMemoryStatusEx(ptr(status)) ? commitFreeOf(view) : null;
+        } catch { return () => null; }
+    })();
+    return commitRead();
+}
 // One low sample must not stop a program that has headroom at the next one. Only a breach that lasts the whole bounded
 // wait stops it.
 export const HEADROOM_WAIT_MS = 60_000;

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
+import { affordableNatures, fightChaos, fightRunesShort, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildMissingCoins, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -92,6 +92,9 @@ test('the Guild prices match the shop script and the store file', () => {
     expect(inv).toContain('=lawrune,1000,300'); // guildLawsTooFew
     expect(inv).not.toContain('cosmicrune');
     // The first law costs its base price, and 100 laws take the shelf 10% down: twice the base price.
+    // magic_guild.inv stock15: the store sells the blood rune, and Lundail does not.
+    expect(guildRunesOrder({ RUNES_HELD: '565:1' }).held).toEqual({ 565: 1 });
+    expect(guildRunesCost([{ id: 565, short: 1 }])).toBe(50);
     const one = guildRunesCost([{ id: 563, short: 1 }]);
     expect(guildRunesCost([{ id: 563, short: 107 }])).toBeGreaterThan(107 * one);
     expect(guildRunesCost([{ id: 563, short: 107 }])).toBeLessThan(lundailShelfCost(563, 107));
@@ -113,6 +116,24 @@ test('the Guild visit buys what its coins pay for and no more', () => {
     expect(guildAffordable(563, 62, 1000, cost - 1)).toBe(39);
     expect(guildAffordable(563, 62, 5, 1_000_000)).toBe(5);
     expect(guildAffordable(563, 62, 0, 1_000_000)).toBe(0);
+});
+
+test('a visit names the coins that its order still needs, and not a shelf that is empty', () => {
+    const lines = [{ id: 563, short: 18, got: 0 }], cost = guildRunesCost(lines);
+    expect(guildMissingCoins(lines, () => 1000, 1_598, 4_000)).toBe(4_000 + cost);
+    expect(guildMissingCoins(lines, () => 1000, 4_000 + cost, 4_000)).toBeNull();
+    // The farm trip casts four laws: 16 of 28 laws came at 240 coins each, and the second visit was four short.
+    expect(guildMissingCoins([{ id: 563, short: 28, got: 16 }], () => 100, 6_454, 6_450, 4)! - guildMissingCoins([{ id: 563, short: 28, got: 16 }], () => 100, 6_454, 6_450)!).toBe(4 * 240);
+    expect(guildMissingCoins(lines, () => 1000, 4_000 + cost, 4_000, 4)).toBeNull();
+    // Four spare laws are worth no second trip. A fifth one sends the row for all of them.
+    expect(guildMissingCoins([{ id: 563, short: 28, got: 24 }], () => 760, 6_450, 6_450, 4, 4)).toBeNull();
+    expect(guildMissingCoins([{ id: 563, short: 28, got: 23 }], () => 100, 6_450, 6_450, 4, 4)).toBe(6_450 + 9 * 240);
+    expect(guildRunesOrder({ LAWS: '28', NEED_ALL: '1', LAW_SPARE: '4' })).toMatchObject({ needAll: true, spareLaws: 4 });
+    expect(() => guildRunesOrder({ LAW_SPARE: 'x' })).toThrow('LAW_SPARE');
+    expect(guildMissingCoins(lines, () => 0, 0)).toBeNull();
+    expect(guildMissingCoins([{ id: 563, short: 18, got: 18 }], () => 982, 0)).toBeNull();
+    expect(guildRunesOrder({ LAWS: '18', NEED_ALL: '1' }).needAll).toBe(true);
+    expect(guildRunesOrder({ LAWS: '18' })).not.toHaveProperty('needAll');
 });
 
 test('the Guild casts stop where a cast pays less than the knight farm', () => {
@@ -143,6 +164,14 @@ test('the Guild visit is skipped while the last look and the refill give too few
     expect(guildLawsTooFew(order, [look(0, 0)], hour)).toBe(30);
     expect(guildLawsTooFew(order, [look(0, 0)], 2 * hour)).toBeNull();
     expect(guildLawsTooFew(order, [], hour)).toBeNull();
+    // The stock of the late quests goes by the last five looks: other players took each law that came back (live-server looks).
+    const stock = guildRunesOrder({ LAWS: '28', NEED_ALL: '1' }), camped = [1000, 1, 2, 0, 0, 3].map((laws, i) => look(i * hour, laws));
+    expect(guildLawsTooFew(stock, camped, 8 * hour)).toBe(3);
+    expect(guildLawsTooFew({ ...stock, needAll: false }, camped, 8 * hour)).toBeNull();
+    // The death runes of Desert Treasure come from no other step, so an empty law shelf does not cancel that visit.
+    expect(guildLawsTooFew({ ...stock, held: { 560: 185 } }, camped, 8 * hour)).toBeNull();
+    expect(guildLawsTooFew(stock, camped.slice(0, 5), 8 * hour)).toBeNull();
+    expect(guildLawsTooFew(stock, [...camped, look(6 * hour, 40)], 6 * hour)).toBeNull();
     expect(guildLawsTooFew(guildRunesOrder({ RUNES_HELD: '556:20' }), [look(0, 0)], hour)).toBeNull();
     // The Runecraft loop makes its own laws, but it cannot run without the staff of water and the air runes of the store.
     expect(guildLawsTooFew(guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '555:40,556:620' }), [look(0, 0)], 0)).toBeNull();
@@ -203,6 +232,8 @@ test('the Guild order buys the laws first and refuses cosmic runes', () => {
     // The Runecraft loop cannot start without the staff and the air runes, and it makes its own laws.
     const loop = guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '556:560' });
     expect(guildRunesShort(owned({ 563: 6, 556: 60 }), loop)).toEqual([{ id: 1383, short: 1 }, { id: 556, short: 500 }, { id: 563, short: 30 }]);
+    // Desert Treasure cannot go on without its one blood rune, and the piles in front of it took the last coins.
+    expect(guildRunesShort(owned({}), { laws: 0, held: { 560: 185, 562: 30, 565: 1 } })).toEqual([{ id: 565, short: 1 }, { id: 560, short: 185 }, { id: 562, short: 30 }]);
     expect(guildRunesCost([{ id: 1383, short: 1 }])).toBe(1500);
     // Water and earth runes at the low shelf that a live visit found, not at the full one.
     expect(guildRunesCost([{ id: 555, short: 27 }])).toBe(27 * 24);
@@ -213,4 +244,26 @@ test('the Guild order buys the laws first and refuses cosmic runes', () => {
     expect(guildRunesOrder({ LAWS: '45', KEEP_COINS: '900' })).toEqual({ alch: false, laws: 45, held: {}, keepCoins: 900 });
     expect(() => guildRunesOrder({ KEEP_COINS: '-5' })).toThrow('KEEP_COINS=-5');
     expect(() => guildRunesOrder({ CARRY: '563' })).toThrow('CARRY=563');
+});
+
+test('the runes of the Desert Treasure fights wait for an empty shelf, and other orders do not', () => {
+    const kit = guildRunesOrder({ NEED_ALL: '1', LAWS: '32', RUNES_HELD: '554:60,555:100,556:900,557:20,560:185,562:30,565:1' }), bolts = guildRunesOrder({ NEED_ALL: '1', RUNES_HELD: '562:280' });
+    const line = (id: number, short: number, got: number) => ({ id, short, got });
+    // Deaths and laws have another way, and one blood rune comes back in 300 ticks.
+    expect(fightRunesShort(kit, [line(560, 167, 24), line(563, 32, 0), line(562, 30, 30)], 30)).toBeNull();
+    expect(fightRunesShort(kit, [line(565, 1, 0), line(556, 497, 187)], 30)).toEqual({ missing: 310, every: 18 });
+    expect(fightRunesShort(kit, [line(565, 1, 0)], 30)).toEqual({ missing: 1, every: 300 });
+    // Each death rune saves bolts, and with too few of both the quest does not start.
+    expect(fightChaos(bolts, 0)).toBe(278);
+    const chaos = fightChaos(bolts, 42);
+    expect(chaos).toBe(222);
+    expect(fightRunesShort(bolts, [line(562, chaos - 30, 14)], chaos)).toEqual({ missing: 134, every: 100 });
+    expect(fightRunesShort(bolts, [line(562, chaos - 30, chaos - 74)], chaos)).toBeNull();
+    // After the coin farm it still waits, and that one farm pays the runes that the shelf lacked: 96 at 90 coins, 73 on the shelf.
+    expect(fightRunesShort(guildRunesOrder({ NEED_ALL: 'paid', RUNES_HELD: '562:280' }), [line(562, 158, 22)], 218)).toEqual({ missing: 93, every: 100 });
+    const lack = [{ id: 562, short: 169, got: 73 }];
+    expect(guildMissingCoins(lack, () => 0, 1_562, 1_500)).toBeNull();
+    expect(guildMissingCoins(lack, () => 0, 1_562, 1_500, 0, 0, id => id === 562)).toBe(1_500 + 96 * guildRunesCost([{ id: 562, short: 1 }], undefined, { 562: 1 }));
+    expect(fightRunesShort(guildRunesOrder({ NEED_ALL: '1', LAWS: '28', RUNES_HELD: '554:2,556:85' }), [line(556, 85, 0)], 0)).toBeNull();
+    expect(fightRunesShort(guildRunesOrder({ RUNES_HELD: '562:280' }), [line(562, 250, 0)], 280)).toBeNull();
 });

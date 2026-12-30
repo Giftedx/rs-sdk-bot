@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { clearShopItemDrained, DEFAULT_SHOP_DRAINED_COOLDOWN_MS, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
 import { sellersByDistance, sellerShelf } from '../../../core/src/shop-index';
+import { mostShopPrice, shopUnitPrice } from '../market/shop-price';
 import { waitShelfBuying } from '../../../core/src/shop-stock-wait';
 import { accountOf, sessionDied } from '../../../core/src/bot';
 import { crossesSea, landmass, SEA } from '../../../core/src/spawn-index';
@@ -22,11 +23,15 @@ import { loadTravel, travelAllowed } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
 import { relogBeatsWait } from '../../../core/src/relog-cost';
 import { EARLY_WALK_GRACE_MS, expandPath, goTo, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
-import { walkReserves, withoutReserveCounts } from '../../../core/src/walk-leg';
+import { heldReserve, walkReserves, withoutReserveCounts } from '../../../core/src/walk-leg';
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
+import { elenaPlace } from './closed-rooms';
+import { leaveExperimentCavern } from './fenk';
+import { FORTRESS_WEST_DOORS, fortressRoom, fortressWay } from './fortress';
+import { inFishingContest } from './resume';
 import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
@@ -91,6 +96,7 @@ import {
     requeueAlts,
     requeueBuy,
     castSwapAt,
+    type CastSwap,
     REQUEUE_REACH,
     UNDERGROUND,
     STAIRS_DOWN,
@@ -105,7 +111,11 @@ import {
     type Walked,
 } from './sweep-plan';
 import { castable } from './teleport-runes';
-import { countById } from '../../../core/src/inventory-count';
+import { countById, sumCounts } from '../../../core/src/inventory-count';
+import { hpFloorOf } from '../../../core/src/hp-floor';
+import { hasPlainFood } from '../../../core/src/eat-guard';
+import { inGlarialsTomb, tombWayOut } from './resume';
+import { QUEST_NAMES } from './chain';
 
 type Item = { id: number; count: number };
 
@@ -582,8 +592,26 @@ export async function leaveFortress(
         return p ? `${p.worldX},${p.worldZ},${p.level}` : 'unknown';
     };
     const p = pos();
-    if (!p || !inBoxRoom(p)) return { ok: true };
+    const room = () => { const p = pos(); return p ? fortressRoom({ x: p.worldX, z: p.worldZ, level: p.level }) : undefined; };
     const log = (step: string, ok: boolean) => console.log(`QUEST_SWEEP_FORTRESS ${JSON.stringify({ step, ok, at: where() })}`);
+    // The rooms behind the first secret wall: the route service knows no way through it.
+    const from = room();
+    if (from && !['out', 'entry', 'hall', 'corridor', 'hole'].includes(from)) {
+        for (let tries = 0; tries < 24 && room() !== 'entry'; tries++) {
+            const next = fortressWay(room()!, 'entry')[0];
+            if (!next) break;
+            for (const d of room() === 'west' ? FORTRESS_WEST_DOORS : []) {
+                const shut = s.sdk.getState()?.nearbyLocs?.find((l) => l.x === d.x && l.z === d.z && l.optionsWithIndex.some((o) => /^open$/i.test(o.text)));
+                if (!shut) continue;
+                await s.direct({ type: 'interactLoc', x: d.x, z: d.z, locId: shut.id, optionIndex: 1, reason: 'SDK' });
+                await waitTicks(s, 3);
+            }
+            await s.direct({ type: 'interactLoc', x: next.loc.x, z: next.loc.z, locId: next.loc.id, optionIndex: 1, reason: 'SDK' });
+            log(next.name, await waitUntil(s, () => room() === next.to, { timeoutTicks: 12 }));
+        }
+        return room() === 'entry' ? { ok: true } : { ok: false, detail: `no way out of the fortress from ${where()}` };
+    }
+    if (!p || !inBoxRoom(p)) return { ok: true };
     if (!(await approach([{ x: 3030, z: 3509, level: 1 }])).ok || !at(3030, 3509, 1)) {
         log('wall tile', false);
         return { ok: false, detail: `fortress secret wall tile 3030,3509,1 unobserved at ${where()}` };
@@ -606,6 +634,43 @@ export async function leaveFortress(
     const out = (await approach([{ x: 3016, z: 3512, level: 0 }])).ok && at(3016, 3512, 0, 1);
     log('front', out);
     return out ? { ok: true } : { ok: false, detail: `fortress front 3016,3512,0 unobserved at ${where()}` };
+}
+
+/**
+ * Out of the Hemenster fishing contest by Morris's gate. During the contest Bonzo asks first, and "Yes" sets the journal back
+ * to the entry (bonzo.rs2 bonzo_quits); before it and after the win the gate opens at once. The caller reads the journal again.
+ */
+export async function leaveFishingContest(
+    s: Session,
+    approach: (to: Tile) => Promise<{ ok: boolean }> = async (to) => walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 0 }], { maxTicks: 60 }),
+): Promise<{ ok: boolean; moved: boolean; detail?: string }> {
+    const gate = { x: 2642, z: 3442 }, quit = /compete again another day/i;
+    const here = () => {
+        const p = s.sdk.getState()?.player;
+        return p ? { x: p.worldX, z: p.worldZ, level: p.level } : undefined;
+    };
+    const inside = () => {
+        const p = here();
+        return !p || inFishingContest(p);
+    };
+    const from = here();
+    if (!from || !inFishingContest(from)) return { ok: true, moved: false };
+    for (let tries = 0; tries < 3 && inside(); tries++) {
+        await approach({ ...gate, level: 0 });
+        await s.direct({ type: 'interactLoc', ...gate, locId: 47, optionIndex: 1, reason: 'SDK' });
+        // The last chat page can stay open after the teleport, and an open page blocks the journal read of the caller.
+        for (let t = 0; t < 30 && (inside() || s.sdk.getDialog()?.isOpen); t++) {
+            const d: any = s.sdk.getDialog();
+            if (d?.isOpen && !d.isWaiting) {
+                if ((d.options ?? []).some((o: any) => quit.test(o.text))) await s.sdk.clickDialogByText(quit);
+                else await s.sdk.sendClickDialog(0);
+            }
+            if (inside() || s.sdk.getDialog()?.isOpen) await waitTicks(s, 1);
+        }
+    }
+    const ok = !inside();
+    console.log(`QUEST_SWEEP_CONTEST_EXIT ${JSON.stringify({ from, ok, at: here() })}`);
+    return ok ? { ok, moved: true } : { ok, moved: false, detail: `fishing contest exit unobserved at ${JSON.stringify(here())}` };
 }
 
 // The raft (loc 2849) at the hideout end drifts back to 2567,9680 at the cave mouth, where the stairs are
@@ -718,7 +783,7 @@ export async function leaveKeepLeFaye(s: Session): Promise<{ ok: boolean; detail
 const inMournerHq = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 2539 && p.worldX <= 2557 && p.worldZ >= 3321 && p.worldZ <= 3330;
 type ExitPoint = Tile & { tol?: number };
-export type WestArdougneDeps = { approach: (to: readonly ExitPoint[]) => Promise<{ ok: boolean }>; canTeleport: () => boolean; walled: () => boolean };
+export type WestArdougneDeps = { approach: (to: readonly ExitPoint[]) => Promise<{ ok: boolean }>; canTeleport: () => boolean; walled: () => boolean; manhole: () => boolean };
 
 export async function leaveWestArdougne(s: Session, deps: Partial<WestArdougneDeps> = {}): Promise<{ ok: boolean; detail?: string }> {
     const W = WEST_ARDOUGNE;
@@ -734,7 +799,12 @@ export async function leaveWestArdougne(s: Session, deps: Partial<WestArdougneDe
     };
     const out = () => (pos()?.worldX ?? 0) >= W.landing.x;
     const p0 = pos();
-    if (!p0 || p0.level > 1 || !inWestArdougne({ x: p0.worldX, z: p0.worldZ })) return { ok: true };
+    if (!p0) return { ok: true };
+    // Kilron takes nobody over the wall before Biohazard (kilron.rs2). Until Plague City is complete the way out is the
+    // manhole, the sewer and the mud pile to Edmond's garden (manhole.rs2, mud_pile.rs2).
+    const manhole = deps.manhole ?? (() => questFlags(s.client)?.find((f) => f.name === 'Plague City')?.state === 'started');
+    const sewer = () => { const t = tile(); return !!t && elenaPlace(t) === 'sewer'; };
+    if (!(sewer() && manhole()) && (p0.level > 1 || !inWestArdougne({ x: p0.worldX, z: p0.worldZ }))) return { ok: true };
     const approach = deps.approach ?? (async (to) => walkPath(await sessionWalker(s), to.map((t) => ({ x: t.x, z: t.z, tol: t.tol ?? 0 })), { maxTicks: 150 }));
     const magic = () => st()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     const held = (id: number) => countById((st()?.inventory ?? []), id);
@@ -742,6 +812,22 @@ export async function leaveWestArdougne(s: Session, deps: Partial<WestArdougneDe
     const walled = deps.walled ?? (() => questFlags(s.client)?.find((f) => f.name === 'Biohazard')?.state !== 'complete');
     if (!walled()) return { ok: true };
     const from = tile();
+    if (manhole()) {
+        const click = async (ids: readonly number[], at: { x: number; z: number }, done: () => boolean) => {
+            for (let i = 0; i < 6 && !done(); i++) {
+                const shown = () => (st()?.nearbyLocs ?? []).find((l: any) => ids.includes(l.id) && l.x === at.x && l.z === at.z)?.id ?? ids[0]!, id = shown();
+                await s.direct({ type: 'interactLoc', x: at.x, z: at.z, locId: id, optionIndex: 1, reason: 'SDK' });
+                // The first click on the closed manhole opens it.
+                await waitUntil(s, () => done() || shown() !== id, { timeoutTicks: 25 });
+            }
+            return done();
+        };
+        const H = W.manhole, garden = () => { const t = tile(); return !!t && !elenaPlace(t); };
+        const reached = sewer() || ((await approach([{ x: H.x, z: H.z + 1, level: 0, tol: 1 }])).ok && await click(H.ids, H, sewer));
+        const ok = reached && await click([W.mudPile.id], W.mudPile, garden);
+        console.log(`QUEST_SWEEP_WEST_ARDOUGNE_EXIT ${JSON.stringify({ from, method: 'manhole', ok, at: tile() })}`);
+        return ok ? { ok: true } : { ok: false, detail: `west ardougne exit: ${reached ? 'mud pile' : 'manhole'} unobserved at ${where()}` };
+    }
     const report = (method: string) => {
         console.log(`QUEST_SWEEP_WEST_ARDOUGNE_EXIT ${JSON.stringify({ from, method, ok: out(), at: tile() })}`);
     };
@@ -1147,6 +1233,30 @@ export async function recoverLowHpInRellekka(s: Session): Promise<{ ok: boolean;
     };
 }
 
+/** The way out of Keep Le Faye or the lighthouse for a player who came down their stairs. */
+export async function leaveBelowStairs(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const keep = await leaveKeepLeFaye(s);
+    return keep.ok ? leaveLighthouse(s) : keep;
+}
+
+/**
+ * Leaves the ground that only a quest's own way out opens: the fortress, the caves, West Ardougne, the lighthouse, the
+ * arena, the stronghold and the cavern. Each step does nothing for a player who stands elsewhere.
+ */
+export async function leaveQuestGround(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    for (const leave of [leaveFortress, leaveHazeelCave, leaveWestArdougne, leaveLighthouse, leaveKoscheiArena, leaveTrollStronghold, leaveExperimentCavern]) {
+        const left = await leave(s);
+        if (!left.ok) return { ok: false, detail: left.detail ?? `${leave.name} failed` };
+    }
+    return { ok: true };
+}
+
+/** Mad Eadgar's cave, and the mountain between its mouth and the top door of the Troll Stronghold. */
+export const inEadgarCave = (p: { worldX: number; worldZ: number; level: number }): boolean =>
+    p.level === 2 && p.worldX >= 2880 && p.worldX <= 2910 && p.worldZ >= 10060 && p.worldZ <= 10100;
+export const byEadgarCave = (p: { worldX: number; worldZ: number; level: number }): boolean =>
+    p.level === 0 && p.worldX >= 2836 && p.worldX <= 2910 && p.worldZ >= 3661 && p.worldZ <= 3700;
+
 export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; detail?: string }> {
     const st = () => s.sdk.getState();
     const pos = () => st()?.player;
@@ -1155,7 +1265,7 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
     const onPlateau = (p: { worldX: number; worldZ: number; level: number }) =>
         p.level === 0 && p.worldX >= 2820 && p.worldX <= 2885 && p.worldZ >= 3596 && p.worldZ <= 3660;
     const p0 = pos();
-    if (!p0 || (!inCave(p0) && !onPlateau(p0))) return { ok: true };
+    if (!p0 || (!inCave(p0) && !onPlateau(p0) && !inEadgarCave(p0) && !byEadgarCave(p0))) return { ok: true };
     const walker = await sessionWalker(s);
     const corridor = async (pts: { x: number; z: number; level?: number; tol?: number }[], ticks = 120): Promise<{ ok: boolean; detail?: string }> => {
         const r = await walkPath(walker, pts, { maxTicks: ticks });
@@ -1171,6 +1281,28 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
         }
         return done() ? { ok: true } : { ok: false, detail: `Troll Stronghold exit step failed: ${label}` };
     };
+    // Mad Eadgar's cave opens on the mountain, and the way down is through the stronghold (quest-eadgar.ts eadgarToL1).
+    if (inEadgarCave(pos()!)) {
+        const w = await corridor([{ x: 2893, z: 10073, level: 2, tol: 1 }]);
+        if (!w.ok) return { ok: false, detail: `Eadgar's cave exit approach: ${w.detail}` };
+        const out = await useLoc("Eadgar's cave exit", 3760, 2892, 10072, () => (pos()?.worldZ ?? 9999) < 4000);
+        if (!out.ok) return out;
+    }
+    // With the runes of a Falador Teleport the walker casts from the mountain. It knows no way down from there on foot.
+    const count = (id: number) => countItems(st()?.inventory ?? [], id);
+    const casts = (accountOf(s).skills.magic ?? 1) >= 37 && count(563) >= 1 && count(556) >= 3 && count(555) >= 1;
+    if (byEadgarCave(pos()!) && !casts) {
+        if ((pos()?.worldX ?? 0) >= 2880) {
+            const w = await corridor([{ x: 2887, z: 3662, level: 0, tol: 0 }]);
+            if (!w.ok) return { ok: false, detail: `Eadgar's rock approach: ${w.detail}` };
+            const rock = await useLoc("Eadgar's rock down", 3804, 2887, 3661, () => (pos()?.worldZ ?? 9999) < 3661);
+            if (!rock.ok) return rock;
+        }
+        const w = await corridor([{ x: 2841, z: 3689, level: 0, tol: 1 }], 200);
+        if (!w.ok) return { ok: false, detail: `Troll Stronghold door approach: ${w.detail}` };
+        const door = await useLoc('stronghold door', 3771, 2839, 3689, () => (pos()?.worldZ ?? 0) > 10000 && pos()?.level === 2);
+        if (!door.ok) return door;
+    }
     if (pos()?.level === 2 && inCave(pos()!)) {
         const w = await corridor([{ x: 2840, z: 10108, level: 2, tol: 1 }]);
         if (!w.ok) return { ok: false, detail: `Troll Stronghold l2 stairs approach: ${w.detail}` };
@@ -1704,9 +1836,36 @@ function goToReserved(
     opts: Parameters<typeof goTo>[4],
     reserve?: ReadonlyMap<number, number>,
 ) {
-    const reserveCounts = reserveCountMap(reserve);
-    const acct = accountWithoutReserve(accountOf(s), reserve);
-    return goTo(s, world, to, acct, { ...opts, ...(reserveCounts ? { reserveCounts } : {}) });
+    const held = accountOf(s);
+    const reserveCounts = heldReserve(reserveCountMap(reserve) ?? {}, held.counts);
+    return goTo(s, world, to, accountWithoutReserve(held, reserve), { ...opts, ...(Object.keys(reserveCounts).length ? { reserveCounts } : {}) });
+}
+
+/**
+ * Out of Glarial's tomb by its ladder. A stopped Waterfall Quest logs in between the giants, and with 10 Hitpoints and no
+ * prayer point the danger check of the trip planner refuses each walk: it finds "no route" to any bank. The walk to the
+ * ladder is the escape, so the danger check and the HP floor leave it alone. Bench: extra:sweep-waterfall-resume-4-tomb-empty.
+ */
+export async function leaveGlarialsTomb(s: Session, to: Tile, signal?: AbortSignal): Promise<Walked> {
+    const inside = () => inGlarialsTomb(atTile(s));
+    if (!inside() || inGlarialsTomb(to)) return { ok: true };
+    const from = s.tick();
+    const floor = hpFloorOf(s);
+    floor?.configure({ plannedLowHp: () => tombWayOut(s.sdk.getState(), hasPlainFood(s.sdk.getInventory())) });
+    try {
+        const walker = await sessionWalker(s);
+        const clear: NonNullable<PathDeps['danger']> = () => ({ verdict: 'clear', start: false, summary: { zone: '', damage: 0, need: 0, needHeal: 0 } });
+        await walkPath({ ...walker, hunters: () => [], danger: clear }, [{ x: 2556, z: 9843, tol: 1 }], { maxTicks: 80, stop: () => signal?.aborted === true || !inside() });
+        for (let i = 0; i < 3 && inside() && !signal?.aborted; i++) {
+            const ladder = s.sdk.getState()?.nearbyLocs?.find(l => l.x === 2556 && l.z === 9844 && l.optionsWithIndex?.some(o => /climb-up/i.test(o.text)));
+            if (!ladder) break;
+            await s.bot.interactLoc(ladder, ladder.optionsWithIndex!.find(o => /climb-up/i.test(o.text))!.opIndex);
+            await waitUntil(s, () => !inside(), { timeoutTicks: 8, signal });
+        }
+        const at = atTile(s);
+        console.log(`QUEST_SWEEP_TOMB_EXIT ${JSON.stringify({ at, ticks: s.tick() - from, hp: s.sdk.getState()?.player?.hp, points: s.sdk.getState()?.prayers?.prayerPoints })}`);
+        return inside() ? { ok: false, reason: 'transition', detail: `the ladder of Glarial's tomb not climbed at ${at.x},${at.z}` } : { ok: true };
+    } finally { floor?.configure({ plannedLowHp: undefined }); }
 }
 
 // A restock logout can resume in either room. A corridor click can open the
@@ -1881,6 +2040,8 @@ async function walkFarLegs(
     if (stopped()) return STOPPED;
     const exit = await leaveWydin(s, to, signal);
     if (!exit.ok) return exit;
+    const tomb = await leaveGlarialsTomb(s, to, signal);
+    if (!tomb.ok) return tomb;
     const tree = await exitTreeFor(s, world, to, reserve);
     if (!tree.ok) return tree;
     // After buying runes upstairs the only exit to the street is the local staircase.
@@ -1981,6 +2142,15 @@ async function walkFarLegs(
     // shoreline. Route the crossing once, before committing to a ground hop.
     if (curPos.level === 0 && to.level === 0 && curPos.z < UNDERGROUND && to.z < UNDERGROUND &&
         crossesSea(curPos, to)) return router(to);
+    // The way east goes through the temple too, for example to Rufus in Canifis for a raw shark (bench extra:sweep-viking-lost-olaf).
+    const perilDone = questFlags(s.client)?.find((f) => f.name === 'Priest in Peril')?.state === 'complete';
+    if (!routerOverride && templeWayEast({ worldX: curPos.x, worldZ: curPos.z, level: curPos.level }, to, perilDone)) {
+        const routed = await router(to);
+        if (routed.ok || stopped() || routed.reason !== 'precondition' || !/no route/i.test(routed.detail ?? '')) return routed;
+        const entered = await enterMorytania(s, world, to, reserve);
+        if (stopped()) return STOPPED;
+        return entered.ok ? { ok: true } : { ok: false, reason: 'transition', detail: entered.detail ?? 'enterMorytania failed' };
+    }
     // Walking west from Morytania on foot hits the River Salve. Route once with bank stock
     // (Canifis bank teleport or Paterdomus east trapdoor); fall back to scripted leaveMorytania
     // for sub-pockets (Haunted Mine, Nature Grotto, Grotto Island) without a direct graph exit.
@@ -2351,7 +2521,7 @@ export async function reachStart(
         await crossBasaltRocks(s, world, start, reserve);
         return;
     }
-    if (quest === 'trolllove' && (!p || p.worldZ < 9000)) {
+    if (quest === 'trolllove' && start.z > 9000 && (!p || p.worldZ < 9000)) {
         const deps = await walker();
         const st = () => s.sdk.getState() as any;
         const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;
@@ -2499,8 +2669,45 @@ export function inDimintheisEstate(t: { x: number; z: number; level: number }): 
     return t.level === 0 && t.x >= VARROCK_EAST_GATE.x && t.x <= 3285 && t.z >= 3394 && t.z <= 3407;
 }
 
-export const inHauntedMineGrid = (p: { worldX: number; worldZ: number; level: number }) =>
-    p.level === 0 && p.worldX >= 2680 && p.worldX <= 2830 && p.worldZ >= 4410 && p.worldZ <= 4620;
+export type HauntedMineArea = 'lift' | 'cartEnd' | 'fungus' | 'north' | 'southLane' | 'upper' | 'southLevel' | 'area1' | 'area2' | 'ledge' | 'landing';
+/**
+ * The part of the Haunted Mine that holds a tile. No part joins another on foot (the map in quest-hauntedmine.ts), and
+ * three parts share the square of the lift. Undefined on the flooded, boss and dark levels and outside the mine.
+ */
+export function hauntedMineArea({ x, z, level = 0 }: { x: number; z: number; level?: number }): HauntedMineArea | undefined {
+    const inside = (x0: number, x1: number, z0: number, z1: number) => x >= x0 && x <= x1 && z >= z0 && z <= z1;
+    if (level !== 0) return undefined;
+    if (inside(2752, 2815, 4480, 4543)) {
+        if (x < 2785 && z >= 4533) return 'cartEnd';
+        return x < 2790 || (x < 2798 && z <= 4522) ? 'fungus' : 'lift';
+    }
+    if (inside(2688, 2751, 4480, 4543)) return z <= 4518 && (x >= 2725 || z <= 4491 || (x >= 2711 && x <= 2720 && z <= 4495)) ? 'southLane' : 'north';
+    if (inside(2752, 2815, 4544, 4607)) return x >= 2778 && z <= 4576 ? 'southLevel' : 'upper';
+    if (inside(3400, 3439, 9606, 9655)) return z <= 9626 ? 'area2' : 'area1';
+    if (inside(3422, 3434, 3223, 3262) || inside(3424, 3430, 3221, 3222)) return 'ledge';
+    return inside(3441, 3444, 3231, 3237) ? 'landing' : undefined;
+}
+/**
+ * The scripted step out of each part that has one way back. The parts of the lift side have their own steps, and the
+ * upper level has two ways out (exitMorytaniaPocketsToSurface).
+ */
+export const HAUNTED_MINE_WAY_OUT: Partial<Record<HauntedMineArea, { stand: { x: number; z: number; tol: number }; loc: { id: number; x: number; z: number }; to?: HauntedMineArea }>> = {
+    cartEnd: { stand: { x: 2774, z: 4539, tol: 1 }, loc: { id: 4968, x: 2774, z: 4540 }, to: 'north' },
+    fungus: { stand: { x: 2789, z: 4487, tol: 1 }, loc: { id: 4968, x: 2789, z: 4486 }, to: 'southLane' },
+    southLane: { stand: { x: 2734, z: 4504, tol: 1 }, loc: { id: 4970, x: 2734, z: 4503 }, to: 'southLevel' },
+    southLevel: { stand: { x: 2782, z: 4570, tol: 1 }, loc: { id: 4966, x: 2782, z: 4569 }, to: 'area2' },
+    area2: { stand: { x: 3409, z: 9623, tol: 1 }, loc: { id: 4922, x: 3408, z: 9623 }, to: 'ledge' },
+    ledge: { stand: { x: 3430, z: 3232, tol: 1 }, loc: { id: 4914, x: 3430, z: 3233 }, to: 'area1' },
+    area1: { stand: { x: 3436, z: 9637, tol: 1 }, loc: { id: 4920, x: 3437, z: 9637 }, to: 'landing' },
+    landing: { stand: { x: 3444, z: 3236, tol: 0 }, loc: { id: 4918, x: 3445, z: 3236 } },
+};
+const mineAreaOf = (p: { worldX: number; worldZ: number; level: number } | null | undefined) =>
+    p ? hauntedMineArea({ x: p.worldX, z: p.worldZ, level: p.level }) : undefined;
+/** Whether the player is on a level under the mine. The entrance caves, the ledge and the tiles behind the cart are not. */
+const onMineLevel = (p: { worldX: number; worldZ: number; level: number } | null | undefined) =>
+    !!p && p.level === 0 && p.worldX >= 2680 && p.worldX <= 2830 && p.worldZ >= 4410 && p.worldZ <= 4620;
+/** Whether the player is in the Haunted Mine, its entrance caves or behind the cart, where only a scripted step leads out. */
+export const inHauntedMineGrid = (p: { worldX: number; worldZ: number; level: number }) => onMineLevel(p) || mineAreaOf(p) !== undefined;
 const inNatureGrotto = (p: { worldX: number; worldZ: number; level: number }) =>
     (p.level === 0 || p.level === 1) && p.worldX >= 3430 && p.worldX <= 3455 && p.worldZ >= 9725 && p.worldZ <= 9755;
 export const inGrottoIsland = (p: { worldX: number; worldZ: number; level: number }) =>
@@ -2508,7 +2715,7 @@ export const inGrottoIsland = (p: { worldX: number; worldZ: number; level: numbe
 const inPaterdomusCellar = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 3398 && p.worldX <= 3445 && p.worldZ >= 9880 && p.worldZ <= 9920;
 const inMorytaniaSurface = (p: { worldX: number; worldZ: number; level: number }) =>
-    isMorytaniaSurfaceTile({ x: p.worldX, z: p.worldZ, level: p.level });
+    isMorytaniaSurfaceTile({ x: p.worldX, z: p.worldZ, level: p.level }) && mineAreaOf(p) === undefined;
 /** Whether the player is east of the Salve (the surface, the Paterdomus cellar, the grotto or the Haunted Mine), where the
  * walker has no link west: the Paterdomus trapdoors are scripted steps (enterMorytania, leaveMorytania). */
 export const inMorytania = (p: { worldX: number; worldZ: number; level: number }) =>
@@ -2518,6 +2725,9 @@ export const onMorytaniaSurface = (p: { worldX: number; worldZ: number; level: n
 export const isMorytaniaTile = (t: Tile) =>
     inMorytaniaSurface({ worldX: t.x, worldZ: t.z, level: t.level }) ||
     inPaterdomusCellar({ worldX: t.x, worldZ: t.z, level: t.level });
+/** Whether a walk to `to` crosses the Salve eastward, where the walker has no link and enterMorytania leads. */
+export const templeWayEast = (p: { worldX: number; worldZ: number; level: number }, to: Tile, priestPerilDone: boolean): boolean =>
+    priestPerilDone && !inMorytania(p) && inMorytaniaSurface({ worldX: to.x, worldZ: to.z, level: to.level });
 export const CANIFIS_BANK: Tile = { x: 3512, z: 3480, level: 0 };
 /** The trapdoor west of Paterdomus, where enterMorytania leaves the walker's map. */
 const PATERDOMUS_WEST: Tile = { x: 3405, z: 3506, level: 0 };
@@ -2676,7 +2886,7 @@ async function passPaterdomusCellarEast(
     return bar;
 }
 
-async function crossMortMyreGateNorth(s: Session): Promise<{ ok: boolean; detail?: string }> {
+export async function crossMortMyreGateNorth(s: Session): Promise<{ ok: boolean; detail?: string }> {
     const pos = () => s.sdk.getState()?.player;
     const p = pos();
     if (!p || !inMorytaniaSurface(p) || p.worldZ >= 3458) return { ok: true };
@@ -2696,6 +2906,12 @@ export function hauntedMineLightStairs(x: number): { stand: { x: number; z: numb
         : { stand: { x: 2758, z: 4454, tol: 2 }, loc: { x: 2755, z: 4452 } };
 }
 
+/** The dark level behind the dark stairs, where a player without a glowing fungus lands (hauntedmine_darkstairs.rs2): the nearest stairs back. */
+export function hauntedMineDarkLevelStairs(x: number, z: number): { x: number; z: number } | undefined {
+    if (x < 2688 || x > 2751 || z < 4544 || z > 4607) return undefined;
+    return [{ x: 2731, z: 4561 }, { x: 2709, z: 4591 }].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+}
+
 /**
  * The way from a tile of the boss room to its door at 2799,4453. East of the crane the room has no way to the west stairs,
  * so a stop at 2788,4454 left the walk to them at 2775,4459. Undefined outside that part. North of the cart track the way
@@ -2705,6 +2921,58 @@ export function hauntedMineBossDoorPath(x: number, z: number): Array<{ x: number
     if (x < 2775 || x >= 2799 || z < 4450 || z > 4470) return undefined;
     const north: Array<[number, number]> = z < 4457 ? [] : x >= 2790 ? [[2794, 4457], [2794, 4455]] : [...(z >= 4462 ? [[2780, 4461] as [number, number]] : []), [2781, 4461], [2781, 4457]];
     return [...north, [2791, 4454], [2798, 4453]].map(([px, pz], i) => ({ x: px!, z: pz!, tol: i < north.length ? 0 : 1 }));
+}
+
+/** Follows the haunted cart of a one-tile lane: its row, and the direction of its last step. */
+function watchMineCart(s: Session, lane: number, from: number, to: number) {
+    const cart = { z: 0, dir: 0, seen: -1 };
+    const stop = s.onTick(() => {
+        for (const n of (s.sdk.getState()?.nearbyNpcs ?? []) as any[]) {
+            if (!/^mine cart$/i.test(n.name)) continue;
+            const nx = n.tileX ?? n.x, nz = n.tileZ ?? n.z;
+            if (nx !== lane || nz < from || nz > to) continue;
+            if (cart.seen >= 0 && nz !== cart.z) cart.dir = Math.sign(nz - cart.z);
+            cart.z = nz; cart.seen = s.tick();
+        }
+    });
+    return { cart, fresh: () => cart.seen === s.tick(), stop };
+}
+
+async function runInMine(s: Session, wx: number, wz: number, ticks: number): Promise<boolean> {
+    const pos = () => s.sdk.getState()?.player;
+    await s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
+    for (let i = 0; i < ticks; i++) {
+        const q = pos();
+        if (q && q.worldX === wx && q.worldZ === wz) return true;
+        await waitTicks(s, 1);
+        if (i % 4 === 3) await s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
+    }
+    const q = pos();
+    return !!q && q.worldX === wx && q.worldZ === wz;
+}
+
+/** The lane of cart 1 from the ladder of the fungus area to the north, by its side step (quest-hauntedmine.ts lane1). */
+async function mineLaneNorth(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const pos = () => s.sdk.getState()?.player;
+    const past = () => (pos()?.worldX ?? 0) >= 2728 && (pos()?.worldZ ?? 0) >= 4503;
+    const { cart, fresh, stop } = watchMineCart(s, 2727, 4489, 4511);
+    try {
+        for (let a = 0; a < 5 && !past(); a++) {
+            const w = await morytaniaWalk(s, [{ x: 2726, z: 4488, tol: 0 }]);
+            if (!w.ok) return w;
+            if (!await waitUntil(s, () => fresh() && cart.dir === 1 && cart.z >= 4497, { timeoutTicks: 80 })) continue;
+            if (await runInMine(s, 2728, 4503, 12)) break;
+            console.log(`MORYTANIA_LANE1_RETRY try=${a} at=${pos()?.worldX},${pos()?.worldZ} cart=${cart.z}/${cart.dir}`);
+        }
+        if (!past()) return { ok: false, detail: `Morytania Haunted Mine lane 1 north failed at ${pos()?.worldX},${pos()?.worldZ}` };
+        if ((pos()?.worldX ?? 0) === 2728 && (pos()?.worldZ ?? 0) === 4503) {
+            await waitUntil(s, () => fresh() && cart.dir === -1 && cart.z <= 4501, { timeoutTicks: 80 });
+            await runInMine(s, 2729, 4510, 10);
+        }
+        return { ok: true };
+    } finally {
+        stop();
+    }
 }
 
 /**
@@ -2747,78 +3015,84 @@ export async function exitMorytaniaPocketsToSurface(s: Session): Promise<{ ok: b
     const p0 = pos();
     if (!p0) return { ok: true };
     if (inHauntedMineGrid(p0)) {
-        if ((pos()?.worldX ?? 0) >= 2772 && (pos()?.worldZ ?? 9999) < 4450) {
-            const w = await morytaniaWalk(s, [{ x: 2772, z: 4449, tol: 1 }]);
-            if (!w.ok) return w;
-            const d = await morytaniaLocStep(s, 'haunted mine reward door out', [4964, 4963], 2772, 4450, /^open$/i, () => (pos()?.worldZ ?? 0) >= 4450);
-            if (!d.ok) return d;
+        // These steps bound one side of a level only, so they are for the levels under the mine.
+        if (onMineLevel(p0)) {
+            if ((pos()?.worldX ?? 0) >= 2772 && (pos()?.worldZ ?? 9999) < 4450) {
+                const w = await morytaniaWalk(s, [{ x: 2772, z: 4449, tol: 1 }]);
+                if (!w.ok) return w;
+                const d = await morytaniaLocStep(s, 'haunted mine reward door out', [4964, 4963], 2772, 4450, /^open$/i, () => (pos()?.worldZ ?? 0) >= 4450);
+                if (!d.ok) return d;
+            }
+            const dark = hauntedMineDarkLevelStairs(pos()?.worldX ?? 0, pos()?.worldZ ?? 0);
+            if (dark) {
+                const w = await morytaniaWalk(s, [{ ...dark, tol: 2 }]);
+                if (!w.ok) return w;
+                const d = await morytaniaLocStep(s, 'haunted mine dark stairs out', [4972], dark.x, dark.z, /./, () => (pos()?.worldZ ?? 9999) <= 4470);
+                if (!d.ok) return d;
+            }
+            const toDoor = hauntedMineBossDoorPath(pos()?.worldX ?? 0, pos()?.worldZ ?? 0);
+            if (toDoor) {
+                const w = await morytaniaWalk(s, toDoor);
+                if (!w.ok) return w;
+                const d = await morytaniaLocStep(s, 'haunted mine boss door out', [4962], 2799, 4453, /^open$/i, () => (pos()?.worldX ?? 0) >= 2799);
+                if (!d.ok) return d;
+            }
+            if ((pos()?.worldX ?? 0) >= 2751 && (pos()?.worldZ ?? 9999) <= 4470) {
+                const { stand, loc } = hauntedMineLightStairs(pos()!.worldX);
+                const w = await morytaniaWalk(s, [stand]);
+                if (!w.ok) return w;
+                const s1 = await morytaniaLocStep(s, 'haunted mine light stairs', [4973], loc.x, loc.z, /./, () => (pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 9999) <= 4470);
+                if (!s1.ok) return s1;
+            }
+            if ((pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 9999) <= 4470) {
+                const w = await morytaniaWalk(s, [{ x: 2725, z: 4453, tol: 2 }]);
+                if (!w.ok) return w;
+                const s2 = await morytaniaLocStep(s, 'haunted mine lift_flooded', [4942], 2726, 4456, /./, () => (pos()?.worldX ?? 0) >= 2785 && (pos()?.worldZ ?? 0) >= 4480);
+                if (!s2.ok) return s2;
+            }
         }
-        const toDoor = hauntedMineBossDoorPath(pos()?.worldX ?? 0, pos()?.worldZ ?? 0);
-        if (toDoor) {
-            const w = await morytaniaWalk(s, toDoor);
-            if (!w.ok) return w;
-            const d = await morytaniaLocStep(s, 'haunted mine boss door out', [4962], 2799, 4453, /^open$/i, () => (pos()?.worldX ?? 0) >= 2799);
-            if (!d.ok) return d;
-        }
-        if ((pos()?.worldX ?? 0) >= 2751 && (pos()?.worldZ ?? 9999) <= 4470) {
-            const { stand, loc } = hauntedMineLightStairs(pos()!.worldX);
-            const w = await morytaniaWalk(s, [stand]);
-            if (!w.ok) return w;
-            const s1 = await morytaniaLocStep(s, 'haunted mine light stairs', [4973], loc.x, loc.z, /./, () => (pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 9999) <= 4470);
-            if (!s1.ok) return s1;
-        }
-        if ((pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 9999) <= 4470) {
-            const w = await morytaniaWalk(s, [{ x: 2725, z: 4453, tol: 2 }]);
-            if (!w.ok) return w;
-            const s2 = await morytaniaLocStep(s, 'haunted mine lift_flooded', [4942], 2726, 4456, /./, () => (pos()?.worldX ?? 0) >= 2785 && (pos()?.worldZ ?? 0) >= 4480);
-            if (!s2.ok) return s2;
-        }
-        if ((pos()?.worldX ?? 0) >= 2785 && (pos()?.worldZ ?? 0) >= 4480 && (pos()?.worldZ ?? 9999) <= 4545) {
+        // One step at a time along the parts that have one way back.
+        const wayBack = async (parts: readonly HauntedMineArea[]): Promise<{ ok: boolean; detail?: string }> => {
+            for (const part of parts) {
+                if (mineAreaOf(pos()) !== part) continue;
+                if (part === 'southLane') {
+                    const lane = await mineLaneNorth(s);
+                    if (!lane.ok) return lane;
+                }
+                const { stand, loc, to } = HAUNTED_MINE_WAY_OUT[part]!;
+                const w = await morytaniaWalk(s, [stand]);
+                if (!w.ok) return w;
+                const step = await morytaniaLocStep(s, `haunted mine ${part} out`, [loc.id], loc.x, loc.z, /./, () => !!pos() && mineAreaOf(pos()) === to);
+                if (!step.ok) return step;
+            }
+            return { ok: true };
+        };
+        const ended = await wayBack(['cartEnd']);
+        if (!ended.ok) return ended;
+        if (mineAreaOf(pos()) === 'lift') {
             const w = await morytaniaWalk(s, [{ x: 2796, z: 4530, tol: 2 }]);
             if (!w.ok) return w;
-            const s3 = await morytaniaLocStep(s, 'haunted mine wB', [4968], 2796, 4529, /./, () => (pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 0) >= 4510);
+            const s3 = await morytaniaLocStep(s, 'haunted mine wB', [4968], 2796, 4529, /./, () => mineAreaOf(pos()) === 'north');
             if (!s3.ok) return s3;
         }
-        if ((pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 0) >= 4510) {
+        if (mineAreaOf(pos()) === 'north') {
             if ((pos()?.worldZ ?? 0) <= 4531) {
-                const runTo = async (wx: number, wz: number, ticks: number) => {
-                    await s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
-                    for (let i = 0; i < ticks; i++) {
-                        const q = pos();
-                        if (q && q.worldX === wx && q.worldZ === wz) return true;
-                        await waitTicks(s, 1);
-                        if (i % 4 === 3) await s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
-                    }
-                    const q = pos();
-                    return !!q && q.worldX === wx && q.worldZ === wz;
-                };
-                let cartZ = 0, cartDir = 0, cartSeen = -1;
-                const offCart = s.onTick(() => {
-                    for (const n of (st()?.nearbyNpcs ?? []) as any[]) {
-                        if (!/^mine cart$/i.test(n.name)) continue;
-                        const nx = n.tileX ?? n.x, nz = n.tileZ ?? n.z;
-                        if (nx !== 2739 || nz < 4526 || nz > 4533) continue;
-                        if (cartSeen >= 0 && nz !== cartZ) cartDir = Math.sign(nz - cartZ);
-                        cartZ = nz; cartSeen = s.tick();
-                    }
-                });
+                const { cart, fresh, stop } = watchMineCart(s, 2739, 4526, 4533);
                 let crossed = false;
                 try {
                     for (let a = 0; a < 5 && !crossed; a++) {
                         if ((pos()?.worldZ ?? 0) < 4532) {
                             const w0 = await morytaniaWalk(s, [{ x: 2737, z: 4526, tol: 1 }]);
                             if (!w0.ok) return w0;
-                            const okSide = await runTo(2738, 4529, 8);
-                            if (!okSide) continue;
-                            const okWait = await waitUntil(s, () => cartSeen === s.tick() && cartDir === -1 && cartZ === 4529, { timeoutTicks: 80 });
-                            if (!okWait) continue;
-                            await runTo(2740, 4531, 8);
+                            if (!await runInMine(s, 2738, 4529, 8)) continue;
+                            if (!await waitUntil(s, () => fresh() && cart.dir === -1 && cart.z === 4529, { timeoutTicks: 80 })) continue;
+                            await runInMine(s, 2740, 4531, 8);
                         }
-                        crossed = (await runTo(2740, 4532, 8)) || (pos()?.worldZ ?? 0) >= 4532;
-                        if (!crossed) console.log(`MORYTANIA_LANE4_RETRY try=${a} at=${pos()?.worldX},${pos()?.worldZ} cart=${cartZ}/${cartDir}`);
+                        crossed = (await runInMine(s, 2740, 4532, 8)) || (pos()?.worldZ ?? 0) >= 4532;
+                        if (!crossed) console.log(`MORYTANIA_LANE4_RETRY try=${a} at=${pos()?.worldX},${pos()?.worldZ} cart=${cart.z}/${cart.dir}`);
                     }
                 } finally {
-                    offCart();
+                    stop();
                 }
                 if (!crossed) return { ok: false, detail: `Morytania Haunted Mine lane4 north failed at ${pos()?.worldX},${pos()?.worldZ}` };
             }
@@ -2830,20 +3104,15 @@ export async function exitMorytaniaPocketsToSurface(s: Session): Promise<{ ok: b
         // The large doors at 2794,4594 on the way to the main exit open from the east only to a holder of the reward key
         // (4077, hauntedmine_crystals.rs2:7-18). Without it the way out is the way in: the ladder to area 1, the crawl
         // hole and the cart on the path. The crawl turns a glowing fungus to dust (hauntedmine_fungus.rs2:38-46).
-        if (pos() && inHauntedMineGrid(pos()!) && !(st()?.inventory ?? []).some((i: { id: number }) => i.id === 4077)) {
+        if (mineAreaOf(pos()) === 'upper' && !(st()?.inventory ?? []).some((i: { id: number }) => i.id === 4077)) {
             const w = await morytaniaWalk(s, [{ x: 2774, z: 4577, tol: 1 }]);
             if (!w.ok) return w;
             const l1 = await morytaniaLocStep(s, 'haunted mine ladder to area 1', [4966], 2773, 4577, /./, () => (pos()?.worldZ ?? 0) > 9000);
             if (!l1.ok) return l1;
-            const wc = await morytaniaWalk(s, [{ x: 3436, z: 9637, tol: 1 }]);
-            if (!wc.ok) return wc;
-            const c1 = await morytaniaLocStep(s, 'haunted mine crawl hole out', [4920], 3437, 9637, /./, () => (pos()?.worldZ ?? 9999) < 4000);
-            if (!c1.ok) return c1;
-            const wj = await morytaniaWalk(s, [{ x: 3444, z: 3236, tol: 0 }]);
-            if (!wj.ok) return wj;
-            return morytaniaLocStep(s, 'haunted mine cart jump out', [4918], 3445, 3236, /./, () => (pos()?.worldX ?? 0) >= 3446);
         }
-        if (pos() && inHauntedMineGrid(pos()!)) {
+        const out = await wayBack(['fungus', 'southLane', 'southLevel', 'area2', 'ledge', 'area1', 'landing']);
+        if (!out.ok) return out;
+        if (onMineLevel(pos())) {
             const w = await morytaniaWalk(s, [{ x: 2792, z: 4592, tol: 2 }]);
             if (!w.ok) return w;
             const s5 = await morytaniaLocStep(s, 'haunted mine main exit', [4923], 2790, 4589, /./, () => (pos()?.worldZ ?? 9999) < 4000);
@@ -3098,8 +3367,18 @@ export function drainedSellersWait(
 export const leastShopPrice = (cost: number): number => Math.max(1, Math.floor(cost / 10));
 
 /**
- * The failure text when the coins held cannot pay the rest of an order at any shop, or null when they can. The
- * sweep then walks to no further seller, because no seller can fill the order with those coins.
+ * The coins to take from the bank for a shop trip that is planned to take `take`: the highest price of the whole order
+ * when the bank holds it, else all that the bank can spare beside `planned`, the coins that the quest takes. `free` are the
+ * coins in the pack that the quest does not need. The coins that stay over go on in the pack.
+ */
+export const lowShelfTake = (buys: readonly { count: number; cost: number }[], take: number, free: number, planned: number, bank: number): number =>
+    Math.max(take, Math.min(sumCounts(buys.map(b => ({ count: b.count * mostShopPrice(b.cost) }))) - free, bank - planned));
+
+/**
+ * The failure text when the coins held cannot pay the rest of an order, or null when they can: at any shop, or at this
+ * shelf, which still holds `shelfLeft` units that the coins did not pay. The sweep then walks to no further seller. The
+ * text names the coins for the rest at the highest price and `later`, the coins of the purchases after this one, and the
+ * plan row farms them all in one trip (plan-row-live.ts coinRepairStep).
  */
 export function outOfCoinsText(
     bought: number,
@@ -3107,18 +3386,39 @@ export function outOfCoinsText(
     sellers: number,
     coins: number,
     cost: number,
+    shelfLeft = 0,
+    later = 0,
 ): string | null {
     const still = (b.atLeast ?? b.count) - bought;
-    if (still <= 0 || coins >= still * leastShopPrice(cost)) return null;
-    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left)`;
+    const unpaid = shelfLeft > 0 && coins < mostShopPrice(cost);
+    if (still <= 0 || (coins >= still * leastShopPrice(cost) && !unpaid)) return null;
+    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left), missing 995:${coins + still * mostShopPrice(cost) + later}`;
+}
+
+/** The coins of the purchases `buys` at the prices of the open shelf `open`, and at the value of an item that it does not sell. */
+export function laterBuyCoins(
+    buys: readonly Pick<Buy, 'id' | 'count' | 'atLeast'>[],
+    open: { npcId: number; items: readonly { id: number; count: number }[]; sell: number; delta: number } | null,
+): number {
+    let coins = 0;
+    for (const b of buys) {
+        const item = catalogItem(b.id), units = b.atLeast ?? b.count, row = open?.items.find(i => i.id === b.id);
+        if (!item || units <= 0) continue;
+        const base = row && open ? sellerShelf(open.npcId, item.debugname)?.stock : undefined;
+        const last = row && base !== undefined ? shopUnitPrice(item.cost ?? 1, open!.sell, open!.delta, Math.max(1, row.count - units + 1), base) : Math.max(1, item.cost ?? 1);
+        coins += units * last;
+    }
+    return coins;
 }
 
 // A seller is in reach within FAR_SELLER tiles of here or of the destination. A seller across the sea counts SEA tiles
 // more (travelDistance); with `toKaramja` the Karamja crossing counts only its tiles: the route tables sail it from Port
 // Sarim for 30 coins and no quest (Seaman Lorris, Taverley to Jiminua 517 ticks).
 export const sellerInRange = (from: Tile, seller: Tile, dest?: Tile, toKaramja = false): boolean => {
+    // Rimmington lies on the mainland, inside the box that landmass counts as Karamja.
+    const land = (t: Tile) => t.x >= 2905 && t.z >= 3195 && landmass(t) === 'karamja' ? 'mainland' : landmass(t);
     const far = (a: Tile, b: Tile) =>
-        travelDistance(a, b) - (toKaramja && crossesSea(a, b) && landmass(a) !== 'isles' && landmass(b) !== 'isles' ? SEA : 0);
+        travelDistance(a, b) - (crossesSea(a, b) && (land(a) === land(b) || (toKaramja && land(a) !== 'isles' && land(b) !== 'isles')) ? SEA : 0);
     return far(from, seller) <= FAR_SELLER || (!!dest && far(seller, dest) <= FAR_SELLER);
 };
 
@@ -3168,6 +3468,34 @@ export const seenShortFor = (account: string | undefined) => (npcId: number, ite
 };
 
 /**
+ * Buys the first cast-rune swap that the open shelf can fill (castSwapAt), its cast rune first. Another player can empty
+ * the shelf in the tick of the clicks: then no other rune of that spell is bought, and the shelf is read again for the
+ * next spell. A null swap leaves the buy to the next seller. `short` holds the missing runes of a buy that failed at a
+ * shelf that still has them, which a second click would not repair. `lost` holds each spell that did not come whole.
+ */
+export async function buyCastSwap(
+    b: Pick<Buy, 'id' | 'swaps'>,
+    missing: () => number,
+    io: { held: (id: number) => number; shelf: (id: number) => number; buy: (id: number, want: number) => Promise<unknown> },
+): Promise<{ swap: CastSwap | null; short: Item[]; lost: CastSwap[] }> {
+    const lost: CastSwap[] = [];
+    for (;;) {
+        const swap = castSwapAt(b, missing(), io.shelf, io.held);
+        if (!swap) return { swap, short: [], lost };
+        const runes = [{ id: swap.id, count: swap.count }, ...swap.with];
+        const short = () => runes.filter(i => io.held(i.id) < i.count);
+        if (lost.includes(swap)) return { swap, short: short(), lost };
+        for (const i of runes) {
+            const want = i.count - io.held(i.id);
+            if (want > 0) await io.buy(i.id, want);
+            if (io.held(i.id) < i.count) break;
+        }
+        if (!short().length) return { swap, short: [], lost };
+        lost.push(swap);
+    }
+}
+
+/**
  * Whether a seller's last seen shelves were short of a buy and of every cast-rune swap of it (castSwapAt): a seller seen
  * short of chaos with mind and air runes on its shelf can still serve a Haunted Mine buy as Fire Strike runes.
  */
@@ -3178,6 +3506,16 @@ export function seenShortForBuy(
 ): boolean {
     if (!seenShort(npcId, b.id, b.count)) return false;
     return !(b.swaps ?? []).some((sw) => !seenShort(npcId, sw.id, sw.count) && sw.with.every((w) => !seenShort(npcId, w.id, w.count)));
+}
+
+// Fremennik market NPCs refuse trade until The Fremennik Trials is complete (viking.npc / shops).
+const VIKING_LOCKED_SHOPS: ReadonlySet<number> = new Set([1282, 1300, 1301, 1303, 1315, 1316]);
+// Gu'Tanoth ogre shops require Watchtower completion to pass the city gate (ogre.npc / watchtower).
+const WATCHTOWER_LOCKED_SHOPS: ReadonlySet<number> = new Set([873, 874]);
+/** Whether a seller refuses the account until it has completed a quest. */
+export function sellerLocked(npcId: number, flags: ReturnType<typeof questFlags>): boolean {
+    const open = (quest: string) => flags?.find((f) => f.name === quest)?.state === 'complete';
+    return (VIKING_LOCKED_SHOPS.has(npcId) && !open(QUEST_NAMES.viking!)) || (WATCHTOWER_LOCKED_SHOPS.has(npcId) && !open(QUEST_NAMES.watchtower!));
 }
 
 /**
@@ -3274,7 +3612,7 @@ export async function buyFromShops(
             const target = before + b.count;
             // Spares alone (rollShopBuys, laterVialBuys): an empty shelf or a shop with no route ends this buy, not the sweep.
             const optional = b.atLeast !== undefined && b.atLeast <= 0;
-            const rawSellers = [b, ...(b.alts ?? [])];
+            const rawSellers = [b, ...(b.alts ?? [])].filter(c => !sellerLocked(c.npcId, questFlags(s.client)));
             const sellers = sellerOrder(rawSellers, {
                 open: npcId => openNpcId !== null && !!st()?.shop?.isOpen && npcId === openNpcId && !emptyAt.get(npcId)?.has(b.id),
                 drained: npcId => isEmptyHere(npcId, b.id),
@@ -3429,20 +3767,27 @@ export async function buyFromShops(
                 const shelfNow = (id: number): number => (st()?.shop?.shopItems ?? []).find((x: any) => x.id === id)?.count ?? 0;
                 // The open interface can arrive a tick before its items (core/src/shop-seen.ts).
                 if (b.swaps?.length && !(st()?.shop?.shopItems ?? []).length) await waitUntil(s, () => (st()?.shop?.shopItems ?? []).length > 0, { timeoutTicks: 3 });
-                const swap = castSwapAt(b, target - held(b.id), shelfNow, held);
-                if (swap) {
-                    if (shelfNow(b.id) <= 0) markEmpty(c.npcId, b.id, target - held(b.id));
-                    const coinsBefore = held(COINS);
-                    for (const i of [{ id: swap.id, count: swap.count }, ...swap.with]) {
-                        const had = held(i.id), want = i.count - had;
-                        const row = (st()?.shop?.shopItems ?? []).find((x: any) => x.id === i.id);
-                        if (want <= 0 || !row) continue;
+                const coinsAtSwap = held(COINS), noShelf = shelfNow(b.id) <= 0;
+                const { swap, short, lost } = await buyCastSwap(b, () => target - held(b.id), {
+                    held, shelf: shelfNow,
+                    buy: async (id, want) => {
+                        const row = (st()?.shop?.shopItems ?? []).find((x: any) => x.id === id), had = held(id);
+                        if (!row) return;
                         await s.bot.buyFromShop(row, want);
-                        await waitUntil(s, () => held(i.id) >= had + want, { timeoutTicks: 10 });
+                        await waitUntil(s, () => held(id) >= had + want || shelfNow(id) < had + want - held(id), { timeoutTicks: 10 });
+                    },
+                });
+                if (lost.length) console.log(`QUEST_SWEEP_SWAP_LOST ${JSON.stringify({ item: b.id, npc: c.npc, lost: lost.map(w => ({ id: w.id, held: held(w.id), shelf: shelfNow(w.id) })), next: swap?.id ?? null, coinsBefore: coinsAtSwap, coins: held(COINS) })}`);
+                if (swap) {
+                    if (noShelf) markEmpty(c.npcId, b.id, target - held(b.id));
+                    console.log(`QUEST_SWEEP_CAST_SWAP ${JSON.stringify({ from: b.id, to: swap.id, count: swap.count, with: swap.with, npc: c.npc, shelf: shelfNow(b.id), coinsBefore: coinsAtSwap, coins: held(COINS), short })}`);
+                    if (short.length) {
+                        const most = (id: number) => mostShopPrice(catalogItem(id)?.cost ?? 0);
+                        const unpaid = short.some((i) => shelfNow(i.id) > 0 && held(COINS) < most(i.id));
+                        const lacking = short.reduce((sum, i) => sum + most(i.id) * (i.count - held(i.id)), 0);
+                        return `bought ${held(swap.id)} of ${swap.count} ${swap.name} in place of ${b.name}: short ${short.map((i) => `${i.id}:${i.count - held(i.id)}`).join(',')}` +
+                            (unpaid ? `, missing 995:${held(COINS) + lacking}` : '');
                     }
-                    const short = [{ id: swap.id, count: swap.count }, ...swap.with].filter((i) => held(i.id) < i.count);
-                    console.log(`QUEST_SWEEP_CAST_SWAP ${JSON.stringify({ from: b.id, to: swap.id, count: swap.count, with: swap.with, npc: c.npc, shelf: shelfNow(b.id), coinsBefore, coins: held(COINS), short })}`);
-                    if (short.length) return `bought ${held(swap.id)} of ${swap.count} ${swap.name} in place of ${b.name}: short ${short.map((i) => `${i.id}:${i.count - held(i.id)}`).join(',')}`;
                     b.onSwap?.(swap);
                     swapped = true;
                     break;
@@ -3500,7 +3845,8 @@ export async function buyFromShops(
                     if (held(b.id) <= had && held(COINS) === coinsNow && bought?.reason !== 'out_of_stock' && afterCount > 0) break;
                 }
                 console.log(`QUEST_SWEEP_BUY ${JSON.stringify({ item: b.id, name: b.name, count: b.count, npc: c.npc, before: had0, after: held(b.id), coinsBefore, coins: held(COINS), stock })}`);
-                const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0);
+                const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0, shelfNow(b.id),
+                    laterBuyCoins(left, shelfNow(b.id) > 0 ? { npcId: c.npcId, items: st().shop.shopItems, sell: st().shop.shopConfig?.sellMultiplier ?? 1000, delta: st().shop.shopConfig?.haggle ?? 10 } : null));
                 if (broke) return broke;
                 const moreAtSameShop = held(b.id) >= target && left.some(x =>
                     !emptyAt.get(c.npcId)?.has(x.id)

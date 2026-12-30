@@ -10,8 +10,11 @@
 // ride crashes 1 time in 250 (:162-196): the bot lands at 2799,3794 and the sled lies on 2799,3795.
 // The Trollheim teleport (from Eadgar's Ruse) brings the bot back from the foot of the slope and from Arrg's fight.
 // TR_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { trollLocationStep, trollMeleeWeaponId } from '../../packages/workers/src/quest/troll-rocks';
+import { sessionFeeds } from '../../packages/core/src/hp-floor';
+import { mealIds } from '../../packages/core/src/meals';
+import { arrgPlan, trollLocationStep, trollMeleeWeaponId } from '../../packages/workers/src/quest/troll-rocks';
 import { openQuest } from './quest-lib';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 
 const ITEM = { swampTar: 1939, wax: 30, sled: 4083, sledWaxed: 4084, sledWax: 4085, flower: 4086, scimitar: 1333, shield: 1201 };
 const UG = { x: 2827, z: 10064 };                           // level 1
@@ -55,7 +58,7 @@ const PFM = 14;
 // after a skipped talk still walk from there.
 const STAGES = ['start', 'aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend'];
 
-const q = await openQuest({ cap: 5500, eatAt: 50, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
+const q = await openQuest({ cap: 5500, eatAt: 50, food: [...mealIds()], burst: true });
 const FROM = q.stageName('TR_FROM', STAGES);
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
@@ -182,7 +185,13 @@ try {
         await closeDlg();
         q.milestone(10);
     }
-    if (from('dunstan-back')) {
+    // A death took the sled or the flower: Dunstan makes another sled, and the ride gives another flower
+    // (bench '^extra:sweep-trolllove-lost-sled-').
+    const lostFlower = FROM === 'flower' && !q.has(ITEM.flower);
+    const lostWaxed = (FROM === 'wax' || FROM === 'cave' || lostFlower) && !q.has(ITEM.sledWaxed) && !worn(ITEM.sledWaxed);
+    const lostSled = lostWaxed && !q.has(ITEM.sled);
+    if (lostSled || lostFlower) console.log(`TROLLLOVE_AGAIN ${JSON.stringify({ sled: lostSled, wax: lostWaxed, flower: lostFlower })}`);
+    if ((from('dunstan-back') || lostSled) && z() > 4000) {
         // 3. Out by the prison stairs, the back exit, the troll rocks, the secret way and the stile to Tenzing's back
         // door (quest-troll.ts, quest-death.ts).
         await q.walk('to prison door', [{ x: PRISON_DOOR.x - 1, z: PRISON_DOOR.z, tol: 0 }]);
@@ -207,6 +216,8 @@ try {
         }
         await q.walk('to tenzing door in', [{ x: TENZING_DOOR.x, z: TENZING_DOOR.z, tol: 0 }]);
         await op('tenzing door out', TENZING_DOOR, () => x() > TENZING_DOOR.x, 10);
+    }
+    if (from('dunstan-back') || lostSled) {
         // 5. Dunstan: "I need a sled!!", "Yes." (20); again with the maple logs, iron bar and rope: the sled (22).
         await q.walk('to smithy door', [{ x: 2921, z: 3570, tol: 0 }]);
         await q.openDoor('smithy door', 2921, 3571);
@@ -216,17 +227,22 @@ try {
             await closeDlg();
             q.milestone(20);
         }
-        await q.talk('dunstan 2', /^dunstan$/i, [/where can i get wax from/i, /see you/i], () => q.has(ITEM.sled), DUNSTAN, 80);
+        // The menu for a lost sled also holds the wax question, which stands first and leads away from the sled (death_smithy.rs2:98-103).
+        // The same menu comes back after the sled: the talk stops at the sled, and the goodbye stands behind the wax question.
+        if (lostSled) {
+            await q.talk('dunstan sled again', /^dunstan$/i, [/lost my sled/i, /make me another sled/i], () => q.has(ITEM.sled), DUNSTAN, 80, true);
+            if (q.dialogOpen()) await q.converse([/where can i get wax from/i, /see you/i], () => !q.dialogOpen(), 30);
+        } else await q.talk('dunstan 2', /^dunstan$/i, [/where can i get wax from/i, /see you/i], () => q.has(ITEM.sled), DUNSTAN, 80);
         await closeDlg();
         q.milestone(22);
     }
-    if (from('wax')) {
+    if (from('wax') || lostWaxed) {
         // 6. Swamp tar on the bucket of wax (with the cake tin) makes the sled wax; the sled on the wax (25).
-        await useItem('sled wax', ITEM.swampTar, ITEM.wax, () => q.has(ITEM.sledWax));
+        if (!q.has(ITEM.sledWax)) await useItem('sled wax', ITEM.swampTar, ITEM.wax, () => q.has(ITEM.sledWax));
         await useItem('wax sled', ITEM.sled, ITEM.sledWax, () => q.has(ITEM.sledWaxed));
         q.milestone(25);
     }
-    if (from('cave')) {
+    if (from('cave') || lostFlower) {
         // 7. Trollheim teleport; the ice-troll cave; the crevasse to the top of the slope.
         await trollheimTo('cave');
         await q.walk('to ice cave', [{ x: CAVE_IN.x + 2, z: CAVE_IN.z, tol: 1 }]);
@@ -285,6 +301,7 @@ try {
         // The stronghold trolls around Arrg (maps/m44_157.jm2: 7 within 10 tiles) attack, and a hit closes the dialog
         // (proof trials: the page after "Whaaaaaaaat?" or the option shut at once), so the bot kills an attacker first.
         const attacker = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.inCombat && n.distance <= 3 && !/^(arrg|ug|aga)$/i.test(n.name) && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
+        const arrg = () => arrgPlan({ feeds: sessionFeeds(q.s, q.inv()), points: q.st()?.prayers?.prayerPoints ?? 0, hp: q.st()?.player?.hp ?? 0 });
         await pfm(true);
         try {
             for (let i = 0; i < 8 && z() > 4000; i++) {
@@ -300,17 +317,28 @@ try {
                 await q.talkTo(n);
                 await q.waitUntil(() => q.dialogOpen(), 20);
                 let shut = 0;
+                // Arrg attacks at the arrival, so the plan for his place stands before the option.
+                q.planLowHp(arrg() === 'fight');
                 await q.converse([/i am here to kill you/i], () => { shut = q.dialogOpen() ? 0 : shut + 1; return z() < 4000 || shut >= 6; }, 80);
+                if (z() > 4000) q.planLowHp(false);
             }
             if (z() > 4000) await q.fail('arrg talk');
             await closeDlg();
             await q.strengthStyle('arrg');
+            const ownArrg = q.ownNpc(OWN_NPCS.arrg).find;
             let seen = false, gone = 0, lastAtk = -10;
             const t1 = q.T();
             while (gone < 1 && q.T() - t1 < 500) {
                 await q.guard('arrg');
+                const plan = arrg();
+                q.planLowHp(plan !== 'guards');
+                if (plan === 'leave' && q.cnt(563) >= 2 && q.cnt(554) >= 2) {
+                    const why = `arrg: left at ${q.st()?.player?.hp} hitpoints and ${q.st()?.prayers?.prayerPoints} prayer points`;
+                    await q.teleport('trollheim teleport', 'magic:trollheim_teleport', TROLLHEIM.x, TROLLHEIM.z);
+                    await q.fail(why);
+                }
                 if (q.dialogOpen()) { await closeDlg(); continue; }
-                const n = q.npc(/^arrg$/i);
+                const n = ownArrg();
                 if (!n) { if (seen) gone++; await q.waitTicks(1); continue; }
                 seen = true; gone = 0;
                 const attackOp = (n.optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex;
@@ -325,6 +353,7 @@ try {
             if (gone < 1) await q.fail('arrg');
             q.milestone(40);
         } finally {
+            q.planLowHp(false);
             await pfm(false);
         }
         // 11. Trollheim teleport; Ug completes the quest.

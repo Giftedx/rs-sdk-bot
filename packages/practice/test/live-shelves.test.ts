@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { buyDown, nextBuyer, shelfBuyers, shelfRandom, SHELVES_FILE, shelvesOn, type ShelfInventory, type Shelves } from '../src/live-shelves';
+import { firstLook, firstLookLines, heldShelves, holdFirstLook, buyDown, fixedShelves, nextBuyer, shelfBuyers, shelfRandom, SHELVES_FILE, shelvesOn, type ShelfInventory, type Shelves } from '../src/live-shelves';
 import { engineCommand } from '../src/stack';
 
 const NATURE = 561, FIRE = 554, FULL = 1000;
@@ -96,4 +96,53 @@ test('each shelf of the tracked file stands in the shop, with rising counts not 
         expect(live.seen).toEqual(live.seen.toSorted((a, b) => a - b));
         expect(live.every).toBeGreaterThanOrEqual(0);
     }
+});
+
+test('a bench case brings the other players with its engineEnv', () => {
+    const start = (engineEnv: Record<string, string>) => engineCommand({ lockstep: { seed: 7 }, engineEnv }, 8888, 'linux');
+    expect(start({ SIM_LIVE_CROWD: '1' }).env.SIM_ENGINE_LIVE_CROWD).toBe('1');
+    expect(start({}).env.SIM_ENGINE_LIVE_CROWD).toBeUndefined();
+});
+test('a case can hold one shelf at a count, and an empty shelf stays empty', () => {
+    const shelves = fixedShelves('mm_magic_shop:563=0,mm_magic_shop:556=30')!;
+    expect(Object.keys(shelves.mm_magic_shop!)).toEqual(['556', '563']);
+    expect(fixedShelves('1')).toBeNull();
+    expect(shelvesOn('mm_magic_shop:563=0')).toBe(true);
+    for (const bad of ['mm_magic_shop', 'mm_magic_shop:563', 'mm_magic_shop:563=0,']) expect(() => shelvesOn(bad)).toThrow('SIM_LIVE_SHELVES');
+    const start = engineCommand({ lockstep: { seed: 7 }, engineEnv: { SIM_LIVE_SHELVES: 'mm_magic_shop:563=0' } }, 8888, 'linux', undefined, false);
+    expect(start.cmd.join(' ')).toMatch(/--preload \S*live-shelves\.ts/);
+    expect(start.env.SIM_ENGINE_LIVE_SHELVES).toBe('mm_magic_shop:563=0');
+    const items: ({ id: number; count: number } | null)[] = [{ id: 563, count: 1000 }, { id: 556, count: 1000 }, { id: 554, count: 1000 }];
+    const inv: ShelfInventory = { type: 1, items, set: (slot, item) => { items[slot] = item; } };
+    const buy = shelfBuyers(shelves, () => 'mm_magic_shop', () => 1000, () => 0.5);
+    for (let tick = 0; tick < 300; tick++) {
+        buy(new Set([inv]), tick);
+        expect(items.map(i => i!.count)).toEqual([0, 30, 1000]);
+        items[0]!.count++;
+    }
+});
+
+test('first1:0 empties the shelves of one-seller items until a player opens the shop, and then the shop fills them', () => {
+    expect(firstLook('1,first1:0')).toEqual({ sellers: 1, count: 0 });
+    expect(firstLook('mm_magic_shop:563=0')).toBeNull();
+    expect(shelvesOn('1,first2:1')).toBe(true);
+    const type = (debugname: string, ids: number[], restock = true) => ({ debugname, restock, allstock: false, stockobj: ids, stockcount: ids.map(() => 10), stockrate: ids.map(() => 100) });
+    const types = [type('junglestore', [175, 954]), type('adventurershop', [954]), type('bank', [995], false)];
+    const lines = firstLookLines(types, { sellers: 1, count: 0 });
+    expect([...lines]).toEqual(['junglestore:175']);
+    expect([...firstLookLines(types, { sellers: 2, count: 0 })]).toEqual(['junglestore:175', 'junglestore:954', 'adventurershop:954']);
+    const items: ({ id: number; count: number } | null)[] = [{ id: 175, count: 10 }, { id: 954, count: 10 }];
+    const inv: ShelfInventory = { type: 0, items, set: (slot, item) => { items[slot] = item; } };
+    let open = false;
+    expect(heldShelves('1,junglestore:175:0')).toEqual(new Map([['junglestore:175', 0]]));
+    expect(fixedShelves('1,junglestore:175:0')).toEqual({});
+    const hold = holdFirstLook(new Map([...lines].map(line => [line, 0])), i => types[i]!.debugname, () => open);
+    hold(new Set([inv]));
+    expect(items.map(i => i!.count)).toEqual([0, 10]);
+    open = true;
+    hold(new Set([inv]));
+    items[0]!.count = 1;
+    open = false;
+    hold(new Set([inv]));
+    expect(items[0]!.count).toBe(1);
 });

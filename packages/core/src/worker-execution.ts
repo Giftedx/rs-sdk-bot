@@ -20,6 +20,9 @@ export function unwrapGuarded<T extends object>(value: T): T {
 // The stop of the work that a session is lent to, by that session. It lends itself to one step at a time.
 const borrowers = new WeakMap<object, (reason: unknown) => void>();
 
+/** Runs `work` outside each worker scope, so it still plays after its worker was stopped. */
+export const outsideWorker = <T>(work: () => T): T => executionContext.exit(() => cleanupContext.run(true, work));
+
 /**
  * Stops the work that plays on a loan of `lender`. The owner calls it before it logs `lender` out: a loop that casts or
  * acts in each free tick delays the player again, and the server refuses the logout of a delayed player (logout.rs2).
@@ -30,7 +33,9 @@ export function stopBorrower(lender: Session, reason: unknown): void {
 
 // Adapt the SDK runner/MCP execution lifetime to hosted workers. Cleanup is run
 // outside the cancelled work scope so logout and retained-stock settlement work.
-// A call made by cancelled work parks: a catch-all loop cannot flood the host.
+// A call made by cancelled work parks: a catch-all loop cannot flood the host. A read of the state answers, because its
+// caller takes the value without an await.
+const READER = /^(?:get|find|count|is)[A-Z]/;
 export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unknown[]) => void) {
     const controller = new AbortController();
     const context = { signal: controller.signal, log };
@@ -46,8 +51,13 @@ export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unk
                 const cached = fnCache.get(property);
                 if (cached !== undefined && cached.fn === value) return cached.wrapped;
                 const wrapped = (...args: unknown[]) => {
-                    if (cancelled()) return new Promise(() => {});
-                    return value.apply(target, args);
+                    if (!cancelled()) return value.apply(target, args);
+                    if (typeof property === 'string' && READER.test(property)) {
+                        const read: unknown = value.apply(target, args);
+                        if (!(read instanceof Promise)) return read;
+                        read.catch(() => undefined);
+                    }
+                    return new Promise(() => {});
                 };
                 fnCache.set(property, { fn: value, wrapped });
                 return wrapped;
@@ -58,7 +68,7 @@ export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unk
     return {
         signal: controller.signal,
         run<T>(work: () => T): T { return cleanupContext.run(false, () => executionContext.run(context, work)); },
-        cleanup<T>(work: () => T): T { return executionContext.exit(() => cleanupContext.run(true, work)); },
+        cleanup: outsideWorker,
         stop,
         bind(session: Session): Session {
             const lender = borrowedFrom(session);

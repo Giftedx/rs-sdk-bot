@@ -1,3 +1,4 @@
+import { healthAt, healthFell } from '../src/hp-floor';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -115,6 +116,48 @@ test('Elvarg escape goes through the gate while a dry pack still has several bre
     advance(CALM_TICKS + 1);
     expect(w.sent.at(-1).locId).toBe(2610);
     expect(stops[0]).toContain('escape=lair-rope at=2833,3257,0');
+    floor.stop();
+});
+
+test('with a teleport in the pack, Elvarg gets the fight down to three breaths before the escape', async () => {
+    const { w, s, advance, attacker, hit } = world({ hp: 61, max: 99, at: { x: 2848, z: 9637 }, inventory: [{ id: 556, slot: 0, count: 5, name: 'Air rune' }, { id: 563, slot: 1, count: 1, name: 'Law rune' }] });
+    const state = s.sdk.getState;
+    s.sdk.getState = () => ({ ...state(), equipment: [{ id: 1540, slot: 5 }] as any, skills: [{ name: 'Magic', level: 70, baseLevel: 70 }], nearbyLocs: [] });
+    w.npcs = [attacker({ id: 742, name: 'Elvarg', combatLevel: 83 })];
+    const { floor } = start(s);
+    await new Promise(r => setTimeout(r, 0));
+    while (!(await import('../src/magic-data')).nativeTeleport('camelot')) advance();
+    await new Promise(r => setTimeout(r, 0));
+    advance();
+    // 51 of 99 is the point at which seed 12 of hosted run 52699455071 left Elvarg with 13 of 120 Hitpoints.
+    hit(10); advance();
+    expect(floor.escaping()).toBe(false);
+    hit(10); advance();
+    expect(w.hp).toBe(41);
+    expect(floor.escaping()).toBe(false);
+    hit(10); advance();
+    expect(floor.escaping()).toBe(true);
+    expect(w.sent.at(-1)).toMatchObject({ type: 'clickComponent', reason: 'hp-floor' });
+    floor.stop();
+});
+
+test('with a teleport, only cakes hold the fight with Elvarg down to two breaths and not to the end of the cakes', async () => {
+    const { w, s, advance, attacker, hit } = world({ hp: 41, max: 99, at: { x: 2849, z: 9634 }, inventory: [food(1891, 0), food(1893, 1), { id: 556, slot: 2, count: 5, name: 'Air rune' }, { id: 563, slot: 3, count: 1, name: 'Law rune' }] });
+    const state = s.sdk.getState;
+    s.sdk.getState = () => ({ ...state(), equipment: [{ id: 1540, slot: 5 }] as any, skills: [{ name: 'Magic', level: 70, baseLevel: 70 }], nearbyLocs: [] });
+    w.npcs = [attacker({ id: 742, name: 'Elvarg', combatLevel: 83 })];
+    const { floor } = start(s);
+    await new Promise(r => setTimeout(r, 0));
+    while (!(await import('../src/magic-data')).nativeTeleport('camelot')) advance();
+    await new Promise(r => setTimeout(r, 0));
+    advance();
+    hit(10); advance();
+    hit(10); advance();
+    expect(w.hp).toBe(21);
+    expect(floor.escaping()).toBe(false);
+    hit(1); advance();
+    expect(floor.escaping()).toBe(true);
+    expect(w.sent.at(-1)).toMatchObject({ type: 'clickComponent', reason: 'hp-floor' });
     floor.stop();
 });
 
@@ -663,6 +706,37 @@ test('escape wields an inventory elemental staff before casting teleport, and su
     c.floor.stop();
 });
 
+test('a script that resumes goes on after the teleport: no stop, no refused walk and no second escape', async () => {
+    const { nativeTeleport } = await import('../src/magic-data');
+    const { componentId } = await import('../src/logout');
+    const camelot = componentId(nativeTeleport('camelot').component);
+    // The server drops the first `lost` casts.
+    for (const [resumes, lost] of [[true, 0], [true, 1], [false, 0]] as const) {
+        let casts = 0;
+        const f = world({ hp: 99, max: 99, inventory: [{ id: 556, slot: 0, count: 5, name: 'Air rune' }, { id: 563, slot: 1, count: 1, name: 'Law rune' }] });
+        const read = f.s.sdk.getState;
+        f.s.sdk.getState = () => { const st = read(); st.skills[1] = { name: 'Magic', level: 45, baseLevel: 45 }; return st; };
+        const send = f.s.direct;
+        f.s.direct = async (a: any) => {
+            if (a.type === 'clickComponent' && a.componentId === camelot && casts++ >= lost) { f.w.x = 2757; f.w.z = 3477; f.w.npcs = []; return { success: true }; }
+            return send(a);
+        };
+        let taken = 0;
+        const { floor, lines, stops } = start(f.s, { resumes: () => resumes, takeOver: () => { taken++; } });
+        await Bun.sleep(20);
+        const step = async (n: number) => { for (let i = 0; i < n; i++) { f.advance(); await Bun.sleep(0); } };
+        await step(1);
+        f.w.npcs = [f.attacker()];
+        f.hit(60);
+        await step(4 + 6 * lost);
+        const walk = f.client.executeBotAction({ type: 'walkTo', x: 2760, z: 3480 });
+        await step(40);
+        expect([floor.stats().escapes, floor.escaping(), stops.length, taken, (walk as any).success, lines.filter(l => l.includes('resume')).length])
+            .toEqual(resumes ? [1, false, 0, 0, true, 1] : [1, true, 1, 1, false, 0]);
+        floor.stop();
+    }
+});
+
 test('quest-locked members teleports stay gated until completed and simWorn preserves non-weapon equipment', async () => {
     const { nativeTeleport } = await import('../src/magic-data');
     const { componentId } = await import('../src/logout');
@@ -839,6 +913,22 @@ test('plannedLowHp skips eating and escaping while tracking Hitpoints drops and 
     lowPlanned = false;
     advance(2);
     expect(w.eaten).toBe(1);
+    floor.stop();
+});
+
+test('a plan for low Hitpoints ends an escape that began before it', () => {
+    const { w, s, advance, hit, attacker } = world({ hp: 17, max: 17, inventory: [] });
+    let lowPlanned = false;
+    const { floor, stops } = start(s, { plannedLowHp: () => lowPlanned });
+    w.npcs = [attacker({ index: 3, id: 99010, combatLevel: 60 })];
+    advance(1);
+    hit(8);
+    advance(1);
+    expect(floor.escaping()).toBe(true);
+    lowPlanned = true;
+    advance(1);
+    expect(floor.escaping()).toBe(false);
+    expect(stops).toEqual([]);
     floor.stop();
 });
 
@@ -1054,6 +1144,14 @@ test('safe: Hitpoints above half of the maximum and above two of the largest hit
     w.inventory.length = 0;
     advance();
     expect(floor.safe()).toBe(false);
+    // In a room with no way out the fight goes on with no food and under half, down to the floor of two hits.
+    expect(floor.safe({ closed: true })).toBe(true);
+    hit(12);
+    advance();
+    expect([w.hp, floor.safe(), floor.safe({ closed: true })]).toEqual([28, false, true]);
+    hit(4);
+    advance();
+    expect([w.hp, floor.safe({ closed: true })]).toEqual([24, false]);
 });
 
 test('safe without food: only under a protection prayer that lets no hit through', () => {
@@ -1127,4 +1225,49 @@ test('eats that a knockout drops never start an escape once the server carries t
     expect(jailed.eaten).toBeGreaterThan(0);
     // The same dropped eats with no jump still start the escape.
     expect(run(false).floor.escaping()).toBe(true);
+});
+
+test('a hit from before a dungeon ladder starts no escape above it (Glarial, 1 of 10 Hitpoints, no food)', () => {
+    const run = (z: number) => {
+        const { w, s, advance, hit } = world({ hp: 10, max: 10, inventory: [], at: { x: 2557, z: 9844 } });
+        let planned = true;
+        const { floor, lines } = start(s, { plannedLowHp: () => planned });
+        advance(2);
+        hit(9);
+        advance(2);
+        w.x = 2557; w.z = z;
+        advance(1);
+        planned = false;
+        advance(4);
+        const escapes = lines.filter(l => l.startsWith('HP_FLOOR escape ')).length;
+        floor.stop();
+        return escapes;
+    };
+    expect(run(3444)).toBe(0);
+    // A step inside the dungeon leaves nobody behind.
+    expect(run(9843)).toBe(1);
+});
+
+test('a job that ends on a hit goes on when a natural Hitpoint comes back', () => {
+    expect([healthFell(9, 10), healthFell(10, 10), healthFell(11, 10), healthFell(undefined, 10)]).toEqual([true, false, false, true]);
+    expect([healthAt(9, 9), healthAt(10, 9), healthAt(11, 9), healthAt(8, 9)]).toEqual([true, true, false, false]);
+});
+
+test('the floor gives the last hit of an attacker, and poison leaves it as it is', () => {
+    const f = world({ hp: 60, max: 99 }), { floor } = start(f.s);
+    // A splat of an attacker: type 1 with damage, type 0 for a blocked hit.
+    const splat = (type: number, damage: number) => { f.hit(damage); f.client.localPlayer.damageTypes[3] = type; f.client.localPlayer.damageCycles[3] = (f.s.tick() + 3) * 30; };
+    f.advance(5); splat(1, 4); f.advance();
+    expect(floor.attackerHitAt()).toBe(6);
+    f.advance(9); f.poison(3); f.advance();
+    expect(floor.attackerHitAt()).toBe(6);
+    f.advance(4); splat(0, 0); f.advance();
+    expect(floor.attackerHitAt()).toBe(21);
+    // A boost that ends takes 1 point with no splat. A larger fall with no splat still counts as a hit.
+    f.w.hp = 105; f.advance(3); f.hit(1); f.advance();
+    expect(floor.attackerHitAt()).toBe(21);
+    f.hit(2); f.advance();
+    expect(floor.attackerHitAt()).toBe(26);
+    floor.stop();
+    expect(floor.attackerHitAt()).toBeUndefined();
 });

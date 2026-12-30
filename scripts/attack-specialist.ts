@@ -17,6 +17,7 @@ import {
     configureSpecialistGuardEnv,
     mazeWalkWaypoints,
     MELEE_PVP_CORE_KIT,
+    awaitHolderBeforeLogin,
     runMeleePvpSpecialist,
     runSpecialistWaterfall,
     type KitSpecItem,
@@ -940,6 +941,12 @@ async function main(): Promise<void> {
         const retired = new WeakSet<Session>();
         let ended = false;
         let stopRequested = false;
+        try {
+            await awaitHolderBeforeLogin({ root, bot, supplierName, stop: () => existsSync(join(root, '.practice', `stop-${bot}`)) });
+        } catch (e) {
+            await finish([], false, String(e));
+            return;
+        }
         const s = await openBot(bot, {
             onStop: async (sess, detail) => {
                 if (retired.has(sess)) return;

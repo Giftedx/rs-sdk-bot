@@ -13,6 +13,8 @@ export type RouteSegment = {
   script: string;
   args: string[];
   pass: (stdout: string) => boolean;
+  // Every row ended, but the account had to leave a fight or died and came back: the chain goes on, and the route is not green.
+  finished?: (stdout: string) => boolean;
   checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
   timeoutMs?: number;
   // The preset used when the segment is run alone (the chain ignores it).
@@ -58,12 +60,14 @@ export const envSpan = (env: Readonly<Record<string, string | undefined>> = proc
  * The segments of `route` that a chain run plays under `env`. The Ironman plan plays the span as one live-runner
  * invocation: one segment for each login. IRONMAN_AUDIT_SAVES=1 (the stage audit and the stage probe) plays the whole
  * plan one row at a time, and IRONMAN_SESSION_CHAIN=1 (the session rehearsal) gives the partner rows staged partners.
- * PRACTICE_CUT_TICK stops each row of that audit part-way (route-chain.ts --cut-tick).
+ * PRACTICE_CUT_TICK stops each row of that audit part-way (route-chain.ts --cut-tick). PRACTICE_DROPS=<seed>[:<ticks>]
+ * or =<tick>+<ticks alone>,... plays each login of a chain with lost connections, and <row>@<tick> in that list with one
+ * death (cut-row.ts --drops).
  */
 export function chainRoute(route: Route, span: ChainSpan = {}, env: Readonly<Record<string, string | undefined>> = process.env): Route {
   if (route.name !== IRONMAN_PLAN_STAGES.name) return route;
   const audit = env.IRONMAN_AUDIT_SAVES === '1';
-  return { ...route, segments: planRouteSegments({ perRow: audit, staged: audit || env.IRONMAN_SESSION_CHAIN === '1', ...(audit ? { cut: rowCutOf(env) } : span) }) };
+  return { ...route, segments: planRouteSegments({ perRow: audit, staged: audit || env.IRONMAN_SESSION_CHAIN === '1', ...(audit ? { cut: rowCutOf(env) } : { ...span, ...(env.PRACTICE_DROPS ? { drops: env.PRACTICE_DROPS } : {}) }) }) };
 }
 
 /** The index of the segment that plays `row`, or with `starts` of the segment that starts at `row`; -1 when none does. */

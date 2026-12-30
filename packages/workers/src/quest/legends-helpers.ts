@@ -1,11 +1,14 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { shelfClock } from '../../../core/src/shop-memory';
+import { mealIds, mealsToTake } from '../../../core/src/meals';
 import { KNIFE } from '../gather/knife-reset';
 import { fireMeleeWeapon } from './sweep-plan';
 import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
 import { journalText } from '../../../core/src/quest-journal';
-import { findAttackerNpc } from '../../../core/src/prayer-guard';
+import { fightReserve, findAttackerNpc } from '../../../core/src/prayer-guard';
 import { censusTicksPerHerb, CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
+export { LEGENDS_NOT_YOURS_IGNORE_TICKS, LEGENDS_CONTESTED_IGNORE_TICKS, classifyLegendsFightRefusal } from './own-npc';
 
 export const LEGENDS_ITEMS = {
     map: 714,
@@ -34,6 +37,7 @@ export const LEGENDS_ITEMS = {
     heartGlow: 745,
     dagger: 746,
     daggerDone: 747,
+    holyforce: 748,
     totem: 749,
     gift: 750,
     machete: 975,
@@ -83,16 +87,60 @@ export const LEGENDS_ITEMS = {
 
 export const LEGENDS_PRAYER_POTS = [2434, 139, 141, 143] as const;
 export type LegendsSummon = 'fire' | 'water' | 'final';
+// The three heroes of the final fight took 32 to 45 points with the prayer on at each hit (hosted probe legends-quest,
+// 3 seeds). The held prayer of legendsHoldPrayer adds about 25 points (estimate: 130 ticks, 1 point for 5 ticks).
+export const LEGENDS_HEROES_PRAYER = 70;
+
+// A dead hero starts the next summon, which delays the player for about 18 ticks. The server drops each prayer button in
+// that time, so the prayer has to be on before the hero dies. No summon comes after Nezikchened himself (`last`).
+export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undefined, summoning: boolean, last = false): boolean {
+    return !npc || summoning || (!last && (npc.healthPercent ?? 100) <= 25);
+}
+
+/**
+ * nezikchened.rs2: a thrown dagger returns before the attack delay is set, so the demon strikes again on the next tick, on a
+ * hit and on a dodge. The flicked protection is off on that tick, so the guard asks this and holds it.
+ */
+export const legendsDaggerThrown = (st: { tick?: number; gameMessages?: readonly { tick: number; text: string }[] } | null | undefined): boolean =>
+    (st?.gameMessages ?? []).some(m => (st?.tick ?? 0) - m.tick <= 1 && /takes out a dark dagger/i.test(m.text));
+
+// The points that the protection took at worst, and those for the way to the next refill (3 hosted seeds). The caves have no
+// altar: after the three heroes comes the summon of the water, with a drain of 18, then its fight and a way out past the death
+// wings, with no food left. The fight of the water starts with 21 to 28 points and keeps them all for that. The last
+// summon drains the points to 0, so the heroes of the final fight keep nothing for later. A fight drinks a dose below 6 points,
+// and the doses are for after the drains, so each `after` but the last one is 8 or more.
+type LegendsFoe = 'nez' | 'san' | 'irvig' | 'ranalph';
+const LEGENDS_BOOST: Record<'first' | 'hero' | 'water' | 'final', Partial<Record<LegendsFoe, readonly [protect: number, after: number]>>> = {
+    first: { nez: [9, 8] },
+    hero: { san: [7, 67], irvig: [15, 52], ranalph: [9, 43] },
+    water: {},
+    final: { san: [20, 57], irvig: [29, 28], ranalph: [20, 8], nez: [12, 3] },
+};
+/** The points that the boost of a Legends fight leaves for the protection. */
+export function legendsBoostReserve(fight: string, foe: string | undefined, healthPercent: number | null | undefined): number {
+    const table = LEGENDS_BOOST[fight === 'final' ? 'final' : fight === 'nezikchened water' ? 'water' : fight.startsWith('hero') ? 'hero' : 'first'];
+    const [protect, after] = table[foe as LegendsFoe] ?? [0, Infinity];
+    return fightReserve(protect, after, healthPercent);
+}
 
 // PlayerOps.STAT_SUB uses base level for the percentages in ungadulu.rs2 and nezikchened.rs2.
 // Echned removes 18 points. The potion effect in consume_effects.dbrow restores 7 + 25% of base.
 export function legendsSummonPrayer(fight: LegendsSummon, base: number, points: number, count: (id: number) => number) {
     const drain = fight === 'water' ? 18 : Math.floor(base * (fight === 'fire' ? 90 : 75) / 100);
-    // Leave a margin for the summoning dialogue. The final challenge can include three heroes before the drain.
-    const target = Math.min(base, drain + (fight === 'final' ? 15 : 4));
-    const doses = LEGENDS_PRAYER_POTS.reduce((sum, id, index) => sum + (4 - index) * count(id), 0);
-    const needed = Math.max(0, Math.ceil((target - points) / (7 + Math.floor(base / 4))));
-    return { drain, target, doses, needed, covered: doses >= needed };
+    const doses = legendsDoses(count);
+    const sips = (want: number) => Math.max(0, Math.ceil((want - points) / (7 + Math.floor(base / 4))));
+    // The drain of `fire` and `final` takes more points than a dose gives, so the cheapest dose is the one after the
+    // drain. Before it, only the three heroes of the final fight need points.
+    if (fight !== 'water') {
+        const target = fight === 'final' ? Math.min(base, LEGENDS_HEROES_PRAYER) : 0, needed = sips(target);
+        if (doses > needed) return { drain, target, doses, needed, covered: true, after: true };
+        // The heroes leave fewer points than the final drain takes, from any start: without a dose for after it, Nezikchened
+        // fights an account with no prayer. The last dose stays for that.
+        if (fight === 'final') return { drain, target, doses, needed: Math.min(needed, Math.max(0, doses - 1)), covered: false, after: doses > 0 };
+    }
+    // Leave a margin for the summoning dialogue.
+    const target = Math.min(base, drain + 4), needed = sips(target);
+    return { drain, target, doses, needed, covered: doses >= needed, after: false };
 }
 
 // Echned drains 18 Prayer flat (echned_zekin.rs2:69), and Phase C+D (jungle, trials, 3 Ancient Heroes,
@@ -111,7 +159,24 @@ export function needsLegendsCavesAltarRecharge(
     return !water.covered || effectivePoints < Math.min(base, LEGENDS_CAVES_MIN_PRAYER);
 }
 export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as const;
-export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
+/** The meals of a full kit heal this: 10 salmon. */
+export const LEGENDS_KIT_HEAL = 90;
+/** Hitpoints beyond a full bar that the pack holds at the start of the last fight. */
+export const LEGENDS_FINAL_HEAL = 30;
+/** Under this part of the Hitpoints, with no meal left, the last fight goes on after a trip. The flee guard ends the run at 0.3. */
+export const LEGENDS_LEAVE_PART = 0.45;
+export const legendsLeavesFinal = (hp: number, maxHp: number, meals: number, canTeleport: boolean): boolean =>
+    canTeleport && meals === 0 && hp > 0 && hp <= maxHp * LEGENDS_LEAVE_PART;
+
+/**
+ * The Death wing to kill at the strength gate, or undefined when the gate is free. Each hit of a wing closes the pages of
+ * the gate, so the wings that hunt the player (`self`) and those beside it die first. A wing farther off that hunts nobody
+ * is left alone: a walk to it costs a fight of about 60 ticks.
+ */
+export function legendsGateWing<W extends { index: number; z: number; distance: number; targetIndex?: number }>(wings: readonly W[], self: number, current: number): W | undefined {
+    const near = wings.filter(w => w.z < 9314 && w.distance <= 5 && (w.targetIndex === self || w.distance <= 2));
+    return near.find(w => w.index === current) ?? near[0];
+}
 export const LEGENDS_SUPER_STRENGTH = [161, 159, 157, 2440];
 
 // The runes the cave wall takes, in its order (quest_legends.rs2 [oplocu,lgancientwalldoor]: soul, mind, earth, then
@@ -575,7 +640,7 @@ export function missingLegendsSupplies(owned: Readonly<Record<number, number>>):
     const needCharcoal = cnt(LEGENDS_ITEMS.comp) > 0 ? 0 : Math.max(0, 5 - cnt(LEGENDS_ITEMS.charcoal));
     const needGoldBars = hasBowl ? 0 : Math.max(0, 2 - cnt(LEGENDS_ITEMS.bar));
     const missingGems = LEGENDS_GEM_PAIRS.filter(([cutId]) => cnt(cutId) === 0).map(([cutId]) => cutId);
-    const foodCount = LEGENDS_FOOD_PRIORITY.reduce((sum, id) => sum + cnt(id), 0);
+    const foodCount = mealIds().reduce((sum, id) => sum + cnt(id), 0);
     return {
         coinsShort: Math.max(0, (needPickaxe ? 35_000 : 1_500) - cnt(LEGENDS_ITEMS.coins)),
         needPapyrus,
@@ -609,16 +674,7 @@ function addIfAvail(out: ItemAmount[], counts: Readonly<Record<number, number>>,
 }
 
 function addFood(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {
-    let rem = wantCount;
-    for (const fid of LEGENDS_FOOD_PRIORITY) {
-        if (rem <= 0) break;
-        const avail = counts[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, rem);
-            out.push({ id: fid, amount: take });
-            rem -= take;
-        }
-    }
+    out.push(...mealsToTake(counts, Infinity, wantCount));
 }
 
 function addPrayerPot(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {
@@ -647,10 +703,25 @@ const LEGENDS_ORB_SPELLS = [
 /** The first orb spell that the runes and the Magic level pay for. */
 export const legendsOrbSpell = (count: (id: number) => number, magicLevel: number) =>
     LEGENDS_ORB_SPELLS.find(s => magicLevel >= s.level && count(s.rune) >= LEGENDS_ORB_RUNES);
+/** What the walks to the magic gate keep: the runes of the charge. Empty when the pack cannot pay for one. */
+export const legendsOrbKeep = (count: (id: number) => number, magicLevel: number): ReadonlyMap<number, number> => {
+    const spell = legendsOrbSpell(count, magicLevel);
+    return new Map(spell ? [[spell.rune, LEGENDS_ORB_RUNES]] : []);
+};
+/** The water runes that the rest of the quest takes after a visit to the Magic Guild: 30 for the gate, 2 for the way out of
+ *  the lower caves, and 2 for each of 6 Ardougne teleports. */
+const LEGENDS_WATER_AHEAD = LEGENDS_ORB_RUNES + 14;
+/** The air runes of the kit of segment C: the Camelot teleport is the way out of the jungle when the water runes are gone. */
+const LEGENDS_AIR_AHEAD = 45;
+/** The water and air runes that a visit to the guild's shop buys, so that no second trip to a rune shop is needed. */
+export const legendsRunesShort = (count: (id: number) => number): { water: number; air: number } => ({
+    water: Math.max(0, LEGENDS_WATER_AHEAD - count(LEGENDS_ITEMS.water)),
+    air: Math.max(0, LEGENDS_AIR_AHEAD - count(LEGENDS_ITEMS.air)),
+});
 
 /** Picks the solo Shilo/pre-quest bank withdrawal loadout for a Legends segment so total slots stay within 28. */
 export function shiloSwapLoadout(
-    seg: 'A' | 'B' | 'B_BOWL' | 'B_SOLO' | 'B_FIGHT' | 'C' | 'E',
+    seg: 'A' | 'B' | 'B_BOWL' | 'B_SOLO' | 'B_FIGHT' | 'C' | 'TREE' | 'E',
     bank: Readonly<Record<number, number>>,
     altarTrip = false,
     magicLevel = 56,
@@ -668,6 +739,7 @@ export function shiloSwapLoadout(
         // A started quest owns these two already, and then the guild has nothing more to give (legendsGuildDone).
         addIfAvail(out, bank, LEGENDS_ITEMS.map, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.gift, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 5);
@@ -718,7 +790,9 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
+        const bowl = (bank[bowlId] ?? 0) > 0;
         addIfAvail(out, bank, bowlId, 1);
+        if (!bowl) out.push(...bowlGold(bank));
         addIfAvail(out, bank, LEGENDS_ITEMS.seedsGerm, 3);
         addIfAvail(out, bank, LEGENDS_ITEMS.lockpick, 1);
         addIfAvail(out, bank, pickId, 1);
@@ -731,16 +805,16 @@ export function shiloSwapLoadout(
         if (orbRune === LEGENDS_ITEMS.earth || orbRune === LEGENDS_ITEMS.fire) addIfAvail(out, bank, orbRune, LEGENDS_ORB_RUNES);
         addIfAvail(out, bank, LEGENDS_ITEMS.cosmic, 6);
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 15);
-        addIfAvail(out, bank, LEGENDS_ITEMS.air, 45);
+        addIfAvail(out, bank, LEGENDS_ITEMS.air, LEGENDS_AIR_AHEAD);
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
         // What the caves gave before a teleport out of them. A hero gives no second crystal while the first one is in the
         // bank (obj_gettotal).
         const pieces = [LEGENDS_ITEMS.crystalA, LEGENDS_ITEMS.crystalB, LEGENDS_ITEMS.crystalC, LEGENDS_ITEMS.heart, LEGENDS_ITEMS.heartGlow,
-            LEGENDS_ITEMS.dagger, LEGENDS_ITEMS.daggerDone].filter(id => (bank[id] ?? 0) > 0);
+            LEGENDS_ITEMS.dagger, LEGENDS_ITEMS.daggerDone, LEGENDS_ITEMS.holyforce].filter(id => (bank[id] ?? 0) > 0);
         for (const id of pieces) addIfAvail(out, bank, id, 1);
         // Leave the last potion at Shilo for the final summon.
         if (LEGENDS_PRAYER_POTS.reduce((n, id) => n + (bank[id] ?? 0), 0) > 1) addPrayerPot(out, bank, 1);
-        addFood(out, bank, 8 - pieces.length);
+        addFood(out, bank, Math.max(1, 8 - pieces.length - (bowl ? 0 : 5)));
         return out;
     }
     // Seg B fight (LEG_B2=1): carry the altar fare only if the bank cannot cover the fire summon.
@@ -748,6 +822,7 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.book, 1);
         const bowl = (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0 ? LEGENDS_ITEMS.bowlPure : LEGENDS_ITEMS.bowlBless;
         addIfAvail(out, bank, bowl, 1);
+        if (!bank[bowl]) out.push(...bowlGold(bank));
         addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
@@ -761,6 +836,13 @@ export function shiloSwapLoadout(
         }
         addFood(out, bank, 27 - out.reduce((sum, it) => sum + (it.id === LEGENDS_ITEMS.coins || it.id === LEGENDS_ITEMS.air || it.id === LEGENDS_ITEMS.law || it.id === LEGENDS_ITEMS.water ? 1 : it.amount), 0));
         return out;
+    }
+    // The Yommi tree after a death (soloSwapTree): the kit of the last fight, with the seeds and the bowl in place of the totem.
+    if (seg === 'TREE') {
+        const bowl = [LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.bowlBless].find(id => (bank[id] ?? 0) > 0);
+        out.push(...(bowl ? [{ id: bowl, amount: 1 }] : bowlGold(bank)));
+        addIfAvail(out, bank, LEGENDS_ITEMS.seedsGerm, 3);
+        addIfAvail(out, bank, LEGENDS_ITEMS.seeds, 3);
     }
     // Seg E (Final Nezikchened + Camelot turn-in)
     addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
@@ -779,11 +861,20 @@ export function shiloSwapLoadout(
     // one slot and leave room for the gift even before eating.
     const boost = LEGENDS_SUPER_STRENGTH.find(id => (bank[id] ?? 0) > 0);
     if (boost) addIfAvail(out, bank, boost, 1);
-    addFood(out, bank, 27 - out.length);
+    // The reed and the totem take the last two slots of the tree's kit.
+    if (seg === 'TREE') addFood(out, bank, 25 - out.length - out.reduce((n, it) => n + (LEGENDS_RUNE_STACKS.has(it.id) ? 0 : it.amount - 1), 0));
+    else addFood(out, bank, 27 - out.length);
     return out;
 }
+const LEGENDS_RUNE_STACKS: ReadonlySet<number> = new Set([LEGENDS_ITEMS.law, LEGENDS_ITEMS.air, LEGENDS_ITEMS.water, LEGENDS_ITEMS.coins]);
+/** A death can take the bowl: the account makes another one on the way. */
+const bowlGold = (bank: Readonly<Record<number, number>>): ItemAmount[] =>
+    shiloSwapLoadout('B_BOWL', { ...bank, [LEGENDS_ITEMS.bar]: Math.min(4, bank[LEGENDS_ITEMS.bar] ?? 0) });
 
 export const LEGENDS_BLESS_MAX_PRAYER = 57;
+
+/** The ticks that the quest keeps between its steps. A session counts its ticks from its login, so a relog needs a new clock. */
+export const legendsClock = () => ({ lastHit: -100, lastSwing: -100, gujuoAt: -1, ignoredUntil: new Map<number, number>() });
 
 // gujuo_bless_bowl closes the interface for six p_delay(2) calls.
 // A fresh ritual can follow a failed roll in the same conversation.
@@ -809,6 +900,27 @@ const LEGENDS_KIT_NEEDS: Readonly<Record<'A' | 'B' | 'C', ReadonlyArray<number |
 /** The pack holds the segment's kit: a run that stopped after the bank trip goes on without a second one. */
 export const legendsKitHeld = (seg: 'A' | 'B' | 'C', has: (id: number) => boolean): boolean =>
     LEGENDS_KIT_NEEDS[seg].every(need => typeof need === 'number' ? has(need) : need.some(id => has(id)));
+
+/**
+ * What a death took of the trials' supplies: the lockpick of the lock gate, the bars of a new golden bowl, the rune axe, the orb
+ * of the magic gate and the runes of its charge, and the runes that the rune wall takes in segment B. Null with none of them
+ * lost. The Yommi tree asks for the axe and the bowl alone (yommitree_adult takes no lower axe).
+ * The kit of segment B has no orb, so a lost orb alone waits for segment C, and so does the charge: the trips of segment B
+ * can still spend its water runes.
+ */
+export function legendsTrialGoodsLost(seg: 'B' | 'C' | 'TREE', count: (id: number) => number, magicLevel = 56): { lockpick: boolean; bars: number; axe: boolean; orb: boolean; charge: boolean; soul: number; mind: number } | null {
+    const bowl = [LEGENDS_ITEMS.bowl, LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowlPure].some(id => count(id) > 0);
+    const lost = {
+        lockpick: seg !== 'TREE' && count(LEGENDS_ITEMS.lockpick) === 0,
+        bars: bowl ? 0 : Math.max(0, 2 - count(LEGENDS_ITEMS.bar)),
+        axe: count(LEGENDS_ITEMS.axe) === 0,
+        orb: seg !== 'TREE' && count(LEGENDS_ITEMS.orb) === 0,
+        charge: seg === 'C' && !legendsOrbSpell(count, magicLevel),
+        soul: seg === 'B' && count(LEGENDS_ITEMS.soul) === 0 ? 1 : 0,
+        mind: seg === 'B' && count(LEGENDS_ITEMS.mind) === 0 ? 1 : 0,
+    };
+    return lost.lockpick || lost.bars > 0 || lost.axe || (seg === 'C' && (lost.orb || lost.charge)) ? lost : null;
+}
 
 /** The guild's part of the quest is done: Radimus gave the notes (the finished map replaces them), and the cupboard the machete. */
 export function legendsGuildDone(has: (id: number) => boolean): boolean {
@@ -843,21 +955,20 @@ export function quietBullroarerSpot(animals: readonly { x: number; z: number; ti
     return { x: best, z: 2935 };
 }
 
+/**
+ * The doses that the blessing leaves in the pack: one for after the drain of each of the two summons. A failed blessing takes
+ * 5 points and about 23 ticks, and works 1 time in 3 at 45 points (gujuo.rs2 stat_random(prayer, 80, 250)).
+ */
+export const LEGENDS_BLESS_KEEP_DOSES = 2;
+export const legendsDoses = (count: (id: number) => number): number =>
+    LEGENDS_PRAYER_POTS.reduce((sum, id, index) => sum + (4 - index) * count(id), 0);
+
 export function shouldBurnLegendsBlessPrayer(points: number): boolean {
     return points > LEGENDS_BLESS_MAX_PRAYER;
 }
 
 export const LEGENDS_FIRE_SUMMON_RE = /Your faith will help you little here|sense of hopelessness fills your body/i;
-export const LEGENDS_WATER_SUMMON_RE = /Now I am revealed to you|rock is motionless and impossible to budge/i;
-export const LEGENDS_NOT_YOURS_IGNORE_TICKS = 600;
-export const LEGENDS_CONTESTED_IGNORE_TICKS = 8;
-
-/** Returns how long to ignore an attacked NPC instance after a multi-player refusal message, or null. */
-export function classifyLegendsFightRefusal(text: string): number | null {
-    if (/It's not after you/i.test(text)) return LEGENDS_NOT_YOURS_IGNORE_TICKS;
-    if (/Someone else is fighting that/i.test(text)) return LEGENDS_CONTESTED_IGNORE_TICKS;
-    return null;
-}
+export const LEGENDS_WATER_SUMMON_RE = /Now I am revealed to you|Nezikchened: Perish, Vacu!|rock is motionless and impossible to budge/i;
 
 // The caller supplies only the current fight's NPCs, nearest first. Single combat refuses a
 // different instance while the aggressor keeps hitting us (player_combat.rs2 player_in_combat_check).
@@ -1060,6 +1171,26 @@ const LEGENDS_JOURNAL_ENTRIES: ReadonlyArray<readonly [number, LegendsJournalEnt
     [12, { from: 'C' }], [11, { from: 'B', env: 'LEG_B2' }], [10, { from: 'B' }], [8, { from: 'B', env: 'LEG_B_BOWL' }], [5, { from: 'B' }], [0, { from: 'A' }],
 ];
 export const legendsJournalEntry = (stage: number): LegendsJournalEntry => LEGENDS_JOURNAL_ENTRIES.find(([first]) => stage >= first)![1];
+
+/** Viyeldi fell to the dagger (journal of stage 20). He comes to his hat no more, and a second dagger never glows. */
+export const legendsViyeldiDead = (body: string): boolean => /I've killed Viyeldi with a dagger/i.test(journalText(body));
+/**
+ * The next step of stage 20, from what the account holds. `spirit`: the spirit under the boulder gives a dagger to an account
+ * without one. `viyeldi`: the dagger goes into Viyeldi. `shaman`: with Viyeldi dead, Ungadulu trades the dark dagger for the
+ * Holy Force spell. `boulder`: the glowing dagger or the spell brings the demon out.
+ */
+export function legendsDaggerStep(viyeldiDead: boolean, has: (id: number) => boolean): 'spirit' | 'viyeldi' | 'shaman' | 'boulder' {
+    if (has(LEGENDS_ITEMS.daggerDone) || has(LEGENDS_ITEMS.holyforce)) return 'boulder';
+    if (!has(LEGENDS_ITEMS.dagger)) return 'spirit';
+    return viyeldiDead ? 'shaman' : 'viyeldi';
+}
+/** The crystals that the furnace of the caves holds, from the journal of stage 16. The journal has one line for two or more. */
+export function legendsFurnaceCrystals(body: string): 0 | 1 | 2 {
+    const text = journalText(body);
+    return /I've place some crystal chunks/i.test(text) ? 2 : /I've placed a crystal chunk/i.test(text) ? 1 : 0;
+}
+/** The heroes (0 to 2) that still owe a crystal. A hero gives none while the account holds it or the furnace has it, and the furnace takes them in order. */
+export const legendsHeroesToFight = (held: readonly boolean[], inFurnace: number): number[] => held.flatMap((has, k) => has || k < inFurnace ? [] : [k]);
 
 // boulder_legends is a size=2 NPC with blockwalk=all occupying [bx..bx+1, bz..bz+1] (quest_legends.npc:444-455).
 // LiteClient local pathfinding ignores NPC collision, so walking directly from (2387,4691) to pushStand (2388,4689)
@@ -1326,7 +1457,7 @@ const LEGENDS_RUBY_STOCK = { stock: 1, refillTicks: 60_000 } as const;
  * with no look on record. Live HaggisAgain farmed 1,350 coins and walked from Shilo to Ardougne for it, 45 minutes after
  * another own account saw the shelf empty.
  */
-export function legendsRubySoldOut(account: string, now = Date.now(), seen = readShopSeenFor(account, 'Ardougne Gem Stall.')): boolean {
+export function legendsRubySoldOut(account: string, now = shelfClock(), seen = readShopSeenFor(account, 'Ardougne Gem Stall.')): boolean {
     return shelfNow(seen, LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!.cutId, { ...LEGENDS_RUBY_STOCK, now }) === 0;
 }
 

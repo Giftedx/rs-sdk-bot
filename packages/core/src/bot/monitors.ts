@@ -1,5 +1,6 @@
 // Per-session monitors, hooks, readiness, logout, tick-stall and stand watches, and close cleanup.
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
+import type { DeathRecord } from '../death-recovery';
 import type { startEatGuard } from '../eat-guard';
 import type { Session } from '../inprocess';
 import { formatLedger, type startLedger } from '../ledger';
@@ -9,7 +10,7 @@ import type { RandomEventWatch } from '../randomevents';
 import type { startStatus } from '../status';
 import type { createTickRecorder } from '../tick-record';
 import { startStandWatch } from '../session-stand';
-import { startTickStallWatch } from '../tick-stall';
+import { LIVE_TICK_STALL_MS, startTickStallWatch } from '../tick-stall';
 import { waitUntil } from '../ticks';
 import type { FinishDetail, OpenBotOptions } from './rules';
 
@@ -21,6 +22,8 @@ export const randomEvents = new Map<Session, RandomEventWatch>();
 // A WeakMap: finish() and deathRecoveryOf() read it after the session ended, so nothing deletes an entry, and a long host
 // process must not keep each dead session's object graph through it.
 export const deathRecoveries = new WeakMap<Session, Promise<string>>();
+export const deathRecords = new WeakMap<Session, DeathRecord>();
+export const deathRecordOf = (s: Session): DeathRecord | undefined => deathRecords.get(s);
 export const prayerGuards = new Map<Session, ReturnType<typeof startPrayerGuard>>();
 export const eatGuards = new Map<Session, ReturnType<typeof startEatGuard>>();
 export const records = new Map<Session, NonNullable<ReturnType<typeof createTickRecorder>>>();
@@ -127,9 +130,9 @@ export function stopSessionMonitors(s: Session): void {
 
 /** Attaches a tick-stall watch that disarms automatically when `s.ended` settles or `closeWithin` closes `s`. */
 export function attachTickStallWatch(
-    s: Pick<Session, 'onTick' | 'ended'>,
+    s: Pick<Session, 'onTick' | 'ended' | 'tickIdleMs'>,
     onStall: (detail: string) => void,
-    opts?: Parameters<typeof startTickStallWatch>[2],
+    opts: Parameters<typeof startTickStallWatch>[2] = s.tickIdleMs === undefined ? {} : { ms: LIVE_TICK_STALL_MS },
 ): { stop(): void } {
     let watch: { stop(): void } | undefined;
     watch = startTickStallWatch(s, reason => {
@@ -199,6 +202,26 @@ export function attachKittenBox(
         const { index, componentId } = box.options[0];
         const guard = componentId === undefined ? undefined : { pageId: page, componentId };
         void Promise.resolve(s.direct({ type: 'clickDialogOption', optionIndex: index, reason: 'kitten box', guard })).catch(() => {});
+    });
+}
+
+/** One quest gives 6 points at most (knowledge/quests.json). A larger step up from 0 is the login that sends the points. */
+const LOGIN_POINTS = 10;
+/**
+ * Prints a QUEST_POINTS line on the tick that a quest gives its points. The Quest Points board of our score closes at 147
+ * and the public list moves on with each later point, and only these ticks tell the two times of a live run
+ * (scripts/ironman-live-run/stage-clock.ts). The server sends the points as varp 101.
+ */
+export function attachQuestPoints(s: Pick<Session, 'onTick' | 'tick' | 'name' | 'client'>, log: (line: string) => void): void {
+    const read = () => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[101] ?? 0;
+    let before = read();
+    s.onTick(() => {
+        const qp = read();
+        if (qp === before) return;
+        if (qp > before && !(before === 0 && qp > LOGIN_POINTS)) {
+            (sessionLogs.get(s as Session) ?? log)(`QUEST_POINTS ${JSON.stringify({ bot: s.name, before, qp, tick: s.tick() })}`);
+        }
+        before = qp;
     });
 }
 

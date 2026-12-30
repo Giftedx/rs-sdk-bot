@@ -17,6 +17,8 @@ import {
     MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS,
     ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS,
     TRAIBORN_KEY_POST_ADD_DELAY_TICKS,
+    CHOMPY_TOAD_LIFE_TICKS,
+    chompyBaitWait,
     chompyNeedArrows,
     chompyWolfPrayerOps,
     chompyWolfWeaponId,
@@ -48,9 +50,9 @@ test('the card prices the bars left: HaggisIron owes 30 coins, a Karamja bar add
     noZambo.delete('zambo');
     expect(barcrawlCost(noZambo)).toBe(30 + 7 + 60);
     expect(barcrawlSigned(scrollLines(HAGGIS_SIGNED).slice(1))).toBeUndefined();
-    expect(barcrawlCoinRefusal(9, HAGGIS_SIGNED)).toBe('barcrawl short of coins: held 9, the 2 bars left and their ships cost 30');
+    expect(barcrawlCoinRefusal(9, HAGGIS_SIGNED)).toBe('The bar crawl (2 bars left) has 9 coins: missing 995:30');
     expect(barcrawlCoinRefusal(30, HAGGIS_SIGNED)).toBeNull();
-    expect(barcrawlCoinRefusal(267, new Set())).toContain('cost 268');
+    expect(barcrawlCoinRefusal(267, new Set())).toContain('missing 995:268');
     expect([...BARCRAWL_RESUME_ORDER].sort()).toEqual([...BARCRAWL_BAR_KEYS].sort());
 });
 
@@ -124,7 +126,9 @@ test('Scorpion Catcher resumes after the Seer, in place with the card and at the
     expect(resumeStart(r, 'Scorpion Catcher', 6).kind).toBe('refuse');
     const falador = { x: 2965, z: 3376, level: 0 };
     expect(r.start!(2, (id) => (id === 455 ? 1 : 0), falador)).toEqual(falador);
-    expect(r.start!(2, () => 0, falador)).toEqual(SCORPION_OUTPOST_WEST);
+    expect(r.start!(2, (id) => (id === SCORPION_CAGE_EMPTY ? 1 : 0), falador)).toEqual(SCORPION_OUTPOST_WEST);
+    // Without a cage the run goes on beside the tower of Thormac, who gives another one.
+    expect(r.start!(2, () => 0, falador)).toEqual(SCORPION_SEERS);
     // A cage with scorpion B: the outpost is done, so the run goes on from where it stands.
     expect(r.start!(2, (id) => (id === 460 ? 1 : 0), falador)).toEqual(falador);
 });
@@ -194,7 +198,7 @@ test('on Karamja the ship there is paid and the ship off is not', () => {
     expect(barcrawlCostFrom(toDeadman, true)).toBe(barcrawlCost(toDeadman) - 30);
     expect(barcrawlCostFrom(off, true)).toBe(barcrawlCost(off) + 30);
     // The uncut row holds 158 coins after Zambo's bar and 143 after the Dead Man's Chest.
-    expect(barcrawlCoinRefusal(158, toDeadman)).toContain('cost 173');
+    expect(barcrawlCoinRefusal(158, toDeadman)).toContain('missing 995:173');
     expect(barcrawlCoinRefusal(158, toDeadman, true)).toBeNull();
     expect(barcrawlCoinRefusal(143, off, true)).toBeNull();
 });
@@ -466,4 +470,24 @@ test('a talk that lost its box stops for a visible ghast in combat beside the ac
     const script = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8');
     expect(script).toContain('if (i > 0) await killGhast(label);');
     expect(script).toContain('shut => shut > 2 && !!ghast()');
+});
+
+test('the wait for a chompy is declared once a bait round, and only for the life of the last toad', () => {
+    const log: string[] = [];
+    const wait = chompyBaitWait(ticks => { log.push(`declare ${ticks}`); return outcome => log.push(`end ${outcome}`); });
+    // No toad placed yet: nothing to wait for.
+    wait.wait(90);
+    wait.placed(100); wait.placed(103); wait.placed(106);
+    wait.wait(108); wait.wait(109); wait.wait(206);
+    expect(log).toEqual([`declare ${CHOMPY_TOAD_LIFE_TICKS - 2}`]);
+    // The toad of another player still stands here: no new wait, so the stall watch acts again.
+    wait.wait(208); wait.wait(300);
+    expect(log).toHaveLength(1);
+    wait.end('bait gone');
+    wait.wait(301);
+    wait.placed(340);
+    wait.wait(342);
+    wait.end('done');
+    wait.end('done');
+    expect(log).toEqual([`declare ${CHOMPY_TOAD_LIFE_TICKS - 2}`, 'end bait gone', `declare ${CHOMPY_TOAD_LIFE_TICKS - 2}`, 'end done']);
 });

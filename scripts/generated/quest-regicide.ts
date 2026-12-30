@@ -19,6 +19,8 @@
 // from a planner that keeps every shortest path between two waypoints off those tiles (scratchpad up/tir.ts).
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest, resolveQuestFood } from './quest-lib';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
+import { isMeal, mealIds, mealsToTake } from '../../packages/core/src/meals';
 import { foodTotalHeal, oneBiteFood, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -33,11 +35,11 @@ import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } fro
 import { crossPassBridge, inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND, PASS_TUNNELS, passBridgeOps } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
-import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
+import { crossSpikeGrid, passGrid, questGridUnderJournal } from '../../packages/workers/src/quest/upass-grid';
 import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE, shootBridge } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { inUpassCellRoom, passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
-import { byStill, legFrom, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
+import { byStill, legFrom, regicideGathers, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
 import { tirannwnWalker } from '../../packages/workers/src/quest/tirannwn-walk';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
@@ -93,22 +95,19 @@ export const LEG = {
 const COAL_PLAN = '1110001010101000';
 
 
-export const REGICIDE_FOOD: readonly number[] = [385, 379, 373, 365, 361, 329, 333, 2309, 2003];
 // quest_regicide.rs2:513-528 takes ~3t approach + p_delay(0) + forcewalk2 + 2*p_delay(1) + forcewalk2 + p_delay(0)
 // (~17t) before inv_del(regicide_barrel_lid_fused), and :594-597 runs p_teleport(2183,3185) + p_delay(3) (4 delayed ticks).
 export const REGICIDE_CATAPULT_WAIT_TICKS = 24;
 export const REGICIDE_CATAPULT_POST_TELEPORT_TICKS = 4;
 
-/** The bank food of a refill: the fish list, then cakes and a meat pizza. */
-const RETURN_BANK_FOOD = [...REGICIDE_FOOD, 1891, 2293, 1893, 1895];
 // Refill after the still frees the coal slots. Keep room for cloth, orbs and badges.
 export const QUICKLIME_RESERVE = 45 + 8 + 1;
 export function returnMeals(hp: number, pack: readonly {id: number; count: number}[], bank: Record<number, number>, target = RETURN_SUPPLY) {
     // Supply counts every meal the eater takes, cakes and bread included.
-    const supply = hp + totalAvailableHeal(pack, resolveQuestFood(REGICIDE_FOOD));
+    const supply = hp + totalAvailableHeal(pack, resolveQuestFood());
     let short = target - supply, free = 28 - pack.length - 5;
     const requests: { id: number; amount: number }[] = [];
-    for (const id of RETURN_BANK_FOOD) {
+    for (const id of mealIds()) {
         const heal = foodTotalHeal(id);
         if (!heal || short <= 0 || free <= 0) continue;
         const amount = Math.min(free, bank[id] ?? 0, Math.ceil(short / heal));
@@ -133,7 +132,7 @@ export const RETURN_FLOOR = 140;
 const BAKER_RESTOCK_WAIT = 300;
 // The items of the second pass, the catapult and the last teleport.
 const RETURN_KIT = new Set([ITEM.fused, ITEM.rabbit, ITEM.rope, ITEM.spade, ITEM.bow, ITEM.arrow, ITEM.unlit, ITEM.lit, ITEM.tinderbox, 555, 563, 995]);
-export const keepForReturn = (id: number) => RETURN_KIT.has(id) || (id !== ITEM.rawRabbit && resolveQuestFood(REGICIDE_FOOD).includes(id));
+export const keepForReturn = (id: number) => RETURN_KIT.has(id) || (id !== ITEM.rawRabbit && resolveQuestFood().includes(id));
 /** Coins for the Baker's meals below. */
 const BAKER_COINS = 400;
 const STALL_THIEVING = 5, STALL_CAP = 300;
@@ -175,8 +174,8 @@ export function regicideBankWithdrawals(hasCookedRabbit: boolean, needCoal = tru
 export const regicideBombReady = (journalStage: number, has: (id: number) => boolean): boolean =>
     journalStage === 11 && has(ITEM.fused) && has(ITEM.rabbit);
 
-const FALADOR_DEPOSITS = new Set([385, 379, 373, 365, 361, 329, 333, 2309, 2003, ITEM.pestle, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]);
-export const keepForRegicide = (id: number) => !FALADOR_DEPOSITS.has(id);
+const FALADOR_DEPOSITS = new Set([ITEM.pestle, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]);
+export const keepForRegicide = (id: number) => !FALADOR_DEPOSITS.has(id) && !isMeal(id);
 
 // idris.rs2 releases the player and deletes both scouts together, after the last page closes.
 export function ambushBusy(npcs: readonly { id: number }[], finalPage: boolean): boolean {
@@ -197,7 +196,7 @@ const PART_BLOCK = (part: RegicidePart, r: number): string => ({
     castle: 'start', 'pass 1': 'start', 'tirannwn 1': r >= 8 ? 't8' : 'tir1', falador: 'falador', 'pass 2': r === 12 ? 'home' : 'up2', 'tirannwn 2': 'tir2', home: 'home',
 })[part];
 
-const q = await openQuest({ cap: 12000, eatAt: EAT_AT, food: [...REGICIDE_FOOD], burst: true });
+const q = await openQuest({ cap: 12000, eatAt: EAT_AT, food: [...mealIds()], burst: true });
 const START = q.stageName('RG_FROM', STAGES);
 // The journal stage of a jN start, else 0; done(n): the journal shows stage n reached.
 const R = START.startsWith('j') ? Number(START.slice(1)) : 0;
@@ -206,7 +205,10 @@ const standing = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, leve
 const heldOrWorn = (id: number) => q.cnt(id) + (q.s.sdk.getEquipment?.() ?? []).filter((e: any) => e?.id === id).length;
 const part = R || START === 'start' ? regicidePart(R || 1, standing(), heldOrWorn) : undefined;
 console.log(`REGICIDE_PART ${JSON.stringify({ stage: R || 1, part: part ?? null, at: standing(), area: tirannwnArea(standing()), step: passStep(standing()) })}`);
-const FROM = part ? PART_BLOCK(part, R) : R ? RESUME_BLOCK(R) : START;
+// A death took parts of the bomb: the run fetches them in Tirannwn as on the first visit, then goes on in Falador.
+const gathers = regicideGathers(R, heldOrWorn) && (part === undefined || part === 'pass 1');
+const FROM = part ? PART_BLOCK(part, R) : gathers ? 'start' : R ? RESUME_BLOCK(R) : START;
+if (gathers) console.log(`REGICIDE_GATHER ${JSON.stringify({ stage: R, from: FROM })}`);
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     let questDone = false;
@@ -418,12 +420,14 @@ try {
         };
         if (takes('grid')) {
             // The last column of the grid (x 2466) is the way to the lever.
-            if (z() < 9600 || x() > 2466) {
+            const pull = () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1);
+            const crossed = !savedGridPath && z() > 9600 && x() > 2466 && await questGridUnderJournal(q, pull);
+            if (!crossed && (z() < 9600 || x() > 2466)) {
                 const path = await crossSpikeGrid(q, climbOut, savedGridPath);
                 savedGridPath = [...path];
                 grid?.save(path);
             }
-            await q.step(`lever ${n}`, () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1), () => at(2464, 9677), 15, 3);
+            await q.step(`lever ${n}`, () => crossed ? q.waitTicks(1) : pull(), () => at(2464, 9677), 15, 3);
             q.milestone(`grid${n}`);
             await q.waitTicks(1);
         }
@@ -606,7 +610,7 @@ try {
         const stop = done(9) ? undefined : await q.holdStop();
         if (!goesOn || !done(9)) await tw('to old camp crossing', LEG.TAR_G);
         // Several npc types share the name "Tyras guard". The death of the old camp guard (1200) or the camp guard (1203) counts.
-        const guard = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 1200 || n.id === 1203).sort((a: any, b: any) => a.distance - b.distance)[0];
+        const guard = q.ownNpc(OWN_NPCS.tyrasGuard).find;
         let guardDead = done(9);
         const fightGuard = async (label: string) => {
             await kill(label, guard, true);
@@ -643,7 +647,7 @@ try {
             // CAMP_I from the old camp crossing, where TAR_G ends.
             await tw('old camp to iorwerth', LEG.CAMP_I.slice(LEG.CAMP_I.indexOf('2231,3149')));
         }
-        await q.talk('iorwerth 3', /^lord iorwerth$/i, [], () => q.has(ITEM.book), IORWERTH, 60);
+        if (!done(11)) await q.talk('iorwerth 3', /^lord iorwerth$/i, [], () => q.has(ITEM.book), IORWERTH, 60);
         q.milestone(11);
     }
     // A run that goes on in Tirannwn at stage 11 has the book and hunts the rabbit that it does not hold.
@@ -729,15 +733,11 @@ try {
             bankBread = countById(q.st()?.bank?.items ?? [], BREAD);
             const loaves = deathAhead() ? chadwellBread(bankBread + q.cnt(BREAD), 0, BREAD_COINS)?.count ?? 0 : 0;
             if (loaves && q.cnt(COINS) < BREAD_COINS) await q.s.bot.withdrawItem(/^coins$/i, BREAD_COINS - q.cnt(COINS));
-            const bankSet = new Set((q.st()?.bank?.items ?? []).filter((b: any) => b.count > 0).map((b: any) => (b.name ?? '').toLowerCase()));
             // A run that crosses next uses up no coal and no bomb part, so nothing frees the slots of the crossing.
             const free = () => 28 - q.inv().length - loaves - (loaves && crossNext ? CROSSING_SLOTS : 0);
-            for (const [name, re] of [['shark', /^shark$/i], ['lobster', /^lobster$/i], ['swordfish', /^swordfish$/i], ['bass', /^bass$/i], ['tuna', /^tuna$/i], ['salmon', /^salmon$/i], ['trout', /^trout$/i]] as const) {
-                if (!bankSet.has(name)) continue;
-                const n = free();
-                if (n <= 0) break;
-                await q.s.bot.withdrawItem(re, n).catch(() => {});
-            }
+            const stock = Object.fromEntries((q.st()?.bank?.items ?? []).map((b: any) => [b.id, b.count]));
+            // Bread stays: it is the kit of Death Plateau.
+            await withdrawIdsChecked(prepHandle(q), mealsToTake(stock, Infinity, free(), { [BREAD]: Infinity }));
             await closeBankChecked(prepHandle(q));
             if (q.st()?.bank?.isOpen) await q.fail('Falador bank stayed open');
         }

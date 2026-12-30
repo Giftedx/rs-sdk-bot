@@ -16,8 +16,10 @@
 // A fungus crumbles when its carrier crawls out to the surface (hauntedmine_fungus.rs2:38-52), and the fungus area
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest, readQuestJournalStage } from './quest-lib';
+import { mealIds } from '../../packages/core/src/meals';
 import { componentId } from '../../packages/core/src/logout';
-import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, takeTreusRewardKey, treusDefeated, treusReserve, treusTrackCross, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineEndRoom, mineLandingTicks, onTreusFloor, runMineLane, takeTreusRewardKey, treusDefeated, treusNorthLeg, treusOwnGhost, treusReserve, treusSteadyPrayer, treusTrackCross, treusTrackFree, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { hauntedMineBossDoorPath } from '../../packages/workers/src/quest/sweep-travel';
 import { HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 type L = { id: number; x: number; z: number };
@@ -67,7 +69,7 @@ const COM: Record<number, [string, boolean]> = {
 };
 const ITEM = { liftKey: 4078, rewardKey: 4077, fungus: 4075, chisel: 1755, shard: 4082 };
 
-const food = MINE_FOOD;
+const food = [...mealIds()];
 const q = await openQuest({ cap: 4500, eatAt: 55, food, burst: true });
 try {
     let questDone = false;
@@ -168,6 +170,18 @@ try {
     // HM_FROM=lift starts at step 6 (debug preset quest_hauntedmine_lift: 42_70 north, the key and a fungus, varp 3).
     const FROM = process.env.HM_FROM ?? '';
     const STAGE = q.stageFrom('HM_STAGE');
+    // A stop in the fight leaves the account on the boss level, and it goes on there (resume.ts hauntedmineInPlace).
+    const HERE = { x: x(), z: z(), level: q.pos()?.level };
+    const ON_FLOOR = (STAGE === 7 || STAGE === 8) && onTreusFloor(HERE);
+    // After the fight a stop goes on from its room (resume.ts hauntedmineInPlace): the key and its two stairs, or the crystals.
+    const ROOM = STAGE >= 9 ? mineEndRoom(HERE) : undefined;
+    if (ON_FLOOR || ROOM) console.log(`HM_IN_PLACE ${JSON.stringify({ stage: STAGE, x: x(), z: z(), room: ROOM })}`);
+    // The staff gives the fire runes of each cast, and the hand-over in place has no kit pass.
+    if (ON_FLOOR && !(q.st()?.equipment ?? []).some((e: any) => e.id === 1387)) {
+        const staff = q.inv().find((i: any) => i.id === 1387);
+        if (staff) await q.s.bot.equipItem(staff);
+    }
+    if (!ON_FLOOR && !ROOM) {
     if (FROM !== 'lift') {
     if (STAGE < 1) {
         // 1. The Zealot: Saradomin, challenges, "What quest is that then?" (1, zealot.rs2:18-26,86-90,185-200); "Is there
@@ -200,11 +214,10 @@ try {
     if (cartFree > q.T()) await q.waitTicks(cartFree - q.T());
     await go('secondary entrance', LOC.secondary!, () => z() > 9000, { x: 3441, z: 3232 });
     if (STAGE < 3) q.milestone(3);
-    // From 8 the dark stairs lead to the boss level with no fungus (hauntedmine_darkstairs.rs2:36), and a fungus
-    // held from before the relog lights them below 8: either way the cart puzzle is not needed. The journal prints one
-    // text for 7 and 8 (hauntedmine_journal.rs2:81), and only the few ticks from the stairs to the boss key are 7, so a
-    // 7 from the journal counts as 8. An account that is at 7 with no fungus fails at the dark stairs.
-    if (STAGE >= 7 || q.has(ITEM.fungus)) {
+    // Both dark stairs take a fungus in the pack at each stage, also after the boss (hauntedmine_darkstairs.rs2), and each way
+    // out of the mine turns it to dust. So each entry without one plays the cart puzzle.
+    // Bench: extra:sweep-hauntedmine-resume-8-room, -8-boss, -9-key, -10-door.
+    if (q.has(ITEM.fungus)) {
         await go('ladder area 1', LOC.top1!, () => sq() === '43_71', { x: 3414, z: 9633 });
         await go('ladder 43_71 north', LOC.swN!, () => sq() === '42_70', { x: 2797, z: 4598 });
     } else {
@@ -313,18 +326,27 @@ try {
     const wade = mineLandingTicks(x(), z());
     if (wade) await q.waitTicks(wade);
     if (STAGE < 5) q.milestone(5);
+    }
 
+    /** From any tile of the boss side out of its door and down the light stairs to the flooded level. */
+    const leaveBossSide = async () => {
+        if (x() < 2799) {
+            await q.walk('center to boss door', hauntedMineBossDoorPath(x(), z()) ?? [{ x: 2798, z: 4453, tol: 1 }]);
+            await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
+        }
+        await go('light stairs', LOC.lightE!, () => sq() === '42_69', { x: 2811, z: 4453 });
+    };
     if (STAGE < 9) {
 
         // 7. The east dark stairs with the fungus (7) to the boss level (hauntedmine_darkstairs.rs2:34-47).
-        await go('dark stairs east', LOC.darkE!, () => sq() === '43_69' || sq() === '42_71', { x: 2745, z: 4437 });
+        if (!ON_FLOOR) await go('dark stairs east', LOC.darkE!, () => sq() === '43_69' || sq() === '42_71', { x: 2745, z: 4437 });
         if (sq() !== '43_69') await q.fail('dark stairs went to the dark level');
         if (STAGE < 7) q.milestone(7);
 
         // 8. The boss door; the key wakes Treus Dayth (8, hauntedmine_boss_ghost.rs2:18-92).
         const reserve = (starting: boolean) => treusReserve(q.hp(), q.inv(), starting);
         if (reserve(true).leave) await q.fail('Haunted Mine short on healing outside boss room');
-        await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
+        if (x() >= 2799) await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
         // Remove melee armor before Fire Wave: rune helm/body/legs impose -57 Magic attack while boss carts,
         // cranes, and pickaxes ignore player Defence (hauntedmine_boss_ghost.rs2:174-242).
         const NEGATIVE_MAGIC_ARMOR = /(?:helm|chainbody|platebody|platelegs|plateskirt|kiteshield|sq shield|vamb|d'hide|coif)/i;
@@ -344,16 +366,22 @@ try {
         await stripMagicPenaltyArmor();
         if (removedArmor.length) console.log(`BOSS stripped armor=[${removedArmor.join(',')}] inv=${q.st()?.inventory?.length ?? '?'}`);
         const keyNpc = () => q.npc(/^innocent looking key$/i);
-        const boss = () => q.npc(/^treus dayth$/i);
+        // Another player in the room has an own ghost there. Live, the bot took it for its own, left its own chat open and
+        // stood 600 ticks.
+        const own = treusOwnGhost();
+        const ghost = (): any => own.find((q.st()?.nearbyNpcs ?? []) as any[]);
+        const boss = () => { const g = ghost(); return /^treus dayth$/i.test(g?.name ?? '') ? g : undefined; };
+        const offGhost = q.s.onTick(() => own.see((q.st()?.nearbyNpcs ?? []) as any[]));
+        const takeKey = (k: any) => { own.wake((q.st()?.nearbyNpcs ?? []) as any[]); return q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }); };
         let journalKill = false;
         const killed = () => journalKill || q.sawText(/killing strike/i);
-        const hadBossBeforeKey = !!boss();
-        await q.step('boss key', () => { const k = keyNpc(); return k ? q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }) : q.waitTicks(1); },
+        if (q.dialogOpen()) await shut();
+        await q.step('boss key', () => { const k = keyNpc(); return k ? takeKey(k) : q.waitTicks(1); },
             () => q.dialogOpen() || !!boss(), 20, 4);
         await q.converse([], () => !!boss() && !q.dialogOpen(), 40);
         // hauntedmine_boss_ghost.rs2:54-72 spawns Treus Dayth, then runs p_delay(1)+p_delay(1)+p_delay(2) (7t)
         // before cam_reset clears delayed and fades the ghost. Wait out the cutscene so HOME walk isn't refused.
-        if (!hadBossBeforeKey && boss()) {
+        if (boss()) {
             await q.waitUntil(() => !boss(), HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS);
         }
         if (STAGE < 8) q.milestone(8);
@@ -374,16 +402,19 @@ try {
         };
         const PFMISS = 13;
         const inz = (x0: number, z0: number, x1: number, z1: number, px: number, pz: number) => px >= x0 && px <= x1 && pz >= z0 && pz <= z1;
-        const TRACKS: Array<[number, number, number, number]> = [[2782, 4456, 2784, 4456], [2783, 4446, 2783, 4453], [2785, 4447, 2785, 4452],
-            [2791, 4447, 2791, 4452], [2793, 4446, 2793, 4453], [2791, 4456, 2794, 4456], [2781, 4462, 2795, 4462]];
+        const TRACKS: Array<[number, number, number, number]> = [[2783, 4446, 2783, 4453], [2785, 4447, 2785, 4452],
+            [2791, 4447, 2791, 4452], [2793, 4446, 2793, 4453], [2783, 4456, 2784, 4456], [2791, 4456, 2794, 4456], [2781, 4462, 2795, 4462]];
             const onTrack = (px: number, pz: number) => TRACKS.some(([x0, z0, x1, z1]) => inz(x0, z0, x1, z1, px, pz));
-        const HOME = { x: 2785, z: 4453 };
+        // The ghost attacks by the tile of the player (hauntedmine_boss_ghost.rs2, hauntedmine_boss_timer). At 2782,4456 it
+        // picks the cart of the track 2782-2784,4456, and that cart runs only from 2783 to 2784, so no attack arrives.
+        const HOME = { x: 2782, z: 4456 };
         // The north-east pocket between the z 4456 and z 4462 tracks beside the crane at 2793,4458: a cart push along the
         // z 4462 track ends there and a crane hits on (the old deaths, and 1 death in this script's first full proof).
         const ne = (px: number, pz: number) => px >= 2790 && pz >= 4458 && pz <= 4463;
         const via = async (pts: Array<[number, number]>) => {
             for (const [wx, wz] of treusWaypoints(x(), z(), pts)) {
                 if (q.near(wx, wz, 0)) continue;
+                if (treusNorthLeg(x(), z(), wx, wz)) await q.waitUntil(() => treusTrackFree(ghost()), 6);
                 await q.s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
                 await q.waitUntil(() => q.near(wx, wz, 0), 7);
             }
@@ -406,10 +437,12 @@ try {
             { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], ...cross(true), [2796, 4457]] },
             { name: 'N', x: 2788, z: 4463, cast: [[NORTH.x, NORTH.z]], route: (mx, mz) => [...exitNe(mx, mz), ...(mz >= 4459 && mz <= 4461 && mx < 2790 ? [] : mz >= 4462 && mx < 2790 ? [[2780, 4461] as [number, number], [2783, 4461] as [number, number]] : [[2781, 4457] as [number, number], [2781, 4461] as [number, number]])] },
             { name: 'NW', x: 2780, z: 4460, cast: [[2780, 4459], [2779, 4458], [2780, 4460]], route: (mx, mz) => (mz >= 4462 && mx < 2790 ? [[2780, 4461]] : mz >= 4459 && mx < 2790 ? [[2781, 4461], [2780, 4461]] : exitNe(mx, mz)) },
-            { name: 'W', x: 2780, z: 4454, cast: [[2782, 4454], [2786, 4454]], route: exitNorthWest },
+            { name: 'W', x: 2780, z: 4454, cast: [[HOME.x, HOME.z], [2782, 4454], [2786, 4454]], route: exitNorthWest },
             { name: 'S', x: 2787, z: 4444, cast: [[2786, 4446], [2786, 4448]], route: (mx, mz) => [...exitNorthWest(mx, mz), ...(mx === 2786 && mz < 4455 ? [] : [[2786, 4454] as [number, number], [2786, 4450] as [number, number]])] },
         ];
         const hitFrom = new Set<string>();   // tile>spot pairs that hit in this fight
+        let shownAt = -1;                    // the tick at which the ghost took its Attack op
+        const TREUS_APPEAR_TICKS = 3;
         const bad = new Set<string>();   // tile>spot pairs that did not hit (a dry cast or a failed walk)
         let prayT = -99;
         const offPray = q.prayerGuardOn() ? () => {} : q.s.onTick(() => {
@@ -434,7 +467,7 @@ try {
                 else if (x() < 2790 && z() >= 4457) await via([[2781, 4461], [2781, 4457], [HOME.x, HOME.z]]);
                 if (z() >= 4457) await q.waitTicks(2);
             }
-            if (z() > 4455) await via([[HOME.x, HOME.z]]);
+            if (z() > 4456) await via([[HOME.x, HOME.z]]);
         };
         const leaveBossRoom = async () => {
             if (x() < 2799) {
@@ -447,6 +480,12 @@ try {
             await q.waitTicks(1);
         };
         const ghostPfm = q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
+        let steadyPfm: { release(): void } | null = null;
+        const restPfm = () => { steadyPfm?.release(); steadyPfm = null; };
+        const offSteady = ghostPfm ? q.s.onTick(() => {
+            if (!treusSteadyPrayer({ x: x(), z: z() }, HOME, q.st()?.prayers?.prayerPoints ?? 0)) restPfm();
+            else steadyPfm ??= q.protectPrayer(PFMISS, 'steady');
+        }) : () => {};
         const rounds = 6;
         try {
             for (let round = 0; round < rounds && !q.has(ITEM.rewardKey); round++) {
@@ -464,7 +503,7 @@ try {
                 // too (the reward key step then proves it).
                 // The ghost drops out of the NPC list from some tiles (2781,4459, 2786,4461, 2787,4445 in the proofs) while
                 // it lives, so only an empty list from home counts; from elsewhere the bot walks home first.
-                const gh: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /treus dayth|^ghost$/i.test(n.name));
+                const gh: any = ghost();
                 if (gh?.hp === 0) { if (zeroT < 0) zeroT = q.T(); else if (q.T() - zeroT >= 4) { stuckGhost = true; break; } } else if (gh?.hp > 0) zeroT = -1;
                 if (gh) seenT = q.T();
                 else if (q.T() - seenT >= 15 && casts > 0 && q.near(HOME.x, HOME.z, 0)) break;
@@ -472,8 +511,10 @@ try {
                     await via(mx >= 2790 && mz >= 4455 ? exitNe(mx, mz) : mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : mz >= 4459 ? [[2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : [[HOME.x, HOME.z]]);
                     continue;
                 }
-                // Pre-position toward HOME while the boss is faded at a distant corner.
-                if (gh && !boss() && Math.max(Math.abs(mx - HOME.x), Math.abs(mz - HOME.z)) >= 6 && !onTrack(mx, mz) && !ne(mx, mz) && !(castAt && q.T() - lastCast < 4)) {
+                // An open chat blocks each cast and walk of this loop.
+                if (q.dialogOpen() && !killed()) { await shut(); continue; }
+                // Wait on the tile that no attack reaches while the ghost is faded.
+                if (gh && !boss() && !q.near(HOME.x, HOME.z, 0) && !onTrack(mx, mz) && !ne(mx, mz) && !(castAt && q.T() - lastCast < 4)) {
                     await via(mx >= 2790 && mz >= 4455 ? exitNe(mx, mz) : mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : mz >= 4459 ? [[2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : [[HOME.x, HOME.z]]);
                     continue;
                 }
@@ -500,7 +541,8 @@ try {
                     continue;
                 }
                 // A cast with no Magic XP after 4 ticks (a splash still gives XP) never fired: only blacklist tiles not already proven to hit.
-                if (castAt && q.T() - lastCast >= 4) {
+                // A cast that walks the bot first fires some ticks later.
+                if (castAt && q.T() - lastCast >= (`${mx},${mz}` === castAt.split('>')[0] || q.xp('Magic') > mxp ? 4 : 7)) {
                     const pair = `${castAt.split('>')[0]}>${castSpot}`;
                     if (q.xp('Magic') === mxp && boss()) {
                         if (!hitFrom.has(pair)) bad.add(pair);
@@ -513,6 +555,8 @@ try {
                     castAt = '';
                 }
                 const b = boss();
+                if (!b) shownAt = -1;
+                else if (shownAt < 0) shownAt = q.T();
                 const castComp = spellFor();
                 const hasWaveRunes = castComp !== undefined;
                 if (hasWaveRunes && (q.st()?.inventory?.length ?? 28) < 28 && (q.st()?.equipment ?? []).some((e: any) => e?.id > 0 && NEGATIVE_MAGIC_ARMOR.test(e.name ?? ''))) {
@@ -531,7 +575,7 @@ try {
                         lastCast = q.T();
                         await q.s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: q.opIndex(b, /attack/i), reason: 'SDK' });
                     }
-                } else if (b && !q.dialogOpen() && q.T() - lastCast >= castCooldown) {
+                } else if (b && !q.dialogOpen() && !(castAt && q.T() - lastCast < 7) && q.T() - lastCast >= castCooldown) {
                     const gx = b.tileX ?? b.x, gz = b.tileZ ?? b.z;
                     // The ghost's spot (nearest of the 6, :308-342) gives the cast tiles: the tiles that hit in the
                     // proof runs (BOSS hit lines). The SDK collision has no projectile blockers in this room, so its
@@ -552,13 +596,16 @@ try {
                         } else console.log(`BOSS ${q.T()} moved ${here} -> ${cx},${cz} for ${sp.name} ghost ${gx},${gz}`);
                         continue;
                     }
+                    // hauntedmine_boss_move ends with npc_changetype and npc_delay(2). The server refuses a cast at a delayed npc
+                    // (OpNpcTHandler), but the walk that the client sends before it still runs.
+                    if (q.T() - shownAt < TREUS_APPEAR_TICKS) { await q.waitTicks(1); continue; }
                     spotNow = sp.name;
                     casts++; lastCast = q.T(); mxp = q.xp('Magic');
                     castAt = `${q.pos()!.worldX},${q.pos()!.worldZ}>${gx},${gz}`; castSpot = spotNow;
                     await q.s.direct({ type: 'spellOnNpc', npcIndex: b.index, spellComponent: castComp!, reason: 'SDK' });
                 }
                 if (i % 20 === 0) {
-                    const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /treus dayth|^ghost$/i.test(n.name));
+                    const g: any = ghost();
                     console.log(`BOSS ${q.T()} me ${mx},${mz} npc ${g?.name}@${g?.tileX ?? g?.x},${g?.tileZ ?? g?.z} hp=${g?.hp}/${g?.maxHp} casts=${casts} moves=${moves} pushes=${pushes} bad=${bad.size} myhp=${q.hp()} pray=${q.st()?.prayers?.prayerPoints}`);
                 }
                 await q.waitTicks(1);
@@ -597,12 +644,15 @@ try {
                 boss,
                 keyNpc,
                 dialogOpen: () => q.dialogOpen(),
-                takeKey: (k) => q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }),
+                takeKey,
                 waitUntil: (ok, ticks) => q.waitUntil(ok, ticks),
                 shut,
             });
             }
         } finally {
+            offGhost();
+            offSteady();
+            restPfm();
             ghostPfm?.release();
         }
         if (!q.has(ITEM.rewardKey)) await q.fail('reward key');
@@ -619,23 +669,25 @@ try {
         await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
         await go('light stairs', LOC.lightE!, () => sq() === '42_69', { x: 2811, z: 4453 });
         offPray();
-    } else if (!q.has(ITEM.rewardKey)) {
-        // From 9 the boss key gives the reward key again (hauntedmine_boss_ghost.rs2:18-31), and the dark stairs need
-        // no fungus (hauntedmine_darkstairs.rs2:36).
-        await go('dark stairs east', LOC.darkE!, () => sq() === '43_69', { x: 2745, z: 4437 });
-        await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
-        await q.walk('to key', [{ x: 2788, z: 4454, tol: 0 }]);
+    } else if (ROOM === 'boss' && q.has(ITEM.rewardKey)) {
+        await leaveBossSide();
+    } else if (!q.has(ITEM.rewardKey) && ROOM !== 'crystals') {
+        // From 9 the boss key gives the reward key again (hauntedmine_boss_ghost.rs2:18-31).
+        if (ROOM !== 'boss') await go('dark stairs east', LOC.darkE!, () => sq() === '43_69', { x: 2745, z: 4437 });
+        if (x() >= 2799) await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
+        // The path to the door goes round the cart track, and its last tile is the door.
+        await q.walk('to key', [...hauntedMineBossDoorPath(x(), z())?.slice(0, -1) ?? [], { x: 2788, z: 4454, tol: 0 }]);
         await makeRewardSpace();
         await q.step('reward key', () => { const k = q.npc(/^innocent looking key$/i); return k ? q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }) : q.waitTicks(1); },
             () => q.has(ITEM.rewardKey), 20, 4);
         await shut();
-        await q.walk('center to boss door', [{ x: 2791, z: 4454, tol: 1 }]);
-        await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
-        await go('light stairs', LOC.lightE!, () => sq() === '42_69', { x: 2811, z: 4453 });
+        await leaveBossSide();
     }
-    await go('dark stairs west', LOC.darkW!, () => sq() === '43_69', { x: 2693, z: 4438 });
-    await q.walk('to reward door', [{ x: 2772, z: 4451, tol: 0 }]);
-    await q.climb('reward door', () => at(LOC.rewardR!), /open/i, () => z() < 4450, 5);
+    if (ROOM !== 'reward-side' && ROOM !== 'crystals') await go('dark stairs west', LOC.darkW!, () => sq() === '43_69', { x: 2693, z: 4438 });
+    if (ROOM !== 'crystals') {
+        await q.walk('to reward door', [{ x: 2772, z: 4451, tol: 0 }]);
+        await q.climb('reward door', () => at(LOC.rewardR!), /open/i, () => z() < 4450, 5);
+    }
     if (STAGE < 10) q.milestone(10);
     await makeRewardSpace();
     const crystal = () => q.findLoc(l => l.id === 4928);

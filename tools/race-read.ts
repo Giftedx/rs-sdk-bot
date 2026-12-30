@@ -6,16 +6,17 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { liveRoot } from '../packages/core/src/practice-paths';
 import { prayerBonesTarget, QUEST_PRAYER_XP } from '../packages/core/src/prayer-bones';
+import { allFoodIds } from '../packages/core/src/sustain';
 import { parseSiteToken, type ResourceSite } from '../packages/core/src/site-census';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP, QP_CATEGORY, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import {
     bestRun, blockPasses, BOARD_COUNT, completeBoards, finishedRun, goldPasses, goldSplits, lostRows, overallTarget, raceRun, rowTitle,
-    type PlannedRow, type Race, type RowPass, type RowWork,
+    type OwnRate, type PlannedRow, type Race, type RightNow, type RowPass, type RowWork, type TaskPace,
 } from '../packages/planner/src/race-splits';
 import { deferTarget, hardNeedsMet, holdsRow, readSiteWait } from '../scripts/ironman-live-run/contested-defer';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
-import { accountLogs, boardTicks, type JoinedLogs } from '../scripts/ironman-live-run/stage-clock';
+import { accountLogs, boardTicks, failedTries, type JoinedLogs, type SlayerCount } from '../scripts/ironman-live-run/stage-clock';
 import { XP_99, type StageState } from '../scripts/ironman-live-run/stage-receipt';
 import { readIronmanRows, type IronmanRow } from './live-rows';
 
@@ -355,7 +356,7 @@ function waitingRows(main: string, account: string, order: readonly PlannedRow[]
 const SITE_WANTS: Readonly<Record<ResourceSite, string>> = {
     'heroes-runite': 'runite ore', 'shilo-gems': 'the gem rocks of Shilo Village', 'yanille-druids': 'the chaos druids at Yanille',
     'taverley-druids': 'the chaos druids at Taverley', 'ardougne-druids': 'the chaos druids at Ardougne',
-    'wild-course': 'an empty Wilderness Agility course', 'bone-yard': 'an empty Wilderness bone yard',
+    'blue-dragons': 'room at the blue dragons of Taverley Dungeon', 'wild-course': 'an empty Wilderness Agility course', 'bone-yard': 'an empty Wilderness bone yard',
 };
 /** Why a logged-out run is no fault: its stage rests until a contested place is ready again (contested-defer.ts SiteWait). */
 function restingStage(main: string, account: string, stage: string | undefined, now: number): string[] {
@@ -374,19 +375,38 @@ export function xpLeftOf(row: { qpGained: number; skillsCompletedHere: readonly 
     return now === undefined || total <= 0 ? undefined : Math.min(1, Math.max(0, XP_99 - now) / total);
 }
 
-function readSkills(main: string, account: string): { name: string; xp: number }[] {
-    try {
-        const { skills } = JSON.parse(readFileSync(join(main, '.practice', 'live', 'status', `${account}.json`), 'utf8')) as { skills?: { name: string; xp: number }[] };
-        return Array.isArray(skills) ? skills : [];
-    } catch { return []; }
+/** The parts of a status file (packages/core/src/status.ts) that the race reads. */
+interface Status { tick?: number; at?: number; started?: number; skills?: { name: string; xp: number }[]; inventory?: { id: number; count: number }[]; progressionCrowding?: number }
+function readStatus(main: string, account: string): Status {
+    try { return JSON.parse(readFileSync(join(main, '.practice', 'live', 'status', `${account}.json`), 'utf8')) as Status; } catch { return {}; }
 }
+const sessionOf = (s: Status): Session | null => s.tick! > 0 && s.at! > s.started! ? { started: s.started!, tick: s.tick!, at: s.at! } : null;
 
-function readSession(main: string, account: string): Session | null {
-    try {
-        const s = JSON.parse(readFileSync(join(main, '.practice', 'live', 'status', `${account}.json`), 'utf8')) as { tick?: number; at?: number; started?: number };
-        return s.tick! > 0 && s.at! > s.started! ? { started: s.started!, tick: s.tick!, at: s.at! } : null;
-    } catch { return null; }
+type Paces = Readonly<Record<string, { xp: number; kill: number; way: number }>>;
+/** The measured pace of each Slayer task. The worker takes 0.2 s to load, so only a run on a Slayer row loads it. */
+const taskPaces = (): Paces => (require('../packages/workers/src/combat/slayer-training') as typeof import('../packages/workers/src/combat/slayer-training')).TASK_PACE;
+/** The usual ticks of a task: the way to the master and to the camp, and its kills. */
+const usualTask = (paces: Paces, task: string, kills: number): number | null => Object.hasOwn(paces, task) ? Math.round(paces[task]!.way + kills * paces[task]!.kill) : null;
+/** The counted ticks of the last log of a row, when `ticks` is the time of the whole row: its earlier logs and the relogs of the last one do not count. */
+export function lastLogTicks(parts: Parameters<typeof boardTicks>[0], ticks: number): number {
+    const last = parts.at(-1);
+    return Math.max(0, ticks - boardTicks(parts) + (last?.ticks ?? 0));
 }
+/**
+ * The Slayer task that runs and the one before it, each against its usual ticks. `ticks` are the counted ticks of its log now, and
+ * `xp` is the live Slayer XP. The XP since the start of the task tells the kills: the log has a line only at the end of the task.
+ */
+export function taskPace(slayer: SlayerCount, ticks: number, xp: number | undefined, paces: Paces): { task: RightNow['task']; last: TaskPace | null } {
+    const { open, done } = slayer, last = done.at(-1), each = open && Object.hasOwn(paces, open.task) ? paces[open.task]!.xp : 0;
+    const kills = open && open.xp !== null && xp !== undefined && each ? Math.max(0, Math.round((xp - open.xp) / each)) : null;
+    return {
+        task: open && { name: open.task, ticks: Math.max(0, ticks - open.from), usual: usualTask(paces, open.task, open.left), left: kills === null ? null : Math.max(0, open.left - kills), of: open.left },
+        last: last ? { name: last.task, ticks: last.ticks, usual: usualTask(paces, last.task, last.kills) } : null,
+    };
+}
+/** The own rate of a row from its finished tasks. `total` is the XP that the row makes. */
+export const ownRate = (slayer: SlayerCount, total: number): OwnRate =>
+    ({ share: Math.min(1, slayer.done.reduce((n, t) => n + t.xp, 0) / total), ticks: slayer.done.reduce((n, t) => n + t.ticks, 0) });
 
 const stateOf = (r: IronmanRow) => r.online ? 'playing' as const : r.hold ? 'held' as const : 'offline' as const;
 
@@ -423,7 +443,7 @@ export function readRace(main: string, now: number): Race {
             complete: new Map([...completeBoards(snapshot, r.account)].filter(([board]) => SKILLS.has(board))),
             newest: Math.max(0, ...(snapshot?.boards ?? []).flatMap(b => b.rows.filter(x => x.name === me).map(x => x.ticks))), at: takenAt,
         };
-        const session = readSession(main, r.account);
+        const status = readStatus(main, r.account), session = sessionOf(status), skills = Array.isArray(status.skills) ? status.skills : [];
         const current = r.stage && r.stage.status !== 'passed' ? rowOf(r.stage.stage) : undefined;
         const own = practice[r.account], ownOrder = loadIronmanAccountOrder(r.account);
         const expected = own ? new Map([...usual, ...ownOrderTicks(own.ticks, file.passes, usualPace)]) : usual;
@@ -442,11 +462,15 @@ export function readRace(main: string, now: number): Race {
             work: { qp: row.qpGained, xp: Object.fromEntries(row.skillsCompletedHere.map(skill => [skill, Math.max(0, XP_99 - (receipt?.skills[skill] ?? 0))])) },
             ...hunts.length ? { hunts } : {},
         }] : [];
-        const xpLeft = xpLeftOf(row, receipt?.skills, readSkills(main, r.account));
+        const xpLeft = xpLeftOf(row, receipt?.skills, skills);
+        const parts = [...file.log.stages].flatMap(([id, s]) => rowOf(id) === current ? [s] : []).sort((a, b) => a.from - b.from), slayer = parts.at(-1)?.slayer;
+        const steady = xpLeft !== undefined && slayer ? slayer : null, tasks = steady ? taskPace(steady, lastLogTicks(parts, stageTicks), skills.find(s => s.name === 'Slayer')?.xp, taskPaces()) : { task: null, last: null };
+        const pack = Array.isArray(status.inventory) ? status.inventory : [];
+        const right: RightNow | null = r.online && session ? { ...tasks, others: status.progressionCrowding ?? 0, food: pack.reduce((n, i) => n + (allFoodIds().has(i?.id) ? i.count : 0), 0) } : null;
         return raceRun({
             account: r.account, state: stateOf(r), note: r.hold, clock, order, passed,
             settled: Object.fromEntries([...closed].map(([board, stage]) => [board, endOf(stage) ?? clock])),
-            current: current ? { row: current, ticks: stageTicks, idlePct: r.tail?.idlePct ?? null, ...xpLeft === undefined ? {} : { xpLeft } } : null,
+            current: current ? { row: current, ticks: stageTicks, idlePct: r.tail?.idlePct ?? null, tries: failedTries(parts.flatMap(s => s.tries)), now: right, ...xpLeft === undefined ? {} : { xpLeft }, ...steady ? { own: ownRate(steady, XP_99 - (receipt?.skills.slayer ?? 0)) } : {} } : null,
             source: own ? `practice run ${own.run}` : usual.size ? 'our last three runs' : 'the plan',
             waiting: [...r.online || r.hold ? [] : restingStage(main, r.account, r.stage?.stage, now), ...waitingRows(main, r.account, planned, started)],
             lost: lostRows(blockPasses([...file.passes.filter(p => p.row !== current), ...running]), gold, labels, peers),

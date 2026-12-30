@@ -1,10 +1,14 @@
-import { parseSiteToken } from '../../packages/core/src/site-census';
-import { shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { parseSiteToken, siteBox } from '../../packages/core/src/site-census';
+import { restockWait, shouldWaitOffline, waitRestockText } from '../../packages/core/src/wait-offline';
 import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { appendShopSeen } from '../../packages/core/src/shop-seen';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { onlySlashInPack, lundailCoinsShort, lundailBladeMissing, LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailRuneReport, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
+import { shopBuyAmount, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
     acquireCosmicRunes,
     ARDY_LEVER_TELEPORT_TICKS,
@@ -34,7 +38,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
-import { lundailExitLaws, lundailExitWaters } from '../../packages/workers/src/quest/legends-prep';
+import { lundailExitLaws, lundailExitWaters, lundailHeldWait, lundailLawLines, lundailLawLook, lundailLawWait, lundailThinWait, lundailWaited, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -124,6 +128,41 @@ test('LUNDAIL_SHELF matches the content: mage_arena.inv stock, item cost, the np
         expect([item.debugname, item.cost, rule!.stock.get(item.debugname)]).toEqual([item.debugname, line.cost, line.base]);
     }
     expect(Object.keys(LUNDAIL_SHELF).length).toBe(rule!.stock.size);
+});
+
+test('a trip for natures alone waits until the shelf can hold them (live Haggisnt: 286 ticks for a shelf of 5)', () => {
+    const base = mkdtempSync(join(tmpdir(), 'lundail-seen-'));
+    try {
+        const seen = (at: number, count: number) => appendShopSeen('live', { at, tick: 1, bot: 'Haggisnt', shop: "lundails-arena-side-rune-shop", items: [{ id: 561, name: 'Nature rune', count }] }, base);
+        const short = (natures: number, now: number) => lundailNatureShelfShort('Haggisnt', natures, now, base);
+        const pays = (lawShort: number, natures: number, now: number, laps = 0) => lundailTripPays(lawShort, [{ id: 561, short: natures }], {}, laps, (n) => short(n, now));
+        const empty = 1_798_514_839_596, back = 1_798_518_389_752;
+        expect(pays(0, 35, back)).toBe(true); // No look on record: the shelf counts as full.
+        seen(empty - 10_000, 250);
+        expect(pays(0, 35, back)).toBe(true);
+        seen(empty, 0);
+        expect(pays(0, 35, back)).toBe(false);
+        expect(pays(1, 35, back)).toBe(true); // Laws or laps carry the trip.
+        expect(pays(0, 35, back, 3)).toBe(true);
+        expect(pays(0, 35, empty + 36 * 300 * 400 * 1.2)).toBe(true);
+        // A large shortfall does not wait for the whole shelf.
+        expect(pays(0, 240, empty + 90 * 300 * 400)).toBe(false);
+        expect(pays(0, 240, empty + 101 * 300 * 400 * 1.2)).toBe(true);
+    } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test('the trip reports the runes that came and the ones that are still short', () => {
+    // Run 52710924730: the shelf held 62 of 199 air runes, and the bank had 8.
+    expect(lundailRuneReport([{ id: 556, short: 199 }, { id: 554, short: 129 }], { 556: 8 }, { 556: 70, 554: 129 })).toEqual([
+        { id: 556, want: 199, bought: 62, short: 137, banked: 70 }, { id: 554, want: 129, bought: 129, short: 0, banked: 129 }]);
+});
+
+test('the trip reports the laws that came, not the laws that it asked for', () => {
+    expect(lundailLawsBought(0, 19, 94)).toEqual({ bought: 19, short: 75 }); // Live plan-10-lundail-runes: 19 on the shelf.
+    expect(lundailLawsBought(0, 94, 94)).toEqual({ bought: 94, short: 0 });
+    expect(lundailLawsBought(5, 34, 32)).toEqual({ bought: 27, short: 0 });
+    expect(lundailLawsBought(107, 107, 107)).toEqual({ bought: 0, short: 0 });
+    expect(lundailLawsBought(10, 8, 107)).toEqual({ bought: 0, short: 99 });
 });
 
 test('RUNES_HELD buys the teleport runes the bank lacks on the same trip, one stock line for each rune', () => {
@@ -347,9 +386,9 @@ test('the meals fill the pack before the laps, because a player can attack there
     const salmon = (n: number) => Array.from({ length: n }, () => ({ id: 329, count: 1 })), slash = { id: RUNE_SCIMITAR, count: 1 };
     // The bank of live WeeHaggis at the trip where a player took 163 HP and the 8 meals of the pack ran out.
     const bank = { 329: 16, 333: 14, 361: 3 };
-    expect(lapMealTake(13, [slash, ...salmon(4)], bank)).toEqual([{ id: 329, amount: 16 }, { id: 361, amount: 3 }, { id: 333, amount: 2 }]);
+    expect(lapMealTake(13, [slash, ...salmon(4)], bank)).toEqual([{ id: 361, amount: 3 }, { id: 329, amount: 16 }, { id: 333, amount: 2 }]);
     // Two slots stay free, also when the pack holds other items.
-    expect(lapMealTake(4, [slash, slash, slash, ...salmon(20)], bank)).toEqual([{ id: 329, amount: 3 }]);
+    expect(lapMealTake(4, [slash, slash, slash, ...salmon(20)], bank)).toEqual([{ id: 361, amount: 3 }]);
     expect(lapMealTake(4, [slash, ...salmon(4)], {})).toEqual([]);
     // No laps to run: the 4 meals of the trip are enough.
     expect(lapMealTake(0, [slash, ...salmon(4)], bank)).toEqual([]);
@@ -570,6 +609,16 @@ test('RUNES_IF_FUNDED lines come only when the alch coins pay for the runes they
     expect(lundailFundedRunes(lines, [], 0)).toEqual([]);
 });
 
+test('the look after a wait carries the coins for a shelf that holds only the missing runes', () => {
+    // 19 natures came back to the empty shelf: each costs near the price cap of 120, and a full shelf sells them from 20.
+    const lines = [{ id: 561, short: 19 }], price = lundailShelfCost(561, 19, 19);
+    expect(lundailCoinTake(14_869, lines)).toBeLessThan(price);
+    expect(lundailCoinTake(14_869, lines, true)).toBeGreaterThanOrEqual(price);
+    expect(lundailCoinTake(14_869, lines, true)).toBeLessThan(2 * price);
+    expect(lundailCoinTake(1_000, lines, true)).toBe(1_000);
+    expect(lundailCoinTake(14_869, [], true)).toBe(0);
+});
+
 test('a rich bank carries the coins for a law shelf that other runs bought down, at most a third of them', () => {
     const lines = [{ id: 563, short: 29 }];
     // 29 laws from a shelf at 120 of 250: the full-shelf take buys fewer than half of them.
@@ -612,9 +661,10 @@ test('an element rune of a preset starts no trip; one that the step orders does'
 test('laps stop for a hunter: the step asks for the logged-out wait at the course, and goes on when laps are done', async () => {
     const world = lundailWorld(2535, 4719, RUNE_SCIMITAR), lap = fakeLaps(world, 4);
     let near: string[] = [];
-    const laps = { ...lap, hunters: () => near, run: async () => { await lap.run(1); near = ['Goondelf']; return { ok: false, detail: 'session interrupted' }; } };
+    const laps = { ...lap, hunters: () => near, combat: () => 90, run: async () => { await lap.run(1); near = ['Goondelf']; return { ok: false, detail: 'session interrupted' }; } };
     const text = await lundailWayOut(world.q, RUNE_SCIMITAR, laps).then(() => '', (e) => String(e));
     expect(text).toContain('Goondelf');
+    expect(text).toContain('combat=90');
     expect(parseSiteToken(text)).toBe('wild-course');
     expect(shouldWaitOffline(text, 0)).toBe(75);
     // The account stays on the course: the ridge and the way to the lever are open to the hunter.
@@ -626,6 +676,35 @@ test('laps stop for a hunter: the step asks for the logged-out wait at the cours
     expect(world.at).toMatchObject(ARDOUGNE_LEVER);
 });
 
+test('a hunter closes the way when he reaches a point of it before the account has left that point', () => {
+    const lever = { x: 3154, z: 3924 }, hut = { x: 3090, z: 3956 };
+    // A camper of the course and a player who comes from Edgeville both close the way before the first tile.
+    expect([lundailWayOpen(lever, true, [{ x: 3000, z: 3940 }]), lundailWayOpen(hut, false, [{ x: 3100, z: 3830 }])]).toEqual([false, false]);
+    expect([lundailWayOpen(lever, true, []), lundailWayOpen(hut, false, [])]).toEqual([true, true]);
+    // Two tiles before the lever the account goes on: the same player is too far away for the last ticks. One in view is not.
+    expect([lundailWayOpen({ x: 3154, z: 3926 }, false, [{ x: 3100, z: 3830 }]), lundailWayOpen({ x: 3154, z: 3926 }, false, [{ x: 3150, z: 3940 }])]).toEqual([true, false]);
+    // What he can reach only behind the account counts for nothing.
+    const behind = [{ x: 3240, z: 3900 }];
+    expect([lundailWayOpen({ x: 3092, z: 3957 }, true, behind), lundailWayOpen({ x: 3092, z: 3957 }, false, behind)]).toEqual([true, false]);
+});
+
+test('a hunter near the way holds the trip in the cellar, where nobody can attack', async () => {
+    const world = lundailWorld(2535, 4719, RUNE_SCIMITAR);
+    const guard: LundailGuard = { inward: true, blocked: (at) => (guard.inward || at.x !== 3090 ? undefined : wildHunterError(['Goondelf'], 90)) };
+    const text = await lundailWayOut(world.q, RUNE_SCIMITAR, undefined, guard).then(() => '', (e) => String(e));
+    expect(text).toContain('site=wild-course combat=90');
+    expect(shouldWaitOffline(text, 0)).toBe(75);
+    expect(inLundailCellar(world.at)).toBe(true);
+    // The census before the next login counts each player that the level of the account lets attack it.
+    expect([siteBox('wild-course', 90).minCombat, siteBox('wild-course').minCombat]).toEqual([34, 70]);
+});
+
+test('a weapon that a death left in the pack goes to the bank when it is the only one', () => {
+    const pack = [{ id: 1329 }, { id: 995 }];
+    expect(onlySlashInPack({ 995: 5000 }, [], pack)).toBe(true);
+    expect([onlySlashInPack({ 1329: 1 }, [], pack), onlySlashInPack({}, [{ id: 1329 }], pack), onlySlashInPack({}, [], [{ id: 995 }])]).toEqual([false, false, false]);
+});
+
 test('a trip that casts out of the cellar buys the runes of the cast above its order', () => {
     expect(lundailExitLaws(true, false)).toBe(2);
     expect([lundailExitLaws(false, false), lundailExitLaws(true, true)]).toEqual([0, 0]);
@@ -633,4 +712,165 @@ test('a trip that casts out of the cellar buys the runes of the cast above its o
     expect(lundailExitWaters([water, air], 0)).toEqual([water, air]);
     expect(lundailExitWaters([water, air], 2)).toEqual([air, { ...water, short: 6 }]);
     expect(lundailExitWaters([air], 2)).toEqual([air, { id: 555, pattern: /^water rune$/i, short: 2 }]);
+});
+
+test('a shelf that leaves fewer laws than LAWS_MIN asks for a logged-out wait in the cellar, one law for each 300 ticks', () => {
+    // The live shelf held 5 laws at the lowest of 57 visits.
+    expect(lundailLawWait(5, 15)).toBe(3_000);
+    expect(shouldWaitOffline(`RESULT fail wait_offline=${lundailLawWait(12, 15)}`, 0)).toBe(900);
+    expect(lundailLawWait(15, 15)).toBe(0);
+    expect(lundailLawWait(0, undefined)).toBe(0);
+    // One wait holds at most 20 minutes.
+    expect(lundailLawWait(0, 38)).toBe(3_000);
+    expect(parseLawsMin(undefined)).toBeUndefined();
+    expect(parseLawsMin('15')).toBe(15);
+    expect(() => parseLawsMin('-1')).toThrow('LAWS_MIN');
+});
+
+test('a law shelf below LAWS_MIN gets logged-out looks before the purchase, until its laws pay from the coins', () => {
+    const look = (key: string, o: { owned?: number; shelf: number; coins?: number; min?: number; maxTicks?: number }) =>
+        lundailLawLook(key, { owned: 0, coins: 34_000, min: 119, maxTicks: 108_000, ...o });
+    // Hosted run 52738254054 found 28 laws: the row then took 408 ticks to Tutab and 287 to the Magic Guild.
+    expect(look('Low', { shelf: 28 })).toBe(9_000);
+    expect(look('Low', { shelf: 58 })).toBe(9_000);
+    expect(look('Low', { shelf: 88 })).toBe(9_000);
+    expect(look('Low', { shelf: 118 })).toBe(300);
+    expect(look('Low', { shelf: 119 })).toBe(0);
+    // Laws of the bank count, and a shelf that holds the rest needs no look.
+    expect(look('Half', { owned: 77, shelf: 42 })).toBe(0);
+    expect(look('Half', { owned: 77, shelf: 28 })).toBe(14 * 300);
+    // 119 laws from a shelf of 119 cost 27,761 coins. A fuller shelf sells them for the coins at hand.
+    expect(lundailShelfCost(563, 119, 119)).toBe(27_761);
+    const wait = look('Poor', { shelf: 119, coins: 26_000 }), full = 119 + wait / 300;
+    expect(wait).toBeGreaterThan(0);
+    expect(lundailShelfCost(563, 119, full)).toBeLessThanOrEqual(26_000);
+    expect(lundailShelfCost(563, 119, full - 1)).toBeGreaterThan(26_000);
+    // No shelf sells them for these coins, and a trip with no minimum or no wait takes what the shelf holds.
+    expect(look('Broke', { shelf: 28, coins: 5_000 })).toBe(0);
+    expect(look('Free', { shelf: 28, min: undefined })).toBe(0);
+    expect(look('Now', { shelf: 28, maxTicks: 0 })).toBe(0);
+    // Another player buys the restock: the row goes on to the next shop.
+    expect(look('Camped', { shelf: 28 })).toBe(9_000);
+    expect(look('Camped', { shelf: 30 })).toBe(0);
+});
+
+test('a thin law shelf gets one logged-out wait before the purchase, and the laws that Tutab sells cheaper stay on it', () => {
+    const wait = (key: string, shelf: number, laws = 22, maxTicks: number | undefined = 36_000, waited = 0) => lundailThinWait(key, { laws, shelf, maxTicks, waited });
+    // Shelves of whole routes: 132, 85 and 63 laws. The runner sleeps the whole wait in one piece.
+    expect(wait('Half', 132)).toBe(118 * 300);
+    expect(wait('Half', 132)).toBe(0);
+    expect(wait('Thin', 85)).toBe(36_000);
+    expect(wait('Thinner', 63)).toBe(36_000);
+    expect(shouldWaitOffline('RESULT fail thin shelf=laws (wait_restock=36000)', 0)).toBe(36_000);
+    // Too few laws for the trip: the wait pays also when 125 laws are not much cheaper.
+    expect(wait('Empty', 5)).toBe(36_000);
+    // Near full the coins do not pay for the relog.
+    expect(wait('Full', 250)).toBe(0);
+    expect(wait('Near', 220)).toBe(0);
+    expect(wait('Now', 63, 22, 0)).toBe(0);
+    // A deploy ends the process in the wait. The next one waits the rest of the 4 hours, and none when they are over.
+    expect(wait('Restarted', 85, 22, 36_000, 18_000)).toBe(18_000);
+    expect(wait('Over', 120, 22, 36_000, 36_000)).toBe(0);
+    const now = 1_800_000_000_000, hour = 3_600_000, seen = (hours: number, bot = 'Solo') => ({ at: now - hours * hour, tick: 1, bot, shop: 'x', items: [{ id: 563, name: 'Law rune', count: 9 }] });
+    expect(lundailWaited('Solo', now, [seen(2), seen(1), seen(0)])).toBe(2 * 9_000);
+    expect(lundailWaited('Solo', now, [seen(3, 'Other')])).toBe(0);
+    // A look of another day belongs to another trip.
+    expect(lundailWaited('Solo', now, [seen(30), seen(0)])).toBe(0);
+    // 38 laws from a full shelf, 28 from 240, and the 22 of the floor from a thin one.
+    const bought = (shelf: number) => lundailLawLines(38, 22).reduce((had, l) => had + shopBuyAmount(l.units - had, shelf - had, l.leave), 0);
+    expect([250, 240, 230, 132].map(bought)).toEqual([38, 28, 22, 22]);
+    expect(lundailLawLines(38)).toEqual([{ units: 38 }]);
+    expect(lundailLawLines(5, 22)).toEqual([{ units: 5 }]);
+});
+
+test('a trip that emptied the nature shelf waits logged out for the natures of the Smithing rows, and a trip that got them does not', () => {
+    const wait = (key: string, short: number, found: number | undefined, bought: number, maxTicks: number | undefined = 12_600, coins = 5_000) => lundailHeldWait(key, { short, found, bought, coins, maxTicks });
+    // Hosted run 52737741183 seed 49 found 2 of 21.
+    expect(wait('Thin', 19, 2, 2)).toBe(19 * 300);
+    expect(wait('Thin', 0, 19, 19)).toBe(0);
+    expect(wait('One', 1, 20, 20)).toBe(300);
+    // Another player bought most of the restock: the trip looks again. With nothing back it goes on, and it ends at the limit.
+    expect(wait('Slow', 21, 0, 0)).toBe(6_300);
+    expect(wait('Slow', 16, 5, 5)).toBe(4_800);
+    expect(wait('Slow', 12, 4, 4)).toBe(1_500);
+    expect(wait('Slow', 11, 1, 1)).toBe(0);
+    // Players on the way out send the trip back into the cellar: the ended wait does not start again.
+    expect(wait('Slow', 9, 2, 2)).toBe(0);
+    // Another player took one of the 3 natures between the look and the purchase. The account still has coins.
+    expect(wait('Raced', 19, 3, 2)).toBe(5_700);
+    expect(wait('Camped', 21, 0, 0)).toBe(6_300);
+    expect(wait('Camped', 21, 0, 0)).toBe(0);
+    // The coins ended before the shelf did, no shop was seen, or the row asks for no wait.
+    expect(wait('Poor', 11, 40, 10, 12_600, 119)).toBe(0);
+    expect(wait('Unseen', 21, undefined, 0)).toBe(0);
+    expect(lundailHeldWait('Now', { short: 19, found: 2, bought: 2, coins: 5_000, maxTicks: 0 })).toBe(0);
+});
+
+test('a thin nature shelf gets one hour offline at a time, until the natures are there, another player buys, or the limit ends', () => {
+    const look = (key: string, missing: number, found: number, maxTicks = 54_000) => restockWait(key, { missing, found, left: 0, every: 300, maxTicks, least: 2 });
+    // The shelf of 77 natures leaves 173 missing. Each hour gives 30.
+    expect(look('a', 173, 77)).toBe(9_000);
+    expect(look('a', 143, 30)).toBe(9_000);
+    expect(look('a', 20, 30)).toBe(6_000);
+    expect(look('a', 0, 20)).toBe(0);
+    // Another player buys most of the restock. Two natures still pay for a look, one does not: the trip goes on, and a later
+    // trip starts a new count.
+    expect(look('b', 173, 77)).toBe(9_000);
+    expect(look('b', 159, 14)).toBe(9_000);
+    expect(look('b', 157, 2)).toBe(9_000);
+    expect(look('b', 156, 1)).toBe(0);
+    expect(look('b', 156, 1)).toBe(9_000);
+    // The next look is as short as the natures that are missing, so its catch counts at the growth of the last one.
+    expect([look('e', 40, 0), look('e', 10, 15), look('e', 1, 5)]).toEqual([9_000, 3_000, 0]);
+    // The limit is the sum of the waits.
+    expect([look('c', 173, 0, 12_000), look('c', 143, 30, 12_000), look('c', 133, 10, 12_000)]).toEqual([9_000, 3_000, 0]);
+    expect(look('d', 173, 0, 0)).toBe(0);
+    // The runner takes this wait whole and lets it repeat, where another wait ends at 3,000 ticks and 5 reruns.
+    expect(shouldWaitOffline(`RESULT fail natures short (${waitRestockText(9_000)})`, 7)).toBe(9_000);
+    expect(shouldWaitOffline(`RESULT fail natures short (${waitRestockText(90_000)})`, 0)).toBe(36_000);
+    expect(shouldWaitOffline('RESULT fail x wait_offline=9000', 0)).toBe(3_000);
+    expect(shouldWaitOffline('RESULT fail x wait_offline=9000', 5)).toBeNull();
+    expect(parseNatureWait('54000')).toBe(54_000);
+    expect(parseNatureWait(undefined)).toBe(0);
+    expect(() => parseNatureWait('x')).toThrow('NATURE_WAIT');
+    expect(() => parseNatureWait('x', 'HELD_WAIT')).toThrow('HELD_WAIT');
+});
+
+test('a look at the shelf walks in, opens the shop, buys nothing and walks out', async () => {
+    const world = lundailWorld(3154, 3924, RUNE_SCIMITAR);
+    let open = false, seen: { id: number; count: number }[] | undefined;
+    const q = world.q as unknown as { st: () => object; opIndex: () => number; s: { direct: (a: { type: string }) => Promise<void>; bot?: object } };
+    const st = q.st, direct = q.s.direct, sent: string[] = [];
+    q.st = () => ({ ...st(), nearbyNpcs: [{ index: 1, name: 'Lundail', x: 2536, z: 4719, distance: 1 }], shop: { isOpen: open, shopItems: [{ id: 561, name: 'Nature rune', count: 5 }] } });
+    q.opIndex = () => 1;
+    q.s.direct = async (a) => { sent.push(a.type); if (a.type === 'interactNpc') open = true; else await direct(a); };
+    q.s.bot = { closeShop: async () => { open = false; }, buyFromShop: async () => { throw Error('a look buys nothing'); } };
+    Object.assign(world.at, { worldX: 2539, worldZ: 4712 });
+    await acquireCosmicRunes(world.q, { [RUNE_SCIMITAR]: 1 }, 0, 0, [], { look: (shelf) => { seen = shelf; } });
+    expect(seen).toEqual([{ id: 561, count: 5 }]);
+    expect(open).toBe(false);
+    expect(world.at).toMatchObject(ARDOUGNE_LEVER);
+});
+
+test('a trip with something to buy and nothing that cuts the webs names the missing knife', () => {
+    const blade = (bank: Record<number, number>, want = 0, held: Record<number, number> = {}, natures: { topUp?: { total: number; leave: number }; toLevel?: number } = {}) =>
+        lundailBladeMissing(bank, want, held, { magicXp: 0, ...natures });
+    expect(blade({ 995: 5000 }, 38)).toBe(true);
+    expect(blade({ 995: 5000, 563: 38 }, 38, { 564: 4 })).toBe(true);
+    expect(blade({ 995: 5000 }, 0, {}, { topUp: { total: 684, leave: 250 } })).toBe(true);
+    // Nothing to buy, or a knife or a blade: the row plays on as it is.
+    expect(blade({ 995: 5000, 563: 38 }, 38)).toBe(false);
+    expect(blade({ 995: 5000, 946: 1 }, 38)).toBe(false);
+    expect(blade({ 995: 5000, 1205: 1 }, 38)).toBe(false);
+});
+
+test('a trip that the coins do not pay for says so, with the coins that it needs', () => {
+    const knife = 946, coins = 995, law = 563;
+    // 10 laws and the trip's own at 100 coins each.
+    expect(lundailCoinsShort({ [knife]: 1, [coins]: 400 }, 10, false)).toMatch(/^ coins=400 need=1[0-3]00$/);
+    expect(lundailCoinsShort({ [knife]: 1, [coins]: 2_116 }, 10, false)).toBe('');
+    // The laws are there, the alchs in the cellar pay, or the blade is what lacks.
+    expect(lundailCoinsShort({ [knife]: 1, [coins]: 0, [law]: 10 }, 10, false)).toBe('');
+    expect(lundailCoinsShort({ [knife]: 1, [coins]: 400 }, 10, true)).toBe('');
+    expect(lundailCoinsShort({ [coins]: 400 }, 10, false)).toBe('');
 });

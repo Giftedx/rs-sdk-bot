@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { lastUnitPrice, shopRules } from '../../packages/workers/src/market/shop-price';
 import { fightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, mealsOwned, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
+import { PASSING_BUYS, LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, mealsOwned, passingBuySkip, prepDone, varrockAirs, varrockGoods, varrockShort, silverByFalador, canCastMorytaniaTeleport, castMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -48,6 +49,13 @@ test('the first Morytania visit can use the herb table and a resume keeps the dr
     for (const quest of ['priest in peril', 'shades of mortton']) {
         expect(morttonTableAvailable(new Set([quest]))).toBe(false);
     }
+    // A death after Priest in Peril: the journal still shows the quest as not started, so the supply takes no herbs along.
+    expect(morttonTableAvailable(new Set(['priest in peril']), true)).toBe(true);
+    expect(morttonTableAvailable(new Set(['priest in peril', 'shades of mortton']), true)).toBe(false);
+    const after = new Set(['priest in peril', 'nature spirit', 'in search of the myreque', 'haunted mine']);
+    const work = (started: boolean, unopened: boolean) => morytaniaPrepTrip(planMorytaniaPrep(() => 0, 99, 99, after, true, 99, started, unopened));
+    expect(work(false, true)).not.toContain('tarromin');
+    expect(work(true, false)).toContain('tarromin');
 });
 import { selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
 
@@ -86,15 +94,20 @@ test('owned salmon covers the worst Treus fight, so the shark trip fishes only w
     expect(fightMeals('hauntedmine', 99)).toBe(9);
     expect(treusSharkShortfall(stock(0, 0, 0), 99)).toBe(9);
     expect(treusSharkShortfall(id => (id === 373 ? 6 : 0), 99)).toBe(3);
-    // The Treus script eats a cake after its MINE_FOOD (openQuest resolveQuestFood), so cakes count at 12 a cake.
+    // The Treus script eats a cake too (openQuest resolveQuestFood), so cakes count at 12 a cake.
     expect(treusSharkShortfall(id => (id === 1891 ? 200 : 0), 99)).toBe(0);
     expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true).needFallbackSharks).toBe(false);
     // At 30 hitpoints the trip fishes the sharks of Treus and those of the Priest in Peril fight, not the 22 of the method's own target.
     const short = treusSharkShortfall(stock(0), 30);
     expect(short).toBeGreaterThan(0);
-    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['priest in peril']), true, 30).fallbackMealTarget).toBe(short);
-    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true, 30).fallbackMealTarget).toBeGreaterThan(short);
-    expect(TREUS_WORST_DAMAGE).toBe(165);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['priest in peril']), true, 30).fallbackMealTarget).toBe(short + 1);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true, 30).fallbackMealTarget).toBeGreaterThan(short + 1);
+});
+
+test('owned pies and a pizza cover the Treus fight that 12 salmon alone leave short', () => {
+    const stock = (spare: number) => (id: number) => id === 329 ? 12 : id === 2327 ? 3 * spare : id === 2293 ? spare : 0;
+    expect(treusSharkShortfall(stock(0), 99)).toBe(1);
+    expect(treusSharkShortfall(stock(1), 99)).toBe(0);
 });
 
 test('the Shilo route supplies high healing per slot for repeated Treus rounds only while Haunted Mine is open', () => {
@@ -112,8 +125,28 @@ test('an account that can fish sharks makes the trip for the Treus fight only, n
     expect(prep(15, [], false).needFallbackSharks).toBe(true);
     expect(prep(13, [], true).needFallbackSharks).toBe(true);
     // Shades of Mort'ton and In Search of the Myreque are open, the Haunted Mine is done.
-    expect(prep(5, ['haunted mine'], true).needFallbackSharks).toBe(false);
-    expect(prep(4, ['haunted mine'], true).needFallbackSharks).toBe(true);
+    expect(prep(2, ['haunted mine'], true).needFallbackSharks).toBe(false);
+    expect(prep(1, ['haunted mine'], true).needFallbackSharks).toBe(true);
+});
+
+test('trout and cakes are spare meals of an account that can fish sharks, because the sweep stages them', () => {
+    const done = new Set(['haunted mine']);
+    // The bank before Priest in Peril of the whole route 52664401271, seed 7, without its sharks: the trip took about 675 ticks.
+    const bank = (stock: Record<number, number>) => (id: number) => stock[id] ?? 0;
+    expect(planMorytaniaPrep(bank({ 1891: 11, 1895: 1 }), 99, 99, done, true).needFallbackSharks).toBe(false);
+    expect(planMorytaniaPrep(bank({ 333: 1, 2309: 1 }), 99, 99, done, true).needFallbackSharks).toBe(false);
+    expect(planMorytaniaPrep(bank({ 333: 1 }), 99, 99, done, true).needFallbackSharks).toBe(true);
+    expect(planMorytaniaPrep(bank({ 333: 10, 1891: 3 }), 99, 99, done, false).needFallbackSharks).toBe(true);
+});
+
+test('the spare meals cover the fight of Priest in Peril at low Hitpoints, because the sweep refuses to start it short', () => {
+    // With both tarromins banked no herb trip asks for food.
+    const prep = (n: number, hitpoints: number, done: string[]) =>
+        planMorytaniaPrep(id => (id === 329 ? n : id === 253 ? 2 : 0), 99, 99, new Set(['haunted mine', ...done]), true, hitpoints).needFallbackSharks;
+    expect([prep(2, 60, []), prep(3, 60, [])]).toEqual([true, false]);
+    expect([prep(3, 40, []), prep(4, 40, [])]).toEqual([true, false]);
+    expect(prep(2, 85, [])).toBe(false);
+    expect(prep(2, 60, ['priest in peril'])).toBe(false);
 });
 
 test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mortton, and skips sharks with banked salmon', () => {
@@ -146,6 +179,27 @@ test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mo
     expect(p.needFallbackSharks).toBe(false);
     // Downstream reserve (5800 + 250 + 50 = 6100) stays unwithdrawn in the bank.
     expect(p.coins - p.varrockWithdrawCoins).toBeGreaterThanOrEqual(1000);
+});
+
+// Seed 49 of run 52720899607 (Aubury's shelf held 730 of 2,000 air runes, 24 coins each): the runes took 2,544 of the 2,555 coins,
+// the sword shop sold nothing, and a sweep walked back from Morytania for all four weapons. Seed 48 did the same at 289 runes.
+test('the air runes of a low shelf leave the coins of the steel weapons, and the round names what is short', () => {
+    for (const [coins, airs, shelf, bought] of [[4_773, 100, 730, 101], [4_100, 113, 289, 73]] as const) {
+        const own: Record<number, number> = { 995: coins, 556: airs, 1387: 1, 1755: 1, 2961: 1 };
+        const plan = planMorytaniaPrep(id => own[id] ?? 0, 99, 99, new Set(['nature spirit', 'shades of mortton']), true, 99);
+        const goods = varrockGoods(plan), pack = { 995: plan.varrockWithdrawCoins } as Record<number, number>;
+        expect(goods.map(g => [g.id, g.count])).toEqual([[590, 1], [1295, 1], [1281, 2], [1207, 1]]);
+        expect(varrockAirs(plan, pack[995]!, shelf, id => pack[id] ?? 0)).toBe(bought);
+        // The coins of the later shops of the row stay in the bank.
+        expect(coins - pack[995]!).toBeGreaterThanOrEqual(800);
+        expect(varrockShort(goods, id => ({ 590: 1, 1281: 1 } as Record<number, number>)[id] ?? 0)).toEqual([{ id: 1295, count: 1 }, { id: 1281, count: 1 }, { id: 1207, count: 1 }]);
+        expect(varrockShort(goods, () => 2)).toEqual([]);
+    }
+    // A full shelf sells every rune, and a round that starts at the sword shop keeps no coins for owned weapons.
+    const plan = planMorytaniaPrep(id => ({ 995: 4_167, 556: 86, 1387: 1, 1755: 1, 2961: 1 } as Record<number, number>)[id] ?? 0, 99, 99, new Set(['nature spirit', 'shades of mortton']), true, 99);
+    expect(varrockAirs(plan, plan.varrockWithdrawCoins, 2_000, () => 0)).toBe(174);
+    expect(varrockAirs(plan, 1_200, 730, () => 2)).toBe(50);
+    expect(varrockAirs(plan, 1_200, 730, () => 0)).toBe(0);
 });
 
 test('planMorytaniaPrep requests fallback sharks only when both decent meals and high meals are low', () => {
@@ -363,7 +417,7 @@ test('a restart in Morytania with the held kit and meals stays: the death rune t
 test('a restart in Shades of Mort\'ton after the serums asks for no tarromin, logs or second tinderbox', () => {
     // Live FastHaggis, plan-59 restart at Razmire: 785 ticks went to Varrock, Draynor and Catherby.
     const own = new Map<number, number>([[590, 1], [1511, 2], [3410, 1], [3412, 1], [3396, 5], [592, 1], [227, 2], [385, 6], [1755, 1], [1387, 1], [1539, 100],
-        [1295, 1], [1281, 2], [1207, 1], [1424, 1], [1339, 1], [995, 17_000]]);
+        [1295, 1], [1281, 2], [1207, 1], [1424, 1], [1339, 1], [995, 17_000], [2963, 1]]);
     const done = new Set(['priest in peril', 'nature spirit']);
     const plan = (started: boolean) => planMorytaniaPrep(id => own.get(id) ?? 0, 99, 99, done, true, 99, started);
     expect(morytaniaPrepTrip(plan(true))).toEqual(['meals']);
@@ -472,6 +526,25 @@ test('canCastMorytaniaTeleport recognizes a worn Staff of fire for Varrock Telep
     expect(canCastMorytaniaTeleport('varrock', 99, runes({ 563: 1, 556: 2 }), [1387])).toBe(false);
 });
 
+test('the way out wields a staff of fire that a fight put back into the pack', async () => {
+    const exit = async (pack: Record<number, number>) => {
+        const wielded: number[] = [];
+        const inventory = Object.entries(pack).map(([id, count], slot) => ({ id: Number(id), count, slot }));
+        const s = {
+            sdk: {
+                getSkill: () => ({ baseLevel: 99 }), getEquipment: () => [{ id: 1329, slot: 3 }], getInventory: () => inventory,
+                getState: () => ({ player: { worldX: 3488, worldZ: 3296, level: 0 }, inventory }),
+            },
+            // The answer of a refused wield: no cast follows it.
+            bot: { equipItem: async (i: { id: number }) => { wielded.push(i.id); return { success: false }; } },
+        } as unknown as Parameters<typeof castMorytaniaTeleport>[0];
+        return { cast: await castMorytaniaTeleport(s, 'varrock'), wielded };
+    };
+    // Shades of Mort'ton after the serum fight with a scimitar: 1 law, 3 air and the staff. The walk out took 351 ticks.
+    expect(await exit({ 563: 1, 556: 3, 1387: 1 })).toEqual({ cast: false, wielded: [1387] });
+    expect(await exit({ 556: 3, 1387: 1 })).toEqual({ cast: false, wielded: [] });
+});
+
 test('varrockBankSide and varrockShopOrder reuse Varrock West Bank and sweep shops west-to-east without backtracking', () => {
     expect(varrockBankSide({ x: 3185, z: 3440, level: 0 })).toBe('west');
     expect(varrockBankSide({ x: 3253, z: 3420, level: 0 })).toBe('east');
@@ -487,6 +560,13 @@ test('a run at Canifis with only the Haunted Mine open fights with its salmon (l
     expect(treusSharkShortfall(owned({ 329: 91, 333: 129 }), 99)).toBe(0);
     expect(treusMealsCarry(owned({ 329: 91, 333: 129 }), 99)).toBe(true);
     expect(treusMealsCarry(owned({ 329: 2 }), 99)).toBe(false);
+    // Eight meals at Canifis: six sharks, a stew and a chocolate cake. The fight counts nine, and the preparation goes on.
+    const { fightMeals, fightMealsShort } = await import('../../packages/workers/src/quest/sweep-plan');
+    const { treusMealsShort } = await import('../../packages/workers/src/quest/treus');
+    for (const [rows, short] of [[{ 385: 6, 2003: 1, 1897: 1 }, 0], [{ 329: 2 }, 7]] as [Record<number, number>, number][]) {
+        const pack = Object.entries(rows).map(([id, count]) => ({ id: Number(id), count }));
+        expect([treusMealsCarry(owned(rows), 99), treusMealsShort(fightMealsShort(fightMeals('hauntedmine', 99), pack, []), 99, pack)]).toEqual([short === 0, short]);
+    }
 });
 
 test('mode mortton makes no kit for the three quests that a later row plays, and keeps the free herb table', () => {
@@ -507,7 +587,11 @@ test('the silver comes from beside Varrock only with an owned mould and work in 
 test('a passing visit starts only beside its shop, with the coins in the pack', () => {
     const dock = { x: 2629, z: 3692, level: 0 };
     expect(passingBuySkip('warhammer', dock, 3_706, 0)).toBeNull();
-    expect(passingBuySkip('warhammer', dock, 999, 0)).toBe('coins');
+    // Seed 49 of run 52720899607: 993 coins were refused for a hammer of 832 to 870 coins, and three more bars had to be made.
+    expect(passingBuySkip('warhammer', dock, 993, 0)).toBeNull();
+    expect(passingBuySkip('warhammer', dock, 869, 0)).toBe('coins');
+    const smith = shopRules(PASSING_BUYS.warhammer.npc, PASSING_BUYS.warhammer.at).find(r => r.stock.has('steel_warhammer'))!;
+    expect<number>(PASSING_BUYS.warhammer.coins).toBe(lastUnitPrice(640, smith, smith.stock.get('steel_warhammer')!));
     expect(passingBuySkip('warhammer', dock, 3_706, 1)).toBe('owned');
     expect(passingBuySkip('warhammer', { x: 2725, z: 3485, level: 0 }, 3_706, 0)).toBe('far');
     expect(passingBuySkip('warhammer', null, 3_706, 0)).toBe('far');
@@ -521,4 +605,20 @@ test('the Slayer meals count the last seen bank after its window shut', () => {
     expect(mealsOwned(s([{ id: 385, count: 8 }, { id: 311, count: 1 }]))).toBe(8);
     expect(mealsOwned(s([{ id: 385, count: 1 }], [{ id: 329, count: 1 }]))).toBe(2);
     expect(mealsOwned(s(null))).toBe(0);
+});
+
+test('a blessed sickle that a death took is made again while In Search of the Myreque can need it', () => {
+    const sickle = (own: Record<number, number>, ...done: string[]) => {
+        const p = planMorytaniaPrep(id => own[id] ?? 0, 99, 99, new Set(['priest in peril', ...done]), true, 99);
+        return { made: !p.haveSickle, mould: p.needSickleMould };
+    };
+    // The death left neither sickle: Nature Spirit does not run again, so nothing else would make one.
+    expect(sickle({}, 'nature spirit')).toEqual({ made: true, mould: true });
+    expect(sickle({ 2976: 1 }, 'nature spirit')).toEqual({ made: true, mould: false });
+    // The blessed one, or a silver one that waits for the grotto, is enough.
+    expect(sickle({ 2963: 1 }, 'nature spirit')).toEqual({ made: false, mould: false });
+    expect(sickle({ 2961: 1 }, 'nature spirit')).toEqual({ made: false, mould: false });
+    expect(sickle({}, 'nature spirit', 'in search of the myreque')).toEqual({ made: false, mould: false });
+    // Nature Spirit itself takes the silver one.
+    expect(sickle({})).toEqual({ made: true, mould: true });
 });

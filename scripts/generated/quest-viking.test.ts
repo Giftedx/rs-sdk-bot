@@ -4,7 +4,6 @@ import {
     VIKING_DRAUGEN_FIGHT_TICKS,
     VIKING_DRAUGEN_PHASE_TICKS,
     VIKING_DRAUGEN_SPAWNS,
-    VIKING_FOOD_IDS,
     VIKING_LOCATE_STEPS,
     VIKING_RESERVED_FOOD,
     VIKING_SPOTS,
@@ -37,12 +36,9 @@ describe('The Fremennik Trials quest script', () => {
     });
 
     test('meal acceptance supports live sweep food while keeping all edible quest ingredients reserved', () => {
-        for (const reservedId of Object.keys(VIKING_RESERVED_FOOD).map(Number)) {
-            expect((VIKING_FOOD_IDS as readonly number[]).includes(reservedId)).toBe(false);
-        }
-        expect(VIKING_FOOD_IDS).toContain(385);
-        expect(VIKING_FOOD_IDS).toContain(379);
-        expect(VIKING_FOOD_IDS).toContain(373);
+        // The eater keeps the reserved count of an item, also of one that is a meal.
+        expect(readFileSync('scripts/generated/quest-viking.ts', 'utf8')).toContain('food: [...mealIds()], reservedFood: VIKING_RESERVED_FOOD');
+        for (const count of Object.values(VIKING_RESERVED_FOOD)) expect(count).toBeGreaterThan(0);
     });
 
     test('shouldAttackDraugen refreshes combat cleanly before the 6-tick prayer-offence grace expires', () => {
@@ -62,6 +58,14 @@ describe('The Fremennik Trials quest script', () => {
         expect(source).toContain('await q.attack(cur);');
         expect(source).not.toContain('q.s.bot.attack');
             expect(source).toContain("if (!up()) await q.walk('to arena ladder', [{ x: 2671, z: 10098, tol: 3 }]);");
+    });
+
+    test('a planned stop waits for the end of the fight with Koschei', () => {
+        // The arena has no way out in a fight, and a login after it has few hitpoints and no food.
+        const source = readFileSync('scripts/generated/quest-viking.ts', 'utf8');
+        const order = ["await op('warrior ladder', LOC.warriorLadder", 'trial = await q.holdStop({ calm: true })', 'q.planLowHp(true);', 'koscheiFlick.tick(', 'trial.release()', "q.milestone('koschei')"].map(part => source.indexOf(part));
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
+        expect(order[0]).toBeGreaterThan(0);
     });
 
     test('every NPC and loc anchor in quest-viking stays strictly outside the Wilderness', () => {
@@ -240,6 +244,6 @@ test('shouldVikingCamelotTele gates Camelot Teleport after Lalli cauldron on dis
     expect(shouldVikingCamelotTele({ pos: undefined, magicLevel: 99, laws: 1, airs: 5, hasKegLow: false })).toBe(false);
     const src = readFileSync('scripts/generated/quest-viking.ts', 'utf8');
     expect(src).toContain("foresters: { re: /^bartender$/i, at: { x: 2690, z: 3493 } }");
-    expect(src).toContain("if (vikingNeedsBeer(id => q.has(id)))");
+    expect(src).toContain("vikingNeedsBeer(id => q.has(id))");
     expect(src).toContain("await talk('foresters beer', 'foresters', [/beer please/i], got(ITEM.beer), 30);");
 });

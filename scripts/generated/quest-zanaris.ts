@@ -9,6 +9,7 @@
 import { componentId } from '../../packages/core/src/logout';
 import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, VIAL_IDS, entranaAltarWanted, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
 import { walkTargetPersist, ZANARIS_SHED } from '../../packages/workers/src/logistics';
 
@@ -263,6 +264,7 @@ try {
             const retaliate = () => q.s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
             await retaliate();
             const spiritPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
+            const spirit = q.ownNpc(OWN_NPCS.treeSpirit).find;
             let spiritDead = false, gone = 0;
             try {
                 for (let t = 0; t < 600 && !spiritDead; t++) {
@@ -270,8 +272,9 @@ try {
                     if (q.sawText(/tree spirit defeated/i)) { spiritDead = true; break; }
                     await keepPrayer();
                     for (const i of fightPrayers) if (!prayOn(i) && points() > 0) await setPrayer(i, true);
-                    const n = q.npc(/^tree spirit$/i);
-                    gone = n ? 0 : gone + 1;
+                    const n = spirit();
+                    // The tree calls no spirit while the one of another player stands beside it.
+                    gone = q.npc(/^tree spirit$/i) ? 0 : gone + 1;
                     if (callSpiritAgain(gone)) {
                         await q.step('tree again', () => q.opLoc(TREE, 1), () => !!q.npc(/^tree spirit$/i) || q.has(ITEM.branch) || q.sawText(/tree spirit defeated/i), 10, 4);
                         // The tree gives its branch only after the server counted the kill.
@@ -293,11 +296,16 @@ try {
             for (const i of fightPrayers) await setPrayer(i, false);
             q.milestone(3);
         }
-        if (stage < 4 && !q.has(ITEM.branch)) {
+        // A death takes the staff or the branch also at 4 and 5: the tree gives another (bench '^extra:zanaris-lost-').
+        if (!q.has(ITEM.branch)) {
+            if (stage >= 4) console.log(`ZANARIS_BRANCH_AGAIN ${JSON.stringify({ stage })}`);
             await q.walk('to tree branch', [{ x: TREE.x, z: TREE.z + 2, tol: 1 }]);
             await q.step('branch', () => q.opLoc(TREE, 1), () => q.has(ITEM.branch), 10, 4);
             q.milestone(4);
         }
+        // Slayer goes to Chaeldar with one staff and a death can take it. The tree gives a branch at each chop
+        // (quest_zanaris.rs2:28-67), so a second staff for the bank costs a few ticks here and a trip to Entrana later.
+        if (q.has(ITEM.branch) && q.inv().length < 28) await q.step('second branch', () => q.opLoc(TREE, 1), () => q.cnt(ITEM.branch) > 1, 10, 4);
     }
 
     if (!hasStaff()) {
@@ -307,6 +315,7 @@ try {
     } else if (!wornItem(ITEM.staff)) {
         await wield(ITEM.staff);
     }
+    if (q.has(ITEM.branch)) await q.step('second staff', () => q.useOnItem(ITEM.knife, ITEM.branch), () => !q.has(ITEM.branch), 5, 3);
 
     // 7. The magic door to the Wilderness (3250,3772, level 32), south to level 20 (z 3679), Lumbridge teleport, the
     // swamp shed with the staff worn (quest_zanaris.rs2:89-101).

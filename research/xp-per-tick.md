@@ -99,6 +99,8 @@ Assumptions: members world, 25x XP rate, 99 = 998,458 XP, helpers supply all tra
 
 ### Woodcutting (seen in code)
 - `skill_woodcutting/scripts/woodcut.rs2:153-190`: a roll every 4 ticks. Rune axe rates are in `configs/*.dbrow` (willow 56..175, yew 14..44, magic 7..21). On this server, yew and magic trees give less XP per tick than willow.
+- Magic groves near Seers' Village (path length on the collision map): three trees at (2692,3425), 74 tiles from the Seers bank, and four trees at the Sorcerer's Tower (2701,3397), 114 tiles from the bank and 50 from the first grove. Gap: rivals at the tower are not counted. `bun run bench '^extra:wc-magic-logs-12-rest$'` plays the 12 logs of Desert Treasure in the first grove.
+- Twelve magic logs against the players of the live server, relogs included, from the Seers bank with an adamant axe: the Seers grove took 625, 709 and 1,151 ticks (`extra:wc-magic-logs-12-rivals`), the single trees of the Gnome Stronghold 764, 996 and 694 (`extra:wc-magic-logs-12-rivals-stronghold`, seeds 7, 8, 9, hosted run 52734498140). The rivals of that practice are an estimate: 34 live visits to Seers fit them, and nobody measured them at the Stronghold.
 - Kharazi jungle: `quests/quest_legends/scripts/jungle_tree.rs2:115-131`, 100 XP per log at 50% x `stat_random(70,233)`. It needs the Legends' Quest map. It is no better than willows.
 - Sim: 3,852 ticks (oak, then willow). Live 3,329 is faster. The cause is not found.
 

@@ -1,17 +1,57 @@
+import { bankedStage, caughtBeforeStart } from '../src/quest/resume';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    DIG_STAGES, digFrom, digHeld, digJournalStage, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
+    desertrescueStep, DIG_STAGES, digExtra, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
+    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, withoutSpent, vikingLost, vikingSpent,
 } from '../src/quest/resume';
+import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
+
+// A row asks a started quest whether it goes on where the account stands (QuestResume.inPlace) before its first walk to a
+// bank, a shop or the coin farm. A quest with a closed place and no answer strands the row there: that walk finds no route.
+// These quests give no answer. Whether each has a closed place is not checked. Remove a quest when it answers, and add none.
+const NO_ANSWER = new Set(('blackknight crest death demon druid druidspirit drunkmonk eadgar gobdip hauntedmine horror itgronigen '
+    + 'itwatchtower merlin misc murder prince routequest sheep troll trolllove').split(' '));
+
+test('a quest that resumes says where it goes on in place', () => {
+    const silent = Object.keys(QUEST_RESUME).filter((quest) => !QUEST_RESUME[quest]!.inPlace && !NO_ANSWER.has(quest));
+    expect(silent).toEqual([]);
+});
+
+// Practice run 52693546069, seed 7: a lost connection at these tiles, then "kilron ladder unobserved at 2556,3267,0" and
+// "manor fish food travel to 3111,3331 failed: precondition no route".
+test('a login in West Ardougne, its sewer or the manor cellar goes on with the quest', () => {
+    const start = (quest: 'elena' | 'haunted', name: string, stage: number, x: number, z: number, ids: number[], level = 0) => {
+        const r = resumeStart(QUEST_RESUME[quest]!, name, stage, { here: { x, z, level }, held: id => (ids.includes(id) ? 1 : 0), varp: () => undefined });
+        return r.kind === 'resume' && r.inPlace === true ? r.from : 'bank pass';
+    };
+    const cure = [1975, 1927, 231], elena = (stage: number, x: number, z: number, ids: number[], level = 0) => start('elena', 'Plague City', stage, x, z, ids, level);
+    expect(elena(10, 2529, 3304, [1506, 1510, ...cure])).toBe(10);
+    expect(elena(23, 2541, 3313, [1506, ...cure])).toBe(23);
+    expect(elena(9, 2534, 9715, [1506, 1510, ...cure])).toBe(9);
+    expect(elena(22, 2527, 3331, [1506, ...cure], 1)).toBe(22);
+    expect(elena(27, 2538, 9671, [1506, 1503])).toBe(27);
+    expect(elena(28, 2541, 9672, [])).toBe(28);
+    // Outside, or without what the next stage takes, the sweep fetches it first.
+    expect(elena(10, 2568, 3334, [1506, 1510, ...cure])).toBe('bank pass');
+    expect(elena(23, 2541, 3313, [1506])).toBe('bank pass');
+    expect(elena(9, 2534, 9715, [1510, ...cure])).toBe('bank pass');
+    const ernest = (stage: number, x: number, z: number, ids: number[], level = 0) => start('haunted', 'Ernest the Chicken', stage, x, z, ids, level);
+    expect(ernest(1, 3102, 9757, [271, 276])).toBe(1);
+    expect(ernest(1, 3092, 3361, [271, 276, 277])).toBe(1);
+    expect(ernest(1, 3107, 3360, [271, 275])).toBe(1);
+    expect(ernest(30, 3104, 3361, [271, 276, 277], 1)).toBe(30);
+    expect(ernest(1, 3107, 3360, [271])).toBe('bank pass');
+    expect(ernest(1, 3110, 3331, [271, 276])).toBe('bank pass');
+});
 
 // The string literals of a server journal script in source order, as the client receives them: colour tags and |
 // line breaks included.
@@ -37,6 +77,20 @@ function scriptStages(slug: string, name = 'STAGES'): string[] {
     if (!m) throw Error(`quest-${slug}.ts has no ${name}`);
     return [...m[1]!.matchAll(/'([^']*)'/g)].map((x) => x[1]!);
 }
+
+test('the bank pass before the start keeps a parrot that is caught already', () => {
+    const o = { journal: 'not started', wanted: () => false, tradeable: () => false };
+    expect(questLeftover('eadgar', 3266, { ...o, held: [3266] })).toBe(false);
+    expect(questLeftover('eadgar', 3266, { ...o, held: [] })).toBe(true);
+});
+
+test('a parrot that was caught before Eadgar\'s Ruse starts stays with the account', () => {
+    // The server makes no alco-chunks while the pack or the bank holds the parrot (eadgar_zoo_keeper_aviary.rs2:49-53).
+    const owns = (id: number) => (id === 3266 ? 1 : 0);
+    expect(caughtBeforeStart('eadgar', owns)).toEqual({ held: [3266], spent: [2116, 2015], start: { x: 2899, z: 3429, level: 0 } });
+    expect(caughtBeforeStart('eadgar', () => 0)).toBeUndefined();
+    expect(caughtBeforeStart('troll', owns)).toBeUndefined();
+});
 
 describe('regicide resume', () => {
     const F = 'quest_regicide/scripts/regicide_journal.rs2';
@@ -94,7 +148,9 @@ describe('regicide resume', () => {
 
     test('a start at 11 stays where the bank pass ends: the script teleports to Falador first', () => {
         const here = { x: 2946, z: 3368, level: 0 };
-        expect([10, 11, 12].map((s) => QUEST_RESUME.regicide!.start?.(s, () => 0, here))).toEqual([undefined, here, undefined]);
+        expect([10, 11, 12].map((s) => QUEST_RESUME.regicide!.start?.(s, () => 1, here))).toEqual([undefined, here, undefined]);
+        // After a death with no part of the bomb left, the run crosses the pass first: it starts in Ardougne.
+        expect(QUEST_RESUME.regicide!.start?.(11, () => 0, here)).toBeUndefined();
     });
 });
 
@@ -152,15 +208,23 @@ describe('nature spirit resume', () => {
         expect([0, 5, 10, 25, 55, 105, 110].map(druidspiritFrom)).toEqual([undefined, undefined, 10, 25, 55, 105, undefined]);
         expect(QUEST_RESUME.druidspirit?.from).toBe(druidspiritFrom);
         // The grotto turns the silver sickle into the blessed sickle at 75.
-        expect([70, 75].map(druidspiritSpent)).toEqual([[], [2961]]);
+        expect([70, 75].map(stage => druidspiritSpent(stage))).toEqual([[], [2961]]);
+        // A death took the blessed sickle: the quest needs a silver one again until the third ghast is dead.
+        const none = () => 0, one = () => 1;
+        expect([75, 90, 100, 105].map(stage => druidspiritSpent(stage, none))).toEqual([[], [], [], [2961]]);
+        expect([75, 100].map(stage => druidspiritSpent(stage, one))).toEqual([[2961], [2961]]);
+        // A banked one asks for no silver one, and the bank pass takes it.
+        const banked = (id: number) => bankedStage(QUEST_RESUME.druidspirit!, 90, () => 0, [{ id, count: 1 }]);
+        expect([banked(2963).spent, banked(995).spent]).toEqual([[2961], []]);
+        expect(banked(2963).held).toContain(2963);
         expect([20, 25, 40, 55, 70, 80, 85, 95].map(stage => druidspiritHeld(stage))).toEqual([
             [], [2967], [2968, 2969], [2970, 2969, 2968], [], [2963, 2957], [2963, 2957, 2970, 2972, 2974], [2963, 2958, 2957],
         ]);
         // The last charge leaves the empty pouch, which the script fills again. A pouch in the pack needs no bank trip.
         expect([2958, 2957].map(pouch => druidspiritHeld(90, id => (id === pouch ? 1 : 0)))).toEqual([[2963, 2958], [2963, 2957]]);
         const script = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-druidspirit.ts'), 'utf8');
-        // The pouch comes after the stage and one time only, so a planned stop waits from the Search to the pouch.
-        const order = ['holdStop({ calm: true })', "'grotto search 2'", 'q.has(ITEM.pouchEmpty), 60', 'reach(75)', 'talk.safePoint()', 'no druid pouch'].map(part => script.indexOf(part));
+        // The pouch comes after the stage, so a planned stop waits from the Search to the pouch. A later run takes the one on the floor.
+        const order = ['holdStop({ calm: true })', "'grotto search 2'", 'q.has(ITEM.pouchEmpty), 60', 'reach(75)', 'talk.safePoint()', 'await grottoRestock(q'].map(part => script.indexOf(part));
         expect(order).toEqual(order.toSorted((a, b) => a - b));
         expect(order[0]).toBeGreaterThan(0);
         expect(script).toMatch(/if \(!q\.has\(ITEM\.pouch\)\) \{\n\s+await fillPouch\(\);/);
@@ -187,10 +251,10 @@ describe("eadgar's ruse resume", () => {
         expect(eadgarJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
         expect(eadgarJournalStage('@red@QUEST COMPLETE!')).toBe(110);
     });
-    test('each stage maps to its start, spent and held items; 15 and 71 refuse', () => {
+    test('each stage maps to its start, spent and held items', () => {
         expect(scriptStages('eadgar')).toEqual([...EADGAR_STAGES]);
-        for (const s of [10, 20, 30, 50, 60, 70, 71, 80, 85, 86, 87, 90, 100, 101]) expect(EADGAR_STAGES[eadgarFrom(s)!] as string).toBe(`j${s}`);
-        expect([0, 15, 110].map(eadgarFrom)).toEqual([undefined, undefined, undefined]);
+        for (const s of [10, 15, 20, 30, 50, 60, 70, 71, 80, 85, 86, 87, 90, 100, 101]) expect(EADGAR_STAGES[eadgarFrom(s)!] as string).toBe(`j${s}`);
+        expect([0, 110].map(eadgarFrom)).toEqual([undefined, undefined]);
         // At 71 Eadgar still owes part of the grain or the chickens, so the sweep stages them.
         expect([0, 10, 70, 71, 80].map(s => eadgarSpent(s))).toEqual([[], [2116, 2015], [2116, 2015, 1947, 2138], [2116, 2015], [2116, 2015, 1947, 2138]]);
         // A death took the parrot: the chunks and the vodka catch a new one, until Eadgar has seen it.
@@ -216,8 +280,37 @@ describe('troll romance resume', () => {
         expect([5, 10, 15, 20, 22, 25, 30, 35, 40].map((s) => TROLLLOVE_STAGES[trollloveFrom(s)!]))
             .toEqual(['aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend']);
         expect([0, 45].map(trollloveFrom)).toEqual([undefined, undefined]);
-        expect([20, 22, 25].map(trollloveSpent)).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
-        expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4084], [4086]]);
+        expect([20, 22, 25].map(s => trollloveSpent(s))).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
+        expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4083, 4085, 4084], [4083, 4085, 4084, 4086]]);
+    });
+    test('a sled or a flower that a death took asks for the materials again, and a lost sled starts at Dunstan', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        expect([22, 25, 30].map(s => trollloveSpent(s, has()))).toEqual([[], [], []]);
+        expect(trollloveSpent(22, has(4083))).toEqual([1517, 2351, 954]);
+        expect(trollloveSpent(25, has(4083))).toEqual([1517, 2351, 954]);
+        expect(trollloveSpent(25, has(4083, 4085))).toEqual([1517, 2351, 954, 30, 1939]);
+        expect([trollloveSpent(25, has(4084)), trollloveSpent(30, has(4086)), trollloveSpent(30, has(4084)), trollloveSpent(35, has())]).toEqual(Array(4).fill([1517, 2351, 954, 30, 1939]));
+        const start = QUEST_RESUME.trolllove!.start!;
+        expect([22, 25, 30].map(s => start(s, has()))).toEqual(Array(3).fill({ x: 2921, z: 3570, level: 0 }));
+        expect([start(20, has()), start(25, has(4084)), start(30, has(4086)), start(35, has())]).toEqual([undefined, undefined, undefined, undefined]);
+    });
+    test('a plan, a dart tip or a dart that a death took is made again', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        const { desertrescue } = QUEST_RESUME;
+        // The slave clothes, the dart (1849), the tip (1853), the plans (1850) and the key (1852) of The Tourist Trap.
+        const slave = [1844, 1845, 1846];
+        expect([desertrescue!.spent!(14, has(...slave, 1853)), desertrescue!.spent!(14, has(...slave)), desertrescue!.spent!(10, has(1844, 1846)), desertrescue!.spent!(27, has())])
+            .toEqual([[1833, 1835, 1837, 2347, 2349], [1833, 1835, 1837], [], desertrescue!.spent!(27)]);
+        expect(([[15, 1849], [15, 1853], [15, 1850], [15, 1852], [14, 1850], [12, 1850], [12, 1852], [11, 1852], [16, 0], [13, 1850]] as const).map(([s, id]) => desertrescueStep(s, has(id))))
+            .toEqual([15, 14, 13, 11, 13, 12, 11, 11, 16, 13]);
+        expect([desertrescue!.held!(14, has(1853)).includes(1850), desertrescue!.held!(14, has()).includes(1850)]).toEqual([false, true]);
+    });
+    test('Shades of Mort\'ton keeps the hammer and a second dose while the sacred oil is lost', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        for (const stage of [60, 65, 70, 75]) expect([stage, morttonSpent(stage, has()).includes(2347)]).toEqual([stage, false]);
+        for (const oil of [3432, 3430, 3438]) expect(morttonSpent(70, has(oil))).toContain(2347);
+        expect(morttonSpent(80, has())).toContain(2347);
+        expect([[55, false], [65, false], [65, true], [80, true]].map(([s, lost]) => morttonDosesNeeded(s as number, lost as boolean))).toEqual([2, 1, 2, 1]);
     });
 });
 
@@ -230,12 +323,24 @@ describe('fishing contest resume', () => {
         expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313, 25]))).toEqual({ ...inPlace, from: 3 });
         expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313, 338]))).toEqual({ ...inPlace, from: 3 });
         expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25, 1550]))).toEqual({ ...inPlace, from: 2 });
-        // Without the worm and the carp the contest cannot be won, and outside the fence Morris stands in the way.
-        expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313])).kind).toBe('refuse');
-        expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25])).kind).toBe('refuse');
-        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 25])).kind).toBe('refuse');
+        // Behind the gate and not entered: the fee, the worm, the rod and the garlic are all that the contest asks for.
+        const entered = { here: { x: 2642, z: 3442, level: 0 }, held: (id: number) => (id === 995 ? 5 : [307, 313, 25, 1550].includes(id) ? 1 : 0) };
+        expect(resumeStart(fc, 'Fishing Contest', 1, entered)).toEqual({ ...inPlace, from: 1 });
+        expect(resumeStart(fc, 'Fishing Contest', 1, at(2642, 3442, [307, 313, 25, 1550]))).toMatchObject({ kind: 'resume', from: 1, held: [27, 25] });
+    });
+    test('a stop outside the contest, or in it without the kit, goes back in through the gate', () => {
+        const fc = QUEST_RESUME.fishingcompo!;
+        const at = (x: number, z: number, ids: readonly number[]) => ({ here: { x, z, level: 0 }, held: (id: number) => (ids.includes(id) ? 1 : 0) });
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 25]))).toEqual({ kind: 'resume', from: 3, spent: [995, 952, 1550], held: [27, 25], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 338]))).toEqual({ kind: 'resume', from: 3, spent: [995, 952, 1550], held: [27, 338], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 2, at(3222, 3218, []))).toEqual({ kind: 'resume', from: 2, spent: [995], held: [27], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25]))).toMatchObject({ kind: 'resume', from: 2 });
+        // Morris lets nobody in without the pass, and the dwarf has another one.
+        expect([1, 2, 3].map(stage => fc.start!(stage, n => (n === 25 ? 1 : 0)))).toEqual(Array(3).fill({ x: 2820, z: 3487, level: 0 }));
+        // With the worm or the carp the run goes to the gate, without them to the loose railing.
+        expect([25, 338, 0].map(id => fc.start!(3, n => (n === id || n === 27 ? 1 : 0)))).toEqual([{ x: 2645, z: 3459, level: 0 }, { x: 2645, z: 3459, level: 0 }, { x: 2660, z: 3505, level: 0 }]);
         const src = readFileSync('scripts/generated/quest-fishingcompo.ts', 'utf8');
-        const order = ["if (FROM < 2 && !q.has(ITEM.worm)) {", "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
+        const order = ['another competition pass', 'if (FROM < 4 && !inside() && !bait()) {', "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
         expect(order.map((text) => src.lastIndexOf(text)).every((at, i, all) => at > 0 && (i === 0 || at > all[i - 1]!))).toBe(true);
     });
     test('a stage item that the way to the bank used makes the sweep read the journal again', () => {
@@ -249,7 +354,7 @@ describe('fishing contest resume', () => {
         expect(moved).toBeGreaterThan(0);
         expect(start).toBeGreaterThan(moved);
     });
-    test('each %fishingcompo journal names its stage; 2 and 3 have no start outside the contest', () => {
+    test('each %fishingcompo journal names its stage, and each started stage has a way on', () => {
         const pre = journal(F, '@str@The Dwarves will let me');
         expect(fishingcompoJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
         expect(fishingcompoJournalStage(pre + journal(F, 'Fishing Contest Pass@dbl@'))).toBe(1);
@@ -257,12 +362,14 @@ describe('fishing contest resume', () => {
         expect(fishingcompoJournalStage(pre + journal(F, 'next to the pipes'))).toBe(3);
         expect(fishingcompoJournalStage(pre + journal(F, '@str@I easily won', 'I should take the @dre@Trophy'))).toBe(4);
         expect(fishingcompoJournalStage(journal(F, 'I scared away a vampire', 'QUEST COMPLETE!'))).toBe(5);
-        expect([1, 2, 3, 4].map(fishingcompoFrom)).toEqual([1, undefined, undefined, 4]);
+        expect([1, 2, 3, 4].map(fishingcompoFrom)).toEqual([1, 2, 3, 4]);
         const fc = QUEST_RESUME.fishingcompo!;
         expect(resumeStart(fc, 'Fishing Contest', 1)).toEqual({ kind: 'resume', from: 1, spent: [], held: [27], extra: [] });
         // At 1 the run goes on outside the loose railing of McGrubor's Wood, with the worm that it dug.
         expect(fc.held!(1, (id) => (id === 25 ? 1 : 0))).toEqual([27, 25]);
-        expect([fc.start!(1, () => 0), fc.start!(4, () => 0)]).toEqual([{ x: 2660, z: 3505, level: 0 }, undefined]);
+        expect([fc.start!(1, (id) => (id === 27 ? 1 : 0)), fc.start!(4, () => 0)]).toEqual([{ x: 2660, z: 3505, level: 0 }, undefined]);
+        // Without the trophy the run needs the pass once more, for the spare one of Bonzo.
+        expect([fc.held!(4, () => 0), fc.held!(4, () => 1)]).toEqual([[26, 27], [26]]);
         expect(resumeStart(fc, 'Fishing Contest', 4)).toEqual({ kind: 'resume', from: 4, spent: [952, 307, 313, 1550, 995], held: [26], extra: [] });
     });
 });
@@ -303,11 +410,51 @@ describe('dig site resume', () => {
         expect(digJournalStage(pre + journal(F, '|@str@I need to ignite', '|@dbl@I should look for an interesting'))).toBe(8);
         expect(digJournalStage(pre + journal(F, '|@str@I need a find from the site'))).toBeUndefined();
     });
-    test('stages 1-5 start at their block; the cave stages refuse', () => {
+    test('each stage starts at its block (benches: extra:sweep-dig-resume-*)', () => {
         expect(scriptStages('dig', 'ORDER')).toEqual([...DIG_STAGES]);
-        expect([1, 2, 3, 4, 5].map((s) => DIG_STAGES[digFrom(s)!])).toEqual(['', 'errands', 'e2', 'e3', 'talisman']);
-        expect([0, 6, 7, 8, 9].map(digFrom)).toEqual([undefined, undefined, undefined, undefined, undefined]);
-        expect([1, 5, 6].map(digHeld)).toEqual([[682, 683, 669], [669, 670, 676, 681, 696, 702, 703, 704], []]);
+        expect([1, 2, 3, 4, 5, 6, 7, 8].map((s) => DIG_STAGES[digFrom(s)!])).toEqual(['', 'errands', 'e2', 'e3', 'talisman', 'cave', 'ignite', 'tablet']);
+        expect([0, 9].map(digFrom)).toEqual([undefined, undefined]);
+        expect([1, 5, 8].map((s) => digHeld(s))).toEqual([[682, 683, 669], [669, 670, 676, 681, 696, 702, 703, 704, 973], [699]]);
+    });
+    const pack = (...ids: number[]) => (id: number) => ids.filter((i) => i === id).length;
+    test('the caves need only the rope, the vial and the charcoal that the pack has not used', () => {
+        const kit = [954, 954, 229, 973, 233, 590];
+        // The kit has two ropes; `extra` names the one that a stage still needs.
+        const need = (stage: number, ...ids: number[]) => [...kit.filter((id) => !digSpent(stage, pack(...ids)).includes(id)), ...digExtra(stage, pack(...ids)).map((i) => i.id)];
+        expect(digSpent(5, pack())).toEqual([]);
+        // A death took the pack: everything again.
+        expect(need(6)).toEqual(kit);
+        expect(need(6, 954, 703, 704, 590)).toEqual([590, 954]);
+        expect(need(6, 954, 954, 702)).toEqual([954, 954, 973, 233, 590]);
+        expect([need(7), need(8)]).toEqual([[590], []]);
+    });
+    test('a way to the bank leaves the rope of winch 1 and the charcoal with the account', () => {
+        // Cut sweep 52781591218 seed 7: the bank pass stored the last rope, and the run with the compound took none.
+        expect(digSpent(6, pack(954, 676, 709, 708, 973))).toContain(954);
+        expect(digExtra(6, pack(954, 676, 709, 708, 973))).toEqual([{ id: 954, count: 1 }]);
+        expect(digHeld(6, pack(954, 973))).toContain(973);
+        expect(digExtra(6, pack(707))).toEqual([{ id: 954, count: 1 }]);
+        expect(digExtra(6, pack(707, 954))).toEqual([{ id: 954, count: 1 }]);
+        expect(digHeld(6, pack(704, 973))).not.toContain(973);
+        expect([5, 7, 8].map((s) => digExtra(s, pack(954)))).toEqual([[], [], []]);
+        // The kit loses its two ropes, and the one that the stage still needs stays: the bank pass keeps it or takes it.
+        const kit = new Map([[954, 2], [1978, 1], [590, 1]]);
+        expect(withoutSpent(kit, digSpent(6, pack(707)), digExtra(6, pack(707)))).toEqual(new Map([[590, 1], [954, 1]]));
+        // Goblin Diplomacy names its two mails in the same way.
+        const { spent, extra } = QUEST_RESUME.gobdip!;
+        expect([...withoutSpent(new Map([[288, 3], [1769, 1]]), spent!(3), extra!(3))]).toEqual([[288, 2]]);
+        const banked = bankedStage(QUEST_RESUME.dig!, 6, pack(707), [{ id: 954, count: 5 }, { id: 707, count: 1 }]);
+        expect(banked.extra).toEqual([{ id: 954, count: 1 }]);
+    });
+    test('a stop in a cave goes on there with what the rest of it takes', () => {
+        const dug = { x: 3353, z: 9818 }, bricks = { x: 3379, z: 9826 }, blown = { x: 3368, z: 9767 }, examiner = { x: 3361, z: 3341 };
+        expect(digInPlace(6, dug, pack(590, 703))).toBe(5);
+        expect(digInPlace(6, dug, pack(590))).toBeUndefined();
+        expect(digInPlace(7, bricks, pack(590))).toBe(6);
+        expect(digInPlace(7, bricks, pack())).toBeUndefined();
+        expect(digInPlace(8, blown, pack())).toBe(7);
+        expect(digInPlace(5, dug, pack(590, 703))).toBeUndefined();
+        expect(digInPlace(8, examiner, pack(699))).toBeUndefined();
     });
 });
 
@@ -357,4 +504,51 @@ describe('the journal stage for a prep', () => {
         expect(await questPrepStage(handle(0xf8f800), 'regicide', unread)).toBe(1);
         expect(await questPrepStage(handle(0xf80000), 'regicide', unread)).toBe(0);
     });
+});
+
+test('Troll Stronghold goes on in place from the first rocks to the arena', () => {
+    const boots = (id: number) => (id === 3105 ? 1 : 0), resume = QUEST_RESUME.troll!;
+    const start = (stage: number, x: number, z: number, held = boots) => resumeStart(resume, 'Troll Stronghold', stage, { here: { x, z, level: 0 }, held });
+    // Before the first rocks, on the pass above them, and in the arena.
+    for (const [x, z] of [[2880, 3596], [2856, 3611], [2856, 3613], [2877, 3622], [2864, 3621], [2896, 3618], [2912, 3618]] as const) {
+        expect(start(10, x, z)).toMatchObject({ kind: 'resume', from: trollFrom(10)!, inPlace: true });
+    }
+    expect(start(41, 2877, 3622)).not.toHaveProperty('inPlace');
+    expect(start(10, 2877, 3622, () => 0)).not.toHaveProperty('inPlace');
+    expect(start(10, 2880, 3594)).not.toHaveProperty('inPlace');
+});
+
+test("one dose of sacred oil makes no pyre logs, so the oil counts as lost (mortton_pyre.rs2 takes 2 doses)", () => {
+    const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+    expect(morttonOilLost(65, has(3436))).toBe(true);
+    expect(morttonOilLost(65, has(3434))).toBe(false);
+    expect(morttonOilLost(75, has(3438))).toBe(false);
+});
+
+test('a Scorpion Catcher resume without any cage goes to Thormac, and a banked cage comes along', () => {
+    const r = QUEST_RESUME.scorpion!, none = () => 0, has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+    expect(r.held!(2, none)).toEqual([456, 457, 458, 459, 460, 461, 462, 463]);
+    expect(r.held!(2, has(462))).toEqual([]);
+    expect(r.held!(1, none)).toEqual([456]);
+    expect(r.start!(2, none, undefined as never)).toEqual(SCORPION_SEERS);
+    expect(r.start!(2, has(456), undefined as never)).toEqual(SCORPION_OUTPOST_WEST);
+});
+
+test('a Fremennik Trials resume keeps the goods for what a death took', () => {
+    const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0), all = [995, 1917, 1965, 1942, 1957, 383];
+    expect(vikingSpent(5, has(3690, 3712, 3713))).toEqual(all);
+    expect(vikingSpent(5, has(3712, 3713))).toEqual([]);
+    expect(vikingSpent(5, has(3690, 3712))).toEqual([1965, 1942, 1957, 383]);
+    expect(vikingSpent(6, has(3690))).toEqual(all);
+    expect(vikingSpent(6, has())).toEqual([]);
+    expect(vikingSpent(7, has())).toEqual(all);
+    expect(vikingLost(5, has(3690, 3712, 3714))).toEqual({ lyre: false, keg: false, cracker: false });
+});
+
+test('a banked sled of Troll Romance asks for no materials, and the bank pass takes it', () => {
+    const banked = (stage: number, id: number) => bankedStage(QUEST_RESUME.trolllove!, stage, () => 0, [{ id, count: 1 }]);
+    expect([banked(22, 4083).spent, banked(25, 4084).spent, banked(30, 4086).spent, banked(25, 995).spent]).toEqual([[1517, 2351, 954], [1517, 2351, 954, 30, 1939], [1517, 2351, 954, 30, 1939], []]);
+    expect([banked(22, 4083).held.includes(4083), banked(25, 4084).held.includes(4084), banked(30, 4086).held.includes(4086)]).toEqual([true, true, true]);
+    // The start reads the pack after the bank pass: with the sled in it, the run starts beside Ug.
+    expect(QUEST_RESUME.trolllove!.start!(25, id => Number(id === 4084))).toBeUndefined();
 });

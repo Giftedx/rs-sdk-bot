@@ -33,6 +33,8 @@ export interface PrayerGuardOptions {
     // `melee` says if the worn weapon is a melee weapon; without it each weapon counts as melee.
     offence?: boolean;
     melee?: (state: any) => boolean;
+    // The guard starts at a login: the prayers that are on come from the session before it, which a lost connection ended.
+    atLogin?: boolean;
     // Ticks between two flicks.
     every?: number;
     // Ticks without a threat before the guard turns its own protection prayer off.
@@ -58,6 +60,8 @@ export interface PrayerGuardStats {
     // Prayer points the state showed going down.
     spent: number;
     manual: boolean; yielded: boolean;
+    /** How many times the guard chose the prayers again after a script chose them. */
+    takenBack: number;
 }
 
 export type Action = { type: string; [k: string]: unknown };
@@ -77,6 +81,8 @@ export interface ThreatAssessment {
     npc: any | null;
     /** `npc` has the player as its target. False for a hunter that can choose the player next. */
     attacks?: boolean;
+    /** The ticks after the next one in which the player can turn on no prayer: a meal, a potion, a crossing. */
+    held?: number;
     /** The sum of the max hits that can land in the next tick. Undefined when it is not known. */
     incoming?: number;
 }

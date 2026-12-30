@@ -7,8 +7,8 @@ const NOW = Date.parse('2026-01-02T12:34:00Z'), MIN = 60_000;
 const overall = (over = {}) => ({ id: 'overall', label: 'Overall', state: 'open' as const, ticks: 245_927, delta: -44_598, rank: null, leader: null, ...over });
 const run = (over: Partial<RaceRun & NeedRun> = {}): RaceRun & NeedRun => ({
     account: 'HaggisNew', state: 'playing', note: null, clock: 113_715, done: 16, open: 6, toBeat: -34_932, miss: 14_000, source: null, score: null, delta: null,
-    stage: { row: 'rune-mysteries', title: 'Rune Mysteries', detail: '', place: 55, of: 79, ticks: 1_759, planned: 2_076, idlePct: 7.1 },
-    next: ['Rune axe', 'Family Crest'], splits: [overall(), ...Array.from({ length: 21 }, (_, k) => overall({ id: `b${k}` }))], waiting: [], lost: [], runner: true, ...over,
+    stage: { row: 'rune-mysteries', title: 'Rune Mysteries', detail: '', place: 55, of: 79, ticks: 1_759, planned: 2_076, idlePct: 7.1, forecast: null, tries: null, now: null },
+    next: ['Rune axe', 'Family Crest'], nextRows: ['rune-axe', 'family-crest'], splits: [overall(), ...Array.from({ length: 21 }, (_, k) => overall({ id: `b${k}` }))], waiting: [], lost: [], runner: true, ...over,
 });
 const tree = { branch: 'master', head: 'abc1234567', dirty: 0, behind: 0, ahead: 0, sdk: 'at its pin' };
 /** A calm state. `facts.runs` follows `race.runs`, as in tools/now.ts. */
@@ -20,7 +20,7 @@ function input(over: Partial<ShortInput> = {}, runs = [run()]): ShortInput {
         swarm: { at: NOW - 1_000, running: 1, maxBots: 29, starting: 0, jobs: [{ account: 'HaggisNew', state: 'running' }, ...finished.map(f => ({ account: f.account, state: 'paused: stop file' }))] },
         brain: { goals: 404, chains: [], idle: [['paused_owner', 95]] }, progress: { ok: 75, stopped: 2, failed: 4, xp: 35_380_342, levels: 341, quests: 2 },
         prs: [], main: { ...tree, github: true }, here: null, more: ['alerts', 'ideas'], ...over,
-        facts: { runs, page: 'up', saves: { goodAt: NOW - 9 * MIN, error: null }, host: { cpu: 30, cores: 16, freeGB: 12, floorGB: 4 }, stops: [], ...over.facts },
+        facts: { runs, page: 'up', saves: { goodAt: NOW - 9 * MIN, error: null }, host: { cpu: 30, cores: 16, freeGB: 12, commitGB: 17.6, floorGB: 4 }, stops: [], ...over.facts },
     };
 }
 const textOf = (i: ShortInput) => shortLines(i, NOW).join('\n');
@@ -30,10 +30,23 @@ describe('shortLines', () => {
     test('a calm state says so in line 1, and each subject has one line', () => {
         const lines = shortLines(input(), NOW);
         expect(lines[0]).toBe('now     12:34 UTC. Nothing needs you.');
+        expect(lines.find(l => l.startsWith('host '))).toContain('free 12.0 GiB, 8.0 above the floor, commit 17.6 GiB free;');
         for (const word of ['ironman HaggisNew ', 'control ', 'host ', 'heavy ', 'stop ', 'swarm ', 'jobs ', 'brain ', 'main ', 'more '])
             expect(lines.filter(l => l.startsWith(word))).toHaveLength(1);
         expect(lines.filter(l => l.includes('Done')).length).toBe(1);   // the finished runs share one line
         expect(lines.join('\n').length).toBeLessThan(1_800);
+    });
+
+    test('a run says its failed tries and what it does now', () => {
+        const stage = { ...run().stage!, tries: { tries: 6, ticks: 5_011, reason: 'no "clean" guam', open: false }, now: { task: { name: 'hellhounds', left: 23, of: 60, ticks: 1_200, usual: 5_523 }, last: null, others: 1, food: 0 } };
+        const line = shortLines(input({}, [run({ stage })]), NOW).find(l => l.startsWith('ironman HaggisNew'))!;
+        expect(line).toContain('; 6 failed tries, 5,011 ticks lost, last "no \'clean\' guam"; now hellhounds, 23 of 60 kills left, 1,200 of 5,523 ticks, 1 other player, no food; then ');
+    });
+
+    test('an old practice proof of the next rows has a line after the runs, and it is no need', () => {
+        const lines = shortLines(input({ proofs: ['proof   HaggisNew next rows: x'] }), NOW);
+        expect(lines[0]).toEndWith('Nothing needs you.');
+        expect(lines.findIndex(l => l.startsWith('proof '))).toBe(lines.findIndex(l => l.startsWith('control ')) - 1);
     });
 
     test('the live accounts with no copy of the login in the vault have a line, and it is no need', () => {

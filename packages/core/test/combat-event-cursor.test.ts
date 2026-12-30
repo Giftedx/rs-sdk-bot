@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { combatEventCursor } from '../src/combat-event-cursor';
+import { combatEventCursor, isOwnDamage } from '../src/combat-event-cursor';
 
 const hit = (tick: number, observationId: number | undefined, damage: number) => ({ type: 'damage_taken', tick, observationId, damage });
 
@@ -31,4 +31,11 @@ test('with no observationId the events group by tick', () => {
     const cursor = combatEventCursor();
     expect(cursor.next([hit(7, undefined, 1), hit(7, undefined, 1)]).length).toBe(2);
     expect(cursor.next([hit(7, undefined, 1), hit(7, undefined, 1), hit(7, undefined, 2)]).map(e => e.damage)).toEqual([2]);
+});
+
+test('only a hit with the player as its target is own damage', () => {
+    expect(isOwnDamage({ type: 'damage_taken', targetType: 'player' })).toBe(true);
+    expect(isOwnDamage({ type: 'damage_taken' })).toBe(true);
+    expect(isOwnDamage({ type: 'damage_taken', targetType: 'npc' })).toBe(false);
+    expect(isOwnDamage({ type: 'damage_dealt', targetType: 'npc' })).toBe(false);
 });

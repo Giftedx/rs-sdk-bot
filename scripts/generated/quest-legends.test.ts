@@ -257,5 +257,16 @@ test('final summoned ancient heroes wait out nezikchened.rs2 npc_delay(1) before
  expect(fightSection).toContain('refusedUntil');
  expect(src).toContain('seen(LEGENDS_FIRE_SUMMON_RE, m4)');
  expect(src).toContain('seen(LEGENDS_WATER_SUMMON_RE, m)');
- expect(src).toContain("process.env.LEG_D_WATER === '1' || q.has(ITEM.daggerDone)");
+ expect(src).toContain("const dagger = process.env.LEG_D_WATER !== '1'");
+ expect(src).toContain("if (next() === 'viyeldi') await stabViyeldi()");
+});
+
+test('a relog leaves no tick of the old session behind: a kept swing tick stopped the bullroarer for the whole blessing', () => {
+ const src = readFileSync('scripts/generated/quest-legends.ts', 'utf8');
+ // The steps are functions, so a tick that a later step still reads is a variable at the outer level (4 spaces) or in the clock.
+ const kept = src.split(/\r?\n/).filter(l => /^ {4}(?:let|const) /.test(l) && /= -\d|new Map<number, number>\(\)/.test(l));
+ expect(kept).toEqual([]);
+ const relog = src.slice(src.indexOf('const waitLoggedOut = '), src.indexOf('q.relogWait = waitLoggedOut'));
+ expect(relog.indexOf('login.swap(')).toBeGreaterThan(0);
+ expect(relog.indexOf('clock = legendsClock()')).toBeGreaterThan(relog.indexOf('login.swap('));
 });

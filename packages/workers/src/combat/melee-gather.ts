@@ -1,4 +1,4 @@
-import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from './open-board-kit';
+import { applyOpenBoardKitStyle, asksForBow, huntAmmoMin, openBoardLoadoutOptions, openBoardLoadoutStyle, openRangedKit, rangedAmmoLeft } from './open-board-kit';
 import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
@@ -10,6 +10,7 @@ import { finishCombat, RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/com
 import { npcId, objId } from '../../../core/src/content-facts';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
+import { sessionFeeds } from '../../../core/src/hp-floor';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -251,6 +252,13 @@ export function combatFoodWanted(conf: { requireTelegrab?: boolean; food?: numbe
 export const combatFoodHeld = (inventory: readonly { id: number; count: number }[]): number =>
     inventory.reduce((n, i) => n + (PLAIN_FOOD.includes(i.id) ? i.count : 0), 0);
 
+// The food that keeps the run in the fight. With none of PLAIN_FOOD it is 1 while a guard of the session eats from the pack
+// (hp-floor.ts sessionFeeds): the Hitpoints floor eats bread and cakes too. A bank trip counts PLAIN_FOOD alone.
+export const combatFoodFor = (s: { sdk: { getInventory(): readonly { id: number; count: number }[] } }): number => {
+    const pack = s.sdk.getInventory();
+    return combatFoodHeld(pack) || Number(sessionFeeds(s, pack));
+};
+
 // PLAIN_FOOD ids, the highest heal first: the order in which a bank trip withdraws them.
 let combatFoodOrder: number[] | undefined;
 export function combatFoodByHeal(): readonly number[] {
@@ -318,7 +326,7 @@ export async function withdrawCombatFood(s: CombatSession, want: number): Promis
         if (requests.length) {
             await withdrawFastOrBot(s, requests, { timeoutTicks: 6 });
         }
-        return held();
+        return combatFoodFor(s);
     }
     for (const id of combatFoodByHeal()) {
         const before = held();
@@ -329,7 +337,7 @@ export async function withdrawCombatFood(s: CombatSession, want: number): Promis
         if (!(await s.bot.withdrawItem(row, Math.min(need, row.count), { asNote: false })).success) continue;
         await waitUntil(s, () => held() > before, { timeoutTicks: 6 });
     }
-    return held();
+    return combatFoodFor(s);
 }
 
 export async function bankCombatLoot(s: CombatSession, drops: RegExp, extraIds: readonly number[] = []) {
@@ -557,7 +565,7 @@ export function conf0Drops(target: string): RegExp {
 
 // The NPC ids of a generic combat target.
 export function genericCombatNpcIds(target: string): ReadonlySet<number> {
-    const baseId=target==='giant'?GIANT.npc:(target==='druid'||target==='edgeville_druid'||target==='yanille_druid')?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):target==='ardougne_guard'?32:undefined;
+    const baseId=target==='giant'?GIANT.npc:(target==='druid'||target==='edgeville_druid'||target==='yanille_druid')?npcId('chaos druid'):target==='unicorn'?npcId('unicorn'):target==='wizard'?npcId('wizard'):target==='ardougne_guard'?32:target==='falador_guard'?9:undefined;
     return target === 'taverley_black_knight'
         ? new Set([178, 179])
         : target === 'dark_wizard'
@@ -2721,6 +2729,15 @@ export const CONFIGS: Record<
         drops: /^body talisman$/i,
         reconcileLoadout: true,
     },
+    // The 8 guards (guard1, id 9) inside and outside the north gate of Falador, 20 tiles from the west bank. The category
+    // guard gives them the drop table and the 22 HP of ardougne_guard.
+    falador_guard: {
+        npc: /^guard$/i,
+        spot: { x: 2961, z: 3386 },
+        bankSpot: { x: 2946, z: 3368 },
+        drops: /^body talisman$/i,
+        reconcileLoadout: true,
+    },
     giant: {
         npc: /^(?:hill )?giant$/i,
         spot: { x: 2545, z: 3144 },
@@ -3129,7 +3146,7 @@ async function engageGenericCombatTarget(
             break;
         }
         if (
-            (ctx.foodWant > 0 && combatOutOfFood(ctx.hp(), ctx.maxHp(), combatFoodHeld(s.sdk.getInventory())))
+            (ctx.foodWant > 0 && combatOutOfFood(ctx.hp(), ctx.maxHp(), combatFoodFor(s)))
             || combatPrayerShort(ctx.targetKey, ctx.prayer(), ctx.prayerFloor, 'leave')
         ) {
             break;
@@ -3378,7 +3395,11 @@ export async function runGenericCombatSession(
         const gearStock = (bankItems?: readonly { id: number; count: number }[]) =>
             [...(bankItems ?? []), ...s.sdk.getInventory(), ...(s.sdk.getState()?.equipment ?? [])].map(i => ({ id: i.id, count: i.count }));
         const pickLoadoutStyle = (bankItems?: readonly { id: number; count: number }[]) =>
-            effectiveTelegrab ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
+            effectiveTelegrab ? ('melee' as const)
+                : asksForBow(env) && openRangedKit(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n))) ? ('ranged' as const)
+                : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
+        const ammoMin = (bankItems?: readonly { id: number; count: number }[]) =>
+            asksForBow(env) ? huntAmmoMin(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n))) : undefined;
         let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
         if (loadoutStyle === 'ranged') console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'start' })}`);
         const loadoutOn = () => loadoutStyle === 'ranged'
@@ -3427,7 +3448,7 @@ export async function runGenericCombatSession(
             let kitChanged = false;
             if (loadoutOn() || wasRanged) {
                 kitChanged = (await reconcileCombatLoadout(s as Session, {
-                    ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
+                    ...openBoardLoadoutOptions(loadoutStyle, 'all-melee', ammoMin(s.sdk.getState()?.bank?.items ?? s.bankObservation?.()?.items)),
                     bankOpen: true,
                     leaveBankOpen: true,
                     stop: travelStop,
@@ -3465,7 +3486,7 @@ export async function runGenericCombatSession(
         };
         // A run at its eat level with no food, or one that cannot enter for its Prayer points, refuses before the
         // potion cleanup owns a bank return.
-        const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodHeld(s.sdk.getInventory()), foodWant);
+        const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodFor(s), foodWant);
         if (noFood0) throw Error(noFood0);
         let needInitLoadoutBank = false;
         if (!opts.walk && dungeonGiant && bankPack && allowBury && prayerGoal === 99 && !untilTargets) {
@@ -3473,7 +3494,7 @@ export async function runGenericCombatSession(
         }
         if (loadoutOn() && !stopCheck() && !lifeDied()) {
             const initGear = await reconcileCombatLoadout(s as Session, {
-                ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
+                ...openBoardLoadoutOptions(loadoutStyle, 'all-melee', ammoMin(s.bankObservation?.()?.items)),
                 stop: travelStop,
                 strict: false,
                 bankItems: s.bankObservation?.()?.items,
@@ -3556,7 +3577,7 @@ export async function runGenericCombatSession(
             }
             // No food left (or below target resupply floor after a fight): bank before crowdDanger trips. When the bank has
             // none either, the run fights on while its Hitpoints alone cover the fight.
-            const heldFood = combatFoodHeld(s.sdk.getInventory());
+            const heldFood = combatFoodFor(s);
             if (foodWant > 0 && !(foodless && admissionGuard?.foodOptional()) && (heldFood === 0 || (!justBanked && targetConf.resupplyFood !== undefined && heldFood <= targetConf.resupplyFood))) {
                 await bankUntil();
                 continue;
@@ -4039,7 +4060,11 @@ export async function runMeleeGatherCli(
         const gearStock = (bankItems?: readonly { id: number; count: number }[]) =>
             [...(bankItems ?? []), ...s.sdk.getInventory(), ...(s.sdk.getState()?.equipment ?? [])].map(i => ({ id: i.id, count: i.count }));
         const pickLoadoutStyle = (bankItems?: readonly { id: number; count: number }[]) =>
-            effectiveTelegrab || TARGET_KEY === 'cow' ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
+            effectiveTelegrab || TARGET_KEY === 'cow' ? ('melee' as const)
+                : asksForBow(env) && openRangedKit(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n))) ? ('ranged' as const)
+                : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
+        const ammoMin = (bankItems?: readonly { id: number; count: number }[]) =>
+            asksForBow(env) ? huntAmmoMin(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n))) : undefined;
         let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
         if (loadoutStyle === 'ranged') console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'start' })}`);
         const loadoutOn = () => loadoutStyle === 'ranged'
@@ -4075,7 +4100,7 @@ export async function runMeleeGatherCli(
             let kitChanged = false;
             if (loadoutOn() || wasRanged) {
                 kitChanged = (await reconcileCombatLoadout(s as Session, {
-                    ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
+                    ...openBoardLoadoutOptions(loadoutStyle, 'all-melee', ammoMin(s.sdk.getState()?.bank?.items ?? s.bankObservation?.()?.items)),
                     bankOpen: true,
                     leaveBankOpen: true,
                     stop: travelStop,
@@ -4108,12 +4133,12 @@ export async function runMeleeGatherCli(
 
         // A run at its eat level with no food, or one that cannot enter for its Prayer points, refuses before the
         // potion cleanup owns a bank return.
-        const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodHeld(s.sdk.getInventory()), foodWant);
+        const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodFor(s), foodWant);
         if (noFood0) throw Error(noFood0);
         let needInitLoadoutBank = false;
         if (loadoutOn() && !cowStop.stop() && !lifeDied()) {
             const initGear = await reconcileCombatLoadout(s as Session, {
-                ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
+                ...openBoardLoadoutOptions(loadoutStyle, 'all-melee', ammoMin(s.bankObservation?.()?.items)),
                 stop: travelStop,
                 strict: false,
                 bankItems: s.bankObservation?.()?.items,
@@ -4204,7 +4229,7 @@ export async function runMeleeGatherCli(
             }
             // No food left (or below target resupply floor after a fight): bank before crowdDanger trips. When the bank has
             // none either, the run fights on while its Hitpoints alone cover the fight.
-            const heldFood = combatFoodHeld(s.sdk.getInventory());
+            const heldFood = combatFoodFor(s);
             if (foodWant > 0 && !(foodless && admissionGuard?.foodOptional()) && (heldFood === 0 || (!justBanked && targetConf.resupplyFood !== undefined && heldFood <= targetConf.resupplyFood))) {
                 await bankUntil();
                 continue;

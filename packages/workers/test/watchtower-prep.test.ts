@@ -55,8 +55,10 @@ describe('watchtower-prep planners', () => {
         expect([miss(10, potion), miss(10, { 2382: 1 }), miss(11)].map(fetches)).toEqual(Array(3).fill(Array(6).fill(false)));
         expect(fetches(miss(10))).toEqual([false, false, false, true, true, true]);
         expect(miss(10, { ...potion, [WATCHTOWER_PREP_ITEMS.grimyGuam]: 1, [WATCHTOWER_PREP_ITEMS.batBones]: 1 })).toMatchObject({ hasGrimyGuam: false, hasBatBones: false, needPestle: false });
-        // Grew's island takes a rope for each crossing: after the relic the script crosses only for berries.
-        expect([miss(2), miss(3), miss(3, { 247: 1 }), miss(10, potion), miss(10), miss(10, { 247: 1 })].map((m) => m.needRopes)).toEqual([2, 2, 0, 0, 2, 0]);
+        // Grew's island takes a rope for each crossing: after the relic the script crosses only for berries and for his crystal.
+        const gem = { 2380: 1 };
+        expect([miss(2), miss(3, gem), miss(3, { 247: 1, ...gem }), miss(10, { ...potion, ...gem }), miss(10, gem), miss(10, { 247: 1, ...gem })].map((m) => m.needRopes)).toEqual([2, 2, 0, 0, 2, 0]);
+        expect([miss(3, { 247: 1 }), miss(6, { 247: 1 }), miss(10, potion), miss(11)].map((m) => m.needRopes)).toEqual([2, 2, 2, 0]);
         // The last enclave visit still needs a light for the nightshade cave and a pickaxe for the rock.
         expect(miss(10, potion)).toMatchObject({ needCandle: true, needPickaxe: true });
     });
@@ -415,4 +417,16 @@ describe('watchtower-prep planners', () => {
         expect(shouldBailArdyDruidTower({ othersInTower: 3, ticksWithoutXp: 39 })).toBe(false);
         expect(shouldBailArdyDruidTower({ othersInTower: 3, ticksWithoutXp: 40 })).toBe(true);
     });
+});
+
+test('the open ground before the east gate is not on the ledge of the city guard', async () => {
+    const { onWatchtowerLedge } = await import('../src/quest/watchtower-prep');
+    for (const [x, z] of [[2530, 3029], [2527, 3032], [2545, 3032], [2541, 3036]]) expect([x, z, onWatchtowerLedge(x!, z!)]).toEqual([x, z, true]);
+    for (const [x, z] of [[2550, 3032], [2549, 3029], [2548, 3036], [2543, 3040], [2530, 3026]]) expect([x, z, onWatchtowerLedge(x!, z!)]).toEqual([x, z, false]);
+});
+
+test('the terrace of the sixth cave is not in the jump pocket', async () => {
+    const { inWatchtowerJumpPocket } = await import('../src/quest/watchtower-prep');
+    for (const [x, z] of [[2508, 3011], [2524, 3012], [2531, 3026], [2526, 3020]]) expect([x, z, inWatchtowerJumpPocket(x!, z!)]).toEqual([x, z, true]);
+    for (const [x, z] of [[2529, 3012], [2529, 3013], [2535, 3013], [2506, 3011], [2549, 3027]]) expect([x, z, inWatchtowerJumpPocket(x!, z!)]).toEqual([x, z, false]);
 });

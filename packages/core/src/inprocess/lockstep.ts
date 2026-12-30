@@ -5,6 +5,7 @@ import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/Cl
 import { onRouteWorkDone, pendingRouteWork } from '../route-plan';
 import { tickWaits } from '../tick-stream';
 import { fineTimers } from '../timer-resolution';
+import { loginHoldLeft, stepHoldLeft } from '../login-hold';
 import { transportParts } from './transport';
 import type { ClientLike } from './types';
 import { LIVE_TICK_MS } from '../websocket-proxy';
@@ -190,7 +191,10 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     const ackStat = { ticks: 0, held: 0, heldMs: 0, capped: 0, cappedMs: 0, pumpMs: 0, stateMs: 0, scriptMs: 0, scriptTicks: 0, listenersLow: 0 };
     const flush = client.flush, write = client.writeOpcode;
     const ownsFlush = Object.hasOwn(client, 'flush'), ownsWrite = Object.hasOwn(client, 'writeOpcode');
-    const sendNow = flush?.bind(client);
+    const flushNow = flush?.bind(client);
+    // The flush to a connection that was cut throws. Here it runs in a timer, where the throw would end the process
+    // before the session loop reports the lost connection.
+    const sendNow = flushNow && (() => { try { flushNow(); } catch { /* the session loop reports the end */ } });
     let flushHeld = false, ackGeneration = 0, stateWaiters = 0, stateWaitersLow = Infinity, listenersLow = Infinity, scriptTick = false;
     // An executor action whose result is a promise waits for the server (a count dialog: ActionExecutor
     // waitForCountDialogAndSubmit). Its bytes go out only with the tick's acknowledgement, so holding the tick for it
@@ -327,10 +331,12 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             // A script that ended after its last tick wait leaves no wait: SIM_SCRIPT_MS (500) bounds that hold.
             const limitMs = routeBusy ? routeHoldMs : scriptTick ? scriptMs : busyMs;
             const elapsed = performance.now() - since;
-            if (busy && elapsed < limitMs) {
+            // A partner that logs in, or a row between two steps: no tick passes until it is ready (login-hold.ts).
+            const loginBusy = loginHoldLeft() > 0 || stepHoldLeft(tickWaits.active > 0 || selfWait || anySessionWaiting()) > 0;
+            if (loginBusy || (busy && elapsed < limitMs)) {
                 if (turns++ < 20) {
                     setImmediate(check);
-                } else if (routeBusy) {
+                } else if (routeBusy && !loginBusy) {
                     // Wake immediately when off-thread route work finishes instead of spinning 1 ms timers, with a
                     // bounded fallback timer so hung routes or non-route state changes still honor limitMs.
                     const wake = () => { cancelAckWait?.(); cancelAckWait = null; setImmediate(check); };

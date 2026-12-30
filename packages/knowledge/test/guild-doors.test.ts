@@ -35,5 +35,6 @@ test('guild quest guards retain exact source thresholds and outer exit direction
  ['areas/areas_heroes_guild/scripts/heroes_entrance.rs2','herodoor_l','heroquest',15,undefined],
  ['quests/quest_legends/scripts/legends_door.rs2','legendsguilddoorl','legendsquest',50,undefined],
  ['quests/quest_legends/scripts/legends_gate.rs2','legendsguildgatel','legendsquest',1,true],
+ ['quests/quest_priestperil/scripts/temple_doors.rs2','priestperiltempledoorl','priestperil',4,undefined],
  ] as const){const rule=classifyDoor(loc,undefined,parseTriggers([{file,text:readFileSync(join(root,file),'utf8')}]));expect(rule).toMatchObject({kind:'quest',need:{varp,minimum,...(whenAxis===undefined?{}:{whenAxis})}});}
 });

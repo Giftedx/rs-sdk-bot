@@ -113,6 +113,18 @@ export const COMBAT_SITES: Readonly<Record<CombatMode, CombatSiteMeta>> = {
         threatNpcIds: [32],
         defaultCapTicks: 10000,
     },
+    falador_guard: {
+        mode: 'falador_guard',
+        family: 'combat',
+        kind: 'gather',
+        activityId: 'combat:falador_guard',
+        anchor: { x: 2961, z: 3386, level: 0 },
+        membersOnly: false,
+        minCombatStats: { Hitpoints: 20 },
+        minFood: 5,
+        threatNpcIds: [9],
+        defaultCapTicks: 10000,
+    },
     giant: {
         mode: 'giant',
         family: 'combat',

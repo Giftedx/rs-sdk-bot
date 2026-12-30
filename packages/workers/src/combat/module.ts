@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { finish, openBot } from '../../../core/src/bot';
+import { errorNamesDeath, finish, openBot } from '../../../core/src/bot';
 import { objId } from '../../../core/src/content-facts';
 import { waitTicks } from '../../../core/src/ticks';
 import { watchWorkerStop } from '../stop';
@@ -447,6 +447,7 @@ export async function runCombatModuleSession(
             case 'wizard':
             case 'dark_wizard':
             case 'ardougne_guard':
+            case 'falador_guard':
             case 'giant':
             case 'trooper':
             case 'taverley_druid':
@@ -761,7 +762,7 @@ export async function runCombatModuleSession(
         const itemsDelta = computeItemsDelta(itemsBefore, snapshotOwnedItems(session));
         const ticksElapsed = Math.max(0, session.tick() - startTick);
         const durationMs = Date.now() - startMs;
-        if (sessionDied() || /died|dead|hitpoints.*0/i.test(msg)) {
+        if (sessionDied() || errorNamesDeath(msg) || /\bdead\b|\bhitpoints[ =:]+0\b/i.test(msg)) {
             return {
                 kind: 'death',
                 activityId: site.activityId,
@@ -872,6 +873,7 @@ export async function runCombatModeCli(
         case 'wizard':
         case 'dark_wizard':
         case 'ardougne_guard':
+        case 'falador_guard':
         case 'giant':
         case 'trooper':
         case 'taverley_druid':

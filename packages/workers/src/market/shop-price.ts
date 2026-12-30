@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { mostShopPrice, shopUnitPrice } from '../../../knowledge/src/catalog-shops';
 import { loadItems, loadNpcs, loadShops } from '../../../knowledge/src/runtime-catalog';
 import type { ShopRule } from './types';
 
@@ -7,10 +8,7 @@ export type { ShopRule };
 
 const REPO_ROOT = resolve(import.meta.dir, '../../../..');
 
-export function shopUnitPrice(cost: number, sell: number, delta: number, stock: number, base: number): number {
-    const mod = Math.min(1000, Math.max(-5000, (base === -1 ? stock : stock - base) * delta));
-    return Math.max(1, Math.floor(Math.max(100, sell - mod) * cost / 1000));
-}
+export { mostShopPrice, shopUnitPrice };
 
 export const lastUnitPrice = (cost: number, rule: Pick<ShopRule, 'sell' | 'delta'>, base: number): number =>
     shopUnitPrice(cost, rule.sell, rule.delta, 1, base);
@@ -124,6 +122,8 @@ function getNpcBlock(data: Data, content: string, file: string, debugname: strin
     return blocks.get(debugname);
 }
 
+/** A keeper's shelf after a quest, by its owned shelf (mm_shopkeepers.rs2 [proc,daga_openshop]). */
+const QUEST_SHELF: Readonly<Record<string, { inv: string; quest: string }>> = { mm_scimitar_shop: { inv: 'mm_scimitar_shop2', quest: 'Monkey Madness' } };
 const OWNED_SHOP_RE = /^param=owned_shop,(.+)$/m;
 const SHOP_SELL_RE = /^param=shop_sell_multiplier,(.+)$/m;
 const SHOP_DELTA_RE = /^param=shop_delta,(.+)$/m;
@@ -157,6 +157,8 @@ export function shopRules(name: RegExp, spot: { x: number; z: number; level?: nu
                 stock: data.stock.get(inv) ?? new Map(),
                 src: npc.src,
             });
+            const later = QUEST_SHELF[inv];
+            if (later) rules.push({ ...rules.at(-1)!, ...later, stock: data.stock.get(later.inv) ?? new Map() });
             continue;
         }
         const calls = data.scriptsByNpc().get(npc.debugname);

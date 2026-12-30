@@ -12,7 +12,7 @@ export type Item = { id: number; count: number; spare?: number };
 export type Tile = { x: number; z: number; level: number };
 // `weapon`: the melee weapon that a melee kill (no `kit`) wields from the pack before its fights.
 export type Gather = { id: number; count: number; how: 'spawn' | 'milk' | 'loc' | 'kill' | 'pick' | 'npc' | 'combine' | 'identify' | 'use' | 'mine' | 'chop' | 'burn'; kit?: 'ranged' | 'magic'; spare?: number; weapon?: number };
-export type NpcSource = { npc: number; name: string; tile: Tile; needs: Item[]; coins: number; yields: number; choices: RegExp[] };
+export type NpcSource = { npc: number; name: string; tile: Tile; needs: Item[]; coins: number; yields: number; choices: RegExp[]; /** The button of the panel that the last choice opens. */ button?: string };
 
 export const count = (rows: readonly Item[], id: number) => countById(rows, id);
 
@@ -54,7 +54,26 @@ const FLOWER_GIRL = { npc: 1378, name: 'Flower Girl', tile: { x: 2514, z: 3866, 
 const GUNNHILD = { npc: 1398, name: 'Gardener Gunnhild', tile: { x: 2526, z: 3852, level: 0 } };
 // Falador Rising Sun Inn Barmaid sells Wizard's mind bomb for 2 coins (area_falador/scripts/barmaid.rs2:49-72, m46_52 0 13 42: 736).
 const RISING_SUN_BARMAID = { npc: 736, name: 'Barmaid', tile: { x: 2957, z: 3370, level: 0 } };
+// Father Urhney in the Lumbridge swamp hands an account that got the ghostspeak amulet in The Restless Ghost a new one when
+// its pack, bank and worn items hold none (area_lumbridge/scripts/father_urhney.rs2:5-6, m50_49 0 35 17: 458). A death
+// loses the worn amulet, and Nature Spirit, Creature of Fenkenstrain and Ghosts Ahoy need it.
+// Benches: extra:sweep-druidspirit-no-amulet-fresh and extra:sweep-druidspirit-no-amulet-resume.
+const URHNEY = { npc: 458, name: 'Father Urhney', tile: { x: 3235, z: 3153, level: 0 } };
+// The Lady of the Lake gives Excalibur back for 500 coins after Merlin's Crystal, when the account holds none
+// (area_taverly/scripts/lady_of_the_lake.rs2:4-35, m45_53 0 44 13: 250). Holy Grail starts with it
+// (extra:sweep-grail-no-excalibur).
+const LADY_OF_THE_LAKE = { npc: 250, name: 'The Lady of the Lake', tile: { x: 2924, z: 3405, level: 0 } };
+// Dunstan in Burthorpe gives another law talisman after Death Plateau and Troll Stronghold, when the account holds none
+// (quests/quest_death/scripts/death_smithy.rs2:80-91,108-112, m45_55 0 39 54: 1082). Bench: extra:rc-row-no-talisman.
+const DUNSTAN = { npc: 1082, name: 'Dunstan', tile: { x: 2919, z: 3574, level: 0 } };
+// The tanner of Al Kharid makes soft leather of a cowhide for one coin (area_alkharid/scripts/tanner.rs2; no shop sells
+// leather). With a hide in the pack he asks, and "Yes please." opens his panel. Case extra:sweep-elemental-lost-leather.
+const TANNER = { npc: 804, name: 'the tanner', tile: { x: 3274, z: 3191, level: 0 } };
 export const NPC_SOURCES: Record<number, NpcSource> = {
+    1741: { ...TANNER, needs: [{ id: 1739, count: 1 }], coins: 1, yields: 1, choices: [/^yes please/i], button: 'tanner:com_96' },
+    1458: { ...DUNSTAN, needs: [], coins: 0, yields: 1, choices: [/another law talisman/i] },
+    35: { ...LADY_OF_THE_LAKE, needs: [], coins: 500, yields: 1, choices: [/seek the sword excalibur/i] },
+    552: { ...URHNEY, needs: [], coins: 0, yields: 1, choices: [/lost the amulet/i] },
     954: { ...NED, needs: [], coins: 15, yields: 1, choices: [/yes, i would like some rope/i, /okay, please sell me some rope/i] },
     1793: { ...WYSON, needs: [], coins: 20, yields: 2, choices: [/looking for woad leaves/i, /how about 20 coins/i] },
     1763: { ...AGGIE, needs: [{ id: 1951, count: 3 }], coins: 5, yields: 1, choices: [/make dyes for me/i, /make red dye/i, /^okay, make me some red dye/i] },
@@ -252,6 +271,7 @@ export const denseSpawns = (tiles: readonly Tile[], min = SERIES_CLUSTER): Tile[
 // strike's hit chance (castsPerKill).
 export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; chanceBy?: Readonly<Record<number, number>>; each?: number; arrows?: number; minAttempts?: number; magic?: number; magicDefence?: number; series?: { killTicks: number; killTicksBy?: Readonly<Record<number, number>>; respawnTicks: number } }> = {
     2132: { npcs: [...COWS], name: 'cow', combat: 2, hp: 8, chance: 1, magicDefence: -21 },
+    1739: { npcs: [...COWS], name: 'cow', combat: 2, hp: 8, chance: 1, magicDefence: -21 },
     2138: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1, magicDefence: -42 },
     // Bones: every chicken drops its death_drop (npc_combat.param default bones; chicken.rs2 obj_add death_drop). Demon
     // Slayer's 25 for Traiborn; the one bone spawn east of Varrock would take 25 respawns.
@@ -265,6 +285,9 @@ export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat
     // The Goblin Village goblins (298, 299: goblin_greenarmour, goblin_redarmour) roll goblin_village_drop_table, where
     // goblin mail is 96 to 105 of 128 (goblin.rs2:61-62, 119-120).
     288: { npcs: [...GOBLINS, 101, 444, 445, 298, 299], name: 'goblin', combat: 5, hp: 5, chance: 5 / 128, chanceBy: { 298: 10 / 128, 299: 10 / 128 }, magicDefence: -15 },
+    // Air talisman: 1 of 128 (goblin.rs2 goblin_drop_table; the Goblin Village table has none). The Duke gives another one only
+    // during Rune Mysteries. A place is priced by its spawns, because the kills are many and a goblin comes back after 140 ticks.
+    1438: { npcs: [...GOBLINS, 101, 444, 445], name: 'goblin', combat: 5, hp: 5, chance: 1 / 128, minAttempts: 560, magicDefence: -15, series: { killTicks: 8, respawnTicks: 140 } },
     // Imp Catcher's beads (imp.rs2:10-19): one roll of 128 a kill, five faces each for black, red, white and yellow.
     1470: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },
     1472: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },
@@ -416,6 +439,8 @@ const BLOCKED_GATHER_AREAS = [
     { name: 'Crandor', x0: 2816, x1: 2879, z0: 3215, z1: 3319 },
     // No walk reaches the island. Its plank spawns ranked first from Morytania, and the rune plan of the trip found no route.
     { name: 'Ape Atoll', x0: 2688, x1: 2815, z0: 2688, z1: 2815 },
+    // No route passes the gate of the camp. Its bowl of water is the only one on the ground, and Shantay sells one.
+    { name: 'Desert Mining Camp', x0: 3276, x1: 3306, z0: 3014, z1: 3040 },
 ] as const;
 const gatherBlocked = (t: Tile) => BLOCKED_GATHER_AREAS.some(a => t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1);
 export const openTiles = (tiles: readonly Tile[], skill: (name: string) => number = () => 99, wearing: (id: number) => boolean = noneWorn): Tile[] =>

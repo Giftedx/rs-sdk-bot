@@ -58,9 +58,13 @@ export function lawBatchEssence(xp: number, laws: number, goal = xpForLevel(99),
 
 /** A batch before the laws end pays from this essence count: its one way to the altar bank and back costs about 150 ticks. */
 const TOP_UP_ESSENCE = 75;
+/** Where a law batch gets its talisman. A death can take it, and after Troll Stronghold Dunstan gives another one free of
+ *  charge (quests/quest_death/scripts/death_smithy.rs2:108). */
+export const lawTalismanSource = (owned: number, trollDone: boolean): 'bank' | 'dunstan' | 'none' => (owned > 0 ? 'bank' : trollDone ? 'dunstan' : 'none');
+
 /** True when a loop above Runecraft 54 has laws for its trips but not the `keep` laws of the rows after it. */
-export const lawTopUp = (xp: number, laws: number, keep: number): boolean =>
-    keep > 0 && xp < xpForLevel(99) && lawBatchEssence(xp, laws, undefined, keep) >= TOP_UP_ESSENCE;
+export const lawTopUp = (xp: number, laws: number, keep: number, goal = xpForLevel(99)): boolean =>
+    keep > 0 && xp < goal && lawBatchEssence(xp, laws, goal, keep) >= TOP_UP_ESSENCE;
 
 /** With too few laws below Runecraft 54: the essence to craft at the loop's own altar, from a bank, until 20 or 54. */
 export function lowBatchEssence(xp: number): number {
@@ -69,9 +73,9 @@ export function lowBatchEssence(xp: number): number {
 }
 
 /** The essence of the batches that follow the low batch from `xp`: one stay at the essence bank mines for all of them. */
-export function laterBatchEssence(xp: number, keep: number): number {
+export function laterBatchEssence(xp: number, keep: number, goal = xpForLevel(99)): number {
     if (xp >= xpForLevel(LAW_LEVEL)) return 0;
-    return (xp < xpForLevel(20) ? lowBatchEssence(xpForLevel(20)) : 0) + lawBatchEssence(xpForLevel(LAW_LEVEL), 0, undefined, keep);
+    return (xp < xpForLevel(20) ? lowBatchEssence(xpForLevel(20)) : 0) + lawBatchEssence(xpForLevel(LAW_LEVEL), 0, goal, keep);
 }
 
 /** The essence for the Air altar that gives the air runes of every trip up to `goal`. */
@@ -88,6 +92,8 @@ export const airTalismanSpent = (xp: number, level: number, airs: number, goal =
 export interface TeleportLoopOptions {
     cap: number;
     maxTrips?: number;
+    /** The XP that ends the loop, when something after it gives the rest of the target level. */
+    goalXp?: number;
     stop?: () => boolean;
     deps?: Pick<RunecraftExternalDeps, 'getWorld' | 'accountOf'>;
 }
@@ -105,7 +111,7 @@ export async function castTeleport(s: Session, to: { spell: string; x: number; z
 /** Trips until Runecraft `target`, from a pack that holds the talisman and the runes, with the pickaxe or a staff of water
  *  (and the pickaxe in the pack) worn. It ends with failure `no teleport runes` when the pack cannot pay the next trip. */
 export async function runTeleportLoop(s: Session, target: number, o: TeleportLoopOptions): Promise<TeleportLoopResult> {
-    const start = s.tick(), life = s.sdk.getState()?.player;
+    const start = s.tick(), life = s.sdk.getState()?.player, goal = o.goalXp ?? xpForLevel(target);
     const getWorld = o.deps?.getWorld ?? defaultGetWorld, accountOf = o.deps?.accountOf ?? defaultAccountOf;
     let ended = false;
     void s.ended.then(() => { ended = true; });
@@ -204,6 +210,7 @@ export async function runTeleportLoop(s: Session, target: number, o: TeleportLoo
     };
     /** Body runes and a spent air talisman take slots of the next essence load. */
     const dropWaste = async () => {
+        // Up to the target level and not to `goal`: the lamps that shorten the loop can fail, and then an air batch pays the rest.
         const spent = airTalismanSpent(xp(), level(), count(AIR_RUNE), xpForLevel(target));
         const waste = inv().filter(i => i.id === loopAltar(20).rune || (spent && i.id === loopAltar(1).talisman));
         for (const i of waste) await s.sdk.sendDropItem(i.slot);
@@ -213,7 +220,7 @@ export async function runTeleportLoop(s: Session, target: number, o: TeleportLoo
         ok: !failure, level: level(), xp: xp() - startXp, trips, essence, ticks: s.tick() - start, ...(failure ? { failure } : {}),
     });
     try {
-        while (xp() < xpForLevel(target) && trips < (o.maxTrips ?? Infinity)) {
+        while (xp() < goal && trips < (o.maxTrips ?? Infinity)) {
             check('trip');
             const at = s.tick(), a = loopAltar(level());
             if (!insideRuneAltar(a, pos())) {
@@ -232,7 +239,7 @@ export async function runTeleportLoop(s: Session, target: number, o: TeleportLoo
             if (count(ESSENCE) > 0) await craft(a);
             trips++;
             console.log('RUNE_LOOP_TRIP ' + JSON.stringify({ trip: trips, altar: a.name, ticks: s.tick() - at, level: level(), xp: xp(), laws: count(LAW_RUNE) }));
-            if (xp() >= xpForLevel(target)) break;
+            if (xp() >= goal) break;
             // The next trip takes three laws, the way to the wizard included. With fewer the batch starts here, not in Ardougne.
             const last = trips >= (o.maxTrips ?? Infinity);
             if (last && count(LAW_RUNE) < ARDOUGNE_LAWS) break;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { miscCourted, miscJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
+import { miscCourted, miscJournalStage, miscNeeds, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_misc';
@@ -79,6 +79,27 @@ describe('Throne of Miscellania resume', () => {
         expect(resume.held!(51)).toEqual([3894]);
         expect(resume.held!(71)).toEqual([3896]);
         expect(resume.held!(81)).toEqual([3897, 3898]);
+    });
+
+    test('a stop after Derrik asks for no item that the nib or the pen took', () => {
+        const misc = readFileSync(join(REPO_ROOT, DIR, 'scripts/derrik.rs2'), 'utf8') + readFileSync(join(REPO_ROOT, DIR, 'scripts/misc_quest.rs2'), 'utf8');
+        expect(misc).toMatch(/inv_del\(inv, iron_bar, 1\);\s+inv_add\(inv, misc_giant_nib, 1\);/);
+        expect(misc).toMatch(/inv_del\(inv, misc_giant_nib, 1\);\s+inv_setslot\(inv, last_useslot, misc_giant_pen, 1\);/);
+        const spent = (stage: number, ...held: number[]) => {
+            const r = resumeStart(QUEST_RESUME.misc!, '', stage, { here: { x: 2517, z: 3864, level: 0 }, held: id => Number(held.includes(id)), varp: () => 0 });
+            return r.kind === 'resume' ? r.spent : r;
+        };
+        expect(spent(81)).toEqual([2472, 841, 1635]);
+        expect(spent(81, 3897)).toEqual([2472, 841, 1635, 2351]);
+        expect(spent(81, 3898)).toEqual([2472, 841, 1635, 2351, 1511]);
+        expect(spent(71, 3897)).toEqual([2472, 841, 1635]);
+        // The coin farm of the row banks the pen, so the bank pass counts the pack and the bank.
+        const base = new Map([[2351, 1], [1511, 1], [995, 2700]]);
+        const needs = (stage: number | undefined, ...owned: number[]) => [...miscNeeds(base, stage, id => Number(owned.includes(id))).keys()];
+        expect(needs(81)).toEqual([2351, 1511, 995]);
+        expect(needs(81, 3897)).toEqual([1511, 995]);
+        expect(needs(81, 3898)).toEqual([995]);
+        expect(needs(undefined, 3898)).toEqual([2351, 1511, 995]);
     });
 
     test('a stop inside the courting goes on at the first step that the server did not count', () => {

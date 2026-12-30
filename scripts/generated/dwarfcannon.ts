@@ -9,6 +9,7 @@
 // (mcannon_broken_cannon.rs2:89-96). Each roll is retried until it lands.
 //   Falador teleport to Nulodion (154 tiles) and Camelot teleport back (265 tiles), or caller-provided travel hooks.
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
+import { mealIds } from '../../packages/core/src/meals';
 import type { Session } from '../../packages/core/src/inprocess';
 import { holdSessionEater } from '../../packages/core/src/sustain';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -38,7 +39,6 @@ const RAILINGS = [
     { id: 18, x: 2559, z: 3462 }, { id: 19, x: 2564, z: 3460 }, { id: 20, x: 2572, z: 3460 },
 ];
 const ITEM = { remains: 0, toolkit: 1, notes: 3, mould: 4, railing: 14, lobster: 379 };
-const MEALS = [2301, 2303, 385, 373, 1897, 1899, 1901, 379, 365, 361, 333, 329, 1891, 1893, 1895, 2309];
 const PARTS = ['Pipe', 'Barrel', 'Axle', 'Shaft'];
 const LAWGOF = { x: 2571, z: 3463 };
 const NULODION = { x: 3011, z: 3453 };
@@ -136,7 +136,7 @@ export const needsWorldRoute = (
 
 // The %mcannon stage that the journal shows (mcannon_journal.rs2), and whether the step of that stage is done: the six
 // railings fixed at 1, the remains held at 2. Stages 6 and 7 share one line and read as 6. Benches:
-// extra:dwarfcannon-resume-2, extra:dwarfcannon-resume-5 and extra:dwarfcannon-resume-7.
+// extra:dwarfcannon-resume-1 (from Lumbridge), extra:dwarfcannon-resume-2, extra:dwarfcannon-resume-5, extra:dwarfcannon-resume-7 and extra:dwarfcannon-resume-7-fixed.
 export type DwarfCannonJournal = { stage: number; done: boolean };
 export function dwarfcannonJournal(body: string): DwarfCannonJournal | undefined {
     const text = journalText(body);
@@ -156,6 +156,10 @@ export function dwarfcannonJournal(body: string): DwarfCannonJournal | undefined
     if (/I can start this quest by speaking to the Commander of the Black Watch/i.test(text)) return at(0);
     return undefined;
 }
+
+/** The shed of the broken cannon, east of its door (west wall of 2576,3461). */
+export const inShed = (p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean =>
+    !!p && p.level === 0 && p.worldX >= 2576 && p.worldX <= 2580 && p.worldZ >= 3460 && p.worldZ <= 3463;
 
 type CannonHandoff<T> = { QUEST_SESSION?: T; QUEST_SESSION_TAKEN?: () => void };
 export function takeCannonSession<T>(caller: T | undefined, handoff: CannonHandoff<T>) {
@@ -246,15 +250,15 @@ try {
         }
         // At most half the base level: a 10-hitpoint account under EAT_AT 40 otherwise eats a meal each tick at full health.
         if (h > 0 && h <= Math.min(EAT_AT, Math.ceil((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) / 2))) {
-            // Any held meal, best heal first (quest-sweep MEALS: shark, swordfish, lobster, ...): an account with sharks
+            // Any held meal, best heal first (meals.ts): an account with sharks
             // and no lobsters otherwise takes the railing cuts (up to 3 HP each at Crafting 1) unfed.
-            const food = MEALS.map(id => inv().find(i => i.id === id)).find(Boolean);
+            const food = mealIds().map(id => inv().find(i => i.id === id)).find(Boolean);
             if (food) { eats++; void s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' }); }
         }
     });
     // Nulodion's notes and mould drop on the floor from a full pack, and his next talk gives the notes again
     // (nulodion.rs2:22-23, 33-37): talk() and step() take the overflow back (overflow-pickup.ts).
-    const watch = overflow = watchQuestOverflow(s, { food: MEALS });
+    const watch = overflow = watchQuestOverflow(s, { food: mealIds() });
     const takeOverflow = async (label: string, skip?: ReadonlySet<number>): Promise<void> => {
         if (skip) watch.release(skip);
         if (dialogOpen() || !watch.pending().length) return;
@@ -417,7 +421,8 @@ try {
         }
     }
     if (!Number.isSafeInteger(FROM) || FROM < 0 || FROM > 10) await fail(`FROM=${FROM}: no resume point`);
-    if (FROM < 8) {
+    // A stop at 9 goes to Nulodion next, not to the commander.
+    if (FROM < 9) {
     const need = cannonRunes(process.env.LEGS_CAST === '1'), start = pos();
     if (FROM === 0 && magicLvl() >= 51 && start?.level === 0
         && castsToCommander({ law: cnt(563), air: cnt(556), water: cnt(555) }, need, Math.max(Math.abs(start.worldX - LAWGOF.x), Math.abs(start.worldZ - LAWGOF.z)))) {
@@ -425,7 +430,8 @@ try {
         console.log(`DC_CAST ${JSON.stringify({ ok: cast.ok, law: cnt(563), water: cnt(555) })}`);
     }
     const runeBank = runeBankFor(pos()?.worldX ?? LAWGOF.x, pos()?.worldZ ?? LAWGOF.z, LAWGOF);
-    if (FROM === 0 && !opts.travelToNulodion && !opts.travelBackFromNulodion && magicLvl() >= 45
+    // A run that goes on after a death starts in Lumbridge with no runes: the bank on its way has them.
+    if (!opts.travelToNulodion && !opts.travelBackFromNulodion && magicLvl() >= 45
         && needsDwarfCannonTeleRunes({ law: cnt(563), air: cnt(556), water: cnt(555) }) && runeBank) {
         console.log(`DC_RUNE_BANK ${JSON.stringify({ bank: runeBank, law: cnt(563), air: cnt(556), water: cnt(555) })}`);
         await walk('to rune bank', [{ x: runeBank.x, z: runeBank.z, tol: 2 }]);
@@ -437,6 +443,8 @@ try {
             await s.bot.closeBank();
         }
     }
+    }
+    if (FROM < 8) {
     // 1. Commander: "Yeah, I'd love to help." sets 1 and gives six railings (lawgof2.rs2:30-41).
     if (FROM < 1) {
         const railings0 = cnt(ITEM.railing);
@@ -451,12 +459,15 @@ try {
     const OK_RAIL = /replace the railing with no problems|already fixed this railing/i;
     const FAIL_RAIL = /fail and cut yourself/i;
     const SEARCH = /you search the railing/i;
+    // A run that goes on after a death stands far away, and a click on a railing out of view does nothing. The server asks
+    // for no railing in the pack (railings.rs2 mcannon_fix_broken_railing).
+    if (FROM === 1 && !stepDone && !near(LAWGOF.x, LAWGOF.z, 25)) await walk('to the railings', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
     for (const r of FROM < 2 && !(FROM === 1 && stepDone) ? RAILINGS : []) {
         const ok0 = msgCount(OK_RAIL);
         const fixed = () => msgCount(OK_RAIL) > ok0;
         for (let i = 0; i < 60 && !fixed(); i++) {
             await guard(`railing ${r.x},${r.z}`);
-            const refusal = railingRefusal(hp(), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10, MEALS.some(id => has(id)));
+            const refusal = railingRefusal(hp(), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10, mealIds().some(id => has(id)));
             if (refusal) await fail(`railing ${r.x},${r.z}: ${refusal}`);
             const fails0 = msgCount(FAIL_RAIL);
             const search0 = msgCount(SEARCH);
@@ -552,8 +563,16 @@ try {
 
     // 8. The shed door (mcannondoor1), then the cannon: the first inspect sets 7; each later inspect rolls, lists the
     // parts, and the chosen part rolls again; with all four bits the inspect sets 8 (mcannon_broken_cannon.rs2).
+    // A run that goes on here can stand anywhere, and a death took the tool kit: the commander has another one
+    // (lawgof2.rs2 lawgof2_still_fixing_cannon).
+    if (!inShed(pos()) && (FROM >= 6 || !has(ITEM.toolkit))) {
+        await walk('to commander for the shed', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
+        if (!has(ITEM.toolkit)) await talk('commander tool kit', /^dwarf commander$/i, [], () => has(ITEM.toolkit));
+    }
     const doorShut = () => !!findLoc(l => l.id === LOC.shedDoor.id && l.x === LOC.shedDoor.x && l.z === LOC.shedDoor.z);
     await step('shed door', () => opLoc(LOC.shedDoor, opIndex(findLoc(l => l.id === LOC.shedDoor.id), /open/i)), () => !doorShut(), 10, 4);
+    // With the four parts fixed in an earlier run, the first inspect ends the repair, and each later one says "strange".
+    const working = () => sawText(/seems to be in working order/i) || msgCount(/strange dwarf contraption/i) > 0;
     const inspected0 = msgCount(/you inspect the multi cannon/i);
     const inspected = () => sawText(/better fix it with the toolkit/i) || (FROM >= 6 && msgCount(/you inspect the multi cannon/i) > inspected0);
     await step('inspect 1', async () => {
@@ -567,21 +586,21 @@ try {
     const INSPECT = /you see that there are some damaged|can't quite find the problem|you inspect the multi cannon/i;
     const inspect = async (): Promise<void> => {
         const n0 = msgCount(INSPECT);
-        for (let k = 0; k < 10 && msgCount(INSPECT) <= n0 && !died; k++) {
+        for (let k = 0; k < 10 && msgCount(INSPECT) <= n0 && !died && !working(); k++) {
             await opLoc(LOC.cannon);
-            await waitUntil(s, () => msgCount(INSPECT) > n0 || died, { timeoutTicks: 2 });
+            await waitUntil(s, () => msgCount(INSPECT) > n0 || died || working(), { timeoutTicks: 2 });
         }
     };
     const fixedMsg = /manage to fix it|already fixed this part/i;
     for (const part of PARTS) {
         const fixed0 = msgCount(fixedMsg);
-        for (let i = 0; i < 30 && msgCount(fixedMsg) <= fixed0; i++) {
+        for (let i = 0; i < 30 && msgCount(fixedMsg) <= fixed0 && !working(); i++) {
             await guard(`repair ${part}`);
             const noFind0 = msgCount(/can't quite find the problem/i);
             const hard0 = msgCount(/too hard you fail/i);
             await inspect();
             const menu = () => dialogOpen() && (s.sdk.getDialog()?.options ?? []).some((o: any) => new RegExp(`^${part}$`, 'i').test(o.text));
-            await waitUntil(s, () => died || menu() || msgCount(/can't quite find the problem/i) > noFind0, { timeoutTicks: 15 });
+            await waitUntil(s, () => died || menu() || working() || msgCount(/can't quite find the problem/i) > noFind0, { timeoutTicks: 15 });
             if (msgCount(/can't quite find the problem/i) > noFind0) { inspectFails++; continue; }
             if (!menu()) continue;
             const opt = (s.sdk.getDialog()?.options ?? []).find((o: any) => new RegExp(`^${part}$`, 'i').test(o.text));
@@ -589,9 +608,9 @@ try {
             await waitUntil(s, () => died || msgCount(fixedMsg) > fixed0 || msgCount(/too hard you fail/i) > hard0, { timeoutTicks: 8 });
             if (msgCount(/too hard you fail/i) > hard0) repairFails++;
         }
+        if (working()) break;
         if (msgCount(fixedMsg) <= fixed0) await fail(`repair ${part}`);
     }
-    const working = () => sawText(/seems to be in working order/i);
     await step('inspect done', async () => {
         await inspect();
         await waitUntil(s, () => working() || died, { timeoutTicks: 6 });
@@ -602,7 +621,7 @@ try {
     // 9. Commander: "Ok then, just for you!" sets 9 (lawgof2.rs2:139-175). The shed door shuts behind the bot
     // (~open_and_close_door) and no planned walk opens it, so the bot ops it from inside (west wall of 2576,3461).
     if (FROM < 9) {
-        await step('shed door out', () => opLoc(LOC.shedDoor, opIndex(findLoc(l => l.id === LOC.shedDoor.id), /open/i)), () => (pos()?.worldX ?? 2576) < 2576, 10, 4);
+        if (inShed(pos())) await step('shed door out', () => opLoc(LOC.shedDoor, opIndex(findLoc(l => l.id === LOC.shedDoor.id), /open/i)), () => (pos()?.worldX ?? 2576) < 2576, 10, 4);
         await walk('out of shed', [{ x: LAWGOF.x + 1, z: LAWGOF.z, tol: 2 }]);
         await talk('commander 5', /^dwarf commander$/i, [/just for you/i], () => sawText(/speak to nulodion|nulodion, the dwarf cannon/i), 80);
         milestone(9);
@@ -610,7 +629,9 @@ try {
 
     const travelCtx: DwarfCannonTravelCtx = { s, walk, step, teleport, near, loc: LOC, nulodion: NULODION, lawgof: LAWGOF };
     // 10. Travel to Nulodion (Falador teleport by default, walk fallback when runes are absent, or caller hook); his talk gives the notes and the mould and sets 10.
-    if (FROM >= 10) {
+    // Nulodion gives the lost notes, then in the same talk or the next one the lost mould (nulodion.rs2 mcannon_lost_notes).
+    const engineer = FROM < 10 || !has(ITEM.notes) || !has(ITEM.mould);
+    if (!engineer) {
         // The notes and the mould are held from the stop.
     } else if (opts.travelToNulodion) {
         await opts.travelToNulodion(travelCtx);
@@ -620,8 +641,8 @@ try {
         await walk('to nulodion walk', [{ x: 3015, z: 3453, tol: 2 }]);
     }
     // Nulodion's room opens only by the quest door, which no planned walk opens: the porch, then the door by hand.
-    if (FROM < 10) {
-        await walk('to nulodion porch', [{ x: LOC.nulodionDoor.x, z: LOC.nulodionDoor.z, tol: 0 }]);
+    if (engineer) {
+        if ((pos()?.worldX ?? 3015) >= 3015 || !near(NULODION.x, NULODION.z, 4)) await walk('to nulodion porch', [{ x: LOC.nulodionDoor.x, z: LOC.nulodionDoor.z, tol: 0 }]);
         await step('nulodion door', () => opLoc(LOC.nulodionDoor, opIndex(findLoc(l => l.id === LOC.nulodionDoor.id), /open/i)), () => (pos()?.worldX ?? 3015) < 3015, 10, 4);
         await talk('nulodion', /^nulodion$/i, [], () => has(ITEM.notes) && has(ITEM.mould), 60, NULODION);
         milestone(10);

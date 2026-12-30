@@ -101,7 +101,7 @@ export async function weaveWhileRunning(
 }
 
 // Core Agility runner covering Gnome, Barbarian, Wilderness, Brimhaven Arena, and progressive courses.
-import { accountOf, getWorld } from '../../../core/src/bot';
+import { accountOf, errorNamesDeath, getWorld } from '../../../core/src/bot';
 import { hpFloorOf } from '../../../core/src/hp-floor';
 import { sail as sailBoat, disembark as disembarkBoat, type BoatResult } from '../../../core/src/boat';
 import type { Session } from '../../../core/src/inprocess';
@@ -1202,7 +1202,7 @@ export async function runAgilitySession(
         const detail = String(error);
         const elapsedTicks = Math.max(0, (s.tick?.() ?? startTick) - startTick);
         const lower = detail.toLowerCase();
-        const kind = lower.includes('died')
+        const kind = errorNamesDeath(detail)
             ? 'died'
             : lower.includes('interrupted')
                 ? 'aborted'

@@ -417,6 +417,34 @@ export function isSessionStand(exitCode: number, text: string): boolean {
 }
 
 /**
+ * A stand of the script: the session made no progress for its stall limit (core bot/rules.ts stopReasonOf), or the live
+ * watch saw one (live-watch.ts) and nothing worse. The step ended logged out. A stand can come from a page that no part
+ * of the script answers, and a new login of the step plays past it: live Haggisnt stood 700 ticks before the boss of
+ * Haunted Mine, and the next login finished the quest.
+ */
+export function isNoProgress(exitCode: number, text: string): boolean {
+    if (exitCode === 0) return false;
+    const abort = /LIVE_ANOMALY_ABORT: (.*)/.exec(text)?.[1];
+    if (abort !== undefined) {
+        const codes = /^\[LIVE_ANOMALY\] (.*?) :: /.exec(abort)?.[1]?.split(' | ').map(a => a.replace(/\(.*$/, ''));
+        return !!codes?.length && codes.every(c => c === 'STALL_HIGH_IDLE' || c === 'ZERO_PROGRESS_LOOP');
+    }
+    return /\bno progress: \d+ ticks without xp\b/.test(lastResultLine(text));
+}
+
+/**
+ * How often the runner plays a failed stage again at once in one process: the finished steps are skipped, and the
+ * account is logged out between the two. Faults of the server have no repair (STALL_RERUNS). A stand of the script gets
+ * one more play: a second stand is a fault of the script. Every other failure gets none.
+ */
+export function stallRerunsOf(exitCode: number, text: string): number {
+    // The end of a row for its deaths (row-death.ts endStepDeath) quotes the step, which can name a silence too.
+    if (/^\[run-module\] Stage failed: died in /m.test(text)) return 0;
+    if (isServerStall(exitCode, text) || isDroppedSession(exitCode, text) || isSessionStand(exitCode, text)) return STALL_RERUNS;
+    return isNoProgress(exitCode, text) ? 1 : 0;
+}
+
+/**
  * True when a plan-row step stopped the stage because a pull moved the release (plan-row-live.ts holdIfReleaseMoved,
  * session-plan.ts STEP_RELEASE_HOLD). The step logged out before it threw and loaded no new script, so the stage is
  * safe to run again in a new runner process, which loads the new release. Live IronKilt plan-60 ended this way after a
@@ -426,13 +454,19 @@ export function isReleaseHoldStageEnd(exitCode: number, text: string): boolean {
     return exitCode !== 0 && /PLAN_ROW_RELEASE_MOVED [\s\S]*no worker progress: release source changed; live starts paused/.test(text);
 }
 
+/** The failure that ended a stage, when it is a refusal before the login: at its first login or at a later one of a row step. */
+const REFUSED_LOGIN = new RegExp(String.raw`^\[run-module\] Stage failed: (?:PLAN_ROW_STEP_FAILED .*: RESULT fail script threw: Error: )?(?:`
+    + String.raw`no worker progress: release (?:peer state unknown|build in progress)|fleet controller lease unavailable`
+    + String.raw`|fleet swarm claim authority (?:unavailable|timed out)|LIVE_ACCOUNT_CAP:)`, 'm');
 /**
- * True when the release check refused a login of the stage (worker-release/peers.ts): it could not read the state of its
- * peers, as with no internet, or a release build ran. The stage has no session then, so it is safe to run again.
+ * True when a check refused a login of the stage before it reached the server: the release check could not read the state
+ * of its peers, as with no internet, or a release build ran (worker-release/peers.ts); the lease or the claim authority of
+ * the fleet did not answer; or as many accounts were online as the cap allows (live-account-cap.ts). A row logs in again
+ * after each logged-out wait, so this can come after play. The refused login cost no tick and took nothing. The swarm asks
+ * again after its backoff, and only with a confirmed logout (fleet live-repair.ts liveRepairStep).
  */
 export function isRefusedLogin(exitCode: number, text: string): boolean {
-    return exitCode !== 0 && !/LIVE_ANOMALY_ABORT/.test(text)
-        && /^\[run-module\] Stage failed: no worker progress: release (?:peer state unknown|build in progress)\b/m.test(text);
+    return exitCode !== 0 && !/LIVE_ANOMALY_ABORT/.test(text) && REFUSED_LOGIN.test(text);
 }
 
 /**
@@ -457,7 +491,10 @@ export function isLeaseEnd(exitCode: number, text: string): boolean {
 const lastResultLine = (text: string): string => text.match(/^RESULT .*$/gm)?.at(-1) ?? '';
 
 export function isTransientStageFailure(exitCode: number, text: string): boolean {
-    if (exitCode === 0) return false;
+    // A stop that did not end (packages/core/src/bot/settle.ts) can do so again, whatever the log names besides it.
+    if (exitCode === 0 || /\bstop overdue\b/.test(text)) return false;
+    // The death that ended a row (row-death.ts endStepDeath), also when its step ended on a logout by the server.
+    if (/^\[run-module\] Stage failed: died in /m.test(text)) return false;
     // Each can come after play, so the play markers below do not make it a gameplay failure.
     if (isReleaseHoldStageEnd(exitCode, text) || isRefusedLogin(exitCode, text) || isServerLogout(exitCode, text) || isLeaseEnd(exitCode, text)) return true;
     if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;

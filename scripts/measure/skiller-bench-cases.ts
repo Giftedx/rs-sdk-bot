@@ -6,6 +6,8 @@ import { carrierAltar, type CarrierAltarName } from '../../packages/workers/src/
 import { planProgressiveSkiller } from '../aio-skiller';
 import { agilityFixturePreset, bothEntries, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, slayerDelivery, stoppedAt, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 
 /** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
 const ERRAND_PROOFS: readonly (readonly [string, number, number, number, number])[] = [
@@ -473,6 +475,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:wc-magic-log-1-grove', timeoutMs: 600_000, output: /logs?=(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1355, count: 1 }], bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }] },
     }),
+    // The 12 logs of Desert Treasure with 1 log left in the pack by a short trip: 11 cuts, and all 12 go to the bank.
+    skiller('woodcutting', 'yews', 'fresh_lumbridge', ['3000', '12', 'TREE=magic', 'WOOD_GROVE=seers-magic', 'WC_BURY=0', 'MAX_TRIPS=1'], {
+      key: 'extra:wc-magic-logs-12-rest', timeoutMs: 600_000, output: /banked=(\d+)/,
+      presetConfig: { position: { x: 2692, z: 3426, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1359, count: 1 }, { id: 1513, count: 1 }], bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }] },
+      pass: s => ok(s) && /RESULT ok .*\bbanked=12 held=0\b/.test(s),
+    }),
+    // The 12 logs from the Seers bank against the players of the live server at each grove, over the logged-out waits of the step, with
+    // the adamant axe of live Haggisnt. `-stronghold`: the feed names 40 players at Seers, so the account goes to the Stronghold.
+    ...([['', '18,2,4,1'], ['-stronghold', '40,2,4,1']] as const).map(([tag, crowd]): BenchCase => ({
+      key: 'extra:wc-magic-logs-12-rivals' + tag, preset: 'fresh_lumbridge', timeoutMs: 900_000, engineEnv: { SIM_LIVE_CROWD: '1' }, offlineWait: true, solo: true,
+      script: 'scripts/measure/cut-step.ts', scriptArgs: ['waits', `scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1 GROVE_CROWD=${crowd}`],
+      output: /RESULT ok step-waits .*"ticks":(\d+)/, pass: (s: string) => /RESULT ok .*\bbanked=12 held=0\b/.test(s) && /^RESULT ok step-waits /m.test(s),
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 99, Magic: 99, Agility: 99 }, inventory: [{ id: 1357, count: 1 }],
+        bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }, { id: 563, count: 20 }, { id: 556, count: 200 }, { id: 555, count: 50 }, { id: 557, count: 20 }, { id: 995, count: 9000 }] },
+    })),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
       key: 'extra:fletch-magic-shortbow-cut', timeoutMs: 300_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1513, count: 1 }] },
@@ -940,6 +957,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:stall-cakes-tuck-15', script: 'scripts/route/stall-cakes.ts', preset: 'fresh_lumbridge', scriptArgs: ['15'], timeoutMs: 600_000,
       output: /"ticks":(\d+)/, pass: s => ok(s) && /^RESULT ok stall-cakes .*"cakes":(1[5-9]|[2-9]\d)/m.test(s),
       presetConfig: { position: { x: 2662, z: 3305, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 } } },
+    // The 19 cakes of the late quests with 10 slots taken, as after Creature of Fenkenstrain: the pack goes to the bank first.
+    { key: 'extra:stall-cakes-full-pack', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', scriptArgs: ['scripts/route/stall-cakes.ts 19 BANK_PACK=1'], timeoutMs: 600_000,
+      output: /RESULT ok stall-cakes .*"ticks":(\d+)/, pass: s => ok(s) && /RESULT ok stall-cakes .*"cakes":(19|[2-9]\d)/.test(s),
+      presetConfig: { position: { x: 2662, z: 3305, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 },
+        inventory: [1231, 952, 1733, 1794, 2355, 590, 946, 233, 1755, 1265].map(id => ({ id, count: 1 })) } },
     // The Tai Bwo Wannai Agility potion step from live HaggisIron's logout state (plan-66): inside the Ardougne chaos druid
     // tower with 2 Toadflax and 1 Vial of water, 4 empty vials in the bank. It leaves the tower, fills a banked empty vial
     // at an East Ardougne sink and brews, with no druid fight.
@@ -953,6 +975,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 995, count: 340 }, ...Array.from({ length: 4 }, () => ({ id: 385, count: 1 })), { id: 2998, count: 1 }, { id: 2998, count: 1 },
           { id: 227, count: 1 }, { id: 205, count: 1 }, { id: 203, count: 1 }, { id: 213, count: 1 }],
         bank: [{ id: 995, count: 26396 }, { id: 229, count: 4 }, { id: 385, count: 3 }] } },
+    // The potion step from the Ardougne bank with the legs and the water there: six tickets of the Brimhaven arena, then the
+    // brew. The line "arena tickets=6 ticks=" times the tickets alone.
+    { key: 'extra:tbwt-agility-potion-tickets', solo: true, script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 600_000,
+      output: /arena tickets=6 ticks=(\d+)/, pass: s => ok(s) && /^RESULT ok tbwt-agility-potion .*"potion4":1/m.test(s),
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Herblore: 87, Agility: 99, Thieving: 99 },
+        varps: { 80: 4 },
+        inventory: [{ id: 995, count: 600 }],
+        bank: [{ id: 995, count: 9000 }, { id: 227, count: 2 }, { id: 2152, count: 2 }] } },
     // Live HaggisIron plan-66 retry 3: a dropped session left it in the agility arena (2785,9579,3) after the tbwt sweep
     // gave Tamayu the potion; the retry found no route out and would have brewed another potion.
     { key: 'extra:tbwt-agility-potion-arena', script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 600_000,
@@ -1027,6 +1058,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       }),
       key,
     })),
+    // Legends' Quest at the golden bowl (journal stage 8) at the Shilo bank with every gem but the ruby and no coins for one:
+    // the gem rocks give it (LEGENDS_GEM_PAIRS, one gem in 26), and each empty site is a logged-out wait.
+    { key: 'extra:legends-shilo-ruby', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B', 'IRONMAN_ELIGIBLE=1'], timeoutMs: 900_000, offlineWait: true, output: /\bplayed=(\d+)/,
+      pass: (s: string) => ok(s) && /LEGENDS_GEM_SHOP .*"buy":\[\]/.test(s) && !/LEGENDS_GEM_RACE/.test(s) && /^MILESTONE book /m.test(s) && !/relog [^\n]*error/i.test(s),
+      presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, x: 2852, z: 2955 },
+        skills: { ...LEGENDS_PLANNER_LEVELS, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Smithing: 99, Thieving: 99, Mining: 99 },
+        equipment: [{ id: 1731, count: 1, slot: 2 }, { id: 1231, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [1265, LEGENDS_ITEMS.axe, 715, 975, 1755, 946, 1511, 1601, 1607, 1611, 716, 1609, 1613, 1605].map(id => ({ id, count: 1 })),
+        bank: [[995, 300], [563, 2], [556, 15], [555, 37], [557, 56], [558, 6], [554, 500], [566, 1], [2357, 2], [776, 1], [2347, 1], [1523, 1],
+          [1329, 1], [567, 1], [564, 4], [139, 44], [954, 1], [227, 1], [333, 17], [329, 100], [257, 4], [231, 10]].map(([id, count]) => ({ id: id!, count: count! })),
+        varps: { ...PRESETS.quest_legends!.varps, 139: 8, 140: 0b111 | 0b110000 } } },
     // The strict rune pickaxe: from Varrock east bank with the bronze starter, Nurmof's pickaxeshop (rune_pickaxe stock 1,
     // base 32,000), back to the bank, then one 28-essence trip (extra:essence-28-trip prices that trip).
     {
@@ -1150,7 +1193,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         // Row 67: Fishing Contest after qp-early-late, whose last quest (Black Knights' Fortress) ends by Falador. The
         // quest varp (11, fishingcompo) stays at 0.
         row('extra:fishing-contest-row', 'fishing-contest', s => done(s) && /^PLAN_ROW_STEP .*sweep fishingcompo.*"result":"RESULT ok/m.test(s), {
-          position: { x: 2946, z: 3368, level: 0 }, varps: { ...questPointVarps(145), 351: 10, 11: 0 }, skills: maxed({ Herblore: 34 }),
+          position: { x: 2946, z: 3368, level: 0 }, varps: { ...questPointVarps(147), 351: 10, 11: 0 }, skills: maxed({ Herblore: 34 }),
           equipment: [{ id: 1287, count: 1, slot: 3 }], bank: [{ id: 995, count: 60000 }, { id: 563, count: 24 }, { id: 556, count: 390 }, { id: 555, count: 22 }, { id: 1265, count: 1 }],
         }),
         // The market guards until a Body talisman, from the Falador east bank where rune-pickaxe ends.
@@ -1160,6 +1203,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           bank: [{ id: 995, count: 22146 }, { id: 1275, count: 1 }, { id: 563, count: 23 }, { id: 556, count: 387 }, { id: 555, count: 21 }, { id: 333, count: 289 }, { id: 329, count: 182 }],
         }),
         ...(['curse-kit', 'water-talisman', 'magic-66-curse'] as const).map(skipRow),
+        // A death took one talisman of a Curse row (plan-row-live.ts lostTalismanSteps): the row kills for it and goes on.
+        ...([['water', 1444, 1446], ['body', 1446, 1444]] as const).map(([rune, lost, kept]) => row(`extra:row-curse-lost-${rune}-talisman`, 'magic-66-curse',
+          s => /^PLAN_ROW_DONE /m.test(s) && new RegExp(`next acquisition: ${rune} talisman${lost} required`).test(s) && /^PLAN_ROW_GOODS_AGAIN .*"retry":1,/m.test(s), {
+            position: { x: 3013, z: 3355, level: 0 }, varps: { ...questPointVarps(152), 351: 10 }, skills: maxed({ Magic: 65, Runecraft: 99 }),
+            equipment: [{ id: 1385, count: 1, slot: 3 }],
+            bank: [{ id: 995, count: 20000 }, { id: 1275, count: 1 }, { id: 1287, count: 1 }, { id: kept, count: 1 }, { id: 1436, count: 200 }, { id: 333, count: 100 }],
+          })),
       ];
     })(),
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
@@ -1326,6 +1376,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 },
         bank: [{ id: 995, count: 687 }, { id: 1601, count: 5 }, { id: 329, count: 109 }, { id: 333, count: 155 }] },
       pass: (s: string) => ok(s) && /KNIGHT_DIAMONDS_SOLD \{"sold":2,"coins":3140,/.test(s) },
+    // The short farm before Dragon Slayer on the way past the gem stall: two sapphires for Legends' Quest and the games necklace.
+    { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_COINS=860', 'TICKS=1144', 'SELL_DIAMONDS=1'], { output: /ticks=(\d+)/ }), key: 'extra:knight-coins-sapphires',
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 }, bank: [{ id: 995, count: 1441 }, { id: 1601, count: 1 }, { id: 329, count: 60 }] },
+      pass: (s: string) => ok(s) && /KNIGHT_SAPPHIRES \{"want":2,"got":2,/.test(s) },
     // The thieve-knights plan row as live MoreHaggis stopped in it: Thieving 68, 21 of 50 Hitpoints, no food, 950 coins,
     // at 2657,3309, and a bakery shop that sells nothing (SHOP=0 with DEMO_OK=1 turns the shop off, as the empty shelf
     // of the live world did). The farm steals cakes at the stall to Thieving 99 and never waits offline for the bakery.
@@ -1333,6 +1387,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:thieve-knights-empty-bakery', timeoutMs: 1_200_000,
       presetConfig: { position: { x: 2657, z: 3309, level: 0 }, skills: { Thieving: 68, Hitpoints: 50 }, current: { Hitpoints: 21 }, coins: 950, bank: [{ id: 995, count: 1500 }] },
       pass: (s: string) => ok(s) && /^KNIGHT_RESERVE no packed food, next pick requires HP > 18$/m.test(s) && /^STALL trip=\d+ .*stolen=[1-9]/m.test(s) && !/wait_offline=/.test(s) },
+    // The same thief at a baker who trades but whose shelf stays empty, with 1,831 coins from knight-coins. The wait case looks
+    // three times logged out and then steals; the plain case steals first.
+    ...(['wait', 'plain'] as const).map(mode => ({
+      ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_LEVEL=99', 'TICKS=20000', 'IRONMAN_LIVE_STAGE=1', 'IRONMAN_ELIGIBLE=1', ...(mode === 'wait' ? ['KNIGHT_SHOP_WAITS=3', 'KNIGHT_BANK_FIRST=0'] : [])], { output: /ticks=(\d+)/ }),
+      key: `extra:thieve-knights-shelf-${mode}`, timeoutMs: 1_200_000, offlineWait: true,
+      engineEnv: { SIM_LIVE_SHELVES: 'bakery:2309=0,bakery:1891=0,bakery:1901=0' },
+      presetConfig: { position: { x: 2657, z: 3309, level: 0 }, skills: { Thieving: 68, Hitpoints: 50 }, current: { Hitpoints: 21 }, coins: 1831 },
+      pass: (s: string) => ok(s) && /^STALL trip=\d+ .*stolen=[1-9]/m.test(s) && !/wait_offline=/.test(s)
+        && (mode === 'plain' || (/^BAKERY_WAIT .* by=shelf look=3 /m.test(s) && /^KNIGHT_BANK_SKIPPED /m.test(s))),
+    })),
     skiller('foraging', 'flax', 'gather_flax', ['1500'], { output: /banked=(\d+)/ }),
     skiller('foraging', 'grapes', 'grapes_cooksguild'),
     { key: 'fighter:chicken', script: 'scripts/aio-fighter.ts', preset: 'bank_draynor', presetConfig: CHICKEN_FIXTURE, scriptArgs: ['chicken', 'TARGET_LEVEL=25', 'CAP=1500'], pass: s => ok(s) && s.includes('chicken-qualification'), timeoutMs: 300_000 },
@@ -1433,9 +1497,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
     // The strict body talisman from the East Ardougne market guards (guard.rs2 3 of 128) with extra:giant-body-talisman's
     // kit (Attack, Strength, Defence and Hitpoints 60, rune scimitar, iron chainbody and platelegs, 5 sharks).
+    // A pack with bread alone, below the eat level: the Hitpoints floor eats it, so the fight starts and ends at the last kill.
+    { key: 'extra:fighter-guard-on-bread', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['ardougne_guard', '2000', 'ardougne_guard', 'MAX_KILLS=6', 'UNTIL_ITEM='], output: /kills=(\d+)/, timeoutMs: 600_000,
+      presetConfig: { position: { x: 2654, z: 3306, level: 0 }, skills: { Attack: 98, Strength: 83, Defence: 70, Hitpoints: 60 }, current: { Hitpoints: 28 },
+        equipment: [{ id: 74, count: 1, slot: 0 }, { id: 1277, count: 1, slot: 3 }, { id: 75, count: 1, slot: 4 }],
+        inventory: [{ id: 995, count: 500 }, ...Array.from({ length: 12 }, () => ({ id: 2309, count: 1 }))] },
+      pass: s => /RESULT ok/.test(s) && /kills=6\b/.test(s) },
     { key: 'fighter:ardougne_guard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=300', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2660, z: 3306, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
+    // Ticks a kill of the two guard sites and of the bow, from the bank and the kit that a whole run has at this row.
+    ...([['extra:ardougne-guard-60', 'ardougne_guard', []], ['fighter:falador_guard', 'falador_guard', []], ['extra:falador-guard-bow-60', 'falador_guard', ['COMBAT_STYLE=ranged']]] as const).map(([key, site, style]): BenchCase => ({
+      key, solo: true, script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [site, '8000', site, 'MAX_KILLS=60', 'UNTIL_ITEM=', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', ...style], output: /kills=(\d+)/, timeoutMs: 600_000,
+      pass: s => ok(s) && /kills=60\b/.test(s) && (!key.includes('bow') || /COMBAT_KIT \{"at":"bank","weapon":"Magic shortbow"\}/.test(s)),
+      presetConfig: { position: { x: 3013, z: 3355, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Agility: 90 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1151, count: 1, slot: 0 }, { id: 1540, count: 1, slot: 5 }],
+        bank: [{ id: 861, count: 1 }, { id: 884, count: 382 }, { id: 886, count: 141 }, { id: 888, count: 5 }, { id: 882, count: 25 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 1169, count: 1 }, { id: 1063, count: 1 }, { id: 1478, count: 1 }, { id: 3105, count: 1 }, { id: 563, count: 43 }, { id: 556, count: 17 }, { id: 329, count: 13 }] },
+    })),
     // Compare equal kill counts regardless of the talisman drop. The body-talisman row tests the pickup.
     ...(['extra:ardougne-guard-unarmed-start', 'extra:ardougne-guard-staff-start'] as const).map((key): BenchCase => ({
       key, script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
@@ -1655,6 +1735,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:cure-poison-bank', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['cure-poison'],
       presetConfig: { position: { x: 3185, z: 3438, level: 0 }, inventory: [], bank: [{ id: 175, count: 2 }] },
       pass: s => ok(s) && /cure-poison drank Antipoison\(3\) from the bank/.test(s) && s.includes('LOGOUT logged-out') },
+    // The login slot of a second login while the first one plays, and the logout after a poison splat with no attacker near.
+    { key: 'extra:login-slot-takeover', script: 'scripts/measure/login-logout-check.ts', preset: 'fresh_lumbridge', scriptArgs: ['slot'], timeoutMs: 120_000,
+      pass: s => ok(s) && /LOGIN_SLOT_CHECK .*"afterLogout":null/.test(s) },
+    { key: 'extra:logout-after-poison', script: 'scripts/measure/login-logout-check.ts', preset: 'fresh_lumbridge', scriptArgs: ['poison'], timeoutMs: 120_000,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Hitpoints: 60 }, varps: { 102: 27 } },
+      output: /POISON_LOGOUT_CHECK .*"ticks":(\d+)/, pass: s => ok(s) && Number(/POISON_LOGOUT_CHECK .*"ticks":(\d+)/.exec(s)?.[1] ?? 99) <= 8 },
+    // A game line that says nothing for 10 s, then one that stays silent past the live limits (tick-stream.ts, tick-stall.ts).
+    { key: 'extra:silent-line', script: 'scripts/measure/login-logout-check.ts', preset: 'fresh_lumbridge', scriptArgs: ['silent'], timeoutMs: 120_000,
+      pass: s => ok(s) && /SILENT_LINE_CHECK .*"out":true/.test(s) },
     { key: 'logistics:restore-prayer', script: 'scripts/measure/restore-prayer-entry.ts', preset: 'fresh_lumbridge', scriptArgs: [],
       presetConfig: { position: { x: 3241, z: 3205, level: 0 }, skills: { Hitpoints: 60, Prayer: 43 } },
       pass: s => ok(s) && /"drained":true/.test(s) && /pray-at-altar prayer 43 at the Lumbridge church/.test(s) && s.includes('LOGOUT logged-out') },
@@ -1859,18 +1948,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // in the camp with no antipoison, so it must not leave for one. -crowd puts ten
     // players in each count (slayer-crowd.ts crowdLeaves) with the 34 kills of the live stop, so the worker takes a
     // new task: a camp allows no logout. -crowd-leaves starts at Vannaka and has nobody after the first count: the
-    // worker logs in again and keeps the task.
-    ...([['', 31, 51, ''], ['-crowd', 34, 10, '10'], ['-crowd-leaves', 31, 51, '10,0']] as const).map(([name, left, target, crowd]): BenchCase => ({
+    // worker logs in again and keeps the task. -shelf starts at Vannaka with no dose, and the shelf of Jiminua is empty: the worker
+    // waits logged out for one restock and buys then.
+    ...([['', 31, 51, ''], ['-crowd', 34, 10, '10'], ['-crowd-leaves', 31, 51, '10,0'], ['-shelf', 31, 51, '']] as const).map(([name, left, target, crowd]): BenchCase => ({
       key: 'extra:slayer-hellhounds' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: [String(target), 'CAP=4800', ...(crowd ? ['CROWD=hellhounds:' + crowd] : [])], timeoutMs: 120_000,
-      pass: (s: string) => ok(s) && (name !== '-crowd-leaves' || /SLAYER_CROWD_WAIT .*"end":"clear","looks":3,"others":0/.test(s)) && (name === '-crowd'
+      scriptArgs: [String(target), 'CAP=4800', ...(crowd ? ['CROWD=hellhounds:' + crowd] : [])], timeoutMs: 120_000, ...(name === '-shelf' ? { offlineWait: true, engineEnv: { SIM_LIVE_SHELVES: 'junglestore:175:0' } } : {}),
+      pass: (s: string) => ok(s) && (name !== '-shelf' || /SLAYER_SHELF_WAIT .*"waited":true[\s\S]*SHOP_BUY .*"id":175,/.test(s)) && (name !== '-crowd-leaves' || /SLAYER_CROWD_WAIT .*"end":"clear","looks":3,"others":0/.test(s)) && (name === '-crowd'
         ? /MILESTONE slayer skip=hellhounds left=34 others=10/.test(s) && !/SLAYER_CROWD_WAIT/.test(s) && !/slayer task=hellhounds/.test(s)
         : s.split(/\r?\n/).includes('MILESTONE slayer task=hellhounds credited=31 xp=35960')),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: name === '-crowd-leaves' ? { x: 3145, z: 9914, level: 0 } : { x: 2868, z: 9833, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+      presetConfig: { position: name === '-crowd-leaves' || name === '-shelf' ? { x: 3145, z: 9914, level: 0 } : { x: 2868, z: 9833, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 394: left, 395: 31 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
-        bank: [{ id: 175, count: 4 }, { id: 329, count: 40 }] },
+        bank: [...(name === '-shelf' ? [] : [{ id: 175, count: 4 }]), { id: 329, count: 40 }] },
     })),
     // Hellhounds from the ladder at Taverley with the Prayer points that the task before left. The corridor to the camp passes
     // black demons, and a walk plan keeps out of their ground while the account has no point for Protect from Melee. The way in
@@ -1888,6 +1978,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           ...(name === 'on-foot' ? [] : [{ id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 }])],
         bank: [{ id: 333, count: 20 }, { id: 175, count: 4 }] },
     })),
+    // About 150 hellhounds from inside the camp, with several altar trips: the priest gown (6 Prayer bonus) against the monk's
+    // robes (11). The ticks of the pair are the price of the robes that Scorpion Catcher takes (passing-stops.ts monkRobesStop).
+    ...([['gown', 426, 428], ['monk', 544, 542]] as const).map(([name, body, legs]): BenchCase => ({
+      key: 'extra:slayer-robes-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['68', 'CAP=20000'], timeoutMs: 480_000, pass: ok,
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2868, z: 9833, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 80, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 394: 200, 395: 31 }, equipment: [{ id: 4587, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: body, count: 1, slot: 4 }, { id: legs, count: 1, slot: 7 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 60 }, { id: 556, count: 400 }, { id: 555, count: 60 }, { id: 557, count: 60 }],
+        bank: [{ id: 175, count: 4 }, { id: 329, count: 100 }] },
+    })),
     // Four hellhounds with no fish in the pack or the bank, and the coins in the bank: six meals from Alfonse come first.
     { key: 'extra:slayer-buys-meals', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['22', 'CAP=3500'], timeoutMs: 120_000,
@@ -1898,6 +1999,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 200 }, { id: 177, count: 1 }, { id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 }],
         bank: [{ id: 995, count: 4000 }, { id: 175, count: 4 }] } },
+    // Four fire giants through the double gate in front of the raft (2513,3494), which is shut in a fresh world. -west starts beside
+    // the raft with no rope: it teleports out, buys one from Arhein and comes back to the gate from far away.
+    ...([['east', 2528], ['west', 2511]] as const).map(([side, x]): BenchCase => ({
+      key: 'extra:slayer-raft-gate-' + side, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['22', 'CAP=2400'], timeoutMs: 90_000,
+      pass: (s: string) => ok(s) && !/Waterfall raft failed/.test(s) && /MILESTONE slayer task=fire giants credited=4 /.test(s),
+      output: /SLAYER_TASK_TICKS \{"task":"fire giants","ticks":(\d+)/,
+      presetConfig: { position: { x, z: 3494, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 65: 10, 394: 4, 395: 16 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 295, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4485 }, { id: 385, count: 10 }, { id: 563, count: 91 }, { id: 556, count: 421 }, { id: 555, count: 51 }, { id: 557, count: 51 },
+          ...(side === 'east' ? [{ id: 954, count: 1 }] : [])],
+        bank: [{ id: 954, count: 2 }, { id: 385, count: 20 }] },
+    })),
     // No fish in the pack or the bank and too few coins for Alfonse: the knights of Ardougne pay the meals.
     { key: 'extra:slayer-no-food-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['22', 'CAP=4500'], timeoutMs: 120_000, bankSeen: true,
@@ -1917,6 +2031,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 65: 10, 394: 10, 395: 16 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 329, count: 40 }] } },
+    // 40 fire giants with 45 of 60 Hitpoints, two salmon and no fish in the bank: the account leaves for Alfonse in Brimhaven before
+    // the HP floor takes the session, and goes on with the same task.
+    { key: 'extra:slayer-fire-giants-dry', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['62', 'CAP=9000'], timeoutMs: 180_000, bankSeen: true,
+      pass: (s: string) => ok(s) && /^SLAYER_FOOD_TRIP /m.test(s) && /^SLAYER_MEALS \{"bought":6,/m.test(s) && (s.match(/SLAYER_TASK_START \{"task":"fire giants"/g) ?? []).length >= 2,
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2575, z: 9863, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 40, Hitpoints: 60, Prayer: 60, Magic: 99, Agility: 99, Slayer: 41 }, current: { Hitpoints: 45 },
+        varps: { 43: 1, 65: 10, 165: 30, 394: 40, 395: 16 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 5200 }, { id: 329, count: 2 }, { id: 563, count: 30 }, { id: 556, count: 150 }, { id: 555, count: 20 }, { id: 557, count: 20 }],
+        bank: [{ id: 175, count: 1 }] } },
     // A login beside the lesser demons of an open task: they attack while the gem page opens, and the prayer flicks start.
     { key: 'extra:slayer-resume-under-attack', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['35', 'CAP=1500'], timeoutMs: 90_000,
@@ -2021,6 +2145,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 620 }, { id: 555, count: 40 }, { id: 1383, count: 1 },
           ...(laws ? [{ id: 563, count: laws }] : [])],
       } })),
+    // The air runes end late in the loop: a small batch at the Air altar gives those of the trips that are left.
+    { key: 'extra:rc-body-loop-99-airs-end', solo: true, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
+      output: /"totalTicks":(\d+)/, pass: s => ok(s) && /RUNE_LOOP_BATCH .*"altar":"air"/.test(s),
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 }, varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
+        skills: { Runecraft: 98, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
+        bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 2 }, { id: 555, count: 20 }, { id: 1383, count: 1 }, { id: 563, count: 208 }],
+      } },
+    // Mining 40 cannot use the rune pickaxe of the bank: the loop takes the adamant one.
+    { key: 'extra:rc-body-loop-mining-40', solo: true, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
+      output: /"totalTicks":(\d+)/, pass: s => ok(s),
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 }, varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
+        skills: { Runecraft: 98, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 40, Attack: 99 },
+        bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 1271, count: 1 }, { id: 556, count: 200 }, { id: 555, count: 20 }, { id: 1383, count: 1 }, { id: 563, count: 208 }],
+      } },
     // The Magic Guild shelf was empty, and the laws end inside the Air altar at Runecraft 19: the bank batches come from Varrock.
     { key: 'extra:rc-body-loop-99-laws-end', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=48000', 'KEEP_LAWS=100'], timeoutMs: 900_000,
       output: /"totalTicks":(\d+)/, pass: s => ok(s) && /RUNE_LOOP_BATCH .*"site":"aubury"/.test(s),
@@ -2052,6 +2192,23 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3253, z: 3420, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 97, Magic: 99, Agility: 99 },
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         bank: [{ id: 329, count: 60 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 554, count: 40 }] } },
+    // Nine dragon bones at the Ectofuntus after Shades of Mort'ton, with the Prayer XP, the pots and the buckets that hosted run
+    // 52378149396 has there (seed 7), and the teleport out. Then a stop in the cellar, and an account with few pots.
+    ...([
+      ['', 3488, 3295, 51_608, 4, 6, [[995, 400], [563, 1], [556, 3], [554, 1]]],  ['-no-coins', 3488, 3295, 51_608, 4, 6, []],
+      // A camp of one kill less than seed 9: the ninth bone.
+      ['-nine', 3440, 9896, 58_808, 4, 6, []],
+      ['-in-cellar', 3683, 9888, 20_000, 0, 0, [[536, 3], [1931, 2], [1925, 1], [4286, 2], [563, 1], [556, 3], [554, 1]]],
+    ] as const).map(([name, x, z, short, pots, buckets, inventory]): BenchCase => ({
+      key: `extra:ectofuntus-bones${name}`, solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: [`scripts/route/ectofuntus.ts 99 PENDING_XP=${xpForLevel(99) - xpForLevel(90) - short}`, 'scripts/route/morytania-prep.ts exit'],
+      pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /RESULT ok ectofuntus .*"stop":"target"/.test(s) && s.includes('"exited":true,"tele":true'),
+      output: /RESULT ok ectofuntus .*"ticks":(\d+)/,
+      presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 90, Magic: 99, Agility: 99 }, varps: { 302: 61, 307: 5, 339: 85 },
+        equipment: [{ id: 1333, count: 1, slot: 3 }],
+        inventory: inventory.flatMap(([id, count]) => ([536, 1931, 1925, 4286].includes(id) ? Array.from({ length: count }, () => ({ id, count: 1 })) : [{ id, count }])),
+        bank: [{ id: 995, count: 20_000 }, { id: 536, count: 9 }, { id: 563, count: 10 }, { id: 556, count: 40 }, { id: 554, count: 40 }, ...(pots ? [{ id: 1931, count: pots }, { id: 1925, count: buckets }] : [])] },
+    })),
     // Herblore on the Rogue's Purse wall of the Pothole cave: 69,087 XP (1,106 herbs) from the cave entrance, with the way
     // to the wall and out of the cave in the ticks. The second case has a combat level that the jogres of the cave hunt.
     ...([['', PURSE_SKILLS], ['-low-combat', PURSE_LOW_COMBAT]] as const).map(([name, skills]): BenchCase => ({
@@ -2182,6 +2339,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 5_210 }, { id: 175, count: 1 }, { id: 175, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 })),
           { id: 563, count: 6 }, { id: 556, count: 24 }, { id: 554, count: 40 }, { id: 555, count: 30 }, { id: 557, count: 1 }],
         bank: [{ id: 329, count: 30 }, { id: 563, count: 84 }] },
+    },
+    // A hellhound task from Chaeldar with one law in the pack and 92 in the bank: the bank comes before the camp, and no altar trip is on foot.
+    {
+      key: 'extra:slayer-hellhounds-one-law', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['73', 'CAP=24000'], timeoutMs: 240_000, bankSeen: true,
+      pass: s => ok(s) && /SLAYER_RELOAD \{"why":"hellhounds","act":"bank"/.test(s) && /MILESTONE slayer task=hellhounds credited=65 /.test(s) && !/"altar":"Taverley Druids/.test(s),
+      output: /SLAYER_TASK_TICKS \{"task":"hellhounds","ticks":(\d+)/,
+      presetConfig: { position: { x: 2446, z: 4430, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 62 },
+        varps: { 43: 1, 147: 6, 394: 65, 395: 31 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 5_210 }, { id: 175, count: 1 }, { id: 175, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 })),
+          { id: 563, count: 1 }, { id: 556, count: 49 }, { id: 554, count: 22 }, { id: 555, count: 30 }, { id: 557, count: 30 }],
+        bank: [{ id: 329, count: 30 }, { id: 563, count: 92 }, { id: 556, count: 230 }] },
     },
     // Turael does not replace his own cave crawlers, and 100 coins buy no antipoison.
     {
@@ -2318,6 +2487,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1287, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 995, count: 500 }, { id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 60 }, { id: 555, count: 20 }, { id: 333, count: 6 }],
         bank: [{ id: 995, count: 54_500 }, { id: 1601, count: 1 }, { id: 333, count: 60 }] } },
+    // 70 basilisks with the dragon scimitar of the next run, from Zanaris where Chaeldar gives the task: the first SLAYER_TASK_TICKS line is
+    // the price of the task. -buys has no mirror shield and 9,500 coins. -cockatrice is the other task of the shield.
+    ...([['', 43, 1, 1_000], ['-buys', 43, 0, 9_500], ['-cockatrice', 44, 1, 1_000]] as const).map(([name, task, shield, coins]): BenchCase => ({
+      key: 'extra:slayer-basilisks-scimitar' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', engineEnv: { SIM_LIVE_CROWD: '1' }, scriptArgs: [task === 43 ? '63' : '57', 'CAP=12000'], timeoutMs: 300_000, bankSeen: true,
+      pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + (task === 43 ? 'basilisks' : 'cockatrice') + ' credited=70 '), output: /^SLAYER_TASK_TICKS .*"ticks":(\d+)/m,
+      presetConfig: { position: { x: 2452, z: 4430, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 80, Magic: 99, Ranged: 99, Agility: 99, Slayer: 43 },
+        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16), 365: 9, 394: 70, 395: task },
+        equipment: [{ id: 4587, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 426, count: 1, slot: 4 }, { id: 428, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 995, count: coins }, { id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }, { id: 329, count: 6 }],
+        bank: [{ id: 333, count: 60 }, ...(shield ? [{ id: 4156, count: 1 }] : [])] } })),
     // The neck item before the grind. extra:slayer-amulet-power is live HaggisBTW with an amulet of accuracy, with 4 diamonds, no mould and both gold
     // bars kept for Legends' Quest. extra:slayer-amulet-strength is a run with Legends' Quest done and the spare ruby of the Myreque hellhound.
     ...([['power', 1478, 1601, 4, 0], ['strength', 1731, 1619, 1, 75]] as const).map(([name, worn, gem, gems, legendsStage]): BenchCase => ({
@@ -2343,6 +2523,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1478, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 772, count: 1 }, { id: 995, count: 6_252 }, { id: 563, count: 97 }, { id: 556, count: 433 }, { id: 554, count: 47 }, { id: 557, count: 53 }, { id: 555, count: 54 }],
         bank: [{ id: 333, count: 60 }, { id: 564, count: 11 }, { id: 1617, count: 2 }, { id: 1755, count: 1 }, { id: 1265, count: 1 }, { id: 4156, count: 1 }] } },
+    // The same trip with the full pack of a whole route. The bank was seen before, and the meals make room for the mould and the gold ore.
+    { key: 'extra:slayer-amulet-full-pack', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', bankSeen: true, scriptArgs: ['44', 'CAP=4000', 'AMULET_XP=850000'], timeoutMs: 120_000,
+      pass: (s: string) => ok(s) && /^SLAYER_AMULET .*"goldBar":false.*"mould":false,"made":true/m.test(s),
+      output: /SLAYER_AMULET .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2656, z: 3286, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Crafting: 99, Mining: 99, Smithing: 99, Runecraft: 99, Slayer: 43 },
+        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 212: 13, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1478, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 772, count: 1 }, { id: 995, count: 6_252 }, { id: 563, count: 97 }, { id: 556, count: 433 }, { id: 554, count: 47 }, { id: 557, count: 53 }, { id: 555, count: 54 },
+          ...Array.from({ length: 15 }, () => ({ id: 333, count: 1 }))],
+        bank: [{ id: 333, count: 60 }, { id: 564, count: 11 }, { id: 1617, count: 3 }, { id: 1759, count: 1 }, { id: 1755, count: 1 }, { id: 1265, count: 1 }, { id: 4156, count: 1 }] } },
     // The rune pickaxe goes to Nurmof from the inside of the Body altar, with the pack of the last trip of the Runecraft loop.
     { key: 'extra:pickaxe-sale-nurmof', script: 'scripts/route/spare-alch.ts', preset: 'fresh_lumbridge', scriptArgs: ['1275', 'nurmof'], timeoutMs: 60_000,
       pass: (s: string) => /^RESULT ok spare-alch .*"sold":1275,"coins":19[2-9]\d\d/m.test(s), output: /spare-alch .*"ticks":(\d+)/,
@@ -2544,6 +2735,35 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 888, count: 1 }, { id: 886, count: 1 }, { id: 884, count: 250 }, { id: 1590, count: 1 },
           { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 20 }, { id: 556, count: 90 }, { id: 555, count: 20 }, { id: 995, count: 6000 }] },
     },
+    // The start of live Haggisnt's row after Lowe's low shelf: Ranged 92, Prayer 80, 155 iron arrows, 70 longbows, 403 coins
+    // and no ranging armour. The camp needs about 500 arrows, so the armour visit at Dargaud decides the number of trips.
+    // -crowd: three other players hold the camp. The account logs out on the safespot, and the next entry goes on there.
+    ...(['', '-crowd'] as const).map((name): BenchCase => {
+      const args = ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow'], script = 'scripts/route/ranged-dragons.ts';
+      const done = (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=9\d->99 /.test(s);
+      return {
+        key: 'extra:ranged-dragons-poor' + name, preset: 'fresh_lumbridge', timeoutMs: 900_000,
+        ...(name ? {
+          script: 'scripts/measure/cut-step.ts', scriptArgs: ['20000', `${script} ${args.join(' ')} CROWD=3`], output: /RESULT ok cut-step .*"ticks":(\d+)/,
+          pass: (s: string) => done(s) && /^CUT1\| RESULT fail ranged-dragons .*contested .*site=blue-dragons/m.test(s) && /^RESULT ok cut-step /m.test(s),
+        } : { script, scriptArgs: args, output: /RESULT ok ranged-dragons .*ticks=(\d+)/, pass: done }),
+        presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 92, Hitpoints: 99, Defence: 99, Prayer: 80, Magic: 99, Thieving: 99 },
+          bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 155 }, { id: 1590, count: 1 }, { id: 847, count: 70 }, { id: 995, count: 403 },
+            { id: 329, count: 24 }, { id: 379, count: 20 }, { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
+      };
+    }),
+    // Near the mean start of a whole run: 339,836 Ranged XP to go, the armour and the arrows of the Ranging Guild visit in the bank. The camp
+    // alone against the camp that leaves for the baby dragons with its 11 bones. -now: the shares of the world feed for both places.
+    ...(['', '-now'] as const).flatMap(now => (['', '-babies', '-babies-no-bones', '-babies-few', '-one', '-babies-one'] as const).map((after): BenchCase => ({
+      key: `extra:ranged-dragons-whole${after}${now}`, solo: true, script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: '55 45_153=0.47,52 45_153=0.13,52 45_152=0.13' } } : {}),
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', `KEEP_BONES=${after.includes('one') ? 1 : 11}`, ...(after.includes('babies') ? ['AFTER_BONES=babies'] : []), ...(after.includes('no-bones') ? ['BABY_BONES=0'] : [])],
+      pass: (s: string) => ok(s) && (after.includes('one') ? / bones=1 / : /ranged-dragons ranged=93->99 .*bones=11 /).test(s) && (!after.includes('babies') || /^RANGED_DRAGONS_HUNT \{"kills":[1-9]/m.test(s)), output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 99, Prayer: 57, Magic: 99, Thieving: 99, Herblore: 34 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, ...(after.includes('few') ? [{ id: 884, count: 400 }] : [{ id: 884, count: 515 }, { id: 886, count: 170 }, { id: 888, count: 90 }]), { id: 1590, count: 1 }, { id: 995, count: 2000 },
+          { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 1169, count: 1 }, { id: 1063, count: 1 }, { id: 1731, count: 1 }, { id: 329, count: 24 }, { id: 379, count: 20 },
+          { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
+    }))),
     // The refill with no coins and no longbows: the Ardougne knights pay for it, past the failed picks (live HaggisBTW stole
     // nothing after its first failed pick and came back with 0 arrows).
     {
@@ -2575,6 +2795,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2615, z: 3332, level: 0 }, varps: completeQuestVarps([]), skills: { Ranged: 99, Hitpoints: 99, Defence: 99, Prayer: 98, Magic: 99 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 92 }, { id: 1590, count: 1 },
           { id: 536, count: 27 }, { id: 385, count: 60 }, { id: 563, count: 24 }, { id: 556, count: 90 }, { id: 555, count: 20 }, { id: 995, count: 13_000 }] },
+    },
+    // The last kills on a shelf that other players keep at 40 arrows, with the live crowd at the camp: 100 arrows give about 8 of
+    // 12 kills, and each refill buys a few. A trip that starts with fewer arrows than campMinArrows asks can end with no kill.
+    {
+      key: 'extra:ranged-dragons-last-kills', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow'],
+      engineEnv: { SIM_LIVE_CROWD: '1', SIM_LIVE_SHELVES: [882, 884, 886, 888, 890, 892].map(id => `ranging_guild_bowshop:${id}=40`).join(',') },
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=97->99 /.test(s) && s.includes('RANGED_DRAGONS_EMERGENCY_RESTOCK '),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 97, Hitpoints: 99, Defence: 99, Prayer: 80, Magic: 99, Thieving: 99 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 100 }, { id: 1590, count: 1 }, { id: 995, count: 6000 },
+          { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
     },
     // The same step when the account logs in at the safespot with the kit worn and food in the pack (a rerun after a
     // stopped trip): it shoots at once and walks to the bank only at the end.
@@ -2643,6 +2875,32 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 884, count: 1000 }, { id: 1329, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 329, count: 20 },
           { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
     },
+    // The Ranged XP a tick of the same bow hunt at five soft targets, with the kit of the root hunt and without bank or
+    // walk: what a target would give in place of the blue dragon camp up to Ranged 99. `pick` takes arrow piles again, and
+    // `pick-few` starts with 60 arrows, so it lives on the piles.
+    ...([['hobgoblin', 2911, 3281, 0, 1000], ['hobgoblin', 2911, 3281, 4, 1000], ['hobgoblin', 2911, 3281, 4, 60], ['terrorbird', 2380, 3436, 0, 1000],
+      ['ghoul', 3416, 3511, 0, 1000], ['moss-giant', 2555, 3405, 0, 1000], ['hill-giant', 3113, 9831, 0, 1000],
+      ['falador-guard', 2961, 3386, 0, 1000], ['ardougne-guard', 2660, 3306, 0, 1000], ['baby-dragon', 2896, 9766, 0, 1000],
+      // -now: with the other players of the world feed.
+      ['baby-dragon', 2896, 9766, 0, 1000, '52 45_152=0.13'], ['hill-giant', 3113, 9831, 0, 1000, '117 48_153=0.28']] as const).map(([site, x, z, pick, arrows, now]): BenchCase => ({
+      key: `extra:soft-target-${site}${pick ? '-pick' : ''}${arrows < 1000 ? '-few' : ''}${now ? '-now' : ''}`, script: 'scripts/measure/soft-target.ts', preset: 'fresh_lumbridge',
+      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: now } } : {}),
+      scriptArgs: [site, 'TICKS=1500', `PICK=${pick}`], pass: (s: string) => ok(s) && /soft-target [a-z-]+ kills=[1-9]/.test(s) && (arrows === 1000 || /HUNT_ARROWS_WORN \{"ok":true/.test(s)),
+      timeoutMs: 600_000, output: /xpPerTick=([\d.]+)/,
+      presetConfig: { position: { x, z, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 92, Magic: 90, Prayer: 81, Agility: 85 },
+        equipment: [{ id: 74, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 861, count: 1, slot: 3 }, { id: 884, count: arrows, slot: 13 }],
+        inventory: [{ id: 385, count: 4 }] },
+    })),
+    // The other half of extra:ranged-dragons-whole-babies at the Edgeville giants: 223,000 XP from the Falador bank and back.
+    ...(['', '-now'] as const).map((now): BenchCase => ({
+      key: `extra:soft-target-giant-visit${now}`, script: 'scripts/measure/soft-target.ts', preset: 'fresh_lumbridge', scriptArgs: ['hill-giant', 'XP=223000'],
+      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: '117 48_153=0.28' } } : {}),
+      pass: (s: string) => ok(s) && s.includes('SOFT_TARGET_WAY '), timeoutMs: 600_000, output: /soft-target hill-giant .* ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 95, Magic: 99, Prayer: 60, Agility: 85 },
+        equipment: [{ id: 1169, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 861, count: 1, slot: 3 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 1063, count: 1, slot: 9 }, { id: 884, count: 300, slot: 13 }],
+        inventory: [{ id: 886, count: 170 }, { id: 888, count: 90 }, { id: 379, count: 5 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }] },
+    })),
     // The same gather from the Seers bank, where the step opens on a first run: the Magic shortbow from the banked magic
     // log and bow string (Fletching 99 after plan-43 fletch-willow), then the peninsula hobgoblins.
     {
@@ -2668,6 +2926,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 225, count: 8 }, { id: 329, count: 20 },
           { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
     },
+    // Temple of Ikov at 70 after a death: Winelda has the roots, so no hobgoblin dies.
+    {
+      key: 'extra:ikov-prep-roots-spent', script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['ikov', 'CAP=6000', 'IRONMAN_ELIGIBLE=1'],
+      pass: (s: string) => ok(s) && /ikov-roots-spent ready=true/.test(s) && !/ikov-hobgoblins/.test(s),
+      timeoutMs: 600_000,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, varps: { 26: 70 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 91, Magic: 91, Prayer: 81, Agility: 82 },
+        bank: [{ id: 861, count: 1 }, { id: 563, count: 21 }, { id: 556, count: 30 }] },
+    },
     // Wizards' Guild Yanille floor-2 empty vial spawn (229) + Yanille sink (874) fill + Yanille bank deposit benchmark.
     {
       key: 'extra:vials-wizards-guild-yanille', script: 'scripts/route/vials-wizards-guild.ts', preset: 'fresh_lumbridge',
@@ -2681,6 +2949,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:herb-34-unlock', script: 'scripts/route/herb-34-unlock.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['34', 'CAP=15000'],
       pass: (s: string) => ok(s) && /herblore-34 herblore=22->3[4-9] /.test(s),
+      timeoutMs: 900_000, output: /herblore-34 herblore=22->\d+ .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2616, z: 3332, level: 0 }, skills: { Herblore: 22, Thieving: 99, Attack: 70, Strength: 70, Defence: 65, Hitpoints: 70, Prayer: 45 },
+        bank: [{ id: 1333, count: 1 }, { id: 385, count: 10 }] },
+    },
+    {
+      key: 'extra:herb-34-unlock-reserve', script: 'scripts/route/herb-34-unlock.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['34', 'CAP=15000', 'HERB_RESERVE=249:2,251:1,255:1'],
+      pass: (s: string) => ok(s) && /HERB_RESERVE_SHORT \{"249":0,"251":0,"255":0\}/.test(s) && /herblore-34 herblore=22->3[4-9] /.test(s),
       timeoutMs: 900_000, output: /herblore-34 herblore=22->\d+ .*ticks=(\d+)/,
       presetConfig: { position: { x: 2616, z: 3332, level: 0 }, skills: { Herblore: 22, Thieving: 99, Attack: 70, Strength: 70, Defence: 65, Hitpoints: 70, Prayer: 45 },
         bank: [{ id: 1333, count: 1 }, { id: 385, count: 10 }] },
@@ -3263,8 +3539,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // from the knights' spot with the row's coins banked.
     {
       key: 'extra:dig-ropes-from-knights', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
-      scriptArgs: ['scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=3 STOP_AT_TARGET=1 MAX_ITEMS=3 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600'],
-      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=3 bankedTotal=3 /.test(s) && /ok=1 failed=0/.test(s),
+      scriptArgs: ['scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=6 STOP_AT_TARGET=1 MAX_ITEMS=6 MAX_SPEND=200 FLOAT=200 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600'],
+      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=6 bankedTotal=6 /.test(s) && /ok=1 failed=0/.test(s),
       presetConfig: { position: { x: 2653, z: 3302, level: 0 }, skills: { Attack: 99, Strength: 83, Thieving: 99, Hitpoints: 40 }, bank: [{ id: 995, count: 25000 }] },
     },
     // A mithril scimitar from Zeke (Al Kharid scimitarshop) from the Al Kharid bank: the Tourist Trap row's weapon for
@@ -3338,6 +3614,43 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           presetConfig: { position, varps: { 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
             skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 90 },
             bank: [{ id: 995, count: 30_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 333, count: 20 }] } })),
+    // SLAYER_SCIMITAR_STEP (plan-stages.ts) from the south bank of East Ardougne, where the knight farm of its coins ends.
+    ...([
+        ['atoll-scimitar', 'SCIMITAR=1', undefined, /TUTAB_LAWS .*"scimitar":1/],
+        // The laws of the last quests from the shop beside it: 37 of them, as many as the row buys with 164 in the bank.
+        ['atoll-scimitar-laws', 'SCIMITAR=1', undefined, /TUTAB_LAWS .*"laws":5[56],.*"scimitar":1/],
+        // The last one of the shelf, at 106,000 coins.
+        ['atoll-scimitar-last', 'SCIMITAR=1', 1, /TUTAB_SHELF \{"id":4587,"shelf":1,[\s\S]*"spent":106000[\s\S]*TUTAB_LAWS .*"scimitar":1/],
+        // A shelf that stays empty: four logged-out waits of one restock, two of three, then the way home without the blade.
+        ['atoll-scimitar-empty', 'SCIMITAR=1 SCIMITAR_WAITS=6', 0, /(?:offline=500 [\s\S]*){4}(?:offline=1500 [\s\S]*){2}TUTAB_LAWS .*"scimitar":0/],
+        // No logged-out wait is possible, as behind a closed release gate: the account looks again online, 14 times.
+        ['atoll-scimitar-online', 'SCIMITAR=1', 0, /(?:SCIMITAR_ONLINE_WAIT[\s\S]*){14}TUTAB_LAWS .*"scimitar":0/],
+    ] as const).map(([name, args, shelf, pass]): BenchCase => ({ key: `extra:${name}`, solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [`scripts/route/tutab-runes.ts LAWS=${name === 'atoll-scimitar-laws' ? 56 : 0} ${args}`], timeoutMs: 600_000, offlineWait: name !== 'atoll-scimitar-online',
+      ...(shelf === undefined ? {} : { engineEnv: { SIM_LIVE_SHELVES: `mm_scimitar_shop2:4587=${shelf}` } }),
+      pass: s => ok(s) && pass.test(s), output: /TUTAB_LAWS .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, varps: { 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 90 },
+        bank: [{ id: 995, count: 126_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 333, count: 20 }] } })),
+    // The trip from the knights: 58 Hitpoints at the start and swordfish in the bank. The meals go down on the walk to the shop.
+    { key: 'extra:atoll-scimitar-hurt', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/tutab-runes.ts LAWS=0 SCIMITAR=1'], timeoutMs: 600_000,
+      pass: s => ok(s) && /TUTAB_LAWS .*"scimitar":1/.test(s) && Number(s.match(/hpMin=(\d+)/)?.[1] ?? 0) >= 50,
+      output: /TUTAB_LAWS .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, varps: { 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 90 }, current: { Hitpoints: 58 },
+        bank: [{ id: 995, count: 126_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 373, count: 10 }] } },
+    // The look at both shelves for the plan of the next account: it buys nothing. The start is a finished account in the Heroes' Guild
+    // mine with no law rune, so it walks there and goes home by boat and glider.
+    { key: 'extra:atoll-look', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/tutab-runes.ts LOOK=1'], timeoutMs: 600_000,
+      pass: s => ok(s) && /SHOP_SEEN .*4587[\s\S]*TUTAB_SHELF \{"id":4587,"shelf":4,"price":100000,"want":0[\s\S]*"spent":0[\s\S]*TUTAB_LAWS .*"scimitar":0/.test(s),
+      output: /TUTAB_LAWS .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2939, z: 9886, level: 0 }, varps: { ...completeQuestVarps([]), 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Ranged: 99, Magic: 99, Agility: 99, Mining: 99, Thieving: 99 },
+        equipment: [{ id: 1215, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 995, count: 770 }, { id: 554, count: 8 }, { id: 557, count: 24 }, { id: 555, count: 17 }, { id: 772, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 385, count: 1 }))],
+        bank: [{ id: 995, count: 85_601 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 556, count: 1_374 }, { id: 385, count: 6 }, { id: 373, count: 7 }] } },
     // GLASS_RUNES_STEP (plan-stages.ts) from the Seers bank after the bowstrings: 34 laws and the coins of its farm.
     { key: 'extra:guild-runes-glass', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/guild-runes.ts LAWS=62 RUNES_HELD=556:68'], timeoutMs: 600_000,
@@ -3384,6 +3697,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },
         current: { Hitpoints: 39 }, inventory: [{ id: 995, count: 12805 }],
         bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 329, count: 9 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
+    // A look at the shelf before a run starts: nothing is bought, and the coins stay.
+    { key: 'extra:lundail-look', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:561=5,magearena_runeshop:563=7' },
+      scriptArgs: ['scripts/route/lundail-laws.ts 0 LOOK=1'], timeoutMs: 600_000,
+      pass: s => ok(s) && /\bLUNDAIL_LOOK \{.*"561":5,.*"563":7\b/m.test(s) && !/SHOP_BUY/.test(s),
+      output: /RESULT ok lundail-laws .* ticks=(\d+)/,
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43 },
+        inventory: [], bank: [{ id: 995, count: 5000 }, { id: 1329, count: 1 }, { id: 333, count: 20 }] } },
     // The same buy with Plague City done: Ardougne Teleport leaves the cellar in place of the webs and the lever.
     { key: 'extra:lundail-laws-cellar-teleport', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3'], timeoutMs: 600_000,
@@ -3446,6 +3767,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1155, count: 1, slot: 0 }, { id: 1171, count: 1, slot: 5 }, { id: 1061, count: 1, slot: 10 }],
         inventory: [{ id: 1127, count: 1 }, { id: 436, count: 1 }, { id: 438, count: 1 }, { id: 440, count: 1 }] },
       pass: s => /^DEATH_RECOVERY ok .* worn=3/m.test(s) && /^DEATH at=\S+ wild=0 hp=\S+ by=Man#\d+ /m.test(s) },
+    { key: 'extra:stop-limit', script: 'scripts/measure/death-probe.ts', preset: 'fresh_lumbridge', scriptArgs: ['stuck'],
+      presetConfig: { position: { x: 3233, z: 3219, level: 0 }, skills: { Hitpoints: 2 } },
+      pass: s => ok(s) && /^STOP_OVERDUE logout=logged-out /m.test(s) && /^RESULT ok death-probe stuck reason=stop overdue: 1000 ticks, /m.test(s) },
     { key: 'extra:flee-guard', script: 'scripts/measure/flee-probe.ts', preset: 'fresh_lumbridge', scriptArgs: [],
       presetConfig: { position: { x: 3210, z: 3460, level: 0 } },
       pass: s => ok(s) && /^FLEE_GUARD safe flee_guard id=9 /m.test(s) },
@@ -3958,6 +4282,24 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         : new RegExp(`^MORYTANIA_PREP_CHECK \\{"bank":\\{"x":${mode === 'stay' ? '3512,"z":3480' : '2613,"z":3092'},"level":0\\},"work":\\[\\],`, 'm').test(s)
           && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"stayed":true,/m.test(s)),
     })),
+    // The row before In Search of the Myreque after a death took the blessed sickle, the mould and the druid pouch: the prep
+    // makes a silver sickle, the quest blesses it and takes a new pouch in the grotto, and the Haunted Mine follows.
+    {
+      key: 'extra:morytania-prep-lost-sickle',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/ironman-live-run/run-module.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-morytania-chain'],
+      timeoutMs: 900_000,
+      presetConfig: (() => {
+        const st = IRONKILT_MORYTANIA_RESUME(), kit = [[1295, 1], [1281, 2], [1207, 1], [1424, 1], [1339, 1], [1539, 30], [960, 6]] as const;
+        const lost = (i: { id: number }) => [2957, 2958, 2961, 2963, 2976].includes(i.id);
+        return { ...st, varps: completeQuestVarps(['hauntedmine', 'routequest']), inventory: st.inventory.filter(i => !lost(i)),
+          bank: [...st.bank.filter(i => !lost(i) && !kit.some(([id]) => id === i.id)), ...kit.map(([id, count]) => ({ id, count }))] };
+      })(),
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":true,/m.test(s) && /^MYREQUE_GROTTO \{"bless":true,"pouch":true,"blessed":true,"empty":true,/m.test(s)
+        && /^PLAN_ROW_STEP .*sweep routequest.*"result":"RESULT ok qp=2/m.test(s) && /^PLAN_ROW_STEP .*sweep hauntedmine.*"result":"RESULT ok qp=2/m.test(s),
+    },
     // FastHaggis' restart in Shades of Mort'ton: at Catherby, the serums made, 5 sharks, no tarromin and no ashes. The prep
     // fishes the missing sharks there and goes nowhere else.
     {

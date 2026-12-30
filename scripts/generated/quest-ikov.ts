@@ -14,6 +14,7 @@
 // lucien.rs2:89-95), climbs down the Hemenster cellar ladder and walks to its stage's first tile. Boots of lightness
 // or a lever piece in the pack skip the trip that gets them.
 import { openQuest } from './quest-lib';
+import { mealIds } from '../../packages/core/src/meals';
 import { CONTESTED_WORD, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { countWhere } from '../../packages/core/src/inventory-count';
@@ -43,10 +44,15 @@ const PROTECT_MAGIC = 12;
 const LIGHTS = [32, 33, 594];                             // lit_black_candle, lit_candle, torch_lit: light_source_lit
 const STAGES = ['start', 'low', 'arrows', 'warrior', 'winelda', 'teleport', 'lucien'] as const;
 
-const q = await openQuest({ cap: 7000, eatAt: 40, food: [385, 373, 379, 365, 361, 329, 333], resend: false, burst: true });
+const q = await openQuest({ cap: 7000, eatAt: 40, food: [...mealIds()], resend: false, burst: true });
 try {
-    const FROM = q.stageName('IK_FROM', STAGES);
-    console.log(`IK_FROM ${FROM}`);
+    const STAGE = q.stageName('IK_FROM', STAGES);
+    // A death at 70 took the pendant of Armadyl: a guardian gives another in the temple (guardian_of_armadyl.rs2:2-10).
+    // Bench extra:sweep-ikov-lost-pendant.
+    const lostPendant = STAGE === 'lucien' && !q.has(ITEM.pendantA) && !(q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.pendantA);
+    const FROM = lostPendant ? 'teleport' : STAGE;
+    console.log(`IK_FROM ${STAGE}`);
+    if (lostPendant) console.log('IKOV_PENDANT_AGAIN');
     const from = (s: (typeof STAGES)[number]) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -204,7 +210,7 @@ try {
                     await q.waitTicks(1);
                 }
             }
-            for (const id of [385, 373, 379, 365, 361, 333, 329, ITEM.knife, ITEM.candle]) {
+            for (const id of [...mealIds(), ITEM.knife, ITEM.candle]) {
                 while ((weight() ?? -1) >= 0 && q.has(id)) {
                     await drop([id]);
                     await q.waitTicks(1);

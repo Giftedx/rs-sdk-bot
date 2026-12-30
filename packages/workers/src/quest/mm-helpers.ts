@@ -1,7 +1,12 @@
 // Pure spatial and patrol helpers for Monkey Madness (scripts/generated/quest-mm.ts):
 // Dugopul corridor staging, temple guard 2x2 BFS escape, and jail patrol lockpick timing.
 import { journalText } from '../../../core/src/quest-journal';
+import { foodTotalHeal } from '../../../core/src/sustain';
+import { mealIdsBySlot } from '../../../core/src/meals';
 import { relogTicksPerBoard } from '../../../core/src/relog-cost';
+import { mostShopPrice } from '../../../knowledge/src/catalog-shops';
+import { SAFE_ALTARS, type Altar } from '../logistics/preflight';
+import { nearestAltar } from '../logistics/recover';
 import { LUMBRIDGE_CHURCH, VARROCK_CHURCH } from './helpers';
 
 export interface Point2D {
@@ -129,11 +134,9 @@ export function waiterTrading(shopOpen: boolean, pos?: {worldX:number;worldZ:num
 // Allow fifteen meals on the first crossing and keep the optional rune money
 // out of the balance used to decide whether a return visit needs the bank.
 export const MM_MEAL_COINS = 2800;
-export const MM_BANK_FOODS = [
-    { id: 385, hp: 20 }, { id: 373, hp: 14 }, { id: 365, hp: 13 }, { id: 379, hp: 12 },
-    { id: 1891, hp: 12 }, { id: 361, hp: 10 }, { id: 329, hp: 9 }, { id: 333, hp: 7 },
-] as const;
-const CROSSING_TARGET = 15, RETURN_MINIMUM = 8, MEAL_PRICE = 212;
+/** The bank meals of the crossings with their Hitpoints, the best for a slot first: the pack is short of slots. */
+export const mmBankFoods = (): readonly { id: number; hp: number }[] => mealIdsBySlot().map(id => ({ id, hp: foodTotalHeal(id)! }));
+const CROSSING_TARGET = 15, VILLAGE_TARGET = 18, RETURN_MINIMUM = 8, MEAL_PRICE = 212;
 // A second trip with eight meals can top up to fifteen without another visit to the knights.
 const RESTOCK_COINS = (CROSSING_TARGET - RETURN_MINIMUM) * MEAL_PRICE;
 export const GRAND_TREE_BANK = { x: 2448, z: 3482, level: 1 } as const;
@@ -144,7 +147,7 @@ export function mmBankMeals(maxHp: number, have: (id: number) => number) {
     if (maxHp < 75) return;
     let left = CROSSING_TARGET, healing = 0;
     let mixed = false;
-    for (const { id, hp } of MM_BANK_FOODS) {
+    for (const { id, hp } of mmBankFoods()) {
         const count = Math.min(left, have(id));
         // The waiter stocks three of each 15 HP meal. Twelve salmon and three of these heal 153.
         if (left >= 3 && left - count <= 3) mixed = healing + (left - 3) * hp + 3 * 15 >= CROSSING_TARGET * 10;
@@ -176,6 +179,16 @@ export function atollEatAt(pos: { worldX: number; worldZ: number } | null | unde
     return Math.max(twoHits, Math.min(3 * 15 + 2, maxHp - 7));
 }
 
+/** The hardest hit of a guard in the temple. */
+export const TEMPLE_GUARD_HIT = 14;
+/**
+ * The Hitpoints at which a meal goes before a step out of the temple. A gnome meal ends the step of its tick and holds the
+ * player for 3 more ticks, so a bite each 4 ticks stands still between the guards. Only the next hit can make it worth that:
+ * one guard's late hit behind Protect from Melee, or one of each guard in reach without it.
+ */
+export const templeStepMealAt = (protectedNow: boolean, guardsInReach: number): number =>
+    TEMPLE_GUARD_HIT * (protectedNow ? 1 : Math.max(1, Math.min(3, guardsInReach)));
+
 // walkStop checks its predicate both inside walkPath and before a retry.
 // Latch a stalled exit across retries and count published ticks, not calls.
 export function templeEdgeStall() {
@@ -197,6 +210,20 @@ export function templeEdgeStall() {
 // Low-level entrants need full health and observed missile protection.
 export function gardenEntryHp(maxHp: number): number {
     return Math.max(14 + 12 + 2 + 1, Math.min(maxHp, 14 + 3 * 12 + 2 + 1));
+}
+
+/** The Hitpoints for the garden way. With no meal left the account gets no more, and each tick of waiting beside the guards costs
+ *  some, so it goes with enough for the guard, one archer and the poison. */
+export function gardenCrossingHp(reserve: number, meals: number): number {
+    return meals > 0 ? reserve : Math.min(reserve, gardenEntryHp(0));
+}
+
+/** The nearest pest within `r` tiles that has a way to the player. One behind a rock cannot hit, and an attack on it is refused. */
+export function nearestPest<T extends { name: string; x: number; z: number; reachable?: boolean }>(
+    npcs: readonly T[], re: RegExp, at: { worldX: number; worldZ: number }, r: number,
+): T | undefined {
+    const far = (n: T) => Math.max(Math.abs(n.x - at.worldX), Math.abs(n.z - at.worldZ));
+    return npcs.filter(n => re.test(n.name) && !/monkey guard/i.test(n.name) && n.reachable !== false && far(n) <= r).sort((a, b) => far(a) - far(b))[0];
 }
 
 export function gardenCrossingReady(hp: number, minimum: number, points: number, protectedNow: boolean): boolean {
@@ -245,15 +272,43 @@ export function dungeonStops(direction: keyof typeof dungeonPaths) {
         return { x: x!, z: z!, tol: 0 };
     });
 }
-export function atollRestock(transformed: boolean, hp: number, maxHp: number, meals: number, coins: number, reserved: number) {
+/**
+ * The stops of the dungeon that are left from `at`. The way is one long corridor, so a session that starts in the middle goes
+ * on from the stop with the shortest walk. From the first stop on it walked the corridor twice and lost its food.
+ * `steps` is the walk between two tiles, or null for none.
+ */
+export function dungeonStopsFrom(direction: keyof typeof dungeonPaths, at: { x: number; z: number }, steps: (a: { x: number; z: number }, b: { x: number; z: number }) => number | null) {
+    const stops = dungeonStops(direction), walks = stops.map(s => steps(at, s) ?? Infinity);
+    const near = walks.indexOf(Math.min(...walks));
+    if (near <= 0 || walks[near] === Infinity) return stops;
+    const leg = stops[near + 1] && steps(stops[near]!, stops[near + 1]!);
+    // Past the nearest stop already: do not go back to it.
+    return stops.slice(leg && walks[near + 1]! < leg ? near + 1 : near);
+}
+/**
+ * The meals of a return to the atoll. Below `wanted` the way stops at the Grand Tree bank for `target`, below `minimum` it
+ * ends there. `village`: the return before the garden and the second tunnel walk. That walk eats up to 12 meals, and a trip
+ * for food in front of it takes about 260 ticks, so the bank fills the pack here for about 30.
+ */
+export function atollRestock(transformed: boolean, hp: number, maxHp: number, meals: number, coins: number, reserved: number, village = false) {
     // The demon fight follows the zoo trip. The waiter sells the best meals first,
     // but plan for 10 HP each and check actual healing before wearing the sigil.
     const minimum = transformed ? Math.max(1, Math.ceil((maxHp - hp) / 10)) : RETURN_MINIMUM;
-    const target = transformed ? minimum + 1 : CROSSING_TARGET;
+    const target = transformed ? minimum + 1 : village ? VILLAGE_TARGET : CROSSING_TARGET;
     return {
-        minimum, target,
+        minimum, wanted: village && !transformed ? CROSSING_TARGET : minimum, target,
         withdraw: meals < minimum ? Math.max(0, (transformed ? MEAL_PRICE * (target - meals) : MM_MEAL_COINS) - (coins - reserved)) : 0,
     };
+}
+
+/** The banked meals for `want` slots, the best first. A crossing with no coins left eats these. */
+export function atollBankMeals(want: number, have: (id: number) => number): { id: number; amount: number }[] {
+    let left = Math.max(0, want);
+    return mmBankFoods().flatMap(({ id }) => {
+        const amount = Math.min(left, have(id));
+        left -= amount;
+        return amount > 0 ? [{ id, amount }] : [];
+    });
 }
 
 const ATOLL_MELEE = /scorpion|spider|snake|zombie|skeleton|^monkey guard$/i;
@@ -292,16 +347,62 @@ export function tutabTravelBudget(meals: number, coins: number): number {
     return coins >= meals + 15_000 + 2_000 ? 2_000 : 0;
 }
 
+/** Daga's shelf on Ape Atoll (mm_scimitar_shop2, after Monkey Madness): four dragon scimitars at 100,000 coins, 2,000 more for each
+ *  one short, so the last one costs 106,000. One comes back in 500 world ticks. */
+export const DRAGON_SCIMITAR = 4587, DRAGON_SCIMITAR_COINS = 106_000, SCIMITAR_RESTOCK_TICKS = 500, SCIMITAR_RESTOCK_WAITS = 30;
+/** The logged-out wait before look `waits + 1`: one restock four times, then three. Each login costs 6 ticks on each open board. */
+export const scimitarWaitTicks = (waits: number): number => (waits < 4 ? 1 : 3) * SCIMITAR_RESTOCK_TICKS;
+/** The looks at the shelf while the release gate or a failed logout keeps the account online, 50 ticks apart.
+ *  They hold one restock. Each is a declared wait, so the stall check does not end them. */
+export const SCIMITAR_ONLINE_LOOKS = 14, SCIMITAR_ONLINE_TICKS = 50;
+/** True when a logged-out restock can still sell the scimitar: the shelf is empty, or its price is above the coins. */
+export const waitsForScimitar = (line: { id: number; count: number }, got: number, waits: number, most = SCIMITAR_RESTOCK_WAITS): boolean =>
+    line.id === DRAGON_SCIMITAR && got < line.count && waits < most;
 /** The base cost of each rune that Tutab sells (mm_magic_shop: fire, water, air, earth, law). */
 export const TUTAB_RUNES: Readonly<Record<number, number>> = { 554: 4, 555: 4, 556: 4, 557: 4, 563: 40 };
-/** The most units that the shelf and the coins allow. Each unit sold adds 1% of the base cost to the price, rounded up here. */
+const TUTAB_SHELF = 1_000;
+/**
+ * The most units that the shelf and the coins allow. A rune costs 1% of its base cost more for each unit below the full shelf, rounded
+ * up here, and at most mostShopPrice. The shop view shows the base cost of a rune on each shelf.
+ */
 export function tutabAffordable(id: number, want: number, shelf: number, price: number, coins: number): number {
+    const base = TUTAB_RUNES[id];
     let n = 0;
     for (let left = coins; n < Math.min(want, shelf); n++) {
-        left -= price + Math.ceil(n * (TUTAB_RUNES[id] ?? 40) / 100);
+        left -= base === undefined ? price : Math.min(mostShopPrice(base), base + Math.ceil((TUTAB_SHELF - shelf + n) * base / 100));
         if (left < 0 || price <= 0) break;
     }
     return n;
+}
+
+/** The coins that `units` runes cost from Tutab's full shelf, by the price rise of tutabAffordable. */
+export const tutabCoins = (id: number, units: number): number => {
+    let coins = 0;
+    for (let n = 0; n < units; n++) coins += TUTAB_RUNES[id]! + Math.ceil(n * TUTAB_RUNES[id]! / 100);
+    return coins;
+};
+/**
+ * MM_LAWS: the laws that the bank and the pack hold after the quest, for the teleports of the later rows. The zoo walk
+ * passes Tutab, whose shelf holds 1,000 laws, and the shelves of Lundail and of the Magic Guild are often empty. `casts`
+ * are the teleports that the quest still makes. The meals come first: coins that do not cover the order buy a part of it.
+ */
+export function tutabLawPlan(o: { want: number; owned: number; casts: number; coins: number; meals: number }): { laws: number; coins: number } {
+    const short = o.want > 0 ? Math.max(0, o.want - Math.max(0, o.owned - o.casts)) : 0;
+    const laws = tutabAffordable(563, short, TUTAB_SHELF, TUTAB_RUNES[563]!, o.coins - o.meals);
+    return { laws, coins: tutabCoins(563, laws) };
+}
+/**
+ * The order of a resumed quest, whose process did not see the bank pass of chapter 1. The zoo walk passes Tutab until Garkor
+ * gives the sigil (120). `owned` and `coins` count the pack, and the bank too when it is open. Coins still there mean that
+ * the laws are not bought. The `meals` that the crossing lacks are paid first.
+ */
+export function tutabResumePlan(o: { from: number; want: number; owned: number; casts: number; coins: number; meals: number }): { laws: number; coins: number } {
+    if (o.from < 70 || o.from >= 120) return { laws: 0, coins: 0 };
+    return tutabLawPlan({ ...o, meals: Math.min(MM_MEAL_COINS, Math.max(0, CROSSING_TARGET - o.meals) * MEAL_PRICE) });
+}
+/** The laws of that plan as an order: a pack with no law needs one slot above the reserve. */
+export function tutabLawOrder(free: number, held: number, laws: number): { id: number; count: number }[] {
+    return laws > 0 && (held > 0 || free > tutabReserve) ? [{ id: 563, count: laws }] : [];
 }
 
 const tutabTargets = [[563, 20], [556, 100], [554, 10], [555, 10], [557, 10]] as const;
@@ -339,13 +440,16 @@ const SLEEPING_GUARD_BYPASS: readonly Point2D[] = [
 ];
 
 /**
- * Walkable staging waypoints to (2791,2747) on the SW corridor outside Dugopul's 10-tile hunt range
- * (mm_dugopul.rs2:1-24, spawn 2802,2746) before sprinting straight to mm_bridge_ladder (2803,2734).
+ * Waypoints to 2790,2749 in the corridor outside Dugopul's 10-tile hunt range (mm_dugopul.rs2:1-24, spawn 2802,2746),
+ * for the sprint to the front of the bridge ladder (2803,2735). His call brings a guard 6 ticks later, at the bot's place
+ * and level. When he first sees the bot at most 10 steps from the ladder, the climb starts first: the guard comes on
+ * level 2, too far away to reach the bot. The sprint starts 14 steps from the ladder, because he then looks at the bot at
+ * 12, 10 and 8 steps. From an odd number of steps he looks at 11, which is one tick too early.
  */
 export function bridgeStagingWaypoints(from: { x: number; z: number }): Point2D[] {
-    if (from.z <= 2748 && from.x >= 2789) return [];
+    if (from.z <= 2749 && from.x >= 2789) return [];
     const prefix = from.x < 2760 ? [...SLEEPING_GUARD_BYPASS] : [];
-    return [...prefix, { x: 2786, z: 2758, tol: 1 }, { x: 2791, z: 2747, tol: 1 }];
+    return [...prefix, { x: 2786, z: 2758, tol: 1 }, { x: 2790, z: 2749, tol: 0 }];
 }
 
 // The eastern warehouse rope (quest_mm.rs2:1011-1016) lands within 2 tiles of 2764,2769, inside the sleeping guard's
@@ -367,6 +471,59 @@ export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold
     // South of the wall only: a guard west, east or north of the warehouse walks in through the open north side.
     const outside = guards.some(g => g.z <= WAREHOUSE_DOOR_OUTSIDE.z && Math.max(Math.abs(g.x - WAREHOUSE_DOOR_OUTSIDE.x), Math.abs(g.z - WAREHOUSE_DOOR_OUTSIDE.z)) <= 8);
     return outside ? 'hold' : 'door';
+}
+
+/** The sleeping guard's zone (mm_sleeping_monkey_guard.rs2:5). */
+export const inSleeperZone = (x: number, z: number): boolean => x >= 2762 && x <= 2767 && z >= 2767 && z <= 2772;
+
+/** The stops of the jail patrol with a pause of 6 ticks (quest_mm.enum mm_jail_patrol_route, mm_jail.rs2:248-260). */
+const LANE_STOPS = [{ x: 2772, z: 2801 }, { x: 2772, z: 2796 }, { x: 2771, z: 2796 }];
+
+/** Ticks from the state that sends the rope op (from the tile beside the rope) to the state that shows the landing. */
+export const ROPE_CLIMB_TICKS = 4;
+
+/**
+ * Whether this tick is a tick of the jail patrol's timer. The timer gives a guard on a stop in the lane a pause of 6
+ * ticks, and only the timer starts the walk after it (mm_jail.rs2:204-260), so each first step off such a stop is a timer
+ * tick. Outside the lane a guard also wanders. The sleeping guard, Aberab and Trefaji all have timer=2 from the start of
+ * the world (quest_mm.npc), so their timers run in the same ticks. `before` is the guard's SW tile one tick ago.
+ */
+export function patrolTimerTick(before: { x: number; z: number }, now: { x: number; z: number }): boolean {
+    return LANE_STOPS.some(s => s.x === before.x && s.z === before.z) && Math.max(Math.abs(now.x - before.x), Math.abs(now.z - before.z)) === 1;
+}
+
+/**
+ * Ticks to wait with the rope op, so that the sleeping guard's timer runs in the landing tick, before the landing. Its
+ * next run is then 2 ticks later, after one run tick of the bot. With the other parity it runs before the first step.
+ */
+export function ropeClickWait(now: number, timerTick: number | undefined): 0 | 1 {
+    return timerTick !== undefined && Math.abs(now + ROPE_CLIMB_TICKS - timerTick) % 2 === 1 ? 1 : 0;
+}
+
+/**
+ * The way from a rope landing to the door front. The first run tick (`reach` tiles) must end outside the zone, and so must
+ * the third. `hide` is true when no such way exists: then the bot eats a meal with a p_delay in the second tick. The guard
+ * calls only a player that p_finduid can take (PlayerOps.ts), and a delayed player still walks its path (OpHeldHandler.ts).
+ */
+export function ropeExitPlan(
+    land: { x: number; z: number },
+    path: (from: { x: number; z: number }, to: { x: number; z: number }) => readonly { x: number; z: number }[] | null,
+    reach = 2,
+): { stops: Point2D[]; hide: boolean } {
+    const door = WAREHOUSE_DOOR_FRONT;
+    let best: { stops: Point2D[]; ticks: number } | null = null;
+    for (let x = land.x - reach; x <= land.x + reach; x++) for (let z = land.z - reach; z <= land.z + reach; z++) {
+        if (inSleeperZone(x, z) || !inWarehouse({ x, z })) continue;
+        const out = path(land, { x, z });
+        if (!out || out.length > reach) continue;
+        const rest = path({ x, z }, door);
+        if (!rest) continue;
+        const third = rest[Math.min(2 * reach, rest.length) - 1];
+        if (third && inSleeperZone(third.x, third.z)) continue;
+        const ticks = 1 + Math.ceil(rest.length / reach);
+        if (!best || ticks < best.ticks) best = { stops: [{ x, z, tol: 0 }, ...(rest.length ? [door] : [])], ticks };
+    }
+    return best ? { stops: best.stops, hide: false } : { stops: [door], hide: true };
 }
 
 // Three Varrock or Lumbridge Teleports: out of the dungeon after each Zooknock visit, and the return after the demon.
@@ -415,6 +572,10 @@ export const TEMPLE_POCKET_TICKS = 20;
 /** Whether a trip back to the Gnome Waiter can bring the pack to the crossing's 8 meals: a pack of bananas and toys with
  *  no room buys none and ends the quest at the crossing, so it goes on with the meals it has, as an account with no runes. */
 export const restockTripFits = (meals: number, room: number): boolean => meals < 8 && room >= 8 - meals;
+
+/** Whether the food at the landing is too little for the second tunnel walk. 27 practice walks took 19 to 83 damage from here
+ *  to Zooknock. Hitpoints and meals of 9 worth 110 leave a margin after the worst one, and a trip for food takes about 260 ticks. */
+export const tunnelFoodShort = (hp: number, meals: number, room: number): boolean => hp + 9 * meals < 110 && restockTripFits(meals, room);
 
 /** Keep one law for the final return from Ape Atoll. */
 export function canReturnViaVarrock(q: { cnt(id: number): number; canCast(spell: string): boolean }, freeToll = false): boolean {
@@ -975,6 +1136,24 @@ export function canAttackNazastarool(
     return tick - seenAt >= NAZASTAROOL_SPAWN_DELAY_TICKS;
 }
 
+/** Ticks with no page after which a page of a loc or an item counts as closed by a hit. The next page of a script opens in
+ *  the tick of the answer. */
+export const PAGE_CUT_TICKS = 2;
+/**
+ * Tells, tick by tick, that a hit closed the page of an action: npc_combat.rs2 queues the damage with strongqueue, and
+ * Player.ts processQueues closes the page before a strong script runs. A page was open, none is open for PAGE_CUT_TICKS
+ * and the player stands where the page opened: a script that went on has moved the player or given its item by then.
+ */
+export function pageCutWatch(o: { tick: () => number; open: () => boolean; at: () => string }): () => boolean {
+    let opened: string | undefined, closedAt: number | undefined;
+    return () => {
+        if (o.open()) { opened ??= o.at(); closedAt = undefined; return false; }
+        if (opened === undefined) return false;
+        closedAt ??= o.tick();
+        return o.tick() - closedAt >= PAGE_CUT_TICKS && o.at() === opened;
+    };
+}
+
 /** The part of the world that a Monkey Madness session stands in. */
 export type MMPlace =
     | 'battle' | 'dungeon' | 'cellar' | 'fire' | 'temple' | 'cell' | 'village' | 'landing'
@@ -999,13 +1178,63 @@ export function mmPlace(p: { x: number; z: number; level: number }): MMPlace {
     return 'mainland';
 }
 
+/** The roof of the temple of Marimbo, between its two ladders (2794,2773 and 2805,2785): the 288 tiles of a flood fill.
+ *  Check: `tools/cut-sweep.ts monkey-madness`, a lost connection in the box of the trapdoor. */
+export const onTempleRoof = (p: { x: number; z: number; level: number }): boolean =>
+    p.level === 1 && p.x >= 2785 && p.x <= 2808 && p.z >= 2771 && p.z <= 2797;
+
 /** The prayer points in the village for a pass of the tunnel to Zooknock: the way there costs about 10 and the tunnel 20. */
 export const MM_TUNNEL_POINTS = 32;
-/** The points for the Jungle Demon: about 60 waves, the opening talk and the way out. */
-export const MM_SIGIL_POINTS = 22;
+/**
+ * The points for the Jungle Demon. The kite uses 1 for each 10 ticks above KITE_STRENGTH_POINTS and 1 for each 20 below, so
+ * 30 last about 460 ticks. 456 of 459 stored fights are shorter (practice; 190 to 340 ticks are usual).
+ */
+export const MM_SIGIL_POINTS = 30;
+/** Waymottin digs beside Zooknock (m43_142.jm2). He gives the sigil again after a loss (mm_zooknock.rs2 mm_sapper_dialogue). */
+export const WAYMOTTIN = { x: 2805, z: 9147 };
+/**
+ * True for a resume that has no sigil: a death in the arena leaves it there. Garkor has no spare one (mm_garkor.rs2), and
+ * his replica counts only in the pack or worn.
+ */
+export const mmSigilLost = (from: number, held: (id: number) => number, place: MMPlace): boolean =>
+    from === 120 && place !== 'battle' && !held(4035);
 /** The points for the way from the landing through the archers at the ravine: a walk with 47 reached the cell with 38. */
 export const MM_GATE_POINTS = 12;
-/** Fills the prayer points to `need` before the sigil: the doses in the pack first, then the Gorilla Statue. */
+const GROUND_ALTARS = SAFE_ALTARS.filter(a => a.level === 0);
+/**
+ * The altar that fills the points before the sigil, or null for the Gorilla Statue of Ape Atoll. A start after a stop or a
+ * lost fight can stand on the mainland. The sigil works there, and the way back to the statue goes through the jail.
+ */
+export const mmSigilAltar = (at: { x: number; z: number; level: number }): Altar | null =>
+    ['mainland', 'stronghold'].includes(mmPlace(at)) ? nearestAltar(at, GROUND_ALTARS) : null;
+/** The largest hit of a wave of the Jungle Demon (mm_demon.rs2). Protect from Magic sets it to 0. */
+export const DEMON_WAVE_MAX = 31;
+/**
+ * True while a planned stop waits for the Jungle Demon (q.holdStop): from the sigil to the way out of the arena, with
+ * Hitpoints above one wave. An escape from the arena starts the fight again, with the prayer points of the first one gone.
+ */
+export const demonStopHolds = (o: { inArena: boolean; down: boolean; hp: number }): boolean => o.hp > DEMON_WAVE_MAX && (o.inArena || !o.down);
+/**
+ * The teleport to a church and a bank before the demon, or null. A resume with no fire rune carries the runes of the Lumbridge
+ * Teleport alone (hosted run 52756236650, seed 8): it stood beside Waymottin with 0 points.
+ */
+export const mmWayOut = (canCast: (spell: string) => boolean): { spell: string; x: number; z: number } | null =>
+    [{ spell: 'magic:varrock_teleport', x: 3213, z: 3424 }, { spell: 'magic:lumbridge_teleport', x: 3221, z: 3218 }].find(t => canCast(t.spell)) ?? null;
+/** The Hitpoints that a wave must leave: no hit of the demon may take the account below them. */
+export const DEMON_HP_LEFT = 20;
+/**
+ * True when the kite must leave the arena with a teleport: the points of the protection are gone, or the last one is in use
+ * and one wave without it would leave fewer than DEMON_HP_LEFT Hitpoints. The sigil stays with the account.
+ */
+export const demonRetreat = (o: { points: number; hp: number; canTeleport: boolean }): boolean =>
+    o.canTeleport && (o.points <= 0 || (o.points === 1 && o.hp - DEMON_WAVE_MAX < DEMON_HP_LEFT));
+/**
+ * True when Protect from Magic must go on before the demon shows. It casts one tick after it appears, and a button works one
+ * tick after its view, so Garkor's page is the signal. `askedAt`: the tick of the last button, which can show 2 ticks late.
+ */
+export const demonOpeningPrayer = (o: { tick: number; readyAt: number | undefined; visible: boolean; on: boolean; points: number; askedAt: number }): boolean =>
+    !o.on && o.points > 0 && (o.visible || o.readyAt !== undefined) && o.tick - o.askedAt >= 2;
+/** Fills the prayer points to `need` before the sigil: the doses in the pack first, then the altar (`statue`). */
 export async function mmFillPoints(io: { points(): number; hasDose(): boolean; drink(): Promise<boolean>; statue(): Promise<void> }, need = MM_SIGIL_POINTS): Promise<boolean> {
     for (let i = 0; i < 12 && io.points() < need && io.hasDose(); i++) if (!(await io.drink())) break;
     if (io.points() < need && !io.hasDose()) await io.statue();
@@ -1022,6 +1251,16 @@ export function mmReturnAltar(points: number, to: MMReturnTo, lumbridge: boolean
     const need = to === 'gate' ? MM_GATE_POINTS : to === 'tunnel' ? MM_TUNNEL_POINTS : MM_SIGIL_POINTS;
     if (points >= need || (!lumbridge && to !== 'gate')) return null;
     return lumbridge ? LUMBRIDGE_CHURCH : VARROCK_CHURCH;
+}
+/** Inside Awowogei's hall. Garkor stands at its east wall, and the talk with him is at 2805,2762. */
+export const mmInHall = (at: { x: number; z: number }): boolean => at.x >= 2800 && at.x <= 2804 && at.z >= 2759 && at.z <= 2765;
+/**
+ * The church for a resumed quest on the mainland, or null. A stop in the tunnel leaves no points, and the way back does not
+ * pass the Gorilla Statue. A church counts when it is within 80 tiles, which holds for the landings of both teleports.
+ */
+export function mmResumeAltar(points: number, from: number, at: { x: number; z: number }): { x: number; z: number } | null {
+    if (from >= 120 || points >= (from < 110 ? MM_TUNNEL_POINTS : MM_GATE_POINTS)) return null;
+    return [LUMBRIDGE_CHURCH, VARROCK_CHURCH].find(c => Math.max(Math.abs(c.x - at.x), Math.abs(c.z - at.z)) <= 80) ?? null;
 }
 /**
  * The options that get the talisman from the Monkey Child again after a death took it (mm_monkey_child.rs2:58-98): he
@@ -1052,8 +1291,8 @@ export interface MMJournal {
     talismanGiven: boolean;
     /** Zooknock holds the gold bar. */
     goldBarGiven: boolean;
-    /** Zooknock holds the monkey bones. */
-    bonesGiven: boolean;
+    /** Zooknock holds the monkey bones. Undefined: the scroll has 50 lines, and a long journal ends before this one. */
+    bonesGiven: boolean | undefined;
     /** Awowogei has the zoo monkey. */
     rescued: boolean;
 }
@@ -1089,7 +1328,7 @@ export function mmJournal(body: string): MMJournal | undefined {
         stage, garkorMet, waydarMet, lumdoMet, rescued,
         talismanGiven: given(/An authentic magical monkey talisman/),
         goldBarGiven: given(/A gold bar/),
-        bonesGiven: given(/Some kind of monkey remains/),
+        bonesGiven: says(/Some kind of monkey remains/i) ? given(/Some kind of monkey remains/) : undefined,
     };
 }
 
@@ -1103,8 +1342,14 @@ export function mmResumeFrom(journal: MMJournal, held: (id: number) => number, p
     if (stage === 80 && held(4006) > 0 && held(4020) > 0) return 90;
     if (stage !== 90) return stage;
     if (held(4021) > 0) return place === 'fire' || place === 'temple' ? 105 : 107;
+    // A death can keep the enchanted bar and take the mould, and the fire needs both: the crate gives another one.
+    if (held(4007) > 0 && !held(4020) && !held(4022)) return 80;
     return held(4007) > 0 || held(4022) > 0 ? 100 : 90;
 }
+
+/** Zooknock's answer to a second dentures, gold bar, mould, bones or talisman: he takes none (mm_zooknock.rs2 opnpcu). */
+export const zooknockHasIt = (dialog: { text?: string; allComponents?: readonly { text?: string }[] } | null | undefined): boolean =>
+    /have already given me/i.test([dialog?.text, ...(dialog?.allComponents ?? []).map(c => c.text)].filter(Boolean).join(' '));
 
 /** The Varrock Teleports that the quest still has a use for from a milestone. */
 export const mmCastsLeft = (from: number): number => from < 105 ? 3 : from < 115 ? 2 : from < 150 ? 1 : 0;
@@ -1120,9 +1365,13 @@ export function mmResumeKit(from: number, journal: MMJournal, held: (id: number)
     return kit;
 }
 
-/** A death takes the monkey bones of the first Karamja trip, no shop sells them, and Zooknock's second spell needs them. */
+/**
+ * A death takes the monkey bones of the first Karamja trip, no shop sells them, and Zooknock's second spell needs them.
+ * After his first spell he has them, also when the journal does not show the line: he takes them in the same visit.
+ */
 export const mmLostBones = (from: number, journal: MMJournal, held: (id: number) => number): boolean =>
-    from >= 20 && from < 110 && !journal.bonesGiven && !held(3183);
+    from >= 20 && from < 110 && !journal.bonesGiven && !held(3183)
+    && !(journal.bonesGiven === undefined && [4007, 4021, 4022].some(id => held(id) > 0));
 
 /** A weapon in the pack of a session that starts with the greegree in the weapon slot: the demon fight wields it. */
 export function mmPackWeapon(pack: readonly { id: number; optionsWithIndex?: readonly { text: string }[] }[]): number | undefined {

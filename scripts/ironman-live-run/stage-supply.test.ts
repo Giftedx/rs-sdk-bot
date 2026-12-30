@@ -1,12 +1,15 @@
 import { expect, test } from 'bun:test';
-import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
+import { deathSupplySteps, FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, lostSickleSteps, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, rowEndFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
-import { stageSupply, supplyCoinShort } from './stage-supply';
+import { LOW_SHELF_PRICE, stageSupply, supplyCoinShort } from './stage-supply';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
 import { SHILO_STAGE } from '../../packages/workers/src/quest/resume';
 import { partnerStep, releaseBeforeStep, resolveInProcessStep, withOfflineTrip } from './plan-row-live';
 import { gatherItems } from '../../packages/core/src/gather';
 import { druidTripOptions, druidBankAlternative, rememberDruidTripTimeout, resumeDruidSupplies, YANILLE_BANK, EDGEVILLE_BANK, type HerbloreDruidsOptions } from '../../packages/workers/src/bank-artisan/herblore-druids';
+import { isDeath } from './row-death';
 
 test('Watchtower logout resumes the Yanille bank leg without restarting the shop circuit', async () => {
     const key = '2934,4714,2,2612,3093,0';
@@ -283,7 +286,8 @@ test('the Squire sweep funds pie ingredients and uses the existing pickaxe for b
     const cost = (pick: number) => stageSupply(['squire'], { ...SKILLS, Mining: 2000 }, id => id === pick ? 1 : 0, 22348, ALL_DRAINED);
     expect(cost(1265).coins.floor).toBe(45);
     expect(supplyCoinShort(cost(1265))).toBe(0);
-    expect(cost(0).coins.floor).toBe(32045);
+    // With none owned, the sweep takes a bronze pickaxe for 1 coin, not a rune pickaxe for 32,000.
+    expect(cost(0).coins.floor).toBe(45);
 });
 
 test('the plan-45 sweeps take 40 death runes: 31 held leaves 9 short, with every seller drained', () => {
@@ -305,6 +309,44 @@ test('regicide counts its 5 law runes; a held stock leaves no shortfall and adds
     expect(held.items.find(i => i.id === LAW)!.short).toBe(0);
     // The 5 law runes are worth 40 each: holding them takes 200 coins off the floor.
     expect(none.coins.floor - held.coins.floor).toBe(200);
+});
+
+test('the farm before Horror from the Deep leaves the coins of The Fremennik Trials', () => {
+    // The runes and coins of seeds 48 and 49 of run 52723361446 at the start of qp-mid-late. `paid`: the most coins that
+    // one of five plays spent between the farm and The Fremennik Trials (the bank after the farm, less the coins left).
+    const quests = ['scorpion', 'horror', 'viking', 'chompybird', 'totem', 'tbwt', 'misc'], maxed = { ...SKILLS, Magic: 13034431 };
+    const viking = questSweepNeeds('viking', () => 99).coins;
+    expect(viking).toBe(5302);
+    for (const [held, paid, runes] of [
+        [6095, 9795 - 2576, { 554: 31, 555: 10, 556: 118 }],
+        [5035, 9535 - 2755, { 554: 19, 555: 30, 556: 218, 557: 7 }],
+    ] as const) {
+        const stock = new Map(Object.entries(runes).map(([id, n]) => [Number(id), n]));
+        const price = (row: string[]) => stageSupply(row, maxed, id => stock.get(id) ?? 0, held, () => false).coins.floor;
+        const rest = price(quests.slice(2));
+        expect(rest).toBeGreaterThanOrEqual(viking);
+        expect(price(quests)).toBeGreaterThanOrEqual(paid + rest);
+    }
+});
+
+const HORROR_RUNES = { 554: 120, 555: 100, 556: 200, 557: 100 }, MAGIC_99 = xpForLevel(99), MAGIC_65 = xpForLevel(65);
+const horrorFloor = (runes: Record<number, number>, magic = MAGIC_99) =>
+    stageSupply(['horror'], { ...SKILLS, Magic: magic }, id => runes[id] ?? 0, 0, () => false).coins.floor;
+
+test('an account that owns the cast runes of Horror from the Deep buys none', () => {
+    expect(horrorFloor({ ...HORROR_RUNES, 562: 50 })).toBe(horrorFloor({ ...HORROR_RUNES, 565: 40 }));
+});
+
+test('the floor of Horror from the Deep prices the mind runes, also when the sweep can order chaos runes', () => {
+    for (const magic of [MAGIC_65, MAGIC_99])
+        expect(horrorFloor(HORROR_RUNES, magic) - horrorFloor({ ...HORROR_RUNES, 562: 50 }, magic)).toBe(80 * 3 * LOW_SHELF_PRICE);
+});
+
+test('an owned elemental staff takes its runes off the floor of Horror from the Deep', () => {
+    // The staff of air (1381) casts for the air runes. The strange wall still takes one.
+    const staff = { ...HORROR_RUNES, 1381: 1, 562: 50 };
+    expect(horrorFloor({ ...staff, 556: 1 })).toBe(horrorFloor(staff));
+    expect(horrorFloor({ ...staff, 556: 0 }) - horrorFloor(staff)).toBe(4 * LOW_SHELF_PRICE);
 });
 
 test('the coin floor counts the preset coins; Mort\'ton buys no vial of water', () => {
@@ -397,6 +439,108 @@ test('a Shilo Village row that stopped during Jungle Potion goes on with Jungle 
     expect(wireRuns([[WIRE, wires - 1], [BEADS, 1]])).toBe(false);
 });
 
+test('a farm with no way out of the Haunted Mine gives the turn to the started quest', () => {
+    const info = planRowInfo(planStageForRow('qp-morytania-chain')!.id);
+    if (!info || 'gap' in info.spec) throw new Error('qp-morytania-chain has no row');
+    const steps = info.spec.steps, quest = steps.findIndex(s => s.text.startsWith('scripts/aio-quester.ts sweep hauntedmine'));
+    const inMine = { ...view(1_131, 2_985_027, ['Nature Spirit', 'In Search of the Myreque']), startedQuests: new Set(['haunted mine']) };
+    const noWay = 'PLAN_ROW_STEP_FAILED plan-73: scripts/aio-skiller.ts thieving knights: RESULT fail Error: travel to Ardougne from 2791,4454,0 failed: precondition no route to 2654,3283,0';
+    expect(quest).toBeGreaterThan(0);
+    expect(shutInQuestIndex(steps, inMine, noWay)).toBe(quest);
+    // Any other failure of the farm, and an account with no started quest in the row, end the row as before.
+    expect(shutInQuestIndex(steps, inMine, noWay.replace('no route to', 'no route (search over 45000 ms) to'))).toBe(-1);
+    expect(shutInQuestIndex(steps, { ...inMine, startedQuests: new Set() }, noWay)).toBe(-1);
+    expect(shutInQuestIndex(steps, null, noWay)).toBe(-1);
+});
+
+test('a lost Treus fight fetches food and plays Haunted Mine again', () => {
+    const sweep = 'scripts/aio-quester.ts sweep hauntedmine';
+    const lost = [
+        'RESULT fail Treus healing reserve reached, exited boss room  xp= at=2808,4453,0 ticks=840 hpMin=46 eats=11 died=false',
+        'RESULT fail walk center to boss door: quest corridor exhausted bounded retries; the routed walk to its start did not arrive  at=3215,3422,0 died=false',
+        'RESULT fail quest-sweep hauntedmine food short: 9 meals for the fight, 7 short',
+    ];
+    for (const result of lost) {
+        expect(fightAgain(sweep, result, false, 0)).toEqual({ prep: 'scripts/route/morytania-prep.ts fenk' });
+        expect(fightAgain(sweep, result, false, FIGHT_TRIES)).toBeNull();
+        expect(fightAgain('scripts/aio-quester.ts sweep fenk', result, false, 0)).toBeNull();
+    }
+    expect(fightAgain(sweep, 'RESULT fail worker finished: died', false, 0)).toBeNull();
+    expect(fightAgain(sweep, 'RESULT fail quest-sweep hauntedmine bought 60 of 75 Chaos rune from 1 sellers: out of coins (1 left)', false, 0)).toBeNull();
+});
+
+test('a quest that counts too few meals for its fight steals them, and no death reads out of a JSON result', () => {
+    const quest = 'scripts/aio-quester.ts sweep biohazard', short = 'RESULT fail quest-sweep biohazard food short: 3 meals for the fight, 2 short';
+    expect(fightAgain(quest, short, false, 0)).toEqual({ prep: 'scripts/route/stall-cakes.ts 3', feed: false });
+    expect(fightAgain(quest, short, false, FIGHT_TRIES)).toBeNull();
+    const essence = 'RESULT fail essence {"ok":false,"died":false,"failure":"Error: no eligible owned native pickaxe"}';
+    expect([isDeath(essence), isDeath(essence.replace('"died":false', '"died":true')), isDeath('RESULT fail x died=false'), isDeath('RESULT fail worker finished: died')]).toEqual([false, true, false, true]);
+});
+
+test('a walk goes on after a flee, with no trip for the meals of a fight', () => {
+    const walk = 'scripts/aio-logistics.ts walk-to 2523 3495 0 --leave=995:20@2809,3440';
+    const fled = 'RESULT fail fled at low hitpoints: flee_guard id=97 at=2842,3501 ticks=5';
+    expect(fightAgain(walk, fled, false, 0)).toEqual({ prep: null, feed: false });
+    expect(fightAgain(walk, fled, false, FIGHT_TRIES)).toBeNull();
+    expect(fightAgain(walk, 'RESULT fail walk-to {"ok":false,"reason":"no-route"}', false, 0)).toBeNull();
+    expect(fightAgain(walk, 'RESULT fail worker finished: died', false, 0)).toBeNull();
+    expect(fightAgain('scripts/aio-logistics.ts restore-prayer', fled, false, 0)).toBeNull();
+});
+
+test('a flee from the demon at the totem pole waits logged out for the demon and leaves the meals to the quest', () => {
+    const legends = 'scripts/aio-quester.ts legends solo LEG_SOLO=1';
+    const fled = (at: string) => `RESULT fail fled at low hitpoints: flee_guard id=934 at=${at} ticks=26`;
+    expect(fightAgain(legends, fled('2776,2893'), false, 0)).toEqual({ prep: null, feed: false, wait: 500 });
+    expect(fightAgain(legends, fled('2776,2893'), false, FIGHT_TRIES)).toBeNull();
+    const floored = (by: string, at: string) => `RESULT fail stop=hp-floor hp=29/99 floor=34 maxHit=17 food=0 by=${by} escape=walk at=${at},0 ticks=17`;
+    expect(fightAgain(legends, floored('Nezikchened#934', '2772,2929'), false, 0)).toEqual({ prep: null, feed: false, wait: 500 });
+    expect(fightAgain(legends, floored('Nezikchened#934', '2389,4688'), false, 0)).toEqual({ prep: null });
+    expect(fightAgain(legends, floored('Undead One#504', '2772,2929'), false, 0)).toEqual({ prep: null });
+    // In the caves he is another fight, and another monster in the jungle stays no 500 ticks.
+    expect(fightAgain(legends, fled('2389,4688'), false, 0)).toEqual({ prep: null });
+    expect(fightAgain(legends, 'RESULT fail fled at low hitpoints: flee_guard id=504 at=2776,2893 ticks=9', false, 0)).toEqual({ prep: null });
+});
+
+test('each quest step plays again after a flee, at most twice in a row, and never after a death', () => {
+    // Forced losses of the last Legends fight (hosted run 52682258593, seeds 8 and 9).
+    const floor = 'RESULT fail stop=hp-floor hp=60/99 floor=60 maxHit=30 food=0 by=unseen escape=teleport at=2756,3479,0 ticks=20';
+    const walk = 'RESULT fail walk out final belt: quest corridor exhausted bounded retries; the routed walk to its start did not arrive';
+    for (const quest of ['scripts/aio-quester.ts legends solo LEG_SOLO=1', 'scripts/aio-quester.ts sweep arena']) {
+        expect(fightAgain(quest, floor, false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, 'RESULT fail fled at low hitpoints: flee_guard id=934', false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, 'RESULT fail retreat during wait: hp 24 of 99, no food, teleported by magic:camelot_teleport', false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, walk, true, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, walk, false, 0)).toBeNull();
+        expect(fightAgain(quest, floor, false, FIGHT_TRIES)).toBeNull();
+        expect(fightAgain(quest, 'RESULT fail worker finished: died', true, 0)).toBeNull();
+    }
+    expect(fightAgain('scripts/slayer.ts', floor, false, 0)).toBeNull();
+});
+
+test('the next try starts at three quarters of the hitpoints with meals for half of them', () => {
+    const view = (now: number, meals: [number, number][]) => ({ hp: { now, max: 99 }, ownedCounts: new Map(meals) });
+    expect(fightFeedStep(99)).toBe('scripts/eat-to-full.ts AT=75 CARRY=50 BANK=1');
+    expect(fightFoodLack(view(35, []))).toBe(90);
+    // 5 lobsters heal 60, a cake heals 12 over its three bites, and coins heal nothing.
+    expect(fightFoodLack(view(35, [[379, 5], [1891, 1], [995, 500]]))).toBe(18);
+    expect(fightFoodLack(view(75, [[379, 5]]))).toBe(0);
+    expect(fightFoodLack(null)).toBe(0);
+    // A full pack beside a bank with sharks: the meals of the bank do not start the fight.
+    const pack = (now: number, ids: number[]) => ({ hp: { now, max: 99 }, packIds: new Set(ids) });
+    expect(fightReady(pack(80, [385]))).toBe(true);
+    expect(fightReady(pack(80, [995]))).toBe(false);
+    expect(fightReady(pack(41, [385]))).toBe(false);
+});
+
+test('the farm that waited for the end of a row leaves out the coins that the row has spent', () => {
+    // A stop in Elvarg's lair: the second start finished the quest with 803 coins, then farmed its map and its ship again.
+    const after = view(803, 2985027, ['Dragon Slayer']);
+    expect(rowCoinFarm(12112, 0, after)).toMatchObject({ short: 11309 });
+    expect(rowEndFarm(0, after)).toBeNull();
+    // The order of a later quest that the row funds stays.
+    expect(rowEndFarm(5000, after)).toMatchObject({ short: 4197 });
+});
+
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {
     // Live HaggisIron stopped on Thorvald's balcony after Koschei (Fremennik Trials started, Horror complete). The restart
     // priced a 5,482-coin farm and walked to Ardougne first: the status bank missed the coins Peer banked.
@@ -429,4 +573,38 @@ test('a row restart runs the started quest\'s own steps before the knight farm',
     // The started quest's steps are the last to run: the farm waits for the row end.
     const head = steps.slice(0, at('scripts/route/frem-ikov-misc-prep.ts misc'));
     expect(resumeBeforeFarm(head, mid, floor)).toBe(head.length);
+});
+
+test('a sickle or the nails that a death took play the preparation of Morytania again', () => {
+    const steps = (planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec as { steps: { text: string }[] }).steps;
+    const nature = 'scripts/aio-quester.ts sweep druidspirit', myreque = 'scripts/aio-quester.ts sweep routequest', prep = steps.find(s => /morytania-prep\.ts(?: fenk)?$/.test(s.text))!;
+    expect(prep).toBeDefined();
+    expect(lostSickleSteps(nature, 'RESULT fail quest-sweep druidspirit missing 2961:1', steps)).toEqual([prep]);
+    expect(lostSickleSteps(myreque, 'RESULT fail quest-sweep routequest missing 2963:1 (unsold; others in shops)', steps)).toEqual([prep]);
+    expect(lostSickleSteps(myreque, 'RESULT fail quest-sweep routequest missing 1277:2,1539:30', [])).toEqual([{ text: 'scripts/route/morytania-prep.ts' }]);
+    // Other goods, another quest and a death with no missing goods play nothing.
+    expect(lostSickleSteps(myreque, 'RESULT fail quest-sweep routequest missing 1277:2', steps)).toEqual([]);
+    expect(lostSickleSteps('scripts/aio-quester.ts sweep dragon', 'RESULT fail quest-sweep dragon missing 1539:12', steps)).toEqual([]);
+    expect(lostSickleSteps(nature, 'RESULT fail died during wait condition quest sustain  died=true', steps)).toEqual([]);
+});
+
+test('a death during a quest plays the supply steps of that quest again before the next try', () => {
+    const steps = (row: string) => (planRowInfo(planStageForRow(row)!.id)!.spec as { steps: { text: string; quest?: string }[] }).steps;
+    const crest = steps('family-crest'), sweep = crest.find(s => s.text.includes(' sweep crest'))!, died = 'RESULT fail died during to jolly boar  died=true';
+    expect(deathSupplySteps(sweep, died, crest).map(s => s.text.split(' ')[0]!)).toEqual(['scripts/route/crest-prep.ts', 'scripts/route/lundail-laws.ts']);
+    const regicide = steps('regicide'), end = regicide.at(-1)!;
+    expect(deathSupplySteps(end, died, regicide)).toEqual([regicide[0]!]);
+    // The login saw the death, and the result names only the walk that it ended.
+    const fenk = steps('qp-fenkenstrain'), castle = fenk.find(s => s.text.includes(' sweep fenk'))!, walk = 'RESULT fail quest-sweep fenk Error: Morytania walk failed: quest corridor stopped/deadline';
+    expect(deathSupplySteps(castle, walk, fenk, true).map(s => s.text)).toContain('scripts/route/bronze-wire.ts 3');
+    expect(deathSupplySteps(castle, walk, fenk)).toEqual([]);
+    // A failure with the life still on, a supply step and a quest with no supply step play nothing.
+    expect(deathSupplySteps(sweep, 'RESULT fail step join crest  died=false', crest)).toEqual([]);
+    expect(deathSupplySteps(crest[1]!, died, crest)).toEqual([]);
+    const ghost = steps('restless-ghost');
+    expect(deathSupplySteps(ghost.at(-1)!, died, ghost)).toEqual([]);
+    // The supplies of another quest in the row stay out.
+    const chain = steps('qp-troll-chain'), troll = chain.find(s => s.text.includes(' sweep troll'))!, death = chain.find(s => s.text.includes(' sweep death'))!;
+    expect(deathSupplySteps(troll, died, chain)).toEqual([]);
+    expect(deathSupplySteps(death, died, chain)).toHaveLength(2);
 });

@@ -6,7 +6,7 @@
 // that lets the museum talk about the statuette.
 import { openQuest } from './quest-lib';
 import { GOLEM_COMPLETE, GOLEM_ITEM as I, GOLEM_LEVELS, GOLEM_VARP, golemNeeds, golemPickaxe, golemState, golemStep, turnsLeft, type GolemStep } from '../../packages/workers/src/quest/golem';
-import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
+import { errandKit, shopFailure, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, pickupGroundItem } from '../../packages/workers/src/quest/prep-utils';
 import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
@@ -33,6 +33,8 @@ const CURATOR: Spot = { x: 3255, z: 3447 };
 const CASE = { id: 6293, x: 3261, z: 3450, level: 1 };
 const CLAY_ROCKS = new Set([2108, 2109]);
 const NPC = { golem: /clay golem/i, elissa: /^Elissa$/i, curator: /^Curator/i, phoenix: /phoenix/i, ali: /^Ali Morrisane$/i, shantay: /^Shantay$/i, jatix: /^Jatix$/i };
+/** The coins that pay every shop of the quest. */
+const KIT_COINS = 200;
 const QUEST_IDS = Object.values(I).filter(id => id >= I.letter);
 
 const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
@@ -69,7 +71,7 @@ try {
         await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
         if (n.papyrus && held(I.coins) > 30) await papyrus();
         const room = 2 + (needs().papyrus ? 1 : 0) + jugs + n.passes;
-        if (tools || needs().papyrus || held(I.coins) < 200 || k.free() < room + 4) {
+        if (tools || needs().papyrus || held(I.coins) < KIT_COINS || k.free() < room + 4) {
             // No food: nothing attacks on this way, and six jugs with four clay need the slots.
             await k.bankStop('golem kit', [...QUEST_IDS, ...TELEPORT_RUNES, ...Object.values(I), 1848, 1823, 1825, 1827, 1829, ...MINING_PICKAXES_DESC], stock => {
                 const pick = n.clay && pickaxe() === undefined ? golemPickaxe(stock, mining()) : undefined;
@@ -84,7 +86,7 @@ try {
         if (left.pestle || left.vial) {
             await go('Jatix', JATIX);
             await buyFromNpcShop(k.p, NPC.jatix, [{ id: I.vial, pattern: /^vial$/i, wantTotal: 1 }, { id: I.pestle, pattern: /^pestle and mortar$/i, wantTotal: 1 }]);
-            if (needs().pestle || needs().vial) await q.fail('no pestle and mortar or no vial for the ink');
+            if (needs().pestle || needs().vial) await q.fail(shopFailure('no pestle and mortar or no vial for the ink', held(I.coins), KIT_COINS));
         }
         if (needs().passes || held(I.jugWater) < jugs) {
             await go('Shantay', { ...SHANTAY, tol: 3 });
@@ -93,7 +95,7 @@ try {
                 { id: I.pass, pattern: /^shantay pass$/i, wantTotal: held(I.pass) + needs().passes },
                 { id: I.jugWater, pattern: /^jug of water$/i, wantTotal: jugs },
             ]);
-            if (needs().passes) await q.fail('no Shantay pass');
+            if (needs().passes) await q.fail(shopFailure('no Shantay pass', held(I.coins), KIT_COINS));
         }
         q.milestone('supplies');
     };
@@ -105,7 +107,7 @@ try {
             { id: I.papyrus, pattern: /^papyrus$/i, wantTotal: 1 },
             ...(needs().clay && pickaxe() === undefined ? [{ id: 1265, pattern: /^bronze pickaxe$/i, wantTotal: 1 }] : []),
         ]);
-        if (!held(I.papyrus)) await q.fail('no papyrus');
+        if (!held(I.papyrus)) await q.fail(shopFailure('no papyrus', held(I.coins), KIT_COINS));
     };
     // The clay mine and the phoenix lie on the way from the pass to Uzer.
     const clayAndFeather = async () => {
@@ -174,6 +176,7 @@ try {
             await k.npcOp('pick the curator', n => NPC.curator.test(n.name ?? ''), /^pickpocket$/i, () => held(I.key) > 0);
         },
         case: async () => { await go('display case', { x: 3260, z: 3450, level: 1, tol: 2 }); await k.useLoc('open the display case', CASE, 1, () => held(I.statuette) > 0); },
+        'empty case': async () => { await go('display case', { x: 3260, z: 3450, level: 1, tol: 2 }); await k.itemOnLoc('key on the empty case', I.key, CASE, () => held(I.statuette) > 0); },
         insert: async () => {
             if (!inDesert()) await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
             await south();

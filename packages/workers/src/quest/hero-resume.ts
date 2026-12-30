@@ -80,22 +80,30 @@ export const HERO_BLACKARM = {
 /**
  * The Black Arm stage of the Heroes' Quest journal, top-down from the highest stage, as the %heroquest value
  * (HERO_BLACKARM). -1: the journal is on the Phoenix side. Undefined: the text is not the Heroes' Quest journal.
+ * Two versions of hero_journal.rs2 are known. The version with a line for each item keeps "the Black Arm Gang can help me"
+ * until the armband is held, so that line comes last.
  */
 export function heroBlackArmStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return HERO_BLACKARM.complete;
-    if (/I gave Scarface Pete's candlestick to Katrine/i.test(text)) return HERO_BLACKARM.armband;
-    if (/After rewarding the player who assisted me/i.test(text)) return HERO_BLACKARM.looted;
-    if (/now I need Grip's key/i.test(text)) return HERO_BLACKARM.papersGiven;
-    if (/present myself to Grip, the head guard/i.test(text)) return HERO_BLACKARM.mansion;
+    if (/I gave Scarface Pete's candlestick to Katrine|Now that I have all required items/i.test(text)) return HERO_BLACKARM.armband;
+    if (/After rewarding the (?:player who assisted me|other player)/i.test(text)) return HERO_BLACKARM.looted;
+    if (/now I need Grip'?s key/i.test(text)) return HERO_BLACKARM.papersGiven;
+    if (/present myself to Grip, the head guard|find out how to get into the Treasure Room/i.test(text)) return HERO_BLACKARM.mansion;
     if (/disguise myself as Hartigen/i.test(text)) return HERO_BLACKARM.papers;
-    if (/speak to other gang members in the hideout/i.test(text)) return HERO_BLACKARM.hideout;
-    if (/say the password she gave me/i.test(text)) return HERO_BLACKARM.katrine;
-    if (/Katrine\s*\(the leader of the Black Arm Gang/i.test(text)) return HERO_BLACKARM.started;
-    if (/I worked with the Phoenix Gang|I spoke to Straven/i.test(text)) return -1;
+    if (/speak to other gang members (?:in the hideout|here for help)/i.test(text)) return HERO_BLACKARM.hideout;
+    if (/(?:say|use) the password she gave me/i.test(text)) return HERO_BLACKARM.katrine;
+    if (/Katrine\s*\(the leader of the Black Arm Gang|the Black Arm Gang can help me/i.test(text)) return HERO_BLACKARM.started;
+    if (/I worked with the Phoenix Gang|the Phoenix Gang can help me|I spoke to Straven/i.test(text)) return -1;
     if (/I can start this quest by speaking to Achietties/i.test(text)) return HERO_BLACKARM.notStarted;
     return undefined;
 }
+
+/**
+ * Inside Scarface Pete's mansion: its north wall is on the north side of row 3199 (maps/m43_49.jm2). The jetty of Brimhaven
+ * (2775,3234), where each run arrives, is in the same columns.
+ */
+export const inHeroMansion = (x: number, z: number): boolean => x >= 2759 && x <= 2781 && z >= 3188 && z <= 3199;
 
 /** The Black Arm parts that are still to do, in the order of quest-hero.ts blackarm. */
 export interface HeroBlackArmPlan {
@@ -124,6 +132,8 @@ export interface HeroBlackArmPlan {
 export function heroBlackArmPlan(stage: number, held: (id: number) => number): HeroBlackArmPlan {
     const has = (id: number) => held(id) > 0;
     const s = HERO_BLACKARM;
+    // The chest gives two candlesticks again when the account owns none (brimhaven_scarface_mansion.rs2 opencandlechest).
+    const chest = stage < s.looted || (stage < s.armband && !has(ITEM.candle));
     return {
         start: stage < s.started,
         katrine: stage < s.katrine,
@@ -131,9 +141,10 @@ export function heroBlackArmPlan(stage: number, held: (id: number) => number): H
         hideout: stage < s.papers,
         garv: stage < s.mansion,
         grip: stage < s.papersGiven,
-        gripKill: stage < s.looted && !has(ITEM.gripKeys),
-        treasure: stage < s.looted,
-        armband: stage < s.armband,
+        gripKill: chest && !has(ITEM.gripKeys),
+        treasure: chest,
+        // Katrine has a spare armband for a member who lost it (katrine.rs2 determine_katrine_option 6).
+        armband: stage < s.armband || !has(ITEM.armband),
         // With the slime or the oil and a rod with bait, nothing at Gerrant is left: eel() makes the oily rod.
         gerrant: !has(ITEM.oilyRod) && !has(ITEM.rawEel) && !has(ITEM.eel)
             && !((has(ITEM.slime) || has(ITEM.oil)) && has(ITEM.rod) && has(ITEM.bait)),
@@ -168,6 +179,16 @@ export const HERO_ARMOUR: readonly { id: number; cost: number; price: number }[]
     { id: ITEM.helm, cost: 1056, price: 1372 },
     { id: ITEM.legs, cost: 1920, price: 2496 },
 ];
+/** Whether the quest still needs the black armour: only Garv asks for it, and his door opens from %heroquest 10. */
+export const heroNeedsArmour = (stage: number): boolean => stage < HERO_BLACKARM.mansion;
+
+/** What the quest gave the account so far. A bank visit part way takes these along. */
+export const HERO_QUEST_GOODS: readonly { id: number; amount: number }[] = [
+    { id: ITEM.gripKeys, amount: 1 }, { id: ITEM.candle, amount: 2 }, { id: ITEM.armband, amount: 1 },
+    { id: ITEM.gloves, amount: 1 }, { id: ITEM.feather, amount: 1 }, { id: ITEM.slime, amount: 1 }, { id: ITEM.oil, amount: 1 },
+    { id: ITEM.oilyRod, amount: 1 }, { id: ITEM.rawEel, amount: 1 }, { id: ITEM.eel, amount: 1 },
+];
+
 /** The coins that stay after the armour: Gerrant's rod (7) and 25 bait (80), Captain Barnaby (30) and a margin. */
 export const HERO_POST_ARMOUR_COINS = 135;
 /** Aubury's highest rune price: an element at 500 or more under its 2,000 shelf (shop.rs2 calc_shop_value). */
@@ -179,9 +200,10 @@ export const HERO_PRICE_MARGIN = 1.12, HERO_COIN_RESERVE = 300;
  * The coins the row spends from what the account owns: the armour not owned, the teleport runes short of
  * heroTeleportBill at Aubury's highest price, then Gerrant and the ships. Live NotHaggis farmed the armour alone: the
  * runes took 22 coins of the platelegs' price, and the walk to Louie Legs in Al Kharid cost about 300 ticks.
+ * A `started` quest has no armour in the price: past Garv it needs none, and before him hero-prep.ts names the coins.
  */
-export function heroRowCoins(have: (id: number) => number): number {
-    const armour = HERO_ARMOUR.filter(a => have(a.id) < 1);
+export function heroRowCoins(have: (id: number) => number, started = false): number {
+    const armour = started ? [] : HERO_ARMOUR.filter(a => have(a.id) < 1);
     const runes = have(563) < 1 ? 0 : [554, 555, 556].reduce((n, id) => n + Math.max(0, (heroTeleportBill()[id] ?? 0) - have(id)), 0);
     const exact = armour.reduce((n, a) => n + a.price, 0) + runes * HERO_RUNE_PRICE_MAX + HERO_POST_ARMOUR_COINS + HERO_RESUME_FARES;
     const budget = Math.ceil(armour.reduce((n, a) => n + a.cost, 0) * HERO_PRICE_MARGIN) + HERO_COIN_RESERVE;

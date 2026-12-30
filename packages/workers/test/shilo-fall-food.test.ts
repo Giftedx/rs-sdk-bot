@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { BREAD, dropSpareMeals, fightMeals, fightMealsShort, MEALS, needs, presetFor, withJungleChainBread } from '../src/quest/sweep-plan';
+import { mealIds } from '../../core/src/meals';
+import { BREAD, dropSpareMeals, fightMeals, fightMealsShort, needs, presetFor, withJungleChainBread } from '../src/quest/sweep-plan';
 
 const HEAL: Record<number, number> = { [BREAD]: 4, 385: 20, 1891: 12 };
 const heal = (id: number) => HEAL[id] ?? 0;
@@ -50,7 +51,7 @@ test('the zombiequeen sweep counts the 10 bread as its fight meals', () => {
 });
 
 test('Nature Spirit and In Search of the Myreque take no meal into the swamp at high Hitpoints, because its ghasts rot them', () => {
-    const plan = (quest: string, hitpoints: number) => { const food = needs(presetFor(quest), true, quest); dropSpareMeals(food, quest, hitpoints); return MEALS.reduce((n, id) => n + (food.get(id) ?? 0), 0); };
+    const plan = (quest: string, hitpoints: number) => { const food = needs(presetFor(quest), true, quest); dropSpareMeals(food, quest, hitpoints); return mealIds().reduce((n, id) => n + (food.get(id) ?? 0), 0); };
     expect(plan('druidspirit', 50)).toBe(4);
     expect(plan('druidspirit', 99)).toBe(0);
     expect(plan('routequest', 50)).toBeGreaterThan(0);

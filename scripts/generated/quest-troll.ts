@@ -11,7 +11,7 @@
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { exitsToArdougne, nextSweep, TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
 import { countById } from '../../packages/core/src/inventory-count';
-import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
+import { OWN_NPCS, trollAttackDelay } from '../../packages/workers/src/quest/helpers';
 import { dadKnockbackBlocked } from '../../packages/workers/src/quest/mm-helpers';
 import { guardAttackSentAt } from '../../packages/core/src/prayer-guard';
 import { openQuest } from './quest-lib';
@@ -80,7 +80,7 @@ try {
     // knock-back stops it, troll_champion.rs2:42-82).
     // The NPC list covers about 15 tiles: a route that leaves it (the stronghold door to the west hall goes south by
     // 2839,10057, 29 tiles from the generals) ends with no target, so the bot walks back to `home`.
-    const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks: number, home?: { x: number; z: number }) => {
+    const fight = async (label: string, foe: RegExp | (() => any), done: () => boolean, maxTicks: number, home?: { x: number; z: number }) => {
         await q.strengthStyle(label);
         const t1 = q.T();
         let lastAtk = -10;
@@ -88,7 +88,7 @@ try {
         while (!done() && q.T() - t1 < maxTicks) {
             await q.guard(label);
             if (q.dialogOpen()) { await closeDlg(); continue; }
-            const n = q.npc(re);
+            const n = typeof foe === 'function' ? foe() : q.npc(foe);
             if (!n) {
                 if (home && trollMissingTargetAction(q.pos(), home) === 'walk') await q.walk(`${label} home`, [{ ...home, tol: 4 }]);
                 else await q.waitTicks(1);
@@ -138,33 +138,35 @@ try {
     }
     if (from('start') || resumed(10, 40)) {
         // 2. North: the Death Plateau rocks (boots worn), west to the troll rocks, then the two climbs east to the
-        // arena's west side.
-        await q.walk('to death rocks', [{ x: DEATH_ROCKS_BOTTOM.x, z: DEATH_ROCKS_BOTTOM.z - 1, tol: 0 }]);
-        await op('death rocks up', DEATH_ROCKS_BOTTOM, () => z() >= 3596);
-        await q.walk('to troll rocks', [{ x: ROCKS_S.x, z: ROCKS_S.z - 1, tol: 0 }]);
-        await op('troll rocks', ROCKS_S, () => z() >= 3613);
-        await q.walk('to rocks top', [{ x: ROCKS_TOP.x - 1, z: ROCKS_TOP.z, tol: 0 }]);
-        await op('rocks top', ROCKS_TOP, () => x() >= 2861);
-        await q.walk('to rocks bottom', [{ x: ROCKS_BOTTOM.x - 1, z: ROCKS_BOTTOM.z, tol: 0 }]);
-        await op('rocks bottom', ROCKS_BOTTOM, () => x() >= 2880);
+        // arena's west side. A run that stopped on the way (resume.ts trollInPlace) skips the rocks behind it.
+        const passed = (o: { x: number; z: number }) => x() >= o.x && z() >= o.z;
+        if (z() < 3596) await q.walk('to death rocks', [{ x: DEATH_ROCKS_BOTTOM.x, z: DEATH_ROCKS_BOTTOM.z - 1, tol: 0 }]);
+        if (z() < 3596) await op('death rocks up', DEATH_ROCKS_BOTTOM, () => z() >= 3596);
+        if (!passed({ x: 2850, z: 3613 }) && x() < 2890) await q.walk('to troll rocks', [{ x: ROCKS_S.x, z: ROCKS_S.z - 1, tol: 0 }]);
+        if (!passed({ x: 2850, z: 3613 }) && x() < 2890) await op('troll rocks', ROCKS_S, () => z() >= 3613);
+        if (x() < 2861) await q.walk('to rocks top', [{ x: ROCKS_TOP.x - 1, z: ROCKS_TOP.z, tol: 0 }]);
+        if (x() < 2861) await op('rocks top', ROCKS_TOP, () => x() >= 2861);
+        if (x() < 2880) await q.walk('to rocks bottom', [{ x: ROCKS_BOTTOM.x - 1, z: ROCKS_BOTTOM.z, tol: 0 }]);
+        if (x() < 2880) await op('rocks bottom', ROCKS_BOTTOM, () => x() >= 2880);
         q.milestone('climbs');
     }
     if (from('arena') || resumed(10, 40)) {
         // 3. The arena door, then Dad (level 101): below 20 hp he gives up and "I'll be going now." (20).
-        await q.walk('to arena door', [{ x: ARENA_IN.x - 1, z: ARENA_IN.z, tol: 0 }]);
-        await op('arena door', ARENA_IN, () => x() >= ARENA_IN.x);
+        if (x() < ARENA_IN.x) await q.walk('to arena door', [{ x: ARENA_IN.x - 1, z: ARENA_IN.z, tol: 0 }]);
+        if (x() < ARENA_IN.x) await op('arena door', ARENA_IN, () => x() >= ARENA_IN.x);
         await closeDlg();
         if (from('arena') || R === 10) {
             // The entrance adds Dad only on the first entry (%troll_told, quest_troll.rs2:76-84); the exit adds him while
             // %troll_quest < 20 (:89-99). A resumed run that sees no Dad opens the exit.
-            if (R === 10 && !(await q.waitUntil(() => !!q.npc(/^dad$/i), 4))) {
+            const dad = q.ownNpc(OWN_NPCS.dad).find;
+            if (R === 10 && !(await q.waitUntil(() => !!dad(), 4))) {
                 await q.walk('to arena exit for dad', [{ x: ARENA_OUT.x, z: ARENA_OUT.z - 1, tol: 0 }]);
                 await q.opLoc(loc(ARENA_OUT), 1);
-                await q.waitUntil(() => !!q.npc(/^dad$/i), 6);
+                await q.waitUntil(() => !!dad(), 6);
                 await closeDlg();
             }
             await pfm(true);
-            await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA);
+            await fight('dad', dad, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA);
             await q.converse([/i'll be going now/i], () => !q.dialogOpen(), 12);
             await pfm(false);
             q.milestone(20);

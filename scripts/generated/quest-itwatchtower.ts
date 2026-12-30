@@ -15,7 +15,7 @@
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest, readQuestJournalStage, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { itwatchtowerBrewed, itwatchtowerDirectFrom, itwatchtowerHeld, itwatchtowerJournalStage, itwatchtowerOgreTasks, type WatchtowerOgreTasks } from '../../packages/workers/src/quest/resume';
-import { nextWatchtowerShamanWaypoint } from '../../packages/workers/src/quest/watchtower-prep';
+import { inWatchtowerJumpPocket, nextWatchtowerShamanWaypoint, onWatchtowerLedge } from '../../packages/workers/src/quest/watchtower-prep';
 import {
     buyFromNpcShop,
     closeBankChecked,
@@ -30,7 +30,7 @@ const N = { wizard: 872, og: 853, grew: 854, toban: 855, gorad: 856, guard1: 858
     scared: 863, mad: 864, talker1: 865, talker2: 866, talker3: 867, talker4: 868, enclaveGuard: 870, shaman: 871, trader2: 875, ogre: 115 };
 const O = { nails: 2384, key: 2378, gold: 2393, tooth: 2377, part1: 2373, part2: 2374, part3: 2375, relic: 2372, cake: 2379,
     map: 2376, nightshade: 2398, c1: 2380, c2: 2381, c3: 2382, c4: 2383, guamvial: 91, guamjanger: 2390, potion: 2394, magicPotion: 2395,
-    scroll: 2396, rope: 954, bones: 536, goldBar: 2357, death: 560, guam: 249, water: 227, batBones: 2391, rawBatBones: 530, pestle: 233, berries: 247 };
+    scroll: 2396, robe: 2397, rope: 954, bones: 536, goldBar: 2357, death: 560, guam: 249, water: 227, batBones: 2391, rawBatBones: 530, pestle: 233, berries: 247 };
 const LIGHTS = [33, 594, 32];
 type L = { id: number; x: number; z: number };
 const L = {
@@ -144,8 +144,8 @@ try {
     const inCaves = () => inBox(2490, 9400, 2545, 9480);
     const wCity = () => inBox(2490, 3005, 2507, 3061) || inBox(2490, 3013, 2525, 3045);
     const ePocket = () => inBox(2520, 3005, 2560, 3027);
-    const jumpPocket = () => inBox(2508, 3005, 2535, 3027);
-    const ledgeBox = () => inBox(2526, 3028, 2550, 3040);
+    const jumpPocket = () => q.lvl() === 0 && inWatchtowerJumpPocket(x(), z());
+    const ledgeBox = () => q.lvl() === 0 && onWatchtowerLedge(x(), z());
 
     const npcOf = (id: number): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
     const locOf = (l: L): any => q.findLoc((k: any) => k.id === l.id && k.x === l.x && k.z === l.z) ?? l;
@@ -322,8 +322,25 @@ try {
             q.milestone('grew asks');
         }
 
+        // A death leaves the relic parts and Grew's crystal on its tile. Each ogre gives his again while the account holds
+        // none (og.rs2, grew.rs2, toban.rs2). The journal does not show the parts that the wizard has: a spare one stays.
+        // It also reads 2 until the gate guard has the relic (itwatchtower_journal.rs2), and only the wizard tells the two
+        // apart: he copies a lost relic, or he sends the account back to the ogres (watchtower_wizard.rs2).
+        const allDone = FROM === 2 && Object.values(tasks).every(t => t === 'done');
+        if (allDone && !q.has(O.relic) && [O.part1, O.part2, O.part3].some(p => !q.has(p))) {
+            await toTop();
+            const m0 = mark();
+            await talk('relic or parts', N.wizard, [/lost the relic/i, /lost something the ogres/i], () => q.has(O.relic) || seen(/have to go back to them/i, m0));
+            await toGround();
+        }
+        const relicMade = FROM >= 3 || q.has(O.relic);
+        const lostPart = (task: keyof WatchtowerOgreTasks, part: number) => !relicMade && tasks[task] === 'done' && !q.has(part);
+        const lostPart1 = lostPart('og', O.part1), lostPart2 = lostPart('grew', O.part2), lostPart3 = lostPart('toban', O.part3);
+        const lostCrystal1 = FROM >= 2 && tasks.grew === 'done' && !q.has(O.c1);
+        const needTooth = tasks.grew !== 'done' && !q.has(O.tooth) && !q.has(O.part2);
+        const needGold = tasks.og !== 'done' && !q.has(O.gold) && !q.has(O.part1);
         // 6. Toban's plateau: Toban (two menus, then the bones), Gorad's tooth, the chest (gold), the ladder down.
-        if (FROM < 3) {
+        if (!relicMade && (tasks.toban !== 'done' || lostPart3 || needTooth || needGold)) {
             await go('toban cave', 2499, 2990, 2);
             await opLocUntil("toban's cave", L.tobanCave, () => onPlateau(), { ticks: 30 });
             m = mark();
@@ -331,7 +348,8 @@ try {
             // A Toban who already asked takes the bones on use (toban.rs2:28-33): no talk first.
             if (tasks.toban === 'open') await talk('toban 1', N.toban, [/I seek entrance to the city of ogres/i, /I could do something for you/i], () => seen(/bones of an adult dragon/i, m));
             if (tasks.toban !== 'done' && !q.has(O.part3)) await give('bones on toban', O.bones, N.toban, () => q.has(O.part3));
-            if (tasks.grew !== 'done' && !q.has(O.tooth) && !q.has(O.part2)) {
+            if (lostPart3) await talk('toban part again', N.toban, [/can't find the relic part/i], () => q.has(O.part3));
+            if (needTooth) {
                 // Gorad (cl68): the tooth comes from his death queue only with a free slot (gorad.rs2:28-34).
                 const attackOp = (n: any) => n.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2;
                 for (let k = 0; k < 12 && !q.has(O.tooth); k++) {
@@ -352,7 +370,7 @@ try {
                 }
                 if (!q.has(O.tooth)) await q.fail("Gorad's tooth");
             }
-            if (tasks.og !== 'done' && !q.has(O.gold) && !q.has(O.part1)) {
+            if (needGold) {
                 await go('toban chest', 2575, 3030, 1);
                 await opLocUntil("toban's chest", L.tobanChest, () => q.has(O.gold));
             }
@@ -365,6 +383,11 @@ try {
             await islandIn();
             await go('grew 2', 2513, 3085, 3);
             await talk('grew tooth', N.grew, [], () => q.has(O.part2) && q.has(O.c1));
+        } else if (lostPart2 || lostCrystal1) {
+            await islandIn();
+            await go('grew again', 2513, 3085, 3);
+            if (lostPart2) await talk('grew part again', N.grew, [/lost the relic part/i], () => q.has(O.part2));
+            if (lostCrystal1) await talk('grew crystal again', N.grew, [/lost the crystal/i], () => q.has(O.c1));
         }
         // The potion needs jangerberries: a resumed run past Grew still crosses for the island spawn when none is held.
         if (brews && !q.has(O.berries)) {
@@ -377,15 +400,19 @@ try {
         if (tasks.og !== 'done' && !q.has(O.part1)) {
             await go('og 2', 2506, 3114, 2);
             await talk('og gold', N.og, [], () => q.has(O.part1));
+        } else if (lostPart1) {
+            await go('og again', 2506, 3114, 2);
+            await talk('og part again', N.og, [/lost the relic part/i], () => q.has(O.part1));
         }
         // 9. The three parts on the wizard -> the ogre relic (=3).
-        if (FROM < 3) {
+        if (!relicMade) {
             await toTop();
             const parts = [O.part1, O.part2, O.part3].filter(p => q.has(p));
             for (let idx = 0; idx < parts.length; idx++) {
                 const p = parts[idx]!;
                 const planKey = idx === parts.length - 1 ? 'relic part final' : 'relic part';
-                await give(`part ${p}`, p, N.wizard, () => !q.has(p), [], 4, q.planFor(planKey));
+                const m0 = mark();
+                await give(`part ${p}`, p, N.wizard, () => !q.has(p) || seen(/already have that part/i, m0), [], 4, q.planFor(planKey));
             }
             if (!(await q.waitUntil(() => q.has(O.relic), 20))) await q.fail('ogre relic');
             q.milestone(3);
@@ -393,6 +420,10 @@ try {
 
         // 10. The relic on the NW gate guard -> inside Gu'Tanoth (=4). The gate is reached from the east along z 3062.
         if (FROM < 4) {
+            if (!q.has(O.relic)) {
+                await toTop();
+                await talk('relic again', N.wizard, [/lost the relic/i], () => q.has(O.relic));
+            }
             await toGround();
             await go('NW gate', 2509, 3062, 2);
             await give('relic on guard', O.relic, N.guard2, () => x() <= 2503 && z() < 3064);
@@ -402,13 +433,27 @@ try {
         // 11. Rock cake (thieving 15; the trader within 3 tiles refuses, ogre_trader.rs2:26-30), then the battlement guard:
         // "But I am a friend to ogres..." sets market 1; the next op with the cake gives it and climbs over.
         // At 5 the city guard asked for the death rune (city_guard.rs2:39); 6 holds the map.
+        // A resume from outside: the NW gate opens from 4 on (quest_itwatchtower.rs2 open_gutanoth_gate).
+        const gate2In = async () => {
+            if (wCity()) return;
+            await toGround();
+            await go('gate2 outside', 2504, 3062, 0);
+            await opLocUntil('gate2 in', L.gate2, () => x() <= 2503 && z() <= 3063);
+        };
+        const chasmJump = async () => {
+            await go('chasm', 2531, 3026, 0);
+            await opLocUntil('chasm jump', L.jump1, () => ledgeBox(), { pats: [/okay, I'll pay it/i], tries: 8 });
+        };
+        const gate1Out = async () => {
+            await go('gate1 inside', 2549, 3027, 0);
+            await opLocUntil('gate1 out', L.gate1out, () => z() >= 3028);
+        };
+        // The caves need the map (quest_itwatchtower.rs2 check_map_lightsource_tinderbox): the five talks at 6, the mad
+        // skavid's cave for a lost crystal, and cave 2 for the nightshade of each enclave visit (two of them at 7).
+        const lostCrystal2 = FROM >= 7 && !q.has(O.c2);
+        const lostMap = FROM >= 6 && !q.has(O.map) && (FROM < 8 || lostCrystal2 || !q.has(O.nightshade));
         if (FROM < 6) {
-            // A resume at 4 or 5 from outside: the NW gate opens from 4 on (quest_itwatchtower.rs2 open_gutanoth_gate).
-            if (FROM >= 4 && !wCity()) {
-                await toGround();
-                await go('gate2 outside', 2504, 3062, 0);
-                await opLocUntil('gate2 in', L.gate2, () => x() <= 2503 && z() <= 3063);
-            }
+            if (FROM >= 4) await gate2In();
             {
                 const stand = { x: 2506, z: 3024 };
                 await q.walk('cake counter', [{ ...stand, tol: 0 }]);
@@ -432,10 +477,16 @@ try {
                 await opLocUntil('battlement 2', L.battlement, () => jumpPocket(), { pats: [/but I am a friend to ogres/i], tries: 6 });
             }
             // 12. The chasm jump (guard4 within 8: "Okay, I'll pay it.", 20 gp) -> the ledge; a death rune on the city guard -> map.
-            await go('chasm', 2531, 3026, 0);
-            await opLocUntil('chasm jump', L.jump1, () => ledgeBox(), { pats: [/okay, I'll pay it/i], tries: 8 });
+            await chasmJump();
             await give('death rune on guard', O.death, N.cityGuard, () => q.has(O.map));
             q.milestone(6);
+        } else if (lostMap) {
+            // The city guard copies a lost map (city_guard.rs2). The battlement guard has his cake, so the wall is free.
+            await gate2In();
+            await go('battlement', 2506, 3011, 0);
+            await opLocUntil('battlement again', L.battlement, () => jumpPocket(), { tries: 6 });
+            await chasmJump();
+            await talk('map again', N.cityGuard, [/lost the map/i], () => q.has(O.map));
         }
         // 13. Back: jump2, the battlement west, gate2 out. The death-rune use can leave the bot one row south of the ledge
         // box, so the ledge is also the jump landing's walk region (their fix 180).
@@ -518,18 +569,24 @@ try {
             if (q.cnt(O.nightshade) < 2) await pickup('cave6 nightshade', O.nightshade);
             await opLocUntil('cave6 out', L.exit6, () => !inCaves());
             q.milestone(7);
+        } else if (lostCrystal2) {
+            // The guard knows an account that paid its gold bar (ogre_guard.rs2), and the mad skavid has a spare crystal.
+            await go('gate1 outside', 2549, 3028, 0);
+            await opLocUntil('gate1 in', L.gate1out, () => ePocket());
+            await go('cave6 entry', 2528, 3012, 1);
+            await opLocUntil('cave6 in', L.cave6, () => inCaves(), { ticks: 25 });
+            await talk('mad skavid crystal again', N.mad, [/but I've lost it/i], () => q.has(O.c2));
+            if (!q.has(O.nightshade)) await pickup('cave6 nightshade', O.nightshade);
+            await opLocUntil('cave6 out', L.exit6, () => !inCaves());
+            await gate1Out();
         }
 
         // 17. Nightshade on the enclave guard -> the enclave (=8 the first time); out by the enclave cave (-> 2540,3054).
         const enclaveIn = async () => {
             if (inEnclave()) return;
-            if (ePocket()) { await go('gate1 inside', 2549, 3027, 0); await opLocUntil('gate1 out', L.gate1out, () => z() >= 3028); }
+            if (ePocket()) await gate1Out();
             if (!q.has(O.nightshade)) await cave('cave2 nightshade', L.cave2, L.exit2, 0, [], () => true, [O.nightshade]);
-            if (!wCity()) {
-                await toGround();
-                await go('gate2 outside', 2504, 3062, 0);
-                await opLocUntil('gate2 in', L.gate2, () => x() <= 2503 && z() <= 3063);
-            }
+            await gate2In();
             await go('enclave guard', 2508, 3038, 2);
             await give('nightshade on guard', O.nightshade, N.enclaveGuard, () => inEnclave());
         };
@@ -622,6 +679,15 @@ try {
         // Dalgroth (op 2, crystal 4), out. Blue dragons share the cave: the anti-dragon shield is worn.
         await toGround();
         await enclaveIn();
+        // The sixth shaman takes the potion with him, so an account at 10 that lost both can have killed all six. The robe
+        // on the enclave's floor then holds a second crystal (quest_itwatchtower.rs2 shaman_robe, maps/m40_147.jm2).
+        if (FROM === 10 && brews && !q.has(O.c3)) {
+            await go('shaman robe', 2617, 9437, 1);
+            if (!q.has(O.robe)) await pickup('shaman robe', O.robe);
+            const m0 = mark();
+            await q.s.direct({ type: 'useInventoryItem', slot: q.slot(O.robe)!, optionIndex: 1, reason: 'SDK' });
+            await q.waitUntil(() => q.has(O.c3) || seen(/you find nothing/i, m0), 6);
+        }
         const usedShamans = new Map<number, number>();
         let patrolIdx = 0;
         const visibleShamans = () => (q.st()?.nearbyNpcs ?? [])

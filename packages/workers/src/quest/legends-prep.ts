@@ -1,5 +1,6 @@
 // Solo strict item acquisition, Shilo Village banking swaps, and Shilo gem-rock mining for Legends' Quest.
 import { fireMeleeWeapon, slashesWeb } from './sweep-plan';
+import { mealCount, mealForRoom, mealHeal, mealsToTake } from '../../../core/src/meals';
 import { ARDY_DRUID_STAND } from '../gather/thieving';
 import { stealAtBakerTuck } from '../gather/baker-tuck';
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
@@ -12,6 +13,7 @@ import {
     knifeCut,
     pickKnifeResetLog,
 } from '../gather/knife-reset';
+import { glassMenu } from '../bank-artisan/glass-menu';
 import { idleCutDue, rockCycle, SWING_TICKS } from '../gather/rock-cycle';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
@@ -19,13 +21,15 @@ import { castUntilLanded } from '../../../core/src/teleport-cast';
 import { accountServer } from '../../../core/src/quest-complete';
 import { questFlags } from '../../../core/src/quest-status';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
-import { isShopItemDrained } from '../../../core/src/shop-memory';
-import { RESOURCE_SITES, siteToken, type ResourceSite } from '../../../core/src/site-census';
+import { isShopItemDrained, shelfClock } from '../../../core/src/shop-memory';
+import { readShopSeenFor, type ShopSeen } from '../../../core/src/shop-seen';
+import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
+import { combatToken, RESOURCE_SITES, siteToken, type ResourceSite } from '../../../core/src/site-census';
 import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
 import { eatBeforeWalk, sessionWalker, walkPath } from '../../../core/src/walk';
 
-import { CONTESTED_WORD, OFFLINE_WAIT_MAX_TICKS, waitOfflineText } from '../../../core/src/wait-offline';
+import { CONTESTED_WORD, OFFLINE_WAIT_MAX_TICKS, RESPAWN_MARGIN_TICKS, restockWait, shelfText, waitOfflineText, waitRestockText } from '../../../core/src/wait-offline';
 import { ARDY_PICK_LOCK_TICKS, classifyDruidRefusal, druidRefusalStep, messageCursor, pickLockOutcome, type PickLockOutcome } from '../bank-artisan/druid-loop-steps';
 import { liveDruidSiteCensus } from '../bank-artisan/druid-site-census';
 import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
@@ -38,8 +42,10 @@ import {
     lundailMaxAffordableNatures,
     lundailShelfCost,
 } from '../market/lundail-shelf';
+import { mostShopPrice } from '../market/shop-price';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
-import { COURSES, onCourse } from '../agility/courses';
+import { leaveSkeletons } from '../agility/course-exit';
+import { bySkeletons, COURSES, onCourse } from '../agility/courses';
 import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYanilleDungeon } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
@@ -55,7 +61,8 @@ import {
     type LegendsAltarTeleport,
     type LegendsDruidSite,
     type ObliShiloNeed,
-    LEGENDS_FOOD_PRIORITY,
+    LEGENDS_FINAL_HEAL,
+    LEGENDS_KIT_HEAL,
     LEGENDS_GEM_PAIRS,
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
@@ -69,6 +76,8 @@ import {
     type LegendsSummon,
     guildLawTarget,
     LEGENDS_ORB_RUNES,
+    legendsOrbKeep,
+    legendsRunesShort,
     legendsOrbSpell,
     legendsArdougneGemShopPlan,
     LEGENDS_ARDY_GEM_SHOP_ITEMS,
@@ -78,12 +87,14 @@ import {
     YANILLE_MAGIC_GUILD,
     planLegendsCoinBudget,
     legendsGuildDone,
+    legendsTrialGoodsLost,
     LEGENDS_BARNABY,
     LEGENDS_FARE_COINS,
 } from './legends-helpers';
 import {
     bankCounts,
     buyFromNpcShop,
+    lookAtNpcShop,
     buyVialsOfWaterWithFallback,
     emptyVialsToFill,
     closeBankChecked,
@@ -642,23 +653,84 @@ export function lundailTravelLaws(bank: Readonly<Record<number, number>>): numbe
 export function lundailLawWantTotal(carried: number, held: number, needLaw: number): number {
     return Math.max(carried, held) + needLaw;
 }
+/** Mage_arena.inv: `stock7=naturerune,250,300` and `stock9=lawrune,250,300` give one of each in this many ticks. */
+const LUNDAIL_RESTOCK_TICKS = 300;
+/** The logged-out wait in the cellar for the laws below `min`, or 0. No Wilderness zone holds the cellar, so no player attacks there. */
+export const lundailLawWait = (owned: number, min: number | undefined): number =>
+    Math.min(OFFLINE_WAIT_MAX_TICKS, Math.max(0, (min ?? 0) - owned) * LUNDAIL_RESTOCK_TICKS);
+/** The accounts whose nature wait ended in this row (lundailHeldWait). */
+const heldWaitEnded = new Set<string>();
+/**
+ * The logged-out wait after a purchase that emptied the nature shelf with `short` natures still to buy, or 0 to go on. One nature decides
+ * whether a Superheat row casts or walks to the furnace, so each one pays for the look. No wait when the `coins` of the account ended
+ * before the shelf, or when another player buys the restock. A wait that ended does not start again in the row: the players of the
+ * Wilderness course can send the trip back into the cellar.
+ */
+export function lundailHeldWait(name: string, o: { short: number; found: number | undefined; bought: number; coins: number; maxTicks: number | undefined }): number {
+    if (!o.maxTicks || o.short < 1 || o.found === undefined || heldWaitEnded.has(name)) return 0;
+    // A purchase below the count of the look is an empty purse, or a player who bought in between.
+    if (o.bought < o.found && o.coins < mostShopPrice(LUNDAIL_SHELF[NATURE_RUNE]!.cost)) return 0;
+    const ticks = restockWait(`${name}:lundail-held`, { missing: o.short, found: o.found, left: 0, every: LUNDAIL_RESTOCK_TICKS, maxTicks: o.maxTicks, least: 1 });
+    if (!ticks) heldWaitEnded.add(name);
+    return ticks;
+}
+/** The laws that pay for one look: the next law shops of the row take about 700 ticks for 91 laws, and a look takes 43. */
+const LAW_LOOK_LEAST = 8;
+/**
+ * The logged-out wait before the law purchase, or 0 to buy now. It ends when the shelf holds the laws below `min` at a price that
+ * `coins` pay: each law on the shelf lowers the price of all. No wait when a full shelf is too dear, or when another player buys the restock.
+ */
+export function lundailLawLook(name: string, o: { owned: number; shelf: number; coins: number; min: number | undefined; maxTicks: number | undefined }): number {
+    const need = Math.max(0, (o.min ?? 0) - o.owned), full = LUNDAIL_SHELF[LEGENDS_ITEMS.law]!.base;
+    let stock = Math.max(need, o.shelf);
+    while (stock < full && lundailShelfCost(LEGENDS_ITEMS.law, need, stock) > o.coins) stock++;
+    const missing = lundailShelfCost(LEGENDS_ITEMS.law, need, stock) > o.coins ? 0 : Math.max(0, stock - o.shelf);
+    return restockWait(`${name}:lundail-laws`, { missing, found: o.shelf, left: o.shelf, every: LUNDAIL_RESTOCK_TICKS, maxTicks: o.maxTicks ?? 0, least: missing ? Math.min(LAW_LOOK_LEAST, missing / 2) : 1 });
+}
+/** The coins that pay for one look at the shelf: 43 ticks and the relog, at the 19 coins a tick of the knights. */
+const LUNDAIL_LOOK_COINS = 1_000;
+const thinWaited = new Set<string>();
+/**
+ * The one logged-out wait of a trip before it buys `laws` from a thin shelf, or 0. A law that is missing on the shelf makes each law
+ * 1.2 coins dearer. More ticks of the same wait cost no board, so it lasts until the shelf is full, `maxTicks` at most.
+ */
+export function lundailThinWait(name: string, o: { laws: number; shelf: number; maxTicks: number | undefined; waited?: number }): number {
+    const ticks = Math.min((o.maxTicks ?? 0) - (o.waited ?? 0), Math.max(0, LUNDAIL_SHELF[LEGENDS_ITEMS.law]!.base - o.shelf) * LUNDAIL_RESTOCK_TICKS);
+    const cost = (stock: number) => lundailShelfCost(LEGENDS_ITEMS.law, o.laws, stock);
+    const saves = cost(o.shelf) - cost(o.shelf + Math.floor(ticks / LUNDAIL_RESTOCK_TICKS));
+    if (ticks <= 0 || thinWaited.has(name) || (o.shelf >= o.laws && saves < LUNDAIL_LOOK_COINS)) return 0;
+    thinWaited.add(name);
+    return ticks;
+}
+/** Looks at the shelf that are older than this belong to another trip. */
+const LUNDAIL_TRIP_MS = 12 * 3_600_000;
+/** Ticks since the first look of this trip at Lundail's shelf. A new process, as after a deploy, goes on with the wait of the one before it. */
+export function lundailWaited(name: string, now = shelfClock(), seen: readonly ShopSeen[] = readShopSeenFor(name, "Lundail's Arena-side Rune Shop")): number {
+    const at = seen.filter(s => s.bot === name && now - s.at < LUNDAIL_TRIP_MS).map(s => s.at);
+    return at.length ? Math.max(0, Math.floor((now - Math.min(...at)) / LIVE_TICK_MS)) : 0;
+}
+/** The law lines of a trip. Above `floor` laws it takes only those that cost no more than the last of `want` from a full shelf. */
+export function lundailLawLines(want: number, floor = want): { units: number; leave?: number }[] {
+    const base = LUNDAIL_SHELF[LEGENDS_ITEMS.law]!.base;
+    return want > floor ? [{ units: floor }, { units: want, leave: base - want }] : [{ units: want }];
+}
 /** The take over the full-shelf price. A shelf that other players bought down costs 3% of the item cost more a unit. */
 export const LUNDAIL_COIN_MARGIN = 1.5, LUNDAIL_COIN_SPARE = 100;
-/** The most a shop asks for a unit, in item costs (shop.rs2 calc_shop_value). */
-const SHOP_PRICE_CAP = 6;
 /**
  * The coins the Lundail trip takes from the bank: the full-shelf price of the rune lines times LUNDAIL_COIN_MARGIN, plus
  * LUNDAIL_COIN_SPARE (lundailCoinNeed), at most the bank's stack (withdrawBatchFast then withdraws it all). Pack coins stay in the pack and
  * add to it. The trip crosses Wilderness level 56, where a death drops the coins: the old take of 1,500 plus 100 a rune
  * withdrew HaggisIron's whole 8,950-coin bank for a teleport float of about 2,000 coins.
+ * `thin`: the shelf holds little more than the missing runes, so each line has the coins of the price cap.
  */
-export function lundailCoinTake(bankCoins: number, lines: readonly { id: number; short: number }[]): number {
+export function lundailCoinTake(bankCoins: number, lines: readonly { id: number; short: number }[], thin = false): number {
     const need = lundailCoinNeed(lines);
     if (need <= 0) return 0;
+    if (thin) return Math.min(bankCoins, lines.reduce((n, l) => n + Math.max(0, l.short) * mostShopPrice(LUNDAIL_SHELF[l.id]?.cost ?? 0), 0));
     // Five runs share the law shelf. Live HaggisBTW asked for 86 laws, found 95 on the shelf and had coins for 53. A rich
     // bank carries up to a third of its coins for laws at the price cap; what the buy leaves goes back to the bank.
     const laws = lines.reduce((n, l) => n + (l.id === LEGENDS_ITEMS.law ? Math.max(0, l.short) : 0), 0);
-    const spare = laws > 0 ? Math.min(Math.floor(bankCoins / 3), need + laws * LUNDAIL_SHELF[LEGENDS_ITEMS.law]!.cost * SHOP_PRICE_CAP) : 0;
+    const spare = laws > 0 ? Math.min(Math.floor(bankCoins / 3), need + laws * mostShopPrice(LUNDAIL_SHELF[LEGENDS_ITEMS.law]!.cost)) : 0;
     return Math.min(Math.max(need, spare), bankCoins);
 }
 /** The coins the buy needs from a shelf near full: the full-shelf price of the lines times the margin, and the spare. */
@@ -676,18 +748,7 @@ const LUNDAIL_MEALS = 4;
  * Mage Arena at HP 28.
  */
 export function lundailTopUpFood(hp: number, maxHp: number, bank: Readonly<Record<number, number>>, carried: readonly { id: number; amount: number }[]): { id: number; amount: number }[] {
-    let missing = maxHp - LUNDAIL_WILD_HP_GAP + 1 - hp;
-    const out: { id: number; amount: number }[] = [];
-    for (const id of LEGENDS_FOOD_PRIORITY) {
-        if (missing <= 0) break;
-        const heal = foodTotalHeal(id) ?? 0;
-        const left = (bank[id] ?? 0) - (carried.find(c => c.id === id)?.amount ?? 0);
-        if (heal <= 0 || left <= 0) continue;
-        const n = Math.min(left, Math.ceil(missing / heal));
-        out.push({ id, amount: n });
-        missing -= n * heal;
-    }
-    return out;
+    return mealsToTake(bank, maxHp - LUNDAIL_WILD_HP_GAP + 1 - hp, Infinity, Object.fromEntries(carried.map(c => [c.id, c.amount])));
 }
 
 export const GUNDAI_BANK_TILE = { x: 2534, z: 4714, level: 0 } as const;
@@ -813,22 +874,61 @@ export interface WildLaps {
     run?: (n: number) => Promise<{ ok: boolean; detail: string }>;
     /** The players now who can reach the course and attack (site-census.ts watchSite). The laps stop for them. */
     hunters?: () => readonly string[];
+    /** The combat level of the account: it says who can attack here. */
+    combat?: () => number | undefined;
 }
 
-/** The ground between the log and the rocks: its skeletons (m46_61.jm2 npc 92) attack, and an attack holds the logout. */
-const bySkeletons = (p: { worldX: number; worldZ: number }): boolean => p.worldX <= 2997 && p.worldZ >= 3936 && p.worldZ <= 3950;
 /** The logged-out wait for the players near the course, before the census of the site holds the login (gateRerunLogin). */
 const WILD_HUNTER_OFFLINE_TICKS = 75;
 /** Live, `players` reached the course from Edgeville in 95 s and killed the account. The rerun goes on from the tile of the stop. */
-export const wildHunterError = (players: readonly string[]): string =>
-    `lundail: ${players.join(',')} near the Wilderness course ${waitOfflineText(WILD_HUNTER_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken('wild-course')}`;
+export const wildHunterError = (players: readonly string[], combat?: number): string =>
+    `lundail: ${players.join(',')} near the Wilderness course ${waitOfflineText(WILD_HUNTER_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken('wild-course')}${combat === undefined ? '' : ` ${combatToken(combat)}`}`;
+
+/** The way between the two levers, from the east to Lundail's hut, with the ticks that the obstacle at each point takes:
+ *  a web breaks on half of the cuts, and a lever moves the player 7 ticks after the click. */
+const LUNDAIL_WAY = [{ x: 3154, z: 3924, ticks: 8 }, { x: 3158, z: 3951, ticks: 8 }, { x: 3129, z: 3957, ticks: 0 }, { x: 3096, z: 3957, ticks: 14 }, { x: 3090, z: 3956, ticks: 8 }] as const;
+/** The tiles from which a spell or an arrow reaches the player. */
+const HUNTER_REACH = 10;
+/** The ticks that the account must be ahead: a feed frame is up to 10 ticks old. */
+const HUNTER_MARGIN = 15;
+const wayGap = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+/**
+ * Does the account at `at` reach the lever at the end of its way before each of `hunters` can attack it at a point of that
+ * way? Both run 2 tiles a tick. A trip that goes on saves the relog and the second look at the way.
+ */
+export function lundailWayOpen(at: { x: number; z: number }, inward: boolean, hunters: readonly { x: number; z: number }[]): boolean {
+    // The way goes north to the first web and then west.
+    const south = at.x > 3150 && at.z < 3951;
+    const way = LUNDAIL_WAY.filter((p, i) => (inward ? i > 0 && (i === 1 ? south : p.x < at.x) : i === 0 || (i === 1 ? !south : p.x > at.x)));
+    if (!inward) way.reverse();
+    let here: { x: number; z: number } = at, ticks = 0;
+    return [{ ...at, ticks: 0 }, ...way].every((p) => {
+        ticks += wayGap(here, p) / 2 + p.ticks;
+        here = p;
+        return hunters.every((h) => (wayGap(h, p) - HUNTER_REACH) / 2 > ticks + HUNTER_MARGIN);
+    });
+}
+/** What a trip knows about the players who can attack it. */
+export interface LundailGuard {
+    /** The way that the trip walks now: to the cellar, or back to Ardougne. */
+    inward: boolean;
+    /** The error that ends the trip logged out when a player reaches the way from `at` first, else undefined. */
+    blocked: (at: { x: number; z: number }) => string | undefined;
+}
+/** Before a lever puts the account on the way: no pull while a hunter is near. Here nobody can attack the account. */
+async function pullOnlyWhenOpen(q: QuestPrepHandle, inward: boolean, guard?: LundailGuard): Promise<void> {
+    if (!guard) return;
+    guard.inward = inward;
+    const why = guard.blocked(inward ? LUNDAIL_WAY[0] : LUNDAIL_WAY.at(-1)!);
+    if (why) await q.fail(why);
+}
 
 /**
  * Laps of the Wilderness Agility course from Lundail's hut, or from the tile on the way where a trip stopped, and back
  * over the ridge. The pack holds the slash item and food, because Gundai banked the rest. Laps that fail end here: the
  * trip goes on without them.
  */
-export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters }: WildLaps): Promise<void> {
+export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters, combat }: WildLaps): Promise<void> {
     const onLaps = () => onCourse('wilderness', q.pos()!) || z(q) > 10000;
     const lapsOf = run ?? (async (n: number) => (await import('../agility/runner')).runAgilitySession(q.s,
         { course: 'wilderness', targetLevel: 99, maxLaps: n, stopOnMaxLaps: true, maxTicks: 400 + 150 * n, env: {}, ...(hunters ? { stop: () => hunters().length > 0 && !bySkeletons(q.pos()!) } : {}) }));
@@ -847,7 +947,10 @@ export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters }:
     // The course holds the account until it is logged out: a hunter follows a player who walks on, and the ridge and the way
     // to the lever take longer than his way here.
     const near = hunters?.() ?? [];
-    if (near.length && left(1) > 0) await q.fail(wildHunterError(near));
+    if (near.length && left(1) > 0) {
+        await leaveSkeletons(q.s).catch(() => false);
+        await q.fail(wildHunterError(near, combat?.()));
+    }
     // The gate on the north side runs the player over the ridge to the door south of it (open_course_gates). A slip ends
     // in the wolf pit, which is open to the east.
     if (onCourse('wilderness', q.pos()!)) {
@@ -908,7 +1011,8 @@ export const cellarTeleportKnown = (q: QuestPrepHandle): boolean =>
     (q.s.sdk.getSkill('Magic')?.level ?? 1) >= 51 && isQuestComplete(q, 'Plague City');
 
 /** From the cellar, or from the tile on the way where a trip stopped, back to Ardougne, with the laps of `laps` before the lever. */
-export async function lundailWayOut(q: QuestPrepHandle, slashId: number, laps?: WildLaps): Promise<void> {
+export async function lundailWayOut(q: QuestPrepHandle, slashId: number, laps?: WildLaps, guard?: LundailGuard): Promise<void> {
+    if (guard) guard.inward = false;
     if (inLundailCellar(q.pos()) && !laps && cellarTeleportKnown(q) && CELLAR_TELEPORT.every((r) => q.cnt(r.id) >= r.amount)) {
         if (q.st()?.bank?.isOpen) await closeBankChecked(q);
         const landed = await castUntilLanded(q.s, 'magic:ardougne_teleport', () => q.near(2661, 3301, 12));
@@ -918,6 +1022,7 @@ export async function lundailWayOut(q: QuestPrepHandle, slashId: number, laps?: 
     if (inLundailCellar(q.pos())) {
         await fromBank(q, () => q.walk('to lundail lever out', [{ x: 2539, z: 4713, tol: 2 }]));
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
+        await pullOnlyWhenOpen(q, false, guard);
         await opUntilLoc(q, 'lundail lever out', { id: 5960, x: 2539, z: 4712 }, 1, () => z(q) < 4600);
     }
     if (inLundailHut(q.pos())) {
@@ -942,9 +1047,16 @@ export async function lundailWayOut(q: QuestPrepHandle, slashId: number, laps?: 
  * The bank that a Lundail trip plans from. A trip that stopped goes on where it stands: with its coins in the pack it goes
  * down to Gundai, whose bank in the cellar is the account's own, and without them back to Ardougne.
  */
-export async function lundailStartBank(q: QuestPrepHandle, laps?: WildLaps): Promise<Record<number, number>> {
+export async function lundailStartBank(q: QuestPrepHandle, laps?: WildLaps, guard?: LundailGuard): Promise<Record<number, number>> {
     const slash = onLundailWay(q.pos()) || (laps && onWildLapsWay(q.pos())) ? carriedSlash(q) : undefined;
-    if (slash !== undefined) await (q.has(LEGENDS_ITEMS.coins) ? lundailWayIn(q, slash) : lundailWayOut(q, slash, laps));
+    if (slash !== undefined) await (q.has(LEGENDS_ITEMS.coins) ? lundailWayIn(q, slash) : lundailWayOut(q, slash, laps, guard));
+    // A hunter held the trip at the lever of Ardougne: its coins, its food and its weapon are with the account.
+    const packed = guard && q.near(2561, 3311, 3) && q.has(LEGENDS_ITEMS.coins) ? carriedSlash(q) : undefined;
+    if (packed !== undefined) {
+        await pullOnlyWhenOpen(q, true, guard);
+        await pullArdyLever(q);
+        await lundailWayIn(q, packed);
+    }
     return inLundailCellar(q.pos()) ? openGundaiBank(q) : openBankChecked(q, 'lundail laws start');
 }
 
@@ -983,18 +1095,35 @@ export interface AcquireLundailOptions {
     onGundaiBanked?: (info: { bank: Record<number, number>; alchCasts: number; naturesBought: number }) => void;
     /** Laps of the Wilderness Agility course on the way out. */
     laps?: WildLaps;
+    /** The fewest laws to leave with. A shelf that gives fewer gets one logged-out wait: a trip that starts in the cellar goes on with what it finds. */
+    minLaws?: number;
+    /** The most ticks to wait logged out in the cellar for the natures of selfFundAlch, and then for the laws below minLaws (lundailLawLook). */
+    natureWait?: number;
+    /** The most ticks to wait logged out in the cellar for the natures of `extra` that the shelf lacked at the purchase (lundailHeldWait). */
+    heldWait?: number;
+    /** The laws to own after the trip at any price. The others wait for a cheaper shop when the shelf is thin (lundailLawLines). */
+    lawFloor?: number;
+    /** The most ticks of the one logged-out wait for a cheaper law shelf (lundailThinWait). */
+    thinWait?: number;
+    /** The trip opens the shop, prints its shelf, buys nothing and leaves. */
+    look?: (shelf: { id: number; count: number }[]) => void;
+    /** Players who can attack hold the trip on the safe side of a lever. */
+    guard?: LundailGuard;
 }
+/**
+ * The natures that pay for one look at the shelf. A look costs 43 ticks beside its casts (hosted run 52675275840). A nature is
+ * 1,625 Magic XP, which takes 5 ticks by High Level Alchemy and 42 in the Curse row (38.74 XP a tick, ironman-boards.json
+ * magic-curse-99). So a nature saves 37 ticks on each open board, and the second one pays for the look.
+ */
+export const NATURE_LOOK_LEAST = 2;
+/** A shelf below this waits for the next look, unless it holds all that is missing. */
+const NATURE_ROUND_LEAST = 5;
+const thinNatureShelf = (stock: number, missing: number): boolean => stock < Math.min(NATURE_ROUND_LEAST, missing);
 
 /** The meals to take from `bank` for the laps, beyond those in the pack. */
 export function lapMealTake(laps: number, pack: readonly { id: number; count?: number }[], bank: Readonly<Record<number, number>>): { id: number; amount: number }[] {
-    const food = new Set<number>(LEGENDS_FOOD_PRIORITY), held = pack.reduce((n, i) => n + (food.has(i.id) ? i.count ?? 1 : 0), 0);
-    let short = lapMeals(laps, held + PACK_SLOTS - pack.length - LAP_FREE_SLOTS) - held;
-    const take: { id: number; amount: number }[] = [];
-    for (const id of LEGENDS_FOOD_PRIORITY) {
-        const amount = Math.min(short, bank[id] ?? 0);
-        if (amount > 0) { take.push({ id, amount }); short -= amount; }
-    }
-    return take;
+    const held = mealCount(pack.map(i => ({ id: i.id, count: i.count ?? 1 })));
+    return mealsToTake(bank, Infinity, lapMeals(laps, held + PACK_SLOTS - pack.length - LAP_FREE_SLOTS) - held);
 }
 
 /** At Gundai's open bank: the meals that the laps need beyond those in the pack. */
@@ -1026,23 +1155,13 @@ export async function acquireCosmicRunes(
 ): Promise<void> {
     const exitLaws = lundailExitLaws(cellarTeleportKnown(q), !!opts.laps);
     const extraShort: { id: number; pattern: RegExp; short: number; leave?: number; first?: true }[] = lundailExitWaters(extra.filter((e) => e.short > 0), exitLaws);
-    const wants = needCosmic > 0 || needLaw > 0 || extra.some((e) => e.short > 0) || (opts.laps?.left(2) ?? 0) > 0;
+    const wants = !!opts.look || needCosmic > 0 || needLaw > 0 || extra.some((e) => e.short > 0) || (opts.laps?.left(2) ?? 0) > 0;
     const here = inLundailCellar(q.pos());
     if (!wants && !here) return;
     const slash = lundailSlashSource(bank, wornIds(q), (k) => q.s.sdk.getSkill?.(k)?.baseLevel ?? 1);
     if (slash === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank or worn');
     const slashId = slash!.id;
-    const wantFood: Array<{ id: number; amount: number }> = [];
-    let remFood = LUNDAIL_MEALS;
-    for (const fid of LEGENDS_FOOD_PRIORITY) {
-        if (remFood <= 0) break;
-        const avail = bank[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, remFood);
-            wantFood.push({ id: fid, amount: take });
-            remFood -= take;
-        }
-    }
+    const wantFood = mealsToTake(bank, Infinity, LUNDAIL_MEALS);
     const maxHp = q.s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? q.hp();
     const topUp = lundailTopUpFood(q.hp(), maxHp, bank, wantFood);
     const travelLaws = here ? 0 : lundailTravelLaws(bank);
@@ -1052,11 +1171,13 @@ export async function acquireCosmicRunes(
     // In the cellar the self-fund takes all coins: more natures for each buy, and Gundai takes the rest back.
     const coinTake = selfFund
         ? Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, here ? Infinity : selfFund.seedCoins)
+        // The laps bank the rest at Gundai too.
+        : here && opts.laps && opts.natureWait && opts.minLaws ? bank[LEGENDS_ITEMS.coins] ?? 0
         : Math.min(opts.maxCoins ?? Infinity, lundailCoinTake(bank[LEGENDS_ITEMS.coins] ?? 0, [
             ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, short: Math.max(needCosmic, 4) }] : []),
             ...(needLaw + exitLaws > 0 ? [{ id: LEGENDS_ITEMS.law, short: needLaw + travelLaws + exitLaws }] : []),
             ...extraShort,
-        ]));
+        ], here && !!opts.heldWait));
     await withdrawIdsChecked(q, [
         { id: LEGENDS_ITEMS.coins, amount: coinTake },
         ...(slash!.worn ? [] : [{ id: slashId, amount: 1 }]),
@@ -1070,7 +1191,7 @@ export async function acquireCosmicRunes(
         const hpLine = maxHp - LUNDAIL_WILD_HP_GAP;
         if (q.hp() <= hpLine) await stealMeals(q, hpLine);
         if (q.hp() <= hpLine && !(await eatBeforeWalk(q.s as any, hpLine))) {
-            const meals = LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0);
+            const meals = mealCount(q.inv());
             await q.fail(`acquireCosmicRunes: hp ${q.hp()} of ${maxHp}, need ${hpLine + 1} before the Wilderness, ${meals} meals left`);
         }
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
@@ -1089,16 +1210,31 @@ export async function acquireCosmicRunes(
             await q.travel('to ardy lever', { x: 2561, z: 3311, tol: 1 });
         }
 
+        await pullOnlyWhenOpen(q, true, opts.guard);
         await pullArdyLever(q);
         await lundailWayIn(q, slashId);
     }
+    const shelfSeen = new Map<number, number>();
+    const lawFloor = Math.min(needLaw, Math.max(0, (opts.lawFloor ?? Infinity) - (bank[LEGENDS_ITEMS.law] ?? 0))) + exitLaws, lawsHeld = q.cnt(LEGENDS_ITEMS.law);
     const buyRunes = (extras: typeof extraShort) => buyFromNpcShop(q, /^lundail$/i, [
         ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
         ...lundailBuyOrder(
-            needLaw + exitLaws > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw + exitLaws) }] : [],
+            needLaw + exitLaws > 0 ? lundailLawLines(needLaw + exitLaws, lawFloor).map(({ units, leave }) => ({ id: LEGENDS_ITEMS.law as number, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, lawsHeld, units), ...(leave ? { leave } : {}) })) : [],
             extras.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}), ...(e.first ? { first: e.first } : {}) })),
         ),
-    ]);
+    ], { onShelf: (id, count) => shelfSeen.set(id, count) });
+    const ownedLaws = () => Math.max(0, (bank[LEGENDS_ITEMS.law] ?? 0) - (useArdyTele ? 2 : 0)) + q.cnt(LEGENDS_ITEMS.law);
+    const awaitLaws = async (extras: typeof extraShort) => {
+        const min = !!opts.natureWait && ownedLaws() < (opts.minLaws ?? 0), thin = opts.thinWait && !thinWaited.has(q.s.name) ? lawFloor : 0;
+        if (!min && thin <= 0) return;
+        const shelf = (await lookAtNpcShop(q, /^lundail$/i)).find((i) => i.id === LEGENDS_ITEMS.law)?.count ?? 0;
+        const full = thin > 0 ? lundailThinWait(q.s.name, { laws: thin, shelf, maxTicks: opts.thinWait, waited: lundailWaited(q.s.name) }) : 0;
+        if (full) await q.fail(`Lundail's law shelf is thin: ${shelf} on the shelf for ${thin} laws ${shelfText('laws')} (${waitRestockText(full)})`);
+        if (!min) return;
+        const early = extras.filter((e) => e.first || LUNDAIL_CHEAP_RUNES.has(e.id)).reduce((n, e) => n + lundailShelfCost(e.id, e.short), 0);
+        const wait = lundailLawLook(q.s.name, { owned: ownedLaws(), shelf, coins: q.cnt(LEGENDS_ITEMS.coins) - early, min: opts.minLaws, maxTicks: opts.natureWait });
+        if (wait) await q.fail(`Lundail's law shelf is low: ${ownedLaws()} laws of ${opts.minLaws}, ${shelf} on the shelf ${shelfText('laws')} (${waitRestockText(wait)})`);
+    };
     const isWorn = (id: number) => wornIds(q).includes(id);
     const gundaiBank = selfFund ? await openGundaiBank(q) : {};
     const fireStaffId = selfFund ? SELF_FUND_FIRE_STAVES.find((id) => isWorn(id) || (gundaiBank[id] ?? 0) > 0) : undefined;
@@ -1116,6 +1252,7 @@ export async function acquireCosmicRunes(
         const { heldAlchRecipe, itemMagicRecipe, runItemMagic } = await import('../bank-artisan/magic');
         const { certId } = await import('../../../core/src/obj-pack');
         let naturesBought = 0;
+        let firstStock: number | undefined, stock = 0;
         let alchCasts = 0;
         const magicLvl = () => q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
         const castNatures = async () => {
@@ -1158,12 +1295,17 @@ export async function acquireCosmicRunes(
             try {
                 const shopItems = (q.st()?.shop?.shopItems ?? []) as Array<{ id: number; name: string; count: number }>;
                 const natRow = shopItems.find((si) => si.id === NATURE_RUNE || /^nature rune$/i.test(si.name ?? ''));
+                stock = natRow?.count ?? 0;
+                firstStock ??= stock;
+                // A rune or two came back during the casts: they wait with the rest.
+                if (opts.natureWait && round && selfFund.totalNatures - naturesBought >= NATURE_LOOK_LEAST && thinNatureShelf(stock, selfFund.totalNatures - naturesBought)) break;
                 const chunk = natRow ? lundailMaxAffordableNatures(q.cnt(995), natRow.count, selfFund.totalNatures - naturesBought) : 0;
                 if (chunk > 0) {
                     const before = q.cnt(NATURE_RUNE);
                     await q.s.bot.buyFromShop(/^nature rune$/i, chunk);
                     await q.waitUntil(() => q.cnt(NATURE_RUNE) > before, 6);
                     boughtNow = q.cnt(NATURE_RUNE) - before;
+                    stock -= boughtNow;
                 }
             } finally {
                 if (q.st()?.shop?.isOpen) {
@@ -1175,11 +1317,17 @@ export async function acquireCosmicRunes(
             naturesBought += boughtNow;
             await castNatures();
         }
+        const short = selfFund.totalNatures - naturesBought;
+        const missing = magicLvl() < selfFund.toLevel && firstStock !== undefined && thinNatureShelf(stock, short) ? short : 0;
+        const wait = opts.natureWait && missing >= NATURE_LOOK_LEAST
+            ? restockWait(`${q.s.name}:lundail-natures`, { missing, found: firstStock!, left: Math.max(0, stock), every: LUNDAIL_RESTOCK_TICKS, maxTicks: opts.natureWait, least: NATURE_LOOK_LEAST }) : 0;
+        if (wait) await q.fail(`Lundail's nature shelf is drained: found ${firstStock}, ${missing} missing after ${alchCasts} casts ${shelfText('natures')} (${waitRestockText(wait)})`);
         console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought, alchCasts, coins: q.cnt(995), magicLevel: magicLvl() })}`);
+        await awaitLaws(extraShort.filter((e) => e.id !== NATURE_RUNE));
         await buyRunes(extraShort.filter((e) => e.id !== NATURE_RUNE));
         // Swap Staff of fire back into pack (and re-wear slash weapon if applicable) before opening Gundai's bank.
         if (slashId !== LUNDAIL_KNIFE && !isWorn(slashId) && q.has(slashId)) await equipFirstOwned(q, [slashId]);
-        else if (isWorn(fireStaffId)) await unequipAll(q);
+        else if (isWorn(fireStaffId)) await unequipAll(q, { open: () => openGundaiBank(q), keep: new Set([slashId, ...wantFood.map((f) => f.id)]) });
         await openGundaiBank(q);
         await depositAllExcept(q, new Set<number>([slashId, ...wantFood.map((f) => f.id)]));
         await takeLapMeals(q, opts.laps);
@@ -1188,7 +1336,18 @@ export async function acquireCosmicRunes(
         opts.onGundaiBanked?.({ bank: bankCounts(q.s), alchCasts, naturesBought });
     } else if (wants) {
         await fromBank(q, () => q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]));
-        await buyRunes(extraShort);
+        if (opts.look) opts.look(await lookAtNpcShop(q, /^lundail$/i));
+        else {
+            await awaitLaws(extraShort);
+            const natures = q.cnt(NATURE_RUNE);
+            await buyRunes(extraShort);
+            const want = extraShort.find((e) => e.id === NATURE_RUNE)?.short ?? 0, bought = q.cnt(NATURE_RUNE) - natures, found = shelfSeen.get(NATURE_RUNE);
+            const held = lundailHeldWait(q.s.name, { short: want - bought, found, bought, coins: q.cnt(LEGENDS_ITEMS.coins) + (bank[LEGENDS_ITEMS.coins] ?? 0) - coinTake, maxTicks: opts.heldWait });
+            // The laws come back in the same wait.
+            if (held) await q.fail(`Lundail's nature shelf is drained: found ${found}, ${want - bought} missing ${shelfText('natures')} (${waitRestockText(Math.max(held, here ? 0 : lundailLawWait(ownedLaws(), opts.minLaws)))})`);
+        }
+        const laws = ownedLaws(), wait = here || opts.natureWait ? 0 : lundailLawWait(laws, opts.minLaws);
+        if (wait) await q.fail(`Lundail's law shelf is drained: ${laws} laws of ${opts.minLaws} (${waitOfflineText(wait)})`);
         if (opts.laps) {
             // A death on the course loses what the pack holds.
             await openGundaiBank(q);
@@ -1199,7 +1358,7 @@ export async function acquireCosmicRunes(
     } else {
         opts.onGundaiBanked?.({ bank: bankCounts(q.s), alchCasts: 0, naturesBought: 0 });
     }
-    await lundailWayOut(q, slashId, opts.laps);
+    await lundailWayOut(q, slashId, opts.laps, opts.guard);
 }
 
 async function acquireRuneAxe(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
@@ -1415,7 +1574,7 @@ export async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Rec
         }
     }
     const blown = await makeFromMenu(
-        q.s, componentId('skill_multi3:make1_c'),
+        q.s, componentId(glassMenu('stafforb')),
         async () => q.useOnItem(LEGENDS_ITEMS.glassPipe, LEGENDS_ITEMS.moltenGlass), () => q.has(LEGENDS_ITEMS.orb),
     );
     if (!blown) await q.fail('failed crafting Unpowered orb');
@@ -1460,10 +1619,18 @@ const SHILO_GEM_OFFLINE_TICKS = { kit: SPOT_SITES['shilo-gems'].respawnTicks, no
 export const shiloGemRivalError = (players: readonly string[], knifeKit: boolean): string =>
     `legends-prep shilo gem rocks taken by ${players.join(',')} ${waitOfflineText(SHILO_GEM_OFFLINE_TICKS[knifeKit ? 'kit' : 'noKit'])} ${CONTESTED_WORD} ${siteToken('shilo-gems')}`;
 
+/** The most relogs of one mining visit: 7 rocks a round and one ruby in 26 gems leave 1 visit in 300 without it. */
+const SHILO_GEM_MAX_RELOGS = 20;
+
+/**
+ * Mines and cuts the missing gems. With no other player at the site, each wait for the 7 rocks is logged out (relogWait of
+ * the handle), so all rocks are up at the next login. `relogs` counts those waits.
+ */
 export async function mineAndCutShiloGems(
     q: QuestPrepHandle,
     missingCutIds: readonly number[],
     pickId: number,
+    relogs = 0,
 ): Promise<void> {
     if (!missingCutIds.length) return;
     const missing = new Set(missingCutIds);
@@ -1478,7 +1645,7 @@ export async function mineAndCutShiloGems(
     };
     await cutPresent();
     if (missingCutIds.every((id) => q.has(id))) return;
-    await q.walk('to shilo gem rocks', [{ x: 2825, z: 2997, tol: 3 }]);
+    if (!relogs) await q.walk('to shilo gem rocks', [{ x: 2825, z: 2997, tol: 3 }]);
     const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
     let nextCutTick = q.s.tick(), idleCutAt = -SWING_TICKS;
     const siteTick = q.s.tick();
@@ -1520,6 +1687,7 @@ export async function mineAndCutShiloGems(
             }
         }
     };
+    let canRelog = relogs < SHILO_GEM_MAX_RELOGS, relogged = false;
     try { while (missingCutIds.some((id) => !q.has(id))) {
         await q.guard('shilo gem rocks');
         await shutDialog(q);
@@ -1538,6 +1706,12 @@ export async function mineAndCutShiloGems(
                 console.log(`LEGENDS_GEM_RACE ${JSON.stringify({ ...race, others })}`);
                 await q.fail(shiloGemRivalError(others, race.knifeKit));
             }
+        }
+        if (canRelog && !rocksUp() && !rivals().length) {
+            // The rock that went down last is the last one back. A wait logged out costs no board tick.
+            relogged = await q.relogWait?.('shilo gem rocks', SHILO_GEM_OFFLINE_TICKS.kit + RESPAWN_MARGIN_TICKS) ?? false;
+            if (relogged) break;
+            canRelog = false;
         }
         if (q.inv().length >= 25 || (calm && q.inv().length >= 20)) await dropExtras();
         const pos = q.pos();
@@ -1602,6 +1776,7 @@ export async function mineAndCutShiloGems(
             await q.waitTicks(1);
         }
     } } finally { stopLook?.(); }
+    if (relogged) await mineAndCutShiloGems(q, missingCutIds, pickId, relogs + 1);
 }
 
 const SNAPE_SPAWNS = [
@@ -1641,17 +1816,7 @@ async function campKit(
     bank0: Readonly<Record<number, number>>,
     opts: { allowTeleportRunes?: boolean } = {},
 ): Promise<void> {
-    const foodWithdraw: Array<{ id: number; amount: number }> = [];
-    let remFood = 4;
-    for (const fid of LEGENDS_FOOD_PRIORITY) {
-        if (remFood <= 0) break;
-        const avail = bank0[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, remFood);
-            foodWithdraw.push({ id: fid, amount: take });
-            remFood -= take;
-        }
-    }
+    const foodWithdraw = mealsToTake(bank0, Infinity, 4);
     const needLockpick = (bank0[LEGENDS_ITEMS.lockpick] ?? 0) > 0 && !q.has(LEGENDS_ITEMS.lockpick);
     const teleRunes = opts.allowTeleportRunes ? campKitTeleportRunes(bank0) : [];
     await withdrawIdsChecked(q, [
@@ -1695,12 +1860,24 @@ export const campReservedSlots = (wantedDrops: number, wornItems: number) => Mat
 
 export type CampEnd = 'done' | 'deadline' | CampLeave;
 
+/** The camp fights with the weapon. The runes for the cave wall stay in the pack: the quest attack casts a strike when the
+ *  pack holds its runes. */
+async function farmCampDrops(...args: Parameters<typeof runCampDrops>): Promise<CampEnd> {
+    const [q] = args, kept = q.keptForQuest?.();
+    q.keepForQuest?.(LEGENDS_RUNE_WALL);
+    try {
+        return await runCampDrops(...args);
+    } finally {
+        q.keepForQuest?.(kept);
+    }
+}
+
 /**
  * Kills camp NPCs and loots the listed drops until wantCount are held or the deadline passes. A refused attack ("Someone
  * else is fighting that.") blocks the clicked NPC (druid-loop-steps.ts druidRefusalStep). When campLeaveReason gives a
  * reason that `leave` accepts, the camp ends with that reason, before the live watch sees an idle stall.
  */
-async function farmCampDrops(
+async function runCampDrops(
     q: QuestPrepHandle,
     camp: DropCamp,
     dropIds: readonly number[],
@@ -1814,7 +1991,7 @@ async function farmCampDrops(
         if (drop) {
             phase = 'loot';
             if (q.inv().length >= 28) {
-                const fid = LEGENDS_FOOD_PRIORITY.find((id) => q.cnt(id) > 1);
+                const fid = mealForRoom(q.inv());
                 if (fid !== undefined) {
                     const slot = q.slot(fid);
                     if (slot !== undefined) {
@@ -2045,7 +2222,7 @@ async function acquireDruidDrops(
     }
     if (order.length > 0 && taken.length === order.length && heldDrops() < wantCount) await q.fail(druidSitesTakenError(label, [...skippedContested, ...taken]));
 
-    await unequipAll(q);
+    await unequipAll(q, { open: () => openBankChecked(q, `post druid ${label} bank`, bank) });
     await openBankChecked(q, `post druid ${label} bank`, bank);
     await depositAllExcept(q, new Set());
     return bankCounts(q.s);
@@ -2063,7 +2240,7 @@ export async function acquireIceDungeonLaws(
     await campKit(q, bank0);
     await q.travel('to asgarnian ice dungeon warriors', { x: ICE_DUNGEON_CAMP.home.x, z: ICE_DUNGEON_CAMP.home.z, tol: 3 }, { reserve: LAW_TRAVEL_RESERVE });
     await farmCampDrops(q, ICE_DUNGEON_CAMP, [LEGENDS_ITEMS.law], needLaws, 1500);
-    await unequipAll(q);
+    await unequipAll(q, { open: () => openBankChecked(q, 'post ice dungeon law bank', FALADOR_WEST_BANK, LAW_TRAVEL_RESERVE) });
     await q.travel('ice dungeon laws to falador west bank', { ...FALADOR_WEST_BANK, tol: 3 }, { reserve: LAW_TRAVEL_RESERVE });
     await openBankChecked(q, 'post ice dungeon law bank', FALADOR_WEST_BANK);
     await depositAllExcept(q, new Set());
@@ -2267,14 +2444,14 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
 
     if (miss.needRuneAxe) {
         await acquireRuneAxe(q, bank);
-        await unequipAll(q);
+        await unequipAll(q, { open: () => openBankChecked(q, 'post axe bank') });
         bank = await openBankChecked(q, 'post axe bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     }
     if (miss.needGoldBars > 0) {
         await acquireGoldBars(q, bank, miss.needGoldBars);
-        await unequipAll(q);
+        await unequipAll(q, { open: () => openBankChecked(q, 'post gold bank') });
         bank = await openBankChecked(q, 'post gold bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -2321,19 +2498,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         const takeAir = needExitTele ? Math.min(12, bank[LEGENDS_ITEMS.air] ?? 0) : 0;
         const takeFire = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.fire] ?? 0) : 0;
         const takeEarth = useWatchtower ? Math.min(2, bank[LEGENDS_ITEMS.earth] ?? 0) : 0;
-        const inlineFood: Array<{ id: number; amount: number }> = [];
-        if (inlineRanarrNeed > 0) {
-            let remFood = 4;
-            for (const fid of LEGENDS_FOOD_PRIORITY) {
-                if (remFood <= 0) break;
-                const avail = bank[fid] ?? 0;
-                if (avail > 0) {
-                    const take = Math.min(avail, remFood);
-                    inlineFood.push({ id: fid, amount: take });
-                    remFood -= take;
-                }
-            }
-        }
+        const inlineFood = inlineRanarrNeed > 0 ? mealsToTake(bank, Infinity, 4) : [];
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(5000, Math.max(0, (bank[LEGENDS_ITEMS.coins] ?? 0) - (miss.needSoul > 0 ? 0 : LEGENDS_FARE_COINS))) },
             ...(slashId !== undefined ? [{ id: slashId, amount: 1 }] : []),
@@ -2360,7 +2525,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             slashId === 946 ? 946 : undefined,
             { useWatchtower, inlineRanarrNeed },
         );
-        await unequipAll(q);
+        await unequipAll(q, { open: () => openBankChecked(q, 'post yanille bank') });
         bank = await openBankChecked(q, 'post yanille bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -2375,7 +2540,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         // The trip buys the quest's whole law budget (LEGENDS_LAWS), not only the 2 wall laws: the router keeps the
         // wall laws (LEGENDS_RUNE_WALL), so only the laws above them pay for a teleport on the way to the wall.
         await acquireCosmicRunes(q, bank, miss.needCosmic, guildLawTarget(bank[LEGENDS_ITEMS.law] ?? 0, false));
-        await unequipAll(q);
+        await unequipAll(q, { open: () => openBankChecked(q, 'post lundail bank', undefined, LAW_TRAVEL_RESERVE) });
         bank = await openBankChecked(q, 'post lundail bank', undefined, LAW_TRAVEL_RESERVE);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -2389,7 +2554,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     }
     if (miss.needCosmic > 0 && !cosmicDone) {
         await acquireCosmicRunes(q, bank, miss.needCosmic);
-        await unequipAll(q);
+        await unequipAll(q, { open: () => openBankChecked(q, 'post cosmic bank') });
         bank = await openBankChecked(q, 'post cosmic bank');
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -2511,6 +2676,98 @@ export async function ensureObliSuppliesAtShilo(q: QuestPrepHandle): Promise<voi
     await buyFromNpcShop(q, /^obli$/i, specs);
 }
 
+/**
+ * After a death the map, the machete and the bull roarer can lie on the ground. A run that goes on needs the first two to
+ * cut through the jungle, so it goes back to the guild for them (radimus_erkle.rs2 radimus_erkle_lost_map: an empty map
+ * for 30 coins). False when the pack or the bank has both. True with the kit of segment A in the pack, at the guild gate.
+ */
+export async function legendsFieldKitAgain(q: QuestPrepHandle, opts: { trialsDone?: boolean } = {}): Promise<boolean> {
+    if (legendsGuildDone(q.has)) return false;
+    let bank = await openBankChecked(q, 'legends field kit bank');
+    const owned = (id: number) => q.has(id) || (bank[id] ?? 0) > 0;
+    if (legendsGuildDone(owned)) {
+        await closeBankChecked(q);
+        return false;
+    }
+    // The lost supplies of the trials are fetched on the mainland, before the ship.
+    const seg = opts.trialsDone ? 'C' : 'B';
+    console.log(`LEGENDS_FIELD_KIT ${JSON.stringify({ map: owned(LEGENDS_ITEMS.map) || owned(LEGENDS_ITEMS.comp), machete: owned(LEGENDS_ITEMS.machete), coins: q.cnt(LEGENDS_ITEMS.coins) + (bank[LEGENDS_ITEMS.coins] ?? 0) })}`);
+    await depositAllExcept(q, new Set());
+    if (!(await legendsTrialGoodsAgain(q, seg))) await equipBestCombatGear(q, bankCounts(q.s));
+    bank = await openBankChecked(q, 'legends field kit bank');
+    await depositAllExcept(q, new Set());
+    await withdrawIdsChecked(q, shiloSwapLoadout('A', bankCounts(q.s), true));
+    q.keepForQuest?.(LEGENDS_RUNE_WALL);
+    await fromBank(q, () => q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 }));
+    return true;
+}
+
+/**
+ * Fetches the trials' supplies that a death took (legendsTrialGoodsLost), by the trips of the first prep. False with nothing
+ * lost. Else true, with all goods in the bank and the account off Karamja.
+ */
+async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE'): Promise<boolean> {
+    let bank = bankCounts(q.s);
+    // The boulders need a pickaxe. The row runner reads these words (gather/start-tools.ts), gets one, and plays the quest again.
+    const worn = (id: number) => q.s.sdk.getEquipment().some(e => e.id === id);
+    if (!PICK_TIERS.some(id => q.has(id) || (bank[id] ?? 0) > 0 || worn(id))) await q.fail('no pickaxe in the pack or the bank for the boulders');
+    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0) + (worn(id) ? 1 : 0), q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1);
+    if (!lost) return false;
+    console.log(`LEGENDS_TRIAL_GOODS ${JSON.stringify({ seg, ...lost })}`);
+    // The pack is empty before the gear comes off, so each worn piece has a slot.
+    const rebank = async (label: string) => {
+        await openBankChecked(q, label);
+        await depositAllExcept(q, new Set());
+        await closeBankChecked(q);
+        await unequipAll(q);
+        await openBankChecked(q, label);
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+    };
+    await rebank('legends trial goods bank');
+    if (lost.axe) {
+        await acquireRuneAxe(q, bank);
+        await rebank('post second axe bank');
+    }
+    if (lost.bars > 0) {
+        await acquireGoldBars(q, bank, lost.bars);
+        await rebank('post second gold bank');
+    }
+    if (lost.lockpick) {
+        const slash = [4587, 1333, 1303, 1329, 1359, LUNDAIL_KNIFE].find(id => (bank[id] ?? 0) > 0);
+        await withdrawIdsChecked(q, [
+            { id: LEGENDS_ITEMS.coins, amount: Math.min(2_000, bank[LEGENDS_ITEMS.coins] ?? 0) },
+            ...(slash !== undefined ? [{ id: slash, amount: 1 }] : []),
+            ...([[LEGENDS_ITEMS.law, 4], [LEGENDS_ITEMS.water, 4], [LEGENDS_ITEMS.air, 12], [LEGENDS_ITEMS.fire, 4]] as const)
+                .flatMap(([id, want]) => (bank[id] ?? 0) > 0 ? [{ id, amount: Math.min(want, bank[id]!) }] : []),
+        ]);
+        await closeBankChecked(q);
+        if (slash !== undefined && slash !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slash]);
+        const runes = legendsRunesShort(id => bank[id] ?? 0);
+        await acquireLockpickAndMagicGuild(q, lost.soul, runes.water, lost.mind, 0, 0, runes.air, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
+        bank = await openBankChecked(q, 'post second lockpick bank');
+    }
+    if (lost.orb || lost.charge) {
+        await depositAllExcept(q, new Set());
+        await orbAgain(q, bankCounts(q.s));
+    }
+    await equipBestCombatGear(q, bankCounts(q.s));
+    await openBankChecked(q, 'legends trial goods kept');
+    await depositAllExcept(q, new Set());
+    return true;
+}
+
+/** The way back to the Shilo bank after legendsTrialGoodsAgain. */
+async function backToShilo(q: QuestPrepHandle, label: string): Promise<Record<number, number>> {
+    const bank = bankCounts(q.s), fare = Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, 400);
+    if (fare > 0) await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: fare }]);
+    await fromBank(q, () => q.travel('trial goods to shilo cart', { x: 2879, z: 2951, tol: 1 }));
+    await enterShiloVillage(q);
+    await openBankChecked(q, label, SHILO_BANK);
+    await depositAllExcept(q, new Set());
+    return bankCounts(q.s);
+}
+
 /** The gems that the Gem Merchant's shelf lacks, by the shop record and by this account's own visit. */
 const gemSoldOut = (q: QuestPrepHandle) => {
     const ruby = LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!.cutId, soldOut = Boolean(q.s.name && legendsRubySoldOut(q.s.name));
@@ -2549,6 +2806,7 @@ export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number } 
     let bank = await openBankChecked(q, 'shilo bank seg B', SHILO_BANK);
     await depositAllExcept(q, new Set([LEGENDS_ITEMS.comp, LEGENDS_ITEMS.bull, LEGENDS_ITEMS.axe, LEGENDS_ITEMS.machete]));
     bank = bankCounts(q.s);
+    if (await legendsTrialGoodsAgain(q, 'B')) bank = await backToShilo(q, 'shilo bank seg B');
     const wallLaws = opts.wallLaws ?? 0;
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) {
         // The whole pack goes in first: the Lundail trip takes its slash weapon (the rune axe can be one) from the bank.
@@ -2672,25 +2930,83 @@ export async function prepareLegendsSummon(q: QuestPrepHandle, fight: LegendsSum
         if (remaining > 0) await q.waitTicks(remaining);
         plan = summonPrayer(q, fight);
     }
-    if (points() <= plan.drain) return q.fail(`insufficient Prayer for ${fight} summon: ${points()} <= ${plan.drain}`);
+    if (!plan.after && points() <= plan.drain) return q.fail(`insufficient Prayer for ${fight} summon: ${points()} <= ${plan.drain}`);
 }
 
-export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
+/** The kit of the first demon. False without the Book of binding: the gem room gives another one, for the kit of the trials (soloSwapB) from the same bank. */
+export async function soloSwapBFight(q: QuestPrepHandle): Promise<boolean> {
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg B fight', SHILO_BANK);
     await depositAllExcept(q, new Set([]));
     bank = bankCounts(q.s);
-    if ((bank[LEGENDS_ITEMS.book] ?? 0) < 1 || !(bank[LEGENDS_ITEMS.bowlPure] || bank[LEGENDS_ITEMS.bowlBless])) {
-        await q.fail('LEG_B2 needs the Book of binding and the blessed golden bowl in the bank');
+    if ((bank[LEGENDS_ITEMS.book] ?? 0) < 1) {
+        await closeBankChecked(q);
+        return false;
     }
+    bank = await goldForBowl(q, bank, 'shilo bank seg B fight');
     const altarTrip = !summonPrayer(q, 'fire', id => bank[id] ?? 0).covered;
     await withdrawIdsChecked(q, shiloSwapLoadout('B_FIGHT', bank, altarTrip));
     await closeBankChecked(q);
-    if (!q.has(LEGENDS_ITEMS.book) || !(q.has(LEGENDS_ITEMS.bowlPure) || q.has(LEGENDS_ITEMS.bowlBless))) {
+    if (!q.has(LEGENDS_ITEMS.book) || ![LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bar].some(id => q.has(id))) {
         await q.fail(`LEG_B2 swap left the book or the bowl behind: pack ${q.inv().map((it) => it.id).join(',')}`);
     }
-    if (altarTrip) return rechargeAtAltar(q, { reserveSegELaw: true });
+    if (altarTrip) await rechargeAtAltar(q, { reserveSegELaw: true });
+    else await exitShiloVillage(q);
+    return true;
+}
+
+/** Without a blessed bowl in the open Shilo bank: the bars and the hammer of another one. The bank is open again after it. */
+async function goldForBowl(q: QuestPrepHandle, bank: Record<number, number>, label: string): Promise<Record<number, number>> {
+    if (await legendsTrialGoodsAgain(q, 'TREE')) bank = await backToShilo(q, label);
+    if ([LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.bowlBless].some(id => (bank[id] ?? 0) > 0)) return bank;
+    return shiloTools(q, bank, label, obliShiloBuySpecs({ needPapyrus: 0, needCharcoal: 0, needHammer: (bank[LEGENDS_ITEMS.hammer] ?? 0) === 0, needChisel: false, needRope: false, needVialWater: false }));
+}
+
+/** Tools from Obli's store in Shilo Village, from an open bank. The bank is open again after it. */
+async function shiloTools(q: QuestPrepHandle, bank: Record<number, number>, label: string, specs: ReturnType<typeof obliShiloBuySpecs>): Promise<Record<number, number>> {
+    if (specs.length === 0 || (bank[LEGENDS_ITEMS.coins] ?? 0) < 50) return bank;
+    await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins]!) }]);
+    await fromBank(q, () => q.walk('to obli shilo tools', [{ ...OBLI_SHILO_STORE, tol: 1 }]));
+    await buyFromNpcShop(q, /^obli$/i, specs);
+    await openBankChecked(q, `${label} post tools`, SHILO_BANK);
+    await depositAllExcept(q, new Set([]));
+    return bankCounts(q.s);
+}
+
+/** What the Yommi tree needs after a death, from the Shilo bank: the axe, the seeds and the bowl or its gold. A banked totem comes instead. */
+export async function soloSwapTree(q: QuestPrepHandle): Promise<void> {
+    await enterShiloVillage(q);
+    let bank = await openBankChecked(q, 'shilo bank tree', SHILO_BANK);
+    await depositAllExcept(q, new Set([]));
+    bank = bankCounts(q.s);
+    const totem = (bank[LEGENDS_ITEMS.totem] ?? 0) > 0;
+    if (!totem) bank = await goldForBowl(q, bank, 'shilo bank tree');
+    await withdrawIdsChecked(q, shiloSwapLoadout(totem ? 'E' : 'TREE', bank));
+    await closeBankChecked(q);
     await exitShiloVillage(q);
+}
+
+/** Stage 45 after a death: the gilded totem and the map for Radimus from the bank, with the kit of the way to a lost one. */
+export async function legendsHandInGoods(q: QuestPrepHandle): Promise<void> {
+    await openBankChecked(q, 'legends hand-in bank');
+    await depositAllExcept(q, new Set([]));
+    await withdrawIdsChecked(q, shiloSwapLoadout('A', bankCounts(q.s), true));
+    await closeBankChecked(q);
+}
+
+/** Makes a second orb when the bank has none, and buys the runes of its charge when they are short, from an open bank. The bank is open again after it. */
+async function orbAgain(q: QuestPrepHandle, bank: Record<number, number>): Promise<Record<number, number>> {
+    const spell = legendsOrbSpell(id => bank[id] ?? 0, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1)?.spell;
+    console.log(`LEGENDS_ORB_AGAIN ${JSON.stringify({ spell: spell ?? null, cosmic: bank[LEGENDS_ITEMS.cosmic] ?? 0, glass: bank[LEGENDS_ITEMS.moltenGlass] ?? 0 })}`);
+    if (!bank[LEGENDS_ITEMS.orb]) await acquireUnpoweredOrb(q, bank);
+    bank = await openBankChecked(q, 'legends gear bank');
+    if (!spell) {
+        await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(1000, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
+        await fromBank(q, () => q.travel('to betty', { ...BETTY_RUNE_SHOP, tol: 2 }));
+        await buyFromNpcShop(q, /^betty$/i, [{ id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, wantTotal: LEGENDS_ORB_RUNES }]);
+        bank = await openBankChecked(q, 'legends gear bank after betty');
+    }
+    return bank;
 }
 
 /**
@@ -2704,16 +3020,7 @@ export async function soloOrbForCaves(q: QuestPrepHandle): Promise<void> {
     if (!q.has(LEGENDS_ITEMS.orb) && (bank[LEGENDS_ITEMS.orb] ?? 0) === 0) {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
-        const spell = legendsOrbSpell(id => bank[id] ?? 0, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1)?.spell;
-        console.log(`LEGENDS_ORB_AGAIN ${JSON.stringify({ spell: spell ?? null, cosmic: bank[LEGENDS_ITEMS.cosmic] ?? 0, glass: bank[LEGENDS_ITEMS.moltenGlass] ?? 0 })}`);
-        await acquireUnpoweredOrb(q, bank);
-        bank = await openBankChecked(q, 'legends gear bank');
-        if (!spell) {
-            await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(1000, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
-            await fromBank(q, () => q.travel('to betty', { ...BETTY_RUNE_SHOP, tol: 2 }));
-            await buyFromNpcShop(q, /^betty$/i, [{ id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, wantTotal: LEGENDS_ORB_RUNES }]);
-            bank = await openBankChecked(q, 'legends gear bank after betty');
-        }
+        bank = await orbAgain(q, bank);
     }
     // The ship to Entrana takes no gear, so all of it lies in the bank after that trip.
     if (armed()) await closeBankChecked(q);
@@ -2725,22 +3032,16 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'shilo bank seg C', SHILO_BANK);
     await depositAllExcept(q, new Set([]));
     bank = bankCounts(q.s);
+    if (await legendsTrialGoodsAgain(q, 'C')) bank = await backToShilo(q, 'shilo bank seg C');
     const missingCTools = obliShiloBuySpecs({
         needPapyrus: 0,
         needCharcoal: 0,
-        needHammer: false,
+        needHammer: ![LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.hammer].some(id => (bank[id] ?? 0) > 0),
         needChisel: false,
         needRope: (bank[LEGENDS_ITEMS.rope] ?? 0) === 0,
         needVialWater: (bank[LEGENDS_ITEMS.bravery] ?? 0) === 0 && (bank[LEGENDS_ITEMS.vialWater] ?? 0) === 0,
     });
-    if (missingCTools.length > 0 && (bank[LEGENDS_ITEMS.coins] ?? 0) >= 50) {
-        await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins]!) }]);
-        await fromBank(q, () => q.walk('to obli seg C tools', [{ ...OBLI_SHILO_STORE, tol: 1 }]));
-        await buyFromNpcShop(q, /^obli$/i, missingCTools);
-        bank = await openBankChecked(q, 'shilo bank post seg C tools', SHILO_BANK);
-        await depositAllExcept(q, new Set([]));
-        bank = bankCounts(q.s);
-    }
+    bank = await shiloTools(q, bank, 'shilo bank seg C', missingCTools);
     await withdrawIdsChecked(q, shiloSwapLoadout('C', bank, false, q.s.sdk.getSkill?.('Magic')?.baseLevel));
     await closeBankChecked(q);
     if (!(await rechargeForLegendsCaves(q))) await exitShiloVillage(q);
@@ -2749,6 +3050,8 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
 // The first summon drains 90% of base Prayer. Recharge before the crystal caves while the ship fare and teleport
 // runes are available, then stop at Brimhaven dock (skipping Hajedy + Shilo exit) to walk directly to Palm -> Vine.
 export async function rechargeForLegendsCaves(q: QuestPrepHandle): Promise<boolean> {
+    // Each walk of this trip can cast a teleport of its own, not only the first one.
+    q.keepForQuest?.(legendsOrbKeep(q.cnt, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1));
     const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
     const points = q.st()?.prayers?.prayerPoints ?? 0;
     const water = summonPrayer(q, 'water');
@@ -2757,23 +3060,34 @@ export async function rechargeForLegendsCaves(q: QuestPrepHandle): Promise<boole
     return true;
 }
 
-export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
-    const foodHave = LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0);
+/** Before the last fight: the kit and every meal of a bank, and the altar when the potions do not pay for the summon. */
+export async function soloRestockE(q: QuestPrepHandle, walkOut: () => Promise<void> = async () => {}): Promise<void> {
     const carried = summonPrayer(q, 'final');
-    if (foodHave >= 10 && carried.doses && carried.covered) return;
-    await enterShiloVillage(q);
-    let bank = await openBankChecked(q, 'shilo bank seg E', SHILO_BANK);
+    const line = (q.s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? 99) + LEGENDS_FINAL_HEAL;
+    const short = () => q.hp() + mealHeal(q.inv()) < line;
+    if (mealHeal(q.inv()) >= LEGENDS_KIT_HEAL && carried.doses && carried.covered && !short()) return;
+    // The altar is on the mainland. A trip to it casts the teleport in the jungle and uses the bank beside the altar. A hurt
+    // account casts too: the way to Shilo Village goes past the jungle and its Undead Ones.
+    const known = bankCounts(q.s), hurt = q.hp() < (q.s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? 99) * 0.6;
+    const direct = (hurt || !summonPrayer(q, 'final', id => q.cnt(id) + (known[id] ?? 0)).covered)
+        && await leaveKaramjaForAltar(q, { reserveSegELaw: true }) !== null;
+    if (!direct) {
+        await walkOut();
+        await enterShiloVillage(q);
+    }
+    let bank = await openBankChecked(q, 'legends bank seg E', direct ? undefined : SHILO_BANK);
     await depositAllExcept(q, new Set([]));
     bank = bankCounts(q.s);
     const altarTrip = !summonPrayer(q, 'final', id => bank[id] ?? 0).covered;
-    await withdrawIdsChecked(q, shiloSwapLoadout('E', bank, altarTrip));
+    await withdrawIdsChecked(q, shiloSwapLoadout('E', bank, altarTrip || direct));
     await closeBankChecked(q);
     await equipFirstOwned(q, prepMeleeTier(q, bank, { slash: true }));
-    if (!summonPrayer(q, 'final').covered) {
-        await rechargeAtAltar(q, { reserveSegELaw: true });
-        return;
+    if (!direct && !short() && summonPrayer(q, 'final').covered) return exitShiloVillage(q);
+    if (short()) {
+        await leaveKaramjaForAltar(q, { reserveSegELaw: true });
+        await stealMeals(q, line);
     }
-    await exitShiloVillage(q);
+    await rechargeAtAltar(q, { reserveSegELaw: true });
 }
 
 async function talkChoiceUntil(
@@ -2820,7 +3134,7 @@ export async function leaveKaramjaForAltar(
     if (z(q) < 2900 || z(q) > 3050 || x(q) < 2750 || x(q) > 2950) return null;
     const choice = chooseLegendsAltarTeleport({
         freeLaws: q.cnt(LEGENDS_ITEMS.law) - kept(LEGENDS_ITEMS.law),
-        freeWaters: q.cnt(LEGENDS_ITEMS.water) - kept(LEGENDS_ITEMS.water) - (opts.waterReserve ?? 0),
+        freeWaters: q.cnt(LEGENDS_ITEMS.water) - Math.max(kept(LEGENDS_ITEMS.water), opts.waterReserve ?? 0),
         freeAirs: q.cnt(LEGENDS_ITEMS.air) - kept(LEGENDS_ITEMS.air),
         magicLevel: q.s.sdk.getSkill('Magic')?.baseLevel ?? 1,
         plagueCityComplete: isQuestComplete(q, 'Plague City'),
@@ -2838,15 +3152,6 @@ export async function leaveKaramjaForAltar(
 }
 
 export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<void> {
-    const pot = LEGENDS_PRAYER_POTS.find((id) => q.has(id));
-    if (pot !== undefined) {
-        const slot = q.slot(pot);
-        if (slot !== undefined) {
-            await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'drink prayer' });
-            await q.waitTicks(2);
-            return;
-        }
-    }
     await rechargeAtAltar(q, { reserveSegELaw: true });
 }
 

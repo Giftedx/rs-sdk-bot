@@ -41,7 +41,7 @@ and QP gates fix the order. Class: the size class for the tick estimate of the `
 | Quest (constant) | QP (line) | Planner row | Requirements (skills, quests, QP) | Combat | Class |
 |---|---|---|---|---|---|
 | Fight Arena (`arena`) | 2 (72) | `rival-fight-arena` (qp 0), MEASURED 628-637 (`research/quest-plan.md` 1m) | none found | level 137 enemy (`quest_arena/scripts/arena_journal.rs2:8`); Fire Wave under Protect from Melee, 0 damage | - |
-| Merlin's Crystal (`arthur`) | 6 (73) | `merlin` | none found | level 39 (`quest_arthur/scripts/arthur_journal.rs2:10`) | - |
+| Merlin's Crystal (`arthur`) | 6 (73) | `merlin` | one bread; the vial stop of Jungle Potion buys it (`extra:jungle-shilo-loaf`). MEASURED with the bread 732-752 ticks, without it 854-897, 3 seeds (hosted run 52671072967; cases `extra:sweep-merlin-camelot-laws-8`, `extra:sweep-merlin-camelot-laws-8-loaf`, `extra:sweep-merlin-camelot-laws-30`, `extra:sweep-merlin-camelot-laws-30-loaf`) | level 39 (`quest_arthur/scripts/arthur_journal.rs2:10`) | - |
 | Witch's House (`ball`) | 4 (74) | `witch` | none found | level 53 (`quest_ball/scripts/ball_journal.rs2:7`) | - |
 | Biohazard (`biohazard`) | 3 (75) | rest | Plague City (OSRS; `quest_elena/scripts/mud_patch.rs2:15` reads `%biohazard`); a teleport destroys the plague sample (`skill_magic/scripts/spells/teleport.rs2:94-97`); MEASURED 1,655-1,672 ticks in row `quests-medium` | none found | L |
 | Shield of Arrav (`blackarmgang`) | 1 (76) | rest | one gang only (`general/scripts/quests.rs2:170`); a second account in the other gang (rev 289 code, see "Shield of Arrav as a pair"); MEASURED 234-237 ticks in row `quest-arrav` | Jonny the Beard, weaponsmaster (helper) | M |
@@ -99,7 +99,7 @@ and QP gates fix the order. Class: the size class for the tick estimate of the `
 | Lost City (`zanaris`) | 3 (128) | rest | Woodcutting 36, Crafting 31 (`quest_zanaris/scripts/quest_zanaris.rs2:37,78`) | level 101 spirit without weapons (`zanaris_journal.rs2:20`) | M |
 | Shilo Village (`zombiequeen`) | 2 (129) | rest | Jungle Potion (`quest_zombiequeen/scripts/mosol_rei.rs2:2`), Crafting 20, Agility 32 (`zombiequeen_journal.rs2:23-26`); MEASURED 2,133-2,478 ticks in row `quests-long` | level 86 (`:27`) | L |
 | Troll Stronghold (`troll`) | 1 (130) | rest | Death Plateau (`quest_death/scripts/death_ig_commander.rs2:5-9` offers the troll talk only at `%death_equiproom` 80), Agility 15 (`quest_troll/scripts/quest_troll.rs2:7`), worn climbing boots (`:8-11`, `quest_death/scripts/quest_death.rs2:159-176`), Thieving 30 (`troll_stronghold_camp_guard.rs2:46`); MEASURED 788-847 ticks in row `quests-long` | level 101 Dad, level 113 general (`pack` combat; `troll_journal.rs2:5`) | L |
-| Troll Romance (`troll_love`) | 2 (131) | rest | Death Plateau, Troll Stronghold, Agility 28 (`quest_troll_love/scripts/troll_love_journal.rs2:12-22`); MEASURED 1,084-1,138 ticks in row `quests-long` | level 113 troll (`:26`) | L |
+| Troll Romance (`troll_love`) | 2 (131) | rest | Death Plateau, Troll Stronghold, Agility 28 (`quest_troll_love/scripts/troll_love_journal.rs2:12-22`); MEASURED 1,084-1,138 ticks in row `quests-long`; from Arrg on with 65 of 99 Hitpoints and no meal: 908-943 ticks on 3 seeds (`extra:trolllove-arrg-no-meal`, hosted run 52669149454) | level 113 troll (`:26`) | L |
 | Tai Bwo Wannai Trio (`tbwt`) | 2 (132) | rest | Jungle Potion (`areas/area_karamja/scripts/tbwt_timfraku.rs2:51`), Cooking 30, Agility 15, Fishing 5 (`quest_tbwt/scripts/tbwt_journal.rs2:11-13`) | level 48 jogres (`:15`) | XL |
 | Regicide (`regicide`) | 3 (133) | rest | Underground Pass (`quest_regicide/scripts/regicide_kings_messenger.rs2:2`), Agility 56, Crafting 10 (`quest_regicide.rs2:404,674`) | none found; MEASURED 3,525-3,592 ticks in row `quests-long` | XL |
 | Eadgar's Ruse (`eadgar`) | 1 (134) | rest | Druidic Ritual, Death Plateau, Troll Stronghold, Herblore 31 (`areas/area_taverly/scripts/sanfew.rs2:102-103`); Eadgar freed in Troll Stronghold for his cave top (`quest_troll/scripts/quest_troll.rs2:129-131`); the parrot, robe, thistle, potion, fake man, key and goutweed are untradeable (`quest_eadgar/configs/quest_eadgar.obj`); MEASURED 2,091-2,175 ticks in row `quests-long` | none found | L |
@@ -219,6 +219,10 @@ while `%hetty` is 1 or 2 and no tail is in the pack or bank (`drop tables/script
 cannot bring it. Both houses have a shut door (`loc_1530` at 2965,3206 and 2956,3205, `maps/m46_50.jm2`). With
 the doors shut, the attack click is rejected (`opRejectedCount`) and the first trial stood 96 ticks. The script
 opens both doors by tile. The `retries=1` is the dash to the rat house door.
+
+The goods run may cast the Lumbridge Teleport when the pack holds its runes and `WALK_RESERVE_COUNTS` leaves a law rune. From
+Barbarian Village it takes 388, 378 and 379 ticks (`extra:hetty-village-cast`), and 415, 411 and 416 on foot
+(`extra:hetty-village-walk`; run 52692675409, seeds 7, 8, 9). A cast must save more than 20 ticks, about the cost of a new law rune.
 
 ### Rune Mysteries
 
@@ -1467,6 +1471,8 @@ was faster than ours); QP at end 145; Quest Points WIN at 102,075 / 130,441 -> 1
 0-5; Orbon's suit for 100 coins (`doctor_orbon.rs2:135-162`), both pieces worn 5-14; the walk to the pen gate (103
 tiles round Orbon's house) 14-71; the cattle prod from the pen floor (2604,3357), out, the prod wielded 71-94; the 4
 sheep 94-603; the 4 bones into the furnace 603-627; Halgrive queues the completion (`:68-75`) 627-684.
+The suit puts the worn armour into the pack. A full pack has then no slot for the cattle prod or the bones, so the run eats
+or drops food before each pickup (`extra:sweep-sheepherder-full-pack`, `extra:sweep-sheepherder-full-pack-prod`).
 Each sheep: a dash to its spawn, prods to the gate zone (2592-2594,3360-3363), one more prod there and it jumps the
 gate (`diseased_sheep.rs2:81-101`); in through the gate, the feed on it (it dies and drops its bones, `:139-164`), the
 bones picked up, out. Herd ticks per sheep at seeds 7-12: 95-131 (sheep 1), 61-95 (2), 91-111 (4), 118-153 (3), for
@@ -1818,7 +1824,15 @@ Steps (proof run 1 MILESTONE ticks):
 The 20 roots of a strict account come from hobgoblins (`scripts/route/frem-ikov-misc-prep.ts ikov`):
 - An unarmed hobgoblin (29 hitpoints) drops a root in 22 of 128 kills, an armed one (49 hitpoints) in 21 of 128: about
   116 kills. Cockatrices (21 of 128) need a mirror shield and Slayer, hill giants give 11 of 128, and no shop sells roots.
-- With the bow, 20 roots cost about 800 iron arrows, so the hunt carries all arrows (`HUNT_ARROW_CARRY`).
+- The hunt carries all arrows (`HUNT_ARROW_CARRY`). It shoots about 6 iron arrows a kill and takes its piles of 4 or more
+  again (`HUNT_ARROW_PILE`), so it spends about 3.7 in the route. The game holds the next attack back after a kill, so the pickup costs
+  little Ranged XP: on Rapid 1,500 ticks spend about 267 arrows at 147 XP a tick, against 478 at 158 without it
+  (`extra:soft-target-hobgoblin-pick` and `extra:soft-target-hobgoblin`, seeds 7, 8 and 9, 52733258870).
+- From saves with 718, 811 and 729 arrows, the hunt and the dragon camp after it take 6,459, 6,406 and 6,256 ticks with the
+  pickup (52728876132, 52729372142) and 7,331, 8,637 and 6,821 without it (52729123494, 52729562009). With it the hunts end
+  with 268, 349 and 218 arrows and one trip. Without it the arrows run out, the hunt goes back to the bank and ends with the
+  sword. One hunt of the second group needed 197 kills, which is luck.
+- Beside other players (`SIM_LIVE_CROWD=1`, 52729936068) the hunt spends 4.0 and 4.5 arrows a kill, against 3.6 to 3.8 alone.
 - In the ice dungeon a wall parts the two rooms. The walk to a root in the other room takes up to 14 ticks and can pass
   out of its view (15 tiles).
 - The engine takes 5 clicks a tick (`ClientGameProtCategory.USER_EVENT`). A prayer flick, an attack and a pickup in one
@@ -2208,6 +2222,10 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 
 **Claim:** the tea herbs come from the place with the lowest price (`pickHerbPlace`): the herb drops at the rate of `censusTicksPerHerb` with the players there, and the trip there and on to Sanfew. The citizens of Yanille are the worst source: 46 kills in 1,200 ticks gave no guam, so a herb costs about 125 ticks (MEASURED live, one run). Edgeville is no choice, because the walker has no route to its druids. Evidence: `extra:favour-resume-80`, which starts among the citizens with one guam short.
 
+**Claim:** the owners of the quest items count the bank and give no second item (`obj_gettotal`), so the quest takes its goods from the bank first. Conditions: a coin farm after a death banked a full pack; the bank is known from the last login. Evidence: `extra:favour-goods-banked` and `extra:favour-cages-banked`, 6 of 6 with the bank stop and 0 of 2 without it (MEASURED practice). Gap: no play of a death with such a farm, and no live proof.
+
+**Claim:** each paid owner of a lost item gives another one. The quest pays from the bank or with coins of the knights of Ardougne and keeps 50 coins for the way, because the gate of Al Kharid takes 10. Tassie gives her clay only once, so a lost pot lid asks for own clay from the mine southwest of Varrock. Conditions: 0 coins in the pack, one item lost, level 99 in all skills but Slayer. Evidence: `extra:favour-lost-old-mattress-bank`, `extra:favour-lost-old-mattress-knights`, `extra:favour-lost-mattress-bank`, `extra:favour-lost-mattress-knights`, `extra:favour-lost-vane-part-bank`, `extra:favour-lost-vane-part-knights`, `extra:favour-lost-vane-parts-2-bank`, `extra:favour-lost-vane-parts-2-knights`, `extra:favour-lost-vane-parts-3-bank`, `extra:favour-lost-vane-parts-3-knights`, `extra:favour-lost-clay-bank`, `extra:favour-lost-clay-knights`, `extra:favour-lost-salts-bank`, `extra:favour-lost-salts-knights`, `extra:favour-lost-mahogany-bank`, `extra:favour-lost-mahogany-knights` and `extra:favour-cages-unseen`. Gap: no live proof.
+
 **Claim:** the Slagilith needs the Smash style of a pickaxe. Its Crush defence is 5 and its Stab defence is 50 (`quest_favour.npc`). The server drops a style click while the scroll holds the player, so the script sets the style before the scroll and again in the fight. With Spike, 0 prayer points and no meal, 105 ticks took 78 hitpoints and left the Slagilith 2 of 60 (MEASURED live, one run). With the altar of the Ardougne church, meals from the north bank and Smash, the errand from Varrock at 22 hitpoints takes 172, 186 and 201 ticks and the fight costs no hitpoints. The gang of Hammerspike costs at most 11 hitpoints without prayer. Evidence: `extra:favour-resume-150-hurt`, `extra:favour-fight-again`, `extra:favour-gang-bare` (hosted run 52619364107) and `extra:favour-full-bare` (52618895454), seeds 7, 8, 9.
 
 **Gap:** no practice case has other players at the druids, so a crowd is a unit test only.
@@ -2222,7 +2240,11 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 
 **Claim:** the tomb of Glarial admits no weapon, armour or rune. The script banks them, puts the runes for the way out on the ground at the tombstone, and fights the guardian with bare hands, Protect from Melee and food. The reward is 1 Quest Point, 250,000 Strength XP and a crystal bow or shield.
 
+**Claim:** a start with 47 hitpoints and no prayer point fills its points at the altar beside its bank, and the quest takes 1,842, 1,778 and 1,748 ticks. Evidence: `extra:roving-weak`, hosted run 52660643578, seeds 7, 8, 9.
+
 **Claim:** a lost pebble comes back from Golrie. After Islwyn's word the ladder in the maze leads to his second cellar, where he stands on 2579,4451 (`roving_golrie.rs2`). Evidence: `extra:roving-lost-pebble`, hosted run 52644913199, 3 of 3.
+
+**Claim:** the walks before and in Isafdar pass with cakes alone. From the tombstone with 56 hitpoints and eight cakes, and from before the tripwire with 42 hitpoints and seven cakes, 12 of 12 seeds pass each. Evidence: `extra:roving-cakes` and `extra:roving-wolves`, hosted run 52676595892, seeds 7 to 18. Gap: the code without the earlier meals also passes these cases, so they do not prove the flee rule. Its unit test does.
 
 **Gap:** no live run. The Strength XP moves no board of the route, because the quest needs Regicide and Strength is at 99 long before it.
 
@@ -2231,17 +2253,35 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 **Claim:** the quest takes 904, 904 and 902 ticks from the shore of Karamja (2926,3046) (MEASURED practice, seeds 7, 8, 9). Conditions: every skill but Slayer 99, the pestle and a vial in the bank, the runes of three city teleports. It gives 1 Quest Point, 25,000 Crafting XP and 25,000 Thieving XP at the rate of the server. Evidence: bench case `extra:golem-full`, hosted run 52640764624.
 
 - A start in the middle goes on without a second purchase: `extra:golem-resume-elissa` (531, 530, 523), `extra:golem-resume-turn` (61, 62, 63) and `extra:golem-resume-lost`, which has no quest item left (320, 317, 317).
+- A death can take the statuette before the alcove has it. The display case is then empty and has no Open (`golem_displaycase_empty` in golem.loc), so the script takes a new key from the curator and uses it on the case: `extra:golem-resume-statuette` (421, 413, 414), hosted run 52785322386, seeds 7, 8, 9.
 - One way south gives all goods: papyrus from Ali Morrisane, jugs of water and passes from Shantay, clay from the mine at 3418,3164 and the feather from the phoenix at 3414,3156.
 - The desert heat empties one jug at each end of its timer, so the script buys two more jugs than it has clay to wet.
 - With Fishing Contest in one row the two quests take 1,455, 1,439 and 1,438 ticks from the saves of a whole route (hosted probe 52640972193).
 
 **Gap:** movement is 707 of the ticks. The server has no carpet ride, so the desert is walked on each visit to Uzer.
 
+### Between a Rock
+
+**Claim:** from Varrock with its kit in the bank, the quest takes 2,719, 2,783 and 2,836 logged-in ticks and no relog (MEASURED practice, seeds 7, 8, 9). Conditions: the skills and goods of a late Iron Man account, a mithril pickaxe bought on the way, and eight law runes. It gives 2 Quest Points, 125,000 XP each in Defence, Mining and Smithing, and a rune pickaxe. Evidence: `extra:dwarfrock-full`, hosted run 52660643578.
+
+- A start in the middle goes on without a second purchase: `extra:dwarfrock-resume-pages` (2,244, 2,412, 2,121), `extra:dwarfrock-resume-told` (1,574, 1,734, 1,559), `extra:dwarfrock-resume-parts` (1,070, 1,112, 973), `extra:dwarfrock-resume-inside` (385, 384, 395) and `extra:dwarfrock-resume-lost`, which has no quest item left (2,335, 2,260, 2,073).
+- The way to the river is the cave mouth at 2731,3712, beside Rellekka. The router alone aims at the tile above the river and walks through the Troll country first. From Falador with all the parts but one, the rest of the quest took 1,497 ticks that way (hosted run 52651124168, seed 7) and 1,075 through the cave mouth (52655658392, seed 7). The full quest makes four such trips.
+- The pack keeps two free slots. The engineer gives his part to no full pack (`dwarfrock_engineers.rs2`), and a page that finds no slot falls on the ground.
+- The page behind a rock comes with one ore in eight, and the page of a scorpion with one corpse in two (`dwarfrock_pages.rs2`). They make most of the spread between the seeds before the ball.
+- Inside the rock 15 gold ore start the fight. With a mithril pickaxe the full case mines them in 282, 292 and 324 ticks.
+- The avatar hits for at most 8, and the prayer guard spends points only on a hit of a tenth of the hitpoints or more. From 99 hitpoints the quest uses 2 to 9 points, eats nothing and stays at 57 or more. `extra:dwarfrock-weak` (2,798, 2,944, 2,849) and `extra:dwarfrock-resume-weak` (678, 702, 705) start with 47 hitpoints and no prayer point: they fill the points at the altar of Seers' Village and stay at 43 or more.
+- Without a law rune every way is on foot, and the ferry south is the only way off the bank of Dondakan. The quest then takes 4,625, 4,706 and 4,689 ticks (`extra:dwarfrock-no-laws`), and 3,191, 3,098 and 3,121 from the visit with the golden ball (`extra:dwarfrock-resume-no-laws`). The way passes Seers' Village, because the router's direct way to Falador goes over Death Plateau and stops at the house behind the stile.
+- One stock serves all late quests (cut `late-stock`): coins from the knights, 19 cakes and one Guild visit (with the cut `lundail-stock` a trip to Lundail before it: 247, 239 and 239 ticks for 15 to 19 laws, hosted run 52671886689). In front of The Feud, The Golem, Between a Rock and Roving Elves it buys 23 laws and leaves 4,850 coins or more (hosted probe 52666237479 of the last row of Haggisnt, seeds 7, 8, 9, 3 of 3). `extra:stall-cakes-full-pack` starts with too few free slots for the cakes.
+
+**Gap:** no live run. The quest stands after the last board of the order, so its ticks move no board. Before the row `rune-pickaxe` it would save the purchase, 984 to 995 ticks, and cost its own ticks on each open board.
+
 ### The Feud
 
 **Claim:** the quest takes 936, 993 and 1,057 ticks from the shore of Karamja (2926,3046) (MEASURED practice, seeds 7, 8, 9). Conditions: every skill but Slayer 99, coins and leather gloves in the bank, the runes of two Lumbridge Teleports. It gives 1 Quest Point and 375,000 Thieving XP at the rate of the server. Evidence: bench case `extra:feud-full`, hosted run 52650142009.
 
 - A start in the middle goes on without a second purchase: `extra:feud-resume-join` (647, 678, 628), `extra:feud-resume-lost` (415, 416, 402) and `extra:feud-resume-fight` (199, 224, 210). `extra:feud-resume-bare` has no disguise and gets a new one (730, 709, 710).
+- A death can take the receipt for the Menaphites. The camel man gives it again for the answer "I've lost the receipt": `extra:feud-resume-receipt` starts in Lumbridge with no quest item (872, 947, 884), hosted run 52785322386, seeds 7, 8, 9.
+- 600 coins from the knights of Ardougne pay the whole quest: `extra:feud-farmed` starts with none in the pack or the bank. Ali Morrisane takes 24 of them (his goods 4, his junk 10 for each talk), so the need falls to 565 when his goods are in the pack (`feudNeeds`).
 - An account with 47 hitpoints, no prayer point and no food also finishes. At the start it prays at the altar nearest to its way (in Lumbridge after a cast) and takes meals from the chest of Shantay: `extra:feud-weak` (971, 1,042, 1,060). Before a fight it goes back for them, and it refuses the fight if it is still too weak: `extra:feud-resume-weak` (418, 416, 412).
 - Protect from Melee stays on in both fights. The prayer guard of PR 3863 lets a blow under a tenth of the hitpoints through, and the Tough Guy hits 7 at most. Six rows with the prayer on took 4,404 ticks in the mean (52650150110, 52650153085), six with the guard alone 4,402 (52649179710, 52649182926). The lowest hitpoints in the quest were 92 against 67, and an altar on the way to Ardougne gave the points back.
 - The blackjack blow fails when an npc within five tiles of the villager sees it (`knock_out_seen` in blackjack.rs2), so the script takes a villager without a witness in his line of sight. This step took 44 to 140 ticks in six runs of the last quest row.
@@ -2250,3 +2290,38 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 - One trip for The Feud and The Golem does not pay: the row took 2,424, 2,481 and 2,504 ticks with it (52645048366) and 2,519, 2,502 and 2,403 ticks with two trips (52645045218).
 
 **Gap:** no live account played it. A closed curtain stops the short walk of the SDK (`PASSAGE_LOC_RE` in `sdk/actions-helpers.ts`), so the script plans around the one at 3345,2955.
+
+### Desert Treasure
+
+**Claim:** the quest gives 3 Quest Points, 500,172 Magic XP (200,069 at the rate of 25) and the Ancient Magicks. The Magic XP is worth about 1,540 ticks of High Alchemy at 325 XP a tick (ESTIMATE), less than the quest takes, so it belongs after the Overall board. Conditions: every skill but Slayer 99. Evidence: bench cases `extra:treasure-*`; the table has the ticks for each part.
+
+| Part | Ticks at seeds 7, 8, 9 | Hosted run |
+|---|---|---|
+| Diamond of Smoke | 794, 749, 764 | 52680116564, 52680468512, 52679678856 |
+| Diamond of Ice, with prayer potions | 1,047, 949, 916 | the same |
+| Diamond of Blood | 1,217, 1,206, 1,197 | the same |
+| Diamond of Shadow | 1,253, 1,932, 1,586 | the same |
+| Pyramid | 358, 357, 375 | the same |
+| The quest behind Haggisnt's last quests, with live shelves and other players | 8,604, 8,626, 6,578 and 9,053, 7,624, 6,586 | 52697472716, 52697977691 |
+| The same with the coins and the goods | 13,299, 12,995, 10,843 | 52697472716 |
+
+Each run keeps the ground rule and the loss rule of an Iron Man. The quest without a death rune in the bank (`extra:treasure-bolts`) takes 8,279, 8,443 and 10,970 ticks (52693627590). The slow seed ate its whole stock at the chest and fished again.
+
+- The server refuses a cast from right beside Fareed and takes the weapon (`dt_fareed.rs2` dt_fareed_disarm). With an empty hand it refuses nothing, so the water runes pay in place of the staff.
+- The five ice trolls take a whole prayer bar: Protect from Melee costs a point in 5 ticks and the cold one in 10. Without a prayer potion the script makes two trips. The server keeps the dead trolls.
+- The cold also takes Magic. Fire Blast wants 59, and Fire Bolt goes on from 35. The Trollheim Teleport wants 61, so an account below 66 after the trolls leaves before Kamil and rests with Rapid Restore: 14 levels in 702 ticks (`quester:quest:treasure`, seed 8).
+- Damis walks one tile a tick and the player runs two. No tile of his hall hides the player and still gives a line for a spell, so the script plans its run 12 ticks ahead and stops only to cast. He stood beside the player for one tick in one of 45 fights, without a logged hit, and 33 or more of 99 prayer points were left. The altar before the fight costs about 21 ticks.
+- One try at Laheeb's chest succeeds one time in eight at Thieving 99 (three locks of 50.2%, `dt_rasool.rs2`), and only the pockets of the bandits give lockpicks. A try with its lockpick takes about 85 ticks, so the script allows 4,500 ticks. One run needed 29 tries. Also, the script cooks new meals when the bank has none left (`extra:treasure-hungry`).
+- The straight line to Kamil ends in a valley without a way out at 2877,3740. The way goes round it over 2896,3740 and 2889,3760.
+- Laheeb's chest puts the Gilded Cross on the ground when the pack is full, so one slot stays free.
+- The scene that loads in the west of the pyramid floor ends at x 3255, and the way to the hall turns at x 3260. The script walks to 3246,9333 first.
+- The runes for 183 blasts are the largest cost: about 17,000 coins at the Magic Guild store. A finished account lacks 13,909 to 14,474 of the coins: 796 to 835 ticks of knights.
+- Other players empty the shelf of death runes: one visit gave 89 to 181 of the 177 to 182 that were short. The script then casts bolts with chaos runes, and Damis gets the blasts first. All three guardians and the trolls also fall to bolts alone.
+- The dagger killed one ice troll in 595 ticks of fights (52684096944), so the trolls need runes too.
+- Dunstan puts an iron bar on the climbing boots, and no shop sells one. `smith-unlock.ts` makes it in 239 to 279 ticks.
+- A meal trip inside the quest banks the whole pack. Each kit takes back the quest items of the stage and 100 coins (`extra:treasure-banked-cross`), and the script counts the bank again after the trip.
+- A lost fight with Dessous leaves an empty pot. The next filling needs a second spice from East Ardougne (`extra:treasure-second-pot`).
+- The reward sets the spellbook to Ancient Magicks. The altar in the hall changes it back and takes all prayer points. The script does this, then casts a teleport. Without the runes it uses the portal beside the altar (`extra:treasure-portal`).
+- Ancient Magicks do not pay for Slayer or Magic: a barrage costs about 280 coins and beats the poisoned dragon dagger only with four or more monsters in one place of multi-combat (ESTIMATE).
+
+**Gap:** no live run yet. No case plays an empty shelf of death runes and an empty shelf of chaos runes together: the quest then stops before its first talk.

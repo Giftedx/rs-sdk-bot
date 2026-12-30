@@ -10,6 +10,9 @@ export type NeedPanel = 'race' | 'machine' | 'prs' | 'jobs' | 'fleet';
 /** `id` names the rule and its subject (`still:HaggisNew`) and stays the same while the need lasts. `text` says what is wrong, then what to do. */
 export interface Need { id: string; text: string; panel?: NeedPanel }
 
+/** A Slayer task: the ticks that it has taken, and its usual ticks when they are known. */
+interface TaskTicks { name: string; ticks: number; usual: number | null }
+
 /** One Iron Man run. A `RaceRun` of packages/planner/src/race-splits.ts has the first five fields. The caller adds the others. */
 export interface NeedRun {
     account: string;
@@ -18,7 +21,14 @@ export interface NeedRun {
     note: string | null;
     /** The boards on which one more logged-in tick costs a point. */
     open: number;
-    stage: { title: string; ticks: number; planned: number | null } | null;
+    stage: {
+        title: string; ticks: number; planned: number | null;
+        /** The ticks at which the stage ends at the pace of the run. */
+        forecast?: number | null;
+        /** The failed attempts of the stage, and their ticks that led to nothing. `open`: no later attempt got past the step that failed. */
+        tries?: { tries: number; ticks: number; reason: string | null; open: boolean } | null;
+        now?: { task: TaskTicks | null; last: TaskTicks | null } | null;
+    } | null;
     /** A person or an agent wrote the stop file (isAutoStopText of stop-text.ts is false). That is a pause, not a fault. */
     ownerHold?: boolean;
     /** The time since the account was last seen in the game. */
@@ -44,7 +54,7 @@ export interface NeedFacts {
     /** The accounts whose open session refuses every live login (loginBlockers of worker-release.ts). */
     loginsRefusedBy?: readonly string[] | null;
     /** `top`: the programs that use most of the CPU, each with its cores. `drive`: the drive of the main checkout, where the live runs write. */
-    host?: { cpu?: number | null; cores?: number; top?: readonly { name: string; cores: number }[]; freeGB?: number | null; floorGB?: number | null; drive?: { name: string; freeGB: number } | null } | null;
+    host?: { cpu?: number | null; cores?: number; top?: readonly { name: string; cores: number }[]; freeGB?: number | null; commitGB?: number | null; floorGB?: number | null; drive?: { name: string; freeGB: number } | null } | null;
     /** `slow`: the dashboard runs, but it gave no answer in PAGE_WAIT_MS. */
     page?: 'up' | 'slow' | 'down' | null;
     /** The commits on master that the main checkout does not hold. `why`: the last word of the fleet agent on it. */
@@ -61,6 +71,14 @@ export interface NeedFacts {
 const MIN = 60_000;
 /** A stage this far over its usual ticks needs a look. */
 export const OVER = { share: 1.25, ticks: 500 } as const;
+/**
+ * A long stage shows its loss in its forecast before its ticks pass the plan. Replayed on 11 live Slayer rows, this limit
+ * speaks on the one row that ended more than 10% over its plan, and on one that did not. The limits of OVER speak on none
+ * of them. `from` is the share of the planned ticks before which the forecast tells too little.
+ */
+export const SLOW = { share: 1.1, ticks: 500, from: 0.2 } as const;
+/** Failed attempts of a stage that lost this many ticks need a repair before the next one. Quick failures lose little, and repeat-failure.ts stops their loops. */
+export const LOST_TICKS = 1_000;
 /** Ticks with no action, 30 s in the game. The longest normal wait in a quest stage is about 33. */
 export const IDLE_TICKS = 50;
 /** A reload of the runner or a new stage takes the account out of the game for less than this. */
@@ -115,7 +133,13 @@ function runNeeds(r: NeedRun): Need[] {
     else if (r.state === 'held' && !OWNER_TEXT.test(r.note ?? '') && (r.awayMs ?? 0) > HOLD_MS) add('held', `${r.account} is on hold${since} by ${r.note}. If the reason is gone, lift the hold.`);
     if (r.state === 'offline' && r.runner === false && away) add('offline', `${r.account} is offline${since}, and no runner plays it${r.job ? ` (swarm: ${r.job})` : ''}. Read the end of .practice/swarm-logs/${r.account}.log.`);
     const s = r.stage, over = s?.planned ? s.ticks - s.planned : 0;
+    const ends = s?.planned && s.forecast && s.ticks >= s.planned * SLOW.from ? s.forecast - s.planned : 0, tries = s?.tries;
     if (s?.planned && s.ticks > s.planned * OVER.share && over > OVER.ticks) add('over', `${r.account} is ${n(over)} ticks over the usual on ${s.title}. ${costs}${look}`);
+    else if (s?.planned && ends > SLOW.ticks && ends > s.planned * (SLOW.share - 1)) add('slow', `${r.account} heads for ${n(s.forecast!)} ticks on ${s.title}, ${n(ends)} over the usual. ${costs}${look}`);
+    if (tries?.open && tries.ticks >= LOST_TICKS) add('tries', `${r.account} lost ${n(tries.ticks)} ticks in ${tries.tries} failed tr${tries.tries === 1 ? 'y' : 'ies'} of ${s!.title}, and the step that failed is not done yet${tries.reason ? `: ${quote(tries.reason)}` : ''}. Repair the cause before the next try.${look}`);
+    // The task that runs comes first: its loss can still be cut.
+    const slow = r.state === 'playing' ? [s?.now?.task, s?.now?.last].find(t => t?.usual && t.ticks > t.usual * OVER.share && t.ticks - t.usual > OVER.ticks) : null;
+    if (slow) add('task', `${r.account} ${slow === s!.now!.task ? 'has played' : 'took'} ${n(slow.ticks)} ticks on ${slow.name}, and the usual is ${n(slow.usual!)}. ${costs}${look}`);
     if (r.state === 'playing' && r.idle && r.idle.ticks >= IDLE_TICKS) add('still', `${r.account} ${IDLE_WORDS[r.idle.how]} for ${n(r.idle.ticks)} ticks. ${costs}${look}`);
     return out;
 }

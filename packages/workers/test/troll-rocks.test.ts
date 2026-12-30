@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import * as rsmod from '../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
 import { trollAttackDelay } from '../src/quest/helpers';
-import { TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMeleeWeaponId, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../src/quest/troll-rocks';
+import { ARRG_LEAVE_HP, arrgPlan, TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMeleeWeaponId, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../src/quest/troll-rocks';
 import { wornKitPlan } from '../src/quest/sweep-plan';
 
 test('Godric unlock cannot finish Eadgar while the second key is still in the pack', async () => {
@@ -101,7 +102,7 @@ test('trollMissingTargetAction walks into Dad arena from ARENA_IN when Dad wande
     expect(trollMissingTargetAction({ worldX: 2897, worldZ: 3618 }, undefined)).toBe('wait');
 
     const src = await Bun.file(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url)).text();
-    expect(src).toContain("fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA)");
+    expect(src).toContain("fight('dad', dad, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA)");
 });
 
 test('trollPickpocketStandTile steps onto a cardinally reachable tile outside Twig/Berry 2x2 footprints and trollPickpocketOp skips awake guards', async () => {
@@ -227,4 +228,17 @@ test('Death Plateau takes a second pair of climbing boots from Tenzing only for 
     expect(castsFaladorExit(37, (id) => exit.food.get(id) ?? 0)).toBe(true);
     expect(castsFaladorExit(36, (id) => exit.food.get(id) ?? 0)).toBe(false);
     expect(castsFaladorExit(37, has(556, 556, 556, 555))).toBe(false);
+});
+
+test('without a meal the account fights Arrg under the prayer, and teleports at the end of its points or hitpoints', () => {
+    // Hosted run 52664401271, seed 8: 65 of 99 with no meal. The flee guard walked for 47 ticks and ended the quest.
+    expect(arrgPlan({ feeds: false, points: 78, hp: 65 })).toBe('fight');
+    expect(arrgPlan({ feeds: true, points: 78, hp: 65 })).toBe('guards');
+    expect(arrgPlan({ feeds: false, points: 0, hp: 65 })).toBe('leave');
+    expect(arrgPlan({ feeds: false, points: 40, hp: ARRG_LEAVE_HP })).toBe('leave');
+    // The plan stands before the option that starts the fight, because Arrg attacks at the arrival.
+    const script = readFileSync(new URL('../../../scripts/generated/quest-trolllove.ts', import.meta.url), 'utf8');
+    const plan = script.indexOf("q.planLowHp(arrg() === 'fight');");
+    expect(plan).toBeGreaterThan(0);
+    expect(plan).toBeLessThan(script.indexOf('q.converse([/i am here to kill you/i]'));
 });

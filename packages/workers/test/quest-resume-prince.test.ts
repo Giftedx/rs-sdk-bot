@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { bankedStage } from '../src/quest/resume';
 import { PRINCE_HELD, princeJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { princeGoesOnOutside } from '../src/quest/sweep-needs';
 import { REPO_ROOT } from '../src/quest/types';
@@ -74,6 +75,11 @@ describe('Prince Ali Rescue resume', () => {
     });
 });
 
+test('a wig or a paste that a death took asks for its materials again, until the prince is out', () => {
+    const wig = [1759, 1765], paste = [592, 1951, 1933, 1929], spent = QUEST_RESUME.prince!.spent!;
+    const kept = (stage: number, ...ids: number[]) => [...wig, ...paste].filter(id => spent(stage, i => Number(ids.includes(i))).includes(id));
+    expect([kept(40), kept(40, 2419), kept(40, 2424), kept(30, 2418, 2419, 2424), kept(100)]).toEqual([[], wig, paste, [...wig, ...paste], [...wig, ...paste]]);
+});
 test('the jail visit goes on with Lady Keli in front of the open door', () => {
     const keli = { inside: false, reachable: true }, joe = { inside: true, reachable: true };
     // The door shut and opened two times, 25 ticks with no move, while she stood on 3128,3247.
@@ -86,4 +92,10 @@ test('the jail visit goes on with Lady Keli in front of the open door', () => {
     expect(princeGoesOnOutside([{ inside: false, reachable: false }], true, 1)).toBe(false);
     expect(princeGoesOnOutside([keli, { inside: true, reachable: false }], true, 1)).toBe(false);
     expect(princeGoesOnOutside([], true, 1)).toBe(false);
+});
+
+test('a banked disguise asks for no materials, and the bank pass takes it', () => {
+    const banked = (...ids: number[]) => bankedStage(QUEST_RESUME.prince!, 40, () => 0, ids.map(id => ({ id, count: 1 })));
+    expect(banked(2418, 2419, 2424)).toMatchObject({ spent: QUEST_RESUME.prince!.spent!(40, () => 1), held: [2418, 2419, 2424] });
+    expect(banked().spent).not.toContain(1759);
 });

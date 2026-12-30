@@ -8,16 +8,19 @@
 // packages/workers/src/quest/roving.ts reads the stage, the place and the kit; tirannwn-walk.ts finds the way in Isafdar.
 import { openQuest } from './quest-lib';
 import {
-    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingCasts, rovingLaws, rovingPlace, rovingRunes, rovingShort, rovingSpell, rovingStage, tombWorn, type RovingSpell,
+    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingCasts, rovingEatLine, rovingLaws, rovingPlace, rovingRunes, rovingShort, rovingSpell, rovingStage, tombWorn, type RovingSpell,
 } from '../../packages/workers/src/quest/roving';
 import { groundSteps, planTirannwn, tirannwnWalker, type CanStep } from '../../packages/workers/src/quest/tirannwn-walk';
 import { mealTakes } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { shopFailure } from '../route/errand-kit';
 import { SUPER_STRENGTH_IDS } from '../../packages/workers/src/combat/slayer-training';
+import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { gatherItems } from '../../packages/core/src/gather';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { offlineClock, waitOfflineText } from '../../packages/core/src/wait-offline';
-import { relogAllowed, relogSession } from '../../packages/core/src/bot';
+import { getWorld, relogAllowed, relogSession } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
@@ -46,6 +49,8 @@ const PFM = 14;
 const RUNES = [ITEM.law, ITEM.water, ITEM.air, ITEM.earth];
 /** Hitpoints of food for the guardian: about 25 blows of 0 to 16, and Protect from Melee does not stop half of them. */
 const FIGHT_HEAL = 130;
+/** More meals when a law is short: the ways out of Isafdar then go on foot past its traps and wolves. */
+const FOOT_HEAL = 100;
 const ISLWYN = /^islwyn$/i, ELUNED = /^eluned$/i, GUARDIAN = /^moss giant$/i;
 const GIFT = (process.argv.find(a => a.startsWith('ROVING_GIFT='))?.slice(12) ?? process.env.ROVING_GIFT ?? 'bow').toLowerCase();
 /** Logged-out waits for the elves in one run. Two are enough unless they leave in the middle of a talk. */
@@ -62,7 +67,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
     const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
     const prevQuestId = handoff.QUEST_SCRIPT_ID;
     handoff.QUEST_SCRIPT_ID = 'quest-roving';
-    const q = await openQuest({ session: leg.session, ownsSession: !!leg.session, cap: 6000, eatAt: 45, burst: true });
+    let eatLine = (_max: number): number => 45;
+    const q = await openQuest({ session: leg.session, ownsSession: !!leg.session, cap: 6000, eatAt: max => eatLine(max), burst: true });
     try {
         const p = prepHandle(q);
         const held = (id: number) => q.cnt(id);
@@ -115,6 +121,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         // The bank stop. Everything that the tomb refuses stays in the bank, so no later leg needs a bank.
         const packHeal = () => totalAvailableHeal(q.inv() as { id: number; count: number }[], q.food);
         const tombAhead = () => stage < ROVING.fetchSeed || (stage === ROVING.fetchSeed && !held(ITEM.oldSeed)) || (stage < ROVING.seedPlanted && !held(ITEM.amulet));
+        let toElves = false;
+        eatLine = max => rovingEatLine(max, place(), toElves, packHeal() - (tombAhead() ? FIGHT_HEAL / 2 : 0));
         const kitIds = () => new Set<number>([...kit().map(n => n.id), ...RUNES, ITEM.pebble, ITEM.amulet, ITEM.key, ITEM.oldSeed, ITEM.seed, ITEM.coins, ITEM.climbingBoots, ...SUPER_STRENGTH_IDS, ...q.food]);
         const clean = () => !tombAhead() || (q.inv().every((i: any) => kitIds().has(i.id)) && worn().every(tombWorn));
         const lacks = () => rovingShort(kit(), held).filter(n => n.id !== ITEM.pebble || !banked);
@@ -129,7 +137,14 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             if (held(ITEM.rope) || !kit().some(n => n.id === ITEM.rope)) return;
             await go('to Aemad', { ...AEMAD, tol: 2 });
             await buyFromNpcShop(p, /^(aemad|kortan)$/i, [{ id: ITEM.rope, pattern: /^rope$/i, wantTotal: 1 }]);
-            if (!held(ITEM.rope)) await q.fail(`no rope at Aemad ${waitOfflineText(100)}`);
+            if (!held(ITEM.rope)) await q.fail(held(ITEM.coins) < 60 ? shopFailure('no rope at Aemad', held(ITEM.coins), 60) : `no rope at Aemad ${waitOfflineText(100)}`);
+        };
+        /** A spade lies 42 tiles from this bank (m40_52.jm2, 2574,3331). Bench extra:roving-lost-spade. */
+        const takeSpade = async () => {
+            if (held(ITEM.spade) || !kit().some(n => n.id === ITEM.spade)) return;
+            const why = await gatherItems(q.s, await getWorld(), [{ id: ITEM.spade, count: 1, how: 'spawn' }]);
+            console.log(`ROVING_SPADE_AGAIN ${JSON.stringify({ held: held(ITEM.spade), why })}`);
+            if (!held(ITEM.spade)) await q.fail(`no spade: ${why}`);
         };
         const bankStop = async () => {
             await shut();
@@ -149,7 +164,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             const extra = stage < ROVING.seedPlanted ? [ITEM.key, ITEM.amulet, ITEM.oldSeed, ITEM.seed].filter(id => !held(id) && stock(id)).map(id => ({ id, amount: 1 })) : [];
             const take = [...extra, ...rovingShort(kit(), held).map(n => ({ id: n.id, amount: n.count }))];
             // After Islwyn's word Golrie has another pebble (roving_golrie.rs2).
-            const missing = take.filter(t => stock(t.id) < t.amount && t.id !== ITEM.rope && t.id !== ITEM.pebble);
+            const missing = take.filter(t => stock(t.id) < t.amount && t.id !== ITEM.rope && t.id !== ITEM.spade && t.id !== ITEM.pebble);
             if (missing.length) await q.fail(`Roving Elves needs ${missing.map(t => `${t.amount} of item ${t.id} (bank ${stock(t.id)})`).join(', ')}`);
             const noRope = take.some(t => t.id === ITEM.rope && !stock(t.id));
             if (noRope && held(ITEM.coins) < 60) take.push({ id: ITEM.coins, amount: Math.min(stock(ITEM.coins), 60) });
@@ -162,7 +177,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
             const slots = want.filter(t => !held(t.id)).length;
             // Two slots stay free for the amulet and the seed.
-            want.push(...mealTakes((tombAhead() ? FIGHT_HEAL : 60) - packHeal(), 26 - q.inv().length - slots, meals, stock));
+            const foot = runes(stock).some(r => r.id === ITEM.law && stock(r.id) < r.count) ? FOOT_HEAL : 0;
+            want.push(...mealTakes((tombAhead() ? FIGHT_HEAL : 60) + foot - packHeal(), 26 - q.inv().length - slots, meals, stock));
             await withdrawIdsChecked(p, want);
             banked = true;
             console.log(`ROVING_BANK ${JSON.stringify({ stage, t: q.T(), took: want, short: runes(stock) })}`);
@@ -171,8 +187,12 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                 await q.s.bot.equipItem(q.inv().find((i: any) => i.id === ITEM.climbingBoots) as any);
                 await q.waitUntil(() => !held(ITEM.climbingBoots), 3);
             }
+            await takeSpade();
             await buyRope();
             if (lacks().length) await q.fail(`Roving Elves kit short ${JSON.stringify(lacks())}`);
+            // Two altars stand near this bank, and each way through Isafdar and both fights use Protect from Melee.
+            const unprayed = await prayBefore(q.s, await getWorld(), 'roving', new Map([[ITEM.law, rovingLaws(stage, held, place())]]), { x: GATE.x + 1, z: GATE.z + 2, level: 0 });
+            if (unprayed) console.log(`ROVING_PRAY ${JSON.stringify({ problem: unprayed })}`);
         };
         const outside = async () => {
             if (!ready()) return bankStop();
@@ -192,15 +212,20 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             can ??= await groundSteps();
             const way = planTirannwn(can, { x: x(), z: z() }, { x: GATE.x + 1, z: GATE.z - 1 });
             if (way === undefined) await q.fail(`${label}: no way on foot from ${x()},${z()}, and no runes for a teleport`);
-            const t0 = q.T();
+            const hp0 = q.hp(), heal0 = packHeal(), t0 = q.T();
             await walkLeg('to the gate', way!);
             await doorTo('Arandar gate', GATE, () => z() > GATE.z);
-            console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, way })}`);
+            console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, hp0, hp: q.hp(), heal0, heal: packHeal(), way })}`);
         };
         const toCamp = async () => {
             if (place() !== 'tirannwn') {
                 await outside();
-                await go('to Arandar', { x: 2385, z: 3336, tol: 1 });
+                toElves = true;
+                try {
+                    await go('to Arandar', { x: 2385, z: 3336, tol: 1 });
+                    // The walk eats on its way, so this waits only after a short one.
+                    await q.waitUntil(() => q.hp() > eatLine(q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) || !packHeal(), 30);
+                } finally { toElves = false; }
                 await doorTo('Arandar gate', GATE, () => z() <= 3333 && z() > 3000);
                 await q.waitTicks(1);
             }
@@ -214,9 +239,9 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                 await cast('off the ways of Isafdar', by!);
                 return toCamp();
             }
-            const t0 = q.T();
+            const hp0 = q.hp(), heal0 = packHeal(), t0 = q.T();
             await walkLeg('to the elves', way);
-            if (way) console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, way })}`);
+            if (way) console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, hp0, hp: q.hp(), heal0, heal: packHeal(), way })}`);
         };
         const elves = async (): Promise<void> => {
             const here = () => !!q.npc(ISLWYN) && !!q.npc(ELUNED);
@@ -404,9 +429,9 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             const open = ROVING_QUESTS.filter(name => flags.length && !flags.some((f: any) => f.name === name && f.state === 'complete'));
             if (stage < ROVING.complete && (open.length || agility < ROVING_AGILITY)) await q.fail(`Roving Elves needs ${[...open, ...(agility < ROVING_AGILITY ? [`Agility ${ROVING_AGILITY}`] : [])].join(', ')}`);
         }
-        console.log(`ROVING_START ${JSON.stringify({ stage, place: place(), relogs: leg.relogs, short: rovingShort(kit(), held) })}`);
-        // Eluned makes another seed only when the bank holds none.
-        if (stage === ROVING.seedEnchanted && !held(ITEM.seed)) await bankStop();
+        console.log(`ROVING_START ${JSON.stringify({ hp: q.hp(), heal: packHeal(), stage, place: place(), relogs: leg.relogs, short: rovingShort(kit(), held) })}`);
+        // Eluned makes another seed only when the bank holds none. A leg after a wait beside the elves goes on from there.
+        if (stage === ROVING.seedEnchanted && !held(ITEM.seed) && !banked) await bankStop();
         let stuck = 0;
         const done = () => (questFlags(q.s.client) ?? []).some((f: any) => /^Roving Elves/i.test(f.name) && f.state === 'complete');
         let gained = 0;
