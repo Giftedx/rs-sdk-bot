@@ -2786,7 +2786,14 @@ FAVOUR_CASES.push(
   { ...FAVOUR_CASES[0]!, key: 'extra:favour-full-bare', pass: (s: string) => FAVOUR_CASES[0]!.pass!(s) && /^FAVOUR_PRAY .*"ok":true/m.test(s) && /"label":"favour second kit"/.test(s),
     presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!, current: { Prayer: 0 },
       inventory: [...FAVOUR_LIVE.runes, ...[772, 177, 1590, 4155].map(id => ({ id, count: 1 }))] } },
-  ...([['extra:favour-resume-150-hurt', 3211, 3425, 22, []], ['extra:favour-fight-again', 2617, 9835, 44, ['FIGHT=raw']]] as const).map(([key, x, z, hp, args]) => ({
+  // What a kit in the bank is worth: the two guams that the bank lacks, and then the steel, the bowl, the cup, the cages and the hammer too.
+  ...([['extra:favour-full-herbs', [[199, 1]]], ['extra:favour-full-kit', [[199, 1], [2353, 4], [1923, 1], [1980, 1], [425, 4], [2347, 1]]]] as const).map(([key, more]) => ({
+    ...FAVOUR_CASES[0]!, key, presetConfig: { ...FAVOUR_CASES[0]!.presetConfig!,
+      bank: [...FAVOUR_LIVE.bank.map(i => ({ id: i.id, count: i.count + (more.find(([id]) => id === i.id)?.[1] ?? 0) })),
+        ...more.filter(([id]) => !FAVOUR_LIVE.bank.some(i => i.id === id)).map(([id, count]) => ({ id, count }))] },
+  } as BenchCase)),
+  // fightLost leaves at 41 of 99 Hitpoints, so -fight-again starts at 40: from 44 a lucky account won without a retreat.
+  ...([['extra:favour-resume-150-hurt', 3211, 3425, 22, []], ['extra:favour-fight-again', 2617, 9835, 40, ['FIGHT=raw']]] as const).map(([key, x, z, hp, args]) => ({
     ...FAVOUR_CASES[3]!, key, scriptArgs: [...args], bankSeen: true,
     pass: (s: string) => FAVOUR_CASES[3]!.pass!(s) && /^FAVOUR_PRAY .*"ok":true/m.test(s) && (args.length > 0) === /^FAVOUR_FIGHT_LEFT /m.test(s),
     presetConfig: { ...FAVOUR_CASES[3]!.presetConfig!, position: { x, z, level: 0 }, current: { Prayer: 0, Hitpoints: hp }, inventory: FAVOUR_HURT_PACK,
@@ -2846,6 +2853,65 @@ FAVOUR_CASES.push({
   presetConfig: { ...FEW_LAWS, skills: { ...FEW_LAWS.skills, Runecraft: runecraft }, varps: { ...FEW_LAWS.varps, 64: ((40 * 64 + 31) << 14) + 48 * 64 + 14 }, position: { x, z, level: 0 }, equipment: [], inventory: pack.map(([id, count]) => id === 1436 ? Array.from({ length: count }, () => ({ id: id as number, count: 1 })) : [{ id: id as number, count: count as number }]).flat(),
     bank: [...LAW_BATCH_BANK.filter(i => !pack.some(([id]) => id === i.id) && !bank.some(([id]) => id === i.id)), ...bank.map(([id, count]) => ({ id: id as number, count: count as number }))] },
 })));
+
+// The Runecraft row and the Slayer row after it, from the bank of a whole run (hosted run 52378149396, seed 8) at the start of
+// each. IRONMAN_PUBLIC_PLAN with an order and its cuts plays them as the next account does: there the lamps of One Small Favour
+// can be in either row.
+const LATE_BANK: readonly (number | readonly [number, number])[] = [
+  1171, 1205, 292, 297, 294, 1601, 76, 589, 298, 1468, 1469, 413, 552, 1277, 309, 2409, 2411, 788, 786, 784, 785, 787, 4021, 4031, 4020, 592, 676, 677, 687, 669, 670, 4035,
+  759, 769, 440, 607, 605, 608, 611, 616, 1843, 1848, 1839, 1542, 2231, 1844, 1845, 1846, 602, 15, 16, 17, 1939, 1733, 2890, 35, 2888, 2886, 2887, 1785, 1775, 1357, 1586, 1588,
+  1577, 1585, 58, 772, 2568, 1241, 74, 75, 1580, 86, 87, 88, 861, 886, 888, 1751, 1590, 231, 1506, 1063, 2376, 425, 423, 32, 426, 428, 430, 3206, 1035, 1033, 841, 3097, 1458,
+  2146, 233, 1887, 1351, 1617, 28, 1635, 4084, 433, 952, 275, 1005, 303, 305, 341, 353, 1592, 1597, 1139, 1101, 177, 2952, 2327, 590, 3436, 3414, 3396, 279, 1387, 278, 284,
+  285, 209, 215, 201, 203, 1755, 1511, 1625, 722, 1523, 1265, 1359, 975, 1495, 333,
+  [1931, 4], [882, 25], [299, 40], [554, 73], [564, 11], [2349, 6], [1794, 3], [689, 3], [1059, 3], [1734, 2], [1061, 3], [946, 2], [229, 5], [1823, 2], [806, 6], [1793, 2],
+  [1777, 2], [1925, 5], [56, 7], [313, 24], [847, 10], [2351, 2], [560, 16], [40, 25], [52, 10], [78, 6], [205, 3], [217, 3], [884, 650], [2313, 2], [1621, 5], [2323, 3],
+  [960, 8], [199, 2], [1623, 2], [1627, 3], [1480, 3], [557, 2],
+];
+/** The quest values of the same bank. The arena door of Troll Stronghold talks to an account that never opened it (318). */
+const LATE_VARPS: Readonly<Record<number, number>> = {
+  5: 10, 14: 7, 17: 14, 26: 80, 27: 1, 29: 2, 30: 80, 31: 100, 32: 3, 34: 1, 60: 3, 62: 6, 63: 6, 65: 10, 66: 524286, 68: 16, 71: 4, 72: 2, 80: 4, 81: 1, 101: 111, 107: 5,
+  111: 9, 112: 7, 113: 1, 116: 15, 117: 500, 122: 7, 130: 4, 131: 9, 133: 158, 134: 73941, 139: 75, 144: 100, 145: 4, 147: 6, 148: 11, 149: 256, 150: 160, 151: 2, 152: 1,
+  159: 12, 160: 2, 161: 10, 165: 30, 175: 12, 176: 10, 184: 3, 186: 1, 187: 1, 188: 15, 192: 2, 197: 30, 198: 2208, 212: 14, 213: 916470, 214: 2, 226: 7, 264: 5, 281: 1000,
+  288: 107, 291: 131, 299: 1073918, 302: 61, 303: 4, 307: 10, 314: 80, 315: 8, 317: 50, 318: 63, 328: 15, 329: 6, 335: 110, 336: 2055, 337: 10, 338: 5, 339: 85, 340: 568328453,
+  365: 10, 371: 85911, 372: 6712247, 373: 745, 374: 20488, 385: 45,
+};
+/** A quest that is complete keeps its later value: Plague City goes to 30 with the scroll of the Ardougne teleport (165). */
+const lateVarps = (): Record<number, number> => {
+  const out: Record<number, number> = { ...LATE_VARPS };
+  for (const [id, done] of Object.entries(questPointVarps(147))) out[Number(id)] = Math.max(done, out[Number(id)] ?? 0);
+  // Horror from the Deep is a varbit (varp 351), so questPointVarps leaves it out. One Small Favour is not done yet.
+  return { ...out, 351: 10, 416: 0, 417: 0 };
+};
+const lateRow = (key: string, row: string, runecraft: number, state: Partial<NonNullable<BenchCase['presetConfig']>>, bank: readonly (readonly [number, number])[], done: RegExp, output: RegExp): BenchCase => ({
+  key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', row], bankSeen: 'account', timeoutMs: 1_200_000, output,
+  pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && done.test(s),
+  presetConfig: { varps: lateVarps(), ...state, skills: { ...FAVOUR_LIVE.skills, Runecraft: runecraft, Slayer: 1 },
+    bank: [...LATE_BANK.map(i => typeof i === 'number' ? { id: i, count: 1 } : { id: i[0], count: i[1] }), ...bank.map(([id, count]) => ({ id, count }))] },
+});
+const withoutBank = (ids: readonly number[], c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig!, bank: c.presetConfig!.bank!.filter(i => !ids.includes(i.id)) } });
+const withSlayer = (level: number, c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig!, skills: { ...c.presetConfig!.skills, Slayer: level } } });
+const LATE_GEAR = [[1169, 0], [1478, 2], [1329, 3], [1133, 4], [1540, 5], [1097, 7], [776, 9], [3105, 10]] as const;
+FAVOUR_CASES.push(
+  lateRow('extra:rc-row', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
+    inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
+  /^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/),
+  // The next account trains Herblore at the wall of Rogue's Purse, so its bank can lack the herbs of the guam tea.
+  withoutBank([199, 249, 201, 251, 205, 255], lateRow('extra:rc-row-no-herbs', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
+    inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
+  /^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/)),
+  // The quest has no errand for stage 276, so its step fails each time.
+  { ...lateRow('extra:rc-row-favour-fails', 'rc-fire-yanille', 88, { position: { x: 2655, z: 3283, level: 0 }, coins: 2_000, equipment: [{ id: 1275, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 276 } },
+    [[1446, 1], [1438, 1], [1383, 1], [555, 40], [556, 900], [557, 12], [563, 500], [561, 1], [329, 8]], /PLAN_ROW_STEP_GIVEN_UP [^]*RESULT ok rc-body-loop /, /"totalTicks":(\d+)/),
+    // The two failures of the quest step are the only ones.
+    pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && s.match(/^RESULT fail/gm)?.length === 2 && /PLAN_ROW_STEP_GIVEN_UP [^]*^RESULT ok rc-body-loop .*"level":99/m.test(s) },
+  // The quest is done and one lamp is left. Its 100,000 XP takes Slayer 98 to 99, so the row needs no task.
+  withSlayer(98, lateRow('extra:slayer-row-lamp-left', 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 5_000, varps: { ...lateVarps(), 416: 300, 417: 2 ** 29 } },
+    [[1231, 1], [555, 40], [556, 300], [557, 40], [563, 170], [329, 8]], /One Small Favour 300 lamps left 0 slayer=100000/, /One Small Favour .* ticks=(\d+)/)),
+  lateRow('extra:slayer-row', 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 0, equipment: [{ id: 1383, count: 1, slot: 3 }],
+    inventory: [[1275, 1], [1446, 1], [556, 44], [563, 120], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
+  [...LATE_GEAR.map(([id]) => [id, 1] as const), [1231, 1], [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/),
+);
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,

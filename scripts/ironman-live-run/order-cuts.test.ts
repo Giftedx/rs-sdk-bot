@@ -7,14 +7,15 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    legendsPrayerPickMinShortXp, lundailRowBuy, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
+    legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { parseStep } from '../../packages/core/src/chain-step';
+import { XP_99 } from './stage-receipt';
 
 /** `read` with the plan of `account`, as a live run of it reads its rows. */
 function asAccount<T>(account: string, read: () => T): T {
@@ -330,6 +331,44 @@ describe('the cuts of an account order', () => {
         } finally {
             if (plan === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = plan;
         }
+    });
+
+    test('favour-runecraft ends the Runecraft loop where the two lamps of One Small Favour give the rest', () => {
+        const cuts = ['favour-runecraft'], spec = (row: string, own: string[]) => planRowSpec(row, NEXT, own) as { steps: RowStep[] };
+        const [guild, loop, quest, rest] = spec('rc-fire-yanille', cuts).steps;
+        expect(parseStep(loop!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=192', 'LAMP_XP=500000']);
+        expect(quest).toMatchObject({ text: 'scripts/generated/quest-favour.ts LAMP_SKILL=runecraft', needsQuests: ['Rune Mysteries Quest', 'Druidic Ritual', 'Shilo Village'] });
+        expect(rest).toEqual(spec('rc-fire-yanille', []).steps[1]!);
+        expect(parseStep(spec('herb-34-unlock', cuts).steps[0]!.text).env).toMatchObject({ HERB_RESERVE: '249:2,251:1,255:1' });
+        expect(NEXT.indexOf('herb-34-unlock')).toBeLessThan(NEXT.indexOf('rc-fire-yanille'));
+        // Its quests are done before the row, so the last step runs only after a quest that gave no lamp.
+        for (const r of ['rune-mysteries', 'druidic-ritual', 'shilo-village']) expect(NEXT.indexOf(r)).toBeLessThan(NEXT.indexOf('rc-fire-yanille'));
+        expect(stepDecision(rest!, view({ Runecraft: XP_99 })).run).toBe(false);
+        // A quest that fails twice does not stop the row: the last step trains to 99, and the Slayer row plays the quest then.
+        expect([afterFailure(quest!, 1), afterFailure(quest!, 2), afterFailure(loop!, 1), afterFailure(null, 1)]).toEqual(['again', 'on', 'stop', 'stop']);
+        const late = spec('slayer-99', cuts).steps.find(s => s.text.includes('quest-favour.ts'))!, favourQuests = quest!.needsQuests!;
+        const done = (quests: readonly string[]) => ({ ...view({ Slayer: 0 }), completeQuests: new Set(quests.map(q => q.toLowerCase())) });
+        expect(stepDecision(late, done(favourQuests)).run).toBe(true);
+        // With the quest done it still runs, for a lamp that the Runecraft row left.
+        expect(stepDecision(late, done([...favourQuests, 'One Small Favour'])).run).toBe(true);
+        // The guild visit: a stopped row with its runes makes no second one, and one past the loop buys nothing.
+        const before = process.env.IRONMAN_PUBLIC_PLAN;
+        try {
+            process.env.IRONMAN_PUBLIC_PLAN = 'trial';
+            expect(planCuts()).toContain('favour-runecraft');
+            const at = (xp: number, owned: [number, number][]) => ({ ...view({ Runecraft: xp }), bankObserved: true, ownedCounts: new Map(owned) });
+            const run = (v: ReturnType<typeof at>) => stepDecision(runecraftGuildStep(guild!, v), v).run;
+            expect(run(at(0, []))).toBe(true);
+            expect(run(at(5_750, [[1383, 1], [556, 200]]))).toBe(false);
+            expect(run(at(XP_99 - 500_000, [[1383, 1]]))).toBe(false);
+            expect(purchaseCost('rc-fire-yanille', 21_000, at(0, [[1383, 1], [555, 40], [556, 380], [557, 12], [561, 1], [563, 36]]))).toBe(300);
+        } finally {
+            if (before === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = before;
+        }
+        const row = (own: string[]) => withQuestMoves(NEXT, loadIronmanActivities(), own).find(a => a.id === 'rc-fire-yanille')!;
+        // The lamps give the last 500,000 XP, so the planner row is shorter with the quest inside, not longer.
+        const ticks = (own: string[]) => XP_99 / row(own).train!.xpPerTick.realistic + (row(own).setupTicks?.realistic ?? 0);
+        expect(ticks([]) - ticks(cuts)).toBeGreaterThan(16_000);
     });
 
     test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {
