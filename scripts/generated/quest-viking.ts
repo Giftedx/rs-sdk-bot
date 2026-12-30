@@ -22,7 +22,7 @@ import { journalText, readQuestJournalStage } from '../../packages/core/src/ques
 import { questFlags } from '../../packages/core/src/quest-status';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { vikingSeerHouse } from '../../packages/workers/src/quest/resume';
-import { vikingLost } from '../../packages/workers/src/quest/resume';
+import { vikingDrinksNext, vikingLost } from '../../packages/workers/src/quest/resume';
 import { vikingNeedsBeer } from '../../packages/workers/src/quest/sweep-needs';
 import { SEERS_ALTAR } from '../../packages/workers/src/quest/sweep-plan';
 
@@ -681,8 +681,32 @@ try {
     // A death can take the goods of this block from a run that is past it: they are made again before their trial
     // (bench '^extra:sweep-viking-lost-').
     const lost = vikingLost(STAGES.indexOf(FROM), id => q.cnt(id));
+    // The Reveller's keg of beer from the longhall, the low-alcohol beer into it, and the contest. False when the Reveller
+    // hears the swap, because no strange object is in the pipe, or wins the contest, because the beer is not swapped.
+    // With first set, a refusal or a lost contest ends the step. The pages of it stay readable, so a second contest does not look for them.
+    const contest = async (first: boolean): Promise<boolean> => {
+        const caught = () => q.sawText(/thinking of cheating my test/i), won = () => q.sawText(/mighty fine drinking legs|you can probably outdrink me/i);
+        await q.walk('to keg', [{ x: 2660, z: 3675, tol: 1 }]);
+        await q.step('take keg', () => {
+            const g = (q.st()?.groundItems ?? []).find((o: any) => o.id === ITEM.keg);
+            return q.s.direct({ type: 'pickupItem', x: g?.x ?? 2660, z: g?.z ?? 3676, itemId: ITEM.keg, reason: 'SDK' });
+        }, got(ITEM.keg), 8, 4);
+        if (q.has(ITEM.kegLow)) await q.step('swap keg', async () => { if (q.dialogOpen()) await closeDlg(); return q.useOnItem(ITEM.keg, ITEM.kegLow); }, () => !q.has(ITEM.kegLow) || (first && caught()), 8, 4);
+        if (q.has(ITEM.kegLow)) { await closeDlg(); return false; }
+        await closeDlg();
+        await talk('manni contest', 'manni', [YES], () => won() || (first && q.sawText(/i guessh i win then/i)), 160);
+        return won();
+    };
+    let drunk = false;
+    if (vikingDrinksNext(STAGES.indexOf(FROM), id => q.cnt(id))) {
+        drunk = await contest(true);
+        console.log(`VIKING_CONTEST_FIRST ${JSON.stringify({ won: drunk, keg: q.has(ITEM.kegLow) })}`);
+        // A lost contest takes the keg of beer with what was in it. A won one needs neither again.
+        Object.assign(lost, { keg: !drunk && !q.has(ITEM.kegLow), cracker: !drunk });
+    }
+    if (drunk) q.milestone('manni');
     if (from('east2') || lost.lyre || lost.keg || lost.cracker) {
-        const drink = from('manni');
+        const drink = from('manni') && !drunk;
         if (!from('east2')) console.log(`VIKING_EAST_AGAIN ${JSON.stringify({ from: FROM, ...lost })}`);
         // 11. Lalli's cauldron: the rock, cabbage, potato and onion (olaf 5, viking_troll.rs2:96-125); Lalli: the fleece.
         // A resumed run skips each step whose item it holds: fleece, then wool, then the strung lyre.
@@ -772,7 +796,7 @@ try {
             q.milestone('sigli');
         }
     }
-    if (from('manni')) {
+    if (from('manni') && !drunk) {
         // 17. Light firecracker while walking to the longhall pipe (viking_reveller.rs2:240-290).
         await q.s.direct({ type: 'walkTo', x: LOC.pipe.x + 1, z: LOC.pipe.z, running: true, reason: 'SDK' });
         if (!q.has(ITEM.crackerLit)) await q.useOnItem(ITEM.tinderbox, ITEM.cracker);
@@ -780,13 +804,7 @@ try {
         if (!q.has(ITEM.crackerLit)) await useItem('light cracker', ITEM.tinderbox, ITEM.cracker, got(ITEM.crackerLit));
         await op('pipe', LOC.pipe, /put/i, () => !q.has(ITEM.crackerLit), 12);
         await closeDlg();
-        await q.walk('to keg', [{ x: 2660, z: 3675, tol: 1 }]);
-        await q.step('take keg', () => {
-            const g = (q.st()?.groundItems ?? []).find((o: any) => o.id === ITEM.keg);
-            return q.s.direct({ type: 'pickupItem', x: g?.x ?? 2660, z: g?.z ?? 3676, itemId: ITEM.keg, reason: 'SDK' });
-        }, got(ITEM.keg), 8, 4);
-        await useItem('swap keg', ITEM.keg, ITEM.kegLow, () => !q.has(ITEM.kegLow), 8);
-        await talk('manni contest', 'manni', [YES], () => q.sawText(/mighty fine drinking legs|you can probably outdrink me/i), 160);
+        if (!await contest(false)) await q.fail('the contest of the Reveller is lost');
         q.milestone('manni');
     }
     if (from('olaf')) {
@@ -831,6 +849,8 @@ try {
             if (room() === 'up') await op('seer trapdoor back', LOC.trapdoorWest, /climb/i, () => lv() === 0, 10);
             await op('seer door back', LOC.door1, /open/i, () => room() === undefined, 10);
             await closeDlg();
+            // The herring that the range cooked is no trial item: the door leaves it, and the lock lets nobody in with one.
+            for (const i of q.inv()) await q.step('drop trial rest', () => q.s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' }), () => !q.has(i.id), 3, 3);
         }
         for (let i = 0; i < 4 && !inside && q.hp() < eatBelow; i++) {
             const f = q.meal();
@@ -838,7 +858,10 @@ try {
             await q.s.direct({ type: 'useInventoryItem', slot: f.item.slot, optionIndex: f.opIndex, reason: 'SDK' });
             await q.waitTicks(3);
         }
-        if (!inside) await talk('peer start', 'peer', [BECOME, YES], () => (q.inv().length === 0) && !(q.st()?.equipment ?? []).some((e: any) => e?.id > 0));
+        const bare = () => q.inv().length === 0 && !(q.st()?.equipment ?? []).some((e: any) => e?.id > 0);
+        // An empty pack does not tell whether Peer set the riddle: without it his door sends the bot away.
+        const cameBare = bare();
+        if (!inside) await talk('peer start', 'peer', [BECOME, YES], () => bare() && (!cameBare || q.sawText(/the task is done/i)));
         q.milestone('banked');
         // 20. The door: "Read the riddle"; the lock set from A A A A; "You have solved the riddle!". Once solved, the door
         // opens at once.
