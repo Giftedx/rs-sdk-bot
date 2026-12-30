@@ -192,18 +192,21 @@ test('a stage 5 resume needs the ledge kit in the pack or worn', () => {
     expect(waterfallLedgeMissing(kit)).toEqual([]);
     expect(waterfallLedgeMissing(kit.filter(i => i.id !== 296))).toEqual(['urn(296)x1']);
     expect(waterfallLedgeMissing(kit.map(i => i.id === 557 ? { ...i, count: 5 } : i))).toEqual(['earth(557)x6']);
+    // The runes are on the pillars from stage 8.
+    expect(waterfallLedgeMissing(kit.slice(0, 3), 8)).toEqual([]);
+    expect(waterfallPreRaftMissing([], 8)).toEqual(['rope(954)x1']);
 });
 
 test('the crossing restores prayer at the altar at both door checks, and a stage 5 resume enters by the ledge', () => {
     const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
     expect(src).not.toContain('insufficient prayer before the giant room');
-    const loop = src.slice(src.indexOf("await dash('double door'"), src.indexOf('crossing = true;', src.indexOf("await dash('double door'")));
+    const loop = src.slice(src.indexOf("await dash('double door'"), src.indexOf('crossing = !inRoom;', src.indexOf("await dash('double door'")));
     expect(loop.match(/restoreAndReturn\(\)/g)?.length).toBe(2);
     expect(loop.indexOf("'open double door'")).toBeLessThan(loop.lastIndexOf('restoreAndReturn()'));
     const entry = src.slice(src.indexOf('if (fromLedge) {'), src.indexOf('if (!resume) {'));
     expect(entry).toContain('waterfallLedgeMissing');
     expect(entry.indexOf("rechargeAtAltar('resume')")).toBeLessThan(entry.indexOf('await enterFalls()'));
-    expect(src).toContain("const fromLedge = !inFalls() && (s as { questFrom?: number }).questFrom === 5;");
+    expect(src).toContain("const fromLedge = !inFalls() && wayOn === 'ledge';");
 });
 
 // Hosted run 50663362398 s7: Almera stepped into the (2520,3498) alcove behind Chair (2520,3497) on the tick OpNpc

@@ -658,6 +658,21 @@ export function buildQuestSweepCases(): BenchCase[] {
         ...(points === 'low' ? { current: { Prayer: 6 } } : {}) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":5,.*"inPlace":true/m.test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s)
         && (points === 'low') === /^WATERFALL_RECHARGE .*why=resume/m.test(s) } as BenchCase)),
+    // A stop at the later stages. -tomb: in the tomb with the urn, the runes gone from the ground. -pebble: outside with
+    // the pebble alone. -pillars: in the pillar room with nine runes placed. -raised: in front of the chalice. -raised-out:
+    // washed out at 8, when the statue has the amulet.
+    ...([
+        ['4-tomb', 4, 0, { x: 2542, z: 9812, level: 0 }, [294, 296, 954], 0],
+        ['4-pebble', 4, 0, { x: 2557, z: 3444, level: 0 }, [294, 954], 0],
+        ['6-pillars', 6, 1022, { x: 2566, z: 9908, level: 0 }, [294, 295, 296, 298, 954], 3],
+        ['8-raised', 8, 524286, { x: 2603, z: 9912, level: 0 }, [294, 296, 298, 954], 0],
+        ['8-raised-out', 8, 524286, { x: 2527, z: 3413, level: 0 }, [294, 296, 298, 954], 0],
+    ] as const).map(([name, stage, pillars, position, items, runes]) => ({ key: `extra:sweep-waterfall-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_waterfall_falls', timeoutMs: 900_000, scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_waterfall_falls!, position, skills: { Prayer: 47, Hitpoints: 60 }, varps: { 65: stage, ...(pillars ? { 66: pillars } : {}) },
+        inventory: [...items.map(id => ({ id, count: 1 })), ...(runes ? [556, 557, 555].map(id => ({ id, count: runes })) : [])],
+        bank: [556, 557, 555].map(id => ({ id, count: 6 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage},.*"from":${stage},`, 'm').test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s) } as BenchCase)),
     // Both arms withdraw the same silver bar at Varrock East. Only the teleport arm has rune stock.
     ...[false, true].map(tele => ({
       key: tele ? 'extra:sweep-fenk-tele' : 'extra:sweep-fenk', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',

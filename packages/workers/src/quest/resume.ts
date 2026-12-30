@@ -2266,10 +2266,28 @@ export function upassResumeInPlace(stage: number, here: { x: number; z: number; 
 // The kit that takes a Waterfall account at stage 5 back into the falls and through steps 6-10: Glarial's amulet (the
 // ledge door, quest_waterfall.rs2:264), the urn of ashes (the chalice), a rope (the rock and the dead tree) and 6 each
 // of air, earth and water runes (waterfall_pillars.rs2: one of each on each of six pillars). Pack and worn.
-const WATERFALL_AMULET = 295, WATERFALL_URN = 296;
+const WATERFALL_AMULET = 295, WATERFALL_URN = 296, WATERFALL_PEBBLE = 294, WATERFALL_KEY = 298;
 const WATERFALL_LEDGE_KIT: readonly (readonly [number, number])[] = [[WATERFALL_AMULET, 1], [WATERFALL_URN, 1], [954, 1], [556, 6], [557, 6], [555, 6]];
 export function waterfallLedgeKit(held: (id: number) => number): boolean {
     return WATERFALL_LEDGE_KIT.every(([id, n]) => held(id) >= n);
+}
+
+// The places inside the falls with their own way on: the room of the six pillars, and the same room with the floor raised.
+export const WATERFALL_PUZZLE_ROOM = [2561, 9902, 2570, 9917] as const, WATERFALL_RAISED_ROOM = [2598, 9895, 2610, 9920] as const;
+const inTiles = (p: { x: number; z: number }, [x0, z0, x1, z1]: readonly [number, number, number, number]) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+export type WaterfallWayOn = 'puzzle' | 'raised' | 'ledge' | 'tomb' | 'golrie';
+/**
+ * Where a started quest goes on, from %waterfall_quest (3 the book, 4 in the tomb, 5 in the falls, 6 in the pillar room,
+ * 8 the floor raised), the tile and the items. The ledge door asks for the amulet at every stage, and the statue took it
+ * at 8. The chest of the tomb gives another one, the coffin another urn, and Golrie another pebble
+ * (quest_waterfall.rs2, golrie.rs2 test only the pack).
+ */
+export function waterfallWayOn(stage: number | undefined, at: { x: number; z: number } | undefined, held: (id: number) => number): WaterfallWayOn | undefined {
+    if (stage === undefined || stage < 3) return undefined;
+    if (at && stage === 6 && inTiles(at, WATERFALL_PUZZLE_ROOM)) return 'puzzle';
+    if (at && stage === 8 && inTiles(at, WATERFALL_RAISED_ROOM)) return 'raised';
+    if (held(WATERFALL_AMULET) > 0 && held(WATERFALL_URN) > 0) return 'ledge';
+    return held(WATERFALL_PEBBLE) > 0 ? 'tomb' : 'golrie';
 }
 
 // Tree Gnome Village (quest-tree.ts), maps/m39_49.jm2 and m39_50.jm2.
@@ -2434,10 +2452,16 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
             if (/I have managed to enter the tomb of Glarial/i.test(text)) return 4;
             return /Glarial's pebble was hidden in a cave under the Tree Gnome Village/i.test(text) ? 3 : undefined;
         },
-        from: stage => stage === 3 || stage === 5 ? stage : undefined,
         start: (_stage, _held, here) => here,
-        held: stage => stage === 5 ? [WATERFALL_AMULET, WATERFALL_URN] : [],
-        inPlace: (stage, _here, held) => stage === 5 && waterfallLedgeKit(held) ? 5 : undefined,
+        held: stage => [...(stage === 8 ? [] : [WATERFALL_AMULET]), WATERFALL_URN, WATERFALL_PEBBLE, WATERFALL_KEY],
+        // The runes are on the pillars from stage 8.
+        spent: stage => stage === 8 ? [556, 557, 555] : [],
+        inPlace: (stage, here, held) => {
+            const way = waterfallWayOn(stage, here, held);
+            if (way === 'raised' && held(WATERFALL_URN) > 0) return stage;
+            if (way === 'puzzle' && held(WATERFALL_AMULET) > 0 && held(WATERFALL_URN) > 0) return stage;
+            return (stage === 5 || stage === 6) && waterfallLedgeKit(held) ? stage : undefined;
+        },
     },
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld },
