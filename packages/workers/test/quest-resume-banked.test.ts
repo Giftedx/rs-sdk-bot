@@ -6,9 +6,10 @@ import { bankedStage, lostItemAsks, QUEST_RESUME, resumeFrom, resumeStart } from
 
 const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
 const bank = (...ids: number[]) => ids.map((id) => ({ id, count: 1 }));
+const COUNTS = [1, 2, 8, 1000];
 const NONE = has();
 const at = { x: 3278, z: 3404, level: 0 };
-const stages = Object.entries(QUEST_RESUME).flatMap(([quest, resume]) => Array.from({ length: resume!.complete }, (_, stage) => ({ quest, resume: resume!, stage })))
+const stages = Object.entries(QUEST_RESUME).flatMap(([quest, resume]) => [...Array(resume!.complete).keys(), ...(quest === 'horror' ? [1.5] : [])].map((stage) => ({ quest, resume: resume!, stage })))
     .filter(({ resume, stage }) => resumeFrom(resume, stage, at) !== undefined);
 const carried = ({ resume, stage }: (typeof stages)[number], count: (id: number) => number) =>
     ({ spent: resume.spent?.(stage, count, () => 0) ?? [], extra: resume.extra?.(stage, count) ?? [] });
@@ -44,10 +45,12 @@ test('an item in the bank gives the same materials as in the pack, and the bank 
             expect({ ...s, id, spent, extra, taken: held.includes(id) }).toEqual({ ...s, id, ...(material ? carried(s, NONE) : pack), taken: !material });
         }
         // All of them at once: some count only beside another one, such as the two pieces of jewellery of Family Crest.
-        const { spent, held, extra } = bankedStage(s.resume, s.stage, NONE, bank(...items), () => 0);
-        expect({ ...s, spent, extra }).toEqual({ ...s, ...carried(s, () => 1) });
-        // A stack in `held` leaves the bank whole, so no coins and no runes may stand there.
-        expect({ ...s, stacks: held.filter((id) => id === 995 || (id >= 554 && id <= 566)) }).toEqual({ ...s, stacks: [] });
+        for (const count of COUNTS) {
+            const { spent, held, extra } = bankedStage(s.resume, s.stage, NONE, items.map((id) => ({ id, count })), () => 0);
+            expect({ ...s, count, spent, extra }).toEqual({ ...s, count, ...carried(s, () => count) });
+            // A stack in `held` leaves the bank whole, so no coins and no runes may stand there.
+            expect({ ...s, stacks: held.filter((id) => id === 995 || (id >= 554 && id <= 566)) }).toEqual({ ...s, stacks: [] });
+        }
     }
 });
 

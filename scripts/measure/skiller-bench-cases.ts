@@ -2887,7 +2887,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Temple of Ikov at 70 after a death: Winelda has the roots, so no hobgoblin dies.
     {
       key: 'extra:ikov-prep-roots-spent', script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['ikov', 'CAP=6000'],
+      scriptArgs: ['ikov', 'CAP=6000', 'IRONMAN_ELIGIBLE=1'],
       pass: (s: string) => ok(s) && /ikov-roots-spent ready=true/.test(s) && !/ikov-hobgoblins/.test(s),
       timeoutMs: 600_000,
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, varps: { 26: 70 },

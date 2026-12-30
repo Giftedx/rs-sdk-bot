@@ -1524,7 +1524,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: bank.map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":1,/m.test(s) } as BenchCase)),
     { key: 'extra:sweep-druid-resume-s2',script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
-      presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...(PRESETS.quest_druid!.inventory ?? [])] },
+      presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...PRESETS.quest_druid!.inventory!.filter(i => i.id !== 379), { id: 379, count: 10 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
         && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
     // Clock Tower started (%cogquest 10 = 1, Kojo done, no cog placed) at the black cog with a bucket of water, as live
@@ -3169,6 +3169,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       key: `extra:sweep-viking-lost-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
       presetConfig: { ...preset, inventory: (preset.inventory ?? []).filter(i => !(lost as readonly number[]).includes(i.id)), bank: [{ id: 995, count: 12_000 }] },
       pass: (s: string) => ok(s) && seen.test(s) } as BenchCase)),
+    // The west half of the bridge stands, and a death put the key of Gunnjorn and a new kit in the bank.
+    { key: 'extra:sweep-horror-bridge-banked', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_horror!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_horror!.varps, 351: 1 + (1 << 12) + (1 << 14) },
+        inventory: PRESETS.quest_horror!.inventory!.filter(i => ![960, 1539, 2347].includes(i.id)), bank: [{ id: 3848, count: 1 }, { id: 960, count: 2 }, { id: 1539, count: 8 }, { id: 2347, count: 1 }, { id: 995, count: 1000 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_HELD .*"banked":\[3848\]/m.test(s) && /^QUEST_SWEEP_WITHDRAW \{"id":960,"count":2,.*"observed":true/m.test(s) && /^MILESTONE bridge /m.test(s) && !/^MILESTONE key /m.test(s) },
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
     // Elemental Workshop from a started journal (resume.ts elementalJournalStage), %elemental_workshop_bits is varp 299

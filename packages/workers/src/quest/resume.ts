@@ -2101,14 +2101,17 @@ export function shiloInPlace(stage: number, here: { x: number; z: number; level:
     return mound && beads && key && bones ? stage : undefined;
 }
 
-// Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70.
+// Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70. The client gets no varp 351. The
+// journal strikes the line of the bridge when both halves stand: that is HORROR_BRIDGE, the part of stage 1 after it
+// (practice: extra:sweep-horror-bridge-banked, with one half standing).
+const HORROR_BRIDGE = 1.5;
 export function horrorJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 10;
     if (/I must defeat these sea monsters to save him!/i.test(text)) return 5;
     if (/I must search this place and find out what has happened/i.test(text)) return 4;
     if (/Now I need to find some way of fixing the lighthouse lamp/i.test(text)) return 2;
-    if (/Larrissa is very worried about her boyfriend Jossik/i.test(text)) return 1;
+    if (/Larrissa is very worried about her boyfriend Jossik/i.test(text)) return /@str@I need to repair the bridge/i.test(body) ? HORROR_BRIDGE : 1;
     if (/I can start this quest by speaking to Larrissa/i.test(text)) return 0;
     return undefined;
 }
@@ -2118,28 +2121,27 @@ export function horrorFrom(stage: number): number | undefined {
     if (stage === 5) return 5;
     if (stage === 4) return 3;
     if (stage === 2 || stage === 3) return 2;
-    if (stage === 1) return 1;
+    if (stage === 1 || stage === HORROR_BRIDGE) return 1;
     return undefined;
 }
 
 const HORROR_KEY = 3848, HORROR_PLANK = 960, HORROR_NAILS = 1539;
-/** A plank goes only on the bridge, after the key: with the key held, each plank less is a half of the bridge that stands. */
-const horrorHalves = (count?: (id: number) => number): number => (count && count(HORROR_KEY) > 0 ? Math.max(0, 2 - count(HORROR_PLANK)) : 0);
+/** A plank goes only on the bridge, after the key: with the key held, one plank means that one half stands. No plank means a lost kit. */
+const horrorHalf = (count?: (id: number) => number): boolean => !!count && count(HORROR_KEY) > 0 && count(HORROR_PLANK) === 1;
 export function horrorSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 5) return [960, 1539, 2347, 1939, 1775, 590, 1205, 882];
     if (stage >= 4) return [960, 1539, 2347, 1939, 1775, 590];
-    if (stage >= 2) return [960, 1539, 2347];
-    const halves = stage === 1 ? horrorHalves(count) : 0;
-    return halves === 2 ? [HORROR_PLANK, HORROR_NAILS, 2347] : halves === 1 ? [HORROR_PLANK, HORROR_NAILS] : [];
+    if (stage >= HORROR_BRIDGE) return [HORROR_PLANK, HORROR_NAILS, 2347];
+    return stage === 1 && horrorHalf(count) ? [HORROR_PLANK, HORROR_NAILS] : [];
 }
 /** Gunnjorn's key, and the plank and the nails of the half that is left. */
 export function horrorHeld(stage: number, count?: (id: number) => number): readonly number[] {
-    if (stage !== 1 || !count || count(HORROR_KEY) === 0) return [];
-    return [HORROR_KEY, ...(horrorHalves(count) === 1 ? [HORROR_PLANK, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS] : [])];
+    if (stage < 1 || stage >= 2 || !count || count(HORROR_KEY) === 0) return [];
+    return [HORROR_KEY, ...(stage === 1 && horrorHalf(count) ? [HORROR_PLANK, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS] : [])];
 }
 /** Without the key the quest goes on with Gunnjorn, in the Barbarian Outpost. Undefined: the preset start beside the lighthouse. */
 export function horrorStart(stage: number, held: (id: number) => number, here?: { x: number; z: number; level: number }): { x: number; z: number; level: number } | undefined {
-    if (stage !== 1 || held(HORROR_KEY) > 0) return undefined;
+    if (stage < 1 || stage >= 2 || held(HORROR_KEY) > 0) return undefined;
     return here && barbarianOutpost(here) ? here : OUTPOST_WEST;
 }
 
