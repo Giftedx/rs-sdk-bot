@@ -12,6 +12,8 @@ import {
     onIsland, onIslet, PEACE, PICKAXES, STAVES, THORN_GLOVES, type MdaughterMove,
 } from '../../packages/workers/src/quest/mdaughter';
 import { closeBankChecked, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { AHOY, AHOY_FLAG_VARP, AHOY_ITEM as A, AHOY_VARP, ahoyState } from '../../packages/workers/src/quest/ahoy';
+import { POT } from '../../packages/workers/src/gather/ectofuntus';
 import { questFlags } from '../../packages/core/src/quest-status';
 
 const HAMAL: Spot = { x: 2811, z: 3672 }, JOKUL: Spot = { x: 2811, z: 3680 }, RAGNAR: Spot = { x: 2765, z: 3675 };
@@ -19,6 +21,7 @@ const SVIDI: Spot = { x: 2714, z: 3672, tol: 4 }, BRUNDT: Spot = { x: 2658, z: 3
 /** Svidi walks up to 30 tiles from his place. */
 const SVIDI_SEARCH: Spot[] = [SVIDI, { x: 2700, z: 3672, tol: 4 }, { x: 2714, z: 3655, tol: 4 }, { x: 2728, z: 3672, tol: 4 }, { x: 2714, z: 3690, tol: 4 }];
 const BOULDER = { id: 5842, x: 2765, z: 3666 }, CLIFF_TOP: Spot = { x: 2766, z: 3666, tol: 1 };
+const ASHES = 592, BOWL = 1923, VIAL = 229, PIE_DISH = 2313;
 const ROCKSLIDE = { id: 5847, x: 2760, z: 3658 }, SLIDE_SOUTH: Spot = { x: 2760, z: 3657, tol: 0 }, SLIDE_NORTH: Spot = { x: 2760, z: 3659, tol: 1 };
 const TREE = { id: 5848, x: 2772, z: 3679 }, TREE_FOOT: Spot = { x: 2772, z: 3678, tol: 1 }, POLE_ROCKS = { id: 5849, x: 2773, z: 3688 };
 const STONE_WEST = { id: 5850, x: 2775, z: 3691 }, STONE_EAST = { id: 5851, x: 2777, z: 3691 }, SHINING_POOL = 5897;
@@ -51,7 +54,7 @@ try {
     const word = (): number => (q.s.client as { var?: number[] } | undefined)?.var?.[MDAUGHTER_VARP] ?? 0;
     const state = () => mdaughterState(word());
     const stage = () => state().stage;
-    const { wearing: worn, shut, wear, itemOp, talk, pickUp } = errandKit(q, 'MDAUGHTER', (label, to) => go(label, to));
+    const { wearing: worn, shut, wear, itemOp, talk, pickUp, drop } = errandKit(q, 'MDAUGHTER', (label, to) => go(label, to));
     const held = (id: number): number => q.cnt(id) + (worn(id) ? 1 : 0);
     const here = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, level: q.lvl() ?? 0 });
     const journal = () => questFlags(q.s.client)?.find(f => f.name === 'Mountain Daughter')?.state;
@@ -167,9 +170,14 @@ try {
         }
         await crossRest();
     };
-    /** Rocks that lie within a few steps of the way. */
-    const passingRocks = async (reach: number) => {
-        for (let k = 0; k < CAIRN_ROCKS && q.cnt(I.rock) < CAIRN_ROCKS && q.inv().length < 26; k++) {
+    /** What no step after the Kendal uses. Ghosts Ahoy has no use for its own items once it is complete. */
+    const spent = (): number[] => {
+        const vars = (q.s.client as { var?: number[] } | undefined)?.var, ahoy = ahoyState(vars?.[AHOY_VARP] ?? 0, vars?.[AHOY_FLAG_VARP] ?? 0);
+        return [ASHES, BOWL, A.bucket, A.needle, VIAL, POT, PIE_DISH, ...(ahoy.stage >= AHOY.complete ? [A.map, A.boneKey, A.sheet, A.sheetGreen, A.scrap1, A.scrap2, A.scrap3] : [])];
+    };
+    /** Rocks that lie within a few steps of the way. `room`: the slots that stay free for the next items of the quest. */
+    const passingRocks = async (reach: number, room = 2) => {
+        for (let k = 0; k < CAIRN_ROCKS && q.cnt(I.rock) < CAIRN_ROCKS && q.inv().length + room < 28; k++) {
             const g = ((q.st()?.groundItems ?? []) as any[]).filter(i => i.id === I.rock && q.cheb(i.x, i.z) <= reach).sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
             if (!g) return;
             const had = q.cnt(I.rock);
@@ -286,9 +294,11 @@ try {
         'hamal-corpse': () => hamal('Hamal: the corpse', [/^But he killed your daughter/, /^I will\.$/], () => stage() >= MDAUGHTER.burial),
         ragnar: () => talk('Ragnar', /^ragnar$/i, RAGNAR, [/^Thank you\. I will make sure/], () => q.has(I.necklace)),
         rocks: async () => {
+            // The goods of the quests before this one can fill the pack.
+            if (q.inv().length + CAIRN_ROCKS - q.cnt(I.rock) > 28) await drop(spent());
             for (let k = 0; k < 12 && q.cnt(I.rock) < CAIRN_ROCKS; k++) {
                 await go('to the rocks', ROCK_SPAWNS[k % ROCK_SPAWNS.length]!);
-                await passingRocks(5);
+                await passingRocks(5, 0);
             }
         },
         bury: async () => {

@@ -1,6 +1,7 @@
 // Quest, quest-sweep, and build-restricted quest bench cases and rival tick baselines.
 import { PRESETS } from '../../packages/practice/src/presets';
 import { ECTO_BONES } from '../../packages/workers/src/gather/ectofuntus';
+import { AHOY } from '../../packages/workers/src/quest/ahoy';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { MEALS } from '../../packages/workers/src/quest/sweep-plan';
 import { UPASS_STAGES } from '../../packages/workers/src/quest/upass-resume';
@@ -2961,12 +2962,15 @@ const MDAUGHTER_CASES: BenchCase[] = ([
   ['extra:mdaughter-gather', 0, 2820, 3486, [], []],
   ['extra:mdaughter-rock', 20 | (1 << 8) | (40 << 9) | (10 << 15), 2799, 3666, [4487, 4494, 960, 1059, 1275, 1359], []],
   ['extra:mdaughter-cave', 30 | MDAUGHTER_TASKS_DONE, 2774, 3698, [4494, 960, 1359], []],
+  // The pack of Haggisnt before the cairn (hosted run 52662636836): the leftovers of Ghosts Ahoy leave two free slots for three rocks.
+  ['extra:mdaughter-crowded', 60 | MDAUGHTER_TASKS_DONE, 2766, 3676,
+    [1925, 1925, 1923, 952, 4277, 590, 946, 592, 4284, 4251, 4272, 954, 1265, 1361, 1383, 1733, 960, 4278, 4492, 4492, 4502, 4488, 4489, 995], []],
   ['extra:mdaughter-grave', (60 | MDAUGHTER_TASKS_DONE | (1 << 29)) >>> 0, 2783, 3692, [4494, 960, 4502, 4492, 4492, 4492], []],
 ] as const).map(([key, word, x, z, pack, bank]) => ({
   key, script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'mdaughter', ...SHOP_SWEEP_ENV], preset: 'quest_mdaughter', timeoutMs: 1_200_000,
   pass: (s: string) => ok(s) && /^RESULT ok Mountain Daughter /m.test(s),
   presetConfig: { ...PRESETS.quest_mdaughter!, position: { x, z, level: 0 }, coins: 0, skills: { ...FAVOUR_LIVE.skills, Slayer: 75 },
-    varps: { ...PRESETS.quest_mdaughter!.varps, 423: word }, equipment: FAVOUR_LIVE.equipment,
+    varps: { ...PRESETS.quest_mdaughter!.varps, 423: word, ...(key.endsWith('crowded') ? { 408: (AHOY.complete << 28) >>> 0 } : {}) }, equipment: FAVOUR_LIVE.equipment,
     inventory: [...MDAUGHTER_RUNES, ...pack.map(id => ({ id, count: 1 }))],
     bank: [...FAVOUR_LIVE.bank, ...bank.map(id => ({ id, count: 1 })), { id: 385, count: 20 }, { id: 995, count: 20_000 }] },
 } as BenchCase));

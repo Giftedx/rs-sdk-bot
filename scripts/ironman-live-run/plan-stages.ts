@@ -1967,7 +1967,8 @@ export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep
     'mountain-daughter': {
         // Without QUEST_SWEEP_STRICT_SOURCES: the spawns of a rope and an axe cost about 240 ticks more than the shelf of Aemad.
         steps: [noTollSweep('mdaughter', 'Mountain Daughter', STRICT_SWEEP_ENV.slice(0, 1))],
-        evidence: 'Mountain Daughter: extra:mdaughter-full with the kit in the bank, extra:mdaughter-gather without it, extra:mdaughter-after-ahoy behind Ghosts Ahoy, extra:mdaughter-weak and extra:mdaughter-cave-weak with half of the hitpoints, and extra:mdaughter-rock, extra:mdaughter-cave and extra:mdaughter-grave from a stop inside it',
+        laws: 3,
+        evidence: 'Mountain Daughter: extra:mdaughter-full with the kit in the bank, extra:mdaughter-gather without it, extra:mdaughter-after-ahoy behind Ghosts Ahoy, extra:mdaughter-crowded with the leftovers of the quests before it in the pack, extra:mdaughter-weak and extra:mdaughter-cave-weak with half of the hitpoints, and extra:mdaughter-rock, extra:mdaughter-cave and extra:mdaughter-grave from a stop inside it',
     },
     // The Feud ends beside Ali Morrisane, where The Golem buys its papyrus.
     'the-feud': { steps: [quester('feud', 'The Feud')], evidence: 'The Feud: extra:feud-full and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },

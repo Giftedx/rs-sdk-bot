@@ -641,7 +641,7 @@ describe('the cuts of an account order', () => {
             const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, own = planCuts().filter(cut => !Object.hasOwn(LATE_QUESTS, cut));
             const buy = (...cuts: string[]) => (planRowSpec(row, order, [...own, ...cuts]) as { steps: RowStep[] }).steps.find(step => step.text.includes('guild-runes.ts') && step.text.includes('LAWS='))!;
             expect([buy('roving-elves').skipIfOwnedMin, buy('ghosts-ahoy', 'roving-elves').skipIfOwnedMin, buy('roving-elves', 'ghosts-ahoy').skipIfOwnedMin]).toEqual([4, 4, 6]);
-            expect([buy('ghosts-ahoy', 'roving-elves').text, buy('roving-elves', 'ghosts-ahoy').text].map(text => /LAWS=\d+/.exec(text)![0])).toEqual(['LAWS=10', 'LAWS=12']);
+            expect([buy('ghosts-ahoy', 'roving-elves').text, buy('roving-elves', 'ghosts-ahoy').text, buy('roving-elves', 'ghosts-ahoy', 'mountain-daughter').text].map(text => /LAWS=\d+/.exec(text)![0])).toEqual(['LAWS=10', 'LAWS=12', 'LAWS=15']);
         });
     });
 
