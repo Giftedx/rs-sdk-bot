@@ -419,9 +419,31 @@ async function installFromEngine(engineRoot: string, port: number) {
         const Player = (await load('src/engine/entity/Player.ts')).default;
         const VarPlayerType = (await load('src/cache/config/VarPlayerType.ts')).default;
         const runner = process.env.SIM_QUEST_PLAYER;
-        observeQuestPoints(Player.prototype, () => VarPlayerType.getId('qp'), runner && stat ? (p, stamp) => {
-            if (p.username === runner) appendFileSync(stat, 'qp ' + runner + ' ' + JSON.stringify(stamp) + '\n');
-        } : undefined);
+        // Test only: Scorpion Catcher ends with the state of hosted run 52638396161 seed 7 (51 Hitpoints, poison 30, no food, no dose).
+        const Scripts = (await load('src/engine/script/ScriptProvider.ts')).default;
+        const ObjType = (await load('src/cache/config/ObjType.ts')).default;
+        const Inv = (await load('src/cache/config/InvType.ts')).default;
+        const doses = new Set([175, 177, 179, 181, 183, 185, 2446, 2448]);
+        let poisoned = false;
+        observeQuestPoints(Player.prototype, () => VarPlayerType.getId('qp'), (p: any, stamp) => {
+            if (runner && stat && p.username === runner) appendFileSync(stat, 'qp ' + runner + ' ' + JSON.stringify(stamp) + '\n');
+            if (poisoned || p.vars[VarPlayerType.getId('scorpcatcher')] < 6) return;
+            poisoned = true;
+            const inv = p.getInventory(Inv.INV), gone: number[] = [];
+            for (let slot = 0; slot < inv.capacity; slot++) {
+                const item = inv.get(slot);
+                if (item && (doses.has(item.id) || ObjType.get(item.id).iop?.includes('Eat'))) { gone.push(item.id); inv.delete(slot); }
+            }
+            const hp = p.levels[3];
+            p.levels[3] = Math.min(hp, 51);
+            p.setVar(VarPlayerType.getId('poison'), 0);
+            const script = Scripts.getByName('[queue,poison_player]');
+            if (!script) throw Error('poison_player not found');
+            p.enqueueScript(script, 0, 0, [30]);
+            const line = 'PROBE_POISON ' + JSON.stringify({ tick: World.currentTick, hp, set: p.levels[3], gone });
+            console.log(line);
+            p.messageGame?.(line);
+        });
         if (frameReceiptsEnabled(process.env)) {
             const { NetworkPlayer } = await load('src/engine/entity/NetworkPlayer.ts');
             const repo = (await load('src/network/game/client/ClientGameProtRepository.ts')).default;
