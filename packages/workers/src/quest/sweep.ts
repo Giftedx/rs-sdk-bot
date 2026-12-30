@@ -37,7 +37,7 @@ import { mdaughterNeeds } from './mdaughter';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
 import { bankedStage, lostItemAsks } from './resume';
-import { arenaFloor, morttonOilLost, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, morttonOilLost, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, withoutSpent, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -1912,10 +1912,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const build = buildPack(quest, baseLevel).filter((i) => !spent.includes(i.id));
         for (const i of build) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
         // QUEST_FINDS, QUEST_ALT_PACK and the quest's own food above can add an item back that the stage spent.
-        for (const id of spent) {
-            base.delete(id);
-            food.delete(id);
-        }
+        base = withoutSpent(base, spent, extra);
+        for (const id of spent) food.delete(id);
         if (build.length) {
             const meal = [...food.keys()].find((f) => isMeal(f));
             if (meal !== undefined && BUILD_MEALS[quest] !== undefined) food.set(meal, BUILD_MEALS[quest]!);

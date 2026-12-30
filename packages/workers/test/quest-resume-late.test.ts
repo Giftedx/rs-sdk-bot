@@ -3,11 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    desertrescueStep, DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
+    desertrescueStep, DIG_STAGES, digExtra, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, vikingLost, vikingSpent,
+    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, withoutSpent, vikingLost, vikingSpent,
 } from '../src/quest/resume';
 import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
@@ -414,19 +414,37 @@ describe('dig site resume', () => {
         expect(scriptStages('dig', 'ORDER')).toEqual([...DIG_STAGES]);
         expect([1, 2, 3, 4, 5, 6, 7, 8].map((s) => DIG_STAGES[digFrom(s)!])).toEqual(['', 'errands', 'e2', 'e3', 'talisman', 'cave', 'ignite', 'tablet']);
         expect([0, 9].map(digFrom)).toEqual([undefined, undefined]);
-        expect([1, 5, 8].map(digHeld)).toEqual([[682, 683, 669], [669, 670, 676, 681, 696, 702, 703, 704], [699]]);
+        expect([1, 5, 8].map((s) => digHeld(s))).toEqual([[682, 683, 669], [669, 670, 676, 681, 696, 702, 703, 704, 973], [699]]);
     });
     const pack = (...ids: number[]) => (id: number) => ids.filter((i) => i === id).length;
     test('the caves need only the rope, the vial and the charcoal that the pack has not used', () => {
-        const kit = [954, 229, 973, 233, 590];
-        const need = (stage: number, ...ids: number[]) => kit.filter((id) => !digSpent(stage, pack(...ids)).includes(id));
+        const kit = [954, 954, 229, 973, 233, 590];
+        // The kit has two ropes; `extra` names the one that a stage still needs.
+        const need = (stage: number, ...ids: number[]) => [...kit.filter((id) => !digSpent(stage, pack(...ids)).includes(id)), ...digExtra(stage, pack(...ids)).map((i) => i.id)];
         expect(digSpent(5, pack())).toEqual([]);
         // A death took the pack: everything again.
         expect(need(6)).toEqual(kit);
-        expect(need(6, 954, 703, 704, 590)).toEqual([590]);
-        expect(need(6, 954, 954, 702)).toEqual([973, 233, 590]);
-        expect(need(6, 707)).toEqual([590]);
+        expect(need(6, 954, 703, 704, 590)).toEqual([590, 954]);
+        expect(need(6, 954, 954, 702)).toEqual([954, 954, 973, 233, 590]);
         expect([need(7), need(8)]).toEqual([[590], []]);
+    });
+    test('a way to the bank leaves the rope of winch 1 and the charcoal with the account', () => {
+        // Cut sweep 52781591218 seed 7: the bank pass stored the last rope, and the run with the compound took none.
+        expect(digSpent(6, pack(954, 676, 709, 708, 973))).toContain(954);
+        expect(digExtra(6, pack(954, 676, 709, 708, 973))).toEqual([{ id: 954, count: 1 }]);
+        expect(digHeld(6, pack(954, 973))).toContain(973);
+        expect(digExtra(6, pack(707))).toEqual([{ id: 954, count: 1 }]);
+        expect(digExtra(6, pack(707, 954))).toEqual([{ id: 954, count: 1 }]);
+        expect(digHeld(6, pack(704, 973))).not.toContain(973);
+        expect([5, 7, 8].map((s) => digExtra(s, pack(954)))).toEqual([[], [], []]);
+        // The kit loses its two ropes, and the one that the stage still needs stays: the bank pass keeps it or takes it.
+        const kit = new Map([[954, 2], [1978, 1], [590, 1]]);
+        expect(withoutSpent(kit, digSpent(6, pack(707)), digExtra(6, pack(707)))).toEqual(new Map([[590, 1], [954, 1]]));
+        // Goblin Diplomacy names its two mails in the same way.
+        const { spent, extra } = QUEST_RESUME.gobdip!;
+        expect([...withoutSpent(new Map([[288, 3], [1769, 1]]), spent!(3), extra!(3))]).toEqual([[288, 2]]);
+        const banked = bankedStage(QUEST_RESUME.dig!, 6, pack(707), [{ id: 954, count: 5 }, { id: 707, count: 1 }]);
+        expect(banked.extra).toEqual([{ id: 954, count: 1 }]);
     });
     test('a stop in a cave goes on there with what the rest of it takes', () => {
         const dug = { x: 3353, z: 9818 }, bricks = { x: 3379, z: 9826 }, blown = { x: 3368, z: 9767 }, examiner = { x: 3361, z: 3341 };

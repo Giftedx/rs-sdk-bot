@@ -1455,6 +1455,12 @@ The file names do not match the NPCs: `student2.rs2` holds student3's script and
 | 7 -> 8 | The tinderbox on the bricks works only from 3379,9826; a run sequence moves the bot to the cave copy after the blast (3368,9767) and sets 8 | `area_digsite.rs2:723-767` |
 | 8 -> 9 | The stone tablet lies at 3374,9747 (`maps/m52_152.jm2` OBJ), past the blown bricks; the ladder at 3370,9763 goes up to 3354,3417. The tablet on the expert queues the completion: 2 QP, 15,300 Mining and 2,000 Herblore XP (x25: 382,500 and 50,000), 2 gold bars | `arcaeological_expert.rs2:161-175`, `quest_itexam.rs2:39-46` |
 
+**Claim: a run that starts again at stage 6 needs one rope while the pack holds one rope or the compound, and two ropes
+otherwise.** Conditions: each winch keeps its rope, and the client does not get the bits of the winches. Evidence:
+`area_digsite.rs2` (`[oplocu,digwinch1]`, `[oplocu,digwinch2]`), `digExtra` in `packages/workers/src/quest/resume.ts`, cases
+`extra:sweep-dig-resume-6-bank` and `extra:sweep-dig-resume-6-ropes-banked`. Other source of a rope at the dig: a workman's
+pocket (`digsite_workman.rs2`). Gap: no live proof.
+
 The tablet in the cave before the blast (3374,9811) is behind the bricks: the SDK path from the altar cave landing
 ends at 3378,9826. The private dig and the altar cave are not joined (the root at 3365,9829 is `reachable: false`
 from the private dig). Agility 10 is checked at the winch (`area_digsite.rs2:617-621`), Herblore 10 in the chemistry

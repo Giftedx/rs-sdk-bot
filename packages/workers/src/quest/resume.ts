@@ -366,6 +366,14 @@ export function withExtra(base: ReadonlyMap<number, number>, was: readonly { rea
     return new Map([...next].filter(([, count]) => count > 0));
 }
 
+/** The needs `base` without the items that the stage spent. An item that `extra` names too stays with that count: the last rope of The Dig Site. */
+export function withoutSpent(base: ReadonlyMap<number, number>, spent: readonly number[], extra: readonly { readonly id: number; readonly count: number }[] = []): Map<number, number> {
+    const next = new Map(base);
+    for (const id of spent) next.delete(id);
+    for (const i of extra) if (spent.includes(i.id)) next.set(i.id, i.count);
+    return next;
+}
+
 // The quest items of a stage that quest-crest.ts needs: Caleb's piece from 3 (crest_caleb.rs2:79); the 'perfect' ring
 // and necklace from 5 until Avan takes them at 7 -> 8 (crest_man.rs2:53-59); Avan's piece from 8; at 10 Johnathon's
 // piece (Chronozon's drop, crest_chronozon.rs2:4-5) or the joined crest (quest_crest.rs2:117-123).
@@ -1701,25 +1709,32 @@ const DIG = { letter: 682, stamped: 683, jar: 669, brush: 670, trowel: 676, tali
     pestle: 233, tinderbox: 590, law: 563, air: 556, fire: 554 };
 const DIG_LIQUID = [DIG.liquid, DIG.nitro, DIG.mix1, DIG.mix2, DIG.compound];
 // Student 2 takes the opal at 4 -> 5 (student2.rs2:253-283); the opal is not staged, so nothing is spent before 5.
-export function digHeld(stage: number): readonly number[] {
+export function digHeld(stage: number, held: (id: number) => number = () => 0): readonly number[] {
     if (stage === 1) return [DIG.letter, DIG.stamped, DIG.jar];
     if (stage === 2) return [DIG.jar, DIG.brush, DIG.opal, DIG.uncutOpal];
     if (stage === 3 || stage === 4) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground, DIG.uncutOpal, DIG.opal];
-    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground];
-    if (stage === 6) return [DIG.trowel, DIG.key, DIG.root, DIG.powder, DIG.nitrate, DIG.ground, ...DIG_LIQUID];
+    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground, ...digCharcoal(held)];
+    if (stage === 6) return [DIG.trowel, DIG.key, DIG.root, DIG.powder, DIG.nitrate, DIG.ground, ...DIG_LIQUID, ...digCharcoal(held)];
     if (stage === 8) return [DIG.tablet];
     return [];
 }
+/** The specimen tray gave the charcoal: a bank pass that stores it costs the sifting again. */
+const digCharcoal = (held: (id: number) => number): readonly number[] => ([DIG.ground, DIG.mix2, DIG.compound].some((id) => held(id) > 0) ? [] : [DIG.charcoal]);
 /**
- * What a stage no longer needs from the kit. A winch keeps its rope: at 6 a pack with one rope has tied the other, and a
- * pack with the compound needs at most the rope that it holds. A pack that a death emptied gets both ropes again.
+ * Whether stage 6 needs one rope and not the two of the kit. Each winch keeps its rope (area_digsite.rs2 [oplocu,digwinch1],
+ * [oplocu,digwinch2]): a pack with one rope has tied winch 2, and the compound comes after winch 2.
  */
+const digOneRope = (stage: number, held: (id: number) => number): boolean => stage === 6 && (held(DIG.compound) > 0 || held(DIG.rope) === 1);
+/** The rope of winch 1. The client does not get %itexam_bits, so it is asked for until the compound is on the bricks. */
+export const digExtra = (stage: number, held: (id: number) => number = () => 0): readonly { readonly id: number; readonly count: number }[] =>
+    digOneRope(stage, held) ? [{ id: DIG.rope, count: 1 }] : [];
+/** What a stage no longer needs from the kit. A pack that a death emptied gets both ropes again. digExtra asks for the last one. */
 export function digSpent(stage: number, held: (id: number) => number = () => 0): readonly number[] {
     if (stage < 6) return [];
     const surface = [DIG.tea, DIG.opal, DIG.chisel, DIG.law, DIG.air, DIG.fire];
     if (stage > 6) return [...surface, DIG.rope, DIG.vial, DIG.charcoal, DIG.pestle, ...(stage > 7 ? [DIG.tinderbox] : [])];
     const any = (ids: readonly number[]) => ids.some((id) => held(id) > 0);
-    return [...surface, ...(any([DIG.rope, DIG.compound]) ? [DIG.rope] : []), ...(any(DIG_LIQUID) ? [DIG.vial] : []),
+    return [...surface, ...(digOneRope(stage, held) ? [DIG.rope] : []), ...(any(DIG_LIQUID) ? [DIG.vial] : []),
         ...(any([DIG.ground, DIG.mix2, DIG.compound]) ? [DIG.charcoal, DIG.pestle] : [])];
 }
 /** A stop in a cave of the dig (maps m52_152 and m52_153) goes on there when the pack holds what the rest of it takes. */
@@ -2862,7 +2877,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion
     // (fred_the_farmer.rs2:64-84): the 20 staged balls cover every stage.
     sheep: { key: 'sheep', title: /Sheep Shearer/i, stage: sheepJournalStage, complete: 22, from: (stage) => (stage >= 1 && stage <= 20 ? 1 : undefined) },
-    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld, spent: digSpent, inPlace: digInPlace },
+    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld, spent: digSpent, extra: digExtra, inPlace: digInPlace },
     itwatchtower: {
         key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom, spent: itwatchtowerSpent,
         held: itwatchtowerHeld,
