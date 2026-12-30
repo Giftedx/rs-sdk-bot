@@ -25,7 +25,7 @@ async function escape(full: boolean, food: boolean, flee = true, teleBlocked = f
             sendUseItem: (slot: number, op: number) => {
                 const item = state.inventory.find((i: any) => i.slot === slot);
                 if (item?.id === ITEMS.shark) {actions.push('eat'); state.inventory = state.inventory.filter((i: any) => i.slot !== slot);}
-                else if (op === 4) {actions.push('rub'); state.dialog.isOpen = true;}
+                else if (op === 4) {actions.push('rub'); state.dialog = {isOpen: true, options: [{index: 1, text: 'Edgeville.'}]};}
             },
             sendUseEquipmentItem: () => {
                 actions.push('remove');
