@@ -2987,6 +2987,16 @@ FAVOUR_CASES.push({
       ...[[556, 337], [563, 45], [554, 33], [557, 39], [555, 29], [995, 2194]].map(([id, count]) => ({ id: id!, count: count! }))],
     bank: [{ id: 294, count: 1 }, { id: 564, count: 9 }, { id: 329, count: 6 }, { id: 313, count: 24 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 1755, count: 1 }] },
 });
+// The last tasks of the row with 64 laws, no air rune and a purse that pays none: the knights pay for them.
+FAVOUR_CASES.push({
+  key: 'extra:slayer-airs-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: ['99'], timeoutMs: 900_000, bankSeen: true,
+  pass: (s: string) => /SLAYER_RELOAD \{"why":"airs","act":"purse"/.test(s) && /SLAYER_RUNES .*"bought":true/.test(s) && /RESULT ok Slayer .*"level":99/.test(s),
+  output: /Slayer .*"ticks":(\d+)/,
+  presetConfig: { ...FAVOUR_CASES.at(-1)!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Slayer: 94, Thieving: 99 },
+    inventory: [...[4155, 772, 1590, 3857, 175, 177, 177, 177, 177, 329, 329, 329, 329, 329, 329].map(id => ({ id, count: 1 })),
+      ...[[563, 6], [554, 35], [995, 3400]].map(([id, count]) => ({ id: id!, count: count! }))],
+    bank: [{ id: 294, count: 1 }, { id: 563, count: 58 }, { id: 564, count: 9 }, { id: 329, count: 6 }, { id: 313, count: 24 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 1755, count: 1 }] },
+});
 /** The bank of a live run in its Slayer row: Runecraft is 99, and of the pickaxes only the bronze one is left. */
 const LAW_BATCH_BANK = [[1458, 1], [1438, 1], [1446, 1], [1383, 1], [1265, 1], [559, 367], [564, 9], [329, 6], [313, 24], [2327, 3], [2323, 3], [1755, 1], [294, 1], [1329, 1]].map(([id, count]) => ({ id: id!, count: count! }));
 const FEW_LAWS = FAVOUR_CASES.find(c => c.key === 'extra:slayer-row-few-laws')!.presetConfig!;
