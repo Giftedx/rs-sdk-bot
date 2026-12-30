@@ -1,14 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import { minEndPlaytime } from './bench-exec';
-import { argsFrom, dropPlan, dropRule, dropsPassed, earlierEntryLine, liveDropRate, rowAfter, CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
+import { argsFrom, dropAfter, dropPlan, dropRule, dropsPassed, earlierEntryLine, liveDropRate, rowAfter, CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
 import { readLiveStages } from './live-goods';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 
+const repo = resolve(import.meta.dir, '..', '..');
 const bench = { SIM_LOCKSTEP: '1', BENCH_START_SAVE: 'start.sav', BENCH_SNAPSHOT_PORT: '8892' };
 const row = ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'rune-axe'];
 
@@ -203,7 +204,31 @@ describe('the lost connections of a whole route', () => {
         expect(new Set(plan.map(d => d.gap))).toEqual(new Set(live.gaps));
         expect(plan.every((d, i) => d.at > (plan[i - 1]?.at ?? 0))).toBe(true);
         expect(dropPlan(dropRule('3'), '7', live).length).toBeLessThan(20);
-        for (const text of ['', 'x', '3:', '3:9']) expect(() => dropRule(text)).toThrow('Expected <seed>');
+        for (const text of ['', 'x', '3:', '3:9', '40+0', '40+31,', '90+5,40+5']) expect(() => dropRule(text)).toThrow('Expected <seed>');
+    });
+
+    test('named drops come at their ticks', () => {
+        expect(dropPlan(dropRule('3364+31,90000+655'), '7', live)).toEqual([{ at: 3364, gap: 31 }, { at: 90000, gap: 655 }]);
+    });
+
+    test('an entry with no drop left plays to its end', () => {
+        const plan = [{ at: 100, gap: 31 }, { at: 300, gap: 88 }];
+        expect(dropAfter(plan, 99)).toEqual(plan[0]!);
+        expect(dropAfter(plan, 100)).toEqual(plan[1]!);
+        for (const [left, clock] of [[plan, 300], [[], 0], [plan, 599_999]] as const) {
+            expect(dropAfter(left, clock).at - clock).toBeGreaterThan(600_000);
+            expect(Number.isSafeInteger(dropAfter(left, clock).at)).toBe(true);
+        }
+    });
+
+    test('no drop can reach a live login', () => {
+        const drops = ['--drops', '3', ...row];
+        for (const live of ['Haggisnt', 'NextSafe']) expect(() => parseCutArgs([live, ...drops], bench)).toThrow('local lockstep bench account');
+        for (const name of Object.keys(bench)) expect(() => parseCutArgs(['aiob_7', ...drops], { ...bench, [name]: undefined })).toThrow('local lockstep bench account');
+        // With SIM_LOCKSTEP=1, which the lines above ask for, a login to another host ends before the connection.
+        expect(readFileSync(resolve(repo, 'packages/core/src/inprocess/connect.ts'), 'utf8')).toContain("if (live && process.env.SIM_LOCKSTEP === '1') throw Error('lockstep requires a local practice server');");
+        for (const file of ['live-runner.ts', 'run-module.ts', 'plan-row-live.ts'])
+            expect(readFileSync(resolve(repo, 'scripts/ironman-live-run', file), 'utf8')).not.toMatch(/PRACTICE_DROPS|--drops|cut-row'/);
     });
 
     test('the live records give the rate and the gaps', () => {

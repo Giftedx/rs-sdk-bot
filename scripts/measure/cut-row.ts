@@ -14,7 +14,7 @@
 //   --cut-live   the failed tries of the live account in this row (live-goods.ts LiveTries): each stop at its live tick,
 //                with its live gap, and each attack of another player (live-attack.ts). An entry that ends after an attack
 //                is entered again, as live. <percent> moves the ticks for a row that practice ends before its first stop
-//        bun scripts/measure/cut-row.ts <bench account> --drops <seed>[:<ticks>] <run-module arguments>
+//        bun scripts/measure/cut-row.ts <bench account> --drops <seed>[:<ticks>]|<tick>+<ticks alone>,... <run-module arguments>
 //   --drops      lost connections at random ticks of the logged-in clock, one per <ticks> on average (default: the rate of
 //                the live runs), each with the gap of a live one. The arguments can name several rows in one login
 //                (--session-end), as in a whole route: route-chain.ts --set PRACTICE_DROPS=<seed>[:<ticks>]. The next entry
@@ -73,12 +73,14 @@ export function parseCutArgs(argv: readonly string[], env: Readonly<Record<strin
     return { account, tick, crash, tasks, gap, first, ...(live ? { live: { account: live[1]!, percent: Number(live[2] ?? 100) } } : {}), ...(drops ? { drops } : {}), module: args };
 }
 
-/** Lost connections of a practice route: the seed of their ticks, and the mean logged-in ticks between two of them. */
-export interface DropRule { seed: number; every?: number }
-/** Reads `<seed>[:<ticks>]`. */
+/** Lost connections of a practice route: the seed of their ticks and the mean logged-in ticks between two of them, or the drops by name. */
+export interface DropRule { seed: number; every?: number; named?: { at: number; gap: number }[] }
+/** Reads `<seed>[:<ticks>]`, or `<tick>+<ticks alone>` for each drop: `3364+31,90000+655`. */
 export function dropRule(text: string): DropRule {
+    const named = text.split(',').map(t => /^(\d{1,6})\+(\d{1,4})$/.exec(t)).map(d => ({ at: Number(d?.[1]), gap: Number(d?.[2]) }));
+    if (named.every((d, i) => d.gap > 0 && d.at > (named[i - 1]?.at ?? 0))) return { seed: 0, named };
     const m = /^(\d{1,6})(?::(\d{3,7}))?$/.exec(text);
-    if (!m) throw Error(`Expected <seed>[:<mean ticks between two drops, 100 or more>], not ${text}`);
+    if (!m) throw Error(`Expected <seed>[:<mean ticks between two drops, 100 or more>] or <tick>+<ticks alone>,... in order, not ${text}`);
     return { seed: Number(m[1]), ...(m[2] ? { every: Number(m[2]) } : {}) };
 }
 
@@ -93,6 +95,7 @@ export function liveDropRate(runs: LiveStages): { every: number; gaps: number[] 
 const ROUTE_MAX_TICKS = 600_000;
 /** The lost connections of one route on the logged-in clock of the account. The same rule and route seed give the same list. */
 export function dropPlan(rule: DropRule, routeSeed: string, live: { every: number; gaps: readonly number[] }): { at: number; gap: number }[] {
+    if (rule.named) return rule.named;
     const random = shelfRandom(`route drops ${rule.seed} ${routeSeed}`), every = rule.every ?? live.every, plan: { at: number; gap: number }[] = [];
     for (let at = 0; ;) {
         at += Math.max(1, Math.round(-Math.log(1 - random()) * every));
@@ -100,6 +103,10 @@ export function dropPlan(rule: DropRule, routeSeed: string, live: { every: numbe
         plan.push({ at, gap: live.gaps[Math.floor(random() * live.gaps.length)]! });
     }
 }
+
+/** The next lost connection after `clock`. With none left it is one that no entry reaches, so the entry plays to its end. */
+export const dropAfter = (plan: readonly { at: number; gap: number }[], clock: number): { at: number; gap: number } =>
+    plan.find(d => d.at > clock) ?? { at: clock + 10 * ROUTE_MAX_TICKS, gap: CUT_GAP_TICKS };
 
 const flagOf = (args: readonly string[], flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
 /** The run-module arguments that play the rows of `module` from `row` on. `helpers` names the staged partner of a row. */
@@ -457,7 +464,7 @@ async function dropEntries(cut: CutArgs, at: { handoff: string; save: string; st
     const rows = sessionSpan(planStages(), row, flagOf(cut.module, '--session-end')).map(s => s.args![1]!), failed = new Set<string>(), ledgers: string[] = [];
     if (!rows.length) throw Error('Unknown practice plan row');
     for (;;) {
-        const drop = plan.find(d => d.at > clock)!, lines: string[] = [], done = ledgers.length;
+        const drop = dropAfter(plan, clock), lines: string[] = [], done = ledgers.length;
         rmSync(at.handoff, { force: true });
         const code = await at.run([import.meta.path, cut.account, FIRST, '--drops', String(cut.drops!.seed), '--cut-tick', String(drop.at - clock), ...argsFrom(cut.module, rows, row, STAGED_HELPER)],
             { BENCH_START_SAVE: start, STATUS_HEARTBEAT_MS: String(CRASH_STATUS_MS) },

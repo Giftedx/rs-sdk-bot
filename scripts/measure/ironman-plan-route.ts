@@ -158,7 +158,7 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
     const from = rowIndex(opts.from, '--from');
     if (perRow) return opts.cut ? segments.map(s => cutSegment(s, opts.cut!)) : segments;
     const byRow = new Map(segments.map(s => [s.id, s]));
-    const logins = sessionGroups(stages, from > 0 ? [stages[from]!.id] : []).map(group => {
+    const logins: PlanRouteSegment[] = sessionGroups(stages, from > 0 ? [stages[from]!.id] : []).map((group): PlanRouteSegment => {
         const rows = group.map(s => byRow.get(s.args![1]!)!);
         const first = rows[0]!;
         if (rows.length === 1) return first;
