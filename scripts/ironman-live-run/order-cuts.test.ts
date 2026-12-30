@@ -1169,6 +1169,12 @@ describe('the cuts of an account order', () => {
         expect(eblisGoodsStep(logs, live).text).toContain(' woodcutting yews 3000 11 ');
         // A log in the pack counts in the worker, so the wanted number stays.
         expect(eblisGoodsStep(logs, at([[1513, 1]], [], [[1513, 12]])).text).toBe(logs.text);
+        // He has 5 bars and 4 glass: the trips make 1 bar and 2 glass.
+        const some = at([], [], [[1513, 3], [2353, 1], [1775, 2]]);
+        expect(goods.map(step => run(step, some))).toEqual([true, true, true]);
+        expect(goods.map(step => eblisGoodsStep(step, some).text)).toEqual([
+            expect.stringContaining(' woodcutting yews 3000 3 '), expect.stringContaining('steel-nails.ts 2 -- BARS_ONLY=1'), expect.stringContaining('KEEP_MOLTEN_GLASS=2'),
+        ]);
         // He has them, or no login has shown his list yet: the started quest skips the step.
         expect(run(logs, at([], [], [[2353, 6]]))).toBe(false);
         expect(run(logs, at([], []))).toBe(false);

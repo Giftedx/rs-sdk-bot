@@ -74,7 +74,7 @@ export interface RowStep {
     skipIfOwnedMin?: number;
     /** With skipIfOwnedMin: the quest fails with fewer, so a run that ends short is played again while it adds some, and then ends the
      *  row before its next steps. Not for a step that a low shelf can end short, as a rune visit. */
-    needsAll?: true | undefined;
+    needsAll?: true;
     /** With skipIfOwnedMin: each output is spent with one of this item, so the step is also skipped when the account owns
      *  outputs for all but `spare` of the partner it holds. */
     skipIfOwnedCovers?: { id: number; spare: number };
@@ -1995,7 +1995,7 @@ const TREASURE_COINS = 1_500;
 const TREASURE_LAWS = 32, TREASURE_MIN_LAWS = 26;
 /** The blasts that last for the guardians and the trolls, and the bolts for all of them when the store has no death rune (treasure.ts boltsFor). */
 const TREASURE_BLASTS = 170, TREASURE_BOLTS = 280;
-export const TREASURE_GOODS: readonly RowStep[] = [
+const TREASURE_KIT: readonly RowStep[] = [
     // Fire Blast and Water Blast for the guardians (treasure.ts runesFor), Fire Bolt for the cold and the blood rune for Eblis.
     { text: guildRunes(`ALCH=1 NEED_ALL=1 LAW_SPARE=${TREASURE_LAWS} KEEP_COINS=${TREASURE_COINS} `, TREASURE_LAWS, { 554: 60, 555: 100, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: TREASURE_BLASTS, ownCoins: 18_700 },
     // The shelf of death runes was empty on more than half of the live looks (live-shelves.json), and the one of chaos runes on less than a third.
@@ -2012,7 +2012,8 @@ export const TREASURE_GOODS: readonly RowStep[] = [
     // Six glass and no product: with a target level the worker ends at once on an account that has the level.
     { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 MAX_MAKE=0 CAP=4000 KEEP_MOLTEN_GLASS=6', skipIfOwnedIds: [1775], skipIfOwnedMin: 6, needsAll: true },
     { text: 'scripts/route/morytania-prep.ts silver-bar', skipIfOwnedIds: [2355] },
-].map((step): RowStep => ({ ...step, quest: TREASURE_QUEST, skipIfStarted: TREASURE_QUEST }));
+];
+export const TREASURE_GOODS: readonly RowStep[] = TREASURE_KIT.map(step => ({ ...step, quest: TREASURE_QUEST, skipIfStarted: TREASURE_QUEST }));
 /** What a late quest takes from the stock: law runes, coins, other runes and the hitpoints of meals that its fights can take. */
 interface LateStock { laws: number; coins: number; heal: number; runes?: Readonly<Record<number, number>> }
 /** Casts that the router of a walk or a second try can take. */

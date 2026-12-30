@@ -634,14 +634,18 @@ export function eblisWants(word: (varp: number) => number | undefined): Readonly
 /** The item of a step that makes all of one good for Eblis. */
 export const eblisGood = (step: RowStep): number | undefined => (step.quest === TREASURE_QUEST && step.needsAll ? step.skipIfOwnedIds?.[0] : undefined);
 /**
- * A goods step of Desert Treasure for what is still missing. In the started quest it makes the rest that Eblis wants, and the
- * grove trip cuts no log that the bank already holds.
+ * A goods step of Desert Treasure for what is still missing. In the started quest it makes only the rest that Eblis wants, and
+ * the grove trip cuts no log that the bank already holds.
  */
 export function eblisGoodsStep(step: RowStep, view: AccountView | null): RowStep {
     const id = eblisGood(step);
     if (id === undefined || !view) return step;
     const left = view.eblisWants?.get(id), { skipIfStarted: _, ...open } = step;
-    const goods: RowStep = left ? { ...open, skipIfOwnedMin: left } : step;
+    // The nails trip counts two nails a bar.
+    const goods: RowStep = left ? {
+        ...open, skipIfOwnedMin: left,
+        text: step.text.replace(/(steel-nails\.ts )\d+/, `$1${2 * left}`).replace(/(KEEP_MOLTEN_GLASS=)\d+/, `$1${left}`),
+    } : step;
     const short = goods.skipIfOwnedMin! - (view.bank?.counts.get(id) ?? 0);
     return short > 0 ? { ...goods, text: goods.text.replace(/( woodcutting yews \d+ )\d+/, `$1${short}`) } : goods;
 }
