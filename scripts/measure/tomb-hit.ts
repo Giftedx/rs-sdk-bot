@@ -39,7 +39,7 @@ if (import.meta.main) {
     if (!bot || !mode || !(mode in ITEMS)) throw new Error('usage: bun scripts/measure/tomb-hit.ts <bot> hit|stop|death');
     const child = Bun.spawn([process.execPath, '--preload', import.meta.path, join(import.meta.dir, '../ironman-live-run/run-module.ts'), bot,
         '--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'waterfall'],
-    { env: { ...process.env, TOMB_HIT: `${bot}:${mode}`, IRONMAN_PUBLIC_PLAN: '1', QUEST_SWEEP_CARRY: `${ITEMS[mode as Mode].id}:1` }, stdio: ['inherit', 'inherit', 'inherit'], windowsHide: true });
+    { env: { ...process.env, TOMB_HIT: `${bot}:${mode}`, IRONMAN_PUBLIC_PLAN: 'trial', QUEST_SWEEP_CARRY: `${ITEMS[mode as Mode].id}:1` }, stdio: ['inherit', 'inherit', 'inherit'], windowsHide: true });
     process.exit(await child.exited);
 } else if (process.env.TOMB_HIT) {
     const [bot, mode] = process.env.TOMB_HIT.split(':') as [string, Mode];
