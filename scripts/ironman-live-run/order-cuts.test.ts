@@ -288,7 +288,7 @@ describe('the cuts of an account order', () => {
 
     test('slayer-scimitar buys the scimitar before the grind and prices it instead of the dagger', () => {
         const steps = (cuts: string[]) => (planRowSpec('slayer-99', NEXT, cuts) as { steps: RowStep[] }).steps;
-        const trip = 'scripts/route/tutab-runes.ts LAWS=0 SCIMITAR=1';
+        const trip = 'scripts/route/tutab-runes.ts LAWS=180 SCIMITAR=1';
         expect(steps([]).map(s => s.text)).not.toContain(trip);
         expect(steps(['slayer-scimitar'])[0]!.text).toBe(trip);
         const rich = (slayer: number, items: [number, number][]): AccountView => ({ ...view({ Slayer: slayer, Attack: xpForLevel(99) }, items), coins: 120_000, completeQuests: new Set(['monkey madness']) });

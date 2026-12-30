@@ -3411,12 +3411,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // SLAYER_SCIMITAR_STEP (plan-stages.ts) from the south bank of East Ardougne, where the knight farm of its coins ends.
     ...([
         ['atoll-scimitar', 'SCIMITAR=1', undefined, /TUTAB_LAWS .*"scimitar":1/],
+        // The laws of the last quests from the shop beside it, as the row asks for them.
+        ['atoll-scimitar-laws', 'SCIMITAR=1', undefined, /TUTAB_LAWS .*"laws":3[56],.*"scimitar":1/],
         // The last one of the shelf, at 106,000 coins.
         ['atoll-scimitar-last', 'SCIMITAR=1', 1, /TUTAB_SHELF \{"id":4587,"shelf":1,[\s\S]*"spent":106000[\s\S]*TUTAB_LAWS .*"scimitar":1/],
         // A shelf that stays empty: four logged-out restocks, then the way home without the blade.
         ['atoll-scimitar-empty', 'SCIMITAR=1', 0, /(?:NOTE relog scimitar restock from[\s\S]*){4}TUTAB_LAWS .*"scimitar":0/],
     ] as const).map(([name, args, shelf, pass]): BenchCase => ({ key: `extra:${name}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
-      scriptArgs: [`scripts/route/tutab-runes.ts LAWS=0 ${args}`], timeoutMs: 600_000, offlineWait: true,
+      scriptArgs: [`scripts/route/tutab-runes.ts LAWS=${name === 'atoll-scimitar-laws' ? 36 : 0} ${args}`], timeoutMs: 600_000, offlineWait: true,
       ...(shelf === undefined ? {} : { engineEnv: { SIM_LIVE_SHELVES: `mm_scimitar_shop2:4587=${shelf}` } }),
       pass: s => ok(s) && pass.test(s), output: /TUTAB_LAWS .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, varps: { 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
