@@ -1999,7 +1999,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
                 ...spec,
                 steps: [{ ...guild, text: LAMP_GUILD_STEP }, { ...loop, text: `${loop.text.replace(`KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, `KEEP_LAWS=${LAMP_KEEP_LAWS}`)} LAMP_XP=${LAMPS_XP}` },
                     { text: FAVOUR_RUNECRAFT_STEP, trains: { skill: 'Runecraft', level: 99 }, needsQuests: FAVOUR_QUESTS, tries: 2, coins: FAVOUR_COINS }, loop],
-                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:rc-row-no-herbs the row with no herb for the tea, extra:rc-row-favour-fails the row with a quest that cannot end, extra:favour-full the quest alone, extra:herb-34-unlock-reserve the herb row that keeps its herbs, and extra:favour-lamps-runecraft both lamps on Runecraft',
+                evidence: 'extra:rc-row plays the row from the bank of a whole run, extra:rc-row-no-herbs the row with no herb for the tea, extra:rc-row-low-coins the row that farms the coins of the quest, extra:rc-row-favour-fails the row with a quest that cannot end, extra:favour-full the quest alone, extra:herb-34-unlock-reserve the herb row that keeps its herbs, and extra:favour-lamps-runecraft both lamps on Runecraft',
             };
         },
         'slayer-99': spec => ({
