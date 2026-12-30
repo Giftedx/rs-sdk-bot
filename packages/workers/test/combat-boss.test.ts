@@ -550,7 +550,7 @@ test('one stay takes two kills, the rare item, the knives on other tiles, then t
                 if (dragon.hp <= 0) return { success: false };
                 xp += 960; kills++; dragon.hp = 0; respawnAt = tick + 150; equipment[0].count -= 40;
                 groundItems = [
-                    { id: 536, count: 1, x: 2717, z: 9804 }, { id: 1747, count: 1, x: 2717, z: 9804 }, { id: 868, count: 20, x: 2717, z: 9804 }, { id: 868, count: 3, x: 2718, z: 9806 },
+                    { id: 536, count: 1, x: 2717, z: 9804 }, { id: 1747, count: 1, x: 2717, z: 9804 }, ...[10, 6, 4].map(count => ({ id: 868, count, x: 2717, z: 9804 })), { id: 868, count: 3, x: 2718, z: 9806 },
                     ...(kills === 1 ? [{ id: 1149, count: 1, x: 2717, z: 9804 }] : []),
                 ];
                 return { success: true };
@@ -563,6 +563,7 @@ test('one stay takes two kills, the rare item, the knives on other tiles, then t
         const r = await runKbdCamp(s, { cap: 2000, kills: 2, mates: new Set() });
         expect(r.failure).toBe('');
         expect(r).toMatchObject({ ok: true, kills: 2, escaped: true, reason: 'kills met', drops: { 536: 2, 1747: 2, 1149: 1 } });
+        // A long fight leaves several piles of one item on a tile: a pile that others can see takes no new knives.
         // One dose covers both kills. 40 knives thrown and 23 found, twice.
         expect(r.potions).toEqual({ 2452: -1, 2454: 1 });
         expect(r.ammoUsed).toBe(34);

@@ -296,20 +296,22 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         // The ammunition that missed lies where the dragon stood. The next dragon is away for a known time.
         const gatherAmmo = async (respawn: number) => {
             const until = s.tick() + respawn;
-            const tried = new Set<string>();
+            const missed = new Set<string>();
             while (!over() && !dragons().length) {
                 const p = me()!;
                 const near = (g: { x: number; z: number }) => Math.max(Math.abs(g.x - p.worldX), Math.abs(g.z - p.worldZ));
                 const g = s.sdk
                     .getGroundItems()
-                    .filter(i => i.id === ammo && !tried.has(groundKey(i)))
+                    .filter(i => i.id === ammo && !missed.has(groundKey(i)))
                     .sort((a, b2) => near(a) - near(b2))[0];
                 // The way to the item and back to the camp tile must end before the dragon does.
                 if (!g || s.tick() + near(g) + Math.max(Math.abs(g.x - SAFE.x), Math.abs(g.z - SAFE.z)) + 6 > until) return;
-                tried.add(groundKey(g));
                 const before = held(ammo);
-                if (!(await s.sdk.sendPickup(g.x, g.z, g.id)).success) continue;
-                await waitUntil(s, () => held(ammo) > before || dragons().length > 0 || !alive(), { timeoutTicks: near(g) + 6 });
+                if ((await s.sdk.sendPickup(g.x, g.z, g.id)).success) {
+                    await waitUntil(s, () => held(ammo) > before || dragons().length > 0 || !alive(), { timeoutTicks: near(g) + 6 });
+                }
+                // One tile can hold several piles: a pile that all players can see takes no new ammunition.
+                if (held(ammo) <= before) missed.add(groundKey(g));
             }
         };
         const fetch = async (pile: CampTile) => {

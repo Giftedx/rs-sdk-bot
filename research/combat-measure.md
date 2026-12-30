@@ -442,6 +442,23 @@ Ranged it adds is not needed at that point.
   (about 1,200 arrows in 45 minutes, from the trips above); the other arrow shelves (Hickton's, Dargaud's) are not
   in the run.
 
+## The King Black Dragon from a tile that it cannot stand beside
+
+- **Claim.** From 2717,9801 the dragon can only breathe fire from a distance. **Conditions.** `king_dragon` (npc 50) is
+  5 tiles wide. By the collision map it has 244 south-west tiles in the lair, and only three tiles that a player can
+  reach are never beside it: 2714,9830, 2717,9801 and 2716,9801 (`packages/workers/test/combat-boss.test.ts`). With
+  an antifire dose and Protect from Magic the far fire hits 5 at most.
+- **Claim.** A trip gives several kills (`runKbdCamp` in `packages/workers/src/combat/boss-minigame.ts`). **Evidence
+  (practice, seed 7, Ranged 99, magic shortbow, mithril arrows).** Three kills in one stay: 1,361 ticks, 165 arrows,
+  3 sharks. A trip from the Varrock west bank and back (`extra:kbd-trip`): 4 kills in 2,469 ticks, 246 arrows, 2 prayer
+  potions, 1 antifire potion, 2 sharks, no death. One kill with a sword (`extra:kbd-melee`, seeds 7, 8 and 9): 574, 823
+  and 566 ticks in the lair and 4 to 6 sharks.
+- **Claim.** Thrown knives cost more than the bow. **Evidence (seed 7, three kills).** With the anti-dragon shield and no
+  prayer: 208 rune knives in 1,349 ticks, or 314 adamant knives in 1,680 ticks.
+- **Estimate.** The dragon med helm needs about 120 kills (`king_black_dragon.rs2` and the shared rare table), so about
+  74,000 ticks at 617 ticks a kill.
+- **Gap.** One seed for the bow. No helm dropped. No player enters the lair in the bench, and no live trip has run.
+
 ## Ranged on the troopers
 
 - **Claim.** On practice at xpRate 25, an army-shaped account trains Ranged 1 -> 63-66 on the Khazard troopers in about
