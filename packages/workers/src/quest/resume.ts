@@ -1615,12 +1615,14 @@ const CHOMPY_KIT = [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 19
 // hosted run 50345252585 extra:sweep-chompybird-resume-60) and killed for 60 feathers (900 ticks, run 50345968850
 // extra:sweep-chompybird-resume-55-raw). The hunt keeps the 50 worn ogre arrows.
 const CHOMPY_ARROW_KIT = [2862, 2859, 1351, 314];
+/** The ogre arrows that the hunt makes at a time (quest-chompybird.ts makeOgreArrows). A death can leave one of a stack. */
+const CHOMPY_HUNT_ARROWS = 4;
 /** The cooked chompy is lost at 60: the hunt, the seasonings and the roast come again (raw_chompy.rs2:41-45). */
 const chompyLost = (stage: number, count?: (id: number) => number): boolean => stage >= 60 && count !== undefined && count(2882) === 0;
 export function chompybirdSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 60 && !chompyLost(stage, count)) return [...CHOMPY_KIT, 1351];
-    // With no ogre arrow left, the hunt makes new ones.
-    return stage < 10 || (count !== undefined && count(2866) === 0 && count(2876) === 0) ? [] : CHOMPY_ARROW_KIT;
+    // With too few ogre arrows left, the hunt makes new ones.
+    return stage < 10 || (count !== undefined && count(2866) < CHOMPY_HUNT_ARROWS && count(2876) === 0) ? [] : CHOMPY_ARROW_KIT;
 }
 /** From 45 Rantz sells another ogre bow for 500 to 550 coins (rantz.rs2:2-21). */
 export const chompybirdExtra = (stage: number, count: (id: number) => number = () => 1): readonly { id: number; count: number }[] =>
@@ -1648,7 +1650,7 @@ export function chompybirdInPlace(stage: number, here: { x: number; z: number },
     const arrows = held(2866);
     const craftable = [946, 1755, 1351].every((id) => held(id) > 0) ? held(2865) + Math.floor(held(314) / 4) : 0;
     if (stage < 10) return craftable > 0 && arrows + craftable >= 9 ? stage : undefined;
-    return held(2876) > 0 || arrows + craftable > 0 ? stage : undefined;
+    return held(2876) > 0 || arrows + craftable >= CHOMPY_HUNT_ARROWS ? stage : undefined;
 }
 export function chompybirdHeld(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 60) return chompyLost(stage, count) ? [2882, 2871, 2872, 2873, 2874, 2883, 2876] : [2882];

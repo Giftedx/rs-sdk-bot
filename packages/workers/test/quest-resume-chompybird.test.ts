@@ -86,11 +86,15 @@ describe('Big Chompy Bird Hunting resume', () => {
     });
 
     test('a cooked chompy, a bow or the arrows that a death took come again', () => {
-        const { spent, held, extra } = QUEST_RESUME.chompybird!, has = (...ids: number[]) => (id: number) => Number(ids.includes(id));
+        const { spent, held, extra } = QUEST_RESUME.chompybird!, has = (...ids: number[]) => (id: number) => (ids.includes(id) ? (id === 2866 ? 4 : 1) : 0);
         // The hunt, the seasonings and the roast. With an ogre arrow left, no new arrows.
         expect([spent!(60, has()), spent!(60, has(2866)), spent!(60, has(2882)).length]).toEqual([[], [2862, 2859, 1351, 314], 13]);
         expect([spent!(50, has()), spent!(50, has(2866))]).toEqual([[], [2862, 2859, 1351, 314]]);
         expect([held!(60, has()), held!(60, has(2882))]).toEqual([[2882, 2871, 2872, 2873, 2874, 2883, 2876], [2882]]);
+        // A death can leave one arrow of the stack. Fewer than the four that the hunt makes at a time ask for the kit, at 15 too.
+        const arrows = (n: number, ...ids: number[]) => (id: number) => (id === 2866 ? n : Number(ids.includes(id)));
+        for (const stage of [15, 40, 50]) expect([spent!(stage, arrows(1)), spent!(stage, arrows(3)), spent!(stage, arrows(4))]).toEqual([[], [], [2862, 2859, 1351, 314]]);
+        expect(spent!(50, arrows(1, 2876))).toEqual([2862, 2859, 1351, 314]);
         // Rantz sells another bow.
         expect([extra!(50, has()), extra!(50, has(2883)), extra!(60, has(2882)), extra!(40, has())]).toEqual([[{ id: 995, count: 550 }], [], [], []]);
     });
@@ -109,6 +113,8 @@ describe('Big Chompy Bird Hunting resume', () => {
         expect(start(15, { x: 2637, z: 9397 }, { 2866: 6, ...season })).toMatchObject({ from: 15, inPlace: true });
         expect(start(40, { x: 2634, z: 2968 }, { ...tools, 2871: 1 })).toMatchObject({ from: 40, inPlace: true });
         expect(start(40, { x: 2634, z: 2968 }, { ...tools, 2873: 1 })).toMatchObject({ from: 40, inPlace: true });
+        // One arrow and nothing to make more: the bank pass brings the kit.
+        expect(start(15, { x: 2637, z: 9397 }, { 2866: 1, ...season })).not.toHaveProperty('inPlace');
         // The bank holds the bellows or the bow: the chest gives no second bellows, and Rantz sells a second bow only for coins.
         expect(start(40, { x: 2634, z: 2968 }, tools)).not.toHaveProperty('inPlace');
         expect(start(50, { x: 2634, z: 2968 }, { ...tools, 2871: 1 })).not.toHaveProperty('inPlace');
@@ -125,7 +131,7 @@ describe('Big Chompy Bird Hunting resume', () => {
 
 test('a banked chompy, bow or arrow asks for no new one, and the bank pass takes it', () => {
     const { spent } = QUEST_RESUME.chompybird!, none = () => 0;
-    const banked = (stage: number, ...ids: number[]) => bankedStage(QUEST_RESUME.chompybird!, stage, none, ids.map(id => ({ id, count: 1 })));
+    const banked = (stage: number, ...ids: number[]) => bankedStage(QUEST_RESUME.chompybird!, stage, none, ids.map(id => ({ id, count: id === 2866 ? 4 : 1 })));
     expect(banked(60, 2882)).toMatchObject({ spent: spent!(60, id => Number(id === 2882)), extra: [] });
     expect([banked(50, 2866).spent, banked(50, 995).spent]).toEqual([[2862, 2859, 1351, 314], []]);
     expect([banked(50, 2883).extra, banked(50, 995).extra]).toEqual([[], [{ id: 995, count: 550 }]]);
