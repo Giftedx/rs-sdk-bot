@@ -1143,7 +1143,7 @@ test('runShopBuy breaks aggro via leaveCombat on combat-blocked openShop and fai
 });
 
 test('a shopkeeper behind a shut inner door gets the door opened', async () => {
-    const { openShopRoomDoor } = await import('../src/market/shop-buy');
+    const { openShopRoomDoor } = await import('../../core/src/shop-open');
     const door = (x: number, z: number, distance: number, text: string) => ({ id: 1530, name: 'Door', x, z, level: 0, distance, optionsWithIndex: [{ text, opIndex: 1 }] });
     const opened: string[] = [];
     const session = (locs: unknown[]) => ({

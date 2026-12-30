@@ -4,10 +4,15 @@
 // player's walk and the server drops the click without a message. BotActions.openShop sends Trade once and waits 10 s:
 // route chain 51583938254 seed 12 stood 23 ticks at 3013,3204 beside Wydin at 3012,3206 and the row failed. This
 // wrapper serves every openShop caller, so no worker needs a retry of its own for it.
+//
+// The server can also answer "I can't reach that!": the keeper stepped behind a shut door while the player walked. The
+// player of route run 52806509281 seed 79 stood at 3214,3415, the keeper of the Varrock general store at 3214,3414, and
+// the door between them was shut. The wrapper clicks again (a new click plans a new walk), then tries the other seller.
 import {
     classifyQuantity, MAX_SHOP_ACTION_QUANTITY, nextShopStep, shortestNameMatch, SHOP_ACTION_DEADLINE_MS, validateActionQuantity,
 } from '../../../vendor/rs-sdk/sdk/action-quantity';
 import { countById } from './inventory-count';
+import type { NearbyNpc } from '../../../vendor/rs-sdk/sdk/types';
 import type { SessionCore } from './session-types';
 import { noteShort, shopSlug } from './shop-seen';
 
@@ -33,6 +38,42 @@ export function tickPackets(want: number, perTick = SHOP_CLICKS_PER_TICK): numbe
 export const TRADE_DROPPED_TICKS = 4;
 export const TRADE_RESENDS = 4;
 
+/** The Trade clicks sent again after "I can't reach that!", before openShop fails. */
+export const REACH_RETRIES = 3;
+/** The farthest second seller of the same shop, in tiles from the player. */
+export const OTHER_SELLER_REACH = 6;
+/** The farthest door, in tiles, that can part the buyer from a shopkeeper it already sees. */
+const SHOP_ROOM_DOOR_REACH = 5;
+
+/**
+ * Opens the nearest shut door when the shopkeeper is out of reach. Lowe wanders into the side room of his Varrock shop,
+ * and its door at 3234,3426 stands shut on the map: live HaggisBTW stood one tile from him and sent six dead trades.
+ */
+export async function openShopRoomDoor(s: Pick<SessionCore, 'sdk' | 'bot'>, failure: string | undefined): Promise<boolean> {
+    if (!/cannot reach|can't reach/i.test(failure ?? '')) return false;
+    const door = (s.sdk.getState()?.nearbyLocs ?? [])
+        .filter(l => /door|gate/i.test(l.name) && l.distance <= SHOP_ROOM_DOOR_REACH && l.optionsWithIndex.some(o => /^open$/i.test(o.text)))
+        .sort((a, b) => a.distance - b.distance)[0];
+    if (!door) return false;
+    const opened = await s.bot.openDoor(door);
+    console.log(`SHOP_ROOM_DOOR ${JSON.stringify({ x: door.x, z: door.z, opened: opened.success })}`);
+    return opened.success;
+}
+
+/**
+ * The seller for the next Trade click after the server could not reach seller `last`. The first retry takes the same
+ * seller, unless a wall shuts it off. Each later retry takes the other seller that the caller's pattern names, when one
+ * is near and in reach.
+ */
+export function nextSeller(npcs: readonly NearbyNpc[], target: unknown, last: number, retry: number): NearbyNpc | undefined {
+    const same = npcs.find(n => n.index === last);
+    const other = target instanceof RegExp
+        ? npcs.filter(n => n.index !== last && n.name.search(target) >= 0 && n.reachable !== false && n.distance <= OTHER_SELLER_REACH
+            && n.optionsWithIndex.some(o => /trade/i.test(o.text))).sort((a, b) => a.distance - b.distance)[0]
+        : undefined;
+    return retry > 1 || !same || same.reachable === false ? other ?? same : same;
+}
+
 export interface TradeWait {
     /** Tick of the last Trade click. */
     sentAt: number;
@@ -50,7 +91,8 @@ export function installShopTradeResend(s: Pick<SessionCore, 'sdk' | 'bot' | 'tic
     const open = s.bot.openShop;
     const send = s.sdk.sendInteractNpc;
     if (typeof open !== 'function' || typeof send !== 'function') return;
-    s.bot.openShop = async function (this: unknown, ...args: Parameters<typeof open>) {
+    let lastSeller = -1;
+    const openOnce = async (args: Parameters<typeof open>) => {
         let click: { npc: number; option: number } | null = null;
         let at = '';
         const wait: TradeWait = { sentAt: 0, movedAt: 0, resent: 0 };
@@ -58,6 +100,7 @@ export function installShopTradeResend(s: Pick<SessionCore, 'sdk' | 'bot' | 'tic
         const own = Object.getOwnPropertyDescriptor(s.sdk, 'sendInteractNpc');
         const recorder: typeof send = (npc, option = 1) => {
             click = { npc, option };
+            lastSeller = npc;
             wait.sentAt = s.tick();
             return send.call(s.sdk, npc, option);
         };
@@ -87,6 +130,16 @@ export function installShopTradeResend(s: Pick<SessionCore, 'sdk' | 'bot' | 'tic
                 else delete (s.sdk as { sendInteractNpc?: unknown }).sendInteractNpc;
             }
         }
+    };
+    s.bot.openShop = async function (this: unknown, ...args: Parameters<typeof open>) {
+        let result = await openOnce(args);
+        for (let retry = 1; retry <= REACH_RETRIES && !result.success && result.reason === 'cant_reach'; retry++) {
+            const seller = nextSeller(s.sdk.getState()?.nearbyNpcs ?? [], args[0], lastSeller, retry);
+            if (!seller || (seller.reachable === false && !(await openShopRoomDoor(s, result.message)))) break;
+            console.log(`SHOP_REACH_RETRY ${JSON.stringify({ npc: seller.name, seller: [seller.x, seller.z], retry })}`);
+            result = await openOnce([seller]);
+        }
+        return result;
     };
 }
 

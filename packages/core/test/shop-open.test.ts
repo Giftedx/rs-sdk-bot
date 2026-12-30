@@ -1,6 +1,6 @@
 import { emptyShelfOf, noteShelf } from '../src/shop-seen';
 import { describe, expect, test } from 'bun:test';
-import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend, SHOP_LOST_TICKS, tickPackets, TRADE_DROPPED_TICKS, tradeClickDropped } from '../src/shop-open';
+import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend, REACH_RETRIES, SHOP_LOST_TICKS, tickPackets, TRADE_DROPPED_TICKS, tradeClickDropped } from '../src/shop-open';
 
 function shop(opts: { opensOnClick: number; dialog?: boolean; keeperGone?: boolean }) {
     let tick = 100;
@@ -62,6 +62,75 @@ describe('a dropped Trade click is sent again (route chain 51583938254 seed 12)'
         expect(tradeClickDropped(110, { sentAt: 100, movedAt: 109, resent: 0 }, false)).toBe(false);
         expect(tradeClickDropped(113, { sentAt: 100, movedAt: 109, resent: 0 }, false)).toBe(true);
         expect(tradeClickDropped(200, { sentAt: 100, movedAt: 109, resent: 4 }, false)).toBe(false);
+    });
+});
+
+const TRADE = [{ text: 'Talk-to', opIndex: 1 }, { text: 'Trade', opIndex: 3 }];
+/** The Varrock general store of route run 52806509281 seed 79 at tick 50, with a server that reaches `reach` only. */
+function varrock(opts: { reach: (click: number, npc: number) => boolean; assistant?: Record<string, unknown> | null; keeper?: Record<string, unknown>; doors?: boolean; reason?: string }) {
+    const clicks: number[] = [], doors: string[] = [];
+    const state = {
+        player: { worldX: 3214, worldZ: 3415, level: 0 }, shop: { isOpen: false }, dialog: { isOpen: false },
+        nearbyNpcs: [
+            { index: 3087, name: 'Shop keeper', x: 3214, z: 3414, distance: 1, reachable: true, optionsWithIndex: TRADE, ...opts.keeper },
+            ...(opts.assistant === null ? [] : [{ index: 3086, name: 'Shop assistant', x: 3218, z: 3413, distance: 4, reachable: true, optionsWithIndex: TRADE, ...opts.assistant }]),
+        ],
+        nearbyLocs: opts.doors ? [{ id: 1534, name: 'Door', x: 3214, z: 3415, distance: 0, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }] : [],
+    };
+    const sdk = { getState: () => state, async sendInteractNpc(npc: number, _option = 1) { clicks.push(npc); return { success: true, message: '' }; } };
+    const bot = {
+        async openShop(target: RegExp | { index: number; name: string }) {
+            const npc = target instanceof RegExp ? state.nearbyNpcs.find(n => target.test(n.name))! : target;
+            await sdk.sendInteractNpc(npc.index, 3);
+            state.shop.isOpen = opts.reach(clicks.length, npc.index);
+            return state.shop.isOpen ? { success: true, message: '' } : { success: false, message: `Cannot reach ${npc.name}`, reason: opts.reason ?? 'cant_reach' };
+        },
+        async openDoor(d: { x: number; z: number }) { doors.push(`${d.x},${d.z}`); return { success: true, message: '' }; },
+    };
+    installShopTradeResend({ sdk, bot, tick: () => 50, onTick: () => () => {} } as never);
+    return { open: () => bot.openShop(/^Shop (?:keeper|assistant)$/i), clicks, doors };
+}
+
+describe('a seller that the server cannot reach (route run 52806509281 seed 79)', () => {
+    test('the same keeper gets a second click', async () => {
+        const run = varrock({ reach: click => click === 2 });
+        expect((await run.open()).success).toBe(true);
+        expect(run.clicks).toEqual([3087, 3087]);
+    });
+
+    test('a keeper that stays out of reach gives way to the shop assistant', async () => {
+        const run = varrock({ reach: (_, npc) => npc === 3086 });
+        expect((await run.open()).success).toBe(true);
+        expect(run.clicks).toEqual([3087, 3087, 3086]);
+    });
+
+    test('a shop that nobody can reach fails after the bound, with the reason', async () => {
+        const run = varrock({ reach: () => false });
+        expect(await run.open()).toMatchObject({ success: false, reason: 'cant_reach' });
+        expect(run.clicks).toHaveLength(1 + REACH_RETRIES);
+    });
+
+    test('a far seller, or one behind a wall, is not the second seller', async () => {
+        for (const assistant of [{ distance: 12 }, { reachable: false }, { optionsWithIndex: TRADE.slice(0, 1) }]) {
+            const run = varrock({ reach: () => false, assistant });
+            await run.open();
+            expect(new Set(run.clicks)).toEqual(new Set([3087]));
+        }
+    });
+
+    test('a keeper behind a shut door gets the door opened, and without a door the visit ends at once', async () => {
+        const shut = varrock({ reach: click => click === 2, assistant: null, keeper: { reachable: false }, doors: true });
+        expect((await shut.open()).success).toBe(true);
+        expect(shut.doors).toEqual(['3214,3415']);
+        const wall = varrock({ reach: () => false, assistant: null, keeper: { reachable: false } });
+        expect((await wall.open()).success).toBe(false);
+        expect(wall.clicks).toHaveLength(1);
+    });
+
+    test('another failure gets no second visit', async () => {
+        const run = varrock({ reach: () => false, reason: 'timeout' });
+        await run.open();
+        expect(run.clicks).toHaveLength(1);
     });
 });
 
