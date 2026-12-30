@@ -13,6 +13,6 @@ if (!cook || !talk) await finish([s], false, 'no Cook in view');
 await s.direct({ type: 'interactNpc', npcIndex: cook!.index, optionIndex: talk!.opIndex, reason: 'SDK' });
 for (let i = 0; i < 20 && !open(); i++) await waitTicks(s, 1);
 if (!open()) await finish([s], false, 'the Cook opened no page');
-if (mode === 'stand') { console.log(`MILESTONE stand from ${s.tick()}`); for (let i = 1; ; i++) { await waitTicks(s, 1); if (i % 50 === 0) console.log(`MILESTONE stand ${i} ticks`); } }
+if (mode === 'stand') { console.log(`MILESTONE stand from ${s.tick()}`); for (let i = 1; ; i++) { await waitTicks(s, 1); if (i % 25 === 0) console.log(`MILESTONE stand ${i} ticks at ${Math.round(performance.now())} ms`); } }
 for (let i = 0; i < 60 && open(); i++) { if (!s.sdk.getDialog()?.isWaiting) void s.sdk.sendClickDialog(0); await waitTicks(s, 1); }
 await finish([s], !open(), 'the page is answered');

@@ -6,7 +6,7 @@
 import { join, resolve } from 'node:path';
 import { runInProcessStage } from '../ironman-live-run/live-runner';
 import { runStepInProcess } from '../ironman-live-run/plan-row-live';
-import { ROW_STALL_TICKS, stageGameplay } from '../ironman-live-run/plan-stages';
+import { stageGameplay } from '../ironman-live-run/plan-stages';
 import type { RunnerContext } from '../ironman-live-run/session-safety';
 import { stallRerunsOf, type StageDef } from '../ironman-live-run/stage-receipt';
 
@@ -41,7 +41,8 @@ async function drive(): Promise<void> {
             if (code === 0 || reruns >= stallRerunsOf(code, text)) break;
         }
     }
-    const ok = rounds.join(' ') === '1:stand:out 1:ok:out 2:stand:out 2:stand:out' && standTicks.length === 3 && standTicks.every(t => t >= ROW_STALL_TICKS && t <= ROW_STALL_TICKS + 80);
+    const limit = Number(env.STALL_TICKS);
+    const ok = rounds.join(' ') === '1:stand:out 1:ok:out 2:stand:out 2:stand:out' && standTicks.length === 3 && standTicks.every(t => t >= limit && t <= limit + 80);
     console.log(`RESULT ${ok ? 'ok' : 'fail'} rounds=${rounds.join(' ')} standTicks=${standTicks}`);
     process.exit(ok ? 0 : 1);
 }
