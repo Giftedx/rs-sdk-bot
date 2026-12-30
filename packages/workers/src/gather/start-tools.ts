@@ -18,7 +18,7 @@ import { MINING_PICKAXES_DESC, WOODCUTTING_AXES_DESC } from './tools';
 export const START_TOOLS = {
     pickaxe: { ids: MINING_PICKAXES_DESC, replace: 1265, item: 'bronze_pickaxe', stop: /\b(?:no|missing) (?:usable |eligible owned native )?pickaxe\b/i },
     axe: { ids: WOODCUTTING_AXES_DESC, replace: 1351, item: 'bronze_axe', stop: /\bno (?:(?:owned )?woodcutting |bronze )?axe\b/i },
-    tinderbox: { ids: [590], replace: 590, item: 'tinderbox', stop: /\b(?:no|an owned) tinderbox\b/i },
+    tinderbox: { ids: [590], replace: 590, item: 'tinderbox', stop: /\b(?:no|an owned|needs a) tinderbox\b|\btinderbox (?:unaffordable|shop observed empty)\b/i },
     hammer: { ids: [2347], replace: 2347, item: 'hammer', stop: /\bno hammer in (?:the )?(?:pack|bank)\b/i },
     knife: { ids: [946], replace: 946, item: 'knife', stop: /\bno (?:slash weapon or )?knife\b(?! reset)|\bneeds (?:a )?knife and\b/i },
     bucket: { ids: [1925], replace: 1925, item: 'bucket_empty', stop: /\bno bucket for\b/i },
