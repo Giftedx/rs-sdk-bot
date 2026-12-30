@@ -26,7 +26,7 @@ import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { dragonLost, dragonNeedsKey } from '../../packages/workers/src/quest/resume';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
-import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked, wormbrainKill, WORMBRAIN_PRICE } from '../../packages/workers/src/quest/sweep-plan';
+import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked, wormbrainKill, WORMBRAIN_PRICE, WORMBRAIN_SHOP_COINS } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
 import { hasPlainFood } from '../../packages/core/src/eat-guard';
@@ -474,8 +474,12 @@ try {
         }
     };
 
+    let shipDue = FROM < 11;
+    /** His respawn takes 100 ticks. A whole kill with two of them costs less than the knights for his price, about 420 ticks. */
+    const WORMBRAIN_BACK_TICKS = 110, WORMBRAIN_KILL_TICKS = 250;
     // The railings of the cell (loc 997, blockrange=no) stop no spell. From the corridor the account kills Wormbrain with Wind
     // Bolts, one cast in five ticks, and takes the piece off the floor of the cell. A failed kill or Grab leaves the sale.
+    // The piece of a kill that another player began is his alone. Wormbrain is back within 100 ticks, and the sale waits for him too.
     const killWormbrain = async (): Promise<void> => {
         const t0 = q.T(), chaos0 = q.cnt(562);
         const magic = (): number => q.s.sdk.getSkill('Magic')?.baseLevel ?? 1;
@@ -484,11 +488,11 @@ try {
         const report = (why: string): void => console.log(`DRAGON_WORMBRAIN ${JSON.stringify({ why, piece: q.has(ITEM.part2), casts: chaos0 - q.cnt(562), ticks: q.T() - t0, coins: q.cnt(ITEM.coins) })}`);
         if (!wormbrainKill(magic(), q.cnt)) return;
         if (!room()) return report('no free slot');
-        if (!await q.waitUntil(() => !!npcId(NPC.wormbrain) || !!piece(), 60)) return report('not in his cell');
-        for (let cast = 0; cast < chaos0 && !piece() && q.has(562) && q.cnt(556) >= 3; cast++) {
+        for (let cast = 0; cast < 2 * chaos0 && !piece() && q.has(562) && q.cnt(556) >= 3 && q.T() - t0 < WORMBRAIN_KILL_TICKS; cast++) {
             await q.guard('wormbrain kill');
+            if (!npcId(NPC.wormbrain) && !await q.waitUntil(() => !!npcId(NPC.wormbrain) || !!piece(), WORMBRAIN_BACK_TICKS)) return report('not in his cell');
             const n = npcId(NPC.wormbrain);
-            if (!n) { await q.waitUntil(() => !!piece(), 6); break; }
+            if (!n || piece()) break;
             const left = q.cnt(562);
             await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId('magic:wind_bolt'), reason: 'SDK' });
             if (!await q.waitUntil(() => q.cnt(562) < left || !!piece(), 5)) continue;
@@ -514,7 +518,7 @@ try {
             await q.openDoor('jail door', 3011, 3197);
             await q.dash('jail corridor', 3011, 3187, 1, 20);
             await killWormbrain();
-            if (!q.has(ITEM.part2) && q.cnt(ITEM.coins) < WORMBRAIN_PRICE) await q.fail(`wormbrain: missing 995:${WORMBRAIN_PRICE} for piece 2 (pack ${q.cnt(ITEM.coins)})`);
+            if (!q.has(ITEM.part2) && q.cnt(ITEM.coins) < WORMBRAIN_PRICE) await q.fail(`wormbrain: missing 995:${WORMBRAIN_PRICE + (shipDue ? 2_000 : 0) + WORMBRAIN_SHOP_COINS} for piece 2 (pack ${q.cnt(ITEM.coins)})`);
             if (!q.has(ITEM.part2)) await q.talk('wormbrain', /^wormbrain$/i, [/piece of map that i need/i, /could pay you/i, /10,000 it is/i], () => q.has(ITEM.part2), WORMBRAIN, 50);
         }
         await q.step('join map', () => q.useOnItem(ITEM.part1, ITEM.part2), () => q.has(ITEM.map), 4, 4);
@@ -530,6 +534,7 @@ try {
     } else {
         await doDuke();
         await doKlarenseAndShip();
+        shipDue = false;
         await doWormbrain();
     }
 
