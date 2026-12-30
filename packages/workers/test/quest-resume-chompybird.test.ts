@@ -84,6 +84,15 @@ describe('Big Chompy Bird Hunting resume', () => {
         expect(resume.held!(60)).toEqual([2882]);
     });
 
+    test('a cooked chompy, a bow or the arrows that a death took come again', () => {
+        const { spent, held, extra } = QUEST_RESUME.chompybird!, has = (...ids: number[]) => (id: number) => Number(ids.includes(id));
+        // The hunt, the seasonings and the roast. With an ogre arrow left, no new arrows.
+        expect([spent!(60, has()), spent!(60, has(2866)), spent!(60, has(2882)).length]).toEqual([[], [2862, 2859, 1351, 314], 13]);
+        expect([spent!(50, has()), spent!(50, has(2866))]).toEqual([[], [2862, 2859, 1351, 314]]);
+        expect([held!(60, has()), held!(60, has(2882))]).toEqual([[2882, 2871, 2872, 2873, 2874, 2883, 2876], [2882]]);
+        // Rantz sells another bow.
+        expect([extra!(50, has()), extra!(50, has(2883)), extra!(60, has(2882)), extra!(40, has())]).toEqual([[{ id: 995, count: 550 }], [], [], []]);
+    });
     test('in the Feldip Hills with the kit of the stages left, the script goes on without a bank pass', () => {
         const resume = QUEST_RESUME.chompybird!;
         const start = (stage: number, here: { x: number; z: number }, pack: Record<number, number>) =>
