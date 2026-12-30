@@ -9,6 +9,7 @@ import { capabilityRevision, workerEntries } from '../packages/core/src/worker-r
 import { START_BUDGET_GB } from '../packages/fleet/src/swarm';
 import {
     assertLaunchMemory,
+    assertSwingTanks,
     assertMatchesMasterWorkerRelease,
     companionJobs,
     parseSpecialistLaunchArgs,
@@ -659,6 +660,48 @@ describe('specialist launch companions', () => {
         expect(() =>
             companionJobs({ account: 'x', board: 'Strength', holder: 'Woodenstaff', tanks: 'woodenstaff', requirements: MELEE_KIT_LINES, runId: 'r', cap: '1' }),
         ).toThrow(/cannot also be a tank/);
+    });
+
+    const SWING_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel', NEXT_BOARDS: 'defence,hitpoints', CAP: '14000' };
+
+    test('the tanks get the swing mode, the place and one of them the potion kit', () => {
+        const jobs = companionJobs({ account: 'bigswinger', board: 'Strength', tanks: 'A,B', requirements: [], runId: 'r', cap: '14000', swingEnv: SWING_ENV });
+        expect(jobs.map((j) => j.env)).toEqual([
+            { FLEET_RUN_ID: 'r', SWING_MODE: 'normal', SWING_PLACE: 'duel' },
+            { FLEET_RUN_ID: 'r', SWING_MODE: 'normal', SWING_PLACE: 'duel', TANK_KIT: '1' },
+        ]);
+        const relog = companionJobs({ account: 'bigswinger', board: 'Strength', tanks: 'A,B', requirements: [], runId: 'r', cap: '1', swingEnv: {} });
+        expect(relog.map((j) => j.env)).toEqual([{ FLEET_RUN_ID: 'r' }, { FLEET_RUN_ID: 'r' }]);
+    });
+
+    test('a start with normal swings names the tank, the potion or the food that is missing', () => {
+        const tank = (name: string, o: { hp?: number; def?: number; strength?: number; food?: number; bankAt?: number } = {}) =>
+            writeJsonRel(tempRoot, `.practice/live/status/${name}.json`, {
+                name,
+                server: 'rs-sdk-demo.fly.dev',
+                at: NOW - 15_000,
+                bankAt: o.bankAt ?? NOW - 20_000,
+                skills: [{ name: 'Hitpoints', level: o.hp ?? 99 }, { name: 'Defence', level: o.def ?? 1 }],
+                bank: [{ id: 2434, count: 200 }, { id: 2436, count: 100 }, { id: 2440, count: o.strength ?? 100 }, { id: 385, count: o.food ?? 5_000 }],
+                inventory: [],
+            });
+        const check = (tanks: string | undefined, env: Record<string, string> = SWING_ENV) => () => assertSwingTanks(tempRoot, 'Strength', tanks, env, NOW);
+        tank('A');
+        tank('B');
+        expect(check('A,B')).not.toThrow();
+        expect(check(undefined, {})).not.toThrow();
+        expect(check('A')).toThrow(/duel needs 2 tanks, got 1/);
+        tank('B', { strength: 11 });
+        expect(check('A,B')).toThrow(/tank B has 11 of \d+ Super strength\(4\)/);
+        tank('B', { food: 10 });
+        expect(check('A,B')).toThrow(/tank B has 10 of \d+ sharks or manta rays/);
+        tank('B', { hp: 60 });
+        expect(check('A,B')).toThrow(/tank B is not qualified: Hitpoints 60/);
+        tank('B', { bankAt: NOW - 7_200_000 });
+        expect(check('A,B')).toThrow(/no fresh live bank observation .* B/);
+        tank('B', { def: 99 });
+        tank('C');
+        expect(check('A,B,C', { ...SWING_ENV, SWING_PLACE: 'keep' })).toThrow(/tank B is not qualified: Defence 99/);
     });
 
     test('a launch needs the memory floor plus the swarm start budget for every session', () => {

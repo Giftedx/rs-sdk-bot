@@ -24,6 +24,7 @@ import {
 } from '../packages/core/src/specialist-launch';
 import { capabilityRevision, releaseFiles, workerEntries } from '../packages/core/src/worker-release';
 import { FLEET } from '../scripts/fleet';
+import { potionKitOf, resolveMeleeWeaponId, resolveNextBoards, resolveSwingMode, resolveSwingPlace, swingKitsNeeded, SWING_TANKS, type MeleeBoard, type SwingPlace } from '../scripts/combat-quest-specialists';
 
 const HOUR_MS = 3_600_000;
 const REHEARSAL_MAX_AGE_MS = 7 * 86_400_000;
@@ -993,6 +994,42 @@ export function supplierKitFor(board: string, requirements: readonly SupplyRequi
     return matches.find((name) => name === board.toLowerCase()) ?? matches[0]!;
 }
 
+const MELEE_BOARD_NAMES: readonly string[] = ['attack', 'strength', 'defence', 'hitpoints'];
+/** The post of the tank that trades the potions: the second name of --tanks. */
+const POTION_TANK = 1;
+
+/** The place of the normal swings of a rehearsed environment, or null for a route with no such swings. */
+export function swingPlaceOf(board: string, env: Readonly<Record<string, string>>): SwingPlace | null {
+    if (!MELEE_BOARD_NAMES.includes(board.toLowerCase())) return null;
+    if (resolveSwingMode(resolveMeleeWeaponId(env.WEAPON_ID ?? ''), env.SWING_MODE ?? '') !== 'normal') return null;
+    return resolveSwingPlace(env.SWING_PLACE ?? '');
+}
+
+/** Refuses normal swings without enough qualified tanks, potions and food, and names the first missing thing. */
+export function assertSwingTanks(root: string, board: string, tanks: string | undefined, env: Readonly<Record<string, string>>, now: number): void {
+    const place = swingPlaceOf(board, env);
+    if (!place) return;
+    const names = tanks ? tanks.split(',') : [];
+    const need = SWING_TANKS[place];
+    if (names.length < need.count) throw Error(`the ${place} needs ${need.count} tanks, got ${names.length}: name them with --tanks`);
+    const first = board.toLowerCase() as MeleeBoard;
+    const kits = swingKitsNeeded([first, ...resolveNextBoards(first, env.NEXT_BOARDS ?? '')], place);
+    for (const [post, name] of names.entries()) {
+        const stock = loadHolderBankSnapshot(root, name, name, now);
+        const status = JSON.parse(readFileSync(findHolderStatusFile(root, name)!, 'utf8')) as { skills?: Array<{ name: string; level: number }> };
+        const level = (skill: string) => status.skills?.find((k) => k.name === skill)?.level ?? 0;
+        if (level('Hitpoints') < need.minHitpoints) throw Error(`tank ${name} is not qualified: Hitpoints ${level('Hitpoints')}, the ${place} needs ${need.minHitpoints}`);
+        if (level('Defence') > need.maxDefence) throw Error(`tank ${name} is not qualified: Defence ${level('Defence')}, the ${place} takes at most ${need.maxDefence}`);
+        const owned = (id: number) => sumItemId(stock.bank, id) + sumItemId(stock.inventory, id);
+        const food = owned(385) + owned(391);
+        if (food < need.food) throw Error(`tank ${name} has ${food} of ${need.food} sharks or manta rays`);
+        if (post !== POTION_TANK) continue;
+        for (const k of potionKitOf(place)) {
+            if (owned(k.id) < k.count * kits) throw Error(`tank ${name} has ${owned(k.id)} of ${k.count * kits} ${k.name}`);
+        }
+    }
+}
+
 export interface CompanionJob {
     readonly account: string;
     readonly script: string;
@@ -1005,7 +1042,8 @@ export interface CompanionJob {
 }
 
 // The jobs that the route's other accounts run beside the specialist: the holder hands over the staged kit
-// (scripts/aio-logistics.ts specialist-supplier) and each tank holds one Deserted Keep post (scripts/companion-tank.ts).
+// (scripts/aio-logistics.ts specialist-supplier) and each tank holds one Deserted Keep post, or takes duels at the
+// Duel Arena (scripts/companion-tank.ts).
 export function companionJobs(o: {
     readonly account: string;
     readonly board: string;
@@ -1014,8 +1052,11 @@ export function companionJobs(o: {
     readonly requirements: readonly SupplyRequirement[];
     readonly runId: string;
     readonly cap: string;
+    /** The rehearsed environment, with the swing mode and the place. */
+    readonly swingEnv?: Readonly<Record<string, string>>;
 }): CompanionJob[] {
     const jobs: CompanionJob[] = [];
+    const place = swingPlaceOf(o.board, o.swingEnv ?? {});
     const tanks = o.tanks ? o.tanks.split(',') : [];
     if (tanks.length > 3) throw Error(`at most 3 tanks hold the Keep posts (got ${tanks.length})`);
     if (o.holder && tanks.some((t) => t.toLowerCase() === o.holder!.toLowerCase())) {
@@ -1040,10 +1081,14 @@ export function companionJobs(o: {
             script: 'scripts/companion-tank.ts',
             args: [o.account, String(post), o.cap],
             role: 'specialist-tank',
-            goal: `${o.board} specialist ${o.account}: tank Keep post ${post}`,
+            goal: `${o.board} specialist ${o.account}: ${place === 'duel' ? 'duel tank' : 'tank Keep post'} ${post}`,
             enabled: true,
             repeat: false,
-            env: { FLEET_RUN_ID: o.runId },
+            env: {
+                FLEET_RUN_ID: o.runId,
+                ...(place ? { SWING_MODE: 'normal', SWING_PLACE: place } : {}),
+                ...(place && post === POTION_TANK ? { TANK_KIT: '1' } : {}),
+            },
         });
     });
     return jobs;
@@ -1061,7 +1106,7 @@ export function assertLaunchMemory(sessions: number, freeGB: number, minFreeGB: 
     }
 }
 
-// Checked before the ticket is written: the companion jobs, their free accounts and the memory for every session.
+// Checked before the ticket is written: the companion jobs, their stock and levels, their free accounts and the memory for every session.
 function planLaunchCompanions(
     root: string,
     account: string,
@@ -1070,6 +1115,7 @@ function planLaunchCompanions(
     rehearsal: ValidatedRehearsal,
     runId: string,
     freeGB: number,
+    now: number,
 ): CompanionJob[] {
     const companions = companionJobs({
         account,
@@ -1079,7 +1125,9 @@ function planLaunchCompanions(
         requirements: rehearsal.requirements,
         runId,
         cap: rehearsal.env.CAP ?? '1600',
+        swingEnv: rehearsal.env,
     });
+    assertSwingTanks(root, SPECIALIST_BOARDS[account]!.name, tanks, rehearsal.env, now);
     const swarmPath = join(root, 'swarm.json');
     const swarm = existsSync(swarmPath)
         ? (JSON.parse(readFileSync(swarmPath, 'utf8')) as { maxBots?: number; minFreeGB?: number; jobs?: Array<Record<string, unknown>> })
@@ -1265,7 +1313,7 @@ export function runSpecialistLaunch(
     let expiresAt: number | undefined;
     if (!parsed.dryRun) {
         const companions = parsed.launch
-            ? planLaunchCompanions(root, account, parsed.holder, parsed.tanks, rehearsal, runId, opts.freeGB ?? freemem() / 2 ** 30)
+            ? planLaunchCompanions(root, account, parsed.holder, parsed.tanks, rehearsal, runId, opts.freeGB ?? freemem() / 2 ** 30, now)
             : [];
         writeJsonAtomic(join(root, evidenceRel), evidenceDoc);
         const token = evaluateSpecialist(

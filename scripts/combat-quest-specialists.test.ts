@@ -852,3 +852,15 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         }
     });
 });
+
+describe('companion tank launcher', () => {
+    test('it takes the swing mode, the place and the potion kit from the environment', async () => {
+        const { tankSwingOptions } = await import('./companion-tank');
+        const { DUEL_POTION_KIT, KEEP_POTION_KIT, swingKitsNeeded } = await import('./combat-quest-specialists');
+        expect(tankSwingOptions({})).toEqual({ swingMode: 'relog', place: 'keep' });
+        expect(tankSwingOptions({ SWING_MODE: 'normal', TANK_KIT: '1' })).toEqual({ swingMode: 'normal', place: 'keep', keepKit: KEEP_POTION_KIT });
+        expect(tankSwingOptions({ SWING_MODE: 'normal', SWING_PLACE: 'duel', TANK_KIT: '1' }).keepKit).toEqual(DUEL_POTION_KIT);
+        expect(() => tankSwingOptions({ SWING_PLACE: 'duel' })).toThrow('SWING_MODE=normal');
+        expect([swingKitsNeeded(['strength', 'defence', 'hitpoints'], 'keep'), swingKitsNeeded(['strength', 'defence', 'hitpoints'], 'duel')]).toEqual([5, 3]);
+    });
+});
