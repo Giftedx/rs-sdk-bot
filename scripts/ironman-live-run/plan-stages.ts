@@ -21,6 +21,7 @@ import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
+import { CAMP_START_ARROWS } from '../../packages/workers/src/market/iron-arrow-supply';
 import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
@@ -223,9 +224,27 @@ export const ARROWS_OWN_GOAL = 1_000;
 const IRON_TIPS = 40;
 /** What the Superheat row banks for later rows. */
 const SUPERHEAT_RESERVE_BARS = 119;
-/** The bars of an order that ends Magic with its quests and so smiths no splash kit: Death Plateau, Troll Romance and Throne
- *  of Miscellania take one each, and one is spare. */
-const QUEST_IRON_BARS = 4;
+/** The iron bars that a quest takes from the bank, by the worker of its step: the spikes of Death Plateau, the sled of Troll
+ *  Romance, the weather vane of One Small Favour and the pen nib of Throne of Miscellania. No shop sells a bar. Desert
+ *  Treasure and The Knight's Sword smelt their own (smith-unlock.ts). */
+const IRON_BAR_QUESTS: readonly { step: RegExp; quest: string; bars: number }[] = [
+    { step: / sweep death\b/, quest: 'Death Plateau', bars: 1 },
+    { step: / sweep trolllove\b/, quest: 'Troll Romance', bars: 1 },
+    { step: /\/quest-favour\.ts\b/, quest: 'One Small Favour', bars: 1 },
+    { step: / sweep misc\b/, quest: 'Throne of Miscellania', bars: 1 },
+];
+/** The bars that the Smithing row banks in an order that ends Magic with its quests and so smiths no splash kit. */
+const QUEST_IRON_BARS = IRON_BAR_QUESTS.reduce((n, q) => n + q.bars, 0);
+/** The iron bars that `row` and the rows after it in the order still take for quests. `done` holds quest names in lower case. */
+export function laterIronBars(row: string, order: readonly string[], cuts: readonly string[] = [], done?: ReadonlySet<string>): number {
+    const at = order.indexOf(row);
+    if (at < 0) return QUEST_IRON_BARS;
+    const texts = order.slice(at).flatMap(id => {
+        const spec = planRowSpec(id, order, cuts);
+        return spec && 'steps' in spec ? spec.steps.map(s => s.text) : [];
+    });
+    return IRON_BAR_QUESTS.filter(q => !done?.has(q.quest.toLowerCase()) && texts.some(t => q.step.test(t))).reduce((n, q) => n + q.bars, 0);
+}
 // Alchemy can use the last platebody. Keep all four pieces of the curse kit in addition to the quest reserve.
 const IRON_KIT_BARS = QUEST_IRON_BARS + 2 + 3 + 3 + 5;
 /** The tips that arrows-own puts on its own headless arrows: seven live runs used 40 to 87. Lowe sells the other arrows. */
@@ -1205,7 +1224,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:arrows-own (the owned parts made into arrows, Lowe iron arrows bought for the rest; Draynor shafts, Gerrant or Lumbridge feathers and own iron bars for what the shelf or the coins leave short)',
         checkSaves: (_before, after) => {
             const arrows = savedCount(after, IRON_ARROW);
-            if (arrows < IRON_ARROW_NEED) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= ${IRON_ARROW_NEED}`);
+            // With no bar to spare for arrowtips the row ends below the need, and the dragon camp buys the rest.
+            if (arrows < IRON_ARROW_NEED && (arrows < CAMP_START_ARROWS || bankedCount(after, IRON_BAR) > QUEST_IRON_BARS)) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= ${IRON_ARROW_NEED}`);
         },
     },
     'ranged-dragons': {

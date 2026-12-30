@@ -12,7 +12,7 @@ import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, c
 import {
     FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_OWNED_LAWS, LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
+    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
@@ -445,6 +445,21 @@ describe('the cuts of an account order', () => {
         } finally {
             if (plan === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = plan;
         }
+    });
+
+    test('a row keeps the iron bars of the quests after it, wherever the order plays them', () => {
+        const order = loadIronmanAccountOrder('NextSafe')!, cuts = loadIronmanAccountCuts('NextSafe');
+        const kept = (row: string, done: string[] = [], of = order) => laterIronBars(row, of, cuts, new Set(done));
+        // Death Plateau, Troll Romance, One Small Favour and Throne of Miscellania.
+        expect(kept('arrows-own')).toBe(4);
+        expect(kept('arrows-own', ['death plateau'])).toBe(3);
+        expect(kept('rc-fire-yanille')).toBe(2);
+        expect(kept('qp-mid-late')).toBe(1);
+        expect(kept('qp-fenkenstrain')).toBe(0);
+        // The Troll quests before the arrows take no bar after them.
+        const moved = order.filter(id => id !== 'qp-troll-chain');
+        moved.splice(moved.indexOf('arrows-own'), 0, 'qp-troll-chain');
+        expect(kept('arrows-own', [], moved)).toBe(2);
     });
 
     test('Runecraft stands before Slayer in both next orders, because its row is the shorter one', () => {
