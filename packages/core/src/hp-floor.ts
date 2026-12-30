@@ -686,6 +686,21 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         // explicit quiet window, keeping the escape active until the server confirms.
         const canPress = pursuing && p.combat?.inCombat === false && activeNpcAttackers === 0 &&
             att.players.length === 0 && logoutQuiet(now, lastHit, false);
+        const resume = () => {
+            log(`HP_FLOOR resume hp=${h.hp}/${h.max} at=${me.x},${me.z},${me.level} ticks=${now - e.at}${s.name ? ` bot=${s.name}` : ''}`);
+            escapeCover?.release();
+            escapeCover = undefined;
+            // The hits of the escape say nothing about what comes next.
+            escape = null; pendingEat = null; refusedStreak = 0; drops.length = 0; lastDropTick = -Infinity;
+        };
+        const resumes = !e.took && !e.stopSent && !!cfg.resumes?.();
+        // The server can hold a cast back for many ticks, so the landing counts at any time after it.
+        if (e.teleportAt > -Infinity && e.how !== 'teleport' && jumped && (cheb(me, e.from) > 30 || me.level !== e.from.level)) {
+            e.teleport = 'done'; e.how = 'teleport'; stats.teleports++;
+            if (resumes && !pursuing) resume();
+            return;
+        }
+        if (resumes && calm) { resume(); return; }
         if (!e.stopSent && (calm || canPress || now - e.at >= ESCAPE_BUDGET)) {
             e.stopSent = true;
             if (!calm && !canPress) e.how = `${e.how}-timeout`;
@@ -695,17 +710,6 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
 
         // A teleport that landed ends the walk.
         if (e.teleport === 'sent') {
-            if (cheb(me, e.from) > 30 || me.level !== e.from.level) {
-                e.teleport = 'done'; e.how = 'teleport'; stats.teleports++;
-                if (!e.took && !pursuing && cfg.resumes?.()) {
-                    log(`HP_FLOOR resume hp=${h.hp}/${h.max} at=${me.x},${me.z},${me.level} ticks=${now - e.at}${s.name ? ` bot=${s.name}` : ''}`);
-                    escapeCover?.release();
-                    escapeCover = undefined;
-                    // The hits before the teleport say nothing about the landing.
-                    escape = null; pendingEat = null; refusedStreak = 0; drops.length = 0; lastDropTick = -Infinity;
-                }
-                return;
-            }
             if (now - e.teleportAt < 5) return;
             // The server drops a cast without a message, for example under a level-up page (extra:slayer-fire-giants-dry seed 8).
             e.casts++;
