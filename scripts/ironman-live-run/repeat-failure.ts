@@ -140,6 +140,7 @@ export function stageFailureText(log: string, fallback: string): string {
 const RELEASE_MOVED = /release source changed; live starts paused/;
 /** A step or a login that ended on a stop file. */
 const STOPPED = /(?:^|RESULT fail )(?:script threw: )?(?:Error: )?(?:live admission paused by )?stop file\b/;
+export const isStopFileEnd = (text: string): boolean => STOPPED.test(text);
 
 export function nextFailureStreak(
     prev: FailureStreak | undefined,

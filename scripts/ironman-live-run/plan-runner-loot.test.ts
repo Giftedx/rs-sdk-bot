@@ -16,7 +16,7 @@ import { logout } from '../../packages/core/src/logout';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
 import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, raiseLivePriority, runnerFailureResult, stageOverrunLine, stageTickCounter } from './live-runner';
-import { failedStageVerdict } from '../../packages/core/src/ironman-accounts';
+import { failedStageOf, failedStageVerdict } from '../../packages/core/src/ironman-accounts';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import { abortFlagPath } from './live-flags';
 import { ROW_DEATH_ENV } from './repeat-failure';
@@ -1246,6 +1246,40 @@ describe('the first decision of a row after a session with no confirmed logout',
             expect((await next(true)).said('PLAN_ROW_FARM').some(l => l.includes('coins after a death'))).toBe(false);
         }, 20_000);
     });
+
+    // A new try costs a relog, and the account plays on after the stop (26 ticks in run 52823804497, plan-01-restless-ghost).
+    test('a stop file ends the row: no new try, no next step and no new login', async () => {
+        const saved = { ...status([PURSE, { id: 1794, count: 4 }, { id: 385, count: 14 }]), quests: [{ name: 'Jungle Potion', state: 'complete' }] };
+        const ended = async (end: string, dead = false) => {
+            const before = process.env[PLAN_ACCOUNT_ENV];
+            process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
+            try {
+                return await play('shilo-village', 'confirmed', {
+                    status: saved, pack: [PURSE], firstEnd: session => {
+                        if (dead) {
+                            deathRecords.set(session, deathRecord({ tick: 193, at: { x: 2850, z: 2990, level: 0 }, pack: [], worn: [] }, 'by=unknown taken=99 hits=1', 126));
+                            deathRecoveries.set(session, Promise.resolve('done'));
+                        }
+                        return end;
+                    },
+                });
+            } finally {
+                if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+                else process.env[PLAN_ACCOUNT_ENV] = before;
+            }
+        };
+        expect((await ended('no route')).said('PLAN_ROW_STEP_AGAIN')).toHaveLength(1);
+        for (const dead of [false, true]) {
+            const r = await ended('stop file', dead);
+            expect(r.said('PLAN_ROW_STEP')).toHaveLength(1);
+            expect(r.said('PLAN_ROW_STEP')[0]).toContain('stop file');
+            expect([r.logins, r.said('PLAN_ROW_STEP_AGAIN'), r.said('PLAN_ROW_DEATH_AGAIN')]).toEqual([1, [], []]);
+            // An optional step catches a message that starts with PLAN_ROW_STEP_FAILED. The controller finds the stage in it.
+            expect(r.result.error).toStartWith('PLAN_ROW_STOPPED plan-25-shilo-village: ');
+            expect(failedStageOf(r.result.error)).toBe('plan-25-shilo-village');
+            expect(r.said('DEATH')).toHaveLength(dead ? 1 : 0);
+        }
+    }, 20_000);
 
     // Hit plays of smith-superheat-shop-99 at tick 100, seeds 7 and 8: the floor stopped the walk to the knights, and the row ended.
     describe('a coin farm whose login escaped at low Hitpoints', () => {
