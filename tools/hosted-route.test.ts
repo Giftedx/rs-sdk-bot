@@ -168,12 +168,23 @@ describe('waitForRuns', () => {
     await alone.play(runs.map(r => ({ id: r.id, from: r.id * 0.1, file: `pc-${r.id}.json` })));
     expect(shared.calls.length).toBeLessThan(120);
     expect(alone.calls.length).toBeGreaterThan(shared.calls.length * 3);
-    // A second wait for a run that ended asks nothing.
+    // A later wait for a run that ended looks once: a rerun keeps the id of the run, so an old answer is no proof.
     const later = github([{ id: 1, plays: 0, ends: 2 }]);
     await later.play([{ id: 1 }, { id: 1, from: 20, file: 'runs.json' }]);
     const once = github([{ id: 1, plays: 0, ends: 2 }]);
     await once.play([{ id: 1 }]);
-    expect(later.calls.length).toBe(once.calls.length);
+    expect(later.calls.length).toBe(once.calls.length + 1);
+  });
+
+  test('a rerun of a complete run is waited for', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'run-waits-'));
+    let now = T0, status = 'completed';
+    const { states } = ghRunWaits('o/r', () => JSON.stringify({ workflow_runs: [{ id: 1, status, run_started_at: new Date(T0).toISOString() }] }), join(dir, 'runs.json'), () => now);
+    const look = () => states(['1'], 7_500)[0]!.status;
+    expect(look()).toBe('completed');
+    status = 'in_progress'; now += MIN;
+    expect(look()).toBe('in_progress');
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test('a run that the list page does not hold costs one call of its own for each look', async () => {

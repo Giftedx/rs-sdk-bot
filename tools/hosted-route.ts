@@ -117,14 +117,14 @@ const NEW_RUN_MS = 10 * 60_000, KEEP_RUN_MS = 6 * 3600_000;
 export const sharedRunsFile = (repo: string) => join(mainCheckout(resolve(import.meta.dir, '..')), '.practice', 'hosted-bench', `runs-${repo.replace('/', '-')}.json`);
 /**
  * The waits of waitForRuns through gh. One call lists the newest 100 dispatched runs, so it answers for every wait on this
- * PC at once: the answers go to `file`, and a wait asks GitHub only when the answer there is too old for it. A complete
- * run is never asked for again. A run that is not on the list page costs a call of its own.
+ * PC at once: the answers go to `file`, and a wait asks GitHub only when the answer there is too old for it. That
+ * holds for a complete run too, because a rerun keeps its id. A run that is not on the list page costs a call of its own.
  */
 export function ghRunWaits(repo: string, call: (args: string[]) => string = gh, file = sharedRunsFile(repo), now: () => number = Date.now) {
   const load = (): Record<string, SeenRun> => { try { return JSON.parse(readFileSync(file, 'utf8')) as Record<string, SeenRun>; } catch { return {}; } };
   const states = (ids: readonly string[], maxAgeMs: number): RunState[] => {
     const seen = load();
-    const old = () => ids.filter(id => !seen[id] || seen[id].status !== 'completed' && now() - seen[id].at >= maxAgeMs);
+    const old = () => ids.filter(id => !seen[id] || now() - seen[id].at >= maxAgeMs);
     const keep = (runs: readonly ApiRun[], usual: Map<string, number>, alone: boolean) => {
       for (const r of runs) {
         const startedAt = Date.parse(r.run_started_at ?? ''), expectedMs = usual.get(runKind(r.display_title)) ?? seen[r.id]?.expectedMs;
