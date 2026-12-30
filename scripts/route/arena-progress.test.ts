@@ -83,7 +83,7 @@ test('arenaPostKillDialog ignores Hitpoints level-up dialogs and ARENA_RETRIGGER
 });
 
 test('the prayer stays on in the first two fights when the points also pay for Bouncer', () => {
-    expect([29, 30, 47].map(points => arenaSteady('ogre', points))).toEqual([false, true, true]);
-    expect([24, 25, 40].map(points => arenaSteady('scorpion', points))).toEqual([false, true, true]);
+    expect([33, 34, 47].map(points => arenaSteady('ogre', points))).toEqual([false, true, true]);
+    expect([31, 33, 40].map(points => arenaSteady('scorpion', points))).toEqual([false, true, true]);
     expect(arenaSteady('bouncer', 99)).toBe(false);
 });

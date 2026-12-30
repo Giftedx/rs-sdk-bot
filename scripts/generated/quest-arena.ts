@@ -75,7 +75,7 @@ export const arenaAltarFirst = (points: number, level: number, locked: boolean):
 // hits. So the prayer stays on in the first two fights when the points also pay for Bouncer. His fight takes up to 260
 // ticks, and that needs more points than the account has.
 export type ArenaFight = 'ogre' | 'scorpion' | 'bouncer';
-const STEADY_POINTS: Readonly<Partial<Record<ArenaFight, number>>> = { ogre: 30, scorpion: 25 };
+const STEADY_POINTS: Readonly<Partial<Record<ArenaFight, number>>> = { ogre: 34, scorpion: 33 };
 export const arenaSteady = (fight: ArenaFight, points: number): boolean => points >= (STEADY_POINTS[fight] ?? Infinity);
 
 export async function runQuestArena(opts: { session?: Session; cap?: number; stop?: () => boolean; burst?: boolean } = {}): Promise<{ ok: boolean; detail: string }> {
