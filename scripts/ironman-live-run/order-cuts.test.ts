@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
-import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
@@ -10,7 +10,7 @@ import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStr
 import { type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
-    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, CURSE_START_RUNES, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
@@ -513,6 +513,39 @@ describe('the cuts of an account order', () => {
         const shelf = Object.entries(lundailRowBuy(cuts).held).reduce((n, [id, want]) => n + lundailShelfCost(Number(id), want), lundailShelfCost(563, 94));
         expect(price).toBe(shelf);
         expect(asAccount('HaggisNew', () => purchaseCost('lundail-runes', 0, view({ Magic: 0 })))).toBeLessThan(price);
+    });
+
+    test('curse-start trains Magic with the runes of the Lundail trip, and Imp Catcher waits for the late quests', () => {
+        const cuts = loadIronmanNextCuts(), order = loadIronmanNextOrder()!, plain = cuts.filter(c => c !== 'curse-start');
+        const spec = (row: string, own = cuts) => planRowSpec(row, order, own) as { steps: RowStep[]; items?: string[] }, lines = (row: string, own = cuts) => spec(row, own).steps.map(s => s.text);
+        expect(cuts).toContain('curse-start');
+        // No row before the late quests hunts an imp. The rope stop also buys the wool of Monkey Madness.
+        expect(lines('knight-coins')).toEqual([lines('knight-coins', []).at(-1)!]);
+        expect(spec('knight-coins').items).toBeUndefined();
+        expect(lines('thieve-knights').at(-1)).toBe('scripts/route/aemad-stop.ts');
+        // The trip keeps the casts to Magic 43 and the Falador Teleport in the pack, and the cows are 50 tiles from its end.
+        const [trip, splash] = spec('lundail-runes').steps as [RowStep, RowStep];
+        const { held } = lundailRowBuy(cuts), before = lundailRowBuy(plain).held;
+        for (const [id, n] of Object.entries(CURSE_START_RUNES)) expect(held[Number(id)]).toBe((before[Number(id)] ?? 0) + n);
+        for (const [id, n] of Object.entries(held)) expect(n).toBeLessThanOrEqual(LUNDAIL_SHELF[Number(id)]!.base + (id === '556' ? 19 : 0));
+        expect(trip.text).toContain(`PACK_KEEP=563:1,556:5,555:${CURSE_START_RUNES[555]! + 1},557:${CURSE_START_RUNES[557]},559:${CURSE_START_RUNES[559]},558:2,995:70`);
+        expect(splash).toMatchObject({ text: 'scripts/aio-skiller.ts magic splash 43 400 SPLASH_SITE=ardougne-pack', extra: true, skipAtLevel: { skill: 'Magic', level: 43 }, needsOwnedId: 559 });
+        // Without the body runes the row ends with the trip, and the Smithing row takes the furnace.
+        expect(stepDecision(splash, view({ Magic: 0 }, [])).run).toBe(false);
+        expect(stepDecision(splash, view({ Magic: 0 }, [[559, 44]])).run).toBe(true);
+        // Clock Tower ends beside the imp camp. Creature of Fenkenstrain is the last quest row, past the Wizards' Tower.
+        expect(lines('qp-free-late').at(-1)).toContain('strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_EXIT=bank');
+        expect(lines('imp-catcher')).toHaveLength(1);
+        expect(lines('imp-catcher')[0]).toContain('sweep imp');
+        const at = (row: string) => order.indexOf(row);
+        expect(at('lundail-runes') + 1).toBe(at('smith-15-unlock'));
+        expect(at('qp-free-late')).toBeLessThan(at('imp-catcher'));
+        expect(at('imp-catcher')).toBeLessThan(at('qp-fenkenstrain'));
+        // Monk's Friend gives the Quest Point that Legends' Quest then lacks.
+        expect(cuts).toContain('monks-friend-early');
+        const row = (id: string, own: string[]) => withQuestMoves(order, loadIronmanActivities(), own).find(a => a.id === id)!;
+        expect([row('knight-coins', cuts).xp?.attack, row('lundail-runes', cuts).xp?.magic]).toEqual([undefined, xpForLevel(43)]);
+        expect(row('qp-free-late', cuts).ticks!.realistic).toBeGreaterThan(row('qp-free-late', plain).ticks!.realistic);
     });
 
     test('first-quests-carry takes the kit of the later rows on the way, and walks to Almera only with the earth runes', () => {

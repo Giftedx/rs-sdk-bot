@@ -662,11 +662,15 @@ export interface SplashSite {
     target: (n: { id: number; name: string }) => boolean;
     size: number;
     bank: boolean;
+    /** Each target takes Curse, Weaken and Confuse in turn. A site with a bank always does this. */
+    debuffs?: true;
     hpFloor?: number;
 }
 
 export const SPLASH_SITES: Readonly<Record<string, SplashSite>> = {
     ardougne: { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: true },
+    // The runes are in the pack (lundail-laws.ts PACK_KEEP), so the run goes to no bank before or after the casts.
+    'ardougne-pack': { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: false, debuffs: true },
     coop: { tile: { x: 3229, z: 3292 }, target: n => /^chicken$/i.test(n.name), size: 1, bank: false, hpFloor: 5 },
 };
 
@@ -676,7 +680,12 @@ export function splashSite(name = 'ardougne'): SplashSite {
     return site;
 }
 
-export const WEAK_TICKS = 25;
+/** Ticks between two points of a lowered stat (npc config regenrate, 100 when none is set). */
+export const REGEN_TICKS = 100;
+/** The ticks that a refused cast costs. */
+const REFUSED_TICKS = 3;
+/** A target farther off often walks out of range before the cast lands. */
+const SURE_RANGE = 7;
 // spotanim.pack 85=failedspell_impact: the graphic a splashed spell puts on its target.
 export const FAILED_SPELL_SPOTANIM = 85;
 export const MISS_TICKS = 10;
@@ -697,17 +706,69 @@ export const bankedSplashSpells = (level: number, pack: readonly ItemCount[], fr
     return debuffs.length || !hasSpellRunes(strike, pack, freeRunes) ? debuffs : [strike];
 };
 
+/** The spells of the next cast at a site, best first. None when the pack pays for no spell. */
+export const siteSpells = (site: SplashSite, level: number, pack: readonly ItemCount[], freeRunes?: ReadonlySet<number>): readonly (typeof SPLASH_SPELLS)[number][] => {
+    if (site.bank || site.debuffs) return bankedSplashSpells(level, pack, freeRunes);
+    const spell = packSpell(level, pack, freeRunes);
+    return hasSpellRunes(spell, pack, freeRunes) ? [spell] : [];
+};
+
+/**
+ * Which targets a lowering spell still holds. The server refuses a spell while its stat is lowered, and an NPC gets a
+ * point of all its stats back at one tick in each REGEN_TICKS (engine Npc.ts regenClock), a tick that no view shows. So the
+ * chance that a stat is back grows with the ticks since it was last known to be lowered.
+ */
+export class LoweredTargets {
+    /** By target and spell: the cast that lowered the stat, and the last tick at which it was still lowered. */
+    private readonly held = new Map<number, Map<string, { cast: number; seen: number }>>();
+    private readonly missedUntil = new Map<number, number>();
+
+    /** The spell worked. A stat that it lowered before is back, and so is each stat that was lowered before that moment. */
+    lowered(index: number, spell: string, tick: number): void {
+        const own = this.held.get(index) ?? new Map<string, { cast: number; seen: number }>();
+        const before = own.get(spell);
+        if (before) for (const [k, h] of own) if (h.cast <= before.seen) own.delete(k);
+        own.set(spell, { cast: tick, seen: tick });
+        this.held.set(index, own);
+    }
+
+    /** The server refused the spell: no stat lowered since that cast is back. */
+    refused(index: number, spell: string, tick: number): void {
+        const own = this.held.get(index) ?? new Map<string, { cast: number; seen: number }>();
+        const first = own.get(spell)?.cast ?? tick;
+        own.set(spell, { cast: first, seen: tick });
+        for (const h of own.values()) if (h.cast >= first) h.seen = Math.max(h.seen, tick);
+        this.held.set(index, own);
+    }
+
+    missed(index: number, tick: number): void { this.missedUntil.set(index, tick + MISS_TICKS); }
+
+    /** The chance, 0 to 1, that the server takes the spell on this target. */
+    ready(index: number, spell: string, tick: number): number {
+        if ((this.missedUntil.get(index) ?? 0) > tick) return 0;
+        const h = this.held.get(index)?.get(spell);
+        if (!h) return 1;
+        const back = h.cast + REGEN_TICKS;
+        return tick >= back ? 1 : Math.max(0, (tick - h.seen) / (back - h.seen));
+    }
+}
+
+/** The cast with the most XP a tick, from the chance that the server takes it and the ticks of a refusal. */
 export function pickSplashTarget<T extends { index: number; distance: number }>(
     targets: readonly T[],
     spells: readonly (typeof SPLASH_SPELLS)[number][],
-    rest: ReadonlyMap<string, number>,
+    held: LoweredTargets,
     tick: number,
 ): { target: T; spell: (typeof SPLASH_SPELLS)[number] } | null {
+    let best: { target: T; spell: (typeof SPLASH_SPELLS)[number]; rate: number } | null = null;
     for (const spell of spells) {
-        const ready = targets.filter(t => (rest.get(`${t.index}:${spell.component}`) ?? 0) <= tick).sort((a, b) => a.distance - b.distance);
-        if (ready.length) return { target: ready[0]!, spell };
+        for (const target of targets) {
+            const p = held.ready(target.index, spell.component, tick) * (target.distance > SURE_RANGE ? 0.6 : 1);
+            const rate = (p * spell.xp) / (p * CAST_GAP + (1 - p) * REFUSED_TICKS);
+            if (p > 0 && (!best || rate > best.rate || (rate === best.rate && target.distance < best.target.distance))) best = { target, spell, rate };
+        }
     }
-    return null;
+    return best && { target: best.target, spell: best.spell };
 }
 
 export function splashPlan(xp: number, target: number, freeRunes?: ReadonlySet<number>): { casts: number; runes: Record<number, number> } {
@@ -969,9 +1030,8 @@ export async function runSplash(
     const runeIds = new Set<number>(SPLASH_RUNES);
     const eq = () => s.sdk.getEquipment?.() ?? st()?.equipment ?? [];
     const activeFreeRunes = () => freeRunesFromEquipment(eq());
-    const spellNow = () => (site.bank ? splashSpell(level()) : packSpell(level(), inv(), activeFreeRunes()));
-    const affordable = () =>
-        site.bank ? bankedSplashSpells(level(), inv(), activeFreeRunes()).length > 0 : hasSpellRunes(spellNow(), inv(), activeFreeRunes());
+    const spellsNow = () => siteSpells(site, level(), inv(), activeFreeRunes());
+    const affordable = () => spellsNow().length > 0;
     const runesHeld = () => SPLASH_RUNES.reduce((n, id) => n + countItems(inv(), id), 0);
     const onTile = () => {
         const p = st()?.player;
@@ -1120,7 +1180,7 @@ export async function runSplash(
         }
     }
     try {
-        const rest = new Map<string, number>();
+        const held = new LoweredTargets();
         let quiet = s.tick();
         while (level() < o.target) {
             if (ended) {
@@ -1155,8 +1215,7 @@ export async function runSplash(
                 throw Error(`splash: fence tile ${TILE.x},${TILE.z} not reached`);
             }
             const inReach = (st()?.nearbyNpcs ?? []).filter(n => site.target(n) && n.hp !== 0 && reach(n));
-            const spells = site.bank ? bankedSplashSpells(level(), inv(), activeFreeRunes()) : [spellNow()];
-            const pick = pickSplashTarget(inReach, spells, rest, s.tick());
+            const pick = pickSplashTarget(inReach, spellsNow(), held, s.tick());
             if (!pick) {
                 waited++;
                 await waitTicks(s, 1);
@@ -1185,13 +1244,13 @@ export async function runSplash(
                     await waitTicks(s, 1);
                     look();
                 }
-                if (!splashed) rest.set(`${cow.index}:${spell.component}`, s.tick() + WEAK_TICKS);
+                if (!splashed && spell.component !== 'magic:wind_strike') held.lowered(cow.index, spell.component, castTick);
             } else if (refusals() > said) {
                 refused++;
-                rest.set(`${cow.index}:${spell.component}`, s.tick() + WEAK_TICKS);
+                held.refused(cow.index, spell.component, s.tick());
             } else {
                 missed++;
-                rest.set(`${cow.index}:${spell.component}`, s.tick() + MISS_TICKS);
+                held.missed(cow.index, s.tick());
             }
         }
     } finally {

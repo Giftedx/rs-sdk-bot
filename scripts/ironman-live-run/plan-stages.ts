@@ -292,13 +292,23 @@ const EARLY_LUNDAIL_BUY: { law: number; held: Readonly<Record<number, number>> }
  *  at Lundail, and 38 there with 95 at Tutab cost 7,973. Lundail sells those that the rows up to Monkey Madness cast. The
  *  rows from there to magic-alch-lundail take 62 (route run 52378149396), with 8 to spare. */
 export const TUTAB_CUT_LUNDAIL_LAWS = 38, TUTAB_QUEST_LAWS = 70;
+/** The runes of the casts from Magic 1 to 43 on the Ardougne cows (combat/magic.ts splashPlan): 32 to 34 Wind Strike, Confuse,
+ *  Weaken and Curse casts at 25 times their XP, and spare runes for a cow that is still lowered. The airs of the two strikes
+ *  are those of the tutorial. Run 52643634268 used 33 or 34 casts on seeds 7 to 12. */
+export const CURSE_START_RUNES: Readonly<Record<number, number>> = { 555: 110, 557: 122, 558: 2, 559: 44 };
 /** What the row lundail-runes buys in an order with `cuts`. */
 export const lundailRowBuy = (cuts: readonly string[] = planCuts()): { law: number; held: Readonly<Record<number, number>> } => {
-    const buy = cuts.includes('early-lundail') ? EARLY_LUNDAIL_BUY : LUNDAIL_ROW_BUY;
-    return cuts.includes('tutab-laws') ? { ...buy, law: TUTAB_CUT_LUNDAIL_LAWS } : buy;
+    const buy: { law: number; held: Readonly<Record<number, number>> } = {
+        ...(cuts.includes('early-lundail') ? EARLY_LUNDAIL_BUY : LUNDAIL_ROW_BUY),
+        ...(cuts.includes('tutab-laws') ? { law: TUTAB_CUT_LUNDAIL_LAWS } : {}),
+    };
+    if (!cuts.includes('curse-start')) return buy;
+    const held: Record<number, number> = { ...buy.held };
+    for (const [id, n] of Object.entries(CURSE_START_RUNES)) held[Number(id)] = (held[Number(id)] ?? 0) + n;
+    return { ...buy, held };
 };
-const lundailBuyText = (buy: ReturnType<typeof lundailRowBuy>): string =>
-    `scripts/route/lundail-laws.ts ${buy.law} RUNES_HELD=${Object.entries(buy.held).map(([id, n]) => `${id}:${n}`).join(',')}`;
+const heldText = (held: Readonly<Record<number, number>>): string => Object.entries(held).map(([id, n]) => `${id}:${n}`).join(',');
+const lundailBuyText = (buy: ReturnType<typeof lundailRowBuy>): string => `scripts/route/lundail-laws.ts ${buy.law} RUNES_HELD=${heldText(buy.held)}`;
 const LAW_RUNE = 563;
 // Row rune-pickaxe's Nurmof price cap (ironman-boards.json coinCost). The regicide float keeps it in the bank.
 export const RUNE_PICKAXE_SPEND = 32000;
@@ -1830,6 +1840,17 @@ export const ALMERA_WALK_STEP: RowStep = {
     text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
     needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
 };
+/** The four beads from the imps beside Clock Tower, into the Ardougne bank. */
+const IMP_HUNT_LATE_STEP: RowStep = {
+    text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_EXIT=bank',
+    skipIfQuest: 'Imp Catcher',
+};
+/** Magic 43 for the Superheat casts of smith-15-unlock. The Lundail trip ends 50 tiles from the cows. With too few runes the
+ *  step ends ok below 43, and smith-unlock.ts takes the furnace. */
+export const CURSE_START_STEP: RowStep = {
+    text: 'scripts/aio-skiller.ts magic splash 43 400 SPLASH_SITE=ardougne-pack', extra: true,
+    skipAtLevel: { skill: 'Magic', level: 43 }, needsOwnedId: 559,
+};
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1880,6 +1901,21 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         waterfall: spec => ({ ...spec, steps: [ALMERA_WALK_STEP, strictSweep('waterfall', 'Waterfall Quest')] }),
         'knight-coins': spec => stepSetting(spec, 'strict-imp-beads.ts', 'STRICT_IMP_AEMAD=1'),
         'wc-3t-draynor': spec => ({ ...spec, steps: [...spec.steps, { text: 'scripts/route/fletch-unlock.ts 10', skipAtLevel: { skill: 'Fletching', level: 10 } }] }),
+    },
+    // Magic 43 comes from 33 casts beside Ardougne, so no early row waits for the four beads of Imp Catcher, whose number of
+    // kills is luck (mean 53, 95th percentile 110). The hunt stands where Clock Tower ends, beside the imps, and the hand-in on
+    // the way to Morytania: only the late boards are open there. The Grand Tree closes Attack.
+    'curse-start': {
+        'knight-coins': ({ items: _items, ...spec }) => ({ ...spec, steps: spec.steps.filter(s => !s.text.includes('strict-imp-beads.ts')) }),
+        // Aemad sells the ropes, and also the wool that Monkey Madness needs.
+        'thieve-knights': spec => ({ ...spec, steps: spec.steps.map(s => (s === DIG_ROPE_STEP ? { text: 'scripts/route/aemad-stop.ts' } : s)) }),
+        'lundail-runes': spec => ({
+            ...spec,
+            steps: [...spec.steps.map(s => ({ ...s, text: `${s.text.replace(/ RUNES_HELD=.*$/, '')} RUNES_HELD=${heldText(lundailRowBuy(['early-lundail', 'curse-start']).held)} PACK_KEEP=563:1,556:5,555:${CURSE_START_RUNES[555]! + 1},557:${CURSE_START_RUNES[557]},559:${CURSE_START_RUNES[559]},558:2,995:70` })), CURSE_START_STEP],
+        }),
+        'qp-free-late': spec => ({ ...spec, steps: [...spec.steps, IMP_HUNT_LATE_STEP] }),
+        // The knife of the early hand-in is owned by now, and the fish row buys its own rod and feathers.
+        'imp-catcher': spec => ({ ...spec, steps: [noTollSweep('imp', 'Imp Catcher', [])] }),
     },
     'chompy-late': {
         // Ranged 99 comes before ranged-30-unlock, so no row shoots bronze arrows.
