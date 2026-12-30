@@ -2920,7 +2920,7 @@ const TREASURE_CASES: BenchCase[] = [
   treasureCase('extra:treasure-ice', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 24)], [3097, 3496, 0], ['ONLY=ice'], /^MILESTONE .*ice diamond/m),
   treasureCase('extra:treasure-blood', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (5 << 19) | (2 << 24)], [3512, 3480, 0], ['ONLY=blood'], /"leg":"blood".*"blood":4/m,
     { bank: treasureItems([...TREASURE_BANK, [4671, 1]]) }),
-  treasureCase('extra:treasure-shadow', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19)], [2662, 3305, 0], ['ONLY=shadow'], /^MILESTONE .*shadow diamond/m),
+  treasureCase('extra:treasure-shadow', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19)], [2662, 3305, 0], ['ONLY=shadow', 'KITE_LOG=1'], /^MILESTONE .*shadow diamond/m),
   treasureCase('extra:treasure-pyramid', [13 | (31 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (5 << 24)], [3233, 2905, 0], [], treasureEnd(15)),
   treasureCase('extra:treasure-resume-9', [9, (7 << 6) | (6 << 18) | (1 << 30), 0], [3185, 2982, 0], ['ONLY=start'], treasureEnd(11), {
     inventory: treasureItems([...TREASURE_RUNES, [1514, 5], [1776, 6], [592, 1], [973, 1], [565, 1]]) }),

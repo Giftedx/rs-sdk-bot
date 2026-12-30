@@ -317,7 +317,8 @@ try {
             if (f.room && main) {
                 const me = { x: x(), z: z() }, far = Math.max(Math.abs(main.x - me.x), Math.abs(main.z - me.z)), wait = castReady - q.T();
                 if (Math.abs(main.x - me.x) + Math.abs(main.z - me.z) <= 1) beside++;
-                const clear = far >= 2 && far <= 9;
+                const clear = far >= (wait > -4 ? 4 : 2) && far <= 9;
+                if (process.env.KITE_LOG) console.log(`KITE t=${q.T()} me=${me.x},${me.z} foe=${main.x},${main.z} far=${far} wait=${wait} pray=${prayerLeft()} hp=${q.hp()}`);
                 if (ready(f.spells ?? []) && (wait > 0 || !(clear || q.T() - lastCast > 40))) {
                     const to = kiteMove(me, main, f.room, Math.max(1, wait), q.st()?.player?.runEnergy ?? 0);
                     if (to.x !== me.x || to.z !== me.z) await q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: to.running, reason: 'SDK' });
@@ -455,12 +456,16 @@ try {
     // cupboard of Alrena gives again to who has none (quest_elena cupboard.rs2), and a cake is the treat of the troll child. The ashes lie
     // there from 100 to 199 ticks after the fire, for 100 ticks: the far errand comes first.
     const market = async () => {
-        const mask = !state().fareedDead && !MASKS.some(id => owned(id) > 0), sweet = state().ice < ICE.treat && !SWEETS.some(id => owned(id) > 0);
+        const lacks = () => ({ mask: !state().fareedDead && !MASKS.some(id => owned(id) > 0), sweet: state().ice < ICE.treat && !SWEETS.some(id => owned(id) > 0) });
+        let { mask, sweet } = lacks();
         const ash = state().stage <= TREASURE.ingredients && ingredientsLeft(state()).some(n => n.id === ITEM.ashes) && !owned(ITEM.ashes);
         if (!mask && !sweet && !ash) return;
         const t0 = q.T();
         // The steps before the quest leave their coins in the bank, and the cake, the spice and the passes are bought.
         await load('market errand', [...(ash ? [{ ids: [LOGS], count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }] : []), { ids: [ITEM.coins], count: ash ? 1_000 : 100 }], 4);
+        // A run without a status file learns what the bank holds only there.
+        ({ mask, sweet } = lacks());
+        if (!mask && !sweet && !ash) return;
         await go('market of Ardougne', { x: 2662, z: 3305, tol: 2 });
         const fire = ash ? await lightFire(q.s, () => false) : undefined;
         if (ash && !fire) await q.fail('no fire for the ashes');
