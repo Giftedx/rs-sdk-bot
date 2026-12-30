@@ -78,10 +78,11 @@ try {
     // 2. Poison the fish food, pour it into the fountain, search it for the pressure gauge (quest_haunted.rs2:48-93).
     // The poisoned fountain is a perm varp (quest_haunted.varp), so a resume searches first: with live piranhas the
     // search costs 1 hitpoint and says "I can't get the gauge out".
-    const search = async () => {
+    // sawText keeps the text of the first search, and the second one shows two pages again before the gauge comes.
+    const search = async (dead = false) => {
         // The gauge is added after the two chatplayer pages (:56-60), so the pages are clicked through.
         await q.step('gauge', () => q.opLoc(L.fountain, 1), () => q.dialogOpen() || q.has(ITEM.gauge), 8, 4);
-        await q.converse([], () => (q.has(ITEM.gauge) || q.sawText(/can't get the gauge out/i)) && !q.dialogOpen(), 15);
+        await q.converse([], () => (q.has(ITEM.gauge) || !dead && q.sawText(/can't get the gauge out/i)) && !q.dialogOpen(), 15);
     };
     if (needGauge) {
         if (!q.has(ITEM.poisoned)) await q.useOnItem(ITEM.poison, ITEM.fishFood);
@@ -91,7 +92,7 @@ try {
             if (!q.has(ITEM.poisoned)) await q.step('poison food', () => q.useOnItem(ITEM.poison, ITEM.fishFood), () => q.has(ITEM.poisoned), 3, 4);
             const poured = () => q.msgCount(/then die and float/i) > 0;
             await q.step('pour', () => q.useOnLoc(ITEM.poisoned, L.fountain), poured, 10, 4);
-            await search();
+            await search(true);
         }
         if (!q.has(ITEM.gauge)) await q.fail('no pressure gauge');
         q.milestone('gauge');
