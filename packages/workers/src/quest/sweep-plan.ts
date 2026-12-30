@@ -1016,8 +1016,11 @@ export function dragonShipFirst(at: { x: number; z: number } | null, sails: bool
     return !!at && Math.abs(at.x - 2935) <= 40 && Math.abs(at.z - 3250) <= 40;
 }
 
-/** A surface tile of Crandor (map squares 44_50 and 44_51). The way from the crash to the hole goes round the north, 68 tiles from the crash. */
-export const onCrandor = (at: { x: number; z: number }): boolean => at.x >= 2816 && at.x < 2880 && at.z >= 3200 && at.z < 3328;
+/**
+ * A surface tile of Crandor: x 2814 to 2864, z 3232 to 3310 (a flood fill of the map files from the crash tile). Karamja ends at z 3206.
+ * The way from the crash to the hole goes round the north, 68 tiles from the crash.
+ */
+export const onCrandor = (at: { x: number; z: number }): boolean => at.x >= 2814 && at.x <= 2864 && at.z >= 3225 && at.z <= 3310;
 
 /**
  * Elvarg's fight starts with 210 effective Hitpoints and some prayer. A character that a lost connection left in the lair

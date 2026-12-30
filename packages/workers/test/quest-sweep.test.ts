@@ -5384,8 +5384,10 @@ test('a login on Crandor or in the lair goes on to Elvarg and does not sail agai
     const { elvargEntryShort, onCrandor } = await import('../src/quest/sweep-plan');
     // The crash, and three tiles of the way round the north to the hole.
     for (const [x, z] of [[2851, 3235], [2831, 3303], [2846, 3296], [2820, 3292]] as const) expect(onCrandor({ x, z })).toBe(true);
-    // Lumbridge after a death, Karamja, the lair and the ship at Port Sarim.
-    for (const [x, z] of [[3222, 3218], [2856, 3167], [2849, 9638], [3047, 9640]] as const) expect(onCrandor({ x, z })).toBe(false);
+    // The west, east, south and north edge.
+    for (const [x, z] of [[2814, 3269], [2864, 3290], [2825, 3232], [2851, 3310]] as const) expect(onCrandor({ x, z })).toBe(true);
+    // Lumbridge after a death, Karamja with its north coast, the lair and the ship at Port Sarim.
+    for (const [x, z] of [[3222, 3218], [2856, 3167], [2850, 3206], [2849, 9638], [3047, 9640]] as const) expect(onCrandor({ x, z })).toBe(false);
     expect(elvargEntryShort({ inLair: true, effective: 248, prayer: 0 })).toBe(false);
     expect(elvargEntryShort({ inLair: true, effective: 119, prayer: 40 })).toBe(true);
     expect(elvargEntryShort({ inLair: false, effective: 248, prayer: 0 })).toBe(true);

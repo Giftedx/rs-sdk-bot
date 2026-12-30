@@ -2317,6 +2317,7 @@ try {
             await locOp('temple drop', { x: 2805, z: 2785 }, /ladder/i, /climb/i, [], () => level() === 0, 10);
         }
         want = PFM;
+        if (atTrapdoor) await topUp(30);
         await locOp('trapdoor open', { x: 2807, z: 2785 }, /trapdoor/i, /open/i, [], () => !!q.findLoc(l => l.x === 2807 && l.z === 2785 && /climb/i.test((l.optionsWithIndex ?? []).map((o: any) => o.text).join())), 6);
         await locOp('trapdoor down', { x: 2807, z: 2785 }, /trapdoor/i, /climb/i, [], () => z() > 9152, 10);
        }
