@@ -44,6 +44,9 @@ export {
 };
 
 const SHOP_TOOL_LIMIT_RE = /axe|pickaxe|tinderbox|hammer|chisel|mould|knife|pestle|harpoon|lobster pot/i;
+/** The most that a mixed order buys of one item: 2 of a tool and 3 leather gloves or boots, also when STOCK_TARGET is larger. */
+const shopItemLimit = (name: string, stockTarget: number): number =>
+    Math.min(stockTarget, SHOP_TOOL_LIMIT_RE.test(name) ? 2 : /^leather (?:gloves|boots)$/i.test(name) ? 3 : stockTarget);
 /** A stackable shop item by name or target pattern. "Rune" counts only as the last word: a rune pickaxe does not stack. */
 export const SHOP_STACKABLE_RE = /arrow|\brunes?\b(?![.\s]?\w)|feather|thread|fishing bait/i;
 
@@ -261,7 +264,7 @@ export function planShopPurchases(
             const invItem = inventory[ii]!;
             if (target.re.test(invItem.name)) held += invItem.count;
         }
-        const limit = SHOP_TOOL_LIMIT_RE.test(item.name) ? Math.min(2, stockTarget) : stockTarget;
+        const limit = shopItemLimit(item.name, stockTarget);
         const desired = Math.max(0, Math.min(item.count, target.buyPerTick, limit - held - (bank.get(item.name.toLowerCase()) ?? 0)));
         if (desired > 0) {
             choices.push({
@@ -321,7 +324,7 @@ export function shopTargetsMet(
             }
         }
         if (!firstName) return false;
-        const goal = SHOP_TOOL_LIMIT_RE.test(firstName) ? Math.min(2, stockTarget) : stockTarget;
+        const goal = shopItemLimit(firstName, stockTarget);
         if (total < goal) return false;
     }
     return true;
@@ -690,6 +693,7 @@ export async function runShopBuy(
     const PROFILE = resolveShopProfile(profileKey);
     if (!PROFILE) throw new Error(`unknown shop profile: ${profileKey}`);
     const conf = { ...PROFILE, items: selectItems(PROFILE.items, cfg.items) };
+    let second = cfg.second ? selectItems(PROFILE.items, cfg.second) : [];
     const priceRules = shopRules(conf.npc, conf.npcSpot);
     if (!conf.items.length) throw new Error(`ITEMS=${cfg.items} matches no ${profileKey} item`);
 
@@ -750,7 +754,7 @@ export async function runShopBuy(
     const stock = statusBankStock(ownStatusRow(s.name), conf.items);
 
     const blindTargets = BLIND_BUY ? conf.items.filter(t => t.shelf !== undefined) : [];
-    const planTargets = conf.items.filter(t => !blindTargets.includes(t));
+    let planTargets = conf.items.filter(t => !blindTargets.includes(t));
     let blindRequests = 0;
     let blindSent: number[] = [];
     let blindBase: { coins: number; held: number; unit: number } | null = null;
@@ -1319,6 +1323,13 @@ export async function runShopBuy(
 
             if (shop?.isOpen && shop.shopItems) {
                 reportShelf(shop.shopItems);
+                // From here on the order is the second choice.
+                const onShelf = (targets: typeof second) => shop.shopItems.some(i => i.count > 0 && targets.some(t => t.re.test(i.name)));
+                if (second.length && !onShelf(planTargets) && onShelf(second)) {
+                    console.log(`SHOP_SECOND ${JSON.stringify({ first: cfg.items, second: cfg.second })}`);
+                    conf.items = planTargets = second;
+                    second = [];
+                }
                 const purchases = planShopPurchases(
                     planTargets,
                     shop.shopItems,

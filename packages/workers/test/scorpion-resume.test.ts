@@ -48,9 +48,9 @@ test('the card prices the bars left: HaggisIron owes 30 coins, a Karamja bar add
     noZambo.delete('zambo');
     expect(barcrawlCost(noZambo)).toBe(30 + 7 + 60);
     expect(barcrawlSigned(scrollLines(HAGGIS_SIGNED).slice(1))).toBeUndefined();
-    expect(barcrawlCoinRefusal(9, HAGGIS_SIGNED)).toBe('barcrawl short of coins: held 9, the 2 bars left and their ships cost 30');
+    expect(barcrawlCoinRefusal(9, HAGGIS_SIGNED)).toBe('The bar crawl (2 bars left) has 9 coins: missing 995:30');
     expect(barcrawlCoinRefusal(30, HAGGIS_SIGNED)).toBeNull();
-    expect(barcrawlCoinRefusal(267, new Set())).toContain('cost 268');
+    expect(barcrawlCoinRefusal(267, new Set())).toContain('missing 995:268');
     expect([...BARCRAWL_RESUME_ORDER].sort()).toEqual([...BARCRAWL_BAR_KEYS].sort());
 });
 
@@ -194,7 +194,7 @@ test('on Karamja the ship there is paid and the ship off is not', () => {
     expect(barcrawlCostFrom(toDeadman, true)).toBe(barcrawlCost(toDeadman) - 30);
     expect(barcrawlCostFrom(off, true)).toBe(barcrawlCost(off) + 30);
     // The uncut row holds 158 coins after Zambo's bar and 143 after the Dead Man's Chest.
-    expect(barcrawlCoinRefusal(158, toDeadman)).toContain('cost 173');
+    expect(barcrawlCoinRefusal(158, toDeadman)).toContain('missing 995:173');
     expect(barcrawlCoinRefusal(158, toDeadman, true)).toBeNull();
     expect(barcrawlCoinRefusal(143, off, true)).toBeNull();
 });
@@ -333,7 +333,7 @@ test('Morytania delay helpers eliminate Nature Spirit bridge, Mortton temple p_a
     expect(legSrc).toContain("useL(ITEM.bar, LOC.anvil), 8)");
     expect(legSrc).toContain('tick() - vSeenAt >= 2');
     expect(legSrc).toContain('summonMark: m5');
-    expect(legSrc).toContain('if (!nezLocked && (toggled || tick() - last >= every))');
+    expect(legSrc).toContain('if (!nezLocked && tick() - last >= every)');
     expect(legSrc).toContain("walkTo: { x: 2728, z: 3350 }");
     expect(legSrc).toContain("if (z() < 3350) await opUntil('guild gate'");
     expect(legSrc).toContain("return n ? talkTo(n) : undefined; }, 6, 6));");

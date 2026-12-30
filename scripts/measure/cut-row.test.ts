@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import { minEndPlaytime } from './bench-exec';
-import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, firstEntryLine, nextStop, parseCutArgs, raiseStop, standAlone} from './cut-row';
+import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 
@@ -66,6 +66,14 @@ describe('standAlone', () => {
         const busy = (async () => Response.json({ error: 'a client is connected' }, { status: 409 })) as unknown as typeof fetch;
         await expect(standAlone(8892, 'aiob_7', busy)).rejects.toThrow('a client is connected');
     });
+});
+
+test('a character that could not log out stands alone before the offline wait, and the next login can take it over', async () => {
+    const waits: number[] = [], wait = async (ticks: number) => { waits.push(ticks); };
+    expect(await passGap(836, true, async () => ({ ticks: 40, left: true, low: 60 }), wait)).toEqual({ stood: 40, standing: false, low: 60 });
+    expect(await passGap(23, true, async most => ({ ticks: most, left: false, low: 9 }), wait)).toEqual({ stood: 23, standing: true, low: 9 });
+    expect(await passGap(655, false, async () => { throw Error('nobody stands'); }, wait)).toEqual({ stood: 0, standing: false, low: null });
+    expect(waits).toEqual([796, 655]);
 });
 
 test('the stop after the Slayer tasks makes the folder of its flag', () => {
@@ -154,4 +162,28 @@ describe('the failed tries of a live account', () => {
         expect(cutPassed('ROW_TRIES {"stops":[]}\n', 0, () => false, true)).toBe(false);
         expect(cutPassed('RESULT ok\n', 0, () => true, true)).toBe(false);
     });
+});
+
+test('the most dangerous tick is the one with the fewest Hitpoints left after the hits that follow', () => {
+    const hp = Array.from({ length: 400 }, () => 50);
+    // Two hits of 10 from 50, and later one hit of 6 at 12 Hitpoints with a meal in between.
+    hp.fill(40, 21).fill(30, 25).fill(50, 60).fill(12, 200).fill(20, 205).fill(14, 210).fill(50, 260);
+    const found = dangerTicks(hp, 25, 3);
+    expect(found[0]).toEqual({ at: 201, hp: 12, loss: 6 });
+    expect(found).toHaveLength(2);
+    expect(found[1]).toEqual({ at: 22, hp: 40, loss: 10 });
+    expect(dangerTicks([10, 10, 10], 25, 3)).toEqual([]);
+});
+
+test('a tick beside strong monsters is a danger although the bot took no hit there', () => {
+    const hp = Array.from({ length: 300 }, () => 10), near = hp.map(() => 0);
+    near.fill(86, 40, 44).fill(172, 42, 43).fill(20, 200, 210);
+    expect(threatTicks(hp, near, [], 3)).toEqual([{ at: 43, hp: 10, loss: 0, near: 172 }, { at: 201, hp: 10, loss: 0, near: 20 }]);
+    expect(threatTicks(hp, near, [{ at: 60, hp: 9, loss: 3 }], 3).map(d => d.at)).toEqual([201]);
+});
+
+test('a lost connection at a tick keeps the live tries before it and drops the later ones', () => {
+    const tries = { stops: [{ at: 100, how: 'stop' as const, gap: 9 }, { at: 300, how: 'drop' as const, gap: 31 }], attacks: [] };
+    expect(withDrop(tries, 200, 25).stops).toEqual([tries.stops[0]!, { at: 200, how: 'drop', gap: 25 }]);
+    expect(withDrop(undefined, 200, 25)).toEqual({ stops: [{ at: 200, how: 'drop', gap: 25 }], attacks: [] });
 });

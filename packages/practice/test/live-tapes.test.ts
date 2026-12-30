@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { sample, tapesOf } from '../../../tools/live-tapes';
+import { sample, tapesOf, withSquare } from '../../../tools/live-tapes';
 import { ONLINE } from '../src/live-crowd';
 import { shelfRandom } from '../src/live-shelves';
 import { clearSite, readTapes, tapeTicks, TAPE_TICKS, type Tape, type TapeWorld } from '../src/live-tapes';
@@ -86,6 +86,22 @@ test('a cleared site shows no player for the length of a tape, and other places 
 test('the sample keeps whole tapes of each place up to the limit', () => {
     const tapes = Array.from({ length: 50 }, () => ({ ...one, n: 100 }));
     expect(sample([...tapes, { ...one, x: 3200, z: 3200 }], 1_000, shelfRandom('c'))).toHaveLength(11);
+});
+
+test('the sample is as busy as all tapes of the place, whatever the draw', () => {
+    // 40 tapes of one place, 30 with a player who stays: 75% of the live ticks.
+    const empty = { x: 2904, z: 9808, l: 0, n: 400, p: [], f: [] }, busy = { ...empty, p: [[90, 0, 0, 0, 400, 0, 0]] };
+    const live = Array.from({ length: 40 }, (_, i) => (i % 4 ? busy : empty));
+    for (let seed = 0; seed < 20; seed++) {
+        const kept = sample(live, 1_600, shelfRandom(`draw ${seed}`));
+        expect(kept).toHaveLength(4);
+        expect(kept.filter(t => t.p.length)).toHaveLength(3);
+    }
+});
+
+test('a fit of one map square leaves the tapes of the other squares', () => {
+    const other = { ...one, x: 3200, z: 3200 }, old = { ...one, n: 50 }, fresh = { ...one, n: 60 };
+    expect(withSquare([old, other], '45_153', [fresh, { ...other, n: 70 }])).toEqual([other, fresh]);
 });
 
 test('the tracked tapes hold numbers alone, and each player keeps to its tape', () => {

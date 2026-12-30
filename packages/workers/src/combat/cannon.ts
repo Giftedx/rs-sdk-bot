@@ -1,5 +1,6 @@
 import { PRAYER_NAMES, type PrayerName } from '../../../../vendor/rs-sdk/sdk/types';
 import { accountOf, countItems, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
+import { isOwnDamage } from '../../../core/src/combat-event-cursor';
 import { isGameText } from '../../../core/src/game-messages';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -689,7 +690,7 @@ export async function runCannonFight(s: CombatSession, o: CannonFightOptions) {
             const k = `${e.observationId ?? ''}:${e.tick}:${e.type}:${e.sourceIndex}:${e.targetIndex}:${e.damage}`;
             if (seenEvents.has(k)) continue;
             seenEvents.add(k);
-            if (e.type === 'damage_taken') dmgTaken += e.damage;
+            if (isOwnDamage(e)) dmgTaken += e.damage;
             if (e.type === 'kill') kills++;
         }
         const cannonBudget = new TickInputBudget(() => s.tick());

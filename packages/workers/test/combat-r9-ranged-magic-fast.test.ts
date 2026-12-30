@@ -167,6 +167,7 @@ describe('R9 Combat Ranged, Magic, Prayer & Batch Banking', () => {
                         }
                         return { success: true };
                     },
+                    sendWalk: async () => ({ success: true }),
                     sendInteractNpc: async () => {
                         firstAttackTick = clock.tick();
                         actions.push({ tick: clock.tick(), type: 'attack' });
@@ -1419,6 +1420,7 @@ describe('R9 Combat Ranged, Magic, Prayer & Batch Banking', () => {
                         });
                         return { success: true };
                     },
+                    sendWalk: async () => ({ success: true }),
                     sendInteractNpc: async () => {
                         const now = clock.tick();
                         attackTicks.push(now);

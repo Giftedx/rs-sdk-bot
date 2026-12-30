@@ -250,7 +250,7 @@ async function prepare(s: Session, level: number, goalFor: () => number, kit: Fm
             }
         }
     }
-    if (hasAxe(s) && short() === 0) return preBurnt;
+    if (hasAxe(s) && held(s, TINDERBOX) > 0 && short() === 0) return preBurnt;
     const want = goalFor();
     await walk(s, DRAYNOR_BANK, 'Draynor bank');
     if (!(await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4 })).ok) throw Error('Draynor bank did not open');
@@ -269,6 +269,8 @@ async function prepare(s: Session, level: number, goalFor: () => number, kit: Fm
     }
     // The tinderbox comes before the optional knife check so knife withdrawal counts the tinderbox slot.
     const tinder = s.sdk.getState()?.bank?.items.find(i => i.id === TINDERBOX);
+    // Without one the burn refuses each log after the chop, and the result names no tool for the row runner.
+    if (!tinder && held(s, TINDERBOX) === 0) throw Error('no tinderbox in the pack or the bank');
     if (tinder && held(s, TINDERBOX) === 0) {
         await s.bot.withdrawItem(tinder, 1);
         await waitUntil(s, () => held(s, TINDERBOX) > 0, { timeoutTicks: 4 });

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { activePlannedWait, PLANNED_WAIT_MAX_TICKS } from './planned-wait';
-import { declarePlannedWait, startStatus } from './status';
+import { declaredWait, declarePlannedWait, startStatus } from './status';
 
 test('activePlannedWait: only a valid wait, inside its own bound', () => {
     const w = { reason: 'regicide-messenger', from: 100, until: 1400 };
@@ -36,8 +36,11 @@ test('declarePlannedWait puts the wait on the status row in status ticks, logs i
         expect(lines[0]).toBe(`PLANNED_WAIT {"reason":"regicide-messenger","maxTicks":1300,"from":40,"until":1340,"status":true}`);
         for (let i = 0; i < 5; i++) { t++; for (const l of [...listeners]) l(); }
         expect(read().plannedWait).toEqual({ reason: 'regicide-messenger', from: 40, until: 1340 });
+        // The stall check of the session (bot/open.ts) reads the same wait by the account name.
+        expect(declaredWait(name.toUpperCase(), 7)?.reason).toBe('regicide-messenger');
         t = 300;
         end('received');
+        expect(declaredWait(name, 7)).toBeNull();
         end('again');
         expect(lines.slice(1)).toEqual(['PLANNED_WAIT_END {"reason":"regicide-messenger","outcome":"received","ticks":260}']);
         for (let i = 0; i < 5; i++) { t++; for (const l of [...listeners]) l(); }

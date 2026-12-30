@@ -1782,9 +1782,12 @@ export function slimZoneSource(src: string): string {
                 const objs = c.groundObj[level][x]?.[z];
                 // World.addObj can mark the owner's public pile SHARED_OWNER on a count-only merge.
                 // The wire identifies a stack by its old count, so an equal-count collision is ambiguous.
+                // The reveal of an own pile comes before the count changes of its tick and holds the final count: a change
+                // up to that count is an own arrow that landed while the pile was private.
                 if (objs && (c as any).onPublicGround) {
                     for (let p = objs.head(); p !== null; p = objs.next()) {
                         if (p.id === (type & 0x7fff) && p.count === oldCount && (p as any).publicPile) {
+                            if (count <= ((p as any).revealCount ?? 0)) break;
                             (c as any).onPublicGround(p.id, c.mapBuildBaseX + x, c.mapBuildBaseZ + z, level);
                             break;
                         }
@@ -1797,7 +1800,9 @@ export function slimZoneSource(src: string): string {
                 (c as any).onPublicGround?.(id, c.mapBuildBaseX + x, c.mapBuildBaseZ + z, level, true);
                 const objs = c.groundObj[level][x]?.[z];
                 if (objs) for (let p = objs.head(); p !== null; p = objs.next()) {
-                    if (p.id === id) (p as any).publicPile = true;
+                    if (p.id !== id) continue;
+                    if (!(p as any).publicPile) (p as any).revealCount = count;
+                    (p as any).publicPile = true;
                 }
             }
             if (inArea && pid !== c.selfSlot) {`,
@@ -4397,7 +4402,9 @@ export class BotStateCollector implements ScanProvider {`,
             modalOpen: mainModalId !== -1,
             modalInterface: mainModalId,
             prayers: eagerPrayer ? _tagSc({ activePrayers: this._prayerCache!.activePrayers.slice(), prayerPoints: prayerPts, prayerLevel: prayerLvl }, this._prayerTok) : (null as unknown as PrayerState),
-            isSkulled: (c.var?.[78] ?? 0) > 0,
+            // The head icon 0 of the own player (headicon.constant). The server does not send its varp 78 (pk_skull has no
+            // transmit), so that varp always reads 0. Undefined before the appearance of the own player came.
+            isSkulled: c.localPlayer?.ready ? ((c.localPlayer.headicons ?? 0) & 1) !== 0 : undefined,
             autoRetaliateEnabled: (c.var?.[172] ?? 1) === 0,
             specialEnergy: specialEnergyPercent(c.var),
             specialActive: specialAttackActive(c.var),

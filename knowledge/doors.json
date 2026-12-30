@@ -28397,7 +28397,8 @@
   "level": 0,
   "kind": "quest",
   "need": {
-   "varp": "priestperil"
+   "varp": "priestperil",
+   "minimum": 4
   },
   "trigger": "scripts/quests/quest_priestperil/scripts/temple_doors.rs2:2",
   "src": "maps/m53_54.jm2:4453"
@@ -28410,7 +28411,8 @@
   "level": 0,
   "kind": "quest",
   "need": {
-   "varp": "priestperil"
+   "varp": "priestperil",
+   "minimum": 4
   },
   "trigger": "scripts/quests/quest_priestperil/scripts/temple_doors.rs2:1",
   "src": "maps/m53_54.jm2:4454"

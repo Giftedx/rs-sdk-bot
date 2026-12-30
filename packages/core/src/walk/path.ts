@@ -13,6 +13,7 @@ export interface PathDeps {
     tick?(): number | undefined;
     pos(): { x: number; z: number; level: number } | null;
     onTick(cb: () => void): () => void;
+    tickIdleMs?: number;
     ended?: Promise<unknown>;
     walk(x: number, z: number): unknown;
     interactLoc(loc: PathLoc, op: number): unknown;
@@ -36,6 +37,9 @@ export interface PathDeps {
     // Visible monsters that hunt this account, each with the square the walk keeps out of (danger.ts liveHunters).
     // sessionWalker leaves out a hunter that cannot hurt the account on a walk across its ground (harmlessHunter).
     hunters?(): readonly { x: number; z: number; r: number }[];
+    // The tiles of visible monsters that no step can enter (blockwalk=all). The plan does not know them, so a walk that
+    // stood still plans round them.
+    blockers?(): readonly PathTile[];
     // The harm verdict of a planned path (danger/exposure.ts walkVerdict) and whether its first tile is already in a
     // hunter's reach. walkPath does not start a `refuse` walk from outside a hunter's reach.
     danger?(level: number, tiles: readonly PathTile[]): { verdict: 'clear' | 'eat' | 'refuse'; start: boolean; summary: { zone: string; damage: number; need: number; needHeal: number; eatFirst?: number; floorLine?: number } };
@@ -85,6 +89,11 @@ export interface PathResult { ok: boolean; ticks: number; still: number; clicks:
 
 interface HunterSquare { x: number; z: number; r: number }
 
+/** Where a run out of the Wilderness on foot goes: south to the level where a teleport works (glory 30, spell 20, none 0). A run keeps the goal of
+ *  its first tile. A goal a few tiles south of each new tile sends the plan back and forth between two dead ends. A walk may stop 2 tiles short.
+ *  West of x 2958 and east of 3330 the south edge ends at the mountain and the river, north of the safe land. */
+export const wildEscapeGoal = (from: PathTile, reach: number): PathTile => ({ x: Math.min(3330, Math.max(2958, from.x)), z: 3517 + 8 * reach });
+
 export const DEFAULT_RUN_THRESHOLD = 20;
 const RUN_TOGGLE_COOLDOWN = 2;
 const DETOUR = 15, HOLD = 30, SHORT = 4;
@@ -101,6 +110,8 @@ const WEAVE_RECLICK = 12;
 // The tiles that the client search looks at for a click of a weaving walk: each tile within the default 20 steps. The
 // default of 400 (reach.ts) ends 10 steps away on open ground, and a cast needs 12 tiles after the first step.
 const WEAVE_REACH = 41 * 41;
+/** A walk that gains no tile for so many ticks ends, so its caller can take another way. The waits at a door, at an altar, before a monster's square and in a stun do not count. */
+export const NO_STEP_TICKS = 30;
 const d8 = (a: PathTile, b: PathTile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const tileKey = (x: number, z: number) => (x + 131072) * 262144 + (z + 131072);
 // Open chests and cupboards are not route edges. Legacy path adapters omit names;
@@ -308,6 +319,17 @@ function lineHitsSquare(from: PathTile, to: PathTile, squares: readonly HunterSq
     return false;
 }
 
+/** Is the straight or diagonal line from `from` the only shortest way to `to`, and is it free of `blocks`? A diagonal step needs both tiles beside it. */
+function onlyWayClear(from: PathTile, to: PathTile, blocks: readonly PathTile[]): boolean {
+    const dx = to.x - from.x, dz = to.z - from.z;
+    if (dx && dz && Math.abs(dx) !== Math.abs(dz)) return false;
+    const sx = Math.sign(dx), sz = Math.sign(dz), blocked = (x: number, z: number) => blocks.some(b => b.x === x && b.z === z);
+    for (let x = from.x, z = from.z; x !== to.x || z !== to.z; x += sx, z += sz) {
+        if (blocked(x + sx, z + sz) || (sx && sz && (blocked(x + sx, z) || blocked(x, z + sz)))) return false;
+    }
+    return true;
+}
+
 function selectClickIndex(
     deps: PathDeps,
     level: number,
@@ -420,13 +442,29 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
     // the bot waits at the edge of the square for the monster to wander off. Taking each shortest way round as the
     // Karamja scorpions moved swung the bot between the road and the far side of the volcano for 200 ticks (seed 5).
     let held = 0;
+    // A tree of Mort Myre stood on the path 600 ticks: each new plan went through it again.
+    let stalled = false;
+    const build = (from: PathTile, firstPoint: number, avoid: readonly PathTile[] = []) => {
+        const standing = stalled ? deps.blockers?.() ?? [] : [];
+        const plain = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor, avoid);
+        if (!standing.length) return plain;
+        const round = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor, [...avoid, ...standing]);
+        return round.planned && endDist(round.tiles) <= endDist(plain.tiles) ? round : plain;
+    };
+    const buildAsync = async (from: PathTile, firstPoint: number, avoid: readonly PathTile[] = []) => {
+        const standing = stalled ? deps.blockers?.() ?? [] : [];
+        const plain = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor, avoid);
+        if (!standing.length) return plain;
+        const round = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor, [...avoid, ...standing]);
+        return round.planned && endDist(round.tiles) <= endDist(plain.tiles) ? round : plain;
+    };
     const endDist = (pathTiles: readonly PathTile[]) => pathTiles.length ? d8(pathTiles[pathTiles.length - 1]!, goal) : Infinity;
     const buildAround = (from: PathTile, firstPoint: number) => {
         if (squares.length) {
-            const round = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor, expandClosedSquares(squares));
+            const round = build(from, firstPoint, expandClosedSquares(squares));
             if (round.planned) {
                 const roundEnd = endDist(round.tiles);
-                const plain = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor);
+                const plain = build(from, firstPoint);
                 const plainEnd = endDist(plain.tiles);
                 // Reject an avoidance detour whose corridor is severed short of the goal when the open plan reaches it.
                 if (roundEnd > Math.max(3, goalTol + 2) && plain.planned && plainEnd + 3 < roundEnd) {
@@ -438,15 +476,15 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 tiles = plain.tiles; seg = plain.seg; return;
             }
         }
-        const plain = buildSegmentedPath(deps, level, from, points, firstPoint, blockedDoor);
+        const plain = build(from, firstPoint);
         tiles = plain.tiles; seg = plain.seg;
     };
     const buildAroundAsync = async (from: PathTile, firstPoint: number) => {
         if (squares.length) {
-            const round = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor, expandClosedSquares(squares));
+            const round = await buildAsync(from, firstPoint, expandClosedSquares(squares));
             if (round.planned) {
                 const roundEnd = endDist(round.tiles);
-                const plain = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor);
+                const plain = await buildAsync(from, firstPoint);
                 const plainEnd = endDist(plain.tiles);
                 if (roundEnd > Math.max(3, goalTol + 2) && plain.planned && plainEnd + 3 < roundEnd) {
                     tiles = plain.tiles; seg = plain.seg; return;
@@ -457,7 +495,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 tiles = plain.tiles; seg = plain.seg; return;
             }
         }
-        const plain = await buildSegmentedPathAsync(deps, level, from, points, firstPoint, blockedDoor);
+        const plain = await buildAsync(from, firstPoint);
         tiles = plain.tiles; seg = plain.seg;
     };
     const startLoop = (harm: ReturnType<NonNullable<PathDeps['danger']>> | undefined): Promise<PathResult> => {
@@ -504,7 +542,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         const doorAttempts = new Map<string, number>();
         const doorRefusals = new Map<string, number>();
         let last = { x: start.x, z: start.z };
-        let still = 0;
+        let still = 0, noStep = 0;
         let ticks = 0;
         let ranOn = false;
         let runClickedAt = -Infinity;
@@ -555,6 +593,15 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
             if (sentThisTick) return;
             const from = deps.pos();
             if (!from) return;
+            // The client routes a click itself and does not know a standing monster, so beside one a click has one way only.
+            const near = Math.max(0, idx), blocks = stalled ? deps.blockers?.() ?? [] : [];
+            if (i > near && blocks.some(b => tiles.slice(near, i + 1).some(t => d8(t, b) <= 1))) {
+                // The nearest path tile can lie past the first step round the monster, so the search goes back to that step.
+                const first = Math.max(0, near - 2);
+                let k = Math.min(i, near + SHORT);
+                while (k >= first && (d8(tiles[k]!, from) === 0 || !onlyWayClear(from, tiles[k]!, blocks))) k--;
+                if (k >= first) i = k;
+            }
             holdAt = i < 0 ? holdKey(from) : '';
             if (i < 0) {
                 // Hold: a bot still running toward its last click is stopped on its own tile, short of the square.
@@ -869,6 +916,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                             clickAhead(span);
                             return;
                         }
+                        stalled = true;
                         replanThen(p, `still ${still}`, `no path from ${p.x},${p.z}`, () => clickAhead(span));
                         return;
                     }
@@ -916,6 +964,8 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 last = { x: p.x, z: p.z };
                 still = moved ? 0 : still + 1;
                 if (ticks > 0 && !moved) res.still++;
+                noStep = moved || door || altarTry || (holdAt && held < HOLD && !inside) || deps.playerDelayed?.() ? 0 : noStep + 1;
+                if (noStep > NO_STEP_TICKS) return finish(false, `no step for ${NO_STEP_TICKS} ticks at ${p.x},${p.z}`);
 
                 // The run button does not count as the tick's input: the server takes 5 per tick.
                 // Send it AFTER continueDecide so MoveClick/OpLoc clears any deferred CloseModal (ModalState.SIDE from

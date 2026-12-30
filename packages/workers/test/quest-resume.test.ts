@@ -2,11 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
-import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
+import { arenaFloor, canResumeArenaOgre, leavesFallsAfterQuest, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
+import { mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
-import { UPASS_STAGES } from '../src/quest/upass-resume';
+import { UPASS_ENTRIES, UPASS_STAGES } from '../src/quest/upass-resume';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
 
@@ -41,16 +41,15 @@ test('quest-ikov fights the next Fire Warrior when one leaves with no kill, and 
     expect(fight).toContain("if (!through()) await q.fail('fire warrior door shut');");
 });
 
-test('the arena floor handoff requires the ogre journal, protection budget and entry kit', () => {
+test('the arena floor handoff requires the ogre journal and the entry kit, with any prayer points', () => {
     const at = { worldX: 2598, worldZ: 3160, level: 0 };
     const kit = [74, 75, 76].map(id => ({ id }));
-    expect(canResumeArenaOgre(6, arenaFloor(at), kit, true)).toBe(true);
-    for (const stage of [5, 8, 9, 10, 11, 12]) expect(canResumeArenaOgre(stage, true, kit, true)).toBe(false);
+    expect(canResumeArenaOgre(6, arenaFloor(at), kit)).toBe(true);
+    for (const stage of [5, 8, 9, 10, 11, 12]) expect(canResumeArenaOgre(stage, true, kit)).toBe(false);
     for (const p of [null, { ...at, level: 1 }, { ...at, worldX: 2617 }, { ...at, worldZ: 3142 }]) {
-        expect(canResumeArenaOgre(6, arenaFloor(p), kit, true)).toBe(false);
+        expect(canResumeArenaOgre(6, arenaFloor(p), kit)).toBe(false);
     }
-    expect(canResumeArenaOgre(6, true, kit, false)).toBe(false);
-    for (const item of kit) expect(canResumeArenaOgre(6, true, kit.filter(i => i !== item), true)).toBe(false);
+    for (const item of kit) expect(canResumeArenaOgre(6, true, kit.filter(i => i !== item))).toBe(false);
 });
 
 test('Waterfall resumes at the player after reading the book and rejects later struck journal lines', () => {
@@ -63,7 +62,26 @@ test('Waterfall resumes at the player after reading the book and rejects later s
     const at = { x: 2520, z: 3179, level: 0 };
     expect(r.start!(3, () => 0, at)).toEqual(at);
     expect(resumeStart(r, 'Waterfall Quest', 3)).toMatchObject({ kind: 'resume', from: 3 });
-    for (const stage of [4, 6, 8]) expect(resumeStart(r, 'Waterfall Quest', stage).kind).toBe('refuse');
+    expect(resumeStart(r, 'Waterfall Quest', 4)).toMatchObject({ kind: 'resume', from: 4, spent: [] });
+    // The statue took the amulet and the pillars the runes.
+    expect(resumeStart(r, 'Waterfall Quest', 8)).toMatchObject({ kind: 'resume', from: 8, spent: [556, 557, 555], held: [296, 294, 298] });
+});
+
+test('Waterfall goes on from each stage by the tile and the items', () => {
+    const bag = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
+    const bank = { x: 2655, z: 3283 }, room = { x: 2566, z: 9908 }, raised = { x: 2603, z: 9912 };
+    expect(waterfallWayOn(undefined, bank, bag(295, 296))).toBeUndefined();
+    expect(waterfallWayOn(3, bank, bag())).toBe('golrie');
+    expect([bag(), bag(294), bag(294, 296), bag(295, 296)].map(b => waterfallWayOn(4, bank, b))).toEqual(['golrie', 'tomb', 'tomb', 'ledge']);
+    expect(waterfallWayOn(6, room, bag(295, 296, 298))).toBe('puzzle');
+    expect(waterfallWayOn(6, bank, bag(295, 296, 298))).toBe('ledge');
+    // The ledge door asks for an amulet again after the statue took it.
+    expect(waterfallWayOn(8, raised, bag(296))).toBe('raised');
+    expect(waterfallWayOn(8, bank, bag(296, 294))).toBe('tomb');
+    const r = QUEST_RESUME.waterfall!;
+    expect(resumeStart(r, 'Waterfall Quest', 6, { here: { ...room, level: 0 }, held: bag(295, 296, 298, 555) })).toMatchObject({ from: 6, inPlace: true });
+    expect(resumeStart(r, 'Waterfall Quest', 8, { here: { ...raised, level: 0 }, held: bag(296, 298) })).toMatchObject({ from: 8, inPlace: true });
+    expect(resumeStart(r, 'Waterfall Quest', 8, { here: { ...bank, level: 0 }, held: bag(296, 298) })).not.toHaveProperty('inPlace');
 });
 
 // Live MoreHaggis plan-05-waterfall: a login at 2527,3413 at stage 5 failed "waterfall stage unobserved within deadline".
@@ -81,7 +99,7 @@ test('Waterfall reads every journal stage and goes on in place at stage 5 with t
     const here = { x: 2527, z: 3413, level: 0 };
     const held = (id: number) => kit[id] ?? 0;
     expect(resumeStart(r, 'Waterfall Quest', 5, { here, held })).toEqual({ kind: 'resume', from: 5, spent: [], held: [], extra: [], inPlace: true });
-    expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 296 ? 0 : held(id) })).toMatchObject({ kind: 'resume', from: 5, held: [295, 296] });
+    expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 296 ? 0 : held(id) })).toMatchObject({ kind: 'resume', from: 5, held: [295, 296, 294, 298] });
     expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 556 ? 5 : held(id) }).kind).toBe('resume');
     expect(resumeStart(r, 'Waterfall Quest', 5, { here, held: id => id === 556 ? 5 : held(id) })).not.toHaveProperty('inPlace');
 });
@@ -220,10 +238,13 @@ describe('quest sweep entry', () => {
         expect(questEntry('squire', "The Knight's Sword", 'started').kind).toBe('resume');
         expect(questEntry('priestperil', 'Priest in Peril', 'started').kind).toBe('run');
         expect(questEntry('ball', "Witch's House", 'started').kind).toBe('resume');
-        expect(questEntry('imp', 'Imp Catcher', 'started')).toEqual({
+        expect(questEntry('hero', "Heroes' Quest", 'started')).toEqual({
             kind: 'refuse',
-            reason: 'refused: Imp Catcher journal is started and quest-imp.ts has no resume stage',
+            reason: "refused: Heroes' Quest journal is started and quest-hero.ts has no resume stage",
         });
+        for (const [slug, name] of [['doric', "Doric's Quest"], ['imp', 'Imp Catcher'], ['legends', 'Legends Quest']] as const) {
+            expect(questEntry(slug, name, 'started').kind).toBe('run');
+        }
         expect(questEntry('imp', 'Imp Catcher', 'not started').kind).toBe('run');
         expect(questEntry('imp', 'Imp Catcher', 'unknown').kind).toBe('run');
         expect(questEntry('imp', 'Imp Catcher', 'complete')).toEqual({ kind: 'refuse', reason: 'refused: Imp Catcher is complete' });
@@ -249,7 +270,15 @@ describe('quest sweep entry', () => {
             expect(questResumable(slug)).toBe(true);
             expect(readFileSync(join(REPO_ROOT, resolveQuestScript(slug)), 'utf8').length).toBeGreaterThan(0);
         }
-        expect(questResumable('imp')).toBe(false);
+        expect(questResumable('dwarfcannon')).toBe(true);
+        expect(questResumable('hero')).toBe(false);
+    });
+
+    test("the journal of Witch's Potion says if the potion waits in the cauldron (hetty_journal.rs2)", () => {
+        expect(hettyPotionWaits("@str@I spoke to Hetty in her house at Rimmington.||@dbl@Hetty needs me to bring her the following:|@dre@An onion|")).toBe(false);
+        expect(hettyPotionWaits('@str@and an eye of newt which she used to make a potion.||@dbl@I should drink from the @dre@cauldron@dbl@ and improve my magic!')).toBe(true);
+        expect(hettyPotionWaits('')).toBeUndefined();
+        expect(hettyPotionWaits('@str@I drank from the cauldron and my magic power increased!||@red@QUEST COMPLETE!')).toBeUndefined();
     });
 });
 
@@ -461,7 +490,7 @@ describe('grail journal stage', () => {
         expect(grailInPlace(4, at(2761, 4703), kit(3, [15, 1], [16, 2]))).toBe(3);
         expect(grailInPlace(8, at(2762, 4688, 1), pack([563, 3], [16, 2]))).toBe(7);
         expect(grailInPlace(9, at(2649, 4684, 2), pack([563, 1], [16, 1]))).toBe(8);
-        expect(grailInPlace(9, at(2649, 4684, 2), pack([16, 1]))).toBeUndefined();
+        expect(grailInPlace(9, at(2965, 3378), pack([16, 1]))).toBeUndefined();
         expect(grailInPlace(6, at(2761, 4703), kit(8))).toBeUndefined();
     });
 
@@ -692,6 +721,12 @@ describe('dragon', () => {
                 });
             }
             // Mainland, wrong stage, wrong floor, or missing anti-dragon shield fall back to normal bank/resail resume.
+            // Melzar's Maze: the rat room behind the front door and the demon's room in the cellar.
+            const kit: Record<number, number> = { 960: 3, 1539: 12, 2347: 1, 995: 12_150, 1537: 1 }, packed = (id: number) => kit[id] ?? 0;
+            expect(dragonInPlace(23, { x: 2940, z: 3248, level: 0 }, packed)).toBe(4);
+            expect(dragonInPlace(23, { x: 2934, z: 9654, level: 0 }, packed)).toBe(4);
+            expect(dragonInPlace(23, { x: 2941, z: 3248, level: 0 }, packed)).toBeUndefined();
+            expect(dragonInPlace(23, { x: 2940, z: 3248, level: 0 }, (id) => (id === 960 ? 0 : packed(id)))).toBeUndefined();
             expect(dragonInPlace(90, { x: 3191, z: 3362, level: 0 }, hasShield)).toBeUndefined();
             expect(dragonInPlace(80, { x: 2853, z: 9636, level: 0 }, hasShield)).toBeUndefined();
             expect(dragonInPlace(90, { x: 2853, z: 9636, level: 1 }, hasShield)).toBeUndefined();
@@ -824,13 +859,21 @@ describe('tbwt resume', () => {
         expect(tbwtJournalStage('To start this quest I must deliver the news to Timfraku, Chief of the village.')).toBe(0);
         expect(tbwtJournalStage('I can start this quest by speaking to Timfraku, the Chief of Tai Bwo Wannai Village.')).toBe(0);
         expect(tbwtJournalStage('I need to find the three sons of Timfraku: Tamayu Tinsay Tiadeche I need to convince them to return to the village.')).toBe(3);
-        for (const brother of ['Tiadeche:', 'Tinsay:', 'Lubufu:']) {
+        for (const brother of ['Tiadeche:', 'Tinsay:']) {
             expect(tbwtJournalStage(`I need to find the three sons of Timfraku: I need to convince them to return to the village. ${brother} Nothing of interest.`)).toBe(-1);
         }
-        // Lubufu done on the potion walk, before any brother: the quest goes on at stage 3. A half-done Lubufu does not.
+        // Lubufu done on the potion walk, before any brother: the quest goes on at stage 3, also inside his talks.
         const lubufu = 'I need to find the three sons of Timfraku: I need to convince them to return to the village. Lubufu: Lubufu is a crochety old fisherman just south of Brimhaven.';
         expect(tbwtJournalStage(`${lubufu} I have given Lubufu 20 Karambwanji. Lubufu has offered to train me as his apprentice. I have accepted Lubufu's offer.`)).toBe(3);
-        expect(tbwtJournalStage(`${lubufu} I need to give Lubufu 20 Karambwanji.`)).toBe(-1);
+        const helps = `${lubufu} Lubufu has difficulty collecting bait, due to his age. I have offered to help collect bait.`;
+        const has = `${helps} Lubufu has accepted. I have given Lubufu 20 Karambwanji.`;
+        for (const [body, at] of [[lubufu.split(' Lubufu:')[0]!, 0], [lubufu, 2], [helps, 4], [`${helps} Lubufu has accepted. I need to give Lubufu 20 Karambwanji.`, 5], [has, 25],
+            [`${has} Lubufu has offered to train me as his apprentice.`, 29], [`${has} Lubufu has offered to train me as his apprentice. I have accepted Lubufu's offer.`, 30]] as const) {
+            expect(tbwtJournalStage(body)).toBe(3);
+            expect(tbwtLubufuStage(body)).toBe(at);
+        }
+        const server = readFileSync(TBWT_JOURNAL, 'utf8').replace(/@\w+@|\|/g, ' ').replace(/ +/g, ' ');
+        for (const line of ['I have offered to help collect bait', 'I need to give Lubufu 20 Karambwanji', 'I have given Lubufu 20 Karambwanji', 'Lubufu has offered to train me']) expect(server).toContain(line);
         // Tamayu before his watched hunt has taken nothing: the quest goes on at stage 3.
         expect(tbwtJournalStage(`${lubufu} I have accepted Lubufu's offer. Tamayu: Nothing of interest.`)).toBe(3);
         expect(readFileSync(TBWT_JOURNAL, 'utf8')).toContain("I have accepted Lubufu's offer.");
@@ -843,6 +886,8 @@ describe('tbwt resume', () => {
         expect([0, 3, 4].map(tbwtFrom)).toEqual([0, 3, 4]);
         expect([-1, 6, TBWT_COMPLETE].map(tbwtFrom)).toEqual([undefined, undefined, undefined]);
         expect(tbwtSpent(3)).toEqual([]);
+        expect(tbwtHeld(3, () => 5)).toContain(3150);
+        expect(tbwtHeld(3, () => 20)).toEqual(tbwtHeld(3).filter(id => id !== 3150));
         expect(tbwtSpent(4)).toEqual([233, 3032, 303, 401, 554, 556, 558]);
 
         expect(questEntry('tbwt', 'Tai Bwo Wannai Trio', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.tbwt! });
@@ -1100,6 +1145,21 @@ describe('tbwt resume', () => {
         const bard = '@str@I now have the Bard\'s vote at the council.|';
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter))).toBe(5);
         expect(vikingJournalStage(vikingJournal('four', navigator, merchant, hunter, reveller))).toBe(6);
+        // The Hunter's vote comes on the way back of the trade chain: the chain goes on, then the lyre.
+        const merchantOpen = '@dbl@The @dre@Merchant@dbl@ will vote for me if I can pass his trial.|';
+        const wool = '@dbl@Next I need to get some @dre@Golden Wool@dbl@ from a local troll|', lyre = '@dbl@Now I have an enchanted @dre@Lyre@dbl@ I should go play it|';
+        expect(vikingJournalStage(vikingJournal('two', navigator, hunter, merchantOpen, wool))).toBe(2);
+        expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, wool))).toBe(3);
+        expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, wool, lyre))).toBe(5);
+        // The server prints the wool line for each open Bard trial, before the line of the lyre part that the account holds
+        // (viking_journal.rs2, OLAF TRIAL). Each part without the enchanted lyre goes on at east2.
+        const journal = readFileSync(join(REPO_ROOT, 'vendor/rs-sdk/server/content/scripts/quests/quest_viking/scripts/viking_journal.rs2'), 'utf8');
+        const olaf = journal.slice(journal.indexOf('// OLAF TRIAL'), journal.indexOf('get_viking_olaf_progress = ^olaf_not_started'));
+        const printed = (rs2: string) => [...rs2.matchAll(/append\(\$text, "([^"]*)"\)/g)].map(m => m[1]!);
+        const open = printed(olaf.slice(olaf.indexOf('} else if'), olaf.indexOf('if(~obj_gettotal'))), held = printed(olaf.slice(olaf.indexOf('if(~obj_gettotal')));
+        expect(open).toContain(wool);
+        expect(held).toHaveLength(5);
+        for (const part of ['', ...held]) expect([part, vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, ...open, part))]).toEqual([part, part === held[0] ? 5 : 3]);
         expect(vikingJournalStage(vikingJournal('five', navigator, merchant, hunter, reveller, bard))).toBe(7);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, draugenOpen, reveller))).toBeUndefined();
         expect([5, 6, 7].map(st => resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', st))).toMatchObject([
@@ -1303,6 +1363,18 @@ describe('biohazard resume', () => {
         expect(resumeStart(r, 'Biohazard', 16)).toEqual({ kind: 'refuse', reason: 'refused: Biohazard journal stage 16 is complete' });
     });
 
+    test("at 6 the doctors' gown inside the mourners' headquarters goes on in place", () => {
+        const kit = (ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        const rooms = [[2551, 3321, 0, 'hall'], [2547, 3324, 0, 'hall'], [2547, 3325, 0, 'hall'], [2546, 3325, 0, 'stairs'], [2546, 3325, 1, 'landing'],
+            [2547, 3325, 1, 'ward'], [2551, 3325, 1, 'ward'], [2552, 3325, 1, 'crate'], [2551, 3320, 0, undefined], [2544, 3322, 0, undefined], [2661, 3301, 0, undefined]] as const;
+        for (const [x, z, level, room] of rooms) {
+            expect(mournerHqRoom({ x, z, level })).toBe(room);
+            expect(biohazardInPlace(6, { x, z, level }, kit([430]))).toBe(room ? 6 : undefined);
+        }
+        expect(biohazardInPlace(6, { x: 2547, z: 3325, level: 0 }, kit([]))).toBeUndefined();
+        expect(biohazardInPlace(5, { x: 2547, z: 3325, level: 0 }, kit([430]))).toBeUndefined();
+    });
+
     test('at 12 the sample, the gown and the robe on the land from Rimmington to Varrock go on in place', () => {
         const kit = (ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
         const rimmington = { x: 2933, z: 3216, level: 0 };
@@ -1347,7 +1419,7 @@ describe('underground pass resume', () => {
     const render = (v: number, bits: string[] = [], procs: Record<string, boolean> = {}) =>
         renderJournal(JOURNAL, CONST, { varps: { upass: v }, bits, procs });
 
-    test('the started bit is stage 0, Koftik 1, and every later varp value reads as 2 or later', () => {
+    test('the journal names every value of %upass; 8 reads as 7, because the doll parts name both', () => {
         expect(upassJournalStage(render(0))).toBeUndefined();
         expect(upassJournalStage(render(0, ['upass_started_bit']))).toBe(0);
         expect(upassJournalStage(render(1, ['upass_started_bit']))).toBe(1);
@@ -1355,25 +1427,33 @@ describe('underground pass resume', () => {
         const bits = ['upass_started_bit', 'upass_blood_on_doll', 'upass_dove_on_doll', 'upass_ashes_on_doll', 'upass_shadow_on_doll',
             'upass_read_journal_of_randas', 'upass_read_well_inscription', 'upass_koftik_gone_insane', 'upass_read_history'];
         for (const v of [2, 3, 4, 5, 6, 7, 8, 9]) {
-            expect([v, upassJournalStage(render(v, ['upass_started_bit']))]).toEqual([v, 2]);
-            expect([v, upassJournalStage(render(v, bits))]).toEqual([v, 2]);
+            const read = v === 8 ? 7 : v;
+            expect([v, upassJournalStage(render(v, ['upass_started_bit']))]).toEqual([v, read]);
+            expect([v, upassJournalStage(render(v, bits))]).toEqual([v, read]);
         }
         expect(upassJournalStage(render(10))).toBe(10);
     });
 
-    test('stage 0 starts at the STAGES index of koftik, stage 1 at cave; stage 2 and later refuse from the start tile', () => {
+    test('stage 0 starts at koftik, stage 1 at cave, 2 to 7 cross the pass again and 9 goes to King Lathas', () => {
         const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-upass.ts'), 'utf8');
         const stages: readonly string[] = UPASS_STAGES;
         expect(upassFrom(0)).toBe(stages.indexOf('koftik'));
         expect(upassFrom(1)).toBe(stages.indexOf('cave'));
         expect(stages.slice(0, 4)).toEqual(['start', 'koftik', 'cave', 'bridge']);
         expect(src).toContain('UPASS_STAGES as STAGES');
-        expect(src).toContain("const FROM = q.stageName('UP_FROM', STAGES);");
-        expect([2, 3, 9, 10].map(upassFrom)).toEqual([undefined, undefined, undefined, undefined]);
+        expect(src).toContain("const NAMED = q.stageName('UP_FROM', UPASS_ENTRIES);");
+        const entries: readonly string[] = UPASS_ENTRIES;
+        expect(entries.slice(0, stages.length)).toEqual([...stages]);
+        expect([2, 3, 4, 5, 6, 7, 9].map(v => entries[upassFrom(v)!])).toEqual(['again 2', 'again 3', 'again 4', 'again 5', 'again 6', 'again 7', 'lathas']);
+        expect(upassFrom(10)).toBeUndefined();
         const r = QUEST_RESUME.upass!;
         expect(questEntry('upass', 'Underground Pass', 'started')).toEqual({ kind: 'resume', resume: r });
         expect(resumeStart(r, 'Underground Pass', 1)).toEqual({ kind: 'resume', from: 2, spent: [], held: [], extra: [] });
-        expect(resumeStart(r, 'Underground Pass', 2)).toEqual({ kind: 'refuse', reason: 'refused: Underground Pass journal stage 2 has no resume from the start tile' });
+        // No journal stage of a started quest ends the row at a tile outside the pass.
+        for (const v of [0, 1, 2, 3, 4, 5, 6, 7, 9]) expect([v, resumeStart(r, 'Underground Pass', v).kind]).toEqual([v, 'resume']);
+        // The bank pass keeps the quest items that a second crossing uses.
+        expect(resumeStart(r, 'Underground Pass', 4)).toMatchObject({ held: [1487] });
+        expect(resumeStart(r, 'Underground Pass', 7)).toMatchObject({ held: [1492, 1495, 1035, 1033] });
         const j = readFileSync(join(REPO_ROOT, JOURNAL), 'utf8');
         expect(j).toContain('[if_button,questlist:upass]');
         expect(j).toContain('def_string $n = "Underground Pass";');
@@ -1421,4 +1501,37 @@ describe('Clock Tower resumes from a started journal', () => {
         expect(resumeStart(r, 'Clock Tower', 5)).toMatchObject({ kind: 'resume', from: 5 });
         expect(resumeStart(r, 'Clock Tower', 8).kind).toBe('refuse');
     });
+});
+
+const tombState = (worldX: number, worldZ: number, points = 30, on = true) => ({ player: { worldX, worldZ }, prayers: { prayerPoints: points, activePrayers: Array.from({ length: 15 }, (_, i) => i === 14 && on) } });
+test('the walk out of the tomb needs no prayer point, but no food either', () => {
+    expect(tombWayOut(tombState(2543, 9818, 0, false), false)).toBe(true);
+    expect(tombWayOut(tombState(2543, 9818, 0, false), true)).toBe(false);
+    for (const [x, z] of [[2561, 9844], [2565, 3444], [2527, 3413], [2575, 9863]] as const) expect(tombWayOut(tombState(x, z), false)).toBe(false);
+});
+
+test('only a complete Waterfall account inside the falls still has its way out to play', () => {
+    for (const [x, z] of [[2566, 9901], [2603, 9912], [2565, 9883], [2575, 9863]] as const) expect(leavesFallsAfterQuest('waterfall', true, { x, z })).toBe(true);
+    expect(leavesFallsAfterQuest('waterfall', false, { x: 2566, z: 9901 })).toBe(false);
+    expect(leavesFallsAfterQuest('arena', true, { x: 2566, z: 9901 })).toBe(false);
+    expect(leavesFallsAfterQuest('waterfall', true, undefined)).toBe(false);
+    for (const [x, z] of [[2511, 3463], [2527, 3413], [2543, 9818]] as const) expect(leavesFallsAfterQuest('waterfall', true, { x, z })).toBe(false);
+});
+
+test('the desert quests and Roving Elves go on from a started journal through the sweep', () => {
+    for (const [slug, name] of [['golem', 'The Golem'], ['feud', 'The Feud'], ['roving', 'Roving Elves']] as const) {
+        expect(questEntry(slug, name, 'started')).toEqual({ kind: 'run' });
+    }
+});
+
+test('Holy Grail goes on in the Fisher realm without law runes', () => {
+    const pack = (ids: readonly number[]) => (id: number) => ids.filter((i) => i === id).length;
+    const titan = { x: 2793, z: 4722, level: 0 }, castle = { x: 2765, z: 4689, level: 1 }, restored = { x: 2649, z: 4684, level: 2 };
+    expect(grailInPlace(4, titan, pack([15, 16, 35]))).toBe(3);
+    expect(grailInPlace(8, castle, pack([16, 16]))).toBe(7);
+    expect(grailInPlace(9, restored, pack([16, 19]))).toBe(8);
+    // No Excalibur for the titan, no whistle for the way back, and a place with a road to the bank.
+    expect(grailInPlace(4, titan, pack([15, 16]))).toBeUndefined();
+    expect(grailInPlace(8, castle, pack([15]))).toBeUndefined();
+    expect(grailInPlace(8, { x: 2742, z: 3235, level: 0 }, pack([16, 16]))).toBeUndefined();
 });

@@ -1,3 +1,5 @@
+import { PRAYER_ALTARS } from '../../core/src/altar-catalog';
+import { fleeHpLine } from '../../core/src/randomevents/combat';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { findLongPath, initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
@@ -11,7 +13,13 @@ import {
     sigilEntryHp,
     gardenEntryHp,
     atollEatAt,
+    atollPrayer,
+    MM_SKELETON_POINTS,
+    pastSkeletons,
+    tunnelPrayer,
+    gardenCrossingHp,
     gardenCrossingReady,
+    nearestPest,
     gardenWalkPrayer,
     gardenGuardThreat,
     GARDEN_BEND,
@@ -32,9 +40,9 @@ import {
     jailStagingTile,
     jailStagingWalkReady,
     demonOffencePrayers,
-    kitePrayerOps,
-    meleeBossPrayerOps,
-    createMeleeBossFlick,
+    KITE_STEADY_HP,
+    KITE_STRENGTH_POINTS,
+    kitePrayers,
     DAD_FLYBACK_ANIM,
     DAD_KNOCKBACK_DELAY_TICKS,
     dadKnockbackBlocked,
@@ -62,26 +70,38 @@ import {
     mmTeleportRunes,
     templeBoxTicks,
     templeMove,
+    templeStepMealAt,
     mmPlace,
+    onTempleRoof,
+    dungeonStops as mmDungeonStops,
+    dungeonStopsFrom,
     mmStatueFirst,
     MM_CHILD_LENDS,
+    MM_GATE_POINTS,
+    mmFillPoints,
+    mmReturnAltar,
     MM_TUNNEL_POINTS,
     mmJournal,
     mmResumeFrom,
     mmResumeKit,
     mmLostBones,
+    zooknockHasIt,
     mmCastsLeft,
     mmPackWeapon,
     restockTripFits,
+    tunnelFoodShort,
     templeEscapePath,
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
     tutabTravelBudget,
+    tutabLawPlan,
+    tutabLawOrder,
+    atollBankMeals,
     atollRestock,
     battleGuideApproach,
     waiterTrading,
     tutabTravelOrder,
-    tutabBananas,
+    tutabBananas, pageCutWatch
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
@@ -155,6 +175,16 @@ describe('Monkey Madness pure helpers', () => {
         expect(restockTripFits(7, -4)).toBe(false);
         expect(restockTripFits(3, 4)).toBe(false);
         expect(restockTripFits(8, 10)).toBe(false);
+    });
+
+    // bun tools/hosted-bench.ts '^extra:mm-village-food$' --seeds 7,8,9,10,11,12 plays this walk from the return with 8 meals.
+    test('the landing turns back for food only when the second tunnel walk can use it all up', () => {
+        // Rehearsal seed 32: two archers and a jail left 49 Hitpoints and 6 meals, and the walk ended with no meal.
+        expect(tunnelFoodShort(49, 6, 16)).toBe(true);
+        // Seed 33 with a full pack behind it: 123 worth of food and Hitpoints against 83 damage at most.
+        expect(tunnelFoodShort(60, 7, 15)).toBe(false);
+        expect(tunnelFoodShort(20, 8, 15)).toBe(false);
+        expect(tunnelFoodShort(49, 3, 4)).toBe(false);
     });
 
     test('the backpack timer can interrupt Waydar and Lumdo before their first page', () => {
@@ -248,7 +278,25 @@ describe('Monkey Madness pure helpers', () => {
         // A 15 from the jungle scorpion outside the garden trips the 30 HP flee guard.
         expect(atollEatAt({ worldX: 2779, worldZ: 2765 }, false, 76) + 1 - 15 - 2).toBeGreaterThan(30);
         expect(atollEatAt(pos, true, 37)).toBe(0);
-        expect(atollEatAt({ ...pos, worldZ: 9104 }, false, 37)).toBe(0);
+        expect(atollEatAt({ ...pos, worldZ: 9104 }, false, 37)).toBe(30);
+    });
+
+    test('the prayer is on before the first attack of an NPC on the way', () => {
+        const at = { worldX: 2776, worldZ: 9130 };
+        const npc = (name: string, dx: number) => ({ name, x: at.worldX + dx, z: at.worldZ });
+        expect([4, 5].map(dx => atollPrayer(at, [npc('Monkey Zombie', dx)]))).toEqual([14, null]);
+        expect(atollPrayer(at, [npc('Monkey Archer', 9), npc('Monkey Zombie', 4)])).toBe(13);
+        expect(atollPrayer(at, [npc('Monkey Archer', 9), npc('Scorpion', 2)])).toBe(14);
+        expect(atollPrayer(at, [npc('Monkey Archer', 9), npc('Jungle spider', 1)])).toBe(13);
+        expect(atollPrayer(at, [npc('Bird', 1)])).toBeNull();
+    });
+
+    test('a meal comes before the flight in the tunnel', () => {
+        // The flee guard runs at 30% of the Hitpoints, with 15 meals still in the pack (2761,9143 and 2696,9128).
+        for (const at of [{ worldX: 2761, worldZ: 9143 }, { worldX: 2696, worldZ: 9128 }, { worldX: 2690, worldZ: 9100 }]) {
+            expect(atollEatAt(at, false, 75) - 7).toBeGreaterThan(fleeHpLine(75, 0.3, null, 0));
+            expect(atollEatAt(at, true, 75)).toBe(0);
+        }
     });
 
     test('heal before two archer hits or a market hit can force flight on the exposed approach', () => {
@@ -259,7 +307,6 @@ describe('Monkey Madness pure helpers', () => {
             expect(line + 1 - 14 - 2).toBeGreaterThan(2 * 14);
             expect(atollEatAt(pos, true)).toBe(0);
         }
-        expect(atollEatAt({ worldX: 2765, worldZ: 9104 }, false)).toBe(0);
         expect(atollEatAt({ worldX: 2445, worldZ: 3501 }, false)).toBe(0);
         expect(atollEatAt(null, false)).toBe(0);
     });
@@ -429,15 +476,48 @@ describe('Monkey Madness pure helpers', () => {
         expect(waiterTrading(true, {worldX:2757,worldZ:2770,level:0})).toBe(false);
     });
     test('reserved Tutab money cannot disguise a food shortage at the Grand Tree', () => {
-        expect(atollRestock(true, 12, 75, 0, 2124, 2000)).toEqual({minimum:7, target:8, withdraw:1572});
-        expect(atollRestock(true, 39, 75, 1, 2000, 2000)).toEqual({minimum:4, target:5, withdraw:848});
+        expect(atollRestock(true, 12, 75, 0, 2124, 2000)).toEqual({minimum:7, wanted:7, target:8, withdraw:1572});
+        expect(atollRestock(true, 39, 75, 1, 2000, 2000)).toEqual({minimum:4, wanted:4, target:5, withdraw:848});
         expect(atollRestock(true, 15, 75, 6, 2000, 2000).withdraw).toBe(0);
         expect(atollRestock(false, 32, 75, 7, 2124, 2000).withdraw).toBe(2676);
+    });
+    test('the return before the second tunnel walk fills the pack at the bank it passes, and only a real shortage ends it', () => {
+        // Practice seed 32 passed the bank with 12 meals and came out of the tunnel with none.
+        expect(atollRestock(false, 50, 75, 12, 5000, 2000, true)).toEqual({ minimum: 8, wanted: 15, target: 18, withdraw: 0 });
+        expect(atollRestock(false, 50, 75, 12, 5000, 2000)).toMatchObject({ minimum: 8, wanted: 8, target: 15 });
+        // The monkey leg after it keeps its own small count.
+        expect(atollRestock(true, 39, 75, 5, 5000, 2000, true)).toMatchObject({ minimum: 4, wanted: 4, target: 5 });
+    });
+    test('a return crossing takes the banked meals before the waiter\'s, the best first', () => {
+        const bank = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
+        // The bank of the row after its first two crossings: 95 coins, 5 cakes and 13 salmon.
+        expect(atollBankMeals(9, bank({ 329: 13, 1891: 5 }))).toEqual([{ id: 1891, amount: 5 }, { id: 329, amount: 4 }]);
+        expect(atollBankMeals(9, bank({ 329: 3 }))).toEqual([{ id: 329, amount: 3 }]);
+        expect(atollBankMeals(0, bank({ 329: 13 }))).toEqual([]);
+        expect(atollBankMeals(-2, bank({ 329: 13 }))).toEqual([]);
     });
     test('only spare cash above the meal and Dragon Slayer budgets funds travel', () => {
         expect(tutabTravelBudget(2000, 19000)).toBe(2000);
         expect(tutabTravelBudget(2000, 18999)).toBe(0);
         expect(tutabTravelBudget(2000, 0)).toBe(0);
+    });
+
+    test('MM_LAWS buys the laws that the later rows are short of, and no more than the coins above the meals allow', () => {
+        // Live Haggisnt came to the quest with 8 laws, because the shelf of Lundail held 19, and bought none here.
+        expect(tutabLawPlan({ want: 60, owned: 8, casts: 3, coins: 20_000, meals: 2_000 })).toEqual({ laws: 55, coins: 2_816 });
+        // Half the coins buy more than half the laws: the price rises with each unit.
+        const short = tutabLawPlan({ want: 60, owned: 8, casts: 3, coins: 3_408, meals: 2_000 });
+        expect(short.laws).toBeGreaterThan(28);
+        expect(short.coins).toBeLessThanOrEqual(1_408);
+        expect(tutabLawPlan({ want: 60, owned: 82, casts: 3, coins: 20_000, meals: 2_000 })).toEqual({ laws: 0, coins: 0 });
+        expect(tutabLawPlan({ want: 60, owned: 0, casts: 3, coins: 1_900, meals: 2_000 })).toEqual({ laws: 0, coins: 0 });
+        expect(tutabLawPlan({ want: 0, owned: 0, casts: 3, coins: 20_000, meals: 2_000 })).toEqual({ laws: 0, coins: 0 });
+    });
+    test('the law order needs one slot above the reserve, and none with a law in the pack', () => {
+        expect(tutabLawOrder(7, 0, 55)).toEqual([{ id: 563, count: 55 }]);
+        expect(tutabLawOrder(6, 0, 55)).toEqual([]);
+        expect(tutabLawOrder(2, 4, 55)).toEqual([{ id: 563, count: 55 }]);
+        expect(tutabLawOrder(20, 4, 0)).toEqual([]);
     });
 
     test('use surplus bananas on the zoo walk only for HP and missing Tutab slots', () => {
@@ -769,113 +849,24 @@ test('jailStagingTile stands on the door tile 2771,2795 only while all guards ar
     expect(jailStagingTile([{ x: 2772, z: 2796 }, { x: 2768, z: 2803 }])).toEqual({ x: 2771, z: 2794 });
 });
 
-test('demonOffencePrayers and kitePrayerOps keep <=4 prayer toggles per action tick with zero-drain flicks', () => {
+test('the kite has Protect from Magic on for the tick of each wave only', () => {
     expect(demonOffencePrayers(43)).toEqual([10, 11]);
     expect(demonOffencePrayers(31)).toEqual([10, 5]);
     expect(demonOffencePrayers(1)).toEqual([]);
-
-    const off = demonOffencePrayers(43);
-    // Attack tick: flick Protect from Magic off->on + enable Ultimate Strength & Incredible Reflexes (+1 attack = 5 inputs).
-    expect(kitePrayerOps({
-        attackTick: true, retreatTick: false, keepOffence: false,
-        protectOn: true, offenceOn: false, points: 36, offence: off, needFlick: true,
-    })).toEqual({ toggles: [12, 12, 10, 11], nextOffenceOn: true, flicked: true });
-
-    // Tick+1 (hit resolution tick): keep offensive prayers active, 0 toggles.
-    expect(kitePrayerOps({
-        attackTick: false, retreatTick: false, keepOffence: true,
-        protectOn: true, offenceOn: true, points: 36, offence: off, needFlick: false,
-    })).toEqual({ toggles: [], nextOffenceOn: true, flicked: false });
-
-    // Retreat tick (tick+2): disable offensive prayers so tick+4 flick clears prayer_drain cleanly.
-    expect(kitePrayerOps({
-        attackTick: false, retreatTick: true, keepOffence: false,
-        protectOn: true, offenceOn: true, points: 36, offence: off, needFlick: false,
-    })).toEqual({ toggles: [10, 11], nextOffenceOn: false, flicked: false });
-
-    // Low prayer points (<=4): never risk Protect from Magic; flick 12 only.
-    expect(kitePrayerOps({
-        attackTick: true, retreatTick: false, keepOffence: false,
-        protectOn: true, offenceOn: false, points: 4, offence: off, needFlick: true,
-    })).toEqual({ toggles: [12, 12], nextOffenceOn: false, flicked: true });
-
-    // Missing Protect from Magic: restore 12 immediately above everything else.
-    expect(kitePrayerOps({
-        attackTick: true, retreatTick: false, keepOffence: false,
-        protectOn: false, offenceOn: false, points: 36, offence: off, needFlick: true,
-    })).toEqual({ toggles: [12], nextOffenceOn: false, flicked: false });
-});
-
-test('meleeBossPrayerOps and createMeleeBossFlick run zero-drain 3-prayer flicking and restore cleanly', () => {
-    const off = demonOffencePrayers(43);
-    // Missing PFM: turn on PFM immediately before any offensive prayers.
-    expect(meleeBossPrayerOps({ protectOn: false, activeOffence: [], offence: off, points: 40, needFlick: true }))
-        .toEqual({ toggles: [14], flicked: false });
-    // Flick tick with offence off: flick PFM off->on + enable Ultimate Strength & Incredible Reflexes (4 toggles).
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 40, needFlick: true }))
-        .toEqual({ toggles: [14, 14, 10, 11], flicked: true });
-    // Flick tick with offence on: turn off offence first then flick PFM off->on so prayer_drain clears to 0.
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: off, points: 40, needFlick: true }))
-        .toEqual({ toggles: [10, 11, 14, 14], flicked: true });
-    // Non-flick tick with offence off: re-enable offensive prayers.
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 40, needFlick: false }))
-        .toEqual({ toggles: [10, 11], flicked: false });
-    // Low prayer points (<=4): drop active offence and flick PFM only.
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: off, points: 4, needFlick: false }))
-        .toEqual({ toggles: [10, 11], flicked: false });
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 4, needFlick: true }))
-        .toEqual({ toggles: [14, 14], flicked: true });
-    expect(meleeBossPrayerOps({ protectOn: true, activeOffence: [], offence: off, points: 0, needFlick: true }))
-        .toEqual({ toggles: [], flicked: false });
-
-    // Stateful controller: holds prayer-guard once, toggles <=4/tick, skips non-essential flick on dialog, releases cleanly.
-    let now = 100;
-    let released = 0;
-    let holds = 0;
-    const active = new Array<boolean>(20).fill(false);
-    active[14] = true;
-    const sent: number[] = [];
-    const flick = createMeleeBossFlick({
-        tick: () => now,
-        st: () => ({
-            skills: [{ name: 'Prayer', baseLevel: 43 }, { name: 'Strength', experience: 1000 }],
-            prayers: { activePrayers: active, prayerPoints: 40 },
-        }),
-        togglePrayer: (idx) => { sent.push(idx); active[idx] = !active[idx]; },
-        holdPrayer: () => { holds++; return { release() { released++; } }; },
-    });
-    // Tick 100: flicks PFM + turns on [10, 11].
-    expect(flick.tick(false)).toBe(true);
-    expect(holds).toBe(1);
-    expect(sent).toEqual([14, 14, 10, 11]);
-    expect(active[14]).toBe(true);
-    expect(active[10]).toBe(true);
-    expect(active[11]).toBe(true);
-    // Dialog open while PFM is already on: no toggles sent.
-    now = 104;
-    sent.length = 0;
-    expect(flick.tick(true)).toBe(false);
-    expect(sent).toEqual([]);
-    // Release turns off active offence prayers only (leaves PFM active for prayer-guard) and releases hold.
-    expect(flick.release()).toBe(true);
-    expect(flick.release()).toBe(false);
-    expect(sent).toEqual([10, 11]);
-    expect(active[14]).toBe(true);
-    expect(active[10]).toBe(false);
-    expect(active[11]).toBe(false);
-    expect(released).toBe(1);
-
-    // Below 43 Prayer: no-op, never acquires prayer hold.
-    let lowHolds = 0;
-    const lowFlick = createMeleeBossFlick({
-        tick: () => 10,
-        st: () => ({ skills: [{ name: 'Prayer', baseLevel: 37 }], prayers: { activePrayers: [], prayerPoints: 37 } }),
-        togglePrayer: () => { throw new Error('must not toggle below 43 Prayer'); },
-        holdPrayer: () => { lowHolds++; return { release() {} }; },
-    });
-    expect(lowFlick.tick(false)).toBe(false);
-    expect(lowFlick.release()).toBe(false);
-    expect(lowHolds).toBe(0);
+    const at = (sinceAttack: number | undefined, more: { points?: number; hp?: number } = {}) =>
+        kitePrayers({ sinceAttack, attackTick: sinceAttack === 0, points: 40, hp: 70, ...more });
+    // A button works one tick after its view: on in the view 3 ticks after a cast, off in the view of the next cast.
+    expect([0, 1, 2, 3].map(k => at(k).protect)).toEqual([false, false, false, true]);
+    // The prayer stays on until the first cast shows, and for an account that a wave could kill.
+    expect(at(undefined).protect).toBe(true);
+    expect([0, 1, 2, 3].map(k => at(k, { hp: KITE_STEADY_HP }).protect)).toEqual([true, true, true, true]);
+    // An account of 38 Hitpoints does not pay for that at full health, and the last points go to the waves.
+    expect(at(1, { hp: 37 }).protect).toBe(false);
+    expect([0, 1, 2, 3].map(k => at(k, { hp: KITE_STEADY_HP, points: KITE_STRENGTH_POINTS }).protect)).toEqual([false, false, false, true]);
+    // Strength is on for the swing, while the points last.
+    expect([0, 1, 2, 3].map(k => at(k).strength)).toEqual([true, false, false, false]);
+    expect(at(0, { points: KITE_STRENGTH_POINTS }).strength).toBe(false);
+    expect(at(3, { points: 0 }).protect).toBe(false);
 });
 
 test('dadKnockbackBlocked covers both delayed processClientsIn ticks of troll_champion.rs2 p_delay(1)', () => {
@@ -895,7 +886,6 @@ test('dadKnockbackBlocked covers both delayed processClientsIn ticks of troll_ch
     expect(dadKnockbackBlocked(-1, 202, st2)).toBe(false);
     const trollSrc = readFileSync(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url), 'utf8');
     expect(trollSrc).toContain('dadKnockbackBlocked(');
-    expect(trollSrc).toContain('const released = flick.release();');
     const deathSrc = readFileSync(new URL('../../../scripts/generated/quest-death.ts', import.meta.url), 'utf8');
     expect(deathSrc).toContain('await q.waitTicks(7);');
     expect(deathSrc).toContain('if (!q.dialogOpen() && (q.st()?.modalInterface ?? -1) >= 0)');
@@ -1049,6 +1039,29 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(mmLostBones(107, struck, none)).toBe(false);
     });
 
+    // The scroll shows 50 lines, and with the jail lines the bones are past them: 24 resumes at 107 read "not given" and
+    // fetched new bones, which Zooknock refused.
+    test('a journal that ends before the bones line asks for no new bones after the first spell', () => {
+        const cut = mmJournal(body(...collecting) + '|@str@ - A gold bar.')!;
+        const has = (id: number) => (i: number) => i === id ? 1 : 0;
+        expect(cut.bonesGiven).toBeUndefined();
+        expect([4007, 4021, 4022].map(id => mmLostBones(107, cut, has(id)))).toEqual([false, false, false]);
+        expect(mmLostBones(90, cut, () => 0)).toBe(true);
+        expect(mmLostBones(107, mmJournal(body(...collecting) + '|@dre@ - Some kind of monkey remains.')!, has(4021))).toBe(true);
+    });
+
+    test('Zooknock keeps the bones that he has and leaves the spare ones in the pack', () => {
+        expect(zooknockHasIt({ text: 'You have already given me some monkey', allComponents: [{ text: 'remains. Would you like me to use these instead?' }] })).toBe(true);
+        expect(zooknockHasIt({ text: '', allComponents: [{ text: 'You have already given me a gold bar.' }] })).toBe(true);
+        expect(zooknockHasIt({ text: 'You hand Zooknock the monkey remains.' })).toBe(false);
+        expect(zooknockHasIt(null)).toBe(false);
+    });
+
+    test('a resume with the enchanted bar and no mould goes back to the mould crate', () => {
+        const j = mmJournal(body(...collecting))!, from = (...ids: number[]) => mmResumeFrom(j, id => ids.includes(id) ? 1 : 0, 'mainland');
+        expect([from(4007), from(4007, 4020), from(4022), from(4021)]).toEqual([80, 100, 100, 107]);
+    });
+
     test('the place decides the way back', () => {
         const place = (x: number, z: number, level = 0) => mmPlace({ x, z, level });
         expect(place(3211, 3425)).toBe('mainland');
@@ -1079,9 +1092,133 @@ describe('a stopped Monkey Madness goes on', () => {
         for (const at of [{ x: 2803, z: 2724, level: 0 }, { x: 2787, z: 9103, level: 0 }, { x: 2764, z: 2769, level: 1 }]) expect(mmStatueFirst(0, at)).toBe('no');
     });
 
+    test('the demon entry drinks the doses in the pack before it goes to the statue', async () => {
+        const entry = (points: number, doses: number, drinks = true) => {
+            const calls: string[] = [];
+            const io = {
+                points: () => points, hasDose: () => doses > 0,
+                drink: async () => { calls.push('drink'); if (drinks) { doses--; points += 18; } return drinks; },
+                statue: async () => { calls.push('statue'); points = 47; },
+            };
+            return { io, calls };
+        };
+        for (const [points, doses, calls] of [[0, 4, ['drink', 'drink']], [10, 1, ['drink']], [0, 1, ['drink', 'statue']], [0, 0, ['statue']], [22, 4, []]] as const) {
+            const e = entry(points, doses);
+            expect(await mmFillPoints(e.io)).toBe(true);
+            expect(e.calls).toEqual([...calls]);
+        }
+        // A dose that does not work must not loop, and the statue does not serve a pack that holds a dose.
+        const stuck = entry(0, 1, false);
+        expect(await mmFillPoints(stuck.io)).toBe(false);
+        expect(stuck.calls).toEqual(['drink']);
+    });
+
+    test('a return trip prays in the church before a leg that needs more points than are left', () => {
+        const lumbridge = { x: 3243, z: 3207 }, varrock = { x: 3253, z: 3486 };
+        expect(mmReturnAltar(0, 'gate', true)).toEqual(lumbridge);
+        expect(mmReturnAltar(0, 'gate', false)).toEqual(varrock);
+        expect(mmReturnAltar(MM_GATE_POINTS, 'gate', true)).toBeNull();
+        expect(mmReturnAltar(26, 'tunnel', true)).toEqual(lumbridge);
+        expect(mmReturnAltar(4, 'demon', true)).toEqual(lumbridge);
+        expect(mmReturnAltar(26, 'demon', true)).toBeNull();
+        // The church of Varrock is out of the way, and the Gorilla Statue serves the tunnel and the demon.
+        expect(mmReturnAltar(4, 'tunnel', false)).toBeNull();
+        expect(mmReturnAltar(4, 'demon', false)).toBeNull();
+        for (const at of [lumbridge, varrock]) expect(PRAYER_ALTARS.some(a => a.x === at.x && a.z === at.z && a.level === 0 && a.safe)).toBe(true);
+    });
+
     test('a start with the greegree worn finds the melee weapon in the pack', () => {
         const wield = [{ text: 'Wield' }];
         expect(mmPackWeapon([{ id: 4031, optionsWithIndex: wield }, { id: 1387, optionsWithIndex: wield }, { id: 1329, optionsWithIndex: wield }])).toBe(1329);
         expect(mmPackWeapon([{ id: 4031, optionsWithIndex: wield }])).toBeUndefined();
+    });
+});
+
+test('the tunnel keeps the last prayer points for the skeletons', () => {
+    const at = { worldX: 2780, worldZ: 9118 };
+    const npc = (name: string, dx: number) => ({ name, x: at.worldX + dx, z: at.worldZ });
+    const zombie = [npc('Monkey Zombie', 2)], skeleton = [npc('Skeleton', 6), npc('Monkey Zombie', 2)];
+    expect(tunnelPrayer(at, zombie, MM_SKELETON_POINTS + 1, true)).toBe('on');
+    expect(tunnelPrayer(at, zombie, MM_SKELETON_POINTS, true)).toBe('save');
+    expect(tunnelPrayer(at, [], MM_SKELETON_POINTS, true)).toBe('save');
+    expect(tunnelPrayer(at, skeleton, 3, true)).toBe('on');
+    // Behind the skeletons the zombies get the rest.
+    expect(tunnelPrayer(at, zombie, 3, false)).toBe('on');
+    expect(tunnelPrayer(at, [npc('Monkey Zombie', 6)], 3, false)).toBe('free');
+    expect([2764, 2736, 2704, 2700].map(worldX => pastSkeletons({ worldX }))).toEqual([false, false, false, true]);
+});
+
+test('a step out of the temple goes before a meal, unless the next hit can kill', () => {
+    // The landing of run 52670562783 seed 10: three guards, 34 of 75 Hitpoints and no prayer on yet, so one tick of hits can kill.
+    expect(templeStepMealAt(false, 3)).toBe(42);
+    expect(templeStepMealAt(false, 0)).toBe(14);
+    // Behind the prayer only a late hit lands.
+    expect(templeStepMealAt(true, 3)).toBe(14);
+});
+
+test('the roof of the temple is its own place on level 1', () => {
+    // A lost connection at 2806,2785,1 entered the row again in the village. The walk there ended at 2785,2794,1 with no way down.
+    for (const [x, z] of [[2806, 2785], [2785, 2794], [2794, 2774]] as const) expect(onTempleRoof({ x, z, level: 1 })).toBe(true);
+    expect(onTempleRoof({ x: 2806, z: 2785, level: 0 })).toBe(false);
+    // The top of the ladder of the bridge.
+    expect(onTempleRoof({ x: 2803, z: 2734, level: 1 })).toBe(false);
+});
+
+test('a session that starts inside the dungeon goes on along the corridor', () => {
+    // Steps along the corridor itself, by the place of the nearest stop: a straight line would cut through the walls.
+    const alongOf = (dir: 'inward' | 'outward') => {
+        const stops = mmDungeonStops(dir), at = [0];
+        for (let i = 1; i < stops.length; i++) at.push(at[i - 1]! + Math.max(Math.abs(stops[i]!.x - stops[i - 1]!.x), Math.abs(stops[i]!.z - stops[i - 1]!.z)));
+        const along = (p: { x: number; z: number }) => {
+            const d = stops.map(s => Math.max(Math.abs(s.x - p.x), Math.abs(s.z - p.z))), i = d.indexOf(Math.min(...d));
+            return at[i]! + (d[i]! > 0 ? 3 : 0);
+        };
+        return (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(along(a) - along(b));
+    };
+    const out = mmDungeonStops('outward');
+    // The lost connection at 2782,9117 on the way out: 4 stops are left, not all 31.
+    expect(dungeonStopsFrom('outward', { x: 2782, z: 9117 }, alongOf('outward'))).toEqual(out.slice(out.findIndex(s => s.x === 2782 && s.z === 9117)));
+    // Past a stop, the next one: the bot does not go back.
+    const i = out.findIndex(s => s.x === 2720 && s.z === 9107);
+    expect(dungeonStopsFrom('outward', { x: 2721, z: 9110 }, alongOf('outward'))[0]).toEqual(out[i + 1]!);
+    // At the ladder the whole way stays, and with no walk to any stop too.
+    expect(dungeonStopsFrom('inward', { x: 2764, z: 9103 }, alongOf('inward'))).toEqual(mmDungeonStops('inward'));
+    expect(dungeonStopsFrom('outward', { x: 1, z: 1 }, () => null)).toEqual(out);
+});
+
+test('with no meal left the garden way needs less than the reserve', () => {
+    const reserve = gardenEntryHp(75);
+    expect(gardenCrossingHp(reserve, 1)).toBe(53);
+    expect(gardenCrossingHp(reserve, 0)).toBe(29);
+    expect(gardenCrossingReady(52, gardenCrossingHp(reserve, 0), 21, true)).toBe(true);
+    expect(gardenCrossingReady(28, gardenCrossingHp(reserve, 0), 21, true)).toBe(false);
+});
+
+test('a scorpion behind the rocks of Crash Island is no pest', () => {
+    const at = { worldX: 2899, worldZ: 2727 }, behind = { name: 'Scorpion', x: 2902, z: 2727, reachable: false };
+    expect(nearestPest([behind], /scorpion/i, at, 3)).toBeUndefined();
+    const free = { name: 'Scorpion', x: 2899, z: 2724, reachable: true }, near = { name: 'Scorpion', x: 2898, z: 2727 };
+    expect(nearestPest([behind, free, near, { name: 'Monkey Guard', x: 2899, z: 2727 }], /scorpion|monkey/i, at, 3)).toBe(near);
+    expect(nearestPest([{ ...free, z: 2723 }], /scorpion/i, at, 3)).toBeUndefined();
+});
+
+describe('pageCutWatch', () => {
+    const play = (ticks: { open: boolean; at?: string }[]) => {
+        let t = 0;
+        const cut = pageCutWatch({ tick: () => t, open: () => ticks[t]!.open, at: () => ticks[t]!.at ?? '5,5' });
+        return ticks.map((_, i) => { t = i; return cut(); });
+    };
+
+    test('a page that closes with the player on the same tile is cut after two ticks', () => {
+        expect(play([{ open: false }, { open: false }, { open: false }, { open: true }, { open: false }, { open: false }, { open: false }]))
+            .toEqual([false, false, false, false, false, false, true]);
+    });
+
+    test('the next page of the script ends the count', () => {
+        expect(play([{ open: true }, { open: false }, { open: true }, { open: false }, { open: false }])).toEqual([false, false, false, false, false]);
+    });
+
+    test('a script that moves the player is not cut', () => {
+        expect(play([{ open: true }, { open: false, at: '7,5' }, { open: false, at: '7,5' }, { open: false, at: '9,5' }])).toEqual([false, false, false, false]);
     });
 });

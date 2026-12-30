@@ -40,6 +40,17 @@ export const MEDIUM_PRESETS: Record<string, SaveConfig> = {
         ...medium({ x: 3548, z: 3534 }, [952, 1733, [1734, 5], 1794, 1794, 1794, 2355], 4, 50, { 107: 5, 302: 61 }),
         equipment: [...RUNE_SET, { id: 552, count: 1, slot: 2 }],
     },
+    // Mountain Daughter: at the Camelot Teleport, near the bank of Seers' Village. A rope down the cliff of the camp, a plank for the
+    // stones of the pool, an axe for the dead trees, a pickaxe for the Ancient Rock, gloves for the thorns of the White Pearl, and
+    // the runes of three Camelot Teleports (packages/workers/src/quest/mdaughter.ts mdaughterKit).
+    quest_mdaughter: medium({ x: 2757, z: 3478 }, [954, 960, 1359, 1275, 1059, [563, 3], [556, 15]], 2),
+    // Ghosts Ahoy: at the Canifis bank with both prerequisite quests complete and the amulet of ghostspeak worn. The tea (bowl of
+    // water, leather gloves, logs, tinderbox, milk), the flag (silk, needle, thread, knife, three of each primary dye), a spade,
+    // an unsigned oak longbow and the coins of Rune-Draw (packages/workers/src/quest/ahoy.ts ahoyKit).
+    quest_ahoy: {
+        ...medium({ x: 3511, z: 3480 }, [1921, 1059, 1511, 590, 1927, 950, 1733, 1734, 946, 1763, 1763, 1763, 1765, 1765, 1765, 1767, 1767, 1767, 952, 845], 0, 400, { 107: 5, 302: 61 }),
+        equipment: [...RUNE_SET, { id: 552, count: 1, slot: 2 }],
+    },
     // Pirate's Treasure: on the Port Sarim jetty beside Redbeard Frank (spawn 3053,3250, maps/m47_50.jm2); 10 bananas
     // (1963) for Luthas's crate, white apron (1005) for Wydin, spade (952), 200 coins (two boat fares, the rum), runes
     // for a Varrock and a Falador teleport (2 law 563, 6 air 556, 1 fire 554, 1 water 555). The rum, the key and the

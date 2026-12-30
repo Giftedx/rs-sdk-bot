@@ -27,6 +27,7 @@ import type { BotWorldState } from '../../../vendor/rs-sdk/sdk/types';
 import {
     FISH_KNIFE_RESET,
     FISH_PROFILES,
+    createFishingDriver,
     KNIFE,
     NORMAL_LOGS,
     SHARK_IDLE_TICKS,
@@ -605,7 +606,7 @@ test('a late safety stop overrides completed bank receipts, including the final 
 });
 
 // --- Staged fishing (formerly microbot-b-fishing.test.ts) ---
-const item = (id: number, count = 1, slot = 0) => ({ id, count, slot, name: 'native fixture item', optionsWithIndex: [] });
+const item = (id: number, count = 1, slot = 0) => ({ id, count, slot, name: 'native fixture item', optionsWithIndex: [] as { text: string; opIndex: number }[] });
 const fishState = (method: 'fly' | 'karambwan', inventory: ReturnType<typeof item>[], xp = 0) =>
     ({
         player: { worldX: 2899, worldZ: 3118, level: 0, lifeId: 1 },
@@ -4231,4 +4232,49 @@ test('poison does not stop a staged catch of a strong account, and any hit stops
     const { fishingHurt } = await import('../src/gather/fishing');
     expect([fishingHurt(94, 95, 99), fishingHurt(60, 95, 99), fishingHurt(59, 95, 99)]).toEqual([false, false, true]);
     expect([fishingHurt(9, 10, 10), fishingHurt(10, 10, 10)]).toEqual([true, false]);
+    // With no attacker, only a loss that no poison deals, or Hitpoints that the next poison hit can take.
+    const quiet = (loss: number) => ({ loss });
+    expect([fishingHurt(46, 50, 99, quiet(1)), fishingHurt(9, 10, 10, quiet(1)), fishingHurt(44, 50, 99, quiet(6))]).toEqual([false, false, false]);
+    expect([fishingHurt(43, 50, 99, quiet(7)), fishingHurt(6, 50, 99, quiet(1))]).toEqual([true, true]);
+});
+
+/** A fly catch that starts at 50 of 99 Hitpoints and loses `loss` in each wait. The third wait has the first fish. */
+const poisonedCatch = (o: { loss?: number; attacked?: () => boolean; food?: number } = {}) => {
+    let tick = 0, waits = 0, hp = 50, food = o.food ?? 0, caught = 0;
+    const meals: number[] = [];
+    const d: FishDriver = {
+        state: () => {
+            const s = fishState('fly', [item(309), item(314, 60 - caught, 1), ...(food ? [{ ...item(329, food, 5), optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }] : []), ...(caught ? [item(335, caught, 2)] : [])], caught * 50);
+            return { ...s, skills: [s.skills[0]!, { name: 'Hitpoints', level: hp, baseLevel: 99, experience: 1000 }] } as unknown as BotWorldState;
+        },
+        tick: () => tick,
+        stopped: () => false,
+        interact: async () => ({ success: true }),
+        combine: async () => ({ success: true }),
+        step: async () => { tick++; },
+        wait: async test => { tick++; hp -= o.loss ?? 1; if (++waits > 2) caught++; return test(); },
+        ...(o.attacked ? { attacked: o.attacked } : {}),
+        eat: async line => { meals.push(hp); while (food && hp <= line) { food--; hp += 9; tick += 3; } return hp > line; },
+    };
+    return runStagedFishing(d, fishOptions).then(r => ({ caught: r.caught, hp, food, meals }));
+};
+test('poison never ends a staged catch, food goes in below the line, and an attacker still ends it', async () => {
+    expect(await poisonedCatch({ attacked: () => false })).toMatchObject({ caught: 2, food: 0, meals: [50] });
+    const fed = await poisonedCatch({ attacked: () => false, food: 4 });
+    expect(fed.caught).toBe(2);
+    expect(fed.food).toBeLessThan(4);
+    expect(fed.hp).toBeGreaterThan(55);
+    await expect(poisonedCatch({ attacked: () => true })).rejects.toThrow('fishing health or plane changed');
+    await expect(poisonedCatch({ attacked: () => true, food: 4 })).rejects.toThrow('fishing health or plane changed');
+    await expect(poisonedCatch({ attacked: () => false, loss: 7 })).rejects.toThrow('fishing health or plane changed');
+    // A driver that cannot tell keeps the old rule.
+    await expect(poisonedCatch()).rejects.toThrow('fishing health or plane changed');
+});
+test('the session driver names an attacker by its target, and an unknown own slot counts as attacked', () => {
+    const npc = (targetIndex: number, text: string) => ({ index: 4, id: 1, targetIndex, optionsWithIndex: [{ text, opIndex: 2 }] });
+    const attacked = (nearbyNpcs: unknown[], nearbyPlayers: unknown[] = [], selfSlot: number | undefined = 7) =>
+        createFishingDriver({ sdk: { getState: () => ({ player: {}, nearbyNpcs, nearbyPlayers }) }, client: { selfSlot } } as unknown as Session, () => false).attacked!();
+    expect([attacked([]), attacked([npc(32768 + 7, 'Attack')]), attacked([npc(32768 + 8, 'Attack')]), attacked([npc(32768 + 7, 'Talk-to')])]).toEqual([false, true, false, false]);
+    expect([attacked([], [{ combatTargetType: 'player', combatTargetIndex: 7 }]), attacked([], [{ combatTargetType: 'npc', combatTargetIndex: 7 }])]).toEqual([true, false]);
+    expect(attacked([], [], null as never)).toBe(true);
 });

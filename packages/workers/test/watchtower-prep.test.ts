@@ -416,3 +416,15 @@ describe('watchtower-prep planners', () => {
         expect(shouldBailArdyDruidTower({ othersInTower: 3, ticksWithoutXp: 40 })).toBe(true);
     });
 });
+
+test('the open ground before the east gate is not on the ledge of the city guard', async () => {
+    const { onWatchtowerLedge } = await import('../src/quest/watchtower-prep');
+    for (const [x, z] of [[2530, 3029], [2527, 3032], [2545, 3032], [2541, 3036]]) expect([x, z, onWatchtowerLedge(x!, z!)]).toEqual([x, z, true]);
+    for (const [x, z] of [[2550, 3032], [2549, 3029], [2548, 3036], [2543, 3040], [2530, 3026]]) expect([x, z, onWatchtowerLedge(x!, z!)]).toEqual([x, z, false]);
+});
+
+test('the terrace of the sixth cave is not in the jump pocket', async () => {
+    const { inWatchtowerJumpPocket } = await import('../src/quest/watchtower-prep');
+    for (const [x, z] of [[2508, 3011], [2524, 3012], [2531, 3026], [2526, 3020]]) expect([x, z, inWatchtowerJumpPocket(x!, z!)]).toEqual([x, z, true]);
+    for (const [x, z] of [[2529, 3012], [2529, 3013], [2535, 3013], [2506, 3011], [2549, 3027]]) expect([x, z, inWatchtowerJumpPocket(x!, z!)]).toEqual([x, z, false]);
+});

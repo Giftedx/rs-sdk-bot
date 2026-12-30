@@ -31,6 +31,7 @@ import { nextWait, waitOfflineText } from '../../packages/core/src/wait-offline'
 import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, IRON_ARROW_TOP_PRICE, LOWE_SPOT, LOWE_WAITS, arrowsToBuy, campArrowGoal, coinsKeptFromLowe, loweArrowCost, loweWaitTicks, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
 import { bowsForCoins, sellBowNotes, spareBows } from '../../packages/workers/src/market/stock-staff';
 import { parseLateQuests } from '../../packages/workers/src/market/lundail-shelf';
+import { armourVisitArrows } from '../../packages/workers/src/combat/ranged-dragons';
 import { runShopBuy } from '../../packages/workers/src/market/shop-buy';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
 import { ensureKnife } from './ensure-knife';
@@ -80,7 +81,12 @@ export interface ArrowsOwnStock {
     feathers: number;
     arrowShafts: number;
     normalLogs: number;
+    /** The iron bars that this row may smith (freeIronBars). Without it the plan names every bar that the arrows need. */
+    freeBars?: number;
 }
+
+/** The iron bars that no later row takes. `keep` comes from the plan (plan-stages.ts laterIronBars): no shop sells a bar. */
+export const freeIronBars = (owned: number, keep: number): number => Math.max(0, owned - keep);
 
 export interface ArrowsOwnPlan {
     targetArrows: number;
@@ -109,7 +115,7 @@ export function planArrowsOwn(stock: ArrowsOwnStock): ArrowsOwnPlan {
         };
     }
     const tipShort = Math.max(0, needArrows - stock.ironTips);
-    const barsToSmith = Math.ceil(tipShort / 15);
+    const barsToSmith = Math.min(Math.ceil(tipShort / 15), stock.freeBars ?? Infinity);
     const usableTips = stock.ironTips + barsToSmith * 15;
     // arrows.rs2 accepts a partial last batch. Round only when more supplies must be gathered.
     const yieldFromParts = ownedArrowYield({
@@ -178,7 +184,7 @@ export function arrowsOwnFinalBank(
 
 export async function makeArrowsOwn(
     s: Session,
-    opts: { targetArrows?: number; needArrows?: number; cap?: number; stop?: () => boolean; shopOnly?: boolean; bonesArrows?: (bank: (id: number) => number) => number } = {},
+    opts: { targetArrows?: number; needArrows?: number; cap?: number; stop?: () => boolean; shopOnly?: boolean; keepBars?: number; bonesArrows?: (bank: (id: number) => number) => number; atArmourVisit?: () => number } = {},
 ) {
     const cap = opts.cap ?? Number(process.env.CAP ?? 12000);
     let goalArrows = opts.targetArrows ?? DEFAULT_ARROWS_TARGET;
@@ -187,6 +193,8 @@ export async function makeArrowsOwn(
     if (!Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(goalArrows) || goalArrows < 1 || !Number.isSafeInteger(needArrows) || needArrows < 1) {
         throw Error('invalid arrows-own bounds');
     }
+    const keepBars = opts.keepBars ?? Number(process.env.KEEP_IRON_BARS ?? 0);
+    if (!Number.isSafeInteger(keepBars) || keepBars < 0) throw Error(`KEEP_IRON_BARS=${process.env.KEEP_IRON_BARS}: expected a count`);
     let targetArrows = goalArrows;
     const start = s.tick();
     const xp0 = s.sdk.getSkillXp('Fletching') ?? 0;
@@ -346,8 +354,16 @@ export async function makeArrowsOwn(
         feathers: total(FEATHER),
         arrowShafts: total(SHAFT),
         normalLogs: total(NORMAL_LOGS),
+        freeBars: freeIronBars(total(IRON_BAR), keepBars),
     });
     let plan = planNow();
+    // The camp's own armour visit stands beside Dargaud: when it buys the arrows of the whole camp, Lowe is an extra trip.
+    const visitArrows = opts.atArmourVisit?.() ?? 0;
+    if (visitArrows > 0) {
+        console.log(`ARROW_AT_ARMOUR_VISIT ${JSON.stringify({ arrows: visitArrows, coins: total(COINS), bows: total(WILLOW_LONGBOW) })}`);
+        await s.bot.closeBank().catch(() => undefined);
+        return { ok: true, ironArrows: total(IRON_ARROW), made: 0, xpGain: 0, ticks: s.tick() - start };
+    }
     if (held(IRON_ARROW) + bankCount(IRON_ARROW) >= needArrows) {
         await s.bot.closeBank().catch(() => undefined);
         return { ok: true, ironArrows: total(IRON_ARROW), made: 0, xpGain: 0, ticks: s.tick() - start };
@@ -422,6 +438,14 @@ export async function makeArrowsOwn(
     // The owned parts still make their arrows up to the goal.
     targetArrows = Math.max(needArrows, Math.min(goalArrows, ownedArrowYield(stockNow())));
     plan = planNow();
+    // The shelf and the coins are used up here. The camp tops its arrows up itself (CAMP_ARROW_STEP), and a quest cannot
+    // go on without its bar: the row ends with fewer arrows.
+    if (!opts.shopOnly && plan.targetTotalArrows < targetArrows && total(IRON_ARROW) < targetArrows) {
+        console.log(`ARROWS_KEEP_BARS ${JSON.stringify({ want: targetArrows, makes: plan.targetTotalArrows, bars: total(IRON_BAR), keepBars })}`);
+        if (plan.targetTotalArrows < CAMP_START_ARROWS) throw Error(`arrows-own has ${plan.targetTotalArrows} iron arrows and no iron bar to spare (${total(IRON_BAR)} owned, ${keepBars} kept)`);
+        targetArrows = plan.targetTotalArrows;
+        plan = planNow();
+    }
     if (opts.shopOnly || held(IRON_ARROW) + bankCount(IRON_ARROW) >= targetArrows) {
         const finalArrows = opts.shopOnly ? initialArrows + bought : held(IRON_ARROW) + bankCount(IRON_ARROW);
         // Bank the bought arrows where the bank was read: no walk to the maker's bank.
@@ -769,6 +793,9 @@ export async function makeArrowsOwn(
     };
 }
 
+const ownedCount = (s: Session, id: number): number =>
+    countById(s.sdk.getInventory(), id) + countById(s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [], id);
+
 if (import.meta.main) {
     const [account, targetArg, needArg] = process.argv.slice(2);
     if (!account) {
@@ -783,7 +810,9 @@ if (import.meta.main) {
         const bonesArrows = (owned: (id: number) => number) => campArrowGoal(s.sdk.getSkillXp('Ranged') ?? 0, process.env.CAMP_BONES === '0' ? 0 : Math.max(0, prayerBonesTarget({
             prayerXp: s.sdk.getSkillXp('Prayer') ?? 0, pendingXp: pendingQuestPrayerXp(questFlags(s.client)), bigBones: owned(BIG_BONES),
         }) - owned(DRAGON_BONES)));
-        const r = await makeArrowsOwn(s, { targetArrows, ...(camp ? { shopOnly: true, bonesArrows } : {}), ...(needArg ? { needArrows: Number(needArg) } : {}), stop: () => stopped });
+        // Bones still to come need more arrows than the visit plans for the Ranged XP.
+        const atArmourVisit = () => bonesArrows(id => ownedCount(s, id)) > campArrowGoal(s.sdk.getSkillXp('Ranged') ?? 0, 0) ? 0 : armourVisitArrows(s);
+        const r = await makeArrowsOwn(s, { targetArrows, ...(camp ? { shopOnly: true, bonesArrows, atArmourVisit } : {}), ...(needArg ? { needArrows: Number(needArg) } : {}), stop: () => stopped });
         const ok = await settle([s], r.ok, `arrows-own ${JSON.stringify(r)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} arrows-own ${JSON.stringify(r)}`);
         if (!ok) process.exitCode = 1;

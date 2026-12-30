@@ -239,6 +239,52 @@ test('funded HP10 western entry takes the two bounded fares before its first ban
  }finally{account.mockRestore();plan.mockRestore();route.mockRestore();path.mockRestore();}
 });
 
+test('Hetty walks past the teleport that the runes of the pack put into a plan',async()=>{
+ // Live runes of Haggisnt, from Barbarian Village to the beef of Lumbridge: the planner took the Lumbridge Teleport and the row stopped.
+ const state:any={inventory:[{id:329,count:1},{id:563,count:5},{id:556,count:90},{id:557,count:19}],player:{level:0,worldX:3151,worldZ:3411,hp:99}};
+ const s:any={client:{ingame:true,ifType:()=>({colour:0xf80000})},sdk:{getState:()=>state},tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),bot:{openBank:async()=>({success:false})}};
+ const account=spyOn(sessionOwner,'accountOf').mockReturnValue({skills:{hitpoints:99,magic:99},varps:{},questStages:{},items:['lawrune','airrune','earthrune','ring_of_dueling_8'],counts:{lawrune:5,airrune:90,earthrune:19},unlocks:[]} as any);
+ const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async(_from,to,a)=>({
+  cost:53,legs:a.counts?.lawrune||a.items.some(i=>i==='lawrune'||i.startsWith('ring_of_dueling'))?[{kind:'travel',travel:{kind:'spell',coins:0},to}]:[{kind:'walk',to}],
+ }) as any);
+ const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls)=>{
+  state.player={...state.player,worldX:ls[0]!.to.x,worldZ:ls[0]!.to.z};return {ok:true,ticks:1} as any;
+ });
+ try{
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('bank refused');
+  expect(route).toHaveBeenCalledTimes(1);
+ }finally{account.mockRestore();plan.mockRestore();route.mockRestore();}
+});
+
+test('Hetty casts a teleport that the pack pays when it saves more than the runes cost',async()=>{
+ const kept:any[]=[];
+ const run=async(saves:number,reserve?:string)=>{
+  const state:any={inventory:[{id:563,count:2},{id:556,count:9},{id:557,count:3}],player:{level:0,worldX:3151,worldZ:3411,hp:99}};
+  let magic=1000;
+  const s:any={client:{ingame:true,ifType:()=>({colour:0xf80000})},sdk:{getState:()=>state,getSkillXp:()=>magic},tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),bot:{openBank:async()=>({success:false})}};
+  const account=spyOn(sessionOwner,'accountOf').mockReturnValue({skills:{hitpoints:99,magic:99},varps:{},questStages:{},items:['lawrune','airrune','earthrune'],counts:{lawrune:2,airrune:9,earthrune:3},unlocks:[]} as any);
+  const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async(_from,to,a)=>(a.counts?.lawrune
+   ?{cost:197-saves,legs:[{kind:'travel',travel:{id:'spell',kind:'spell',coins:0},to}]}:{cost:197,legs:[{kind:'walk',to}]}) as any);
+  const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls,o)=>{
+   const leg=ls[0]!;kept.push(o?.reserveCounts);state.player={...state.player,worldX:leg.to.x,worldZ:leg.to.z};
+   if(leg.kind==='travel'){state.inventory=[{id:563,count:1},{id:556,count:6},{id:557,count:2}];magic+=410;}
+   return {ok:true,ticks:1} as any;
+  });
+  const debits:any[]=[];kept.length=0;
+  if(reserve)process.env.WALK_RESERVE_COUNTS=reserve;
+  try{await expect(gatherQuestItems(s,'hetty',null,6000,{onCast:d=>debits.push(d)})).rejects.toThrow('bank refused');}
+  finally{delete process.env.WALK_RESERVE_COUNTS;account.mockRestore();plan.mockRestore();route.mockRestore();}
+  return debits;
+ };
+ expect(await run(144)).toEqual([{runes:{556:3,557:1,563:1},magicXp:410}]);
+ // A law rune is worth about 20 ticks, and the laws of a later row stay.
+ expect(await run(19)).toEqual([]);
+ expect(await run(144,'lawrune:2')).toEqual([]);
+ // The cast knows the reserve too, so a staff in the pack replaces the kept air runes.
+ expect(await run(144,'airrune:3')).toHaveLength(1);
+ expect(kept).toEqual([{airrune:3}]);
+});
+
 test('Hetty from Seers replans the glider route before moving and checks the replacement legs',async()=>{
  const state:any={inventory:[{id:329,count:1}],player:{level:0,worldX:2724,worldZ:3493,hp:99}};
  const s:any={client:{ingame:true,ifType:()=>({colour:0xf80000})},sdk:{getState:()=>state},tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),bot:{openBank:async()=>({success:false})}};
@@ -420,11 +466,13 @@ test('Cook pack gather uses Egg #2 direct pickup, South wheat, freshBinEmpty ski
  }
 });
 
-test('Hetty retains carried pickaxe and single onion, withdraws 4 coins via instant Withdraw-1, opens Betty directly, closes non-blocking, and walks inside range 2969,3209',async()=>{
- for(const onionCount of [1,2]){
+test('Hetty retains carried pickaxe and single onion, withdraws the coins for the last eye on the shelf with instant clicks, opens Betty directly, closes non-blocking, and walks inside range 2969,3209',async()=>{
+ // Betty's shelf is thin: the server asks 5 while the client shows 3. The third account has too few coins, and the server refuses.
+ for(const {onionCount,banked} of [{onionCount:1,banked:25},{onionCount:2,banked:25},{onionCount:1,banked:3}]){
+  const poor=banked<11;
   let generation=1,closeModals=0,closeShops=0;
   const visited:string[]=[],directCalls:any[]=[],npcInteracts:number[][]=[];
-  const bankItems=[{slot:0,id:995,count:25}];
+  const bankItems=[{slot:0,id:995,count:banked}];
   const state:any={
    player:{level:0,worldX:3092,worldZ:3243,hp:10},
    inventory:[
@@ -482,10 +530,12 @@ test('Hetty retains carried pickaxe and single onion, withdraws 4 coins via inst
     openBank:async()=>{state.bank.isOpen=true;generation++;return {success:true};},
     closeBank:async()=>{throw Error('non-blocking sendCloseModal expected');},
     openShop:async()=>{throw Error('direct sendInteractNpc expected for Betty and Wydin');},
-    closeShop:async()=>{throw Error('non-blocking sendCloseShop expected');},
+    closeShop:async()=>{if(poor)return {success:true};throw Error('non-blocking sendCloseShop expected');},
     buyFromShop:async(shelf:any)=>{
+     const price=shelf.id===221?5:shelf.buyPrice;
+     if(state.inventory.find((i:any)=>i.id===995).count<price)return {success:false};
      state.inventory.push({slot:20+shelf.id,id:shelf.id,count:1});
-     state.inventory.find((i:any)=>i.id===995).count-=shelf.buyPrice;
+     state.inventory.find((i:any)=>i.id===995).count-=price;
      return {success:true};
     },
     useItemOnLoc:async()=>{
@@ -506,15 +556,19 @@ test('Hetty retains carried pickaxe and single onion, withdraws 4 coins via inst
    Object.assign(state.player,{worldX:to.x,worldZ:to.z});return {ok:true,ticks:1} as any;
   });
   try{
+   if(poor){
+    await expect(gatherQuestItems(s,'hetty',null,2000,{retainPackId:1265})).rejects.toThrow('missing 995:11');
+    continue;
+   }
    const res=await gatherQuestItems(s,'hetty',null,2000,{retainPackId:1265});
    expect(res.ok).toBe(true);
    const deposits=directCalls.filter(c=>c.type==='bankDeposit');
    const withdraws=directCalls.filter(c=>c.type==='bankWithdraw');
-   // Single onion stays in pack (only 1351 deposited, 4 instant Withdraw-1 coin packets); 2 onions are normalized.
+   // Single onion stays in pack (only 1351 deposited, 12 coins come as 10+1+1); 2 onions are normalized.
    expect(deposits).toHaveLength(onionCount===1?1:2);
-   expect(withdraws.every(w=>w.amount===1)).toBe(true);
-   expect(withdraws.filter(w=>w.slot===0)).toHaveLength(4);
-   expect(withdraws).toHaveLength(onionCount===1?4:5);
+   expect(withdraws.filter(w=>w.slot===0).map(w=>w.amount)).toEqual([10,1,1]);
+   expect(withdraws).toHaveLength(onionCount===1?3:4);
+   expect(res.purchases).toEqual([{id:221,coins:5},{id:2132,coins:1}]);
    expect(npcInteracts).toEqual([[21,3],[42,3]]);
    expect(closeModals).toBe(1);expect(closeShops).toBe(2);
    expect(visited).toEqual(['3092,3243','3013,3258','3015,3206','2969,3209']);
@@ -676,13 +730,13 @@ test('canGatherHettyFromPack enforces tool (worn or pack), onion, coins and free
  expect(canGatherHettyFromPack(basePack,[{id:552,count:1}],1265)).toBe(false);
  // Missing onion falls back to bank.
  expect(canGatherHettyFromPack(basePack.filter(i=>i.id!==1957),wornPick,1265)).toBe(false);
- // Insufficient coins (< 4) falls back to bank.
- expect(canGatherHettyFromPack(basePack.map(i=>i.id===995?{id:995,count:3}:i),wornPick,1265)).toBe(false);
- expect(canGatherHettyFromPack(basePack.map(i=>i.id===995?{id:995,count:4}:i),wornPick,1265)).toBe(true);
+ // Fewer coins than the last eye on the shelf (11) and the beef (1) cost falls back to bank.
+ expect(canGatherHettyFromPack(basePack.map(i=>i.id===995?{id:995,count:11}:i),wornPick,1265)).toBe(false);
+ expect(canGatherHettyFromPack(basePack.map(i=>i.id===995?{id:995,count:12}:i),wornPick,1265)).toBe(true);
  // Fewer than 3 free slots when eye, meat and tail are needed falls back to bank.
- const full26=Array.from({length:24},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:995,count:4}]);
+ const full26=Array.from({length:24},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:995,count:12}]);
  expect(canGatherHettyFromPack(full26,wornPick,1265)).toBe(false);
- const full25=Array.from({length:23},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:995,count:4}]);
+ const full25=Array.from({length:23},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:995,count:12}]);
  expect(canGatherHettyFromPack(full25,wornPick,1265)).toBe(true);
  // Already holding eye + burnt meat needs only 0 gp and 1 free slot for the tail.
  const almostDone=Array.from({length:24},()=>({id:1759,count:1})).concat([{id:1957,count:1},{id:221,count:1},{id:2146,count:1}]);

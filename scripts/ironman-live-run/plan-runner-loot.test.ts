@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { assertStageGuards, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePlanAccount } from './plan-stages';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -844,6 +844,7 @@ describe('Track 2B: plan-row-live zero extra receipt login', () => {
             // status holds 10 trout (333), while the live session holds 7 in pack + 2 in bank (9 < 10).
             const troutLines: string[] = [];
             const troutFlag = abortFlagPath(account);
+            mkdirSync(dirname(troutFlag), { recursive: true });
             writeFileSync(statusPath, JSON.stringify({
                 name: account,
                 quests: [],
@@ -1312,7 +1313,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             const practice = stageGameplay(!!stage.needsAlt, { RANDOM_EVENTS: '0', FLEE_GUARD: '0' }, stage.args?.[1]);
             expect(liveStageEnv(stage, {}, 'test')).toMatchObject(practice);
             expect(practice.IRONMAN_LIVE_STAGE).toBe('1');
-            expect(practice.STALL_TICKS).toBe(stage.args?.[1] === 'heroes-quest' ? '7000' : stage.needsAlt ? undefined : '1200');
+            expect(practice.STALL_TICKS).toBe(stage.args?.[1] === 'heroes-quest' ? '7000' : stage.needsAlt ? undefined : '450');
         }
     });
 
@@ -1335,7 +1336,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             expect(() => assertStageGuards({ ...normalEnv, [key]: '0' })).toThrow(key);
         }
         expect(normalEnv.IRONMAN_LIVE_STAGE).toBe('1');
-        expect(normalEnv.STALL_TICKS).toBe('1200');
+        expect(normalEnv.STALL_TICKS).toBe('450');
 
         const overrideFleeOff = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: '0', STALL_TICKS: '1800' }, 'rel-1', 'disc.jsonl');
         expect(overrideFleeOff.FLEE_GUARD).toBe('0');

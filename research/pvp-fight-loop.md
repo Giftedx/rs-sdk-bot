@@ -173,7 +173,15 @@ Read in the server scripts; each is a knob of the fight loop or a build of `pack
 - The dragon mace special is 150% damage at 125% accuracy against crush defence; the dragon longsword 125% damage.
   Not measured: gap.
 - A freeze ends when its caster is more than 10 tiles from the target (`pvp_magic.rs2` walktrigger).
-- There is no Smite: the prayer list ends at Protect from Melee. The content has no Teleblock and no revenants.
+- There is no Smite: the prayer list ends at Protect from Melee. The content has no revenants.
+- **Tele Block** (Magic 85; a law, a chaos and a death rune) works on a player in the Wilderness
+  (`pvp/spells/scripts/tele_block.rs2`). For 500 ticks the server refuses each teleport of the victim: spells, jewellery
+  and levers. Then the victim is immune for 100 ticks. Protect from Magic does not shorten it, and it ends when the
+  victim leaves the Wilderness. The cast sends the victim no message: the first refused teleport is the sign ("A magical
+  force has stopped you from teleporting."). Each escape loop then walks out south (finding 92).
+- **Ancient Magicks** (`pvp/spells/scripts/ancient_magicks.rs2`) need Desert Treasure. Ice Barrage holds its target, and
+  Protect from Magic does not halve that time, as it does for Bind, Snare and Entangle. Gap: no script plays the quest
+  and no build or loop casts them.
 - The stat-drain spells (Curse, Weaken, Confuse, Vulnerability, Enfeeble, Stun) work on players: each has an
   `applayert` handler (`pvp_magic.rs2:27-35`), and `pvp_debuff_allowed` (`pvp_magic.rs2:107`) refuses a cast only on a
   stat that is already lowered. No build or loop casts them.
@@ -413,7 +421,8 @@ any other case.
   on targets 2 or more tiles away, not the adjacent casts. Gap: why the freeze kills more is not traced (a frozen gang account cannot walk off, an unchecked mechanism);
   every enemy of the 49 is in view at every rung, so a freeze rule by the count of enemies in view cannot tell 15
   from 20.
-- Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
+- Cost. A batch of 8 pairs: about 1.3 ms for each pair and tick on the hosted bench (finding 95). One spar alone: about
+  62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the
   engine's `.practice/logs/sim-stat.log`:
@@ -562,7 +571,12 @@ A pure has Defence 1 and Hitpoints 10. The kits are `pure-iban`, `pure-rock` and
   Hitpoints 40. Four Hitpoints levels add 1 combat level. The cannon gives no Hitpoints XP (`cannon_fire.rs2:119`).
 - **Weapons in the content pack.** Dragon dagger, longsword, mace, battleaxe, spear and halberd, magic shortbow and
   Iban's staff exist. The abyssal whip (abyssal demon, 1 in 512, Slayer 85) and the granite maul
-  (gargoyle) are Slayer drops only. There is no dragon scimitar, crystal bow or Ancient Magicks.
+  (gargoyle) are Slayer drops only. The dragon scimitar (slash +67, strength +66, 4 ticks, Attack 60) is for sale at Daga on
+  Ape Atoll for 100,000 coins after Monkey Madness (`quest_mm/scripts/mm_shopkeepers.rs2`). Its special costs 55% energy. When its roll succeeds, the
+  target's protect prayers go off and stay blocked for 8 ticks (`pvp_dragon_scimitar.rs2`, `dragon_scimitar_sever_time`).
+  The crystal bow (ranged +100, range 10, 5 ticks, Ranged 70, Agility 50) needs Roving Elves. A new bow can be traded and a used
+  one cannot. Karil's crossbow (ranged +84, range 8, 4 ticks, Ranged 70) and the other Barrows sets come from the chest
+  (`game_barrows/scripts/barrows_chest.rs2`), and a set piece breaks when its owner dies (`barrows_gear_drop.rs2`).
 
 | Kit | Levels | Combat | Attack | Attacks combat 3 from Wilderness level |
 |---|---|---|---|---|
@@ -611,8 +625,8 @@ count of the engine's tick phases:
   Quest needs Heroes' Quest and Dragon Slayer, so no such build carries the dragon square shield or the dragon mace.
   The Fremennik Trials give Attack, Strength and Defence 60, so a build with a Fremennik helm has those three levels
   ("Quest routes of the builds").
-- **What it lacks.** No obsidian maul, granite maul, rune defender, Barrows armour, Void armour, Initiate armour,
-  metal gloves, rune crossbow, mystic robes, Ancient Magicks, Vengeance, Smite or Piety. So the obsidian mauler, the
+- **What it lacks.** No obsidian maul, rune defender, Void armour, Initiate armour, metal gloves, rune crossbow,
+  Vengeance, Smite or Piety. It has the granite maul, the mystic robes, the Barrows sets and Ancient Magicks. So the obsidian mauler, the
   Initiate pure, the Void pure, the 13 Defence pure and the Piety build have no kit.
 - **Free levels.** With Attack 60 and Strength 99 the melee term of the combat level is 159. Ranged 99 and Magic 99
   give 148, so they add no combat level; they add Hitpoints.
@@ -1112,7 +1126,8 @@ gear that its level cap exists for -> `scripts/pk-kits.test.ts`, the bench cases
 - **Builds with no kit, and the reason.** Attack 50 (granite maul), Attack 70 (whip) and Attack 75 (godsword): the
   maul and the whip are Slayer drops only and the godsword is not in this content, so the levels add combat for nothing. The obsidian mauler and the free-to-play
   Strength pure: no weapon with a high strength bonus at Attack 1. Defence 13, 20 and 25 (gloves, Initiate, infinity
-  robes) and Defence 42 (Void): the gear is not in this content. Defence 70 and 75 (Barrows, Piety): the same. A
+  robes) and Defence 42 (Void): the gear is not in this content. Defence 75 (Piety): the same. Defence 70 (Barrows
+  armour): the sets exist, and no build has them. A
   pure with the dragon mace: the mace needs Heroes' Quest, which gives Defence XP (`levelrequire/scripts/tier60.rs2:4`).
   Defence 50 with a Fremennik helm: The Fremennik Trials give Defence 60. The Defence pure and the skillers do not
   attack.
@@ -1279,10 +1294,9 @@ What decided it, each measured against `ganker-max`:
   to 741 through 859.
 - **A super antipoison.** The gang's daggers are poisoned. In full adamant our account lost 337 HP a meeting with no
   antipoison (6 of 8 cleared, 2 left by glory) and 257 HP with one (8 of 8).
-- **A prayer flick each 2 ticks, with no Protect Item** (`flickEvery: 2`, `protectItem: false`). The drain timer fires
-  5 ticks after the prayers came on, and a bow on Rapid gives one cooldown tick each 3 ticks. With a flick each 4
-  ticks the account drank 4 or 5 doses of prayer potion a meeting; with a flick each 2 ticks none, with 44 or more
-  prayer points left. The two potion slots hold sharks.
+- **A prayer flick each 2 ticks, with no Protect Item** (`flickEvery: 2`, `protectItem: false`). The flick saves no
+  prayer point (finding 91). Gap: the doses of prayer potion of a meeting on the pinned server are not measured. The two
+  potion slots hold sharks.
 - **The worn glory is the way out.** The loop takes it off and rubs it (the game rubs a glory only from the pack), so
   the pack holds no second one: 8 of 8 got away from `ganker-max` with 3 sharks at the start
   (`extra:gang-ganker-escape-worn-x4`).
@@ -1932,7 +1946,7 @@ The market that the planner recorded asks more than the old fixed limits for the
 
 The antipoison test matches `Antipoison(1-4)` and `Superantipoison(1-4)`. Item 2448 is `Superantipoison(4)`, the item that the
 restock buys, and the old test did not match it, so each run bought one more. The prayer potion count sums the potions of
-each bank row. This revision has no dragon scimitar: the melee list names the dragon dagger, longsword and mace.
+each bank row. The melee list names the dragon dagger, longsword and mace, and not the dragon scimitar.
 
 Gap: practice and unit proof only. No live restock ran after this change. The market file needs a refresh within 30 minutes
 before a pilot run (`bun scripts/market-cache.ts`), which the fleet agent does while it runs.
@@ -2099,7 +2113,7 @@ Source: the review that read the PvP scripts, each claim read in `vendor/rs-sdk/
 - The attackable gap is the shallower player's Wilderness level, (z - 3520) / 8 + 1 on the surface (`wilderness_levels.rs2:4-16`, `pvp_combat.rs2:32-48`).
 - The killer gets one of eleven messages naming the loser (`pvp_combat.rs2:203-222`); the SDK emits no kill event for a player.
 - Head icon bits (`player/configs/headicon.constant`): 0 skull, 3 Protect from Melee, 4 Protect from Missiles, 5 Protect from Magic.
-- A glory rubbed from the inventory teleports up to Wilderness level 30 (`amulet_of_glory.rs2`); the content has no Teleblock, Vengeance or Ancient Magicks.
+- A glory rubbed from the inventory teleports up to Wilderness level 30 (`amulet_of_glory.rs2`), but not under Tele Block. The content has no Vengeance.
 - Dragon weapons need Lost City complete (`%zanaris` 6, `levelrequire.rs2:156`).
 - `PlayerState.x` and `z` are scene-local; `worldX` and `worldZ` are tiles.
 
@@ -2189,14 +2203,10 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     the full max hit (20, 22, 23). By the tick of the HP drop the overhead is right for 188 of 196, so the prayer at
     the drop says nothing. Gap: the roll tick comes from the hit delay of each style, one tick before the drop for
     melee, two for ranged, three for magic at one tile.
-17. **With no flick, prayer points are the clock of a fight; with the flick, food is.** With `prayerFlick: false` both
-    sides of a spar that ends in a kill near tick 670 hold 0 prayer points (`prayerLeft` in the `SPAR` lines of
-    `extra:spar-duel-melee-x8`): the overhead, Steel Skin and the two melee prayers drain 12 each for a tick, 60 + 2
-    x prayer bonus of drain costs one point, so 99 points and eight doses of restore last about 700 ticks, and the
-    first side with no points takes full hits. The fight loop flicks by default (every prayer off and on in one tick,
-    each 4 ticks): the sides of `extra:spar-rivals-tribrid-snare-x12` end with 23 to 46 points after 54 to 150
-    flicks, and more restore potions for less food do not win (finding 22). Gap: the flick does not hold every
-    point; where the rest drains is not measured.
+17. **Prayer points are a second clock of a long fight.** The overhead, Steel Skin and the two melee prayers drain 12
+    each for a tick, and 60 + 2 x prayer bonus of drain costs one point. So 99 points and eight doses of restore last
+    about 700 ticks, and the first side with no points takes full hits. A flick does not change the drain
+    (finding 91).
 18. **The offline simulator agrees with the bench on tribrid kits, not on one-style builds.** `bun tools/pk-sim.ts --table 1000`
     runs 16,000 fights in seconds with the server's hit, prayer, food and special rules. Against the tribrid it gives the
     potion kit, the lean kit and the hybrid a win and the mage, adamant and mithril kits a loss, as the bench does, and
@@ -2798,15 +2808,12 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     the dragon med helm from the King Black Dragon 1 in 128 (`king_black_dragon.rs2`) and the shared rare table, the
     left half of the dragon square shield (`dragonshield_a`) 4 in 128 rolls of the mega-rare table. Gap: the roam and
     the army in dragon armour; the square shield's other half is not traced.
-74. **Rev 289 5-tick zero-drain prayer cycling and 1-tick offensive flicking keep overhead protection up without
-    draining points inside the 5-packet tick cap.** Claim: tracking `prayerDrainAt` from the first active prayer
-    (`settimer(prayer_drain, 5)` in `vendor/rs-sdk/server/content/scripts/skill_prayer/scripts/prayer.rs2:30-43`)
-    lets `planPrayerTick` reset all active prayers within 4 ticks (stepping 5 active prayers down to 3 one tick
-    early when `zeroDrainFlick: true`) with overhead prioritized first back on in the same tick, while
-    `offensiveFlick: true` limits Strength/Attack prayers to melee attack ticks (`tribrid-combo-flick` preset).
-    Conditions: in-process client mock and pure unit checks at Prayer 99 (`scripts/pk.test.ts`). Evidence:
-    `scripts/pk.ts` (`planPrayerTick`, `OFFENSIVE_MELEE_PRAYERS`), `packages/planner/src/pk-kits.ts` (`tribrid-combo-flick`). Gap:
-    not yet benched on multi-seed live practice spars.
+74. **`zeroDrainFlick` and `offensiveFlick` keep the overhead first inside the 5-packet tick cap, and the first saves no
+    point.** Claim: `planPrayerTick` steps 5 active prayers down to 3 one tick early with `zeroDrainFlick: true` and puts
+    the overhead back first in the same tick, while `offensiveFlick: true` limits Strength and Attack prayers to melee
+    attack ticks (`tribrid-combo-flick` preset). Only the second leaves a prayer off at the end of a tick, so only it
+    saves points (finding 91). Conditions: in-process client mock and pure unit checks at Prayer 99
+    (`scripts/pk.test.ts`). Evidence: `planPrayerTick` in `packages/workers/src/pvp/fight.ts`. Finding 83 has the spars.
 75. **Zero-gap Dragon Spear stun-lock chains `p_delay(4)` queues while squadmates burst stunned targets.** Claim:
     `defaultSpec`/`defaultStunSpec` recognize `dragon_spear`, `dragon_spear_p`, and `tbwt_dragon_spear_kp` at speed
     6; `stunShare` (`overlap: 1`) queues follow-up `.queue(pvp_dragon_spear_push_*, 0, 0)` on tick 4 of `.p_delay(4)`
@@ -3013,8 +3020,8 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     the `tribrid` mirror (`extra:spar-kit-tribrid-x8`, both sides `champion`) side A of pair 0 won 5 of 5 decided
     spars at net +27.6; pairs 1 to 7 averaged -2.2. Pair 0 gave the candidate +19.4 (the no-op), +20.5 (`eatAt` 58),
     +29.1 and +28.2 (`fakieSwitch`, seeds 1 to 6 and 31 to 36) against pairs 1 to 7 at -1.66, +0.26, +3.49 (t 1.30)
-    and +2.38 (t 0.88): the near-pass of `fakieSwitch` (+6.69, t 2.46; +5.60, t 1.92 on fresh seeds) is pair 0, and
-    the champion does not take it. The climb and the kit matrix leave pair 0 out, and a matrix case puts a filler
+    and +2.38 (t 0.88): the near-pass of `fakieSwitch` (+6.69, t 2.46; +5.60, t 1.92 on fresh seeds) is pair 0. That
+    is the decoy at the first free tick; the champion shows it in the last tick (finding 96). The climb and the kit matrix leave pair 0 out, and a matrix case puts a filler
     matchup there. Conditions: `extra:spar-x8`, `SPAR_A=champion`, `SPAR_B=champion`,
     `SPAR_SWAP=1`, `SPAR_CAP=500`. Evidence: `.practice/pk-spar/climb.jsonl` (the raw samples with `firstSeed`),
     `scripts/measure/pk-spar-climb.ts` (`--patch`, `--fixed`). Gap: `offensiveFlick` and `zeroDrainFlick` save
@@ -3115,3 +3122,310 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     evidence `climb-style-knives.log`, `climb-knives-lr31.log`. No kit carries a crossbow: the crossbow takes 6 ticks
     for +6 ranged attack at 5 tiles (`[crossbow]` in the content), against the magic shortbow's 4 (3 on rapid), +69
     and 7 tiles. Gap: the spread of a pure mirror (SD 66 to 134 for each 100 ticks) hides an effect under 20.
+91. **A prayer flick saves no prayer point, and the champion with the flick still beats the champion without it.** Claim:
+    `softtimer(prayer_drain, 0)` (`skill_prayer/scripts/prayer.rs2:33`) fires in each tick, after the inputs of that
+    tick (`World.ts` `processClientsIn` comes before `processPlayers`), and turning the prayers off keeps the drain
+    counter. So a prayer that goes off and on in one tick drains in that tick. Each row is the candidate against the
+    champion on `extra:spar-x8` with both sides swapped, pair 0 left out, net damage for each 100 ticks. `met` is the
+    share of the opponent's attacks that hit our right protect prayer (`rolls` in the `SPAR` lines):
+
+    | Candidate | Seeds, cap | n | Net | t | met |
+    |---|---|---|---|---|---|
+    | champion (control) | 1-56, 500 | 392 | +2.27 | | 37 to 39% |
+    | `prayerFlick` false | 1-16, 500 | 112 | −9.05 | −5.45 | |
+    | `prayerFlick` false | 1-16, 900 | 112 | −6.46 (42 kills, 66 deaths) | −3.56 | |
+    | `prayerFlick` false | 1-8, 500 | 56 | −6.87 | −2.20 | 20% |
+    | `prayerFlick` false, `snapLead` 0 | 1-8, 500 | 56 | +1.31 | 0.54 | 40% |
+    | `prayerFlick` false, `counterRead` false | 1-8, 500 | 56 | −4.33 | −1.59 | 39% |
+
+    Cause: a flick tick returns from `planPrayerTick` before the protect prayer changes. With `counterRead` the loop
+    prays against the style that its own overhead does not show, and it reads this again in each tick, so without the
+    flick ticks the overhead swings and the opponent's attack meets it in 20% of the rolls. With the overhead chosen at
+    another time (`snapLead` 0) the loss is gone. So the flick stays on by default for its timing. A rule that
+    chooses the overhead once for each attack of the opponent, with the flick on, reads +4.11 (n 392) against the +2.27
+    of the control, a difference of about 1.3 standard errors, and is not in the loop. The control is not at 0, so a
+    candidate counts against the control of the same seeds and not against 0. Evidence: hosted runs 52640924389,
+    52640932602, 52641734389, 52641744220, 52642190252, 52642210395, 52643113059, 52643744275, and for the rule
+    52642687924, 52643123272, 52643776123. Gap: mirror fights of the kit `tribrid` only.
+92. **Under Tele Block the walk south saves the account that the glory cannot.** Claim: when the server refuses a teleport,
+    the account drops the glory and the escape spell and walks out of the Wilderness. Conditions:
+    `extra:spar-escape-teleblock-x8`, Wilderness level 30, runner with a glory, 3 sharks and its way out at 60 HP or less,
+    hunter with 15 sharks and `teleBlock: true` (the cast goes first until the graphic of the hold shows). Seeds 7, 8 and 9,
+    8 pairs each:
+
+    | Hunter and runner | With the rule | Without it |
+    |---|---|---|
+    | `base`, no freeze | 23 of 24 get out | 0 of 24 |
+    | `champion`, which freezes a runner (6 casts a fight) | 8 of 24 get out | 0 of 24 |
+
+    Without the rule each runner rubs the glory again until it dies.
+    The rule is in the fight loop, the hunt, the roam, the army and the squad rescue (`teleportRefused` in
+    `packages/core/src/game-messages.ts`). Evidence: hosted runs 52644318607, 52644334188, 52644932946 and
+    52644942605. Gap: only the fight loop has a bench case.
+93. **For a maxed tribrid the whip wins the melee slot, and the magic shortbow stays.** Claim:
+    against the kit `tribrid-dragon-sara-sharks` (dragon dagger and magic shortbow), on the same armour and with one weapon
+    changed, net damage for each 100 ticks:
+
+    | Kit | Changed weapon | Fights | Net | t | Kills to deaths |
+    |---|---|---|---|---|---|
+    | `late-whip-dagger` | whip, dagger for the special | 63 | +15.79 | 6.86 | 47 to 11 |
+    | `late-whip` | whip | 63 | +11.95 | 5.80 | 46 to 11 |
+    | `late-scimitar` | dragon scimitar | 63 | +1.20 | 0.44 | 25 to 27 |
+    | `late-crystal` | crystal bow for the shortbow | 63 | -9.90 | -4.38 | 1 to 21 |
+    | `late-karil` | Karil's crossbow for the shortbow | 63 | -11.82 | -5.51 | 1 to 25 |
+
+    So `ARMY_TARGET_KIT` (`packages/core/src/pk-kits/kits.ts`) is that kit with rune boots (finding 100). The lead of `late-whip-dagger` over the whip
+    alone is about 1.2 standard errors, so it is not shown. Conditions: `extra:spar-gear-*-x8`,
+    both sides `champion`, cap 900, seeds 7 to 15, pair 0 left out, sides swapped on every second pair group. The crystal bow
+    attacks each 5 ticks and each 4 on Rapid. Evidence: hosted runs 52647054661 and 52649238371. Gap: practice fights only;
+    the value of the armour is not measured. Finding 100 has the ranger boots.
+94. **A guard that attacks the hunter first in single-way land cuts the damage of a runner, and saves no life against one
+    hunter.** Claim: a player hit in the last 8 ticks can attack only the player who hit him last (`pvp_in_combat_check`), so
+    the guard draws the hunter off. In 40 trips with the guard the walkers take 72 damage in total, and 383 in 40 trips
+    without it. No walker dies in either case, and the guard takes 823. So the supply trips have no guard. Conditions:
+    `extra:spar-bodyguard-on-x5` and `-off-x5`, Wilderness level 30, walker with 8 sharks and no weapon that runs south, one
+    `hunter` 2 tiles behind it, seeds 8 to 15. The rule is that of UberMouse `strike-rule.ts` (MIT). Evidence: hosted run
+    52649238371, `scripts/measure/pk-bodyguard-proof.ts`. Gap: two hunters, and a walker that stands still, are not measured.
+95. **A fight simulator without clients is not worth its cost.** Claim: the spar batch costs a median of 1.34 ms for each pair
+    and tick (0.74 to 2.75 in the logs of the hosted runs), not the 62 ms of one spar alone. The decisions of
+    `fightPlayer` take 0.08 ms for each side and tick with a session that costs nothing (one local run, 15,000 ticks), so
+    0.16 ms of it stays in any simulator. The simulator of notdiogenes (MIT, `server/engine/tools/lockstep/pvp.ts`) reports
+    8,323 ticks a second on 4 workers, which is 0.48 ms for each tick of a worker. The two together are 0.64 ms, ESTIMATE, so
+    the fight part gains about 2 times, and a build needs 5. Evidence: `SPAR_TIMING` in the hosted runs 52647054661,
+    52648557509, 52649238371 and 52649704846. Gap: no simulator of ours ran, and the start and login of a batch, about half
+    of a case, are not in the 1.34 ms.
+96. **A staff shown in the last tick before the attack turns the opponent's protect prayer away.** Claim: with
+    `fakieSwitch: 'magic'` and `fakieLast: true` the share of our hits that meet the right protect prayer falls, and the
+    net damage for each 100 ticks rises against most opponents:
+
+    | Opponent | Fights | Net without | Net with | Hits met without and with |
+    |---|---|---|---|---|
+    | `champion` (mirror) | 63 | +0.07 | +9.09 | 37% and 5% |
+    | `base`, prays by the weapon it sees | 63 | +25.82 | +30.95 | 13% and 6% |
+    | `ganker` | 56 | +14.25 | +22.79 | 20% and 1% |
+    | `clone-goondelf` | 56 | +12.45 | +18.84 | 20% and 8% |
+    | `clone-ligma` | 56 | +12.42 | +19.25 | 21% and 6% |
+    | `clone-sugma` | 112 | +12.57 | +11.77 | 20% and 9% |
+
+    No gain shows against `clone-sugma`, and no loss: the difference is 0.8 with a standard error of 2.4. The trick is in
+    the champion (`scripts/pk-champion.json`); a kit with no staff does not change. An opponent that has the trick beats the
+    champion without it by 8.94 (119 fights, t 4.83).
+
+    The answer to the trick is `contactMelee`: Protect from Melee at an adjacent opponent that shows a staff. `true` holds it at
+    each staff. `'read'` holds it only after the opponent has shown one decoy (a staff for 1 or 2 ticks, then a melee weapon
+    next to us), and only in the first 2 ticks of a staff. Net of the champion for each 100 ticks, 112 fights in each cell, seeds
+    24 to 39:
+
+    | Opponent | Off | `true` | `'read'` | Standard error of each |
+    |---|---|---|---|---|
+    | `champion`, has the trick | +2.83 | +11.35 | +13.15 | 1.9 to 2.3 |
+    | a mage in splitbark, Fire Wave only | +66.83 | +20.34 | +62.40 | 3.0 to 3.2 |
+    | `base` with magic only, in rune armour | +34.74 | +37.42 | +35.17 | 2.4 to 2.6 |
+    | `base`, turns through three styles | +31.96 | +30.40 | +28.65 | 2.1 to 2.5 |
+    | `ganker` | +12.90 | +15.80 | +12.00 | 1.6 to 1.8 |
+    | `clone-goondelf` | +13.68 | +14.80 | +14.62 | 1.6 to 1.8 |
+    | `clone-ligma` | +13.24 | +14.56 | +17.18 | 1.7 to 2.0 |
+    | `clone-sugma` | +12.78 | +10.75 | +16.11 | 1.6 to 1.7 |
+
+    Against the mage `true` loses 46.5 and dies in 29 of 112 fights; `'read'` and off die in none. No opponent shows a loss of
+    `'read'` above twice its error, and it gains 10.3 (standard error 3.2) against the trick, so the champion has `'read'`. The
+    last four opponents fight with melee only and show no staff, so their differences are the noise of the bench.
+    The idea is that of notdiogenes (MIT, `ENCOUNTER.md`); the code is ours. Conditions: `extra:spar-x8` with `SPAR_A_OPTS`,
+    `SPAR_SWAP=1`, `SPAR_OPTS_FROM=1`, cap 500, seeds 7 to 23, all opponents in the tribrid kit of the spar. Evidence: hosted
+    runs 52647054661, 52648557509, 52649704846, 52655763828, 52665966879, 52666389981, 52666977203, 52667401933,
+    52667833579 and 52669003696. Gap: the copies have the prayer and food habits of the rivals and
+    not their levels or gear; squad fights are not measured.
+97. **Ice Barrage has no shown gain over Entangle as the hold, and loses as an attack.** Claim: on the whip kit against
+    `late-whip-dagger`, with one hold cast a fight, Ice Blitz reads +1.46 (t 0.51, 25 kills to 29 deaths) and Ice Barrage
+    +4.17 (t 1.44, 32 to 22). Cast at each chance (19.2 casts a fight) Ice Barrage reads -21.51 (t -4.90, 15 to 41), because the
+    casts take the turns of the whip and the bow. The runes of one cast at the average market price cost about 1,363 coins for
+    Entangle, 4,370 for Ice Blitz and 6,278 for Ice Barrage, so a fight with 19.2 Barrages costs about 120,000. Protect
+    from Magic does not shorten an ice hold. Conditions: `extra:spar-gear-late-whip-ice-blitz-x8`,
+    `extra:spar-gear-late-whip-ice-barrage-x8` and `extra:spar-ice-barrage-often-x8`, seeds 16 to 23, 56 fights each, cap 900.
+    Evidence: hosted run 52655763828. Gap: one-to-one only, so the area hit of the Barrage on a group is not measured;
+    in the last case the Barrage is always side A.
+98. **The nearest member with no fight fetches the kit of a dead member.** Claim: the items are private for 100 ticks and gone
+    after 200, so the member arrives when they turn public (`MemberDrops` in `packages/workers/src/pvp/squad.ts`).
+    `extra:squad-member-drop-x1` starts with a kit on the ground: the near member picks up all 3 items and the far one stays, on
+    seeds 16 to 23. The idea is `looterNext` of Rs-harness (Apache-2.0). Evidence: hosted runs
+    52651395041 and 52655763828. Gap: no pickup after a real death is proved, because the member of the fight case escaped or the
+    pickup ended before the items showed.
+99. **The lead in Hitpoints and food at tick 40 is a weak signal to leave.** Claim: in the decided gear fights the side that
+    leads by 20 or more wins 35 of 54, and the side that is behind by 20 or more still wins 21 of 54. So no leave rule uses it.
+    Conditions: `lead40` of the cases of finding 93, a shark counts 20. Evidence: hosted runs 52647054661 and 52649238371. Gap: the
+    two sides have different weapons in these fights.
+100. **Rune boots in place of ranger boots save 44.1M coins for each member, with no shown loss.** Claim: against
+    `late-whip-dagger`, net damage for each 100 ticks:
+
+    | Kit | Fights | Net | Standard error | Wins to losses | Sum of asks | Kits for 100M |
+    |---|---|---|---|---|---|---|
+    | `late-whip-dagger` against itself | 119 | +1.49 | 2.11 | 60 to 53 | 107.0M | 0.93 |
+    | `late-whip-dagger-rune-boots` | 119 | +4.32 | 2.30 | 53 to 59 | 62.9M | 1.59 |
+    | `late-whip-dagger-no-boots` | 119 | -3.12 | 2.21 | 44 to 69 | 62.0M | 1.61 |
+
+    Less the control, rune boots read +2.8 (standard error 3.1) and no boots -4.6 (standard error 3.1). No boots win 39% of the
+    decided fights and the control 53%, a difference of 2.1 standard errors, so a loss is likely and not shown. So
+    `ARMY_TARGET_KIT` has rune boots. The asks of the target kit: whip 50M, dragon platelegs 9M, 300 rune arrows 2.4M, rune
+    boots 0.9M, glory 0.5M, 20 sharks, 2 prayer potions and runes 0.1M. Rune boots cost 0.9M and give 12 to 14 melee defence and Magic -3; ranger boots cost 45M and give Ranged +8 and Magic -10. Conditions:
+    `extra:spar-boots-*-x8`, both sides `champion`, cap 900, seeds 24 to 40, pair 0 left out, places swapped on every second
+    pair group. The second place leads the first by about 6 in the control, so a kit is read against the control and not
+    against 0. Evidence: hosted runs 52661902555, 52662256813 and 52662630519; asks from the market file of the main checkout.
+    Gap: the asks leave out six pieces with no ask and the Saradomin cape, for all three kits alike; the market shows 8 rune
+    boots, 6 ranger boots and 22 whips; the choice to run seeds 33 to 40 used the result of the first nine. Finding 101 has the group fights.
+101. **For the same coins, five members with rune boots beat three with ranger boots.** Claim: 5 x 62.9M is 315M and 3 x 107.0M
+    is 321M. In multi-way combat the five win 184 of 186 meetings:
+
+    | Rule of both sides | Meetings | Wins of the five | Dead of the five | Dead of the three |
+    |---|---|---|---|---|
+    | `champion`, leaves a larger team | 90 | 89 | 0 of 450 | 23 of 270 |
+    | `attacker-fight`, no escape | 96 | 95 | 31 of 480 | 287 of 288 |
+
+    So the coins go to members first. With the escape most of the three get away. Conditions: `extra:team-5v3-army-coins-x3` and
+    `extra:team-3v5-army-coins-x3` with the places swapped, and the same with `-stand`; three groups a case, both teams start
+    two tiles apart at 3150,3560, 20 sharks each, seeds 24 to 39 (24 to 30 and 32 to 39 for the first row). Evidence: hosted
+    runs 52665966879, 52667401933 and 52669003696. Gap: both teams stand together at the start; the second row has one draw;
+    single-way land, larger teams, and the cost of the levels of two more members are not measured.
+102. **Five members stop more of three that leave with three Tele Blocks first, one shared hold and one target.** (Kill numbers not valid: the enemies left with the fault of finding 107.) Claim: in multi-way
+    combat at Wilderness level 6 the glory is the way out, so a hold alone does not stop a member that leaves and a Tele Block does.
+    The three play `champion`, which leaves a larger team. 90 meetings for each plan of the five:
+
+    | Plan of the five | Dead of the three (of 270) | Dead of the five (of 450) | Meetings won |
+    |---|---|---|---|
+    | none | 29 | 1 | 90 |
+    | shared holds | 59 | 1 | 89 |
+    | one target | 32 | 0 | 89 |
+    | one target, shared holds | 48 | 0 | 90 |
+    | 1 blocker | 48 | 33 | 75 |
+    | 1 blocker, shared holds | 56 | 38 | 71 |
+    | 3 blockers | 97 | 65 | 75 |
+    | 3 blockers, shared holds | 90 | 74 | 66 |
+    | 3 blockers, shared holds, one target | 117 | 50 | 82 |
+
+    A shared hold is one freeze clock for each enemy: the next member casts 2 ticks after the hold and its immunity end. It doubles
+    the dead of the three and costs no member. The last plan kills four times as many as no plan and loses one member for 2.3
+    kills: a meeting lasts 323 ticks and not 118, and the three fight on in that time. Fourteen sharks in place of 17, to
+    take off more plate before the cast, give 120 dead of the three and 81 of the five. Conditions: `extra:team-5v3-stop-*-x3` and
+    `extra:team-3v5-stop-*-x3`, places swapped, 3150,3560, both teams start two tiles apart, rune boots against ranger boots as in
+    finding 101, a blocker has 20 Tele Blocks for three sharks less, seeds 25 to 39. The standard error is 0.06 to 0.11 dead a
+    meeting, so the last plan (1.30) is ahead of 3 blockers with holds (1.00) and not clearly ahead of 3 blockers alone (1.08).
+    Evidence: hosted runs 52671575565, 52672356779 and 52673572026. Gap: nine plans on the same seeds, so the best number is a
+    little too high; dragon spears (finding 67) are not in this table. The meeting sets a plan with `SPAR_A_HOLDS`,
+    `SPAR_A_BLOCKERS` and `SPAR_A_ONE`; finding 105 has the army worker.
+103. **At the rune rocks no plan helps the five.** (Kill numbers not valid: the enemies left with the fault of finding 107.) Claim: the rocks at 3059,3885 lie in single-way land at Wilderness level 46, where
+    no teleport works and one member at a time can hit an enemy. 90 meetings for each cell:
+
+    | Plan of the five | The three fight: dead of 270, own dead of 450 | The three run at once: dead, and alive inside at the end, of 270 |
+    |---|---|---|
+    | none | 223, 53 | 20, 4 |
+    | shared holds | 205, 44 | 9, 4 |
+    | 3 blockers, shared holds | 161, 187 | 9, 20 |
+    | 3 blockers, shared holds, one target | 180, 186 | 7, 33 |
+
+    So the five play plain `champion` there. An enemy that stands dies in 8 of 10 cases after its food is gone, near tick 800. An
+    enemy that runs at once gets out in 230 to 257 of 270 cases, whatever the plan. The five lose nobody to a runner.
+    Conditions: `extra:team-*-single-*-x3` (the three run at 60 HP or less with no food) and `extra:team-*-singlerun-*-x3` (they
+    run from the first tick), start at 3058,3883, cap 900, kits of finding 102, seeds 25 to 39. Evidence: hosted runs 52676071243
+    and 52675701690. Gap: the five lost the runners that
+    are alive inside at the end from view, and a search for them is not measured; in about a fifth of the deaths of the standing
+    meetings, of both sides together, no enemy was in a fight with the dead account at that tick, and the cause is not known. Finding 106 has a guard at the ways out of the maze.
+104. **An account that leaves deep Wilderness on foot needs one computed path to one fixed goal.** Claim: a click 14 tiles straight
+    south stops at a wall, a closed door or a fence. The client refuses a walk click behind a closed door ("Failed to walk"), so the
+    account stands. Three run from the first tick with five after them, 18 runners for each cell:
+
+    | Start (Wilderness level) | Straight click: out, dead | Path: out, dead | In the way |
+    |---|---|---|---|
+    | rune rocks 3058,3883 (46) | 0, 15 | 17, 1 | the Lava Maze |
+    | chaos temple 2950,3821 (38) | 0, 18 | 12, 0 | the doors at 2958,3820 |
+    | scorpion pit 3233,3945 (54) | 0, 18 | 10, 6 | the gate at 3224,3904 |
+    | demonic ruins 3288,3886 (46) | 7, 5 | 11, 5 | nothing: the straight click gets to level 30 too |
+    | green dragons 3092,3808 (37) | 17, 0 | 17, 0 | nothing |
+
+    The others of each cell were alive in the Wilderness when the meeting ended. `wildEscapeGoal` (`packages/core/src/walk/path.ts`) gives the goal: the level where a teleport of the account works
+    (glory 30, Varrock Teleport 20, none 0), at the column of the first tile, between x 2958 and 3330, where the south edge is open. The fight loop (`escapeTile`, `escapeDoor`), the
+    roamer, the hunter, the army and the green dragon worker use it. The other four plan with `walkPath`, which goes round walls
+    and opens doors; they aimed 20 to 48 tiles south of each new tile, and in the pathfinder model such a run is 13%
+    to 66% longer from the rocks, and one that aims 20 tiles on never leaves the bone yard or the pit. The miners of the rune rocks go back along
+    their own measured way in. No path leads south from the lever at 3154,3924 or the bank of Lundail: the way out there is a lever (`planWildernessEscape`).
+    An account that is still in the Wilderness after four rubs runs on. Finding 107 has the cause of a rub without an answer; the table is from the
+    loop without that repair.
+    Conditions: bench `^extra:escape-`, seeds 25 and 26, cap 900. Evidence: hosted run 52683672631; seed 24 and four other
+    plans at the rocks 52674470926 and 52675344534; `packages/workers/test/pvp-escape-route.test.ts`. Gap: the change in the roamer, the hunter and
+    the dragon worker is proved on the collision map only; live play is not tested.
+105. **The army worker with the plan kills three and a half times as many enemies that leave.** (Kill numbers not valid: the enemies left with the fault of finding 107.) Claim: `ARMY_PLAN=auto` of
+    `packages/workers/src/pvp/pk-army.ts` takes the plan from the land of the target in the zone data of the server (`isMulti`): in multi-way land three
+    casters, shared holds and one target, in single-way land nothing. The default is off. Five members against three enemies that leave
+    a larger team, multi-way land at Wilderness level 6:
+
+    | `ARMY_PLAN`, `ARMY_PROFILE` | Dead of the enemies | Dead of the army |
+    |---|---|---|
+    | off, champion | 6 of 135 | 0 of 225 |
+    | auto, champion | 21 of 135 | 0 of 225 |
+    | off, army | 2 of 45 | 0 of 75 |
+    | holds, champion | 4 of 45 | 0 of 75 |
+    | auto, army | 3 of 45 | 0 of 75 |
+
+    On seeds 40 to 69, which were chosen before the first two rows were compared there, it is 14 against 4 of 90. The profile `army` keeps
+    its specials for a target at 35% health, and half of these enemies leave at 96 HP or more, so the plan fights as `champion`. At the rune rocks
+    the plan casts nothing (0 Tele Blocks) while the targets stay in the pocket; its multi-way edge starts at x 3072, and a target that
+    walks there gets the plan. There 8 of 45 enemies died and an army account died in 4 of 15 runs, against 7 and 2 with the plan off: no
+    difference that 15 runs can show. With a plan the leader also stands against a group no larger than the army near it; without one it leaves two enemies
+    in multi-way land at once, as a solo hunter does (`ARMY_STAND=1` in the bench gives both arms the same rule).
+    Kits: `ARMY_PLAN_KITS` in `packages/core/src/pk-kits/kits.ts`; the caster kit costs 63,690 coins more than the member kit at the asks of the market file.
+    Conditions: bench `^extra:army-plan-`, 3150,3560 and 3058,3883, cap 700 and 900 ticks, enemies `champion`, seeds 25 to 39, rows 1 and 2 also 40 to 69. Evidence: hosted runs
+    52685467096 and 52686036775; `packages/workers/test/pvp-army.test.ts`. Gap: the enemies here fight alone and leave sooner than the team of
+    finding 102, which may be why fewer die than there; no live army ran.
+106. **Two guards on the way out of the Lava Maze do not pay.** (Kill numbers not valid: the enemies left with the fault of finding 107.) Claim: each path from the rune rocks to level 30 goes over 3022,3870
+    (multi-way land) and 3028,3795 (single-way land). Two of the five wait there and three chase; the three enemies run at once.
+    90 meetings for each cell:
+
+    | Place of the two guards | Dead of the three (of 270) | Dead a meeting | Dead of the five |
+    |---|---|---|---|
+    | none, all five chase | 15 | 0.17 +- 0.04 | 0 |
+    | end of the maze | 23 | 0.26 +- 0.06 | 0 |
+    | west bend | 13 | 0.14 +- 0.04 | 0 |
+    | end of the maze, with Tele Block | 0 | 0 | 0 |
+    | west bend, with Tele Block | 0 | 0 | 0 |
+
+    The best number is not clearly above no guard. A runner with a Tele Block goes on to the south edge on foot and gets there at tick 206 in the median
+    with 99 HP. Conditions: bench `^extra:team-.*-guard-`, seeds 25 to 39, kits of finding 102. Evidence: hosted run 52684990541. Gap: with
+    Tele Block the three chasers wait up to 20 ticks for the block, so a chase and a block at the same time is not measured.
+107. **A prayer click closes the glory's question, so the answer must be the first click of its tick.** Claim: each of the 15 prayer
+    scripts of the server starts with `if_close`. A prayer click between "You rub the amulet..." and the answer ends the paused script, and the
+    later click on "Edgeville." does nothing: no teleport, no message, no charge used. A meal, a potion and a walk close it too
+    (`clearPendingAction`). A flick each 4 ticks with a rub each 2 ticks put a prayer click before nearly each answer:
+
+    | Clicks before the answer in its tick | Teleported | Stayed |
+    |---|---|---|
+    | a prayer | 0 | 395 |
+    | none | 17 | 0 |
+
+    It was not the level (the server and the loop both read z 3757 as level 30, and no "mysterious force" line came), not Tele Block (no enemy had its runes) and not a dialog that
+    did not open (the state showed its five options). `fightPlayer` now answers first and sends nothing else in that tick, and it keeps its prayers on without a
+    flick at level 30 and below, because a flick can leave Protect Item off until the next tick. The survival helper of the squad
+    sends no prayer while the glory asks (`gloryChoiceOpen`). Path cases of finding 104, 18 runners for each cell, without and with the repair:
+
+    | Start | Out | Dead | Median tick out |
+    |---|---|---|---|
+    | rune rocks | 17, 16 | 1, 1 | 185, 126 |
+    | chaos temple | 12, 18 | 0, 0 | 170, 51 |
+    | scorpion pit | 10, 12 | 6, 6 | 241, 113 |
+    | demonic ruins | 11, 12 | 5, 6 | 203, 74 |
+    | green dragons | 17, 18 | 0, 0 | 59, 57 |
+
+    The deaths come above level 30, before a glory works. The other workers that rub a glory (roamer, hunter, army, green dragons, mining) send no prayer of their own
+    there, and the shared prayer guard sends none while a dialog is open (`packages/core/src/prayer-guard/guard.ts` `windowOpen`).
+    Conditions: bench `^extra:escape-.*-route-x3$`, seeds 25 and 26. Evidence: hosted runs 52692051082 (each click logged, rune rocks and ruins), 52683672631 without and 52692760495 with the repair;
+    `packages/workers/test/pvp-fight-prayer.test.ts`, `pvp-survival-prayer.test.ts`. Gap: a hit closes the question too, and the loop then rubs again; the
+    squad helper has a unit test only; live play is not tested.
+    The enemies in the benches of findings 102, 103, 105 and 106 leave through the same loop, so their kill numbers are too high or not comparable. With the repair, on 3150,3560:
+
+    | Plan | Team meeting: enemies dead of 270, own dead of 450 | Army worker: enemies dead of 135 |
+    |---|---|---|
+    | none | 8, 0 | 6 |
+    | shared holds only | 6, 0 | not measured |
+    | three casters, holds, one target; the others wait for the block | 45, 17 | 13 |
+    | the same, and nobody waits | 35, 10 | 28 |
+
+    So shared holds alone bring nothing, and Tele Block by three casters is the part that stops enemies. No account of the army died. Evidence: hosted runs 52693694506 (seeds 25 to 39), 52694189118
+    and 52693426842 (seeds 25 to 69), branch `claude/next-pvp-chase`. Gap: the wait against no wait is not settled, because the two benches disagree; the
+    single-way pocket and the guards of the Lava Maze are not measured with the repair.

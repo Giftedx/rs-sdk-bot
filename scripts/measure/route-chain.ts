@@ -12,11 +12,14 @@
 // One independent stage from a traced session: --probe smith-15-unlock --hydrate-from <seed directory> --seed 9
 // The same stage stopped at logged-in tick n and entered again: --cut-tick <n> [--cut-crash] [--cut-tasks <k>] (cut-row.ts)
 // The same stage with the failed tries of a live account: --cut-live <account>[@<percent>] (cut-row.ts)
+// The same stage from a given save, which can hold the row half done: --start-save <file> (secondStart)
 // The same stage with the goods of a live account: --goods <id>, and the goods in ROUTE_GOODS (live-goods.ts)
 // Usage: bun scripts/measure/route-chain.ts [route] [--seed n | --seeds 7,8,9 [--seed-jobs n]] [--from <id>] [--to <id>]
 //          [--no-cache] [--verify] [--trace] [--no-speculate] [--fast-sim] [--guess-slice i/n] [--set KEY=value]...
 // --from reruns from that segment on and takes the segments before it from the cache (they must be there); --trace
 // keeps the engine's per-tick world hash and action log of each segment it runs (trace-diff.ts compares two).
+// A session rehearsal that stops plays the failed row once more from the save of its last logout and prints
+// ROUTE_CHAIN_SECOND_START. The verdict stays "stopped".
 // A segment of the Ironman plan route plays the rows of one live-runner login in one session (ironman-plan-route.ts);
 // --to and --from bound that span as they bound a live-runner invocation.
 // Prints ROUTE_CHAIN_SEGMENT, ROUTE_CHAIN_ROW (the ticks of each plan row) and ROUTE_CHAIN_RESULT lines, which hosted
@@ -27,6 +30,7 @@
 // runner instead. --guess-slice i/n runs only slice i of n of those segments, one at a time, writes the variant folders
 // it stored to seed-<n>/guess-stored.txt and exits; CI's route-chain-guess jobs run the slices on n runners and the
 // route-chain job adds their folders to its cache before the chain walk.
+import { watchEvents } from '../../packages/practice/src/world-events';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -36,7 +40,7 @@ import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { writePracticeShops } from '../../packages/core/src/shop-memory';
 import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
-import { decodeGoods, withGoods, writeSeenGoods } from './live-goods';
+import { decodeGoods, goodsOfSave, questsOfSave, withGoods, writeSeenGoods } from './live-goods';
 import { probeSetsOk } from './route-probe';
 export { PROBE_SETS, probeSetsOk } from './route-probe';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
@@ -71,12 +75,36 @@ export type SegmentRow = {
   ticks: number | null; startPlaytime: number; endPlaytime: number | null;
   startFingerprint: string; endFingerprint: string | null;
   ledger: Ledger | null; wallMs: number; result: string | null; caseHash: string;
+  // Not ok, but each row ended after an escape or a death (RouteSegment.finished): the chain goes on from its save.
+  escaped?: boolean;
   // The files the cached result depends on: the files the run loaded, or the static closure when the record was
   // incomplete (dep-cache.ts segmentDeps).
   deps?: { source: DepSource; files: number };
   // The logged-in ticks of each plan row the segment played (sessionRowTicks).
   rows?: RowTicks[];
 };
+
+/** The class of a chain run. Only `green` is a proof: `escaped` played each row, but left a fight for its life or died. */
+export function routeVerdict(rows: readonly Pick<SegmentRow, 'ok' | 'escaped'>[], count: number): 'green' | 'escaped' | 'stopped' {
+  if (!rows.length || rows.length !== count || rows.some(r => !r.ok && !r.escaped)) return 'stopped';
+  return rows.every(r => r.ok) ? 'green' : 'escaped';
+}
+
+/** The row of a stopped session played once more (secondStart). It is a number beside the verdict and changes no verdict. */
+export type SecondStart = { row: string; goesOn: boolean; escaped: boolean; ticks: number | null; result: string | null };
+
+/** The row in which a session stopped: the first one with no checkpoint. */
+export const stoppedRow = (log: string, rows: readonly string[], start: number): string | undefined => {
+  const progress = failedSessionProgress(log, rows, start);
+  return progress?.active ?? rows[progress?.checkpoints ?? 0];
+};
+
+/** What the probe of a second start printed. A row that ended after an escape goes on too. */
+export function secondStartOf(row: string, out: string): SecondStart {
+  const line = /^AUDIT_STAGE (\{.*\})\r?$/m.exec(out)?.[1];
+  const r = line ? JSON.parse(line) as SegmentRow : null;
+  return { row, goesOn: !!r && (r.ok || !!r.escaped), escaped: !!r?.escaped, ticks: r?.ticks ?? null, result: (r?.result ?? out.trim().split('\n').at(-1) ?? '').slice(0, 300) || null };
+}
 
 export type RowTicks = { row: string; ticks: number; carried: boolean; logins: number };
 
@@ -239,14 +267,14 @@ export function hydrateCacheFromManifestDir(
   return hydrated;
 }
 
-type ChainOpts = { from?: string; to?: string; cache: boolean; verify: boolean; trace: boolean; sets: string[]; hydrateFrom?: string; parallelCheckpoints?: boolean; probeFile?: string; deadline?: number };
+type ChainOpts = { from?: string; to?: string; cache: boolean; verify: boolean; trace: boolean; sets: string[]; hydrateFrom?: string; parallelCheckpoints?: boolean; probeFile?: string; secondStart?: boolean; deadline?: number };
 type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; endFingerprint?: string; endSettled?: boolean; result: string | null };
 
 // The bench environment of a chain, and the bench modules it reads, loaded once.
 async function chainTools(seed: number, sets: readonly string[]) {
   if (process.env.IRONMAN_PUBLIC_PLAN === '') delete process.env.IRONMAN_PUBLIC_PLAN;
   if (process.env.IRONMAN_PLAN_ACCOUNT === '') delete process.env.IRONMAN_PLAN_ACCOUNT;
-  process.env.BENCH_SEED = String(seed);
+  process.env.BENCH_SEED = randomSeed(seed);
   process.env.BENCH_LOCKSTEP = '1';
   process.env.BENCH_ALL = '1';
   const setKeys = sets.map(kv => kv.split('=')[0]!);
@@ -354,19 +382,25 @@ export function pinProbeSettings(sets: string[], span: boolean): void {
 }
 
 // Bound the whole independent replay. The case's own (possibly shorter) timer still applies.
-export function probeDeadline(start: number, limit = '90000'): number {
+/** `long`: a cut, live goods, a start save or a whole row with another random seed, which all play a row to its end. */
+export function probeDeadline(start: number, limit = '90000', long = false): number {
+  if (long) return start + CUT_PROBE_MS;
   const ms = Number(limit);
   if (!Number.isSafeInteger(ms) || ms <= 0) throw Error('Invalid probe BENCH_TIMEOUT_MS');
   return start + Math.min(ms, 90_000);
 }
+
+/** The random seed of the world: that of the start save, or another one for a second play from the same save (cut-sweep.ts --random). */
+const randomSeed = (seed: number): string => process.env.ROUTE_RNG_SEED ?? String(seed);
 
 /** A copy of the start save of a probe with the goods of a live account, which the ROUTE_GOODS word holds. */
 function goodsStart(save: string, seed: number, id: string): string {
   const dir = join(OUT_ROOT, 'probes', `seed-${seed}`), copy = join(dir, `goods-${id}.sav`);
   mkdirSync(dir, { recursive: true });
   const goods = decodeGoods(process.env.ROUTE_GOODS ?? '', id);
-  writeFileSync(copy, withGoods(readFileSync(save), goods));
-  writeSeenGoods(copy, goods);
+  const raw = readFileSync(save);
+  writeFileSync(copy, withGoods(raw, goods));
+  writeSeenGoods(copy, { quests: questsOfSave(raw), ...goods });
   // The empty shops belong to the exact save (shop-memory.ts). A saved run without them starts with full shops.
   const shops = save + '.shops.json';
   writePracticeShops(copy, existsSync(shops) ? JSON.parse(readFileSync(shops, 'utf8')).remaining : {});
@@ -381,6 +415,19 @@ export function spanStart(save: string, seed: number, out = join(OUT_ROOT, 'prob
   mkdirSync(out, { recursive: true });
   writeFileSync(copy, readFileSync(save));
   writePracticeShops(copy, {});
+  return copy;
+}
+
+/** The start save of a probe with the goods beside it that its account owns. The stage before the row has seen the bank,
+ *  and a row with no bank view plans other coin and shop steps. The save of a new account is empty. */
+export function seenStart(save: string, seed: number, out = join(OUT_ROOT, 'probes', `seed-${seed}`)): string {
+  const raw = readFileSync(save), goods = raw.length ? goodsOfSave(raw) : null, shops = save + '.shops.json';
+  if (!goods) return save;
+  const copy = join(out, 'seen-' + basename(save));
+  mkdirSync(out, { recursive: true });
+  writeFileSync(copy, raw);
+  writeSeenGoods(copy, { ...goods, quests: questsOfSave(raw) });
+  if (existsSync(shops)) writeFileSync(copy + '.shops.json', readFileSync(shops));
   return copy;
 }
 
@@ -409,10 +456,13 @@ export async function withinProbeDeadline<T>(deadline: number, run: () => Promis
 export const traceEnv = (dir: string): Record<string, string> =>
   ({ BENCH_TRACE: dir, BENCH_PROFILE_DIR: dir, TICK_RECORD: '1', TICK_RECORD_DIR: join(dir, 'ticks') });
 
+/** The lines of a bench that belong in the log of the hosted job: where the wall time went, and what the world switches did. */
+export const benchLines = (out: string): string[] => out.match(/^(?:AIO_BENCH_(?:PROFILE|TIMING)|WORLD_EVENTS(?:_GAP)?) .*$/gm) ?? [];
+
 async function benchSegmentSubprocess(o: { deadline?: number; key: string; seed: number; sets: readonly string[]; traceDir: string | null; start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string; force?: boolean; env?: Record<string, string> }) {
   let pid: number | undefined;
   const read = async () => {
-    const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${o.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', String(o.seed), '--parallel', '1', ...(o.traceDir ? ['--profile'] : []), ...(o.force ? ['--force'] : []), ...o.sets.flatMap(s => ['--set', s])], {
+    const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${o.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', randomSeed(o.seed), '--parallel', '1', ...(o.traceDir ? ['--profile'] : []), ...(o.force ? ['--force'] : []), ...o.sets.flatMap(s => ['--set', s])], {
       cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
       env: { ...process.env, ...o.env, BENCH_START_SAVE: resolve(root, o.start), BENCH_END_SAVE: resolve(root, o.endSave), BENCH_MODULES_OUT: resolve(root, o.modules), BENCH_OUTPUT_DIR: o.outDir, BENCH_OUT: o.benchOut, BENCH_ALL: '1', ...(o.traceDir ? traceEnv(resolve(root, o.traceDir)) : {}) },
     });
@@ -449,6 +499,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
   let tracker: ReturnType<typeof import('./bench-stop').runTracker> | null = null;
   let startStackFn: typeof import('../../packages/practice/src/stack').startStack | null = null;
   let stopStackFn: typeof import('../../packages/practice/src/stack').stopStack | null = null;
+  let eventFileFn: typeof import('../../packages/practice/src/stack').eventFile | null = null;
   let runBenchCaseFn: typeof import('./bench-exec').runBenchCase | null = null;
   let presets: Record<string, import('../../packages/practice/src/presets').SaveConfig> | null = null;
   let simBenchDirFn: typeof import('../../packages/core/src/practice-paths').simBenchDir | null = null;
@@ -462,7 +513,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
     if (initPromise) return initPromise;
     initPromise = (async () => {
       const [
-        { startStack, stopStack },
+        { startStack, stopStack, eventFile },
         { runTracker },
         { runBenchCase },
         { PRESETS },
@@ -534,6 +585,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
       tracker = runTracker(proc => { void killTree(proc.pid); });
       startStackFn = startStack;
       stopStackFn = stopStack;
+      eventFileFn = eventFile;
       runBenchCaseFn = runBenchCase;
       // runBenchCase registers start:<case> here, and proveInProcess checks the START line against PRESETS in prove.ts:
       // both must be the same object.
@@ -617,6 +669,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
     const engineStartMs = Date.now() - engineAt;
     const room = Math.max(1, ...(o.c.companions ?? []).map(k => k.suffix.length));
     const base = 'aiobf'.slice(0, Math.max(4, 6 - room));
+    const events = watchEvents(o.key, eventFileFn!(instanceOf(o.slot)));
     try {
       const { row, phase } = await runBenchCaseFn!(o.c, base, {
         enginePort: slotPort(o.slot),
@@ -631,7 +684,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
       });
       const timingLine = `AIO_BENCH_TIMING ${JSON.stringify({ case: o.key, engineStartMs, warmReset, ...phase, otherMs: row.elapsedMs - phase.prepareMs - phase.scriptMs - phase.cleanupMs })}`;
       const resultLine = `AIO_BENCH_RESULT ${JSON.stringify(row)}`;
-      const out = `${timingLine}\n${resultLine}\n`;
+      const out = [timingLine, ...events(), resultLine, ''].join('\n');
       mkdirSync(dirname(o.benchLog), { recursive: true });
       writeFileSync(o.benchLog, out);
       mkdirSync(dirname(o.benchOut), { recursive: true });
@@ -977,6 +1030,26 @@ export async function joinProbeHash<T>(child: Promise<T>, hash: () => string) {
   return { run: result.value, caseHash: digest.value };
 }
 
+/**
+ * Plays the row of a stopped session once more, from the save that its last logout left, as after a restart by hand. The
+ * shops are as empty as at the last checkpoint. The probe plays in its own process, because it plays the plan row by row.
+ */
+async function secondStart(o: { dir: string; name: string; seed: number; row: string; start: string; endSave: string; sets: readonly string[] }): Promise<SecondStart> {
+  const save = join(o.dir, `${o.name}.second.sav`);
+  copyFileSync(o.endSave, save);
+  const stages = planStages(), stage = stages[stages.findIndex(s => s.args?.[1] === o.row) - 1]?.id;
+  const shops = [...(stage ? [join(o.dir, 'trace', o.name, `${stage}.sav.shops.json`)] : []), `${o.start}.shops.json`].find(f => existsSync(f));
+  writePracticeShops(save, shops ? JSON.parse(readFileSync(shops, 'utf8')).remaining : {});
+  const env: Record<string, string | undefined> = { ...process.env };
+  for (const key of ['IRONMAN_SESSION_CHAIN', 'ROUTE_CHAIN_FROM', 'ROUTE_CHAIN_TO']) delete env[key];
+  const proc = Bun.spawn(['bun', import.meta.path, 'ironman-plan-stages', '--seed', String(o.seed), '--probe', o.row, '--start-save', save, '--hydrate-from', o.dir,
+    ...o.sets.filter(kv => probeSetsOk([kv])).flatMap(kv => ['--set', kv])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env });
+  const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  await proc.exited;
+  writeFileSync(join(o.dir, `${o.name}.second.log`), out + err);
+  return secondStartOf(o.row, out + err);
+}
+
 async function runChain(route: Route, seed: number, opts: ChainOpts) {
   const spanProbe = !!opts.probeFile && opts.from !== opts.to;
   if (spanProbe) assertProbeSpan(route, opts.from!, opts.to!);
@@ -1001,6 +1074,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
   writeFileSync(start, new Uint8Array());
   const rows: SegmentRow[] = [];
   const segManifests: SegmentManifest[] = [];
+  let stopped: { name: string; row: string; start: string; endSave: string } | undefined;
   const last = opts.to ? segmentOfRow(route, opts.to) : route.segments.length - 1;
   if (last < 0) throw new Error(`route ${route.name} has no segment ${opts.to}`);
   const first = opts.from ? segmentOfRow(route, opts.from, true) : 0;
@@ -1051,16 +1125,21 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         const { run, caseHash } = precomputed === null
           ? await joinProbeHash(pending, () => tools.caseHashOf(c))
           : { run: await pending, caseHash: precomputed };
-        for (const m of run.out.matchAll(/^AIO_BENCH_(?:PROFILE|TIMING) .*$/gm)) console.log(m[0]);
+        for (const line of benchLines(run.out)) console.log(line);
         const { r, text } = run;
         writeFileSync(log, text);
-        const ok = checkSaves(!!r?.ok && r.endSettled === true && existsSync(endSave), text);
+        const settled = r?.endSettled === true && existsSync(endSave);
+        const ok = checkSaves(!!r?.ok && settled, text);
+        const escaped = !ok && (!audit || !!opts.secondStart) && !r?.ok && settled && !!seg.finished?.(text) && checkSaves(true, text);
+        const ended = ok || escaped;
         row = {
-          i, id: seg.id, key, ok, cached: false, ticks: ok ? r!.savedTicks ?? null : null, startPlaytime: from.playtime,
-          endPlaytime: ok ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ok ? r!.endFingerprint ?? null : null,
+          i, id: seg.id, key, ok, ...(escaped ? { escaped } : {}), cached: false, ticks: ended ? r!.savedTicks ?? null : null, startPlaytime: from.playtime,
+          endPlaytime: ended ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ended ? r!.endFingerprint ?? null : null,
           ledger: parseLedgers(text), wallMs: Date.now() - t0, result: run.failure, caseHash,
         };
-        const rowTicks = ok && row.endPlaytime !== null ? sessionRowTicks(text, seg.rows ?? [seg.id], from.playtime, row.endPlaytime) : null;
+        const failedRow = ended || audit || !settled || !seg.rows || !opts.sets.includes('IRONMAN_SESSION_CHAIN=1') ? undefined : stoppedRow(text, seg.rows, from.playtime);
+        if (failedRow) stopped = { name, row: failedRow, start, endSave };
+        const rowTicks = ended && row.endPlaytime !== null ? sessionRowTicks(text, seg.rows ?? [seg.id], from.playtime, row.endPlaytime) : null;
         if (rowTicks) row.rows = rowTicks;
         if (spanProbe) {
           row.id = opts.from + '..' + opts.to;
@@ -1095,7 +1174,9 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         });
       }
       // A hosted job log keeps stdout only: the reason of a failed segment goes there.
-      if (!row.ok) {
+      if (row.escaped) {
+        console.log(`ROUTE_CHAIN_ESCAPE ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => /^(?:HP_FLOOR (?:escape|dead|stop)|EVENT flee_guard flee|DEATH) /.test(l)).slice(0, 20).join('\n')}`);
+      } else if (!row.ok) {
         const text = readFileSync(log, 'utf8');
         const partial = seg.rows && failedSessionProgress(text, seg.rows, from.playtime);
         if (partial) console.log(`ROUTE_CHAIN_PARTIAL ${JSON.stringify({ seed, segment: name, ...partial })}`);
@@ -1103,8 +1184,8 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
       }
       rows.push(row);
       console.log(`${audit ? 'AUDIT_STAGE' : 'ROUTE_CHAIN_SEGMENT'} ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
-      for (const r of row.ok ? row.rows ?? [] : []) console.log(`${spanProbe ? 'AUDIT_ROW' : 'ROUTE_CHAIN_ROW'} ${JSON.stringify({ seed, segment: name, cached: row.cached, ...r })}`);
-      if (!row.ok && !audit) break;
+      for (const r of row.ok || row.escaped ? row.rows ?? [] : []) console.log(`${spanProbe ? 'AUDIT_ROW' : 'ROUTE_CHAIN_ROW'} ${JSON.stringify({ seed, segment: name, cached: row.cached, ...r })}`);
+      if (!row.ok && !row.escaped && !audit) break;
       start = endSave;
     }
   } finally {
@@ -1118,8 +1199,11 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
     console.log(`AUDIT_RESULT ${JSON.stringify({seed, stages, failed: rows.filter(r => !r.ok).map(r => r.id), ...(opts.probeFile && {dir})})}`);
     return { summary, rows };
   }
+  const second = stopped && await secondStart({ dir, seed, sets: opts.sets, ...stopped });
+  if (second) console.log(`ROUTE_CHAIN_SECOND_START ${JSON.stringify({ seed, ...second })}`);
   const total = rows.reduce((n, r) => n + (r.ticks ?? 0), 0);
-  const summary = { route: route.name, seed, ok: done, segments: rows.length, of: route.segments.length, ticks: done ? total : null, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null };
+  const verdict = routeVerdict(rows, last + 1);
+  const summary = { route: route.name, seed, account: process.env.IRONMAN_PLAN_ACCOUNT ?? null, ok: done, verdict, segments: rows.length, of: route.segments.length, ticks: verdict === 'stopped' ? null : total, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null, ...(second ? { secondStart: second } : {}) };
   writeFileSync(join(dir, 'report.json'), JSON.stringify({ ...summary, rows }, null, 1));
   if (!opts.from && !opts.to) {
     const meta = tools.manifestMeta();
@@ -1145,7 +1229,7 @@ function table(rows: SegmentRow[]): string {
   const body = rows.map(r => {
     cum += r.ticks ?? 0;
     const l = r.ledger;
-    return [`${String(r.i).padStart(2, '0')}-${r.id}`, r.ok ? 'ok' : 'FAIL', String(r.ticks ?? '-'), String(cum), String(l?.move ?? '-'), String(l?.anim ?? '-'), String(l?.dialog ?? '-'), String(l?.idle ?? '-'), String(l?.xp ?? '-'), r.cached ? 'yes' : '', (r.wallMs / 1000).toFixed(1)];
+    return [`${String(r.i).padStart(2, '0')}-${r.id}`, r.ok ? 'ok' : r.escaped ? 'ESC' : 'FAIL', String(r.ticks ?? '-'), String(cum), String(l?.move ?? '-'), String(l?.anim ?? '-'), String(l?.dialog ?? '-'), String(l?.idle ?? '-'), String(l?.xp ?? '-'), r.cached ? 'yes' : '', (r.wallMs / 1000).toFixed(1)];
   });
   const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
   const line = (cells: string[]) => cells.map((c, i) => (i === 0 ? c.padEnd(w[i]!) : c.padStart(w[i]!))).join('  ');
@@ -1193,8 +1277,10 @@ if (import.meta.main) {
   const requestedProbe = argv.includes('--probe');
   const probe = value('--probe');
   const [probeFrom, probeTo] = probe?.split('..') ?? [];
+  const startSave = value('--start-save');
+  if (startSave && (!probeFrom || probeTo)) throw Error('--start-save needs --probe <stage>');
   const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), cutCrash = has('--cut-crash'), cutLive = value('--cut-live'), goods = value('--goods');
-  const deadline = !probe ? undefined : cutTick || goods ? Date.now() + CUT_PROBE_MS : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS);
+  const deadline = !probe ? undefined : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS, !!(cutTick || goods || startSave || process.env.ROUTE_RNG_SEED));
   if (requestedProbe) {
     // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
     // ROUTE_PLAN_DELAY_MS=<n> (live route-service plan latency, route-plan.ts planDelayMs).
@@ -1257,9 +1343,9 @@ if (import.meta.main) {
     console.log(`ROUTE_CHAIN_SEEDS ${JSON.stringify({ route: route.name, seeds: list, ticks, failed: reports.map(r => r?.failed ?? null), median: okTicks.length ? okTicks[Math.floor((okTicks.length - 1) / 2)] : null })}`);
     process.exit(ticks.every(t => t !== null) ? 0 : 1);
   }
-  const probeSave = (save: string) => goods ? goodsStart(save, seed, goods) : probeTo ? spanStart(save, seed) : save;
+  const probeSave = (save: string) => goods ? goodsStart(save, seed, goods) : seenStart(probeTo ? spanStart(save, seed) : save, seed);
   const opts: ChainOpts = probe
-    ? { from: probeFrom, to: probeTo ?? probeFrom, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, probeFile: probeSave(probeStart(hydrateFrom!, seed, probeFrom!)) }
+    ? { from: probeFrom, to: probeTo ?? probeFrom, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, secondStart: !!startSave, probeFile: probeSave(startSave ?? probeStart(hydrateFrom!, seed, probeFrom!)) }
     : { from, to, cache: !noCache, verify, trace, sets, hydrateFrom, parallelCheckpoints };
   const guesses = opts.cache && !verify && !from && !trace && !noSpeculate;
   if (parallelCheckpoints && !guessSlice) {
@@ -1296,6 +1382,6 @@ if (import.meta.main) {
   };
   const { summary, rows } = await execute().finally(() => owned?.stop('probe complete'));
   if ('independent' in summary) process.exit(summary.ok ? 0 : 1);
-  console.log(`\n${route.name} seed ${seed} (${route.rules})\n${table(rows)}\n${summary.ok ? `route ${summary.ticks} ticks` : `stopped at ${summary.failed}`}`);
+  console.log(`\n${route.name} seed ${seed} (${route.rules})\n${table(rows)}\n${summary.ok ? `route ${summary.ticks} ticks` : 'verdict' in summary && summary.verdict === 'escaped' ? `not green: finished with an escape after ${summary.ticks} ticks, first in ${summary.failed}` : `stopped at ${summary.failed}`}${'secondStart' in summary && summary.secondStart ? `; ${summary.secondStart.row} ${summary.secondStart.goesOn ? 'goes on' : 'fails again'} at a second start` : ''}`);
   process.exit(summary.ok ? 0 : 1);
 }

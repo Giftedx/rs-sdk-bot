@@ -11,6 +11,7 @@ import { hasSimStopFile, hasStopFile, simBotsDir } from '../practice-paths';
 import type { Account, World } from '../world';
 import {
     attachKittenBox,
+    attachQuestPoints,
     attachLedger,
     attachStandWatch,
     attachTickStallWatch,
@@ -31,6 +32,7 @@ import {
 import {
     stallTicksNow,
     assertServerAllowed,
+    deathNeedsAlert,
     deathStep,
     releaseLine,
     repoRoot,
@@ -42,9 +44,10 @@ import {
     type OpenBotOptions,
 } from './rules';
 import { finish } from './settle';
-import { currentHostedScope } from './host-scope';
+import { accountOnline, currentHostedScope } from './host-scope';
+import { endLoginHold, holdForLogin } from '../login-hold';
 import { RELOG_GATE, RELOG_REOPEN, setRelogHook } from './relog';
-import { appendShopSeen, shopSeenWatcher } from '../shop-seen';
+import { appendShopSeen, noteShelf, shopSeenWatcher } from '../shop-seen';
 import { trackLoginTriggers } from '../login-triggers';
 import { stopWaits } from '../stop-hold';
 
@@ -131,10 +134,12 @@ export function accountOf(s: Session): Account {
 // the hosted script, a standalone worker uses its own process arguments.
 export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<Session> {
     if (executionContext.getStore()?.signal.aborted) return new Promise(() => {});
+    // Before the first await: in an await, another account of this process can play one more tick.
+    holdForLogin(name, () => accountOnline(name));
     // An in-process runner in a bot host routes this account's logins through the host's own openBot, so the host
     // tracks the session and logs it out when the runner ends. The hook is lifted for the call it makes back here.
     const hook = openHooks.get(name.toLowerCase());
-    if (hook) { openHooks.delete(name.toLowerCase()); try { return await hook(name, opts); } finally { openHooks.set(name.toLowerCase(), hook); } }
+    if (hook) { openHooks.delete(name.toLowerCase()); try { return await hook(name, opts); } finally { openHooks.set(name.toLowerCase(), hook); endLoginHold(name); } }
     // A helper module's openBot() inside a bot host goes through its hosted bot (host-scope.ts), which tracks and
     // logs out the session. The host's own call passes a log, so it reaches the login below.
     if (opts.log === undefined) { const hosted = currentHostedScope(); if (hosted) return hosted.openBot(name, opts); }
@@ -174,10 +179,10 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const eatGuardOn = process.env.EAT_GUARD !== '0' && !isNoGuardOpenScript(scriptFile);
     const [
         { connectInProcess },
-        { ledgerScriptId, startLedger, stalled },
+        { ledgerKeep, ledgerScriptId, startLedger, stalled },
         { GUARD_VALUE, recordRun, sellsItems, sharedLootTables },
         { createTickRecorder },
-        { startStatus, activeStatusPhase },
+        { startStatus, activeStatusPhase, declaredWait },
         { FLEE_HP, appendDeathAlert, damageLog, deathAlert, deathLine, recoverDeath },
         fleetLeaseMod,
         prayerMod,
@@ -268,7 +273,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const led = startLedger(
         s as any,
         () => randomEvents.get(s)?.lastAction() ?? null,
-        Math.max(stallLimit, 300),
+        ledgerKeep(stallLimit),
         { script: scriptId, phase: () => activeStatusPhase(name), fromLogin: true,
             trace: trace ? block => { appendLog(trace, block); } : undefined },
     );
@@ -283,6 +288,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             flee: fleeOn ? {
                 hp: FLEE_HP,
                 plannedLowHp: () => hpFloorOf(s)?.isPlannedLowHp() ?? false,
+                holdsFood: () => hpFloorOf(s)?.holdsQuestFood() ?? false,
                 onSafe: detail => {
                     // A timeout or the loss of every flee tile also ends the session: it is a failed flee, not a safe one.
                     log(`FLEE_GUARD ${/^\S+ (timeout|no-tile) /.test(detail) ? 'fail' : 'safe'} ${detail} bot=${name}`);
@@ -297,7 +303,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             } : null,
         }));
     }
-    // Free prayers and protection from NPCs and Wilderness players (packages/core/src/prayer-guard.ts); PRAYER_GUARD=0
+    // Prayers and protection from NPCs and Wilderness players (packages/core/src/prayer-guard.ts); PRAYER_GUARD=0
     // turns the guard off, PRAYER_OFFENCE=0 turns its Strength and Attack prayers off.
     if (guardTables) {
         const rivalStyles = new prayerMod!.RivalStyles();
@@ -306,6 +312,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             ...(process.env.PRAYER_GUARD_TRACE === '1' ? { trace: log } : {}),
             ...guardTables,
             offence: process.env.PRAYER_OFFENCE !== '0',
+            atLogin: true,
             melee: st => opponentMod!.wornWeaponStyle((st?.equipment ?? []).find((i: any) => i.slot === 3)?.id) === 'melee',
             players: {
                 ignore: ownerFriends!,
@@ -355,17 +362,22 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const logDeath = () => {
         const line = `${deathLine(lastAlive, lastHpText(), damage.cause(), scriptFile)} bot=${name}`;
         log(line);
-        if (!localServer) appendDeathAlert(repoRoot, deathAlert(name, line, Date.now()));
+        if (deathNeedsAlert(localServer, lastAlive?.at ?? null, opts.plannedDeath)) appendDeathAlert(repoRoot, deathAlert(name, line, Date.now()));
     };
     // Read at each check: a session that the live runner carries into the next stage takes that stage's limit
     // (plan-stages.ts stageGameplay; a partner stage waits on its partner longer than a solo stage may stand).
+    let stallFrom = -Infinity;
     const stopCheckOpts = {
         died: false,
         stopTicks: 0,
         stallTicks: stallLimit,
         stopFile: () => localServer ? hasSimStopFile(name, repoRoot) : hasStopFile(name, repoRoot),
         leaseLost: () => !localServer && !fleetLeaseAllowsWorker!(repoRoot),
-        stalled: () => stalled(led.rows, stallTicksNow()),
+        stalled: () => {
+            // A declared wait (planned-wait.ts) is no stall, and the window starts again after it.
+            if (declaredWait(name, s.tick())) stallFrom = s.tick();
+            return s.tick() - stallFrom >= stallTicksNow() && stalled(led.rows, stallTicksNow());
+        },
         held: (reason: string) => stopWaits(s, reason),
     };
     const continueAfterDeath = opts.continueAfterDeath === true;
@@ -374,6 +386,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     s.onTick(() => {
         const st = s.sdk.getState();
         const seen = shopSeen(st?.shop, st?.tick ?? 0);
+        noteShelf(name, st?.shop);
         if (seen) {
             log(`SHOP_SEEN ${JSON.stringify(seen)}`);
             try { appendShopSeen(server, seen, repoRoot); } catch { /* the record is advice; a full disk must not stop the bot */ }
@@ -458,6 +471,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         void (opts.onStop ? opts.onStop(s, reason) : finish([s], false, reason));
     });
     attachKittenBox(s);
+    attachQuestPoints(s, log);
     // A stand (session-stand.ts): the ticks go on, the bot's accepted commands get no answer. Live stands ended in a
     // disconnect after 28-48 ticks; the watch ends the session the same way after STAND_TICKS.
     attachStandWatch(s, reason => {

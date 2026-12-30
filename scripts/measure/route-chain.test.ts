@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ironmanOfSave, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
+import { readSeenGoods } from './live-goods';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, spanStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+import { parseHostedProbe } from './route-probe';
+import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, routeVerdict, secondStartOf, seenStart, sessionRowTicks, stoppedRow, spanStart, speculationPlan, verifyLine, withinProbeDeadline, benchLines } from './route-chain';
 
 test('single and span probes record client packets with live clocks and random events off', () => {
   for (const span of [false, true]) {
@@ -64,6 +66,8 @@ test('a failed session exposes only its ordered receipt and clock prefix, never 
 test('probe deadline covers setup and drains a timed out replay before returning', async () => {
   expect(probeDeadline(100, '89000')).toBe(89100);
   expect(probeDeadline(100, '1200000')).toBe(90100);
+  // A whole row with another random seed runs as long as a cut one, and a plain probe keeps the short limit.
+  expect(probeDeadline(100, undefined, true)).toBe(12 * 60_000 + 100);
   for (const invalid of ['0', '-1', 'NaN']) expect(() => probeDeadline(0, invalid)).toThrow('BENCH_TIMEOUT_MS');
   const log: string[] = [];
   let end!: () => void;
@@ -167,6 +171,25 @@ describe('route chain', () => {
       expect(existsSync(save + '.shops.json')).toBe(false);
       // A save with its own empty shops starts as it is.
       expect(spanStart(copy, 7)).toBe(copy);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  test('a probe knows the bank of its start save, and leaves that save as it is', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'seen-start-'));
+    try {
+      const save = join(dir, '30-merlins-crystal.sav'), out = join(dir, 'out');
+      writeFileSync(save, createSaveData({ bank: [{ id: 995, count: 176 }] }));
+      writeFileSync(save + '.shops.json', '{"remaining":{}}');
+      const copy = seenStart(save, 7, out);
+      expect(readFileSync(copy)).toEqual(readFileSync(save));
+      expect(readSeenGoods(copy)?.bank).toEqual([[0, 995, 176]]);
+      expect(readFileSync(copy + '.shops.json', 'utf8')).toBe('{"remaining":{}}');
+      expect(readSeenGoods(save)).toBeNull();
+      // Before its first bank visit an account knows no bank.
+      writeFileSync(save, createSaveData({ inventory: [{ id: 995, count: 25 }] }));
+      expect(seenStart(save, 7, out)).toBe(save);
+      // The start save of a new account is empty.
+      writeFileSync(save, '');
+      expect(seenStart(save, 7, out)).toBe(save);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   test('independent audit only uses matching saves from the same successful seed', () => {
@@ -564,6 +587,10 @@ test('a probe accepts the Iron Man guards and a live plan latency, and no other 
   for (const bad of ['ROUTE_SERVICE=1', 'IRONMAN_ELIGIBLE=0', 'ROUTE_PLAN_DELAY_MS=', 'ROUTE_PLAN_DELAY_MS=123456', 'X=1 ROUTE_PLAN_DELAY_MS=5']) expect(PROBE_SETS.test(bad)).toBe(false);
   expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_PLAN_DELAY_MS=2500', 'PRACTICE_HUNTER_AT=330'])).toBe(true);
   expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_SERVICE=1'])).toBe(false);
+  // A probe can hold one shelf at a count, in the form of live-shelves.ts fixedShelves.
+  const held = 'SIM_LIVE_SHELVES=magearena_runeshop:563=12,mm_magic_shop:563=0';
+  expect(parseHostedProbe(`--probe lundail-runes --hydrate-run 123 --set IRONMAN_ELIGIBLE=1 --set ${held}`).sets).toEqual(['IRONMAN_ELIGIBLE=1', held]);
+  expect(() => parseHostedProbe('--probe lundail-runes --hydrate-run 123 --set SIM_LIVE_SHELVES=magearena_runeshop')).toThrow('accepts only');
 });
 
 test('a segment that plays rows in one login splits its ticks at each row checkpoint', () => {
@@ -578,4 +605,31 @@ test('a segment that plays rows in one login splits its ticks at each row checkp
   ]);
   expect(sessionRowTicks(log, ['restless-ghost', 'fight-arena'], 1000, 2904)).toBeNull();
   expect(sessionRowTicks('', ['start'], 0, 256)).toEqual([{ row: 'start', ticks: 256, carried: false, logins: 1 }]);
+});
+
+test('the job log keeps the times and the world events of a bench', () => {
+  const out = 'AIO_BENCH_START x\nWORLD_EVENTS {"doors":2}\nWORLD_EVENTS_GAP {"none":["late"]}\nAIO_BENCH_TIMING {}\nAIO_BENCH_RESULT {}\n';
+  expect(benchLines(out)).toEqual(['WORLD_EVENTS {"doors":2}', 'WORLD_EVENTS_GAP {"none":["late"]}', 'AIO_BENCH_TIMING {}']);
+});
+
+test('a route with an escape is not green, and a missing segment stops it', () => {
+  const ok = { ok: true }, escaped = { ok: false, escaped: true }, failed = { ok: false };
+  expect(routeVerdict([ok, ok], 2)).toBe('green');
+  expect(routeVerdict([ok, escaped], 2)).toBe('escaped');
+  expect(routeVerdict([escaped, failed], 2)).toBe('stopped');
+  expect(routeVerdict([ok], 2)).toBe('stopped');
+  expect(routeVerdict([], 0)).toBe('stopped');
+});
+
+test('a stopped session names the row that a second start plays, and the result of that start', () => {
+  const at = (word: string, stage: string, more = {}) => `${word} ${JSON.stringify({ stage, ...more })}`;
+  const one = [at('PLAN_ROW_START', 'plan-00-first'), at('STAGE_RECEIPT', 'plan-00-first', { pass: true }), at('SESSION_CHECKPOINT', 'plan-00-first', { playtime: 20 })];
+  expect(stoppedRow([...one, at('PLAN_ROW_START', 'plan-01-next')].join('\n'), ['first', 'next'], 10)).toBe('next');
+  expect(stoppedRow(one.join('\n'), ['first', 'next'], 10)).toBe('next');
+  expect(stoppedRow('RESULT fail login', ['first', 'next'], 10)).toBe('first');
+  const stage = (r: object) => `AUDIT_STAGE ${JSON.stringify({ seed: 7, result: 'RESULT x', ...r })}\nAUDIT_RESULT {}`;
+  expect(secondStartOf('next', stage({ ok: true, ticks: 90 }))).toEqual({ row: 'next', goesOn: true, escaped: false, ticks: 90, result: 'RESULT x' });
+  expect(secondStartOf('next', stage({ ok: false, escaped: true, ticks: 95 }))).toMatchObject({ goesOn: true, escaped: true, ticks: 95 });
+  expect(secondStartOf('next', stage({ ok: false, ticks: null }))).toMatchObject({ goesOn: false, ticks: null });
+  expect(secondStartOf('next', 'error: no engine')).toMatchObject({ goesOn: false, result: 'error: no engine' });
 });

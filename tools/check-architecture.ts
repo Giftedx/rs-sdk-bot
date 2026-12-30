@@ -18,19 +18,55 @@ export const WINDOW_CANONICAL_FILES: ReadonlyArray<string> = [
     'packages/core/src/prayer-guard/interactions.ts',
 ];
 
+// A prayer button that a script sends past the session's guard makes the guard leave the prayers to the script. A script
+// asks the guard (protectSessionPrayer), holds it for its own buttons (holdSessionPrayer), or sends the button only with
+// the guard off. One of these stands in the RAW_PRAYER_WINDOW lines up to the button. This list has the other buttons
+// with the reason for each. Never raise a cap. The PvP fight (packages/workers/src/pvp/) holds the guard for its whole run.
+export const RAW_PRAYER_WINDOW = 14;
+export const RAW_PRAYER_BUTTONS: Readonly<Record<string, { cap: number; why: string }>> = {
+    'packages/workers/src/bank-artisan/magic.ts': { cap: 1, why: 'the orb trip checks each state of its own protection' },
+    'packages/workers/src/combat/cannon.ts': { cap: 3, why: 'the flicker of the cannon fight holds the guard, and the last button ends the fight' },
+    'packages/workers/src/combat/prayer-flick.ts': { cap: 3, why: 'a flick worker that owns the prayer for its whole run' },
+    'packages/workers/src/combat/slayer-training.ts': { cap: 1, why: 'the pulse holds the guard while it sends (createProtectPulse)' },
+    'packages/workers/src/combat/special-mobs.ts': { cap: 2, why: 'the fire giant trips check each state of their own protection' },
+    'scripts/agility-specialist.ts': { cap: 1, why: 'its callers send it only with the guard off' },
+    'scripts/attack-specialist.ts': { cap: 2, why: 'the specialist run starts with the guard off' },
+    'scripts/combat-quest-specialists.ts': { cap: 2, why: 'the specialist runs start with the guard off' },
+    'scripts/generated/quest-chompybird.ts': { cap: 2, why: 'the wolf fight holds the guard (wolfHold)' },
+    'scripts/generated/quest-herogloves-owned.ts': { cap: 1, why: 'the script plays one quest in a login of its own' },
+    'scripts/generated/quest-magearena.ts': { cap: 1, why: 'Kolodion changes his attack style, so the script names the prayer and the guard only flicks it' },
+    'scripts/generated/quest-mm.ts': { cap: 5, why: 'four run only with the guard off, and the demon fight holds the guard' },
+    'scripts/generated/quest-viking.ts': { cap: 3, why: 'the Koschei fight holds the guard' },
+    'scripts/magic-specialist.ts': { cap: 2, why: 'the specialist run starts with the guard off' },
+    'scripts/ranged-specialist.ts': { cap: 3, why: 'the specialist run starts with the guard off' },
+    'scripts/woodcutting-specialist.ts': { cap: 9, why: 'a timed specialist run with its own flick' },
+};
+export const PRAYER_BUTTON_RE = /\btype: 'togglePrayer'/;
+export const PRAYER_GUARD_ASKED_RE = /\b(?:prayerGuardOn|guardOn|hasSessionPrayerGuard|managedExternally|holdSessionPrayer|holdPrayer)\(|\bPRAYER_GUARD\b/;
+/** The lines (1-based) with a prayer button and no question to the guard close before it. */
+export function rawPrayerLines(text: string): number[] {
+    if (!text.includes("'togglePrayer'")) return [];
+    const lines = text.split('\n'), out: number[] = [];
+    for (let i = 0; i < lines.length; i++) {
+        if (!PRAYER_BUTTON_RE.test(lines[i]!) || COMMENT_LINE_RE.test(lines[i]!)) continue;
+        if (!lines.slice(Math.max(0, i - RAW_PRAYER_WINDOW), i + 1).some(l => !COMMENT_LINE_RE.test(l) && PRAYER_GUARD_ASKED_RE.test(l))) out.push(i + 1);
+    }
+    return out;
+}
+
 // The most inline item-count sums (a `reduce` that adds the `count` of each row) that each area of non-test code
-// may hold. New code counts with packages/core/src/inventory-count.ts. Lower a cap when an area loses sums.
+// may hold. New code counts with packages/core/src/inventory-count.ts. Lower a cap when an area loses sums. A sum that
+// multiplies each count by a price or a weight gives coins or points, not an item count, so it is not one of these.
 export const INLINE_COUNT_SUM_RATCHET: Readonly<Record<string, number>> = {
     'scripts': 5,
     'packages/practice': 2,
-    'packages/workers': 1,
     'packages/dashboard': 8,
-    'tools': 5,
+    'tools': 4,
     'packages/fleet': 2,
     'packages/knowledge': 1,
     'packages/planner': 1,
 };
-export const INLINE_COUNT_SUM_RE = /\.reduce\(\s*\(\s*(\w+)\s*(?::[^,()]+)?,\s*(\w+)\s*(?::[^()]+)?\)\s*=>\s*[^;]{0,80}?\b\1\s*\+\s*\(?\s*\2\??\.count\b/g;
+export const INLINE_COUNT_SUM_RE = /\.reduce\(\s*\(\s*(\w+)\s*(?::[^,()]+)?,\s*(\w+)\s*(?::[^()]+)?\)\s*=>\s*[^;]{0,80}?\b\1\s*\+\s*\(?\s*\2\??\.count\b(?!(?:\s*(?:\?\?|-)\s*[\w.()[\]!?]+?\s*\))?\s*\*)/g;
 const countSumArea = (rel: string) => (rel.startsWith('packages/') ? rel.split('/').slice(0, 2).join('/') : rel.split('/')[0]!);
 
 export const ROUTE_SLOW_BANK_RATCHET: Readonly<Record<string, number>> = {
@@ -402,6 +438,10 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..'), prel
                 const cap = CLOSE_THEN_WALK_RATCHET[rel] ?? 0;
                 if (at.length > cap) errors.push(`${rel}: ${at.length} bank closes that a walk follows (lines ${at.join(', ')}) exceed ratchet cap ${cap}; leave the bank with walkFromBank or leaveBank of packages/core/src/bank-trip.ts`);
             }
+        }
+        if (!/^(?:tools|scripts\/measure|packages\/core\/src\/prayer-guard|packages\/workers\/src\/pvp)\//.test(rel)) {
+            const at = rawPrayerLines(text), cap = RAW_PRAYER_BUTTONS[rel]?.cap ?? 0;
+            if (at.length > cap) errors.push(`${rel}: ${at.length} prayer buttons past the prayer guard (lines ${at.join(', ')}) exceed cap ${cap}: they can end the protection of the guard; use protectSessionPrayer or holdSessionPrayer of packages/core/src/prayer-guard.ts`);
         }
         if (text.includes('.reduce(')) {
             const n = text.match(INLINE_COUNT_SUM_RE)?.length ?? 0;

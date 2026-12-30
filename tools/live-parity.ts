@@ -2,6 +2,8 @@
 // stage: the server messages, the players in view, and the rocks, trees and stalls that changed. What only one side has is a gap.
 // It also lists the stages whose live ticks fall outside the ticks of the practice games (seeds) in the folder.
 // Usage: bun tools/live-parity.ts --practice <folder with *.ticks.ndjson.gz or route logs> [--accounts WeeHaggis,HaggisNew] [--base <checkout with the live records>] [--top 20]
+//   --streaks <record or folder ...> prints the refused attacks and the messages that repeat, with the ticks lost until the next
+//   useful action (streaksOf), for each stage. With no path it reads the live records of --accounts. --row <word> keeps the stages and steps that hold it.
 //   A hosted run's records (route with --trace): bun tools/run-files.ts <run id> ticks.ndjson --get. Its logs: the word seed- and .log.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -9,6 +11,7 @@ import { parseArgs } from 'node:util';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { segmentRowPieces } from './ironman-stage-review';
 import { linesOf } from './live-crowd';
+import { sumCounts } from '../packages/core/src/inventory-count';
 
 const MESSAGE = /"text":"((?:[^"\\]|\\.)*)","sender":"","tick":(\d+)/g, LOC = /\{"id":(\d+),"name":"([^"]*)","x":(\d+),"z":(\d+),"level":\d+,"distance":(\d+)/g;
 const STOCK = /^(?:Rocks|Tree|Willow|Oak|Maple|Yew|Baker's stall|Tree stump|Market stall)/;
@@ -47,6 +50,80 @@ export function addWorld(lines: Iterable<string>, world: World, only?: ReadonlyS
             locs.set(key, id!);
         }
     }
+}
+
+const OBSERVED = /"text":"((?:[^"\\]|\\.)*)","sender":"","tick":(\d+)(?:,"observationId":(\d+))?/g;
+/** The game refused an attack (player_combat.rs2 player_in_combat_check). One such message costs a window of 8 ticks, so one is a streak. */
+const REFUSED = /already under attack|someone else is fighting/i;
+/** Ticks without the message after which a repeat of any other message is a new streak. */
+export const STREAK_QUIET = 25;
+/** Tiles from the refused attack at which the account has left the fight: it does something else, which costs nothing. */
+export const STREAK_LEFT = 10;
+export interface Streak { stage: string; step: string; text: string; count: number; from: number; lost: number; at: string; open?: true }
+
+/**
+ * The streaks of one server message in a record: from the first message to the next useful action. For a refused attack that
+ * is the next XP, or the tick at which the account is more than STREAK_LEFT tiles away. For another message it is the next XP or a gained item, and the message must come twice or more. A streak that
+ * the record ends, or that falls silent, counts to its last message.
+ */
+export function streaksOf(lines: Iterable<string>): Streak[] {
+    const out: Streak[] = [], open = new Map<string, Streak & { last: number }>(), told = new Map<string, number>();
+    let stage = '', step = '', at = '', xp = -1, held = new Map<string, number>();
+    const close = (key: string, until: number, cut = false) => {
+        const { last, ...s } = open.get(key)!;
+        open.delete(key);
+        if (s.count > 1 || REFUSED.test(s.text)) out.push({ ...s, lost: (cut ? last : until) - s.from, ...(cut ? { open: true as const } : {}) });
+    };
+    for (const line of lines) {
+        if (/^\{"k":"m(eta)?"/.test(line)) { stage = stageName(/"row":"([^"]+)"/.exec(line)?.[1] ?? stage); step = /"step":"((?:[^"\\]|\\.)*)"/.exec(line)?.[1] ?? ''; continue; }
+        if (line[6] !== 's' && line[6] !== 'p') continue;
+        const tick = Number(/"t":(\d+)/.exec(line)?.[1] ?? -1), stand = /"worldX":(\d+),"worldZ":(\d+)/.exec(line);
+        if (stand) {
+            at = `${stand[1]},${stand[2]}`;
+            for (const [key, s] of open) {
+                const [x, z] = s.at.split(',').map(Number);
+                if (REFUSED.test(s.text) && Math.max(Math.abs(x! - Number(stand[1])), Math.abs(z! - Number(stand[2]))) > STREAK_LEFT) close(key, tick);
+            }
+        }
+        for (const [key, s] of open) if (!REFUSED.test(s.text) && tick - s.last > STREAK_QUIET) close(key, tick, true);
+        let gained = false, trained = false;
+        const skills = /"skills":\[(.*?)\]/.exec(line)?.[1];
+        if (skills) {
+            const sum = [...skills.matchAll(/"experience":(\d+)/g)].reduce((n, [, x]) => n + Number(x), 0);
+            trained = xp >= 0 && sum > xp;
+            xp = sum;
+        }
+        // The items hold lists of their own, so the end is the bracket that a key or the end of the line follows.
+        const pack = /"inventory":\[(?:\]|(.*?\})\](?=,"|\}\}))/.exec(line)?.slice(1).map(x => x ?? '')[0];
+        if (pack !== undefined) {
+            const now = new Map<string, number>();
+            for (const [, id, count] of pack.matchAll(/"id":(\d+)[^{}]*?"count":(\d+)/g)) now.set(id!, (now.get(id!) ?? 0) + Number(count));
+            gained = [...now].some(([id, n]) => n > (held.get(id) ?? 0));
+            held = now;
+        }
+        // One publication can hold several messages, so a message is new by its place in its group (message-tally.ts).
+        const nth = new Map<string, number>();
+        if (line.includes('"gameMessages":[')) for (const [, raw, when, id] of line.matchAll(OBSERVED)) {
+            const group = id ? `o${id}` : `t${when}`, place = (nth.get(group) ?? 0) + 1;
+            nth.set(group, place);
+            if (place <= (told.get(group) ?? 0)) continue;
+            told.set(group, place);
+            const text = raw!.replace(/\d[\d,]*/g, '#').slice(0, 70), s = open.get(text);
+            if (s) { s.count++; s.last = Number(when); }
+            else open.set(text, { stage, step, text, count: 1, from: Number(when), last: Number(when), lost: 0, at });
+        }
+        if (trained || gained) for (const [key, s] of open) if (trained || !REFUSED.test(s.text)) close(key, tick);
+    }
+    for (const key of [...open.keys()]) close(key, 0, true);
+    return out;
+}
+
+/** One line for each stage and message, the most lost ticks first. */
+export function streakTable(streaks: readonly (Streak & { file: string })[], top: number): string[] {
+    return [...Map.groupBy(streaks, s => `${s.stage}\t${s.text}`).values()].map(group => {
+        const worst = group.reduce((a, b) => (b.lost > a.lost ? b : a)), sum = (f: (s: Streak) => number) => group.reduce((n, s) => n + f(s), 0);
+        return { lost: sum(s => s.lost), line: `${String(sum(s => s.lost)).padStart(7)} t  ${String(sum(s => s.count)).padStart(5)} messages in ${String(group.length).padStart(4)} streaks  ${worst.stage.padEnd(26)} ${worst.text}  | longest ${worst.lost} t at tick ${worst.from} on ${worst.at} in ${worst.file}` };
+    }).filter(g => g.lost).sort((a, b) => b.lost - a.lost).slice(0, top).map(g => g.line);
 }
 
 export interface Gap { what: string; live: number; practice: number; ratio: number }
@@ -121,7 +198,17 @@ export function stageScores(live: readonly Map<string, number>[], practice: read
 const records = (dir: string) => (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).map(f => join(dir, f)).filter(f => statSync(f).size > 5_000);
 
 if (import.meta.main) {
-    const { values } = parseArgs({ options: { practice: { type: 'string' }, accounts: { type: 'string', default: 'WeeHaggis,HaggisNew' }, base: { type: 'string', default: mainCheckout(resolve(import.meta.dir, '..')) }, top: { type: 'string', default: '20' } } });
+    const { values, positionals } = parseArgs({ allowPositionals: true, options: { streaks: { type: 'boolean' }, row: { type: 'string', default: '' }, practice: { type: 'string' }, accounts: { type: 'string', default: 'WeeHaggis,HaggisNew' }, base: { type: 'string', default: mainCheckout(resolve(import.meta.dir, '..')) }, top: { type: 'string', default: '20' } } });
+    if (values.streaks) {
+        const ours = new RegExp(`[\\\\/](?:${values.accounts.split(',').join('|')})-\\d+\\.ticks`, 'i');
+        const files = positionals.length ? positionals.flatMap(p => (statSync(p).isDirectory() ? records(p) : [p])) : records(join(values.base, '.practice', 'ticks')).filter(f => ours.test(f));
+        const all: (Streak & { file: string })[] = [];
+        for (const f of files) try { for (const s of streaksOf(linesOf(f))) if (`${s.stage} ${s.step}`.includes(values.row)) all.push({ ...s, file: f.split(/[\\/]/).slice(-2).join('/') }); } catch (e) { console.error(`${f}: ${String(e).slice(0, 100)}`); }
+        const refused = all.filter(s => REFUSED.test(s.text));
+        console.log(`${files.length} records. Refused attacks: ${sumCounts(refused)} messages, ${refused.reduce((n, s) => n + s.lost, 0)} ticks until the next XP or until the account left the place.`);
+        for (const l of streakTable(all, Number(values.top))) console.log(l);
+        process.exit(0);
+    }
     if (!values.practice) throw Error('--practice needs the folder of the practice records');
     const read = (files: string[], world: World, only?: ReadonlySet<string>) => {
         for (const f of files) try { addWorld(linesOf(f), world, only); } catch (e) { console.error(`${f}: ${String(e).slice(0, 100)}`); }

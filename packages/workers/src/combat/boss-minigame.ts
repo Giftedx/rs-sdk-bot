@@ -1,3 +1,4 @@
+import { healthFell } from '../../../core/src/hp-floor';
 import { walkFromBank } from '../../../core/src/bank-trip';
 import { isStopFilePresent } from '../stop';
 import type { BotWorldState, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
@@ -8,7 +9,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { sessionWalker, walkPath, wildEscapeGoal } from '../../../core/src/walk';
 import {
     COOKED_KARAMBWAN_ID,
     TickInputBudget,
@@ -914,10 +915,10 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
         GREEN_DHIDE_ID,
         GREEN_DRAGON_SPOT,
         hasVarrockTeleport,
-        SAFE_SOUTH_TILE,
         selectGreenDragon,
         wildDragonEscapeAction,
         wildDragonEscapeKeep,
+        wildDragonEscapeReach,
         wildDragonPreflight,
         wildDragonRetreatReason,
         wildDragonWalkHalt,
@@ -974,6 +975,7 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
         };
         const retreatToSafety = async () => {
             clearPendingPostDelayAction(s);
+            let start: { x: number; z: number } | undefined;
             for (let step = 0; step < 30 && !over(); step++) {
                 const cur = st();
                 if (!cur?.player) break;
@@ -1006,8 +1008,7 @@ export async function runWildDragons(s: CombatSession, o: WildDragonOptions) {
                     await waitTicks(s, 6);
                     if (wildernessLevel(st()?.player?.worldZ ?? 0) === 0) return true;
                 }
-                const nextSouthZ = Math.max(SAFE_SOUTH_TILE.z, cur.player.worldZ - 48);
-                await walkSafe({ x: cur.player.worldX, z: nextSouthZ }, 120);
+                await walkSafe(wildEscapeGoal(start ??= { x: cur.player.worldX, z: cur.player.worldZ }, wildDragonEscapeReach(cur)), 60);
             }
             const cur = st()?.player;
             return !!cur && wildernessLevel(cur.worldZ) === 0;
@@ -1464,7 +1465,7 @@ export async function runTrawlerTrip(s: CombatSession, o: { cap: number; stop?: 
                 throw Error('trawler stopped/cap/session');
             }
             const p = st().player;
-            if (!p || p.isDead || p.lifeId !== p0.lifeId || s.sdk.getSkill('Hitpoints')?.level !== hp) throw Error('trawler health changed');
+            if (!p || p.isDead || p.lifeId !== p0.lifeId || healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)) throw Error('trawler health changed');
         };
         const step = async () => {
             check();

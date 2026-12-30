@@ -5,9 +5,11 @@
 // extra:regicide-row-still).
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
+import { mealIds, mealsToTake } from '../../packages/core/src/meals';
 import { canRelog, finish, getWorld, openBot, relogSession } from '../../packages/core/src/bot';
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { rearmLoginTrigger } from '../../packages/core/src/login-triggers';
+import { DRAGON_BONES } from '../../packages/core/src/prayer-bones';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { declarePlannedWait } from '../../packages/core/src/status';
@@ -70,7 +72,6 @@ const JATIX = { x: 2899, z: 3427, tol: 2 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
 const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
-const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
 const DRUID_IGNORE_LOOT_IDS = [
     199, 201, 203, 205, 207, 209, 211, 213, 215, 217, 219, // grimy herbs
     227, 231, // vial of water, snape grass
@@ -103,6 +104,9 @@ async function climbLadder(q: QuestPrepHandle, label: string, dir: 'down' | 'up'
 }
 
 
+/** The coins in the bank from which a Lundail trip for `short` laws goes. */
+export const lundailLawCoins = (bank: Readonly<Record<number, number>>, short: number): number => (short + lundailTravelLaws(bank)) * 100;
+
 // The law runes short come from Lundail first when the bank holds a slash item for the webs and the coins: one trip
 // through the Ardougne lever (about 220 ticks from the Ardougne bank) against about 1,650 ticks of Taverley druid kills
 // for 5 laws. A Lundail shelf at 0 sells nothing, and the druids make up the rest. The buy also replaces the laws that
@@ -112,7 +116,7 @@ export function lundailLawTrip(bank: Readonly<Record<number, number>>, want: num
     // Any banked weapon that slashes opens the Lundail trip (bench extra:regicide-prep-lundail-sword: the adamant sword).
     if (short <= 0 || !canSlashLundail(bank)) return 0;
     // A law rune's value is 40; a shop sells at up to about twice its value, and the trip keeps a margin.
-    return (bank[REGICIDE_PREP_ITEMS.coins] ?? 0) >= (short + lundailTravelLaws(bank)) * 100 ? short : 0;
+    return (bank[REGICIDE_PREP_ITEMS.coins] ?? 0) >= lundailLawCoins(bank, short) ? short : 0;
 }
 
 /** The laws Regicide keeps in the bank: 1 Falador and 2 Ardougne Teleports (quest-regicide.ts). */
@@ -348,7 +352,7 @@ async function mineCoal(q: QuestPrepHandle, needCoal: number, exitTeleport?: key
 }
 
 /** The trip carries more fish than it eats: a purchase takes the slot of one. */
-const SHOP_ROOM = { junk: new Set<number>(FOOD_TIERS) };
+const SHOP_ROOM = { junk: new Set<number>(mealIds()) };
 
 function buildTravelRuneRequests(bank: Record<number, number>, maxExtraLaws: number): Array<{ id: number; amount: number }> {
     const spareLaws = Math.max(0, (bank[REGICIDE_PREP_ITEMS.law] ?? 0) - 5);
@@ -363,16 +367,7 @@ function buildTravelRuneRequests(bank: Record<number, number>, maxExtraLaws: num
 }
 
 function appendFoodRequests(requests: Array<{ id: number; amount: number }>, bank: Record<number, number>, want: number): void {
-    let foodNeed = want;
-    for (const fid of FOOD_TIERS) {
-        if (foodNeed <= 0) break;
-        const avail = bank[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, foodNeed);
-            requests.push({ id: fid, amount: take });
-            foodNeed -= take;
-        }
-    }
+    requests.push(...mealsToTake(bank, Infinity, want));
 }
 
 export interface RegicidePrepPlan {
@@ -718,7 +713,7 @@ async function regicidePrep(q: QuestPrepHandle, walk: WalkAlch): Promise<void> {
         REGICIDE_PREP_ITEMS.air,
         REGICIDE_PREP_ITEMS.water,
         REGICIDE_PREP_ITEMS.fire,
-        ...FOOD_TIERS,
+        ...mealIds(),
         ...walk.keep,
     ]));
     bank = bankCounts(q.s);
@@ -829,7 +824,9 @@ async function regicidePrep(q: QuestPrepHandle, walk: WalkAlch): Promise<void> {
                 else if (!msg && filling) {
                     const r = await fillPlannedWait(q.s, {
                         reason: 'regicide-messenger', until: () => received() || q.dialogOpen() || !!messenger(),
-                        maxTicks: MESSENGER_WAIT_TICKS - (q.s.tick() - waiting), reserve: REGICIDE_PREP_RESERVE,
+                        maxTicks: MESSENGER_WAIT_TICKS - (q.s.tick() - waiting),
+                        // KEEP_BONES: the dragon bones that a later row worships at the Ectofuntus.
+                        reserve: { ...REGICIDE_PREP_RESERVE, [DRAGON_BONES]: Number(process.env.KEEP_BONES ?? 0) },
                     });
                     filling = r.more;
                     // The filler stood at the bank; the wait stands at its own spot again, as the tested wait did.
@@ -899,7 +896,7 @@ export async function runRegicidePrep(account?: string, existingSession?: Sessio
     const q = await openQuest({
         cap: Number(process.env.CAP ?? 20000),
         eatAt: 50,
-        food: [...FOOD_TIERS],
+        food: [...mealIds()],
         ...(account ? { name: account } : {}),
         session,
         ownsSession: !existingSession,
