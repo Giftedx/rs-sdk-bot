@@ -569,7 +569,11 @@ try {
         const p = q.pos();
         return !!p && p.level === 0 && p.worldX >= ELVARG_GATE.x && p.worldX <= 2863 && p.worldZ >= 9628 && p.worldZ <= 9646;
     };
+    // The sail wrecks the ship and takes the 12 nails, so an escape from Crandor plays the way there again. A planned stop
+    // waits until the account is out of the lair (packages/core/src/stop-hold.ts).
+    let stop: Awaited<ReturnType<typeof q.holdStop>> | undefined;
     if (FROM < 16) {
+        stop = await q.holdStop({ closed: true });
         if (!(q.st()?.equipment ?? []).some((e: any) => e.id === ITEM.shield) && q.has(ITEM.shield)) await wear('wear shield 2', ITEM.shield, 5);
         await setPfm(true);
         const alreadyInLair = inElvargLair();
@@ -645,6 +649,7 @@ try {
         if (q.canCast('magic:camelot_teleport')) await tele('dragon exit camelot', 'magic:camelot_teleport', 2757, 3478);
         else await leaveLair();
     }
+    stop?.release();
     offDone();
     await q.end(questDone, `qp=2 questMsg=${questDone}`);
 } catch (e) { await q.fail(String(e)); }

@@ -1,5 +1,6 @@
 // Turael and Vannaka task tables, slayer_category and corresponding server map NPC spawns.
 // The master and gem dialogues expose the assignment. The two permanent Slayer varps do not transmit.
+import { shelfClock } from '../../../core/src/shop-memory';
 import { accountOf, finish, getWorld, isRelogEnded, openBot, relogAllowed, relogSession, sessionDied } from '../../../core/src/bot';
 import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
 import { inWilderness } from '../../../core/src/danger';
@@ -37,7 +38,8 @@ import { CHAELDAR_TILE, inZanarisRealm } from '../../../core/src/zanaris';
 import { PROFILES } from '../market/preflight';
 import { KNIGHT_SPOT, pickKnightCoins } from '../gather/thieving';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
-import { shopUnitPrice } from '../market/shop-price';
+import { LUNDAIL_SHELF } from '../market/lundail-shelf';
+import { mostShopPrice, shopUnitPrice } from '../market/shop-price';
 import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, lastArdougneRubyOpen, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, RUBY, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
 import { prayerRobes, reconcileCombatLoadout } from './gear';
@@ -497,7 +499,7 @@ export const SLAYER_XP_PER_LAW = 13_000;
 const SLAYER_LAW_MIN_XP = 75_000;
 /** Coins that stay: Chaeldar's antipoison and 500 for the fares (slayerMinCoinReserve).
  *  A law costs 240 on the empty live shelf, so the least spend buys 6 laws: three tasks with teleports. */
-const SLAYER_LAW_KEEP_COINS = CHAELDAR_MIN_COINS + 500, SLAYER_LAW_MIN_SPEND = 1_500, SLAYER_LAW_PRICE = 240;
+const SLAYER_LAW_KEEP_COINS = CHAELDAR_MIN_COINS + 500, SLAYER_LAW_MIN_SPEND = 1_500, SLAYER_LAW_PRICE = mostShopPrice(LUNDAIL_SHELF[563]!.cost);
 /** Coins that a mirror shield must leave: the next Chaeldar task and the laws that the rest of the row lacks. A law saves
  *  about 180 ticks for 240 coins. The shield saves about 260 ticks a cockatrice task for 5,000. Case extra:slayer-row-few-coins. */
 export const slayerCoinReserve = (remainingXp: number, magic: number, laws: number): number => magic < 66 || remainingXp < SLAYER_LAW_MIN_XP
@@ -2523,7 +2525,7 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
     if (!stop() && pack().length <= 26 && wantsAmuletParts({ remainingXp, count, stock: stock() })) {
         const account = s.name;
         await buyAmuletParts(s, walk, stop, count(RUBY) + count(amuletSpec('amulet_of_strength').uncut) === 0
-            && !ardougneRubyGone(account ? lastArdougneRubyOpen(account) : undefined, Date.now()));
+            && !ardougneRubyGone(account ? lastArdougneRubyOpen(account) : undefined, shelfClock()));
     }
     const plan = chooseSlayerAmulet({ remainingXp, count, stock: stock() });
     if (!plan || stop()) return false;

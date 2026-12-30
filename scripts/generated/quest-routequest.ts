@@ -10,13 +10,15 @@
 // A started journal runs this script again (packages/workers/src/quest/resume.ts routequestJournalStage) with
 // RQ_FROM=<stage>: it skips each step whose stage is reached. A resume from 20 to 51 takes Cyreg's boat and crosses the
 // bridge again; from 52 to 96 it walks through Mort Myre to the door. Benches: extra:sweep-routequest-resume-*.
+// A death can take the blessed sickle and the druid pouch. The grotto then blesses a silver sickle, and an empty pouch lies
+// on its floor. Benches: extra:sweep-routequest-lost-kit, -lost-kit-10, extra:morytania-prep-lost-sickle.
 import { openQuest } from './quest-lib';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { guardProtectsMelee, protectedFromMelee } from '../../packages/core/src/danger';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
-import { bloomDropSlot, hellhoundRubyTiles, isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS, strikingGhast } from '../../packages/workers/src/quest/prep-utils';
+import { bloomDropSlot, grottoWork, hellhoundRubyTiles, isMyrequeCutsceneLevel, POUCH_SPAWN, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS, strikingGhast } from '../../packages/workers/src/quest/prep-utils';
 
 const UNCUT_RUBY = 1619;
 const VANSTROM = { x: 3503, z: 3477 };
@@ -31,7 +33,7 @@ const STALAGMITE = { id: 5050, x: 3492, z: 9824 };         // Squeeze-past -> 35
 const TUNNEL = { id: 5046, x: 3505, z: 9831 };             // route_cavewalltunnel -> 3491,9824
 const WALL = { id: 5052, x: 3480, z: 9837 };               // thrttavernbasementfalsewall
 const LADDER = { id: 5054, x: 3477, z: 9846 };             // thrttavernbasementladder -> 3494,3464
-const ITEM = { blessed: 2963, pouchEmpty: 2957, pouch: 2958, mushroom: 2970, stem: 2972, pear: 2974, plank: 960 };
+const ITEM = { silver: 2961, blessed: 2963, pouchEmpty: 2957, pouch: 2958, mushroom: 2970, stem: 2972, pear: 2974, plank: 960 };
 // Curpile's 6 questions and their right answers (routequest_hollow.rs2:287-335).
 const ANSWERS: Array<[RegExp, RegExp]> = [
     [/youngest member/i, /^ivan strom$/i], [/only female member/i, /^sani piliu$/i], [/leader of the myreque/i, /^veliaf hurtz$/i],
@@ -109,6 +111,7 @@ try {
             const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
             const grownNear = () => [3513, 3511, 3509].map(id => q.findLoc(l => l.id === id && Math.max(Math.abs(l.x - x()), Math.abs(l.z - z())) <= 1)).find(Boolean);
             const prayerPts = () => (q.st() as any)?.prayers?.prayerPoints ?? q.s.sdk.getSkill('Prayer')?.level ?? 0;
+            const lostInGrotto = () => grottoWork({ blessed: q.has(ITEM.blessed), silver: q.has(ITEM.silver), pouch: q.has(ITEM.pouch) || q.has(ITEM.pouchEmpty) });
             const rechargeAtGrotto = async (returnToBloom = true): Promise<void> => {
                 for (let j = 0; j < 6 && !(x() >= 3434 && x() <= 3448 && z() >= 3330 && z() <= 3344) && z() <= 9000; j++) {
                     await q.walk('to grotto bridge', [{ x: 3440, z: 3328, tol: 1 }]);
@@ -122,6 +125,16 @@ try {
                     await q.opLoc(altar, Math.max(1, q.opIndex(altar, /pray/i)));
                     await q.waitUntil(() => prayerPts() >= (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1), 6);
                 }
+                const work = lostInGrotto();
+                if (work?.bless && altar) {
+                    await q.step('bless the sickle', () => q.useOnLoc(ITEM.silver, altar), () => q.has(ITEM.blessed), 10, 4);
+                    await q.converse([], () => !q.dialogOpen(), 10);
+                }
+                if (work?.pouch) await q.step('take the druid pouch', async () => {
+                    const g = ((q.st() as any)?.groundItems ?? []).find((i: any) => i.id === ITEM.pouchEmpty && i.x === POUCH_SPAWN.x && i.z === POUCH_SPAWN.z);
+                    return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1);
+                }, () => q.has(ITEM.pouchEmpty), 12, 6);
+                if (work) console.log(`MYREQUE_GROTTO ${JSON.stringify({ ...work, blessed: q.has(ITEM.blessed), empty: q.has(ITEM.pouchEmpty), at: q.T() })}`);
                 await q.step('exit grotto altar', () => {
                     const r = q.findLoc(l => (l.optionsWithIndex ?? []).some((o: any) => /^exit$/i.test(o.text)) && l.distance <= 12)
                         ?? q.findLoc(l => (l.id === 3526 || l.id === 3525) && l.distance <= 12);
@@ -135,7 +148,7 @@ try {
                 }
                 if (returnToBloom) await q.walk('back to bloom spot', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
             };
-            if (prayerPts() < 12) await rechargeAtGrotto(true);
+            if (prayerPts() < 12 || lostInGrotto()) await rechargeAtGrotto(true);
             for (let round = 0; round < 8 && pouch() < 6; round++) {
                 for (let i = 0; i < 12 && harvest() < 3; i++) {
                     await q.guard('harvest');

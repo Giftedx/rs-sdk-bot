@@ -914,6 +914,10 @@ try {
         const ko = q.ownNpc(OWN_NPCS.koschei).find;
         const t1 = q.T();
         let lastId = 0, engagedId = 0, lastHit = -99, lastCombatTick = q.T(), prevHp = q.hp(), blind = false, gone = 0, tries = 0;
+        // A planned stop waits for the end of the trial: no way leads out of the fight, and a login after a cut one has few
+        // hitpoints and no food. The server ends a loss here without a death (viking_thorvald.rs2
+        // combat_viking_damage_player), so the hold needs no hitpoints.
+        const trial = await q.holdStop({ calm: true });
         // Peer banked the food, and the fight ends at 0 hp by design: no retreat here.
         q.planLowHp(true);
         const koscheiFlick = createVikingFlick(KOSCHEI_PROTECT_POINTS), protectHp = koscheiProtectHp(skill('Attack'), skill('Strength'));
@@ -984,6 +988,7 @@ try {
             }
         } finally {
             koscheiFlick.release();
+            trial.release();
         }
         if (z() > 9000) await q.fail('koschei');
         q.milestone('koschei');

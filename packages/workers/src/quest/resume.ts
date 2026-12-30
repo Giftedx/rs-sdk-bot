@@ -1022,6 +1022,7 @@ export function regicideMade(stage: number, count?: (id: number) => number): { l
 }
 // The lime dust took the pestle, the pot and the limestone, and the cloth took the wool; the second pass and the
 // Underground Pass kit (arrows, bow, tinderbox, spade, rope) are done at 13.
+// No script asks for the King's summons after stage 1. Bench: extra:sweep-regicide-no-summons.
 export function regicideSpent(stage: number, count?: (id: number) => number): readonly number[] {
     const made = regicideMade(stage, count);
     const burnt = made.lime || (count?.(RG.quicklime) ?? 0) > 0;

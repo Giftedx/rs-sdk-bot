@@ -1850,6 +1850,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             },
         },
     },
+    // The row farms the coins of The Feud right before the quest, and only while it has not started (plan-stages.ts FEUD_COINS).
+    'feud-coins': {},
     // A second try for a quest that can go on from its journal (plan-stages.ts questsAgain).
     'quest-again': {},
     // The rune visits before the last quests look at each rune of the teleports, not at the laws alone (plan-stages.ts withCasts).

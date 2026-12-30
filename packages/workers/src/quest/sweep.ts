@@ -1,4 +1,5 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
+import { shelfClock } from '../../../core/src/shop-memory';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { isMeal, mealCount, mealIds, mealIdsBySlot } from '../../../core/src/meals';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
@@ -193,6 +194,7 @@ import {
     withPassBow,
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
+    myrequeSickleNeeds,
     squirePieNeeds,
     demonBankBoneNeeds,
     demonRunesForBones,
@@ -1284,7 +1286,7 @@ export function resolveHorrorCastRunes(
  * (shelfCamped) or short at the account's last open within the restock time (shelfShortSinceSeen). The last check
  * holds after the drained mark ends, also in a new process with no shop memory file.
  */
-export function castShelfEmpty(account: string | undefined, id: number, want: number, at: Tile, now = Date.now(), base?: string): boolean {
+export function castShelfEmpty(account: string | undefined, id: number, want: number, at: Tile, now = shelfClock(), base?: string): boolean {
     const it = catalogItem(id);
     const sellers = it ? sellersByDistance(it.debugname, at) : [];
     if (!sellers.length || drainedSellersWait(sellers, id, now) > 0) return true;
@@ -1941,6 +1943,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], [], resumed?.stage);
         if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
         if (quest === 'squire') base = squirePieNeeds(base, st()?.inventory ?? [], null);
+        if (quest === 'routequest') base = myrequeSickleNeeds(base, st()?.inventory ?? [], []);
         if (quest === 'ahoy') base = ahoyNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...(st()?.inventory ?? []), ...s.sdk.getEquipment()]);
         if (quest === 'mdaughter') base = mdaughterNeeds(base, (s.client as { var?: number[] } | undefined)?.var, st()?.inventory ?? [], s.sdk.getEquipment().map(i => i.id));
         if (quest === 'zombiequeen' || jungle) base = zombiequeenLightNeeds(base, st()?.inventory ?? [], []);
@@ -1958,7 +1961,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         // The entry check (entry-check.ts) lifts the eat line, so the account eats on its walk to the start.
         let entryEatTo: number | null = null;
         let entryCheckDone: EntryCheck | null = null;
-        const fed = () => (st()?.player?.hp ?? 0) >= (entryEatTo ?? 0) || !pack().some((i) => isMeal(i.id) && i.count > (reservedEdible(need)[i.id] ?? 0));
+        const fed = () => (st()?.player?.hp ?? 0) >= (entryEatTo ?? 0) || !pack().some((i) => isMeal(i.id) && i.count > (reservedEdible(need, quest)[i.id] ?? 0));
         const startSustain = () => startQuestSustain(
             {
                 sdk: s.sdk,
@@ -1970,7 +1973,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return { success: !!reply?.success, message: reply?.message === undefined ? undefined : String(reply.message) };
                 },
             },
-            sweepEatPolicy((max) => (entryEatTo === null ? eatAtFor(max) : entryEatTo - 1), reservedEdible(need)),
+            sweepEatPolicy((max) => (entryEatTo === null ? eatAtFor(max) : entryEatTo - 1), reservedEdible(need, quest)),
         );
         let sustain = startSustain();
         let restarts = 0;
@@ -2065,7 +2068,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             observeQuestFlags(s);
             sustain.stop();
             handed = true;
-            (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need);
+            (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need, quest);
             await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
             await handOver(s, script, fresh);
             return;
@@ -2088,7 +2091,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 observeQuestFlags(s);
                 sustain.stop();
                 handed = true;
-                (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need);
+                (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need, quest);
                 await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
                 await handOver(s, script, fresh);
                 return;
@@ -2203,7 +2206,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const retryClosedBank = async (reason: string): Promise<boolean> => {
                 if (!shouldRetryClosedBankPass(!!st()?.bank?.isOpen, bankCloseRetries)) return false;
                 bankCloseRetries++;
-                const waited = await settleClosedBankSustain(s, eatAtFor(maxHp()), sustainFoodIds, reservedEdible(need));
+                const waited = await settleClosedBankSustain(s, eatAtFor(maxHp()), sustainFoodIds, reservedEdible(need, quest));
                 console.log(`QUEST_SWEEP_BANK_REOPEN ${JSON.stringify({ quest, reason, hp: st()?.player?.hp, waited, retry: bankCloseRetries })}`);
                 dropView(`bank closed: ${reason}`);
                 return true;
@@ -2426,6 +2429,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
+            if (quest === 'routequest') base = myrequeSickleNeeds(base, pack(), rows());
             if (quest === 'ahoy') base = ahoyNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...pack(), ...rows(), ...s.sdk.getEquipment()]);
             if (quest === 'mdaughter') base = mdaughterNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...pack(), ...rows()], s.sdk.getEquipment().map(i => i.id));
             if (quest === 'demon') base = princeKitNeeds(demonBankBoneNeeds(base, pack(), rows(), baseLevel('Magic'), spendableLaws), pack(), rows(), upcomingQuests);
@@ -3561,7 +3565,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         sustain.stop();
         handed = true;
-        (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need);
+        (s as { questReserved?: Record<number, number> }).questReserved = reservedEdible(need, quest);
         await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
         await handOver(s, script, fresh);
     } catch (error) {

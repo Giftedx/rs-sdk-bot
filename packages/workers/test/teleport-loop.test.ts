@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
-import { airBatchEssence, airTalismanSpent, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, runTeleportLoop, tripRunes } from '../src/runecraft/teleport-loop';
+import { lawTalismanSource, airBatchEssence, airTalismanSpent, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, runTeleportLoop, tripRunes } from '../src/runecraft/teleport-loop';
 
 const goal = xpForLevel(99);
 
@@ -155,4 +155,11 @@ test('a cast that the server drops goes out again after 5 ticks, and a paid one 
     expect(again.casts[1]! - again.casts[0]!).toBeLessThan(8);
     expect(never).toMatchObject({ landed: false, laws: 3 });
     expect(never.casts).toHaveLength(3);
+});
+
+test('a law batch without its talisman asks Dunstan for another after Troll Stronghold', () => {
+    expect(lawTalismanSource(1, false)).toBe('bank');
+    expect(lawTalismanSource(0, true)).toBe('dunstan');
+    // Before the quest Dunstan has none to give (death_smithy.rs2:108), so the batch still stops with its reason.
+    expect(lawTalismanSource(0, false)).toBe('none');
 });

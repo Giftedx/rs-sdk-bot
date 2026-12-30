@@ -32,7 +32,7 @@ import {
     settleForOfflineWait,
     statusFileFor,
 } from './plan-row-live';
-import { planRowInfo, planStageForRow, planStages, stageGameplay } from './plan-stages';
+import { LATE_QUEST_STEPS, planRowInfo, planStageForRow, planStages, stageGameplay } from './plan-stages';
 import { safeEscapeCombat, safeSettleSessions, type RunnerContext } from './session-safety';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -317,6 +317,35 @@ describe('Druidic Ritual combat logout', () => {
         expect(await moves([{ ...guard, inCombat: false }], false)).toBe(false);
         expect(await moves([guard], true)).toBe(false);
         expect(await moves([guard], false)).toBe(true);
+    });
+    // The skeletons of the Wilderness course held the logout for 197 ticks: no tile of their ground is out of their reach.
+    test('an account beside the skeletons of the Wilderness course climbs the rocks and stays there', async () => {
+        const skeleton = { id: 92, name: 'Skeleton', x: 2993, z: 3944, index: 77, distance: 1, hp: null, targetIndex: 32768 + 3, inCombat: true,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        const run = async (combat: object) => {
+            const inputs: string[] = [], pos = { ...at, worldX: 2994, worldZ: 3945, hp: 80, maxHp: 99, combat: { inCombat: true, targetType: 'npc', targetIndex: 77, lastDamageTick: 99, ...combat } };
+            const { session } = makeFakeSession({ onDirect: async (action: any) => {
+                inputs.push(action.type);
+                if (action.type === 'interactLoc' && action.locId === 2328) pos.worldZ = 3933;
+                return { success: true, message: 'sent' };
+            } });
+            Object.assign(session.client!, { selfSlot: 3 });
+            session.sdk.getState = () => ({ player: pos, nearbyNpcs: [skeleton], skills: [], inventory: [] }) as any;
+            await safeEscapeCombat(session, { leaveFn: async () => { inputs.push('leave'); return { left: true } as any; } });
+            return { z: pos.worldZ, left: inputs.includes('leave') };
+        };
+        expect(await run({})).toEqual({ z: 3933, left: false });
+        // A player follows over the rocks, so that fight still needs the run.
+        expect(await run({ targetType: 'player', targetIndex: 9 })).toEqual({ z: 3933, left: true });
+    });
+    test('a second attack during the logout gets a second escape, and the last windows only press', async () => {
+        const { session } = makeFakeSession();
+        let escapes = 0;
+        const windows: boolean[] = [];
+        const press = (async (_a: unknown, _ms: number, o: { interrupt?: () => boolean }) => { windows.push(!!o.interrupt); return o.interrupt?.() ? 'interrupted' : 'timeout'; }) as any;
+        await confirmedLogout(session, { press, tries: 4, quietTicks: 1, onAttack: { targeted: () => true, escape: async () => { escapes++; } } });
+        expect(windows).toEqual([true, true, false, false]);
+        expect(escapes).toBe(2);
     });
     for (const reason of ['logged-out', 'disconnected', 'timeout']) test(`new target interrupts the first click window and preserves ${reason}`, async () => {
         const events: string[] = [];
@@ -1029,6 +1058,25 @@ describe('the first decision of a row after a session with no confirmed logout',
         const carried = await play('waterfall', 'held', { ...opts, carried: true });
         expect(carried).toMatchObject({ logins: 0, asked: 0 });
         expect(carried.result.session).toBe(carried.session);
+    }, 20_000);
+
+    // Probe of qp-fenkenstrain at seed 48: the status file held the 50 coins that the step before had paid, so the farm brought 558 coins for a quest that asks for 600.
+    test('a step with coins of its own counts them in the session', async () => {
+        const before = process.env[PLAN_ACCOUNT_ENV];
+        process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
+        try {
+            const done = [...new Set(Object.values(LATE_QUEST_STEPS).flatMap(q => q.steps.map(s => s.quest)).filter((q): q is string => !!q && q !== 'The Feud'))];
+            const quests = [...done, 'Creature of Fenkenstrain', 'Nature Spirit', 'Haunted Mine', 'In Search of the Myreque', 'Shades of Mort\'ton'].map(name => ({ name, state: 'complete' }));
+            const coins = (count: number) => [{ id: 995, count }];
+            const r = await play('qp-fenkenstrain', 'confirmed', { status: { ...status(coins(599)), quests }, pack: coins(100), carried: true });
+            const farms = r.said('PLAN_ROW_FARM');
+            expect(farms).toHaveLength(1);
+            expect(farms[0]).toContain('"short":500,');
+            expect(farms[0]).toContain('"for":"The Feud"');
+        } finally {
+            if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else process.env[PLAN_ACCOUNT_ENV] = before;
+        }
     }, 20_000);
 
     test('a row whose first step logs out before its work gets no early login', async () => {

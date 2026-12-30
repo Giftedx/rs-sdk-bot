@@ -24,7 +24,7 @@ const COINS_ID = 995;
 
 /**
  * The price of a rune against its value on the shelves that Horror from the Deep buys from. A shelf that other players
- * bought from sells at up to 6 times the value (sweep-travel.ts mostShopPrice). In ten plays of qp-mid-late on such
+ * bought from sells at up to 6 times the value (catalog-shops.ts mostShopPrice). In ten plays of qp-mid-late on such
  * shelves (run 52723361446), the whole order cost 3.3 to 5.0 times its value. The floor prices the 80 mind runes at 1,200
  * coins and not the 50 chaos runes at 3,750: from the full guild shelf, where three of the ten plays bought them, those cost
  * about 920. That shelf held fewer than 700 of its 1,000 at 7 of 32 live looks. The row then farms again, which costs less
