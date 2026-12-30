@@ -268,6 +268,8 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         if (cut.tick === null) return { result: readCut(cut, seed, 'the rehearsal has no ticks of this row', null, 0), log: '' };
         const start = args.without || args.die ? await import('../scripts/measure/route-chain') : null;
         const own = args.without ? goodsOfSave(readFileSync(start!.probeStart(dir, seed, cut.row))) : null, less = own && goodsWithout(own, new Set(args.without));
+        // A play with nothing removed would pass and prove nothing.
+        if (own && !less) return { result: readCut(cut, seed, `the start save holds none of --without ${args.without!.join(',')}`, null, 0), log: '' };
         const goods = less ? encodeGoods(less) : stages && encodeGoods(stages[cut.row]!.goods);
         const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, ...(goods ? ['--goods', goodsId(goods), ...(cut.live ? ['--cut-live', cut.live] : [])] : cut.tick ? ['--cut-tick', String(cut.tick)] : []), ...(crash ? ['--cut-crash'] : []), ...(args.die ? ['--cut-die'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
             '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1', ...(cut.rng === undefined ? {} : { ROUTE_RNG_SEED: String(cut.rng) }), ...(goods ? { ROUTE_GOODS: goods } : {}), ...(drop ? { CUT_DROP: `${drop.at}+${args.alone}`, CUT_AGAIN: String(AGAIN) } : args.alone ? { CUT_ALONE: String(args.alone) } : {}) } });

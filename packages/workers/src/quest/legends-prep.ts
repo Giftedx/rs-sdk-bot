@@ -2616,12 +2616,18 @@ export async function legendsFieldKitAgain(q: QuestPrepHandle, opts: { trialsDon
  */
 async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promise<boolean> {
     let bank = bankCounts(q.s);
+    // The boulders need a pickaxe. The row runner reads these words (gather/start-tools.ts), gets one, and plays the quest again.
+    if (!PICK_TIERS.some(id => q.has(id) || (bank[id] ?? 0) > 0 || q.s.sdk.getEquipment().some(e => e.id === id))) await q.fail('no pickaxe in the pack or the bank for the boulders');
     const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0));
     if (!lost) return false;
     console.log(`LEGENDS_TRIAL_GOODS ${JSON.stringify({ seg, ...lost })}`);
+    // The pack is empty before the gear comes off, so each worn piece has a slot.
     const rebank = async (label: string) => {
+        await openBankChecked(q, label);
+        await depositAllExcept(q, new Set());
+        await closeBankChecked(q);
         await unequipAll(q);
-        bank = await openBankChecked(q, label);
+        await openBankChecked(q, label);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
     };

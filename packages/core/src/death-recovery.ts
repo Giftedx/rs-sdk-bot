@@ -9,6 +9,8 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { lootRisk, unitValue, type LootTables } from './loot';
 import { clientHasNpcMatch } from './own-hitsplats';
+import type { DeathRecord } from './bot/monitors';
+import { isOwnKillLootBlockedResult } from './loot/own-kill';
 import { wildernessLevel } from './prayer-guard';
 import { targetsMe } from './randomevents';
 import { waitUntil, type TickSource } from './ticks';
@@ -158,7 +160,10 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
         return done('empty', ` lost=${d.pack.length} worn=${d.worn.length} seen=${seen.length} nearest=${own ? `${own.id}@${own.x},${own.z}` : 'none'} left=${deadline - s.tick()}`);
     }
     let picked = 0;
+    // The own-loot guard refuses a tile that holds two piles of one item, and its answer stays the same: the next item goes first.
+    const refused = new Set<number>();
     for (const g of piles) {
+        if (refused.has(g.id)) continue;
         const st = s.sdk.getState();
         const risk = lootRisk(st, { ...g, distance: 0 }, o.danger, o.friends);
         // A fight that the walk brought on is no reason to leave the gear; a stronger hunter or a stranger is.
@@ -167,12 +172,13 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
         const before = countOf(s.sdk.getState(), g.id);
         for (let k = 0; k < PICKUP_TRIES; k++) {
             if (!(s.sdk.getState()?.groundItems ?? []).some((x: any) => x.id === g.id && x.x === g.x && x.z === g.z)) break;
-            await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'death-recovery' });
+            const res = await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'death-recovery' });
+            if (isOwnKillLootBlockedResult(res)) { refused.add(g.id); break; }
             if (await until(s, q2 => countOf(q2, g.id) > before, PICKUP_TICKS)) { picked++; break; }
         }
     }
     const worn = await wearBack(s, d.worn);
-    return done(picked === piles.length ? 'ok' : 'partial', ` picked=${picked} of=${piles.length} worn=${worn}`);
+    return done(picked === piles.length ? 'ok' : 'partial', ` picked=${picked} of=${piles.length} worn=${worn}${refused.size ? ` refused=${[...refused].join('/')}` : ''}`);
 }
 
 // The flee guard (randomevents.ts `flee`) starts at this share of the maximum Hitpoints or at FLEE_HITS estimated hits
@@ -296,6 +302,13 @@ export function appendDeathAlert(root: string, alert: DeathAlert): boolean {
         appendFileSync(join(prac, 'alerts.jsonl'), JSON.stringify(alert) + '\n');
         return true;
     } catch { return false; }
+}
+
+/** The death of a session for its runner (bot/monitors.ts deathRecordOf). `cause` is damageLog().cause(). */
+export function deathRecord(d: DeathSnapshot, cause: string, combat: number): DeathRecord {
+    const held = new Map<number, number>();
+    for (const { id, count } of [...d.pack, ...d.worn.map(id => ({ id, count: 1 }))]) held.set(id, (held.get(id) ?? 0) + count);
+    return { tick: d.tick, at: { ...d.at }, by: /^by=(.*?) taken=/.exec(cause)?.[1] ?? 'unknown', combat, held };
 }
 
 export const deathLine = (d: DeathSnapshot | null, hp: string, cause: string, script: string) =>

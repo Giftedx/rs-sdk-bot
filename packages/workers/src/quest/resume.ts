@@ -10,7 +10,7 @@ import { journalText } from '../../../core/src/quest-journal';
 import { mealIds } from '../../../core/src/meals';
 import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
-import { regicidePart } from './regicide-place';
+import { regicideGathers, regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
 import { elenaPlace, ernestPlace } from './closed-rooms';
 import { blackknightInPlace, blackknightJournalStage, blackknightSpent, FORTRESS_FRONT } from './fortress';
@@ -330,9 +330,9 @@ export function crestJournalStage(body: string): number | undefined {
 }
 
 // Caleb takes the 5 cooked fish at 2 -> 3 (crest_caleb.rs2:64-79). quest-crest.ts makes the ring and necklace from the
-// 2 'perfect' gold bars and 2 rubies after the gem trader (5) and before Avan's first talk (6), so they are spent from 6.
-// At 5 the journal does not tell whether the jewellery is made: the pack tells (`count`), and without both pieces in it
-// the bars and rubies are staged. Johnathon takes one
+// 2 'perfect' gold bars and 2 rubies after the gem trader (5) and before Avan's first talk (6). Avan takes the jewellery at
+// 7 -> 8. Until then the pack tells whether the account has it (`count`): a death takes it, and without both pieces the
+// bars and rubies are staged. With no pack to read, they count as spent from 6. Johnathon takes one
 // of the 2 antipoisons (crest_johnathon.rs2:21) and the script drinks the other, so neither is in `spent`.
 const CREST_FISH = [373, 365, 361, 329, 315]; // swordfish, bass, tuna, salmon, shrimp
 const CREST_BAR = 2365, CREST_RUBY = 1603;
@@ -346,7 +346,7 @@ export function crestJewelleryMade(count: (id: number) => number): boolean {
 }
 
 export function crestSpent(stage: number, count?: (id: number) => number): readonly number[] {
-    const made = stage >= 6 || (stage === 5 && count !== undefined && crestJewelleryMade(count));
+    const made = stage >= 8 || (count ? stage >= 5 && crestJewelleryMade(count) : stage >= 6);
     return [...(stage >= 3 ? CREST_FISH : []), ...(made ? [CREST_BAR, CREST_RUBY] : [])];
 }
 
@@ -359,6 +359,16 @@ export function crestHeld(stage: number): readonly number[] {
     if (stage >= 5) return [CREST_PIECE_CALEB, CREST_RING, CREST_NECKLACE];
     if (stage >= 3) return [CREST_PIECE_CALEB];
     return [];
+}
+
+/**
+ * The runes, beyond the 6 laws of the preset, for a piece that a death took: Camelot Teleport to Caleb and Lumbridge
+ * Teleport to Avan (quest-crest.ts lostPieces).
+ */
+export function crestExtra(stage: number, count: (id: number) => number = () => 1): readonly { readonly id: number; readonly count: number }[] {
+    const caleb = stage >= 4 && count(CREST_PIECE_CALEB) === 0, avan = stage >= 8 && count(CREST_PIECE_AVAN) === 0;
+    if ((!caleb && !avan) || count(FAMILY_CREST) > 0) return [];
+    return [{ id: 556, count: (caleb ? 5 : 0) + (avan ? 3 : 0) }, ...(avan ? [{ id: 557, count: 1 }] : [])];
 }
 
 // Throne of Miscellania: %misc_quest (varp 359; quest_misc.constant: King 10, Sigrid 20, King 30, Sigrid 40, Brand's
@@ -1010,7 +1020,8 @@ export function regicideJournalStage(body: string): number | undefined {
 }
 
 // quest-regicide.ts STAGES: the debug stages, then j2-j14, one start for each journal stage. Every jN start begins at the
-// preset tile in King Lathas's room. j2-j10 and j12 cross the Underground Pass first (pass(1)), j11 teleports to Falador,
+// preset tile in King Lathas's room. j2-j10 and j12 cross the Underground Pass first (pass(1)), j11 teleports to Falador
+// (or crosses the pass first for parts that a death took, regicide-place.ts regicideGathers),
 // j13 walks down to the Arianwyn zone, j14 talks to King Lathas.
 export const REGICIDE_STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home',
     'j2', 'j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'j10', 'j11', 'j12', 'j13', 'j14'] as const;
@@ -2671,7 +2682,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     demon: { key: 'demon', title: /Demon Slayer/i, stage: demonJournalStage, complete: 30, spent: demonSpent, held: demonHeld },
     // quest-crest.ts goes on from the start tile beside Dimintheis at every stage 1-10: each later block starts with a
     // teleport (the Lumbridge teleport and the toll gate into Al Kharid at 5-7, the Varrock teleport at 10).
-    crest: { key: 'crest', title: /Family Crest/i, stage: crestJournalStage, complete: 11, spent: crestSpent, held: crestHeld },
+    crest: { key: 'crest', title: /Family Crest/i, stage: crestJournalStage, complete: 11, spent: crestSpent, held: crestHeld, extra: crestExtra },
     fenk: {
         key: 'creatureoffenkenstrain', title: /Creature of Fenkenstrain/i, complete: 8,
         stage(body) {
@@ -2725,8 +2736,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     regicide: {
         key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld,
-        // The script begins stage 11 with a teleport, so the sweep does not walk to King Lathas's room first.
-        start: (stage, _held, here) => (stage === 11 ? here : undefined),
+        // The script begins stage 11 with a teleport, so the sweep does not walk to King Lathas's room first. A run that
+        // lost parts of the bomb crosses the pass first and starts in Ardougne.
+        start: (stage, held, here) => (stage === 11 && !regicideGathers(stage, held) ? here : undefined),
         inPlace: (stage, here, held) => (regicidePart(stage, here, held) === undefined ? undefined : regicideFrom(stage)),
     },
     prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
