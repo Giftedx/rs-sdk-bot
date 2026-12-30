@@ -265,7 +265,7 @@ test('every staged kit item exists in native pack and wield handlers have no que
 });
 test('finite combat kits reserve escape and refill from owned bank stock',()=>{
  const blue=combatKitTotals(BLUE_KIT),kbd=combatKitTotals(KBD_KIT);
- expect(blue[877]).toBe(500);expect(blue[1590]).toBe(1);expect(blue[385]).toBe(6);expect(kbd[385]).toBe(5);expect(kbd[2434]).toBe(1);expect(kbd[2452]).toBe(2);expect(blue[1540]).toBe(1);
+ expect(blue[877]).toBe(500);expect(blue[1590]).toBe(1);expect(blue[385]).toBe(6);expect(kbd[385]).toBe(8);expect(kbd[2434]).toBe(1);expect(kbd[2452]).toBe(2);expect(blue[1540]).toBe(1);
  for(const kit of [blue,kbd]){expect(kit[563]).toBe(1);expect(kit[556]).toBe(3);expect(kit[554]).toBe(1);}
  expect(()=>kbdKit('dragon_arrow')).toThrow('kit');expect(()=>kbdKit('iron_arrow',50)).toThrow('kit');
 });
@@ -577,11 +577,14 @@ test('one stay takes two kills, the rare item, the knives on other tiles, then t
     }
 });
 
-test('the bow camp prays on the ticks of the breath and not between them', async () => {
+/** One dragon at the bow camp. `arriveAt`: it comes into view at that tick, with the prayer off. `hurtAt`: one hit leaves
+ *  49 hitpoints between two breaths. */
+const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number } = {}) => {
     // Values of the server: a button works in the tick after it goes out, and the dragon reads the prayer as it breathes.
     const PERIOD = 18;
     let tick = 0;
     let praying = false, queued = false, engaged = -1, xp = 0, onTicks = 0;
+    const hp = () => o.hurtAt !== undefined && tick >= o.hurtAt ? 49 : 99;
     const onTick = new Set<() => void>();
     const breaths: { tick: number; protectedNow: boolean }[] = [];
     const player = { name: 'Helper', worldX: KBD_SAFE.x, worldZ: KBD_SAFE.z, level: 0, lifeId: 1, isDead: false };
@@ -589,8 +592,8 @@ test('the bow camp prays on the ticks of the breath and not between them', async
     const inventory: any[] = [{ id: 2454, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }].map((i, slot) => ({ ...i, slot, optionsWithIndex: [{ text: i.id === 2454 ? 'Drink' : 'Use', opIndex: 1 }] }));
     const equipment: any[] = [{ id: 861, count: 1, slot: 3 }, { id: 888, count: 500, slot: 13 }];
     const state = () => ({
-        tick, player, inventory, equipment, groundItems: [], nearbyPlayers: [], nearbyNpcs: player.worldZ > 9000 ? [{ ...dragon }] : [],
-        skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, experience: 0 }, { name: 'Ranged', level: 99, baseLevel: 99, experience: xp }],
+        tick, player, inventory, equipment, groundItems: [], nearbyPlayers: [], nearbyNpcs: player.worldZ > 9000 && tick >= (o.arriveAt ?? 0) ? [{ ...dragon }] : [],
+        skills: [{ name: 'Hitpoints', level: hp(), baseLevel: 99, experience: 0 }, { name: 'Ranged', level: 99, baseLevel: 99, experience: xp }],
         prayers: { prayerPoints: 99, prayerLevel: 99, activePrayers: Array.from({ length: 15 }, (_, i) => i === 12 && praying) },
         autoRetaliateEnabled: false,
         combatStyle: { known: true, currentStyle: 1, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
@@ -604,7 +607,7 @@ test('the bow camp prays on the ticks of the breath and not between them', async
         },
         sdk: Object.create({
             getState: state, getInventory: () => inventory, getEquipment: () => equipment, getGroundItems: () => [],
-            getSkill: (name: string) => ({ level: 99, baseLevel: 99, name }), getSkillXp: () => xp,
+            getSkill: (name: string) => ({ level: name === 'Hitpoints' ? hp() : 99, baseLevel: 99, name }), getSkillXp: () => xp,
             sendUseItem: async () => { inventory[0].id = 2456; return { success: true }; },
             sendTogglePrayer: async () => { queued = !queued; return { success: true }; },
             sendCloseModal: async () => ({ success: true }), sendWalk: async () => ({ success: true }),
@@ -614,7 +617,10 @@ test('the bow camp prays on the ticks of the breath and not between them', async
     const step = () => {
         tick++;
         if (queued) { praying = !praying; queued = false; }
+        if (o.arriveAt && tick === o.arriveAt - 2) praying = false;
         if (praying) onTicks++;
+        // The floor of the session has its tick hook before the camp has one.
+        if (plan && player.worldZ > 9000 && tick >= (o.arriveAt ?? 0) && !plan()) uncovered.push(tick);
         if (engaged >= 0) {
             const since = tick - engaged;
             if (since % 3 === 0) xp += 10;
@@ -636,13 +642,26 @@ test('the bow camp prays on the ticks of the breath and not between them', async
         await new Promise(r => setImmediate(r));
     }
     const r = await run;
+    return { r, uncovered, home: player.worldZ === 3424, plan: plan?.(), breaths, onTicks, period: PERIOD };
+};
+
+test('the bow camp prays on the ticks of the breath and not between them', async () => {
+    const { r, uncovered, home, plan, breaths, onTicks, period } = await playBowCamp();
     // Between two breaths, at the end of the camp and on the walk to the bank the floor stands back.
-    expect(uncovered).toEqual([]);
-    expect(player.worldZ).toBe(3424);
-    expect(plan?.()).toBe(true);
+    expect({ uncovered, home, plan }).toEqual({ uncovered: [], home: true, plan: true });
     expect(breaths.length).toBeGreaterThan(15);
     expect(breaths.filter(b => !b.protectedNow)).toEqual([]);
-    expect(r.breath).toMatchObject({ period: PERIOD, missed: 0 });
+    expect(r.breath).toMatchObject({ period, missed: 0 });
     expect(onTicks).toBeLessThan(120);
+});
+
+test('the floor eats no food as the next dragon comes into view', async () => {
+    expect((await playBowCamp({ arriveAt: 40 })).uncovered).toEqual([]);
+});
+
+test('below half of the hitpoints the camp teleports itself and the floor stands back', async () => {
+    const { r, uncovered, home, plan } = await playBowCamp({ hurtAt: 100 });
+    expect(r.reason).toBe('half hitpoints');
+    expect({ uncovered, home, plan }).toEqual({ uncovered: [], home: true, plan: true });
 });
 });

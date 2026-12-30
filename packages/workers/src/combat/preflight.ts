@@ -568,7 +568,7 @@ function requiredModeSupplies(acct: WorkerAccountView, mode: CombatMode): Supply
                 { itemId: 2452, itemName: 'Antifire potion(4)', required: 2 },
                 { itemId: 2434, itemName: 'Prayer potion(4)', required: 1 },
                 { itemId: 175, itemName: 'Antipoison(3)', required: 1 },
-                { itemId: 385, itemName: 'Shark', required: 5 },
+                { itemId: 385, itemName: 'Shark', required: 8 },
                 { itemId: 563, itemName: 'Law rune', required: 1 },
                 { itemId: 556, itemName: 'Air rune', required: 3 },
                 { itemId: 554, itemName: 'Fire rune', required: 1 },

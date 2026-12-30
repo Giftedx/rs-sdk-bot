@@ -140,8 +140,12 @@ export interface CampPotion {
 const VIAL = 229;
 /** The camp takes this long to turn its prayer on for a dragon that comes back. */
 const NEW_DRAGON_TICKS = 3;
+/** The most that one far breath takes with an antifire dose and without the prayer (king_black_dragon.rs2). */
+const FAR_BREATH_ANTIFIRE = 50;
 /** The teleport to Varrock and the walk to its west bank take about 40 ticks. */
 const WALK_HOME_TICKS = 80;
+/** The teleport out of the lair. After it the floor counts again. */
+const LEAVE_TICKS = 10;
 
 const BLACK_CAMP: DragonCamp = {
     ...BLACK_DRAGON,
@@ -466,7 +470,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             plannedLowHp: () => {
                 const now = st();
                 // At the leave rule too: the camp teleports itself, and an escape of the floor would end the whole trip.
-                return !!now && camp.covered!(now, sinceDoses, !!pulse && points() > 0 && (guarding || (dragonAt >= 0 && s.tick() - dragonAt <= NEW_DRAGON_TICKS)));
+                return !!now && camp.covered!(now, sinceDoses, !!pulse && points() > 0 && (guarding || (hp() > FAR_BREATH_ANTIFIRE && (dragonAt < 0 || s.tick() - dragonAt <= NEW_DRAGON_TICKS))));
             },
         });
         try {
@@ -598,13 +602,12 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             off();
             offBreath?.();
             endGuard(!!retreat());
+            // The pulse has the prayer off between two breaths, and the teleport takes some ticks.
+            if (camp.prayFight && alive() && retreat() && dragons().length && !praying() && points() > 0) void s.sdk.sendTogglePrayer(PROTECT_MAGIC);
             // The floor still counts the last hit of the dragon while the account teleports and walks to the bank.
             const ended = s.tick();
             floor?.configure({
-                plannedLowHp: () => {
-                    const now = st();
-                    return !!now && s.tick() - ended <= WALK_HOME_TICKS && (!dragons().length || camp.covered!(now, sinceDoses, false));
-                },
+                plannedLowHp: () => s.tick() - ended <= (dragons().length ? LEAVE_TICKS : WALK_HOME_TICKS),
             });
             if (alive() && !retreat()) {
                 try {

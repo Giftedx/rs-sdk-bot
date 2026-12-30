@@ -121,7 +121,8 @@ export function kbdKit(arrow: string = 'mithril_arrow', arrows = 500): CombatKit
         kitItem('4doseprayerrestore'),
         kitItem('3doseantipoison'),
         ...escapeRunes(),
-        kitItem('shark', 5),
+        // A trip of 6 kills takes about 150 to 180 hitpoints.
+        kitItem('shark', 8),
     ];
 }
 
