@@ -129,6 +129,9 @@ describe('a live row', () => {
     const args = { rows: ['rune-axe', 'dig-site'], at: [50], run: '12', shards: 8, crash: false, sets: LIVE_SETS, live: 'WeeHaggis' };
     test('the hosted job reads the account and the settings back', () => {
         expect(parseSweepArgs(sweepRouteArgs(args))).toEqual(args);
+        const world = { ...args, sets: [...LIVE_SETS, 'SIM_LIVE_DOORS=hard', 'SIM_LATE_CLICKS=0.04'] };
+        expect(parseSweepArgs(sweepRouteArgs(world))).toEqual(world);
+        expect(() => parseSweepArgs(sweepRouteArgs({ ...args, sets: ['SIM_LIVE_DOORS=2'] }))).toThrow('--probe-cuts');
         expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toThrow('--probe-cuts');
     });
     test('has no cut, and its ticks stand beside the live ticks', () => {
