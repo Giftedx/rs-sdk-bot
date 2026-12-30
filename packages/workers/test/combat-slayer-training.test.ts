@@ -86,6 +86,8 @@ test('assignment lines cover first, repeat and gem recovery with wrapped names',
     expect(readSlayerTask("We'll start you off hunting Crawling|Hands, you'll need to kill 48 of them.")).toEqual({ name: 'crawling hands', left: 48 });
     expect(readSlayerTask("Excellent, you're doing great. Your new task is to kill 12 Kalphite.")).toEqual({ name: 'kalphite', left: 12 });
     expect(readSlayerTask("You're currently assigned to kill cave crawlers; only 8 more to go.")).toEqual({ name: 'cave crawlers', left: 8 });
+    // MaxBittker/rs-sdk#144 writes the task name in the plural.
+    for (const name of ['Moss Giant', 'Moss Giants']) expect(readSlayerTask(`Your new task is to kill 40 ${name}.`)).toEqual({ name: 'moss giant', left: 40 });
     expect(readSlayerTask('You need something new to hunt.')).toBe('unassigned');
     expect(readSlayerTask("You're still hunting something; come back when you've finished your task.")).toBe('open');
     expect(readSlayerTask('I need another assignment.')).toBeUndefined();

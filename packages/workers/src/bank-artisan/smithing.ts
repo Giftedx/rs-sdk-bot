@@ -32,7 +32,8 @@ import {
 import { FIRE_STAVES, runItemMagic, runItemMagicBanked, runWalkWeaveSuperheat } from './magic';
 import { CONTENT_DIR, packMap, parsePackNameToId, productionBatch, SMITH_ANVIL, SMITH_BANK as CATALOG_SMITH_BANK, smeltEntryRoute, smithStageRoute } from './catalog';
 import { SMELT_BAR_TYPES, itemMagicRecipe, smeltingStructByName, smeltRecipe, smithRecipe, type SmeltRecipe, type SmithRecipe } from './recipes';
-import { shopUnitPrice } from '../market/shop-price';
+import { loadItems } from '../../../knowledge/src/runtime-catalog';
+import { lastUnitPrice, shopRules, shopUnitPrice, type ShopRule } from '../market/shop-price';
 import { actionSessionOwner, finishActionSession, productionStopRequested } from './runtime';
 import type { Session } from './types';
 import { countById } from '../../../core/src/inventory-count';
@@ -2903,7 +2904,18 @@ const DRAMEN_STAFF = 772;
 const DIAMOND = 1601;
 export const RING_OF_FORGING_CHARGES = 140;
 export const IRKSOL_RUBY_RING_STOCK = 5;
-export const IRKSOL_RUBY_RING_BOUND = shopUnitPrice(2025, 500, 10, 1, IRKSOL_RUBY_RING_STOCK);
+const IRKSOL = { x: 2479, z: 4469, level: 0 } as const;
+/** Irksol's ruby ring as the pinned shop data has it: an SDK sync that changes the multiplier changes the coins too. */
+export function irksolRubyRing(rules: readonly ShopRule[] = shopRules(/^irksol$/i, IRKSOL)): { cost: number; rule: ShopRule } {
+    const rule = rules.find(r => r.stock.has('ruby_ring'));
+    const cost = (loadItems() as readonly { id: number; cost?: number }[]).find(i => i.id === RUBY_RING)?.cost;
+    if (!rule || !cost) throw Error('no shop data for the ruby ring of Irksol');
+    return { cost, rule };
+}
+/** The dearest ruby ring of Irksol: the last one on the shelf. */
+export function irksolRubyRingBound(ring = irksolRubyRing()): number {
+    return lastUnitPrice(ring.cost, ring.rule, IRKSOL_RUBY_RING_STOCK);
+}
 export const FORGING_MIN_BARS = 140;
 export const FORGING_DIAMOND_RESERVE = 1;
 
@@ -2928,22 +2940,22 @@ export interface ForgingRingsPlan {
     ringsNeeded: number;
     buyRubyRings: number;
     enchantRings: number;
-    /** Actual Irksol shelf cost for `buyRubyRings` (lostcity.inv stock=5, sell=500, delta=10). */
+    /** Actual Irksol shelf cost for `buyRubyRings`. */
     irksolCoins: number;
     /** Guarded shop-buy spend cap / float authorizing `buyRubyRings` at Irksol's content unit bound. */
     irksolSpendCap: number;
 }
 
-/** Price `count` Ruby rings from Irksol's full shelf (lostcity.inv cheapringshop stock1=ruby_ring,5,500; sell=500, delta=10). */
-export function irksolRubyRingCost(count: number): number {
+/** Price `count` Ruby rings from Irksol's full shelf (lostcity.inv cheapringshop stock1=ruby_ring,5,500). */
+export function irksolRubyRingCost(count: number, ring = irksolRubyRing()): number {
     let total = 0;
     const n = Math.max(0, Math.min(IRKSOL_RUBY_RING_STOCK, Math.floor(count)));
-    for (let k = 0; k < n; k++) total += shopUnitPrice(2025, 500, 10, IRKSOL_RUBY_RING_STOCK - k, IRKSOL_RUBY_RING_STOCK);
+    for (let k = 0; k < n; k++) total += shopUnitPrice(ring.cost, ring.rule.sell, ring.rule.delta, IRKSOL_RUBY_RING_STOCK - k, IRKSOL_RUBY_RING_STOCK);
     return total;
 }
 
 /** Plan Ring of Forging (2568) usage for iron furnace smelting (140 guaranteed iron bars/ring, ring_of_forging.rs2). */
-export function forgingRingsPlan(input: ForgingRingsInput): ForgingRingsPlan {
+export function forgingRingsPlan(input: ForgingRingsInput, ring?: ReturnType<typeof irksolRubyRing>): ForgingRingsPlan {
     const off: ForgingRingsPlan = { use: false, ringsNeeded: 0, buyRubyRings: 0, enchantRings: 0, irksolCoins: 0, irksolSpendCap: 0 };
     if (input.barType !== 'iron' || !input.members || input.ironBarsToSmelt < 1) return off;
     const ringsNeeded = Math.ceil(input.ironBarsToSmelt / RING_OF_FORGING_CHARGES);
@@ -2956,8 +2968,8 @@ export function forgingRingsPlan(input: ForgingRingsInput): ForgingRingsPlan {
     if (input.cosmicsHave < shortRings) return off;
     if (!input.hasFireStaff && input.fireRunesHave < shortRings * 5) return off;
     const buyRubyRings = Math.max(0, shortRings - input.rubyRingsHave);
-    const irksolCoins = irksolRubyRingCost(buyRubyRings);
-    const irksolSpendCap = buyRubyRings > 0 ? buyRubyRings * IRKSOL_RUBY_RING_BOUND + 200 : 0;
+    const irksolCoins = buyRubyRings > 0 ? irksolRubyRingCost(buyRubyRings, ring) : 0;
+    const irksolSpendCap = buyRubyRings > 0 ? buyRubyRings * irksolRubyRingBound(ring) + 200 : 0;
     if (buyRubyRings > 0) {
         if (!input.lostCityDone || input.dramenStaffHave < 1 || input.diamondsHave < FORGING_DIAMOND_RESERVE + 1) return off;
         if (input.coinsHave < irksolSpendCap) return off;
@@ -3611,7 +3623,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         let snapForging = await inspectTotals(ARDOUGNE_SOUTH_BANK, inv().map(i => i.id), { keepOpen: keepArdyOpen });
         const buyNeed = Math.max(0, forging.ringsNeeded - snapForging.forgingRings - snapForging.rubyRings);
         if (buyNeed > 0 && !over()) {
-            const spendCap = buyNeed * IRKSOL_RUBY_RING_BOUND + 200;
+            const spendCap = buyNeed * irksolRubyRingBound() + 200;
             const plannedEnchant = Math.min(Math.max(0, forging.ringsNeeded - snapForging.forgingRings), buyNeed, snapForging.cosmics);
             const canPreFundIrksol = snapForging.coins >= spendCap && snapForging.diamonds >= 1 && buyNeed <= 20;
             const enchantFireNeed = snapForging.hasFireStaff ? 0 : plannedEnchant * 5;

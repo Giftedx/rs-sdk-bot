@@ -5,6 +5,7 @@ export interface TickSource {
     sdk: { getState(): any };
     tick(): number;
     onTick(cb: () => void): () => void;
+    tickIdleMs?: number;
     // Resolves when the session ends. No ticks come after that, so every wait must also end then.
     ended?: Promise<{ reason: string }>;
 }

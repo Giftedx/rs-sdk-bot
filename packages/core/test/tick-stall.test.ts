@@ -12,10 +12,11 @@ test('a session without a game tick for the stall time is ended once and disarms
     const s = { onTick: (f: () => void) => { tick = f; return () => { tick = null; }; } };
     const watch = startTickStallWatch(s, d => stalls.push(d), { ms: 120_000, every: 10_000, now: () => now,
         setInterval: ((f: () => void) => { cb = f; return 1 as any; }) as any, clearInterval: (() => { clears++; cb = null; }) as any });
-    now += 60_000; cb!(); expect(stalls).toEqual([]);
-    tick!(); now += 110_000; cb!(); expect(stalls).toEqual([]);            // a tick 110 s ago is within the stall time
+    const steps = (n: number) => { for (let i = 0; i < n; i++) { now += 10_000; cb!(); } };
+    steps(6); expect(stalls).toEqual([]);
+    tick!(); steps(11); expect(stalls).toEqual([]);            // a tick 110 s ago is within the stall time
     const firedCb = cb!;
-    now += 20_000; firedCb(); expect(stalls).toEqual(['tick stream stalled: 130 s without a game tick']);
+    now += 10_000; firedCb(); expect(stalls).toEqual(['tick stream stalled: 120 s without a game tick']);
     expect(cb).toBeNull(); expect(tick).toBeNull(); expect(clears).toBe(1);
     now += 60_000; firedCb(); expect(stalls).toHaveLength(1);              // once
     watch.stop(); expect(clears).toBe(1);
@@ -35,9 +36,8 @@ test('attachTickStallWatch disarms its interval immediately when stall fires', (
         setInterval: ((f: () => void) => { cb = f; return 77 as any; }) as any,
         clearInterval: ((id: any) => { if (id === 77) { clears++; cb = null; } }) as any,
     });
-    now += 1500;
-    cb!();
-    expect(stalls).toEqual(['tick stream stalled: 2 s without a game tick']);
+    for (let i = 0; i < 10; i++) { now += 100; cb!(); }
+    expect(stalls).toEqual(['tick stream stalled: 1 s without a game tick']);
     expect(clears).toBe(1);
     expect(cb).toBeNull();
 });
