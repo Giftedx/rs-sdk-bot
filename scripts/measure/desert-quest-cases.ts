@@ -77,6 +77,9 @@ const DWARFROCK_CASES: BenchCase[] = [
   rockCase('resume-told', [2824, 10167, 0], ROCK.toldDondakan, false, [1271, R.mould, R.hammer, R.ore, ...FISH], 'cast ball'),
   rockCase('resume-parts', [2965, 3378, 0], ROCK.schematics, true, [1271, R.hammer, R.bar, R.bar, R.ore, R.part1, R.part2, R.book, ...FISH], 'tear'),
   rockCase('resume-inside', [2824, 10167, 0], ROCK.inside, true, [1271, R.helmet, ...FISH], 'inside'),
+  // After another quest: far from Seers' Village with half the hitpoints, no prayer point and no food. Then the same beside Dondakan.
+  weakened(lateCase('extra:dwarfrock-weak', 'scripts/aio-quester.ts', ['dwarfrock'], [2662, 3303, 0], rockVarps(ROCK.notStarted), one(772, 177), rockPass('offer'))),
+  weakened(rockCase('resume-weak', [2824, 10167, 0], ROCK.inside, true, [1271, R.helmet], 'inside')),
   rockCase('resume-lost', [2965, 3378, 0], ROCK.schematics, true, [], 'part 1'),
 ];
 export const DESERT_QUEST_CASES: BenchCase[] = [...GOLEM_CASES, ...FEUD_CASES, ...DWARFROCK_CASES];

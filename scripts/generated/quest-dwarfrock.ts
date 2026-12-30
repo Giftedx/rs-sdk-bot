@@ -12,10 +12,12 @@ import {
     pagesLeft, pickaxeToBuy, rockRunes, rockState, rockStep, schematicPresses, sheetOf, type RockStep,
 } from '../../packages/workers/src/quest/dwarfrock';
 import { groundSteps } from '../../packages/workers/src/quest/tirannwn-walk';
+import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { mealTakes } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop } from '../../packages/workers/src/quest/prep-utils';
 import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
 import { componentId } from '../../packages/core/src/logout';
+import { getWorld } from '../../packages/core/src/bot';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/sustain';
 
@@ -101,7 +103,23 @@ try {
         // Every cast from here on is one of the script: the router must not spend its law runes on a shorter way.
         q.keepForQuest(new Map([[563, 99]]));
     };
-    const toCamelot = async () => { await k.teleportNear('to Camelot', 'magic:camelot_teleport', CAMELOT); await supplies(); };
+    // One full bar lasts from the first trip to the end of the avatar, and the altar of Seers' Village stands beside the bank.
+    let prayed = false;
+    const pray = async () => {
+        if (prayed || river() !== 'out' || state().stage >= ROCK.defeated) return;
+        prayed = true;
+        await shut();
+        const problem = await prayBefore(q.s, await getWorld(), 'dwarfrock', new Map([[563, 99]]), { x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, level: 0 });
+        if (problem) console.log(`DWARFROCK_PRAY ${JSON.stringify({ problem })}`);
+    };
+    const toCamelot = async () => { await k.teleportNear('to Camelot', 'magic:camelot_teleport', CAMELOT); await supplies(); await pray(); };
+    /** An account that arrives hurt, without food or prayer points, goes to the bank and the altar before the flight. */
+    const fit = async () => {
+        const points = q.st()?.prayers?.prayerPoints ?? 0, left = q.hp() + packHeal();
+        if (inside() || (left >= 70 && points >= 20) || left >= 120 || stops >= 1 || !held(563)) return;
+        console.log(`DWARFROCK_WEAK ${JSON.stringify({ hp: q.hp(), heal: packHeal(), points })}`);
+        await toCamelot();
+    };
     const toFalador = () => k.teleportNear('to Falador', 'magic:falador_teleport', FALADOR);
 
     // The router walks to the tile above the river, in the Troll country, before it turns to the cave mouth beside Rellekka: 400 ticks a trip.
@@ -378,6 +396,7 @@ try {
         'part 3': async () => { await toCamelot(); await talk('Khorvak', NPC.khorvak, KHORVAK, [/^No, I've had enough/i], () => held(I.part3) > 0, 90); },
         assemble,
         launch: async () => {
+            await fit();
             await toNorth();
             await go('Dondakan', { ...DONDAKAN, tol: 4 });
             await helmetOn();
@@ -387,6 +406,7 @@ try {
         },
         inside: async () => {
             if (!inside()) {
+                await fit();
                 await toNorth();
                 await go('Dondakan', { ...DONDAKAN, tol: 4 });
                 await helmetOn();
