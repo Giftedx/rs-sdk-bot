@@ -2265,6 +2265,16 @@ const LOST_VICTIM_SKIP_TICKS = 50;
 export const lostUnhitVictim = (o: { canPull: boolean; active: boolean; target: boolean; hit: boolean }): boolean =>
     o.canPull && !o.active && !o.target && !o.hit;
 
+/** The longest way to a target is 30 tiles, which a walk takes in 30 ticks. */
+const CHASE_TICKS = 40;
+/** A chase that brought neither a hit nor a tile beside the target. Our own steps count as progress for shouldDropStalledSlayerTarget. */
+export const chaseEnded = (o: { now: number; victimSince: number; hit: boolean; beside: boolean }): boolean =>
+    !o.hit && !o.beside && o.now - o.victimSince >= CHASE_TICKS;
+/** The walk to the next fight belongs to the killing swing. A target that only left the view is no kill: this walk brought it back into
+ *  view, the next click took it out again, and that went on for 84 ticks beside other dwarves (hosted run 52697452811, seed 14). */
+export const killWalkDue = (o: { canPull: boolean; hit: boolean; lastKill: boolean; bone: boolean }): boolean =>
+    !o.canPull && o.hit && !o.lastKill && !o.bone;
+
 /** Poisons an unpoisoned dragon dagger with an owned weapon poison and wields it again: 4 damage each 30 ticks on the target. */
 async function poisonDragonDagger(s: Session, stop: () => boolean): Promise<boolean> {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
@@ -2908,7 +2918,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         let lastRepositionAt = -99, lastPatrolAt = -99, emptySince: number | undefined;
         let lastLevelClick = -99;
         let crowdBox = slayerSiteBox(site);
-        let campFrom = s.tick(), ownDamage = 0, damageAt = s.tick(), victimHit = false;
+        let campFrom = s.tick(), ownDamage = 0, damageAt = s.tick(), victimHit = false, victimBeside = false;
         const skipNpcUntil = new Map<number, number>();
         while (!stop()) {
             observeSpecialAttackInputDelay(s);
@@ -3050,7 +3060,14 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             // With other players in the camp a lost target ends in the crowd rule above, not here.
             if (slayerHuntEnded({ now: s.tick(), since, victim, victimSince }, state.combatEvents, { minTicks: minStall, maxTicks: maxStall })
                 && !(isCrowdStall(site, others, ownDamage) && s.tick() - since < 2 * maxStall)) {
-                throw Error('no Slayer credit after ' + (s.tick() - since) + ' ticks on ' + task.name);
+                const gap = s.tick() - since, left = task.left - credited;
+                console.log('SLAYER_NO_CREDIT ' + JSON.stringify({ task: task.name, left, ticks: gap, at: [player.worldX, player.worldZ], victim: victim ?? null, npcs: state.nearbyNpcs.filter(n => site.ids.includes(n.id)).length }));
+                // Turael gives another task. His own tasks he gives again, so the camp fills while the account is logged out.
+                if (turaelReplaces(task.name)) {
+                    crowd.leave = true;
+                    return credited;
+                }
+                throw Error('no Slayer credit after ' + gap + ' ticks on ' + task.name + ' left=' + left + ' ' + waitOfflineText(EMPTY_CAMP_TICKS));
             }
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
@@ -3106,9 +3123,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 const refusalAfter = Math.max(victimSince, lastRefusalTick);
                 const refusalTick = sawTargetRefusalMessage(state.gameMessages, refusalAfter);
                 const targetedByOther = !!active && isNpcTargetingOtherPlayer(state, active, self);
-                if (shouldDropStalledSlayerTarget({ now, victimSince, lastProgressTick: victimLastProgress, refusalTick, targetedByOther, hit: victimHit })) {
+                if (active && active.distance <= 1) victimBeside = true;
+                const chased = chaseEnded({ now, victimSince, hit: victimHit, beside: victimBeside });
+                if (chased) console.log('SLAYER_CHASE_ENDED ' + JSON.stringify({ task: task.name, npc: victim, at: [player.worldX, player.worldZ], ticks: now - victimSince }));
+                if (chased || shouldDropStalledSlayerTarget({ now, victimSince, lastProgressTick: victimLastProgress, refusalTick, targetedByOther, hit: victimHit })) {
                     if (refusalTick > lastRefusalTick) lastRefusalTick = refusalTick;
-                    skipNpcUntil.set(victim, now + 20);
+                    skipNpcUntil.set(victim, now + (chased ? LOST_VICTIM_SKIP_TICKS : 20));
                     victim = undefined;
                     lostAt = undefined;
                     victimSince = -1;
@@ -3149,7 +3169,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     lostAt = undefined;
                 }
                 // The walk to the next fight uses the cooldown of the killing swing. A bone of this kill is worth more than the walk.
-                if (!canPull && credited + 1 < task.left && !bones.pay()) {
+                if (killWalkDue({ canPull: !!canPull, hit: victimHit, lastKill: credited + 1 >= task.left, bone: !canPull && bones.pay() })) {
                     const next = slayerTarget(s, hunted, undefined, plan, { maxSteps, excluded: skipNpcUntil, now });
                     if (next) between.toward(next);
                     else between.toSpawn();
@@ -3211,7 +3231,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     const hit = await attackNpcNonBlocking(s, target, { xp, stop });
                     if (hit.success) {
                         if (victim !== target.index) {
-                            victimHit = false;
+                            victimHit = victimBeside = false;
                             victimSince = sentAt;
                             victimLastProgress = sentAt;
                             victimLastHp = target.hp ?? undefined;
