@@ -1,4 +1,4 @@
-import { caughtBeforeStart } from '../src/quest/resume';
+import { bankedStage, caughtBeforeStart } from '../src/quest/resume';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -213,6 +213,10 @@ describe('nature spirit resume', () => {
         const none = () => 0, one = () => 1;
         expect([75, 90, 100, 105].map(stage => druidspiritSpent(stage, none))).toEqual([[], [], [], [2961]]);
         expect([75, 100].map(stage => druidspiritSpent(stage, one))).toEqual([[2961], [2961]]);
+        // A banked one asks for no silver one, and the bank pass takes it.
+        const banked = (id: number) => bankedStage(QUEST_RESUME.druidspirit!, 90, () => 0, [{ id, count: 1 }]);
+        expect([banked(2963).spent, banked(995).spent]).toEqual([[2961], []]);
+        expect(banked(2963).held).toContain(2963);
         expect([20, 25, 40, 55, 70, 80, 85, 95].map(stage => druidspiritHeld(stage))).toEqual([
             [], [2967], [2968, 2969], [2970, 2969, 2968], [], [2963, 2957], [2963, 2957, 2970, 2972, 2974], [2963, 2958, 2957],
         ]);
