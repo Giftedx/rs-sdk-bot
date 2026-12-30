@@ -3030,8 +3030,10 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
     const cap = Number(env.CAP ?? 90000);
     const bucketCount = Number(env.BUCKETS ?? 10);
     const seaweedBatch = Number(env.SEAWEED_BATCH ?? bucketCount);
+    // MAX_MAKE=0 blows nothing: the trip ends with the kept molten glass.
+    const least = env.KEEP_MOLTEN_GLASS !== undefined && keptGlass(env.KEEP_MOLTEN_GLASS) > 0 ? 0 : 1;
     if (
-        (maximum !== undefined && (!Number.isSafeInteger(maximum) || maximum < 1))
+        (maximum !== undefined && (!Number.isSafeInteger(maximum) || maximum < least))
         || (targetLevel !== undefined && (!Number.isSafeInteger(targetLevel) || targetLevel < 2 || targetLevel > 99))
         || !Number.isSafeInteger(cap)
         || cap < 1

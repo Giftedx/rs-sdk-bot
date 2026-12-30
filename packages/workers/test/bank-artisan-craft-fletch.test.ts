@@ -92,7 +92,8 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', BUCKETS: '10' })).toMatchObject({ maximum: undefined, targetLevel: 99, bucketCount: 10 });
     // 13 buckets + 13 seaweed + pipe + coins fill the 28 inventory slots.
     expect(entranaGlassOptions({ MEMBERS: '1', BUCKETS: '13' })).toMatchObject({ bucketCount: 13 });
-    for (const bad of [{ MAX_MAKE: '0' }, { TARGET_LEVEL: '1' }, { TARGET_LEVEL: '100' }, { BUCKETS: '0' }, { BUCKETS: '14' }, { BUCKETS: '15' }, { CAP: '0' }]) {
+    expect(entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '0', KEEP_MOLTEN_GLASS: '6' })).toMatchObject({ maximum: 0, keepMoltenGlass: 6, keepOrb: false });
+    for (const bad of [{ MAX_MAKE: '0' }, { MAX_MAKE: '0', KEEP_MOLTEN_GLASS: '0' }, { TARGET_LEVEL: '1' }, { TARGET_LEVEL: '100' }, { BUCKETS: '0' }, { BUCKETS: '14' }, { BUCKETS: '15' }, { CAP: '0' }]) {
         expect(() => entranaGlassOptions(bad)).toThrow('invalid entrana glass');
     }
     expect(entranaGlassProduct(1)).toMatchObject({ id: 1919, letter: 'a', totalXp: 937.5 });
