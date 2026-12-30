@@ -333,6 +333,15 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => laws('dwarf-cannon', []))).toEqual(cannon);
     });
 
+    test('knight-food gives both knight rows of the next account the wait for the bakery, and the second no bank trip', () => {
+        const step = (row: string, own: string[]) => (planRowSpec(row, NEXT, own) as { steps: RowStep[] }).steps.map(s => s.text).find(t => t.includes('thieving knights'))!;
+        expect(step('knight-coins', ['knight-food'])).toBe(step('knight-coins', []).replace(/"$/, ' KNIGHT_SHOP_WAITS=3"'));
+        expect(step('thieve-knights', ['knight-food'])).toBe(step('thieve-knights', []).replace(/"$/, ' KNIGHT_SHOP_WAITS=3 KNIGHT_BANK_FIRST=0"'));
+        expect(step('knight-coins', ['first-quests-carry', 'knight-food'])).toContain('KNIGHT_SHOP_WAITS=3');
+        expect(loadIronmanNextCuts()).toContain('knight-food');
+        expect(loadIronmanAccountCuts('Haggisnt')).not.toContain('knight-food');
+    });
+
     test('nature-wait lets the alch row of the next account wait six hours for natures, and changes no other row', () => {
         const cuts = loadIronmanAccountCuts('NextSafe').filter(cut => cut !== 'nature-wait');
         const env = (own: string[]) => (planRowSpec('magic-alch-lundail', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text)).find(s => s.script.endsWith('/lundail-laws.ts'))!.env;
@@ -790,7 +799,7 @@ describe('the cuts of an account order', () => {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass', 'knight-food']);
             }
         });
 

@@ -1843,6 +1843,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'late-casts': {},
     // The alch row waits logged out for the natures that Lundail lacks (plan-stages.ts NATURE_WAIT_TICKS).
     'nature-wait': {},
+    // The knight farm waits logged out for the bakery, and thieve-knights starts with no bank trip (plan-stages.ts).
+    'knight-food': {},
     // Ten meals from the river step of the troll row.
     'troll-meals': {},
     // plan-stages.ts looks for cakes when Scorpion Catcher ends hurt or poisoned (stall-cakes.ts hurtCakes).
