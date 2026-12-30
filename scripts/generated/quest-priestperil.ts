@@ -59,6 +59,7 @@ export function essenceTrip(need: number | undefined, banked: number): { mine: n
     return { mine: Math.max(0, owed - banked), take: Math.min(28, owed) };
 }
 /** The monument that holds the iron key gives no second one while the account owns one (monuments.rs2, ~obj_gettotal: pack, bank, worn). */
+// Bench: extra:priestperil-key-in-bank.
 export const KEY_SWAPPED = /already swapped the golden key/i;
 /** True when the iron key must come from the bank: the last bank view holds it, or a monument refused a second one. */
 export function ironKeyInBank(bank: readonly { id: number; count: number }[] | undefined, refused: boolean): boolean {
@@ -67,7 +68,7 @@ export function ironKeyInBank(bank: readonly { id: number; count: number }[] | u
 /**
  * Kill the temple guardian until a kill counts. Only the player with the kill gets stage 3 (temple_guardian.rs2, npc_findhero),
  * so a kill with another player near reads the journal, and a guardian that is dead already comes back first.
- * `fight` tells if another player was near.
+ * `fight` tells if another player was near. Bench: extra:priestperil-dog-rival.
  */
 export async function killTempleGuardian(
     dog: { appears(): Promise<boolean>; fight(): Promise<boolean>; stage(): Promise<number> },
