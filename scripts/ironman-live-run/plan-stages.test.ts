@@ -28,7 +28,7 @@ import { diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import {
     BALL_OF_WOOL, BONE_YARD_STEP, planRowSpec, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, HERB_PURSE_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, FAVOUR_STEP_TEXT, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, TUTAB_LAW_STEP, LATE_QUEST_LAWS, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, FAVOUR_STEP_TEXT, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GLASS_RUNES_STEP, HERO_LAW_STEP, ALCH_GUILD_STEP, TUTAB_LAW_STEP, LATE_QUEST_LAWS, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, planHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
@@ -1140,6 +1140,24 @@ describe('the row runner rules', () => {
         const banked = (id: number) => bench.presetConfig!.bank!.find(b => b.id === id)?.count;
         expect(banked(563)).toBe(LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law);
         expect(banked(556)).toBe(LUNDAIL_ROW_BUY.held[556]);
+    });
+
+    test('the laws of the way out of Ape Atoll are held from Lundail and fetched before Monkey Madness', () => {
+        const order = ['lundail-runes', 'smith-15-unlock', 'grand-tree', 'monkey-madness', 'cook-catherby'], holds = planHolds(['tutab-laws']);
+        for (const row of ['smith-15-unlock', 'grand-tree']) expect(runeHolds(row, order, holds)).toEqual({ lawrune: 3 });
+        for (const row of ['lundail-runes', 'monkey-madness', 'cook-catherby']) expect(runeHolds(row, order, holds)).toEqual({});
+        // A shelf that sold five laws leaves two for the rows between.
+        expect(shortBankHolds(runeHolds('grand-tree', order, holds), 'grand-tree', order, 5, holds)).toEqual({ lawrune: 3 });
+        const steps = (cuts: readonly string[]) => (planRowSpec('monkey-madness', order, cuts) as { steps: RowStep[] }).steps;
+        const fetch = steps(['tutab-laws']).find(s => s.text.includes('lundail-laws.ts'))!;
+        const owns = (laws: number, started: string[] = []) => ({ bankObserved: true, completeQuests: new Set<string>(), startedQuests: new Set(started), ownedCounts: new Map([[563, laws]]) }) as unknown as Parameters<typeof stepDecision>[1];
+        expect(fetch.text).toContain('LAWS_MIN=3');
+        expect(stepDecision(fetch, owns(2)).run).toBe(true);
+        expect(stepDecision(fetch, owns(3)).run).toBe(false);
+        // From inside the quest the trip has no way to Lundail.
+        expect(stepDecision(fetch, owns(0, ['monkey madness'])).run).toBe(false);
+        expect(steps(['tutab-laws']).findIndex(s => s === fetch)).toBeLessThan(steps(['tutab-laws']).findIndex(s => s.text.includes('aio-quester.ts mm ')));
+        expect(steps([]).some(s => s.text.includes('lundail-laws.ts'))).toBe(false);
     });
 
     test('rune holds keep the runes of later rows out of the walks and sweeps between the buy and the use', () => {

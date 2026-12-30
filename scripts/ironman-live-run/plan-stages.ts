@@ -23,7 +23,7 @@ import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
-import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
+import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS, MM_VARROCK_CASTS } from '../../packages/workers/src/quest/mm-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
 import { questResumable } from '../../packages/workers/src/quest/resume';
 
@@ -335,6 +335,13 @@ export const LUNDAIL_FLOAT_STEP: RowStep = {
     text: lundailBuyText(LUNDAIL_ROW_BUY),
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 25 },
 };
+/** The runes of the three teleports of Monkey Madness, for an account that comes to it with fewer. Without them the way out of
+ *  Ape Atoll is the tunnel of the skeletons, which kills an account at 37 hitpoints. An empty shelf gives the laws after 900
+ *  logged-out ticks. Behind the crossing no way leads to Lundail, so a started quest skips the trip. */
+const MM_LAW_STEP: RowStep = {
+    text: `scripts/route/lundail-laws.ts ${MM_VARROCK_CASTS} LAWS_MIN=${MM_VARROCK_CASTS} RUNES_HELD=554:${MM_VARROCK_CASTS},556:${3 * MM_VARROCK_CASTS}`,
+    quest: 'Monkey Madness', skipIfStarted: 'Monkey Madness', skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: MM_VARROCK_CASTS,
+};
 /**
  * A Lundail visit for the teleport laws of the quest rows from the Morytania chain to fishing-contest, for a run that
  * comes to them with few laws. Live runs with laws spend 18 to 27 there. Live HaggisBTW had 5 laws and 16,038 coins:
@@ -567,7 +574,8 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
 /** The holds that a cut of an order adds (ironman-schedule.ts ORDER_CUTS). */
 const CUT_HOLDS: Readonly<Record<string, readonly RuneHold[]>> = {
     'forging-laws': [{ name: 'lawrune', count: 2, from: ['lundail-runes'], until: 'smith-superheat-shop-99', why: 'Lumbridge Teleport to the ring trip and Varrock Teleport to the anvil' }],
-    'tutab-laws': [{ name: 'lawrune', count: RUNECRAFT_LAWS, from: ['magic-alch-lundail'], until: 'rc-fire-yanille', why: 'the first trips of the Runecraft loop: the law shelf of the Magic Guild is often empty' }],
+    'tutab-laws': [{ name: 'lawrune', count: MM_VARROCK_CASTS, from: ['lundail-runes'], until: 'monkey-madness', why: 'the three teleports out of Monkey Madness: Tutab sells laws only after the first two' },
+        { name: 'lawrune', count: RUNECRAFT_LAWS, from: ['magic-alch-lundail'], until: 'rc-fire-yanille', why: 'the first trips of the Runecraft loop: the law shelf of the Magic Guild is often empty' }],
     'cook-late': [{ name: 'lawrune', count: 1, from: ['magic-alch-lundail'], until: 'cooks-assistant', why: "Lumbridge Teleport for late Cook's Assistant" }],
 };
 /** RUNE_HOLDS and the holds of `cuts`. */
@@ -1904,7 +1912,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // and walked the legs of six quests. The Runecraft row takes its laws from the same purchase.
     'tutab-laws': {
         'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${TUTAB_CUT_LUNDAIL_LAWS} LAWS_MIN=${TUTAB_CUT_LAWS_MIN}`), skipIfOwnedMin: TUTAB_CUT_LUNDAIL_LAWS })) }),
-        'monkey-madness': spec => stepSetting(spec, 'aio-quester.ts mm ', `MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`),
+        'monkey-madness': spec => {
+            const row = stepSetting(spec, 'aio-quester.ts mm ', `MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`);
+            return { ...row, steps: [MM_LAW_STEP, ...row.steps] };
+        },
         'magic-alch-lundail': spec => {
             const row = stepReplace(spec, `lundail-laws.ts ${ALCH_TRIP_LAWS} `, `lundail-laws.ts ${ALCH_TRIP_LAWS + RUNECRAFT_LAWS} `,
                 `tutab-runes.ts LAWS=${TUTAB_TRIP_LAWS} `, `tutab-runes.ts LAWS=${TUTAB_TRIP_LAWS + RUNECRAFT_LAWS} `, `ALCH=1 LAWS=${ALCH_TRIP_LAWS} `, `ALCH=1 LAWS=${ALCH_TRIP_LAWS + RUNECRAFT_LAWS} `);

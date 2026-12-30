@@ -880,7 +880,12 @@ Gap: the quest without law runes fails (Attack 99, Strength 83, Prayer 47, Hitpo
 57, no runes, potions, food or antipoison). `extra:ironman-mm-direct` and `extra:ironman-mm-melee` pass 0 of 12 on seeds 7
 to 12 (run 52672358459), and 0 of 6 at Hitpoints 75 (run 52671521299). The account walks out of the tunnel past the
 skeletons with 0 prayer points and runs out of meals. To keep the last 20 points for that walk is not enough (the same 0
-of 12). An account that carries two law runes teleports out and does not meet this.
+of 12). An account that carries law runes teleports out and does not meet this. The quest casts three (`MM_VARROCK_CASTS`:
+after each visit to Zooknock and for the report), and Tutab sells laws only after the first two. The cut `tutab-laws`
+holds three from `lundail-runes` on (`CUT_HOLDS`), and the row buys them at Lundail first when the account has none
+(`MM_LAW_STEP`). `extra:mm-laws-fetch` starts with no law at Hitpoints 76 and passes 6 of 6 on seeds 7 to 12 (run
+52679818220): 328 to 334 ticks for the trip, 3,553 to 4,051 for the quest. The hold does not cover the planned casts of
+other rows, and a Lundail shelf that stays empty leaves the row without its laws.
 
 ## 1i. Measured: Dragon Slayer (the `dragon` row)
 
