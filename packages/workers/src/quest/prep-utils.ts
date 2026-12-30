@@ -105,7 +105,7 @@ export async function relogWait(old: Session, label: string, ticks: number): Pro
  * complete quest. A started quest whose journal names no stage counts as its first stage: the prep then fetches all that
  * the quest can still take, because a missing item costs more than a second prep.
  */
-export async function questPrepStage(q: QuestPrepHandle, slug: string, read = readQuestJournalStage): Promise<number> {
+export async function questPrepStage(q: Pick<QuestPrepHandle, 's' | 'waitUntil'>, slug: string, read = readQuestJournalStage): Promise<number> {
     const r = QUEST_RESUME[slug];
     if (!r) throw Error(`${slug} has no resume entry (packages/workers/src/quest/resume.ts)`);
     const flag = () => questFlags((q.s as { client?: unknown }).client)?.find((f) => r.title.test(f.name))?.state ?? 'unknown';
