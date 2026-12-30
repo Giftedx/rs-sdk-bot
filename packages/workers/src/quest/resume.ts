@@ -1715,13 +1715,13 @@ export function digHeld(stage: number, held: (id: number) => number = () => 0): 
     if (stage === 1) return [DIG.letter, DIG.stamped, DIG.jar];
     if (stage === 2) return [DIG.jar, DIG.brush, DIG.opal, DIG.uncutOpal];
     if (stage === 3 || stage === 4) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground, DIG.uncutOpal, DIG.opal];
-    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground, ...digCharcoal(held)];
+    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground, ...digCharcoal(held).filter((id) => id !== DIG.jar)];
     if (stage === 6) return [DIG.trowel, DIG.key, DIG.root, DIG.powder, DIG.nitrate, DIG.ground, ...DIG_LIQUID, ...digCharcoal(held)];
     if (stage === 8) return [DIG.tablet];
     return [];
 }
-/** The specimen tray gave the charcoal: a bank pass that stores it costs the sifting again. */
-const digCharcoal = (held: (id: number) => number): readonly number[] => ([DIG.ground, DIG.mix2, DIG.compound].some((id) => held(id) > 0) ? [] : [DIG.charcoal]);
+/** The specimen tray gave the charcoal: a bank pass that stores it costs the sifting again, which takes the specimen jar. */
+const digCharcoal = (held: (id: number) => number): readonly number[] => ([DIG.ground, DIG.mix2, DIG.compound].some((id) => held(id) > 0) ? [] : held(DIG.charcoal) > 0 ? [DIG.charcoal] : [DIG.charcoal, DIG.jar]);
 /**
  * Whether stage 6 needs one rope and not the two of the kit. Each winch keeps its rope (area_digsite.rs2 [oplocu,digwinch1],
  * [oplocu,digwinch2]): a pack with one rope has tied winch 2, and the compound comes after winch 2.
@@ -2248,33 +2248,50 @@ export const VIKING_ALL_PRESET_ITEMS = [995, 1917, 590, 1359, 946, 1965, 1942, 1
 // The preset items that the stages before the Draugen use up: coins, beer, cabbage, potato, onion and raw shark.
 const VIKING_EAST_SPENT = [995, 1917, 1965, 1942, 1957, 383] as const;
 // The quest items of each middle stage (packages/practice/src/presets-long.ts quest_viking_<stage>): hunters'
-// talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713, lyre 3689.
+// talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713 (lit 3714), the Reveller's keg of beer 3711. From 7 on Peer banks the whole pack.
 // Before the Draugen: every quest item of the stages before it, which the sweep fetches from the bank when banked
 // (both talismans, lyre parts, rock, fleece, wool, keg, cracker and the trade chain items 3698-3710).
 const VIKING_EARLY_HELD = [3697, 3696, 3688, 3689, 3690, 3692, 3693, 3694, 3695, 3712, 3713, 3698, 3699, 3700, 3701, 3702, 3703, 3704, 3705, 3706, 3707, 3708, 3709, 3710] as const;
 const VIKING_HELD: Readonly<Record<number, readonly number[]>> = {
     0: VIKING_EARLY_HELD, 1: VIKING_EARLY_HELD, 2: VIKING_EARLY_HELD, 3: VIKING_EARLY_HELD,
-    4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713], 6: [3690], 7: [3689],
+    4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713, 3711, 3714], 6: [3690],
 };
-// The preset start tile of each middle stage.
+// The start tile of each middle stage: the preset's, and at 7 Peer's door. The preset stands behind the stage door of the
+// longhall, where no walk leads.
 const VIKING_START: Readonly<Record<number, { x: number; z: number; level: number }>> = {
-    4: { x: 2626, z: 3600, level: 0 }, 5: { x: 2660, z: 3655, level: 0 }, 6: { x: 2664, z: 3674, level: 0 }, 7: { x: 2660, z: 3683, level: 0 },
+    4: { x: 2626, z: 3600, level: 0 }, 5: { x: 2660, z: 3655, level: 0 }, 6: { x: 2664, z: 3674, level: 0 }, 7: { x: 2634, z: 3668, level: 0 },
 };
 
 export function vikingFrom(stage: number): number | undefined {
     return stage >= 0 && stage <= 9 ? stage : undefined;
 }
 /** What a death took of the goods of east2 that a later trial needs: the lyre for the Bard (up to 6), the keg and the
- * strange object for the Reveller (up to 5). The script makes them again before that trial. */
-export const vikingLost = (stage: number, count: (id: number) => number): { lyre: boolean; keg: boolean; cracker: boolean } => ({
-    lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && count(3712) === 0, cracker: stage <= 5 && count(3713) + count(3714) === 0,
-});
+ * strange object for the Reveller (up to 5). The script makes them again before that trial. With his keg of beer in hand the
+ * strange object is in the pipe, and the low-alcohol beer is still in its keg or in his. */
+export const vikingLost = (stage: number, count: (id: number) => number): { lyre: boolean; keg: boolean; cracker: boolean } => {
+    const beer = stage === 5 && count(3711) > 0;
+    return { lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && !beer && count(3712) === 0, cracker: stage <= 5 && !beer && count(3713) + count(3714) === 0 };
+};
+/** The server sends neither the strange object in the pipe nor the swapped keg (%viking_bits has no transmit). A run at the
+ * Reveller with his keg of beer, or with the low-alcohol keg and no strange object, tries the drink first.
+ * Benches: extra:sweep-viking-reveller-pipe, extra:sweep-viking-reveller-keg, extra:sweep-viking-reveller-swapped,
+ * extra:sweep-viking-reveller-caught. The stops at Peer: extra:sweep-viking-peer-door, extra:sweep-viking-peer-herring. */
+export const vikingDrinksNext = (stage: number, count: (id: number) => number): boolean =>
+    stage === 5 && (count(3711) > 0 || (count(3712) > 0 && count(3713) + count(3714) === 0));
+/** The coins for another low-alcohol keg (250) and for the workman's beer. A lost lyre brings the coins of the start kit. */
+export const vikingExtra = (stage: number, count: (id: number) => number = () => 1): readonly { id: number; count: number }[] => {
+    if (stage !== 4 && stage !== 5) return [];
+    const lost = vikingLost(stage, count);
+    return !lost.lyre && (lost.keg || count(3713) + count(3714) === 0) ? [{ id: 995, count: 300 }] : [];
+};
 export function vikingSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 8) return VIKING_ALL_PRESET_ITEMS;
     if (stage < 4) return [];
+    // Peer banks the pack: the tools of the trials before him stay in the bank.
+    if (stage === 7) return [...VIKING_EAST_SPENT, 590, 1359, 946];
     const lost = count && vikingLost(stage, count);
     if (lost?.lyre) return [];
-    return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 995 && id !== 1917) : VIKING_EAST_SPENT;
+    return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 1917) : VIKING_EAST_SPENT;
 }
 export const vikingHeld = (stage: number): readonly number[] => VIKING_HELD[stage] ?? [];
 export const vikingStart = (stage: number) => VIKING_START[stage];
@@ -2981,6 +2998,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         from: vikingFrom,
         spent: vikingSpent,
         held: vikingHeld,
+        extra: vikingExtra,
         start: vikingStart,
         // In the Seer's trial everything is in the bank, and quest-viking.ts goes on from any room of the house.
         inPlace: (stage, here) => (stage === 7 && vikingSeerHouse(here) ? 7 : undefined),
