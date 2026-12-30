@@ -118,6 +118,7 @@ export const TOKENS_PER_WORSHIP = 5;
 export const worshipsWanted = (s: AhoyState, held: Counts, inTown: boolean): number =>
     Math.ceil(Math.max(0, tokensWanted(s, held, inTown) - held(I.tokens) - s.tokensWaiting) / TOKENS_PER_WORSHIP);
 
+type Tile = { x: number; z: number };
 /** The nearest tile within three steps that holds none of `taken`. */
 export function freeTile(from: Tile, taken: readonly Tile[]): Tile | undefined {
     const out: Tile[] = [];
