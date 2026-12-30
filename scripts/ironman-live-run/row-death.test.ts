@@ -3,9 +3,10 @@ import { deathRecord } from '../../packages/core/src/death-recovery';
 import { parseWaitOffline } from '../../packages/core/src/wait-offline';
 import { parseSiteToken } from '../../packages/core/src/site-census';
 import { healStep, parseStatusView, stepDecision, type AccountView } from './plan-row-live';
+import { deathLines } from '../route/retry-safe-stop';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
-import { afterDeath, deathReport, endStepDeath, goodsLost, isDeath, killedByPlayer, playRowEntry, RowDeathAgain, stepDied, type RowDeath, type RowDeaths, type StepDeath } from './row-death';
+import { afterDeath, deathReport, endStepDeath, goodsLost, isDeath, killedByPlayer, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type RowDeath, type RowDeaths, type StepDeath } from './row-death';
 
 const at = (x: number, z: number, by: string) =>
     deathRecord({ tick: 40, at: { x, z, level: 0 }, pack: [{ id: 995, count: 20 }, { id: 329, count: 1 }, { id: 329, count: 1 }], worn: [1329] }, `by=${by} taken=45 hits=1`, 90);
@@ -81,6 +82,19 @@ describe('the deaths of one row entry', () => {
         expect(stepDied(nails, {})).toBe(false);
         // A death of an earlier step of the same login.
         expect(stepDied(nails, { record, before: record })).toBe(false);
+    });
+    test('the death of a step in a child process keeps its tile and attacker, with unknown goods and ticks', async () => {
+        const seen = deathLines();
+        for (const piece of ['START 2658 3319 0\nDEATH at=2651,33', '18,0 wild=0 hp=30/44 by=Knight_of_Ardougne#23 taken=30 hits=1 script=aio-skiller.ts\nEVENTS {}']) seen.push(piece);
+        const record = recordOfLine(`RETRY_SAFE_STOP_${seen.last()}`)!;
+        expect(record).toEqual({ tick: 0, at: { x: 2651, z: 3318, level: 0 }, by: 'Knight_of_Ardougne#23', combat: 0 });
+        expect(recordOfLine('RETRY_SAFE_STOP attempt=1 RESULT fail died')).toBeUndefined();
+        const deaths: RowDeaths = { first: null };
+        await death(deaths, { login: null, record: () => record }).run;
+        expect(JSON.parse(deathReport('plan-08-thieve-knights', deaths.first!, 'passed', new Map()).slice('DEATH row '.length)))
+            .toMatchObject({ at: '2651,3318,0', by: 'Knight_of_Ardougne#23', lost: null, again: {}, ticks: null });
+        // Without the combat level no census can tell who hunts the account.
+        expect(afterDeath({ first: null, record: { ...record, by: 'player:Red Baron', at: { x: 2998, z: 3933, level: 0 } }, partner: false }).again).toBe(false);
     });
     test('the first death starts the row once more, and the second one in any other step ends it as died, logged out', async () => {
         const lines: string[] = [], plays: boolean[] = [], did: string[] = [];
