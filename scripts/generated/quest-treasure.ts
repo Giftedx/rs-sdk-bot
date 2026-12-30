@@ -98,6 +98,7 @@ const NPC = {
 };
 const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM.lawRune, ITEM.deathRune, FIRE_BOLT.key];
 const PROTECT = { magic: 12, melee: 14 } as const;
+const RAPID_RESTORE = 6;
 const PRAYER_POTIONS = [2434, 139, 141, 143];
 /** Weapons that the account can own, the best stab first: Dessous has almost no defence against it. */
 const WEAPONS = [1231, 1215, 1305, 4587, 1333, 1329];
@@ -281,8 +282,8 @@ try {
         // Kamil leaves a super restore, and the bank can hold a restore potion: one sip is 34 levels or more of a skill at 99.
         const sip = magic < 60 ? RESTORES.find(i => held(i) > 0) : undefined;
         if (sip !== undefined) { await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' }); await q.waitTicks(1); return; }
-        // Below Magic 25 the last way out, the Varrock teleport, closes too.
-        if (magic > 30 && (q.hp() > 35 || fed)) return;
+        // Below Magic 35 no blast is left for Kamil, and below 25 the last way out, the Varrock teleport, closes too.
+        if (magic >= (state().kamilDead ? 31 : FIRE_BOLT.level) && (q.hp() > 35 || fed)) return;
         await leaveCold('cold');
     };
     const prayerLeft = () => q.st()?.prayers?.prayerPoints ?? 0;
@@ -414,6 +415,24 @@ try {
         if (points >= (full ? base * 0.95 : Math.min(60, base * 0.8))) return;
         const done = await rechargePrayerNearest(q.s, await getWorld(), { legTimeoutTicks: 150, ...(destination ? { destination } : {}) });
         note('PRAY', { ok: done.ok, before: done.before, after: done.after, ticks: done.ticks });
+    };
+    // The Trollheim Teleport wants Magic 61, and the cold takes a level in 10 ticks. A level comes back in 100 ticks, with Rapid Restore
+    // in 50 (rapidrestore.rs2), so an account that the cold sent home too weak rests at the bank before it goes again.
+    const regainMagic = async () => {
+        const base = q.s.sdk.getSkill('Magic')?.baseLevel ?? 1, from = magicNow(), t0 = q.T(), goal = Math.min(88, base);
+        if (from >= Math.min(70, base)) return;
+        const rapid = async (on: boolean) => {
+            if (Boolean(q.st()?.prayers?.activePrayers?.[RAPID_RESTORE]) !== on) await q.step(`rapid restore ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: RAPID_RESTORE, reason: 'SDK' }), () => Boolean(q.st()?.prayers?.activePrayers?.[RAPID_RESTORE]) === on, 3, 3);
+        };
+        await shut();
+        for (let sip = RESTORES.find(i => held(i) > 0); sip !== undefined && magicNow() < goal; sip = RESTORES.find(i => held(i) > 0)) {
+            await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' });
+            await q.waitTicks(3);
+        }
+        if (magicNow() < goal && prayerLeft() > 0) await rapid(true);
+        while (magicNow() < goal && q.T() - t0 < 6_000) await q.waitTicks(10);
+        await rapid(false);
+        note('MAGIC', { from, to: magicNow(), ticks: q.T() - t0 });
     };
     const spells = (staff: number): Take[] => {
         const need = runesFor(state());
@@ -723,6 +742,7 @@ try {
         if (!icy()) {
             await spikes();
             await load('ice kit', iceKit(), 12);
+            await regainMagic();
             // The five trolls take a whole bar and Kamil about 60 points: without a potion it is two trips, each with a full bar.
             await pray(!hasPotion());
             await go('troll child', TROLL_CHILD);
