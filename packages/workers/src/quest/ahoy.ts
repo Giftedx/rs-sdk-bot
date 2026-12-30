@@ -118,6 +118,17 @@ export const TOKENS_PER_WORSHIP = 5;
 export const worshipsWanted = (s: AhoyState, held: Counts, inTown: boolean): number =>
     Math.ceil(Math.max(0, tokensWanted(s, held, inTown) - held(I.tokens) - s.tokensWaiting) / TOKENS_PER_WORSHIP);
 
+/** The worships of one way down to the pool. A second way costs about 110 ticks, more than the asks that the tokens of the last
+ *  worships save, so the buckets limit them while the tolls and the boat are paid. `spare`: one bucket of slime is for the
+ *  bedsheet. `shop`: the two buckets of the general store in Canifis make one way enough. */
+export function tokenLoad(s: AhoyState, held: Counts, buckets: number, spare: boolean, shopBuckets = 0): { worships: number; shop: boolean } {
+    const want = worshipsWanted(s, held, false);
+    const least = Math.min(want, Math.ceil(Math.max(0, tokensReserved(s, held, false) - held(I.tokens) - s.tokensWaiting) / TOKENS_PER_WORSHIP));
+    const room = buckets - (spare ? 1 : 0);
+    if (room >= least) return { worships: Math.min(want, room), shop: false };
+    return room + shopBuckets >= least ? { worships: Math.min(want, room + shopBuckets), shop: true } : { worships: want, shop: false };
+}
+
 /** Four wins at 25 coins a game. Half of the games are won (runeDrawPlan), so 16 games give four wins 99 times of 100. */
 export const GAME_COINS = 25, KIT_GAMES = 4;
 

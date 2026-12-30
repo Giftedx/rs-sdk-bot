@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
-    AHOY, AHOY_ITEM as I, ahoyKit, ahoyMove, ahoyState, dyeKit, dyesLeft, FLAG_DYE, inPhasmatys, runeDraw, runeDrawPlan, tokensReserved, tokensWanted,
+    AHOY, AHOY_ITEM as I, ahoyJournalStage, ahoyKit, ahoyMove, ahoyNeeds, ahoyState, dyeKit, dyesLeft, FLAG_DYE, inPhasmatys, runeDraw, runeDrawPlan, tokenLoad, tokensReserved, tokensWanted,
     worshipsWanted, type AhoyState,
 } from '../src/quest/ahoy';
 
@@ -117,6 +117,37 @@ describe('Ghosts Ahoy', () => {
             'slime', 'petition', 'ak-haranu', 'sheet', 'dip', 'robin', 'ak-haranu', 'island', 'dig', 'sail-back', 'signatures', 'key', 'key', 'door', 'coffin', 'crone',
             'crone', 'necrovarus', 'crone', 'velorina', 'done',
         ]);
+    });
+
+    test('the worships of a trip keep to one way down to the pool while the tolls and the boat are paid', () => {
+        const start = at({});
+        expect(worshipsWanted(start, none, false)).toBe(8);
+        // Seven worships give the 31 tokens of three tolls and the boat, and one bucket is for the bedsheet.
+        expect(tokenLoad(start, none, 9, true)).toEqual({ worships: 8, shop: false });
+        expect(tokenLoad(start, none, 8, true)).toEqual({ worships: 7, shop: false });
+        expect(tokenLoad(start, none, 6, true, 2)).toEqual({ worships: 7, shop: true });
+        expect(tokenLoad(start, none, 6, true)).toEqual({ worships: 8, shop: false });
+        // The worships of an earlier row wait with the disciples.
+        expect(tokenLoad(at({ tokensWaiting: 40 }), none, 1, true)).toEqual({ worships: 0, shop: false });
+    });
+
+    test('the need of the sweep: the kit of the state, the finds, and no amulet that the account owns', () => {
+        const base = new Map([[I.red, 3], [I.silk, 1], [I.coins, 400], [385, 2]]);
+        const fresh = ahoyNeeds(base, undefined, [{ id: I.amulet, count: 1 }]);
+        expect([fresh.get(I.red), fresh.get(I.spade), fresh.get(385), fresh.has(I.amulet)]).toEqual([3, 1, 2, false]);
+        expect(ahoyNeeds(base, undefined, []).get(I.amulet)).toBe(1);
+        const vars = Array(410).fill(0) as number[];
+        vars[408] = (4 << 28) | (3 << 24) | (8 << 19) | (31 << 10);
+        const late = ahoyNeeds(base, vars, [{ id: I.book, count: 1 }, { id: I.manual, count: 1 }, { id: I.amulet, count: 1 }]);
+        expect([...late].sort((a, b) => a[0] - b[0])).toEqual([[385, 2], [I.book, 1], [I.manual, 1]]);
+    });
+
+    test('the journal names the stage by its last finished line', () => {
+        const text = read('scripts/quests/quest_ghostsahoy/scripts/ahoy_journal.rs2').split('[proc,ahoy_journal_text]')[1]!.split('[proc,')[0]!;
+        const lines = [...text.matchAll(/(?:append\(\$x, |= )"(@str@[^"]+)"/g)].map(m => m[1]!);
+        expect(ahoyJournalStage('@dbl@To start this quest I need to speak to @dre@Velorina@dbl@,')).toBe(0);
+        // The line of stage 4 comes before the list of the items, and each other line is one stage.
+        for (let n = 1; n <= 7; n++) expect(ahoyJournalStage(lines.slice(0, n).join('|'))).toBe(n);
     });
 
     test('the town lies inside the two barriers, and the house of Velorina north of their line', () => {

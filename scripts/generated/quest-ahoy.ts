@@ -9,7 +9,7 @@ import { questErrands, type Spot } from './quest-errands';
 import { openQuest } from './quest-lib';
 import {
     AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys,
-    onDragontooth, PETITION, runeDraw, runeDrawPlan, RUNEDRAW_VARPS, signaturesLeft, tokensReserved, worshipsWanted, type AhoyMove,
+    onDragontooth, PETITION, runeDraw, runeDrawPlan, RUNEDRAW_VARPS, signaturesLeft, tokenLoad, tokensReserved, worshipsWanted, type AhoyMove,
 } from '../../packages/workers/src/quest/ahoy';
 import { ECTO_BONES, ECTO_LOADS, ECTO_POTS, POT } from '../../packages/workers/src/gather/ectofuntus';
 import { closeBankChecked, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
@@ -17,8 +17,9 @@ import { lightFire } from '../../packages/workers/src/gather/foraging';
 import { CANIFIS_BANK, inMorytania, reachStart } from '../../packages/workers/src/quest/sweep-travel';
 import { getWorld } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
+import { writeOpLoc1, type OpLocClient } from '../../packages/core/src/op-obj-u';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { worshipWithPack } from '../route/ectofuntus';
+import { buyAtFidelio, SHOP_COINS, worshipWithPack } from '../route/ectofuntus';
 
 const TEMPLE: Spot = { x: 3654, z: 3519 };
 const VELORINA: Spot = { x: 3678, z: 3509 }, NECROVARUS: Spot = { x: 3660, z: 3515, tol: 3 }, DISCIPLE: Spot = { x: 3656, z: 3516, tol: 3 };
@@ -28,8 +29,8 @@ const HARBOUR: Spot = { x: 3702, z: 3487 }, ISLAND_LANDING: Spot = { x: 3791, z:
 const PHASMATYS_BANK = { x: 3689, z: 3466, level: 0 }, BANK_DOOR = { x: 3690, z: 3472 };
 const BARRIER = 5259, BARRIER_OUT: Spot = { x: 3659, z: 3509, tol: 1 }, BARRIER_IN: Spot = { x: 3659, z: 3507, tol: 1 };
 const CRONE_DOOR = { x: 3461, z: 3555 }, CRONE: Spot = { x: 3461, z: 3557 };
-/** Nettles on the road from Canifis to the temple. */
-const NETTLES: Spot[] = [{ x: 3529, z: 3491 }, { x: 3546, z: 3505 }, { x: 3592, z: 3482 }, { x: 3622, z: 3512 }];
+/** Nettles on the road from Canifis to the temple. The ones at 3622,3512 stand behind the attackers of the wood. */
+const NETTLES: Spot[] = [{ x: 3529, z: 3491 }, { x: 3546, z: 3505 }, { x: 3592, z: 3482 }];
 const HULL: Spot = { x: 3617, z: 3543 }, DECK: Spot = { x: 3614, z: 3543, level: 1, tol: 1 }, CABIN_DOOR = { x: 3615, z: 3543 }, CABIN = { x: 3617, z: 3543 };
 const CHEST_SHUT = 5272, CHEST_OPEN = 5273;
 const LOBSTER_CHEST = { x: 3618, z: 3542 }, CAPTAIN_CHEST = { id: 5270, x: 3619, z: 3545 }, ROCKS_CHEST = { x: 3606, z: 3564 };
@@ -152,7 +153,9 @@ try {
         const kit = ahoyKit(state(), held);
         const spareSlime = kit.some(n => n.key === 'bucket') || q.has(I.milk) || kit.some(n => n.key === 'milk');
         const bones = [...ECTO_BONES].sort((a, b) => (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 99 ? a.xp - b.xp : b.xp - a.xp);
-        const loads = inTown() ? 0 : Math.min(ECTO_LOADS, worshipsWanted(state(), held, false));
+        const owned = (id: number) => bank(id) + q.cnt(id);
+        const load = tokenLoad(state(), held, owned(I.bucket) + owned(I.slime), spareSlime, owned(I.coins) >= SHOP_COINS ? 2 : 0);
+        const loads = inTown() ? 0 : Math.min(ECTO_LOADS, load.worships), buckets = loads + (spareSlime ? 1 : 0);
         const ecto: { id: number; amount: number }[] = [];
         let left = loads;
         for (const b of bones) for (const id of [b.meal, b.bone]) {
@@ -162,27 +165,33 @@ try {
         }
         const n = loads - left;
         if (n > 0) {
-            const full = Math.min(n, bank(I.slime) + q.cnt(I.slime));
+            const full = Math.min(buckets, owned(I.slime));
             if (full) ecto.push({ id: I.slime, amount: full });
-            if (n > full) ecto.push({ id: I.bucket, amount: Math.min(n - full, bank(I.bucket) + q.cnt(I.bucket)) });
-            ecto.push({ id: POT, amount: Math.min(n, ECTO_POTS, bank(POT) + q.cnt(POT)) });
+            if (buckets > full) ecto.push({ id: I.bucket, amount: Math.min(buckets - full, owned(I.bucket)) });
+            ecto.push({ id: POT, amount: Math.min(n, ECTO_POTS, owned(POT)) });
         }
         const slots = (rows: { id: number; amount: number }[]) => rows.reduce((sum, r) => sum + (r.id === I.coins || r.id === I.tokens ? 1 : r.amount), 0);
         const finds = AHOY_FINDS.filter(id => bank(id) + q.cnt(id) > 0).map(id => ({ id, amount: 1 }));
         const supplies = kit.map(k => ({ id: k.id, amount: Math.min(k.count, bank(k.id) + q.cnt(k.id)) })).filter(r => r.amount > 0);
         const holds = ahoyKit(state(), () => 0).map(k => ({ id: k.id, amount: Math.min(k.count, q.cnt(k.id)) })).filter(r => r.amount > 0);
         for (const h of holds) if (!supplies.some(r => r.id === h.id)) supplies.push(h);
-        if (spareSlime && bank(I.slime) > (ecto.find(r => r.id === I.slime)?.amount ?? 0)) finds.push({ id: I.slime, amount: 1 });
+        if (!n && spareSlime && bank(I.slime) > (ecto.find(r => r.id === I.slime)?.amount ?? 0)) finds.push({ id: I.slime, amount: 1 });
         const tokens = [{ id: I.tokens, amount: bank(I.tokens) + q.cnt(I.tokens) }].filter(r => r.amount > 0);
         const together = slots([...ecto, ...finds, ...supplies]) + 2 <= 28;
-        const amuletRow = supplies.filter(r => r.id === I.amulet);
-        const want = [...ecto, ...finds, ...tokens, ...(together ? supplies : amuletRow)];
+        // The nettles stand beside Canifis, so the tea comes with the bones. The bank of Port Phasmatys gives the rest.
+        const early = supplies.filter(r => ([I.amulet, I.bowlWater, I.gloves, I.logs, I.tinderbox] as number[]).includes(r.id));
+        const shop = n > 0 && load.shop;
+        const want = [...ecto, ...finds, ...tokens, ...(together ? supplies : early), ...(shop && !together ? [{ id: I.coins, amount: SHOP_COINS }] : [])];
         const total = new Map<number, number>();
         for (const r of want) total.set(r.id, (total.get(r.id) ?? 0) + r.amount);
         await depositAllExcept(p, new Set(total.keys()));
         await withdrawIdsChecked(p, [...total].map(([id, amount]) => ({ id, amount: amount - q.cnt(id) })).filter(r => r.amount > 0));
-        console.log(`AHOY_BANK ${JSON.stringify({ label, stage: stage(), tokens: q.cnt(I.tokens), waiting: state().tokensWaiting, worships: n, short: left, together, took: [...total] })}`);
-        await closeBankChecked(p);
+        console.log(`AHOY_BANK ${JSON.stringify({ label, stage: stage(), tokens: q.cnt(I.tokens), waiting: state().tokensWaiting, worships: n, short: left, shop, together, took: [...total] })}`);
+        if (shop) {
+            await closeBankChecked(p);
+            await wear(I.gloves);
+            await buyAtFidelio(p);
+        } else await closeBankChecked(p);
         // The bank gives these. What it does not hold, the sweep gathers before the quest (sweep.ts ahoyNeeds).
         const missing = together ? ahoyKit(state(), held).filter(k => bank(k.id) + q.cnt(k.id) < k.count && k.key !== 'coins') : [];
         if (missing.length) await q.fail(`missing ${missing.map(k => `${k.key} ${k.id}x${k.count - held(k.id)}`).join(', ')}`);
@@ -218,7 +227,7 @@ try {
     /** Worships the bones in the pack for the tokens that are short, and fills the bucket for the bedsheet. */
     const worship = async (spare: number): Promise<boolean> => {
         const loads = ECTO_BONES.reduce((n, b) => n + q.cnt(b.bone) + q.cnt(b.meal), 0);
-        const n = Math.min(loads, worshipsWanted(state(), held, false));
+        const n = Math.min(loads, tokenLoad(state(), held, q.cnt(I.bucket) + q.cnt(I.slime), spare > 0).worships);
         if (!n && !(spare && !q.has(I.slime) && q.has(I.bucket))) return false;
         if (here().z < 6400) await go('to the Ectofuntus', TEMPLE);
         await shut();
@@ -254,8 +263,9 @@ try {
             }
             const fire = () => q.findLoc((l: any) => /^fire$/i.test(l.name ?? '') && l.distance <= 6);
             if (!q.has(I.tea)) {
-                for (let k = 0; k < 4 && !fire(); k++) {
-                    if (k) await q.dash('to a free tile', here().x + 1, here().z, 0, 4);
+                for (const [dx, dz] of [[0, 0], [1, 0], [0, -1], [-1, 0], [-1, 0], [0, 1], [0, 1]] as const) {
+                    if (fire()) break;
+                    if (dx || dz) await q.dash('to a free tile', here().x + dx, here().z + dz, 0, 4);
                     await lightFire(q.s, () => false);
                 }
                 if (!fire()) await q.fail('no fire for the tea');
@@ -318,11 +328,11 @@ try {
         rocks: async () => {
             if (!onRocks(here())) await go('to the rocks', { ...JUMPS[0]![0], tol: 1 });
             while (rockOf(here()) < 5) { const [from, to] = JUMPS[rockOf(here())]!; await jump(from, to); }
-            // The chest opens from its west side only (forceapproach). It stands on a bridge tile, and the client leaves it out of its list.
+            // The chest opens from its west side only (forceapproach). It stands on a bridge tile, so the client does not list it and
+            // would walk to another side of it: the click goes out with no walk.
             await q.dash('to the chest', ROCKS_CHEST.x - 1, ROCKS_CHEST.z, 0, 8);
-            const near = () => q.findLoc((l: any) => l.x === ROCKS_CHEST.x && l.z === ROCKS_CHEST.z && /chest/i.test(l.name ?? ''));
             for (let k = 0; k < 8 && !q.has(I.scrap3); k++) {
-                await q.opLoc(near() ?? { ...ROCKS_CHEST, id: k % 2 ? CHEST_OPEN : CHEST_SHUT }, 1);
+                writeOpLoc1(q.s.client as OpLocClient | undefined, { ...ROCKS_CHEST, id: k % 2 ? CHEST_OPEN : CHEST_SHUT });
                 await q.waitUntil(() => q.has(I.scrap3) || q.dialogOpen(), k ? 4 : 8);
             }
             if (!q.has(I.scrap3)) await q.fail(`no map scrap behind the rocks ${JSON.stringify(((q.st()?.nearbyLocs ?? []) as any[]).filter(l => l.distance < 8).map(l => [l.id, l.x, l.z]))}`);

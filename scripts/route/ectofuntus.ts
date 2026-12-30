@@ -18,7 +18,8 @@ import { openQuest } from '../generated/quest-lib';
 
 const COINS = 995;
 /** Fidelio's general store keeps three pots and two buckets, a few coins each. */
-const FIDELIO = { x: 3475, z: 3496, level: 0, tol: 3 }, FIDELIO_POTS = 3, FIDELIO_BUCKETS = 2, SHOP_COINS = 50;
+const FIDELIO = { x: 3475, z: 3496, level: 0, tol: 3 }, FIDELIO_POTS = 3, FIDELIO_BUCKETS = 2;
+export const SHOP_COINS = 50;
 const VARROCK_RUNES = [{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 }];
 /** Beside the trapdoor (3653,3519) in the temple. */
 const TEMPLE = { x: 3654, z: 3519, level: 0, tol: 2 };
@@ -32,7 +33,7 @@ const DOWN_STANDS: Readonly<Record<number, { x: number; z: number }>> = { 3: { x
 const UP_STANDS: Readonly<Record<number, { x: number; z: number }>> = { 0: { x: 3683, z: 9888 }, 1: { x: 3675, z: 9888 }, 2: { x: 3688, z: 9888 } };
 const LADDER_STAND = { x: 3669, z: 9888 };
 
-async function buyAtFidelio(q: QuestPrepHandle): Promise<void> {
+export async function buyAtFidelio(q: QuestPrepHandle): Promise<void> {
     await q.travel('to Fidelio', FIDELIO);
     await buyFromNpcShop(q, /^fidelio$/i, [
         { id: BUCKET, pattern: /^bucket$/i, wantTotal: Math.min(ECTO_LOADS - q.cnt(SLIME), q.cnt(BUCKET) + FIDELIO_BUCKETS) },
