@@ -3434,8 +3434,8 @@ const TREASURE_CASES: BenchCase[] = [
     inventory: treasureItems([...TREASURE_RUNES, [1514, 5], [1776, 6], [592, 1], [973, 1], [565, 1]]) }),
   // The row of the next account from the bank, the pack and the worn kit of live Haggisnt, in the stage runner with its Iron Man guards:
   // the coins, the late quests that this bank can play, each good, then the quest. The Slayer and the quests before the row are done, and so
-  // are Ghosts Ahoy (408), Mountain Daughter (423) and Between a Rock (433), whose goods this bank does not hold.
-  { ...withVarps({ 408: (AHOY.complete << 28) >>> 0, 423: 70, 433: 110 }, treasureCase('extra:treasure-row', [0, 0, 0], [2809, 3440, 0], [], /^$/, { inventory: FAVOUR_LIVE.runes, bank: FAVOUR_LIVE.bank, skills: { ...FAVOUR_LIVE.skills, Slayer: 99 } })),
+  // are Ghosts Ahoy (408), One Small Favour (416), Mountain Daughter (423) and Between a Rock (433), whose goods this bank does not hold.
+  { ...withVarps({ 408: (AHOY.complete << 28) >>> 0, 416: 285, 423: 70, 433: 110 }, treasureCase('extra:treasure-row', [0, 0, 0], [2809, 3440, 0], [], /^$/, { inventory: FAVOUR_LIVE.runes, bank: FAVOUR_LIVE.bank, skills: { ...FAVOUR_LIVE.skills, Slayer: 99 } })),
     script: 'scripts/chain.ts', scriptArgs: ['scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row slayer-99 IRONMAN_PLAN_ACCOUNT=$next IRONMAN_ELIGIBLE=1'],
     pass: s => /TREASURE_OUT \{"book":0,"inside":false,/.test(s) && /^\s*\|?\s*TREASURE_END \{"stage":15,/m.test(s) && /^\s*\|?\s*PLAN_ROW_DONE /m.test(s), bankSeen: 'account', timeoutMs: 1_800_000 },
   // The bank of live Haggisnt and only the goods that the steps of the row make (plan-stages.ts TREASURE_GOODS): the script finds the rest.
