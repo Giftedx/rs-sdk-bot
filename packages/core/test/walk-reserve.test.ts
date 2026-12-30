@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bankBeyondHold, envReserveCounts, withoutReserveCounts, walkReserves } from '../src/walk-leg';
+import { bankBeyondHold, envReserveCounts, heldReserve, withoutReserveCounts, walkReserves } from '../src/walk-leg';
 import { applyWalkStockMask, castAccount, withoutSpells } from '../src/walk';
 import type { Account } from '../src/world-types';
 
@@ -56,6 +56,17 @@ test('a cast spends the staged pack runes while a later row holds bank runes', (
     } finally {
         if (prev === undefined) delete process.env.WALK_RESERVE_COUNTS; else process.env.WALK_RESERVE_COUNTS = prev;
     }
+});
+
+test('a walk casts with the rune that it took for the cast, also when its reserve names more of them', () => {
+    // The kit of Dragon Slayer names two water runes that a full pack left in the bank. The walk took one for Falador.
+    const reserve = { lawrune: 4, airrune: 12, waterrune: 2 }, start = { lawrune: 4, airrune: 12 };
+    const after = { items: ['lawrune', 'airrune', 'waterrune'], counts: { lawrune: 5, airrune: 15, waterrune: 1 } } as unknown as Account;
+    expect(castAccount(after, { reserveCounts: reserve }).items).not.toContain('waterrune');
+    const held = heldReserve(reserve, start);
+    expect(held).toEqual({ lawrune: 4, airrune: 12 });
+    expect(castAccount(after, { reserveCounts: held }).counts).toEqual({ lawrune: 1, airrune: 3, waterrune: 1 });
+    expect(heldReserve(reserve, { lawrune: 9 })).toEqual({ lawrune: 4 });
 });
 
 test('applyWalkStockMask strips bank lawrune under noSpells and teleport jewelry under noJewelry', () => {

@@ -117,7 +117,7 @@ function countPlay(count: LogCount, line: string): void {
     if (line.startsWith('PLAN_ROW_STEP {')) {
         slayer.from = countedTicks(count);
         slayer.open = null;
-        const step = /"step":"([^"]*)"/.exec(line)?.[1];
+        const quoted = /"step":("(?:[^"\\]|\\.)*")/.exec(line)?.[1], step = quoted && JSON.parse(quoted) as string;
         if (now && step && line.includes('"result":"RESULT ok')) { now.ok.push(step); now.done = slayer.from; }
         // The lamps of a quest give Slayer XP too.
         const got = /\bxp=\S*\bslayer=(\d+)/.exec(line)?.[1];

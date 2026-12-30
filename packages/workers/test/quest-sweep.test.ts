@@ -4736,6 +4736,28 @@ test('each quest kit that fills the pack has an item to leave when one slot is s
  expect(plan.fightMealTrim([{id:385,count:5}],new Map(),9,'input capacity short: free 24, required 25')).toBeUndefined();
 });
 
+test('a full pack banks the meals above the fight before the bank stop fails', async () => {
+ const plan=await import('../src/quest/sweep-plan');
+ const need=new Map([[995,12000]]), short=(free:number,required:number)=>`input capacity short: free ${free}, required ${required}`;
+ const meals=[{id:995,count:12000},{id:385,count:7},{id:1891,count:5},{id:329,count:6}];
+ // Eighteen meals for a fight of seven: the smallest go, one for each missing slot.
+ expect(plan.fightMealSurplus(meals,[],need,7,short(9,10))).toEqual([{id:1891,count:1}]);
+ expect(plan.fightMealSurplus(meals,[],need,7,short(3,10))).toEqual([{id:1891,count:5},{id:329,count:2}]);
+ // The seven of the fight stay, and so do a quest item and a pack that has room.
+ expect(plan.fightMealSurplus([{id:385,count:7}],[],need,7,short(9,10))).toEqual([]);
+ expect(plan.fightMealSurplus([{id:1891,count:3}],[{id:385,count:7}],new Map([[1891,3]]),7,short(9,10))).toEqual([]);
+ expect(plan.fightMealSurplus([{id:1891,count:3}],[{id:385,count:7}],need,7,short(9,10))).toEqual([{id:1891,count:1}]);
+ expect(plan.fightMealSurplus(meals,[],need,0,short(9,10))).toEqual([]);
+});
+
+test('a kit weapon that the bank stop wore at once is not missing after the gathers', async () => {
+ const plan=await import('../src/quest/sweep-plan');
+ const need=new Map([[1329,1],[950,1]]), wear=[{id:1329,required:true}], worn=[{id:1329,count:1}], pack=[{id:950,count:1}];
+ expect(plan.missingAfterGather(need,pack,worn,wear,undefined,1329)).toEqual([]);
+ expect(plan.missingAfterGather(need,pack,worn,wear)).toEqual([{id:1329,count:1}]);
+ expect(plan.missingAfterGather(need,pack,[],wear,undefined,1329)).toEqual([{id:1329,count:1}]);
+});
+
 test('a bare quest takes off the weapon that its kill gather wielded', async () => {
  const {bareAfterGathers}=await import('../src/quest/sweep-plan');
  // MoreHaggis order, plan-17-tourist-trap seeds 7 and 9: the sweep went bare, the feather kills wielded the bronze

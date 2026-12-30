@@ -19,6 +19,14 @@ export function withoutReserveCounts(a: Account, reserve: Readonly<Record<string
 }
 
 /**
+ * The part of a walk's own reserve that the pack holds at its start. A reserve for more than that would also hold back
+ * what the walk takes from a bank for its own cast (castAccount): the cast is refused and the rune fills a slot.
+ */
+export function heldReserve(reserve: Readonly<Record<string, number>>, counts: Readonly<Record<string, number>> = {}): Record<string, number> {
+    return Object.fromEntries(Object.entries(reserve).map(([name, want]) => [name, Math.min(want, counts[name] ?? 0)] as const).filter(([, n]) => n > 0));
+}
+
+/**
  * WALK_RESERVE_COUNTS=<item name>:<count>,...: stock that a later row needs, which every walk in this process keeps
  * (plan-row-live.ts sets it, e.g. the Telekinetic Grab laws of the glass row). Added to the walk's own reserve.
  */

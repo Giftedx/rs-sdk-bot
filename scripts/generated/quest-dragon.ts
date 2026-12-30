@@ -22,7 +22,7 @@ import { openQuest } from './quest-lib';
 import { mealIds } from '../../packages/core/src/meals';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
-import { dragonLost } from '../../packages/workers/src/quest/resume';
+import { dragonLost, dragonNeedsKey } from '../../packages/workers/src/quest/resume';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
@@ -222,8 +222,8 @@ try {
     // shows only the ship. Until Ned has the map each source gives its item again: Oziach the key (oziach.rs2:122), the
     // two chests their piece (magic_door.rs2:50, melzars_maze.rs2:160) and the Duke the shield (duke_horacio.rs2:4).
     const lost = dragonLost(FROM, id => holds(id));
-    const maze = lost.includes(ITEM.part1), needsKey = maze && !q.has(ITEM.melzarKey) && !mazeRoom(q.pos() && { x: q.pos()!.worldX, z: q.pos()!.worldZ, level: q.pos()!.level });
-    if (lost.length) console.log(`DRAGON_LOST ${JSON.stringify({ from: FROM, lost, key: !needsKey })}`);
+    const maze = lost.includes(ITEM.part1), needsKey = dragonNeedsKey(FROM, id => holds(id)) && !mazeRoom(q.pos() && { x: q.pos()!.worldX, z: q.pos()!.worldZ, level: q.pos()!.level });
+    if (lost.length || needsKey) console.log(`DRAGON_LOST ${JSON.stringify({ from: FROM, lost, key: !needsKey })}`);
 
     // 1. Guildmaster: "Do you know where I could get a Rune Plate mail body?" sets 1.
     if (FROM < 1) {

@@ -572,9 +572,9 @@ export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], b
 }
 
 // A kill gather can equip a weapon the script needs worn. Credit only that exact kit item.
-export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number) {
-    const equipped = killWeapon !== undefined && kit.some(i => i.id === killWeapon)
-        ? worn.filter(i => i.id === killWeapon) : [];
+export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number, earlyWeapon?: number) {
+    // A bank pass with no free slot wears a weapon of the kit at once (sweep.ts earlyWeapon), so it is not in the pack.
+    const equipped = worn.filter(i => (i.id === killWeapon || i.id === earlyWeapon) && kit.some(k => k.id === i.id));
     return plan(need, [...pack, ...equipped], []).missing;
 }
 
@@ -1142,6 +1142,22 @@ export function fightMealTrim(withdraw: readonly Item[], need: ReadonlyMap<numbe
         missing -= left;
         return w.count > left ? [{ ...w, count: w.count - left }] : [];
     });
+}
+/** The meals of the pack that go to the bank when nothing else makes room for a fight quest: one for each missing slot, the
+ *  smallest first, and only what the pack and the withdrawal hold above the meals of the fight. Empty when they do not suffice. */
+export function fightMealSurplus(pack: readonly Item[], withdraw: readonly Item[], need: ReadonlyMap<number, number>, fight: number, capacity: string): Item[] {
+    const [, free, required] = /free (\d+), required (\d+)/.exec(capacity) ?? [];
+    let missing = Number(required) - Number(free);
+    const rows = mealIds().map((id) => ({ id, heal: questFoodDefinitions().get(id)?.heal ?? 0, packed: countItems(pack, id), spare: countItems(pack, id) + countItems(withdraw, id) - (need.get(id) ?? 0) }))
+        .filter((r) => r.spare > 0);
+    if (fight <= 0 || !(missing > 0) || rows.reduce((n, r) => n + r.spare, 0) - fight < missing) return [];
+    const out: Item[] = [];
+    for (const r of rows.sort((a, b) => a.heal - b.heal)) {
+        const count = Math.min(missing, r.packed, r.spare);
+        if (count > 0) out.push({ id: r.id, count });
+        missing -= Math.max(0, count);
+    }
+    return missing > 0 ? [] : out;
 }
 export const LOBSTER = 379;
 export const fightMeals = (quest: string, maxHp: number): number => {

@@ -36,7 +36,7 @@ import { ahoyNeeds } from './ahoy';
 import { mdaughterNeeds } from './mdaughter';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -56,6 +56,7 @@ import {
     BUILD_MEALS,
     armMeleeKills,
     leaveKillWeapon,
+    fightMealSurplus,
     fightMealTrim,
     canWearGatherWeaponEarly,
     displacedWornForEarlyWeapon,
@@ -1741,6 +1742,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     // The kit items that a resumed stage spent (QuestResume.spent): the later packs below do not add them back.
     let spent: readonly number[] = [];
     let resumed: { resume: QuestResume; stage: number } | undefined;
+    // The items beyond the kit that `base` holds for a resumed stage (QuestResume.extra).
+    let extra: readonly { readonly id: number; readonly count: number }[] = [];
     let caughtStart: Tile | undefined;
     let heldAtEntry: (id: number) => number = () => 0;
     let entryJournal: QuestJournalState | undefined;
@@ -1854,6 +1857,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     food.delete(id);
                 }
                 for (const i of start.extra) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
+                extra = start.extra;
                 held = start.held;
                 heldAtEntry = (id) => countItems(holds, id);
                 resumed = { resume: r, stage };
@@ -2424,6 +2428,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(rows(), BARCRAWL_CARD) > 0 && countItems(pack(), BARCRAWL_CARD) === 0) base.set(BARCRAWL_CARD, 1);
             }
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows(), resumed?.stage);
+            if (quest === 'crest' && resumed) {
+                const owned = (id: number) => countItems(pack(), id) + countItems(rows(), id), now = crestExtra(resumed.stage, owned);
+                base = withExtra(crestNeeds(base, resumed.stage, owned), extra, now);
+                extra = now;
+            }
             if (quest === 'misc') base = miscNeeds(base, resumed?.stage, id => countItems(pack(), id) + countItems(rows(), id));
             if (quest === 'misc' && !viewRows && landmass(here()) === 'isles') {
                 base = miscIsleBankNeeds(base, pack(), rows(), baseLevel('Magic'), envReserveCounts());
@@ -3281,6 +3290,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw = lessMeals;
                 capacity = await reserve(true);
             }
+            const surplus = capacity?.startsWith('input capacity short') ? fightMealSurplus(pack(), p.withdraw, need, fight, capacity) : [];
+            if (surplus.length) {
+                console.log(`QUEST_SWEEP_FIGHT_MEAL_BANK ${JSON.stringify({ quest, capacity, deposit: surplus })}`);
+                const banked = await depositBatchFast(s, surplus.map((m) => ({ id: m.id, amount: m.count })), waitBank, { timeoutTicks: 10 });
+                capacity = banked.ok ? await reserve(true) : 'sweep meal deposit unobserved';
+            }
             if (capacity) {
                 if (await retryClosedBank(capacity)) continue bankPass;
                 await s.bot.closeBank();
@@ -3453,7 +3468,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
                 // again. A shop buy in the replan is paid from the pack's coins only.
                 if (why) {
-                    const short = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon);
+                    const short = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon, earlyWeapon);
                     const plan = short.length ? shopFailedSpawns(gatherWith(1, short), why, (id) => titles(id).length > 0) : undefined;
                     const again = plan && { ...plan, ...creditFilledInputs(plan, need, pack()) };
                     if (again) again.gathers = creditSpawnInputs(again.gathers, need, pack()).remaining;
@@ -3476,7 +3491,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const why = await trainFishing(s, world, training.level);
                 if (why) return fail(why);
             }
-            const left = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon);
+            const left = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon, earlyWeapon);
             if (left.length) return fail('withdraw short ' + left.map((i) => `${i.id}:${i.count}`).join(','));
             const carry = sweepCarry().filter((c) => !need.has(c.id));
             if (carry.length) {

@@ -67,6 +67,14 @@ test('the log tells the kills of each hunt for a drop: those of a quest, and tho
     expect(hunts).toEqual([{ item: 288, kills: 66, drops: 3, ticks: 782 }, ...[0, 1].map(drops => ({ item: 'fire talisman', kills: 85, drops, ticks: 1_206 }))]);
 });
 
+test('a step with quotes in its settings closes its own lost try when it passes', () => {
+    const step = 'scripts/aio-fighter.ts ardougne_guard "UNTIL_ITEM=body talisman"';
+    const lost = [head('01:00:00', 'plan-62'), 'START 1 1 0', health(300), '[run-module] Stage failed: PLAN_ROW_STEP_FAILED plan-62: ' + step + ': RESULT fail no route', ''];
+    const passed = [head('01:10:00', 'plan-62'), 'START 1 1 0', health(200), 'PLAN_ROW_STEP ' + JSON.stringify({ stage: 'plan-62', step, result: 'RESULT ok ticks=200' }), ''];
+    expect(failedTries(countText(lost.join('\n')).tries)?.open).toBe(true);
+    expect(failedTries(countText([...lost, ...passed].join('\n')).tries)).toMatchObject({ tries: 1, open: false });
+});
+
 test('a board that a later row completed adds no missed ticks to the clock', () => {
     const boards = [{ time: 78_000, end: 77_000, ticks: 7_000 }, { time: 179_000, end: 105_000, ticks: 3_000 }, { time: 120_100, end: 119_000, ticks: 5_000 }];
     expect(missedTicks(boards)).toEqual([1_000, 1_100]);
