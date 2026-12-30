@@ -155,6 +155,7 @@ test('Nature Spirit does without the wolfbane dagger 2952; another quest still n
  expect(QUEST_KEEP.tbwt).toEqual([3125, 3127]);
  expect(keepsItem('druidspirit',2952,()=>true)).toBe(true);
  expect(keepsItem('priest',2952,()=>true)).toBe(false);
+ expect(keepsItem('tbwt',3150,()=>false)).toBe(false);
  // Another quest with 2952 in its preset still needs it, and its list is unchanged.
  const other={...preset,inventory:[...(preset.inventory??[])]};
  expect(needs(other,false,'priest').get(2952)).toBe(1);
