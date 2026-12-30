@@ -11,7 +11,7 @@
 // (Foresters Arms), the walk back to the outpost.
 import { openQuest } from './quest-lib';
 import { questSail } from '../../packages/workers/src/quest/helpers';
-import { coalStop, horrorMealStop, hudoStop } from '../../packages/workers/src/quest/passing-stops';
+import { coalStop, horrorMealStop, hudoStop, toadLegsStop } from '../../packages/workers/src/quest/passing-stops';
 import { BARCRAWL_CARD, KARAMJA_BARS, SCORPION_TOUR, barcrawlCost, barcrawlCostFrom, barcrawlPostSignDelay, BARCRAWL_SHIP_FARE, readBarcrawlCard, stoppedInTeleportOrder, type BarcrawlBar, type ScorpionVisit } from '../../packages/workers/src/quest/barcrawl';
 import { onKaramja } from '../../packages/core/src/spawn-index';
 
@@ -243,6 +243,8 @@ export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise
             // Blurberry is upstairs: the glider lands in the Grand Tree, and the router knows its ladders.
             if (stop.bar === 'blurberry') await q.travel('to blurberry', { ...BAR.blurberry.at, level: 1, tol: 4 });
             await bar(stop.bar);
+            // The swamp is on the ground floor, where a bar is walked to: the spirit tree needs the world route.
+            if (stop.bar === 'blurberry' && await toadLegsStop(q)) await q.travel('to flyinghorse from the swamp', { ...BAR.flyinghorse.at, level: 0, tol: 4 });
         }
     } else if (!resume || goOn) {
         const left = (name: BarcrawlBar): boolean => !signedAtStart.has(name);

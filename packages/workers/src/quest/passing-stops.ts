@@ -46,6 +46,8 @@ import type { QuestPrepHandle } from './prep-utils';
 import { BARCRAWL_FULL_COST } from './barcrawl';
 
 export const PASSING_ENV = 'QUEST_PASSING_STOPS';
+/** Set by the order cut toad-legs-pass: the bar tour of Scorpion Catcher also takes the toad's legs of the Agility potion. */
+export const TOAD_LEGS_ENV = 'QUEST_TOAD_LEGS';
 export const passingStopsOn = (env: Readonly<Record<string, string | undefined>> = process.env): boolean => env[PASSING_ENV] === '1';
 
 const PLANK = 960, GLASS = 1775, BUCKET = 1925, SAND = 1783, SEAWEED = 401, ASH = 1781;
@@ -311,6 +313,33 @@ export async function hudoStop(q: Handle, keep: number): Promise<void> {
     const short = hudoShort(flagsOf(q), id => owned(q, id));
     if (!short.length || freeSlots(q) < short.length || q.cnt(COINS) < keep + HUDO_COINS) return;
     await shopStop(q, 'hudo', HUDO, /^hudo$/i, short.map(i => ({ ...i, count: 1 })));
+}
+
+const SWAMP_TOAD = 2150, TOADS_LEGS = 2152, AGILITY_POTION = 3032;
+/** The toad spawns of the Gnome Stronghold swamp (m37_54.jm2), from the side of the Grand Tree. */
+const SWAMP_TOADS: readonly Tile[] = ([[2428, 3510], [2424, 3514], [2424, 3517], [2421, 3509], [2421, 3519], [2418, 3511], [2418, 3517], [2417, 3508]] as const).map(([x, z]) => ({ x, z, level: 0 }));
+/** The toad's legs that the Agility potion of Tai Bwo Wannai Trio still needs (tbwt-agility-potion.ts takes 2). */
+export const toadLegsShort = (flags: Flags, owned: CountOf): number =>
+    owned(AGILITY_POTION) > 0 ? 0 : passingShort(flags, owned(TOADS_LEGS), [{ quest: 'Tai Bwo Wannai Trio', count: 2 }]);
+/**
+ * On the bar tour, between the Grand Tree and the Stronghold spirit tree: two toads of the swamp, 37 tiles west of the tree's
+ * door. The potion's own trip to the swamp takes 213 to 216 ticks (hosted run 52670623080). True when the account left the tree.
+ */
+export async function toadLegsStop(q: Handle): Promise<boolean> {
+    if (!passingStopsOn() || process.env[TOAD_LEGS_ENV] !== '1') return false;
+    const count = toadLegsShort(flagsOf(q), id => owned(q, id));
+    if (!count) return false;
+    if (freeSlots(q) < count) { skipped('toad-legs', TOADS_LEGS, `${freeSlots(q)} free slots`); return false; }
+    await logged('toad-legs', q, TOADS_LEGS, async () => {
+        const why = await takeSpawns(q, SWAMP_TOAD, SWAMP_TOADS, { count, needed: count, wait: 30 });
+        for (let tries = 0; tries < count + 2 && q.cnt(SWAMP_TOAD) > 0; tries++) {
+            const toad = q.inv().find(i => i.id === SWAMP_TOAD)!, had = q.cnt(SWAMP_TOAD);
+            await q.s.direct({ type: 'useInventoryItem', slot: toad.slot, optionIndex: 1, reason: 'SDK' });
+            await q.waitUntil(() => q.cnt(SWAMP_TOAD) < had, 4);
+        }
+        return why;
+    });
+    return true;
 }
 
 const ALFONSE: Tile = { x: 2793, z: 3188, level: 0 };
