@@ -365,7 +365,7 @@ describe('the cuts of an account order', () => {
         expect(loadIronmanAccountCuts('Haggisnt')).not.toContain('knight-food');
     });
 
-    test('nature-wait lets the alch row of the next account wait for natures on each look that the runner allows, and changes no other row', () => {
+    test('nature-wait lets the alch row of the next account wait for natures on each look that the runner allows, and the row before the Smithing rows for its 21', () => {
         const cuts = loadIronmanAccountCuts('NextSafe').filter(cut => cut !== 'nature-wait');
         const env = (own: string[]) => (planRowSpec('magic-alch-lundail', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text)).find(s => s.script.endsWith('/lundail-laws.ts'))!.env;
         const { NATURE_WAIT, LAWS_MIN, ...rest } = env([...cuts, 'nature-wait']);
@@ -374,7 +374,11 @@ describe('the cuts of an account order', () => {
         const tutab = (planRowSpec('magic-alch-lundail', NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('tutab-runes.ts'))!;
         expect(LAWS_MIN).toBe(String(tutab.skipIfOwnedMin));
         expect(rest).toEqual(env(cuts));
-        expect(planRowSpec('lundail-runes', NEXT, [...cuts, 'nature-wait'])).toEqual(planRowSpec('lundail-runes', NEXT, cuts)!);
+        const runes = (own: string[]) => (planRowSpec('lundail-runes', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text));
+        const { HELD_WAIT, ...held } = runes(loadIronmanAccountCuts('NextSafe'))[0]!.env;
+        expect(runes(cuts)[0]!.env).toEqual(held);
+        // An empty shelf gives the natures of the row in half of the limit.
+        expect(Number(HELD_WAIT)).toBe(2 * 300 * Number(/561:(\d+)/.exec(held.RUNES_HELD!)![1]));
         expect(loadIronmanNextCuts()).toContain('nature-wait');
         expect(loadIronmanAccountCuts('Haggisnt')).not.toContain('nature-wait');
     });
