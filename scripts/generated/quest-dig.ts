@@ -8,7 +8,7 @@
 // arcaeological_expert.rs2, itexam_chemistry.rs2, panning_guide.rs2, private_dig_worker.rs2, area_exam_centre.rs2),
 // areas/area_varrock/scripts/curator.rs2. Map: maps/m52_52.jm2, m52_53.jm2 (surface), m52_153.jm2 (caves before the
 // blast), m52_152.jm2 (after).
-// DIG_FROM=errands|e2|e3|talisman|cave starts at that stage (debug presets quest_dig_<stage>).
+// DIG_FROM=errands|e2|e3|talisman|cave|ignite|tablet starts at that stage (debug presets quest_dig_<stage>).
 import { npcMayShow, openQuest, ownItems, spareSlots, type Loc } from './quest-lib';
 import { redberryStop } from '../../packages/workers/src/quest/passing-stops';
 
@@ -162,7 +162,7 @@ try {
 
     // DIG_FROM names a debug stage; the quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
     // DIG_STAGES) is the block of that %itexamlevel, beside the examiner. A block skips a step whose item is in the pack.
-    const ORDER = ['', 'errands', 'e2', 'e3', 'talisman', 'cave'];
+    const ORDER = ['', 'errands', 'e2', 'e3', 'talisman', 'cave', 'ignite', 'tablet'];
     const FROM = q.stageName('DIG_FROM', ORDER);
     const resumed = (q.s as { questFrom?: number }).questFrom !== undefined && process.env.DIG_FROM === undefined;
     const at = (stage: string): boolean => ORDER.indexOf(FROM) <= ORDER.indexOf(stage);
@@ -337,13 +337,15 @@ try {
     }
 
     // 3. Exam 2: one talk with each student (the tips set the errands, student1-3.rs2); the barrel's liquid on the way.
+    const fillVial = async (): Promise<void> => {
+        if ([ITEM.liquid, ITEM.nitro, ITEM.mix1, ITEM.mix2, ITEM.compound].some((id) => q.has(id))) return;
+        await q.walk('to barrel', [{ x: L.barrel.x, z: L.barrel.z - 1, tol: 1 }]);
+        await useLoc('barrel open', ITEM.trowel, L.barrel, () => q.sawText(/it's opened it/i), 20);
+        await useLoc('barrel vial', ITEM.vial, L.barrel, () => q.has(ITEM.liquid), 20);
+        q.milestone('liquid');
+    };
     if (at('e2')) {
-        if (!q.has(ITEM.liquid) && !q.has(ITEM.nitro) && !q.has(ITEM.mix1) && !q.has(ITEM.mix2) && !q.has(ITEM.compound)) {
-            await q.walk('to barrel', [{ x: L.barrel.x, z: L.barrel.z - 1, tol: 1 }]);
-            await useLoc('barrel open', ITEM.trowel, L.barrel, () => q.sawText(/it's opened it/i), 20);
-            await useLoc('barrel vial', ITEM.vial, L.barrel, () => q.has(ITEM.liquid), 20);
-            q.milestone('liquid');
-        }
+        await fillVial();
         await talkId('student 1 tip 2', NPC.s1, [], () => q.sawText(/correct rockpick usage/i));
         await talkId('student 3 tip 2', NPC.s3, [], () => q.sawText(/correct sample transportation/i));
         await talkId('student 2 tip 2', NPC.s2, [], () => q.sawText(/finds handling/i));
@@ -431,59 +433,111 @@ try {
         q.milestone(6);
     }
 
-    // 6. The private dig: the chest key and an arcenia root; the chest's powder; the expert; the compound.
-    if (at('cave')) {
-        await q.walk('to winch 2', [{ x: L.winch2.x, z: L.winch2.z - 1, tol: 1 }]);
-        await useLoc('rope winch 2', ITEM.rope, L.winch2, () => q.sawText(/tie the rope/i) || q.msgCount(/tie the rope/i) > 0, 20);
-        await q.step('winch 2 down', () => q.opLoc(L.winch2, 1), () => z() > 9000, 15, 4);
+    // The two caves below the dig lie side by side: the private dig in the west (winch 2), the altar cave in the east
+    // (winch 1). `inCave` says which one the bot stands in.
+    const inCave = (): 'private' | 'altar' | undefined => (z() < 9000 ? undefined : x() < 3360 ? 'private' : 'altar');
+    const leaveCave = async (): Promise<void> => {
+        const cave = inCave();
+        if (!cave) return;
+        const ladder = cave === 'private' ? L.ladderPriv : L.ladderAltar;
+        // The blast moves the bot to the same cave one map square south.
+        const l = { ...ladder, z: z() < 9792 ? ladder.z - 64 : ladder.z };
+        await q.walk(`to ${cave} ladder`, [{ x: l.x, z: l.z + 1, tol: 1 }]);
+        await q.climb(`${cave} ladder up`, () => q.locAt(l.x, l.z) ?? l, /climb/i, () => !inCave());
+    };
+    // The client does not get %itexam_bits, so a resumed run cannot read whether a winch holds its rope. A rope used on a
+    // tied winch 2 goes down into the altar cave (area_digsite.rs2:656-670). To operate an untied winch only gives the
+    // line that the bucket does not reach the bottom.
+    const winchDown = async (n: 1 | 2): Promise<void> => {
+        const winch = n === 1 ? L.winch1 : L.winch2;
+        if (resumed && !at('talisman')) {
+            const t0 = q.T();
+            await q.step(`winch ${n} rope`, () => q.opLoc(winch, 1), () => !!inCave() || msgSince(/does not reach the bottom/i, t0), 15, 4);
+            console.log(`DIG_WINCH ${JSON.stringify({ winch: n, tied: !!inCave() })}`);
+            if (inCave()) return;
+            await closeDialog();
+        }
+        const ropes = q.cnt(ITEM.rope);
+        await useLoc(`rope winch ${n}`, ITEM.rope, winch, () => q.cnt(ITEM.rope) < ropes, 20);
+        await q.step(`winch ${n} down`, () => q.opLoc(winch, 1), () => !!inCave(), 15, 4);
+    };
+
+    // 6. The private dig: the chest key and an arcenia root; the chest's powder; the expert; the compound. A resumed run
+    // leaves out each part whose result is in the pack.
+    if (at('cave') && !q.has(ITEM.compound)) {
+        const powderDone = () => [ITEM.powder, ITEM.nitrate, ITEM.mix1, ITEM.mix2].some((id) => q.has(id));
+        const wantKey = !powderDone() && !q.has(ITEM.key);
+        if (inCave() !== 'private' && (wantKey || !q.has(ITEM.root))) {
+            await leaveCave();
+            await q.walk('to winch 2', [{ x: L.winch2.x, z: L.winch2.z - 1, tol: 1 }]);
+            await winchDown(2);
+        }
         q.milestone('private');
-        await talkId('workman 2 key', NPC.workman2, [/invited to research here/i, /find a chest key/i, /don't suppose i could use it/i, /^please\?$/i, /aww\.\.\. go on/i, /^pretty please!$/i, /sugar on top/i],
+        if (wantKey) await talkId('workman 2 key', NPC.workman2, [/invited to research here/i, /find a chest key/i, /don't suppose i could use it/i, /^please\?$/i, /aww\.\.\. go on/i, /^pretty please!$/i, /sugar on top/i],
             () => q.has(ITEM.key), { x: 3352, z: 9820 }, 80);
         if (!q.has(ITEM.root)) {
             const r = ground(ITEM.root)[0];
             console.log(`ROOTS ${ground(ITEM.root).map((g: any) => `${g.x},${g.z} r=${g.reachable}`).join(' ')} TABLETS ${ground(ITEM.tablet).map((g: any) => `${g.x},${g.z} r=${g.reachable}`).join(' ')}`);
             if (r) await pickup('root', ITEM.root);
         }
-        await q.climb('private ladder up', () => q.locAt(L.ladderPriv.x, L.ladderPriv.z), /climb/i, () => z() < 9000);
+        if (resumed) await leaveCave();
+        else await q.climb('private ladder up', () => q.locAt(L.ladderPriv.x, L.ladderPriv.z), /climb/i, () => z() < 9000);
         q.milestone('key');
-        await q.walk('to chest', [{ x: L.chest.x - 1, z: L.chest.z, tol: 1 }]);
-        // area_digsite.rs2:784-787: inv_del(digchestkey) runs before p_delay(0); loc_change(digchestopen 2360).
-        await useLoc('chest key', ITEM.key, L.chest, () => !q.has(ITEM.key) && q.locAt(L.chest.x, L.chest.z)?.id === 2360, 20);
-        await q.step('chest search', () => { const c = q.locAt(L.chest.x, L.chest.z) ?? { id: 2360, x: L.chest.x, z: L.chest.z }; return q.opLoc(c, q.opIndex(c, /search/i)); }, () => q.has(ITEM.powder), 15, 4);
-        await closeDialog();
+        if (!powderDone()) {
+            await q.walk('to chest', [{ x: L.chest.x - 1, z: L.chest.z, tol: 1 }]);
+            // area_digsite.rs2:784-787: inv_del(digchestkey) runs before p_delay(0); loc_change(digchestopen 2360).
+            await useLoc('chest key', ITEM.key, L.chest, () => !q.has(ITEM.key) && q.locAt(L.chest.x, L.chest.z)?.id === 2360, 20);
+            await q.step('chest search', () => { const c = q.locAt(L.chest.x, L.chest.z) ?? { id: 2360, x: L.chest.x, z: L.chest.z }; return q.opLoc(c, q.opIndex(c, /search/i)); }, () => q.has(ITEM.powder), 15, 4);
+            await closeDialog();
+        }
         q.milestone('powder');
+        if (resumed) await fillVial();
         if (!q.has(ITEM.nitro) && q.has(ITEM.liquid)) await useOnId('expert liquid', ITEM.liquid, NPC.expert, () => q.has(ITEM.nitro), EXPERT);
-        await useOnId('expert powder', ITEM.powder, NPC.expert, () => q.has(ITEM.nitrate), EXPERT);
+        if (q.has(ITEM.powder)) await useOnId('expert powder', ITEM.powder, NPC.expert, () => q.has(ITEM.nitrate), EXPERT);
         // The compound (itexam_chemistry.rs2): nitroglycerin into the nitrate, ground charcoal, the root.
-        if (!q.has(ITEM.ground)) {
+        if (!q.has(ITEM.ground) && !q.has(ITEM.mix2)) {
             await ensureCharcoal();
             await q.step('grind charcoal', () => q.useOnItem(ITEM.pestle, ITEM.charcoal), () => q.has(ITEM.ground), 4, 4);
         }
-        await q.step('mix 1', () => q.useOnItem(ITEM.nitro, ITEM.nitrate), () => q.has(ITEM.mix1), 4, 4);
-        await q.step('mix 2', () => q.useOnItem(ITEM.ground, ITEM.mix1), () => q.has(ITEM.mix2), 4, 4);
+        if (!q.has(ITEM.mix1) && !q.has(ITEM.mix2)) await q.step('mix 1', () => q.useOnItem(ITEM.nitro, ITEM.nitrate), () => q.has(ITEM.mix1), 4, 4);
+        if (!q.has(ITEM.mix2)) await q.step('mix 2', () => q.useOnItem(ITEM.ground, ITEM.mix1), () => q.has(ITEM.mix2), 4, 4);
         if (!q.has(ITEM.root)) await q.fail('no arcenia root');
         await q.step('mix 3', () => q.useOnItem(ITEM.root, ITEM.mix2), () => q.has(ITEM.compound), 4, 4);
         await closeDialog();
         q.milestone('compound');
-        // 7. The altar cave: the compound on the bricks, the tinderbox from 3379,9826 (area_digsite.rs2:714-767).
-        await q.walk('to winch 1', [{ x: L.winch1.x + 1, z: L.winch1.z, tol: 1 }]);
-        await useLoc('rope winch 1', ITEM.rope, L.winch1, () => q.msgCount(/tie the rope/i) >= 2 || q.cnt(ITEM.rope) === 0, 20);
-        await q.step('winch 1 down', () => q.opLoc(L.winch1, 1), () => z() > 9000, 15, 4);
+    }
+    const toAltarCave = async (): Promise<void> => {
+        if (inCave() !== 'altar') {
+            await leaveCave();
+            await q.walk('to winch 1', [{ x: L.winch1.x + 1, z: L.winch1.z, tol: 1 }]);
+            await winchDown(1);
+        }
         q.milestone('altar');
+    };
+    // 7. The altar cave: the compound on the bricks, the tinderbox from 3379,9826 (area_digsite.rs2:714-767).
+    if (at('ignite')) {
+        await toAltarCave();
         console.log(`TABLETS ${ground(ITEM.tablet).map((g: any) => `${g.x},${g.z} r=${g.reachable}`).join(' ')}`);
         await q.walk('to bricks', [{ x: L.bricks.x, z: L.bricks.z + 1, tol: 0 }]);
-        await useLoc('compound', ITEM.compound, L.bricks, () => !q.has(ITEM.compound), 20);
+        if (at('cave')) await useLoc('compound', ITEM.compound, L.bricks, () => !q.has(ITEM.compound), 20);
         q.milestone(7);
         if (!(x() === L.bricks.x && z() === L.bricks.z + 1)) await q.dash('blast tile', L.bricks.x, L.bricks.z + 1, 0, 15);
         await q.step('tinderbox', () => q.useOnLoc(ITEM.tinderbox, L.bricks), () => z() < 9792 && z() > 9000, 30, 3);
         await closeDialog();
         q.milestone(8);
+    }
+    if (at('tablet')) {
         // The stone tablet lies at 3374,9747 (maps/m52_152.jm2 OBJ), past the blown bricks (3379,9761).
-        await q.walk('to tablet', [{ x: 3379, z: 9758, tol: 1 }, { x: 3374, z: 9748, tol: 1 }]);
-        await pickup('tablet', ITEM.tablet);
+        if (!q.has(ITEM.tablet)) {
+            if (inCave() !== 'altar') await toAltarCave();
+            await q.walk('to tablet', [{ x: 3379, z: 9758, tol: 1 }, { x: 3374, z: 9748, tol: 1 }]);
+            await pickup('tablet', ITEM.tablet);
+        }
         q.milestone('tablet');
-        await q.walk('to ladder', [{ x: 3379, z: 9758, tol: 1 }, { x: L.ladderAltarB.x, z: L.ladderAltarB.z + 1, tol: 1 }]);
-        await q.climb('altar ladder up', () => q.locAt(L.ladderAltarB.x, L.ladderAltarB.z) ?? L.ladderAltarB, /climb/i, () => z() < 9000);
+        if (inCave()) {
+            await q.walk('to ladder', [{ x: 3379, z: 9758, tol: 1 }, { x: L.ladderAltarB.x, z: L.ladderAltarB.z + 1, tol: 1 }]);
+            await q.climb('altar ladder up', () => q.locAt(L.ladderAltarB.x, L.ladderAltarB.z) ?? L.ladderAltarB, /climb/i, () => z() < 9000);
+        }
         await useOnId('expert tablet', ITEM.tablet, NPC.expert, () => questDone || !q.has(ITEM.tablet), EXPERT, 60);
         await q.waitUntil(() => questDone, 10);
         await closeDialog();

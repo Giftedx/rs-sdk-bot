@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { BONE_BURY_INPUT_DELAY, consumeInputDelayMap, isInputDelayed, KARAMBWAN_INPUT_DELAY, opHeldActionInputDelay, POTION_INPUT_DELAY, recordOpHeldInputDelay, schedulePostDelayAction } from '../src/sustain';
 import { npcAttackStyles } from '../../knowledge/src/npc-attack-styles';
 import { npcHunters } from '../../knowledge/src/npc-hunters';
-import { afterToggle, holdSessionPrayer, protectByStyle, protectSessionPrayer, startPrayerGuard, wildernessLevel, worthPoints, PROTECT, type AttackStyle, type Hunter } from '../src/prayer-guard';
+import { afterToggle, holdSessionPrayer, protectByStyle, boostSessionPrayer, protectSessionPrayer, startPrayerGuard, wildernessLevel, worthPoints, PROTECT, type AttackStyle, type Hunter } from '../src/prayer-guard';
 import { componentId } from '../src/logout';
 
 // A model of the server rules the guard depends on (skill_prayer/scripts/prayer.rs2 and prayers/*.rs2): a prayer
@@ -14,16 +14,17 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     for (const i of init.prayers ?? []) active[i] = true;
     let tick = 0, timer: number | null = active.some(Boolean) ? 5 : null;
     const w = {
-        plane: 0,
+        plane: 0, dead: false,
         active, points: init.points ?? 50, drains: 0, toggles: 0, windowsClosed: 0, cleared: 0, window: false, anim: -1,
         interaction: null as string | null, ground: [] as { id: number; x: number; z: number }[], most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], equipment: init.equipment ?? [] as { id: number; count: number; name?: string }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0, hp: undefined as number | undefined,
+        holds: false, busyUntil: -1, lost: 0,
         duel: null as null | { attacks: number; open: number; swings: number; strong: number; protectedTicks: number; strongTicks: number },
     };
     const inbox: any[] = [];
     const listeners = new Set<() => void>();
     const client = { selfSlot: 7, executeBotAction(a: any) { inbox.push(a); return { success: true }; } };
     const state = () => ({ tick,
-        player: { worldX: w.x, worldZ: w.z, level: w.plane, animId: w.anim, hp: w.hp, isDead: false, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
+        player: { worldX: w.x, worldZ: w.z, level: w.plane, animId: w.anim, hp: w.hp, isDead: w.dead, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
         prayers: { activePrayers: [...active], prayerPoints: w.points, prayerLevel: init.level ?? 50 },
         nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, groundItems: w.ground, inventory: w.pack, equipment: w.equipment, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
         dialog: w.dialog, recentDialogs: w.said, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
@@ -39,6 +40,9 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
             w.most = Math.max(w.most, inbox.length);
             // The server reads 5 inputs in a tick and keeps the rest (engine NetworkPlayer.ts:70).
             for (const a of inbox.splice(0, 5)) {
+                // OpHeldHandler.ts and p_finduid: a player in the delay of a meal takes no input, and a prayer button is lost.
+                if (w.holds && tick < w.busyUntil) { if (a.type === 'togglePrayer') w.lost++; continue; }
+                if (w.holds && a.type === 'useInventoryItem') w.busyUntil = tick + opHeldActionInputDelay(a, published as any);
                 if (a.type === 'togglePrayer') {
                     w.toggles++;
                     w.fish.mode = null;
@@ -93,7 +97,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
 const on = (w: { active: boolean[] }) => w.active.flatMap((v, i) => (v ? [i] : []));
 const cow = (target: number) => ({ index: 3, id: 81, hp: 8, targetIndex: target, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
 
-test('burial keeps the flick but leaves the first legal NPC input to the scheduled re-attack', async () => {
+test('burial sends no prayer button in its delay and leaves the first legal NPC input to the scheduled re-attack', async () => {
     const { w, s, advance } = world({ prayers: [PROTECT.melee, 10] });
     w.npcs.push(cow(32768 + 7));
     const sent: { tick: number; type: string }[] = [];
@@ -108,7 +112,7 @@ test('burial keeps the flick but leaves the first legal NPC input to the schedul
     schedulePostDelayAction(s, unlock, attack);
     await s.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
     advance(2);
-    expect(sent.filter(a => a.tick === tick + 1 && a.type === 'togglePrayer')).toHaveLength(4);
+    expect(sent.filter(a => a.tick === tick + 1 && a.type === 'togglePrayer')).toHaveLength(0);
     expect(sent.filter(a => a.tick > tick && a.type === 'interactNpc').map(a => a.tick)).toEqual([tick + 2]);
     expect(w.active[PROTECT.melee]).toBe(true);
     expect(w.most).toBeLessThanOrEqual(5);
@@ -323,9 +327,57 @@ test('after a prayer input from the script the guard keeps that prayer free and 
     expect(w.drains).toBe(0);
     expect(guard.stats()).toMatchObject({ manual: true, yielded: false, protects: 0 });
     client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.magic });
-    advance(30);
+    advance(15);
     expect(w.toggles % 2).toBe(0);
     expect(on(w)).toEqual([]);
+});
+
+// Two buttons at Daga left the guard off for the 85,000 ticks after them (hosted run 52677266127, seed 10).
+test('the guard protects again when the prayers of a script are off and some ticks have passed', () => {
+    for (const flick of [false, true]) {
+        const { w, s, client, advance } = world();
+        const guard = startPrayerGuard(s), press = () => client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.missiles });
+        advance(2);
+        press();
+        if (flick) { press(); press(); }
+        advance(5);
+        press();
+        advance(2);
+        expect(on(w)).toEqual([]);
+        expect(guard.stats()).toMatchObject({ manual: true, yielded: flick });
+        advance(60);
+        expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+        w.npcs = [cow(32768 + 7)];
+        advance(6);
+        expect(on(w)).toEqual([PROTECT.melee]);
+        guard.stop();
+    }
+});
+
+test('a wrong record of a delay does not hold the protection back', () => {
+    const { w, s, advance } = world();
+    const guard = startPrayerGuard(s);
+    advance(2);
+    recordOpHeldInputDelay(s, 60_000, 4);
+    w.npcs = [cow(32768 + 7)];
+    advance(6);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    guard.stop();
+});
+
+test('a protection that a script asks for comes on at once after a button of a script', () => {
+    const { w, s, client, advance } = world();
+    const guard = startPrayerGuard(s);
+    advance(2);
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.missiles });
+    advance(5);
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.missiles });
+    advance(3);
+    const scope = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
+    advance(4);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    scope.release();
+    guard.stop();
 });
 
 test('a script that sends a prayer input in each tick ends with the prayers it chose, at no cost', () => {
@@ -419,7 +471,7 @@ test('stop puts the client input function back', () => {
     expect(client.executeBotAction).toBe(original);
 });
 
-const styles = new Map<number, readonly AttackStyle[]>([[66, ['ranged']], [13, ['magic']], [54, ['melee', 'magic']]]);
+const styles = new Map<number, readonly AttackStyle[]>([[66, ['ranged']], [13, ['magic']], [173, ['melee', 'magic']]]);
 const npc = (id: number, distance: number, size = 1) => ({ ...cow(32768 + 7), id, distance, size });
 
 test('a ranged NPC turns Protect from Missiles on; a magic NPC turns Protect from Magic on', () => {
@@ -436,10 +488,10 @@ test('a ranged NPC turns Protect from Missiles on; a magic NPC turns Protect fro
 test('an NPC with melee and magic: magic from a distance, melee next to the player', () => {
     const { w, s, advance } = world();
     const guard = startPrayerGuard(s, { protect: protectByStyle(styles) });
-    w.npcs = [npc(54, 7, 4)];
+    w.npcs = [npc(173, 7, 4)];
     advance(20);
     expect(w.active[PROTECT.magic]).toBe(true);
-    w.npcs = [{ ...npc(54, 3, 4), x: w.x - 4, z: w.z }];
+    w.npcs = [{ ...npc(173, 3, 4), x: w.x - 4, z: w.z }];
     advance(8);
     expect(w.active.flatMap((on, i) => (on ? [i] : []))).toEqual([PROTECT.melee]);
     expect(w.drains).toBe(0);
@@ -779,6 +831,76 @@ test('a hit of another player on an NPC is no hit on the account', () => {
 
 const duel = () => ({ attacks: 0, open: 0, swings: 0, strong: 0, protectedTicks: 0, strongTicks: 0 });
 
+test('the prayers that a lost connection left on get the pulse of a fight, and go off after it', () => {
+    const { w, s, client, advance } = world({ level: 45, prayers: [10, PROTECT.melee] });
+    w.npcs = [cow(32768 + 7)];
+    w.hp = 40;
+    startPrayerGuard(s, { offence: true, atLogin: true, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+    advance(2);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    w.duel = duel();
+    advance(16);
+    Object.assign(w.duel, duel());
+    advance(60);
+    expect(w.duel.open).toBe(0);
+    expect(w.duel.protectedTicks).toBeLessThanOrEqual(16);
+    expect(w.duel.strongTicks).toBeLessThanOrEqual(16);
+    w.npcs = []; w.duel = null; w.interaction = null;
+    advance(30);
+    expect(w.active.some(Boolean)).toBe(false);
+});
+
+test('a login that the guard sees late, or that shows a prayer after a button of the guard, leaves no prayer on', () => {
+    const late = world({ level: 45, prayers: [10, PROTECT.melee] });
+    const { getState } = late.s.sdk;
+    let seen = false;
+    late.s.sdk.getState = (() => seen ? getState() : { ...getState(), player: null }) as any;
+    startPrayerGuard(late.s, { atLogin: true });
+    late.advance(12);
+    expect(late.w.active[10]).toBe(true);
+    seen = true;
+    late.advance(12);
+    expect(late.w.active.some(Boolean)).toBe(false);
+
+    const second = world({ level: 45 });
+    second.w.npcs = [cow(32768 + 7)];
+    second.w.hp = 40;
+    startPrayerGuard(second.s, { atLogin: true, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+    second.advance(2);
+    expect(second.w.active[PROTECT.melee]).toBe(true);
+    second.w.active[10] = true;
+    second.advance(12);
+    expect(second.w.active[10]).toBe(false);
+
+    const held = world({ level: 45, prayers: [PROTECT.melee] });
+    const hold = startPrayerGuard(held.s, { atLogin: true }).hold();
+    held.advance(8);
+    hold.release();
+    held.advance(12);
+    expect(held.w.active[PROTECT.melee]).toBe(false);
+});
+
+test('the guard waits some ticks for the prayers of a login, and a login without prayers changes nothing', () => {
+    const late = world({ level: 45 });
+    startPrayerGuard(late.s, { atLogin: true });
+    late.advance(2);
+    late.w.active[10] = true;
+    late.advance(12);
+    expect(late.w.active[10]).toBe(false);
+    const fight = (atLogin: boolean) => {
+        const { w, s, client, advance } = world({ level: 45 });
+        w.npcs = [cow(32768 + 7)];
+        w.hp = 40;
+        startPrayerGuard(s, { offence: true, atLogin, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+        w.duel = duel();
+        const ticks: string[] = [];
+        for (let i = 0; i < 80; i++) { advance(); ticks.push(w.active.map(Number).join('')); }
+        return { ticks, toggles: w.toggles, duel: w.duel };
+    };
+    expect(fight(true)).toEqual(fight(false));
+});
+
 test('a fight: protection on at each attack of the NPC, strength on at each own swing, both off between them, all off after', () => {
     const { w, s, client, advance } = world({ level: 45 });
     w.npcs = [cow(-1)];
@@ -804,6 +926,74 @@ test('a fight: protection on at each attack of the NPC, strength on at each own 
     expect(on(w)).toEqual([]);
 });
 
+/** A fight at 20 of 50 points, below the half: the swings with Strength, with Attack too, and the attacks without protection. */
+const lowPointFight = (o: { reserve?: number; steady?: boolean; more?: number[] } = {}) => {
+    const { w, s, client, advance } = world({ points: 20 });
+    const foes = (target: number) => [3, ...(o.more ?? [])].map(index => ({ ...cow(target), index }));
+    w.npcs = foes(-1);
+    const guard = startPrayerGuard(s, { offence: true, npcThreats: new Map([[81, { maxHit: 9, attackRate: 4 }]]) as any });
+    const cover = o.steady ? protectSessionPrayer(s.sdk, PROTECT.melee, 'steady') : null;
+    const boost = o.reserve === undefined ? null : boostSessionPrayer(s.sdk, () => o.reserve!);
+    advance(2);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    w.npcs = foes(32768 + 7);
+    w.duel = duel();
+    advance(16);
+    Object.assign(w.duel, duel());
+    let both = 0, hits = 0, open = 0;
+    s.onTick(() => {
+        if (s.tick() % 4 === 2 && w.active[10] && w.active[11]) both++;
+        for (const index of o.more ?? []) if (s.tick() % 4 === index % 4) {
+            hits++; if (!w.active[PROTECT.melee]) open++;
+            w.events.push({ tick: s.tick(), type: 'damage_taken', damage: w.active[PROTECT.melee] ? 0 : 9, sourceType: 'npc', sourceIndex: index, targetType: 'player', targetIndex: -1 } as any);
+        }
+    });
+    for (let i = 0; i < 80; i++) { advance(); expect(w.interaction).toBe('interactNpc:3'); }
+    const { swings, strong, strongTicks, protectedTicks } = w.duel;
+    boost?.release(); cover?.release();
+    w.npcs = [];
+    client.executeBotAction({ type: 'walkTo', x: 1, z: 1 });
+    advance(8);
+    const after = on(w);
+    guard.stop();
+    return { swings, strong, both, strongTicks, protectedTicks, open: w.duel.open + open, hits: w.duel.attacks + hits, most: w.most, after };
+};
+test('a fight that names its reserve boosts each own swing with Strength and Attack down to it, and no other fight changes', () => {
+    expect(lowPointFight()).toMatchObject({ swings: 20, strong: 0, both: 0, open: 0 });
+    expect(lowPointFight({ reserve: 20 })).toMatchObject({ swings: 20, strong: 0, both: 0, open: 0 });
+    const boosted = lowPointFight({ reserve: 19 });
+    expect(boosted).toMatchObject({ swings: 20, strong: 20, both: 20, open: 0, after: [] });
+    expect(boosted.strongTicks).toBeLessThanOrEqual(21);
+    expect(boosted.most).toBeLessThanOrEqual(5);
+});
+test('the boost of a named fight goes on beside a steady prayer, which stays on', () => {
+    const r = lowPointFight({ reserve: 5, steady: true });
+    expect(r).toMatchObject({ swings: 20, strong: 20, both: 20, open: 0, protectedTicks: 80, after: [] });
+    expect(r.strongTicks).toBeLessThanOrEqual(21);
+    expect(r.most).toBeLessThanOrEqual(5);
+    expect(lowPointFight({ steady: true })).toMatchObject({ strong: 0, protectedTicks: 80 });
+});
+test('with three attackers a named reserve leaves no more hits open than a fight without one', () => {
+    const plain = lowPointFight({ more: [5, 6] }), named = lowPointFight({ more: [5, 6], reserve: 5 });
+    expect(named.hits).toBe(plain.hits);
+    expect(named.open).toBeLessThanOrEqual(plain.open);
+    expect(named.strong).toBeGreaterThan(plain.strong);
+});
+
+test('the prayer stays on between the attacks of an NPC that hits for 25 or more, also with full Hitpoints', () => {
+    for (const { maxHit, steady } of [{ maxHit: 38, steady: true }, { maxHit: 24, steady: false }]) {
+        const { w, s, advance } = world({ level: 45, points: 45 });
+        startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit }]]) as any });
+        w.npcs = [cow(32768 + 7)];
+        w.hp = 99;
+        w.duel = duel();
+        advance(16);
+        Object.assign(w.duel, duel());
+        advance(40);
+        expect([maxHit, w.duel.protectedTicks === 40, w.duel.open]).toEqual([maxHit, steady, 0]);
+    }
+});
+
 test('an action of the script between two attacks runs with the prayer on, and no button of the guard ends it', () => {
     const { w, s, client, advance } = world({ level: 45, points: 45 });
     startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
@@ -821,6 +1011,20 @@ test('an action of the script between two attacks runs with the prayer on, and n
         expect(w.interaction).toBe('interactLoc:4775');
     }
     expect(w.duel.open).toBe(0);
+});
+
+test('an action with a chaser out of reach starts with the prayer on, and only for a hit that matters', () => {
+    for (const { hp, on: prayers } of [{ hp: 23, on: [PROTECT.melee] }, { hp: 99, on: [] }]) for (const held of [false, true]) {
+        const { w, s, client, advance } = world({ level: 45, points: 28, prayers: held ? [PROTECT.melee] : [] });
+        startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 8 }]]) as any });
+        w.hp = hp;
+        w.npcs = [{ ...cow(32768 + 7), tileX: 3204, tileZ: 3200, distance: 4 }];
+        advance(3);
+        client.executeBotAction({ type: 'interactLoc', x: 3200, z: 3201, locId: 1747, optionIndex: 1, reason: 'SDK' });
+        advance(2);
+        if (!held || prayers.length) expect(on(w)).toEqual(prayers);
+        expect(w.interaction).toBe('interactLoc:1747');
+    }
 });
 
 test('protection stays on when one hit can kill', () => {
@@ -1087,11 +1291,11 @@ test('no auto-retaliate attack from the guard when the NPC does not target the p
 
 test('an NPC whose spell binds: magic protection next to it too', () => {
     const { w, s, advance } = world();
-    startPrayerGuard(s, { protect: protectByStyle(new Map<number, readonly AttackStyle[]>([[181, ['magic', 'melee']], [54, ['melee', 'magic']]])) });
+    startPrayerGuard(s, { protect: protectByStyle(new Map<number, readonly AttackStyle[]>([[181, ['magic', 'melee']], [173, ['melee', 'magic']]])) });
     w.npcs = [{ ...cow(32768 + 7), id: 181, distance: 1, size: 1 }];
     advance(6);
     expect(on(w)).toEqual([PROTECT.magic]);
-    w.npcs = [{ ...cow(32768 + 7), id: 54, distance: 1, size: 1 }];
+    w.npcs = [{ ...cow(32768 + 7), id: 173, distance: 1, size: 1 }];
     advance(6);
     expect(on(w)).toEqual([PROTECT.melee]);
 });
@@ -1274,7 +1478,13 @@ test('protectByStyle picks Protect from Melee for dragons when Anti-dragon shiel
     // Blue dragon (size=4) SW corner (2583, 9444) has distance=4 but NE edge is adjacent to (2587, 9447)
     expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 4, x: 2583, z: 9444 }, dfsState)).toBe(PROTECT.melee);
     expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, dfsState)).toBe(PROTECT.melee);
-    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, noDfsState)).toBe(PROTECT.magic);
+    // Without the shield Protect from Magic caps the breath at 10 of 50 (dragon.rs2 dragon_fire). The dragon breathes only
+    // from the next tile, so a far one needs no prayer.
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 1 }, noDfsState)).toBe(PROTECT.magic);
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 5 }, noDfsState)).toBe(PROTECT.magic);
+    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, noDfsState)).toBe(PROTECT.melee);
+    // The breath of a metal dragon ignores Protect from Magic (metal_dragon.rs2).
+    expect(protectByStyle(new Map<number, readonly AttackStyle[]>([[1590, ['melee', 'magic']]]))({ id: 1590, name: 'Bronze dragon', size: 4, distance: 1 }, noDfsState)).toBe(PROTECT.melee);
     // KBD keeps Protect from Magic outside melee range even with DFS, switches to Melee inside range
     expect(chooser({ id: 50, name: 'King black dragon', size: 5, distance: 7, x: 2575, z: 9447 }, dfsState)).toBe(PROTECT.magic);
     expect(chooser({ id: 50, name: 'King black dragon', size: 5, distance: 3, x: 2582, z: 9445 }, dfsState)).toBe(PROTECT.melee);
@@ -1336,6 +1546,31 @@ test('non-lockstep live default uses every=3 so 1 tick of network jitter never l
     } finally {
         if (savedLockstep !== undefined) process.env.SIM_LOCKSTEP = savedLockstep;
     }
+});
+
+test('a scope with a question keeps the protection on for the tick after a yes, and flicks in the others', () => {
+    const run = (ask: () => boolean) => {
+        const { w, s, client, advance } = world({ points: 20 });
+        w.hp = 40; w.npcs = [{ ...cow(-1), index: 3 }];
+        const guard = startPrayerGuard(s, { offence: true, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+        const yes = new Set<number>(), off: number[] = [];
+        const cover = protectSessionPrayer(s.sdk, PROTECT.melee, () => { if (!ask()) return false; yes.add(s.tick()); return true; });
+        advance(2);
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+        w.npcs = [{ ...cow(32768 + 7), index: 3 }];
+        w.duel = duel();
+        advance(16);
+        yes.clear(); Object.assign(w.duel, duel());
+        s.onTick(() => { if (yes.has(s.tick() - 1) && !w.active[PROTECT.melee]) off.push(s.tick()); });
+        advance(100);
+        cover.release(); guard.stop();
+        return { asked: yes.size, off: off.length, on: w.duel.protectedTicks };
+    };
+    expect(run(() => false).on).toBeLessThan(60);
+    let n = 0;
+    const every = run(() => ++n % 5 === 0);
+    expect(every).toMatchObject({ asked: 20, off: 0 });
+    expect(every.on).toBeLessThan(90);
 });
 
 test('a steady entry keeps protection on without flicks, repairs a drop and hands back to the fight', () => {
@@ -1775,6 +2010,30 @@ test('adjacent Pickpocket clears pending immediately so Guard dog attack flicks 
     guard.stop();
 });
 
+test('buttons that the server drops in the delay of a wall leave no wrong side: the next door click has the prayer on', () => {
+    for (const lost of [1, 2, 3, 4, 5]) {
+        const { w, s, client, advance } = world({ level: 45, points: 28 });
+        const origExec = client.executeBotAction;
+        let drop = lost;
+        client.executeBotAction = (a: any) => {
+            if (a?.type === 'togglePrayer' && drop > 0) { drop--; return { success: true }; }
+            return origExec.call(client, a);
+        };
+        startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 8 }]]) as any });
+        w.hp = 23;
+        w.npcs = [cow(32768 + 7)];
+        for (let i = 0; i < 20 && drop > 0; i++) advance();
+        advance();
+        w.events = [{ tick: s.tick() + 1, type: 'damage_taken', targetType: 'player', damage: 4 }];
+        advance();
+        w.npcs = [{ ...cow(32768 + 7), tileX: 3203, tileZ: 3200, distance: 3 }];
+        advance(1);
+        client.executeBotAction({ type: 'interactLoc', x: 3200, z: 3201, locId: 1530, optionIndex: 1, reason: 'SDK' });
+        advance(2);
+        expect([lost, on(w)]).toEqual([lost, [PROTECT.melee]]);
+    }
+});
+
 test('dropped off-toggle during beforeInput or calm transition stays owned and turns off after state lag', () => {
     const { w, s, client, advance } = world({ level: 45, points: 45 });
     const origExec = client.executeBotAction;
@@ -1949,6 +2208,31 @@ test('guard records a protectable hit once with its event tick, observed tile an
     expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken).toBe(1);
 });
 
+test('the damage line of a deadly hit shows the tick of the hit, not the respawn', () => {
+    const lines: string[] = [];
+    const { w, s, advance } = world({ points: 47, prayers: [PROTECT.melee] });
+    const trace = { SIM_LOCKSTEP: process.env.SIM_LOCKSTEP, BENCH_PACKET_COUNTS: process.env.BENCH_PACKET_COUNTS };
+    Object.assign(process.env, { SIM_LOCKSTEP: '1', BENCH_PACKET_COUNTS: '1' });
+    const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+    for (const [key, value] of Object.entries(trace)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    w.npcs = [{ ...cow(32768 + 7), id: 1681, name: 'Moss giant', distance: 1 }];
+    advance(4);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    const tick = s.tick() + 1, points = w.points;
+    w.events = [{ tick, type: 'damage_taken', targetType: 'player', targetIndex: -1, damage: 10, sourceIndex: -1 }];
+    w.dead = true;
+    advance(3);
+    w.dead = false; w.active.fill(false); w.npcs = []; w.x = 3219; w.z = 3218;
+    advance(2);
+    guard.stop();
+    const hits = lines.filter(line => line.startsWith('PRAYER_DAMAGE '));
+    expect(hits).toHaveLength(1);
+    expect(JSON.parse(hits[0]!.slice('PRAYER_DAMAGE '.length))).toMatchObject({
+        tick, tile: [3200, 3200, 0], damage: 10, candidate: { id: 1681, name: 'Moss giant' },
+        worn: PROTECT.melee, believed: PROTECT.melee, needed: PROTECT.melee, reason: 'worn', points,
+    });
+});
+
 test.each(['You slip and fall to the pit below.', 'You slip and fall onto the spikes below.', '...You lose your footing and fall into the lava.'])(
     'a fall on the Wilderness course is no attack of a player: %s', text => {
         const lines: string[] = [];
@@ -2107,13 +2391,27 @@ test('cant_reach interactLoc does not hold protection and size-2 tileX/tileZ kee
     guard.stop();
 });
 
-test('dragon without DFS switches to melee by meleeGap<=6 and in-flight ranged projectile after melee guard is not protectableTaken', () => {
+test('a blue dragon beside an account with no Anti-dragon shield gets Protect from Magic before its first breath', () => {
+    const chooser = protectByStyle(new Map<number, readonly AttackStyle[]>([[55, ['melee', 'magic']]]));
+    const npcThreats = new Map([[55, { maxHit: 10 }]]), hunters = new Map([[55, { range: 4, wander: 4, level: 111, tooStrong: true }]]);
+    const play = (equipment: any[], targetIndex: number): number[] => {
+        const { w, s, advance } = world({ level: 99, points: 85, equipment });
+        w.hp = 83;
+        const guard = startPrayerGuard(s, { protect: chooser, npcThreats, hunters });
+        w.npcs = [{ ...cow(targetIndex), id: 55, name: 'Blue dragon', size: 4, combatLevel: 111, distance: 4, x: w.x - 4, z: w.z }];
+        advance(3);
+        guard.stop();
+        return on(w);
+    };
+    expect(play([], 32768 + 7)).toEqual([PROTECT.magic]);
+    // It has not chosen the player: its melee hit of 10 alone is worth no points, its breath of 50 is.
+    expect(play([], -1)).toEqual([PROTECT.magic]);
+    expect(play([{ id: 1540, count: 1, name: 'Anti-dragon shield' }], -1)).toEqual([]);
+});
+
+test('an in-flight ranged projectile after the melee guard is not protectableTaken', () => {
     const stylesMap = new Map<number, readonly AttackStyle[]>([[55, ['melee', 'magic']], [112, ['ranged']]]);
     const chooser = protectByStyle(stylesMap);
-    const noDfs = { equipment: [], player: { worldX: 2894, worldZ: 9776 } };
-    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, tileX: 2886, tileZ: 9776, distance: 4 }, noDfs)).toBe(PROTECT.melee);
-    expect(chooser({ id: 55, name: 'Blue dragon', size: 4, distance: 7 }, noDfs)).toBe(PROTECT.magic);
-
     const lines: string[] = [];
     const { w, s, advance } = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
     const guard = startPrayerGuard(s, { protect: chooser, log: line => lines.push(line) });
@@ -2248,7 +2546,7 @@ test('same-tick clickDialogOption(0) on a level-up modal is suppressed after a p
 });
 
 test('drinking a potion auto-records OpHeld p_delay(1) with 5-input carryover and defers guard resend to unlock', async () => {
-    // Direct drink (carry=0): sent on tick T -> delayed on T+1, T+2; guard flicks on T+2 without OpNpc, resends on T+3.
+    // Direct drink (carry=0): sent on tick T -> delayed on T+1, T+2; the guard sends nothing until T+3, and then attacks again.
     const { w, s, advance } = world({ prayers: [PROTECT.melee, 10] });
     w.npcs.push(cow(32768 + 7));
     w.pack.push({ id: 2446, slot: 0, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] } as any);
@@ -2263,8 +2561,8 @@ test('drinking a potion auto-records OpHeld p_delay(1) with 5-input carryover an
     await s.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
     expect(isInputDelayed(s, drinkTick + 2)).toBe(true);
     expect(isInputDelayed(s, drinkTick + 3)).toBe(false);
-    advance(3); // tick 6 = drinkTick+2 (flicks, defers resend), tick 7 = drinkTick+3 (unlocks, resends)
-    expect(sent.filter(a => a.tick === drinkTick + 2 && a.type === 'togglePrayer')).toHaveLength(4);
+    advance(3); // tick 6 = drinkTick+2 (the server takes no input), tick 7 = drinkTick+3 (unlocks, resends)
+    expect(sent.filter(a => a.tick === drinkTick + 2 && a.type === 'togglePrayer')).toHaveLength(0);
     expect(sent.filter(a => a.tick === drinkTick + 2 && a.type === 'interactNpc')).toHaveLength(0);
     expect(sent.filter(a => a.tick === drinkTick + 3 && a.type === 'interactNpc')).toHaveLength(1);
     guard.stop();
@@ -2313,7 +2611,7 @@ test('opHeldActionInputDelay maps server consume_messages.dbrow delays and skips
 });
 
 test('pendingResend unlocking on a flick tick emits interactNpc after togglePrayer and retries when tick budget is full', async () => {
-    // P1: every=2, drink at T (delay=3 -> unlock T+3), flick at T+1 (defers resend), unlock+flick at T+3.
+    // P1: every=2, drink at T (delay=3 -> unlock T+3), no input at T+1 and T+2, unlock+flick at T+3.
     // The interactNpc resend must come AFTER the T+3 togglePrayer packets so p_clearpendingaction does not cancel it.
     const { w, s, advance } = world({ prayers: [PROTECT.melee] });
     w.npcs.push(cow(32768 + 7));
@@ -2327,8 +2625,8 @@ test('pendingResend unlocking on a flick tick emits interactNpc after togglePray
     advance(3); // tick 2 flicks (flickAt=2); tick 3 has 0 prior inputs, next flick at tick 4 = drinkTick+1
     const drinkTick = s.tick();
     await s.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
-    advance(1); // tick drinkTick+1: flicks, resend blocked by OpHeld delay -> pendingResend = true
-    expect(sent.filter(a => a.tick === drinkTick + 1).map(a => a.type)).toEqual(['togglePrayer', 'togglePrayer']);
+    advance(1); // tick drinkTick+1: the OpHeld delay blocks each input -> pendingResend = true
+    expect(sent.filter(a => a.tick === drinkTick + 1).map(a => a.type)).toEqual([]);
     advance(2); // tick drinkTick+3: unlock + every=2 flick both fire on the same tick
     expect(sent.filter(a => a.tick === drinkTick + 3).map(a => a.type)).toEqual(['togglePrayer', 'togglePrayer', 'interactNpc']);
     guard.stop();
@@ -2356,7 +2654,7 @@ test('pendingResend unlocking on a flick tick emits interactNpc after togglePray
     const t4 = c.s.tick();
     fillOnTick = t4 + 3; // on unlock tick t4+3: 5 neutral inputs already fill TICK_INPUTS -> no room for resend
     await c.s.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
-    c.advance(2); // t4+2: flick (4 toggles), resend deferred by delay -> pendingResend = true
+    c.advance(2); // t4+2: each input blocked by the delay -> pendingResend = true
     expect(cSent.filter(a => a.tick === t4 + 2 && a.type === 'interactNpc')).toHaveLength(0);
     c.advance(1); // t4+3: 5/5 inputs used -> pendingResend must NOT send and must NOT be dropped
     expect(cSent.filter(a => a.tick === t4 + 3 && a.type === 'interactNpc')).toHaveLength(0);
@@ -2760,5 +3058,82 @@ test('activating a missing protection prayer breaks pending useItemOnItem even w
     w.npcs = [cow(32768 + 7)];
     advance(2);
     expect(w.active[PROTECT.melee]).toBe(true);
+    guard.stop();
+});
+
+// Food 2229 holds the player for 3 ticks after the bite, so with a bite each 4 ticks the only free tick is that of the next one.
+const mealFight = (o: { loopFirst: boolean; walk?: boolean; feed?: boolean; shown?: boolean }) => {
+    const { w, s, advance } = world();
+    w.holds = true;
+    w.hp = 60;
+    w.pack.push({ id: 2229, slot: 0, count: 9, name: 'Toad batta', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] } as any);
+    for (const index of [3, 4, 5]) w.npcs.push({ ...cow(32768 + 7), index });
+    const read = s.sdk.getState;
+    if (o.shown) s.sdk.getState = () => { const st = read(); return { ...st, player: { ...st.player, delayed: s.tick() < w.busyUntil } } as any; };
+    const loop = () => {
+        if (o.walk) s.client.executeBotAction({ type: 'walkTo', x: 1, z: 1 });
+        if (o.feed !== false && s.tick() % 4 === 0) s.client.executeBotAction({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    };
+    if (o.loopFirst) s.onTick(loop);
+    const guard = startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 12, attackRate: 4 }]]) as any });
+    if (!o.loopFirst) s.onTick(loop);
+    let hits = 0, open = 0;
+    // Each guard attacks each 4 ticks, one tick after the other.
+    s.onTick(() => {
+        w.events = w.events.filter((e: any) => s.tick() - e.tick < 8);
+        for (const n of [0, 1, 2]) if (s.tick() % 4 === n + 1) {
+            hits++; if (!w.active[PROTECT.melee]) open++;
+            w.events.push({ tick: s.tick(), type: 'damage_taken', damage: w.active[PROTECT.melee] ? 0 : 12, sourceType: 'npc', sourceIndex: n + 3, targetType: 'player', targetIndex: -1 } as any);
+        }
+    });
+    // The bot lands between the guards and bites at once, before a tick shows them.
+    if (o.feed !== false) s.client.executeBotAction({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    advance(40);
+    guard.stop();
+    return { hits, open, lost: w.lost };
+};
+test('a meal that holds the player leaves no hit of three guards open after the second bite', () => {
+    for (const loopFirst of [true, false]) for (const walk of [false, true]) for (const shown of [false, true]) {
+        const r = mealFight({ loopFirst, walk, shown });
+        // The guards hit 30 times. The first bite can come before the prayer: at most the 3 hits of its delay are open.
+        expect({ loopFirst, walk, shown, hits: r.hits, open: r.open <= 3, lost: r.lost }).toEqual({ loopFirst, walk, shown, hits: 30, open: true, lost: 0 });
+    }
+});
+
+test('a refused meal adds no delay, and a prayer button of the script in a delay changes no belief', async () => {
+    const { w, s, advance } = world();
+    w.holds = true;
+    w.pack.push({ id: 2229, slot: 0, count: 9, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] } as any);
+    w.npcs.push(cow(32768 + 7));
+    const guard = startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 12, attackRate: 4 }]]) as any });
+    const bite = () => s.client.executeBotAction({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    bite();
+    // A loop that clicks in each tick of the delay.
+    for (let i = 0; i < 3; i++) { advance(); bite(); }
+    expect(isInputDelayed(s, 3)).toBe(true);
+    expect(isInputDelayed(s, 4)).toBe(false);
+    advance();
+    bite();
+    advance();
+    expect({ on: on(w), lost: w.lost }).toEqual({ on: [PROTECT.melee], lost: 0 });
+    guard.stop();
+});
+
+test('a meal between two pulses goes out behind the prayer, in 5 inputs at most', () => {
+    const { w, s, advance } = world();
+    w.holds = true;
+    w.hp = 40;
+    w.duel = { attacks: 0, open: 0, swings: 0, strong: 0, protectedTicks: 0, strongTicks: 0 };
+    w.pack.push({ id: 2229, slot: 0, count: 9, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] } as any);
+    w.npcs.push(cow(32768 + 7));
+    const guard = startPrayerGuard(s, { npcThreats: new Map([[81, { maxHit: 5, attackRate: 4 }]]) as any });
+    advance(20);
+    const open = w.duel.open;
+    for (let i = 0; i < 8 && on(w).length; i++) advance();
+    expect(on(w)).toEqual([]);
+    // The delay of the meal is as long as the time between two attacks, so one attack falls in it.
+    s.client.executeBotAction({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    advance(4);
+    expect({ open: w.duel.open - open, lost: w.lost, most: w.most <= 5 }).toEqual({ open: 0, lost: 0, most: true });
     guard.stop();
 });

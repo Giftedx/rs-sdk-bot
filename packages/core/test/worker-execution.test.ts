@@ -39,6 +39,23 @@ test('cancelled work cannot dispatch again while cleanup and another worker can'
     expect(sends).toBe(2);
 });
 
+test('cancelled work still reads the pack, and its actions and async reads park', async () => {
+    const scope = workerExecution(() => {});
+    let sends = 0, asked = false;
+    const pack = [{ id: 995, count: 183 }];
+    const session = scope.bind({
+        sdk: { getInventory: () => pack, getMarketItem: async () => ({}), sendWalk: async () => { sends++; } },
+        bot: {}, direct: async () => { sends++; }, onTick: () => () => {},
+    } as unknown as Session);
+    scope.stop('fled at low hitpoints');
+    expect(scope.run(() => [...session.sdk.getInventory()] as unknown)).toEqual(pack);
+    void scope.run(() => (session.sdk as any).getMarketItem(995)).then(() => { asked = true; });
+    void scope.run(() => (session.sdk as any).sendWalk(1, 1));
+    await flush();
+    expect(asked).toBe(false);
+    expect(sends).toBe(0);
+});
+
 test('a route leg keeps its owner cancellation and log context', async () => {
     const owner = new AbortController(), s = fakeSession([at(0, 0)]);
     let cancelled = false, settled = false, inheritedLog: unknown;

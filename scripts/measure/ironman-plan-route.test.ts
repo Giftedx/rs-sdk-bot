@@ -167,3 +167,16 @@ test('staged session rehearsal enforces IRONMAN_ELIGIBLE=1 when IRONMAN_PLAN_ACC
         else process.env.IRONMAN_PUBLIC_PLAN = prevPub;
     }
 });
+
+test('a segment that ended after an escape or a death is finished, but never passed', () => {
+    const seg = planRouteSegments({ staged: true })[0]!;
+    const stages = planStages().filter(s => seg.rows.includes(s.args![1]!));
+    const log = (line: string, logout = 'LOGOUT logged-out') => [
+        'IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS), line, ...stages.map(proof), logout].join('\n');
+    const verdict = (text: string) => [seg.pass(text), seg.finished!(text)];
+    expect(verdict(log('NOTE nothing'))).toEqual([true, true]);
+    for (const line of ['HP_FLOOR escape hp=10/10 floor=10', 'EVENT flee_guard flee t=2391', 'DEATH at=2567,9876,0 wild=0'])
+        expect(verdict(log(line))).toEqual([false, true]);
+    expect(verdict(log('WARN logout did not complete'))).toEqual([false, false]);
+    expect(verdict(log('DEATH at=1,1,0').replace('"pass":true', '"pass":false'))).toEqual([false, false]);
+});

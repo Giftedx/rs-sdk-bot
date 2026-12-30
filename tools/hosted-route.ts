@@ -4,23 +4,24 @@
 // Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
 //          [--account <name> [--live-goods]] [--fast-sim] [--run <id>] [--no-wait]
 //   --args "--probe <stage> --hydrate-run <id>" replays one stage. Use <first>..<last> for consecutive stages in one login.
-//   --account plays the plan order of that live account (ironman-seeds.json), not the shared order. A probe needs the
-//           account of the run that it hydrates from, and only the seeds that this run played.
+//   --account plays the plan order of that live account (ironman-seeds.json), not the shared order. A probe takes the
+//           account of the run that it hydrates from, and only the seeds that this run played. Exit code 2 when the
+//           logins of that run are not the logins of the order: nothing was started.
 //   --live-goods starts the probe with the bank, the pack, the worn items and the XP that the live account has now. With
 //           --probe <present row>..<last row> it plays the rest of the run in minutes, hours before the account gets there.
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { encodeGoods, goodsId, goodsOf } from '../scripts/measure/live-goods';
-import { parseHostedProbe, parseProbeArgs, unsavedSeeds } from '../scripts/measure/route-probe';
+import { parseHostedProbe, parseProbeArgs, unsavedSeeds, wrongOrder, type PlanLogins, type SavedRun } from '../scripts/measure/route-probe';
 export { parseProbeArgs } from '../scripts/measure/route-probe';
 
-type Segment = { seed: number; i: number; id: string; ok: boolean; cached: boolean; ticks: number | null; ledger: { move: number; idle: number; dialog: number; anim: number } | null; result: string | null };
+type Segment = { seed: number; i: number; id: string; ok: boolean; escaped?: boolean; cached: boolean; ticks: number | null; ledger: { move: number; idle: number; dialog: number; anim: number } | null; result: string | null };
 export type SpeculateSegment = { seed: number; i: number; id: string; ok: boolean; guessed: boolean; ticks?: number | null; wallMs: number };
-type Result = { seed: number; ok: boolean; ticks: number | null; partialTicks: number; segments: number; of: number; cached: number; failed: string | null };
+type Result = { seed: number; ok: boolean; verdict?: 'green' | 'escaped' | 'stopped'; ticks: number | null; partialTicks: number; segments: number; of: number; cached: number; failed: string | null; secondStart?: { row: string; goesOn: boolean } };
 
 function gh(args: string[]): string {
   const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
@@ -200,12 +201,31 @@ export const gitCommit = (rev: string) => {
 };
 
 // The route table the runners use: route-cases.ts at the --ref commit, read with git show (no GitHub API call).
-async function routesAt(ref: string): Promise<{ sha: string; routes: Readonly<Record<string, { segments: readonly { id: string }[] }>> } | string> {
+type RouteCases = Pick<typeof import('../scripts/measure/route-cases'), 'ROUTES' | 'chainRoute'>;
+/** The rows and the logins of the plan order, as probeStart in route-chain.ts reads them. */
+export function planLogins(cases: RouteCases): PlanLogins {
+  const ids = (env: Record<string, string>) => cases.chainRoute(cases.ROUTES['ironman-plan-stages']!, {}, env).segments.map(s => s.id);
+  return { stages: ids({ IRONMAN_AUDIT_SAVES: '1' }), logins: ids({ IRONMAN_SESSION_CHAIN: '1' }) };
+}
+
+/** report.json of a saved run, or null when the run has no small artifact with it. */
+export function savedRun(repo: string, run: string, seed: string, artifacts: readonly { name: string; expired: boolean }[]): SavedRun | null {
+  const name = artifacts.find(a => !a.expired && a.name.startsWith(`probe-inputs-ironman-plan-stages-s${seed}-`))?.name;
+  if (!name) return null;
+  const dir = join(resolve(import.meta.dir, '..'), '.practice', 'saved-run', `${run}-s${seed}`);
+  const report = () => existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: 'utf8' }).find(f => /(?:^|[\\/])report\.json$/.test(f)) : undefined;
+  if (!report()) gh(['run', 'download', run, '--repo', repo, '--name', name, '--dir', dir]);
+  const file = report();
+  return file ? JSON.parse(readFileSync(join(dir, file), 'utf8')) as SavedRun : null;
+}
+
+async function routesAt(ref: string): Promise<{ sha: string; routes: Readonly<Record<string, { segments: readonly { id: string }[] }>>; logins?: PlanLogins } | string> {
   const sha = refCommit(ref, gitCommit);
   if (!sha) return `${ref} is not known in this checkout (git fetch makes it known)`;
   try {
     const { materializeAt } = await import('./route-table-at');
-    return { sha, routes: (await import(materializeAt(sha, 'scripts/measure/route-cases.ts'))).ROUTES };
+    const at = await import(materializeAt(sha, 'scripts/measure/route-cases.ts'));
+    return { sha, routes: at.ROUTES, logins: planLogins(at) };
   } catch (e) {
     return `the route table at ${sha.slice(0, 10)} did not load: ${String(e).slice(0, 200)}`;
   }
@@ -339,17 +359,20 @@ export function formatParallelSegments(segments: readonly SpeculateSegment[], se
   return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n');
 }
 
+/** How the failed row of a stopped route ended when it played once more, as after a restart by hand. */
+const secondWord = (r: Result): string => (r.secondStart ? r.secondStart.goesOn ? ', 2nd goes on' : ', 2nd fails' : '');
+
 export function formatSeeds(rows: { seed: number; segments: Segment[]; result?: Result; conclusion: string }[]): string {
   const ids = [...new Set(rows.flatMap(r => r.segments.map(s => `${String(s.i).padStart(2, '0')}-${s.id}`)))].sort();
   const head = ['segment', ...rows.map(r => `seed ${r.seed}`)];
   const body = ids.map(id => [id, ...rows.map(r => {
     const s = r.segments.find(x => `${String(x.i).padStart(2, '0')}-${x.id}` === id);
-    return !s ? '-' : s.ok ? `${s.ticks}${s.cached ? '*' : ''}` : 'FAIL';
+    return !s ? '-' : s.ok ? `${s.ticks}${s.cached ? '*' : ''}` : s.escaped ? `${s.ticks}!` : 'FAIL';
   })]);
-  body.push(['total', ...rows.map(r => r.result?.ok ? String(r.result.ticks) : r.result ? `stop ${r.result.partialTicks}` : r.conclusion)]);
+  body.push(['total', ...rows.map(r => r.result?.ok ? String(r.result.ticks) : r.result?.verdict === 'escaped' ? `escape ${r.result.ticks}` : r.result ? `stop ${r.result.partialTicks}${secondWord(r.result)}` : r.conclusion)]);
   const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
   const line = (c: string[]) => c.map((x, i) => (i === 0 ? x.padEnd(w[i]!) : x.padStart(w[i]!))).join('  ');
-  return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n') + '\n(* = segment taken from the cache)';
+  return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n') + '\n(* = segment taken from the cache, ! = each row ended, but with an escape or a death: not green)';
 }
 
 if (import.meta.main) {
@@ -357,7 +380,8 @@ if (import.meta.main) {
   const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
   const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
   const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
-  const parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim'), account = value('--account');
+  const parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim');
+  let account = value('--account');
   const liveGoods = has('--live-goods');
   if (liveGoods && (!account || !args.includes('--probe'))) throw Error('--live-goods needs --account <name> and --args "--probe <present row>..<last row> --hydrate-run <run id>"');
   const goods = liveGoods && !runArg ? encodeGoods(goodsOf(JSON.parse(readFileSync(join(mainCheckout(resolve(import.meta.dir, '..')), '.practice/live/status', `${account}.json`), 'utf8')))) : '';
@@ -370,13 +394,24 @@ if (import.meta.main) {
     if (argv.length) throw Error('unexpected arguments: ' + argv.join(' '));
     if (account !== undefined && (route !== 'ironman-plan-stages' || !/^[A-Za-z0-9]{1,12}$/.test(account)))
       throw Error('--account needs the name of a live account and the route ironman-plan-stages');
+    let saved: { run: string; report: SavedRun } | undefined;
     if (effectiveArgs.includes('--probe')) {
       if (parallelCheckpoints || fastSim || route !== 'ironman-plan-stages') throw Error('a stage probe requires the Ironman route alone');
-      const saved = parseHostedProbe(effectiveArgs).run;
-      const unsaved = unsavedSeeds(saved, seeds, JSON.parse(gh(['api', `repos/${repo}/actions/runs/${saved}/artifacts?per_page=100`])).artifacts);
+      const from = parseHostedProbe(effectiveArgs).run;
+      const { artifacts } = JSON.parse(gh(['api', `repos/${repo}/actions/runs/${from}/artifacts?per_page=100`]));
+      const unsaved = unsavedSeeds(from, seeds, artifacts);
       if (unsaved) {
         console.error(`hosted-route: ${unsaved}`);
         process.exit(2);
+      }
+      const report = savedRun(repo, from, seeds.split(',')[0]!, artifacts);
+      if (!report) console.error(`hosted-route: order check skipped: run ${from} has no small artifact with its report`);
+      else {
+        saved = { run: from, report };
+        if (account === undefined && report.account) {
+          account = report.account;
+          console.log(`hosted-route: --account ${account}, from run ${from}`);
+        }
       }
     }
     // The route table builds the order of this account when it loads (plan-stages.ts).
@@ -384,7 +419,8 @@ if (import.meta.main) {
     const table = await routesAt(ref);
     if (typeof table === 'string') console.error(`hosted-route: route check skipped: ${table}`);
     else {
-      const refused = routeArgsError(route, args, table.routes);
+      const refused = routeArgsError(route, args, table.routes)
+        ?? (saved && table.logins && wrongOrder(saved.run, saved.report, table.logins, [parseHostedProbe(effectiveArgs).id.split('..')[0]!], account));
       if (refused) {
         console.error(`hosted-route: ${refused} (route table at ${ref} ${table.sha.slice(0, 10)})`);
         process.exit(2);
@@ -471,6 +507,6 @@ if (import.meta.main) {
   console.log(formatSeeds(rows));
   const totals = rows.map(r => r.result?.ok ? r.result.ticks! : null);
   const ok = totals.filter((t): t is number => t !== null).sort((a, b) => a - b);
-  console.log(`HOSTED_ROUTE ${JSON.stringify({ run, route, seeds: rows.map(r => r.seed), totals, median: ok.length ? ok[Math.floor((ok.length - 1) / 2)] : null })}`);
+  console.log(`HOSTED_ROUTE ${JSON.stringify({ run, route, seeds: rows.map(r => r.seed), totals, verdicts: rows.map(r => r.result?.verdict ?? null), secondStarts: rows.map(r => r.result?.secondStart ?? null), median: ok.length ? ok[Math.floor((ok.length - 1) / 2)] : null })}`);
   process.exit(totals.every(t => t !== null) && totals.length ? 0 : 1);
 }

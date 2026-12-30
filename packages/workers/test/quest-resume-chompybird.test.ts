@@ -97,7 +97,13 @@ describe('Big Chompy Bird Hunting resume', () => {
         expect(start(5, { x: 2622, z: 2965 }, { ...tools, 1351: 0 })).not.toHaveProperty('inPlace');
         // After Rantz took his six, the arrows left or the kit for new ones, on the grass and in his cave.
         expect(start(15, { x: 2637, z: 9397 }, { 2866: 6, ...season })).toMatchObject({ from: 15, inPlace: true });
-        expect(start(40, { x: 2634, z: 2968 }, { ...tools })).toMatchObject({ from: 40, inPlace: true });
+        expect(start(40, { x: 2634, z: 2968 }, { ...tools, 2871: 1 })).toMatchObject({ from: 40, inPlace: true });
+        expect(start(40, { x: 2634, z: 2968 }, { ...tools, 2873: 1 })).toMatchObject({ from: 40, inPlace: true });
+        // The bank holds the bellows or the bow: the chest gives no second bellows, and Rantz sells a second bow only for coins.
+        expect(start(40, { x: 2634, z: 2968 }, tools)).not.toHaveProperty('inPlace');
+        expect(start(50, { x: 2634, z: 2968 }, { ...tools, 2871: 1 })).not.toHaveProperty('inPlace');
+        expect(start(50, { x: 2634, z: 2968 }, { ...tools, 2871: 1, 2883: 1 })).toMatchObject({ from: 50, inPlace: true });
+        expect(start(55, { x: 2632, z: 2982 }, { 2866: 50, ...season })).not.toHaveProperty('inPlace');
         expect(start(40, { x: 2634, z: 2968 }, { ...season })).not.toHaveProperty('inPlace');
         // The raw chompy needs the three seasonings, the cooked one needs nothing.
         expect(start(50, { x: 2630, z: 2981 }, { 2876: 1, ...season })).toMatchObject({ from: 50, inPlace: true });

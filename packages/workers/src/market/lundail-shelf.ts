@@ -194,11 +194,11 @@ export const LUNDAIL_RUNES: Readonly<Record<number, RegExp>> = {
 };
 /** RUNES_HELD=<id>:<count>,...: the bank count of each Lundail rune that a later row's teleports need. With it the
  *  trip buys these runes (and NATURES_TO_LEVEL natures) and not the preset runes. */
-export function parseRunesHeld(v: string | undefined): Record<number, number> {
+export function parseRunesHeld(v: string | undefined, alsoSold: readonly number[] = []): Record<number, number> {
     const out: Record<number, number> = {};
     for (const part of (v ?? '').split(',').filter(Boolean)) {
         const [id, count] = part.split(':').map(Number);
-        if (!Number.isSafeInteger(id) || !LUNDAIL_RUNES[id!] || !Number.isSafeInteger(count) || count! < 1) {
+        if (!Number.isSafeInteger(id) || (!LUNDAIL_RUNES[id!] && !alsoSold.includes(id!)) || !Number.isSafeInteger(count) || count! < 1) {
             throw Error(`RUNES_HELD=${v}: expected <Lundail rune id>:<count>,...`);
         }
         out[id!] = count!;

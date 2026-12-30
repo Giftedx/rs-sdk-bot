@@ -153,6 +153,18 @@ export function nearestSeller(item: string, at: Tile): (ShopSeller & { tile: Til
     return best;
 }
 
+/** The restock ticks of one unit in the shop of this SHOP_SEEN key, or the fastest shelf of the item when the index leaves the shop out (offMap). */
+export function restockTicksAt(shopKey: string, itemId: number, slug: (title: string) => string): number | null {
+    const items = JSON.parse(readFileSync(join(repoRoot, 'knowledge/items.json'), 'utf8')) as { id: number; debugname: string }[];
+    const item = items.find(i => i.id === itemId)?.debugname;
+    if (!item) return null;
+    const at = shopSellers().get(item)?.find(s => s.title && slug(s.title) === shopKey);
+    if (at) return at.restockTicks ?? null;
+    const shops = JSON.parse(readFileSync(join(repoRoot, 'knowledge/shops.json'), 'utf8')) as { stock: { item: string; restockTicks?: number | null }[] }[];
+    const rates = shops.flatMap(s => s.stock.filter(l => l.item === item && l.restockTicks).map(l => l.restockTicks!));
+    return rates.length ? Math.min(...rates) : null;
+}
+
 /** The shelf of an item at one NPC's shop: its full stock and the ticks per restocked unit, or null when not sold there. */
 export function sellerShelf(npcId: number, item: string): { stock: number; restockTicks: number | null } | null {
     const s = shopSellers().get(item)?.find(x => x.npcId === npcId);

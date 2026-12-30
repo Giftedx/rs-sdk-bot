@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test';
 import { inDimintheisEstate, VARROCK_EAST_GATE } from '../src/quest/sweep-travel';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
@@ -7,6 +7,10 @@ import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankP
 import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
+
+// A drained mark ends at a time of the real clock. The clock stands still here, so a slow machine takes no tick off a wait.
+beforeEach(() => { setSystemTime(new Date(1_700_000_000_000)); });
+afterEach(() => { setSystemTime(); });
 
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
 const TINDERBOX = 590, CANDLE = 36, LIT_CANDLE = 33;
@@ -185,6 +189,13 @@ test('gatherSlotRows treats in-place herb identification as zero extra slots', (
         [{ id: 207, count: 1 }],
     );
     expect(banked).toEqual([]);
+});
+
+test('gatherSlotRows gives a dye of Aggie the slot of its ingredients', () => {
+    const dyes = [{ id: 1951, count: 6, how: 'spawn' as const }, { id: 1763, count: 2, how: 'npc' as const }];
+    expect(gatherSlotRows(dyes, []).map((g) => g.id)).toEqual([1951]);
+    // Only the coins are at hand: the dye takes a slot.
+    expect(gatherSlotRows([dyes[1]!], [], [{ id: 995, count: 10 }]).map((g) => g.id)).toEqual([1763]);
 });
 
 test('buyFromShops stops immediately when a stocked shop yields zero items and spends zero coins', async () => {
@@ -438,7 +449,7 @@ test('buyFromShops walks to no seller when every death-rune seller is marked dra
     const shops = deathRuneShops({ 583: 0, 461: 0, 553: 0 });
     try {
         const err = await buyFromShops(shops.s, shops.world, [DEATH_BUY]);
-        expect(err).toMatch(/^bought 0 of 9 Death rune: all 3 sellers drained wait_offline=(1499|1500)$/);
+        expect(err).toBe('bought 0 of 9 Death rune: all 3 sellers drained wait_offline=1500');
         expect(shops.opened).toEqual([]);
     } finally {
         shops.stop();
@@ -698,64 +709,64 @@ test('fish-shilo-kit-on-hand reuses torch, widens Jiminua reach, and caps zombie
     const jiminua = { x: 2767, z: 3122, level: 0 };
     const buy = (id: number) => ({ id, count: 1, name: String(id), npcId: 560, npc: 'Jiminua', tile: jiminua });
     expect(buysAtStart([buy(952), buy(1755)], trufitus, new Set(), 1, startShopReach('junglepotion')).late.map((b) => b.id)).toEqual([952, 1755]);
-    // At 99 HP (need 40 heal, fightMeals = 4):
+    // At 99 HP (need 40 heal, fightMeals = 4, and 2 spare meals that the account owns):
     expect(zombiequeenMealCap(99)).toBe(10);
-    expect(zombiequeenMealCap(99, [], [{ id: 329, count: 24 }])).toBe(5);
+    expect(zombiequeenMealCap(99, [], [{ id: 329, count: 24 }])).toBe(7);
     expect(zombiequeenMealCap(99, [], [{ id: 329, count: 5 }])).toBe(5);
-    expect(zombiequeenMealCap(99, [], [{ id: 385, count: 14 }])).toBe(4);
-    expect(zombiequeenMealCap(99, [], [{ id: 385, count: 1 }, { id: 329, count: 24 }])).toBe(4);
+    expect(zombiequeenMealCap(99, [], [{ id: 385, count: 14 }])).toBe(6);
+    expect(zombiequeenMealCap(99, [], [{ id: 385, count: 1 }, { id: 329, count: 24 }])).toBe(6);
     expect(zombiequeenMealCap(99, [], [{ id: 2309, count: 2 }])).toBe(10);
     expect(zombiequeenMealCap(99, [], [{ id: 2309, count: 10 }])).toBe(10);
     const food = new Map([[385, 14]]);
     dropSpareMeals(food, 'zombiequeen', 99, [], [{ id: 329, count: 24 }]);
-    expect(food.get(385)).toBe(5);
+    expect(food.get(385)).toBe(7);
     const twoMeals = new Map([[385, 14], [2309, 10]]);
     dropSpareMeals(twoMeals, 'zombiequeen', 99, [], [{ id: 329, count: 24 }]);
-    // Two meal entries capped at 4 each ask mealPlan for 8 salmon (72 heal >= 40).
-    expect(twoMeals.get(385)).toBe(4);
-    expect(twoMeals.get(2309)).toBe(4);
+    // Two meal entries capped at 6 each ask mealPlan for 12 salmon.
+    expect(twoMeals.get(385)).toBe(6);
+    expect(twoMeals.get(2309)).toBe(6);
 
-    // Mixed weaker pack food + stronger bank food: 4 bread (16 heal) + 3 salmon (27 heal) = 43 >= 40.
+    // Mixed weaker pack food + stronger bank food: 4 bread (16 heal) + 3 salmon (27 heal) = 43 >= 40, and 2 spare salmon.
     const mixedFood = new Map([[385, 14]]);
     const mixedPack = [{ id: 2309, count: 4 }];
     const mixedBank = [{ id: 329, count: 24 }];
-    expect(zombiequeenMealCap(99, mixedPack, mixedBank, mixedFood)).toBe(7);
+    expect(zombiequeenMealCap(99, mixedPack, mixedBank, mixedFood)).toBe(9);
     dropSpareMeals(mixedFood, 'zombiequeen', 99, mixedPack, mixedBank);
-    expect(mixedFood.get(385)).toBe(7);
-    expect(mealPlan(mixedFood, mixedPack, mixedBank)).toEqual([{ id: 329, count: 3 }]);
+    expect(mixedFood.get(385)).toBe(9);
+    expect(mealPlan(mixedFood, mixedPack, mixedBank)).toEqual([{ id: 329, count: 5 }]);
 
     // fullFightWithdrawal replaces weak pack food when the bank holds the requested meal type.
     const troutFood = new Map([[333, 14]]);
-    expect(zombiequeenMealCap(99, [{ id: 2309, count: 5 }], [{ id: 333, count: 10 }], troutFood)).toBe(6);
+    expect(zombiequeenMealCap(99, [{ id: 2309, count: 5 }], [{ id: 333, count: 10 }], troutFood)).toBe(8);
     const sharkFood = new Map([[385, 14]]);
-    expect(zombiequeenMealCap(99, [{ id: 2309, count: 5 }], [{ id: 385, count: 10 }], sharkFood)).toBe(4);
+    expect(zombiequeenMealCap(99, [{ id: 2309, count: 5 }], [{ id: 385, count: 10 }], sharkFood)).toBe(6);
 
-    // Entry check (bank=[]): 4 bread does not satisfy cap (10); 5 salmon satisfies cap (4).
+    // Entry check (bank=[]): 4 bread does not satisfy cap (10); 5 salmon satisfies the cap, which asks for no meal that the account lacks.
     const entryBread = new Map([[385, 14]]);
     dropSpareMeals(entryBread, 'zombiequeen', 99, [{ id: 2309, count: 4 }], []);
     expect(entryBread.get(385)).toBe(10);
     expect(foodShort(entryBread, [{ id: 2309, count: 4 }])).toBe(true);
     const entrySalmon = new Map([[385, 14]]);
     dropSpareMeals(entrySalmon, 'zombiequeen', 99, [{ id: 329, count: 5 }], []);
-    expect(entrySalmon.get(385)).toBe(4);
+    expect(entrySalmon.get(385)).toBe(5);
     expect(foodShort(entrySalmon, [{ id: 329, count: 5 }])).toBe(false);
     expect(fightMeals('zombiequeen', 99)).toBe(4);
 
     // Quest-reserved edible item in need is excluded from usable meal healing.
     const needBread = new Map([[2309, 1]]);
     const reservedFood = new Map([[385, 14]]);
-    expect(zombiequeenMealCap(99, mixedPack, mixedBank, reservedFood, needBread)).toBe(7);
+    expect(zombiequeenMealCap(99, mixedPack, mixedBank, reservedFood, needBread)).toBe(9);
     dropSpareMeals(reservedFood, 'zombiequeen', 99, mixedPack, mixedBank, needBread);
-    expect(mealPlan(reservedFood, mixedPack, mixedBank, [], needBread)).toEqual([{ id: 329, count: 4 }]);
+    expect(mealPlan(reservedFood, mixedPack, mixedBank, [], needBread)).toEqual([{ id: 329, count: 6 }]);
 
-    // Retry / stale-view restoration: re-applying from raw counts raises cap from 4 (sharks) back to 7 or 10.
+    // Retry / stale-view restoration: re-applying from raw counts raises cap from 6 (sharks) back to 9 or 10.
     const raw = new Map([[385, 14]]);
     const retryFood = new Map(raw);
     dropSpareMeals(retryFood, 'zombiequeen', 99, [], [{ id: 385, count: 10 }]);
-    expect(retryFood.get(385)).toBe(4);
+    expect(retryFood.get(385)).toBe(6);
     for (const [id, count] of raw) retryFood.set(id, count);
     dropSpareMeals(retryFood, 'zombiequeen', 99, mixedPack, mixedBank);
-    expect(retryFood.get(385)).toBe(7);
+    expect(retryFood.get(385)).toBe(9);
     for (const [id, count] of raw) retryFood.set(id, count);
     dropSpareMeals(retryFood, 'zombiequeen', 99, [{ id: 2309, count: 4 }], []);
     expect(retryFood.get(385)).toBe(10);
@@ -782,7 +793,7 @@ test('buyFromShops asks for the drained wait when the only unmarked seller is on
     const shops = deathRuneShops({ 583: 0, 461: 50, 553: 0 }, 50);
     try {
         const err = await buyFromShops(shops.s, shops.world, [DEATH_BUY]);
-        expect(err).toMatch(/^bought 0 of 9 Death rune: all 2 sellers drained wait_offline=(1499|1500)$/);
+        expect(err).toBe('bought 0 of 9 Death rune: all 2 sellers drained wait_offline=1500');
         expect(shops.opened).toEqual([]);
     } finally {
         shops.stop();
@@ -838,7 +849,7 @@ test('a requeued buy keeps the near seller that ran out and asks for the restock
             { id: 233, name: 'Pestle and mortar', count: 1, npc: 'Jatix', npcId: 587, tile: jatix },
         ]);
         // Jatix restocks a vial each 100 ticks (taverly.inv): the mark ends 10 ticks after that restock.
-        expect(err).toMatch(/^bought 0 of 1 Vial: all 1 sellers drained wait_offline=(109|110)$/);
+        expect(err).toBe('bought 0 of 1 Vial: all 1 sellers drained wait_offline=110');
         expect(inv.find(x => x.id === 233)?.count).toBe(1);
     } finally {
         clearInterval(timer);
@@ -907,7 +918,7 @@ function liveEmptyShelf(id: number, npcId: number, tile: { x: number; z: number;
     let tick = 0, open = false, restockAt = -1, openedAt = -1, buys = 0;
     const listeners = new Set<() => void>();
     const inv: { id: number; count: number }[] = [{ id: 995, count: 949 }];
-    const timer = setInterval(() => { tick++; if (tick === restockAt) stock[id] = 1; for (const fn of [...listeners]) fn(); }, 1);
+    const timer = setInterval(() => { if (!listeners.size) return; tick++; if (tick === restockAt) stock[id] = 1; for (const fn of [...listeners]) fn(); }, 1);
     const s: any = {
         tick: () => tick,
         onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
@@ -1063,7 +1074,7 @@ test('a live requeued buy whose near seller read empty and whose mark ended asks
             ] },
             { id: 233, name: 'Pestle and mortar', count: 1, npc: 'Jatix', npcId: 587, tile: JATIX },
         ], false, undefined, undefined, undefined, () => false);
-        expect(err).toMatch(/^bought 0 of 1 Vial: all 1 sellers drained wait_offline=(109|110)$/);
+        expect(err).toBe('bought 0 of 1 Vial: all 1 sellers drained wait_offline=110');
         expect(shop.inv.find(x => x.id === 233)?.count).toBe(1);
     } finally {
         shop.stop();

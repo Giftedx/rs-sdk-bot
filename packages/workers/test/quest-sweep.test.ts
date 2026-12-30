@@ -275,9 +275,10 @@ test('Scorpion C preserves unknown reachability for SDK observations without tha
 });
 
 test('only a started Black Knight journal selects the Amik return',()=>{
- expect(returnToAmik('blackknight','started')).toBe(true);
- for(const state of ['not started','unknown','complete'])expect(returnToAmik('blackknight',state)).toBe(false);
- expect(returnToAmik('priest','started')).toBe(false);
+ expect(returnToAmik('blackknight','started',3)).toBe(true);
+ for(const stage of [1,2,undefined])expect(returnToAmik('blackknight','started',stage)).toBe(false);
+ for(const state of ['not started','unknown','complete'])expect(returnToAmik('blackknight',state,3)).toBe(false);
+ expect(returnToAmik('priest','started',3)).toBe(false);
 });
 
 test('Amik return observes travel, both stairs and completion, or quotes his refusal',async()=>{
@@ -382,6 +383,23 @@ test('Draynor fills the slots no gnome meal or cake takes with the best cooked f
  expect(dragonSailingMeals([{id:333,count:318},{id:329,count:193}],4)).toEqual([{id:329,amount:22}]);
  expect(dragonSailingMeals([{id:333,count:318},{id:329,count:10}],4)).toEqual([{id:329,amount:10},{id:333,amount:12}]);
  expect(dragonSailingMeals([{id:1891,count:15},{id:329,count:193}],4)).toEqual([{id:1891,amount:15},{id:329,amount:7}]);
+});
+
+test('the sail to Elvarg uses each slot: spare runes and coins stay in the bank, and two meals are eaten on the walk', async () => {
+ const {dragonSailingMeals,dragonSpareItems,dragonWalkMeals}=await import('../src/quest/sweep-plan');
+ const rune=(id:number,count:number)=>({id,count});
+ // The pack at the Draynor bank in hosted run 52699455071 seed 12, with 77 of 99 Hitpoints: it sailed with 14 salmon.
+ const pack=[rune(995,280),rune(563,2),rune(556,6),rune(557,1),rune(555,1),rune(2235,1),...Array.from({length:6},()=>rune(329,1))];
+ const spare=dragonSpareItems({magic:70,pack,dyes:false}),left=pack.filter(i=>!spare.includes(i.id));
+ expect(left.map(i=>i.id)).toEqual([563,556,2235,329,329,329,329,329,329]);
+ expect(dragonSailingMeals([{id:329,count:33}],pack.length)).toEqual([{id:329,amount:14}]);
+ expect(dragonWalkMeals(99-77,9)).toBe(2);
+ expect(dragonSailingMeals([{id:329,count:33}],left.length,2)).toEqual([{id:329,amount:19}]);
+ expect(dragonWalkMeals(99-92,9)).toBe(0);
+ expect(dragonWalkMeals(60,9)).toBe(2);
+ // Without a Camelot Teleport the runes are the way out of the lair, and a dye stop pays with the coins.
+ expect(dragonSpareItems({magic:44,pack,dyes:true})).toEqual([]);
+ expect(dragonSpareItems({magic:70,pack:[rune(563,1),rune(556,3)],dyes:true})).toEqual([]);
 });
 
 test('Draynor gives the Camelot Teleport runes of the lair exit when the other meals keep the sailing floor', async () => {
@@ -635,7 +653,7 @@ test('Totem customs crossing requires the paid fare and observed mainland landin
  }) as typeof import('../../core/src/walk').walkRoute;
  await totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route);
  expect(coins).toBe(30);expect(position.x).toBeLessThan(2745);
- coins=29;await expect(totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route)).rejects.toThrow('missing fare');
+ coins=29;await expect(totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route)).rejects.toThrow('has 29 coins: missing 995:30');
  coins=60;land=false;await expect(totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route)).rejects.toThrow('arrival/fare unobserved');
 });
 
@@ -800,6 +818,18 @@ test('Clock Tower leaves the boats when the pack pays the Ardougne Teleport',()=
  expect(packSpellNear(acct({counts:{lawrune:1,waterrune:2}}),start)).toBe(false);
  expect(packSpellNear(acct({skills:{magic:50}}),start)).toBe(false);
  expect(packSpellNear(acct({questStages:{},unlocks:[]}),start)).toBe(false);
+});
+
+test('a spare Camelot cast takes the trophy to the dwarf past every waypoint of the way on foot',async()=>{
+ let player={worldX:2642,worldZ:3444,level:0};
+ const walks:PathPoint[][]=[],casts:string[]=[];
+ await returnFishingContestTrophy({
+  pos:()=>player,dash:async()=>{},locAt:()=>undefined,opLoc:async()=>{player={worldX:2643,worldZ:3442,level:0};},
+  step:async(_label,act)=>{await act();},walk:async(_label,points)=>{walks.push(points);},
+  spareCast:async(_label,comp,landing,dest)=>{casts.push(comp);expect(landing).toMatchObject({x:2757,z:3478});expect(dest).toMatchObject({x:2820,z:3487});return true;},
+ });
+ expect(casts).toEqual(['magic:camelot_teleport']);
+ expect(walks).toEqual([[{x:2820,z:3487,tol:2}]]);
 });
 
 test('Magic1 trophy holder leaves the controlled contest gate before walking to the west dwarf',async()=>{
@@ -2908,7 +2938,17 @@ test('a quest that boards the Entrana ship banks every pack row it does not use'
     expect(bareDeposits('zanaris', pack, need, food, tradeable)).toEqual([1331, 841, 882, 1387]);
 });
 
-import {shopCoinTake} from '../src/quest/sweep';
+test('the runes of Waterfall come from a shop, not one by one from a spawn',()=>{
+ const plan=questGatherPlan('waterfall',[{id:556,count:6},{id:555,count:6}],{x:3221,z:3219,level:0},()=>Infinity);
+ expect(plan.gathers).toEqual([]);
+ expect(plan.still).toEqual([{id:556,count:6},{id:555,count:6}]);
+});
+import {shopCoinTake,shortCoins} from '../src/quest/sweep';
+test('a sweep with no shop to pay asks for the fares only',()=>{
+ expect(shortCoins(120,60,0)).toBe(60);
+ expect(shortCoins(120,60,1)).toBe(120);
+ expect(shortCoins(60,60,0)).toBe(60);
+});
 test('the shop money of a pass comes on top of the coins the quest itself asks for',()=>{
  // Practice: Merlin's Crystal asks 500 coins; bread and a tinderbox cost 13. The pass took 500, paid 13 and failed its own check.
  expect(shopCoinTake(13,0,500,500)).toBe(13);
@@ -3084,7 +3124,7 @@ test('a quest that starts with a tool or a staff in the hand wields the best wea
  // A worn item in another slot stays in the kit.
  expect(toolHandedKit('chompybird',1329)).toEqual([{id:2866,required:false},{id:1329,required:true}]);
  // Entrana refuses a weapon, and Holy Grail and Demon Slayer bring their own.
- expect(['zanaris','grail','demon'].filter(q=>TOOL_HANDED_QUESTS.has(q))).toEqual([]);
+ expect(['zanaris','grail','demon','priestperil'].filter(q=>TOOL_HANDED_QUESTS.has(q))).toEqual([]);
 });
 test('a melee fire quest packs no cast runes and wears the best melee weapon owned in place of the staff', async () => {
  const {fireQuestPack,fireQuestMelee,questWornKit,fireMeleeWeapon,wornKitPlan}=await import('../src/quest/sweep');
@@ -3944,6 +3984,77 @@ test('stageQuestTeleRunes stages the Varrock Teleports of The Grand Tree from ow
     expect(staged(24, 24, runes(86, 31, 169)).size).toBe(0);
 });
 
+test('a quest that casts one teleport more than once stages each cast that spendable laws and owned runes cover', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const staged = (quest: string, magic: number, laws: number, owned: [number, number, number]) => {
+        const base = new Map<number, number>(), food = needs(presetFor(quest), true, quest);
+        const bank = [563, 556, 554].map((id, i) => ({ id, count: owned[i]! }));
+        // No coins: an owned rune costs none.
+        stageQuestTeleRunes(quest, magic, laws, 0, base, food, { pack: [], bank, reserve: new Map() });
+        return { base: Object.fromEntries(base), laws: (base.get(563) ?? 0) + (food.get(563) ?? 0) };
+    };
+    expect(staged('fluffs', 43, 9, [9, 50, 5])).toEqual({ base: { 563: 2, 556: 6, 554: 2 }, laws: 2 });
+    expect(staged('rj', 43, 9, [9, 50, 5])).toEqual({ base: { 563: 3, 556: 9, 554: 3 }, laws: 3 });
+    expect(staged('fishingcompo', 45, 9, [9, 50, 0])).toEqual({ base: { 563: 2, 556: 10 }, laws: 2 });
+    // The laws that a later row holds stay in the bank, and a short rune gives fewer casts instead of a shop trip.
+    expect(staged('rj', 43, 2, [40, 50, 5]).base).toEqual({ 563: 2, 556: 6, 554: 2 });
+    expect(staged('rj', 43, 9, [9, 4, 5]).base).toEqual({ 563: 1, 556: 3, 554: 1 });
+    expect(staged('fluffs', 43, 9, [9, 50, 0])).toEqual({ base: {}, laws: 1 });
+    expect(staged('fishingcompo', 44, 9, [9, 50, 0]).base).toEqual({});
+    expect(staged('fluffs', 43, 0, [40, 50, 5]).base).toEqual({});
+});
+
+test('a leg casts only the teleport sets above the one that the last leg keeps', async () => {
+    const { castable, countAboveKeep } = await import('../src/quest/teleport-runes');
+    const { castRunes } = await import('../src/quest/barcrawl');
+    const comp = 'magic:varrock_teleport', keep = castRunes([comp]);
+    const pack = (sets: number) => (id: number) => ({ 563: 1, 556: 3, 554: 1 } as Record<number, number>)[id]! * sets || 0;
+    expect([1, 2, 3].map(sets => castable(comp, countAboveKeep(pack(sets), keep), [], 25))).toEqual([false, true, true]);
+    expect(castable(comp, countAboveKeep(pack(1)), [], 25)).toBe(true);
+});
+
+test('Holy Grail leaves its weapons in the bank when the account can cast each teleport', async () => {
+    const { grailBankWeapons } = await import('../src/quest/sweep-plan');
+    const kit = new Map([[563, 8]]);
+    const owned = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
+    const full = { 35: 1, 1329: 1, 563: 11, 556: 67, 555: 8 };
+    expect(grailBankWeapons('grail', false, 63, kit, owned(full))).toEqual([35, 1329]);
+    // A resumed quest can hold the sword already, and a short account walks past the dock.
+    expect(grailBankWeapons('grail', true, 63, kit, owned(full))).toEqual([]);
+    expect(grailBankWeapons('grail', false, 44, kit, owned(full))).toEqual([]);
+    expect(grailBankWeapons('grail', false, 63, kit, owned({ ...full, 563: 7 }))).toEqual([]);
+    expect(grailBankWeapons('grail', false, 63, kit, owned({ ...full, 556: 20 }))).toEqual([]);
+    // Without Excalibur the Lady of the Lake gives it, which is work of its own.
+    expect(grailBankWeapons('grail', false, 63, kit, owned({ ...full, 35: 0 }))).toEqual([]);
+    expect(grailBankWeapons('hero', false, 63, kit, owned(full))).toEqual([]);
+});
+
+test('Holy Grail packs one owned earth rune for Lumbridge Teleport', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const staged = (earth: number, magic: number) => {
+        const base = new Map<number, number>();
+        stageQuestTeleRunes('grail', magic, 9, 1000, base, undefined, { pack: [], bank: [{ id: 557, count: earth }], reserve: new Map() });
+        return Object.fromEntries(base);
+    };
+    expect(staged(4, 45)).toEqual({ 557: 1 });
+    expect(staged(0, 45)).toEqual({});
+    expect(staged(4, 30)).toEqual({});
+});
+
+test('a quest takes the runes of one cast from the bank only above the runes that a later row holds', async () => {
+    const { bankCastKit } = await import('../src/quest/teleport-runes');
+    const comp = 'magic:varrock_teleport', bank = [{ id: 563, count: 7 }, { id: 556, count: 40 }, { id: 554, count: 2 }];
+    const rows = (kit: { id: number; amount: number }[]) => new Map(kit.map(r => [r.id, r.amount]));
+    expect(rows(bankCastKit(comp, 25, bank, new Map([[563, 6]])))).toEqual(new Map([[563, 1], [556, 3], [554, 1]]));
+    expect(bankCastKit(comp, 25, bank, new Map([[563, 7]]))).toEqual([]);
+    expect(bankCastKit(comp, 24, bank)).toEqual([]);
+    expect(bankCastKit(comp, 25, bank.slice(0, 2))).toEqual([]);
+});
+
+test('Romeo & Juliet starts at the door of Juliet, who starts the quest', () => {
+    expect(presetFor('rj').position).toEqual({ x: 3161, z: 3441, level: 0 });
+});
+
 test('stageQuestTeleRunes moves the preset teleport runes out of food, so a reserved law rune stays in the bank', async () => {
     const { stageQuestTeleRunes } = await import('../src/quest/sweep');
     // quest_hunt carries 2 law, 6 air, 1 fire and 1 water rune; needs() puts them in food.
@@ -4530,6 +4641,62 @@ test('a melee kill gather wields the best melee weapon owned, unless the account
  // A staff and a bow are no melee weapon; a plan with no melee kill takes nothing.
  expect(armMeleeKills(plan(),[{id:1387,count:1},{id:841,count:1}],[],maxed)).toBeUndefined();
  expect(armMeleeKills([{id:1957,count:2,how:'pick'}],[{id:1329,count:1}],[],maxed)).toBeUndefined();
+});
+
+test('a kit with no free slot leaves the extra kill weapon in the bank when a melee weapon is worn', async () => {
+ const {armMeleeKills,leaveKillWeapon}=await import('../src/quest/sweep-plan');
+ type Gather=Parameters<typeof armMeleeKills>[0][number];
+ const maxed=()=>99;
+ // Eadgar's Ruse: the account wears Excalibur (35), and the banked rune axe (1359) rates higher for the five chickens.
+ const plan=()=>{
+  const gathers:Gather[]=[{id:2138,count:5,how:'kill'}];
+  expect(armMeleeKills(gathers,[{id:1359,count:1}],[{id:35,count:1}],maxed)).toBe(1359);
+  return {gathers,withdraw:[{id:954,count:1},{id:1359,count:1}]};
+ };
+ const armed=plan();
+ expect(leaveKillWeapon(armed.gathers,armed.withdraw,1359,[{id:35,count:1}],maxed)).toBe(true);
+ expect(armed.withdraw).toEqual([{id:954,count:1}]);
+ expect(armed.gathers[0]!.weapon).toBeUndefined();
+ // A worn staff does not kill by hand: the weapon stays in the kit.
+ const mage=plan();
+ expect(leaveKillWeapon(mage.gathers,mage.withdraw,1359,[{id:1387,count:1}],maxed)).toBe(false);
+ expect(mage.withdraw).toHaveLength(2);
+ expect(mage.gathers[0]!.weapon).toBe(1359);
+});
+
+test('each quest kit that fills the pack has an item to leave when one slot is short', async () => {
+ const plan=await import('../src/quest/sweep-plan');
+ const {trimTeleRuneAdds}=await import('../src/quest/sweep');
+ type Item={id:number;count:number};
+ type Kit={need:number[];extra:Item[];tele?:Item[]};
+ const LAW=563,AIR=556,FIRE=554;
+ // The kits with at most two free slots in the whole route: the quest items, the rest of the withdrawal and the teleport runes in it.
+ const kits:Record<string,Kit>={
+  eadgar:{need:[2015,1511,1947,590,233,227,207,946,2114],extra:[{id:333,count:3}],tele:[{id:LAW,count:3},{id:AIR,count:6}]},
+  demon:{need:[526],extra:[],tele:[{id:LAW,count:2},{id:FIRE,count:2},{id:AIR,count:3}]},
+  priestperil:{need:[1925,1436],extra:[{id:333,count:1}],tele:[{id:LAW,count:3},{id:AIR,count:9},{id:FIRE,count:3}]},
+  hauntedmine:{need:[560,562],extra:[{id:385,count:21}]},
+  dragon:{need:[2347,995,1265,1925],extra:[],tele:[{id:LAW,count:7},{id:AIR,count:21}]},
+  ikov:{need:[33,946,225],extra:[{id:329,count:2}],tele:[{id:LAW,count:2},{id:AIR,count:8}]},
+  regicide:{need:[884,954,841,590,233,1931,3211,1759,1409],extra:[{id:329,count:6},{id:333,count:2}],tele:[{id:LAW,count:5},{id:AIR,count:3}]},
+  crest:{need:[2365,1603,175],extra:[{id:385,count:12}],tele:[{id:LAW,count:8}]},
+ };
+ for(const [quest,{need:ids,extra,tele=[]}] of Object.entries(kits)){
+  const need=new Map(ids.map((id)=>[id,1]));
+  const kit=():Item[]=>[...ids.map((id)=>({id,count:1})),...extra,...tele].map((i)=>({...i}));
+  const fight=plan.fightMeals(quest,99);
+  const food=plan.sturdyFoodTrim(kit(),need,fight,99,99);
+  const less=plan.fightMealTrim(kit(),need,fight,'input capacity short: free 24, required 25');
+  const runes=trimTeleRuneAdds(kit(),tele);
+  expect([quest,food.length+runes.length>0||less!==undefined]).toEqual([quest,true]);
+  // The items that the quest itself names stay.
+  expect([...food,...runes].some((i)=>need.has(i.id))).toBe(false);
+ }
+ const sharks=[{id:560,count:22},{id:385,count:21}];
+ const short=(free:number,required:number)=>plan.fightMealTrim(sharks,new Map(),9,`input capacity short: free ${free}, required ${required}`);
+ expect(short(24,25)).toEqual([{id:560,count:22},{id:385,count:20}]);
+ expect(short(24,27)).toBeUndefined();
+ expect(plan.fightMealTrim([{id:385,count:5}],new Map(),9,'input capacity short: free 24, required 25')).toBeUndefined();
 });
 
 test('a bare quest takes off the weapon that its kill gather wielded', async () => {
@@ -5142,4 +5309,46 @@ test('the Tourist Trap takes its feathers from the bank and from Shantay, not fr
     expect(buy({ coins: 20 }).buys).toEqual([]);
     expect(buy({ quest: 'tree' }).buys).toEqual([]);
     expect(buy({ need: new Map([[2349, 3]]) }).buys).toEqual([]);
+});
+
+test('a run inside the fishing contest without its kit leaves by the gate and calls it quits', async () => {
+    const { leaveFishingContest } = await import('../src/quest/sweep');
+    let player = { worldX: 2638, worldZ: 3446, level: 0 }, tick = 0, asked = false;
+    const sent: any[] = [], clicked: string[] = [];
+    const s: any = {
+        tick: () => tick,
+        waitTicks: async (n: number) => { tick += n; },
+        onTick: (cb: () => void) => { const t = setInterval(() => { tick++; cb(); }, 1); return () => clearInterval(t); },
+        direct: async (a: any) => { sent.push(a); asked = true; return { success: true }; },
+        sdk: {
+            getState: () => ({ player, tick }),
+            getDialog: () => (asked ? { isOpen: true, isWaiting: false, options: [{ text: "Yes I'll compete again another day." }, { text: "Actually I'll go back and catch some more." }] } : { isOpen: false }),
+            sendClickDialog: async () => undefined,
+            clickDialogByText: async (re: RegExp) => { clicked.push(String(re)); asked = false; player = { worldX: 2643, worldZ: 3442, level: 0 }; },
+        },
+    };
+    const approach = async (to: { x: number; z: number; level: number }) => { player = { worldX: to.x, worldZ: to.z, level: to.level }; return { ok: true }; };
+    expect(await leaveFishingContest(s, approach)).toEqual({ ok: true, moved: true });
+    expect(sent).toEqual([{ type: 'interactLoc', x: 2642, z: 3442, locId: 47, optionIndex: 1, reason: 'SDK' }]);
+    expect(clicked).toEqual(['/compete again another day/i']);
+    expect(await leaveFishingContest(s, approach)).toEqual({ ok: true, moved: false });
+});
+
+test('the exit from the fishing contest closes the last chat page, because an open page blocks the journal read', async () => {
+    const { leaveFishingContest } = await import('../src/quest/sweep');
+    let player = { worldX: 2642, worldZ: 3442, level: 0 }, tick = 0, open = false;
+    const s: any = {
+        tick: () => tick,
+        waitTicks: async (n: number) => { tick += n; },
+        onTick: (cb: () => void) => { const t = setInterval(() => { tick++; cb(); }, 1); return () => clearInterval(t); },
+        direct: async () => { open = true; player = { worldX: 2643, worldZ: 3442, level: 0 }; return { success: true }; },
+        sdk: {
+            getState: () => ({ player, tick }),
+            getDialog: () => ({ isOpen: open, isWaiting: false, options: [] }),
+            sendClickDialog: async () => { open = false; },
+            clickDialogByText: async () => undefined,
+        },
+    };
+    expect(await leaveFishingContest(s, async () => ({ ok: true }))).toEqual({ ok: true, moved: true });
+    expect(open).toBe(false);
 });

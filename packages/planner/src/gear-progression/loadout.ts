@@ -296,7 +296,7 @@ export function selectProgressiveLoadout(
 
         // The item the account can obtain now: wearable, better than the current one, not owned, and with a source
         // (gearSources). Each is valued by its gain, halved for each GEAR_COST_SCALE coins of its cheapest source; the
-        // best value is the want. An item with no source (a god cape, the Unholy book, or a market ask over the limit)
+        // best value is the want. An item with no source (a god cape, the Unholy book, a market ask over the limit, or only the Barrows chest)
         // is never the want. `goal` is the best wearable item whatever its source.
         const openShops = (g: Gear) => (shops.get(g.id) ?? []).filter(sh => shopAccessible(sh, skillMap, done, undefined, options.questPoints));
         const sourcesOf = (g: Gear) => gearSources(g, { skills: skillMap, done, market: options.market, position: options.position, openShops: openShops(g) });
@@ -304,7 +304,7 @@ export function selectProgressiveLoadout(
         let wanted: Gear | undefined, wantedSources: GearSource[] = [], wantedValue = -Infinity;
         for (const g of wearableList) {
             if (g.id === current?.id || upgradeScore(g, false) <= currentScore || have(g) >= (slot === 'ammo' ? arrowMin : 1)) continue;
-            const found = sourcesOf(g);
+            const found = sourcesOf(g).filter(s => s.kind !== 'chest');
             if (!found.length) continue;
             const value = valueOf(gainOf(g), sourceCost(g, found[0]!));
             if (value > wantedValue) { wanted = g; wantedSources = found; wantedValue = value; }

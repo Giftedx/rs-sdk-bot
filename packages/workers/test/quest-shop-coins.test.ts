@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buyFromShops, leastShopPrice, lowShelfTake, outOfCoinsText } from '../src/quest/sweep-travel';
+import { buyFromShops, laterBuyCoins, leastShopPrice, lowShelfTake, outOfCoinsText } from '../src/quest/sweep-travel';
 
 test('a unit costs at least a tenth of its value and at least 1 coin (shop.rs2 calc_shop_value)', () => {
     expect(leastShopPrice(4)).toBe(1);
@@ -23,6 +23,18 @@ test('the order fails for coins only when the coins held cannot pay the rest at 
     expect(outOfCoinsText(24, chaos, 1, 85, 15, 0)).toBeNull();
     expect(outOfCoinsText(24, chaos, 1, 90, 15, 56)).toBeNull();
     expect(outOfCoinsText(30, { count: 60, name: 'Death rune' }, 1, 89, 30)).toBe('bought 30 of 60 Death rune from 1 sellers: out of coins (89 left), missing 995:5489');
+});
+
+test('the coins that an order lacks hold the purchases after it, at the prices of the open shelf', () => {
+    // Betty after a death in Glarial's Tomb: 163 coins, 250 air and 237 earth runes of 1,000 at 24 coins each, a full shelf of water runes at 4.
+    const earth = { id: 557, count: 6 }, water = { id: 555, count: 6 }, betty = { npcId: 583, sell: 1000, delta: 10 };
+    const shelf = (n: number) => ({ ...betty, items: [{ id: 557, count: 237 }, { id: 555, count: n }] });
+    expect(laterBuyCoins([earth, water], shelf(1000))).toBe(144 + 24);
+    expect(laterBuyCoins([earth, water], shelf(200))).toBe(144 + 144);
+    // A shop that is not open: the value of the item. A purchase that the order can leave out costs nothing.
+    expect(laterBuyCoins([water], null)).toBe(24);
+    expect(laterBuyCoins([{ ...water, atLeast: 0 }], null)).toBe(0);
+    expect(outOfCoinsText(0, { count: 6, name: 'Earth rune' }, 1, 19, 4, 237, 24)).toBe('bought 0 of 6 Earth rune from 1 sellers: out of coins (19 left), missing 995:187');
 });
 
 // A shop with stock left sells part of the order for the last coins; the other sellers in range are not walked to.

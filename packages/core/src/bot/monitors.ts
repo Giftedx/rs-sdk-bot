@@ -202,6 +202,26 @@ export function attachKittenBox(
     });
 }
 
+/** One quest gives 6 points at most (knowledge/quests.json). A larger step up from 0 is the login that sends the points. */
+const LOGIN_POINTS = 10;
+/**
+ * Prints a QUEST_POINTS line on the tick that a quest gives its points. The Quest Points board of our score closes at 147
+ * and the public list moves on with each later point, and only these ticks tell the two times of a live run
+ * (scripts/ironman-live-run/stage-clock.ts). The server sends the points as varp 101.
+ */
+export function attachQuestPoints(s: Pick<Session, 'onTick' | 'tick' | 'name' | 'client'>, log: (line: string) => void): void {
+    const read = () => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[101] ?? 0;
+    let before = read();
+    s.onTick(() => {
+        const qp = read();
+        if (qp === before) return;
+        if (qp > before && !(before === 0 && qp > LOGIN_POINTS)) {
+            (sessionLogs.get(s as Session) ?? log)(`QUEST_POINTS ${JSON.stringify({ bot: s.name, before, qp, tick: s.tick() })}`);
+        }
+        before = qp;
+    });
+}
+
 // A session close can hang (seen: one proving run printed RESULT ok, then sat until the 300 s
 // kill). Each close gets `ms`; the caller exits either way, and the engine saves on socket close.
 export async function closeWithin(sessions: Pick<Session, 'close'>[], ms: number): Promise<{ closed: number; timedOut: number }> {

@@ -13,8 +13,11 @@ export type CombatStyle = 'melee' | 'ranged' | 'magic';
 
 // The style a worn weapon attacks with, from its object name (content pack/obj.pack). No weapon is melee (fists).
 export function weaponNameStyle(name: string): CombatStyle {
-    if (/(^|_)(shortbow|longbow|crossbow|dart|knife|thrownaxe|javelin)(_|$)|bow$/.test(name)) return 'ranged';
+    if (/(^|_)(shortbow|longbow|crossbow|bow|dart|knife|thrownaxe|javelin)(_|$)|bow$/.test(name)) return 'ranged';
     if (/staff|wand/.test(name)) return 'magic';
+    // The Barrows weapons carry no weapon word in their name. A broken one has no combat category: it hits as fists.
+    const barrows = /^barrows_(karil|ahrim)_weapon(_\d+)?$/.exec(name);
+    if (barrows) return barrows[1] === 'karil' ? 'ranged' : 'magic';
     return 'melee';
 }
 export function wornWeaponStyle(id: number | undefined): CombatStyle {

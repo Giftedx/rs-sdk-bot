@@ -1,7 +1,7 @@
 import {expect, test} from 'bun:test';
 import {fightPlayer, ITEMS} from '../packages/workers/src/pvp/fight';
 
-async function escape(full: boolean, food: boolean, flee = true) {
+async function escape(full: boolean, food: boolean, flee = true, teleBlocked = false) {
     let tick = 10;
     const actions: string[] = [];
     const inventory = Array.from({length: full ? 28 : 27}, (_, slot) => ({
@@ -25,7 +25,7 @@ async function escape(full: boolean, food: boolean, flee = true) {
             sendUseItem: (slot: number, op: number) => {
                 const item = state.inventory.find((i: any) => i.slot === slot);
                 if (item?.id === ITEMS.shark) {actions.push('eat'); state.inventory = state.inventory.filter((i: any) => i.slot !== slot);}
-                else if (op === 4) {actions.push('rub'); state.dialog.isOpen = true;}
+                else if (op === 4) {actions.push('rub'); state.dialog = {isOpen: true, options: [{index: 1, text: 'Edgeville.'}]};}
             },
             sendUseEquipmentItem: () => {
                 actions.push('remove');
@@ -34,7 +34,10 @@ async function escape(full: boolean, food: boolean, flee = true) {
                 state.inventory.push({id: ITEMS.glory[0], slot, name: 'Amulet of glory(4)', count: 1, optionsWithIndex: [{text: 'Rub', opIndex: 4}]});
                 state.equipment = [];
             },
-            clickDialogByText: () => {actions.push('teleport'); state.player.worldZ = 3495; state.dialog.isOpen = false;},
+            clickDialogByText: () => {
+                actions.push('teleport'); state.dialog.isOpen = false;
+                if (teleBlocked) {state.gameMessages = [{observationId: 1, tick, type: 0, text: 'A magical force has stopped you from teleporting.'}]; return;}
+                state.player.worldZ = 3495; state.dialog.isOpen = false;},
             sendWalk: () => {actions.push('walk');},
         },
     };
@@ -67,4 +70,12 @@ test('a full pack at full health keeps its food when no escape is requested', as
     const {result, actions} = await escape(true, true, false);
     expect(result.eaten).toBe(0);
     expect(actions).toEqual([]);
+});
+
+test('after a refused teleport the escape walks south and rubs no more', async () => {
+    const {result, actions} = await escape(false, false, true, true);
+    expect(result.outcome).toBe('timeout');
+    expect(actions.slice(0, 3)).toEqual(['remove', 'rub', 'teleport']);
+    expect(actions.length).toBeGreaterThan(3);
+    expect(actions.slice(3).every(a => a === 'walk')).toBe(true);
 });
