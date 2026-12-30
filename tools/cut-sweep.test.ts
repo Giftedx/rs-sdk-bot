@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -49,6 +49,13 @@ test('ci.yml plays each shard count of the sweep and keeps the one-row probe apa
         expect(job).toContain(`'--shards ${count}') && '[${Array.from({ length: count }, (_, i) => i).join(',')}]'`);
     expect(job).toContain("contains(inputs.route_args, '--probe-cuts')");
     expect(yml.split('\n  route-probe:')[1]!.split('runs-on:')[0]).toContain("!contains(inputs.route_args, '--probe-cuts')");
+});
+
+test('a row in which the rehearsal stopped is cut by the practice ticks of its own account', () => {
+    const report = { account: 'NextSafe', rows: [{ ok: true, rows: [{ row: 'start', ticks: 4 }] }, { ok: false, rows: [{ row: 'slayer-99', ticks: 900 }] }] };
+    const ticks = uncutTicks(report, { NextSafe: { ticks: { start: 3, 'slayer-99': 62_000 } }, Other: { ticks: { 'slayer-99': 70_000 } } });
+    expect([...ticks]).toEqual([['start', 4], ['slayer-99', 62_000]]);
+    expect(uncutTicks({ rows: [] }, { Other: { ticks: { start: 3 } } }).size).toBe(0);
 });
 
 test('a download that ends without its files gets one more try', () => {
