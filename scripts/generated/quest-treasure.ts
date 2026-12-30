@@ -50,6 +50,7 @@ const SEWER_TRAP = { x: 3084, z: 3272 };
 // Eblis' house has one way in, a curtain that the walker does not open.
 const CURTAIN = { x: 3182, z: 2984 };
 const HIGH_PRIEST: Spot = { x: 2851, z: 3348 };
+const SEERS_BANK = { x: 2725, z: 3491, level: 0 };
 const DRAYNOR_BANK = { x: 3093, z: 3243, level: 0 };
 const VARROCK_EAST_BANK = { x: 3253, z: 3421, level: 0 };
 const CANIFIS_BANK = { x: 3512, z: 3480, level: 0 };
@@ -428,9 +429,19 @@ try {
         if (fire && !await takeAshes(q.s, fire, () => false)) await q.fail('no ashes');
         note('MARKET', { mask, sweet, ash, ticks: q.T() - t0 });
     };
+    const bootGoods = (): Take[] => [{ ids: [CLIMBING_BOOTS], count: 1, must: true }, { ids: [IRON_BAR], count: 1, must: true }];
+    const iceKit = (): Take[] => [...(owned(ITEM.spikedBoots) ? [{ ids: [ITEM.spikedBoots], count: 1, must: true }] : bootGoods()), { ids: RESTORES, count: 1 },
+        ...(state().ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }, { ids: PRAYER_POTIONS, count: 2 }];
+    const shadowKit = (): Take[] => [...spells(ITEM.staffFire), { ids: PRAYER_POTIONS, count: 2 }];
+    // Rasool stands in a pocket of the hills with no bank within 150 ticks. The bank of Seers lies beside the Camelot Teleport on the
+    // way to him, so he is visited with the kit of the fight that comes after: the ice is a Trollheim Teleport away, Damis a ladder.
+    const kitForRasool = async (label: string, takes: Take[], meals: number) => {
+        if (q.cheb(2757, 3478) > 120 && q.canCast('magic:camelot_teleport')) await q.teleport('Camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+        await load(label, takes, meals, SEERS_BANK);
+    };
     const spikes = async () => {
         if (owned(ITEM.spikedBoots)) return;
-        await load('boots for Dunstan', [{ ids: [CLIMBING_BOOTS], count: 1, must: true }, { ids: [IRON_BAR], count: 1, must: true }], 4);
+        await load('boots for Dunstan', bootGoods(), 4);
         const boots = worn().find((i: any) => i.id === CLIMBING_BOOTS);
         if (!held(CLIMBING_BOOTS) && boots) await q.step('boots off', () => q.s.bot.unequipItem(boots as any), () => held(CLIMBING_BOOTS) > 0, 4);
         await go('smithy of Burthorpe', { x: 2921, z: 3570, tol: 0 });
@@ -552,7 +563,7 @@ try {
     // ---- The Diamond of Shadow.
     // His first question has a "Yes" of its own, for his shop.
     const rasool = async () => {
-        // The Ardougne teleport ends beside the stall.
+        if (state().ice < ICE.parentsFree) await kitForRasool('ice kit', iceKit(), 12);
         await spice();
         if (state().shadow < SHADOW.heard) {
             await go('Rasool', { ...RASOOL, tol: 3 });
@@ -600,13 +611,14 @@ try {
     };
     const diamondTakes = (): Take[] => (Object.entries(OBELISKS) as [Diamond, typeof OBELISKS[Diamond]][]).filter(([d, o]) => !state().placed[d] && owned(o.diamond) > 0).map(([, o]) => ({ ids: [o.diamond], count: 1 }));
     const ring = async () => {
+        if (state().shadow < SHADOW.complete) await kitForRasool('shadow kit', shadowKit(), 10);
         if (state().shadow === SHADOW.agreed) return talk('Rasool cross', NPC.rasool, RASOOL, [], () => state().shadow >= SHADOW.ring && held(ITEM.ring) > 0);
         return talk('Rasool ring', NPC.rasool, RASOOL, [/lost that ring/i], () => held(ITEM.ring) > 0);
     };
     const inShadow = () => z() >= 5056 && z() < 5120 && x() >= 2624 && x() < 2752;
     const damis = async () => {
         if (!inShadow()) {
-            await load('shadow kit', [...spells(ITEM.staffFire), { ids: PRAYER_POTIONS, count: 2 }], 10);
+            await load('shadow kit', shadowKit(), 10);
             if (state().shadow < SHADOW.complete) await pray();
             await go('shadow ladder', { x: 2546, z: 3420, tol: 1 });
             await wear(ITEM.ring);
@@ -640,7 +652,7 @@ try {
         if (s.ice >= ICE.parentsFree || s.placed.ice) return talk('troll child diamond', NPC.child, TROLL_CHILD, [], () => held(ITEM.iceDiamond) > 0);
         if (!icy()) {
             await spikes();
-            await load('ice kit', [{ ids: [ITEM.spikedBoots], count: 1, must: true }, { ids: RESTORES, count: 1 }, ...(s.ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }, { ids: PRAYER_POTIONS, count: 2 }], 12);
+            await load('ice kit', iceKit(), 12);
             await pray();
             await go('troll child', TROLL_CHILD);
         }
