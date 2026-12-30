@@ -208,15 +208,19 @@ describe('nature spirit resume', () => {
         expect([0, 5, 10, 25, 55, 105, 110].map(druidspiritFrom)).toEqual([undefined, undefined, 10, 25, 55, 105, undefined]);
         expect(QUEST_RESUME.druidspirit?.from).toBe(druidspiritFrom);
         // The grotto turns the silver sickle into the blessed sickle at 75.
-        expect([70, 75].map(druidspiritSpent)).toEqual([[], [2961]]);
+        expect([70, 75].map(stage => druidspiritSpent(stage))).toEqual([[], [2961]]);
+        // A death took the blessed sickle: the quest needs a silver one again until the third ghast is dead.
+        const none = () => 0, one = () => 1;
+        expect([75, 90, 100, 105].map(stage => druidspiritSpent(stage, none))).toEqual([[], [], [], [2961]]);
+        expect([75, 100].map(stage => druidspiritSpent(stage, one))).toEqual([[2961], [2961]]);
         expect([20, 25, 40, 55, 70, 80, 85, 95].map(stage => druidspiritHeld(stage))).toEqual([
             [], [2967], [2968, 2969], [2970, 2969, 2968], [], [2963, 2957], [2963, 2957, 2970, 2972, 2974], [2963, 2958, 2957],
         ]);
         // The last charge leaves the empty pouch, which the script fills again. A pouch in the pack needs no bank trip.
         expect([2958, 2957].map(pouch => druidspiritHeld(90, id => (id === pouch ? 1 : 0)))).toEqual([[2963, 2958], [2963, 2957]]);
         const script = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-druidspirit.ts'), 'utf8');
-        // The pouch comes after the stage and one time only, so a planned stop waits from the Search to the pouch.
-        const order = ['holdStop({ calm: true })', "'grotto search 2'", 'q.has(ITEM.pouchEmpty), 60', 'reach(75)', 'talk.safePoint()', 'no druid pouch'].map(part => script.indexOf(part));
+        // The pouch comes after the stage, so a planned stop waits from the Search to the pouch. A later run takes the one on the floor.
+        const order = ['holdStop({ calm: true })', "'grotto search 2'", 'q.has(ITEM.pouchEmpty), 60', 'reach(75)', 'talk.safePoint()', 'await grottoRestock(q'].map(part => script.indexOf(part));
         expect(order).toEqual(order.toSorted((a, b) => a - b));
         expect(order[0]).toBeGreaterThan(0);
         expect(script).toMatch(/if \(!q\.has\(ITEM\.pouch\)\) \{\n\s+await fillPouch\(\);/);

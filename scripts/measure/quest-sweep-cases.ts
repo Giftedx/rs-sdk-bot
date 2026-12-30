@@ -1708,6 +1708,14 @@ export function buildQuestSweepCases(): BenchCase[] {
           ...add.map(a => typeof a === 'number' ? { id: a, count: 1 } : { id: a[0], count: a[1] })] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME \\{"quest":"druidspirit","stage":${read},`, 'm').test(s)
         && new RegExp(`^NS_FROM ${read}$`, 'm').test(s) && steps(s) } as BenchCase)),
+    // A death took the blessed sickle and the druid pouch: a silver sickle waits in the bank, and the grotto blesses it and
+    // holds an empty pouch. 75: before the bloom. 95: two ghasts left.
+    ...([75, 95] as const).map(stage => ({
+      key: `extra:sweep-druidspirit-lost-kit-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_druidspirit', scriptArgs: ['sweep', 'druidspirit'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_druidspirit!, varps: { ...PRESETS.quest_druidspirit!.varps, 302: 61, 307: stage },
+        inventory: (PRESETS.quest_druidspirit!.inventory ?? []).filter(i => i.id !== 2961),
+        bank: [...(PRESETS.quest_druidspirit!.bank ?? []), { id: 2961, count: 1 }] },
+      pass: (s: string) => ok(s) && /^NATURE_GROTTO \{"bless":true,"pouch":true,"blessed":true,"empty":true,/m.test(s) && /^MILESTONE 105 /m.test(s) } as BenchCase)),
     // Holy Grail from its start with no Excalibur in the pack or the bank: the Lady of the Lake gives it back for 500 coins.
     { key: 'extra:sweep-grail-no-excalibur', script: 'scripts/aio-quester.ts', preset: 'quest_grail', scriptArgs: ['sweep', 'grail'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_grail!, inventory: [], coins: 0,
