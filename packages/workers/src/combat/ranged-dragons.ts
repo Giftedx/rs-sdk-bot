@@ -740,6 +740,13 @@ export function campArrowsAtArmourVisit(o: Parameters<typeof planRangingGuildArm
     return arrows + campArrowStock(o.stock, o.preferredArrow) >= campArrowsFor(o.targetXpShort, CAMP_COVER_ARROWS_PER_KILL) ? arrows : 0;
 }
 
+/** West of this x a camp starts at the Seers bank, and Hickton sells it the missing studded body and chaps on the way to Falador. */
+const SEERS_START_X = 2800, HICKTON_COINS = 1700;
+export const startsAtSeers = (at: { x: number; level: number }): boolean => at.level === 0 && at.x < SEERS_START_X;
+/** After this purchase the armour visit at Dargaud is not worth its way, so it buys no arrows either. */
+export const buysAtHickton = (stock: StockMap): boolean =>
+    ((stock[STUDDED_BODY_ID] ?? 0) === 0 || (stock[STUDDED_CHAPS_ID] ?? 0) === 0) && (stock[COINS_ID] ?? 0) >= HICKTON_COINS;
+
 /** campArrowsAtArmourVisit for an account that stands at its open bank, for the camp to Ranged 99 from Falador. */
 export function armourVisitArrows(s: CombatSession): number {
     const stock = combineStock(s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
@@ -1980,7 +1987,7 @@ export async function runRangedDragons(
         // When starting near Seers Village (post magic-log MSB cut), bank clutter at Seers and pick up
         // Studded body + chaps from Hickton in Catherby right along the walk to Falador.
         const startPos = s.sdk.getState()?.player;
-        if (startPos && startPos.level === 0 && startPos.worldX < 2800 && !stop()) {
+        if (startPos && startsAtSeers({ x: startPos.worldX, level: startPos.level }) && !stop()) {
             const seersWalk = await goTo(s, world, SEERS_BANK, acct, { legTimeoutTicks: 40 }).catch(() => ({ ok: false }));
             if (seersWalk.ok) {
                 const openSeers = await ensureBankOpen(s as any, { targetBank: SEERS_BANK, boundsRadius: 5 }).catch(() => ({ ok: false }));
@@ -1990,7 +1997,7 @@ export async function runRangedDragons(
                     const seersStock = combineStock(s.sdk.getState()?.bank.items ?? [], s.sdk.getInventory(), s.sdk.getEquipment());
                     const needBody = (seersStock[STUDDED_BODY_ID] ?? 0) === 0;
                     const needChaps = (seersStock[STUDDED_CHAPS_ID] ?? 0) === 0;
-                    if ((needBody || needChaps) && (seersStock[COINS_ID] ?? 0) >= 1700) {
+                    if (buysAtHickton(seersStock)) {
                         const coinRow = s.sdk.getState()?.bank.items.find(i => i.id === COINS_ID);
                         if (coinRow && (await s.bot.withdrawItem(coinRow, 2000)).success) {
                             const shopWalk = await walkFromBank(s, () => goTo(s, world, HICKTON_SHOP, acct, { legTimeoutTicks: 60 }).catch(() => ({ ok: false })));

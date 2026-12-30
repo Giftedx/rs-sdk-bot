@@ -478,10 +478,10 @@ test('hauntedMineExitTelePlan swaps one salmon for the Law rune in the live bags
     const base = { magicLevel: 99, spendableLaws: 25, pack, bank: [{ id: 563, count: 33 }], worn: [{ id: 1387, count: 1 }],
         need: new Map([[1755, 1], [560, 16], [995, 7240]]), shopCoins: 4866 };
     expect(hauntedMineExitTelePlan({ ...base, withdraw })).toEqual({ addLaw: true, depositCoins: false, cutMeal: 329, cutCount: 1 });
-    // A bag with few meals keeps them all, and a bag that is 3 slots over does too.
+    // A bag with few meals keeps them all, and a bag that is 6 slots over does too.
     const tools = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 1000 + i, count: 1 }));
     expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 9 }, ...tools(10)] })).toEqual({ addLaw: false, depositCoins: false });
-    expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 21 }] })).toEqual({ addLaw: false, depositCoins: false });
+    expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 24 }] })).toEqual({ addLaw: false, depositCoins: false });
 });
 
 test('the Observatory exit kit casts Varrock Teleport when the account owns no water rune', () => {
@@ -635,4 +635,14 @@ test('a quest that lacks many coins names them all and collects none from the gr
     expect(coinSpawnShort([{ id: 995, count: 999, how: 'spawn' }], 4303, 60)).toStartWith('missing 995:5362 ');
     expect(coinSpawnShort([{ id: 995, count: 3, how: 'spawn' }], 0, 0)).toBeNull();
     expect(coinSpawnShort([pick], 0, 0)).toBeNull();
+});
+
+test('the Law rune for the way out of Haunted Mine takes the slots of three of 21 sharks', () => {
+    // Beside Paterdomus with the goods of Nature Spirit in the pack and 24 slots to fill.
+    const items = (...rows: [number, number][]) => rows.map(([id, count]) => ({ id, count }));
+    const pack = items([2966, 1], [556, 160], [2958, 1], [995, 65], [1755, 1]);
+    const plan = (sharks: number) => hauntedMineExitTelePlan({ magicLevel: 99, spendableLaws: 9, pack, bank: items([563, 9]), worn: [], need: new Map(), shopCoins: 0,
+        withdraw: items([560, 21], [558, 51], [1387, 1], [385, sharks]) });
+    expect(plan(21)).toEqual({ addLaw: true, depositCoins: true, cutMeal: 385, cutCount: 3 });
+    expect(plan(16)).toEqual({ addLaw: true, depositCoins: true });
 });

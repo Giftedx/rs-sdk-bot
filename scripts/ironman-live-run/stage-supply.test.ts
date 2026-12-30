@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, TREUS_RETRIES, treusRetrySteps, type AccountView } from './plan-row-live';
+import { FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
@@ -412,20 +412,45 @@ test('a farm with no way out of the Haunted Mine gives the turn to the started q
 });
 
 test('a lost Treus fight fetches food and plays Haunted Mine again', () => {
-    const sweep = 'scripts/aio-quester.ts sweep hauntedmine', low = { now: 26, max: 99 };
+    const sweep = 'scripts/aio-quester.ts sweep hauntedmine';
     const lost = [
         'RESULT fail Treus healing reserve reached, exited boss room  xp= at=2808,4453,0 ticks=840 hpMin=46 eats=11 died=false',
         'RESULT fail walk center to boss door: quest corridor exhausted bounded retries; the routed walk to its start did not arrive  at=3215,3422,0 died=false',
         'RESULT fail quest-sweep hauntedmine food short: 9 meals for the fight, 7 short',
     ];
     for (const result of lost) {
-        expect(treusRetrySteps(sweep, result, 0, low)).toEqual({ prep: 'scripts/route/morytania-prep.ts fenk', meals: 'scripts/eat-to-full.ts AT=60 BANK=1' });
-        expect(treusRetrySteps(sweep, result, 0, { now: 51, max: 99 })!.meals).toBeNull();
-        expect(treusRetrySteps(sweep, result, TREUS_RETRIES, low)).toBeNull();
-        expect(treusRetrySteps('scripts/aio-quester.ts sweep fenk', result, 0, low)).toBeNull();
+        expect(fightAgain(sweep, result, false, 0)).toEqual({ prep: 'scripts/route/morytania-prep.ts fenk' });
+        expect(fightAgain(sweep, result, false, FIGHT_TRIES)).toBeNull();
+        expect(fightAgain('scripts/aio-quester.ts sweep fenk', result, false, 0)).toBeNull();
     }
-    expect(treusRetrySteps(sweep, 'RESULT fail worker finished: died', 0, low)).toBeNull();
-    expect(treusRetrySteps(sweep, 'RESULT fail quest-sweep hauntedmine bought 60 of 75 Chaos rune from 1 sellers: out of coins (1 left)', 0, low)).toBeNull();
+    expect(fightAgain(sweep, 'RESULT fail worker finished: died', false, 0)).toBeNull();
+    expect(fightAgain(sweep, 'RESULT fail quest-sweep hauntedmine bought 60 of 75 Chaos rune from 1 sellers: out of coins (1 left)', false, 0)).toBeNull();
+});
+
+test('each quest step plays again after a flee, at most twice in a row, and never after a death', () => {
+    // Forced losses of the last Legends fight (hosted run 52682258593, seeds 8 and 9).
+    const floor = 'RESULT fail stop=hp-floor hp=60/99 floor=60 maxHit=30 food=0 by=unseen escape=teleport at=2756,3479,0 ticks=20';
+    const walk = 'RESULT fail walk out final belt: quest corridor exhausted bounded retries; the routed walk to its start did not arrive';
+    for (const quest of ['scripts/aio-quester.ts legends solo LEG_SOLO=1', 'scripts/aio-quester.ts sweep arena']) {
+        expect(fightAgain(quest, floor, false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, 'RESULT fail fled at low hitpoints: flee_guard id=934', false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, walk, true, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, walk, false, 0)).toBeNull();
+        expect(fightAgain(quest, floor, false, FIGHT_TRIES)).toBeNull();
+        expect(fightAgain(quest, 'RESULT fail worker finished: died', true, 0)).toBeNull();
+    }
+    expect(fightAgain('scripts/slayer.ts', floor, false, 0)).toBeNull();
+});
+
+test('the next try starts at three quarters of the hitpoints with meals for half of them', () => {
+    const view = (now: number, meals: [number, number][]) => ({ hp: { now, max: 99 }, ownedCounts: new Map(meals) });
+    expect(fightFeedStep(99)).toBe('scripts/eat-to-full.ts AT=75 CARRY=50 BANK=1');
+    expect(fightFoodLack(view(35, []))).toBe(90);
+    // 5 lobsters heal 60, a cake heals 12 over its three bites, and coins heal nothing.
+    expect(fightFoodLack(view(35, [[379, 5], [1891, 1], [995, 500]]))).toBe(18);
+    expect(fightFoodLack(view(75, [[379, 5]]))).toBe(0);
+    expect(fightFoodLack(view(75, []), 0)).toBe(0);
+    expect(fightFoodLack(null)).toBe(0);
 });
 
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {

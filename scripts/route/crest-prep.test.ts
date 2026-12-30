@@ -15,6 +15,8 @@ import {
     crestPrepStageNeeds,
     crestFireFloor,
     crestShopJunk,
+    leaveGoldRooms,
+    openGoldRoom,
     crestPrepTeleRunes,
     shouldCrestPrepWatchtowerTele,
     SHILO_GEM_RESPAWN_TICKS,
@@ -32,6 +34,7 @@ import {
     SHILO_RELOG_TICKS,
     shiloGemUp,
     type CrestPrepHandle,
+    buyAntipoison,
 } from './crest-prep';
 import { ARDOUGNE_RUBY_RESTOCK_TICKS, ardougneRubyGone, lastArdougneRubyOpen } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
@@ -1681,4 +1684,89 @@ test('crestPrepBankNeeds asks the last bank pass only for what the stage still n
     expect(crestPrepBankNeeds(crestPrepStageNeeds(3))).toEqual([[perfectBar, 2]]);
     expect(crestPrepBankNeeds(crestPrepStageNeeds(5, true))).toEqual([]);
     expect(crestPrepBankNeeds(crestPrepStageNeeds(10))).toEqual([]);
+});
+
+// The lever rooms below Witchaven (quest_crest.rs2): the server keeps the levers over a logout, and a pull shows only the
+// new state. A run that goes on after a lost connection finds them as it left them.
+function leverRooms(start: { x: number; z: number; north: boolean; south: boolean; room: boolean }) {
+    const up = { north: start.north, south: start.south, room: start.room };
+    let pos = { worldX: start.x, worldZ: start.z, level: 0 };
+    const gameMessages: Array<{ type: number; text: string }> = [];
+    const doors = [
+        { x: 2722, z: 9671, open: () => up.north && !up.south, a: { x: 2722, z: 9671 }, b: { x: 2722, z: 9672 } },
+        { x: 2719, z: 9671, open: () => up.north && up.south, a: { x: 2719, z: 9671 }, b: { x: 2719, z: 9672 } },
+        { x: 2723, z: 9711, open: () => !up.north && up.south, a: { x: 2723, z: 9710 }, b: { x: 2723, z: 9711 } },
+        { x: 2727, z: 9690, open: () => up.north && !up.south && up.room, a: { x: 2727, z: 9690 }, b: { x: 2728, z: 9690 } },
+    ];
+    const levers = [{ x: 2722, z: 9710, key: 'north' }, { x: 2724, z: 9669, key: 'south' }, { x: 2722, z: 9718, key: 'room' }] as const;
+    const area = (x: number, z: number) => (z <= 9671 ? 'south' : z >= 9711 ? 'north' : x >= 2728 ? 'gold' : 'main');
+    let ticks = 0;
+    const q = {
+        s: { tick: () => ticks, sdk: {} },
+        st: () => ({ gameMessages }),
+        pos: () => pos,
+        guard: async () => {},
+        findLoc: () => undefined,
+        fail: async (m: string) => { throw Error(m); },
+        walk: async (label: string, pts: Array<{ x: number; z: number }>) => {
+            const to = pts.at(-1)!;
+            if (area(to.x, to.z) !== area(pos.worldX, pos.worldZ)) throw Error(`${label}: no way from ${pos.worldX},${pos.worldZ} to ${to.x},${to.z}`);
+            pos = { ...pos, worldX: to.x, worldZ: to.z };
+        },
+        waitUntil: async (f: () => boolean, n: number) => { if (f()) return true; ticks += n; return f(); },
+        opLoc: async (l: { x: number; z: number }) => {
+            const lever = levers.find(v => v.x === l.x && v.z === l.z), door = doors.find(d => d.x === l.x && d.z === l.z);
+            if (lever) { up[lever.key] = !up[lever.key]; gameMessages.push({ type: 0, text: `The lever is now ${up[lever.key] ? 'up' : 'down'}.` }); }
+            if (door && !door.open()) gameMessages.push({ type: 0, text: 'This door is locked.' });
+            if (door?.open()) { const to = area(pos.worldX, pos.worldZ) === area(door.a.x, door.a.z) ? door.b : door.a; pos = { ...pos, worldX: to.x, worldZ: to.z }; }
+        },
+    };
+    return { q: q as never, area: () => area(pos.worldX, pos.worldZ), ticks: () => ticks };
+}
+const leverStates = [false, true].flatMap(north => [false, true].flatMap(south => [false, true].map(room => ({ north, south, room }))));
+
+test('openGoldRoom reaches the gold rocks from each state of the levers', async () => {
+    for (const state of leverStates) {
+        const rooms = leverRooms({ x: 2696, z: 9683, ...state });
+        await openGoldRoom(rooms.q);
+        expect({ ...state, at: rooms.area() }).toEqual({ ...state, at: 'gold' });
+    }
+});
+
+test('leaveGoldRooms takes the door that the levers open and leaves the main cave alone', async () => {
+    const inside = [
+        { x: 2722, z: 9670, north: true, south: false, room: false }, { x: 2724, z: 9669, north: true, south: true, room: true },
+        { x: 2722, z: 9718, north: false, south: true, room: true }, { x: 2737, z: 9687, north: true, south: false, room: true },
+    ];
+    for (const at of inside) {
+        const rooms = leverRooms(at);
+        await leaveGoldRooms(rooms.q);
+        expect({ ...at, now: rooms.area() }).toEqual({ ...at, now: 'main' });
+    }
+    const outside = leverRooms({ x: 2722, z: 9700, north: false, south: false, room: false });
+    await leaveGoldRooms(outside.q);
+    expect(outside.ticks()).toBe(0);
+});
+
+test('a thin shelf of Jiminua asks for a logged-out wait, and too few coins name the coins', async () => {
+    // Whole route 52685315548 seed 11: the shelf held 1 antipoison, the quest needs 2, and the row ended.
+    const buy = async (shelf: number, coins: number) => {
+        const id = CREST_PREP_ITEMS.antipoison3;
+        let held = 0, left = shelf, open = true;
+        const st = () => ({ shop: { isOpen: open, shopItems: [{ id, name: 'Antipoison(3)', count: left, slot: 0 }] } });
+        const q = {
+            st, inv: () => [], cnt: (i: number) => (i === id ? held : i === CREST_PREP_ITEMS.coins ? coins : 0), guard: async () => undefined,
+            waitTicks: async () => undefined, waitUntil: async (done: () => boolean) => done(), fail: async (why: string) => { throw Error(why); },
+            s: { client: {}, bot: {
+                openShop: async () => { open = true; return { success: true }; }, closeShop: async () => { open = false; return { success: true }; },
+                buyFromShop: async (_: RegExp, n: number) => { const got = coins < 432 ? 0 : Math.min(n, left); held += got; left -= got; return { success: got > 0 }; },
+            } },
+        } as unknown as CrestPrepHandle;
+        return buyAntipoison(q, 2).then(() => 'bought', (e: Error) => e.message);
+    };
+    expect(await buy(10, 2000)).toBe('bought');
+    const wait = await buy(1, 2000);
+    expect(wait).toBe('crest-prep Jiminua sold 1 antipoison too few wait_offline=150');
+    expect(parseWaitOffline(wait)).toBe(150);
+    expect(await buy(10, 200)).toContain('missing 995:966');
 });

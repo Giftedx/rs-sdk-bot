@@ -9,6 +9,7 @@
 // Agility 99 the value is 256, above every roll (engine PlayerOps.ts STAT_RANDOM), so no jump fails.
 // HD_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
+import { mealIds } from '../../packages/core/src/meals';
 import { componentId } from '../../packages/core/src/logout';
 import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import {
@@ -77,7 +78,7 @@ const PROTECT_MISSILES = 13;
 const STAGES = ['start', 'key', 'in', 'cave', 'fight', 'mother'] as const;
 // The Hitpoints before Jossik calls the daughter, because no step before the Mother's death leaves the cave.
 const FIGHT_START_HP = 75;
-const q = await openQuest({ cap: 6000, eatAt: 50, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
+const q = await openQuest({ cap: 6000, eatAt: 50, food: [...mealIds()], burst: true });
 const FROM = q.stageName('HD_FROM', STAGES);
 const from = (s: (typeof STAGES)[number]) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {

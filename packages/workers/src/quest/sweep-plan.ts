@@ -1,5 +1,6 @@
 // Pure planning helpers, tables, item catalogs, routing geometry, and bank/shop/skill-training calculators for quest sweep.
 import { PASS_ORBS } from './upass-bow';
+import { isMeal, mealIds } from '../../../core/src/meals';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
@@ -353,6 +354,16 @@ export function armMeleeKills(gathers: Gather[], owned: readonly Item[], worn: r
     return weapon;
 }
 
+/** Leaves the weapon of armMeleeKills in the bank when the account wears a melee weapon already: a kit with no slot to spare needs
+ *  the slot more. Drops it from `gathers` and `withdraw`, and returns true when it did. */
+export function leaveKillWeapon(gathers: Gather[], withdraw: Item[], weapon: number, worn: readonly Item[], level: (skill: string) => number): boolean {
+    const at = withdraw.findIndex((w) => w.id === weapon && w.count === 1);
+    if (at < 0 || fireMeleeWeapon(worn, level) === undefined) return false;
+    withdraw.splice(at, 1);
+    for (const g of gathers) if (g.weapon === weapon) delete g.weapon;
+    return true;
+}
+
 /**
  * The worn items that a bare quest (BARE) takes off after its gathers: the melee weapon that a kill gather wielded
  * (armMeleeKills), unless the quest kit wears it. The Tourist Trap camp guards jail a player who holds a weapon in the
@@ -565,10 +576,6 @@ export function missingAfterGather(need: ReadonlyMap<number, number>, pack: read
     return plan(need, [...pack, ...equipped], []).missing;
 }
 
-// Fish, cake and bread first. The meat pizza, the chocolate cake and the meat pie (with the stages after a bite) are last.
-export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309, 2293, 2295, 1897, 1899, 1901, 2327, 2331];
-const MEAL_SET = new Set(MEALS);
-
 export function mealPlan(
     food: ReadonlyMap<number, number>,
     pack: readonly Item[],
@@ -587,18 +594,16 @@ export function mealPlan(
     let left = 0;
     for (let i = 0; i < exact.missing.length; i++) {
         const m = exact.missing[i]!;
-        if (MEAL_SET.has(m.id)) left += m.count;
+        if (isMeal(m.id)) left += m.count;
     }
-    for (let i = 0; i < MEALS.length; i++) {
-        const id = MEALS[i]!;
+    for (const id of mealIds()) {
         if (!food.has(id)) {
             const spare = countItems(pack, id) - (need.get(id) ?? 0);
             if (spare > 0) left -= spare;
         }
     }
-    for (let i = 0; i < MEALS.length; i++) {
+    for (const id of mealIds()) {
         if (left <= 0) break;
-        const id = MEALS[i]!;
         if (food.has(id)) continue;
         const take = Math.min(left, countItems(bank, id) - countItems(questWithdraw, id));
         if (take > 0) {
@@ -646,7 +651,7 @@ export function foodShort(
     let meals = 0;
     let nonMeals: Map<number, number> | undefined;
     for (const [id, c] of food) {
-        if (MEAL_SET.has(id)) {
+        if (isMeal(id)) {
             meals += c;
         } else {
             nonMeals ??= new Map();
@@ -654,8 +659,7 @@ export function foodShort(
         }
     }
     let held = 0;
-    for (let i = 0; i < MEALS.length; i++) {
-        const id = MEALS[i]!;
+    for (const id of mealIds()) {
         const s = countItems(pack, id) - (need.get(id) ?? 0);
         if (s > 0) held += s;
     }
@@ -925,7 +929,7 @@ export const MEAL_HEAL = 12;
 export const MEAL_FREE_HITPOINTS: Readonly<Record<string, number>> = { druidspirit: 90, routequest: 90 };
 function mealHealTotal(items: readonly Item[], need: ReadonlyMap<number, number> = new Map()): number {
     let total = 0;
-    for (const id of MEALS) {
+    for (const id of mealIds()) {
         const usable = Math.max(0, countItems(items, id) - (need.get(id) ?? 0));
         if (usable > 0) total += usable * Math.max(1, foodTotalHeal(id) ?? 4);
     }
@@ -946,9 +950,9 @@ export function zombiequeenMealCap(
     const heal = Math.max(0, (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(hitpoints / 2));
     const minMeals = fightMeals('zombiequeen', hitpoints);
     const breadCap = Math.max(minMeals, Math.ceil(heal / Math.max(1, foodTotalHeal(BREAD) ?? 4)));
-    const mealEntries = [...food].filter(([id]) => MEAL_SET.has(id));
+    const mealEntries = [...food].filter(([id]) => isMeal(id));
     if (!mealEntries.length) return breadCap;
-    const owned = (cap: number) => Math.min(cap, MEALS.reduce((n, id) => n + Math.max(0, countItems(pack, id) + countItems(bank, id) - countItems(questWithdraw, id) - (need.get(id) ?? 0)), 0));
+    const owned = (cap: number) => Math.min(cap, mealIds().reduce((n, id) => n + Math.max(0, countItems(pack, id) + countItems(bank, id) - countItems(questWithdraw, id) - (need.get(id) ?? 0)), 0));
     for (let cap = minMeals; cap <= breadCap; cap++) {
         const probe = new Map<number, number>(mealEntries.map(([id, count]) => [id, Math.min(count, cap)]));
         const withdrawn = mealPlan(probe, pack, bank, questWithdraw, need);
@@ -966,13 +970,13 @@ export function dropSpareMeals(
     need: ReadonlyMap<number, number> = new Map(),
     questWithdraw: readonly Item[] = [],
 ): void {
-    if (hitpoints >= (MEAL_FREE_HITPOINTS[quest] ?? Infinity)) for (const id of MEALS) food.delete(id);
+    if (hitpoints >= (MEAL_FREE_HITPOINTS[quest] ?? Infinity)) for (const id of mealIds()) food.delete(id);
     // Shilo needs three empty slots at the dolmen for the pommel, crystal and notes.
     // The first search spends the free paper even when the notes do not fit
     // (quest_zombiequeen.rs2, oploc2 zqdolmen). Reserve enough meals even for bread.
     if (quest === 'zombiequeen') {
         const cap = zombiequeenMealCap(hitpoints, pack, bank, food, need, questWithdraw);
-        for (const id of MEALS) if ((food.get(id) ?? 0) > cap) food.set(id, cap);
+        for (const id of mealIds()) if ((food.get(id) ?? 0) > cap) food.set(id, cap);
     }
 }
 
@@ -1074,7 +1078,7 @@ export const lakeDeposits = (pack: readonly Item[], keep: (id: number) => boolea
 // A meal in the pack stays there for a quest with a fight: mealPlan counts pack meals before it withdraws more, so a
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
-export const keepsFightMeal = (fight: number, id: number): boolean => fight > 0 && MEAL_SET.has(id);
+export const keepsFightMeal = (fight: number, id: number): boolean => fight > 0 && isMeal(id);
 
 // A full withdrawal replaces the pack's meals only if it supplies every requested type as well as the fight minimum.
 // Exclude edible quest inputs. A substituted or partial kit may depend on the food already in the pack.
@@ -1082,7 +1086,7 @@ export function fullFightWithdrawal(fight: number, food: ReadonlyMap<number, num
     if (fight <= 0) return false;
     let requested = 0;
     for (const [id, count] of food) {
-        if (!MEAL_SET.has(id)) continue;
+        if (!isMeal(id)) continue;
         if (countItems(withdraw, id) < count + (need.get(id) ?? 0)) return false;
         requested += count;
     }
@@ -1090,7 +1094,7 @@ export function fullFightWithdrawal(fight: number, food: ReadonlyMap<number, num
 }
 
 // The withdraw rows a sturdy account (STURDY Hitpoints and Defence) leaves in the bank when the quest inputs do not fit:
-// every MEALS row that is not a quest item. The meal plan can choose any meal the bank holds, not only the preset's
+// every meal that is not a quest item. The meal plan can choose any meal the bank holds, not only the preset's
 // food. A quest with a scripted fight (fightMeals) keeps its meals.
 export function sturdyFoodTrim(
     withdraw: readonly Item[],
@@ -1100,7 +1104,20 @@ export function sturdyFoodTrim(
     defence: number,
 ): Item[] {
     if (fight > 0 || hitpoints < STURDY || defence < STURDY) return [];
-    return withdraw.filter((w) => MEAL_SET.has(w.id) && !need.has(w.id));
+    return withdraw.filter((w) => isMeal(w.id) && !need.has(w.id));
+}
+/** The meals that a fight kit leaves in the bank when nothing else can make room: one for each missing slot, at most two, and only
+ *  while ten meals for each of them stay. A fight with one meal less beats a run that stops at the bank. */
+export function fightMealTrim(withdraw: readonly Item[], need: ReadonlyMap<number, number>, fight: number, capacity: string): Item[] | undefined {
+    const [, free, required] = /free (\d+), required (\d+)/.exec(capacity) ?? [];
+    let missing = Number(required) - Number(free);
+    const spare = (w: Item) => (isMeal(w.id) && !need.has(w.id) ? w.count : 0);
+    if (fight <= 0 || !(missing > 0 && missing <= 2) || withdraw.reduce((n, w) => n + spare(w), 0) < 11 * missing) return undefined;
+    return withdraw.flatMap((w) => {
+        const left = Math.min(missing, spare(w));
+        missing -= left;
+        return w.count > left ? [{ ...w, count: w.count - left }] : [];
+    });
 }
 export const LOBSTER = 379;
 export const fightMeals = (quest: string, maxHp: number): number => {
@@ -1181,15 +1198,14 @@ export function withFightMeals(food: ReadonlyMap<number, number>, quest: string,
     const out = new Map(food);
     const meals = fightMeals(quest, maxHp);
     if (!meals) return out;
-    const meal = [...out.keys()].find((id) => MEAL_SET.has(id)) ?? LOBSTER;
+    const meal = [...out.keys()].find((id) => isMeal(id)) ?? LOBSTER;
     out.set(meal, Math.max(out.get(meal) ?? 0, meals));
     return out;
 }
 // The meals that the pack and the planned withdrawals hold beyond the quest items, short of the fight's meals.
 export function fightMealsShort(meals: number, pack: readonly Item[], withdraw: readonly Item[], need: ReadonlyMap<number, number> = new Map()): number {
     let held = 0;
-    for (let i = 0; i < MEALS.length; i++) {
-        const id = MEALS[i]!;
+    for (const id of mealIds()) {
         const s = countItems(pack, id) + countItems(withdraw, id) - (need.get(id) ?? 0);
         if (s > 0) held += s;
     }
@@ -1364,11 +1380,10 @@ export function ikovExcessMeals(
 ): { id: number; deposit: number }[] {
     let allowance = 0;
     for (const [id, c] of food) {
-        if (MEAL_SET.has(id)) allowance += c;
+        if (isMeal(id)) allowance += c;
     }
     const deposits: { id: number; deposit: number }[] = [];
-    for (let i = 0; i < MEALS.length; i++) {
-        const id = MEALS[i]!;
+    for (const id of mealIds()) {
         const held = countItems(pack, id);
         if (!held) continue;
         const keep = Math.min(held, allowance);
@@ -1402,7 +1417,7 @@ export function bareDeposits(
         const id = pack[i]!.id;
         if (seen.has(id)) continue;
         seen.add(id);
-        if (id !== COINS && !need.has(id) && !food.has(id) && !MEAL_SET.has(id) && (!keepsItem(quest, id, tradeable) || (gearById.has(id) && !keep.has(id)))) {
+        if (id !== COINS && !need.has(id) && !food.has(id) && !isMeal(id) && (!keepsItem(quest, id, tradeable) || (gearById.has(id) && !keep.has(id)))) {
             out.push(id);
         }
     }
@@ -1420,7 +1435,7 @@ export function bareRoomDeposits(pack: readonly Item[], freeNeeded: number): num
         slotCounts.set(id, (slotCounts.get(id) ?? 0) + 1);
     }
     const order = [...slotCounts.entries()].sort(([idA, slotsA], [idB, slotsB]) => {
-        const rank = (id: number) => (MEAL_SET.has(id) ? 0 : id === COINS ? 3 : STACKS.has(id) ? 2 : 1);
+        const rank = (id: number) => (isMeal(id) ? 0 : id === COINS ? 3 : STACKS.has(id) ? 2 : 1);
         return rank(idA) - rank(idB) || slotsB - slotsA;
     });
     const out: number[] = [];
@@ -3173,7 +3188,8 @@ export function generalStores(
 }
 
 export const questScriptId = (script: string) => String(script).replace(/^.*[\\/]/, '').replace(/\.ts$/, '');
-export const returnToAmik = (quest: string, state: string) => quest === 'blackknight' && state === 'started';
+/** The witch's potion is destroyed (journal stage 3): only the talk with Sir Amik is left. */
+export const returnToAmik = (quest: string, state: string, stage?: number) => quest === 'blackknight' && state === 'started' && stage === 3;
 
 export const STAIRS_DOWN = /(climb|walk)-down/i;
 export const STAIRS_UP = /(climb|walk)-up/i;
@@ -3344,7 +3360,7 @@ export function withJungleChainBread(
     const out = new Map(need);
     if (!jungleChainNeeds(quest, next)) return out;
     let left = (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(maxHp / 2);
-    for (const id of MEALS) left -= heal(id) * Math.max(0, countItems(pack, id) + countItems(bank, id) - (need.get(id) ?? 0));
+    for (const id of mealIds()) left -= heal(id) * Math.max(0, countItems(pack, id) + countItems(bank, id) - (need.get(id) ?? 0));
     if (left <= 0) return out;
     const bread = countItems(pack, BREAD) + countItems(bank, BREAD) + Math.ceil(left / Math.max(1, heal(BREAD)));
     out.set(BREAD, Math.max(out.get(BREAD) ?? 0, bread));

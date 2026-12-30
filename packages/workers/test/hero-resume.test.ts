@@ -25,6 +25,27 @@ describe('heroBlackArmStage', () => {
         expect(heroBlackArmStage('... @dre@QUEST COMPLETE!')).toBe(HERO_BLACKARM.complete);
     });
 
+    // hero_journal.rs2 of content 1567ee552. The item lines stay above the lines of the gang until the armband is held.
+    test('reads each Black Arm stage of the journal with the item lines', () => {
+        const items = "@dre@Achietties@dbl@ will let me into the @dre@Heroes' Guild@dbl@ if I can get:|@dbl@An @dre@Entranan Firebird Feather@dbl@ - I should check on @dre@Entrana|@dbl@A @dre@cooked lava eel@dbl@ - I should speak to a @dre@fishing expert|@dbl@A @dre@Master Thieves Armband@dbl@ - the @dre@Black Arm Gang can|@dre@help me|";
+        const spoke = "@str@I spoke to Katrine about the Master Thieves Armband.|", steal = "@dbl@She told me I can get one by stealing @dre@Pete's Candlestick|";
+        const hq = '@str@I managed to pass myself off as Hartigen and enter the HQ.|', password = '@str@I used the Black Arm password to enter the Brimhaven HQ.|';
+        const grip = '@str@With the help of a rival gang member who killed Grip for me,|@str@I grabbed the Candlestick from the Treasure Room.|';
+        const stages: [string, number][] = [
+            [items, 1],
+            [`${items}${spoke}${steal}@dbl@I should use the password she gave me at @dre@Brimhaven|`, 7],
+            [`${items}${spoke}${steal}${password}@dbl@I should speak to other gang members here for help|`, 8],
+            [`${items}${spoke}${steal}${password}@dbl@I need to disguise myself as @dre@Hartigen the Black Knight@dbl@ in|@dbl@order to get inside @dre@Scarface Pete's hideout`, 9],
+            [`${items}${spoke}${steal}${hq}@dbl@Now I need to find out how to get into the @dre@Treasure Room`, 10],
+            [`${items}${spoke}${steal}${hq}@dbl@I can move around the hideout, but now I need Grips keys|@dbl@to get into the treasure room and get the candlesticks.|`, 11],
+            [`${items}${spoke}${hq}${grip}@dbl@After @dre@rewarding the other player@dbl@ I should take this|@dbl@candlestick back to @dre@Katrine`, 12],
+            [`${items}${spoke}${hq}${grip}@str@I gave Scarface Pete's candlestick to Katrine and in reward|`, 13],
+            ['@str@A Master Thieves Armband - I now have one on me!|@dbl@Now that I have @dre@all required items@dbl@, I should go and speak to|', 13],
+        ];
+        expect(stages.map(([body]) => heroBlackArmStage(body))).toEqual(stages.map(([, stage]) => stage));
+        expect(heroBlackArmStage(items.replace('Black Arm Gang can|@dre@help me', 'Phoenix Gang can help me'))).toBe(-1);
+    });
+
     test('the Phoenix side is -1 and other text is unread', () => {
         expect(heroBlackArmStage('@dbl@I worked with the @dre@Phoenix Gang@dbl@ when I was searching for the|')).toBe(-1);
         expect(heroBlackArmStage('@str@I spoke to Straven about the Master Thieves Armband.| @dbl@As soon as they have given me my @dre@candlestick')).toBe(-1);

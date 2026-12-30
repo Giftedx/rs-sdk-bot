@@ -8,6 +8,7 @@
 // Bench: extra:tbwt-agility-potion-resume (live HaggisIron plan-66 logout state, inside the druid tower).
 //        extra:tbwt-agility-potion-arena (live HaggisIron plan-66 retry 3: inside the agility arena, Tamayu holds the potion).
 import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { isMeal, mealIds } from '../../packages/core/src/meals';
 import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -90,7 +91,6 @@ const GNOME_GATE_SOUTH = { x: 2461, z: 3381, level: 0 } as const;
 const GNOME_GATE_NORTH = { x: 2461, z: 3386, level: 0 } as const;
 const GNOME_SWAMP = { x: 2421, z: 3510, level: 0 } as const;
 
-const FOODS = [385, 373, 379, 329, 333, 1891, 315, 361] as const;
 
 // The best melee weapon in the bank that the account can wield, by the sweep's shared rule (sweep-plan fireMeleeWeapon).
 // A private id list here missed the adamant sword that the quest sweep brings for the jogres.
@@ -679,7 +679,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
             }
             const hp = s.sdk.getSkill('Hitpoints')?.level ?? 99;
             if (hp <= 22) {
-                const food = s.sdk.getInventory().find(i => FOODS.includes(i.id as any));
+                const food = s.sdk.getInventory().find(i => isMeal(i.id));
                 if (food) await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
             }
             await closeDialog(s);
@@ -874,7 +874,7 @@ async function gatherArdyDruidsVials(s: Session, wantVials: number, stop: () => 
         while (held(s, VIAL_WATER) < wantVials && s.tick() < deadline && !stop()) {
             await closeDialog(s);
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 18) {
-                const food = s.sdk.getInventory().find(i => FOODS.includes(i.id as any));
+                const food = s.sdk.getInventory().find(i => isMeal(i.id));
                 if (food) {
                     await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
                     await waitTicks(s, 1);
@@ -1199,7 +1199,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
         const bankItems = s.sdk.getState()?.bank?.items ?? [];
         const wep = wornWep ? undefined : bankWeapon(s, bankItems);
         if (wep) await s.bot.withdrawItem(wep, 1);
-        const foodRow = FOODS.map(id => bankItems.find(i => i.id === id)).find(Boolean);
+        const foodRow = mealIds().map(id => bankItems.find(i => i.id === id)).find(Boolean);
         if (foodRow) await s.bot.withdrawItem(foodRow, Math.min(4, foodRow.count));
         if (onKaramjaIsland(s.sdk.getState()!.player!) && held(s, COINS) < BRIMHAVEN_SHIP_FARE) {
             await takeUpTo(COINS, BRIMHAVEN_SHIP_FARE);
@@ -1237,7 +1237,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
             if (!rBank.ok) throw Error('failed to open Falador bank after druids');
             bankVials = banked(s, VIAL_WATER);
             if (owned(s, VIAL_WATER) >= wantVials) break;
-            await depositPack(s, i => i.id === 2528 || i.id === 2875 || FOODS.includes(i.id as any) || i.id === VIAL_WATER);
+            await depositPack(s, i => i.id === 2528 || i.id === 2875 || isMeal(i.id) || i.id === VIAL_WATER);
             bankVials = banked(s, VIAL_WATER);
             await s.bot.closeBank();
         }
@@ -1275,7 +1275,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
     });
     console.log(`[TBWT_POT] lubufuOnTheWay=${lubufu}`);
     if (lubufu) await takeUpTo(SMALL_NET, 1);
-    else for (const fid of FOODS) {
+    else for (const fid of mealIds()) {
         if (held(s, fid) > 0) break;
         const row = bankItems.find(i => i.id === fid);
         if (row) {

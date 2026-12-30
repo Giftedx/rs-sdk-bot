@@ -29,6 +29,8 @@
 // A stop never fails its quest: it logs QUEST_PASSING_STOP and the quest goes on. It does nothing without PASSING_ENV
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
 import { accountOf, getWorld } from '../../../core/src/bot';
+import { mealHeal, mealIds } from '../../../core/src/meals';
+import { foodTotalHeal } from '../../../core/src/sustain';
 import { gatherItems, killStyle, raceObjTake, type Gather } from '../../../core/src/gather';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isAnyWindowOpen } from '../../../core/src/windows';
@@ -44,7 +46,6 @@ import type { Tile } from '../../../core/src/world-types';
 import { shopUnitPrice } from '../market/shop-price';
 import type { QuestPrepHandle } from './prep-utils';
 import { BARCRAWL_FULL_COST } from './barcrawl';
-import { ENTRY_MEALS } from './entry-check';
 
 export const PASSING_ENV = 'QUEST_PASSING_STOPS';
 /** Set by the order cut sarim-shops: the bar tour of Scorpion Catcher also buys for the quests after it. */
@@ -392,7 +393,6 @@ export const HORROR_MEAL_COINS = 1_900;
 /** The Hitpoints in meals for the poison of the Taverley dungeon (87 from one spider) and the fight with the Dagannoth Mother. */
 export const HORROR_MEAL_HP = 100;
 const HORROR_MEALS: ShopItems = [{ id: 373, name: /^swordfish$/i, count: 2 }, { id: 379, name: /^lobster$/i, count: 3 }, { id: 361, name: /^tuna$/i, count: 4 }];
-const healOf = (id: number): number => ENTRY_MEALS.find(([meal]) => meal === id)?.[1] ?? 0;
 /**
  * The meals to buy for Horror from the Deep until the account owns HORROR_MEAL_HP. Its bank held no meal at the sweep of the
  * quest in 6 of 33 practice routes, and the one that came poisoned from the Taverley dungeon lost the fight with the
@@ -401,10 +401,10 @@ const healOf = (id: number): number => ENTRY_MEALS.find(([meal]) => meal === id)
  */
 export function horrorMealsShort(flags: Flags, owned: (id: number) => number): ShopItems {
     if (!passingShort(flags, 0, [{ quest: 'Horror from the Deep', count: 1 }])) return [];
-    let lack = HORROR_MEAL_HP - ENTRY_MEALS.reduce((sum, [id, heal]) => sum + owned(id) * heal, 0);
+    let lack = HORROR_MEAL_HP - mealHeal(mealIds().map(id => ({ id, count: owned(id) })));
     return HORROR_MEALS.map(i => {
-        const count = Math.max(0, Math.min(i.count, Math.ceil(lack / healOf(i.id))));
-        lack -= count * healOf(i.id);
+        const count = Math.max(0, Math.min(i.count, Math.ceil(lack / foodTotalHeal(i.id)!)));
+        lack -= count * foodTotalHeal(i.id)!;
         return { ...i, count };
     }).filter(i => i.count > 0);
 }

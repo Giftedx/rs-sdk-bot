@@ -148,6 +148,10 @@ describe('the cuts of an account order', () => {
         expect(stepDecision(step(['camp-99']), rich(134)).why).toMatch(/^the armour visit of the camp buys \d+ arrows$/);
         expect(stepDecision(step(['camp-99']), rich(2)).run).toBe(true);
         expect(stepDecision(step([]), rich(134)).run).toBe(true);
+        // From Seers the camp buys the studded body and chaps of Hickton first. Then there is no armour visit, and no arrows from it.
+        const seers = (owned: [number, number][] = []) => ({ ...rich(134), ownedCounts: new Map([...rich(134).ownedCounts!, ...owned]), pos: { x: 2725, z: 3493, level: 0 } }) as AccountView;
+        expect(stepDecision(step(['camp-99']), seers()).run).toBe(true);
+        expect(stepDecision(step(['camp-99']), { ...seers(), pos: { x: 3179, z: 3479, level: 0 } } as AccountView).run).toBe(false);
         // A dropped session on the safespot goes on there with 100 arrows or more (live WeeHaggis walked out for more).
         const at = (n: number, x = 2904, z = 9808) => ({ ...view({ Ranged: 788_475, Prayer: 330_125 }, [[884, n]], 11_619), pos: { x, z, level: 0 } }) as AccountView;
         expect(stepDecision(step(['camp-99']), at(260))).toEqual({ run: false, why: 'at the camp with 260 arrows' });
@@ -288,7 +292,7 @@ describe('the cuts of an account order', () => {
 
     test('slayer-scimitar buys the scimitar before the grind and prices it instead of the dagger', () => {
         const steps = (cuts: string[]) => (planRowSpec('slayer-99', NEXT, cuts) as { steps: RowStep[] }).steps;
-        const trip = 'scripts/route/tutab-runes.ts LAWS=0 SCIMITAR=1';
+        const trip = 'scripts/route/tutab-runes.ts LAWS=180 SCIMITAR=1';
         expect(steps([]).map(s => s.text)).not.toContain(trip);
         expect(steps(['slayer-scimitar'])[0]!.text).toBe(trip);
         const rich = (slayer: number, items: [number, number][]): AccountView => ({ ...view({ Slayer: slayer, Attack: xpForLevel(99) }, items), coins: 120_000, completeQuests: new Set(['monkey madness']) });
@@ -743,7 +747,9 @@ describe('the cuts of an account order', () => {
         // The strict proof and the calibration of Shilo Village say nothing about the river.
         expect([row([]).strict, row([]).calibration].filter(Boolean).length).toBeGreaterThan(0);
         expect([row(cuts).strict, row(cuts).calibration]).toEqual([undefined, undefined]);
-        expect(row([...cuts, 'river-reserve']).setupTicks!.realistic).toBe(row(cuts).setupTicks!.realistic + 214);
+        expect(row([...cuts, 'river-reserve']).setupTicks!.realistic).toBe(row(cuts).setupTicks!.realistic + 197);
+        const dragon = (own: string[]) => withQuestMoves(BASE, loadIronmanActivities(), own).find(a => a.id === 'dragon-slayer')!.ticks!.realistic;
+        expect(dragon([...cuts, 'river-reserve'])).toBe(dragon(cuts) - 420);
         const buys = (xp: number, coins: number) => stepDecision(RIVER_KIT_STEP, view({ Fishing: xp }, [], coins)).run, at74 = xpForLevel(74);
         expect([buys(at74, 4_500), buys(at74 - 1, 4_500), buys(at74, 4_499), buys(xpForLevel(99), 4_500)]).toEqual([true, false, false, false]);
         // With the rod and the feathers owned the fish row costs nothing, so the runner farms no coins for it.
@@ -786,7 +792,7 @@ describe('the cuts of an account order', () => {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass']);
             }
         });
 

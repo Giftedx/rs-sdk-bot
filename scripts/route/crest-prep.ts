@@ -2,6 +2,7 @@
 // and 2x perfect gold bars (2365) from Witchaven Dungeon for sweep('crest', 'Family Crest').
 // Usage: bun scripts/route/crest-prep.ts <account>
 import { gameTextWatch } from '../../packages/core/src/game-messages';
+import { mealIds } from '../../packages/core/src/meals';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
@@ -9,6 +10,7 @@ import {
     bankCounts,
     buyFromNpcShop,
     closeBankChecked,
+    coinsMissing,
     fromBank,
     depositAllExcept,
     openBankChecked,
@@ -79,7 +81,6 @@ export const CREST_PREP_ITEMS = {
 const CREST_ANTI_IDS = [2446, 175, 177, 179] as const;
 
 const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
-const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
 const JUNK_NET_DROPS = new Set([321, 353, 341, 401, 405, 407, 1059, 1061, 685]);
 /** What a full pack drops at a shop of the prep. The knife rotation of the ruby rocks still needs its logs. */
 export const crestShopJunk = (rubiesAhead: boolean): ReadonlySet<number> =>
@@ -147,10 +148,10 @@ export interface CrestCoinBudgetInput {
 
 // Karamja shop prices on the server (shop.rs2 calc_shop_value: item cost x the keeper's sell multiplier at base stock,
 // plus the keeper's delta for each item under base). Jiminua (karamja.npc, 1500, delta 20) sells Antipoison(3) (cost 288)
-// at 432, then 437. Alfonse (brimhaven.npc, 1300) sells tuna (cost 100) at 130 and swordfish (cost 200) at 260. Route chain
+// at 432, then 437, and the last one at 483. Alfonse (brimhaven.npc, 1300) sells tuna (cost 100) at 130 and swordfish (cost 200) at 260. Route chain
 // 50059665101 seeds 8 and 9 budgeted 200 an antipoison and 100 for both fish, and Jiminua refused the antipoison:
 // "You don't have enough coins."
-export const CREST_KARAMJA_PRICES = { ship: 30, antipoison: 440, tuna: 130, swordfish: 260 } as const;
+export const CREST_KARAMJA_PRICES = { ship: 30, antipoison: 440, antipoisonLast: 483, tuna: 130, swordfish: 260 } as const;
 
 // Minimum law runes kept in bank+pack after prep teleports so lundail-laws.ts (CREST_BIOHAZARD_LAWS=10) does not run unnecessarily.
 export const CREST_PREP_KEEP_LAWS = 10;
@@ -520,16 +521,67 @@ async function pullLeverMsg(q: QuestPrepHandle, label: string, lx: number, lz: n
     if (!matched()) await q.fail(`crest-prep ${label} lever failed`);
 }
 
-async function passWitchavenDoor(q: QuestPrepHandle, label: string, dx: number, dz: number, sx: number, sz: number, passed: () => boolean): Promise<void> {
-    if (passed()) return;
+/** False: the levers lock the door. */
+async function tryWitchavenDoor(q: QuestPrepHandle, label: string, dx: number, dz: number, sx: number, sz: number, passed: () => boolean): Promise<boolean> {
+    if (passed()) return true;
     await q.walk(`to ${label}`, [{ x: sx, z: sz, tol: 0 }]);
-    for (let i = 0; i < 6 && !passed(); i++) {
+    const locked = gameTextWatch(() => q.st()?.gameMessages, /door is locked/i);
+    for (let i = 0; i < 6 && !passed() && !locked(); i++) {
         await q.guard(label);
         const d = q.findLoc((k: any) => k.x === dx && k.z === dz && /door/i.test(k.name ?? '')) ?? { id: 2429, x: dx, z: dz };
         await q.opLoc(d, 1);
-        await q.waitUntil(passed, 10);
+        await q.waitUntil(() => passed() || locked(), 10);
     }
-    if (!passed()) await q.fail(`crest-prep ${label} door failed`);
+    if (!passed() && !locked()) await q.fail(`crest-prep ${label} door failed`);
+    return passed();
+}
+
+async function passWitchavenDoor(...args: Parameters<typeof tryWitchavenDoor>): Promise<void> {
+    if (!await tryWitchavenDoor(...args)) await args[0].fail(`crest-prep ${args[1]} door failed: locked`);
+}
+
+const cave = (q: QuestPrepHandle) => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0 });
+/** The room of the perfect gold rocks, east of the door at 2727,9690. */
+const inGoldRoom = (q: QuestPrepHandle): boolean => { const p = cave(q); return p.x >= 2728 && p.x <= 2752 && p.z >= 9676 && p.z <= 9704; };
+
+/** Sets the three levers and goes into the gold room. The server keeps the levers over a logout, so each state can be the first. */
+export async function openGoldRoom(q: QuestPrepHandle): Promise<void> {
+    await pullLeverMsg(q, 'leverg UP', 2722, 9710, /now up/i);
+    // With the north lever up this door is locked only when the south lever is up from an earlier run.
+    if (await tryWitchavenDoor(q, 'door g2h1 in', 2722, 9671, 2722, 9672, () => cave(q).z <= 9671)) {
+        await pullLeverMsg(q, 'leverh UP', 2724, 9669, /now up/i);
+        await passWitchavenDoor(q, 'door h2 out', 2719, 9671, 2719, 9671, () => cave(q).z >= 9672);
+    }
+    await pullLeverMsg(q, 'leverg DOWN', 2722, 9710, /now down/i);
+    await passWitchavenDoor(q, 'door h2g1 in', 2723, 9711, 2723, 9710, () => cave(q).z >= 9711);
+    await pullLeverMsg(q, 'leveri UP', 2722, 9718, /now up/i);
+    await passWitchavenDoor(q, 'door h2g1 out', 2723, 9711, 2723, 9711, () => cave(q).z <= 9710);
+    await pullLeverMsg(q, 'leverg UP 2', 2722, 9710, /now up/i);
+    await passWitchavenDoor(q, 'door h2 in', 2719, 9671, 2719, 9672, () => cave(q).z <= 9671);
+    await pullLeverMsg(q, 'leverh DOWN', 2724, 9669, /now down/i);
+    await passWitchavenDoor(q, 'door g2h1 out', 2722, 9671, 2722, 9671, () => cave(q).z >= 9672);
+    await passWitchavenDoor(q, 'door i2h1 in', 2727, 9690, 2727, 9690, () => cave(q).x >= 2728);
+}
+
+/** Leaves the rooms that the levers lock. The route service knows no way out of them, and a login can be in one. */
+export async function leaveGoldRooms(q: QuestPrepHandle): Promise<void> {
+    const { x, z } = cave(q);
+    if (inGoldRoom(q)) await passWitchavenDoor(q, 'door i2h1 out', 2727, 9690, 2728, 9690, () => cave(q).x <= 2727);
+    else if (x >= 2712 && x <= 2732 && z >= 9711 && z <= 9724) await passWitchavenDoor(q, 'door h2g1 out', 2723, 9711, 2723, 9711, () => cave(q).z <= 9710);
+    else if (x >= 2712 && x <= 2732 && z >= 9664 && z <= 9671) {
+        const out = () => cave(q).z >= 9672;
+        if (!await tryWitchavenDoor(q, 'door g2h1 out', 2722, 9671, 2722, 9671, out)) await passWitchavenDoor(q, 'door h2 out', 2719, 9671, 2719, 9671, out);
+    }
+}
+
+async function minePerfectOre(q: QuestPrepHandle, want: number): Promise<void> {
+    await q.walk('to perfect gold rocks', [{ x: 2737, z: 9687, tol: 2 }]);
+    const deadline = q.s.tick() + 240;
+    await mineItem(q.s, {
+        rocks: [2099], item: CREST_PREP_ITEMS.perfectOre, product: /gold ore/i, want,
+        stop: () => q.s.tick() >= deadline, guard: () => q.guard('mine perfect gold'),
+    });
+    if (q.cnt(CREST_PREP_ITEMS.perfectOre) < want) await q.fail(`crest-prep failed to mine ${want} perfect gold ore`);
 }
 
 async function acquirePerfectBars(
@@ -538,7 +590,7 @@ async function acquirePerfectBars(
     teleOpts: { magicLevel: number; ardougneUnlocked: boolean },
 ): Promise<void> {
     if (needBars <= 0) return;
-    const needOre = Math.max(0, needBars - q.cnt(CREST_PREP_ITEMS.perfectOre));
+    const wantOre = needBars - q.cnt(CREST_PREP_ITEMS.perfectBar), needOre = Math.max(0, wantOre - q.cnt(CREST_PREP_ITEMS.perfectOre));
     if (needOre > 0) {
         if (
             q.teleport
@@ -558,27 +610,8 @@ async function acquirePerfectBars(
         }
         if ((q.pos()?.worldZ ?? 0) < 9000) await q.fail('crest-prep witchaven ladder down failed');
 
-        await pullLeverMsg(q, 'leverg UP', 2722, 9710, /now up/i);
-        await passWitchavenDoor(q, 'door g2h1 in', 2722, 9671, 2722, 9672, () => (q.pos()?.worldZ ?? 0) <= 9671);
-        await pullLeverMsg(q, 'leverh UP', 2724, 9669, /now up/i);
-        await passWitchavenDoor(q, 'door h2 out', 2719, 9671, 2719, 9671, () => (q.pos()?.worldZ ?? 0) >= 9672);
-        await pullLeverMsg(q, 'leverg DOWN', 2722, 9710, /now down/i);
-        await passWitchavenDoor(q, 'door h2g1 in', 2723, 9711, 2723, 9710, () => (q.pos()?.worldZ ?? 0) >= 9711);
-        await pullLeverMsg(q, 'leveri UP', 2722, 9718, /now up/i);
-        await passWitchavenDoor(q, 'door h2g1 out', 2723, 9711, 2723, 9711, () => (q.pos()?.worldZ ?? 0) <= 9710);
-        await pullLeverMsg(q, 'leverg UP 2', 2722, 9710, /now up/i);
-        await passWitchavenDoor(q, 'door h2 in', 2719, 9671, 2719, 9672, () => (q.pos()?.worldZ ?? 0) <= 9671);
-        await pullLeverMsg(q, 'leverh DOWN', 2724, 9669, /now down/i);
-        await passWitchavenDoor(q, 'door g2h1 out', 2722, 9671, 2722, 9671, () => (q.pos()?.worldZ ?? 0) >= 9672);
-        await passWitchavenDoor(q, 'door i2h1 in', 2727, 9690, 2727, 9690, () => (q.pos()?.worldX ?? 0) >= 2728);
-
-        await q.walk('to perfect gold rocks', [{ x: 2737, z: 9687, tol: 2 }]);
-        const deadline = q.s.tick() + 240;
-        await mineItem(q.s, {
-            rocks: [2099], item: CREST_PREP_ITEMS.perfectOre, product: /gold ore/i, want: needOre,
-            stop: () => q.s.tick() >= deadline, guard: () => q.guard('mine perfect gold'),
-        });
-        if (q.cnt(CREST_PREP_ITEMS.perfectOre) < needOre) await q.fail('crest-prep failed to mine 2 perfect gold ore');
+        await openGoldRoom(q);
+        await minePerfectOre(q, wantOre);
 
         let teleportedOut = false;
         if (
@@ -966,6 +999,20 @@ export function crestPrepEntryBank(pos: { worldX: number; worldZ: number; level?
     return Math.max(Math.abs(pos.worldX - CATHERBY_BANK.x), Math.abs(pos.worldZ - CATHERBY_BANK.z)) <= 60 ? CATHERBY_BANK : undefined;
 }
 
+const JIMINUA = { x: 2767, z: 3122 };
+/** karamja.inv junglestore: 10 antipoisons, one more each 150 ticks. */
+const ANTIPOISON_RESTOCK_TICKS = 150;
+/** Jiminua is the only seller. A shelf with too few asks for a logged-out wait, and the next run starts at her counter with what this one bought. */
+export async function buyAntipoison(q: CrestPrepHandle, wantTotal: number, junk?: ReadonlySet<number>): Promise<void> {
+    const id = CREST_PREP_ITEMS.antipoison3;
+    await buyFromNpcShop(q, /^jiminua$/i, [{ id, pattern: /^antipoison\(3\)$/i, wantTotal }], junk ? { junk } : undefined);
+    const short = wantTotal - q.cnt(id);
+    if (short <= 0) return;
+    const coins = q.cnt(CREST_PREP_ITEMS.coins), price = CREST_KARAMJA_PRICES.antipoisonLast;
+    await q.fail(coins < price ? coinsMissing('The antipoison of Jiminua', coins, price * short)
+        : `crest-prep Jiminua sold ${short} antipoison too few ${waitOfflineText(short * ANTIPOISON_RESTOCK_TICKS)}`);
+}
+
 export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const flags = questFlags((q.s as { client?: unknown }).client) ?? undefined;
     const crestFlag = flags?.find(f => /^family crest$/i.test(f.name))?.state;
@@ -983,6 +1030,13 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     // is near (the nearest, Yanille, is 210 tiles off Karamja), so the ruby search goes on before the entry bank. An
     // empty bank view keeps one of each gem Legends Quest needs.
     if (stageNeeds.needRubies && inShilo(q) && q.has(CREST_PREP_ITEMS.chisel) && q.cnt(CREST_PREP_ITEMS.ruby) < CREST_RUBIES) await acquireShiloRuby(q, {}, CREST_RUBIES);
+    // A login in the gold room mines the ore that is missing before it leaves: the way back in takes six doors.
+    const oreShort = 2 - q.cnt(CREST_PREP_ITEMS.perfectOre) - q.cnt(CREST_PREP_ITEMS.perfectBar);
+    if (inGoldRoom(q) && stageNeeds.needBars && oreShort > 0 && PICKS.some((id) => q.has(id) || (q.st()?.equipment ?? []).some((e: any) => e?.id === id))) await minePerfectOre(q, 2 - q.cnt(CREST_PREP_ITEMS.perfectBar));
+    await leaveGoldRooms(q);
+    // A rerun after the logged-out wait for Jiminua's shelf: no bank is near, so she sells the rest first.
+    const antiShort = stageNeeds.needAntiCount - CREST_ANTI_IDS.reduce((n, id) => n + q.cnt(id), 0);
+    if (antiShort > 0 && q.cnt(CREST_PREP_ITEMS.antipoison3) > 0 && q.lvl() === 0 && q.cheb(JIMINUA.x, JIMINUA.z) <= 8) await buyAntipoison(q, q.cnt(CREST_PREP_ITEMS.antipoison3) + antiShort);
     const firstBank = crestPrepEntryBank(q.pos());
     let bank = await openBankChecked(q, 'crest-prep entry bank', firstBank);
     // The made ring and necklace stay in the pack until Avan takes them (stage 8): the sweep reads the pack before it
@@ -1151,7 +1205,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             reqs.push({ id: pick!, amount: 1 });
         }
         if (haveBars < 2) {
-            const food = FOOD_TIERS.find((id) => (bank[id] ?? 0) >= 6) ?? FOOD_TIERS.find((id) => (bank[id] ?? 0) > 0);
+            const food = mealIds().find((id) => (bank[id] ?? 0) >= 6) ?? mealIds().find((id) => (bank[id] ?? 0) > 0);
             if (food) reqs.push({ id: food, amount: Math.min(6, bank[food]!) });
         }
     }
@@ -1253,11 +1307,8 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             ], { junk: shopJunk });
         }
         const needBuy = needAntiTarget - haveAnti;
-        await q.travel('to jiminua antipoison', { x: 2767, z: 3122, tol: 3 });
-        await buyFromNpcShop(q, /^jiminua$/i, [
-            { id: CREST_PREP_ITEMS.antipoison3, pattern: /^antipoison\(3\)$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.antipoison3) + needBuy },
-        ], { junk: shopJunk });
-        if (q.cnt(CREST_PREP_ITEMS.antipoison3) < needBuy) await q.fail('crest-prep failed to buy antipoison from Jiminua');
+        await q.travel('to jiminua antipoison', { ...JIMINUA, tol: 3 });
+        await buyAntipoison(q, q.cnt(CREST_PREP_ITEMS.antipoison3) + needBuy, shopJunk);
     }
 
     // Rubies still in the bank count toward the 2; the pack gathers the rest, the merchant's 1 first.
@@ -1318,7 +1369,7 @@ export async function runCrestPrep(account?: string, existingSession?: Session):
     const q = await openQuest({
         cap: 7000,
         eatAt: 50,
-        food: [...FOOD_TIERS],
+        food: [...mealIds()],
         lumbridgeOk: true,
         ...(account ? { name: account } : {}),
         ...(existingSession ? { session: existingSession } : {}),
