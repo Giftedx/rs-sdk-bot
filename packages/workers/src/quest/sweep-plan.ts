@@ -3495,8 +3495,12 @@ export function morttonBrewKit(stage: number, pack: (id: number) => number, bank
 
 /** The temple sets (a plank, a brick, 5 pastes in one stack) that the pack holds after a store trip, at most 8: the free
  * slots and the slots of the pieces that it holds now. Each more trip can cost the last dose of serum. */
-export const morttonSets = (free: number, planks: number, bricks: number, paste: number): number =>
-    Math.max(1, Math.min(8, Math.floor((free + planks + bricks + (paste > 0 ? 1 : 0) - 1) / 2)));
+export const morttonSets = (free: number, planks: number, bricks: number, paste: number): number => {
+    // Planks beyond the sets keep their slots, for example those of the next quest.
+    const slots = free - (paste > 0 ? 0 : 1);
+    for (let sets = 8; sets > 1; sets--) if (Math.max(0, sets - planks) + Math.max(0, sets - bricks) <= slots) return sets;
+    return 1;
+};
 
 export function morttonNpcOption(name: string, requested: 1 | 3 | 4, cured: boolean) {
     if (!cured) return null;

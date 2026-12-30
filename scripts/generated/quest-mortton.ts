@@ -240,15 +240,15 @@ try {
     // (afflicted.rs2) and 18 of 128 of those are tarromin (shared_droptables.rs2 randomherb): one of 40 kills. 29 live here.
     // Bench extra:sweep-mortton-bare-table.
     const herbFromAfflicted = async () => {
-        const herb = 203, t0 = q.T();
+        const herb = 203, had = q.cnt(herb), t0 = q.T();
         let dead = 0;
-        while (!q.has(herb) && q.T() - t0 < 2500) {
+        while (q.cnt(herb) <= had && q.T() - t0 < 2500) {
             await q.guard('afflicted');
             const lies = () => (q.st()?.groundItems ?? []).find((g: any) => g.id === herb && g.distance <= 8 && !badLoot.has(`${g.x},${g.z}`) && canSessionLootGroundItem(q.s, g));
             const ground = lies();
             if (ground) {
                 const pr = await q.s.bot.pickupItem(ground);
-                if (!pr.success || !(await q.waitUntil(() => q.has(herb), 5))) badLoot.add(`${ground.x},${ground.z}`);
+                if (!pr.success || !(await q.waitUntil(() => q.cnt(herb) > had, 5))) badLoot.add(`${ground.x},${ground.z}`);
                 continue;
             }
             const t = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^afflicted$/i.test(n.name) && (n.hp ?? 1) > 0 && n.reachable !== false && !isNpcTargetingOtherPlayer(q.st(), n, self()))
@@ -265,8 +265,8 @@ try {
             dead++;
             await q.waitUntil(() => !!lies(), 5);
         }
-        console.log(`MORTTON_HERB_AGAIN ${JSON.stringify({ kills: dead, ticks: q.T() - t0, herb: q.has(herb) })}`);
-        if (!q.has(herb)) await q.fail(`no tarromin from ${dead} Afflicted`);
+        console.log(`MORTTON_HERB_AGAIN ${JSON.stringify({ kills: dead, ticks: q.T() - t0, herb: q.cnt(herb) > had })}`);
+        if (q.cnt(herb) <= had) await q.fail(`no tarromin from ${dead} Afflicted`);
     };
     // A resumed quest with too few doses for the store and the last talk brews once more (sweep-plan.ts morttonBrewKit).
     if (STAGE >= 10 && morttonDoses(id => q.cnt(id)) < morttonDosesNeeded(STAGE, morttonOilLost(STAGE, id => q.cnt(id))) && q.has(ITEM.ashes) && (q.has(ITEM.tarromin) || q.has(203)) && (q.has(ITEM.vial) || q.has(VIAL_EMPTY))) {
@@ -300,8 +300,7 @@ try {
         if (STAGE < 10) {
             // The one-use table beside the diary gives two unidentified tarromin and a rogue's purse
             // (quest_mortton.rs2, oploc5). Search only for doses missing from the pack.
-            // One herb is enough when the table is bare: the brew gives three doses.
-            let need = Math.max(0, 2 - q.cnt(3410));
+            const need = Math.max(0, 2 - q.cnt(3410));
             if (q.cnt(ITEM.tarromin) < need) {
                 const dirty = 203, purse = 1533;
                 if (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) {
@@ -312,8 +311,7 @@ try {
                         () => (q.cnt(dirty) >= before + 2 && q.cnt(purse) > other) || bare(), 8, 2);
                     await shut();
                     if (bare()) {
-                        if (!q.has(ITEM.tarromin) && !q.has(dirty)) await herbFromAfflicted();
-                        need = 1;
+                        while (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) await herbFromAfflicted();
                     } else await q.step('free table slot', () => q.s.direct({ type: 'dropItem', slot: q.slot(purse)!, reason: 'SDK' }),
                         () => q.cnt(purse) === other, 4, 2);
                 }

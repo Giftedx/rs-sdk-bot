@@ -1079,12 +1079,12 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['55-raw', 55, [2862, 2859], [2876, 2883]],
         ['60', 60, [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 1982, 1573], [2882, 2883]],
         // A death took the cooked chompy.
-        ['60-lost', 60, [], [2871, 2883]],
-    ] as const).map(([name, stage, spent, bank]) => ({ key: `extra:sweep-chompybird-resume-${name}`, script: 'scripts/aio-quester.ts',
+        ['60-lost', 60, [], [2871, 2883], 1000],
+    ] as const).map(([name, stage, spent, bank, coins]) => ({ key: `extra:sweep-chompybird-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_chompybird', timeoutMs: 900_000, scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_chompybird!, varps: { ...PRESETS.quest_chompybird!.varps, 293: stage },
         inventory: (PRESETS.quest_chompybird!.inventory ?? []).filter(i => !(spent as readonly number[]).includes(i.id)),
-        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+        bank: [...(bank as readonly number[]).map(id => ({ id, count: 1 })), ...(coins ? [{ id: 995, count: coins }] : [])] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage === 45 ? 40 : stage},`, 'm').test(s) } as BenchCase)),
     // Dwarf Cannon from the Camelot Teleport landing with 2 law and 8 air runes and no water rune, as live IronKilt began
     // it after Legends: the Falador Teleport needs a water rune, which the bank holds.
@@ -3098,7 +3098,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       ['olaf', PRESETS.quest_viking_olaf!, [3690], /^VIKING_EAST_AGAIN .*"lyre":true/m],
     ] as const).map(([at, preset, lost, seen]) => ({
       key: `extra:sweep-viking-lost-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
-      presetConfig: { ...preset, inventory: (preset.inventory ?? []).filter(i => !(lost as readonly number[]).includes(i.id)), bank: [{ id: 995, count: 5000 }] },
+      presetConfig: { ...preset, inventory: (preset.inventory ?? []).filter(i => !(lost as readonly number[]).includes(i.id)), bank: [{ id: 995, count: 12_000 }] },
       pass: (s: string) => ok(s) && seen.test(s) } as BenchCase)),
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
@@ -3439,7 +3439,7 @@ ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-wolves',
 ROVING_CASES.push({ ...ROVING_CASES[2]!, key: 'extra:roving-lost-pebble',
   presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2660, z: 3301, level: 0 }, inventory: rovingKitPack(3, 954, 952, 329, 329, 329, 329, 329, 329, 329, 329), bank: ROVING_BANK.filter(i => i.id !== 294) } });
 // A death took the spade: another one lies 42 tiles from the bank of the quest.
-ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-lost-spade', pass: s => ROVING_CASES[1]!.pass!(s) && /^ROVING_SPADE_AGAIN .*"held":1/m.test(s),
+ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-lost-spade', scriptArgs: ['IRONMAN_ELIGIBLE=1'], pass: s => ROVING_CASES[1]!.pass!(s) && /^ROVING_SPADE_AGAIN .*"held":1/m.test(s),
   presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2439, z: 3378, level: 0 }, inventory: rovingKitPack(3, 298, 329, 329, 329, 329, 329, 329, 329, 329),
     bank: ROVING_BANK.filter(i => i.id !== 952) } });
 

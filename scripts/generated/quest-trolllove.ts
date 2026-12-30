@@ -227,7 +227,9 @@ try {
             await closeDlg();
             q.milestone(20);
         }
-        await q.talk('dunstan 2', /^dunstan$/i, [/lost my sled/i, /make me another sled/i, /where can i get wax from/i, /see you/i], () => q.has(ITEM.sled), DUNSTAN, 80);
+        // The menu for a lost sled also holds the wax question, which stands first and leads away from the sled (death_smithy.rs2:98-103).
+        if (lostSled) await q.talk('dunstan sled again', /^dunstan$/i, [/lost my sled/i, /make me another sled/i], () => q.has(ITEM.sled), DUNSTAN, 80);
+        else await q.talk('dunstan 2', /^dunstan$/i, [/where can i get wax from/i, /see you/i], () => q.has(ITEM.sled), DUNSTAN, 80);
         await closeDlg();
         q.milestone(22);
     }

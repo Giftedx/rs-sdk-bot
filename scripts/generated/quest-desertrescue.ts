@@ -344,7 +344,8 @@ try {
     }
     if (FROM === 11 && !q.has(ITEM.bedKey)) {
         await campOut();
-        await shabim('shabim lost key', [/i've lost the key/i], () => q.has(ITEM.bedKey));
+        // Without the plans too, he closes the page and thinks for five ticks before he gives the key (al_shabim.rs2:157-170).
+        await q.talk('shabim lost key', /^al shabim$/i, [/i've lost the key/i], () => q.has(ITEM.bedKey), SHABIM, 80, false, undefined, undefined, () => true);
     }
     if (FROM < 12) {
         // 7. Captain Siad (level 1 of the camp office): the bookcase's sailing books open "So, you're interested in
