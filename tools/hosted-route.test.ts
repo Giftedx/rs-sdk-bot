@@ -61,6 +61,10 @@ describe('hosted route', () => {
   test('refuses a route name or a --from/--to segment route-chain.ts would refuse, before any dispatch', () => {
     const routes = { 'ironman-plan-stages': { segments: [{ id: 'start' }, { id: 'fm-30-unlock' }, { id: 'druidic-ritual' }] } };
     expect(routeArgsError('ironman-plan-stages', '', routes)).toBeNull();
+    // A row inside a login ends the chain there (route-cases.ts chainRoute).
+    const login = { 'ironman-plan-stages': { segments: [{ id: 'start', rows: ['start', 'waterfall', 'sea-slug'] }] } };
+    expect(routeArgsError('ironman-plan-stages', '--to waterfall', login)).toBeNull();
+    expect(routeArgsError('ironman-plan-stages', '--to nowhere', login)).toContain('has no segment nowhere');
     expect(routeArgsError('ironman-plan-stages', '--from fm-30-unlock --to druidic-ritual --no-speculate', routes)).toBeNull();
     const typo = routeArgsError('plan-stages', '', routes)!;
     expect(typo).toContain('unknown route plan-stages');
