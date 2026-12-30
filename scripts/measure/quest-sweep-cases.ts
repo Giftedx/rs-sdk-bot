@@ -1852,6 +1852,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [], bank: [...(PRESETS.quest_trolllove!.inventory ?? []), { id: 995, count: 1000 }] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) && /^TROLLLOVE_AGAIN \{"sled":true/m.test(s) && /^MILESTONE 30 /m.test(s) })),
     // Arrg with no meal at 65 of 99 (hosted run 52664401271, seed 8).
+    // A stop beside the Troll General before the prison key: the way out of the stronghold needs that key.
+    { key: 'extra:sweep-troll-general-again', script: 'scripts/aio-quester.ts', preset: 'quest_troll_inside', scriptArgs: ['sweep', 'troll', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_troll_inside!, position: { x: 2829, z: 10086, level: 2 } }, pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"inPlace":true/m.test(s) } as BenchCase,
+    // -tele and -foot: 3 prayer points, too few for the general. With the runes of a Falador Teleport the account casts on the
+    // mountain, else it walks back through the troll pass and the arena. A bank and an altar come before the second climb.
+    // -hurt: 40 of 99 hitpoints and no food, with prayer and the runes: the account fetches sharks before the fight.
+    ...([['tele', [[563, 3], [556, 8], [555, 3]]], ['foot', []], ['hurt', [[563, 3], [556, 8], [555, 3]]]] as [string, [number, number][]][]).map(([name, runes]): BenchCase => ({ key: `extra:sweep-troll-general-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_troll_inside', scriptArgs: ['sweep', 'troll', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_troll_inside!, position: { x: 2829, z: 10086, level: 2 }, current: name === 'hurt' ? { Hitpoints: 40 } : { Hitpoints: 74, Prayer: 3 }, inventory: [...(PRESETS.quest_troll_inside!.inventory ?? []).slice(0, 20).filter((i) => name !== 'hurt' || i.id !== 385), ...runes.map(([id, count]) => ({ id, count }))],
+        bank: [{ id: 385, count: 20 }, { id: 995, count: 1_000 }] }, pass: (s: string) => ok(s) && (name === 'hurt' ? /^QUEST_SWEEP_WITHDRAW \{"id":385/m : /^(QUEST_SWEEP_PRAY|WALK_PASSING_ALTAR) /m).test(s) && !/\bDEATH /.test(s) } as BenchCase)),
     { key: 'extra:trolllove-arrg-no-meal', script: 'scripts/aio-quester.ts', preset: 'quest_trolllove_arrg', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_trolllove_arrg!, current: { Hitpoints: 65 }, inventory: [...(PRESETS.quest_trolllove_arrg!.inventory ?? []).filter(i => i.id !== 385), { id: 1333, count: 1 }] },
       pass: (s: string) => ok(s) && !/flee_guard flee/.test(s) },

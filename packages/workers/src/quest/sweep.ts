@@ -37,7 +37,7 @@ import { mdaughterNeeds } from './mdaughter';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
 import { bankedStage, lostItemAsks } from './resume';
-import { arenaFloor, morttonOilLost, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, withoutSpent, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, tbwtLost, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, morttonOilLost, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, withoutSpent, openerFirst, miscNeeds, questEntry, questVitals, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, tbwtLost, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -1835,7 +1835,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return;
                 }
                 const p = st()?.player;
-                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id), varp: (id: number) => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[id] } : undefined;
+                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id), varp: (id: number) => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[id], vitals: questVitals(st(), p) } : undefined;
                 let start = resumeStart(r, questName, stage, at);
                 if (quest === 'fishingcompo' && !(start.kind === 'resume' && start.inPlace)) {
                     const contest = await leaveFishingContest(s);

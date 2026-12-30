@@ -89,7 +89,7 @@ import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages
 import { inLegendsJungle, legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
 import { ingredientsLeft, readTreasure, TREASURE_VARPS } from '../../packages/workers/src/quest/treasure';
-import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
+import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, questVitals, resumeStart, type QuestResume, type QuestResumeAt } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -1302,7 +1302,7 @@ export function inPlaceResumeStepIndex(
     steps: readonly RowStep[],
     quest: string | undefined,
     stage: number | undefined,
-    at: { here: { x: number; z: number; level: number }; held: (id: number) => number } | undefined,
+    at: QuestResumeAt | undefined,
 ): number {
     if (!quest || stage === undefined || !at) return -1;
     const r = QUEST_RESUME[quest];
@@ -3424,7 +3424,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     const behindPrep = !idle && !itemOnlySatisfied && !candidateResume ? inPlaceBehindPrep(info.spec.steps, startView) : undefined;
     let resumeSweep = candidateResume && (farm || QUEST_RESUME[candidateResume]?.inPlace) ? candidateResume : behindPrep;
     let resumeStage: number | undefined;
-    let liveAt: { here: { x: number; z: number; level: number }; held: (id: number) => number } | undefined;
+    let liveAt: QuestResumeAt | undefined;
     if (resumeSweep) {
         try {
             const resume = QUEST_RESUME[resumeSweep]!;
@@ -3439,6 +3439,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 liveAt = {
                     here: { x: p.worldX, z: p.worldZ, level: p.level },
                     held: (id: number) => holds.reduce((sum, it: any) => sum + (it?.id === id ? (it?.count ?? 1) : 0), 0),
+                    vitals: questVitals(s.sdk.getState(), p),
                 };
             }
         } catch (error) {
