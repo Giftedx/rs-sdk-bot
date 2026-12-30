@@ -8,12 +8,28 @@ import { parseStep, type Step } from '../../packages/core/src/chain-step';
 
 export const safeStop = (result: string) => /^RESULT fail stopped .* died=false(?: |$)/.test(result);
 
+/** Keeps the last death line of a worker's output, which comes in pieces. */
+export function deathLines(): { push(text: string): void; last(): string } {
+    let rest = '', last = '';
+    return {
+        push(text) {
+            const all = rest + text, end = all.lastIndexOf('\n') + 1;
+            for (const m of all.slice(0, end).matchAll(/^DEATH at=.*$/gm)) last = m[0];
+            rest = all.slice(end);
+        },
+        last: () => last,
+    };
+}
+
 // Worker lines stay at column 0, so the LEDGER readers (route-chain.ts parseLedgers, live-runner.ts
 // parseStageTelemetry) count every attempt. The wrapper's own RESULT line still comes last.
 export async function runAttempts(account: string, step: Step, attempts: number): Promise<string> {
     let result = '';
     for (let i = 1; i <= attempts; i++) {
-        result = await runDirectChild([step.script, account, ...step.args], { ...process.env, ...step.env });
+        const deaths = deathLines();
+        result = await runDirectChild([step.script, account, ...step.args], { ...process.env, ...step.env }, deaths.push);
+        // The worker's lines go past the row runner, which reports the death (ironman-live-run/row-death.ts recordOfLine).
+        if (deaths.last()) console.log(`RETRY_SAFE_STOP_${deaths.last()}`);
         console.log(`RETRY_SAFE_STOP attempt=${i} ${result}`);
         if (!safeStop(result)) break;
     }

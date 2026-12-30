@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
+import { converseDialogue } from '../../../scripts/generated/quest-lib';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const kit = (stage: number, multi = 0, held = pack()) => Object.fromEntries(favourKit(stage, multi, held).map(n => [n.key, n.count]));
@@ -132,6 +133,27 @@ describe('One Small Favour state', () => {
         expect([0, 1, 2].map(used => lampsLeft(FAVOUR_COMPLETE, used << 29))).toEqual([2, 1, 0]);
         // Bit 31 of the varp makes the word negative.
         expect(lampsLeft(FAVOUR_COMPLETE, (1 << 31) | (1 << 29))).toBe(1);
+    });
+
+    // rantz.rs2: after Big Chompy Bird Hunting he first asks an account with no ogre bow to buy a new one.
+    test('each talk with Rantz declines his bow and goes on', async () => {
+        const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+        const script = read('scripts/generated/quest-favour.ts'), rantz = read('vendor/rs-sdk/server/content/scripts/quests/quest_chompybird/scripts/rantz.rs2');
+        const page = /^if\(%chompybird >= \^chompybird_rantz_gave_player_bow[^]*?~p_choice2\("(.+?)", 1, "(.+?)", 2\)/m.exec(rantz)!.slice(1);
+        expect(page[0]).toContain('buy the bow');
+        const noBow = /^const NO_BOW = (.+);$/m.exec(script)?.[1] ?? 'undefined';
+        const talks = [...script.matchAll(/NPC\.rantz, RANTZ, \[(.+?)\](?=[,)])/g)].map(m => new Function('NO_BOW', `return [${m[1]}]`)(new Function(`return ${noBow}`)()) as RegExp[]);
+        expect(talks).toHaveLength(3);
+        for (const options of talks) {
+            const clicks: (string | undefined)[] = [];
+            let tick = 0;
+            await converseDialogue({
+                tick: () => tick, stopped: () => false, guard: async () => {}, live: () => undefined, planGrace: () => false, log: () => {},
+                dialog: () => ({ isOpen: true, isWaiting: false, options: page.map(text => ({ text, buttonType: 1 })) }),
+                click: async option => { clicks.push(option?.text); return { success: true }; }, wait: async () => { tick++; }, fail: async why => { throw Error(why); },
+            }, options, () => clicks.length > 0, 5);
+            expect(clicks).toEqual([page[1]]);
+        }
     });
 
     test('the script has a handler for every state, in rising order', () => {

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, rowEndFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
+import { deathSupplySteps, FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, rowEndFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { LOW_SHELF_PRICE, stageSupply, supplyCoinShort } from './stage-supply';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -477,6 +477,16 @@ test('a walk goes on after a flee, with no trip for the meals of a fight', () =>
     expect(fightAgain('scripts/aio-logistics.ts restore-prayer', fled, false, 0)).toBeNull();
 });
 
+test('a flee from the demon at the totem pole waits logged out for the demon and leaves the meals to the quest', () => {
+    const legends = 'scripts/aio-quester.ts legends solo LEG_SOLO=1';
+    const fled = (at: string) => `RESULT fail fled at low hitpoints: flee_guard id=934 at=${at} ticks=26`;
+    expect(fightAgain(legends, fled('2776,2893'), false, 0)).toEqual({ prep: null, feed: false, wait: 500 });
+    expect(fightAgain(legends, fled('2776,2893'), false, FIGHT_TRIES)).toBeNull();
+    // In the caves he is another fight, and another monster in the jungle stays no 500 ticks.
+    expect(fightAgain(legends, fled('2389,4688'), false, 0)).toEqual({ prep: null });
+    expect(fightAgain(legends, 'RESULT fail fled at low hitpoints: flee_guard id=504 at=2776,2893 ticks=9', false, 0)).toEqual({ prep: null });
+});
+
 test('each quest step plays again after a flee, at most twice in a row, and never after a death', () => {
     // Forced losses of the last Legends fight (hosted run 52682258593, seeds 8 and 9).
     const floor = 'RESULT fail stop=hp-floor hp=60/99 floor=60 maxHit=30 food=0 by=unseen escape=teleport at=2756,3479,0 ticks=20';
@@ -549,4 +559,21 @@ test('a row restart runs the started quest\'s own steps before the knight farm',
     // The started quest's steps are the last to run: the farm waits for the row end.
     const head = steps.slice(0, at('scripts/route/frem-ikov-misc-prep.ts misc'));
     expect(resumeBeforeFarm(head, mid, floor)).toBe(head.length);
+});
+
+test('a death during a quest plays the supply steps of that quest again before the next try', () => {
+    const steps = (row: string) => (planRowInfo(planStageForRow(row)!.id)!.spec as { steps: { text: string; quest?: string }[] }).steps;
+    const crest = steps('family-crest'), sweep = crest.find(s => s.text.includes(' sweep crest'))!, died = 'RESULT fail died during to jolly boar  died=true';
+    expect(deathSupplySteps(sweep, died, crest).map(s => s.text.split(' ')[0]!)).toEqual(['scripts/route/crest-prep.ts', 'scripts/route/lundail-laws.ts']);
+    const regicide = steps('regicide'), end = regicide.at(-1)!;
+    expect(deathSupplySteps(end, died, regicide)).toEqual([regicide[0]!]);
+    // A failure with the life still on, a supply step and a quest with no supply step play nothing.
+    expect(deathSupplySteps(sweep, 'RESULT fail step join crest  died=false', crest)).toEqual([]);
+    expect(deathSupplySteps(crest[1]!, died, crest)).toEqual([]);
+    const ghost = steps('restless-ghost');
+    expect(deathSupplySteps(ghost.at(-1)!, died, ghost)).toEqual([]);
+    // The supplies of another quest in the row stay out.
+    const chain = steps('qp-troll-chain'), troll = chain.find(s => s.text.includes(' sweep troll'))!, death = chain.find(s => s.text.includes(' sweep death'))!;
+    expect(deathSupplySteps(troll, died, chain)).toEqual([]);
+    expect(deathSupplySteps(death, died, chain)).toHaveLength(2);
 });

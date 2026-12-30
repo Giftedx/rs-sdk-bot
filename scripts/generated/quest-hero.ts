@@ -26,6 +26,7 @@ import {
     HERO_BLACKARM,
     HERO_JOURNAL_TITLE,
     heroArdougneDepositPlan,
+    HERO_ICE_WEAPONS,
     heroBlackArmPlan,
     heroBlackArmStage,
     heroIceWeaponId,
@@ -640,6 +641,7 @@ async function disembark(q: Q, label: string): Promise<void> {
 }
 
 async function entrana(q: Q, skipLeave?: () => boolean): Promise<void> {
+    await bankIceArms(q);
     for (const id of BLACK) {
         const e = (q.st()?.equipment ?? []).find((k: any) => k?.id === id);
         if (e) await q.step(`remove ${id}`, () => q.s.direct({ type: 'useEquipmentItem', slot: e.slot, optionIndex: 1, reason: 'SDK' }), () => !worn(q, id), 4, 3);
@@ -678,6 +680,7 @@ async function gerrant(q: Q): Promise<void> {
     if (under(q) || q.cheb(AT.gerrant.x, AT.gerrant.z) > 200) {
         await teleIfCastable(q, 'falador teleport (gerrant)', 'magic:falador_teleport');
     }
+    await bankIceArms(q);
     await bettyAirs(q);
     await q.walk('to gerrant', [{ x: AT.gerrant.x + 1, z: AT.gerrant.z, tol: 2 }]);
     const needRod = !q.has(ITEM.rod);
@@ -842,6 +845,16 @@ async function toBrimhaven(q: Q, blackArm = false): Promise<void> {
     }
     // Entrana forbids weapons and the pickaxe. Put the Ice Queen melee weapon (always) and the bronze pickaxe
     // (on the strict furnace route before Smithing 99) away at Ardougne South Bank beside Barnaby's jetty.
+    await bankEntranaArms(q, blackArm);
+    if (q.has(ITEM.pickaxe)) await dropIds(q, [ITEM.pickaxe]);
+    await q.walk('to barnaby', [{ ...AT.barnaby, tol: 3 }]);
+    await q.talk('barnaby', /^captain barnaby$/i, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), AT.barnaby, 40, true);
+    await disembark(q, 'brimhaven gangplank');
+    q.milestone('brimhaven');
+}
+
+/** Banks what the monk of Entrana refuses (heroArdougneDepositPlan), at `spot` or at the nearest bank. */
+async function bankEntranaArms(q: Q, blackArm: boolean, spot = pickPreEntranaBank(q.pos())): Promise<void> {
     const wornIds = (q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown): id is number => typeof id === 'number');
     const depositPlan = heroArdougneDepositPlan(
         blackArm,
@@ -855,8 +868,7 @@ async function toBrimhaven(q: Q, blackArm = false): Promise<void> {
             if (eq) await q.step(`remove ${id}`, () => q.s.direct({ type: 'useEquipmentItem', slot: eq.slot, optionIndex: 1, reason: 'SDK' }), () => !worn(q, id), 4, 3);
         }
         const handle = prepHandle(q);
-        const bankSpot = pickPreEntranaBank(q.pos());
-        const bank = await openBankChecked(handle, 'pre-Entrana bank', bankSpot);
+        const bank = await openBankChecked(handle, 'pre-Entrana bank', spot);
         await depositAllExcept(handle, depositPlan.keep);
         const beforeCounts = new Map(depositPlan.depositIds.map(id => [id, bank[id] ?? 0]));
         if (!await q.waitUntil(() => {
@@ -867,11 +879,16 @@ async function toBrimhaven(q: Q, blackArm = false): Promise<void> {
         }
         await closeBankChecked(handle);
     }
-    if (q.has(ITEM.pickaxe)) await dropIds(q, [ITEM.pickaxe]);
-    await q.walk('to barnaby', [{ ...AT.barnaby, tol: 3 }]);
-    await q.talk('barnaby', /^captain barnaby$/i, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), AT.barnaby, 40, true);
-    await disembark(q, 'brimhaven gangplank');
-    q.milestone('brimhaven');
+}
+
+/**
+ * The bank stop for the weapon of the Ice Queen fight when the run goes from her to Port Sarim with no trip to
+ * Brimhaven: a run that goes on after the armband. With no such weapon held there is no stop.
+ */
+async function bankIceArms(q: Q): Promise<void> {
+    if (!HERO_ICE_WEAPONS.some(([id]) => q.has(id) || worn(q, id))) return;
+    const spots = [{ x: 3012, z: 3355, level: 0 }, { x: 3092, z: 3245, level: 0 }];
+    await bankEntranaArms(q, true, spots.sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]);
 }
 
 async function finish(q: Q, done: () => boolean): Promise<void> {
@@ -1248,7 +1265,8 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
     }
     if (plan.armband) {
         await tele(q, 'varrock teleport 2', 'magic:varrock_teleport');
-        if (!(await assisted)) {
+        // From %heroquest 13 the partner has its candlestick: only the spare armband is missing.
+        if (stage < HERO_BLACKARM.armband && !(await assisted)) {
             await q.walk('varrock meet', [{ ...AT.varrockMeet, tol: 2 }]);
             await waitFlag(q, 'p-varrock', 2400);
             await hand(q, await helperReady, MAIN, HELPER, /^pete's candlestick$/i, ITEM.candle, 'candlestick trade');

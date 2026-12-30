@@ -68,9 +68,15 @@ describe('heroBlackArmPlan', () => {
 
     test('at %heroquest 11 without Grip\'s keys, Grip dies again; the chest, the armband and the eel items skip their parts', () => {
         expect(heroBlackArmPlan(11, counts(LIVE.filter(id => id !== 1588))).gripKill).toBe(true);
-        expect(heroBlackArmPlan(12, counts([])).treasure).toBe(false);
+        expect(heroBlackArmPlan(12, counts([1577])).treasure).toBe(false);
+        // A death took both candlesticks: the chest gives them again (brimhaven_scarface_mansion.rs2 opencandlechest).
+        expect(heroBlackArmPlan(12, counts([1588])).treasure).toBe(true);
+        expect(heroBlackArmPlan(12, counts([])).gripKill).toBe(true);
         expect(heroBlackArmPlan(12, counts([])).armband).toBe(true);
-        expect(heroBlackArmPlan(13, counts([])).armband).toBe(false);
+        expect(heroBlackArmPlan(13, counts([1579])).armband).toBe(false);
+        // Katrine gives a spare armband for a lost one (katrine.rs2), and the mansion stays shut.
+        const again = heroBlackArmPlan(13, counts([]));
+        expect([again.armband, again.treasure, again.gripKill, again.katrine]).toEqual([true, false, false, false]);
         const late = heroBlackArmPlan(13, counts([1583, 1585]));
         expect([late.iceQueen, late.entrana, late.gerrant, late.eel]).toEqual([false, false, false, true]);
         expect(heroBlackArmPlan(13, counts([2149])).eel).toBe(false);

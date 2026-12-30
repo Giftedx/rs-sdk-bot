@@ -8,11 +8,11 @@ import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-l
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, parseStatusView, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve, stepShort } from './plan-row-live';
+import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, parseStatusView, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, deathSupplySteps, stepsToFund, superheatNatures, superheatReserve, stepShort } from './plan-row-live';
 import {
     ARROWS_OWN_GOAL, HUNT_PICKUP_ARROWS, IRON_ARROW_NEED, FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
+    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, resumableQuestOf, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { mostShopPrice } from '../../packages/workers/src/market/shop-price';
@@ -20,7 +20,6 @@ import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
 import { feudNeeds } from '../../packages/workers/src/quest/feud';
-import { questResumable } from '../../packages/workers/src/quest/resume';
 import { XP_99 } from './stage-receipt';
 
 /** `read` with the plan of `account`, as a live run of it reads its rows. */
@@ -194,6 +193,19 @@ describe('the cuts of an account order', () => {
         expect(texts('pray-finish', ['ecto-bones'])).toEqual(texts('pray-finish', []));
     });
 
+    test('camp-babies ends the camp at its bones and goes on at the baby dragons', () => {
+        const camp = (cuts: string[]) => texts('ranged-dragons', cuts).filter(t => t.includes('ranged-dragons.ts'));
+        expect(camp(['camp-99', 'ecto-bones', 'camp-babies'])).toEqual([`${CAMP_99_STEP} KEEP_BONES=11 AFTER_BONES=babies`]);
+        expect(camp(['camp-99', 'camp-babies'])).toEqual([`${CAMP_99_STEP} KEEP_BONES=1 AFTER_BONES=babies`]);
+        expect(() => camp(['camp-babies'])).toThrow('camp-99');
+        // A trip that stops hurt on its way home stands in a town: the step plays once more, and its first act is the bank.
+        const spec = planRowSpec('ranged-dragons', loadIronmanAccountOrder('HardRockCafe')!, ['camp-99', 'ecto-bones', 'camp-babies']) as { steps: RowStep[] };
+        const step = spec.steps.find(s => s.text.includes('ranged-dragons.ts'))!;
+        expect([afterFailure(step, 1), afterFailure(step, 2)]).toEqual(['again', 'stop']);
+        // No order plays it: whole routes do not show the gain of the camp bench (research/combat-measure.md).
+        for (const name of ['$next', 'NextSafe', 'NextQuests', 'Haggisnt', 'HardRockCafe']) expect(loadIronmanAccountCuts(name)).not.toContain('camp-babies');
+    });
+
     const NEXT = loadIronmanAccountOrder('HardRockCafe')!, BASE = loadIronmanAccountOrder('HaggisNew')!;
     /** The quest points at the end of `row` when `plan`, an order without cuts of its own, plays these cuts. */
     const qpAfter = (cuts: string[], row: string, plan = BASE) => {
@@ -356,8 +368,11 @@ describe('the cuts of an account order', () => {
     test('nature-wait lets the alch row of the next account wait for natures on each look that the runner allows, and changes no other row', () => {
         const cuts = loadIronmanAccountCuts('NextSafe').filter(cut => cut !== 'nature-wait');
         const env = (own: string[]) => (planRowSpec('magic-alch-lundail', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text)).find(s => s.script.endsWith('/lundail-laws.ts'))!.env;
-        const { NATURE_WAIT, ...rest } = env([...cuts, 'nature-wait']);
+        const { NATURE_WAIT, LAWS_MIN, ...rest } = env([...cuts, 'nature-wait']);
         expect(NATURE_WAIT).toBe('108000');
+        // With these laws the row leaves out Tutab.
+        const tutab = (planRowSpec('magic-alch-lundail', NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('tutab-runes.ts'))!;
+        expect(LAWS_MIN).toBe(String(tutab.skipIfOwnedMin));
         expect(rest).toEqual(env(cuts));
         expect(planRowSpec('lundail-runes', NEXT, [...cuts, 'nature-wait'])).toEqual(planRowSpec('lundail-runes', NEXT, cuts)!);
         expect(loadIronmanNextCuts()).toContain('nature-wait');
@@ -528,10 +543,17 @@ describe('the cuts of an account order', () => {
             if (!spec || !('steps' in spec)) continue;
             for (const s of spec.steps.filter(s => s.mustPass)) {
                 expect(spec.needsAlt).toBeFalsy();
-                expect(questResumable(/^scripts\/aio-quester\.ts (?:sweep |cook-job )?(\S+)/.exec(s.text)![1]!)).toBe(true);
+                // The druids of the Mort'ton supply can drop no tarromin in one try.
+                expect([s.text, resumableQuestOf(s.text) !== undefined || s.text === 'scripts/route/morytania-prep.ts mortton']).toEqual([s.text, true]);
+                expect([1, 2].map(n => afterFailure(s, n))).toEqual(['again', 'stop']);
             }
         }
         expect(loadIronmanNextCuts()).toContain('quest-again');
+    });
+    test('a death in Watch Tower plays its kit step again before the next try', () => {
+        const spec = planRowSpec('watchtower', ['watchtower']), steps = spec && 'steps' in spec ? spec.steps : [];
+        const quest = steps.find(s => s.text === 'scripts/aio-quester.ts itwatchtower')!;
+        expect(deathSupplySteps(quest, 'RESULT fail died during east gate  xp= died=true', steps).map(s => s.text)).toContain('scripts/aio-quester.ts watchtower-prep CAP=4000');
     });
     test('quest-again also covers a quest that runs without the sweep, and changes no step text', () => {
         const order = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts(), without = cuts.filter(cut => cut !== 'quest-again');
@@ -540,6 +562,9 @@ describe('the cuts of an account order', () => {
         for (const quest of ['mm', 'itwatchtower', 'runemysteries', 'feud', 'golem', 'roving', 'legends', 'dwarfcannon', 'sweep doric', 'sweep imp', 'cook-job hetty']) {
             expect([quest, afterFailure(step(quest), 1), afterFailure(step(quest), 2)]).toEqual([quest, 'again', 'stop']);
         }
+        // The Restless Ghost runs its own script, which reads the journal and the worn amulet.
+        const ghost = played.find(s => s.text.startsWith('scripts/generated/quest-priest.ts '))!;
+        expect([afterFailure(ghost, 1), afterFailure(ghost, 2)]).toEqual(['again', 'stop']);
         // A quest with no resume stage and the supply steps of a quest keep one try.
         for (const quest of ['arrav', 'hero', 'watchtower-prep']) expect(afterFailure(step(quest), 1)).toBe('stop');
         expect(played.map(s => s.text)).toEqual(steps(without).map(s => s.text));
@@ -1121,6 +1146,7 @@ describe('the cuts of an account order', () => {
         expect(coinRepairStep(text, 'RESULT fail guild-runes {"ok":true,"missing":9370} missing 995:9370', poor)).toContain('thieving knights TARGET_COINS=7772 ');
         // The repeated visit takes what its coins pay, so a dearer shelf does not stop the row.
         expect(repeatedText(text)).toBe('scripts/route/guild-runes.ts ALCH=1 KEEP_COINS=4850 LAWS=23 RUNES_HELD=556:62');
+        expect(repeatedText('scripts/route/guild-runes.ts ALCH=1 NEED_ALL=1 KEEP_COINS=1500 LAWS=0 RUNES_HELD=562:280')).toBe('scripts/route/guild-runes.ts ALCH=1 NEED_ALL=paid KEEP_COINS=1500 LAWS=0 RUNES_HELD=562:280');
         expect(repeatedText('scripts/aio-quester.ts sweep viking')).toBe('scripts/aio-quester.ts sweep viking');
     });
 

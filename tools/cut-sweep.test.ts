@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, cutWords, deathLosses, deathText, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -15,6 +15,11 @@ describe('cutPlan', () => {
     });
     test('a row with a percentage has that one cut', () => {
         expect(plan('rune-axe@30', 'rune-axe@60', 'slayer-99@30').map(c => [c.row, c.at, c.tick, c.tasks])).toEqual([['rune-axe', 30, 180, 0], ['rune-axe', 60, 360, 0], ['slayer-99', 30, 18_000, 2]]);
+    });
+    test('a number after a comma is one more place of the same row', () => {
+        expect(cutWords(['rune-axe@30,53', 'slayer-99@10', 'legends-quest,rune-axe@75'])).toEqual(['rune-axe@30', 'rune-axe@53', 'slayer-99@10', 'legends-quest', 'rune-axe@75']);
+        expect(plan(...cutWords(['rune-axe@30,60'])).map(c => c.tick)).toEqual([180, 360]);
+        for (const bad of ['53', '30,53', 'rune-axe,53', 'rune-axe@', 'rune-axe@x']) expect(() => cutWords([bad])).toThrow('<row>@<percent>');
     });
     test('has no cut for a row that only logs in, and names a row the rehearsal did not reach', () => {
         expect(plan('herb-34-unlock')).toEqual([]);
@@ -38,7 +43,7 @@ test('the dispatch input round-trips, and other text is refused', () => {
     expect(parseSweepArgs(sweepRouteArgs(args))).toEqual(args);
     expect(parseSweepArgs(sweepRouteArgs({ ...args, sets: [] })).sets).toEqual([]);
     expect(parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toEqual({ ...args, crash: true });
-    for (const bad of ['--probe-cuts a;b --at 25 --hydrate-run 1 --shards 8', '--probe-cuts a --at 25 --hydrate-run 1 --shards 3', '--probe-cuts a --at 25 --hydrate-run 1 --shards 8 --set PATH=x'])
+    for (const bad of ['--probe-cuts a;b --at 25 --hydrate-run 1 --shards 8', '--probe-cuts a --at 25 --hydrate-run 1 --shards 3', '--probe-cuts a --at 25 --hydrate-run 1 --shards 8 --set PATH=x', '--probe-cuts a@30,53 --at 25 --hydrate-run 1 --shards 8'])
         expect(() => parseSweepArgs(bad)).toThrow('--probe-cuts');
 });
 
@@ -183,4 +188,20 @@ test('a lost connection at a dangerous tick reads its own drop, and a death come
     expect(drop(0)).toMatchObject({ at: 387, again: [{ ticks: 8, line: 'RESULT fail x' }], hp: 10, low: 0, stood: 25, position: [2604, 3167, 0], ok: true });
     const row = { ...readCut(cut, 7, 'AUDIT_STAGE {"i":5,"ok":true,"ticks":700}', '', 1), drops: [drop(4), drop(0)] };
     expect(dropTable([row]).split('\n').filter(l => !l.startsWith(' ')).map(l => l.slice(0, 5))).toEqual(['DEATH', 'lives']);
+});
+
+describe('a death at a cut', () => {
+    const args = { rows: ['waterfall', 'qp-fenkenstrain@40'], at: [30, 70], run: '123', shards: 8, crash: false, sets: ['IRONMAN_ELIGIBLE=1'] };
+    test('both ends of the dispatch read the same mode', () => {
+        expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true }))).toEqual({ ...args, die: true });
+        expect(parseSweepArgs(sweepRouteArgs({ ...args, at: [0], without: [2963, 1458] }))).toEqual({ ...args, at: [0], without: [2963, 1458] });
+        expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true, die: true }))).toThrow('--probe-cuts');
+    });
+
+    test('a loss is an item of the uncut end that is gone or under half its count', () => {
+        const uncut = new Map([[2963, 1], [995, 1000], [379, 10], [1458, 1]]);
+        const lost = deathLosses(uncut, { at: 90, tile: [1, 2, 0], had: [[2963, 1], [379, 10]], now: [[995, 400], [379, 6], [1458, 1]] });
+        expect(lost).toEqual([[2963, 1, 0, true], [995, 1000, 400, false]]);
+        expect(deathText({ at: 90, tile: [1, 2, 0], entries: 2, lost })).toBe('died 90 at 1,2,0, entries 2, lost 2963; 995 400/1000 (not held)');
+    });
 });

@@ -29,6 +29,16 @@ test('plan: a death tile on another level out of run reach is too far at once, a
     expect(deathPlan(near, 110, { x: at.x + 5, z: at.z, level: 0 })).toBeNull();
 });
 
+test('plan: the way into the essence mine goes past Aubury, not over the map', () => {
+    const mine = { ...death(), at: { x: 2890, z: 4847, level: 0 } };
+    expect(deathPlan(mine, 107, { x: 3222, z: 3218, level: 0 })).toBeNull();
+    // 60 ticks left give 120 tiles, and Aubury is 183 away.
+    expect(deathPlan(mine, 225, { x: 3222, z: 3218, level: 0 })).toBe('too-far');
+    // Inside the mine the goods count again.
+    expect(deathPlan(mine, 265, { x: 2925, z: 4850, level: 0 })).toBeNull();
+    expect(deathPlan(mine, 275, { x: 2925, z: 4850, level: 0 })).toBe('too-far');
+});
+
 test('death cause: missed hitsplats still count the Hitpoints lost and name the last attacker', () => {
     const log = damageLog();
     const knight = (target: number) => ({ index: 4, id: 179, name: 'Black Knight', distance: 1, targetIndex: target });
@@ -97,6 +107,19 @@ function world(o: { walks?: boolean; from?: { x: number; z: number } } = {}) {
     return { s, st, lines, run };
 }
 
+test('recovery: an item that the own-loot guard refuses costs one click, and the other goods come back', async () => {
+    const w = world(), direct = w.s.direct, asked: number[] = [];
+    w.s.direct = async (a: any) => {
+        if (a.type === 'pickupItem') asked.push(a.itemId);
+        return a.itemId === ORE ? { success: false, reason: 'own_kill_loot_guard' } : direct(a);
+    };
+    w.st.groundItems.push({ id: ORE, count: 1, x: at.x, z: at.z, distance: 0 });
+    const result = recoverDeath(w.s, death(0), { walk: async () => ({ ok: true }), tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l) });
+    await w.run(60);
+    expect(await result).toMatch(/^DEATH_RECOVERY partial .* picked=3 of=5 worn=3 refused=436$/);
+    expect(asked.filter(id => id === ORE)).toHaveLength(1);
+});
+
 test('recovery: a near tile gets a plain walk; pick up every own pile, wear the gear again', async () => {
     const w = world();
     let walkedTo: any = null;
@@ -120,6 +143,34 @@ test('recovery: a far tile uses the planned walk', async () => {
     });
     for (let i = 0; i < 60 && !w.lines.length; i++) await w.run(1);
     expect(walkedTo).toEqual(at);
+    expect(await result).toMatch(/^DEATH_RECOVERY ok .* picked=4 of=4 worn=3$/);
+});
+
+test('recovery: Aubury sends the bot into the essence mine, and the goods lie there', async () => {
+    const w = world(), mine = { x: 2890, z: 4847, level: 0 }, walks: any[] = [];
+    for (const g of w.st.groundItems) { g.x = mine.x; g.z = mine.z; }
+    w.st.nearbyNpcs = [{ index: 7, id: 553, name: 'Aubury', x: 3253, z: 3402, distance: 1, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }, { text: 'Trade', opIndex: 3 }, { text: 'Teleport', opIndex: 4 }] }];
+    const direct = w.s.direct;
+    w.s.direct = async (a: any) => {
+        if (a.type === 'interactNpc' && a.npcIndex === 7 && a.optionIndex === 4) w.st.player = { ...w.st.player, worldX: 2925, worldZ: 4850 };
+        return direct(a);
+    };
+    const result = recoverDeath(w.s, { ...death(0), at: mine }, {
+        // The planned walk can end two tiles from its goal.
+        walk: async to => { walks.push(to); w.st.player = { ...w.st.player, worldX: to.x, worldZ: to.z + 2 }; return { ok: true }; },
+        tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l),
+    });
+    for (let i = 0; i < 60 && !w.lines.length; i++) await w.run(1);
+    expect(walks).toEqual([{ x: 3253, z: 3401, level: 0 }, mine]);
+    expect(await result).toMatch(/^DEATH_RECOVERY ok at=2890,4847 .* picked=4 of=4 worn=3$/);
+});
+
+test('recovery: a runner drops its goods past the last tile with Hitpoints', async () => {
+    const w = world();
+    for (const g of w.st.groundItems) { g.x += 2; g.z -= 1; }
+    w.st.groundItems.push({ id: ORE, count: 1, x: at.x, z: at.z, distance: 0 });
+    const result = recoverDeath(w.s, death(0), { walk: async () => ({ ok: true }), tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l) });
+    for (let i = 0; i < 60 && !w.lines.length; i++) await w.run(1);
     expect(await result).toMatch(/^DEATH_RECOVERY ok .* picked=4 of=4 worn=3$/);
 });
 
@@ -166,6 +217,40 @@ test('exclusive: the work passes, eating passes, every other script action waits
     expect(await script).toMatchObject({ success: false });
     expect(w.busy()).toBe(false);
     w.stop();
+});
+
+test('exclusive: a walk that clicks on each tick stays part of the work', async () => {
+    let t = 0;
+    const listeners = new Set<() => void>(), sent: any[] = [], lines: string[] = [];
+    const s: any = {
+        name: 'x', bot: {}, tick: () => t, sdk: { getState: () => ({ player: { worldX: 1, worldZ: 1, level: 0 }, inventory: [], groundItems: [], nearbyNpcs: [], tick: t }), send: () => {}, handleMessage: () => {} },
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (a: any) => { sent.push(`${a.type} ${a.x}`); return { success: true }; }, ended: new Promise(() => {}),
+    };
+    const step = async () => { t++; for (const l of [...listeners]) l(); await Promise.resolve(); await Promise.resolve(); };
+    const script = () => void s.direct({ type: 'walkTo', x: 9, z: 9 });
+    const offScript = s.onTick(script), w = watchRandomEvents(s, { pf: null, ifReader: null, danger: null, events: false, log: l => lines.push(l) });
+    const work = w.exclusive(() => new Promise<void>(done => {
+        const off = s.onTick(() => { if (t > 3) { off(); done(); } else void s.direct({ type: 'walkTo', x: t, z: 2 }); });
+    }));
+    for (let i = 0; i < 4; i++) await step();
+    await work;
+    expect(sent).toEqual(['walkTo 1', 'walkTo 2', 'walkTo 3']);
+    expect(lines).toContain('EVENT exclusive held walkTo=4');
+    offScript();
+    w.stop();
+});
+
+test('recovery: a walk that can no longer arrive before the despawn ends at once', async () => {
+    const at = { x: 3322, z: 3220, level: 0 }, w = world({ walks: false });
+    let ticks = 0;
+    const result = recoverDeath(w.s, { ...death(0), at }, {
+        walk: (_to, signal, left) => { ticks = left; return new Promise(r => signal.addEventListener('abort', () => r({ ok: false, reason: 'aborted' }))); },
+        tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l),
+    });
+    await w.run(200);
+    expect(ticks).toBeGreaterThan(150);
+    expect(Number(/ ticks=(\d+) /.exec(await result)![1])).toBeLessThan(150);
 });
 
 test('death cause: the source that did the most damage in the last 20 ticks, each event once', () => {

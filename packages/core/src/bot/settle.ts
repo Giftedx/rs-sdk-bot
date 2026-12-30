@@ -96,6 +96,10 @@ function isSessionInCombat(s: Session): boolean {
     return false;
 }
 
+const loggedOut = new WeakSet<Session>();
+/** Whether a settle logged the session out and closed it, with any result of its script. */
+export const loggedOutBySettle = (s: Session): boolean => loggedOut.has(s);
+
 async function isSessionEnded(s: Session): Promise<boolean> {
     if (!s.ended || typeof (s.ended as Promise<unknown>).then !== 'function') return false;
     return Promise.race([
@@ -189,6 +193,7 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
         const c = await closeWithin(sessions, closeTimeoutMs(outs));
         if (c.timedOut > 0) log(`WARN ${c.timedOut} session close(s) timed out`);
         if (c.timedOut > 0) ok = false;
+        else sessions.forEach((s, i) => { if (outs[i] === 'logged-out') loggedOut.add(s); });
         // The session end normally ends its record; a close that timed out may not have. Then wait for the file.
         await Promise.all(sessions.map(s => {
             const r = records.get(s); if (!r) return;

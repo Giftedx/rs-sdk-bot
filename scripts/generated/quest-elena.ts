@@ -39,6 +39,8 @@ const MANHOLE = { x: 2529, z: 3303 };                      // plaguemanholeclose
 const MUD_PILE = { id: 2533, x: 2561, z: 9738 };           // back to the garden 0_40_52_6_3
 const ITEM = { berries: 2126, water: 1929, spade: 952, rope: 954, dust: 1975, milk: 1927, snape: 231, choc: 1977, cure: 1504,
     mask: 1506, picture: 1510, book: 1509, note: 1508, warrant: 1503, key: 1507 };
+// Alrena's cupboard at 2574,3334 (maps/m40_52.jm2, forceapproach east), shut and open.
+const CUPBOARD = { shut: 2524, open: 2525, x: 2574, z: 3334 };
 const EDMOND1_PLAN = ['R', 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R', 2472, 'R', 'R', 'R', 'R', 'R'] as const;
 const ALRENA_PLAN = ['R', 'R', 'R', 'R'] as const;
 const EDMOND2_PLAN = ['R', 'R', 'R'] as const;
@@ -63,7 +65,12 @@ try {
     const inSewer = () => (q.pos()?.worldZ ?? 0) > 9000;
     const from = q.stageFrom('EL_FROM');
     const place = () => { const p = q.pos(); return p ? elenaPlace({ x: p.worldX, z: p.worldZ, level: p.level }) : undefined; };
+    const maskHeld = () => q.has(ITEM.mask) || (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.mask);
+    // A death leaves the mask on its tile, and the pipe opens only for a worn one. A run without it starts in the house.
+    const noMask = from >= 2 && from <= 27 && !maskHeld();
+    if (noMask && from >= 8 && place() === 'sewer') await q.step('mud pile for the mask', () => q.opLoc(q.locAt(MUD_PILE.x, MUD_PILE.z) ?? MUD_PILE, 1), () => !inSewer(), 10, 4);
     const start = from >= 8 ? place() : undefined;
+    const maskRun = noMask && !start;
 
     // 1. Edmond: "What's happened to her?", "Can I help find her?" sets 1 (edmond.rs2:2-8,52-66).
     // Edmond wanders between the garden and the house (door loc_1530 at 2570,3333): with the door shut the talk is
@@ -77,10 +84,12 @@ try {
     // and the inner door loc_1530 at 2574,3333 (maps/m40_52.jm2): with a door shut the pickup gets "I can't reach that!".
     // Jethick needs the picture at stage 10 (jethick.rs2:13-29): a resume up to stage 10 without it gets it again.
     const pictureRun = from <= 1 || (from <= 10 && !q.has(ITEM.picture));
-    if (pictureRun) {
+    if (pictureRun || maskRun) {
         await q.openDoor('house door', 2570, 3333);
         await q.walk('to inner door', [{ x: 2573, z: 3333, tol: 0 }]);
         await q.openDoor('inner door', 2574, 3333);
+    }
+    if (pictureRun) {
         await q.step('picture', () => {
             const g = (q.st()?.groundItems ?? []).find((x: any) => x.id === ITEM.picture);
             return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1);
@@ -91,8 +100,17 @@ try {
         await q.talk('alrena', /^alrena$/i, [], () => q.has(ITEM.mask), ALRENA, 60, true, ALRENA_PLAN, /crushes the berries/i);
         q.milestone(2);
     }
+    // The cupboard gives another mask from stage 2 on, to an account that owns none (cupboard.rs2 elena_search_cupboard).
+    if (maskRun) {
+        const cupboard = (id: number) => q.findLoc(l => l.id === id && l.x === CUPBOARD.x && l.z === CUPBOARD.z);
+        await q.step('gas mask from the cupboard', () => {
+            const open = cupboard(CUPBOARD.open);
+            return q.opLoc(open ?? { id: CUPBOARD.shut, x: CUPBOARD.x, z: CUPBOARD.z }, 1);
+        }, maskHeld, 6, 6);
+        await q.converse([], () => !q.dialogOpen(), 6);
+    }
     // 3. Edmond: 3 (edmond.rs2:18-22).
-    if (pictureRun) {
+    if (pictureRun || maskRun) {
         await q.openDoor('inner door out', 2574, 3333);
         await q.openDoor('house door out', 2570, 3333);
     }

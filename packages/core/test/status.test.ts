@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync, rmSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { readStatusFile } from '../src/practice-paths';
 import { startStatus, noteStatusLine, clearStatusLine, activeStatusPhase, resultCounters } from '../src/status';
 import {equipmentObserved,setEquipmentObserved} from '../src/container-observation';
 import {beginSessionAttempt,accountDir} from '../src/session-lifecycle';
@@ -323,4 +324,28 @@ test('live startStatus keeps updating after a mid-session bankChanged event and 
         clearStatusLine(name);
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('a reader sees the account as it is now: the session while it is open, and its last row when that did not reach the disk', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'status-now-')), name = `StatusNow${process.pid}`, file = join(dir, `${name}.json`);
+    const state: any = { inventory: [{ id: 995, name: 'Coins', count: 50 }], equipment: [], skills: [] };
+    const session: any = { name, sdk: { getState: () => state }, tick: () => 1, onTick: () => () => {} };
+    const old = Date.now() - 1, disk = () => JSON.parse(readFileSync(file, 'utf8'));
+    const status = startStatus(session, 'w1.example', undefined, undefined, { dir });
+    try {
+        state.inventory = [];
+        expect(disk().inventory[0].count).toBe(50);
+        expect(readStatusFile(file).inventory).toEqual([]);
+        // The folder is away at the end of the session, so the file later holds the row from before it.
+        state.inventory = [{ id: 1513, name: 'Magic logs', count: 12 }];
+        rmSync(dir, { recursive: true, force: true });
+        status.stop();
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(file, JSON.stringify({ name, at: old, inventory: [] }));
+        expect(readStatusFile(file).inventory[0].count).toBe(12);
+        expect(disk().inventory[0].count).toBe(12);
+        // The next row comes from another process.
+        writeFileSync(file, JSON.stringify({ name, at: Date.now() + 1, inventory: [] }));
+        expect(readStatusFile(file).inventory).toEqual([]);
+    } finally { status.stop(); rmSync(dir, { recursive: true, force: true }); }
 });

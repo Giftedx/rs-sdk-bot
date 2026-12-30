@@ -1629,27 +1629,76 @@ spawns feed one player and not two. The rooms are 32 tiles apart (`CAMP_ROOMS` i
 took 80 ticks a kill (8 kills in 636 ticks). `extra:slayer-fire-giants-east`: 10 kills in 546 ticks with the walk in, 1 % waste.
 **Gap.** No live task with two players in the east room measured.
 
-## Ranged 92 to 99: soft targets against the blue dragon camp
+## Ranged to 99: the baby dragons after the bones of the camp
 
-**Claim.** The blue dragon camp stays in the Iron Man route. A softer target gives more Ranged XP a tick, but the bones of the
-camp pay for that. **Conditions.** Magic shortbow, iron arrows, Ranged 92 at the start, no other player, 1,500 ticks at the
-spot without walk and bank. XP in the unit of the level table (100 for each hitpoint).
+**Claim.** The blue dragon camp of the Iron Man route ends when it has its bones, and the three baby blue dragons south of it
+give the rest of the Ranged XP (`AFTER_BONES=babies` of `scripts/route/ranged-dragons.ts`, cut `camp-babies`). In the bench of the camp
+that saves 300 to 400 ticks with nobody there and about 650 beside other players. **Conditions.** Magic shortbow on Rapid, 775 arrows, Ranged 93
+with 340,000 XP to go, from the Falador west bank and back. 11 dragon bones are for Toban and the Ectofuntus, and 1 is for Toban alone.
+The rows with players hold 47 % of the blue dragons and 13 % of the babies. Seven feed watches of about 490 ticks saw 47 to 62 % of the blue
+dragons held and nobody at the three babies of this room.
+
+| Bones kept, players | Camp alone, seeds 7 to 11 | Mean | With the babies, seeds 7 to 11 | Mean |
+|---|---|---:|---|---:|
+| 11, none | 3,316, 3,199, 3,187, 3,229, 3,109 | 3,208 | 3,045, 2,846, 2,898, 2,946, 2,778 | 2,903 |
+| 11, feed | 3,491, 3,704, 3,850, 3,810, 3,671 | 3,705 | 3,030, 3,082, 3,093, 3,092, 3,037 | 3,067 |
+| 1, none | 3,203, 3,160, 3,270, 3,235, 3,257 | 3,225 | 2,769, 2,758, 2,755, 2,869, 2,953 | 2,821 |
+| 1, feed | 3,615, 3,601, 3,433, 3,331, 3,747 | 3,545 | 2,794, 2,984, 2,960, 2,742, 2,901 | 2,876 |
+
+The camp of 11 buries 20 or 21 dragon bones (1,800 Prayer XP each) and the hunt 42 to 45 baby bones (750 each), which is about 4,300
+Prayer XP less: 0.6 of a worship, or 33 ticks. 75 whole routes needed 5 to 9 worships, so the 10 bones for the Ectofuntus still
+do. Without the baby bones the arm takes 2,734 ticks with nobody there, and about 33,000 Prayer XP is missing: 4.5 worships of 55 ticks and 38 ticks of camp for each bone.
+With 400 arrows the hunt picks its piles up (about 4.5 arrows for 5,000 XP) and the arm takes 3,071 ticks, and 3,384 beside the players. The contested
+camp spends about 8 for that XP (306 arrows for 182,200 XP, 52739017742), so a small stock is no reason to stay there. The row from the saves of two whole routes with 350
+and 320 arrows, beside other players: 4,836 and 4,854 ticks against 5,511 and 6,312 without the cut (52739556536, 52739846922). From three saves with 820 to 830
+arrows and nobody there: 3,286, 3,033 and 2,921 against 3,657, 3,631 and 3,239 (52737699364, 52727230391). **Evidence.** `extra:ranged-dragons-whole*`, hosted runs 52735204351, 52736453762,
+52737228760, 52740131970 and 52740622336. **Gap.** No order plays the
+cut: whole routes do not show the gain. NextSafe beside other players at the shares of the practice table (25 % of the blue dragons held), seeds 7, 8 and 9, with the cut
+(52743907411) and without it (52746568483):
+
+| | Seed 7 | Seed 8 | Seed 9 |
+|---|---|---|---|
+| Sum of the 22 boards | 1,573,537 against 1,557,731 | 1,535,977 against 1,533,122 | 1,542,651 against 1,543,929 |
+| Overall | 198,391 against 194,583 | 194,922 against 192,262 | 196,361 against 198,020 |
+| `ranged-dragons` | 3,895 against 4,185 | 2,908 against 2,944 | 3,872 against 3,519 |
+| Ranged XP of the row | 347,500 against 343,400 | 275,200 against 193,100 | 417,700 against 296,000 |
+| `legends-quest` | 6,720 against 5,419 | 5,502 against 5,191 | 5,907 against 5,517 |
+
+The routes of a pair differ before the camp, and `slayer-99` alone moves by up to 3,854 ticks. The cause of the slower `legends-quest` is not known.
+
+**Claim.** The hill giants of the Edgeville dungeon do not replace the babies. **Conditions.** 223,000 XP from the Falador bank and back by
+teleport, big bones buried. The way through the trapdoor takes 222 ticks and needs no brass key. One giant fights at a time. The hunt eats
+nothing and spends about 240 arrows after 300 iron arrows. **Evidence.** `extra:soft-target-giant-visit`: 1,872, 1,851, 1,805 and 1,888
+ticks (seeds 7, 8, 9 and 11, one harness stop on seed 10), and 1,764, 1,765, 1,890, 1,825 and 1,750 with 28 % of the giants held (feed: 14 to 36 %). The
+hunt at the babies with its way takes 1,667 and 1,629. The big bones give about 10,000 Prayer XP less. 64 giants
+drop a body talisman in 63 % of the runs (2 of 128), which saves the row `body-talisman` (830 ticks on 4 boards, 75 routes): about 230
+ticks on the 9 boards of this row, no more than the visit loses. **Gap.** No route played both rows this way.
+
+The rate at the spot, without walk and bank, on Rapid from Ranged 92 for 1,500 ticks. XP in the unit of the level table (100 for each hitpoint):
 
 | Target | XP a tick, seeds 7, 8 and 9 | Mean |
 |---|---|---:|
-| Ghouls west of Canifis | 129.2, 117.3, 130.7 | 125.7 |
-| Hobgoblins of the Crafting Guild peninsula | 120.1, 123.7, 127.5 | 123.8 |
-| Terrorbirds of the Gnome Stronghold | 121.3, 125.5, 120.1 | 122.3 |
-| Moss giants west of the Fishing Guild | 117.0, 127.7, 112.0 | 118.9 |
-| Hill giants of the Edgeville dungeon | 122.7, 109.7, 123.0 | 118.5 |
+| Ghouls west of Canifis | 166.5, 163.0, 172.1 | 167.2 |
+| Terrorbirds of the Gnome Stronghold | 155.5, 163.7, 157.1 | 158.8 |
+| Hobgoblins of the Crafting Guild peninsula | 155.6, 161.5, 157.6 | 158.2 |
+| Hill giants of the Edgeville dungeon | 156.8, 160.1, 154.5 | 157.1 |
+| Baby blue dragons at 2896,9766 | 156.4, 151.7, 146.0 | 151.4 |
+| Moss giants west of the Fishing Guild | 156.5, 141.5, 148.1 | 148.7 |
+| Guards of west Falador | 135.1, 124.9, 134.3 | 131.4 |
+| Market guards of East Ardougne | 128.9, 124.3, 128.1 | 127.1 |
 
-The seeds of one target lie up to 16 apart, so the table does not rank them. The hobgoblins need no extra walk after the root
-hunt of Temple of Ikov. The camp takes 3,851 ticks for 359,000 XP (mean of 70 practice routes, with its armour visit and
-walk), and hobgoblins would take about 2,920. But the camp also buries about 26 dragon bones and keeps 11, about 90,000
-Prayer XP with the Ectofuntus. At least 14 dragons pay that when the Ectofuntus takes 13 bones. The rest at hobgoblins then saves about 300
-ticks of Ranged and adds about 200 at the Ectofuntus (ESTIMATE).
-**Evidence.** `extra:soft-target-*`, hosted run 52727865003. **Gap.** No route played with 14 dragons. The rate beside other
-players is not measured.
+Rapid shoots every 3 ticks and Accurate every 4 (`player_ranged.rs2`), for the same XP a hitpoint. Seeds of one target lie up to 15 apart.
+Beside the players of the feed the giants give 153.1 and the babies 141.9 (seeds 7 to 11, 52735868496). **Evidence.** `extra:soft-target-*`,
+hosted runs 52733258870 and 52733831631.
+
+## Body talisman: the guards of East Ardougne stay
+
+**Claim.** The guards of west Falador and a bow give no faster body talisman than the scimitar at the market guards of East Ardougne.
+**Conditions.** 60 kills from the bank, seeds 7, 8 and 9. **Evidence.** `extra:ardougne-guard-60`: 1,463, 1,418 and 1,428 ticks.
+`fighter:falador_guard`: 1,359, 1,460 and 1,451. `extra:falador-guard-bow-60` (bow on Rapid): 1,741, 1,546 and 1,591 (52732847975).
+Strength prayers flicked on each swing took 1,520, 1,494 and 1,520 (52733564143). The bow hunt that keeps its aim kills 84, 87 and 88
+guards in 1,500 ticks there and 85, 91 and 94 in Falador, about the pace of the scimitar without its bank trips. **Gap.** The Falador guards are
+contested: others killed 8 in 124 ticks. Nobody fought the market guards in 487 ticks.
 
 ## Bronze dragon tasks: the skip stays
 

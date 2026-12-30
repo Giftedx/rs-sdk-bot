@@ -27,8 +27,14 @@ export type StartTool = keyof typeof START_TOOLS;
 export const isStartTool = (name: string | undefined): name is StartTool => name !== undefined && Object.hasOwn(START_TOOLS, name);
 
 /** The tool that a failed step names as missing, or undefined for a stop with another cause. */
-export const lostTool = (result: string): StartTool | undefined =>
-    /^RESULT ok\b/.test(result) ? undefined : (Object.keys(START_TOOLS) as StartTool[]).find(t => START_TOOLS[t].stop.test(result));
+export const lostTool = (result: string): StartTool | undefined => {
+    if (/^RESULT ok\b/.test(result)) return undefined;
+    // The bank trip of a quest (withdraw in generated-quest.ts) names the item by its id.
+    const short = Number(/\bbank withdraw short on item (\d+)\b/.exec(result)?.[1] ?? 0);
+    // A step with a choice of tools names them all: "no item of 1275/1271/1265 in the pack, the worn items or the bank".
+    const choice = /\bno item of ([\d/]+) in the pack\b/.exec(result)?.[1]!.split('/').map(Number) ?? [];
+    return (Object.keys(START_TOOLS) as StartTool[]).find(t => { const { replace, stop } = START_TOOLS[t]; return replace === short || choice.includes(replace) || stop.test(result); });
+};
 
 /** Coins that pay each tool in each shop. The caller takes them from the bank: with none, only a spawn is left. */
 export const TOOL_COINS = 30;

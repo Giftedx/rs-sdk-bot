@@ -98,10 +98,10 @@ export async function runChild(args: string[], env: Record<string, string | unde
 
 // Streams child output at column 0 so START, LEDGER, MILESTONE, RATE, LOGOUT and RESULT lines
 // satisfy proveInProcess and supervise.ts directly when an AIO dispatcher delegates to a single worker.
-export async function runDirectChild(args: string[], env: Record<string, string | undefined> = process.env): Promise<string> {
+export async function runDirectChild(args: string[], env: Record<string, string | undefined> = process.env, seen: (text: string) => void = () => {}): Promise<string> {
     const p = Bun.spawn(['bun', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env });
     let lineStart = true;
-    const [reported, error] = await Promise.all([streamChildOutput(p.stdout, text => { process.stdout.write(text); lineStart = text.endsWith('\n'); }), lastErrorLine(p.stderr)]);
+    const [reported, error] = await Promise.all([streamChildOutput(p.stdout, text => { process.stdout.write(text); seen(text); lineStart = text.endsWith('\n'); }), lastErrorLine(p.stderr)]);
     const code = await p.exited, result = crashResult(code, reported, error);
     const finalResult = code !== 0 && /^RESULT ok(?: |$)/.test(result) ? `RESULT fail child exit ${code}: ${result}` : result;
     if (reported !== finalResult) { if (!lineStart) process.stdout.write('\n'); console.log(finalResult); }
