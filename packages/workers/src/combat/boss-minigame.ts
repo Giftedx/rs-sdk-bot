@@ -143,8 +143,11 @@ export interface CampPotion {
 const VIAL = 229;
 /** Ticks between the end of the search for ammunition and the next dragon. */
 const GATHER_MARGIN = 20;
-/** The camp drinks and prays from this many ticks before the next dragon. */
-const READY_TICKS = 5;
+/** The camp drinks and prays from this many ticks before the next dragon. A kill counts when its drop shows, 2 ticks
+ *  after the respawn time began. */
+const READY_TICKS = 12;
+/** A client shows an NPC within this distance of its south-west tile. */
+const NPC_VIEW = 15;
 /** The camp takes this long to turn its prayer on for a dragon that comes back. */
 const NEW_DRAGON_TICKS = 3;
 /** A drink holds the player (consume.rs2). An attack in that time walks to the dragon in place of a shot. */
@@ -520,7 +523,8 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             }
             let idle = 0;
             while (!over() && kills < o.kills) {
-                if (camp.lootAll && !dragons().length) await stand(camp.lootAll.watch);
+                // Back on the safe tile too early, the client shows the dragon no more.
+                if (camp.lootAll && !dragons().some(n => footprintDistance(swTile(n), SAFE, 1) <= NPC_VIEW)) await stand(camp.lootAll.watch);
                 else await backToSafe();
                 if ((reason = retreat() ?? '')) break;
                 await eat(EAT_AT);
