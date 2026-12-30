@@ -150,6 +150,8 @@ export function waterfallEntryNeedsAltar(points: number): boolean {
     return prayerAfterSpiders(points, 2) < WATERFALL_CROSS_PRAYER;
 }
 
+/** Beside the coffin on the side of the way in: 7 tiles from the start of its guardian, who lets a player go beyond 6. */
+export const TOMB_COFFIN_STAND = { x: 2543, z: 9812 };
 const inGlarialsTomb = (x: number, z: number): boolean => x >= 2520 && x <= 2560 && z >= 9795 && z <= 9850;
 /**
  * A level 84 giant of the tomb lands about 1 attack in 28 through Protect from Melee (roving_tomb.rs2 ai_opplayer2 rolls
@@ -1137,7 +1139,7 @@ try {
         }, () => has(ITEM.amulet), 10, 5);
         const spareFrom = T(), spare = await takeSpareAmulet(s, searchChest, () => died);
         console.log(`WARN second amulet ${spare ? 'taken' : 'not taken'} in ${T() - spareFrom} ticks`);
-        await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
+        await walk('coffin', [[TOMB_COFFIN_STAND.x, TOMB_COFFIN_STAND.z, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
         tombCover?.release();

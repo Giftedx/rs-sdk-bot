@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fallsWayOut, goOnInFalls, runWaterfall, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
@@ -127,6 +127,17 @@ test('a hit in the tomb with no food left goes on under Protect from Melee, and 
     const guarded = { ...at(2542, 9817, 21, false), skills: [{ name: 'Prayer', level: 21, baseLevel: 47 }] };
     expect(tombGoesOn(guarded, false)).toBe(true);
     expect(tombGoesOn({ ...guarded, prayers: { prayerPoints: 0 } }, false)).toBe(false);
+});
+
+test('the route searches the coffin of the tomb from the side of the way in, out of the reach of its guardian', () => {
+    const guardian = { x: 2542, z: 9819 }, stand = TOMB_COFFIN_STAND;
+    // The coffin covers 2542,9811 and 2542,9812.
+    expect(Math.abs(stand.x - 2542) + Math.max(0, stand.z - 9812, 9811 - stand.z)).toBe(1);
+    // An NPC drops a target more than its wander range + 3 tiles from its start (Npc.ts targetWithinMaxRange).
+    expect(Math.max(Math.abs(stand.x - guardian.x), Math.abs(stand.z - guardian.z))).toBeGreaterThan(6);
+    expect(stand.z).toBeGreaterThan(9811);
+    const source = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
+    expect(source).toContain("walk('coffin', [[TOMB_COFFIN_STAND.x, TOMB_COFFIN_STAND.z, 0]])");
 });
 
 test('the allowance of low Hitpoints ends at the ground of the tombstone', () => {

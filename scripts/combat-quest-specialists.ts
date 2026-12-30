@@ -2360,6 +2360,9 @@ export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
     walkFast: (pts: Point[], maxTicks: number, label: string, extra?: () => void) => Promise<void>;
     climb: (label: string, x: number, z: number, dir: RegExp, donePred: () => boolean) => Promise<void>;
     pfm: () => void;
+    /** The tile beside the coffin, and an action at the open chest after the first amulet. */
+    coffinStand?: Point;
+    atChest?: (search: () => Promise<unknown>) => Promise<unknown>;
 }): Promise<void> {
     const { stepAct, walkFast, climb, pfm } = h;
     const has = (id: number) => countById(s.sdk.getInventory(), id) > 0;
@@ -2383,7 +2386,8 @@ export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
         const open = chest(TOMB.chestOpen);
         if (open) await click(open, /search/i);
     }, () => has(TOMB.amulet), 8, 5);
-    await walkFast([{ x: 2542, z: 9813, tol: 2 }], 45, 'to tomb coffin', pfm);
+    await h.atChest?.(async () => { const open = chest(TOMB.chestOpen); if (open) await click(open, /search/i); });
+    await walkFast([h.coffinStand ?? { x: 2542, z: 9813, tol: 2 }], 45, 'to tomb coffin', pfm);
     await stepAct('tomb coffin', async () => {
         pfm();
         const coffin = locs().find(l => l.id === TOMB.coffin.id);

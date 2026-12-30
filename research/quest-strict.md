@@ -111,7 +111,8 @@ altar trip of the second door check is proved by the source test only.
 - **Script:** three guardians (npc 1681) stand on 2528,9843, 2541,9845 and 2542,9819. When the melee roll of a guardian fails, a second roll against Magic defence decides, and no prayer stops its damage (`roving_tomb.rs2`). The rolls let 3.1% of the attacks through. The damage is 0 to 14, each value equally likely, so one attack kills at 10 Hitpoints in 1.04% of the cases. More crush defence makes the second roll more frequent.
 - **Measured:** 372 visits at the combat level of the route had 517 attacks and 16 hits, 7 of them 10 or more (`extra:tomb-visits`, seeds 7 to 18, hosted run 52693460038). 1.39 attacks a visit times 1.04% gives the 1.4%.
 - **No effect:** the coffin can be searched from z 9812, where the guardian of that room drops its target (more than 6 tiles from its start). The attacks then come on the way out: 501 against 517, and the visit takes 2 ticks more (run 52694089697). The corridor is 3 tiles wide, so no path goes round.
-- **Gap:** the live server has the npc in its client config. Its script cannot be seen, and no kept live tick record holds a tomb visit.
+- **Live:** each swing shows effect 339, which only `roving_tomb.rs2` plays. The public repository of the live server holds the script (1567ee552). Two live records hold 11 swings at Defence 99 with Protect from Melee on, and all did 0 damage (`.practice/ticks/quest-roving/haggisnt-1798617633988` and `.practice/ticks/aio-skiller/haggisnt-1798587282168`). Practice records of the same fight have 186 hits in 775 swings (24%), so 11 swings without a hit have a chance of about 5%.
+- **Gap:** no live record shows a hit through the prayer, so the second roll is not proved there.
 
 ## legends-quest: a stop at the rune wall
 
