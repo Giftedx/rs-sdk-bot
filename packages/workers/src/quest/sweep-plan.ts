@@ -395,7 +395,7 @@ export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
 // Quests with a melee fight that wield the account's best one-handed weapon (fireMeleeWeapon). In Dragon Slayer the
 // anti-dragon shield takes the other hand. Witch's House and The Tourist Trap wield it in place of the one scimitar that
 // their WORN_KIT names.
-// In The Fremennik Trials the weapon is for the Draugen (armedStage): bare hands took 121 to 210 ticks.
+// In The Fremennik Trials the weapon is for the Draugen (armedStage).
 export const ARMED_QUESTS: ReadonlySet<string> = new Set(['dragon', 'ball', 'desertrescue', 'viking']);
 /** False for a resumed stage after the fight: Thorvald's ladder refuses a weapon, and Peer has banked it. */
 export const armedStage = (quest: string, stage = 0): boolean => ARMED_QUESTS.has(quest) && (quest !== 'viking' || stage <= 4);
@@ -404,6 +404,17 @@ export function questWornKit(quest: string, melee: boolean, weapon?: number): Wo
     if (ARMED_QUESTS.has(quest)) return [...(WORN_KIT[quest] ?? []).filter((i) => i.required), ...(weapon ? [{ id: weapon, required: true }] : [])];
     if (!melee || !FIRE_QUESTS.has(quest)) return WORN_KIT[quest] ?? [];
     return weapon ? [{ id: weapon, required: true }] : [];
+}
+
+// Quests with a melee fight that start with the tool or the staff of an earlier quest in the hand.
+export const TOOL_HANDED_QUESTS: ReadonlySet<string> = new Set([
+    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'priestperil', 'routequest', 'vampire',
+]);
+/** The best weapon in place of that tool. The worn items of the other slots stay in the kit. */
+export function toolHandedKit(quest: string, weapon?: number): WornKit {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const kit = (WORN_KIT[quest] ?? []).filter((i) => i.required || gearById!.get(i.id)?.slot !== 'righthand');
+    return [...kit, ...(weapon ? [{ id: weapon, required: true }] : [])];
 }
 
 export const PRINCE_SAFE_ATTACK_LEVEL = 60;
@@ -1344,8 +1355,9 @@ export function bareWornDeposits(quest: string, removedWornIds: Iterable<number>
     return out;
 }
 
-/** Quest items of a later quest that `quest` banks: the Wolfbane of Nature Spirit takes the slot of a temple set. */
-const QUEST_BANKS: Record<string, readonly number[]> = { mortton: [2952] };
+/** Quest items that `quest` banks: the Wolfbane of Nature Spirit takes the slot of a temple set, and the karambwanji that
+ *  Lubufu has not taken fill the pack (resume.ts tbwtHeld keeps a few for the paste). */
+const QUEST_BANKS: Record<string, readonly number[]> = { mortton: [2952], tbwt: [3150] };
 export function keepsItem(quest: string, id: number, tradeable: (id: number) => boolean | undefined, spend = 0): boolean {
     if (QUEST_BANKS[quest]?.includes(id)) return false;
     return (id === COINS && spend > 0) || (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;

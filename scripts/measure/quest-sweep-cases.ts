@@ -844,6 +844,12 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[995, 1700], [563, 100], [556, 120], [555, 5], [554, 30], [557, 5], [558, 60], [329, 36], [841, 1], [882, 39], [1351, 1], [946, 1], [1982, 1], [314, 200]]
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_SWEEP_FEED .*"eatTo":75/m.test(s) && !/^QUEST_SWEEP_SUSTAIN_FAIL/m.test(s) },
+    // An account with its kit and its meals in the pack at 65 of 99: no bank trip, and it eats to 75 on its way.
+    { key: 'extra:sweep-chompybird-stocked', script: 'scripts/aio-quester.ts', preset: 'quest_chompybird', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=zanaris'],
+      presetConfig: { ...PRESETS.quest_chompybird!, position: { x: 2701, z: 3404, level: 3 }, current: { Hitpoints: 65 },
+        inventory: [...PRESETS.quest_chompybird!.inventory!, { id: 314, count: 200 }, { id: 1351, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))] },
+      pass: s => ok(s) && /^QUEST_SWEEP_FEED .*"eatTo":75,"bank":false/m.test(s) && !/^QUEST_SWEEP_SUSTAIN_FAIL/m.test(s) },
     // The same account poisoned, with a dose in the bank: it drinks the dose behind the bank, before the walk.
     { key: 'extra:sweep-chompybird-poisoned', script: 'scripts/aio-quester.ts', preset: 'quest_chompybird', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
@@ -1012,6 +1018,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 324: 31 },
         bank: [[3157, 2], [3142, 1], [401, 1], [3032, 1], [995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [554, 80], [556, 220], [558, 15], [562, 10], [563, 30], [561, 5]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":3,/m.test(s) },
+    // A stop inside Lubufu's talks (%tbwt_lubufu, varp 324): met without a journal line, 10 of his 20 karambwanji given, one
+    // of his three questions asked, and an apprentice without a vessel. The sweep goes on at 3 and the script in his talks.
+    ...([['met', 1, 0, 20], ['half', 15, 5, 20], ['asked', 26, 25, 3], ['lost', 31, 30, 3]] as const).map(([name, lubufu, from, fish]) => ({ key: `extra:tbwt-lubufu-${name}`,
+      script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 900_000, scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2772, z: 3172, level: 0 }, coins: 1_200, equipment: [{ id: 2402, count: 1, slot: 3 }],
+        varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 324: lubufu },
+        inventory: [303, 401, ...Array.from({ length: fish }, () => 3150)].map(id => ({ id, count: 1 })),
+        bank: [[3032, 1], [995, 15_000], [329, 166], [385, 4], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [554, 80], [556, 220], [558, 15], [562, 10], [563, 30], [561, 5]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":3,/m.test(s) && (from === 0 || s.includes(`TBWT_LUBUFU {"from":${from}}`)) } as BenchCase)),
     // Hosted run 51725882558 seed 8: Lubufu done, the account at the Shilo Village bank and fewer runes than the quest kit
     // names. No shop of Karamja sells a rune, and the sweep ended with "no seller within 800 tiles". The first case holds
     // the bank of a run with a bow, 7 air runes and no nature rune: the bow kills the monkey and the tinderbox burns the
@@ -1643,12 +1658,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['80-low', 80, 90, [3897]],
         ['80-flowers', 80, 52, [], [{ id: 3898, count: 1 }, { id: 995, count: 2700 }]],
         ['90-weed', 90, 90, []],
-    ] as const).map(([name, quest, approval, bank, pack = []]) => ({ key: `extra:sweep-misc-resume-${name}`, script: 'scripts/aio-quester.ts',
+        // Stops inside the courting (varp 363: flowers bit 25, first answer 16; kiss 28, first answer of set 3 bit 22).
+        ['court-1', 10, 96, [], [{ id: 841, count: 1 }, { id: 1635, count: 1 }], 12, (1 << 25) | (1 << 16)],
+        ['court-3', 10, 96, [], [{ id: 1635, count: 1 }], 32, (1 << 28) | (1 << 22)],
+    ] as const).map(([name, quest, approval, bank, pack = [], affection = 40, answers = 0]) => ({ key: `extra:sweep-misc-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_misc', timeoutMs: 900_000, scriptArgs: ['sweep', 'misc', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_misc!, inventory: [...PRESETS.quest_misc_weed!.inventory!.filter(i => !pack.some(p => p.id === i.id)), ...pack],
-        varps: { ...PRESETS.quest_misc!.varps, 359: quest, 361: (40 << 25) | (approval << 18), 362: (1 << 30) | (1 << 31) },
+        varps: { ...PRESETS.quest_misc!.varps, 359: quest, 361: (affection << 25) | (approval << 18), 362: (1 << 30) | (1 << 31), 363: answers },
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
-      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${quest + 1 + (quest === 90 && approval >= 96 ? 2 : 0)},`, 'm').test(s) } as BenchCase)),
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${quest + (affection === 40 ? 1 : 0) + (quest === 90 && approval >= 96 ? 2 : 0)},`, 'm').test(s) } as BenchCase)),
     // Strict Ironman fire quests in melee: other bot farms empty the rune shops, so the strict account has no chaos,
     // death or blood runes. Each case starts at the lowest state the planner rows' gates allow (minLevel Attack and
     // Strength 83 and Prayer 43, `requires`), so a schedule order cannot reach the row weaker: Waterfall's Attack and

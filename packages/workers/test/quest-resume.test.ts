@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -824,13 +824,21 @@ describe('tbwt resume', () => {
         expect(tbwtJournalStage('To start this quest I must deliver the news to Timfraku, Chief of the village.')).toBe(0);
         expect(tbwtJournalStage('I can start this quest by speaking to Timfraku, the Chief of Tai Bwo Wannai Village.')).toBe(0);
         expect(tbwtJournalStage('I need to find the three sons of Timfraku: Tamayu Tinsay Tiadeche I need to convince them to return to the village.')).toBe(3);
-        for (const brother of ['Tiadeche:', 'Tinsay:', 'Lubufu:']) {
+        for (const brother of ['Tiadeche:', 'Tinsay:']) {
             expect(tbwtJournalStage(`I need to find the three sons of Timfraku: I need to convince them to return to the village. ${brother} Nothing of interest.`)).toBe(-1);
         }
-        // Lubufu done on the potion walk, before any brother: the quest goes on at stage 3. A half-done Lubufu does not.
+        // Lubufu done on the potion walk, before any brother: the quest goes on at stage 3, also inside his talks.
         const lubufu = 'I need to find the three sons of Timfraku: I need to convince them to return to the village. Lubufu: Lubufu is a crochety old fisherman just south of Brimhaven.';
         expect(tbwtJournalStage(`${lubufu} I have given Lubufu 20 Karambwanji. Lubufu has offered to train me as his apprentice. I have accepted Lubufu's offer.`)).toBe(3);
-        expect(tbwtJournalStage(`${lubufu} I need to give Lubufu 20 Karambwanji.`)).toBe(-1);
+        const helps = `${lubufu} Lubufu has difficulty collecting bait, due to his age. I have offered to help collect bait.`;
+        const has = `${helps} Lubufu has accepted. I have given Lubufu 20 Karambwanji.`;
+        for (const [body, at] of [[lubufu.split(' Lubufu:')[0]!, 0], [lubufu, 2], [helps, 4], [`${helps} Lubufu has accepted. I need to give Lubufu 20 Karambwanji.`, 5], [has, 25],
+            [`${has} Lubufu has offered to train me as his apprentice.`, 29], [`${has} Lubufu has offered to train me as his apprentice. I have accepted Lubufu's offer.`, 30]] as const) {
+            expect(tbwtJournalStage(body)).toBe(3);
+            expect(tbwtLubufuStage(body)).toBe(at);
+        }
+        const server = readFileSync(TBWT_JOURNAL, 'utf8').replace(/@\w+@|\|/g, ' ').replace(/ +/g, ' ');
+        for (const line of ['I have offered to help collect bait', 'I need to give Lubufu 20 Karambwanji', 'I have given Lubufu 20 Karambwanji', 'Lubufu has offered to train me']) expect(server).toContain(line);
         // Tamayu before his watched hunt has taken nothing: the quest goes on at stage 3.
         expect(tbwtJournalStage(`${lubufu} I have accepted Lubufu's offer. Tamayu: Nothing of interest.`)).toBe(3);
         expect(readFileSync(TBWT_JOURNAL, 'utf8')).toContain("I have accepted Lubufu's offer.");
@@ -843,6 +851,8 @@ describe('tbwt resume', () => {
         expect([0, 3, 4].map(tbwtFrom)).toEqual([0, 3, 4]);
         expect([-1, 6, TBWT_COMPLETE].map(tbwtFrom)).toEqual([undefined, undefined, undefined]);
         expect(tbwtSpent(3)).toEqual([]);
+        expect(tbwtHeld(3, () => 5)).toContain(3150);
+        expect(tbwtHeld(3, () => 20)).toEqual(tbwtHeld(3).filter(id => id !== 3150));
         expect(tbwtSpent(4)).toEqual([233, 3032, 303, 401, 554, 556, 558]);
 
         expect(questEntry('tbwt', 'Tai Bwo Wannai Trio', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.tbwt! });
@@ -1106,6 +1116,15 @@ describe('tbwt resume', () => {
         expect(vikingJournalStage(vikingJournal('two', navigator, hunter, merchantOpen, wool))).toBe(2);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, wool))).toBe(3);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, wool, lyre))).toBe(5);
+        // The server prints the wool line for each open Bard trial, before the line of the lyre part that the account holds
+        // (viking_journal.rs2, OLAF TRIAL). Each part without the enchanted lyre goes on at east2.
+        const journal = readFileSync(join(REPO_ROOT, 'vendor/rs-sdk/server/content/scripts/quests/quest_viking/scripts/viking_journal.rs2'), 'utf8');
+        const olaf = journal.slice(journal.indexOf('// OLAF TRIAL'), journal.indexOf('get_viking_olaf_progress = ^olaf_not_started'));
+        const printed = (rs2: string) => [...rs2.matchAll(/append\(\$text, "([^"]*)"\)/g)].map(m => m[1]!);
+        const open = printed(olaf.slice(olaf.indexOf('} else if'), olaf.indexOf('if(~obj_gettotal'))), held = printed(olaf.slice(olaf.indexOf('if(~obj_gettotal')));
+        expect(open).toContain(wool);
+        expect(held).toHaveLength(5);
+        for (const part of ['', ...held]) expect([part, vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, ...open, part))]).toEqual([part, part === held[0] ? 5 : 3]);
         expect(vikingJournalStage(vikingJournal('five', navigator, merchant, hunter, reveller, bard))).toBe(7);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, draugenOpen, reveller))).toBeUndefined();
         expect([5, 6, 7].map(st => resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', st))).toMatchObject([

@@ -155,6 +155,7 @@ test('Nature Spirit does without the wolfbane dagger 2952; another quest still n
  expect(QUEST_KEEP.tbwt).toEqual([3125, 3127]);
  expect(keepsItem('druidspirit',2952,()=>true)).toBe(true);
  expect(keepsItem('priest',2952,()=>true)).toBe(false);
+ expect(keepsItem('tbwt',3150,()=>false)).toBe(false);
  // Another quest with 2952 in its preset still needs it, and its list is unchanged.
  const other={...preset,inventory:[...(preset.inventory??[])]};
  expect(needs(other,false,'priest').get(2952)).toBe(1);
@@ -3077,6 +3078,14 @@ test('rune swaps only for the fire-spell quests', async () => {
  expect(FIRE_QUESTS.has('magearena')).toBe(false);
 });
 
+test('a quest that starts with a tool or a staff in the hand wields the best weapon',async()=>{
+ const {TOOL_HANDED_QUESTS,toolHandedKit}=await import('../src/quest/sweep-plan');
+ for(const quest of TOOL_HANDED_QUESTS) expect(toolHandedKit(quest,1329).some(i=>i.id===1329&&i.required)).toBe(true);
+ // A worn item in another slot stays in the kit.
+ expect(toolHandedKit('chompybird',1329)).toEqual([{id:2866,required:false},{id:1329,required:true}]);
+ // Entrana refuses a weapon, and Holy Grail and Demon Slayer bring their own.
+ expect(['zanaris','grail','demon'].filter(q=>TOOL_HANDED_QUESTS.has(q))).toEqual([]);
+});
 test('a melee fire quest packs no cast runes and wears the best melee weapon owned in place of the staff', async () => {
  const {fireQuestPack,fireQuestMelee,questWornKit,fireMeleeWeapon,wornKitPlan}=await import('../src/quest/sweep');
  const {armedStage,praysOnTheWay}=await import('../src/quest/sweep-plan');
