@@ -4186,11 +4186,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // The same bank before In Search of the Myreque after a death took the blessed sickle: the prep makes a silver one.
     {
-      key: 'extra:morytania-prep-lost-sickle',
+      key: 'extra:morytania-prep-lost-sickle', solo: true,
       engineEnv: { NODE_MEMBERS: 'true' },
       script: 'scripts/route/morytania-prep.ts',
       preset: 'fresh_lumbridge' as const,
-      scriptArgs: ['fenk', 'IRONMAN_LIVE_STAGE=1'],
+      scriptArgs: ['fenk'],
       timeoutMs: 600_000,
       output: /"ticks":(\d+)/,
       presetConfig: (() => {

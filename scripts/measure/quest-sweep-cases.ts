@@ -228,7 +228,7 @@ function legendsPrepCases(): BenchCase[] {
     // The scroll of the King's messenger is only read: after its stage (1) the quest goes on without it.
     { key: 'extra:sweep-regicide-no-summons', script: 'scripts/aio-quester.ts', preset: 'quest_regicide', scriptArgs: ['sweep', 'regicide', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_ELIGIBLE=1'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_regicide!, inventory: PRESETS.quest_regicide!.inventory!.filter(i => i.id !== 3206) },
-      pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":1,/m.test(s) },
+      pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":1,/m.test(s) },
     { key: 'extra:regicide-prep-limestone', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
         bank: [{ id: 3206, count: 1 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 563, count: 20 },
