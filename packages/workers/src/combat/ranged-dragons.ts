@@ -1937,6 +1937,11 @@ export function campResumeArrow(
     return { ...spec, count: totalCount };
 }
 
+/** Ranged XP of a baby blue dragon, and the arrows that it takes with the piles picked up again. */
+const BABY_HUNT_XP = 5_000, BABY_HUNT_ARROWS = 7;
+/** The camp shoots 3 arrows for the XP that takes 7 at the babies, so an account with fewer arrows than the hunt needs stays at the camp. */
+export const arrowsForBabies = (o: { arrows: number; xpShort: number }): boolean =>
+    o.arrows >= Math.ceil(Math.max(0, o.xpShort) / BABY_HUNT_XP) * BABY_HUNT_ARROWS;
 /** The camp has the bones that a later row takes, and the hide of its own row. */
 export const campHasItsBones = (o: { bones: number; keep: number; hides: number; hidesNeeded: number }): boolean =>
     o.bones >= o.keep && o.hides >= o.hidesNeeded;
@@ -2632,7 +2637,7 @@ export async function runRangedDragons(
                 const bonesInHand = () => !!opts.afterBones && campHasItsBones({
                     bones: (stock[DRAGON_BONES_ID] ?? 0) + heldCount(s, DRAGON_BONES_ID) - packBones0, keep: keepBankedBones,
                     hides: heldCount(s, BLUE_DRAGONHIDE_ID) - hides0, hidesNeeded: hidesNeeded ?? 0,
-                });
+                }) && arrowsForBabies({ arrows: arrowChain.reduce((n, a) => n + heldCount(s, a.id) + countById(s.sdk.getEquipment(), a.id), 0), xpShort: targetXp - currentXp() });
                 campRes = await campBlueDragonKills(s, {
                     kills: tripKillsCap,
                     perKillCap: Math.min(2500, Math.max(400, opts.tripCap - 350)),

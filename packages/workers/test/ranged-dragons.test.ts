@@ -51,7 +51,7 @@ import {
     needsCampArrowWalk,
     ensureRangedRapidStyle,
     findRecoverableDragonLoot,
-    campHasItsBones, parseRangedDragonsOptions,
+    arrowsForBabies, campHasItsBones, parseRangedDragonsOptions,
     selectBlueArrow,
     selectBlueArrowChain,
     selectCampArrowPiles,
@@ -316,6 +316,7 @@ describe('ranged-dragons helpers', () => {
         for (const args of [['AFTER_BONES=babies'], ['KEEP_BONES=11', 'AFTER_BONES=giants']]) expect(() => parseRangedDragonsOptions(args, {})).toThrow();
         const inHand = (bones: number, hides: number) => campHasItsBones({ bones, keep: 11, hides, hidesNeeded: 1 });
         expect([inHand(10, 1), inHand(11, 0), inHand(11, 1)]).toEqual([false, false, true]);
+        expect([300, 320].map(arrows => arrowsForBabies({ arrows, xpShort: 223_000 }))).toEqual([false, true]);
         expect(() => parseRangedDragonsOptions(['40'], {})).toThrow();
         expect(() => parseRangedDragonsOptions(['99'], { TRIP_CAP: '15000' })).toThrow();
     });
