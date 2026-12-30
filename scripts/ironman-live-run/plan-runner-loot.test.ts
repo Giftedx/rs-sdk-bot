@@ -1114,7 +1114,7 @@ describe('the first decision of a row after a session with no confirmed logout',
     }, 20_000);
 
     test('an account with few Hitpoints and no food walks to the cabbages after a death only', async () => {
-        const low = { status: { inventory: [PURSE], quests: [], skills: [{ name: 'Hitpoints', xp: 1154, level: 10, currentLevel: 2 }] }, pack: [PURSE] };
+        const low = { status: { inventory: [PURSE], quests: [], pos: { x: 3222, z: 3218, level: 0 }, skills: [{ name: 'Hitpoints', xp: 1154, level: 10, currentLevel: 2 }] }, pack: [PURSE] };
         const steps = async (death?: string) => {
             if (death) process.env[ROW_DEATH_ENV] = death;
             try { return (await play('waterfall', 'confirmed', low)).said('PLAN_ROW_STEP').map(l => /"step":"([^"]*)"/.exec(l)![1]!.slice(0, 45)); } finally { delete process.env[ROW_DEATH_ENV]; }

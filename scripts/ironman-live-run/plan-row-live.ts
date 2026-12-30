@@ -21,6 +21,7 @@ import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-
 import {
     RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
     BORROWED_FROM, borrowedFrom, deathRecordOf, deathRecoveryOf, forceOut, isForcedOut, isStopOverdue, setRelogHook, settle, settleTargets, type DeathRecord, type OpenBotOptions,
+    tilesFromRespawn,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { hostedOpenOptions, openingsEnd } from '../../packages/core/src/host';
@@ -222,19 +223,21 @@ export function healStep(view: AccountView | null, afterDeath = false): string |
 }
 /** An account that went on after a death with fewer Hitpoints than this would lose the next fight. */
 const SAFE_HP = 20;
-const CABBAGE = 1965, CABBAGE_PACK = 24;
+/** Draynor's bank is 129 tiles from the respawn tile, and the meal step looks there first. */
+const CABBAGE = 1965, CABBAGE_REACH = 150;
 /**
  * The steps that feed an account after a death whose own meals leave it under SAFE_HP or at the line of healStep, or null.
  * Fred's farm grows 78 cabbages 66 tiles from the respawn tile. Each heals 1 and takes no level, coin or guard, and a rest
- * takes 100 ticks for the same (login.rs2 health_regen). A bank that nobody read can hold meals: the step of healStep looks
+ * takes 100 ticks for the same (login.rs2 health_regen). Far from there the next field is a walk of 200 ticks and more, so an
+ * account that a later entry finds elsewhere gets none. The pack must have room: the worker would bank a full one. A bank that nobody read can hold meals: the step of healStep looks
  * there first. Bench: extra:row-after-pvp-death-no-food, extra:cabbages-after-death.
  */
 export function cabbageSteps(view: AccountView | null): string[] | null {
-    if (!view?.hp || !view.bankObserved || arenaLocked(view.pos)) return null;
+    if (!view?.hp || !view.bankObserved || !view.pos || tilesFromRespawn(view.pos) > CABBAGE_REACH) return null;
     const { now, max } = view.hp, meals = mealHeal([...view.ownedCounts ?? []].map(([id, count]) => ({ id, count })));
     if (now + meals >= Math.min(max - REST_HP, Math.max(SAFE_HP, Math.ceil(max / 4) + REST_HP + 1))) return null;
-    const count = Math.min(CABBAGE_PACK, Math.max(Math.ceil(max / 2), Math.min(SAFE_HP, max)) - now);
-    return [`scripts/aio-skiller.ts foraging spawn ${CABBAGE} ${count} HOLD=1 TICKS=600`, `scripts/eat-to-full.ts AT=${now + count} EAT=${CABBAGE}`];
+    const count = Math.min(28 - (view.packUsed ?? 0), Math.max(Math.ceil(max / 2), Math.min(SAFE_HP, max)) - now);
+    return count < 1 ? null : [`scripts/aio-skiller.ts foraging spawn ${CABBAGE} ${count} HOLD=1 TICKS=600`, `scripts/eat-to-full.ts AT=${now + count} EAT=${CABBAGE}`];
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */

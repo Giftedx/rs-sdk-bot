@@ -122,21 +122,32 @@ describe('healStep', () => {
     test('after a death with too little food it eats cabbages near the respawn tile', () => {
         const trout = (count: number) => [{ id: 333, name: 'Trout', count }];
         const steps = (count: number, at: number) => [`scripts/aio-skiller.ts foraging spawn 1965 ${count} HOLD=1 TICKS=600`, `scripts/eat-to-full.ts AT=${at} EAT=1965`];
-        const low = (now: number, max: number) => cabbageSteps(parseStatusView({ name: 'Iron', skills: [{ name: 'Hitpoints', level: max, currentLevel: now, xp: 1_000 }], inventory: [], bank: [] }, 'Iron'));
-        // Half of the hitpoints and at least 20, but no more than all of them or one pack.
-        expect(low(1, 10)).toEqual(steps(9, 10));
-        expect(low(1, 20)).toEqual(steps(19, 20));
-        expect(low(1, 50)).toEqual(steps(24, 25));
-        expect(low(1, 99)).toEqual(steps(24, 25));
-        expect(low(26, 99)).toEqual(steps(24, 50));
+        const view = (now: number, max: number, o: { bank?: object[]; pack?: number; at?: [number, number, number] } = {}) => {
+            const [x, z, level] = o.at ?? [3221, 3218, 0];
+            return parseStatusView({
+                name: 'Iron', skills: [{ name: 'Hitpoints', level: max, currentLevel: now, xp: 1_000 }], pos: { x, z, level },
+                inventory: Array.from({ length: o.pack ?? 0 }, () => ({ id: 1329, count: 1 })), ...(o.bank === undefined ? { bank: [] } : { bank: o.bank }),
+            }, 'Iron')!;
+        };
+        // Half of the hitpoints and at least 20, but no more than all of them or the room of the pack.
+        expect(cabbageSteps(view(1, 10))).toEqual(steps(9, 10));
+        expect(cabbageSteps(view(1, 20))).toEqual(steps(19, 20));
+        expect(cabbageSteps(view(1, 50))).toEqual(steps(24, 25));
+        expect(cabbageSteps(view(1, 99, { pack: 4 }))).toEqual(steps(24, 25));
+        expect(cabbageSteps(view(26, 99))).toEqual(steps(24, 50));
+        expect(cabbageSteps(view(1, 50, { pack: 28 }))).toBeNull();
         // A walk rests for the last two.
-        expect([low(8, 10), low(20, 50), low(28, 99)]).toEqual([null, null, null]);
-        expect(cabbageSteps(status(1, trout(1)))).toEqual(steps(24, 25));
+        expect([view(8, 10), view(20, 50), view(28, 99)].map(cabbageSteps)).toEqual([null, null, null]);
         // 7 hitpoints for each trout.
-        expect(cabbageSteps(status(1, trout(4)))).toBeNull();
+        expect(cabbageSteps(view(1, 50, { bank: trout(1) }))).toEqual(steps(24, 25));
+        expect(cabbageSteps(view(1, 50, { bank: trout(3) }))).toBeNull();
+        // From Draynor's bank too, but not from a place that a later entry starts at: the Fight Arena, or a cellar.
+        expect(cabbageSteps(view(1, 50, { at: [3092, 3243, 0] }))).toEqual(steps(24, 25));
+        expect(cabbageSteps(view(1, 50, { at: [2617, 3166, 0] }))).toBeNull();
+        expect(cabbageSteps(view(1, 50, { at: [3221, 3218, 1] }))).toBeNull();
         // The bank was not read: the meal step looks there first.
-        expect(cabbageSteps(status(1))).toBeNull();
-        expect(cabbageSteps({ ...status(1, [])!, pos: { x: 2603, z: 3167, level: 0 } })).toBeNull();
+        expect(cabbageSteps({ ...view(1, 50), bankObserved: false })).toBeNull();
+        expect(cabbageSteps({ ...view(1, 50), pos: undefined })).toBeNull();
         expect(cabbageSteps(null)).toBeNull();
     });
 

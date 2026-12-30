@@ -2590,7 +2590,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[995, 23124], [554, 70], [555, 100], [556, 200], [557, 15], [558, 1], [560, 24], [563, 107], [564, 14], [847, 261], [1387, 1]].map(([id, count]) => ({ id: id!, count: count! })),
       } },
     // The food of an account of the first rows after a death by a player: level 3, no coin, 1 of 10 Hitpoints.
-    { key: 'extra:cabbages-after-death', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['foraging', 'spawn', '1965', '9', 'HOLD=1', 'TICKS=600'],
+    { key: 'extra:cabbages-after-death', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', solo: true, scriptArgs: ['foraging', 'spawn', '1965', '9', 'HOLD=1', 'TICKS=600'],
       presetConfig: { ...PRESETS.fresh_lumbridge!, position: { x: 3221, z: 3218, level: 0 }, coins: 0, equipment: [], inventory: [], bank: [], current: { Hitpoints: 1 } },
       pass: s => ok(s) && !/^DEATH at/m.test(s) },
     { key: 'extra:arrav-ready', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1'],
