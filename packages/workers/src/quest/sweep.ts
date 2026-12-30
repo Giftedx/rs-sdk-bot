@@ -281,7 +281,7 @@ import type { SweepApiOptions } from './types';
 import { withOwnedBridgeBow, withSpareBridgeArrows } from './upass-bow';
 import { withOwnedCrestMoulds } from './sweep-needs';
 import { staffWieldable, withCastStaff } from './cast-staff';
-import { passingSlots, passingWithdraw } from './passing-stops';
+import { passingSlots, passingStopsOn, passingWithdraw } from './passing-stops';
 
 export * from './sweep-plan';
 export * from './sweep-travel';
@@ -1946,7 +1946,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], [], baseLevel('Hitpoints'));
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], [], resumed?.stage);
-        if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
+        if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment(), passingStopsOn());
         if (quest === 'squire') base = squirePieNeeds(base, st()?.inventory ?? [], null);
         if (quest === 'ahoy') base = ahoyNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...(st()?.inventory ?? []), ...s.sdk.getEquipment()]);
         if (quest === 'mdaughter') base = mdaughterNeeds(base, (s.client as { var?: number[] } | undefined)?.var, st()?.inventory ?? [], s.sdk.getEquipment().map(i => i.id));
@@ -2442,7 +2442,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'misc' && !viewRows && landmass(here()) === 'isles') {
                 base = miscIsleBankNeeds(base, pack(), rows(), baseLevel('Magic'), envReserveCounts());
             }
-            if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
+            if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment(), passingStopsOn());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
             if (quest === 'ahoy') base = ahoyNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...pack(), ...rows(), ...s.sdk.getEquipment()]);
             if (quest === 'mdaughter') base = mdaughterNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...pack(), ...rows()], s.sdk.getEquipment().map(i => i.id));

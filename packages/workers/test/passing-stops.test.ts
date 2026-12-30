@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { shopRules } from '../src/market/shop-price';
-import { monkRobesShort, aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, ENTRANA_VIAL_STAND, ENTRANA_VIALS, entranaVialsShort, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, mealsThatFit, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort, HORROR_RUNES, horrorRuneCoins, horrorRunesShort, SARIM_SHOPS_ENV, sarimPurse, toadLegsShort } from '../src/quest/passing-stops';
+import { monkRobesShort, aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, digKitDue, digKitShort, dyeStopCount, dyeWithdraw, ENTRANA_VIAL_STAND, ENTRANA_VIALS, entranaVialsShort, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, mealsThatFit, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort, HORROR_RUNES, horrorRuneCoins, horrorRunesShort, SARIM_SHOPS_ENV, sarimPurse, toadLegsShort } from '../src/quest/passing-stops';
 import { ENTRANA_SANDPIT_STAND } from '../src/bank-artisan/crafting';
 import { resolveHorrorCastRunes } from '../src/quest/sweep';
 import { needs } from '../src/quest/sweep-needs';
@@ -524,6 +524,26 @@ describe('the stops of the first rows', () => {
             const r = roadside({ ground: [], colour });
             r.end();
             expect(montaiWantsLogs(r.q)).toBe(wants);
+        }
+    });
+
+    test('the Digsite Quest buys the gloves and boots that the account does not wear or carry, and only with coins and room', () => {
+        expect(digKitShort(() => 0).map(i => i.id)).toEqual([1059, 1061]);
+        const before = process.env.QUEST_PASSING_STOPS;
+        const due = (o: { worn?: number[]; pack?: (number | Stack)[] }): boolean => { const r = roadside({ ...o, ground: [] }); r.end(); return digKitDue(r.q); };
+        const coins = stacks({ 995: 20 });
+        try {
+            process.env.QUEST_PASSING_STOPS = '1';
+            expect(due({ pack: coins })).toBe(true);
+            expect(due({ worn: [1059], pack: coins })).toBe(true);
+            expect(due({ worn: [1059], pack: [...coins, 1061] })).toBe(false);
+            expect(due({ pack: stacks({ 995: 19 }) })).toBe(false);
+            expect(due({ worn: [1059], pack: [...coins, ...Array(26).fill(946)] })).toBe(true);
+            expect(due({ pack: [...coins, ...Array(26).fill(946)] })).toBe(false);
+            delete process.env.QUEST_PASSING_STOPS;
+            expect(due({ pack: coins })).toBe(false);
+        } finally {
+            if (before === undefined) delete process.env.QUEST_PASSING_STOPS; else process.env.QUEST_PASSING_STOPS = before;
         }
     });
 

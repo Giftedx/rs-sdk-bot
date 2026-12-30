@@ -503,6 +503,23 @@ export async function aemadStop(q: StopHandle): Promise<void> {
     await shopStop(q, 'aemad', AEMAD, /^(aemad|kortan)$/i, short);
 }
 
+const DRESS_SHOP: Tile = { x: 3281, z: 3398, level: 0 }, DIG_KIT_COINS = 20;
+/** The worn kit of the Dig Site's level-1 digs (area_digsite.rs2 dig_level_1_site), 7 coins each here (varrock.inv fancyclothesstore). */
+const DIG_KIT: readonly { id: number; name: RegExp }[] = [{ id: 1059, name: /^leather gloves$/i }, { id: 1061, name: /^leather boots$/i }];
+export const digKitShort = (onHand: (id: number) => number): ShopItems => DIG_KIT.filter(i => onHand(i.id) === 0).map(i => ({ ...i, count: 1 }));
+const digKitOrder = (q: StopHandle): ShopItems => !passingStopsOn() ? []
+    : digKitShort(id => q.cnt(id) + ((q.st()?.equipment ?? []) as { id: number }[]).filter(e => e.id === id).length);
+/** Whether the walk from the museum to the exam centre goes into the shop beside it. */
+export const digKitDue = (q: StopHandle): boolean => { const n = digKitOrder(q).length; return n > 0 && freeSlots(q) >= n && q.cnt(COINS) >= DIG_KIT_COINS; };
+/**
+ * In the Digsite Quest, on the walk back from the museum: the leather gloves and boots with which the trowel finds the opal
+ * at the level-1 site (1 dig in 12, 8 ticks each) in place of the tray (3 pans in 40, 9 ticks each, and a cut can crush it).
+ * Practice: extra:dig-sweep-kharid-opal-shop against extra:dig-sweep-kharid-opal-pan.
+ */
+export async function digKitStop(q: StopHandle): Promise<void> {
+    if (digKitDue(q)) await shopStop(q, 'dig-kit', DRESS_SHOP, /^fancy dress shop owner$/i, digKitOrder(q));
+}
+
 const RITUAL: Use = { quest: 'Druidic Ritual', count: 1 };
 const CHEESE = 1985, WITCH_CHEESE: Use = { quest: "Witch's House", count: 1 };
 export const RAW_RAT = 2134;

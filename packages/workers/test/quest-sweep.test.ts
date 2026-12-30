@@ -2208,7 +2208,7 @@ test('Family Crest substitutes regular 3-dose antipoison when 4-dose bottles are
  expect(crestAntipoisonNeeds(base,[],[{id:175,count:1}],9).get(175)).toBe(2);
 });
 
-test('The Dig Site packs an owned pair of leather gloves and boots for the level-1 opal dig and buys none',async()=>{
+test('The Dig Site packs an owned pair of leather gloves and boots for the level-1 opal dig, or one piece when its script passes the shop',async()=>{
  const {digOpalKitNeeds,upcomingQuestNeeds}=await import('../src/quest/sweep-plan');
  const base=needs(presetFor('dig'),false,'dig');
  expect(base.has(1059)||base.has(1061)).toBe(false);
@@ -2217,6 +2217,9 @@ test('The Dig Site packs an owned pair of leather gloves and boots for the level
  expect(digOpalKitNeeds(base,[],[{id:1059,count:1}])).toEqual(base);
  const wornBoots=digOpalKitNeeds(base,[],[{id:1059,count:1}],[{id:1061,count:1}]);
  expect(wornBoots.get(1059)).toBe(1);expect(wornBoots.has(1061)).toBe(false);
+ const gloves=digOpalKitNeeds(base,[],[{id:1059,count:1}],[],true);
+ expect(gloves.get(1059)).toBe(1);expect(gloves.has(1061)).toBe(false);
+ expect(digOpalKitNeeds(base,[],[],[{id:1059,count:1}],true)).toEqual(base);
  expect(upcomingQuestNeeds('dig',[],kit).get(1061)).toBe(1);
 });
 

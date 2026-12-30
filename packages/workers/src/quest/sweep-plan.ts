@@ -826,17 +826,19 @@ export function scorpionAntipoisonNeeds(
 // cut opal 1 dig in 12 (area_digsite.rs2 dig_level_1_site, level_1_dig_loot_table). quest-dig.ts then pans only for rock
 // sample 2. Without the kit it pans for the opal too: 3 in 40 a pan gives an uncut opal and a cut at Crafting 1 crushes
 // half (live HaggisIron panned 114 times, 1,066 ticks, 3 opals crushed). An owned pair goes in the pack; none is bought.
+// With `shopOnWay` one owned piece goes in too: quest-dig.ts buys the other on its walk (passing-stops.ts digKitStop).
 export const DIG_OPAL_KIT = [1059, 1061] as const;
 export function digOpalKitNeeds(
     base: ReadonlyMap<number, number>,
     pack: readonly Item[],
     bank: readonly Item[],
     worn: readonly Item[] = [],
+    shopOnWay = false,
 ): Map<number, number> {
     const need = new Map(base);
     const owned = (id: number) => countItems(pack, id) + countItems(bank, id) + countItems(worn, id) > 0;
-    if (DIG_OPAL_KIT.every(owned)) {
-        for (const id of DIG_OPAL_KIT) if (countItems(worn, id) === 0) need.set(id, 1);
+    if (shopOnWay || DIG_OPAL_KIT.every(owned)) {
+        for (const id of DIG_OPAL_KIT) if (owned(id) && countItems(worn, id) === 0) need.set(id, 1);
     }
     return need;
 }

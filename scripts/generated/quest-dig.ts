@@ -10,7 +10,7 @@
 // blast), m52_152.jm2 (after).
 // DIG_FROM=errands|e2|e3|talisman|cave|ignite|tablet starts at that stage (debug presets quest_dig_<stage>).
 import { npcMayShow, openQuest, ownItems, spareSlots, type Loc } from './quest-lib';
-import { redberryStop } from '../../packages/workers/src/quest/passing-stops';
+import { digKitDue, digKitStop, redberryStop } from '../../packages/workers/src/quest/passing-stops';
 
 const ITEM = {
     tea: 1978, opal: 1609, uncutOpal: 1625, chisel: 1755, rope: 954, vial: 229, charcoal: 973, pestle: 233, tinderbox: 590,
@@ -194,8 +194,11 @@ try {
             // Out by the museum's west door and the Varrock street to the east gate: lockeddoor1 (1591 at 3268,3435,
             // maps/m51_53.jm2) is on the SDK's shortest path and stays shut ("The door is locked tight"; trial t1 lost 241
             // ticks there).
-            await q.walk('museum to exam centre', [{ x: 3244, z: 3439, tol: 2 }, { x: 3241, z: 3431, tol: 2 }, { x: 3272, z: 3430, tol: 2 },
-                { x: 3289, z: 3400, tol: 3 }, { x: 3308, z: 3346, tol: 3 }, { x: EXAMINER.x, z: EXAMINER.z, tol: 3 }]);
+            const out = [{ x: 3244, z: 3439, tol: 2 }, { x: 3241, z: 3431, tol: 2 }, { x: 3272, z: 3430, tol: 2 }];
+            // The fancy dress shop stands 8 tiles beside this walk.
+            const kit = digKitDue(q);
+            if (kit) { await q.walk('museum to dress shop', out); await digKitStop(q); }
+            await q.walk('museum to exam centre', [...(kit ? [] : out), { x: 3289, z: 3400, tol: 3 }, { x: 3308, z: 3346, tol: 3 }, { x: EXAMINER.x, z: EXAMINER.z, tol: 3 }]);
         }
         // The stamped letter starts exam 1 at once; with no errands done it cannot pass (examiner.rs2:68-77, 256-270).
         // The stage is set before the questions, so the bot walks away from them.
@@ -207,7 +210,8 @@ try {
     if (resumed && !at('') && at('talisman') && !q.has(ITEM.jar)) await specimenJar();
 
     const worn = (id: number, slot: number): boolean => (q.st()?.equipment ?? []).some((e: any) => e.slot === slot && e.id === id);
-    // The level-1 dig kit, in the pack or worn (the quest sweep packs an owned pair: sweep-plan.ts digOpalKitNeeds).
+    // The level-1 dig kit, in the pack or worn: the quest sweep packs what the account owns (sweep-plan.ts digOpalKitNeeds)
+    // and digKitStop buys the rest.
     const digKit = (): boolean => (q.has(ITEM.gloves) || worn(ITEM.gloves, HANDS)) && (q.has(ITEM.boots) || worn(ITEM.boots, FEET));
     // A failed cut consumes the gem (uncut_gem.rs2).
     const cutOpal = async (): Promise<void> => {
