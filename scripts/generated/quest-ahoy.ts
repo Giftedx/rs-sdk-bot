@@ -390,7 +390,8 @@ try {
             for (; asks < 90 && signaturesLeft(state()) > 0; asks++) {
                 await q.guard('signatures');
                 const n = nextVillager(last);
-                if (!n) { await q.travel('to more villagers', { x: 3662, z: 3498, tol: 3 }); if (!nextVillager(last)) await q.waitTicks(2); continue; }
+                // A villager can lead the player into the inn, and go() knows its door.
+                if (!n) { await go('to more villagers', { x: 3662, z: 3498, tol: 3 }); if (!nextVillager(last)) await q.waitTicks(2); continue; }
                 const was = signaturesLeft(state());
                 await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: 1, reason: 'SDK' });
                 // The bedsheet stops the run. A villager walks about, so a talk that does not open is sent again.
