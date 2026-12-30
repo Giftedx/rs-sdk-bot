@@ -329,6 +329,19 @@ describe('watchQuestOverflow', () => {
         o.stop();
     });
 
+    test('a pack full of meals gets the bananas of the monkey child and then his talisman', async () => {
+        const BANANA = 1963, TALISMAN = 4023, w = world({ eatDelay: true });
+        // A banana is food too: the reserve keeps the five for the child.
+        const o = watchQuestOverflow(w.s, { food: [SHARK, BANANA], reserved: () => ({ [BANANA]: 5 }), log: () => {} });
+        expect(await pumped(w, o.makeRoom('bananas', 5))).toBe(true);
+        for (let i = 0; i < 5; i++) w.give(BANANA);
+        expect(await pumped(w, o.makeRoom('child toy'))).toBe(true);
+        w.give(TALISMAN);
+        expect([BANANA, TALISMAN].map(id => w.inventory.filter(i => i.id === id).length)).toEqual([5, 1]);
+        expect(w.groundItems).toEqual([]);
+        o.stop();
+    });
+
     test('takes nothing and reports when no slot can be freed', async () => {
         const w = world();
         for (const i of w.inventory) { i.id = 1265; i.name = 'Bronze pickaxe'; delete i.optionsWithIndex; }
