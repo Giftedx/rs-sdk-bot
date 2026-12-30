@@ -5,7 +5,7 @@ import { gameTextWatch } from '../../packages/core/src/game-messages';
 import { mealIds } from '../../packages/core/src/meals';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
-import { isShopItemDrained } from '../../packages/core/src/shop-memory';
+import { isShopItemDrained, shelfClock } from '../../packages/core/src/shop-memory';
 import {
     bankCounts,
     buyFromNpcShop,
@@ -836,7 +836,7 @@ export const ardougneRubySeen: { base?: string } = {};
 /** Buys the merchant's ruby toward `want` rubies held; true when the pack then holds them (cut or uncut). */
 async function buyArdougneRuby(q: QuestPrepHandle, want: number): Promise<boolean> {
     const last = q.s.name ? lastArdougneRubyOpen(q.s.name, ardougneRubySeen.base) : undefined;
-    if (ardougneRubyGone(last, Date.now())) {
+    if (ardougneRubyGone(last, shelfClock())) {
         console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ skipped: 'seen empty', at: last!.at })}`);
         return false;
     }

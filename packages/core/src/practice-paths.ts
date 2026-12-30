@@ -90,9 +90,23 @@ export function statusRowFile(name: string, base = repoRoot): string {
     return join(dirs[0]!, `${name}.json`);
 }
 
+/** The rows that the sessions of this process write (status.ts), by file. */
+const ownRows = new Map<string, () => string | null>();
+/** Names the row that `file` is to hold. The function returned ends that, unless a later session of the account took the file over. */
+export function ownStatusFile(file: string, row: () => string | null): () => void {
+    const key = resolve(file);
+    ownRows.set(key, row);
+    return () => { if (ownRows.get(key) === row) ownRows.delete(key); };
+}
+/**
+ * A status file as its account is now. A session writes its row behind itself: up to 12 ticks live and 1,000 in a practice world.
+ * So the row of an account with a session in this process comes from that session. Throws when there is no row.
+ */
+export const readStatusFile = (file: string): any => JSON.parse(ownRows.get(resolve(file))?.() ?? readFileSync(file, 'utf8'));
+
 /** The status row of one account from statusRowFile; undefined when it is missing or unreadable. */
 export function readStatusRow(name: string, base = repoRoot): any {
-    try { return JSON.parse(readFileSync(statusRowFile(name, base), 'utf8')); } catch { return undefined; }
+    try { return readStatusFile(statusRowFile(name, base)); } catch { return undefined; }
 }
 
 export const lifecycleReadRoots = (base = repoRoot): string[] => [

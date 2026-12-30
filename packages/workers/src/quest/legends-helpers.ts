@@ -1,5 +1,6 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { shelfClock } from '../../../core/src/shop-memory';
 import { mealIds, mealsToTake } from '../../../core/src/meals';
 import { KNIFE } from '../gather/knife-reset';
 import { fireMeleeWeapon } from './sweep-plan';
@@ -1382,7 +1383,7 @@ const LEGENDS_RUBY_STOCK = { stock: 1, refillTicks: 60_000 } as const;
  * with no look on record. Live HaggisAgain farmed 1,350 coins and walked from Shilo to Ardougne for it, 45 minutes after
  * another own account saw the shelf empty.
  */
-export function legendsRubySoldOut(account: string, now = Date.now(), seen = readShopSeenFor(account, 'Ardougne Gem Stall.')): boolean {
+export function legendsRubySoldOut(account: string, now = shelfClock(), seen = readShopSeenFor(account, 'Ardougne Gem Stall.')): boolean {
     return shelfNow(seen, LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!.cutId, { ...LEGENDS_RUBY_STOCK, now }) === 0;
 }
 

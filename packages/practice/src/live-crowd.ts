@@ -41,6 +41,11 @@ export interface Crowd {
 }
 export type CrowdStock = readonly [full: number, empty: number, takes: number, hold: number];
 
+/** The magic trees with a bank near them. No live record shows them for long enough to fit them, so the rows are an estimate:
+ *  the players in the world feed beside each tree, 260 ticks for one player to fell it (34 live visits to Seers fit it), and its respawn of 400 ticks at ONLINE players. */
+export const MAGIC_STOCK: Crowd['stock'] = Object.fromEntries(([['2690 3427 0', 6], ['2691 3424 0', 6], ['2696 3423 0', 6], ['2490 3414 0', 2], ['2432 3410 0', 4], ['2371 3426 0', 1]] as const)
+    .map(([key, players]) => [key, [1306, 1342, Math.round(players * 100_000 / 260), 284]]));
+
 /** The players online on the live server. `/playercount` of that server names them. */
 export const ONLINE = 1163;
 
@@ -137,8 +142,9 @@ export function stockTicks(stock: Crowd['stock'], empty: (x: number, z: number, 
             for (const row of squares.get(`${(p.x >> 5) + dx}_${(p.z >> 5) + dz}`) ?? []) {
                 if (row.seen === tick || row.level !== p.level || Math.max(Math.abs(p.x - row.x), Math.abs(p.z - row.z)) > NEAR) continue;
                 const [full, none, takes, hold] = row.of, chance = takes / 100_000;
-                // Other players emptied some of them before an account arrives.
-                if (tick - row.seen > 100) { if (random() < chance * hold / (1 + chance * hold)) empty(row.x, row.z, row.level, full, none, 1 + Math.floor(random() * hold)); }
+                // Other players also emptied them while no account was near, and a short absence is enough for that.
+                const away = tick - row.seen;
+                if (away > 1) { if (random() < chance * hold / (1 + chance * hold) * (1 - Math.exp(-away * (chance + 1 / hold)))) empty(row.x, row.z, row.level, full, none, 1 + Math.floor(random() * hold)); }
                 else if (random() < chance) empty(row.x, row.z, row.level, full, none, hold);
                 row.seen = tick;
             }
@@ -353,7 +359,7 @@ async function install(engineRoot: string) {
             },
         });
         const rest = crowdTicks(crowd, all, world, random);
-        const stock = stockTicks(crowd.stock, (x, z, level, from, to, ticks) => {
+        const stock = stockTicks({ ...MAGIC_STOCK, ...crowd.stock }, (x, z, level, from, to, ticks) => {
             const loc = World.getLoc(x, z, level, from);
             if (!loc) return;
             count.emptied++;

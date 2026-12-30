@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { healStep, mealDeath, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
+import { healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
 import { noteShelf } from '../../packages/core/src/shop-seen';
-import { parseWaitOffline, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
@@ -125,6 +125,11 @@ describe('healStep', () => {
         expect(mealDeath('scripts/eat-to-full.ts AT=8 BANK=1', 'RESULT fail died')).toBe(true);
         expect(mealDeath('scripts/eat-to-full.ts AT=8 BANK=1', 'RESULT fail no meal died=false')).toBe(false);
         expect(mealDeath('scripts/aio-quester.ts sweep arena', 'RESULT fail died')).toBe(false);
+        // A flee on the way to the bank ends the login a few tiles on: the walk to the meals goes on from there.
+        const fled = 'RESULT fail fled at low hitpoints: flee_guard id=95 at=2659,3580 ticks=5', walk = 'scripts/eat-to-full.ts AT=50 BANK=1';
+        expect([1, 2, 3, 4].map(attempt => mealFlee(walk, fled, attempt))).toEqual([true, true, true, false]);
+        expect(mealFlee(walk, 'RESULT fail no route', 1)).toBe(false);
+        expect(mealFlee('scripts/aio-quester.ts sweep viking', fled, 1)).toBe(false);
     });
 
     test('no meal above a quarter of the hitpoints, and none with no reading', () => {
@@ -153,6 +158,17 @@ test('a needed item that a shelf ran out of is bought at the same counter after 
     expect(ask(fail, null, 1_001)).toBeNull();
     for (let i = 2; i <= SHELF_LOOKS; i++) expect(ask()!.result).toContain(`look=${i}/${SHELF_LOOKS}`);
     expect(ask()).toMatchObject({ buy: null, result: expect.stringMatching(/^RESULT fail jiminuas-jungle-store had no Antipoison\(3\) on 12 looks: crest-prep/) });
+});
+
+test('a contested step that still gains goes on past the cap of its reruns, and a dry one ends there', async () => {
+    const waits = async (progress: (play: number) => number) => {
+        let plays = 0, n = 0;
+        await playPastWaits({ account: 'Grove', rest: async () => { n++; return () => {}; },
+            play: async () => { const has = progress(plays++); return has >= 5 ? 'RESULT ok' : `RESULT fail contested magic grove progress=${has} wait_offline=62`; } });
+        return n;
+    };
+    expect(await waits(play => Math.floor(play / 20))).toBe(100);
+    expect(await waits(() => 1)).toBe(OFFLINE_CONTESTED_MAX_RERUNS);
 });
 
 describe('a step that only an empty shelf ended', () => {

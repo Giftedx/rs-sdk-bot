@@ -37,7 +37,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, saveClock, saveFingerprint, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
-import { writePracticeShops } from '../../packages/core/src/shop-memory';
+import { writePracticeShops, type PracticeShops } from '../../packages/core/src/shop-memory';
 import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
 import { decodeGoods, goodsOfSave, questsOfSave, withGoods, writeSeenGoods } from './live-goods';
@@ -393,6 +393,9 @@ export function probeDeadline(start: number, limit = '90000', long = false): num
 /** The random seed of the world: that of the start save, or another one for a second play from the same save (cut-sweep.ts --random). */
 const randomSeed = (seed: number): string => process.env.ROUTE_RNG_SEED ?? String(seed);
 
+/** The shop state of a `.shops.json` file. Full shops and a new clock without one. */
+const savedShops = (file?: string): PracticeShops => (file ? JSON.parse(readFileSync(file, 'utf8')) : { remaining: {} });
+
 /** A copy of the start save of a probe with the goods of a live account, which the ROUTE_GOODS word holds. */
 function goodsStart(save: string, seed: number, id: string): string {
   const dir = join(OUT_ROOT, 'probes', `seed-${seed}`), copy = join(dir, `goods-${id}.sav`);
@@ -403,7 +406,7 @@ function goodsStart(save: string, seed: number, id: string): string {
   writeSeenGoods(copy, { quests: questsOfSave(raw), ...goods });
   // The empty shops belong to the exact save (shop-memory.ts). A saved run without them starts with full shops.
   const shops = save + '.shops.json';
-  writePracticeShops(copy, existsSync(shops) ? JSON.parse(readFileSync(shops, 'utf8')).remaining : {});
+  writePracticeShops(copy, savedShops(existsSync(shops) ? shops : undefined));
   return copy;
 }
 
@@ -414,7 +417,7 @@ export function spanStart(save: string, seed: number, out = join(OUT_ROOT, 'prob
   const copy = join(out, basename(save));
   mkdirSync(out, { recursive: true });
   writeFileSync(copy, readFileSync(save));
-  writePracticeShops(copy, {});
+  writePracticeShops(copy, savedShops());
   return copy;
 }
 
@@ -1039,7 +1042,7 @@ async function secondStart(o: { dir: string; name: string; seed: number; row: st
   copyFileSync(o.endSave, save);
   const stages = planStages(), stage = stages[stages.findIndex(s => s.args?.[1] === o.row) - 1]?.id;
   const shops = [...(stage ? [join(o.dir, 'trace', o.name, `${stage}.sav.shops.json`)] : []), `${o.start}.shops.json`].find(f => existsSync(f));
-  writePracticeShops(save, shops ? JSON.parse(readFileSync(shops, 'utf8')).remaining : {});
+  writePracticeShops(save, savedShops(shops));
   const env: Record<string, string | undefined> = { ...process.env };
   for (const key of ['IRONMAN_SESSION_CHAIN', 'ROUTE_CHAIN_FROM', 'ROUTE_CHAIN_TO']) delete env[key];
   const proc = Bun.spawn(['bun', import.meta.path, 'ironman-plan-stages', '--seed', String(o.seed), '--probe', o.row, '--start-save', save, '--hydrate-from', o.dir,

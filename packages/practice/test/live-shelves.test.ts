@@ -98,6 +98,11 @@ test('each shelf of the tracked file stands in the shop, with rising counts not 
     }
 });
 
+test('a bench case brings the other players with its engineEnv', () => {
+    const start = (engineEnv: Record<string, string>) => engineCommand({ lockstep: { seed: 7 }, engineEnv }, 8888, 'linux');
+    expect(start({ SIM_LIVE_CROWD: '1' }).env.SIM_ENGINE_LIVE_CROWD).toBe('1');
+    expect(start({}).env.SIM_ENGINE_LIVE_CROWD).toBeUndefined();
+});
 test('a case can hold one shelf at a count, and an empty shelf stays empty', () => {
     const shelves = fixedShelves('mm_magic_shop:563=0,mm_magic_shop:556=30')!;
     expect(Object.keys(shelves.mm_magic_shop!)).toEqual(['556', '563']);

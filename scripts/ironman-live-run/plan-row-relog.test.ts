@@ -214,3 +214,17 @@ test('a login whose hitpoint floor escaped is logged out before the next step', 
     expect(await endFledLogin(s, logout, () => ({ escaping: () => true }) as never)).toBe(true);
     expect(outs).toBe(1);
 });
+
+test('a login that the flee guard stopped is logged out before the next try, also when it still stands', async () => {
+    // The flee latches the stop of its login (bot/open.ts): no second flee, floor or death watch works on it.
+    const s = { name: 'Fled' } as unknown as Session, calm = () => ({ escaping: () => false }) as never;
+    let outs = 0;
+    const logout = async () => { outs++; };
+    expect(await endFledLogin(s, logout, calm, 'RESULT fail no route')).toBe(false);
+    expect(await endFledLogin(s, logout, calm, 'RESULT fail fled at low hitpoints: flee_guard id=95 at=2659,3580 ticks=5')).toBe(true);
+    expect(outs).toBe(1);
+    // Both new tries of a step drop the login that this ended, so the next step opens a new one.
+    const src = readFileSync(join(import.meta.dir, 'plan-row-live.ts'), 'utf8').replace(/\s+/g, ' ');
+    expect(src).toContain('if (await endFledLogin(login, () => settleForOfflineWait(ctx, login, stage.id), hpFloorOf, result)) activeSession = null;');
+    expect(src).toContain('else if (await endDeadLogin(dead, result, logout) || await endFledLogin(dead, logout, hpFloorOf, result)) { activeSession = null; activeEnded = false; }');
+});

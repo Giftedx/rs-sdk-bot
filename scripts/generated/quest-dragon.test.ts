@@ -97,6 +97,14 @@ test('an unknown return destination fails clearly',()=>{
  expect(String(result.calls[0]![1])).toContain('DS_RETURN must be varrock or empty');
 });
 
+test('a planned stop waits from the landing on Crandor to the way out of the lair',()=>{
+ // The sail takes the ship and the 12 nails, so an escape from Crandor plays the way there again.
+ const source=readFileSync(resolve(import.meta.dir,'quest-dragon.ts'),'utf8');
+ const order=['if (FROM < 16) {','stop = await q.holdStop({ closed: true })',"q.walk('to crandor hole'","await kill('elvarg'","tele('dragon exit camelot'",'stop?.release()'].map(part=>source.indexOf(part));
+ expect(order.every(i=>i>0)).toBe(true);
+ expect(order).toEqual(order.toSorted((a,b)=>a-b));
+});
+
 test('inline Oziach and Crandor crash burst plans and Melzar flick match RS2 scripts',()=>{
  const source=readFileSync(resolve(import.meta.dir,'quest-dragon.ts'),'utf8');
  const parsePlan=(name:string):(string|number)[]=>{

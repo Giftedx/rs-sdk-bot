@@ -11,7 +11,7 @@ import {guildActorFacts} from './guild-facts';
 import {equipmentObserved} from './container-observation';
 import {readLogoutProof, resolveLifecycleRoot} from './session-lifecycle';
 import {observedDoorStates} from './door-policy';
-import {statusDirForServer} from './practice-paths';
+import { ownStatusFile, statusDirForServer } from './practice-paths';
 import { clearLoopBotPhase, createLiveLagSink, isLoopWatchdogRunning, noteLoopPhase, startLoopWatchdog, stopLoopWatchdog, watchStatusFile } from './loop-watchdog';
 import { ensureLiveProcessPriority } from './process-priority';
 import type { LedgerLiveSnapshot } from './ledger';
@@ -442,9 +442,10 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         };
         return JSON.stringify(doc);
     };
-    const write = (sync = false, final = false) => {
+    /** Writes the row. Returns it when it did not reach the disk. */
+    const write = (sync = false, final = false): string | null => {
         const payload = buildPayload();
-        if (payload === null) return;
+        if (payload === null) return null;
         const writtenBankGen = lastBankGeneration;
         // Live periodic heartbeats coalesce asynchronously without blocking the pool event loop on Atomics.wait.
         // Final shutdown writes flush synchronously so peers and live acceptance always see durable status rows.
@@ -453,7 +454,8 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             else if (asyncWriter) asyncWriter.flushSync(payload, 4);
             else writeAtomicFile(file, payload, { maxRetries: sync ? 4 : 0 });
             lastWrittenBankGeneration = writtenBankGen;
-        } catch { /* the dashboard is optional */ }
+        } catch { return payload; }
+        return null;
     };
     observeQuests();
     // Initial row is written synchronously so release peers observe the session immediately; fall back to async if locked.
@@ -541,6 +543,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         startedWatchdogByStatus = isLoopWatchdogRunning();
     }
     const unwatch = watchStatusFile(file);
+    let endRow = ownStatusFile(file, buildPayload);
     activeLines.add(lines);
     return {
         drain: () => asyncWriter?.drain() ?? Promise.resolve(),
@@ -559,7 +562,14 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         stop: () => {
             clearInterval(beat);
             unwatch();
-            write(true, true);
+            const unwritten = write(true, true);
+            endRow();
+            // The last row did not reach the disk: a reader writes it first, unless another session has written a newer one.
+            if (unwritten !== null) endRow = ownStatusFile(file, () => {
+                try { if (JSON.parse(readFileSync(file, 'utf8')).at >= JSON.parse(unwritten).at) { endRow(); return null; } } catch { /* no row on the disk */ }
+                try { writeAtomicFile(file, unwritten, { maxRetries: 1 }); endRow(); } catch { /* the next reader tries again */ }
+                return unwritten;
+            });
             off();
             inputs.stop();
             for (const restore of restoredBotMethods) restore();

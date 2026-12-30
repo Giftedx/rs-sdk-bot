@@ -15,10 +15,11 @@ import {
     LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
-import { mostShopPrice } from '../../packages/workers/src/quest/sweep-travel';
+import { mostShopPrice } from '../../packages/workers/src/market/shop-price';
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
+import { feudNeeds } from '../../packages/workers/src/quest/feud';
 import { questResumable } from '../../packages/workers/src/quest/resume';
 import { XP_99 } from './stage-receipt';
 
@@ -394,7 +395,8 @@ describe('the cuts of an account order', () => {
         expect(loadIronmanNextCuts()).toContain('late-supplies');
         // NextSafe plays the late quests after Slayer, so the cut changes exactly these two rows of it.
         const safe = loadIronmanAccountOrder('NextSafe')!, safeCuts = loadIronmanAccountCuts('NextSafe');
-        expect(safe.filter(row => JSON.stringify(planRowSpec(row, safe, safeCuts)) !== JSON.stringify(planRowSpec(row, safe, [...safeCuts, 'late-supplies'])))).toEqual(['qp-free-early', 'slayer-99']);
+        expect(safeCuts).toContain('late-supplies');
+        expect(safe.filter(row => JSON.stringify(planRowSpec(row, safe, safeCuts.filter(cut => cut !== 'late-supplies'))) !== JSON.stringify(planRowSpec(row, safe, safeCuts)))).toEqual(['qp-free-early', 'slayer-99']);
         // One thread goes into the bellows of Elemental Workshop, two wait for the curse kit and five for Fenkenstrain.
         const shop = (row: string, more: string[]) => (planRowSpec(row, BASE, [...cuts, ...more]) as { steps: RowStep[] }).steps.find(s => s.text.includes('Thread'))!;
         expect(parseStep(shop('qp-free-early', []).text).env).toMatchObject({ STOCK_TARGET: '3', MAX_ITEMS: '9' });
@@ -893,7 +895,7 @@ describe('the cuts of an account order', () => {
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
                 // NextSafe makes a batch at the Law altar in front of the last quests when the laws of Lundail and Tutab do not reach them.
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', 'hunt-arrows', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch'] : [])]);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'feud-coins', 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', ...(name === 'NextSafe' ? ['late-supplies'] : []), 'hunt-arrows', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch'] : [])]);
             }
         });
 
@@ -1195,6 +1197,28 @@ describe('the cuts of an account order', () => {
         expect(own([])).toBe(18_700);
         expect(own([[560, 100], [556, 900]])).toBeLessThan(12_000);
         expect(own([[554, 60], [555, 100], [556, 900], [557, 20], [560, 185], [562, 30], [563, 32], [565, 1]])).toBe(1_500);
+    });
+
+    test('feud-coins farms the coins of The Feud right before it, and only while the quest has not started', () => {
+        const feudOf = (cuts: string[]) => {
+            const order = loadIronmanNextOrder()!, row = lateQuestRow(order, loadIronmanActivities())!, spec = planRowSpec(row, order, cuts)!;
+            if (!('steps' in spec)) throw Error(`${row} plays steps`);
+            return spec.steps.find(step => step.quest === 'The Feud');
+        };
+        const cuts = loadIronmanNextCuts(), feud = feudOf(cuts)!, without = feudOf(cuts.filter(cut => cut !== 'feud-coins'))!;
+        // What the quest asks for at its start, before it leaves for the desert.
+        expect(feud.ownCoins).toBeGreaterThanOrEqual(feudNeeds({ stage: 0 } as Parameters<typeof feudNeeds>[0], () => 0, false, false).coins);
+        expect(feud).toEqual({ ...without, ownCoins: 600 });
+        expect(without.ownCoins).toBeUndefined();
+        expect(feudOf(cuts.filter(cut => cut !== 'the-feud'))).toBeUndefined();
+        const poor = view({}, [[995, 58]]);
+        expect(stepOwnCoins(feud, poor)).toBe(600);
+        expect(stepOwnCoins(feud, { ...poor, startedQuests: new Set(['the feud']) } as AccountView)).toBe(0);
+        // Desert Treasure keeps its farm in a quest that runs.
+        const runes = LATE_QUEST_STEPS['desert-treasure']!.steps[0]!;
+        expect(stepOwnCoins(runes, { ...view({}), startedQuests: new Set(['desert treasure']) } as AccountView)).toBe(stepOwnCoins(runes, view({})));
+        for (const name of ['NextSafe', 'NextQuests']) expect(loadIronmanAccountCuts(name)).toContain('feud-coins');
+        for (const name of ['Haggisnt', 'HardRockCafe']) expect(loadIronmanAccountCuts(name)).not.toContain('feud-coins');
     });
 
     test('a resumed Desert Treasure makes only the goods that Eblis still wants', () => {

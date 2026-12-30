@@ -2,6 +2,7 @@
 // runGuildRunes: one visit for the runes of later rows, paid by casts on noted platebodies and bows.
 // Spare gear for coins: one High Alchemy cast on each banked item that no later row needs pays 60% of its cost.
 // The coins replace a knight farm (plan-row-live.ts), so the plan runs only for a coin shortfall of a row that names it.
+import { shelfClock } from '../../../core/src/shop-memory';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
 import { ensureBankOpen, findNearestBank, walkFromBank } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
@@ -336,7 +337,7 @@ const LOW_SHELF: Readonly<Record<number, number>> = { 555: 774, 557: 1305 };
 
 /** The counts of fire, water, air and earth runes on the store's shelf now, by the visits on record (magic_guild.inv: one back per
  *  18 ticks). Each rune that others bought makes the next one dearer: 470 air runes cost 8,823 coins at 2,838 and 6,065 at 3,000. */
-export function guildElementShelf(seen: readonly ShopSeen[], now = Date.now()): Readonly<Record<number, number>> {
+export function guildElementShelf(seen: readonly ShopSeen[], now = shelfClock()): Readonly<Record<number, number>> {
     return Object.fromEntries([554, 555, 556, 557].flatMap(id => {
         const count = shelfNow(seen, id, { stock: guildStock(id), refillTicks: 18, now });
         return count === null ? [] : [[id, count]];
@@ -415,7 +416,7 @@ const CAMPED_LOOKS = 5;
  * of water always goes: no other step of the Runecraft row buys the staff, and the loop makes its own laws. An order with death
  * runes goes too: they are the blasts of Desert Treasure, and no other step buys them.
  */
-export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], now = Date.now()): number | null {
+export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], now = shelfClock()): number | null {
     const only = Object.keys(o.held).some(id => id in GUILD_STAFF || Number(id) === DEATH_RUNE);
     if (!(o.laws > 0) || only) return null;
     // A shelf that other players camp does not fill between two looks. The stock visit (`needAll`) takes about 170 ticks, and its quests can play without.

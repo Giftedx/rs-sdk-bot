@@ -8,7 +8,7 @@
 // - the reason is a planned stop (stopMayWait). Low Hitpoints, a lost link, a script that does not go on, the end of the
 //   process and each reason that is not named here do not wait,
 // - the account is safe (hp-floor.ts `safe`): enough Hitpoints, no escape, and food in the pack or a protection prayer
-//   that lets no hit through. A `calm` hold is for a talk where nothing attacks, and it needs no food.
+//   that lets no hit through. A `calm` hold is for a place where nothing can kill, such as a talk, and it needs no food.
 //   A `closed` hold is for a room with no way out: it lasts down to the Hitpoints floor.
 //
 // A script also holds the stop for a talk that the server plays one time only: a stage that moves before the talk gives
@@ -66,7 +66,7 @@ const closed = (e: Entry): boolean => [...e.holds.values()].some(h => h.closed &
 const goOn = (e: Entry): void => { e.over = true; for (const wake of e.waiting) wake(); };
 
 export interface StopHoldOptions {
-    /** Nothing attacks where the account stands: the hold needs neither food nor a protection prayer. */
+    /** Nothing can kill where the account stands: the hold needs no Hitpoints, food or protection prayer. */
     calm?: boolean;
     /** The fight is in a room with no way out: the hold needs only Hitpoints above the floor. */
     closed?: boolean;
