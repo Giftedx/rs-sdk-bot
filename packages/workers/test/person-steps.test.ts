@@ -118,11 +118,13 @@ test('a pack with room needs no bank step', () => {
     expect(personGoodHeld(step!, view())).toBe(false);
 });
 
-test('only HURT_START=1 lets the ore step of a person start hurt, with half of the Hitpoints and no ore', () => {
+test('only HURT_START=1 lets the ore step of a person start hurt, with a third of the Hitpoints and no ore', () => {
     const hurt = { hp: 39, maxHp: 45, ore: 0 };
     expect(hurtStartStops({ ...hurt, allowed: false })).toBe(true);
     expect(hurtStartStops({ ...hurt, allowed: true })).toBe(false);
-    expect(hurtStartStops({ ...hurt, hp: 22, allowed: true })).toBe(true);
+    // Just under half is enough.
+    expect(hurtStartStops({ hp: 37, maxHp: 75, ore: 0, allowed: true })).toBe(false);
+    expect(hurtStartStops({ ...hurt, hp: 14, allowed: true })).toBe(true);
     expect(hurtStartStops({ ...hurt, ore: 1, allowed: true })).toBe(true);
     expect(hurtStartStops({ ...hurt, hp: 45, allowed: false })).toBe(false);
 });
@@ -138,7 +140,7 @@ test('the check reads the decoded step that a wrapper starts, not its escapes', 
     expect(read(wrapped(BAR))!.steps).toHaveLength(1);
 });
 
-test('with HURT_START=1 poison does not end the ore step above half of the Hitpoints, and a hit does', () => {
+test('with HURT_START=1 poison does not end the ore step above a third of the Hitpoints, and a hit does', () => {
     const play = (type: number, hpAfter: number, poisonOk: boolean) => {
         let hp = 41, tick: () => void = () => {};
         const seen: number[] = [], localPlayer = { damageTypes: [0, 0, 0, 0], damageCycles: [0, 0, 0, 0] };
@@ -152,6 +154,7 @@ test('with HURT_START=1 poison does not end the ore step above half of the Hitpo
     };
     expect(play(POISON_HITMARK, 40, true)).toEqual([]);
     expect(play(POISON_HITMARK, 40, false)).toEqual([40]);
-    expect(play(POISON_HITMARK, 32, true)).toEqual([32]);
+    expect(play(POISON_HITMARK, 22, true)).toEqual([]);
+    expect(play(POISON_HITMARK, 21, true)).toEqual([21]);
     expect(play(1, 40, true)).toEqual([40]);
 });
