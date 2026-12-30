@@ -2308,17 +2308,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1478, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 772, count: 1 }, { id: 995, count: 6_252 }, { id: 563, count: 97 }, { id: 556, count: 433 }, { id: 554, count: 47 }, { id: 557, count: 53 }, { id: 555, count: 54 }],
         bank: [{ id: 333, count: 60 }, { id: 564, count: 11 }, { id: 1617, count: 2 }, { id: 1755, count: 1 }, { id: 1265, count: 1 }, { id: 4156, count: 1 }] } },
-    // The same trip with the full pack of a whole route. The bank visit for the laws shows the parts, and the meals make room for the mould and the gold ore.
-    { key: 'extra:slayer-amulet-full-pack', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: ['44', 'CAP=4000', 'AMULET_XP=850000'], timeoutMs: 120_000,
+    // The same trip with the full pack of a whole route. The bank was seen before, and the meals make room for the mould and the gold ore.
+    { key: 'extra:slayer-amulet-full-pack', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', bankSeen: true, scriptArgs: ['44', 'CAP=4000', 'AMULET_XP=850000'], timeoutMs: 120_000,
       pass: (s: string) => ok(s) && /^SLAYER_AMULET .*"goldBar":false.*"mould":false,"made":true/m.test(s),
       output: /SLAYER_AMULET .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2656, z: 3286, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Crafting: 99, Mining: 99, Smithing: 99, Runecraft: 99, Slayer: 43 },
         varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 212: 13, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
         equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1478, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 3105, count: 1, slot: 10 }],
-        inventory: [{ id: 772, count: 1 }, { id: 995, count: 6_252 }, { id: 556, count: 433 }, { id: 554, count: 47 }, { id: 557, count: 53 }, { id: 555, count: 54 },
+        inventory: [{ id: 772, count: 1 }, { id: 995, count: 6_252 }, { id: 563, count: 97 }, { id: 556, count: 433 }, { id: 554, count: 47 }, { id: 557, count: 53 }, { id: 555, count: 54 },
           ...Array.from({ length: 14 }, () => ({ id: 333, count: 1 }))],
-        bank: [{ id: 563, count: 97 }, { id: 333, count: 60 }, { id: 564, count: 11 }, { id: 1617, count: 3 }, { id: 1759, count: 1 }, { id: 1755, count: 1 }, { id: 1265, count: 1 }, { id: 4156, count: 1 }] } },
+        bank: [{ id: 333, count: 60 }, { id: 564, count: 11 }, { id: 1617, count: 3 }, { id: 1759, count: 1 }, { id: 1755, count: 1 }, { id: 1265, count: 1 }, { id: 4156, count: 1 }] } },
     // The rune pickaxe goes to Nurmof from the inside of the Body altar, with the pack of the last trip of the Runecraft loop.
     { key: 'extra:pickaxe-sale-nurmof', script: 'scripts/route/spare-alch.ts', preset: 'fresh_lumbridge', scriptArgs: ['1275', 'nurmof'], timeoutMs: 60_000,
       pass: (s: string) => /^RESULT ok spare-alch .*"sold":1275,"coins":19[2-9]\d\d/m.test(s), output: /spare-alch .*"ticks":(\d+)/,
