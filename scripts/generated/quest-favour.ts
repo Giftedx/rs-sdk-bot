@@ -398,6 +398,7 @@ try {
         }
     };
     const tea = async () => {
+        if (held(ITEM.tea)) return;
         await cleanHerbs();
         if (short('guam', 'marentill', 'harralander').length) {
             await fromBank('guam', 'marentill', 'harralander');
@@ -411,12 +412,13 @@ try {
             if (!held(ITEM.cup)) await q.step('drink the tea', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.cupTea)!, optionIndex: 1, reason: 'SDK' }), () => held(ITEM.cup) > 0, 5);
             await q.step('pour the water', () => q.useOnItem(ITEM.bowlHot, ITEM.cup), () => held(ITEM.cupHot) > 0, 5);
         }
-        for (let k = 0; k < 6 && fav() < FAVOUR.teaMade; k++) {
+        for (let k = 0; k < 6 && !held(ITEM.tea); k++) {
             const at = cup();
             if (at === undefined) await q.fail('the tea cup is gone');
             const herb = teaHerbsLeft(at!)![0]!;
-            await q.step(`tea herb ${herb}`, () => q.useOnItem(herb, at!), () => held(at!) === 0 || fav() >= FAVOUR.teaMade, 5);
+            await q.step(`tea herb ${herb}`, () => q.useOnItem(herb, at!), () => held(at!) === 0, 5);
         }
+        await q.waitUntil(() => fav() >= FAVOUR.teaMade, 3);
     };
 
     /** Fills the pack to `goal` coins when it cannot pay `price`: a death takes the coins too. */
@@ -707,7 +709,12 @@ try {
         [F.sanfew, 'sanfew', () => { if (short('guam', 'marentill', 'harralander').length) druidCrowd.refresh(); return talk('Sanfew start', NPC.sanfew, SANFEW, [/taking any new initiates/i, until(/^Do you accept dwarves/i, /^A dwarf I know/i), /^A dwarf I know/i, /^Yep, it's a deal/i], worked(F.sanfew)); }],
         [F.tea, 'tea', tea],
         [F.pilot, 'pilot', async () => {
-            if (at() === F.teaMade && !held(ITEM.tea)) await q.fail('the herb tea is gone');
+            if (at() === F.teaMade && !held(ITEM.tea)) {
+                console.log(`FAVOUR_LOST ${JSON.stringify({ item: ITEM.tea, stage: at(), from: 'the brewer' })}`);
+                // A death took the runes, the coins and the bowl too.
+                await bankStop('favour tea again', ['guam', 'marentill', 'harralander', 'bowl', 'cup']);
+                await tea();
+            }
             await talk('pilot start', NPC.pilot, PILOT, [/special tea here/i, /^How was that tea/i, /^Ok, I'll go and get you some/i], () => at() >= F.arhein, 80);
         }],
         [F.arhein, 'arhein', () => talk('Arhein start', NPC.arhein, ARHEIN, [/talk T\.R\.A\.S\.H/i, /^Yes, Ok, I'll do it/i], worked(F.arhein), 80)],
@@ -756,7 +763,10 @@ try {
         }],
         [F.petraFreed, 'petra talk', async () => {
             await q.waitUntil(() => q.dialogOpen() || !!q.npc(NPC.petra), 8);
-            if (!q.dialogOpen() && !q.npc(NPC.petra)) { await scrollRead('call Petra', () => q.dialogOpen() || at() > F.petraFreed, 14); }
+            if (!q.dialogOpen() && !q.npc(NPC.petra)) {
+                await again('Cromperty', ITEM.scroll, NPC.cromperty, CROMPERTY, [/another animate rock spell/i, /^Ok, here you go/i], 100);
+                await scrollRead('call Petra', () => q.dialogOpen() || at() > F.petraFreed, 14);
+            }
             if (q.dialogOpen()) await pages(worked(F.petraFreed), 20);
             if (at() === F.petraFreed) await q.talk('Petra', NPC.petra, [], worked(F.petraFreed), SCROLL_TILE, 30, true);
             await wear(mainHand);

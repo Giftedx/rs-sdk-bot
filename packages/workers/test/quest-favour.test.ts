@@ -40,7 +40,8 @@ describe('One Small Favour state', () => {
     test('the kit of a fresh start, and what each state no longer needs', () => {
         expect(kit(0)).toEqual({ steel: 4, bronze: 1, iron: 1, guam: 2, marentill: 1, harralander: 1, bowl: 1, cup: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
         expect(kit(FAVOUR.apothecary).steel).toBe(1);
-        expect(kit(FAVOUR.teaMade)).toEqual({ steel: 1, bronze: 1, iron: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
+        expect(kit(FAVOUR.teaMade, 0, pack(I.tea))).toEqual({ steel: 1, bronze: 1, iron: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
+        expect(kit(FAVOUR.pilot)).toEqual({ steel: 1, bronze: 1, iron: 1, chisel: 1, hammer: 1, pot: 1, cages: 5 });
         expect(kit(FAVOUR.lightsFixed).chisel).toBeUndefined();
         expect(kit(FAVOUR.vaneFixed)).toEqual({ pot: 1, cages: 5 });
         expect(kit(FAVOUR.horvikCages)).toEqual({ cages: 5 });
@@ -100,6 +101,17 @@ describe('One Small Favour state', () => {
         expect(['marentill', 'harralander', 'bowl', 'cup'].filter(k => k in needs)).toEqual([]);
         expect(TEA_CUPS.every(id => teaHerbsLeft(id)!.length > 0)).toBe(true);
         expect(kit(FAVOUR.vaneParts, 1 << 22, pack(I.pillarFixed))).toEqual({ steel: 1, hammer: 1, pot: 1, cages: 5 });
+    });
+
+    // guthix_rest.rs2 refuses a brewer only below favour_tea, and favour_bleemadge.rs2 takes any cup of the tea up to favour_tea_made.
+    test('a tea that a death took on the way to the pilot is made again', () => {
+        expect(kit(FAVOUR.teaMade)).toMatchObject({ guam: 2, marentill: 1, harralander: 1, bowl: 1, cup: 1 });
+        const text = readFileSync(new URL('../../../scripts/generated/quest-favour.ts', import.meta.url), 'utf8');
+        const pilot = text.slice(text.indexOf("[F.pilot, 'pilot'"), text.indexOf("[F.arhein, 'arhein'"));
+        expect(pilot).toContain('await tea();');
+        expect(pilot).not.toContain('q.fail');
+        // The stage is past teaMade already, so the brewing ends with the tea in the pack.
+        expect(text).toContain('k < 6 && !held(ITEM.tea)');
     });
 
     test('the pickaxe for the ore follows the Mining level, and the one for the Slagilith the Attack level', () => {
