@@ -289,6 +289,12 @@ export function arenaInPlace(stage: number, here: { x: number; z: number; level:
  *  Hitpoints that it has. */
 export const arenaLocked = (p?: { x: number; z: number; level: number } | null): boolean => ['floor', 'cells'].includes(arenaPlace(p) ?? '');
 
+/** arenaLocked for the tile of a session. */
+export function arenaLockedNow(s?: { sdk: { getState(): { player?: { worldX: number; worldZ: number; level: number } | null } | null } }): boolean {
+    const p = s?.sdk.getState()?.player;
+    return !!p && arenaLocked({ x: p.worldX, z: p.worldZ, level: p.level });
+}
+
 // The arena floor has its own resume of the ogre fight. The key and both pieces of the disguise prove the entry kit.
 export function arenaFloor(p?: { worldX: number; worldZ: number; level: number } | null): boolean {
     return !!p && arenaPlace({ x: p.worldX, z: p.worldZ, level: p.level }) === 'floor';
