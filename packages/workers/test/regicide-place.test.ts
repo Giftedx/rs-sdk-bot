@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { passStep, passTakes, PASS_STEPS, type PassStep } from '../src/quest/upass-resume';
-import { byStill, legFrom, pitTop, REGICIDE_ITEM as I, regicideGathers, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart, type TirannwnArea } from '../src/quest/regicide-place';
+import { byStill, crossToTyrasCamp, legFrom, pitTop, REGICIDE_ITEM as I, regicideGathers, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart, type TirannwnArea } from '../src/quest/regicide-place';
 
 const tile = (x: number, z: number, level = 0) => ({ x, z, level });
 const holding = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -160,4 +160,23 @@ describe('Regicide goes on where the account stands', () => {
         expect(again).toMatchObject({ kind: 'resume', from: r.from!(4)! });
         expect(again).not.toHaveProperty('inPlace');
     });
+});
+
+// A guard of the old camp who left looks the same as a dead one, and below stage 9 the server lets no one pass: a click on the
+// crossing at 2188,3171 only calls the camp guard.
+test('the crossing of the Tyras camp fights the guard that the server calls below stage 9', async () => {
+    const server = (stage: number, leaves = 0) => {
+        const seen: string[] = [];
+        let inside = false;
+        return { seen, io: {
+            cross: async () => { seen.push('cross'); inside = stage >= 9; },
+            inside: () => inside,
+            fight: async () => { seen.push('fight'); if (leaves-- <= 0) stage = 9; },
+        } };
+    };
+    const dead = server(9), left = server(8), twice = server(8, 1), never = server(8, 99);
+    expect([await crossToTyrasCamp(dead.io), dead.seen]).toEqual([true, ['cross']]);
+    expect([await crossToTyrasCamp(left.io), left.seen]).toEqual([true, ['cross', 'fight', 'cross']]);
+    expect([await crossToTyrasCamp(twice.io), twice.seen.length]).toEqual([true, 5]);
+    expect([await crossToTyrasCamp(never.io), never.seen.filter(a => a === 'fight').length]).toEqual([false, 3]);
 });

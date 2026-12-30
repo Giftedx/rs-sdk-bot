@@ -39,7 +39,7 @@ import { crossSpikeGrid, passGrid, questGridUnderJournal } from '../../packages/
 import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE, shootBridge } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { inUpassCellRoom, passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
-import { byStill, legFrom, regicideGathers, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
+import { byStill, crossToTyrasCamp, legFrom, regicideGathers, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
 import { tirannwnWalker } from '../../packages/workers/src/quest/tirannwn-walk';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
@@ -612,6 +612,10 @@ try {
         // Several npc types share the name "Tyras guard". The death of the old camp guard (1200) or the camp guard (1203) counts.
         const guard = q.ownNpc(OWN_NPCS.tyrasGuard).find;
         let guardDead = done(9);
+        const guardPage = () => {
+            const d: any = q.s.sdk.getDialog();
+            return !!d?.isOpen && /i remember you/i.test([d.text, ...(d.allComponents ?? []).map((c: any) => c.text)].join(' '));
+        };
         const fightGuard = async (label: string) => {
             await kill(label, guard, true);
             guardDead = true;
@@ -627,11 +631,14 @@ try {
         if (!done(10)) {
             // 5. Through the tripwire and 3 crossings north to the Tyras camp; its crossing sets 10 (:467-471); back out.
             await tw('to tyras camp', LEG.G_CAMP);
-            if (!guardDead) {
-                await q.step('camp guard', () => q.opLoc(q.findLoc((l: any) => l.id === 3998 && l.x === 2187 && l.z === 3169) ?? { id: 3998, x: 2187, z: 3169 }, 1), () => !!guard(), 14, 4);
-                await fightGuard('camp guard');
-            }
-            await q.step('camp crossing', () => q.opLoc(q.findLoc((l: any) => l.id === 3998 && l.x === 2187 && l.z === 3169) ?? { id: 3998, x: 2187, z: 3169 }, 1), () => at(2188, 3168), 14, 4);
+            const inside = () => at(2188, 3168);
+            const crossed = await crossToTyrasCamp({
+                inside,
+                fight: () => { console.log(`REGICIDE_CAMP_GUARD ${JSON.stringify({ tick: q.T(), counted: guardDead })}`); return fightGuard('camp guard'); },
+                cross: () => q.step('camp crossing', () => q.opLoc(q.findLoc((l: any) => l.id === 3998 && l.x === 2187 && l.z === 3169) ?? { id: 3998, x: 2187, z: 3169 }, 1),
+                    () => inside() || guardPage(), 14, 4),
+            });
+            if (!crossed) await q.fail('camp crossing: the guard comes again');
             q.milestone(10);
             await q.waitTicks(4);
             await q.step('camp crossing back', () => q.opLoc(q.findLoc((l: any) => l.id === 3998 && l.x === 2187 && l.z === 3169) ?? { id: 3998, x: 2187, z: 3169 }, 1), () => at(2188, 3171), 14, 4);
