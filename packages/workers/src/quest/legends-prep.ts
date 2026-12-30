@@ -21,7 +21,9 @@ import { castUntilLanded } from '../../../core/src/teleport-cast';
 import { accountServer } from '../../../core/src/quest-complete';
 import { questFlags } from '../../../core/src/quest-status';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
-import { isShopItemDrained } from '../../../core/src/shop-memory';
+import { isShopItemDrained, shelfClock } from '../../../core/src/shop-memory';
+import { readShopSeenFor, type ShopSeen } from '../../../core/src/shop-seen';
+import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
 import { combatToken, RESOURCE_SITES, siteToken, type ResourceSite } from '../../../core/src/site-census';
 import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
@@ -692,13 +694,20 @@ const thinWaited = new Set<string>();
  * The one logged-out wait of a trip before it buys `laws` from a thin shelf, or 0. A law that is missing on the shelf makes each law
  * 1.2 coins dearer. More ticks of the same wait cost no board, so it lasts until the shelf is full, `maxTicks` at most.
  */
-export function lundailThinWait(name: string, o: { laws: number; shelf: number; maxTicks: number | undefined }): number {
-    const ticks = Math.min(o.maxTicks ?? 0, Math.max(0, LUNDAIL_SHELF[LEGENDS_ITEMS.law]!.base - o.shelf) * LUNDAIL_RESTOCK_TICKS);
+export function lundailThinWait(name: string, o: { laws: number; shelf: number; maxTicks: number | undefined; waited?: number }): number {
+    const ticks = Math.min((o.maxTicks ?? 0) - (o.waited ?? 0), Math.max(0, LUNDAIL_SHELF[LEGENDS_ITEMS.law]!.base - o.shelf) * LUNDAIL_RESTOCK_TICKS);
     const cost = (stock: number) => lundailShelfCost(LEGENDS_ITEMS.law, o.laws, stock);
     const saves = cost(o.shelf) - cost(o.shelf + Math.floor(ticks / LUNDAIL_RESTOCK_TICKS));
-    if (!ticks || thinWaited.has(name) || (o.shelf >= o.laws && saves < LUNDAIL_LOOK_COINS)) return 0;
+    if (ticks <= 0 || thinWaited.has(name) || (o.shelf >= o.laws && saves < LUNDAIL_LOOK_COINS)) return 0;
     thinWaited.add(name);
     return ticks;
+}
+/** Looks at the shelf that are older than this belong to another trip. */
+const LUNDAIL_TRIP_MS = 12 * 3_600_000;
+/** Ticks since the first look of this trip at Lundail's shelf. A new process, as after a deploy, goes on with the wait of the one before it. */
+export function lundailWaited(name: string, now = shelfClock(), seen: readonly ShopSeen[] = readShopSeenFor(name, "Lundail's Arena-side Rune Shop")): number {
+    const at = seen.filter(s => s.bot === name && now - s.at < LUNDAIL_TRIP_MS).map(s => s.at);
+    return at.length ? Math.max(0, Math.floor((now - Math.min(...at)) / LIVE_TICK_MS)) : 0;
 }
 /** The law lines of a trip. Above `floor` laws it takes only those that cost no more than the last of `want` from a full shelf. */
 export function lundailLawLines(want: number, floor = want): { units: number; leave?: number }[] {
@@ -1219,7 +1228,7 @@ export async function acquireCosmicRunes(
         const min = !!opts.natureWait && ownedLaws() < (opts.minLaws ?? 0), thin = opts.thinWait && !thinWaited.has(q.s.name) ? lawFloor : 0;
         if (!min && thin <= 0) return;
         const shelf = (await lookAtNpcShop(q, /^lundail$/i)).find((i) => i.id === LEGENDS_ITEMS.law)?.count ?? 0;
-        const full = thin > 0 ? lundailThinWait(q.s.name, { laws: thin, shelf, maxTicks: opts.thinWait }) : 0;
+        const full = thin > 0 ? lundailThinWait(q.s.name, { laws: thin, shelf, maxTicks: opts.thinWait, waited: lundailWaited(q.s.name) }) : 0;
         if (full) await q.fail(`Lundail's law shelf is thin: ${shelf} on the shelf for ${thin} laws ${shelfText('laws')} (${waitRestockText(full)})`);
         if (!min) return;
         const early = extras.filter((e) => e.first || LUNDAIL_CHEAP_RUNES.has(e.id)).reduce((n, e) => n + lundailShelfCost(e.id, e.short), 0);

@@ -1148,7 +1148,8 @@ export function openStepCoins(steps: readonly RowStep[], view: AccountView | nul
 /** The coins that `step` needs of its own (RowStep.ownCoins) or pays ahead (RowStep.coinsAhead). For the rune store it is the price of the runes still short and the coins that it keeps. */
 export function stepOwnCoins(step: RowStep, view: AccountView | null): number {
     if (step.coinsAhead && view?.bankObserved && view.ownedCounts) {
-        const { coins, laws, cast } = step.coinsAhead;
+        const { coins, laws, cast, until } = step.coinsAhead;
+        if ((view.ownedCounts.get(until.id) ?? 0) >= until.count) return 0;
         return coins + tutabLawPlan({ want: laws, owned: (view.ownedCounts.get(LAW_RUNE) ?? 0) - cast, casts: MM_VARROCK_CASTS, coins: Infinity, meals: 0 }).coins;
     }
     if (!step.ownCoins) return 0;

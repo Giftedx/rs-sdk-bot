@@ -38,7 +38,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
-import { lundailExitLaws, lundailExitWaters, lundailHeldWait, lundailLawLines, lundailLawLook, lundailLawWait, lundailThinWait, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
+import { lundailExitLaws, lundailExitWaters, lundailHeldWait, lundailLawLines, lundailLawLook, lundailLawWait, lundailThinWait, lundailWaited, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -755,7 +755,7 @@ test('a law shelf below LAWS_MIN gets logged-out looks before the purchase, unti
 });
 
 test('a thin law shelf gets one logged-out wait before the purchase, and the laws that Tutab sells cheaper stay on it', () => {
-    const wait = (key: string, shelf: number, laws = 22, maxTicks: number | undefined = 36_000) => lundailThinWait(key, { laws, shelf, maxTicks });
+    const wait = (key: string, shelf: number, laws = 22, maxTicks: number | undefined = 36_000, waited = 0) => lundailThinWait(key, { laws, shelf, maxTicks, waited });
     // Shelves of whole routes: 132, 85 and 63 laws. The runner sleeps the whole wait in one piece.
     expect(wait('Half', 132)).toBe(118 * 300);
     expect(wait('Half', 132)).toBe(0);
@@ -768,6 +768,14 @@ test('a thin law shelf gets one logged-out wait before the purchase, and the law
     expect(wait('Full', 250)).toBe(0);
     expect(wait('Near', 220)).toBe(0);
     expect(wait('Now', 63, 22, 0)).toBe(0);
+    // A deploy ends the process in the wait. The next one waits the rest of the 4 hours, and none when they are over.
+    expect(wait('Restarted', 85, 22, 36_000, 18_000)).toBe(18_000);
+    expect(wait('Over', 120, 22, 36_000, 36_000)).toBe(0);
+    const now = 1_800_000_000_000, hour = 3_600_000, seen = (hours: number, bot = 'Solo') => ({ at: now - hours * hour, tick: 1, bot, shop: 'x', items: [{ id: 563, name: 'Law rune', count: 9 }] });
+    expect(lundailWaited('Solo', now, [seen(2), seen(1), seen(0)])).toBe(2 * 9_000);
+    expect(lundailWaited('Solo', now, [seen(3, 'Other')])).toBe(0);
+    // A look of another day belongs to another trip.
+    expect(lundailWaited('Solo', now, [seen(30), seen(0)])).toBe(0);
     // 38 laws from a full shelf, 28 from 240, and the 22 of the floor from a thin one.
     const bought = (shelf: number) => lundailLawLines(38, 22).reduce((had, l) => had + shopBuyAmount(l.units - had, shelf - had, l.leave), 0);
     expect([250, 240, 230, 132].map(bought)).toEqual([38, 28, 22, 22]);
