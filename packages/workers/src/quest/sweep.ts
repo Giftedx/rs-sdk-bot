@@ -276,7 +276,7 @@ import {
     trainFishing,
     walkFar,
 } from './sweep-travel';
-import { TREUS_LONG_DAMAGE, treusTopUp } from './treus';
+import { TREUS_LONG_DAMAGE, treusMealsShort, treusTopUp } from './treus';
 import type { SweepApiOptions } from './types';
 import { withOwnedBridgeBow, withSpareBridgeArrows } from './upass-bow';
 import { withOwnedCrestMoulds } from './sweep-needs';
@@ -2540,7 +2540,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);
             p.withdraw.push(...meal);
-            const fightShort = fightMealsShort(fight, pack(), p.withdraw, need);
+            const counted = fightMealsShort(fight, pack(), p.withdraw, need);
+            const fightShort = quest === 'hauntedmine' ? treusMealsShort(counted, baseLevel('Hitpoints'), [...pack(), ...p.withdraw]) : counted;
             if (fightShort) {
                 if (viewRows) {
                     dropView('food short');
