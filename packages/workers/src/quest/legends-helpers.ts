@@ -702,6 +702,21 @@ const LEGENDS_ORB_SPELLS = [
 /** The first orb spell that the runes and the Magic level pay for. */
 export const legendsOrbSpell = (count: (id: number) => number, magicLevel: number) =>
     LEGENDS_ORB_SPELLS.find(s => magicLevel >= s.level && count(s.rune) >= LEGENDS_ORB_RUNES);
+/** What the walks to the magic gate keep: the runes of the charge. Empty when the pack cannot pay for one. */
+export const legendsOrbKeep = (count: (id: number) => number, magicLevel: number): ReadonlyMap<number, number> => {
+    const spell = legendsOrbSpell(count, magicLevel);
+    return new Map(spell ? [[spell.rune, LEGENDS_ORB_RUNES]] : []);
+};
+/** The water runes that the rest of the quest takes after a visit to the Magic Guild: 30 for the gate, 2 for the way out of
+ *  the lower caves, and 2 for each of 6 Ardougne teleports. */
+const LEGENDS_WATER_AHEAD = LEGENDS_ORB_RUNES + 14;
+/** The air runes of the kit of segment C: the Camelot teleport is the way out of the jungle when the water runes are gone. */
+const LEGENDS_AIR_AHEAD = 45;
+/** The water and air runes that a visit to the guild's shop buys, so that no second trip to a rune shop is needed. */
+export const legendsRunesShort = (count: (id: number) => number): { water: number; air: number } => ({
+    water: Math.max(0, LEGENDS_WATER_AHEAD - count(LEGENDS_ITEMS.water)),
+    air: Math.max(0, LEGENDS_AIR_AHEAD - count(LEGENDS_ITEMS.air)),
+});
 
 /** Picks the solo Shilo/pre-quest bank withdrawal loadout for a Legends segment so total slots stay within 28. */
 export function shiloSwapLoadout(
@@ -789,7 +804,7 @@ export function shiloSwapLoadout(
         if (orbRune === LEGENDS_ITEMS.earth || orbRune === LEGENDS_ITEMS.fire) addIfAvail(out, bank, orbRune, LEGENDS_ORB_RUNES);
         addIfAvail(out, bank, LEGENDS_ITEMS.cosmic, 6);
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 15);
-        addIfAvail(out, bank, LEGENDS_ITEMS.air, 45);
+        addIfAvail(out, bank, LEGENDS_ITEMS.air, LEGENDS_AIR_AHEAD);
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
         // What the caves gave before a teleport out of them. A hero gives no second crystal while the first one is in the
         // bank (obj_gettotal).
@@ -873,19 +888,21 @@ export const legendsKitHeld = (seg: 'A' | 'B' | 'C', has: (id: number) => boolea
 
 /**
  * What a death took of the trials' supplies: the lockpick of the lock gate, the bars of a new golden bowl, the orb of the
- * magic gate, and the runes that the rune wall takes in segment B. Null with none of them lost. The kit of segment B has no
- * orb, so a lost orb alone waits for segment C.
+ * magic gate and the runes of its charge, and the runes that the rune wall takes in segment B. Null with none of them lost.
+ * The kit of segment B has no orb, so a lost orb alone waits for segment C, and so does the charge: the trips of segment B
+ * can still spend its water runes.
  */
-export function legendsTrialGoodsLost(seg: 'B' | 'C', count: (id: number) => number): { lockpick: boolean; bars: number; orb: boolean; soul: number; mind: number } | null {
+export function legendsTrialGoodsLost(seg: 'B' | 'C', count: (id: number) => number, magicLevel = 56): { lockpick: boolean; bars: number; orb: boolean; charge: boolean; soul: number; mind: number } | null {
     const bowl = [LEGENDS_ITEMS.bowl, LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowlPure].some(id => count(id) > 0);
     const lost = {
         lockpick: count(LEGENDS_ITEMS.lockpick) === 0,
         bars: bowl ? 0 : Math.max(0, 2 - count(LEGENDS_ITEMS.bar)),
         orb: count(LEGENDS_ITEMS.orb) === 0,
+        charge: seg === 'C' && !legendsOrbSpell(count, magicLevel),
         soul: seg === 'B' && count(LEGENDS_ITEMS.soul) === 0 ? 1 : 0,
         mind: seg === 'B' && count(LEGENDS_ITEMS.mind) === 0 ? 1 : 0,
     };
-    return lost.lockpick || lost.bars > 0 || (seg === 'C' && lost.orb) ? lost : null;
+    return lost.lockpick || lost.bars > 0 || (seg === 'C' && (lost.orb || lost.charge)) ? lost : null;
 }
 
 /** The guild's part of the quest is done: Radimus gave the notes (the finished map replaces them), and the cupboard the machete. */

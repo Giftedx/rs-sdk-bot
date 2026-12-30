@@ -18,7 +18,7 @@ export const FAR_WALK_TILES = 30;
 // so a non-exact arrival (Review Focus 4) just becomes the next leg's start.
 export async function walkRoute(s: Walker, legs: Leg[], opts: WalkOptions = {}): Promise<Outcome> {
     const start = s.tick();
-    return cancellable(opts, async (_wrap, signal) => {
+    return cancellable(s, opts, async (_wrap, signal) => {
         try { return await walkRouteInner(s, legs, { ...opts, signal }); }
         catch (error) {
             if (signal.aborted) return { ok: false, reason: 'aborted', detail: String(signal.reason ?? 'aborted'), ticks: s.tick() - start };
@@ -163,7 +163,7 @@ const CLIMB_STALLED = 'stalled';
 function climbLeg(s: Walker, leg: Extract<Leg, { kind: 'transport' }>, opts: WalkOptions, viaBot = false): Promise<Outcome> {
     const canonical = canonicalTransportLeg(leg);
     if (!canonical) return Promise.resolve({ ok: false, reason: 'precondition', detail: 'legacy transport destination does not match its canonical physical route', ticks: 0 });
-    return cancellable(opts, (wrap, signal) => climbLegInner(s, canonical, { ...opts, signal }, wrap, viaBot));
+    return cancellable(s, opts, (wrap, signal) => climbLegInner(s, canonical, { ...opts, signal }, wrap, viaBot));
 }
 
 function climbLegInner(s: Walker, leg: Extract<Leg, { kind: 'transport' }>, opts: WalkOptions, wrap: (f: () => Promise<unknown>) => () => Promise<unknown>, viaBot = false): Promise<Outcome> {

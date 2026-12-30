@@ -151,6 +151,7 @@ describe('stage receipts', () => {
         expect(isTransientStageFailure(0, 'ETIMEDOUT')).toBe(false);
         // The stage played: a checkpoint, a loop marker or an anomaly abort makes it a gameplay failure.
         expect(isTransientStageFailure(1, 'CHECKPOINT_S6 {}\nETIMEDOUT')).toBe(false);
+        expect(isTransientStageFailure(1, 'connect ETIMEDOUT 1.2.3.4:443\nRESULT fail stop overdue: forced logout=timeout')).toBe(false);
         expect(isTransientStageFailure(1, 'LOOP_D_BODY_FALADOR_TRIP {}\nECONNRESET')).toBe(false);
         expect(isTransientStageFailure(1, 'LIVE_ANOMALY_ABORT: ZERO_PROGRESS_LOOP')).toBe(false);
         expect(isTransientStageFailure(1, 'Error: no path to the bank')).toBe(false);

@@ -46,6 +46,9 @@ const afterEnd = (s: TickSource, fn: () => void): (() => void) => {
     return () => { off(); clearTimeout(timer); };
 };
 
+// A wait that starts in an aborted scope never ends: the loop of a stopped worker, which catches each error, would else run on
+// for ever and act after its stop. So the code that opens a scope must itself end with the abort (`abortable`, or `cancellable`
+// of walk-leg.ts), and it must not wait for the work.
 export function waitTicks(s: TickSource, n: number, opts: { idleMs?: number } = {}): Promise<void> {
     if (executionContext.getStore()?.signal.aborted) return new Promise(() => {});
     if (n <= 0) return Promise.resolve();

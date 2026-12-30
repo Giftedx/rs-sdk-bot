@@ -20,10 +20,10 @@ import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
     RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
-    BORROWED_FROM, borrowedFrom, deathRecordOf, deathRecoveryOf, setRelogHook, settle, settleTargets, type OpenBotOptions,
+    BORROWED_FROM, borrowedFrom, deathRecordOf, deathRecoveryOf, isStopOverdue, setRelogHook, settle, settleTargets, type OpenBotOptions,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
-import { hostedOpenOptions } from '../../packages/core/src/host';
+import { hostedOpenOptions, openingsEnd } from '../../packages/core/src/host';
 import {
     BOT_LOAD_FILTER, BOT_Q, SCRIPT_FN_LOAD_FILTER, SCRIPT_FN_Q,
     botWrapper, hostedCallableSource,
@@ -1271,12 +1271,12 @@ export const FIGHT_TRIES = 2;
 /** nezikchened.rs2 adds the demon at the totem pole for 500 ticks. */
 const NEZIKCHENED_STAY = 500;
 /**
- * A flee from Nezikchened in the Kharazi Jungle. No walk of a food step leads out of the jungle. The quest cuts its own way
+ * A flee from Nezikchened in the Kharazi Jungle, by the flee guard or the hitpoint floor. No walk of a food step leads out of the jungle. The quest cuts its own way
  * through the belt, and its restock takes the meals and the prayer of the next fight (legends-prep.ts soloRestockE). The demon
  * stands on that way, so the account waits logged out until it is gone.
  */
 export function fledFromJungleDemon(result: string): boolean {
-    const m = /\bflee_guard id=934 at=(\d+),(\d+)\b/.exec(result);
+    const m = /\b(?:flee_guard id=934|stop=hp-floor .*\bby=Nezikchened#934 .*?)\s*\bat=(\d+),(\d+)\b/.exec(result);
     return !!m && inLegendsJungle({ x: Number(m[1]), z: Number(m[2]) });
 }
 /**
@@ -1578,7 +1578,7 @@ export async function openRoutedSession(open: (o: OpenBotOptions) => Promise<Ses
         if (cb) return cb(s, detail);
         route.pending ??= { end, s, detail };
     };
-    const s = await open({ ...openOpts, onStop: deliver(false), onSessionEnd: deliver(true) });
+    const s = await open({ ...openOpts, stopLimit: true, onStop: deliver(false), onSessionEnd: deliver(true) });
     stopRoutes.set(s, route);
     fightOnInArena(s);
     return s;
@@ -2192,7 +2192,7 @@ export async function runStepInProcess(opts: {
                 const pending = [...inst.openings];
                 if (inst.sessions.length || pending.length) {
                     void inst.execution.cleanup(async () => {
-                        await Promise.allSettled(pending);
+                        await openingsEnd(pending);
                         return settle(inst.sessions, code === 0 && !pending.length, `script exit ${code}`, { log: l => inst.log(l) });
                     }).then(
                         ok => resolveDone(code || (ok ? 0 : 1)),
@@ -2269,7 +2269,7 @@ export async function runStepInProcess(opts: {
             const pending = [...inst.openings];
             inst.execution.stop(new Error(`worker finished: ${detail}`));
             const final = await inst.execution.cleanup(async () => {
-                await Promise.allSettled(pending);
+                await openingsEnd(pending);
                 const targets = settleTargets([...sessions, ...inst.sessions]);
                 const log = (line: string) => inst.log(line);
                 // A stop from the physical session owns its escape and confirmed logout.
@@ -2606,7 +2606,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             if (hook) openHooks.delete(key);
             try {
                 // Keep long-lived session I/O and tick listeners outside any single step's AbortController scope.
-                return await executionContext.exit(() => ctx.openBot(name, openOpts));
+                return await executionContext.exit(() => ctx.openBot(name, { ...openOpts, stopLimit: true }));
             } finally {
                 if (hook && !openHooks.has(key)) openHooks.set(key, hook);
             }
@@ -2796,6 +2796,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         });
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
+        // The account is logged out, and the cause is not known: no rule below plays this step or the next one.
+        if (isStopOverdue(result)) throw new Error(`PLAN_ROW_STOP_OVERDUE ${stage.id}: ${text}: ${result.slice(0, 200)}`);
         if (deaths.first && text === deaths.first.step && stepResultOk(step, result)) reportDeath('passed');
         const died = !stepResultOk(step, result) && stepDied(result, { record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
         if (died && planCuts().includes('quest-again')) {

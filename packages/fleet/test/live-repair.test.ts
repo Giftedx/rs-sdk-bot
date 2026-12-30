@@ -39,6 +39,12 @@ describe('a live Ironman end that needs a person holds, with its reason', () => 
         expect(r.why.length).toBeGreaterThan(0);
     });
 
+    test('a stop that did not end holds, whatever else the lines name', () => {
+        const result = 'RESULT fail stop overdue: forced logout=logged-out';
+        const runnerLine = '[live-runner] Stage plan-45-arrows-own failed (exit 1); transient launch failure, safe to retry';
+        expect(classifyLiveEnd({ reason: GAVE_UP, result, runnerLine })).toMatchObject({ kind: 'stage-failure', retry: false, why: result, stage: 'plan-45-arrows-own' });
+    });
+
     test('a partner that needs a session recovery holds, even after an offline wait or a held claim', () => {
         const runnerLine = '[live-runner] Stopped before plan-32-qp-free-early: partner Billionaire needs a session recovery: '
             + 'its account claim is held by swarm (billionaire by pid 30696 since 2026-12-16T22:32:10.932Z; logout held)';
