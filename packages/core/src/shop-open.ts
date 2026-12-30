@@ -92,8 +92,8 @@ type BuyFromShop = SessionCore['bot']['buyFromShop'];
 /**
  * BotActions.buyFromShop sends one Buy click and waits for its items before the next one, so 1,000 arrows take 100
  * ticks. This wrapper sends the clicks of one tick together. A buy of one click, and each buy that cannot start, goes
- * to the SDK as before. The Iron Man shop guard judges every click with the shelf count before the batch, which is
- * never lower than the real count, so a batch passes no click that single clicks would not.
+ * to the SDK as before. The Iron Man shop guard judges every click of the batch, and holds a click back only when a
+ * player in view could sell to the shelf first (workers/src/market/ironman-shop-guard.ts).
  */
 export function installShopBuyBatch(s: Pick<SessionCore, 'sdk' | 'bot' | 'tick'>): void {
     const single = s.bot.buyFromShop;

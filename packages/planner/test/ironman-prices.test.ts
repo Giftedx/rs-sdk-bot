@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { routePrices, type ChainRow } from '../../../tools/ironman-calibrate';
 import practice from '../../../scripts/ironman-live-run/practice-ticks.json';
-import { SCORED_QUEST_POINTS, ironmanTarget, lateQuestPoints, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, trySimulate, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
+import { LATE_QUESTS, SCORED_QUEST_POINTS, ironmanTarget, lateQuestPoints, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, trySimulate, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
 import { priceAge } from '../src/ironman-cli';
 import { optimizeIronmanSchedule } from '../src/ironman-model';
 import { loadIronmanPrices, movedRows, newerRuns, placedRows, pricedIronmanRows, wholeRoutes } from '../src/ironman-prices';
@@ -101,12 +101,12 @@ test('a new whole route replaces the prices and the single rows that are older',
 });
 
 test('a late quest brings its own needs to the row that it ends', () => {
-    const next = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts(), moved = ['qp-free-late', 'fishing-contest'];
-    const early = next.filter(id => !moved.includes(id));
-    early.splice(early.indexOf('regicide'), 0, ...moved);
-    const run = (names: readonly string[]) => trySimulate(early, new Map(withQuestMoves(next, loadIronmanActivities(), names).map(row => [row.id, row])), noRanks, 'realistic', false);
-    expect(run(cuts.filter(cut => cut !== 'roving-elves'))).toMatchObject({ ok: true });
-    expect(run(cuts)).toMatchObject({ ok: false, reason: 'fishing-contest requires regicide first' });
+    const next = loadIronmanNextOrder()!, bare = loadIronmanNextCuts().filter(cut => !Object.hasOwn(LATE_QUESTS, cut)), end = lateQuestRow(next, withQuestMoves(next, loadIronmanActivities(), bare))!;
+    const row = (cuts: readonly string[]) => withQuestMoves(next, loadIronmanActivities(), cuts).find(a => a.id === end)!, before = row(bare), after = row([...bare, 'roving-elves', 'the-feud']);
+    expect(after.requires).toEqual([...new Set([...before.requires ?? [], 'regicide', 'waterfall'])]);
+    expect(after.minLevel).toEqual({ ...before.minLevel, agility: 56, thieving: 30 });
+    // Its ticks come after the last board of the row, and its points stand apart from the score.
+    expect([after.lateTicks, after.extraQp, after.qp! - (before.qp ?? 0)]).toEqual([1_732 + 993, 2, 2]);
 });
 
 test('more random starts never end above one, and the points of the late quests stand apart from the target', () => {

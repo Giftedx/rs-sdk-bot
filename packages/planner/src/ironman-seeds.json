@@ -972,6 +972,7 @@
       "river-reserve",
       "glass-relog",
       "small-reserve",
+      "the-feud",
       "the-golem",
       "roving-elves"
     ],
@@ -1015,7 +1016,10 @@
       "first-quests-carry",
       "glass-relog",
       "cook-late",
-      "goblin-late"
+      "goblin-late",
+      "the-feud",
+      "the-golem",
+      "roving-elves"
     ]
   },
   "next": [

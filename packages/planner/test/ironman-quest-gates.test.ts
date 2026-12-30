@@ -6,7 +6,7 @@ import { expect, test } from 'bun:test';
 import { QUEST_SKILLS } from '../../workers/src/quest/chain';
 import { QUEST_PREREQUISITES } from '../../workers/src/quest/modes';
 import { QUEST_POINTS_REQUIRED } from '../../workers/src/quest/resume';
-import { LATE_QUESTS, ORDER_CUTS } from '../src/ironman-schedule';
+import { LATE_QUESTS, lateQuestRow, withQuestMoves } from '../src/ironman-schedule';
 import { withPublicIronmanActivities, loadIronmanActivities, type IronmanActivity } from '../src/ironman-model';
 
 // The quests each quest row completes, by the worker's quest key where the worker tables name one.
@@ -33,7 +33,7 @@ const DONE_INSIDE: Readonly<Record<string, string | null>> = {
     magearena: null, // no quest points
 };
 
-/** Quests that no row has: the cut of this name plays one at the end of a row (ORDER_CUTS), and only an account order with the cut has its point. */
+/** Quests that no row has: the cut of this name plays one at the end of the last open row (lateQuestRow), and only an account order with the cut has its point. */
 const DONE_BY_CUT: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(LATE_QUESTS).map(([cut, q]) => [q.quest, cut]));
 
 const cost = { source: 'gate test', coins: 50, relogs: { floor: 0, realistic: 0 } };
@@ -60,7 +60,11 @@ test('every quest row is mapped and every worker quest key has a row', () => {
     const keys = new Set([...Object.keys(QUEST_SKILLS), ...Object.keys(QUEST_PREREQUISITES), ...Object.values(QUEST_PREREQUISITES).flat(), ...Object.keys(QUEST_POINTS_REQUIRED)]);
     const unmapped = [...keys].filter(k => !rowOf.has(k) && !(k in DONE_INSIDE) && !(k in DONE_BY_CUT));
     expect(unmapped).toEqual([]);
-    for (const cut of Object.values(DONE_BY_CUT)) for (const [row, change] of Object.entries(ORDER_CUTS[cut]!.rows!)) expect(change(byId.get(row)!).qp).toBeGreaterThan(byId.get(row)!.qp ?? 0);
+    const order = [...byId.keys()], row = lateQuestRow(order, rows)!;
+    for (const cut of Object.values(DONE_BY_CUT)) {
+        const plays = new Map(withQuestMoves(order, rows, [cut]).map(a => [a.id, a]));
+        expect(plays.get(row)!.qp).toBe((byId.get(row)!.qp ?? 0) + LATE_QUESTS[cut]!.qp);
+    }
 });
 
 test("each quest row's gates cover the quest worker's level, QP and quest gates", () => {
