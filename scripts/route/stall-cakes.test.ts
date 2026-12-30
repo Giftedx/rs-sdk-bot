@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bankForCakes, CAKE, cakeOrder, cakeSource, hurtCakes, stallCakes } from './stall-cakes';
+import { bankForCakes, CAKE, cakeOrder, cakesBeside, cakeSource, hurtCakes, stallCakes } from './stall-cakes';
 
 test('quest restocks retain full cakes and funds across logins and exclude slices', () => {
     expect(cakeOrder([{id:1893,count:1}],9)).toEqual({count:9,withdraw:900});
@@ -38,9 +38,9 @@ test('a guard who catches the thief costs a walk, not the row', async () => {
     expect(await stallCakes(s, 15, 1200, { steal, leave } as never)).toEqual({ cakes: 15, stolen: 21, refused: 12, ticks: 425, fights: 1 });
     expect(visits).toEqual([1300, 1300]);
     expect(left).toEqual([300]);
-    // With no time left, or with Hitpoints too low, the step still says what is missing.
+    // With no time left the step ends with what it has and names the rest. Hitpoints too low for a guard still fail.
     held = 0; tick = 100; visits.length = 0;
-    await expect(stallCakes(s, 15, 200, { steal, leave } as never)).rejects.toThrow('11 cakes of 15 (stolen 16, refused 6, combat)');
+    expect(await stallCakes(s, 15, 200, { steal, leave } as never)).toEqual({ cakes: 11, stolen: 16, refused: 6, ticks: 200, short: 4 });
     held = 0;
     const stop = async () => ({ stolen: 0, refused: 0, guardTicks: 0, ticks: 1, why: 'stop' });
     await expect(stallCakes(s, 15, 1200, { steal: stop, leave } as never)).rejects.toThrow('0 cakes of 15 (stolen 0, refused 0, stop)');
@@ -108,4 +108,29 @@ test('a pack with a slot for each cake makes no bank trip', async () => {
     const pack = (used: number) => ({ sdk: { getInventory: () => Array.from({ length: used }, () => ({ id: 946, count: 1 })) } }) as never;
     expect(await bankForCakes(pack(9), 19)).toBe(false);
     await expect(bankForCakes(pack(10), 19)).rejects.toThrow();
+});
+
+test('a guard at the stall costs a relog, and the ticks of both sessions count', async () => {
+    let held = 0;
+    const session = (tick: number) => ({ name: 'thief', now: tick, tick() { return this.now; }, sdk: { getInventory: () => (held ? [{ id: CAKE, count: held }] : []), getSkill: () => ({ baseLevel: 99, level: 99 }) } });
+    const a = session(100), b = session(3), seen: unknown[] = [];
+    const steal = async (s: typeof a, o: { deadline: number; maxWatched?: number }) => {
+        seen.push([s === a ? 'a' : 'b', o.deadline, o.maxWatched]);
+        s.now += 50; held += 5;
+        return { stolen: 5, refused: 0, guardTicks: 10, ticks: 50, why: held < 10 ? 'guard' : 'done' };
+    };
+    expect(await stallCakes(a as never, 10, 1200, { steal, relog: async () => b } as never)).toEqual({ cakes: 10, stolen: 10, refused: 0, ticks: 109, relogs: 1 });
+    // 50 ticks and the penalty of 6 are spent before the second login, and its 3 login ticks count: 1,141 stay of 1,200.
+    expect(seen).toEqual([['a', 1300, 10], ['b', 1144, 10]]);
+    // A server that refuses the logout: he waits for the guard in game.
+    held = 0; seen.length = 0; a.now = 100;
+    await stallCakes(a as never, 10, 1200, { steal, relog: async (s: unknown) => s } as never);
+    expect(seen).toEqual([['a', 1300, 10], ['a', 1300, undefined]]);
+});
+
+test('meals that the account owns take the place of cakes', () => {
+    expect(cakesBeside(19, [{ id: 995, count: 9000 }, { id: CAKE, count: 3 }])).toBe(19);
+    // Two salmon and three trout heal 39.
+    expect(cakesBeside(19, [{ id: 329, count: 2 }, { id: 333, count: 3 }])).toBe(16);
+    expect(cakesBeside(19, [{ id: 385, count: 20 }])).toBe(0);
 });

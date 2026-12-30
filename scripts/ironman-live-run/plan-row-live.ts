@@ -55,7 +55,9 @@ import { setLoginWait } from '../../packages/core/src/relog-chain';
 import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
-import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { clearShelfWaits, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
+import { restockTicksAt } from '../../packages/core/src/shop-index';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
@@ -513,6 +515,21 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
+/**
+ * A step that ended because a shelf held too few of an item it needs: the result with a logged-out wait for the restock, and
+ * the step that buys the rest at the same counter. Null when the result asks for its own wait, names coins or a death, or
+ * when the row goes on without the step: a useful item never waits. After SHELF_LOOKS waits the result names the shelf.
+ */
+export function shelfWait(account: string, step: RowStep | null, result: string, since: number): { result: string; buy: string | null; key: string } | null {
+    if (stepResultOk(step, result) || parseWaitOffline(result) !== null || afterFailure(step, Infinity) === 'on') return null;
+    const why = result.split(/\s{2}xp=/)[0]!;
+    if (/\bdied\b(?!=false)/.test(result) || /\b995:\d|\bcoins?\b/i.test(why)) return null;
+    const shelf = emptyShelfOf(account, why, since), every = shelf && restockTicksAt(shelf.shop, shelf.id, shopSlug);
+    if (!shelf || !every) return null;
+    const key = `${account.toLowerCase()}:${shelf.shop}:${shelf.id}`, wait = shelfWaitText(key, { missing: shelf.missing, every });
+    if (!wait) return { result: result.replace(/^RESULT fail /, `RESULT fail ${shelf.shop} had no ${shelf.name} on ${SHELF_LOOKS} looks: `), buy: null, key };
+    return { result: `${result} ${wait}`, buy: `scripts/route/shelf-buy.ts SHOP=${shelf.shop} ITEM=${shelf.id} COUNT=${shelf.missing}`, key };
+}
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
 export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && /\bdied\b(?!=false)/.test(result);
 
@@ -2441,7 +2458,25 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
-        const execute = () => recoverTrip(() => runOnce(text), step?.trains);
+        let shelf: { buy: string; key: string } | null = null;
+        const asked = (result: string, since: number): string => {
+            const wait = shelfWait(ctx.account, step, result, since);
+            shelf = wait?.buy ? { buy: wait.buy, key: wait.key } : null;
+            if (wait) emit(`PLAN_ROW_SHELF_WAIT ${JSON.stringify({ stage: stage.id, step: text, buy: wait.buy })}`);
+            return wait?.result ?? result;
+        };
+        const execute = async (): Promise<string> => {
+            if (shelf) {
+                const { key, buy } = shelf, from = Date.now(), bought = await runOnce(buy);
+                if (stepResultOk(null, bought)) { clearShelfWaits(key); shelf = null; }
+                else {
+                    const short = asked(bought, from);
+                    if (short !== bought) return short;
+                }
+            }
+            const from = Date.now();
+            return asked(await recoverTrip(() => runOnce(text), step?.trains), from);
+        };
         let result = await execute();
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
         let previous: string | undefined;
