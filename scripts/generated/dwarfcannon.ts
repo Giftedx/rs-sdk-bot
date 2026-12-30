@@ -157,6 +157,10 @@ export function dwarfcannonJournal(body: string): DwarfCannonJournal | undefined
     return undefined;
 }
 
+/** The shed of the broken cannon, east of its door (west wall of 2576,3461). */
+export const inShed = (p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean =>
+    !!p && p.level === 0 && p.worldX >= 2576 && p.worldX <= 2580 && p.worldZ >= 3460 && p.worldZ <= 3463;
+
 type CannonHandoff<T> = { QUEST_SESSION?: T; QUEST_SESSION_TAKEN?: () => void };
 export function takeCannonSession<T>(caller: T | undefined, handoff: CannonHandoff<T>) {
     if (caller) return caller;
@@ -417,7 +421,8 @@ try {
         }
     }
     if (!Number.isSafeInteger(FROM) || FROM < 0 || FROM > 10) await fail(`FROM=${FROM}: no resume point`);
-    if (FROM < 8) {
+    // A stop at 9 goes to Nulodion next, not to the commander.
+    if (FROM < 9) {
     const need = cannonRunes(process.env.LEGS_CAST === '1'), start = pos();
     if (FROM === 0 && magicLvl() >= 51 && start?.level === 0
         && castsToCommander({ law: cnt(563), air: cnt(556), water: cnt(555) }, need, Math.max(Math.abs(start.worldX - LAWGOF.x), Math.abs(start.worldZ - LAWGOF.z)))) {
@@ -425,7 +430,8 @@ try {
         console.log(`DC_CAST ${JSON.stringify({ ok: cast.ok, law: cnt(563), water: cnt(555) })}`);
     }
     const runeBank = runeBankFor(pos()?.worldX ?? LAWGOF.x, pos()?.worldZ ?? LAWGOF.z, LAWGOF);
-    if (FROM === 0 && !opts.travelToNulodion && !opts.travelBackFromNulodion && magicLvl() >= 45
+    // A run that goes on after a death starts in Lumbridge with no runes: the bank on its way has them.
+    if (!opts.travelToNulodion && !opts.travelBackFromNulodion && magicLvl() >= 45
         && needsDwarfCannonTeleRunes({ law: cnt(563), air: cnt(556), water: cnt(555) }) && runeBank) {
         console.log(`DC_RUNE_BANK ${JSON.stringify({ bank: runeBank, law: cnt(563), air: cnt(556), water: cnt(555) })}`);
         await walk('to rune bank', [{ x: runeBank.x, z: runeBank.z, tol: 2 }]);
@@ -437,6 +443,8 @@ try {
             await s.bot.closeBank();
         }
     }
+    }
+    if (FROM < 8) {
     // 1. Commander: "Yeah, I'd love to help." sets 1 and gives six railings (lawgof2.rs2:30-41).
     if (FROM < 1) {
         const railings0 = cnt(ITEM.railing);
@@ -552,6 +560,12 @@ try {
 
     // 8. The shed door (mcannondoor1), then the cannon: the first inspect sets 7; each later inspect rolls, lists the
     // parts, and the chosen part rolls again; with all four bits the inspect sets 8 (mcannon_broken_cannon.rs2).
+    // A run that goes on here can stand anywhere, and a death took the tool kit: the commander has another one
+    // (lawgof2.rs2 lawgof2_still_fixing_cannon).
+    if (!inShed(pos()) && (FROM >= 6 || !has(ITEM.toolkit))) {
+        await walk('to commander for the shed', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
+        if (!has(ITEM.toolkit)) await talk('commander tool kit', /^dwarf commander$/i, [], () => has(ITEM.toolkit));
+    }
     const doorShut = () => !!findLoc(l => l.id === LOC.shedDoor.id && l.x === LOC.shedDoor.x && l.z === LOC.shedDoor.z);
     await step('shed door', () => opLoc(LOC.shedDoor, opIndex(findLoc(l => l.id === LOC.shedDoor.id), /open/i)), () => !doorShut(), 10, 4);
     const inspected0 = msgCount(/you inspect the multi cannon/i);
@@ -602,7 +616,7 @@ try {
     // 9. Commander: "Ok then, just for you!" sets 9 (lawgof2.rs2:139-175). The shed door shuts behind the bot
     // (~open_and_close_door) and no planned walk opens it, so the bot ops it from inside (west wall of 2576,3461).
     if (FROM < 9) {
-        await step('shed door out', () => opLoc(LOC.shedDoor, opIndex(findLoc(l => l.id === LOC.shedDoor.id), /open/i)), () => (pos()?.worldX ?? 2576) < 2576, 10, 4);
+        if (inShed(pos())) await step('shed door out', () => opLoc(LOC.shedDoor, opIndex(findLoc(l => l.id === LOC.shedDoor.id), /open/i)), () => (pos()?.worldX ?? 2576) < 2576, 10, 4);
         await walk('out of shed', [{ x: LAWGOF.x + 1, z: LAWGOF.z, tol: 2 }]);
         await talk('commander 5', /^dwarf commander$/i, [/just for you/i], () => sawText(/speak to nulodion|nulodion, the dwarf cannon/i), 80);
         milestone(9);
@@ -610,7 +624,9 @@ try {
 
     const travelCtx: DwarfCannonTravelCtx = { s, walk, step, teleport, near, loc: LOC, nulodion: NULODION, lawgof: LAWGOF };
     // 10. Travel to Nulodion (Falador teleport by default, walk fallback when runes are absent, or caller hook); his talk gives the notes and the mould and sets 10.
-    if (FROM >= 10) {
+    // Nulodion gives the lost notes, then in the same talk or the next one the lost mould (nulodion.rs2 mcannon_lost_notes).
+    const engineer = FROM < 10 || !has(ITEM.notes) || !has(ITEM.mould);
+    if (!engineer) {
         // The notes and the mould are held from the stop.
     } else if (opts.travelToNulodion) {
         await opts.travelToNulodion(travelCtx);
@@ -620,8 +636,8 @@ try {
         await walk('to nulodion walk', [{ x: 3015, z: 3453, tol: 2 }]);
     }
     // Nulodion's room opens only by the quest door, which no planned walk opens: the porch, then the door by hand.
-    if (FROM < 10) {
-        await walk('to nulodion porch', [{ x: LOC.nulodionDoor.x, z: LOC.nulodionDoor.z, tol: 0 }]);
+    if (engineer) {
+        if ((pos()?.worldX ?? 3015) >= 3015 || !near(NULODION.x, NULODION.z, 4)) await walk('to nulodion porch', [{ x: LOC.nulodionDoor.x, z: LOC.nulodionDoor.z, tol: 0 }]);
         await step('nulodion door', () => opLoc(LOC.nulodionDoor, opIndex(findLoc(l => l.id === LOC.nulodionDoor.id), /open/i)), () => (pos()?.worldX ?? 3015) < 3015, 10, 4);
         await talk('nulodion', /^nulodion$/i, [], () => has(ITEM.notes) && has(ITEM.mould), 60, NULODION);
         milestone(10);
