@@ -189,6 +189,7 @@ export {
     ENTRANA_SEAWEED_TOUR,
     entranaBatchTarget,
     entranaCanApproachLocDirect,
+    entranaGlassNeedsNoTrip,
     entranaGlassOptions,
     entranaGlassProduct,
     entranaProductsToDrop,

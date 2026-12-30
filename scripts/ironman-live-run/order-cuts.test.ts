@@ -8,7 +8,7 @@ import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-l
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, coinRepairStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, alchLundailStep, coinRepairStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
@@ -74,7 +74,7 @@ describe('the cuts of an account order', () => {
         'magic-66-curse': 'a68e1c3f0328',
         'magic-curse-99': '08c6c801628e',
         'qp-early-late': 'fc7381d5300a',
-        'qp-fenkenstrain': '54b10bbeee51',
+        'qp-fenkenstrain': '8603547542eb',
         'qp-free-late': 'decccc8ccc32',
         'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
@@ -802,6 +802,38 @@ describe('the cuts of an account order', () => {
                 expect([...new Set(spec.steps.map(step => step.quest))].slice(-3)).toEqual(['The Feud', 'The Golem', 'Roving Elves']);
             });
         }
+    });
+
+    test('desert-treasure makes its goods once, farms for its runes right before it buys them, and stands last in the orders of the next account and of Haggisnt', () => {
+        expect(loadIronmanNextCuts().at(-1)).toBe('desert-treasure');
+        expect(loadIronmanAccountCuts('Haggisnt').at(-1)).toBe('desert-treasure');
+        expect(loadIronmanAccountCuts('HardRockCafe')).not.toContain('desert-treasure');
+        // Eblis keeps what he was given, so no step makes his goods again once the quest runs.
+        const goods = LATE_QUEST_STEPS['desert-treasure']!.steps.slice(0, -1);
+        expect(goods.map(step => [step.quest, step.skipIfStarted, !!step.skipIfOwnedIds?.length])).toEqual(goods.map(() => ['Desert Treasure', 'Desert Treasure', true]));
+        // The row itself asks for no coin of the runes: its knights come before the last quests with points.
+        asAccount('$next', () => {
+            const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!;
+            const coins = (cuts: string[]) => withQuestMoves(order, loadIronmanActivities(), cuts).find(a => a.id === row)!.coins?.cost;
+            expect(coins(['desert-treasure'])).toBe(coins([]));
+        });
+        const own = (owned: [number, number][]) => stepOwnCoins(goods[0]!, view({}, owned));
+        expect(goods.map(step => stepOwnCoins(step, view({})) > 0)).toEqual(goods.map((_, i) => i < 2));
+        expect(own([])).toBe(18_700);
+        expect(own([[560, 100], [556, 900]])).toBeLessThan(12_000);
+        expect(own([[554, 60], [555, 100], [556, 900], [557, 20], [560, 185], [562, 30], [563, 32], [565, 1]])).toBe(1_500);
+    });
+
+    test('no order plays Desert Treasure before its last step to Slayer 99', () => {
+        const holders = Object.entries(seeds.cuts).filter(([, cuts]) => cuts.includes('desert-treasure')).map(([name]) => name);
+        expect(holders).toContain('$next');
+        for (const name of holders) asAccount(name, () => {
+            const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, spec = planRowSpec(row, order, planCuts())!;
+            expect(order.indexOf(row)).toBeGreaterThanOrEqual(order.indexOf('slayer-99'));
+            const steps = 'steps' in spec ? spec.steps : [], first = steps.findIndex(step => step.quest === 'Desert Treasure');
+            expect(first).toBeGreaterThan(steps.findLastIndex(step => step.trains || step.skipAtLevel));
+            expect(steps.slice(first).every(step => step.quest === 'Desert Treasure')).toBe(true);
+        });
     });
 
     test('the next account plays every planner row once', () => {

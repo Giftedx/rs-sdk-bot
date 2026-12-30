@@ -1,9 +1,9 @@
 // Prepare Morytania chain quest inputs: Silver sickle (2961, Nature Spirit), 30x Steel nails (1539, Myreque),
 // Death/Air runes + Haunted Mine / Mort'ton / Myreque shop supplies stocked along the Varrock -> Al Kharid -> Falador
 // loop, and fallback Catherby sharks only when banked meals are low.
-// Usage: bun scripts/route/morytania-prep.ts <account> [exit|fenk|fenk-bar|mortton|meals]
+// Usage: bun scripts/route/morytania-prep.ts <account> [exit|fenk|fenk-bar|silver-bar|mortton|meals]
 // mortton makes nothing for Nature Spirit, In Search of the Myreque and Haunted Mine, which a later row plays.
-// fenk combines the conductor bar with sickle production. fenk-bar tops up only that bar on resume.
+// fenk combines the conductor bar with sickle production. fenk-bar tops up only that bar on resume. silver-bar makes one bar for Desert Treasure.
 import { bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -1065,8 +1065,9 @@ export function selectFallbackMealMethod(
 }
 
 async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget?: number): Promise<boolean> {
-    const fishingLevel = s.sdk.getSkill('Fishing')?.baseLevel ?? 1;
-    const cookingLevel = s.sdk.getSkill('Cooking')?.baseLevel ?? 1;
+    // The levels of now: the cold of the ice in Desert Treasure takes them, and catchSharks refuses a drained angler.
+    const fishingLevel = s.sdk.getSkill('Fishing')?.level ?? 1;
+    const cookingLevel = s.sdk.getSkill('Cooking')?.level ?? 1;
     if (!s.sdk.getState()?.bank?.isOpen) {
         const bankTrip = await walkFar(s, await getWorld(), CATHERBY_BANK);
         if (!bankTrip.ok) throw Error(`Catherby bank meals walk: ${bankTrip.detail ?? bankTrip.reason}`);
@@ -1425,7 +1426,7 @@ export function prepCheckBank(p: { worldX: number; worldZ: number; level: number
  * their own runes. Otherwise it returns null, out of Morytania by Paterdomus, the way the account came: the walker has
  * no link west of the Salve (the trapdoors are scripted steps), so a walk to Varrock from Morytania finds no route.
  */
-type SilverMode = 'fenk' | 'fenk-bar' | 'mortton' | undefined;
+type SilverMode = 'fenk' | 'fenk-bar' | 'silver-bar' | 'mortton' | undefined;
 
 /** The quests that a prep makes nothing for: the done ones, and in mode `mortton` the three that a later row plays. */
 export function prepDone(done: ReadonlySet<string>, mode: SilverMode): ReadonlySet<string> {
@@ -1465,10 +1466,10 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
         morttonStarted(s),
     );
-    let work = mode === 'fenk-bar' ? [] : morytaniaPrepTrip(plan);
+    let work = mode === 'fenk-bar' || mode === 'silver-bar' ? [] : morytaniaPrepTrip(plan);
     if (bank === CANIFIS_BANK && work.length === 1 && work[0] === 'meals' && MORYTANIA_PREP_QUESTS.slice(0, 3).every(q => journal.names.has(q))
         && treusMealsCarry(countOf, s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10)) work = [];
-    if (mode && mode !== 'mortton' && !journal.names.has('creature of fenkenstrain') && !countOf(SILVER_BAR)) work.push('conductor bar');
+    if (mode && mode !== 'mortton' && (mode === 'silver-bar' || !journal.names.has('creature of fenkenstrain')) && !countOf(SILVER_BAR)) work.push('conductor bar');
     const nails = countOf(STEEL_NAILS);
     console.log(`MORYTANIA_PREP_CHECK ${JSON.stringify({ bank, work, skippedRunes: { death: plan.deathBuyQty, air: plan.needAir } })}`);
     if (work.length === 0) {
@@ -1512,8 +1513,8 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     const journal = await waitForCompleteQuests(s, s.name);
     if (!journal) throw Error('morytania-prep: quest journal unknown (no live flags and no status row)');
     const done = prepDone(journal.names, mode);
-    const conductor = !!mode && mode !== 'mortton' && !done.has('creature of fenkenstrain');
-    if (mode === 'fenk-bar') {
+    const conductor = mode === 'silver-bar' || !!mode && mode !== 'mortton' && !done.has('creature of fenkenstrain');
+    if (mode === 'fenk-bar' || mode === 'silver-bar') {
         const silver = silverTrip(id => bankCount(s, id), false, conductor);
         if (silver.rows.length && !(await withdrawBatchFast(s as any, silver.rows, undefined, { requireObservation: true })).ok) {
             throw Error('conductor ore withdrawal unobserved');
@@ -1731,9 +1732,9 @@ export const mealsOwned = (s: Pick<Session, 'bankView'> & { sdk: Pick<Session['s
     countById(s.bankView?.() ?? [], PLAIN_FOOD) + countById(s.sdk.getInventory(), PLAIN_FOOD);
 
 /** Fishes and cooks the meals of the Slayer row at Catherby (plan-stages.ts SLAYER_MEALS_STEP). */
-export async function stockSlayerMeals(s: Session) {
+export async function stockSlayerMeals(s: Session, count = SLAYER_MEALS) {
     const start = s.tick();
-    await ensureFallbackMeals(s, true, SLAYER_MEALS);
+    await ensureFallbackMeals(s, true, count);
     const meals = mealsOwned(s);
     if (meals === 0) throw Error('no meal after the Catherby trip');
     return { meals, ticks: s.tick() - start };
@@ -1756,17 +1757,17 @@ export async function morytaniaExit(s: Session) {
 }
 
 if (import.meta.main) {
-    const [name, mode] = process.argv.slice(2);
-    if (!name) {
-        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|mortton|warhammer|mould|meals]');
+    const [name, mode, count] = process.argv.slice(2);
+    if (!name || (count !== undefined && !(mode === 'meals' && /^[1-9]\d?$/.test(count)))) {
+        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|silver-bar|mortton|warhammer|mould|meals [count]]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
         const receipt = mode === 'exit' ? await morytaniaExit(s)
             : mode === 'warhammer' || mode === 'mould' ? await buyInPassing(s, mode)
-            : mode === 'meals' ? await stockSlayerMeals(s)
-            : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' || mode === 'mortton' ? mode : undefined);
+            : mode === 'meals' ? await stockSlayerMeals(s, count === undefined ? undefined : Number(count))
+            : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' || mode === 'silver-bar' || mode === 'mortton' ? mode : undefined);
         const label = mode === 'exit' ? 'morytania-exit' : 'morytania-prep';
         const ok = await settle([s], true, `${label} ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} ${label} ${JSON.stringify(receipt)}`);

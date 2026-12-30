@@ -2743,6 +2743,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     ...MDAUGHTER_CASES,
     ...ROVING_CASES,
     ...DESERT_QUEST_CASES,
+    ...TREASURE_CASES,
   ];
 }
 
@@ -3010,3 +3011,63 @@ export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
 };
 
 export const rivalTicks = (key: string): number | undefined => RIVAL_QUEST_TICKS[key.replace(/^quester:quest:/, '')];
+
+// Desert Treasure with the skills and the worn kit of live Haggisnt, and the goods that it needs in the bank. Each diamond is
+// a case of its own from the start of the hunt; the resume cases start in the middle of the ingredients and at the open pyramid.
+const TREASURE_GIVEN = (12 << 6) | (6 << 18) | (6 << 24) | (1 << 30) | (1 << 31);
+const TREASURE_HUNT = 11 | (1 << 20);
+const TREASURE_BANK = [[995, 5000], [1513, 12], [2353, 6], [1775, 6], [526, 1], [592, 1], [973, 1], [565, 1], [560, 220], [562, 40], [556, 900], [554, 400], [555, 400], [557, 100], [563, 40],
+  [1506, 1], [590, 1], [1383, 1], [1387, 1], [385, 60], [2434, 6], [1823, 4], [1854, 6], [1523, 1], [2448, 1], [3107, 1], [2323, 1], [2355, 1], [1550, 1], [2007, 1], [233, 1]] as const;
+const TREASURE_RUNES = [[995, 1500], [556, 200], [563, 20], [554, 100], [555, 100], [557, 40]] as const;
+const treasureItems = (rows: readonly (readonly [number, number])[]) => rows.map(([id, count]) => ({ id, count }));
+const treasureCase = (key: string, varps: readonly [number, number, number], at: readonly [number, number, number], args: string[], pass: RegExp, o: Partial<BenchCase['presetConfig']> = {}): BenchCase => ({
+  key, preset: 'fresh_lumbridge', script: 'scripts/generated/quest-treasure.ts', scriptArgs: [...args, 'IRONMAN_ELIGIBLE=1'], timeoutMs: 1_200_000, bankSeen: true,
+  pass: s => ok(s) && pass.test(s),
+  presetConfig: { position: { x: at[0], z: at[1], level: at[2] }, skills: { ...FAVOUR_LIVE.skills, Slayer: 90 }, coins: 0, equipment: FAVOUR_LIVE.equipment,
+    // 351: Horror from the Deep, whose stage is a part of its varp, so completeQuestVarps leaves it out.
+    varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 302: 61, 351: 10 + (15 << 12) + (511 << 16), 440: varps[0], 441: varps[1], 442: varps[2] },
+    inventory: treasureItems(TREASURE_RUNES), bank: treasureItems(TREASURE_BANK), ...o },
+});
+const withVarps = (varps: Record<number, number>, c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig!, varps: { ...c.presetConfig!.varps, ...varps } } });
+// The whole quest ends outside the pyramid with the normal spellbook.
+const treasureEnd = (stage: number | string) => new RegExp(`${stage === 15 ? '^TREASURE_OUT \\{"book":0,"inside":false,[\\s\\S]*' : ''}^TREASURE_END \\{"stage":${stage},`, 'm');
+const TREASURE_CASES: BenchCase[] = [
+  treasureCase('extra:treasure-smoke', [TREASURE_HUNT, TREASURE_GIVEN, 3], [3308, 3120, 0], ['ONLY=smoke'], /^MILESTONE .*smoke diamond/m),
+  treasureCase('extra:treasure-ice', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 24)], [3097, 3496, 0], ['ONLY=ice'], /^MILESTONE .*ice diamond/m),
+  treasureCase('extra:treasure-blood', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (5 << 19) | (2 << 24)], [3512, 3480, 0], ['ONLY=blood'], /"leg":"blood".*"blood":4/m,
+    { bank: treasureItems([...TREASURE_BANK, [4671, 1]]) }),
+  // After a lost fight with Dessous: the pot has its new blood and garlic, and the only spice is used.
+  treasureCase('extra:treasure-second-pot', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 3) | (5 << 19) | (2 << 24)], [3097, 3496, 0], ['ONLY=blood'], /"leg":"blood".*"blood":4/m,
+    { bank: treasureItems([...TREASURE_BANK.filter(([id]) => id !== 2007), [4663, 1], [4671, 1]]) }),
+  treasureCase('extra:treasure-shadow', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19)], [2662, 3305, 0], ['ONLY=shadow', 'KITE_LOG=1'], /^MILESTONE .*shadow diamond/m),
+  // A bank without a meal: the account cooks its own before the bandits, and again after bad luck at the locks.
+  treasureCase('extra:treasure-hungry', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (2 << 24)], [3308, 3120, 0], ['ONLY=chest'],
+    /^TREASURE_MEALS [\s\S]*^TREASURE_CHEST .*"cross":1/m, { bank: treasureItems(TREASURE_BANK.filter(([id]) => id !== 385)) }),
+  // A meal trip banked the cross for Rasool and the coins for the Shantay pass with the rest of the pack.
+  treasureCase('extra:treasure-banked-cross', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (2 << 24) | (1 << 29)], [2809, 3440, 0], ['ONLY=shadow'],
+    /^MILESTONE .*shadow diamond/m, { bank: treasureItems([...TREASURE_BANK.filter(([id]) => id !== 385), [4674, 1]]) }),
+  treasureCase('extra:treasure-pyramid', [13 | (31 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (5 << 24)], [3233, 2905, 0], [], treasureEnd(15)),
+  // No law rune for the way home: the portal of the hall leads out.
+  treasureCase('extra:treasure-portal', [13 | (31 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (5 << 24)], [3233, 2905, 0], [], treasureEnd(15),
+    { inventory: treasureItems(TREASURE_RUNES.filter(([id]) => id !== 563)), bank: treasureItems(TREASURE_BANK.filter(([id]) => id !== 563)) }),
+  treasureCase('extra:treasure-resume-9', [9, (7 << 6) | (6 << 18) | (1 << 30), 0], [3185, 2982, 0], ['ONLY=start'], treasureEnd(11), {
+    inventory: treasureItems([...TREASURE_RUNES, [1514, 5], [1776, 6], [592, 1], [973, 1], [565, 1]]) }),
+  // The row of the next account from the bank, the pack and the worn kit of live Haggisnt, in the stage runner with its Iron Man guards:
+  // the coins, the late quests that this bank can play, each good, then the quest. The Slayer and the quests before the row are done, and so
+  // are Ghosts Ahoy (408), Mountain Daughter (423) and Between a Rock (433), whose goods this bank does not hold.
+  { ...withVarps({ 408: (AHOY.complete << 28) >>> 0, 423: 70, 433: 110 }, treasureCase('extra:treasure-row', [0, 0, 0], [2809, 3440, 0], [], /^$/, { inventory: FAVOUR_LIVE.runes, bank: FAVOUR_LIVE.bank, skills: { ...FAVOUR_LIVE.skills, Slayer: 99 } })),
+    script: 'scripts/chain.ts', scriptArgs: ['scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row slayer-99 IRONMAN_PLAN_ACCOUNT=$next IRONMAN_ELIGIBLE=1'],
+    pass: s => /TREASURE_OUT \{"book":0,"inside":false,/.test(s) && /^\s*\|?\s*TREASURE_END \{"stage":15,/m.test(s) && /^\s*\|?\s*PLAN_ROW_DONE /m.test(s), bankSeen: 'account', timeoutMs: 1_800_000 },
+  // The bank of live Haggisnt and only the goods that the steps of the row make (plan-stages.ts TREASURE_GOODS): the script finds the rest.
+  treasureCase('extra:treasure-live', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), {
+    inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),
+    bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[560, 185], [562, 30], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
+  // The rune store had no death rune: the bolts of chaos runes take the place of the blasts in every fight.
+  treasureCase('extra:treasure-bolts', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), {
+    inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),
+    bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[562, 280], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
+  // The same goods with the diamonds of smoke and ice placed: blood, the chest, the ring, Damis and the pyramid are left.
+  treasureCase('extra:treasure-resume-11', [TREASURE_HUNT | (1 << 15) | (1 << 17), TREASURE_GIVEN, 3 | (1 << 9) | (5 << 19) | (2 << 24)], [2725, 3491, 0], [], treasureEnd(15), {
+    inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),
+    bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[560, 185], [562, 30], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
+];

@@ -1697,6 +1697,9 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     'ghosts-ahoy': { quest: 'ahoy', qp: 2, ticks: 2_330, xp: { prayer: 60_000, agility: 2_250 } },
     // From Catherby to the reward, the kit from the shop and the spawn included: 1,919, 1,927 and 1,910 ticks (extra:mdaughter-gather, hosted run 52655670847).
     'mountain-daughter': { quest: 'mdaughter', qp: 2, ticks: 1_919, xp: { prayer: 50_000, attack: 25_000 } },
+    // The coins, the goods of plan-stages.ts TREASURE_GOODS and the quest: 10,603, 10,687, 10,625, 12,767, 11,039 and 10,744 ticks
+    // (extra:treasure-row, hosted runs 52680116564, 52680468512, 52679678856, 52680812073, 52681149010 and 52681497040, seeds 7 to 12).
+    'desert-treasure': { quest: 'treasure', qp: 3, ticks: 10_716, xp: { magic: 500_172, thieving: 3_750 } },
 };
 /** The points of the late quests that `cuts` name. */
 export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
