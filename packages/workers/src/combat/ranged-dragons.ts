@@ -1892,7 +1892,7 @@ export async function campBlueDragonKills(
     };
 }
 
-/** Most arrow refills between two trips of the camp. */
+/** Most arrow refills between two trips of the camp (bench: extra:ranged-dragons-last-kills). */
 export const MAX_EMERGENCY_ARROW_RESTOCKS = 6;
 /** The first trip of a resumed run shoots what it carries. Each later trip can wait for a refill. */
 export const campMayRestock = (o: { resumed: boolean; trips: number; restocks: number }): boolean =>
