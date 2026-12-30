@@ -225,8 +225,10 @@ try {
         svidi: async () => {
             const was = state().peace, done = () => state().peace > was;
             const svidi = () => q.npc(/^svidi$/i);
-            for (const at of SVIDI_SEARCH) { await go('to Svidi', at); if (svidi()) break; }
-            await q.talk('Svidi', /^svidi$/i, [/^Can't I persuade you to go in there/], done, { x: SVIDI.x, z: SVIDI.z }, 80, true);
+            // He walks on while the player looks for him, so a place that was empty can have him in the next round.
+            for (let k = 0; k < 3 * SVIDI_SEARCH.length && !svidi(); k++) await go('to Svidi', SVIDI_SEARCH[k % SVIDI_SEARCH.length]!);
+            const seen = svidi() ?? SVIDI;
+            await q.talk('Svidi', /^svidi$/i, [/^Can't I persuade you to go in there/], done, { x: seen.x, z: seen.z }, 80, true);
         },
         brundt: async () => {
             const was = state().peace;
