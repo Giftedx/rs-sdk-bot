@@ -2797,6 +2797,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 74, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 861, count: 1, slot: 3 }, { id: 884, count: arrows, slot: 13 }],
         inventory: [{ id: 385, count: 4 }] },
     })),
+    // The other half of extra:ranged-dragons-whole-babies at the Edgeville giants: 223,000 XP from the Falador bank and back.
+    ...(['', '-now'] as const).map((now): BenchCase => ({
+      key: `extra:soft-target-giant-visit${now}`, script: 'scripts/measure/soft-target.ts', preset: 'fresh_lumbridge', scriptArgs: ['hill-giant', 'XP=223000'],
+      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: '117 48_153=0.28' } } : {}),
+      pass: (s: string) => ok(s) && s.includes('SOFT_TARGET_WAY '), timeoutMs: 600_000, output: /soft-target hill-giant .* ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 95, Magic: 99, Prayer: 60, Agility: 85 },
+        equipment: [{ id: 1169, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 861, count: 1, slot: 3 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 1063, count: 1, slot: 9 }, { id: 884, count: 300, slot: 13 }],
+        inventory: [{ id: 886, count: 170 }, { id: 888, count: 90 }, { id: 379, count: 5 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }] },
+    })),
     // The same gather from the Seers bank, where the step opens on a first run: the Magic shortbow from the banked magic
     // log and bow string (Fletching 99 after plan-43 fletch-willow), then the peninsula hobgoblins.
     {

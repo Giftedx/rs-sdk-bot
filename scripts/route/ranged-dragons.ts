@@ -15,6 +15,8 @@ const BABY_XP = 5_000, BABY_ARROWS = 11;
 /** The least pile that the hunt picks up: none while the arrows in hand cover the XP to go. A pickup into a full pack also costs a wear. */
 export const babyArrowPile = (o: { carried: number; xpShort: number }): number =>
     o.carried >= Math.ceil(Math.max(0, o.xpShort) / BABY_XP + 1) * BABY_ARROWS ? 0 : 4;
+/** One of them fights at a time (no multi-way combat), for at most 5 a hit. The usual floor of 36 sent a full trip home one kill short. */
+const BABY_EAT_AT = 20;
 /** The room of three south of the camp, away from the grown dragons. The way leads round the wall by its north door. */
 const BABY_WAY = [{ x: 2895, z: 9792 }, { x: 2893, z: 9777 }, { x: 2896, z: 9766 }] as const;
 const inBabyRoom = (n: { x: number; z: number }) => n.x >= 2885 && n.x <= 2908 && n.z >= 9757 && n.z <= 9778;
@@ -40,7 +42,7 @@ export const huntBabyDragons: HuntAfterBones = async (combat, o) => {
             bankTile: spot, spotTile: spot, label: 'baby-dragons', bankLabel: 'baby dragons',
             isTargetNpc: n => n.id === BABY.npc, inBounds: inBabyRoom, npcHitpoints: id => id === BABY.npc ? BABY.hitpoints : undefined,
             idleRecenterRadius: 4,
-            arrowPile: pile,
+            arrowPile: pile, eatAt: BABY_EAT_AT,
             wantLootId: id => bones && id === BABY.bones, bury: BABY.bones,
             nearFinalDrop: () => false,
             goalMet: () => over() || (rangedAmmoLeft(s.sdk.getEquipment()) < 1 && !carried()),

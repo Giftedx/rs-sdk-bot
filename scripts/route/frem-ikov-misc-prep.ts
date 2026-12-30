@@ -964,6 +964,8 @@ export type IkovCombatJob = {
     wantLootId: (id: number) => boolean;
     /** Bones that the hunt buries: in the wait after a kill, and the rest at its end. */
     bury?: number;
+    /** Below this health the hunt eats, and leaves with no food. defaultEatAt without a value. */
+    eatAt?: number;
     /** The least arrows of an own pile that a bow hunt picks up again, HUNT_ARROW_PILE without a value, 0 for none. */
     arrowPile?: number;
     expectsDropOnKill?: boolean;
@@ -1001,7 +1003,7 @@ export const hunterBuysSword = (o: { style: 'melee' | 'ranged'; ownsFastMelee: b
 export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
     let inPlace = job.inPlace === true;
     if (!inPlace) await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
-    let kills = 0, trips = 0, missedLoot = 0, turnedBack = 0, refusals = 0;
+    let kills = 0, trips = 0, buried = 0, missedLoot = 0, turnedBack = 0, refusals = 0;
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     const startTick = s.tick();
     while (!job.goalMet() && s.tick() < deadlineTick) {
@@ -1053,7 +1055,9 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
             if (!bone) return false;
             const before = held(s, bone.id);
             await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' });
-            return await waitUntil(s, () => died() || held(s, bone.id) < before, { timeoutTicks: 4 });
+            const gone = await waitUntil(s, () => died() || held(s, bone.id) < before, { timeoutTicks: 4 });
+            if (gone && !died()) buried++;
+            return gone;
         };
         const freeFoodSlot = async (): Promise<boolean> => {
             if (await buryOne()) return inv(s).length < 28;
@@ -1135,7 +1139,7 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
         while (!job.goalMet() && !died() && s.tick() < deadlineTick) {
             const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
             const maxHp = s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
-            if (hp <= defaultEatAt(maxHp)) {
+            if (hp <= (job.eatAt ?? defaultEatAt(maxHp))) {
                 const food = inv(s).find(i => isMeal(i.id));
                 if (!food) break;
                 await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
@@ -1359,7 +1363,7 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
         if (tripKills === 0 && !job.goalMet()) break;
     }
     if (!job.leaveBankOpen && s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
-    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot} turnedBack=${turnedBack} refusals=${refusals} noTarget=${JSON.stringify(noTarget)}`);
+    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot}${job.bury === undefined ? '' : ` buried=${buried}`} turnedBack=${turnedBack} refusals=${refusals} noTarget=${JSON.stringify(noTarget)}`);
     return kills;
 }
 
