@@ -82,8 +82,12 @@ export async function bankForCakes(s: Session, want: number): Promise<boolean> {
     return true;
 }
 
-/** A relog costs the 6-tick penalty and about 3 ticks of login. A guard who stands there longer is dearer than that. */
-const GUARD_TICKS = 10;
+/**
+ * A relog costs the 6-tick penalty and the login, and a guard or the Baker often stands there again after it. A cake
+ * cost 42 ticks with 10 here, 32 with 30, and 44 without a relog (three to six hosted rows each: 52687911322, 52689398897,
+ * 52689816224, 52688992188). Only a long stand is worth it.
+ */
+const GUARD_TICKS = 30;
 /** World ticks that the guards get to walk on. They cost no board, because the account is logged out. */
 const GUARD_WAIT_TICKS = 40;
 /** Logs out until the guards have moved, and gives the new session. The old one when the server refused the logout or the bench has no clock. */
@@ -148,10 +152,11 @@ export async function stallCakes(first: Session, want = 6, cap = 1200, deps: Par
         if (cakes(s) >= want) break;
         if (spent() >= cap || r.why === 'deadline') break;
         if (r.why === 'guard') {
-            const old = s, before = spent();
-            s = await relog(old);
-            refusedRelog = s === old;
-            if (!refusedRelog) { past = before + RELOG_PENALTY_TICKS; start = 0; relogs++; }
+            const next = await relog(s);
+            refusedRelog = next === s;
+            // The logout of the old session takes ticks too.
+            if (!refusedRelog) { past = spent() + RELOG_PENALTY_TICKS; start = 0; relogs++; }
+            s = next;
             continue;
         }
         if (r.why !== 'combat') throw Error(`${cakes(s)} cakes of ${want} (stolen ${stolen}, refused ${refused}, ${r.why})`);
