@@ -1081,6 +1081,14 @@ export function trollFrom(stage: number): number | undefined {
     const at = TROLL_STAGES.indexOf(`j${stage}` as (typeof TROLL_STAGES)[number]);
     return at < 0 ? undefined : at;
 }
+/**
+ * From the rocks above Death Plateau to the arena the script goes on where the account stands. The way back to a bank takes
+ * the same rocks, and the client finds no path from the pass down to the troll rocks (2864,3621 to 2856,3613).
+ */
+export function trollInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const pass = here.level === 0 && here.x >= 2850 && here.x <= 2925 && here.z >= 3596 && here.z <= 3628;
+    return pass && stage >= 10 && stage <= 40 && held(3105) > 0 ? trollFrom(stage) : undefined;
+}
 // The prison key until the prison door takes it (quest_troll.rs2:221-230); the cell keys until their cells take them
 // (:283-305). Twig and Berry give a key only when the pack holds none (troll_stronghold_camp_guard.rs2:69-75).
 export function trollHeld(stage: number): readonly number[] {
@@ -2599,7 +2607,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         inPlace: (stage, here, held) => (regicidePart(stage, here, held) === undefined ? undefined : regicideFrom(stage)),
     },
     prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
-    troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
+    troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld, inPlace: trollInPlace },
     mortton: { key: 'mortton', title: /Shades of Mort'ton/i, stage: morttonJournalStage, complete: 85, spent: morttonSpent, held: morttonHeld, inPlace: morttonInPlace },
     eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
     druidspirit: {
