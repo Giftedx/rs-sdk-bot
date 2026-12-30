@@ -284,10 +284,13 @@ export function assertMatchesMasterWorkerRelease(
         }
     }
     if (!ref) return;
-    const files = releaseFiles(entries, root);
-    const diff = spawn(['git', 'diff', '--name-only', ref, '--', ...files], root);
-    if (diff.exitCode === 0 && diff.stdout.trim().length > 0) {
-        const changed = diff.stdout.trim().split(/\r?\n/).slice(0, 5).join(', ');
+    // The release holds over a thousand files, too many for one Windows command line: compare the two lists here.
+    const files = new Set(releaseFiles(entries, root).map(f => f.replaceAll('\\', '/')));
+    const diff = spawn(['git', 'diff', '--name-only', ref], root);
+    if (diff.exitCode !== 0) throw Error(`git diff against ${ref} failed: ${diff.stderr.trim()}`);
+    const differs = diff.stdout.split(/\r?\n/).filter(f => files.has(f));
+    if (differs.length > 0) {
+        const changed = differs.slice(0, 5).join(', ');
         throw Error(`worker release differs from ${ref} (${changed}); merge or switch to ${ref} before launch`);
     }
 }
