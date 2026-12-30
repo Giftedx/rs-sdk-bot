@@ -485,12 +485,15 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             }
             const prevWeapon = (st()?.equipment ?? []).find((e: any) => e.slot === 3);
             if (prevWeapon && prevWeapon.id !== swapItem.id) swappedPrevWeaponId = prevWeapon.id;
-            await equipId(swapItem);
-            if (!(st()?.equipment ?? []).some((e: any) => e.id === swapItem.id)) {
+            await outsideWorker(() => equipId(swapItem));
+            if (!stop() && !(st()?.equipment ?? []).some((e: any) => e.id === swapItem.id)) {
                 return fail('precondition', `failed to equip ${swapItem.name ?? swapItem.id} to protect reserved runes`);
             }
         }
+        // In the scope of a stopped walk a wait never ends (ticks.ts) and an input is parked (worker-execution.ts). So each step
+        // that takes gear off or puts it back plays outside it, and so does the wait between them.
         try {
+            if (stop()) return fail('aborted', 'stopped before the cast');
             // Teleport spells close any open modal and hold p_delay without opening a dialogue; never call
             // answerTravelDialog here or a stale pre-cast modal emits a refused same-tick ResumePauseButton.
             // teleport.rs2 takes the runes on the tick of the cast, and drops the cast with no message when a random event is
@@ -498,8 +501,6 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             const laws = () => ((st()?.inventory ?? []) as { id: number; count: number }[]).reduce((n, i) => n + (i.id === itemIdOf('lawrune') ? i.count : 0), 0);
             const held = laws(), sent = s.tick();
             await b.direct({ type: 'clickComponent', componentId: componentId(run.component), reason: 'SDK' });
-            // In the scope of a stopped walk a wait never ends (ticks.ts) and an input is parked (worker-execution.ts). So the wait
-            // and the weapon below play outside it, or the staff stays in the hand.
             await outsideWorker(() => waitUntil(s, () => arrived() || stop() || (s.tick() - sent >= 5 && laws() === held), { timeoutTicks: 12 }));
         } finally {
             // Also after an abort: a caller can stop its walk on the landing tick (slayer-training.ts pastWest), and a troll kill
@@ -527,22 +528,27 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             const wornJewel = pickFrom(st()?.equipment);
             if (wornJewel && (st()?.inventory?.length ?? 28) < 28) {
                 wasWorn = true;
-                await b.direct({ type: 'useEquipmentItem', slot: wornJewel.slot, optionIndex: 1, reason: 'SDK unequip rub' });
-                await waitUntil(s, () => !!pickFrom(st()?.inventory) || stop(), { timeoutTicks: 3 });
+                await outsideWorker(async () => {
+                    await b.direct({ type: 'useEquipmentItem', slot: wornJewel.slot, optionIndex: 1, reason: 'SDK unequip rub' });
+                    await waitUntil(s, () => !!pickFrom(st()?.inventory), { timeoutTicks: 3 });
+                });
                 item = pickFrom(st()?.inventory);
             }
         }
         if (!item) return fail('precondition', 'no charged item in the pack');
-        const staleBeforeTick = b.sdk.getDialog()?.isOpen ? s.tick() : undefined;
-        await b.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: run.op ?? 4, reason: 'SDK' });
-        await answerTravelDialog(s, b, choices, arrived, stop, 20, staleBeforeTick);
-        if (wasWorn && arrived() && !stop()) {
+        if (!stop()) {
+            const staleBeforeTick = b.sdk.getDialog()?.isOpen ? s.tick() : undefined;
+            await b.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: run.op ?? 4, reason: 'SDK' });
+            await outsideWorker(() => answerTravelDialog(s, b, choices, arrived, stop, 20, staleBeforeTick));
+        }
+        if (wasWorn && (arrived() || stop())) {
             const rem = pickFrom(st()?.inventory);
             if (rem) {
                 const op = rem.optionsWithIndex?.find((o: any) => /wield|wear/i.test(o.text))?.opIndex ?? 2;
-                await b.direct({ type: 'useInventoryItem', slot: rem.slot, optionIndex: op, reason: 'SDK re-equip rub' }).catch(() => {});
+                await outsideWorker(() => b.direct({ type: 'useInventoryItem', slot: rem.slot, optionIndex: op, reason: 'SDK re-equip rub' })).catch(() => {});
             }
         }
+        if (stop()) return fail('aborted', 'stopped during the rub');
     } else if (run.how === 'gate') {
         return travelGateLeg(s, b, t, run, choices, start, stop, st, here, fail);
     } else {
