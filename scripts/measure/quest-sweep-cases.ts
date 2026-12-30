@@ -2924,7 +2924,6 @@ const TREASURE_CASES: BenchCase[] = [
   treasureCase('extra:treasure-pyramid', [13 | (31 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (5 << 24)], [3233, 2905, 0], [], treasureEnd(15)),
   treasureCase('extra:treasure-resume-9', [9, (7 << 6) | (6 << 18) | (1 << 30), 0], [3185, 2982, 0], ['ONLY=start'], treasureEnd(11), {
     inventory: treasureItems([...TREASURE_RUNES, [1514, 5], [1776, 6], [592, 1], [973, 1], [565, 1]]) }),
-  treasureCase('extra:treasure-full', [0, 0, 0], [3308, 3120, 0], [], treasureEnd(15)),
   // The row of the next account from the bank, the pack and the worn kit of live Haggisnt, in the stage runner with its Iron Man guards:
   // the coins, The Feud, The Golem, each good, then the quest. The Slayer and the quests of the row before them are done.
   { ...treasureCase('extra:treasure-row', [0, 0, 0], [2809, 3440, 0], [], /^$/, { inventory: FAVOUR_LIVE.runes, bank: FAVOUR_LIVE.bank, skills: { ...FAVOUR_LIVE.skills, Slayer: 99 } }),

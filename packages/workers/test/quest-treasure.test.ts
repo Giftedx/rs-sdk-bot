@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DAMIS_SAFESPOT, TREASURE, TREASURE_ITEM as I, blastCasts, damisInLine, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
+import { DAMIS_HALL, TREASURE, TREASURE_ITEM as I, blastCasts, bodyBetween, kiteMove, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const hunt = (o: Partial<TreasureState> = {}): TreasureState => ({ ...readTreasure(TREASURE.hunting, 0, 0), ...o });
@@ -81,14 +81,33 @@ describe('Desert Treasure state', () => {
         expect(spellFor(spells, 34, all)).toBeUndefined();
     });
 
-    test('a spell at Damis leaves the player on the safespot only from its line and range, with nobody between', () => {
-        const at = (x: number, z: number) => ({ x, z }), { x, z } = DAMIS_SAFESPOT;
-        expect(damisInLine(at(x, z - 2), [])).toBe(true);
-        expect(damisInLine(at(x, z - 7), [])).toBe(true);
-        expect(damisInLine(at(x - 1, z), [])).toBe(true);
-        expect(damisInLine(at(x, z - 12), [])).toBe(false);
-        expect(damisInLine(at(x + 1, z - 6), [])).toBe(false);
-        expect(damisInLine(at(x, z - 7), [at(x, z - 2)])).toBe(false);
-        expect(damisInLine(at(x, z - 2), [at(x, z - 7)])).toBe(true);
+    test('the caster keeps Damis off his side over open floor for a whole fight, and the run energy lasts', () => {
+        const step = (a: { x: number; z: number }, b: { x: number; z: number }, n: number) => {
+            let { x, z } = a;
+            for (let i = 0; i < n; i++) { x += Math.sign(b.x - x); z += Math.sign(b.z - z); }
+            return { x, z };
+        };
+        const gap = () => Math.max(Math.abs(me.x - foe.x), Math.abs(me.z - foe.z));
+        let me = { x: 2737, z: 5089 }, foe = { x: 2740, z: 5089 }, energy = 100, casts = 0, beside = 0, ready = 2, tick = 0;
+        for (; tick < 400 && casts < 45; tick++) {
+            if (gap() > 1) foe = step(foe, me, 1);
+            if (Math.abs(me.x - foe.x) + Math.abs(me.z - foe.z) <= 1) beside++;
+            if (tick >= ready && gap() >= 2 && gap() <= 9) { casts++; ready = tick + 5; energy += 0.24; continue; }
+            const to = kiteMove(me, foe, DAMIS_HALL, Math.max(1, ready - tick), energy);
+            expect(to.x >= DAMIS_HALL.x0 && to.x <= DAMIS_HALL.x1 && to.z >= DAMIS_HALL.z0 && to.z <= DAMIS_HALL.z1).toBe(true);
+            energy += to.running ? -0.67 : 0.24;
+            me = step(me, to, to.running ? 2 : 1);
+        }
+        expect(casts).toBe(45);
+        expect(tick).toBeLessThan(260);
+        expect(beside).toBeLessThan(15);
+        expect(energy).toBeGreaterThan(0);
+    });
+
+    test('a body on the line stops a spell, one beside or behind it does not', () => {
+        const me = { x: 10, z: 10 }, foe = { x: 10, z: 16 };
+        expect(bodyBetween(me, foe, [{ x: 10, z: 13 }])).toBe(true);
+        expect(bodyBetween(me, foe, [{ x: 12, z: 13 }, { x: 10, z: 17 }, { x: 10, z: 9 }])).toBe(false);
+        expect(bodyBetween(me, { x: 14, z: 14 }, [{ x: 12, z: 12 }])).toBe(true);
     });
 });

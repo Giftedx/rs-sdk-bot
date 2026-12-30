@@ -145,22 +145,48 @@ export function runesFor(s: TreasureState): { death: number; air: number } {
     return { death, air: 4 * death };
 }
 
-/**
- * Damis walks straight at the player and hits only from beside him (dt_guardians.rs2 dt_beside_npc). From this tile in the
- * north of his hall the walls stop him two or seven tiles to the south, in the line of a spell.
- */
-export const DAMIS_SAFESPOT = { x: 2736, z: 5107 } as const;
 export const DAMIS_SPAWN = { x: 2740, z: 5089 } as const;
-/** A run to this tile and back passes him, so that he comes to the safespot from the south again, some tiles behind. */
-export const DAMIS_AWAY = { x: 2737, z: 5094 } as const;
-/**
- * Can a spell from the safespot reach this npc without a step? The server walks a caster to a foe out of the spell's ten tiles or
- * behind another body (GameMap.ts isApproached), and each step off the safespot opens the way round the torch to him.
- */
-export const damisInLine = (foe: { x: number; z: number }, others: readonly { x: number; z: number }[]): boolean => {
-    const { x, z } = DAMIS_SAFESPOT;
-    if (Math.abs(foe.x - x) + Math.abs(foe.z - z) <= 1) return true;
-    return foe.x === x && foe.z < z && z - foe.z <= 9 && !others.some(o => o.x === x && o.z > foe.z && o.z < z);
+/** The open floor of his hall. No tile there hides the player from Damis and still gives a line for a spell, so the fight is a run. */
+export const DAMIS_HALL = { x0: 2734, x1: 2747, z0: 5074, z1: 5094 } as const;
+type Tile = { x: number; z: number };
+const gap = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+const step = (a: Tile, b: Tile, n = 1): Tile => {
+    let { x, z } = a;
+    for (let i = 0; i < n; i++) { x += Math.sign(b.x - x); z += Math.sign(b.z - z); }
+    return { x, z };
 };
+const follow = (a: Tile, b: Tile) => gap(a, b) <= 1 ? a : step(a, b);
+/** A walk of `ticks` to `to` with a foe that follows one tile a tick: where both stand then, and the least and the last gap. */
+const chased = (me: Tile, foe: Tile, to: Tile, speed: number, ticks: number) => {
+    let least = 99;
+    for (let i = 0; i < ticks; i++) { foe = follow(foe, me); least = Math.min(least, gap(me, foe)); me = step(me, to, speed); }
+    const last = gap(me, foe);
+    return { me, foe, lead: Math.min(last, 7) + 3 * Math.min(least, 2) };
+};
+/**
+ * The next tile of a caster whom a slower melee foe follows over open floor. It holds the widest lead for the next spell, `ticks`
+ * from now, and for the one after it, and it runs only where a walk loses the lead: a walk gives the energy back.
+ */
+export function kiteMove(me: Tile, foe: Tile, room: { x0: number; x1: number; z0: number; z1: number }, ticks: number, energy: number): { x: number; z: number; running: boolean } {
+    const tiles: Tile[] = [];
+    for (let x = room.x0; x <= room.x1; x++) for (let z = room.z0; z <= room.z1; z++) if ((x + z) % 2 === 0) tiles.push({ x, z });
+    const cost = energy < 40 ? 1.2 : 0.6, speeds = energy >= 3 ? [1, 2] : [1];
+    const first = tiles.flatMap(to => speeds.map(speed => ({ to, speed, r: chased(me, foe, to, speed, Math.max(1, ticks)) })))
+        .map(o => ({ ...o, score: o.r.lead - (o.speed === 2 ? cost : 0) })).sort((a, b) => b.score - a.score).slice(0, 16);
+    const later = (r: ReturnType<typeof chased>) => {
+        const at = follow(follow(r.foe, r.me), r.me);
+        return Math.max(...tiles.map(to => chased(r.me, at, to, speeds.at(-1)!, 4).lead));
+    };
+    const best = first.map(o => ({ ...o, total: o.score + later(o.r) })).sort((a, b) => b.total - a.total)[0]!;
+    return { ...best.to, running: best.speed === 2 };
+}
+/** The server lets no spell pass another body (GameMap.ts isApproached). It walks the caster on, and that is a step to the foe. */
+export function bodyBetween(me: Tile, foe: Tile, others: readonly Tile[]): boolean {
+    const long = gap(me, foe), dx = foe.x - me.x, dz = foe.z - me.z;
+    return others.some(o => {
+        const ox = o.x - me.x, oz = o.z - me.z, along = Math.max(Math.abs(ox), Math.abs(oz));
+        return along > 0 && along < long && Math.abs(ox - dx * along / long) < 1 && Math.abs(oz - dz * along / long) < 1;
+    });
+}
 /** Entering this zone with the ring on calls him (dt_damis.rs2). */
 export const inDamisZone = (x: number, z: number): boolean => x >= 2736 && x <= 2743 && z >= 5088 && z <= 5095;

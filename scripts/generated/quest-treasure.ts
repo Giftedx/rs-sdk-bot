@@ -6,7 +6,7 @@
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis) or start.
 import { openQuest } from './quest-lib';
 import {
-    BLOOD, DAMIS_AWAY, DAMIS_SAFESPOT, damisInLine, DAMIS_SPAWN, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
+    BLOOD, DAMIS_HALL, DAMIS_SPAWN, bodyBetween, kiteMove, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
     FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
@@ -296,46 +296,35 @@ try {
             throw new Cold(why);
         }
     };
-    interface Fight { label: string; foe: () => any; over: () => boolean; spells?: readonly GuardianSpell[]; guard?: (foe: any) => number | undefined; stand?: Spot; seek?: Spot; ticks?: number;
-        /** From the stand: may this foe be aimed at, or would the spell walk the player to him? */ open?: (foe: any) => boolean;
-        /** The foe reached the stand. One walk away from him and back leaves him behind the wall again. */ away?: Spot;
+    interface Fight { label: string; foe: () => any; over: () => boolean; spells?: readonly GuardianSpell[]; guard?: (foe: any) => number | undefined; seek?: Spot; ticks?: number;
+        /** Open floor: the caster runs over it in front of a slower foe, and stops only for each spell. */ room?: typeof DAMIS_HALL;
         /** The foe fell and stood up again, so the health bar of 0 is old. */ risen?: () => boolean }
     const fight = async (f: Fight): Promise<boolean> => {
         const t0 = q.T(), hp0 = q.hp(), food0 = q.inv().filter((i: any) => q.food.includes(i.id)).length, deaths0 = held(ITEM.deathRune);
-        let casts = 0, blow = -9, gone = 0, lastCast = q.T(), stood = false, beside = 0, resets = 0, off = 0, shutSince = -1;
+        let casts = 0, blow = -9, gone = 0, lastCast = q.T(), beside = 0;
         try { while (!f.over() && q.T() - t0 < (f.ticks ?? 500)) {
             await q.guard(f.label);
             await coldBail();
-            const main = f.foe(), n = aim(main, f.stand ? 1 : 2);
+            const main = f.foe(), n = aim(main, f.room ? 1 : 2);
             gone = main ? 0 : gone + 1;
             if (gone > (f.seek ? 60 : 25)) break;
             if (f.guard) protect(f.guard(n));
             await drinkPrayer();
             if (q.T() - lastCast > 25 && n) { lastCast = q.T(); note('STALL', { foe: f.label, me: [x(), z()], n: [n.name, n.x, n.z, n.hp, n.distance], attackers: attackers().map(a => `${a.name}@${a.x},${a.z}`) }); }
-            // A cast can take the player off his tile to a line of sight. He casts there, and goes back while the next spell waits.
-            stood ||= !f.stand || at(f.stand);
-            if (f.stand && stood && !at(f.stand) && off++ < 6) note('OFF', { me: [x(), z()], near: npcs(/./).slice(0, 5).map(a => `${a.name}@${a.x},${a.z}`) });
-            beside = f.away && stood && main && main.hp !== 0 && Math.abs(main.x - x()) + Math.abs(main.z - z()) <= 1 ? beside + 1 : 0;
-            if (f.away && beside > 1 && resets < 4 && (q.st()?.player?.runEnergy ?? 0) >= 20) {
-                resets++;
-                note('RESET', { foe: f.label, me: [x(), z()], n: [main.x, main.z], prayer: prayerLeft(), hp: q.hp() });
-                for (let k = 0; k < 14 && !at(f.away, 1); k++) {
-                    if (k % 3 === 0) await q.s.direct({ type: 'walkTo', x: f.away.x, z: f.away.z, running: true, reason: 'SDK' });
-                    await q.guard(f.label);
-                    await q.waitTicks(1);
-                }
-                beside = 0; stood = false;
-                continue;
-            }
-            if (f.stand && !at(f.stand) && (!stood || q.T() < castReady)) { await q.s.direct({ type: 'walkTo', x: f.stand.x, z: f.stand.z, running: true, reason: 'SDK' }); await q.waitTicks(1); continue; }
             if (q.dialogOpen()) { await shut(); continue; }
             if (!n && f.seek && !at(f.seek, 1) && q.T() % 4 === 0) await q.s.direct({ type: 'walkTo', x: f.seek.x, z: f.seek.z, running: true, reason: 'SDK' });
             if (!n || (n.hp === 0 && !(n === main && f.risen?.()))) { await q.waitTicks(1); continue; }
-            if (f.open && at(f.stand!) && !f.open(n)) {
-                if (shutSince < 0) shutSince = q.T();
-                if (q.T() - shutSince < 15) { await q.waitTicks(1); continue; }
+            if (f.room && main) {
+                const me = { x: x(), z: z() }, far = Math.max(Math.abs(main.x - me.x), Math.abs(main.z - me.z)), wait = castReady - q.T();
+                if (Math.abs(main.x - me.x) + Math.abs(main.z - me.z) <= 1) beside++;
+                const clear = far >= 2 && far <= 9 && !bodyBetween(me, main, npcs(/./).filter(o => o.index !== main.index));
+                if (ready(f.spells ?? []) && (wait > 0 || !(clear || q.T() - lastCast > 40))) {
+                    const to = kiteMove(me, main, f.room, Math.max(1, wait), q.st()?.player?.runEnergy ?? 0);
+                    if (to.x !== me.x || to.z !== me.z) await q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: to.running, reason: 'SDK' });
+                    await q.waitTicks(1);
+                    continue;
+                }
             }
-            shutSince = -1;
             const spell = ready(f.spells ?? []);
             if (spell) { if (await cast(n, spell)) { casts++; lastCast = q.T(); } else await q.waitTicks(1); continue; }
             lastCast = q.T();
@@ -343,7 +332,7 @@ try {
             if (!q.engaged(n) && q.T() - blow > 3) { blow = q.T(); await q.attack(n); }
             await q.waitTicks(1);
         }
-        } finally { note('FIGHT', { foe: f.label, won: f.over(), ticks: q.T() - t0, casts, deaths: deaths0 - held(ITEM.deathRune), magic: magicNow(), hp: [hp0, q.hp()], food: food0 - q.inv().filter((i: any) => q.food.includes(i.id)).length, prayer: q.st()?.prayers?.prayerPoints }); }
+        } finally { note('FIGHT', { foe: f.label, won: f.over(), ...(f.room ? { beside, run: q.st()?.player?.runEnergy } : {}), ticks: q.T() - t0, casts, deaths: deaths0 - held(ITEM.deathRune), magic: magicNow(), hp: [hp0, q.hp()], food: food0 - q.inv().filter((i: any) => q.food.includes(i.id)).length, prayer: q.st()?.prayers?.prayerPoints }); }
         return f.over();
     };
     const npcs = (re: RegExp): any[] => ((q.st()?.nearbyNpcs ?? []) as any[]).filter(n => re.test(n.name)).sort((a, b) => a.distance - b.distance);
@@ -705,9 +694,9 @@ try {
                 await within('hall edge', { x: 2737, z: 5086, tol: 1 });
                 await q.step('call Damis', () => q.s.direct({ type: 'walkTo', x: 2737, z: 5089, running: true, reason: 'SDK' }), () => !!foe(), 6, 4);
             }
-            await fight({ label: 'Damis', foe, over: () => state().shadow >= SHADOW.complete, spells: [FIRE_BLAST], stand: DAMIS_SAFESPOT, ticks: 700,
-                away: DAMIS_AWAY, risen: () => state().shadow === SHADOW.changed, open: n => damisInLine(n, npcs(/./).filter(o => o.index !== n.index)),
-                guard: n => !attackers().some(a => a.distance <= 2) || !n || (q.st()?.prayers?.prayerPoints ?? 0) === 0 ? undefined : PROTECT.melee });
+            await fight({ label: 'Damis', foe, over: () => state().shadow >= SHADOW.complete, spells: [FIRE_BLAST], room: DAMIS_HALL, ticks: 700,
+                risen: () => state().shadow === SHADOW.changed,
+                guard: n => !attackers().some(a => a.distance <= 3) || !n || (q.st()?.prayers?.prayerPoints ?? 0) === 0 ? undefined : PROTECT.melee });
         }
         protect(undefined);
         if (state().shadow < SHADOW.complete) await q.fail('Damis stands');
