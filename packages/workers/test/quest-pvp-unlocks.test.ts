@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { questSweepNeeds } from '../src/quest/bank-needs';
+import { selectQuestFood } from '../../core/src/sustain';
 import { assessQuestReadiness } from '../src/quest/modes';
 import {
     BARE,
@@ -40,6 +41,30 @@ describe('PvP BiS unlock quest supply staging & reliability', () => {
         expect(allIds).toContain(333);
         expect(sw.shop).toContainEqual(expect.objectContaining({ id: 2028, count: 1 }));
         expect(sw.bank).toContainEqual(expect.objectContaining({ id: 2351, count: 1 }));
+    });
+
+    test('an item that a quest picks or makes on the way is not a meal', () => {
+        const reserved = (quest: string) => reservedEdible(needs(presetFor(quest), false, quest), quest);
+        // The banana for the slice, the chocolatey milk for the cure, the cooked lava eel, and the crate of ten bananas.
+        expect(reserved('tbwt')).toMatchObject({ 1963: 1, 3162: 1 });
+        expect(reserved('elena')).toMatchObject({ 1977: 1 });
+        expect(reserved('hero')).toMatchObject({ 2149: 1 });
+        expect(reserved('hunt')).toMatchObject({ 1963: 10 });
+        // A quest that names no such item keeps its own reserve, and another quest may eat a banana.
+        expect(reserved('death')).toEqual(reservedEdible(needs(presetFor('death'), false, 'death')));
+        const state = (count: number) => ({
+            player: { hp: 38, maxHp: 99 }, skills: [{ name: 'Hitpoints', level: 38, baseLevel: 99 }],
+            inventory: [{ slot: 0, id: 1963, name: 'Banana', count, optionsWithIndex: [{ opIndex: 1, text: 'Eat' }] }],
+        });
+        expect(selectQuestFood(state(1), { food: [1963], eatAt: 40, reserved: reserved('tbwt') })).toBeNull();
+        expect(selectQuestFood(state(2), { food: [1963], eatAt: 40, reserved: reserved('tbwt') })?.item.id).toBe(1963);
+        expect(selectQuestFood(state(1), { food: [1963], eatAt: 40, reserved: reserved('death') })?.item.id).toBe(1963);
+    });
+
+    test('the handover to a quest script reserves what the quest makes', () => {
+        const sweep = readFileSync(resolve(REPO, 'packages/workers/src/quest/sweep.ts'), 'utf8');
+        expect(sweep.match(/reservedEdible\(need\)/g)).toBeNull();
+        expect(readFileSync(resolve(REPO, 'scripts/generated/quest-lib.ts'), 'utf8')).toContain('reservedEdible(needs(preset), scriptQuest)');
     });
 
     test('Family Crest stages all 5 Caleb fish and Chronozon blast/teleport runes as required items', () => {
