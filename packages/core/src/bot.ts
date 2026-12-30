@@ -34,7 +34,7 @@ export {
     setSessionLog,
 } from './bot/monitors';
 export type { DeathRecord } from './death-recovery';
-export { closeTimeoutMs, finish, forceOut, isStopOverdue, loggedOutBySettle, settle, STOP_LIMIT_TICKS, stopGuard, withinStopLimit } from './bot/settle';
+export { closeTimeoutMs, finish, forceOut, isForcedOut, isStopOverdue, loggedOutBySettle, settle, STOP_LIMIT_TICKS, stopGuard, withinStopLimit } from './bot/settle';
 export { accountOnline, bindHostedScope, currentHostedScope, rawConsole } from './bot/host-scope';
 export { accountOf, getWorld, openBot, warmStaticBotTables } from './bot/open';
 export { BORROWED_FROM, RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, borrowedFrom, canRelog, chainTick, isRelogEnded, isRelogPending, latestSession, relogAllowed, relogLogout, relogSession, setRelogHook, settleTargets } from './bot/relog';
