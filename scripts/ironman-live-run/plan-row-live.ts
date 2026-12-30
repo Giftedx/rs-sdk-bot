@@ -547,8 +547,8 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
     return { ...step, text: step.text.replace(`LAWS=${RUNECRAFT_LAWS}`, 'LAWS=0'), trains: undefined };
 }
 
-/** The quest scripts that go on after their quest: the training of Monkey Madness, and the way out of the tower of Rune Mysteries. */
-const PLAYS_ON: ReadonlySet<string> = new Set(['mm', 'runemysteries']);
+/** The quest scripts that go on after their quest: the training of Monkey Madness, and the ways out of the tower of Rune Mysteries and of the pyramid of Desert Treasure. */
+const PLAYS_ON: ReadonlySet<string> = new Set(['mm', 'runemysteries', 'treasure']);
 /**
  * Whether a failed quest step has nothing left to play: its quest is complete, so a new entry of the row skips it. Most quest
  * scripts refuse a complete quest or play it from its start, and the row would stop on that after a death behind the reward.

@@ -1036,8 +1036,11 @@ export const dagannothFoodEnough = (heal: number, left: number): boolean =>
 /** Several dagannoths of both kinds hit at once: 23 HP went between the eat at 40 HP and the next one, and the hunt stopped at
  *  17 HP (whole-route run 51641717594 seed 7). An earlier eat takes the same food. The food for the way out keeps the usual level. */
 export const dagannothEatAt = (pack: Stock): number | undefined => (slayerFoodHeal(pack) > DAGANNOTH_EXIT_HEAL ? 60 : undefined);
-/** The run ends for its Hitpoints only when no food can raise them. The eat guard and the HP floor (hp-floor.ts) eat before that. */
-export const slayerHpSpent = (hp: number, pack: Stock): boolean => hp < (slayerFoodHeal(pack) > 0 ? 10 : 20);
+/**
+ * The Hitpoints that end the run of a session with no HP floor (hp-floor.ts). A floor eats, or leaves the camp and ends the run
+ * itself when it cannot. One hit can leave 1 Hitpoint with food in the pack, and the end of the run then stopped the row.
+ */
+export const slayerHpSpent = (hp: number, pack: Stock, floor: boolean): boolean => !floor && hp < (slayerFoodHeal(pack) > 0 ? 10 : 20);
 const SLAYER_FOOD_HEAL: readonly (readonly [id: number, heal: number])[] = [[385, 20], [373, 14], [365, 13], [379, 12], [361, 10], [329, 9], [333, 7]];
 export const slayerFoodHeal = (items: Stock) => SLAYER_FOOD_HEAL.reduce((sum, [id, heal]) => sum + heal * countById(items, id), 0);
 /** The strongest banked food for `left` dagannoths, in the free pack slots less one. With `lostHp`, the amount for one bank
@@ -3549,7 +3552,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     let atGoal = false;
     const stop = () => {
         const state = s.sdk.getState(), p = state?.player;
-        return !p || !born || sessionDied(born, p) || p.isDead || (!atGoal && slayerHpSpent(p.hp, s.sdk.getInventory()) && !hpFloorOf(s)?.isPlannedLowHp()) || inWilderness(p.worldX, p.worldZ) ||
+        return !p || !born || sessionDied(born, p) || p.isDead || (!atGoal && slayerHpSpent(p.hp, s.sdk.getInventory(), !!hpFloorOf(s))) || inWilderness(p.worldX, p.worldZ) ||
             now() - start >= cap || interrupted();
     };
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
