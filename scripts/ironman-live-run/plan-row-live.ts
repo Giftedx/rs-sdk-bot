@@ -61,7 +61,7 @@ import { restockTicksAt } from '../../packages/core/src/shop-index';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { loadIronmanActivities, TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
-import { mmBankMeals, GRAND_TREE_BANK, MM_GLIDER_TOLL, MM_MEAL_COINS, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
+import { mmBankMeals, GRAND_TREE_BANK, MM_GLIDER_TOLL, MM_MEAL_COINS, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts, tutabCoins, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
@@ -75,7 +75,7 @@ import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContest
 import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
-import { SLAYER_SCIMITAR_STEP } from './plan-stages';
+import { SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP } from './plan-stages';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
@@ -874,10 +874,12 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const weapon = rest < SLAYER_DAGGER_XP || [DRAGON_SCIMITAR, ...DRAGON_DAGGERS].some(id => have(id) > 0) ? 0
             : scimitar && scimitarPays(view) ? DRAGON_SCIMITAR_COINS + SCIMITAR_AIR_COINS : SLAYER_DAGGER_COINS;
         const laws = Math.max(0, Math.ceil(rest / SLAYER_LAW_XP) - have(LAW_RUNE) - (started ? SLAYER_RESUME_LAWS : 0));
+        // Tutab sells the rest of the laws on the scimitar trip, and one more for the way home.
+        const tutab = weapon > SLAYER_DAGGER_COINS ? tutabCoins(LAW_RUNE, Math.max(0, SCIMITAR_TRIP_LAWS + 1 - have(LAW_RUNE) - laws)) : 0;
         const spec = planRowSpec(row, planOrder(), planCuts());
         const runes = [...((spec && 'steps' in spec && spec.spareAlch) || SLAYER_SALE_RUNES).matchAll(/\b(\d+):(\d+)/g)].map(([, id, n]) => ({ id: Number(id), short: Math.max(0, Number(n) - have(Number(id))) }));
         const start = started ? 0 : SLAYER_CRAWLER_COINS + guildRunesCost(runes, undefined, view.guildShelf);
-        return Math.min(cost, weapon + SLAYER_RESUME_COINS + laws * EMPTY_SHELF_LAW_COINS + start);
+        return Math.min(cost, weapon + tutab + SLAYER_RESUME_COINS + laws * EMPTY_SHELF_LAW_COINS + start);
     }
     // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.
     if (row === 'rc-fire-yanille' && view?.bankObserved) {

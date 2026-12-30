@@ -135,6 +135,7 @@ import {
     bakerLocked,
     bakerRefusedTrade,
 } from '../src/gather/thieving';
+import { joinPockets } from '../src/gather/thieving';
 import { normalizeGatherConfig } from '../src/gather/types';
 
 test('a single loaf that covers the last coin picks keeps the baker available for the next refill', () => {
@@ -1758,7 +1759,7 @@ for (const [initialHp, attacked] of [[30, false], [12, false], [30, true]] as co
 }
 
 // A man walked behind a wall under the click. The client still names him as the target, with no new damage.
-for (const [name, hit, stray] of [['goes on with another man', false, false], ['stops when something hits the thief', true, false], ['walks back to its site', false, true]] as const) {
+for (const [name, hit, stray] of [['goes on with another man', false, false], ['stops when something hits the thief', true, false], ['follows the men off its site', false, true]] as const) {
     test(`a pick that does not reach its man ${name}`, async () => {
         const p = pocketProfs.find(x => x.name === 'man')!;
         let tick = 0, xp = 0, coins = 0, revision = 0, x = 3200, walks = 0;
@@ -1778,7 +1779,7 @@ for (const [name, hit, stray] of [['goes on with another man', false, false], ['
                     player: { lifeId: 1, worldX: x, worldZ: 3200, level: 0, combat },
                     inventory: pack(),
                     gameMessages: messages,
-                    nearbyNpcs: [man(4, 1), man(5, 2)],
+                    nearbyNpcs: stray && picks.length === 1 && !walks ? [man(5, 9)] : [man(4, 1), man(5, 2)],
                 }),
                 sendInteractNpc: async (index: number) => {
                     picks.push(index);
@@ -1794,7 +1795,7 @@ for (const [name, hit, stray] of [['goes on with another man', false, false], ['
                     return { success: true };
                 },
             },
-            bot: { dismissBlockingUI: async () => {}, walkTo: async () => { walks++; x = 3200; } },
+            bot: { dismissBlockingUI: async () => {}, walkTo: async () => { walks++; return { success: true }; } },
         };
         const timer = setInterval(() => { tick++; for (const f of [...listeners]) f(); }, 1);
         try {
@@ -1808,6 +1809,12 @@ for (const [name, hit, stray] of [['goes on with another man', false, false], ['
         } finally { clearInterval(timer); }
     });
 }
+
+test('a farm that goes on at another site reports the picks and coins of both', () => {
+    const part = { ok: false, profile: 'man', stop: 'target missing', failure: '', successes: 43, failures: 12, attempts: 55, eaten: 0, hp: 6, xp: 8600, loot: { 995: 129 }, kitPreserved: true, ticks: 742 };
+    expect(joinPockets(part, { ...part, ok: true, stop: 'target', successes: 45, failures: 3, attempts: 48, hp: 7, xp: 9000, loot: { 995: 135 }, ticks: 300 }, 1100))
+        .toEqual({ ...part, ok: true, stop: 'target', successes: 88, failures: 15, attempts: 103, hp: 7, xp: 17_600, loot: { 995: 264 }, ticks: 1100 });
+});
 
 // --- Nature chest (formerly microbot-b-nature-chest.test.ts) ---
 const natureState = (n = 0, coins = n * 3, xp = n * 25) =>

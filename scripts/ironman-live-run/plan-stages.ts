@@ -397,9 +397,10 @@ export const LAMP_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LA
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
-/** The laws after the scimitar trip: the Slayer row spends about 100, and the last quests lack none from 68 on. Tutab stands beside
- *  Daga, so his laws cost coins and no trip. A trip to the Law altar for 25 laws takes 440 ticks. */
-export const SCIMITAR_TRIP_LAWS = 180;
+/** The laws after the scimitar trip: the Slayer row spends 84 to 133 (23 rows), with a median of 104, and the last quests 62. Tutab
+ *  stands beside Daga, so his laws cost coins and no trip: 20 more are 965 coins. A Slayer row with 40 short tasks left 48 of 179 laws,
+ *  and the last row then took 9,110 ticks against 7,081 to 7,309 (hosted run 52685315548, seed 16 against 12, 14 and 18). A batch at the Law altar takes 670 to 810. */
+export const SCIMITAR_TRIP_LAWS = 200;
 /** The scimitar of the cut slayer-scimitar. From Slayer 85 the XP left does not pay for its coins and the trip. */
 export const SLAYER_SCIMITAR_STEP: RowStep = {
     text: `scripts/route/tutab-runes.ts LAWS=${SCIMITAR_TRIP_LAWS} SCIMITAR=1`, extra: true, skipIfOwnedIds: [DRAGON_SCIMITAR, 1215, 1231, 5698], needsCoins: DRAGON_SCIMITAR_COINS,

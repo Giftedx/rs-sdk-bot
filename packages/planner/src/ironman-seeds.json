@@ -1150,9 +1150,9 @@
       "horror-meals",
       "slayer-scimitar",
       "karamja-visit",
+      "edge-gap",
       "toad-legs-pass",
-      "knight-food",
-      "edge-gap"
+      "knight-food"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1238,10 +1238,11 @@
       "troll-meals",
       "horror-meals",
       "slayer-scimitar",
+      "edge-gap",
       "toad-legs-pass",
       "knight-food",
       "ecto-bones",
-      "edge-gap"
+      "law-batch"
     ],
     "NextQuests": [
       "camp-99",
@@ -1272,9 +1273,9 @@
       "troll-meals",
       "horror-meals",
       "slayer-scimitar",
+      "edge-gap",
       "toad-legs-pass",
-      "knight-food",
-      "edge-gap"
+      "knight-food"
     ]
   },
   "next": [

@@ -14,7 +14,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     for (const i of init.prayers ?? []) active[i] = true;
     let tick = 0, timer: number | null = active.some(Boolean) ? 5 : null;
     const w = {
-        plane: 0,
+        plane: 0, dead: false,
         active, points: init.points ?? 50, drains: 0, toggles: 0, windowsClosed: 0, cleared: 0, window: false, anim: -1,
         interaction: null as string | null, ground: [] as { id: number; x: number; z: number }[], most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], equipment: init.equipment ?? [] as { id: number; count: number; name?: string }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0, hp: undefined as number | undefined,
         holds: false, busyUntil: -1, lost: 0,
@@ -24,7 +24,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     const listeners = new Set<() => void>();
     const client = { selfSlot: 7, executeBotAction(a: any) { inbox.push(a); return { success: true }; } };
     const state = () => ({ tick,
-        player: { worldX: w.x, worldZ: w.z, level: w.plane, animId: w.anim, hp: w.hp, isDead: false, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
+        player: { worldX: w.x, worldZ: w.z, level: w.plane, animId: w.anim, hp: w.hp, isDead: w.dead, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
         prayers: { activePrayers: [...active], prayerPoints: w.points, prayerLevel: init.level ?? 50 },
         nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, groundItems: w.ground, inventory: w.pack, equipment: w.equipment, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
         dialog: w.dialog, recentDialogs: w.said, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
@@ -2121,6 +2121,31 @@ test('guard records a protectable hit once with its event tick, observed tile an
         candidate: { id: 81, index: 3, name: 'Cow' }, worn: -1, believed: -1, needed: 14, reason: 'protectable',
     });
     expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken).toBe(1);
+});
+
+test('the damage line of a deadly hit shows the tick of the hit, not the respawn', () => {
+    const lines: string[] = [];
+    const { w, s, advance } = world({ points: 47, prayers: [PROTECT.melee] });
+    const trace = { SIM_LOCKSTEP: process.env.SIM_LOCKSTEP, BENCH_PACKET_COUNTS: process.env.BENCH_PACKET_COUNTS };
+    Object.assign(process.env, { SIM_LOCKSTEP: '1', BENCH_PACKET_COUNTS: '1' });
+    const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+    for (const [key, value] of Object.entries(trace)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    w.npcs = [{ ...cow(32768 + 7), id: 1681, name: 'Moss giant', distance: 1 }];
+    advance(4);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    const tick = s.tick() + 1, points = w.points;
+    w.events = [{ tick, type: 'damage_taken', targetType: 'player', targetIndex: -1, damage: 10, sourceIndex: -1 }];
+    w.dead = true;
+    advance(3);
+    w.dead = false; w.active.fill(false); w.npcs = []; w.x = 3219; w.z = 3218;
+    advance(2);
+    guard.stop();
+    const hits = lines.filter(line => line.startsWith('PRAYER_DAMAGE '));
+    expect(hits).toHaveLength(1);
+    expect(JSON.parse(hits[0]!.slice('PRAYER_DAMAGE '.length))).toMatchObject({
+        tick, tile: [3200, 3200, 0], damage: 10, candidate: { id: 1681, name: 'Moss giant' },
+        worn: PROTECT.melee, believed: PROTECT.melee, needed: PROTECT.melee, reason: 'worn', points,
+    });
 });
 
 test.each(['You slip and fall to the pit below.', 'You slip and fall onto the spikes below.', '...You lose your footing and fall into the lava.'])(
