@@ -234,6 +234,23 @@ async function qualification(sha: string, workflowSha: string = sha, accountArg?
   });
 }
 
+interface PointsCheckpoint { stage: string; playtime: number; questClock?: QuestClock | null }
+/**
+ * The saved quest points of a stage may lag behind its state in one case: a quest ended by the journal
+ * (QUEST_END_BY_JOURNAL), because the server then counts its points only at the next login or quest scroll. The next
+ * checkpoint must show that count, from exactly the saved points to exactly the points of the state.
+ */
+export function checkLatePoints(log: string, checkpoints: readonly PointsCheckpoint[], at: number, saved: number, logged: number) {
+  const { stage, playtime } = checkpoints[at] ?? { stage: 'last stage', playtime: 0 }, next = checkpoints[at + 1];
+  const why = `${stage} saved QP ${saved}, state QP ${logged}`;
+  const from = log.indexOf(`PLAN_ROW_START {"stage":"${stage}"`), to = log.indexOf(`STAGE_STATE {"stage":"${stage}"`, from);
+  ok(from >= 0 && to > from && /^QUEST_END_BY_JOURNAL /m.test(log.slice(from, to)), why + ': no quest ended by the journal');
+  ok(next?.questClock, why + ': no later checkpoint counts the points');
+  const { earlier = [], ...latest } = next.questClock;
+  const counts = [...earlier, latest].filter(c => c.playtime > playtime && c.playtime <= next.playtime);
+  ok(counts[0]?.before === saved && counts[0].qp === logged, why + ': the next count is not from the saved points to the points of the state');
+}
+
 export type Target = ManifestCheckTarget & {
   sdk: string;
   workflowSha?: string;
@@ -887,7 +904,8 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
         ok(stageStartRelogs <= cpRelogs.relogs && cpRelogs.relogs <= segRelogs.relogs, stage + ' checkpoint relogs out of order');
         prevCpRelogs = cpRelogs.relogs;
       }
-      eq(audit.vars[101] ?? 0, state.qp, stage + ' saved QP');
+      const savedQp = audit.vars[101] ?? 0;
+      if (savedQp !== state.qp) checkLatePoints(log, checkpoints, j, savedQp, state.qp);
       names ??= Object.hasOwn(state.skills, 'Slayer') ? current : legacy;
       eq(Object.hasOwn(state.skills, 'Slayer'), names === current, stage + ' skill schema changed');
       const closing = [questTarget(names === current, []).qp, questTarget(names === current, cuts).qp];

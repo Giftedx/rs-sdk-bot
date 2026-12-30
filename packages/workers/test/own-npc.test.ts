@@ -8,6 +8,8 @@ import { REPO_ROOT } from '../src/quest/types';
 const ME = 32768 + 7, RIVAL = 32768 + 9;
 const npc = (index: number, as: Partial<SeenNpc>, x: number, z: number, targetIndex = -1): SeenNpc => ({ index, x, z, targetIndex, distance: index, hp: 50, ...as });
 
+// In practice, beside a second account with an own demon: bun tools/hosted-bench.ts 'extra:grandtree-demon-rival extra:mm-demon-rival'
+// --seeds 7,8,9.
 // The bot took the first or the nearest NPC of the name. The lower index is the nearer one here: the one of the other player.
 const CASES: [string, OwnNpcRule, Partial<SeenNpc>, string][] = [
     ['Count Draynor', OWN_NPCS.countDraynor, { name: 'Count Draynor' }, 'vampire'],

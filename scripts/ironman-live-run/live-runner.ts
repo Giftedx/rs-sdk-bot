@@ -27,7 +27,7 @@ import { stageRowId } from '../../packages/core/src/tick-record';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { activePin, createReleasePin, installReleasePin, pinnedEnv } from '../../packages/core/src/release-pin';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { STAGE_GUARDS, stageGameplay, assertStageGuards, cutOrder, orderPlays, parseStagePlan, planGaps, planRowInfo, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
+import { STAGE_GUARDS, stageGameplay, assertStageGuards, cutOrder, orderPlays, orderRefusal, parseStagePlan, planGaps, planRowInfo, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
 import { STEP_RELEASE_HOLD, carriesSessionInto, inProcessStartLine, keepsPinnedRelease, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, stepReleaseHold, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
@@ -755,6 +755,8 @@ async function main(): Promise<void> {
         return;
     }
 
+    const noOrder = orderRefusal(account, args.includes(READY_ONLY_FLAG));
+    if (noOrder) throw Error(noOrder);
     for (const stage of stages) assertStageGuards(liveStageEnv(stage, process.env, 'preflight'));
     const arravAlt = 'arravAlt' in pair ? pair.arravAlt : undefined;
     const altOf = (stage: StageDef) => stageAlt(stage, alt, arravAlt);

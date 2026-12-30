@@ -63,6 +63,13 @@ const mmDemonPreset = (id: number) => ({
   ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id, count: 1, slot: 3 }],
   inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }],
 });
+/** The second account of a demon case: it lives through the whole fight and cannot kill its own demon. */
+const RIVAL_BODY = { equipment: [], skills: { Attack: 1, Strength: 1, Defence: 99, Hitpoints: 99, Prayer: 99 },
+  inventory: [...Array.from({ length: 12 }, () => ({ id: 2434, count: 1 })), ...Array.from({ length: 10 }, () => ({ id: 385, count: 1 }))] };
+const killBesideRival = (s: string) => {
+  const kill = s.search(/^NOTE demon down /m), gone = s.search(/^MILESTONE rival foe gone/m);
+  return ok(s) && s.includes('MILESTONE rival sees both foes') && kill >= 0 && (gone < 0 || kill < gone);
+};
 const mmDemonPass = (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) && /^NOTE battle zone left on foot /m.test(s);
 
 // The bank of extra:legends-strict: every Legends supply except the gems, the prayer potions and the bowl.
@@ -2621,6 +2628,16 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_priestperil!, position: { x: 3405, z: 9906, level: 0 }, skills: { ...PRESETS.quest_priestperil!.skills, Strength: 1 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 2 } },
       companions: [{ suffix: 'b', preset: 'quest_priestperil', presetConfig: { ...PRESETS.quest_priestperil!, inventory: [], equipment: [], skills: { ...PRESETS.quest_priestperil!.skills, Strength: 10 }, position: { x: 3405, z: 9903, level: 0 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 2 } } }],
       pass: s => ok(s) && s.includes('MILESTONE rival kill') && s.includes('NOTE another player is near the temple guardian') && s.includes('qp=1') },
+    // Another player stands beside an own demon in the same room (helpers.ts OWN_NPCS). The kill must come while that demon
+    // still stands: a script that takes it for its own goes on until the server deletes it.
+    { key: 'extra:grandtree-demon-rival', script: 'scripts/measure/guardian-rival.ts', preset: 'quest_grandtree_s120', scriptArgs: ['{bot:b}', 'demon', 'grandtree', 'GT_FROM=120'], timeoutMs: 900_000,
+      companions: [{ suffix: 'b', preset: 'quest_grandtree_s120', presetConfig: { ...PRESETS.quest_grandtree_s120!, ...RIVAL_BODY, position: { x: 2487, z: 3465, level: 2 },
+        varps: { ...PRESETS.quest_grandtree_s120!.varps, 150: 130 } } }], pass: killBesideRival },
+    { key: 'extra:mm-demon-rival', script: 'scripts/measure/guardian-rival.ts', preset: 'quest_mm_s130', scriptArgs: ['{bot:b}', 'jungle', 'mm', 'MM_FROM=130'], timeoutMs: 900_000,
+      // The hitpoints of the plan row (extra:mm-row-glider). With 37 and no food the walk over the atoll after the fight can kill.
+      presetConfig: { ...mmDemonPreset(1277), skills: { ...IRONMAN_MM_SKILLS, Hitpoints: 76 } },
+      companions: [{ suffix: 'b', preset: 'quest_mm_s130', presetConfig: { ...PRESETS.quest_mm_s130!, ...RIVAL_BODY, inventory: [{ id: 4035, count: 1 }, ...RIVAL_BODY.inventory] } }],
+      pass: s => killBesideRival(s) && mmDemonPass(s) },
     { key: 'extra:zanaris-shamus-resume', script: 'scripts/aio-quester.ts', preset: 'quest_zanaris', scriptArgs: ['zanaris'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_zanaris!, varps: { ...PRESETS.quest_zanaris!.varps, 147: 1 } },
       pass: s => ok(s) && s.includes('NOTE lost city resumed at stage 1') && s.includes('qp=3') },
