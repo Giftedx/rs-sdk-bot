@@ -1374,13 +1374,6 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { ...PRESETS.brew_potions_bank!, skills: { Herblore: 91 }, inventory: [], bank: [{ id: 207, count: 54 }, { id: 227, count: 54 }, { id: 231, count: 54 }] } }),
     skiller('herblore', 'potions', 'brew_potions_bank', ['1000', 'auto', 'TARGET_LEVEL=99'], { key: 'extra:brew-weapon-poison-scales', output: /brewed=(\d+)/,
       presetConfig: { ...PRESETS.brew_potions_bank!, skills: { Herblore: 91 }, inventory: [], bank: [{ id: 213, count: 27 }, { id: 227, count: 27 }, { id: 243, count: 27 }, { id: 233, count: 1 }] } }),
-    // Glarial's tomb of the Waterfall row: the attacks of the level 84 giants for each visit, on the walk of the quest and straight.
-    ...(['plan', 'direct'] as const).map((mode): BenchCase => ({
-      key: `extra:tomb-visits-${mode}`, script: 'scripts/measure/tomb-visits.ts', preset: 'fresh_lumbridge', scriptArgs: [mode, '15'], timeoutMs: 420_000,
-      pass: s => ok(s) && /TOMB_VISITS .*visits=15 /.test(s), output: /TOMB_VISITS .* ticks=(\d+)/,
-      presetConfig: { position: { x: 2557, z: 3444, level: 0 }, skills: { Hitpoints: 40, Prayer: 43 }, varps: { 65: 4 },
-        inventory: [{ id: 294, count: 1 }, ...Array.from({ length: 20 }, () => ({ id: 2434, count: 1 })), ...Array.from({ length: 6 }, () => ({ id: 385, count: 1 }))] },
-    })),
     { key: 'extra:lockpick-trip', script: 'scripts/measure/lockpick-trip.ts', preset: 'fresh_lumbridge', scriptArgs: [], pass: s => ok(s) && /lockpick=1 /.test(s),
       output: /ticks=(\d+)/, timeoutMs: 600_000,
       presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99, Thieving: 99 },

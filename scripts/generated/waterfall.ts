@@ -156,6 +156,15 @@ export function tombGoesOn(state: any, food: boolean): boolean {
         && state.prayers?.activePrayers?.[PROTECT.melee] === true;
 }
 
+/**
+ * On the way out of the falls at 0 prayer points the flee guard counts each spider at its full hit, and its stop ended a
+ * row at 10 of 10 Hitpoints, one tick before the ledge exit. The way out is the escape, so nothing cuts it off.
+ */
+export function fallsWayOut(state: any, food: boolean): boolean {
+    const p = state?.player;
+    return !food && !!p && p.worldX >= 2550 && p.worldX <= 2610 && p.worldZ >= 9855 && p.worldZ <= 9925;
+}
+
 const WF_BANK = { x: 2654, z: 3283 };
 const RUNE_DROP_TILE = { x: 2557, z: 3444 };
 const DROP_RUNES = [556, 557, 555];
@@ -1120,8 +1129,11 @@ try {
     // Shadow spiders halve prayer independently of melee protection. Take the
     // direct client path across the hall and leave before opening the door if low.
     const leaveHall = async () => {
-        await dash('return to ledge exit', [[2575,9863]]);
-        await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
+        hpFloorOf(s)?.configure({ plannedLowHp: () => fallsWayOut(st(), hasPlainFood(inv())) });
+        try {
+            await dash('return to ledge exit', [[2575,9863]]);
+            await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
+        } finally { hpFloorOf(s)?.configure({ plannedLowHp: undefined }); }
         giantCover?.release();
         giantCover = undefined;
         await step('return barrel', () => opLoc(LOC.barrel), () => near(2527,3413,4), 15, 4);
