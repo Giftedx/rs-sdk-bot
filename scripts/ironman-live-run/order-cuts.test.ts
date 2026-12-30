@@ -648,8 +648,8 @@ describe('the cuts of an account order', () => {
         expect(goal([]).args).toEqual([String(ARROWS_OWN_GOAL)]);
         expect(goal(['hunt-arrows'])).toEqual({ ...goal([]), args: [String(HUNT_PICKUP_ARROWS)] });
         expect(HUNT_PICKUP_ARROWS).toBeGreaterThanOrEqual(IRON_ARROW_NEED);
-        // The most kills of 70 hosted hunts, and the 50 arrows below which the hunt goes back to the sword.
-        expect(HUNT_PICKUP_ARROWS - 178 * 3.8).toBeGreaterThanOrEqual(50);
+        // Nine of ten hosted hunts end by 148 kills. Beside other players a kill took up to 4.7 arrows, and below 50 the bow rests.
+        expect(HUNT_PICKUP_ARROWS - 148 * 4.7).toBeGreaterThanOrEqual(50);
         const poor = parseStatusView({ name: 'Solo', inventory: [], skills: [], bank: [{ id: 995, name: 'Coins', count: 100 }] }, 'Solo')!;
         for (const [account, arrows] of [['$next', HUNT_PICKUP_ARROWS], ['Haggisnt', ARROWS_OWN_GOAL]] as const)
             asAccount(account, () => expect([account, purchaseCost('arrows-own', 15555, poor)]).toEqual([account, loweArrowCost(arrows)]));
