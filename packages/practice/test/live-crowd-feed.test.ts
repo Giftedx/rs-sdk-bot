@@ -62,6 +62,9 @@ test('the feed replaces the places that it watched for long enough and keeps the
     expect(withFeed(base, addFeed([pass])).npcs['49 44_153']).toEqual(old);
     expect(out.npcs['122 45_51']).toEqual({ ...old, share: 0 });
     expect(out.stock[ROCK]![3]).toBe(25);
+    // Nobody came to the second rock of the kind in 5,000 ticks: it stays full for 50 times as long as the busy one.
+    const idle = withFeed(base, addFeed([pass, pass, { npcs: [], stock: [['2905 9803 0', { full: 2092, empty: 450, fullTicks: 5_000, emptyTicks: 0, takes: 0 }]] }])).stock;
+    expect(idle[ROCK]![2] / idle['2905 9803 0']![2]).toBeGreaterThan(50);
     expect(out.stock['2911 9800 0']).toEqual(stock);
     expect(out.locks).toEqual({ pipe: 6 });
     expect(crowdOf(crowdSums()).npcs).toEqual({});

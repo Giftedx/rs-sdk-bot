@@ -70,7 +70,7 @@ function stockWatch(stock: Map<string, StockSum>) {
  * it leans on the others of its kind in the same map square with the weight of KIND_TICKS ticks.
  */
 const KIND_TICKS = 1_000;
-export function stockOf(stock: ReadonlyMap<string, StockSum>, minTakes = 3): Record<string, CrowdStock> {
+export function stockOf(stock: ReadonlyMap<string, StockSum>, minTakes = 3, kindTicks = KIND_TICKS): Record<string, CrowdStock> {
     const kind = (key: string, s: StockSum) => { const [x, z] = key.split(' ').map(Number) as [number, number]; return crowdKey(s.full, x, z); };
     const kinds = new Map<string, StockSum>();
     for (const [key, s] of stock) {
@@ -81,7 +81,7 @@ export function stockOf(stock: ReadonlyMap<string, StockSum>, minTakes = 3): Rec
     return Object.fromEntries([...stock].sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, s]) => {
         const k = s.full ? kinds.get(kind(key, s))! : undefined;
         if (!k || k.takes < minTakes || !k.empty) return [];
-        const rate = (s.takes + KIND_TICKS * k.takes / k.fullTicks) / (s.fullTicks + KIND_TICKS);
+        const rate = (s.takes + kindTicks * k.takes / k.fullTicks) / (s.fullTicks + kindTicks);
         return [[key, [s.full, s.empty || k.empty, Math.round(100_000 * rate), Math.max(1, Math.round(k.emptyTicks / k.takes))] as const]];
     }));
 }
@@ -153,14 +153,14 @@ export function addRecord(lines: Iterable<string>, sums: CrowdSums): void {
 }
 
 /** The monsters with at least `minFights` fights of other players and a share of 1% or more, and the pipes with an entry. */
-export function crowdOf(sums: CrowdSums, minFights = 5): Crowd {
+export function crowdOf(sums: CrowdSums, minFights = 5, kindTicks = KIND_TICKS): Crowd {
     const round = (n: number, by: number) => Math.round(n * by) / by;
     const npcs = [...sums.npcs].filter(([, s]) => s.fights >= minFights && s.ticks / s.seen >= 0.01)
         .sort(([a], [b]) => parseInt(a) - parseInt(b) || a.localeCompare(b))
         .map(([key, s]) => [key, { share: round(s.ticks / s.seen, 1000), hold: Math.max(1, Math.round(s.ticks / s.fights)), dies: round(s.deaths / s.fights, 100) }] as const);
     const locks = [...sums.locks].filter(([, s]) => s.entries > 0)
         .map(([name, s]) => [name, Math.max(1, Math.round(s.watched / s.entries - LOCKS[name]!.lock))] as const);
-    return { npcs: Object.fromEntries(npcs), locks: Object.fromEntries(locks), stock: stockOf(sums.stock) };
+    return { npcs: Object.fromEntries(npcs), locks: Object.fromEntries(locks), stock: stockOf(sums.stock, 3, kindTicks) };
 }
 
 /** One line of tools/live-crowd-feed.ts: the sums of one pass over one region. */
@@ -182,12 +182,14 @@ export function addFeed(passes: Iterable<FeedPass>, sums: CrowdSums = crowdSums(
 }
 /** The ticks of a monster, or of a rock, that a place needs before the feed replaces its row. */
 const FEED_TICKS = 1_000;
+/** The feed watches each rock for thousands of ticks, so a rock that nobody visits stays full beside a busy one. */
+const FEED_KIND_TICKS = 100;
 /**
  * `base` with each place that the feed watched for long enough: a new row, or no row where no other player came. A monster of
  * `base` with too few fights for a new row keeps its hold and gets the measured share, so a bench case that names it still finds it.
  */
 export function withFeed(base: Crowd, sums: CrowdSums): Crowd {
-    const fresh = crowdOf(sums), npcs: Record<string, CrowdFight> = { ...base.npcs }, stock: Record<string, CrowdStock> = { ...base.stock };
+    const fresh = crowdOf(sums, 5, FEED_KIND_TICKS), npcs: Record<string, CrowdFight> = { ...base.npcs }, stock: Record<string, CrowdStock> = { ...base.stock };
     for (const [key, s] of sums.npcs) if (s.seen >= FEED_TICKS) {
         const row = fresh.npcs[key] ?? (npcs[key] && { ...npcs[key], share: Math.round(1000 * s.ticks / s.seen) / 1000 });
         if (row) npcs[key] = row;
