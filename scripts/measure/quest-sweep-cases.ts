@@ -229,7 +229,7 @@ function legendsPrepCases(): BenchCase[] {
     // the three from the bank, and it buys and gathers nothing.
     { key: 'extra:sweep-prince-resume-40-banked', script: 'scripts/aio-quester.ts', preset: 'quest_prince', timeoutMs: 900_000, scriptArgs: ['sweep', 'prince', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_prince!, varps: { ...PRESETS.quest_prince!.varps, 273: 40, 274: 2 },
-        inventory: PRESETS.quest_prince!.inventory!.filter(i => ![1759, 1765, 592, 1951, 1933, 1929].includes(i.id)), bank: [2418, 2419, 2424].map(id => ({ id, count: 1 })) },
+        inventory: PRESETS.quest_prince!.inventory!.filter(i => ![1759, 1765, 592, 1951, 1933, 1929].includes(i.id)), bank: [...[2418, 2419, 2424].map(id => ({ id, count: 1 })), { id: 995, count: 100 }] },
       pass: s => ok(s) && /^QUEST_SWEEP_HELD .*"banked":\[2418,2419,2424\]/m.test(s) && /^QUEST_SWEEP_BANK_DONE .*"buys":\[\],"gathers":\[\]/m.test(s) },
     // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
     // cellar), not from Taverley druid kills.
