@@ -17,6 +17,7 @@ import { installShopBuyBatch, installShopTradeResend } from '../shop-open';
 import { isActiveSpecialist } from '../specialist-boards';
 import { loginWaitOf } from '../relog-chain';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
+import { tickIdleFor } from '../tick-stream';
 import { assertVendorRewritesApplied } from '../vendor-rewrite';
 import { gameDialAddress, installGameWebSocketProxy } from '../websocket-proxy';
 import { installHeadlessClientSlim, releaseSessionClient, trimHeadlessClientCaches } from './headless-slim';
@@ -312,6 +313,7 @@ export async function startInProcessSession(
         bot,
         tick: () => sh.tick(),
         onTick: cb => sh.onTick(cb),
+        ...(tickIdleFor(host) !== undefined ? { tickIdleMs: tickIdleFor(host) } : {}),
         bankObservation: () => sh.bankObservation(),
         direct: a => sh.direct(a),
         onCommand: cb => sh.onCommand(cb),

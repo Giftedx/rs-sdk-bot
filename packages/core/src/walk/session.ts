@@ -32,6 +32,7 @@ export async function sessionWalker(s: {
     sdk: any;
     client?: unknown;
     onTick(cb: () => void): () => void;
+    tickIdleMs?: number;
     direct(a: { type: string; [k: string]: unknown }): Promise<unknown>;
     ended?: Promise<unknown>;
     bot?: { eatFood?(target?: unknown): Promise<unknown> };
@@ -79,6 +80,7 @@ export async function sessionWalker(s: {
         pos,
         ...(reach ? { reach } : {}),
         onTick: cb => s.onTick(cb),
+        ...(s.tickIdleMs !== undefined ? { tickIdleMs: s.tickIdleMs } : {}),
         ended: s.ended,
         walk: (x, z) => s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }),
         interactLoc: (l, op) => s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }),

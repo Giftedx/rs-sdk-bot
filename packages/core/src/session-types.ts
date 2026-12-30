@@ -28,6 +28,8 @@ export interface SessionCore {
     bot: BotActions;
     tick(): number;
     onTick(cb: () => void): () => void;
+    /** The silence limit of this session's game line (tick-stream.ts tickIdleFor). Absent in practice. */
+    tickIdleMs?: number;
     direct(action: DirectAction): Promise<unknown>;
     close(): Promise<void>;
     ended: Promise<{ reason: string }>;
