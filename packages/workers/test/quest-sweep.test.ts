@@ -4625,6 +4625,27 @@ test('a melee kill gather wields the best melee weapon owned, unless the account
  expect(armMeleeKills([{id:1957,count:2,how:'pick'}],[{id:1329,count:1}],[],maxed)).toBeUndefined();
 });
 
+test('a kit with no free slot leaves the extra kill weapon in the bank when a melee weapon is worn', async () => {
+ const {armMeleeKills,leaveKillWeapon}=await import('../src/quest/sweep-plan');
+ type Gather=Parameters<typeof armMeleeKills>[0][number];
+ const maxed=()=>99;
+ // Eadgar's Ruse: the account wears Excalibur (35), and the banked rune axe (1359) rates higher for the five chickens.
+ const plan=()=>{
+  const gathers:Gather[]=[{id:2138,count:5,how:'kill'}];
+  expect(armMeleeKills(gathers,[{id:1359,count:1}],[{id:35,count:1}],maxed)).toBe(1359);
+  return {gathers,withdraw:[{id:954,count:1},{id:1359,count:1}]};
+ };
+ const armed=plan();
+ expect(leaveKillWeapon(armed.gathers,armed.withdraw,1359,[{id:35,count:1}],maxed)).toBe(true);
+ expect(armed.withdraw).toEqual([{id:954,count:1}]);
+ expect(armed.gathers[0]!.weapon).toBeUndefined();
+ // A worn staff does not kill by hand: the weapon stays in the kit.
+ const mage=plan();
+ expect(leaveKillWeapon(mage.gathers,mage.withdraw,1359,[{id:1387,count:1}],maxed)).toBe(false);
+ expect(mage.withdraw).toHaveLength(2);
+ expect(mage.gathers[0]!.weapon).toBe(1359);
+});
+
 test('a bare quest takes off the weapon that its kill gather wielded', async () => {
  const {bareAfterGathers}=await import('../src/quest/sweep-plan');
  // MoreHaggis order, plan-17-tourist-trap seeds 7 and 9: the sweep went bare, the feather kills wielded the bronze

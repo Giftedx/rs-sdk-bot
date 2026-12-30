@@ -353,6 +353,16 @@ export function armMeleeKills(gathers: Gather[], owned: readonly Item[], worn: r
     return weapon;
 }
 
+/** Leaves the weapon of armMeleeKills in the bank when the account wears a melee weapon already: a kit with no slot to spare needs
+ *  the slot more. Drops it from `gathers` and `withdraw`, and returns true when it did. */
+export function leaveKillWeapon(gathers: Gather[], withdraw: Item[], weapon: number, worn: readonly Item[], level: (skill: string) => number): boolean {
+    const at = withdraw.findIndex((w) => w.id === weapon && w.count === 1);
+    if (at < 0 || fireMeleeWeapon(worn, level) === undefined) return false;
+    withdraw.splice(at, 1);
+    for (const g of gathers) if (g.weapon === weapon) delete g.weapon;
+    return true;
+}
+
 /**
  * The worn items that a bare quest (BARE) takes off after its gathers: the melee weapon that a kill gather wielded
  * (armMeleeKills), unless the quest kit wears it. The Tourist Trap camp guards jail a player who holds a weapon in the

@@ -54,6 +54,7 @@ import {
     jungleFare,
     BUILD_MEALS,
     armMeleeKills,
+    leaveKillWeapon,
     canWearGatherWeaponEarly,
     displacedWornForEarlyWeapon,
     bareAfterGathers,
@@ -2606,7 +2607,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const filled = creditFilledInputs(gather, need, pack(), viewRows ? [] : rows(), p.withdraw);
             gather = { ...gather, gathers: filled.gathers, still: filled.still };
             p.withdraw.push(...filled.withdraw);
-            const killWeapon = armMeleeKills(gather.gathers, owned, worn(), skill);
+            let killWeapon = armMeleeKills(gather.gathers, owned, worn(), skill);
             gatherWeapon = killWeapon;
             if (killWeapon !== undefined) gather.tools.push({ id: killWeapon, count: 1 });
             const questArrows = kit && skill('Ranged') > skill('Attack') ? QUEST_ARROWS[quest] ?? 0 : 0;
@@ -3151,6 +3152,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         break;
                     }
                 }
+            }
+            if (capacity?.startsWith('input capacity short') && killWeapon !== undefined && !need.has(killWeapon)
+                && leaveKillWeapon(gather.gathers, p.withdraw, killWeapon, worn(), skill)) {
+                console.log(`QUEST_SWEEP_WEAPON_TRIM ${JSON.stringify({ quest, left: killWeapon })}`);
+                killWeapon = gatherWeapon = undefined;
+                capacity = await reserve(true);
             }
             // Drop optional travel teleport-rune additions before failing capacity (e.g. Demon Slayer's 28/28 pack
             // adding Air runes for a short Varrock hop) while keeping required quest runes intact.
