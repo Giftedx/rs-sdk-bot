@@ -6,12 +6,14 @@
 // what stays after the supervisor of a run is killed, and how long the account waits for its next login.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { statusReadDirs } from '../../packages/core/src/practice-paths';
 import { createBot } from '../../packages/practice/src/bots';
 import { applyPreset, PRESETS } from '../../packages/practice/src/presets';
 import { startStack } from '../../packages/practice/src/stack';
 
 const LOG_DIR = resolve('.practice/hosted-rehearse');
 const LAG_STEP_MS = 10;
+const NO_TICK = -1;
 const JOB = ['gather', 'thieving', 'knights'];
 
 export const percentile = (sorted: readonly number[], p: number): number => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]! : 0;
@@ -63,10 +65,12 @@ async function measureHost(size: number, round: number, ticks: number): Promise<
 
 async function supervisorDeath(): Promise<void> {
     const name = 'orphan1', log = join(LOG_DIR, 'supervisor.log'), script = 'scripts/aio-skiller.ts';
-    await createBot(name); await applyPreset(name, PRESETS.goldfarm_knights!);
+    const preset = PRESETS.goldfarm_knights!;
+    // Enough Hitpoints that the hitpoint floor does not end the run before the kill.
+    await createBot(name); await applyPreset(name, { ...preset, skills: { ...preset.skills, Hitpoints: 70 } });
     const sup = Bun.spawn(['bun', '--smol', 'packages/practice/src/supervise.ts', name, script, '0', ...JOB, 'TICKS=2000'], { env, stdout: Bun.file(log), stderr: Bun.file(`${log}.err`) });
-    const status = resolve('.practice/status', `${name}.json`), tickOf = () => { try { return Number(JSON.parse(readFileSync(status, 'utf8')).tick); } catch { return NaN; } };
-    for (let i = 0; i < 90 && !Number.isFinite(tickOf()); i++) await Bun.sleep(1000);
+    const tickOf = () => Math.max(NO_TICK, ...statusReadDirs().map(d => { try { return Number(JSON.parse(readFileSync(join(d, `${name}.json`), 'utf8')).tick) || NO_TICK; } catch { return NO_TICK; } }));
+    for (let i = 0; i < 90 && tickOf() === NO_TICK; i++) await Bun.sleep(1000);
     await Bun.sleep(15_000);
     const workers = childrenOf(sup.pid), before = tickOf();
     sup.kill(9); await sup.exited; await Bun.sleep(12_000);
