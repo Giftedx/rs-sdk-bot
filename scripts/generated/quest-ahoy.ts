@@ -5,7 +5,7 @@
 // buckets when the account has too few ectotokens for the tolls, the boat and the signatures.
 // A run in walking order: tea on the way to the temple, Velorina and Necrovarus, the crone, the shipwreck with the rocks
 // behind it, the town, Dragontooth Island, the temple, the crone, Necrovarus and Velorina.
-import { questErrands, type Spot } from './quest-errands';
+import { errandKit, type Spot } from '../route/errand-kit';
 import { openQuest } from './quest-lib';
 import {
     AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, freeTile, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys,
@@ -61,7 +61,10 @@ try {
     const state = () => ahoyState(word(AHOY_VARP), word(AHOY_FLAG_VARP));
     const stage = () => state().stage;
     const board = () => runeDraw(word(RUNEDRAW_VARPS[0]), word(RUNEDRAW_VARPS[1]));
-    const { held, here, worn, modal, shut, wear, takeOff, use, click, talk, pickUp } = questErrands(q, (label, to) => go(label, to));
+    const { wearing: worn, shut, wear, takeOff, itemOnItem: use, itemOp, talk, pickUp } = errandKit(q, 'AHOY', (label, to) => go(label, to));
+    const held = (id: number): number => q.cnt(id) + (worn(id) ? 1 : 0);
+    const here = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, level: q.lvl() ?? 0 });
+    const modal = (): number => (q.s.client as any)?.mainModalId ?? -1;
     const inTown = () => inPhasmatys(here());
     const onIsland = () => onDragontooth(here());
     const journal = () => questFlags(q.s.client)?.find(f => f.name === 'Ghosts Ahoy')?.state;
@@ -303,7 +306,7 @@ try {
             await crone('crone: her son', [/^You are doing so much for me/, /^I am afraid I have lost the boat/], () => q.has(I.boat));
         },
         flag: async () => {
-            if (!q.has(I.boatFlag)) await click('sew the flag', I.boat, () => q.has(I.boatFlag));
+            if (!q.has(I.boatFlag)) await itemOp('sew the flag', I.boat, 1, () => q.has(I.boatFlag), 6);
             for (const { part, colour } of dyesLeft(state(), true)) {
                 const { dye, mix } = FLAG_DYE[colour]!;
                 if (!q.has(dye)) { if (!mix || !q.has(mix[0]) || !q.has(mix[1])) await q.fail(`no dye ${dye} for the flag`); await use('mix the dyes', mix![0], mix![1], () => q.has(dye)); }
@@ -376,7 +379,7 @@ try {
         island: async () => { await talk('captain', /^ghost captain$/i, HARBOUR, [/^I have the ectotokens here/], onIsland); },
         dig: async () => {
             await go('to the buried book', BURIED_BOOK);
-            await click('dig', I.spade, () => q.has(I.book), 8);
+            await itemOp('dig', I.spade, 1, () => q.has(I.book), 8);
         },
         'sail-back': () => sailBack(),
         signatures: async () => {

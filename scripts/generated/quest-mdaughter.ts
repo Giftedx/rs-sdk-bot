@@ -5,7 +5,7 @@
 // A run in walking order: down the cliff, Hamal, the island in the pool, Hamal and Jokul, Svidi, Brundt in Rellekka, the Ancient
 // Rock, White Wolf Mountain and back by two Camelot Teleports, Brundt, Svidi, Hamal, the island, the cave of the Kendal, Hamal,
 // Ragnar and the burial on the island.
-import { questErrands, type Spot } from './quest-errands';
+import { errandKit, type Spot } from '../route/errand-kit';
 import { openQuest } from './quest-lib';
 import {
     AXES, CAIRN_ROCKS, FOOD, GRAVE, inKendalCave, MDAUGHTER, MDAUGHTER_FINDS, MDAUGHTER_ITEM as I, MDAUGHTER_VARP, mdaughterKit, mdaughterMove, mdaughterState,
@@ -51,7 +51,9 @@ try {
     const word = (): number => (q.s.client as { var?: number[] } | undefined)?.var?.[MDAUGHTER_VARP] ?? 0;
     const state = () => mdaughterState(word());
     const stage = () => state().stage;
-    const { held, here, shut, wear, use, click, talk, pickUp } = questErrands(q, (label, to) => go(label, to));
+    const { wearing: worn, shut, wear, itemOp, talk, pickUp } = errandKit(q, 'MDAUGHTER', (label, to) => go(label, to));
+    const held = (id: number): number => q.cnt(id) + (worn(id) ? 1 : 0);
+    const here = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, level: q.lvl() ?? 0 });
     const journal = () => questFlags(q.s.client)?.find(f => f.name === 'Mountain Daughter')?.state;
     const first = (ids: readonly number[]) => ids.find(id => held(id) > 0);
     const camelot = async () => {
@@ -251,7 +253,7 @@ try {
             await wear(gloves!);
             await q.step('pick the fruit', () => q.opLoc(BUSH, 3), () => q.has(I.fruit), 10);
         },
-        'eat-fruit': () => click('eat the fruit', I.fruit, () => q.has(I.seed), 6, 3),
+        'eat-fruit': () => itemOp('eat the fruit', I.fruit, 3, () => q.has(I.seed), 6),
         kendal: async () => {
             await toCave();
             await q.dash('to the Kendal', KENDAL.x, KENDAL.z, KENDAL.tol, 40);
@@ -291,7 +293,7 @@ try {
             await toIsland();
             // ^mdaughter_grave_side: the click itself walks at most five steps and then gives up.
             await q.dash('to the grave side', 2783, 3693, 0, 10);
-            await click('bury Asleif', I.corpse, () => state().grave !== GRAVE.none, 16, 3);
+            await itemOp('bury Asleif', I.corpse, 3, () => state().grave !== GRAVE.none, 16);
         },
         cairn: async () => {
             await toIsland();
