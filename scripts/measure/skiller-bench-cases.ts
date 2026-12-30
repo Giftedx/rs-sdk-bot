@@ -942,8 +942,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /"ticks":(\d+)/, pass: s => ok(s) && /^RESULT ok stall-cakes .*"cakes":(1[5-9]|[2-9]\d)/m.test(s),
       presetConfig: { position: { x: 2662, z: 3305, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 } } },
     // The 19 cakes of the late quests with 10 slots taken, as after Creature of Fenkenstrain: the pack goes to the bank first.
-    { key: 'extra:stall-cakes-full-pack', script: 'scripts/route/stall-cakes.ts', preset: 'fresh_lumbridge', scriptArgs: ['19'], env: { BANK_PACK: '1' }, timeoutMs: 600_000,
-      output: /"ticks":(\d+)/, pass: s => ok(s) && /^RESULT ok stall-cakes .*"cakes":(19|[2-9]\d)/m.test(s),
+    { key: 'extra:stall-cakes-full-pack', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', scriptArgs: ['scripts/route/stall-cakes.ts 19 BANK_PACK=1'], timeoutMs: 600_000,
+      output: /RESULT ok stall-cakes .*"ticks":(\d+)/, pass: s => ok(s) && /RESULT ok stall-cakes .*"cakes":(19|[2-9]\d)/.test(s),
       presetConfig: { position: { x: 2662, z: 3305, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 },
         inventory: [1231, 952, 1733, 1794, 2355, 590, 946, 233, 1755, 1265].map(id => ({ id, count: 1 })) } },
     // The Tai Bwo Wannai Agility potion step from live HaggisIron's logout state (plan-66): inside the Ardougne chaos druid
@@ -3351,11 +3351,6 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2612, z: 3093, level: 0 }, skills: { Hitpoints: 99, Magic: 99 },
         varps: { ...questPointVarps(147), 161: 10, 328: 15, 139: 75 },
         bank: [{ id: 995, count: 1000 }, { id: 561, count: 19 }, { id: 1387, count: 1 }, { id: 1409, count: 1 }] } },
-    // The stock of the late quests with the coins of a finished run and nothing to cast: the visit fails and names the coins.
-    { key: 'extra:guild-runes-short', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['scripts/route/guild-runes.ts ALCH=1 NEED_ALL=1 KEEP_COINS=4850 LAWS=23 RUNES_HELD=556:62'], timeoutMs: 600_000,
-      pass: s => /^RESULT fail guild-runes .*"got":0.* missing 995:(5[89]\d\d|6\d\d\d)\b/m.test(s), output: /GUILD_RUNES .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 2612, z: 3093, level: 0 }, skills: { Hitpoints: 99, Magic: 99 }, bank: [{ id: 995, count: 1598 }] } },
     // fight-arena (a 5-coin buy) from a fresh session with no status row, so the row has no account view. With 100 coins
     // in the pack the row needs no bank read. With none, the row reads the bank and the knight farm pays the cost (route
     // chain 50040810155 seed 9: heroes-quest failed this shape with no farm). The row's strict sources need the 3

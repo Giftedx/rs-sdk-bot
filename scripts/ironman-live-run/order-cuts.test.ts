@@ -28,7 +28,7 @@ function asAccount<T>(account: string, read: () => T): T {
 }
 
 /** `cuts` without the late quests and their stock. */
-const noLate = (cuts: readonly string[]) => cuts.filter(cut => cut !== 'late-stock' && !Object.hasOwn(LATE_QUESTS, cut));
+const noLate = (cuts: readonly string[]) => cuts.filter(cut => cut !== 'late-stock' && cut !== 'lundail-stock' && !Object.hasOwn(LATE_QUESTS, cut));
 
 /** What a run reads of one row: its stage, steps, needs, prices, holds and place in the schedule. A step's functions do not count. */
 function rowDigest(row: string, qpAtLeast?: number): string {
@@ -73,7 +73,7 @@ describe('the cuts of an account order', () => {
         'magic-66-curse': 'a68e1c3f0328',
         'magic-curse-99': '08c6c801628e',
         'qp-early-late': 'b59b807a247f',
-        'qp-fenkenstrain': '8183001daf92',
+        'qp-fenkenstrain': '88f74156c0c8',
         'qp-free-late': 'decccc8ccc32',
         'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
@@ -687,9 +687,11 @@ describe('the cuts of an account order', () => {
         asAccount('Haggisnt', () => {
             const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, own = noLate(planCuts());
             const steps = (...cuts: string[]) => (planRowSpec(row, order, [...own, ...cuts]) as { steps: RowStep[] }).steps;
-            const late = steps('late-stock', ...names).slice(steps().length);
+            const late = steps('late-stock', 'lundail-stock', ...names).slice(steps().length);
             expect(late.map(step => step.text.split(' ').slice(0, 2).join(' '))).toEqual(['scripts/aio-skiller.ts thieving', 'scripts/route/stall-cakes.ts 19', 'scripts/route/lundail-laws.ts 23', 'scripts/route/guild-runes.ts ALCH=1',
                 ...['feud', 'golem', 'dwarfrock', 'roving'].map(quest => `scripts/aio-quester.ts ${quest}`)]);
+            // Without the second cut no step crosses the Wilderness.
+            expect(steps('late-stock', ...names).slice(steps().length)).toEqual(late.toSpliced(2, 1));
             const lundail = parseStep(late[2]!.text), { env } = parseStep(late[3]!.text), stocks = names.map(name => LATE_QUEST_STEPS[name]!.stock);
             expect(env).toMatchObject({ NEED_ALL: '1', LAW_SPARE: '4', KEEP_COINS: '4850', LAWS: '23', RUNES_HELD: '554:1,555:9,556:62,557:5' });
             expect(lundail.env).toMatchObject({ RUNES_HELD: env.RUNES_HELD, PACK_KEEP: env.CARRY });
