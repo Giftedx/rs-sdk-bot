@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { NPC_SOURCES, gatherPlan } from '../src/gather';
 
-const GHOSTSPEAK = 552, EXCALIBUR = 35;
+const GHOSTSPEAK = 552, EXCALIBUR = 35, LAW_TALISMAN = 1458;
 const content = new URL('../../../vendor/rs-sdk/server/content/', import.meta.url);
 
 test('a lost amulet of ghostspeak comes again from Father Urhney', () => {
@@ -32,4 +32,17 @@ test('a lost Excalibur comes again from the Lady of the Lake for the coins that 
     const { choices, npc } = NPC_SOURCES[EXCALIBUR]!;
     expect(options.filter((o) => choices[0]!.test(o))).toEqual(['I seek the sword Excalibur.']);
     expect(readFileSync(new URL('pack/npc.pack', content), 'utf8')).toContain(`\n${npc}=ladyofthelake\n`);
+});
+
+test('a lost law talisman comes again from Dunstan, for free', () => {
+    const plan = gatherPlan([{ id: LAW_TALISMAN, count: 1 }], { x: 2965, z: 3378, level: 0 }, () => [], () => Infinity);
+    expect(plan.gathers).toEqual([{ id: LAW_TALISMAN, count: 1, how: 'npc' }]);
+    expect(plan.coins).toBe(0);
+    // The menu of an account that finished Death Plateau and Troll Stronghold and holds no talisman.
+    const dunstan = readFileSync(new URL('scripts/quests/quest_death/scripts/death_smithy.rs2', content), 'utf8');
+    const menu = dunstan.split('\n').find((l) => l.includes('dunstan_lawtali') && l.includes('dunstan_son'))!;
+    const { choices, npc } = NPC_SOURCES[LAW_TALISMAN]!;
+    const options = [...menu.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+    expect(options.filter((o) => choices[0]!.test(o))).toEqual(['Can I have another law talisman?']);
+    expect(readFileSync(new URL('pack/npc.pack', content), 'utf8')).toContain(`\n${npc}=death_smithy\n`);
 });

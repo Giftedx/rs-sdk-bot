@@ -410,7 +410,7 @@ test('a restart in Morytania with the held kit and meals stays: the death rune t
 test('a restart in Shades of Mort\'ton after the serums asks for no tarromin, logs or second tinderbox', () => {
     // Live FastHaggis, plan-59 restart at Razmire: 785 ticks went to Varrock, Draynor and Catherby.
     const own = new Map<number, number>([[590, 1], [1511, 2], [3410, 1], [3412, 1], [3396, 5], [592, 1], [227, 2], [385, 6], [1755, 1], [1387, 1], [1539, 100],
-        [1295, 1], [1281, 2], [1207, 1], [1424, 1], [1339, 1], [995, 17_000]]);
+        [1295, 1], [1281, 2], [1207, 1], [1424, 1], [1339, 1], [995, 17_000], [2963, 1]]);
     const done = new Set(['priest in peril', 'nature spirit']);
     const plan = (started: boolean) => planMorytaniaPrep(id => own.get(id) ?? 0, 99, 99, done, true, 99, started);
     expect(morytaniaPrepTrip(plan(true))).toEqual(['meals']);
@@ -598,4 +598,20 @@ test('the Slayer meals count the last seen bank after its window shut', () => {
     expect(mealsOwned(s([{ id: 385, count: 8 }, { id: 311, count: 1 }]))).toBe(8);
     expect(mealsOwned(s([{ id: 385, count: 1 }], [{ id: 329, count: 1 }]))).toBe(2);
     expect(mealsOwned(s(null))).toBe(0);
+});
+
+test('a blessed sickle that a death took is made again while In Search of the Myreque can need it', () => {
+    const sickle = (own: Record<number, number>, ...done: string[]) => {
+        const p = planMorytaniaPrep(id => own[id] ?? 0, 99, 99, new Set(['priest in peril', ...done]), true, 99);
+        return { made: !p.haveSickle, mould: p.needSickleMould };
+    };
+    // The death left neither sickle: Nature Spirit does not run again, so nothing else would make one.
+    expect(sickle({}, 'nature spirit')).toEqual({ made: true, mould: true });
+    expect(sickle({ 2976: 1 }, 'nature spirit')).toEqual({ made: true, mould: false });
+    // The blessed one, or a silver one that waits for the grotto, is enough.
+    expect(sickle({ 2963: 1 }, 'nature spirit')).toEqual({ made: false, mould: false });
+    expect(sickle({ 2961: 1 }, 'nature spirit')).toEqual({ made: false, mould: false });
+    expect(sickle({}, 'nature spirit', 'in search of the myreque')).toEqual({ made: false, mould: false });
+    // Nature Spirit itself takes the silver one.
+    expect(sickle({})).toEqual({ made: true, mould: true });
 });

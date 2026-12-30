@@ -58,6 +58,10 @@ export function lawBatchEssence(xp: number, laws: number, goal = xpForLevel(99),
 
 /** A batch before the laws end pays from this essence count: its one way to the altar bank and back costs about 150 ticks. */
 const TOP_UP_ESSENCE = 75;
+/** Where a law batch gets its talisman. A death can take it, and after Troll Stronghold Dunstan gives another one free of
+ *  charge (quests/quest_death/scripts/death_smithy.rs2:108). */
+export const lawTalismanSource = (owned: number, trollDone: boolean): 'bank' | 'dunstan' | 'none' => (owned > 0 ? 'bank' : trollDone ? 'dunstan' : 'none');
+
 /** True when a loop above Runecraft 54 has laws for its trips but not the `keep` laws of the rows after it. */
 export const lawTopUp = (xp: number, laws: number, keep: number, goal = xpForLevel(99)): boolean =>
     keep > 0 && xp < goal && lawBatchEssence(xp, laws, goal, keep) >= TOP_UP_ESSENCE;
