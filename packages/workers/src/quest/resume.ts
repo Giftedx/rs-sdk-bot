@@ -803,7 +803,10 @@ export function dragonInPlace(
     return onCrandorSurface || inCrandorDungeon ? 15 : undefined;
 }
 
-const SQUIRE_PIE = 2325, SQUIRE_BAR = 2351, SQUIRE_SWORD = 667, SQUIRE_BLURITE = 668;
+const SQUIRE_PIE = 2325, SQUIRE_BAR = 2351, SQUIRE_SWORD = 667, SQUIRE_BLURITE = 668, SQUIRE_PORTRAIT = 666;
+// A step between two tries can bank them. Sir Vyvin's cupboard gives no portrait while the bank holds one (cupboards.rs2:27).
+export const squireHeld = (stage: number): readonly number[] =>
+    [...(stage >= 1 ? [SQUIRE_BLURITE] : []), ...(stage === 5 ? [SQUIRE_PORTRAIT] : []), ...(stage === 6 ? [SQUIRE_SWORD] : [])];
 // What quest-squire.ts bakes the pie from: the uncooked pie, or the shell, the dish or a burnt pie with the coins for the
 // redberries (3) and the flour (10) of Wydin's shop.
 const SQUIRE_RAW_PIE = 2321, SQUIRE_SHELLS = [2315, 2313, 2329], SQUIRE_SHOP_COINS = 20;
@@ -2664,7 +2667,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     squire: {
         key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7,
         spent: (stage, count) => (stage < 3 ? [] : stage === 6 && count?.(SQUIRE_SWORD) ? [SQUIRE_PIE, SQUIRE_BAR] : [SQUIRE_PIE]),
-        start: squireStart, inPlace: squireInPlace, opener: SQUIRE_OPENER,
+        held: squireHeld, start: squireStart, inPlace: squireInPlace, opener: SQUIRE_OPENER,
     },
     // Sanfew takes the four enchanted meats at 2 -> 3 (sanfew.rs2:55-64). At 2 an earlier run can have dipped some
     // meats in the cauldron: the sweep withdraws a banked enchanted meat, and quest-druid.ts dips only the others.

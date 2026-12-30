@@ -7,10 +7,8 @@
 // a hunting NPC stronger than the bot stands near the tile (lootRisk in loot.ts). `DEATH_RECOVERY <result> ...`.
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { lootRisk, unitValue, type LootTables } from './loot';
+import { isOwnKillLootBlockedResult, lootRisk, unitValue, type LootTables } from './loot';
 import { clientHasNpcMatch } from './own-hitsplats';
-import type { DeathRecord } from './bot/monitors';
-import { isOwnKillLootBlockedResult } from './loot/own-kill';
 import { wildernessLevel } from './prayer-guard';
 import { targetsMe } from './randomevents';
 import { waitUntil, type TickSource } from './ticks';
@@ -18,6 +16,8 @@ import { countWhere } from './inventory-count';
 import { combatEventCursor } from './combat-event-cursor';
 
 export type Tile = { x: number; z: number; level: number };
+/** The last tick alive of a session that ended in a death: the tile, what the account held, and the source of the most damage. */
+export interface DeathRecord { readonly tick: number; readonly at: { readonly x: number; readonly z: number; readonly level: number }; readonly by: string; readonly combat: number; readonly held: ReadonlyMap<number, number> }
 export type DeathSnapshot = { tick: number; at: Tile; lifeId?: number; pack: { id: number; count: number }[]; worn: number[] };
 
 // Ticks the death drop stays on the ground, and the ticks kept back for the pickups at the end.
