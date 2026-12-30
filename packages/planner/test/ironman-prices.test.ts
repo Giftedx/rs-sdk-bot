@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { routePrices, type ChainRow } from '../../../tools/ironman-calibrate';
 import practice from '../../../scripts/ironman-live-run/practice-ticks.json';
-import { ironmanTarget, lateQuestPoints, loadIronmanAccountCuts, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
+import { SCORED_QUEST_POINTS, ironmanTarget, lateQuestPoints, loadIronmanAccountCuts, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, trySimulate, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
 import { priceAge } from '../src/ironman-cli';
 import { optimizeIronmanSchedule } from '../src/ironman-model';
 import { loadIronmanPrices, newerRuns, pricedIronmanRows, wholeRoutes } from '../src/ironman-prices';
@@ -55,18 +55,33 @@ test('the planner says when a whole route passed after the prices', () => {
 test('a new whole route replaces the prices and the single rows that are older', () => {
     const chain = (seed: number, cached = false): ChainRow[] => ['start', 'a', 'b'].map((row, i) => ({ seed, row, ticks: seed * 10 + i, logins: 0, cached }));
     const old = { ...prices, newer: [{ row: 'a', run: '5', source: 'x' }, { row: 'b', run: '20', source: 'y' }] };
-    const now = routePrices(old, '10', ['camp-99'], new Map([[8, chain(8)], [7, chain(7)], [9, chain(9, true)]]));
+    const now = routePrices(old, '10', ['camp-99'], new Map([[8, chain(8)], [7, chain(7)], [9, chain(9, true)]]), ['a', 'b']);
     expect(now).toEqual({ run: '10', cuts: ['camp-99'], seeds: [7, 8], rows: { a: [71, 81], b: [72, 82] }, live: prices.live, newer: [{ row: 'b', run: '20', source: 'y' }] });
-    expect(() => routePrices(old, '10', [], new Map([[7, chain(7, true)]]))).toThrow(/no seed/);
+    expect(() => routePrices(old, '10', [], new Map([[7, chain(7, true)]]), ['a', 'b'])).toThrow(/no seed/);
+    // A run that stopped after row b, and one that ran another order.
+    expect(() => routePrices(old, '10', [], new Map([[7, chain(7)]]), ['a', 'b', 'c'])).toThrow('ran 2 of 3 rows: nothing in the place of c');
+    expect(() => routePrices(old, '10', [], new Map([[7, chain(7)]]), ['b', 'a'])).toThrow('a in the place of b');
 });
 
-test('more random starts never end above one, and the late quests of the next order raise the Quest Point target', () => {
+test('a late quest brings its own needs to the row that it ends', () => {
+    const next = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts(), moved = ['qp-free-late', 'fishing-contest'];
+    const early = next.filter(id => !moved.includes(id));
+    early.splice(early.indexOf('regicide'), 0, ...moved);
+    const run = (names: readonly string[]) => trySimulate(early, new Map(withQuestMoves(next, loadIronmanActivities(), names).map(row => [row.id, row])), noRanks, 'realistic', false);
+    expect(run(cuts.filter(cut => cut !== 'roving-elves'))).toMatchObject({ ok: true });
+    expect(run(cuts)).toMatchObject({ ok: false, reason: 'fishing-contest requires regicide first' });
+});
+
+test('more random starts never end above one, and the points of the late quests stand apart from the target', () => {
     const next = loadIronmanNextOrder()!, rows = pricedIronmanRows(next, loadIronmanNextCuts());
     const search = (options: object) => optimizeIronmanSchedule(rows, noRanks, 'realistic', [next], undefined, options);
     const log: number[] = [], one = search({ kicks: 4 }), many = search({ kicks: 4, starts: 2, kickSeeds: [12345, 7], slack: 5_000, kickLog: (_: number, __: number, ___: number, sum: number) => log.push(sum) });
     expect(many.boardTickSum).toBeLessThanOrEqual(one.boardTickSum);
     expect(log.length).toBeGreaterThanOrEqual(2);
-    expect(ironmanTarget(new Map(rows.map(row => [row.id, row]))).maxQp).toBe(147 + lateQuestPoints(loadIronmanNextCuts()));
+    // The points of the late quests stand apart: the target stays, and a double count of a planner quest is still refused.
+    expect(ironmanTarget(new Map(rows.map(row => [row.id, row]))).maxQp).toBe(SCORED_QUEST_POINTS);
+    expect(rows.reduce((sum, row) => sum + (row.extraQp ?? 0), 0)).toBe(lateQuestPoints(loadIronmanNextCuts()));
+    expect(() => validateIronmanActivities(rows.map(row => row.id === 'waterfall' ? { ...row, qp: row.qp! + 1 } : row), 'double')).toThrow(/148 does not equal 147/);
 });
 
 test('a newer price needs its cut, and the high seed costs more than the mean', () => {

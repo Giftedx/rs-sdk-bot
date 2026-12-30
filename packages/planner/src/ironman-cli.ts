@@ -155,6 +155,8 @@ if (import.meta.main) {
     const searched = priced ? pricedIronmanRows(order!, cuts, { luck: args.includes('--live-prices') ? 'live' : 'mean', slayerXpPerTick: slayerRate === undefined ? undefined : Number(slayerRate) })
         : order ? withQuestMoves(order, activities, cuts) : activities;
     const { maxQp } = ironmanTarget(new Map(searched.map(a => [a.id, a])));
+    const above = searched.reduce((sum, a) => sum + (a.extraQp ?? 0), 0);
+    if (above) console.error(`Late quests give ${above} more Quest Points. The score closes the board at ${maxQp}.`);
     const guideOrder = guideStaticOrder(activities);
     const guide = simulateIronmanSchedule(guideOrder, priced ? pricedIronmanRows(guideOrder, []) : activities, snapshot, mode);
     const wide = order ? ACCOUNT_SEARCH : undefined;

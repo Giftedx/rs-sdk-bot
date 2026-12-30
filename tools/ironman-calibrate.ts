@@ -21,7 +21,7 @@ import { boardIdOf, LIVE_MAX_QP, QP_CATEGORY } from '../packages/planner/src/iro
 import { defaultHiscoresPath } from '../packages/planner/src/haggis/boards';
 import type { Mode } from '../packages/planner/src/haggis/model';
 import {
-    IRONMAN_BOARDS_FILE, loadFullHiscoreBoards, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanSeeds, questPointTarget, simulateIronmanSchedule, validateIronmanActivities,
+    IRONMAN_BOARDS_FILE, loadFullHiscoreBoards, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanSeeds, simulateIronmanSchedule, validateIronmanActivities,
     type IronmanActivity, type PlacedIronmanStep, type WorkCalibration,
 } from '../packages/planner/src/ironman-schedule';
 
@@ -49,14 +49,14 @@ export function practiceTicks(rows: ReadonlyMap<number, readonly ChainRow[]>): R
  * The row that closed each board in a practice run. `logs` has the stage logs of each seed in chain order: the first
  * STAGE_STATE line that shows the skill at 99, or all Quest Points, names the row. The middle one of the seeds counts.
  */
-export function closingRows(logs: ReadonlyMap<number, string>, questPoints: number = LIVE_MAX_QP): Record<string, string> {
+export function closingRows(logs: ReadonlyMap<number, string>): Record<string, string> {
     const byBoard = new Map<string, { at: number; row: string }[]>();
     for (const log of logs.values()) {
         const closed = new Map<string, { at: number; row: string }>();
         for (const m of log.matchAll(/^STAGE_STATE (\{.*\})\r?$/gm)) {
             const j = JSON.parse(m[1]!) as { stage: string; qp: number; skills: Record<string, number> };
             const boards = Object.entries(j.skills).filter(([, xp]) => xp >= XP_99).map(([skill]) => skill.toLowerCase());
-            if (j.qp >= questPoints) boards.push(boardIdOf(QP_CATEGORY)!);
+            if (j.qp >= LIVE_MAX_QP) boards.push(boardIdOf(QP_CATEGORY)!);
             for (const board of boards) if (!closed.has(board)) closed.set(board, { at: m.index, row: j.stage.replace(/^plan-\d+-/, '') });
         }
         for (const [board, c] of closed) byBoard.set(board, [...byBoard.get(board) ?? [], c]);
@@ -66,13 +66,16 @@ export function closingRows(logs: ReadonlyMap<number, string>, questPoints: numb
 
 /**
  * The prices of the order search from a new whole route: the ticks of each row on each seed that ran all of it from the
- * start, and the cuts of its order. The live ticks stay. A single row that a run before this route measured is no longer newer.
+ * start, and the cuts of its order. A run that stopped early has fewer rows than `expected`, the order of the account, and is refused. The live ticks stay. A single row that a run before this route measured is no longer newer.
  */
-export function routePrices(before: IronmanPrices, run: string, cuts: readonly string[], rows: ReadonlyMap<number, readonly ChainRow[]>): IronmanPrices {
+export function routePrices(before: IronmanPrices, run: string, cuts: readonly string[], rows: ReadonlyMap<number, readonly ChainRow[]>, expected: readonly string[]): IronmanPrices {
     const whole = [...rows].filter(([, list]) => list.length > 1 && list.every(r => !r.cached)).sort(([a], [b]) => a - b);
     if (!whole.length) throw new Error(`Run ${run} has no seed that ran each row from the start`);
-    const order = whole[0]![1].map(r => r.row).filter(row => row !== 'start');
-    for (const [seed, list] of whole) if (list.map(r => r.row).filter(row => row !== 'start').join() !== order.join()) throw new Error(`Seed ${seed} ran other rows than seed ${whole[0]![0]}`);
+    const order = expected;
+    for (const [seed, list] of whole) {
+        const ran = list.map(r => r.row).filter(row => row !== 'start'), at = order.findIndex((row, i) => row !== ran[i]);
+        if (at >= 0 || ran.length !== order.length) throw new Error(`Seed ${seed} of run ${run} ran ${ran.length} of ${order.length} rows${at >= 0 ? `: ${ran[at] ?? 'nothing'} in the place of ${order[at]}` : ''}`);
+    }
     const later = new Set(newerRuns({ run }, before.newer.map(n => n.run)));
     return {
         run, cuts: [...cuts], seeds: whole.map(([seed]) => seed),
@@ -172,13 +175,13 @@ if (import.meta.main) {
             const seed = Number(/seed-(\d+)/.exec(file)![1]);
             logs.set(seed, `${logs.get(seed) ?? ''}${readFileSync(join(stages, file), 'utf8')}\n`);
         }
-        const chain = parseChainRows(readFileSync(logPath, 'utf8')), ticks = practiceTicks(chain), closes = closingRows(logs, questPointTarget(account)), prices = loadIronmanPrices();
+        const chain = parseChainRows(readFileSync(logPath, 'utf8')), ticks = practiceTicks(chain), closes = closingRows(logs), prices = loadIronmanPrices();
         const store = (file: string, entry: object) => {
             const known = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
             writeFileSync(file, JSON.stringify({ ...known, [account]: { run, ...entry } }, null, 2) + '\n');
         };
         if (newerRuns(prices, [run]).length) {
-            writeFileSync(IRONMAN_PRICES_FILE, JSON.stringify(routePrices(prices, run, loadIronmanAccountCuts(account), chain), null, 2) + '\n');
+            writeFileSync(IRONMAN_PRICES_FILE, JSON.stringify(routePrices(prices, run, loadIronmanAccountCuts(account), chain, loadIronmanAccountOrder(account)!), null, 2) + '\n');
             console.log(`The order search now takes its row prices from run ${run}`);
         }
         store(PRACTICE_TICKS_FILE, { ticks });

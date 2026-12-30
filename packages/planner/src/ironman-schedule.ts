@@ -29,14 +29,18 @@ function publicSkillFor(row: string): keyof typeof publicTraining {
 }
 const publicBoards: readonly BoardId[] = [...publicSkills, 'overall', 'questpoints'];
 const historical = { skills: SKILLS, boards: CLOCKED_BOARDS, maxQp: MAX_QP };
-const expanded = { skills: publicSkills, boards: publicBoards, maxQp: publicHiscores.maxQuestPoints };
+/**
+ * The Quest Points at which our score closes the board. WeeHaggis ended with all 147 points of its game version, and the
+ * score of a later run stays comparable only at the same target. The points of LATE_QUESTS stand apart from the score.
+ * The public board does not stop there: it ranks by points first, and each new point sets its time again (LoginServer.ts
+ * updateQuestHiscore).
+ */
+export const SCORED_QUEST_POINTS = 147;
+const expanded = { skills: publicSkills, boards: publicBoards, maxQp: SCORED_QUEST_POINTS };
 
 // A snapshot changes rank projections only. The rows decide which clocks actually run.
 export function ironmanTarget(byId: ReadonlyMap<string, IronmanActivity>) {
-    const target = byId.has(publicTraining.slayer) ? expanded : historical;
-    let extra = 0;
-    for (const row of byId.values()) extra += row.extraQp ?? 0;
-    return extra ? { ...target, maxQp: target.maxQp + extra } : target;
+    return byId.has(publicTraining.slayer) ? expanded : historical;
 }
 
 // Travel between two places: the world planner's walked tiles between the place hubs (ironman-travel.json, written by
@@ -136,7 +140,7 @@ export interface IronmanActivity {
     /** Where the step leaves the account, when that is not `place`: the next step's travel starts here. */
     endPlace?: string;
     qp?: number;
-    /** The part of `qp` from quests that no planner row has (LATE_QUESTS). The target of the Quest Points board grows by it. */
+    /** The part of `qp` above SCORED_QUEST_POINTS, from quests that no planner row has (LATE_QUESTS). */
     extraQp?: number;
     requires?: string[];
     minLevel?: Partial<Record<Skill, number>>;
@@ -694,8 +698,9 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
         const train = byId.get(publicTraining.slayer)!.train;
         if (train?.skill !== publicSkillFor(publicTraining.slayer) || train.toLevel !== 99 || (byId.get('qp-fenkenstrain')!.qp ?? 0) < 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
     }
-    if (totalQp !== maxQp) {
-        throw new Error(`Ironman quest QP sum ${totalQp} does not equal ${maxQp}`);
+    const above = [...byId.values()].reduce((sum, a) => sum + (a.extraQp ?? 0), 0);
+    if (totalQp - above !== maxQp) {
+        throw new Error(`Ironman quest QP sum ${totalQp - above} does not equal ${maxQp}`);
     }
 }
 
@@ -1683,19 +1688,17 @@ const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
-export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: string; /** The planner row that it ends. */ row: string; qp: number; ticks: number; xp: Partial<Record<Skill, number>> }
+export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: string; /** The planner row that it ends. */ row: string; qp: number; ticks: number; xp: Partial<Record<Skill, number>>; /** The planner rows and the levels that its script asks for. */ requires?: readonly string[]; minLevel?: Partial<Record<Skill, number>> }
 /** Quests that no planner row has. The cut of this name plays one at the end of `row`, and only an account order with the cut has its points.
  *  They come after 99 in the skills that they train, so their points move the Quest Points board alone. */
 export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     // From Varrock to the reward and out of Tirannwn: 1,732, 1,758 and 1,706 ticks (extra:roving-full, hosted run 52644050771, seeds 7, 8, 9).
-    'roving-elves': { quest: 'roving', row: 'fishing-contest', qp: 1, ticks: 1_732, xp: { strength: 250_000 } },
+    'roving-elves': { quest: 'roving', row: 'fishing-contest', qp: 1, ticks: 1_732, xp: { strength: 250_000 }, requires: ['regicide', 'waterfall'], minLevel: { agility: 56 } },
     // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
-    'the-golem': { quest: 'golem', row: 'fishing-contest', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
+    'the-golem': { quest: 'golem', row: 'fishing-contest', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 }, minLevel: { crafting: 20, thieving: 25 } },
 };
 /** The points of the late quests that `cuts` name. */
 export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
-/** The Quest Points at which a run of `account` closes the board: all points of the planner rows, and those of the late quests in its cuts. */
-export const questPointTarget = (account: string | undefined): number => publicHiscores.maxQuestPoints + lateQuestPoints(loadIronmanAccountCuts(account));
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1706,8 +1709,11 @@ const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
 };
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
 /** A quest that no planner row has, played at the end of this row. */
-const addQuest = (qp: number, ticks: number, xp: Partial<Record<Skill, number>>) => (row: IronmanActivity): IronmanActivity =>
-    work(ticks)((Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), { ...row, qp: (row.qp ?? 0) + qp, extraQp: (row.extraQp ?? 0) + qp }));
+const addQuest = ({ qp, ticks, xp, requires = [], minLevel = {} }: LateQuest) => (row: IronmanActivity): IronmanActivity =>
+    work(ticks)((Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), {
+        ...row, qp: (row.qp ?? 0) + qp, extraQp: (row.extraQp ?? 0) + qp, requires: [...new Set([...row.requires ?? [], ...requires])],
+        minLevel: (Object.entries(minLevel) as [Skill, number][]).reduce((least, [skill, n]) => ({ ...least, [skill]: Math.max(least[skill] ?? 1, n) }), row.minLevel ?? {}),
+    }));
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
 const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
@@ -1867,7 +1873,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
-    ...Object.fromEntries(Object.entries(LATE_QUESTS).map(([cut, q]) => [cut, { rows: { [q.row]: addQuest(q.qp, q.ticks, q.xp) } }])),
+    ...Object.fromEntries(Object.entries(LATE_QUESTS).map(([cut, q]) => [cut, { rows: { [q.row]: addQuest(q) } }])),
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {

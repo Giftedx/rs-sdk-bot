@@ -21,7 +21,6 @@ import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
 import { listStageLogFiles } from './stage-logs';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { MAX_QP, SKILLS } from '../../packages/planner/src/haggis/model';
-import { questPointTarget } from '../../packages/planner/src/ironman-schedule';
 import hiscores from '../../packages/planner/src/public-hiscores.json';
 
 export const XP_99 = xpForLevel(99);
@@ -36,15 +35,14 @@ export interface StageReceiptPoint {
     qp: number;
 }
 
-/** The boards open for an account state: skills below 99, Overall until every skill is 99, Quest Points below
- *  `questPoints` (questPointTarget of the account), or below MAX_QP in a run on the boards before Slayer. */
+/** The boards open for an account state: skills below 99, Overall until every skill is 99, Quest Points below MAX_QP. */
 export function openBoards(state: { skills: Readonly<Record<string, number>>; qp: number } | undefined, maxQp?: number,
-    expanded = !state || Object.hasOwn(state.skills, 'Slayer'), questPoints: number = hiscores.maxQuestPoints): number {
+    expanded = !state || Object.hasOwn(state.skills, 'Slayer')): number {
     const count = expanded ? publicSkills.length : SKILLS.length;
     if (!state) return count + 2;
     const done = expanded ? publicSkills.filter(k => (state.skills[k] ?? 0) >= XP_99).length
         : Object.values(state.skills).filter(xp => xp >= XP_99).length;
-    const cap = maxQp ?? (expanded ? questPoints : MAX_QP);
+    const cap = maxQp ?? (expanded ? hiscores.maxQuestPoints : MAX_QP);
     return Math.max(0, count - done) + Number(done < count) + Number(state.qp < cap);
 }
 
@@ -176,12 +174,12 @@ const ownLog = (file: string): { folder: string; stage: string } | null => {
 };
 
 /** The rows of one account folder, on the clock of the race. `receipts` are in the order of their time. */
-function joinedRows(files: readonly { file: string; text: string }[], receipts: readonly StageReceiptPoint[], maxQp?: number, questPoints?: number): (StageRow & { at: number })[] {
+function joinedRows(files: readonly { file: string; text: string }[], receipts: readonly StageReceiptPoint[], maxQp?: number): (StageRow & { at: number })[] {
     const log = joinLogs(files.map(f => ({ stage: fileStage(f.file), count: countText(f.text) })));
     return [...Map.groupBy(log.parts, p => p.stage)].map(([stage, parts]) => {
         const { ticks, logins, relogs, split } = sumParts(parts), at = Math.min(...parts.map(p => p.at));
         const mine = receipts.findLastIndex(r => r.stage === stage), own = receipts[mine], before = receipts[mine - 1];
-        const openBefore = openBoards(receipts.findLast(r => r.finishedAt <= at), maxQp, Object.hasOwn((own ?? receipts[0])?.skills ?? { Slayer: 0 }, 'Slayer'), questPoints);
+        const openBefore = openBoards(receipts.findLast(r => r.finishedAt <= at), maxQp, Object.hasOwn((own ?? receipts[0])?.skills ?? { Slayer: 0 }, 'Slayer'));
         const xp = (r: StageReceiptPoint) => Object.values(r.skills).reduce((n, x) => n + x, 0);
         return {
             stage, at, ticks, relogs, openBefore, resultTicks: 0, sessions: logins + parts.filter(p => !p.logins && p.ticks > 0).length,
@@ -197,13 +195,12 @@ function joinedRows(files: readonly { file: string; text: string }[], receipts: 
  * One row a stage, in the order played. The logs of an account folder give the ticks of the race clock (joinedRows); each
  * other file gives an estimate (sharedRows). A stage with files of both kinds has one row with the sum, as an estimate.
  */
-export function stageTable(files: readonly { file: string; text: string }[], given: { account?: string; maxQp?: number; questPoints?: number } = {}): StageRow[] {
-    const opts = { questPoints: questPointTarget(given.account), ...given };
+export function stageTable(files: readonly { file: string; text: string }[], opts: { account?: string; maxQp?: number } = {}): StageRow[] {
     const mine = (folder: string) => !opts.account || folder.toLowerCase() === opts.account.toLowerCase();
     const own = files.filter(f => { const log = ownLog(f.file); return log && mine(log.folder); }), rest = files.filter(f => !f.file.includes('/'));
     const receipts = files.flatMap(f => parseStageFile(f.file, f.text)).flatMap(s => s.events.flatMap(e => e.kind === 'receipt' ? [e.point] : []))
         .filter(r => !opts.account || r.account === null || r.account === opts.account).sort((a, b) => a.finishedAt - b.finishedAt);
-    const rows: (StageRow & { at: number })[] = [...Map.groupBy(own, f => ownLog(f.file)!.folder).values()].flatMap(list => joinedRows(list, receipts, opts.maxQp, opts.questPoints));
+    const rows: (StageRow & { at: number })[] = [...Map.groupBy(own, f => ownLog(f.file)!.folder).values()].flatMap(list => joinedRows(list, receipts, opts.maxQp));
     for (const old of sharedRows(rest, opts)) {
         const row = rows.find(r => r.stage === old.stage);
         if (!row) { rows.push(old); continue; }
@@ -222,7 +219,7 @@ export function stageTable(files: readonly { file: string; text: string }[], giv
  * count for that board. With `account`, only that account's segments and LEDGER lines count. A stage with no counted
  * session has no row.
  */
-function sharedRows(files: readonly { file: string; text: string }[], opts: { account?: string; maxQp?: number; questPoints?: number }): (StageRow & { at: number })[] {
+function sharedRows(files: readonly { file: string; text: string }[], opts: { account?: string; maxQp?: number }): (StageRow & { at: number })[] {
     const segments: StageSegment[] = [];
     let lastTime = Number.NEGATIVE_INFINITY;
     const order: { s: StageSegment; t: number; i: number }[] = [];
@@ -247,7 +244,7 @@ function sharedRows(files: readonly { file: string; text: string }[], opts: { ac
         return undefined;
     });
     let expanded = sets.find(x => x !== undefined) ?? true;
-    const remaining = () => openBoards(lastReceipt, opts.maxQp, expanded, opts.questPoints);
+    const remaining = () => openBoards(lastReceipt, opts.maxQp, expanded);
     const rowOf = (s: StageSegment, at: number) => {
         let row = rows.get(s.stage);
         if (!row) {
