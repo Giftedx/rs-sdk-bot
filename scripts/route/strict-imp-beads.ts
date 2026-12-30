@@ -15,7 +15,7 @@ import { XP_RATE } from '../../packages/core/src/content-facts';
 import { goTo } from '../../packages/core/src/walk';
 import { countById } from '../../packages/core/src/inventory-count';
 import type { Session } from '../../packages/core/src/inprocess';
-import { canFitGroundItem, canSessionLootGroundItem } from '../../packages/core/src/loot';
+import { canFitGroundItem, canSessionLootGroundItem, guardGatedSession } from '../../packages/core/src/loot';
 import { lootItemKey, selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
 import { aemadStop, routeHandle } from '../../packages/workers/src/quest/passing-stops';
 
@@ -198,6 +198,8 @@ if (import.meta.main) {
     if (!account) { console.log('RESULT fail usage: bun scripts/route/strict-imp-beads.ts <account>'); process.exit(2); }
     const cap = Number(process.env.CAP ?? 24000);
     const s = await openBot(account);
+    // The stage runner attaches the loot guard. In a process of its own, a solo account could take no bead without it.
+    guardGatedSession(s);
     try {
         const t0 = s.tick();
         const COMBAT = ['Attack', 'Strength', 'Defence', 'Hitpoints'];
