@@ -3998,6 +3998,16 @@ test('Holy Grail packs one owned earth rune for Lumbridge Teleport', async () =>
     expect(staged(4, 30)).toEqual({});
 });
 
+test('a quest takes the runes of one cast from the bank only above the runes that a later row holds', async () => {
+    const { bankCastKit } = await import('../src/quest/teleport-runes');
+    const comp = 'magic:varrock_teleport', bank = [{ id: 563, count: 7 }, { id: 556, count: 40 }, { id: 554, count: 2 }];
+    const rows = (kit: { id: number; amount: number }[]) => new Map(kit.map(r => [r.id, r.amount]));
+    expect(rows(bankCastKit(comp, 25, bank, new Map([[563, 6]])))).toEqual(new Map([[563, 1], [556, 3], [554, 1]]));
+    expect(bankCastKit(comp, 25, bank, new Map([[563, 7]]))).toEqual([]);
+    expect(bankCastKit(comp, 24, bank)).toEqual([]);
+    expect(bankCastKit(comp, 25, bank.slice(0, 2))).toEqual([]);
+});
+
 test('Romeo & Juliet starts at the door of Juliet, who starts the quest', () => {
     expect(presetFor('rj').position).toEqual({ x: 3161, z: 3441, level: 0 });
 });

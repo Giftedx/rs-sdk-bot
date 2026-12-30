@@ -2276,6 +2276,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:arrav-ironman', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1', 'IRONMAN_ELIGIBLE=1'],
       companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
       pass: s => ok(s) && s.includes('MILESTONE trade') && s.includes('HELPER_SETTLE LOGOUT logged-out') && s.includes('helper=left helperDone=false') },
+    // The row from the Varrock west bank: the runes of one Varrock Teleport are in the bank (packCupboardCast).
+    { key: 'extra:arrav-ironman-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_arrav', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-free-early'],
+      presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3185, z: 3436, level: 0 }, coins: 0, inventory: [{ id: 1351, count: 1 }],
+        bank: [[995, 21_593], [563, 60], [556, 60], [554, 10]].map(([id, count]) => ({ id: id!, count: count! })) },
+      companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) },
     { key: 'extra:arrav-ironman-resume', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'IRONMAN_ELIGIBLE=1'],
       presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3185, z: 3436, level: 0 }, varps: { ...PRESETS.quest_arrav!.varps, 145: 3 },
         bank: [763, 765].map(id => ({ id, count: 1 })) },

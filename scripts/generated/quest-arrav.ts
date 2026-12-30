@@ -38,6 +38,9 @@ import { journalText, readQuestJournalStage } from '../../packages/core/src/ques
 import { PARTNER_CANNOT_SERVE, PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 import type { Session } from '../../packages/core/src/inprocess';
 import { onTutorialIsland } from '../../packages/workers/src/logistics/walk';
+import { envReserveCounts } from '../../packages/core/src/walk-leg';
+import { closeBankChecked, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { bankCastKit } from '../../packages/workers/src/quest/teleport-runes';
 import { skipTutorialFast } from '../fast-skills-lib';
 
 /** Leaves Tutorial Island when a fresh Shield of Arrav helper spawns there (e.g. SidePiece at 3093,3112,0). */
@@ -228,6 +231,19 @@ const mainToMeeting = async (q: Q) => {
     const at = helper ? helperMeets(helperLevels(helper)) : AT.store;
     if (q.cheb(at.x, at.z) > 2) await q.walk('main to the helper', [{ x: at.x, z: at.z, tol: 1 }]);
 };
+// The row banks the whole pack at the Varrock west bank first (plan-stages.ts qp-free-early). One set of runes for Varrock
+// Teleport comes back out there: it takes the main from the Black Arm cupboard to the square before the museum.
+const packCupboardCast = async (q: Q): Promise<void> => {
+    if (q.canCast('magic:varrock_teleport') || q.cheb(3185, 3436) > 8) return;
+    const held = envReserveCounts();
+    const kit = bankCastKit('magic:varrock_teleport', q.s.sdk.getSkill('Magic')?.baseLevel ?? 1, q.s.bankView?.() ?? [],
+        new Map([[563, held?.lawrune ?? 0], [556, held?.airrune ?? 0], [554, held?.firerune ?? 0]]));
+    if (!kit.length) return;
+    const bank = prepHandle(q);
+    await openBankChecked(bank, 'cupboard teleport', { x: 3185, z: 3436, level: 0 });
+    await withdrawIdsChecked(bank, kit);
+    await closeBankChecked(bank);
+};
 const mainPrep = async (q: Q) => {
     const journal = questFlags((q.s as any).client)?.find(f => f.name === 'Shield of Arrav')?.state;
     mainStage = journal === 'started' ? (await readStage(q)).black : 0;
@@ -239,6 +255,7 @@ const mainPrep = async (q: Q) => {
         }
         return;
     }
+    await packCupboardCast(q);
     if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
     // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
     await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp, 60, true, ARRAV_TRAMP_PLAN);
