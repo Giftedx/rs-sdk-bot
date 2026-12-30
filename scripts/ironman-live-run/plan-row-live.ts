@@ -31,7 +31,7 @@ import {
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { markRecords } from '../../packages/core/src/tick-record';
 import type { Session } from '../../packages/core/src/inprocess';
-import { endLoadHold, holdForLoad } from '../../packages/core/src/inprocess/login-hold';
+import { endStepHold, holdForStepChange } from '../../packages/core/src/inprocess/login-hold';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { packObserved } from '../../packages/core/src/container-observation';
 import { readLogoutProof, type LogoutProof } from '../../packages/core/src/session-lifecycle';
@@ -2047,7 +2047,7 @@ export async function runStepInProcess(opts: {
         },
         async openBot(botName, o) {
             if (finished || inst.execution.signal.aborted || executionContext.getStore()?.signal.aborted) return never;
-            endLoadHold(inst.id);
+            endStepHold(opts.account);
             if (opts.profile) assertStageProfile(opts.profile, inst.env, opts.step.script);
             const runOpen = async () => {
                 const s = await opts.open(botName, {
@@ -2106,7 +2106,7 @@ export async function runStepInProcess(opts: {
         async finish(sessions, ok, detail) {
             if (finished) return never;
             finished = true;
-            endLoadHold(inst.id);
+            holdForStepChange(opts.account);
             const pending = [...inst.openings];
             inst.execution.stop(new Error(`worker finished: ${detail}`));
             const final = await inst.execution.cleanup(async () => {
@@ -2158,7 +2158,7 @@ export async function runStepInProcess(opts: {
 
     try {
         const url = `${scriptAbs.replace(/\\/g, '/')}?${SCRIPT_FN_Q}=1`;
-        holdForLoad(inst.id);
+        holdForStepChange(opts.account);
         void import(url)
             .then(mod => (mod as { __runHost: (host: StepHostInstance) => Promise<void> }).__runHost(inst))
             .then(
@@ -2185,7 +2185,7 @@ export async function runStepInProcess(opts: {
         const result = inst.result || lastResult(output);
         return { code, result, output };
     } finally {
-        endLoadHold(inst.id);
+        holdForStepChange(opts.account);
         if (activeStepInst === inst) activeStepInst = undefined;
         finishHooks.set = origFinishSet;
         if (opts.cancel) opts.cancel.removeEventListener('abort', onCancel);

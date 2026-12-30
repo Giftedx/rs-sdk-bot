@@ -5,7 +5,7 @@ import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/Cl
 import { onRouteWorkDone, pendingRouteWork } from '../route-plan';
 import { tickWaits } from '../tick-stream';
 import { fineTimers } from '../timer-resolution';
-import { loginHoldLeft } from './login-hold';
+import { loginHoldLeft, stepHoldLeft } from './login-hold';
 import { transportParts } from './transport';
 import type { ClientLike } from './types';
 import { LIVE_TICK_MS } from '../websocket-proxy';
@@ -331,8 +331,8 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             // A script that ended after its last tick wait leaves no wait: SIM_SCRIPT_MS (500) bounds that hold.
             const limitMs = routeBusy ? routeHoldMs : scriptTick ? scriptMs : busyMs;
             const elapsed = performance.now() - since;
-            // A partner that logs in, or a step that loads: no tick passes until it is ready (login-hold.ts).
-            const loginBusy = loginHoldLeft() > 0;
+            // A partner that logs in, or a row between two steps: no tick passes until it is ready (login-hold.ts).
+            const loginBusy = loginHoldLeft() > 0 || stepHoldLeft(tickWaits.active > 0 || selfWait || anySessionWaiting()) > 0;
             if (loginBusy || (busy && elapsed < limitMs)) {
                 if (turns++ < 20) {
                     setImmediate(check);

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from 'bun:test';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
-import { endLoadHold, endLoginHold, holdForLoad, holdForLogin, LOGIN_HOLD_MS, loginHoldLeft } from '../src/inprocess/login-hold';
+import { endLoginHold, endStepHold, holdForLogin, holdForStepChange, LOGIN_HOLD_MS, loginHoldLeft, stepHoldLeft } from '../src/inprocess/login-hold';
 
 const native = globalThis.WebSocket, lockstep = process.env.SIM_LOCKSTEP;
 class FakeSocket extends EventTarget {
@@ -39,8 +39,9 @@ test('without lockstep a login holds nothing and the WebSocket class stays the s
     setLockstep(false);
     const before = globalThis.WebSocket;
     holdForLogin('partner');
-    holdForLoad('step');
+    holdForStepChange('main');
     expect(loginHoldLeft()).toBe(0);
+    expect(stepHoldLeft(false)).toBe(0);
     expect(globalThis.WebSocket).toBe(before);
 });
 
@@ -90,15 +91,26 @@ test('a second call for the same login keeps the first bound', () => {
     expect(loginHoldLeft(start + LOGIN_HOLD_MS + 4)).toBe(0);
 });
 
-test('the load of a step holds until the step ends it, and a login block of another account does not end it', () => {
+test('between two steps the tick waits although the listener of a monitor is on, and a wait of the row gets its ticks', async () => {
     setLockstep(true);
-    holdForLoad('step');
-    holdForLogin('partner');
-    const socket = new WebSocket('ws://localhost:1', 'binary');
-    for (let i = 0; i < 2; i++) socket.send(new Uint8Array(1));
-    expect(loginHoldLeft()).toBeGreaterThan(0);
-    endLoadHold('step');
-    expect(loginHoldLeft()).toBe(0);
+    const s = session();
+    try {
+        s.fire();
+        await Bun.sleep(10);
+        s.shim.onTick(() => {});
+        const before = s.seen.acks;
+        holdForStepChange('main');
+        s.fire();
+        await Bun.sleep(30);
+        expect(s.seen.acks).toBe(before);
+        const wait = s.sdk.waitForCondition(st => st.tick >= 3, 30_000);
+        await Bun.sleep(10);
+        expect(s.seen.acks).toBe(before + 1);
+        s.fire();
+        await wait;
+        endStepHold('main');
+        expect(stepHoldLeft(false)).toBe(0);
+    } finally { endStepHold('main'); s.shim.stop('fixture-ended'); }
 });
 
 test('each of two logins holds until its own block is out, and other sockets and later packets end no hold', () => {
