@@ -3,6 +3,7 @@ import { finish, openBot } from '../../../core/src/bot';
 import { hpFloorOf } from '../../../core/src/hp-floor';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
+import { isMeal } from '../../../core/src/meals';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -176,7 +177,6 @@ const cryptOf = (p: Tile): Brother =>
         return d(a) - d(b);
     })[0]!;
 
-export const BARROWS_FOOD = [385, 373, 379] as const;
 const SPADE = 952;
 /** Prayer potion (4), (3), (2) and (1), then the empty vial. */
 const PRAYER_DOSES = [2434, 139, 141, 143] as const;
@@ -334,8 +334,8 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         if (want !== null && points() > 0 && !praying(want)) await s.sdk.sendTogglePrayer(want);
     };
     const mayPray = (b: Brother) => points() > prayerReserve(b, run());
-    const food = () => inv().find(i => (BARROWS_FOOD as readonly number[]).includes(i.id));
-    const foodCount = () => inv().filter(i => (BARROWS_FOOD as readonly number[]).includes(i.id)).length;
+    const food = () => inv().find(i => isMeal(i.id));
+    const foodCount = () => inv().filter(i => isMeal(i.id)).length;
     let ateAt = -99;
     const eatBelow = async (below: number) => {
         const row = food();
