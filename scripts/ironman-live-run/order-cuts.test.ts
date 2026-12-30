@@ -427,6 +427,16 @@ describe('the cuts of an account order', () => {
         expect(loadIronmanNextCuts()).toContain('troll-meals');
     });
 
+    test('horror-meals looks at the Hitpoints between Scorpion Catcher and Horror from the Deep', () => {
+        const steps = (own: string[]) => (planRowSpec('qp-mid-late', NEXT, own) as { steps: RowStep[] }).steps.map(s => s.text);
+        const late = ['horror-scorpion-late'], fed = steps([...late, 'horror-meals']), at = fed.indexOf('scripts/route/stall-cakes.ts 6 hurt');
+        expect(fed.filter((_, i) => i !== at)).toEqual(steps(late));
+        expect(fed[at + 1]).toContain(' sweep horror');
+        // An order with Horror from the Deep in an earlier row keeps the row.
+        expect(steps(['horror-meals'])).toEqual(steps([]));
+        expect(loadIronmanNextCuts()).toContain('horror-meals');
+    });
+
     test('quest-again gives a quest that can go on from its journal a second try, and then the row stops', () => {
         const sweep = (own: string[]) => (planRowSpec('waterfall', NEXT, own) as { steps: RowStep[] }).steps.find(s => s.text.includes(' sweep waterfall '))!;
         const again = sweep(['first-quests-carry', 'quest-again']);
@@ -733,7 +743,7 @@ describe('the cuts of an account order', () => {
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'troll-meals', 'slayer-scimitar']);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'troll-meals', 'horror-meals', 'slayer-scimitar']);
             }
         });
 

@@ -2043,6 +2043,13 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             evidence: 'extra:cook-late-sweep (sweep cook from Varrock East bank with banked empty bucket and teleports)',
         }),
     },
+    // Scorpion Catcher can end poisoned with no dose and no meal left, and Horror from the Deep has a fight with no way out.
+    'horror-meals': {
+        'qp-mid-late': spec => {
+            const at = spec.steps.findIndex(s => s.text.includes(' sweep horror'));
+            return at < 0 ? spec : { ...spec, steps: spec.steps.toSpliced(at, 0, { text: 'scripts/route/stall-cakes.ts 6 hurt', quest: 'Horror from the Deep' }) };
+        },
+    },
     // The four quests of the row cost 100 to 160 hitpoints. The river step looks at the meals too, so no trout count skips it.
     'troll-meals': {
         'qp-troll-chain': spec => ({ ...spec, steps: spec.steps.map(s => {

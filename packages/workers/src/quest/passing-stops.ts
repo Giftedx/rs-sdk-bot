@@ -44,6 +44,7 @@ import type { Tile } from '../../../core/src/world-types';
 import { shopUnitPrice } from '../market/shop-price';
 import type { QuestPrepHandle } from './prep-utils';
 import { BARCRAWL_FULL_COST } from './barcrawl';
+import { ENTRY_MEALS } from './entry-check';
 
 export const PASSING_ENV = 'QUEST_PASSING_STOPS';
 /** Set by the order cut sarim-shops: the bar tour of Scorpion Catcher also buys for the quests after it. */
@@ -357,23 +358,39 @@ export async function hudoStop(q: Handle, keep: number): Promise<void> {
 }
 
 const ALFONSE: Tile = { x: 2793, z: 3188, level: 0 };
-/** Two swordfish and three lobsters at Alfonse's prices with room for a low shelf (brimhaven.inv karamja_fishrestaurant). */
-export const HORROR_MEAL_COINS = 1_300;
-const HORROR_MEALS: ShopItems = [{ id: 373, name: /^swordfish$/i, count: 2 }, { id: 379, name: /^lobster$/i, count: 3 }];
-const HORROR_FOOD: readonly number[] = [385, 373, 379, 365, 361, 329, 333, 1891];
+/** Two swordfish, three lobsters and four tuna at Alfonse's prices with room for a low shelf (brimhaven.inv karamja_fishrestaurant). */
+export const HORROR_MEAL_COINS = 1_900;
+/** The Hitpoints in meals for the poison of the Taverley dungeon (87 from one spider) and the fight with the Dagannoth Mother. */
+export const HORROR_MEAL_HP = 100;
+const HORROR_MEALS: ShopItems = [{ id: 373, name: /^swordfish$/i, count: 2 }, { id: 379, name: /^lobster$/i, count: 3 }, { id: 361, name: /^tuna$/i, count: 4 }];
+const healOf = (id: number): number => ENTRY_MEALS.find(([meal]) => meal === id)?.[1] ?? 0;
 /**
- * The meals to buy for Horror from the Deep, none for an account that owns more than three. Its bank held no meal at the
- * sweep of the quest in 6 of 33 practice routes, and the one that came poisoned from the Taverley dungeon lost the fight
- * with the Dagannoth Mother (hosted run 52306197517 seed 7).
+ * The meals to buy for Horror from the Deep until the account owns HORROR_MEAL_HP. Its bank held no meal at the sweep of the
+ * quest in 6 of 33 practice routes, and the one that came poisoned from the Taverley dungeon lost the fight with the
+ * Dagannoth Mother (hosted run 52306197517 seed 7). Five meals went into that poison in hosted run 52670623080 seed 14, and
+ * the account died at her with none.
  */
-export const horrorMealsShort = (flags: Flags, owned: (id: number) => number): ShopItems =>
-    HORROR_FOOD.reduce((n, id) => n + owned(id), 0) > 3 || !passingShort(flags, 0, [{ quest: 'Horror from the Deep', count: 1 }]) ? [] : HORROR_MEALS;
+export function horrorMealsShort(flags: Flags, owned: (id: number) => number): ShopItems {
+    if (!passingShort(flags, 0, [{ quest: 'Horror from the Deep', count: 1 }])) return [];
+    let lack = HORROR_MEAL_HP - ENTRY_MEALS.reduce((sum, [id, heal]) => sum + owned(id) * heal, 0);
+    return HORROR_MEALS.map(i => {
+        const count = Math.max(0, Math.min(i.count, Math.ceil(lack / healOf(i.id))));
+        lack -= count * healOf(i.id);
+        return { ...i, count };
+    }).filter(i => i.count > 0);
+}
+/** The first `room` meals of a purchase, for a pack with few free slots. */
+export function mealsThatFit(items: ShopItems, room: number): ShopItems {
+    let left = Math.max(0, room);
+    return items.map(i => { const count = Math.min(i.count, left); left -= count; return { ...i, count }; }).filter(i => i.count > 0);
+}
 /** On the Barcrawl, after the Dead Man's Chest: Alfonse, 32 tiles north. `keep` is what the bars left still cost. */
 export async function horrorMealStop(q: Handle, keep: number): Promise<void> {
     if (!passingStopsOn()) return;
-    const short = horrorMealsShort(flagsOf(q), id => owned(q, id));
-    if (!short.length) return;
-    if (freeSlots(q) < sumCounts(short) + SCORPION_KEY_SLOTS || q.cnt(COINS) < keep + HORROR_MEAL_COINS) return skipped('horror-meals', short[0]!.id, `${freeSlots(q)} free slots, ${q.cnt(COINS)} coins`);
+    const lack = horrorMealsShort(flagsOf(q), id => owned(q, id));
+    if (!lack.length) return;
+    const short = mealsThatFit(lack, freeSlots(q) - SCORPION_KEY_SLOTS);
+    if (!short.length || q.cnt(COINS) < keep + HORROR_MEAL_COINS) return skipped('horror-meals', lack[0]!.id, `${freeSlots(q)} free slots, ${q.cnt(COINS)} coins`);
     await shopStop(q, 'horror-meals', ALFONSE, /^alfonse the waiter$/i, short);
 }
 

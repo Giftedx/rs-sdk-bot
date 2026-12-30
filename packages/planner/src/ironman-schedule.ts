@@ -1835,6 +1835,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'late-casts': {},
     // Ten meals from the river step of the troll row.
     'troll-meals': {},
+    // plan-stages.ts looks for cakes when Scorpion Catcher ends hurt or poisoned (stall-cakes.ts hurtCakes).
+    'horror-meals': {},
     // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
     'favour-runecraft': {
         rows: {

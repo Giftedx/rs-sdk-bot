@@ -562,7 +562,8 @@ export function missingAfterGather(need: ReadonlyMap<number, number>, pack: read
     return plan(need, [...pack, ...equipped], []).missing;
 }
 
-export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309];
+// Fish, cake and bread first. The meat pizza, the chocolate cake and the meat pie (with the stages after a bite) are last.
+export const MEALS = [385, 373, 379, 365, 361, 329, 333, 1891, 1893, 1895, 2309, 2293, 2295, 1897, 1899, 1901, 2327, 2331];
 const MEAL_SET = new Set(MEALS);
 
 export function mealPlan(
@@ -926,6 +927,9 @@ function mealHealTotal(items: readonly Item[], need: ReadonlyMap<number, number>
     return total;
 }
 
+/** The meals beside the heal of the plan, when the account owns them. A fall from the ledge took 32 Hitpoints after 86 of the
+ *  undead, and the account left at 25 with no meal (hosted run 52670562783 seed 8). */
+const SHILO_SPARE_MEALS = 2;
 export function zombiequeenMealCap(
     hitpoints: number,
     pack: readonly Item[] = [],
@@ -939,11 +943,12 @@ export function zombiequeenMealCap(
     const breadCap = Math.max(minMeals, Math.ceil(heal / Math.max(1, foodTotalHeal(BREAD) ?? 4)));
     const mealEntries = [...food].filter(([id]) => MEAL_SET.has(id));
     if (!mealEntries.length) return breadCap;
+    const owned = (cap: number) => Math.min(cap, MEALS.reduce((n, id) => n + Math.max(0, countItems(pack, id) + countItems(bank, id) - countItems(questWithdraw, id) - (need.get(id) ?? 0)), 0));
     for (let cap = minMeals; cap <= breadCap; cap++) {
         const probe = new Map<number, number>(mealEntries.map(([id, count]) => [id, Math.min(count, cap)]));
         const withdrawn = mealPlan(probe, pack, bank, questWithdraw, need);
         const carried = fullFightWithdrawal(minMeals, probe, withdrawn, need) ? withdrawn : [...pack, ...withdrawn];
-        if (mealHealTotal(carried, need) >= heal) return cap;
+        if (mealHealTotal(carried, need) >= heal) return Math.max(cap, Math.min(breadCap, owned(cap + SHILO_SPARE_MEALS)));
     }
     return breadCap;
 }
