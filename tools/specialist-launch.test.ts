@@ -490,7 +490,7 @@ describe('tools/specialist-launch CLI', () => {
             goal: 'Fletching specialist tipmyshaft: hand over the fletching kit',
             enabled: true,
             repeat: false,
-            env: { FLEET_RUN_ID: 'launch-tip-2' },
+            env: { FLEET_RUN_ID: 'launch-tip-2', STALL_TICKS: '3000' },
         });
 
         const launchToken = JSON.parse(readFileSync(join(tempRoot, specialistTokenPath('tipmyshaft')), 'utf8'));

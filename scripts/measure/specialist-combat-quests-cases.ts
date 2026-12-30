@@ -674,7 +674,10 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
     const wasCut = new Promise<void>(res => { cut = res; });
     let stopWait = -1;
     let loggedOut = false;
+    let started = false;
     const onLine = (line: string) => {
+        // The bench reads the START line of the case's own account.
+        if (!started && /^START /.test(line)) { started = true; console.log(line); }
         const duel = /DUEL_START n=(\d+) tank=(\S+)/.exec(line);
         const waited = /DUEL_STOP_WAIT ticks=(\d+)/.exec(line);
         if (waited) stopWait = Number(waited[1]);

@@ -270,7 +270,7 @@ export async function awaitHolderBeforeLogin(o: {
     while (!holderReady(read(), Date.now())) {
         if (o.stop()) throw Error('stopped before the first login');
         if (Date.now() - from >= (o.waitMs ?? HOLDER_WAIT_MS)) throw Error(`holder ${o.supplierName} is not at the hand-over place, so the specialist did not log in`);
-        await Bun.sleep(o.pollMs ?? 500);
+        await Bun.sleep(o.pollMs ?? 200);
     }
     console.log(`HOLDER_SEEN name=${o.supplierName} waitMs=${Date.now() - from}`);
 }

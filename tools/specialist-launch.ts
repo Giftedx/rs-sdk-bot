@@ -995,8 +995,9 @@ export function supplierKitFor(board: string, requirements: readonly SupplyRequi
 }
 
 const MELEE_BOARD_NAMES: readonly string[] = ['attack', 'strength', 'defence', 'hitpoints'];
-/** A tank waits at its place for about 1,100 ticks until the specialist comes, longer than the default stall limit of 900. */
-const TANK_STALL_TICKS = '3000';
+/** A tank waits at its place for about 1,100 ticks until the specialist comes, and the holder waits for its first login.
+ *  The default stall limit is 900. */
+const COMPANION_STALL_TICKS = '3000';
 
 /** The place of the normal swings of a rehearsed environment, or null for a route with no such swings. */
 export function swingPlaceOf(board: string, env: Readonly<Record<string, string>>): SwingPlace | null {
@@ -1072,7 +1073,7 @@ export function companionJobs(o: {
             goal: `${o.board} specialist ${o.account}: hand over the ${kit} kit`,
             enabled: true,
             repeat: false,
-            env: { FLEET_RUN_ID: o.runId },
+            env: { FLEET_RUN_ID: o.runId, STALL_TICKS: COMPANION_STALL_TICKS },
         });
     }
     tanks.forEach((tank, post) => {
@@ -1086,7 +1087,7 @@ export function companionJobs(o: {
             repeat: false,
             env: {
                 FLEET_RUN_ID: o.runId,
-                ...(place ? { SWING_MODE: 'normal', SWING_PLACE: place, STALL_TICKS: TANK_STALL_TICKS } : {}),
+                ...(place ? { SWING_MODE: 'normal', SWING_PLACE: place, STALL_TICKS: COMPANION_STALL_TICKS } : {}),
                 ...(place && post === POTION_TANK ? { TANK_KIT: '1' } : {}),
             },
         });
