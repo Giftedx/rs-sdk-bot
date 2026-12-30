@@ -633,12 +633,12 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     cloneSquad('extra:clone-4v3-walkin-x1', 'live-walker-iron-rune-chain-bare', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']),
     ...([3, 4, 5, 6] as const).flatMap(n => ([['chainbind', 'live-walker-iron-rune-chain-bind'], ['chainbare', 'live-walker-iron-rune-chain-bare'], ['rune', 'live-walker-iron-snare-rune-nopot'], ['dhide', 'tribrid-snare-dhide']] as const)
       .map(([tag, kit]) => cloneSquad(`extra:clone-squad-${n}-${tag}-x1`, kit, n, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']))),
-    // One member starts beside a lone enemy with 12 Hitpoints, no food and no prayer. Its death leaves a kit for the others,
-    // who kill the enemy (30 Hitpoints, no food). The enemy re-kits and comes back, so the squad stays for the pickup.
+    // One member starts beside a lone enemy with 4 Hitpoints, no food and no prayer. Its death leaves a kit for the others,
+    // who kill the enemy (no food, no prayer). The enemy re-kits and comes back, so the squad stays for the pickup.
     (() => {
       const c = squadCase('extra:squad-5-member-drop-x1', 'live-walker-iron-rune-chain-bind', 'ganker-dds', 5, ['SQUAD_GANG=1', 'SQUAD_GANG_REPEAT=1', 'PICKUP=1', 'MAX_MINUTES=5']);
       const bare = (kit: string, x: number, hp: number): SaveConfig => { const k = kitFixture(kit, x, 3640); return { ...k, inventory: k.inventory!.filter(i => i.id !== 385), current: { Hitpoints: hp, Prayer: 0 } }; };
-      const companions = c.companions!.slice(0, 5).map((comp, i) => (i === 3 ? { ...comp, presetConfig: bare('live-walker-iron-rune-chain-bind', 3077, 12) } : i === 4 ? { ...comp, presetConfig: { ...bare('ganker-dds', 3078, 30), bank: GANG_BANK } } : comp));
+      const companions = c.companions!.slice(0, 5).map((comp, i) => (i === 3 ? { ...comp, presetConfig: bare('live-walker-iron-rune-chain-bind', 3077, 4) } : i === 4 ? { ...comp, presetConfig: { ...bare('ganker-dds', 3078, 99), bank: GANG_BANK } } : comp));
       return { ...c, companions, scriptArgs: c.scriptArgs!.filter(a => !['SQUAD_GANG=3', '{bot:g}', '{bot:h}'].includes(a)), pass: s => /SQUAD picks up what \S+ lost: \{"/.test(s) };
     })(),
     escortCase('extra:escort-keep-5-x1', 5, 764),
