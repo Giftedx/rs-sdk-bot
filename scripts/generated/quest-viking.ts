@@ -701,8 +701,8 @@ try {
     if (vikingDrinksNext(STAGES.indexOf(FROM), id => q.cnt(id))) {
         drunk = await contest(true);
         console.log(`VIKING_CONTEST_FIRST ${JSON.stringify({ won: drunk, keg: q.has(ITEM.kegLow) })}`);
-        // A lost contest takes the keg of beer with what was in it.
-        if (!drunk) Object.assign(lost, { keg: !q.has(ITEM.kegLow), cracker: true });
+        // A lost contest takes the keg of beer with what was in it. A won one needs neither again.
+        Object.assign(lost, { keg: !drunk && !q.has(ITEM.kegLow), cracker: !drunk });
     }
     if (drunk) q.milestone('manni');
     if (from('east2') || lost.lyre || lost.keg || lost.cracker) {

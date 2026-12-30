@@ -1915,9 +1915,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (melee) console.log(`QUEST_SWEEP_FIRE_MELEE ${JSON.stringify({ quest, strength: baseLevel('Strength'), magic: baseLevel('Magic'), kit: fireKit([]) })}`);
         const build = buildPack(quest, baseLevel).filter((i) => !spent.includes(i.id));
         for (const i of build) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
-        // QUEST_FINDS, QUEST_ALT_PACK and the quest's own food above can add an item back that the stage spent.
+        // QUEST_FINDS, QUEST_ALT_PACK and the quest's own food above can add an item back that the stage spent. The stage can
+        // ask for another count of it (The Fremennik Trials: the coins of one keg, not those of the start kit).
         for (const id of spent) {
-            base.delete(id);
+            const more = extra.find((i) => i.id === id);
+            if (more) base.set(id, more.count);
+            else base.delete(id);
             food.delete(id);
         }
         if (build.length) {
