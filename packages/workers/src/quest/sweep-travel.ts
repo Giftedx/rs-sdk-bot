@@ -74,7 +74,8 @@ import {
     OBSERVATORY_FROM_ARDOUGNE,
     prayerShort,
     prayerWanted,
-    PROTECT_MELEE,
+    praysRefusedLeg,
+    refusedLegPrayer,
     fireQuestMelee,
     questScriptId,
     RAW_ANCHOVIES,
@@ -1291,7 +1292,33 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
     // With the runes of a Falador Teleport the walker casts from the mountain. It knows no way down from there on foot.
     const count = (id: number) => countItems(st()?.inventory ?? [], id);
     const casts = (accountOf(s).skills.magic ?? 1) >= 37 && count(563) >= 1 && count(556) >= 3 && count(555) >= 1;
-    if (byEadgarCave(pos()!) && !casts) {
+    // The prison door on the way down asks for the general's key while Troll Stronghold runs (quest_troll.rs2:223). The
+    // stronghold's top exit needs no key: from the mountain a teleport, or the troll pass and the arena, whose doors open
+    // both ways once Dad is beaten.
+    const shut = count(3135) === 0 && questFlags(s.client)?.find((f) => f.name === 'Troll Stronghold')?.state === 'started';
+    if (shut && pos()?.level === 2 && inCave(pos()!)) {
+        const w = await corridor([{ x: 2837, z: 10090, level: 2, tol: 0 }]);
+        if (!w.ok) return { ok: false, detail: `Troll Stronghold top exit approach: ${w.detail}` };
+        const out = await useLoc('top exit', 3774, 2838, 10090, () => (pos()?.worldZ ?? 9999) < 4000);
+        if (!out.ok) return out;
+    }
+    if (shut && byEadgarCave(pos()!) && !casts) {
+        const legs: [string, { x: number; z: number }, [number, number, number], () => boolean][] = [
+            ['troll pass', { x: 2907, z: 3654 }, [3757, 2907, 3652], () => (pos()?.worldZ ?? 0) > 9000],
+            ['troll pass exit', { x: 2907, z: 10019 }, [3758, 2906, 10017], () => (pos()?.worldZ ?? 9999) < 4000],
+            ['arena north door', { x: 2916, z: 3630 }, [3785, 2916, 3629], () => (pos()?.worldZ ?? 9999) < 3629],
+            ['arena west door', { x: 2897, z: 3618 }, [3782, 2897, 3618], () => (pos()?.worldX ?? 9999) < 2897],
+            ['east rocks', { x: 2880, z: 3622 }, [3790, 2879, 3622], () => (pos()?.worldX ?? 9999) <= 2877],
+            ['west rocks', { x: 2861, z: 3626 }, [3791, 2860, 3626], () => (pos()?.worldX ?? 9999) <= 2858],
+        ];
+        for (const [label, stand, [id, x, z], done] of legs) {
+            const w = await corridor([{ ...stand, level: 0, tol: 1 }], 200);
+            if (!w.ok) return { ok: false, detail: `${label} approach: ${w.detail}` };
+            const r = await useLoc(label, id, x, z, done);
+            if (!r.ok) return r;
+        }
+    }
+    if (!shut && byEadgarCave(pos()!) && !casts) {
         if ((pos()?.worldX ?? 0) >= 2880) {
             const w = await corridor([{ x: 2887, z: 3662, level: 0, tol: 0 }]);
             if (!w.ok) return { ok: false, detail: `Eadgar's rock approach: ${w.detail}` };
@@ -2262,19 +2289,20 @@ async function walkFarLegs(
     return walkRest();
 }
 
-// A walk leg that the harm check refused: if the account can pray Protect from Melee, walk to the refused waypoint
-// with it on (danger/exposure.ts stateWalkProfile credits an active Protect from Melee against melee hunters), then
-// turn it off. The prayer drains a point every few ticks (prayer.rs2 prayer_drain timer, 5 ticks), so it stays on only
+// A walk leg that the harm check refused: if the account can pray Protect from Melee, or Protect from Missiles against
+// Thrower Trolls (refusedLegPrayer), walk to the refused waypoint with it on (danger/exposure.ts stateWalkProfile credits
+// an active protection against hunters of its style), then turn it off. The prayer drains a point every few ticks (prayer.rs2 prayer_drain timer, 5 ticks), so it stays on only
 // for that leg. A 10-Hitpoints account is refused near the East Ardougne guard dogs with no amount of food (walkVerdict:
 // maximum Hitpoints at or under the floor line; hosted run 47476860291). True when the account reached the waypoint.
 async function prayPastRefusal(s: Session, world: World, refused: Walked, signal?: AbortSignal, reserve?: ReadonlyMap<number, number>, retry?: () => Promise<Walked>): Promise<boolean> {
     const leg = refused.ok ? null : dangerRefusedLeg(refused.detail);
+    const protection = refusedLegPrayer(refused.ok ? undefined : refused.detail);
     const acct = accountOf(s);
     const prayers = s.sdk.getState()?.prayers;
-    if (!leg || (acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1) < PROTECT_MELEE.level || (prayers?.prayerPoints ?? 0) < 1) return false;
-    const on = () => s.sdk.getState()?.prayers?.activePrayers?.[PROTECT_MELEE.index] === true;
+    if (!leg || !praysRefusedLeg(protection, acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1, prayers?.prayerPoints ?? 0)) return false;
+    const on = () => s.sdk.getState()?.prayers?.activePrayers?.[protection.index] === true;
     if (process.env.PRAYER_GUARD !== '0') {
-        const scope = protectSessionPrayer(s.sdk, PROTECT_MELEE.index, 'steady');
+        const scope = protectSessionPrayer(s.sdk, protection.index, 'steady');
         try {
             if (!(await waitUntil(s, on, { timeoutTicks: 8 }))) return false;
             const r = retry ? await retry() : await goToReserved(s, world, leg, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
@@ -2286,7 +2314,7 @@ async function prayPastRefusal(s: Session, world: World, refused: Walked, signal
     }
     const protect = async (want: boolean): Promise<boolean> => {
         if (on() === want) return true;
-        await s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE.index, reason: 'quest sweep walk protection' });
+        await s.direct({ type: 'togglePrayer', prayerIndex: protection.index, reason: 'quest sweep walk protection' });
         return waitUntil(s, () => on() === want, { timeoutTicks: 4 });
     };
     if (!(await protect(true))) return false;
@@ -2973,6 +3001,36 @@ async function mineLaneNorth(s: Session): Promise<{ ok: boolean; detail?: string
     } finally {
         stop();
     }
+}
+
+/**
+ * Recharge prayer at the altar in the Nature Grotto and come back to the south side of its bridge. The start is on the
+ * surface of Mort Myre, the quest Nature Spirit is complete, and the altar gives 2 points above the base level.
+ */
+export async function rechargeAtNatureGrotto(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const pos = () => s.sdk.getState()?.player;
+    const agility = () => s.sdk.getSkill('Agility')?.experience ?? 0;
+    const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0;
+    const across = () => !!pos() && inGrottoIsland(pos()!);
+    // A failed jump leaves the account in the water south of the bridge, 2 to 7 hitpoints lower.
+    for (let i = 0; i < 4 && !across(); i++) {
+        const w = await morytaniaWalk(s, [{ x: 3440, z: 3327, tol: 1 }]);
+        if (!w.ok) return w;
+        const startAgilityXp = agility();
+        let landedTick: number | undefined;
+        await morytaniaLocStep(s, 'grotto bridge north', [3522], 3440, 3329, /jump/i, () => {
+            if (across() && landedTick === undefined) landedTick = s.tick();
+            return (!across() && agility() > startAgilityXp)
+                || druidBridgeJumpSettled({ across: across(), agilityXp: agility(), startAgilityXp, tick: s.tick(), landedTick });
+        }, 1);
+    }
+    if (!across()) return { ok: false, detail: 'Nature Grotto: the bridge jump failed 4 times' };
+    const door = await morytaniaLocStep(s, 'grotto door', [3516], 3440, 3337, /enter|open/i, () => !!pos() && inNatureGrotto(pos()!), 3);
+    if (!door.ok) return door;
+    const base = s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+    const altar = await morytaniaLocStep(s, 'grotto altar', [3521], 3441, 9740, /pray/i, () => points() >= base, 3);
+    const out = await exitMorytaniaPocketsToSurface(s);
+    return altar.ok ? out : altar;
 }
 
 /**

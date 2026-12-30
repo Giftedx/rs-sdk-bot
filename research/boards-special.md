@@ -41,11 +41,11 @@ The largest `cost` per worn slot. Dragon halberd (250,000) is two-handed (`wearp
 
 | Slot | Item | Cost | Source (cheapest) | Wear requirement |
 |---|---|---|---|---|
-| hat | Dragon med helm | 100,000 | KBD drop (`areas/area_wilderness/scripts/king_black_dragon.rs2:31`), rare drop table (`drop tables/scripts/shared_droptables.rs2:103`); GE ask 13.9M | Defence 60 |
+| hat | Dragon med helm | 100,000 | KBD drop (`areas/area_wilderness/scripts/king_black_dragon.rs2:31`), rare drop table (`drop tables/scripts/shared_droptables.rs2:103`); about 72,400 ticks a helm for a helper (`research/combat-measure.md`); no GE ask | Defence 60 |
 | back | Cape of legends | 450 | Legends' Guild shop, 675 coins (`areas/area_ardougne_east/configs/legends_guild/legends_guild.inv:28`, sell x1.5) | Legends' Quest |
 | front | Dragon necklace | 18,375 | Craft: dragonstone + gold bar, Crafting 72; uncut dragonstone has 0 GE sellers | none found |
 | righthand | Dragon battleaxe | 200,000 | Heroes' Guild shop, 200,000 coins, stock 2 (`areas/areas_heroes_guild/configs/heroes_guild.inv:7`, sell x1.0 at `heroes_guild.npc:65-66`) | Heroes' Quest, Attack 60 (`levelrequire/scripts/tier60.rs2:6`) |
-| torso | Dragon chainbody | 250,000 | Kalphite Queen drop (`drop tables/scripts/kalphite_queen.rs2:107`); GE ask 350M, 2 sellers | Defence 60 (`tier60.rs2:14`) |
+| torso | Dragon chainbody | 250,000 | Kalphite Queen drop (`drop tables/scripts/kalphite_queen.rs2:107`); no bid and no ask, last sale 50M | Defence 60 (`tier60.rs2:14`) |
 | lefthand | Dragon sq shield | 500,000 | Right half from the Legends' Guild shop, 750,000 coins (`legends_guild.inv:27`); left half from the rare drop table (`shared_droptables.rs2:129`) or GE ask 150M; join at an anvil, Smithing 60 (`skill_smithing/scripts/smithing/dragon_sq.rs2:21-50`) | Legends' Quest, Defence 60 (`tier60.rs2:13`) |
 | legs | Dragon platelegs | 270,000 | Bronze, iron, steel dragon drops (`drop tables/scripts/bronze_dragon.rs2:12` and others); GE ask 240M | Defence 60 (`tier60.rs2:15`) |
 | hands | Splitbark gauntlets | 5,000 | Wizard in the Wizards' Tower: 1 hollow bark + 1 fine cloth + 1,000 coins (`areas/area_wizard_tower/scripts/armourmaking_wizard.rs2:118-133`) | Magic 40, Defence 40 (`levelrequire/scripts/tier40.rs2:88`) |

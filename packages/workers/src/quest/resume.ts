@@ -6,6 +6,7 @@
 // scripts/generated/quest-lib.ts). A quest in SELF_RESUME reads the started journal in its own script or sweep branch.
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { mazeRoom } from './melzar-maze';
+import { castsFaladorExit } from './troll-rocks';
 import { journalText } from '../../../core/src/quest-journal';
 import { mealIds } from '../../../core/src/meals';
 import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
@@ -50,7 +51,7 @@ export type QuestResume = {
     // The script's FROM value when the script can go on where the account stands at entry, from the tile and the items
     // it holds (pack and worn). The sweep then hands over before its bank pass: that pass climbs down and walks to a
     // bank, and a quest area such as the Underground Pass has no way back in. Undefined: the bank pass and `from`.
-    readonly inPlace?: (stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number) => number | undefined;
+    readonly inPlace?: (stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number, vitals?: QuestVitals) => number | undefined;
     // The quest's first talk, which the sweep takes before its buys and gathers when the prep leaves the start
     // (packages/workers/src/quest/sweep-plan.ts openerFirst). The script then goes on from `stage` at `start(stage)`.
     readonly opener?: QuestOpener;
@@ -366,6 +367,14 @@ export function withExtra(base: ReadonlyMap<number, number>, was: readonly { rea
     return new Map([...next].filter(([, count]) => count > 0));
 }
 
+/** The needs `base` without the items that the stage spent. An item that `extra` names too stays with that count: the last rope of The Dig Site. */
+export function withoutSpent(base: ReadonlyMap<number, number>, spent: readonly number[], extra: readonly { readonly id: number; readonly count: number }[] = []): Map<number, number> {
+    const next = new Map(base);
+    for (const id of spent) next.delete(id);
+    for (const i of extra) if (spent.includes(i.id)) next.set(i.id, i.count);
+    return next;
+}
+
 // The quest items of a stage that quest-crest.ts needs: Caleb's piece from 3 (crest_caleb.rs2:79); the 'perfect' ring
 // and necklace from 5 until Avan takes them at 7 -> 8 (crest_man.rs2:53-59); Avan's piece from 8; at 10 Johnathon's
 // piece (Chronozon's drop, crest_chronozon.rs2:4-5) or the joined crest (quest_crest.rs2:117-123).
@@ -447,6 +456,14 @@ export function miscNeeds(base: ReadonlyMap<number, number>, stage: number | und
 export function miscHeld(stage: number): readonly number[] {
     const quest = stage - (stage % 10);
     return quest === 50 ? [3894] : quest === 60 ? [3895] : quest === 70 ? [3896] : quest === 80 ? [3897, 3898] : [];
+}
+/** The peace talks that a journal stage still needs. A death can take the item that a talk gave: Prince Brand composes the
+ * anthem again at 50 and 60 when the pack holds neither one (prince_brand.rs2), Advisor Ghrim corrects a second copy at 60
+ * (advisor_ghrim.rs2 lostanthem), and Queen Sigrid writes the treaty again at 70 (queen_sigrid.rs2). */
+export function miscPeaceTalks(stage: number, held: (id: number) => number): { brand: boolean; ghrim: boolean; treaty: boolean } {
+    const quest = stage - (stage % 10), lost = (id: number) => held(id) === 0;
+    const ghrim = quest < 60 || (quest === 60 && lost(3895));
+    return { brand: quest < 50 || (ghrim && lost(3894)), ghrim, treaty: quest < 70 || (quest === 70 && lost(3896)) };
 }
 
 // Witch's House: %ballquest (varp 226), quests/quest_ball/configs/quest_ball.constant:1-6 and quest.constant:5. The
@@ -762,16 +779,17 @@ export function dragonFrom(stage: number): number | undefined {
 
 const MELZAR_KEY = 1542, DS_PART1 = 1535, DS_PART2 = 1536, DS_PART3 = 1537, DS_MAP = 1538, ANTIDRAGON_SHIELD = 1540;
 const DS_DOOR_ITEMS = [1907, 1791, 301, 950]; // wizard's mind bomb, unfired bowl, lobster pot, silk
-const DS_PLANK = 960, DS_NAILS = 1539, DS_HAMMER = 2347;
+const DS_PLANK = 960, DS_NAILS = 1539, DS_HAMMER = 2347, DS_SHIP_COINS = 2_000;
 
 // Quest items (quest_dragon.obj tradeable=no) that the account got before a stage and still needs. Oziach does not give
 // a second Melzar's key while one is in the bank (oziach.rs2:122). Pieces 1 and 3 and the shield come before the ship,
 // piece 2 and the map at 70 (Wormbrain, then the join, crandor_map.rs2:34-45); the map goes to Ned at 80. At 21-23 an
-// account can hold piece 1 or the shield in any order: the maze chest gives no piece while one is banked
-// (melzars_maze.rs2:160), so a banked one comes back to the pack.
+// account can hold each piece, the shield or the joined map in any order: Wormbrain can come before the ship. No chest
+// gives its piece while the piece or the map is banked (melzars_maze.rs2:160, magic_door.rs2:50), and the journal counts
+// the pack only, so a banked one comes back to the pack. Practice case: extra:sweep-dragon-chest-room-map.
 export function dragonHeld(stage: number): readonly number[] {
     if (stage === 20) return [MELZAR_KEY];
-    if (stage >= 21 && stage <= 23) return [MELZAR_KEY, DS_PART3, DS_PART1, ANTIDRAGON_SHIELD];
+    if (stage >= 21 && stage <= 23) return [MELZAR_KEY, DS_PART3, DS_PART1, ANTIDRAGON_SHIELD, DS_MAP, DS_PART2];
     if (stage === 30) return [DS_PART1, DS_PART3, DS_MAP, DS_PART2, MELZAR_KEY, ANTIDRAGON_SHIELD];
     if (stage === 70) return [DS_PART1, DS_PART2, DS_PART3, DS_MAP, MELZAR_KEY, ANTIDRAGON_SHIELD];
     if (stage === 80 || stage === 90) return [ANTIDRAGON_SHIELD];
@@ -791,13 +809,20 @@ export function dragonLost(from: number, held: (id: number) => boolean): number[
 // The magic door takes its four items (magic_door.rs2:10-16) and opens freely after (:24-26). Each plank takes 4 nails
 // (lady_lumbridge.rs2:77-78); at 90 the crash reset the hull and the second sail needs them again. Klarense takes 2,000
 // coins (klarense.rs2:91-96) and Wormbrain 10,000 (wormbrain.rs2:63-71).
-export function dragonSpent(stage: number): readonly number[] {
-    if (stage === 23 || stage === 30) return DS_DOOR_ITEMS;
-    if (stage === 70) return [...DS_DOOR_ITEMS, DS_PLANK, DS_NAILS];
+// Each of the two is asked for only by an account without its goods: piece 3 or the map for the door, piece 2 or the map
+// for Wormbrain.
+export function dragonSpent(stage: number, count: (id: number) => number = () => 0): readonly number[] {
+    const map = count(DS_MAP) > 0, wormbrain = map || count(DS_PART2) > 0 ? [995] : [];
+    if (stage >= 21 && stage <= 23) return [...(stage === 23 || map || count(DS_PART3) > 0 ? DS_DOOR_ITEMS : []), ...wormbrain];
+    if (stage === 30) return [...DS_DOOR_ITEMS, ...wormbrain];
+    if (stage === 70) return [...DS_DOOR_ITEMS, DS_PLANK, DS_NAILS, ...wormbrain];
     if (stage === 80) return [...DS_DOOR_ITEMS, DS_PLANK, DS_NAILS, 995];
     if (stage === 90) return [...DS_DOOR_ITEMS, 995];
     return [];
 }
+/** The coins for Klarense, when Wormbrain has his: the ship is bought after stage 23. */
+export const dragonExtra = (stage: number, count: (id: number) => number = () => 0): readonly { readonly id: number; readonly count: number }[] =>
+    stage >= 21 && stage <= 23 && (count(DS_MAP) > 0 || count(DS_PART2) > 0) ? [{ id: 995, count: DS_SHIP_COINS }] : [];
 
 export const DRAGON_DUKE_STAIRS = { x: 3206, z: 3210, level: 0 } as const;
 export const DRAGON_NED_DOOR = { x: 3102, z: 3258, level: 0 } as const;
@@ -1118,12 +1143,18 @@ export function morttonJournalStage(body: string): number | undefined {
 // (mortton_pyre.rs2 add_logs_to_funeral_pyre), so a resume at 75 makes pyre logs again when it holds none.
 // Until the pyre is lit, a lost sacred oil is made again at the altar, and a cold altar takes the hammer first.
 // The pyre logs take two doses (mortton_pyre.rs2), so one dose (3436) is no oil.
+// The town has the herb and the vial of one more serum, but no ashes: they stay a need while the doses are too few.
 const MORTTON_OIL = [3432, 3430, 3434, 3438];
 export const morttonOilLost = (stage: number, count: (id: number) => number): boolean =>
     stage >= 60 && stage < 80 && !MORTTON_OIL.some((id) => count(id) > 0);
+/** The doses in the four vials of Serum 207. */
+export const morttonDoses = (held: (id: number) => number): number => held(3414) + 2 * held(3412) + 3 * held(3410) + 4 * held(3408);
+/** The doses that the quest still takes from a stage: one for the store until the temple stands or for new olive oil (`oilLost`), one for Ulsquire's last talk. */
+export const morttonDosesNeeded = (stage: number, oilLost = false): number => (stage < 60 || (stage < 80 && oilLost) ? 2 : 1);
 export function morttonSpent(stage: number, count?: (id: number) => number): readonly number[] {
-    const hammer = count && morttonOilLost(stage, count) ? [] : [2347];
-    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [...hammer, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
+    const oilLost = !!count && morttonOilLost(stage, count), hammer = oilLost ? [] : [2347];
+    const brews = !!count && stage < 85 && morttonDoses(count) < morttonDosesNeeded(stage, oilLost);
+    return [...(stage >= 10 ? [253, 227, ...(brews ? [] : [592])] : []), ...(stage >= 60 ? [...hammer, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
         ...(stage >= 80 ? [1511, 590] : [])];
 }
 // A serum 207 opens each talk with the afflicted Razmire and Ulsquire (razmire_keelgan.rs2:30-48,
@@ -1168,11 +1199,21 @@ export function trollFrom(stage: number): number | undefined {
     const at = TROLL_STAGES.indexOf(`j${stage}` as (typeof TROLL_STAGES)[number]);
     return at < 0 ? undefined : at;
 }
+/** A general and the prison guards took 34, 43 and 32 prayer points on seeds 7, 8 and 9 of extra:sweep-troll-general-again. */
+const TROLL_GENERAL_PRAYER = 45;
 /**
  * From the rocks above Death Plateau to the arena the script goes on where the account stands. The way back to a bank takes
  * the same rocks, and the client finds no path from the pass down to the troll rocks (2864,3621 to 2856,3613).
  */
-export function trollInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+export function trollInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number, vitals?: QuestVitals): number | undefined {
+    // The top floor of the stronghold, before the prison door has taken the key of a Troll General (stage 30). A general hits
+    // up to 38, so an account with too few prayer points goes to a bank and an altar first (sweep-travel.ts
+    // leaveTrollStronghold). Under half its hitpoints with no shark it goes too, but only by Falador Teleport: on foot the walk
+    // past the throwers needs food, and under prayer the general takes 0 to 10 hitpoints. Benches extra:sweep-troll-general-again,
+    // extra:sweep-troll-general-tele, extra:sweep-troll-general-foot, extra:sweep-troll-general-hurt, extra:sweep-troll-general-weak.
+    const top = here.level === 2 && here.x >= 2815 && here.x <= 2875 && here.z >= 10040 && here.z <= 10120;
+    const fit = !!vitals && vitals.prayer >= TROLL_GENERAL_PRAYER && (held(385) > 0 || vitals.hp * 2 >= vitals.maxHp || !castsFaladorExit(vitals.magic, held));
+    if (top && stage === 20 && (held(3135) > 0 || fit)) return TROLL_STAGES.indexOf('inside');
     const pass = here.level === 0 && here.x >= 2850 && here.x <= 2925 && here.z >= 3596 && here.z <= 3628;
     return pass && stage >= 10 && stage <= 40 && held(3105) > 0 ? trollFrom(stage) : undefined;
 }
@@ -1615,12 +1656,14 @@ const CHOMPY_KIT = [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 19
 // hosted run 50345252585 extra:sweep-chompybird-resume-60) and killed for 60 feathers (900 ticks, run 50345968850
 // extra:sweep-chompybird-resume-55-raw). The hunt keeps the 50 worn ogre arrows.
 const CHOMPY_ARROW_KIT = [2862, 2859, 1351, 314];
+/** The ogre arrows that the hunt makes at a time (quest-chompybird.ts makeOgreArrows). A death can leave one of a stack. */
+const CHOMPY_HUNT_ARROWS = 4;
 /** The cooked chompy is lost at 60: the hunt, the seasonings and the roast come again (raw_chompy.rs2:41-45). */
 const chompyLost = (stage: number, count?: (id: number) => number): boolean => stage >= 60 && count !== undefined && count(2882) === 0;
 export function chompybirdSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 60 && !chompyLost(stage, count)) return [...CHOMPY_KIT, 1351];
-    // With no ogre arrow left, the hunt makes new ones.
-    return stage < 10 || (count !== undefined && count(2866) === 0 && count(2876) === 0) ? [] : CHOMPY_ARROW_KIT;
+    // With too few ogre arrows left, the hunt makes new ones.
+    return stage < 10 || (count !== undefined && count(2866) < CHOMPY_HUNT_ARROWS && count(2876) === 0) ? [] : CHOMPY_ARROW_KIT;
 }
 /** From 45 Rantz sells another ogre bow for 500 to 550 coins (rantz.rs2:2-21). */
 export const chompybirdExtra = (stage: number, count: (id: number) => number = () => 1): readonly { id: number; count: number }[] =>
@@ -1648,7 +1691,7 @@ export function chompybirdInPlace(stage: number, here: { x: number; z: number },
     const arrows = held(2866);
     const craftable = [946, 1755, 1351].every((id) => held(id) > 0) ? held(2865) + Math.floor(held(314) / 4) : 0;
     if (stage < 10) return craftable > 0 && arrows + craftable >= 9 ? stage : undefined;
-    return held(2876) > 0 || arrows + craftable > 0 ? stage : undefined;
+    return held(2876) > 0 || arrows + craftable >= CHOMPY_HUNT_ARROWS ? stage : undefined;
 }
 export function chompybirdHeld(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 60) return chompyLost(stage, count) ? [2882, 2871, 2872, 2873, 2874, 2883, 2876] : [2882];
@@ -1701,25 +1744,32 @@ const DIG = { letter: 682, stamped: 683, jar: 669, brush: 670, trowel: 676, tali
     pestle: 233, tinderbox: 590, law: 563, air: 556, fire: 554 };
 const DIG_LIQUID = [DIG.liquid, DIG.nitro, DIG.mix1, DIG.mix2, DIG.compound];
 // Student 2 takes the opal at 4 -> 5 (student2.rs2:253-283); the opal is not staged, so nothing is spent before 5.
-export function digHeld(stage: number): readonly number[] {
+export function digHeld(stage: number, held: (id: number) => number = () => 0): readonly number[] {
     if (stage === 1) return [DIG.letter, DIG.stamped, DIG.jar];
     if (stage === 2) return [DIG.jar, DIG.brush, DIG.opal, DIG.uncutOpal];
     if (stage === 3 || stage === 4) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground, DIG.uncutOpal, DIG.opal];
-    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground];
-    if (stage === 6) return [DIG.trowel, DIG.key, DIG.root, DIG.powder, DIG.nitrate, DIG.ground, ...DIG_LIQUID];
+    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground, ...digCharcoal(held).filter((id) => id !== DIG.jar)];
+    if (stage === 6) return [DIG.trowel, DIG.key, DIG.root, DIG.powder, DIG.nitrate, DIG.ground, ...DIG_LIQUID, ...digCharcoal(held)];
     if (stage === 8) return [DIG.tablet];
     return [];
 }
+/** The specimen tray gave the charcoal: a bank pass that stores it costs the sifting again, which takes the specimen jar. */
+const digCharcoal = (held: (id: number) => number): readonly number[] => ([DIG.ground, DIG.mix2, DIG.compound].some((id) => held(id) > 0) ? [] : held(DIG.charcoal) > 0 ? [DIG.charcoal] : [DIG.charcoal, DIG.jar]);
 /**
- * What a stage no longer needs from the kit. A winch keeps its rope: at 6 a pack with one rope has tied the other, and a
- * pack with the compound needs at most the rope that it holds. A pack that a death emptied gets both ropes again.
+ * Whether stage 6 needs one rope and not the two of the kit. Each winch keeps its rope (area_digsite.rs2 [oplocu,digwinch1],
+ * [oplocu,digwinch2]): a pack with one rope has tied winch 2, and the compound comes after winch 2.
  */
+const digOneRope = (stage: number, held: (id: number) => number): boolean => stage === 6 && (held(DIG.compound) > 0 || held(DIG.rope) === 1);
+/** The rope of winch 1. The client does not get %itexam_bits, so it is asked for until the compound is on the bricks. */
+export const digExtra = (stage: number, held: (id: number) => number = () => 0): readonly { readonly id: number; readonly count: number }[] =>
+    digOneRope(stage, held) ? [{ id: DIG.rope, count: 1 }] : [];
+/** What a stage no longer needs from the kit. A pack that a death emptied gets both ropes again. digExtra asks for the last one. */
 export function digSpent(stage: number, held: (id: number) => number = () => 0): readonly number[] {
     if (stage < 6) return [];
     const surface = [DIG.tea, DIG.opal, DIG.chisel, DIG.law, DIG.air, DIG.fire];
     if (stage > 6) return [...surface, DIG.rope, DIG.vial, DIG.charcoal, DIG.pestle, ...(stage > 7 ? [DIG.tinderbox] : [])];
     const any = (ids: readonly number[]) => ids.some((id) => held(id) > 0);
-    return [...surface, ...(any([DIG.rope, DIG.compound]) ? [DIG.rope] : []), ...(any(DIG_LIQUID) ? [DIG.vial] : []),
+    return [...surface, ...(digOneRope(stage, held) ? [DIG.rope] : []), ...(any(DIG_LIQUID) ? [DIG.vial] : []),
         ...(any([DIG.ground, DIG.mix2, DIG.compound]) ? [DIG.charcoal, DIG.pestle] : [])];
 }
 /** A stop in a cave of the dig (maps m52_152 and m52_153) goes on there when the pack holds what the rest of it takes. */
@@ -1804,6 +1854,8 @@ export function itwatchtowerHeld(stage: number): readonly number[] {
 export const TBWT_MID = {
     // Tamayu showed his hunt: the potion, the poisoned spear and the hunt that kills the Shaikahan.
     tamayuHunt: 20,
+    // Tamayu has the spear (and the potion, which the script gives first): the hunt that kills the Shaikahan.
+    tamayuArmed: 21,
     // Tamayu is done: the sandwich with his monkey skin, then Tiadeche from his intro.
     tiadeche: 30,
     // Tiadeche waits for his first catch, and his talk no longer gives the intro (tbwt_tiadeche.rs2): the loaded vessel.
@@ -1873,6 +1925,7 @@ function tbwtMidStage(text: string, tamayuDone: boolean): number {
     }
     if (/\bTiadeche:/i.test(text)) return -1;
     // Before the watched hunt nothing is handed over: the vow talk runs again, and the pack tells what else is done.
+    if (/stronger and Karambwan poisoned spear/i.test(text)) return TBWT_MID.tamayuArmed;
     return /difficulty in the hunt/i.test(text) ? TBWT_MID.tamayuHunt : 3;
 }
 
@@ -1889,17 +1942,50 @@ const TBWT_LATE_SPENT = [3142, 233, 1239, 3032, 303, 3125, 401, 3159, 554, 561, 
 
 const TBWT_KP_SPEARS = [3171, 3172, 3173, 3174, 3175, 3176];
 
+/**
+ * What a stop from Tamayu's hunt on has lost of the items that the steps before made. The server gives each one again: the
+ * jogres drop bones, the monkeys a corpse that Tamayu skins once his part is done (tbwt_tamayu.rs2 opnpcu), and Lubufu hands
+ * his apprentice another vessel (tbwt_lubufu.rs2 tbwt_lubufu_recover_karambwan_vessel). `loaded` is the vessel for Tiadeche and
+ * `vessel` the one for Tinsay, who writes a lost manual again for another vessel (tbwt_tinsay.rs2 opnpcu).
+ * Benches: extra:tbwt-lost-tamayu, extra:tbwt-lost-tinsay, extra:tbwt-lost-manual, extra:tbwt-lost-spear, and for the talks
+ * that a stop cuts short extra:tbwt-lost-vow, extra:tbwt-lost-thinking. A stop before the sandwich was made again:
+ * extra:tbwt-lost-corpse, extra:tbwt-lost-skin.
+ */
+export function tbwtLost(stage: number, held: (id: number) => number): { corpse: boolean; bones: boolean; loaded: boolean; vessel: boolean } {
+    const none = (...ids: readonly number[]) => ids.every((id) => held(id) === 0);
+    if (stage < TBWT_MID.tamayuHunt || stage > TBWT_LATE.tiadecheManual) return { corpse: false, bones: false, loaded: false, vessel: false };
+    return {
+        corpse: stage <= TBWT_LATE.tinsaySandwich && none(3168, 3166, 3167),
+        bones: stage <= TBWT_LATE.tinsayBones && none(3130, 3128),
+        loaded: stage <= TBWT_MID.tiadecheVessel && none(3159),
+        vessel: none(3157) && (stage <= TBWT_LATE.tinsayManual || none(3161)),
+    };
+}
+
+/** The kit items that make a lost item again: the seaweed and the strike runes, the pestle for the paste, the net for the bait. */
+function tbwtLostKit(stage: number, held: (id: number) => number): readonly number[] {
+    const lost = tbwtLost(stage, held);
+    return [...(lost.corpse ? [554, 561, 556, 558] : []), ...(stage <= TBWT_LATE.tinsaySandwich && held(3168) === 0 ? [401] : []),
+        ...(lost.bones ? [3125, 233] : []), ...(lost.bones || lost.loaded ? [303] : [])];
+}
+
+/** Tamayu waits for the poisoned spear and it is gone: the kit is that of stage 3. The potion row makes a lost potion again. */
+const tbwtSpearLost = (stage: number, held: (id: number) => number): boolean =>
+    stage === TBWT_MID.tamayuHunt && !TBWT_KP_SPEARS.some((id) => held(id) > 0);
+
 export function tbwtSpent(stage: number, held: (id: number) => number = () => 0): readonly number[] {
+    if (tbwtSpearLost(stage, held)) return [3032, ...tbwtSpent(3, held)];
+    const remake = tbwtLostKit(stage, held);
     if (isTbwtMid(stage)) {
         return [3142, 233, 1239, 3032, 303, 3125, 554, 561, 556, 558,
-            ...(held(3168) > 0 ? [401] : []), ...(stage === TBWT_MID.tiadecheTalk ? [3159] : [])];
+            ...(held(3168) > 0 ? [401] : []), ...(stage === TBWT_MID.tiadecheTalk ? [3159] : [])].filter((id) => !remake.includes(id));
     }
     // The village fire turns the raw karambwan and the spear into a poisoned spear, and pastes the jogre bones.
     if (stage === 3) {
         return [...(TBWT_KP_SPEARS.some(id => held(id) > 0) ? [3142, 1239] : []),
             ...(held(3128) + held(3130) > 0 ? [3125, 233, 303, 561] : [])];
     }
-    if (stage >= TBWT_LATE.tinsayIntro) return stage <= TBWT_LATE.tinsayRum ? TBWT_LATE_SPENT : [...TBWT_LATE_SPENT, 3162];
+    if (stage >= TBWT_LATE.tinsayIntro) return [...TBWT_LATE_SPENT, ...(stage <= TBWT_LATE.tinsayRum ? [] : [3162])].filter((id) => !remake.includes(id));
     return stage >= 4 ? TBWT_STAGE4_SPENT : [];
 }
 
@@ -1907,7 +1993,7 @@ export function tbwtSpent(stage: number, held: (id: number) => number = () => 0)
 // the full run). Only the steps before Tinsay takes the rum can need one: the knife (946) that slices a banana for a banana rum that the customs
 // officer took (live HaggisIron plan-66: "The customs officer confiscates your rum." on the boat from Karamja).
 export function tbwtLateTools(from: number, held: (id: number) => number): readonly number[] | undefined {
-    if (from < TBWT_MID.tamayuHunt) return undefined;
+    if (from < TBWT_MID.tamayuHunt || tbwtSpearLost(from, held)) return undefined;
     return from <= TBWT_LATE.tinsayRum && held(3164) === 0 && held(3162) === 0 ? [946] : [];
 }
 
@@ -1915,22 +2001,24 @@ export function tbwtLateTools(from: number, held: (id: number) => number): reado
 // seaweed sandwich (3168), the marinated bones (3130) or the pasted bones (3128) that the village fire marinates, the
 // karambwan vessel (3157) that Tinsay trades for the manual (3161).
 export function tbwtHeld(stage: number, held: (id: number) => number = () => 0): readonly number[] {
+    if (tbwtSpearLost(stage, held)) return [3032, ...tbwtHeld(3, held)];
     switch (stage) {
         // Lubufu's part done early: the raw karambwan, the loaded and the empty vessel, the karambwanji for the paste.
         // An early part that ran out of bait leaves two empty vessels: Tiadeche and Tinsay each take one.
         // The rest is what the village fire makes of the kit, and the monkey corpse.
         // The 20 that Lubufu has not taken yet leave no room for the kit: the bank keeps them, and the script catches more.
         case 3: return [3142, 3159, 3157, 3157, ...(held(3150) > 5 ? [] : [3150]), 3130, 3128, 3127, 3164, 3166, ...TBWT_KP_SPEARS];
-        case TBWT_MID.tamayuHunt: return [3032, 3166, 3164, 3130, 3128, 3157, ...TBWT_KP_SPEARS];
+        case TBWT_MID.tamayuHunt:
+        case TBWT_MID.tamayuArmed: return [3032, 3166, 3164, 3130, 3128, 3127, 3157, ...TBWT_KP_SPEARS];
         case TBWT_MID.tiadeche:
         case TBWT_MID.tiadecheVessel:
-        case TBWT_MID.tiadecheTalk: return [3166, 3167, 3168, 3164, 3130, 3128, 3157];
+        case TBWT_MID.tiadecheTalk: return [3166, 3167, 3168, 3164, 3130, 3128, 3127, 3157];
         case TBWT_LATE.tinsayIntro:
-        case TBWT_LATE.tinsayRum: return [3164, 3168, 3130, 3128, 3157];
-        case TBWT_LATE.tinsaySandwich: return [3168, 3130, 3128, 3157];
-        case TBWT_LATE.tinsayBones: return [3130, 3128, 3157];
+        case TBWT_LATE.tinsayRum: return [3164, 3168, 3166, 3167, 3130, 3128, 3127, 3157];
+        case TBWT_LATE.tinsaySandwich: return [3168, 3166, 3167, 3130, 3128, 3127, 3157];
+        case TBWT_LATE.tinsayBones: return [3130, 3128, 3127, 3157];
         case TBWT_LATE.tinsayManual: return [3157];
-        case TBWT_LATE.tiadecheManual: return [3161];
+        case TBWT_LATE.tiadecheManual: return held(3161) > 0 ? [3161] : [3161, 3157];
         default: return [];
     }
 }
@@ -1946,6 +2034,7 @@ const TBWT_SPEARS = [1239, 1241, 1243, 1245, 1247, 3171, 3172, 3173, 3174, 3175,
 // Lubufu done early (an empty vessel held): the script goes to Musa Point first, for the banana and Zambo's rum.
 export const TBWT_BANANA = { x: 2918, z: 3161, level: 0 } as const;
 export function tbwtStart(stage: number, held: (id: number) => number): typeof TBWT_HOBGOBLINS | typeof TBWT_BANANA | undefined {
+    if (tbwtSpearLost(stage, held)) return tbwtStart(3, held);
     if (stage === 3 && held(3157) > 0 && held(3164) === 0) return TBWT_BANANA;
     if (stage !== 3 || held(3125) + held(3127) < 1 || held(995) < TBWT_PENINSULA_COINS) return undefined;
     return TBWT_SPEARS.some(id => held(id) > 0) ? undefined : TBWT_HOBGOBLINS;
@@ -1964,7 +2053,7 @@ function karamjaOutsideShilo(here: { x: number; z: number; level: number }): boo
  */
 export function tbwtInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
     const has = (...ids: readonly number[]) => ids.some(id => held(id) > 0);
-    if (!karamjaOutsideShilo(here)) return undefined;
+    if (!karamjaOutsideShilo(here) || tbwtSpearLost(stage, held)) return undefined;
     if (stage === TBWT_LATE.tiadecheManual) return has(3161) ? stage : undefined;
     const late = stage >= TBWT_LATE.tinsayIntro && stage < TBWT_LATE.tiadecheManual;
     // Tinsay takes the rum, the sandwich and the bones one after the other, then the vessel.
@@ -2193,33 +2282,50 @@ export const VIKING_ALL_PRESET_ITEMS = [995, 1917, 590, 1359, 946, 1965, 1942, 1
 // The preset items that the stages before the Draugen use up: coins, beer, cabbage, potato, onion and raw shark.
 const VIKING_EAST_SPENT = [995, 1917, 1965, 1942, 1957, 383] as const;
 // The quest items of each middle stage (packages/practice/src/presets-long.ts quest_viking_<stage>): hunters'
-// talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713, lyre 3689.
+// talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713 (lit 3714), the Reveller's keg of beer 3711. From 7 on Peer banks the whole pack.
 // Before the Draugen: every quest item of the stages before it, which the sweep fetches from the bank when banked
 // (both talismans, lyre parts, rock, fleece, wool, keg, cracker and the trade chain items 3698-3710).
 const VIKING_EARLY_HELD = [3697, 3696, 3688, 3689, 3690, 3692, 3693, 3694, 3695, 3712, 3713, 3698, 3699, 3700, 3701, 3702, 3703, 3704, 3705, 3706, 3707, 3708, 3709, 3710] as const;
 const VIKING_HELD: Readonly<Record<number, readonly number[]>> = {
     0: VIKING_EARLY_HELD, 1: VIKING_EARLY_HELD, 2: VIKING_EARLY_HELD, 3: VIKING_EARLY_HELD,
-    4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713], 6: [3690], 7: [3689],
+    4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713, 3711, 3714], 6: [3690],
 };
-// The preset start tile of each middle stage.
+// The start tile of each middle stage: the preset's, and at 7 Peer's door. The preset stands behind the stage door of the
+// longhall, where no walk leads.
 const VIKING_START: Readonly<Record<number, { x: number; z: number; level: number }>> = {
-    4: { x: 2626, z: 3600, level: 0 }, 5: { x: 2660, z: 3655, level: 0 }, 6: { x: 2664, z: 3674, level: 0 }, 7: { x: 2660, z: 3683, level: 0 },
+    4: { x: 2626, z: 3600, level: 0 }, 5: { x: 2660, z: 3655, level: 0 }, 6: { x: 2664, z: 3674, level: 0 }, 7: { x: 2634, z: 3668, level: 0 },
 };
 
 export function vikingFrom(stage: number): number | undefined {
     return stage >= 0 && stage <= 9 ? stage : undefined;
 }
 /** What a death took of the goods of east2 that a later trial needs: the lyre for the Bard (up to 6), the keg and the
- * strange object for the Reveller (up to 5). The script makes them again before that trial. */
-export const vikingLost = (stage: number, count: (id: number) => number): { lyre: boolean; keg: boolean; cracker: boolean } => ({
-    lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && count(3712) === 0, cracker: stage <= 5 && count(3713) + count(3714) === 0,
-});
+ * strange object for the Reveller (up to 5). The script makes them again before that trial. With his keg of beer in hand the
+ * strange object is in the pipe, and the low-alcohol beer is still in its keg or in his. */
+export const vikingLost = (stage: number, count: (id: number) => number): { lyre: boolean; keg: boolean; cracker: boolean } => {
+    const beer = stage === 5 && count(3711) > 0;
+    return { lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && !beer && count(3712) === 0, cracker: stage <= 5 && !beer && count(3713) + count(3714) === 0 };
+};
+/** The server sends neither the strange object in the pipe nor the swapped keg (%viking_bits has no transmit). A run at the
+ * Reveller with his keg of beer, or with the low-alcohol keg and no strange object, tries the drink first.
+ * Benches: extra:sweep-viking-reveller-pipe, extra:sweep-viking-reveller-keg, extra:sweep-viking-reveller-swapped,
+ * extra:sweep-viking-reveller-caught. The stops at Peer: extra:sweep-viking-peer-door, extra:sweep-viking-peer-herring. */
+export const vikingDrinksNext = (stage: number, count: (id: number) => number): boolean =>
+    stage === 5 && (count(3711) > 0 || (count(3712) > 0 && count(3713) + count(3714) === 0));
+/** The coins for another low-alcohol keg (250) and for the workman's beer. A lost lyre brings the coins of the start kit. */
+export const vikingExtra = (stage: number, count: (id: number) => number = () => 1): readonly { id: number; count: number }[] => {
+    if (stage !== 4 && stage !== 5) return [];
+    const lost = vikingLost(stage, count);
+    return !lost.lyre && (lost.keg || count(3713) + count(3714) === 0) ? [{ id: 995, count: 300 }] : [];
+};
 export function vikingSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 8) return VIKING_ALL_PRESET_ITEMS;
     if (stage < 4) return [];
+    // Peer banks the pack: the tools of the trials before him stay in the bank.
+    if (stage === 7) return [...VIKING_EAST_SPENT, 590, 1359, 946];
     const lost = count && vikingLost(stage, count);
     if (lost?.lyre) return [];
-    return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 995 && id !== 1917) : VIKING_EAST_SPENT;
+    return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 1917) : VIKING_EAST_SPENT;
 }
 export const vikingHeld = (stage: number): readonly number[] => VIKING_HELD[stage] ?? [];
 export const vikingStart = (stage: number) => VIKING_START[stage];
@@ -2543,15 +2649,16 @@ export const WATERFALL_COMPLETE = 10;
 export const leavesFallsAfterQuest = (slug: string, complete: boolean, here: { x: number; z: number } | undefined): boolean =>
     slug === 'waterfall' && complete && !!here && inTiles(here, [2550, 9855, 2610, 9925]);
 
-export type WaterfallWayOn = 'puzzle' | 'raised' | 'ledge' | 'tomb' | 'golrie';
+export type WaterfallWayOn = 'book' | 'puzzle' | 'raised' | 'ledge' | 'tomb' | 'golrie';
 /**
- * Where a started quest goes on, from %waterfall_quest (3 the book, 4 in the tomb, 5 in the falls, 6 in the pillar room,
+ * Where a started quest goes on, from %waterfall_quest (1 Almera, 2 Hudon, 3 the book, 4 in the tomb, 5 in the falls, 6 in the pillar room,
  * 8 the floor raised), the tile and the items. The ledge door asks for the amulet at every stage, and the statue took it
  * at 8. The chest of the tomb gives another one, the coffin another urn, and Golrie another pebble
  * (quest_waterfall.rs2, golrie.rs2 test only the pack).
  */
 export function waterfallWayOn(stage: number | undefined, at: { x: number; z: number } | undefined, held: (id: number) => number): WaterfallWayOn | undefined {
-    if (stage === undefined || stage < 3) return undefined;
+    if (stage === undefined || stage < 2) return undefined;
+    if (stage === 2) return 'book';
     if (at && stage === 6 && inTiles(at, WATERFALL_PUZZLE_ROOM)) return 'puzzle';
     if (at && stage === 8 && inTiles(at, WATERFALL_RAISED_ROOM)) return 'raised';
     if (held(WATERFALL_AMULET) > 0 && held(WATERFALL_URN) > 0) return 'ledge';
@@ -2736,7 +2843,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
             if (/I found a Chalice within Baxtorian Falls/i.test(text)) return 6;
             if (/used it to enter Baxtorian Falls/i.test(text)) return 5;
             if (/I have managed to enter the tomb of Glarial/i.test(text)) return 4;
-            return /Glarial's pebble was hidden in a cave under the Tree Gnome Village/i.test(text) ? 3 : undefined;
+            if (/Glarial's pebble was hidden in a cave under the Tree Gnome Village/i.test(text)) return 3;
+            if (/I found Hudon a short raft ride/i.test(text)) return 2;
+            return /I spoke to Almera in a house/i.test(text) ? 1 : undefined;
         },
         start: (_stage, _held, here) => here,
         held: stage => [...(stage === 8 ? [] : [WATERFALL_AMULET]), WATERFALL_URN, WATERFALL_PEBBLE, WATERFALL_KEY],
@@ -2806,7 +2915,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: (stage) => (stage >= 6 ? [MERLIN_WAX, MERLIN_BREAD] : stage === 5 ? [MERLIN_WAX] : []),
     },
     chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld, extra: chompybirdExtra, inPlace: chompybirdInPlace },
-    dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, start: dragonStart, inPlace: dragonInPlace },
+    dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, extra: dragonExtra, start: dragonStart, inPlace: dragonInPlace },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent, inPlace: ikovInPlace },
     // After Merlin the script starts from any tile: a bank pass does not go back to King Arthur.
     grail: {
@@ -2862,7 +2971,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion
     // (fred_the_farmer.rs2:64-84): the 20 staged balls cover every stage.
     sheep: { key: 'sheep', title: /Sheep Shearer/i, stage: sheepJournalStage, complete: 22, from: (stage) => (stage >= 1 && stage <= 20 ? 1 : undefined) },
-    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld, spent: digSpent, inPlace: digInPlace },
+    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld, spent: digSpent, extra: digExtra, inPlace: digInPlace },
     itwatchtower: {
         key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom, spent: itwatchtowerSpent,
         held: itwatchtowerHeld,
@@ -2926,6 +3035,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         from: vikingFrom,
         spent: vikingSpent,
         held: vikingHeld,
+        extra: vikingExtra,
         start: vikingStart,
         // In the Seer's trial everything is in the bank, and quest-viking.ts goes on from any room of the house.
         inPlace: (stage, here) => (stage === 7 && vikingSeerHouse(here) ? 7 : undefined),
@@ -2989,13 +3099,17 @@ export type QuestResumeStart =
     }
     | { readonly kind: 'refuse'; readonly reason: string };
 
-export type QuestResumeAt = { readonly here: { x: number; z: number; level: number }; readonly held: (id: number) => number; readonly varp?: ReadVarp };
+export type QuestVitals = { readonly prayer: number; readonly hp: number; readonly maxHp: number; readonly magic: number };
+/** The points, hitpoints and Magic level now, for the vitals of a QuestResumeAt. */
+export const questVitals = (st: { prayers?: { prayerPoints?: number }; skills?: readonly { name: string; level: number }[] } | null | undefined, p: { hp: number; maxHp: number }): QuestVitals =>
+    ({ prayer: st?.prayers?.prayerPoints ?? 0, hp: p.hp, maxHp: p.maxHp, magic: st?.skills?.find((k) => k.name === 'Magic')?.level ?? 1 });
+export type QuestResumeAt = { readonly here: { x: number; z: number; level: number }; readonly held: (id: number) => number; readonly varp?: ReadVarp; readonly vitals?: QuestVitals };
 
 // What the sweep does with the journal stage that it read: the script's FROM value and the items to leave out or fetch,
 // or a named refusal. With `at` (the entry tile and the items held), a quest with inPlace can go on where it stands.
 export function resumeStart(resume: QuestResume, name: string, stage: number, at?: QuestResumeAt): QuestResumeStart {
     if (stage >= resume.complete) return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} is complete` };
-    const here = at && resume.inPlace?.(stage, at.here, at.held);
+    const here = at && resume.inPlace?.(stage, at.here, at.held, at.vitals);
     if (here !== undefined) return { kind: 'resume', from: here, spent: [], held: [], extra: [], inPlace: true };
     const from = resumeFrom(resume, stage, at?.here);
     if (from === undefined) {

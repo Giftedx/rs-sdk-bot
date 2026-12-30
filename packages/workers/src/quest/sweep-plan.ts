@@ -29,6 +29,7 @@ import { antipoisonRequired } from './scorpion-poison';
 import { AHOY_FINDS } from './ahoy';
 import { MDAUGHTER_FINDS } from './mdaughter';
 import { conductorRunes } from './fenk';
+import { morttonDoses, morttonDosesNeeded } from './resume';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
 export { BUCKET, gatherPlan, LOC_SOURCES, MILK, SEA, type Gather, type Pt };
@@ -1131,6 +1132,21 @@ export const lakeDeposits = (pack: readonly Item[], keep: (id: number) => boolea
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
 export const keepsFightMeal = (fight: number, id: number): boolean => fight > 0 && isMeal(id);
+/** The meals above those of the next quest's fight, for a quest that has no fight of its own: the smallest first. A knight farm
+ *  ends with 21 meals, and Jungle Potion needs the slots for its herbs and for the goods of Shilo Village. */
+export function chainMealSurplus(pack: readonly Item[], need: ReadonlyMap<number, number>, fight: number, chainFight: number): Item[] {
+    if (fight > 0 || chainFight <= 0) return [];
+    const rows = mealIds().map((id) => ({ id, heal: questFoodDefinitions().get(id)?.heal ?? 0, spare: countItems(pack, id) - (need.get(id) ?? 0) })).filter((r) => r.spare > 0);
+    let over = rows.reduce((n, r) => n + r.spare, 0) - chainFight;
+    const out: Item[] = [];
+    for (const r of rows.sort((a, b) => a.heal - b.heal)) {
+        const count = Math.min(over, r.spare);
+        if (count <= 0) break;
+        out.push({ id: r.id, count });
+        over -= count;
+    }
+    return out;
+}
 
 // A full withdrawal replaces the pack's meals only if it supplies every requested type as well as the fight minimum.
 // Exclude edible quest inputs. A substituted or partial kit may depend on the food already in the pack.
@@ -2958,6 +2974,14 @@ export function dangerRefusedLeg(detail: string | undefined): Tile | null {
 }
 // Protect from Melee: prayer index 14, level 43 (prayers.dbrow prayer_protect_from_melee).
 export const PROTECT_MELEE = { index: 14, level: 43 } as const;
+// The protection for the retry of a walk that the harm check refused. Thrower Trolls only shoot: Protect from Missiles
+// (prayer index 13, level 40), from 20 points on: the walk below the Troll Stronghold took 14, 13 and 14 points (seeds 7, 8
+// and 9 of extra:sweep-troll-general-weak), and the prayer must not end between them. Every other zone keeps Protect from Melee.
+export const refusedLegPrayer = (detail: string | undefined): { readonly index: number; readonly level: number; readonly points?: number } =>
+    /route danger to \d+,\d+,\d+: Thrower Troll /.test(detail ?? '') ? { index: 13, level: 40, points: 20 } : PROTECT_MELEE;
+/** Whether an account with this Prayer level and these points may retry the refused walk under that protection. */
+export const praysRefusedLeg = (protection: { readonly level: number; readonly points?: number }, level: number, points: number): boolean =>
+    level >= protection.level && points >= (protection.points ?? 1);
 // QUEST_SWEEP_STRICT_SOURCES=1: the gather plan counts every shop as empty, so a spawn, kill, recipe, mine or NPC source
 // wins however far it is. Only an item with no such source goes to the shop plan. IrnBru's live logs found the rune,
 // vial, eye of newt, thread, feather and bait shelves empty in all 283 out-of-stock snapshots
@@ -3490,6 +3514,14 @@ export const PRESTAGE_FAR = 2 * PRESTAGE_REACH;
 // Pack slots that a prestage leaves free beyond the current quest's own plan (prestageBankHubItems keeps 4).
 export const PRESTAGE_SPARE_SLOTS = 4;
 
+/** Redbeard Frank's menu. The server opens it after he hands over a new chest key, and no page of it takes a "continue"
+ *  (redbeard_frank.rs2 [label,redbeard_options]). */
+export const frankMenu = (options: readonly { text: string }[]): boolean => options.some((o) => /anything for trade/i.test(o.text));
+/** Where a started Pirate's Treasure goes on after the talk with Frank. He gives a new key until the message is read. So his
+ *  menu with no key means that the message is read, and the dig does not ask for it (dig.rs2 [label,hunt_dig]). */
+export const huntResumeStage = (held: { key: boolean; message: boolean }, menu: boolean): 'rum' | 'chest' | 'dig' =>
+    held.message ? 'dig' : held.key ? 'chest' : menu ? 'dig' : 'rum';
+
 // Port Sarim food store, m47_50.jm2. The employee door at 3012,3204 separates the crate from the public exit.
 export function wydinRoom(x: number, z: number): 'storeroom' | 'shop' | undefined {
     if (z < 3203 || z > 3210 || x < 3009 || x > 3016) return undefined;
@@ -3513,16 +3545,18 @@ const MORTTON_KIT_COINS = 12_000;
 export const morttonExtraCoins = (pack: number, withdrawn: number, bank: number): number =>
     Math.max(0, Math.min(MORTTON_KIT_COINS - pack - withdrawn, bank - withdrawn));
 
-/** The doses in the four vials of Serum 207. */
-export const morttonDoses = (held: (id: number) => number): number => held(3414) + 2 * held(3412) + 3 * held(3410) + 4 * held(3408);
-/** The doses that the quest still takes from a stage: one for the store until the temple stands or for new olive oil (`oilLost`), one for Ulsquire's last talk. */
-export const morttonDosesNeeded = (stage: number, oilLost = false): number => (stage < 60 || (stage < 80 && oilLost) ? 2 : 1);
+export { morttonDoses, morttonDosesNeeded };
 /** What one more brew takes from the bank when a resumed quest holds too few doses: a tarromin (clean, else unidentified),
- * the ashes and a vial (of water, else empty). Nothing when the account does not own all three. */
-export function morttonBrewKit(stage: number, pack: (id: number) => number, bank: (id: number) => number, oilLost = false): Item[] {
+ * the ashes and a vial (of water, else empty), each one that the account owns. quest-mortton.ts finds the herb and the vial
+ * in the town, and the sweep makes the ashes (resume.ts morttonSpent). */
+export function morttonBrewParts(stage: number, pack: (id: number) => number, bank: (id: number) => number, oilLost = false): Item[] {
     if (stage < 10 || stage >= 85 || morttonDoses(pack) + morttonDoses(bank) >= morttonDosesNeeded(stage, oilLost)) return [];
-    const kit = [[253, 203], [592], [227, 229]].map((ids) => ids.find((id) => pack(id) > 0) ?? ids.find((id) => bank(id) > 0));
-    return kit.some((id) => id === undefined) ? [] : kit.map((id) => ({ id: id!, count: 1 }));
+    return [[253, 203], [592], [227, 229]].flatMap((ids) => ids.find((id) => pack(id) > 0) ?? ids.find((id) => bank(id) > 0) ?? []).map((id) => ({ id, count: 1 }));
+}
+/** The parts of one more brew, or nothing when the account does not own all three. */
+export function morttonBrewKit(...of: Parameters<typeof morttonBrewParts>): Item[] {
+    const parts = morttonBrewParts(...of);
+    return parts.length === 3 ? parts : [];
 }
 
 /** The temple sets (a plank, a brick, 5 pastes in one stack) that the pack holds after a store trip, at most 8: the free

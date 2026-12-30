@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre, leavesFallsAfterQuest, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { crestExtra, crestNeeds, withExtra, dragonLost, dragonNeedsKey, mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
+import { bankedStage, crestExtra, crestNeeds, withExtra, dragonLost, dragonNeedsKey, mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtLost, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -56,7 +56,7 @@ test('Waterfall resumes at the player after reading the book and rejects later s
     const r = QUEST_RESUME.waterfall!;
     const book = "From what I understand @dre@Glarial's pebble@dbl@ was hidden in a cave under the @dre@Tree Gnome Village@dbl@ by Golrie's ancestors.";
     expect(r.stage(book)).toBe(3);
-    expect(r.stage('I found Hudon a short raft ride down the river.')).toBeUndefined();
+    expect(r.stage('I found Hudon a short raft ride down the river.')).toBe(2);
     expect(r.stage(book + '|I have managed to enter the tomb of Glarial.')).toBe(4);
     expect(r.stage(book + '|QUEST COMPLETE!')).toBe(10);
     const at = { x: 2520, z: 3179, level: 0 };
@@ -71,6 +71,8 @@ test('Waterfall goes on from each stage by the tile and the items', () => {
     const bag = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
     const bank = { x: 2655, z: 3283 }, room = { x: 2566, z: 9908 }, raised = { x: 2603, z: 9912 };
     expect(waterfallWayOn(undefined, bank, bag(295, 296))).toBeUndefined();
+    // Almera's talk and the raft are done at 2: the bookcase gives the book at every stage from 2 on.
+    expect([1, 2].map(stage => waterfallWayOn(stage, bank, bag(292)))).toEqual([undefined, 'book']);
     expect(waterfallWayOn(3, bank, bag())).toBe('golrie');
     expect([bag(), bag(294), bag(294, 296), bag(295, 296)].map(b => waterfallWayOn(4, bank, b))).toEqual(['golrie', 'tomb', 'tomb', 'ledge']);
     expect(waterfallWayOn(6, room, bag(295, 296, 298))).toBe('puzzle');
@@ -88,7 +90,7 @@ test('Waterfall goes on from each stage by the tile and the items', () => {
 test('Waterfall reads every journal stage and goes on in place at stage 5 with the ledge kit', () => {
     const k = constants(`${QUESTS}/quest_waterfall/configs/quest_waterfall.constant`, 'vendor/rs-sdk/server/content/scripts/general/configs/quest.constant');
     const r = QUEST_RESUME.waterfall!;
-    const expected: Record<number, number | undefined> = { 0: undefined, 1: undefined, 2: undefined, 3: 3, 4: 4, 5: 5, 6: 6, 8: 8, 10: 10 };
+    const expected: Record<number, number | undefined> = { 0: undefined, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 8: 8, 10: 10 };
     const cases = journalCases(`${QUESTS}/quest_waterfall/scripts/waterfall_journal.rs2`);
     expect(cases.length).toBe(9);
     for (const c of cases) {
@@ -713,8 +715,8 @@ describe('dragon', () => {
 
         test('held quest items and spent preset items follow the server scripts', () => {
             expect(dragonHeld(10)).toEqual([]);
-            expect(dragonHeld(22)).toEqual([1542, 1537, 1535, 1540]);
-            expect(dragonHeld(21)).toEqual([1542, 1537, 1535, 1540]);
+            expect(dragonHeld(22)).toEqual([1542, 1537, 1535, 1540, 1538, 1536]);
+            expect(dragonHeld(21)).toEqual([1542, 1537, 1535, 1540, 1538, 1536]);
             expect(dragonHeld(70)).toEqual([1535, 1536, 1537, 1538, 1542, 1540]);
             // A death on the ship: the journal shows stage 70, and the pack holds no piece, no map and no shield.
             expect(dragonLost(12, id => id === 1536)).toEqual([1535, 1537, 1540]);
@@ -735,8 +737,25 @@ describe('dragon', () => {
             expect(dragonSpent(90)).not.toContain(1539);
         });
 
+        // A death beside the ship after the join: the nails step banked the map, and the journal counts the pack only.
+        test('a banked map or piece comes back, and the account pays neither the door nor Wormbrain again', () => {
+            const door = [1907, 1791, 301, 950], none = () => 0;
+            const at = (stage: number, id: number) => bankedStage(QUEST_RESUME.dragon!, stage, none, [{ id, count: 1 }]);
+            const map = at(21, 1538);
+            expect(map.held).toContain(1538);
+            expect(map.spent).toEqual([...door, 995]);
+            expect(map.extra).toEqual([{ id: 995, count: 2000 }]);
+            expect(at(22, 1537)).toMatchObject({ spent: door, extra: [] });
+            expect(at(21, 1536)).toMatchObject({ spent: [995], extra: [{ id: 995, count: 2000 }] });
+            expect(at(21, 1535)).toMatchObject({ spent: [], extra: [] });
+            // The ship is bought at 30 and 70.
+            for (const stage of [30, 70]) for (const id of [1536, 1538]) expect(at(stage, id)).toMatchObject({ extra: [] });
+            for (const stage of [30, 70]) for (const id of [1536, 1538]) expect(at(stage, id).spent).toContain(995);
+            for (const stage of [30, 70]) expect(at(stage, 1537).spent).not.toContain(995);
+        });
+
         test('the sweep resumes at the stage that live runs left, and refuses a complete journal', () => {
-            expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 22)).toEqual({ kind: 'resume', from: 3, spent: [], held: [1542, 1537, 1535, 1540], extra: [] });
+            expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 22)).toEqual({ kind: 'resume', from: 3, spent: [], held: [1542, 1537, 1535, 1540, 1538, 1536], extra: [] });
             expect(resumeStart(QUEST_RESUME.dragon!, 'Dragon Slayer', 90)).toEqual({ kind: 'resume', from: 15, spent: [1907, 1791, 301, 950, 995], held: [1540], extra: [] });
             const hasShield = (id: number) => (id === 1540 ? 1 : 0);
             const noShield = () => 0;
@@ -997,7 +1016,9 @@ describe('tbwt resume', () => {
         for (const at of [{ x: 2965, z: 3380, level: 0 }, { x: 2852, z: 2955, level: 0 }]) expect(tbwtInPlace(TBWT_MID.tiadeche, at, held(...pack))).toBeUndefined();
         expect(tbwtInPlace(TBWT_MID.tiadecheVessel, stones, held(3130, 3164, 3157, 3168))).toBeUndefined();
         expect(tbwtInPlace(TBWT_MID.tiadecheTalk, stones, held(3130, 3164, 3157, 3168))).toBe(TBWT_MID.tiadecheTalk);
-        expect(tbwtInPlace(TBWT_MID.tamayuHunt, stones, held(3130, 3164, 3157, 3159, 3166, 401))).toBe(TBWT_MID.tamayuHunt);
+        expect(tbwtInPlace(TBWT_MID.tamayuArmed, stones, held(3130, 3164, 3157, 3159, 3166, 401))).toBe(TBWT_MID.tamayuArmed);
+        expect(tbwtInPlace(TBWT_MID.tamayuHunt, stones, held(3130, 3164, 3157, 3159, 3166, 401, 3171))).toBe(TBWT_MID.tamayuHunt);
+        expect(tbwtInPlace(TBWT_MID.tamayuHunt, stones, held(3130, 3164, 3157, 3159, 3166, 401))).toBeUndefined();
         // Stage 3 goes on in place only when the village fire is done: the raw kit still needs its bank pass.
         const kit = [3142, 233, 1239, 3032, 303, 3125, 401, 3159, 3157, 556, 558];
         expect(tbwtInPlace(3, stones, held(...kit))).toBeUndefined();
@@ -1039,11 +1060,38 @@ describe('tbwt resume', () => {
         expect(tbwtSpent(TBWT_LATE.tinsayIntro)).not.toContain(3162);
         expect(tbwtSpent(TBWT_LATE.tinsayRum)).not.toContain(3162);
         expect(tbwtSpent(TBWT_LATE.tinsaySandwich)).toContain(3162);
-        expect(tbwtHeld(TBWT_LATE.tinsayIntro)).toEqual([3164, 3168, 3130, 3128, 3157]);
-        expect(tbwtHeld(TBWT_LATE.tinsayRum)).toEqual([3164, 3168, 3130, 3128, 3157]);
-        expect(tbwtHeld(TBWT_LATE.tinsayBones)).toEqual([3130, 3128, 3157]);
-        expect(tbwtHeld(TBWT_LATE.tiadecheManual)).toEqual([3161]);
+        // A stop while a lost item is made again leaves the corpse, the skin or the burnt bones.
+        expect(tbwtHeld(TBWT_LATE.tinsayIntro)).toEqual([3164, 3168, 3166, 3167, 3130, 3128, 3127, 3157]);
+        expect(tbwtHeld(TBWT_LATE.tinsayRum)).toEqual([3164, 3168, 3166, 3167, 3130, 3128, 3127, 3157]);
+        expect(tbwtHeld(TBWT_LATE.tinsayBones)).toEqual([3130, 3128, 3127, 3157]);
+        expect(tbwtHeld(TBWT_LATE.tiadecheManual, id => Number(id === 3161))).toEqual([3161]);
+        expect(tbwtHeld(TBWT_LATE.tiadecheManual)).toEqual([3161, 3157]);
         expect(tbwtHeld(3)).toEqual(expect.arrayContaining([3142, 3159, 3157, 3150, 3130, 3164, 3166, 3171]));
+    });
+
+    test('a death after Tamayu\'s part leaves the kit that makes the lost items again', () => {
+        const held = (...ids: number[]) => (id: number) => Number(ids.includes(id));
+        const all = held(3168, 3130, 3157, 3159, 3161, 3171);
+        for (const stage of [...Object.values(TBWT_MID), ...Object.values(TBWT_LATE)]) {
+            expect([stage, tbwtLost(stage, all)]).toEqual([stage, { corpse: false, bones: false, loaded: false, vessel: false }]);
+            expect(tbwtSpent(stage, all)).toEqual(expect.arrayContaining([233, 303, 401, 554, 556, 558, 561, 3125]));
+        }
+        // Practice deaths of qp-mid-late: at 83% Tiadeche is next, at 85% Tinsay takes the bones.
+        expect(tbwtLost(TBWT_MID.tiadeche, held())).toEqual({ corpse: true, bones: true, loaded: true, vessel: true });
+        for (const id of [233, 303, 401, 554, 556, 558, 561, 3125]) expect(tbwtSpent(TBWT_MID.tiadeche, held())).not.toContain(id);
+        expect(tbwtLost(TBWT_LATE.tinsayBones, held())).toEqual({ corpse: false, bones: true, loaded: false, vessel: true });
+        for (const id of [233, 303, 3125]) expect(tbwtSpent(TBWT_LATE.tinsayBones, held())).not.toContain(id);
+        for (const id of [401, 554, 556, 558, 561]) expect(tbwtSpent(TBWT_LATE.tinsayBones, held())).toContain(id);
+        // A corpse or a skin still needs the seaweed, and no other monkey.
+        expect(tbwtSpent(TBWT_LATE.tinsayIntro, held(3167))).not.toContain(401);
+        expect(tbwtSpent(TBWT_LATE.tinsayIntro, held(3167))).toContain(558);
+        expect(tbwtLost(TBWT_LATE.tiadecheManual, held())).toEqual({ corpse: false, bones: false, loaded: false, vessel: true });
+        // Tamayu waits for the spear and a death took it: the kit of stage 3, without the potion that its own row makes.
+        expect(tbwtSpent(TBWT_MID.tamayuHunt, held(3130))).toEqual([3032, 3125, 233, 303, 561]);
+        expect(tbwtHeld(TBWT_MID.tamayuHunt, held(3130))).toEqual([3032, ...tbwtHeld(3, held(3130))]);
+        expect(tbwtLateTools(TBWT_MID.tamayuHunt, held())).toBeUndefined();
+        expect(tbwtLateTools(TBWT_MID.tamayuArmed, held())).toEqual([946]);
+        expect(tbwtLost(3, held())).toEqual({ corpse: false, bones: false, loaded: false, vessel: false });
     });
 
     test('takes a knife only when a step before the rum must slice a banana for a lost rum', () => {
@@ -1207,7 +1255,7 @@ describe('tbwt resume', () => {
         expect(vikingJournalStage(vikingJournal('five', navigator, merchant, hunter, reveller, bard))).toBe(7);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, draugenOpen, reveller))).toBeUndefined();
         expect([5, 6, 7].map(st => resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', st))).toMatchObject([
-            { kind: 'resume', from: 5, held: [3690, 3712, 3713] }, { kind: 'resume', from: 6, held: [3690] }, { kind: 'resume', from: 7, held: [3689] },
+            { kind: 'resume', from: 5, held: [3690, 3712, 3713, 3711, 3714] }, { kind: 'resume', from: 6, held: [3690] }, { kind: 'resume', from: 7, held: [] },
         ]);
     });
 });

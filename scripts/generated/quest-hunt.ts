@@ -10,7 +10,7 @@
 import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { openQuest, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { wydinFlour, wydinRoom } from '../../packages/workers/src/quest/sweep-plan';
+import { frankMenu, huntResumeStage, wydinFlour, wydinRoom } from '../../packages/workers/src/quest/sweep-plan';
 
 const REDBEARD = { x: 3053, z: 3250 };
 const WYDIN = { x: 3014, z: 3204 };
@@ -96,15 +96,21 @@ try {
         await q.step('read message', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.message)!, optionIndex: 1, reason: 'SDK' }), () => q.sawText(/white knights/i) || (q.st()?.interface?.isOpen ?? false), 4, 3);
         if (q.st()?.interface?.isOpen) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     };
+    const CLOSING = /ok thanks, i'll go and get it/i;
     let stage: 'start' | 'rum' | 'chest' | 'dig' = 'start';
     const dsStarted = questFlags((q.s as any).client)?.find(f => /^dragon slayer$/i.test(f.name))?.state === 'started';
     if (questFlags((q.s as any).client)?.find(f => /^pirate's treasure$/i.test(f.name))?.state === 'started') {
         if (q.has(ITEM.message)) stage = 'dig';
         else if (q.has(ITEM.key)) stage = 'chest';
         else {
-            await q.talk('redbeard resume', /^redbeard frank$/i, [], () => q.has(ITEM.key) || q.sawText(/brought some rum|still have to finish/i), REDBEARD, 40, true);
-            await q.converse([], () => !q.dialogOpen(), 10);
-            stage = q.has(ITEM.key) ? 'chest' : 'rum';
+            // With the rum in the pack Frank takes it here and asks the closing choice (redbeard_frank.rs2 [label,redbeard_hand_rum]).
+            // A lost key or a read message ends at his menu, which is closed here.
+            // Bench: extra:sweep-hunt-resume-rum, extra:sweep-hunt-resume-key, extra:sweep-hunt-resume-read.
+            const menu = () => frankMenu(q.st()?.dialog?.options ?? []);
+            await q.talk('redbeard resume', /^redbeard frank$/i, [CLOSING], () => q.has(ITEM.key) || menu() || q.sawText(/brought some rum|still have to finish/i), REDBEARD, 40, true);
+            await q.converse([CLOSING], () => !q.dialogOpen() || menu(), 10);
+            stage = huntResumeStage({ key: q.has(ITEM.key), message: q.has(ITEM.message) }, menu());
+            if (menu()) await q.step('close menu', () => q.s.direct({ type: 'closeModal', reason: 'SDK' }), () => !q.dialogOpen(), 3, 3);
         }
         console.log(`NOTE pirate's treasure resumed at ${stage}: rum ${q.has(ITEM.rum)}, key ${q.has(ITEM.key)}, message ${q.has(ITEM.message)}`);
         q.milestone(1);
@@ -204,7 +210,7 @@ try {
             await q.openDoor('Wydin north door', 3013, 3210);
             await q.dash('leave Wydin', 3013, 3211, 0, 6);
         }
-        await q.talk('redbeard 2', /^redbeard frank$/i, [/ok thanks, i'll go and get it/i], () => q.has(ITEM.key) && q.sawText(/with any luck his treasure/i), REDBEARD, 60, true);
+        await q.talk('redbeard 2', /^redbeard frank$/i, [CLOSING], () => q.has(ITEM.key) && q.sawText(/with any luck his treasure/i), REDBEARD, 60, true);
         q.milestone(2);
     }
 
@@ -218,7 +224,7 @@ try {
         await readMessage();
         q.milestone(3);
     }
-    if (stage === 'dig') await readMessage();
+    if (stage === 'dig' && q.has(ITEM.message)) await readMessage();
 
     // 7. Falador park dig: dig.rs2:7 checks npc_find(coord, falador_gardener, 10, 0), not inCombat; kill gardener if <= 10t of DIG.
     await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378, { walkTo: DIG });

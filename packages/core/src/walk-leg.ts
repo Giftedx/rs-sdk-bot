@@ -44,6 +44,19 @@ export function envReserveCounts(
     return Object.keys(out).length ? out : undefined;
 }
 
+/**
+ * Runs `trip` with `hold` (item name to count) added to WALK_RESERVE_COUNTS. A walk's own reserve covers the pack alone; this one
+ * also covers the bank, for goods that a later step of the same worker needs and that lie in the bank meanwhile.
+ */
+export async function withWalkHold<T>(hold: Readonly<Record<string, number>>, trip: () => Promise<T>, env: Record<string, string | undefined> = process.env): Promise<T> {
+    const before = env.WALK_RESERVE_COUNTS;
+    env.WALK_RESERVE_COUNTS = [before, ...Object.entries(hold).map(([name, n]) => `${name}:${n}`)].filter(Boolean).join(',');
+    try { return await trip(); } finally {
+        if (before === undefined) delete env.WALK_RESERVE_COUNTS;
+        else env.WALK_RESERVE_COUNTS = before;
+    }
+}
+
 /** The bank items that a walk may take: what a later row needs (WALK_RESERVE_COUNTS) and the pack does not cover stays there. */
 export function bankBeyondHold(
     items: Readonly<Record<string, number>>,

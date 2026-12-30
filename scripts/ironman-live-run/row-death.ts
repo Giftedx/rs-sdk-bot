@@ -116,10 +116,13 @@ export function hunterWait(record: RowDeathRecord): string | null {
     return site === 'bone-yard' ? yardHunterError([killer], record.combat) : site === 'wild-course' ? wildHunterError([killer], record.combat) : null;
 }
 
-/** A player killed the account, or something without a name in the Wilderness. A respawn with few Hitpoints names a player too, whoever
- *  faced the account (PLAYER_KILL_HP). */
-export const killedByPlayer = (record: RowDeathRecord | undefined): boolean =>
-    !!record && (record.by.startsWith('player:') || (inWilderness(record.at.x, record.at.z) && (record.by === 'unknown' || (record.respawnHp ?? Infinity) <= PLAYER_KILL_HP)));
+/** A player killed the account. In the Wilderness the Hitpoints of the respawn decide, whoever faced the account: few after a kill by a
+ *  player (PLAYER_KILL_HP), and all of them after a monster. Without them, a killer with no name counts as a player. */
+export function killedByPlayer(record: RowDeathRecord | undefined): boolean {
+    if (!record || record.by.startsWith('player:')) return !!record;
+    if (!inWilderness(record.at.x, record.at.z)) return false;
+    return record.respawnHp === undefined ? record.by === 'unknown' : record.respawnHp <= PLAYER_KILL_HP;
+}
 
 /** `again` with the logged-out wait that comes first (null for none), or why the row ends. */
 export type DeathVerdict = { again: true; wait: string | null } | { again: false; why: string };

@@ -107,7 +107,7 @@ test('a fit of one map square leaves the tapes of the other squares', () => {
 test('the tracked tapes hold numbers alone, and each player keeps to its tape', () => {
     const tapes = readTapes();
     expect(tapes.length).toBeGreaterThan(1_000);
-    expect(JSON.stringify(tapes).match(/"[^"]*"/g)!.every(k => /^"[xzlnpf]"$/.test(k))).toBe(true);
+    expect(JSON.stringify(tapes).match(/"[^"]*"/g)!.every(k => /^"[xzlnpfh]"$/.test(k))).toBe(true);
     for (const t of tapes) {
         expect(t.n).toBeWithin(1, TAPE_TICKS + 6);
         for (const p of t.p) {

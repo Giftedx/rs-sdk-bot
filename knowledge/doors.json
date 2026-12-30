@@ -23953,9 +23953,12 @@
   "x": 3051,
   "z": 9840,
   "level": 0,
+  "angle": 0,
+  "shape": 0,
   "kind": "quest",
   "need": {
-   "varp": "dragon_oracle"
+   "varp": "dragon_oracle",
+   "whenAxis": false
   },
   "trigger": "scripts/quests/quest_dragon/scripts/magic_door.rs2:2",
   "src": "maps/m47_153.jm2:6459"

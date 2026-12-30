@@ -1188,6 +1188,10 @@ Findings:
   loop of 8 spawn points. Shades never attack a player above combat 80 (`vislevel` 40 x 2, `Npc.ts:1011`).
 - Swamp paste does not stack, so a trip carries 2 sets (1 plank, 1 limestone brick, 5 paste each, `:274-278`); the
   proof runs used 3-4 trips (6-8 sets) for 152-156 Repairs at Crafting 99 (7-70 resources a build, `:94-118`).
+- A death can take every serum. The herb table gives its herbs once, so a resume with too few doses burns logs to ashes,
+  kills the Afflicted for a tarromin and fills an empty vial from the diary's house (`extra:sweep-mortton-resume-15-dry`
+  and `extra:sweep-mortton-resume-55-dry`: 1,798-2,171 ticks for the rest of the quest, run 52788310448, seeds 7 and 8).
+  An account that owns the herb, the ashes and a vial brews from its bank and skips the hunt.
 - Helper items (tradeable): hammer, tinderbox, logs, tarromin, vial of water, ashes, serum 207, coins. The diary and the
   shade remains are quest items.
 
@@ -1777,6 +1781,10 @@ Findings:
 - At level 99 the skill rolls can still fail: the chain lock (`stat_random(thieving, 20, 250)`), the anvil (Smithing
   61/245, wastes a bar), the feathers (Fletching 61/254, waste 10), the cart (Agility 100/250). The bot carries spares
   and repeats each one. No proof run failed one.
+- Each way south takes a Shantay pass (5 coins). The refill for the dart buys up to 110 feathers, which cost up to 1,140
+  coins, so the script takes coins from the chest beside Shantay and buys the pass before the goods. With no coins it
+  stops with `missing 995:100`, and the row farms them (bench `extra:sweep-desertrescue-coins-pass`,
+  `extra:sweep-desertrescue-coins-feathers`).
 - The desert heat does not act in the camp or the Bedabin camp (`area_desert/configs/desert_heat_zones.dbrow`); the
   desert clothes and the waterskins kept the HP at 84 or more.
 
@@ -2228,7 +2236,21 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 
 **Claim:** the Slagilith needs the Smash style of a pickaxe. Its Crush defence is 5 and its Stab defence is 50 (`quest_favour.npc`). The server drops a style click while the scroll holds the player, so the script sets the style before the scroll and again in the fight. With Spike, 0 prayer points and no meal, 105 ticks took 78 hitpoints and left the Slagilith 2 of 60 (MEASURED live, one run). With the altar of the Ardougne church, meals from the north bank and Smash, the errand from Varrock at 22 hitpoints takes 172, 186 and 201 ticks and the fight costs no hitpoints. The gang of Hammerspike costs at most 11 hitpoints without prayer. Evidence: `extra:favour-resume-150-hurt`, `extra:favour-fight-again`, `extra:favour-gang-bare` (hosted run 52619364107) and `extra:favour-full-bare` (52618895454), seeds 7, 8, 9.
 
+**Claim:** with the best one-handed melee weapon in the hand, the gang errand takes 47 ticks less than with a staff of water (standard error 4.4, 34 of 36 pairs faster), and the change of the weapon costs 7 ticks at the first bank stop. Conditions: the row `rc-fire-yanille` with the staff in the hand, at least 16 water runes, seeds 7, 8, 9 with 12 random seeds each. Evidence: `handItem` in `packages/workers/src/quest/favour.ts`, hosted cut sweeps 52790655644 (weapon) and 52790654904 (staff). Gap: no play of the Slayer row after the change of the weapon, and no live proof.
+
+**Claim:** hunts that keep the tea herbs for this quest save about 1,700 board ticks a run, with a standard error of 914, which is less than two standard errors. So no row does it. This errand takes 392 ticks less (standard error 114, 4 boards). The three hunts show no clear change: Heroes' Quest takes 77 ticks less (standard error 109, 11 boards), Temple of Ikov 57 more (69, 9 boards), the dragons 9 more (8, 9 boards). Conditions: nine saves of three routes, six random seeds each. Two routes gave the same plays of Heroes' Quest and count as one. Evidence: hosted cut sweeps 52755561258, 52755790513 and 52764783617 (hunts that keep the herbs), 52756072857 and 52757241397 (hunts that do not), and 52759060208, 52759060220 and 52772901770 (this quest with the herbs). Gap: 72 more pairs of Heroes' Quest decide it.
+
 **Gap:** no practice case has other players at the druids, so a crowd is a unit test only.
+
+### Throne of Miscellania after a death
+
+**Claim:** a resume at 50, 60 or 70 asks again for the anthem or the treaty that a death took, 426-478 ticks to the end of the quest from the throne room.
+Prince Brand composes the anthem again when the pack holds neither one, Advisor Ghrim corrects it, and Queen Sigrid writes the treaty again (`prince_brand.rs2`,
+`advisor_ghrim.rs2` lostanthem, `queen_sigrid.rs2`). At 80 Derrik makes a second nib from a new iron bar.
+
+**Evidence:** `extra:sweep-misc-resume-50-lost`, `extra:sweep-misc-resume-60-lost` and `extra:sweep-misc-resume-70-lost`, hosted run 52788310448, seeds 7 and 8; a death in the row at 70, run 52788422589.
+
+**Gap:** no live death on Miscellania.
 
 ### Roving Elves
 

@@ -280,6 +280,8 @@ export async function cookHettyMeat(s: Session, observe: Observe) {
     return transitions;
 }
 
+/** The south edge of East Ardougne: a coin farm ends at the market or at the south bank. */
+const ARDOUGNE_SOUTH_Z = 3260;
 // Helpers never close a session. The entry owns settle and the saved-state check.
 // gatherQuestItems' walk() refuses these plans before the first step, so the caller may try another way.
 export const refusedBeforeWalking = (error: unknown) =>
@@ -378,7 +380,7 @@ export async function gatherQuestItems(
             const laterRunes = envReserveCounts() ?? {};
             // The direct route can use a spirit tree. From Ardougne even a route to Taverley can
             // take a glider, so cross Seers first. Validate the combined trip before moving.
-            if (key === 'hetty' && level === 0 && from.x < 2850 && from.z >= 3300 && x === 3092 && z === 3243
+            if (key === 'hetty' && level === 0 && from.x < 2850 && from.z >= ARDOUGNE_SOUTH_Z && x === 3092 && z === 3243
                 && plan && !plan.bank && !hettyRouteAllowed(plan.legs)) {
                 const stops = [{ x: 2894, z: 3430, level }, to];
                 if (from.z < 3400) stops.unshift({ x: 2724, z: 3493, level });
@@ -544,6 +546,7 @@ export async function gatherQuestItems(
             const storedById = new Map<number, number>();
             for (const req of reqs) {
                 if (!b.items.some((i) => i.id === req.id) || !bankRows.some((i) => i.id === req.id)) {
+                    if (req.id === 995) throw Error(coinsMissing(spec.label, cnt(995), cnt(995) + reqs.reduce((n, r) => n + (r.id === 995 ? r.amount : 0), 0)));
                     throw Error(`bank item missing ${req.id}`);
                 }
                 if (!beforeById.has(req.id)) {
@@ -553,7 +556,7 @@ export async function gatherQuestItems(
                 expectedById.set(req.id, (expectedById.get(req.id) ?? 0) + req.amount);
             }
             for (const [id, want] of expectedById) {
-                if ((storedById.get(id) ?? 0) < want) throw Error(`bank item missing ${id}`);
+                if ((storedById.get(id) ?? 0) < want) throw Error(id === 995 ? coinsMissing(spec.label, (beforeById.get(id) ?? 0) + (storedById.get(id) ?? 0), (beforeById.get(id) ?? 0) + want) : `bank item missing ${id}`);
             }
             const generation = b.generation;
             // Decompose small non-preset counts (2..4, e.g. 4 gp for Hetty) into instant Withdraw-1 packets so up to

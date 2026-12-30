@@ -15,6 +15,7 @@ import { openQuest } from './quest-lib';
 import { boostSessionPrayer, type ProtectMode } from '../../packages/core/src/prayer-guard';
 import { mealCount, mealForRoom, mealHeal, mealIds } from '../../packages/core/src/meals';
 import { inferWeaponSpeedTicks } from '../../packages/core/src/weapon-speed';
+import { inShiloVillage } from '../../packages/core/src/trip';
 import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -801,7 +802,8 @@ try {
         if (!askWater && !kitHeld) {
             await escapeCave();
             await beltNorth('out B');
-            if (AT) await toOpenGround();
+            // The gem rocks are in Shilo Village. From outside its walls the nearest bank is in Yanille.
+            if (AT && !inShiloVillage({ x: x(), z: z(), level: q.lvl() })) await toOpenGround();
             await (await loadPrep()).buyGemsBeforeBowl(q as any);
         }
         q.keepForQuest(LEGENDS_RUNE_WALL);
@@ -823,7 +825,7 @@ try {
         }
         if (!SOLO) await meet('B');
         // A run that starts again at the bowl can have spent the laws of the rune wall: it buys them before the cave.
-        else if (!kitHeld) await (await loadPrep()).soloSwapB(q as any, askWater ? {} : { wallLaws: 2 });
+        else if (!kitHeld) await (await loadPrep()).soloSwapB(q as any, askWater ? { wallRunes: true } : { wallLaws: 2, wallRunes: true });
         await makeBowl();
         q.milestone('bowl');
         await beltSouth('in B');
@@ -837,7 +839,8 @@ try {
     const segBFilled = async () => {
         if (q.has(ITEM.book)) await segBFight();
         else if (inGemRoom() || legendsKitHeld('B', owns)) await segBCave(true);
-        else await segBWallResume();
+        // Beside the Magic Guild the run came for the runes of the wall and waited for their shelf (legendsTrialGoodsAgain).
+        else await segBWallResume(q.near(2599, 3088, 20));
     };
     const inGemRoom = () => inLegendsGemRoom({ x: x(), z: z() }) && inCave();
     const doorOffered = () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Yes, I'll go through!$/.test(o.text));
@@ -858,8 +861,9 @@ try {
     };
     // The 5 runes in the wall's order. `probe`: the wall keeps the runes that a stopped run placed (%legends_bits), so the run
     // tries its runes until the wall takes one, and the order goes on from there. With tries from the first to the last, the wall
-    // refuses only a rune that it holds, so a rune that drops to the floor is one that nothing needs again.
-    const placeWallRunes = async (probe = false) => {
+    // refuses only a rune that it holds, so a rune that drops to the floor is one that nothing needs again. False: the pack
+    // lacks the rune that the wall needs next.
+    const placeWallRunes = async (probe = false): Promise<boolean> => {
         let from = 0;
         if (probe) {
             from = -1;
@@ -867,29 +871,37 @@ try {
                 const r = WALL_RUNES[k]!;
                 if (!q.has(r)) continue;
                 const res = await tryRune(r);
-                if (res === 'inside') return;
+                if (res === 'inside') return true;
                 if (res === 'taken') { from = k + 1; break; }
             }
-            if (from < 0) await q.fail('rune wall took no rune on resume');
+            if (from < 0) return false;
             console.log(`LEGENDS_WALL_RESUME ${JSON.stringify({ placed: from, laws: q.cnt(ITEM.law) })}`);
             await drive('rune pages', [], () => !open() || (q.s.sdk.getDialog()?.options ?? []).length > 1, 10);
         }
         const m3 = mark();
         for (const r of WALL_RUNES.slice(from)) {
-            if (doorOffered()) return;
+            if (doorOffered()) return true;
             const n0 = q.cnt(r);
+            if (n0 === 0) return false;
             await must(`rune ${r}`, drive(`rune ${r}`, [], () => q.cnt(r) < n0, 40, () => useL(r, LOC.markIn), 6));
             if (seen(/burns red hot/i, m3)) await q.fail('rune wall refused a rune');
             await drive('rune pages', [], () => !open() || (q.s.sdk.getDialog()?.options ?? []).length > 1, 10);
         }
+        return true;
     };
+    let wallRunesBought = false;
     // From the cave rocks, or from the part of the trials that a stopped run stands in (`probe`), to the end of segment B.
-    const segBCave = async (probe = false) => {
+    const segBCave = async (probe = false): Promise<void> => {
         if (!inGemRoom()) {
             if (!q.has(ITEM.bowlPure) && !inCave()) await pureWater();
             await enterCave('cave 2');
             await trialsIn();
-            await placeWallRunes(probe);
+            if (!(await placeWallRunes(probe))) {
+                console.log(`LEGENDS_WALL_SHORT ${JSON.stringify({ pack: Object.fromEntries([...LEGENDS_RUNE_WALL.keys()].map(id => [id, q.cnt(id)])), again: wallRunesBought })}`);
+                if (!SOLO || wallRunesBought) await q.fail('the pack lacks a rune of the rune wall');
+                wallRunesBought = true;
+                return segBWallResume(true);
+            }
             q.keepForQuest();
             if (!inGemRoom()) await must('wall in', drive('wall in', [/^Yes, I'll go through!$/], inGemRoom, 30));
         }
@@ -999,11 +1011,11 @@ try {
         await q.fail(`cave escape: still in the cave at ${x()},${z()}`);
     };
     // Resume at the rune wall: out of the cave, the wall laws and the B kit at the Shilo bank, then back to the wall.
-    const segBWallResume = async () => {
+    const segBWallResume = async (wallRunes = false): Promise<void> => {
         q.milestone('wall resume');
         await escapeCave();
         await beltNorth('wall resume out');
-        await (await loadPrep()).soloSwapB(q as any, { wallLaws: 2 });
+        await (await loadPrep()).soloSwapB(q as any, { wallLaws: 2, wallRunes });
         q.keepForQuest(LEGENDS_RUNE_WALL);
         await makeBowl();
         await beltSouth('wall resume in');

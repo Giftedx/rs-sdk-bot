@@ -24,6 +24,8 @@ import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../c
 import { isShopItemDrained, shelfClock } from '../../../core/src/shop-memory';
 import { readShopSeenFor, type ShopSeen } from '../../../core/src/shop-seen';
 import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
+import { inShiloVillage } from '../../../core/src/trip';
+import { withWalkHold } from '../../../core/src/walk-leg';
 import { combatToken, RESOURCE_SITES, siteToken, type ResourceSite } from '../../../core/src/site-census';
 import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
@@ -67,6 +69,8 @@ import {
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
     LEGENDS_RUNE_WALL,
+    LEGENDS_WALL_HOLD,
+    legendsWallRunesShort,
     legendsRubySoldOut,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
@@ -372,7 +376,7 @@ export async function exitYanilleAgilityDungeon(q: QuestPrepHandle): Promise<voi
 }
 
 export async function enterShiloVillage(q: QuestPrepHandle): Promise<void> {
-    if (x(q) >= 2815 && x(q) <= 2867 && z(q) >= 2947 && z(q) <= 3000) return;
+    if ((x(q) >= 2815 && x(q) <= 2867 && z(q) >= 2947 && z(q) <= 3000) || inShiloVillage({ x: x(q), z: z(q), level: q.lvl() })) return;
     // A run that stopped on the mainland comes back with the ship.
     if (x(q) < 2740 || z(q) > 3240) await q.travel('to shilo cart in', { x: 2879, z: 2951, tol: 1 });
     if (x(q) < 2867 && z(q) < 2947) {
@@ -1620,7 +1624,31 @@ export const shiloGemRivalError = (players: readonly string[], knifeKit: boolean
     `legends-prep shilo gem rocks taken by ${players.join(',')} ${waitOfflineText(SHILO_GEM_OFFLINE_TICKS[knifeKit ? 'kit' : 'noKit'])} ${CONTESTED_WORD} ${siteToken('shilo-gems')}`;
 
 /** The most relogs of one mining visit: 7 rocks a round and one ruby in 26 gems leave 1 visit in 300 without it. */
-const SHILO_GEM_MAX_RELOGS = 20;
+export const SHILO_GEM_MAX_RELOGS = 20;
+/**
+ * The ticks without a gem after which a visit that has no relog left ends. Other players leave a rock now and then, so the
+ * mining goes on logged in until then. It stays below the stall limit of the quests (450), which ends the step for good.
+ */
+export const SHILO_GEM_DRY_TICKS = 380;
+/** The visits in a row without one gem after which the rocks no longer count as a source. */
+export const SHILO_GEM_EMPTY_VISITS = 6;
+/** The visits in a row without a gem and with nobody in view, by account. A mined gem ends the count. */
+const emptyGemVisits = new Map<string, number>();
+
+/** Whether each missing gem can come from the Ardougne Gem Merchant. No shop sells an opal, a jade or a topaz. */
+export const shiloGemsBuyable = (missing: readonly number[], soldOut: (cutId: number) => boolean): boolean =>
+    missing.every((id) => LEGENDS_ARDY_GEM_SHOP_ITEMS.some((g) => g.cutId === id) && !soldOut(id));
+
+/**
+ * The failure that ends a visit to empty rocks with nobody in view: other players take them between two looks. The runner
+ * waits logged out, and the quest starts again as after a lost race. After SHILO_GEM_EMPTY_VISITS visits the next start
+ * buys the gems (gemsBeforeBowl). When no shop has them, the result asks for no wait and names the cause.
+ */
+export function shiloGemsEmptyError(visits: number, missing: readonly number[], buyable: boolean): string {
+    const why = `legends-prep shilo gem rocks empty in ${visits} visits with no player in view, missing gems ${missing.join(',')}`;
+    if (visits > SHILO_GEM_EMPTY_VISITS || (visits === SHILO_GEM_EMPTY_VISITS && !buyable)) return `${why}, and no shop to buy them. Wait logged out, then give the job a new repair mark (--retry-repeat): the count starts again with the runner`;
+    return `${why} ${waitOfflineText(SHILO_GEM_OFFLINE_TICKS.noKit)} ${CONTESTED_WORD} ${siteToken('shilo-gems')}`;
+}
 
 /**
  * Mines and cuts the missing gems. With no other player at the site, each wait for the 7 rocks is logged out (relogWait of
@@ -1698,7 +1726,7 @@ export async function mineAndCutShiloGems(
         if (calm || gemsHeld()) await cutPresent();
         if (missingCutIds.every((id) => q.has(id))) break;
         const xpNow = q.s.sdk.getSkillXp?.('mining') ?? 0;
-        if (xpNow > gemXp) { gemXp = xpNow; gemTick = q.s.tick(); gems++; }
+        if (xpNow > gemXp) { gemXp = xpNow; gemTick = q.s.tick(); gems++; emptyGemVisits.delete(q.s.name); }
         const race = { knifeKit: Boolean(findKnifeResetLog(q.inv(), fletchLevel)), dry: q.s.tick() - gemTick, elapsed: q.s.tick() - siteTick, gems };
         if (!rocksUp() && shiloGemsLeave(race)) {
             const others = rivals();
@@ -1712,6 +1740,12 @@ export async function mineAndCutShiloGems(
             relogged = await q.relogWait?.('shilo gem rocks', SHILO_GEM_OFFLINE_TICKS.kit + RESPAWN_MARGIN_TICKS) ?? false;
             if (relogged) break;
             canRelog = false;
+        }
+        if (!rocksUp() && !rivals().length && race.dry >= SHILO_GEM_DRY_TICKS) {
+            const visits = (emptyGemVisits.get(q.s.name) ?? 0) + 1, left = missingCutIds.filter((id) => !q.has(id));
+            emptyGemVisits.set(q.s.name, visits);
+            console.log(`LEGENDS_GEM_EMPTY ${JSON.stringify({ visits, relogs, dry: race.dry, missing: left })}`);
+            await q.fail(shiloGemsEmptyError(visits, left, shiloGemsBuyable(left, gemSoldOut(q))));
         }
         if (q.inv().length >= 25 || (calm && q.inv().length >= 20)) await dropExtras();
         const pos = q.pos();
@@ -2706,12 +2740,12 @@ export async function legendsFieldKitAgain(q: QuestPrepHandle, opts: { trialsDon
  * Fetches the trials' supplies that a death took (legendsTrialGoodsLost), by the trips of the first prep. False with nothing
  * lost. Else true, with all goods in the bank and the account off Karamja.
  */
-async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE'): Promise<boolean> {
+async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE', wallRunes = false): Promise<boolean> {
     let bank = bankCounts(q.s);
     // The boulders need a pickaxe. The row runner reads these words (gather/start-tools.ts), gets one, and plays the quest again.
     const worn = (id: number) => q.s.sdk.getEquipment().some(e => e.id === id);
     if (!PICK_TIERS.some(id => q.has(id) || (bank[id] ?? 0) > 0 || worn(id))) await q.fail('no pickaxe in the pack or the bank for the boulders');
-    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0) + (worn(id) ? 1 : 0), q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1);
+    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0) + (worn(id) ? 1 : 0), q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1, wallRunes);
     if (!lost) return false;
     console.log(`LEGENDS_TRIAL_GOODS ${JSON.stringify({ seg, ...lost })}`);
     // The pack is empty before the gear comes off, so each worn piece has a slot.
@@ -2733,7 +2767,7 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE
         await acquireGoldBars(q, bank, lost.bars);
         await rebank('post second gold bank');
     }
-    if (lost.lockpick) {
+    if (lost.lockpick || (wallRunes && lost.soul + lost.mind + lost.earth > 0)) {
         const slash = [4587, 1333, 1303, 1329, 1359, LUNDAIL_KNIFE].find(id => (bank[id] ?? 0) > 0);
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(2_000, bank[LEGENDS_ITEMS.coins] ?? 0) },
@@ -2744,7 +2778,9 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE
         await closeBankChecked(q);
         if (slash !== undefined && slash !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slash]);
         const runes = legendsRunesShort(id => bank[id] ?? 0);
-        await acquireLockpickAndMagicGuild(q, lost.soul, runes.water, lost.mind, 0, 0, runes.air, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
+        await acquireLockpickAndMagicGuild(q, lost.soul, runes.water, lost.mind, lost.earth, 0, runes.air, lost.lockpick, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
+        const short = wallRunes ? legendsWallRunesShort(id => q.cnt(id) + (bank[id] ?? 0)) : [];
+        if (short.length) await q.fail(`legends-prep Magic Store Owner ${short.join(', ')} rune shelf drained (${waitOfflineText(300)})`);
         bank = await openBankChecked(q, 'post second lockpick bank');
     }
     if (lost.orb || lost.charge) {
@@ -2777,22 +2813,27 @@ const gemSoldOut = (q: QuestPrepHandle) => {
 /** A run that starts again before the golden bowl (quest-legends.ts LEG_B_BOWL) and owns no ruby buys the missing gems in
  *  East Ardougne when its coins pay for the ruby, then goes back to the Shilo cart. Other players empty the Shilo rocks:
  *  live FastHaggis mined 29 gems in 3,100 ticks there, and none was a ruby. */
-export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
+export const buyGemsBeforeBowl = (q: QuestPrepHandle): Promise<void> => withWalkHold(LEGENDS_WALL_HOLD, () => gemsBeforeBowl(q));
+async function gemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
     const ruby = LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!.cutId;
     const onKaramja = () => x(q) >= 2740 && z(q) < 3240;
     // The way to Ardougne can leave only the two laws of the rune wall, so the ways to the shop and to Shilo keep them.
     q.keepForQuest?.(LEGENDS_RUNE_WALL);
-    if (q.has(ruby) && onKaramja()) return;
+    const rocksEmpty = (emptyGemVisits.get(q.s.name) ?? 0) >= SHILO_GEM_EMPTY_VISITS;
+    if (q.has(ruby) && onKaramja() && !rocksEmpty) return;
     await openBankChecked(q, 'gem shop bank');
     await depositAllExcept(q, new Set());
     const bank = bankCounts(q.s);
     const shop = legendsArdougneGemShopPlan(bank, gemSoldOut(q));
     console.log(`LEGENDS_GEM_SHOP ${JSON.stringify({ coins: bank[LEGENDS_ITEMS.coins] ?? 0, cost: shop.totalCost, buy: shop.specs.map((s) => s.id) })}`);
-    const buy = shop.specs.some((s) => s.id === ruby);
+    const missing = LEGENDS_GEM_PAIRS.filter(([cut, uncut]) => !(bank[cut] ?? 0) && !(bank[uncut] ?? 0)).map(([cut]) => cut);
+    const buy = shop.specs.some((s) => s.id === ruby)
+        || (rocksEmpty && missing.length > 0 && missing.every((id) => shop.specs.some((s) => s.id === id)));
     if (!buy && onKaramja()) return;
     // The fares to Shilo leave with the coins of the shop, as in soloSwapB.
     await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, (buy ? shop.totalCost : 0) + 400) }]);
     if (buy) {
+        if (inShiloVillage({ x: x(q), z: z(q), level: q.lvl() })) await fromBank(q, () => exitShiloVillage(q));
         await fromBank(q, () => q.travel('to ardougne gem merchant', { ...ARDOUGNE_GEM_MERCHANT, tol: 2 }));
         await buyFromNpcShop(q, /^gem merchant$/i, shop.specs);
     }
@@ -2801,12 +2842,15 @@ export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
 
 // `wallLaws`: a run that resumes at the rune wall (quest-legends.ts segBWallResume) needs that many laws in the bank. With
 // fewer, it buys them at Lundail (acquireCosmicRunes) or takes them at the ice dungeon, then comes back to the Shilo bank.
-export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number } = {}): Promise<void> {
+// `wallRunes`: the wall needs the soul, mind and earth rune too, so a missing one is bought first (legendsTrialGoodsLost).
+export const soloSwapB = (q: QuestPrepHandle, opts: { wallLaws?: number; wallRunes?: boolean } = {}): Promise<void> =>
+    withWalkHold(LEGENDS_WALL_HOLD, () => swapB(q, opts));
+async function swapB(q: QuestPrepHandle, opts: { wallLaws?: number; wallRunes?: boolean }): Promise<void> {
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg B', SHILO_BANK);
     await depositAllExcept(q, new Set([LEGENDS_ITEMS.comp, LEGENDS_ITEMS.bull, LEGENDS_ITEMS.axe, LEGENDS_ITEMS.machete]));
     bank = bankCounts(q.s);
-    if (await legendsTrialGoodsAgain(q, 'B')) bank = await backToShilo(q, 'shilo bank seg B');
+    if (await legendsTrialGoodsAgain(q, 'B', opts.wallRunes)) bank = await backToShilo(q, 'shilo bank seg B');
     const wallLaws = opts.wallLaws ?? 0;
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < wallLaws) {
         // The whole pack goes in first: the Lundail trip takes its slash weapon (the rune axe can be one) from the bank.

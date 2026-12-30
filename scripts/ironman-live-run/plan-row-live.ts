@@ -89,7 +89,7 @@ import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages
 import { inLegendsJungle, legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
 import { ingredientsLeft, readTreasure, TREASURE_VARPS } from '../../packages/workers/src/quest/treasure';
-import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
+import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, questVitals, resumeStart, type QuestResume, type QuestResumeAt } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -547,6 +547,15 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
     return { ...step, text: step.text.replace(`LAWS=${RUNECRAFT_LAWS}`, 'LAWS=0'), trains: undefined };
 }
 
+/** The quest scripts that go on after their quest: the training of Monkey Madness, and the way out of the tower of Rune Mysteries. */
+const PLAYS_ON: ReadonlySet<string> = new Set(['mm', 'runemysteries']);
+/**
+ * Whether a failed quest step has nothing left to play: its quest is complete, so a new entry of the row skips it. Most quest
+ * scripts refuse a complete quest or play it from its start, and the row would stop on that after a death behind the reward.
+ */
+export const questOver = (step: RowStep | null, view: AccountView | null): boolean =>
+    !!step?.quest && !!view?.completeQuests.has(step.quest.toLowerCase()) && !PLAYS_ON.has(resumableQuestOf(step.text) ?? '') && !stepDecision(step, view).run;
+
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
@@ -1000,13 +1009,27 @@ const tutabOrderCoins = (want: number, laws: number): number => tutabLawPlan({ w
 const TUTAB_KEPT_COINS = MM_MEAL_COINS + MM_VARROCK_CASTS * MM_GLIDER_TOLL;
 
 /**
- * The knight farm after a death in Monkey Madness, or null. The death takes the coins for Tutab's laws, and purchaseCost
+ * The seed coins of a second Lundail trip, or null. A death there takes the purse, and the willow longbows that are left in the
+ * bank pay for the trip only after the first nature runes. The practice route with run 52784710388 went back with 35 coins:
+ * no cast, no law, and Magic 99 came 58,709 ticks later.
+ */
+function lundailSeedFarm(row: string, view: AccountView): string | null {
+    const trip = row === 'magic-alch-lundail' ? lundailTrip(view) : null;
+    const farm = trip?.selfFund.eligible ? coinFarmStep(trip.staff + trip.selfFund.seedCoins, view) : null;
+    return farm && !('error' in farm) ? farm.text : null;
+}
+
+/**
+ * The knight farm after a death in Monkey Madness or at Lundail, or null. The death takes the coins for Tutab's laws, and purchaseCost
  * prices no laws for a started quest. The milestones of the failed try say if his shop is still ahead (quest-mm.ts: 120 is
  * the sigil).
  */
 export function deathLawFarm(row: string, result: string, view: AccountView | null): string | null {
+    if (!view?.bankObserved || !view.ownedCounts) return null;
+    const seed = lundailSeedFarm(row, view);
+    if (seed) return seed;
     const want = tutabOrder(row);
-    if (!want || !view?.bankObserved || !view.ownedCounts || /\bmilestones=[^=]*\b(?:120|past tutab|battle|140|150)\b/.test(result)) return null;
+    if (!want || /\bmilestones=[^=]*\b(?:120|past tutab|battle|140|150)\b/.test(result)) return null;
     const laws = tutabOrderCoins(want, view.ownedCounts.get(LAW_RUNE) ?? 0);
     const farm = laws ? coinFarmStep(TUTAB_KEPT_COINS + laws, view) : null;
     // The wool, the bananas and the laws of the quest need free slots.
@@ -1021,6 +1044,32 @@ function mmKitCost(cost: number, view: AccountView | null): number {
         || (magic >= xpForLevel(31) && mmLumbridgeCasts(have) >= MM_VARROCK_CASTS))) return cost;
     const plan = mmBankMeals(levelForXp(view.skills.Hitpoints ?? 0), have);
     return plan ? Math.min(cost, plan.coins) : cost;
+}
+
+/** What the trip of the alchemy row costs: the staff, the self-fund plan of its casts, and the shelf price when they do not pay. */
+function lundailTrip(view: AccountView) {
+    const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    // The Lundail step buys the same lines as lundail-laws.ts: natures, the Family Crest and Biohazard preset runes
+    // (hosted run 50020056635 bought 228 of 250 natures when only the natures were priced), the laws short and the
+    // 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws).
+    const step = alchLundailStep();
+    const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
+    const magicXp = (view.skills.Magic ?? 0) + pendingQuestMagicXp(q => view.completeQuests.has(q.toLowerCase()), step.late);
+    const natures = Math.max(0, lundailAlchCasts(magicXp, step.toLevel) - have(NATURE_RUNE));
+    const lines = step.held ? Object.entries(step.held).map(([id, n]) => [Number(id), n] as const) : [...lundailPresetRunes(QUEST_PRESETS as any)];
+    const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
+    const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
+    const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
+    const ownedRecord: Record<number, number> = {};
+    for (const [id, count] of view.ownedCounts ?? []) ownedRecord[id] = count;
+    const selfFund = lundailSelfFundPlan({
+        magicXp,
+        toLevel: step.toLevel,
+        bank: ownedRecord,
+        otherRunesCost: presets + laws,
+        fireStaffOwned: true,
+    });
+    return { staff, selfFund, shelf: lundailShelfCost(NATURE_RUNE, natures) + presets + laws };
 }
 
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
@@ -1101,29 +1150,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // runes as coins.cost; with the bank observed, this sum replaces both. HaggisIron reaches it with the rows before it farmed to their
         // own cost: the staff buy would wait offline, and the natures it cannot buy move Magic XP to a Curse row at a
         // third of the XP a tick (ironman-boards.json: 311 against 107).
-        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-        // The Lundail step buys the same lines as lundail-laws.ts: natures, the Family Crest and Biohazard preset runes
-        // (hosted run 50020056635 bought 228 of 250 natures when only the natures were priced), the laws short and the
-        // 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws).
-        const step = alchLundailStep();
-        const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
-        const magicXp = (view.skills.Magic ?? 0) + pendingQuestMagicXp(q => view.completeQuests.has(q.toLowerCase()), step.late);
-        const natures = Math.max(0, lundailAlchCasts(magicXp, step.toLevel) - have(NATURE_RUNE));
-        const lines = step.held ? Object.entries(step.held).map(([id, n]) => [Number(id), n] as const) : [...lundailPresetRunes(QUEST_PRESETS as any)];
-        const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
-        const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
-        const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
-        const ownedRecord: Record<number, number> = {};
-        for (const [id, count] of view.ownedCounts ?? []) ownedRecord[id] = count;
-        const selfFund = lundailSelfFundPlan({
-            magicXp,
-            toLevel: step.toLevel,
-            bank: ownedRecord,
-            otherRunesCost: presets + laws,
-            fireStaffOwned: true,
-        });
-        if (selfFund.eligible) return staff + selfFund.seedCoins;
-        return staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
+        const { staff, selfFund, shelf } = lundailTrip(view);
+        return staff + (selfFund.eligible ? selfFund.seedCoins : shelf);
     }
     // A rerun of the Heroes' row after quest-hero.ts stopped part way holds the prep's buys (hero-prep.ts skips its
     // bank pass then): only the ship fares are left. plan-39-heroes-quest stopped in the mansion with 161 coins against
@@ -1283,7 +1311,7 @@ export function inPlaceResumeStepIndex(
     steps: readonly RowStep[],
     quest: string | undefined,
     stage: number | undefined,
-    at: { here: { x: number; z: number; level: number }; held: (id: number) => number } | undefined,
+    at: QuestResumeAt | undefined,
 ): number {
     if (!quest || stage === undefined || !at) return -1;
     const r = QUEST_RESUME[quest];
@@ -3106,12 +3134,17 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 activeEnded = false;
             }
             if (next === 'on') return;
+            if (questOver(step, observedView())) {
+                emit(`PLAN_ROW_QUEST_DONE ${JSON.stringify({ stage: stage.id, step: text })}`);
+                if (deaths.first?.step === text) reportDeath('passed');
+                return;
+            }
             // After a flee, the quest guard would retreat again at its first check.
             const meals = mealFlee(text, result, attempt) ? null : healStep(view(), died);
             if (meals) await heal(meals, died);
             const lawFarm = died && !lawsFarmed ? deathLawFarm(row, result, observedView()) : null;
             if (lawFarm) {
-                emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: lawFarm, for: 'laws after a death' })}`);
+                emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: lawFarm, for: 'coins after a death' })}`);
                 lawsFarmed = true;
                 await runStep(lawFarm, null, COIN_FARMS);
             }
@@ -3440,7 +3473,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     const behindPrep = !idle && !itemOnlySatisfied && !candidateResume ? inPlaceBehindPrep(info.spec.steps, startView) : undefined;
     let resumeSweep = candidateResume && (farm || QUEST_RESUME[candidateResume]?.inPlace) ? candidateResume : behindPrep;
     let resumeStage: number | undefined;
-    let liveAt: { here: { x: number; z: number; level: number }; held: (id: number) => number } | undefined;
+    let liveAt: QuestResumeAt | undefined;
     if (resumeSweep) {
         try {
             const resume = QUEST_RESUME[resumeSweep]!;
@@ -3455,6 +3488,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 liveAt = {
                     here: { x: p.worldX, z: p.worldZ, level: p.level },
                     held: (id: number) => holds.reduce((sum, it: any) => sum + (it?.id === id ? (it?.count ?? 1) : 0), 0),
+                    vitals: questVitals(s.sdk.getState(), p),
                 };
             }
         } catch (error) {

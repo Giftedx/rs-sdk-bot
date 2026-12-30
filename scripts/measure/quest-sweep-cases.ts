@@ -758,7 +758,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     // A stop at the later stages. -tomb: in the tomb with the urn, the runes gone from the ground. -pebble: outside with
     // the pebble alone. -pillars: in the pillar room with nine runes placed. -raised: in front of the chalice. -raised-out:
     // washed out at 8, when the statue has the amulet. -death: at the respawn with an empty pack and coins in the bank.
+    // -almera: beside the raft before Hudon. -island: on Hudon's island after his talk. -book: upstairs with the unread book.
     ...([
+        ['1-almera', 1, 0, { x: 2522, z: 3494, level: 0 }, [954], 6],
+        ['1-death', 1, 0, { x: 3222, z: 3218, level: 0 }, [], 0],
+        ['2-island', 2, 0, { x: 2512, z: 3480, level: 0 }, [954], 6],
+        ['2-book', 2, 0, { x: 2519, z: 3427, level: 1 }, [292, 954], 6],
+        ['2-death', 2, 0, { x: 3222, z: 3218, level: 0 }, [], 0],
         ['4-tomb', 4, 0, { x: 2542, z: 9812, level: 0 }, [294, 296, 954], 0],
         ['4-pebble', 4, 0, { x: 2557, z: 3444, level: 0 }, [294, 954], 0],
         ['4-death', 4, 0, { x: 3222, z: 3218, level: 0 }, [], 0],
@@ -769,7 +775,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       preset: 'quest_waterfall_falls', timeoutMs: 900_000, scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_waterfall_falls!, position, skills: { Prayer: 47, Hitpoints: 60 }, varps: { 65: stage, ...(pillars ? { 66: pillars } : {}) },
         inventory: [...items.map(id => ({ id, count: 1 })), ...(runes ? [556, 557, 555].map(id => ({ id, count: runes })) : [])],
-        bank: name === '4-death' ? [{ id: 995, count: 1_000 }] : [556, 557, 555].map(id => ({ id, count: 6 })) },
+        bank: name.endsWith('-death') ? [{ id: 995, count: 1_000 }] : [556, 557, 555].map(id => ({ id, count: 6 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage},.*"from":${stage},`, 'm').test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s) } as BenchCase)),
     // A forced loss of Hitpoints in the tomb, in the whole row `waterfall` (tomb-hit.ts): -hit leaves 1 to 5 of 10 and
     // the visit goes on, -death needs the second try. -death-poor: Betty's shelves of runes are low, so the 18 runes cost
@@ -792,10 +798,14 @@ export function buildQuestSweepCases(): BenchCase[] {
     // A stop below the dig (%itexam_bits: 2 the tea, 4 and 8 the rope of winch 1 and 2, 16 the barrel). -6-tied: outside with
     // the key and one rope. -6-private: in the private dig. -6-compound: outside, winch 1 with no rope. -7: outside after
     // the compound. -7-cave: at the bricks. -8-cave: after the blast. -8-tablet: outside with the tablet.
+    // -6-bank: a vial from the bank, with the last rope in a pack that has too few free slots. -6-ropes-banked: the compound in the pack, the ropes in the bank. -6-jar: no charcoal and no specimen jar.
     ...([
         ['6-tied', 6, 26, { x: 3370, z: 3400, level: 0 }, [954, 590, 676, 703, 704, 709]],
         ['6-private', 6, 26, { x: 3353, z: 9818, level: 0 }, [954, 590, 676, 703, 704]],
         ['6-compound', 6, 26, { x: 3370, z: 3400, level: 0 }, [954, 590, 676, 707]],
+        ['6-bank', 6, 26, { x: 3370, z: 3400, level: 0 }, [995, 973, 954, 1061, 1059, 233, 709, 590, 676, 677, 1755, 669, 708, 670, 4035]],
+        ['6-ropes-banked', 6, 26, { x: 3370, z: 3400, level: 0 }, [590, 676, 707]],
+        ['6-jar', 6, 26, { x: 3370, z: 3400, level: 0 }, [954, 590, 676, 233, 701, 703, 708]],
         ['7', 7, 30, { x: 3370, z: 3400, level: 0 }, [590, 676]],
         ['7-cave', 7, 30, { x: 3377, z: 9827, level: 0 }, [590, 676]],
         ['8-cave', 8, 30, { x: 3368, z: 9767, level: 0 }, [590, 676]],
@@ -803,9 +813,10 @@ export function buildQuestSweepCases(): BenchCase[] {
     ] as const).map(([name, stage, bits, position, items]) => ({ key: `extra:sweep-dig-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_dig', timeoutMs: 600_000, scriptArgs: ['sweep', 'dig', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_dig!, position, varps: { ...PRESETS.quest_dig!.varps, 131: stage, 133: bits },
-        inventory: items.map(id => ({ id, count: 1 })) },
+        inventory: items.map(id => ({ id, count: 1 })), ...(/^6-(bank|ropes|jar)/.test(name) ? { bank: [{ id: 954, count: 4 }, { id: 229, count: 1 }, { id: 995, count: 200 }] } : {}) },
+      ...(/^6-(bank|ropes|jar)/.test(name) ? { solo: true, bankSeen: true } : {}),
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage},.*"from":${stage - 1},`, 'm').test(s)
-        && (name === '6-tied' ? /^DIG_WINCH .*"winch":2,"tied":true/m : name === '6-compound' ? /^DIG_WINCH .*"winch":1,"tied":false/m : /^MILESTONE 9 /m).test(s) } as BenchCase)),
+        && (name === '6-tied' ? /^DIG_WINCH .*"winch":2,"tied":true/m : /^6-(compound|bank|ropes|jar)/.test(name) ? /^DIG_WINCH .*"winch":1,"tied":false/m : /^MILESTONE 9 /m).test(s) } as BenchCase)),
     // Both arms withdraw the same silver bar at Varrock East. Only the teleport arm has rune stock.
     ...[false, true].map(tele => ({
       key: tele ? 'extra:sweep-fenk-tele' : 'extra:sweep-fenk', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
@@ -1205,6 +1216,21 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 324: 31 },
         bank: [[3157, 2], [3142, 1], [401, 1], [3032, 1], [995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [554, 80], [556, 220], [558, 15], [562, 10], [563, 30], [561, 5]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":3,/m.test(s) },
+    // Deaths after Tamayu's part (varps 321 Tiadeche, 322 Tinsay, 323 Tamayu): the quest items are gone, and the bank holds the
+    // tools. Tiadeche not met, Tinsay asked for the bones, and the manual lost on the way to Tiadeche. -spear: Tamayu has the
+    // potion (varp 325, bits 3 to 5) and waits for the spear. -vow and -thinking: a stop in a talk, before Tamayu's first
+    // hunt and before Tinsay asks for the sandwich. -corpse and -skin: a stop before the sandwich was made again.
+    ...([
+      ['tamayu', 4, 0, 0, 30, [], /^TBWT_LOST /m], ['tinsay', 4, 4, 6, 43, [], /^TBWT_LOST /m], ['manual', 4, 5, 7, 45, [], /^TBWT_LOST /m],
+      ['spear', 3, 0, 0, 20, [], /^TBWT_MONKEY /m], ['vow', 2, 0, 0, 3, [3032], /^TBWT_MONKEY /m],
+      ['thinking', 4, 4, 3, 42, [3168, 3130, 3157], /^TBWT_LATE \{"from":42,"lost":\[\]\}/m],
+      ['corpse', 4, 4, 4, 42, [3166, 3130, 3157], /^TBWT_LATE \{"from":42,/m], ['skin', 4, 4, 4, 42, [3167, 3130, 3157], /^TBWT_LATE \{"from":42,/m],
+    ] as const).map(([name, tamayu, tiadeche, tinsay, from, banked, line]) => ({ key: `extra:tbwt-lost-${name}`,
+      script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 900_000, scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2808, z: 3193, level: 0 }, coins: 370, inventory: [], equipment: [{ id: 2402, count: 1, slot: 3 }],
+        varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 321: tiadeche, 322: tinsay, 323: tamayu, 324: 31, ...(name === 'spear' ? { 325: 4 << 3 } : {}) },
+        bank: [[995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [946, 1], [590, 1], [1333, 1], [401, 1], [554, 80], [556, 220], [558, 15], [561, 1], [841, 1], [884, 93], ...banked.map(id => [id, 1])].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) && line.test(s) } as BenchCase)),
     // A stop inside Lubufu's talks (%tbwt_lubufu, varp 324): met without a journal line, 10 of his 20 karambwanji given, one
     // of his three questions asked, and an apprentice without a vessel. The sweep goes on at 3 and the script in his talks.
     ...([['met', 1, 0, 20], ['half', 15, 5, 20], ['asked', 26, 25, 3], ['lost', 31, 30, 3]] as const).map(([name, lubufu, from, fish]) => ({ key: `extra:tbwt-lubufu-${name}`,
@@ -1523,6 +1549,18 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_murder!, varps: { ...PRESETS.quest_murder!.varps, 192: 1, 193: poison, 194: evidence, 195: sus },
         bank: bank.map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":1,/m.test(s) } as BenchCase)),
+    // Pirate's Treasure stopped between the back room of Wydin and Frank: %hunt 1 with the rum in the pack.
+    { key: 'extra:sweep-hunt-resume-rum', script: 'scripts/aio-quester.ts', preset: 'quest_hunt', timeoutMs: 600_000, scriptArgs: ['sweep', 'hunt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_hunt!, varps: { ...PRESETS.quest_hunt!.varps, 71: 1 }, inventory: [...PRESETS.quest_hunt!.inventory!.filter(i => i.id !== 1963), { id: 431, count: 1 }] },
+      pass: (s: string) => ok(s) && /^NOTE pirate's treasure resumed at chest: rum false, key true/m.test(s) } as BenchCase,
+    // A death took the chest key: Frank gives a new one and opens his menu.
+    { key: 'extra:sweep-hunt-resume-key', script: 'scripts/aio-quester.ts', preset: 'quest_hunt', timeoutMs: 600_000, scriptArgs: ['sweep', 'hunt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_hunt!, varps: { ...PRESETS.quest_hunt!.varps, 71: 2 }, inventory: PRESETS.quest_hunt!.inventory!.filter(i => i.id !== 1963) },
+      pass: (s: string) => ok(s) && /^NOTE pirate's treasure resumed at chest: rum false, key true/m.test(s) } as BenchCase,
+    // A death took the message after it was read: Frank opens his menu at once, and the dig is next.
+    { key: 'extra:sweep-hunt-resume-read', script: 'scripts/aio-quester.ts', preset: 'quest_hunt', timeoutMs: 600_000, scriptArgs: ['sweep', 'hunt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_hunt!, varps: { ...PRESETS.quest_hunt!.varps, 71: 3 }, inventory: PRESETS.quest_hunt!.inventory!.filter(i => i.id !== 1963) },
+      pass: (s: string) => ok(s) && /^NOTE pirate's treasure resumed at dig: rum false, key false, message false/m.test(s) } as BenchCase,
     { key: 'extra:sweep-druid-resume-s2',script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...PRESETS.quest_druid!.inventory!.filter(i => i.id !== 379), { id: 379, count: 10 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
@@ -1561,6 +1599,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DS_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":22,/m.test(s)
         && /^QUEST_SWEEP_HELD .*"banked":\[1542\]/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 16 /m.test(s)
         && /^RESULT ok\b.*\bquestMsg=true\b/m.test(s) && !/^MILESTONE [123] /m.test(s) },
+    // The stand of an account that looked for piece 3 with the joined map in its bank: the way out is the magic door, the
+    // map comes from the bank, and 3,000 coins buy the ship with no coins for Wormbrain.
+    { key: 'extra:sweep-dragon-chest-room-map', script: 'scripts/aio-quester.ts', preset: 'quest_dragon', scriptArgs: ['sweep', 'dragon'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_dragon!, position: { x: 3056, z: 9841, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 3, 186: 1, 187: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter((i) => ![1907, 1791, 301, 950].includes(i.id)), { id: 995, count: 3_000 }, { id: 1542, count: 1 }, { id: 1538, count: 1 }, { id: 379, count: 1 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_HELD .*"banked":\[1542,1538\]/m.test(s) && /^DS_FROM 2$/m.test(s) && /^MILESTONE 11 /m.test(s)
+        && /^MILESTONE 16 /m.test(s) && !/^MILESTONE [3-9] /m.test(s) },
     // The Ironman `next` order reaches Dragon Slayer with the fish rows' cooked fish banked and no stall cakes
     // (plan-stages.ts dragon-slayer skips stall-cakes then). The row's live stage repacks fish at Draynor and kills
     // Elvarg. run-module.ts attaches the loot guard that approves the rat's red key, as on a live stage. The 12 nails and
@@ -1805,12 +1850,33 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3122, level: 0 }, varps: { ...PRESETS.quest_desertrescue!.varps, 197: stage },
         inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }], bank: [...(PRESETS.quest_desertrescue!.inventory ?? []), ...[1833, 1835, 1837, 1839, ...pack].map(id => ({ id, count: 1 })), { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) && (stage < 14 || /^TRAP_AGAIN /m.test(s)) })),
+    // The refill of feathers took the coins of the pack, and the way back south takes a pass. `pass`: the dart is made and
+    // the chest holds coins. `feathers`: the tip has none and the pack holds 100 coins, which feathers alone would take.
+    ...([['pass', 15, 1849, 0], ['feathers', 14, 1853, 100]] as const).map(([kind, stage, made, coins]): BenchCase => ({
+      key: `extra:sweep-desertrescue-coins-${kind}`, script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', solo: true, bankSeen: true,
+      scriptArgs: ['sweep', 'desertrescue', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3120, level: 0 }, varps: { ...PRESETS.quest_desertrescue!.varps, 197: stage }, coins: 0,
+        skills: { ...PRESETS.quest_desertrescue!.skills, Fletching: 13 }, equipment: [1844, 1845, 1846].map((id, i) => ({ id, count: 1, slot: [4, 7, 10][i]! })),
+        inventory: [...[1839, 1850, made, 1823, 1823].map(id => ({ id, count: 1 })), { id: 385, count: 6 }, ...(coins ? [{ id: 995, count: coins }] : [])],
+        bank: [{ id: 1333, count: 1 }, { id: 995, count: 9955 }] },
+      pass: (s: string) => ok(s) && /^TRAP_BANK .*"coins":[1-9]/m.test(s)
+        && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) })),
     // A death took the sled at 22 or 25, or the sled and the flower at 30: Dunstan makes another one of banked materials.
     ...([22, 25, 30] as const).map((stage): BenchCase => ({ key: `extra:sweep-trolllove-lost-sled-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_trolllove', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_trolllove!, position: { x: 2946, z: 3368, level: 0 }, coins: 0, varps: { ...PRESETS.quest_trolllove!.varps, 385: stage },
         inventory: [], bank: [...(PRESETS.quest_trolllove!.inventory ?? []), { id: 995, count: 1000 }] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) && /^TROLLLOVE_AGAIN \{"sled":true/m.test(s) && /^MILESTONE 30 /m.test(s) })),
     // Arrg with no meal at 65 of 99 (hosted run 52664401271, seed 8).
+    // A stop beside the Troll General before the prison key: the way out of the stronghold needs that key.
+    { key: 'extra:sweep-troll-general-again', script: 'scripts/aio-quester.ts', preset: 'quest_troll_inside', scriptArgs: ['sweep', 'troll', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_troll_inside!, position: { x: 2829, z: 10086, level: 2 } }, pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"inPlace":true/m.test(s) } as BenchCase,
+    // -tele and -foot: 3 prayer points, too few for the general. With the runes of a Falador Teleport the account casts on the
+    // mountain, else it walks back through the troll pass and the arena. A bank and an altar come before the second climb.
+    // -hurt and -weak: 40 of 99 hitpoints and no food, with prayer. With the runes the account fetches sharks before the fight.
+    // Without them it fights on the spot and walks past the throwers below under Protect from Missiles.
+    ...([['tele', [[563, 3], [556, 8], [555, 3]]], ['foot', []], ['hurt', [[563, 3], [556, 8], [555, 3]]], ['weak', []]] as [string, [number, number][]][]).map(([name, runes]): BenchCase => ({ key: `extra:sweep-troll-general-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_troll_inside', scriptArgs: ['sweep', 'troll', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_troll_inside!, position: { x: 2829, z: 10086, level: 2 }, current: name === 'hurt' || name === 'weak' ? { Hitpoints: 40 } : { Hitpoints: 74, Prayer: 3 }, inventory: [...(PRESETS.quest_troll_inside!.inventory ?? []).slice(0, 20).filter((i) => (name !== 'hurt' && name !== 'weak') || i.id !== 385), ...runes.map(([id, count]) => ({ id, count }))],
+        bank: [{ id: 385, count: 20 }, { id: 995, count: 1_000 }] }, pass: (s: string) => ok(s) && (name === 'hurt' ? /^QUEST_SWEEP_WITHDRAW \{"id":385/m : name === 'weak' ? /^QUEST_SWEEP_RESUME .*"inPlace":true/m : /^(QUEST_SWEEP_PRAY|WALK_PASSING_ALTAR) /m).test(s) && !/\bDEATH /.test(s) } as BenchCase)),
     { key: 'extra:trolllove-arrg-no-meal', script: 'scripts/aio-quester.ts', preset: 'quest_trolllove_arrg', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_trolllove_arrg!, current: { Hitpoints: 65 }, inventory: [...(PRESETS.quest_trolllove_arrg!.inventory ?? []).filter(i => i.id !== 385), { id: 1333, count: 1 }] },
       pass: (s: string) => ok(s) && !/flee_guard flee/.test(s) },
@@ -1949,6 +2015,10 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['80-low', 80, 90, [3897]],
         ['80-flowers', 80, 52, [], [{ id: 3898, count: 1 }, { id: 995, count: 2700 }]],
         ['90-weed', 90, 90, []],
+        // A death took the item that the last peace talk gave: both anthems at 50 and 60, the treaty at 70.
+        ['50-lost', 50, 96, []],
+        ['60-lost', 60, 96, []],
+        ['70-lost', 70, 96, []],
         // Stops inside the courting (varp 363: flowers bit 25, first answer 16; kiss 28, first answer of set 3 bit 22).
         ['court-1', 10, 96, [], [{ id: 841, count: 1 }, { id: 1635, count: 1 }], 12, (1 << 25) | (1 << 16)],
         ['court-3', 10, 96, [], [{ id: 1635, count: 1 }], 32, (1 << 28) | (1 << 22)],
@@ -2466,7 +2536,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // the B kit.
     { key: 'extra:legends-bowl-resume-ruby', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 900_000,
-      pass: (s: string) => ok(s) && s.includes('LEG_JOURNAL {"stage":8,"from":"B","env":"LEG_B_BOWL"}') && /LEGENDS_GEM_SHOP .*"buy":\[1603\]/.test(s) && /^MILESTONE book /m.test(s),
+      pass: (s: string) => ok(s) && s.includes('LEG_JOURNAL {"stage":8,"from":"B","env":"LEG_B_BOWL"') && /LEGENDS_GEM_SHOP .*"buy":\[1603\]/.test(s) && /^MILESTONE book /m.test(s),
       presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, x: 2650, z: 3311 },
         skills: { ...LEGENDS_PLANNER_LEVELS, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Smithing: 99, Thieving: 99 },
         equipment: [{ id: 1731, count: 1, slot: 2 }, { id: 1231, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
@@ -2555,6 +2625,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
         inventory: [...QUEST_SWEEP_LEGENDS_WALL.inventory, { id: 1359, count: 1 }],
         bank: [{ id: 995, count: 5000 }, { id: 329, count: 60 }, { id: 2434, count: 4 }] } },
+    // The wall holds the soul and the mind rune, and teleports spent every earth rune: the wall burns the laws, so the resume
+    // buys the earth rune at the Magic Guild and goes on.
+    { key: 'extra:legends-wall-resume-rune', solo: true, script: 'scripts/aio-quester.ts', preset: 'quest_legends_c',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 1_200_000,
+      pass: (s: string) => ok(s) && /LEGENDS_WALL_SHORT .*"557":0/.test(s) && /LEGENDS_WALL_RESUME \{"placed":3/.test(s) && /MILESTONE book\b/.test(s),
+      presetConfig: { ...QUEST_SWEEP_LEGENDS_WALL,
+        varps: { ...QUEST_SWEEP_LEGENDS_WALL.varps, 140: 0b111 | 0b111000 | (0b0011 << 7) },
+        inventory: [...QUEST_SWEEP_LEGENDS_WALL.inventory.slice(0, -1), { id: 563, count: 10 }],
+        bank: [{ id: 995, count: 5000 }, { id: 563, count: 50 }, { id: 556, count: 25 }, { id: 555, count: 30 }, { id: 329, count: 60 }, { id: 2434, count: 4 }, { id: 1333, count: 1 }] } },
     ...legendsPrepCases(),
     ...legendsLostCases(),
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
@@ -3067,6 +3146,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_mortton!.inventory!, ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && !/^QUEST_SWEEP_DEPOSIT .*"id":(3408|3410|3412|3414|3396),/m.test(s) } as BenchCase)),
+    // A death took each serum, and the account owns no part of one more: the sweep burns logs to ashes, an Afflicted drops
+    // the herb, and the empty vial lies in the diary's house.
+    ...([['15-dry', 15], ['55-dry', 55]] as const).map(([name, stage]) => ({ key: `extra:sweep-mortton-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_mortton!, varps: { ...PRESETS.quest_mortton!.varps, 339: stage, 340: 1 << 8 },
+        inventory: PRESETS.quest_mortton!.inventory!.filter(i => ![253, 227, 592, 3410].includes(i.id)), bank: [{ id: 1511, count: 2 }] },
+      pass: (s: string) => ok(s) && /^MORTTON_BREW doses=0->3 /m.test(s) } as BenchCase)),
     // A death took the herbs of the table, which gives them once (%morttonmulti 340, bit 8): an Afflicted drops another one.
     { key: 'extra:sweep-mortton-bare-table', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
@@ -3169,6 +3255,25 @@ export function buildQuestSweepCases(): BenchCase[] {
       key: `extra:sweep-viking-lost-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
       presetConfig: { ...preset, inventory: (preset.inventory ?? []).filter(i => !(lost as readonly number[]).includes(i.id)), bank: [{ id: 995, count: 12_000 }] },
       pass: (s: string) => ok(s) && seen.test(s) } as BenchCase)),
+    // A stop at the Reveller, with his quest items banked: %viking_bits 348 holds the strange object in the pipe (bit 0) and
+    // the swapped keg (bit 2), and the server sends neither. A second keg of beer is refused while the bank holds one.
+    ...([
+      ['pipe', 0b001, [3690, 3712], true], ['keg', 0b001, [3690, 3711, 3712], true], ['swapped', 0b101, [3690, 3711], true],
+      ['caught', 0, [3690, 3712], false],
+    ] as const).map(([at, bits, banked, won]) => ({
+      key: `extra:sweep-viking-reveller-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_viking_manni!, varps: { ...PRESETS.quest_viking_manni!.varps, 348: PRESETS.quest_viking_manni!.varps![348]! | bits },
+        inventory: (PRESETS.quest_viking_manni!.inventory ?? []).filter(i => ![3690, 3712, 3713].includes(i.id)), bank: [{ id: 995, count: 12_000 }, ...banked.map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => ok(s) && s.includes(`VIKING_CONTEST_FIRST {"won":${won},`) && s.includes('VIKING_EAST_AGAIN ') === !won } as BenchCase)),
+    // Stops around Peer's house (%viking_bits 18: 1 the riddle set, 2 solved): before his door, and upstairs with the herring
+    // that the range cooked beside the red goop.
+    ...([
+      ['door', { x: 2635, z: 3668, level: 0 }, 0, [590, 946, 1359]], ['herring', { x: 2630, z: 3664, level: 2 }, 2, [347, 3746]],
+    ] as const).map(([at, position, peer, pack]) => ({
+      key: `extra:sweep-viking-peer-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_viking_peer!, position, varps: { ...PRESETS.quest_viking_peer!.varps, 348: PRESETS.quest_viking_peer!.varps![348]! | (peer << 18) },
+        inventory: pack.map(id => ({ id, count: 1 })), bank: [{ id: 995, count: 12_000 }, { id: 3689, count: 1 }] },
+      pass: (s: string) => ok(s) && !/^QUEST_SWEEP_SHOP_PLAN .*"buys":\[\{/m.test(s) } as BenchCase)),
     // The key of Gunnjorn is in the bank. -banked: the west half of the bridge stands, and a new kit lies in the bank.
     // -stands: both halves stand, and the pack holds a plank too many.
     ...([['banked', 1, [], [{ id: 960, count: 2 }, { id: 1539, count: 8 }, { id: 2347, count: 1 }], /^QUEST_SWEEP_WITHDRAW \{"id":960,"count":2,.*"observed":true/m],

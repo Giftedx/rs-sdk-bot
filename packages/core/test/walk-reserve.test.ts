@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bankBeyondHold, envReserveCounts, heldReserve, withoutReserveCounts, walkReserves } from '../src/walk-leg';
+import { bankBeyondHold, envReserveCounts, heldReserve, withoutReserveCounts, walkReserves, withWalkHold } from '../src/walk-leg';
 import { applyWalkStockMask, castAccount, withoutSpells } from '../src/walk';
 import type { Account } from '../src/world-types';
 
@@ -31,6 +31,20 @@ test('WALK_RESERVE_COUNTS keeps a later row\'s laws out of every walk', () => {
     const masked = withoutReserveCounts(only, reserve);
     expect(masked.items).not.toContain('lawrune');
     expect(masked.counts?.lawrune ?? 0).toBe(withoutSpells(only).counts?.lawrune ?? 0);
+});
+
+test('a trip leaves the runes that a later step of its worker needs in the bank', async () => {
+    // Seven walks past a bank took the earth runes of the Legends' Quest rune wall for teleports.
+    const env: Record<string, string | undefined> = { WALK_RESERVE_COUNTS: 'lawrune:1' }, bank = { earthrune: 1, lawrune: 4 };
+    expect(bankBeyondHold(bank, {}, {}, {})).toEqual(bank);
+    await expect(withWalkHold({ earthrune: 1, lawrune: 2 }, async () => {
+        expect(bankBeyondHold(bank, {}, {}, env)).toEqual({ lawrune: 1 });
+        throw Error('stopped');
+    }, env)).rejects.toThrow('stopped');
+    expect(env).toEqual({ WALK_RESERVE_COUNTS: 'lawrune:1' });
+    const none: Record<string, string | undefined> = {};
+    await withWalkHold({ earthrune: 1 }, async () => expect(none.WALK_RESERVE_COUNTS).toBe('earthrune:1'), none);
+    expect('WALK_RESERVE_COUNTS' in none).toBe(false);
 });
 
 test('a bank stop of a walk leaves the runes that a later row holds', () => {

@@ -2,6 +2,7 @@
 import { shelfClock } from '../../../core/src/shop-memory';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { isMeal, mealCount, mealIds, mealIdsBySlot } from '../../../core/src/meals';
+import { sumCounts } from '../../../core/src/inventory-count';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -37,7 +38,7 @@ import { mdaughterNeeds } from './mdaughter';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
 import { bankedStage, lostItemAsks } from './resume';
-import { arenaFloor, morttonOilLost, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, morttonOilLost, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, withoutSpent, openerFirst, miscNeeds, questEntry, questVitals, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, tbwtLost, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -193,6 +194,7 @@ import {
     reservedEdible,
     returnToAmik,
     withFightMeals,
+    chainMealSurplus,
     keepsFightMeal,
     fullFightWithdrawal,
     withExitRunes,
@@ -234,7 +236,7 @@ import {
     miscIsleBankNeeds,
     type Buy,
     type CastSwap,
-    morttonBrewKit,
+    morttonBrewParts,
     morttonExtraCoins,
 } from './sweep-plan';
 import { landmass } from '../../../core/src/spawn-index';
@@ -1835,7 +1837,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return;
                 }
                 const p = st()?.player;
-                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id), varp: (id: number) => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[id] } : undefined;
+                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id), varp: (id: number) => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[id], vitals: questVitals(st(), p) } : undefined;
                 let start = resumeStart(r, questName, stage, at);
                 if (quest === 'fishingcompo' && !(start.kind === 'resume' && start.inPlace)) {
                     const contest = await leaveFishingContest(s);
@@ -1912,10 +1914,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const build = buildPack(quest, baseLevel).filter((i) => !spent.includes(i.id));
         for (const i of build) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
         // QUEST_FINDS, QUEST_ALT_PACK and the quest's own food above can add an item back that the stage spent.
-        for (const id of spent) {
-            base.delete(id);
-            food.delete(id);
-        }
+        base = withoutSpent(base, spent, extra);
+        for (const id of spent) food.delete(id);
         if (build.length) {
             const meal = [...food.keys()].find((f) => isMeal(f));
             if (meal !== undefined && BUILD_MEALS[quest] !== undefined) food.set(meal, BUILD_MEALS[quest]!);
@@ -2494,7 +2494,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 base = spearPlan.base;
                 food.clear();
                 for (const [id, n] of spearPlan.food) food.set(id, n);
-                if (tbwtMonkey && tbwtMelee(ownedAll)) base = withTbwtMonkeyKit(base, [...pack(), ...rows()], s.sdk.getEquipment(), baseLevel('Ranged'));
+                if (tbwtMonkey && !spent.includes(558) && tbwtMelee(ownedAll)) base = withTbwtMonkeyKit(base, [...pack(), ...rows()], s.sdk.getEquipment(), baseLevel('Ranged'));
             }
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             const bankWeapons = grailBankWeapons(quest, !!resumed, baseLevel('Magic'), new Map([...food, ...base]), (id) => countItems(ownedAll, id));
@@ -2689,11 +2689,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
             }
             const tbwtLate = quest === 'tbwt' ? tbwtLateTools((s as { questFrom?: number }).questFrom ?? 0, (id) => countItems(owned, id)) : undefined;
+            const tbwtBones = !!tbwtLate && tbwtLost((s as { questFrom?: number }).questFrom ?? 0, (id) => countItems(owned, id)).bones;
             if (tbwtLate) gather.tools.push(...tbwtLate.map((id) => ({ id, count: 1 })));
-            else if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
-                if (countItems(owned, 3162) === 0) gather.tools.push({ id: 946, count: 1 });
+            if (tbwtBones || (!tbwtLate && quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4)) {
+                if (!tbwtLate && countItems(owned, 3162) === 0) gather.tools.push({ id: 946, count: 1 });
                 if (countItems(owned, 3127) === 0) gather.tools.push({ id: 590, count: 1 });
-                if (countItems(owned, 3125) === 0 || tbwtOwnedSpear(owned) === undefined) {
+                if (tbwtBones ? countItems(owned, 3125) + countItems(owned, 3127) === 0 : countItems(owned, 3125) === 0 || tbwtOwnedSpear(owned) === undefined) {
                     const weapon = fireMeleeWeapon(owned, skill);
                     if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
                     if (!tbwtMelee(owned)) {
@@ -2809,11 +2810,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 shop.coins += routeShop.extraCoins;
             }
             const chainFight = fight || (jungle ? fightMeals('zombiequeen', baseLevel('Hitpoints')) : 0);
+            // The food plan of Shilo Village counts the heal, so it can want more small meals than the fight count.
+            const chainMeals = chainMealSurplus(pack(), need, fight, chainFight && Math.max(chainFight, sumCounts([...food].filter(([id]) => isMeal(id)).map(([, count]) => ({ count })))));
+            const chainMealSlots = sumCounts(chainMeals);
             const vialTradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const vialJournal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const vialLeftover = (id: number) => vialJournal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && vialTradeable(id) === false;
             const vialKeep = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || keepsItem(quest, id, vialTradeable, shop.coins) || keepsFightMeal(chainFight, id);
-            const vialStays = staysCount(pack(), (id) => vialKeep(id) && !vialLeftover(id));
+            const vialStays = staysCount(pack(), (id) => vialKeep(id) && !vialLeftover(id)) - chainMealSlots;
             const vials = laterVialBuys({
                 quest, wanted: process.env.QUEST_LATER_VIALS === '1', buys: shop.buys, pack: pack(), bank: rows(),
                 freeSlots: 28 - vialStays - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
@@ -2983,7 +2987,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (shopTeleCoins > 0) shop.coins += shopTeleCoins;
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele, ...(shopTeleAdds.length ? { shopAdds: shopTeleAdds } : {}) })}`);
             if (quest === 'mortton') {
-                const brew = resumed ? morttonBrewKit(resumed.stage, (id) => countItems(pack(), id), (id) => countItems(rows(), id), morttonOilLost(resumed.stage, (id) => countItems(pack(), id) + countItems(rows(), id))) : [];
+                const brew = resumed ? morttonBrewParts(resumed.stage, (id) => countItems(pack(), id), (id) => countItems(rows(), id), morttonOilLost(resumed.stage, (id) => countItems(pack(), id) + countItems(rows(), id))) : [];
                 for (const { id, count } of brew) {
                     need.set(id, Math.max(need.get(id) ?? 0, count));
                     if (!countItems(pack(), id) && !p.withdraw.some((w) => w.id === id)) p.withdraw.push({ id, count });
@@ -3015,7 +3019,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const keep = (id: number) => requiredItem(id) || keepsFightMeal(chainFight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => questLeftover(quest, id, { journal, wanted: (x) => need.has(x) || toolIds.has(x), held, tradeable });
-            const staysNow = () => staysCount(pack(), (id) => keep(id) && !leftover(id));
+            const staysNow = () => staysCount(pack(), (id) => keep(id) && !leftover(id)) - chainMealSlots;
             let stays = staysNow();
             const extraSupplyItems = [
                 ...shop.buys.map((b) => ({ id: b.id, count: b.count })),
@@ -3099,7 +3103,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_PASSING_KIT ${JSON.stringify({ quest, items: passing })}`);
             }
             const slots = hubBank.length || nextKit.length || heldKit.length || passing.length ? requiredSlots() : curSlots;
-            const planDeposits = depositPlan(pack(), slots, keep, leftover, quest === 'horror');
+            const planDeposits = [...chainMeals, ...depositPlan(pack(), slots - chainMealSlots, keep, leftover, quest === 'horror')];
             // depositPlan deposits only to make room; a later deposit (cakes, death runes) is work of its own.
             const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());

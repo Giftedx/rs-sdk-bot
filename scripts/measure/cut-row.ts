@@ -24,7 +24,7 @@
 //        bun scripts/measure/cut-row.ts <bench account> --cut-tick <n> --cut-die <run-module arguments>
 //   --cut-die    the account dies at the cut tick: one lethal hit, and the server's own death script takes the goods
 //                (POST /die/<account> of save-endpoint.ts). The row goes on as it does live, and an entry that fails is
-//                entered again, up to DIE_AGAIN times. ROW_DIED has the place, the goods held there and the goods owned at the end
+//                entered again, up to DIE_AGAIN times, but not one that a death ended. ROW_DIED has the place, the goods held there and the goods owned at the end
 //   --die-how    again:<n>: a second death n ticks after the first one, which ends the entry. player: another player kills the
 //                account, at its first tick in the Wilderness from the cut tick on (SIM_LIVE_CROWD=1). stuck: the item recovery of
 //                the first entry never ends, so the stop limit logs the account out
@@ -41,6 +41,7 @@ import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import type { AttackRun } from '../../packages/practice/src/live-attack';
 import { shelfRandom } from '../../packages/practice/src/live-shelves';
 import { abortFlagPath } from '../ironman-live-run/live-flags';
+import { isTransientStageFailure } from '../ironman-live-run/stage-receipt';
 import { ownedOfSave, type LiveStages, type LiveStop, type LiveTries } from './live-goods';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -48,6 +49,15 @@ const RUN_MODULE = 'scripts/ironman-live-run/run-module.ts';
 const FIRST = '--first-entry';
 /** The controller enters a failed row again. */
 const DIE_AGAIN = 2;
+
+/**
+ * True when a death ended the entry of a row (row-death.ts endStepDeath), or when a step of a row with a death failed for good.
+ * Live enters such a row again only with a repair mark (fleet live-repair.ts, `died` and `stage-failure`), so the play stops there too. A planned second death and a planned killer end the
+ * entry by design, and those plays show what the row does after the mark.
+ */
+export const endedByDeath = (lines: readonly string[], how?: DieHow): boolean =>
+    how?.kind !== 'again' && how?.kind !== 'player' && (lines.some(l => /^DEATH row \{.*"end":"died"/.test(l))
+        || lines.some(l => /^DEATH row \{.*"end":"failed","why":"PLAN_ROW_STEP_FAILED /.test(l)) && !isTransientStageFailure(1, lines.join('\n')));
 
 /** The median live gap between a stop and the next entry is 0.8 minutes: 120 ticks of 400 ms. */
 export const CUT_GAP_TICKS = 120;
@@ -66,11 +76,11 @@ const CRASH_STATUS_MS = 25;
 
 export interface CutArgs { account: string; tick: number; crash: boolean; die: boolean; how?: DieHow; tasks: number; gap: number; first: boolean; live?: { account: string; percent: number }; drops?: DropRule; module: string[] }
 
-export type DieHow = { kind: 'again'; ticks: number } | { kind: 'player' } | { kind: 'stuck' };
+export type DieHow = { kind: 'again'; ticks: number } | { kind: 'player' } | { kind: 'stuck' } | { kind: 'gone' };
 export function dieHow(text: string): DieHow {
-    const m = /^(?:(player|stuck)|again:([1-9]\d{0,5}))$/.exec(text);
-    if (!m) throw Error('--die-how takes again:<ticks>, player or stuck');
-    return m[2] ? { kind: 'again', ticks: Number(m[2]) } : { kind: m[1] as 'player' | 'stuck' };
+    const m = /^(?:(player|stuck|gone)|again:([1-9]\d{0,5}))$/.exec(text);
+    if (!m) throw Error('--die-how takes again:<ticks>, player, gone or stuck');
+    return m[2] ? { kind: 'again', ticks: Number(m[2]) } : { kind: m[1] as 'player' | 'stuck' | 'gone' };
 }
 
 /** Reads the arguments, and refuses every run that is not a lockstep bench of one bench account. */
@@ -404,7 +414,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     const { captureSave, onlineState, playerSavePath } = await import('../../packages/practice/src/save-library');
     const { liveStagesOf } = await import('./live-goods');
     const port = Number(process.env.BENCH_SNAPSHOT_PORT), { account, percent } = cut.live ?? { account: '', percent: 100 };
-    const row = cut.module[cut.module.indexOf('--row') + 1]!, live = cut.live ? liveStagesOf(account)[row]?.tries : undefined;
+    const row = cut.module[cut.module.indexOf('--row') + 1]!, live = cut.live && account !== 'none' ? liveStagesOf(account)[row]?.tries : undefined;
     // CUT_ALONE=<ticks> looks for the most dangerous ticks of the row. CUT_DROP=<tick>+<ticks> cuts the connection at one.
     const alone = Number(process.env.CUT_ALONE ?? 0), drop = /^(\d+)\+(\d+)$/.exec(process.env.CUT_DROP ?? '');
     const tries = drop ? withDrop(live, Math.round(Number(drop[1]) * 100 / percent), Number(drop[2])) : live ?? (alone || cut.die ? { stops: [], attacks: [] } : undefined);
@@ -417,7 +427,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     };
     if (tries.attacks.length) await attack({ clock: at.startPlaytime, attacks: tries.attacks.map(a => ({ ...a, at: Math.round(a.at * percent / 100) })) });
     const dying = async (clock?: number) => {
-        const out = await fetch(`http://127.0.0.1:${port}/die/${cut.account}`, { ...(clock === undefined ? {} : { method: 'POST', body: JSON.stringify({ clock, ...(cut.how?.kind === 'again' ? { again: cut.how.ticks } : cut.how?.kind === 'player' ? { player: true } : {}) }) }), signal: AbortSignal.timeout(10_000) });
+        const out = await fetch(`http://127.0.0.1:${port}/die/${cut.account}`, { ...(clock === undefined ? {} : { method: 'POST', body: JSON.stringify({ clock, ...(cut.how?.kind === 'again' ? { again: cut.how.ticks } : cut.how?.kind === 'player' ? { player: true } : cut.how?.kind === 'gone' ? { gone: true } : {}) }) }), signal: AbortSignal.timeout(10_000) });
         if (!out.ok) throw Error(`the practice world took no death: ${out.status} ${await out.text()}`);
         return await out.json() as { at: number; tile: number[]; save: string; second?: RowDeath['second'] } | { at?: undefined; escapes: number };
     };
@@ -427,6 +437,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     let start = process.env.BENCH_START_SAVE!, played = 0, answered = 0, away = 0;
     const tell = (runs: AttackRun[]) => console.log('ROW_TRIES ' + JSON.stringify({ stops, of: tries.stops.length, attacks: runs, armed: tries.attacks.length }));
     // Live enters a failed row again. CUT_AGAIN=<n> does it up to n times, each from the end state of the entry before.
+    let fell: Pick<RowDeath, 'at' | 'tile' | 'had'> | null = null;
     let left = cut.die ? DIE_AGAIN : Number(process.env.CUT_AGAIN ?? 0);
     // Each stop and each attack ends at most one entry.
     for (let entry = 0, most = tries.stops.length + tries.attacks.length + left; entry <= most; entry++) {
@@ -441,7 +452,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         // The entry begins at `played - away`, on the clock of the live ticks.
         for (const [i, h] of (first?.hp ?? []).entries()) { hp[played - away + i] = h; near[played - away + i] = first!.near[i] ?? 0; }
         const runs = tries.attacks.length ? await attack() : [], struck = runs.filter(r => r.end).length > answered;
-        const retry = !!first && !first.raised && !struck && code !== 0 && !stop && left > 0, again = retry || !!first && (first.raised || code !== 0 && struck);
+        const retry = !!first && !first.raised && !struck && code !== 0 && !stop && left > 0 && !endedByDeath(lines, cut.how), again = retry || !!first && (first.raised || code !== 0 && struck);
         if (retry) left--;
         // Only the entry that ends the row speaks to the receipt check.
         for (const line of lines) console.log(again ? firstEntryLine(line) : line);
@@ -455,6 +466,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
                 const now = [...ownedOfSave(readFileSync(playerSavePath(cut.account)))];
                 console.log('ROW_DIED ' + JSON.stringify({ at: death.at - at.startPlaytime, tile: death.tile, had: [...ownedOfSave(Buffer.from(death.save, 'base64'), true)], now, ...(death.second ? { second: { ...death.second, at: death.second.at - at.startPlaytime } } : {}) } satisfies RowDeath));
             }
+            if (fell) console.log('ROW_DIED ' + JSON.stringify({ ...fell, now: [...ownedOfSave(readFileSync(playerSavePath(cut.account)))] } satisfies RowDeath));
             if (alone) {
                 const full = Array.from(hp, (h, i) => h ?? hp[i - 1] ?? 0), most = full.length > LONG_ROW_TICKS ? 2 : 3, hits = dangerTicks(full, alone, most);
                 console.log('ROW_DANGER ' + JSON.stringify([...hits, ...threatTicks(full, Array.from(near, n => n ?? 0), hits, most)]));
@@ -464,8 +476,10 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         answered = runs.length;
         startPracticeShops(first.shops);
         const how = first.raised ? stop!.crash ? 'drop' : 'stop' : retry ? 'failed' : 'attack', gap = first.raised ? stop!.gap : CUT_GAP_TICKS;
-        const { stood, standing, low } = await passGap(gap, first.raised && (await onlineState(cut.account, port)).online,
+        const left0 = first.raised && (await onlineState(cut.account, port)).online, had = left0 ? [...ownedOfSave((await captureSave(cut.account, port)).bytes, true)] : [];
+        const { stood, standing, low } = await passGap(gap, left0,
             most => standAlone(port, cut.account, fetch, most), ticks => practiceOfflineWait(port, ticks));
+        if (low === 0) fell = { at: played + first.ticks, tile: first.tile ?? [], had };
         advancePracticeShops(stood * LIVE_TICK_MS);
         away += stood;
         const bytes = standing ? (await captureSave(cut.account, port)).bytes : readFileSync(playerSavePath(cut.account));

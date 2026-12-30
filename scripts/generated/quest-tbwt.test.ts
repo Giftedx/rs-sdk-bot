@@ -171,7 +171,7 @@ test('selectUncontestedTbwtNpc skips contested, unreachable, and backed-off targ
     expect(source).toContain('if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION)');
     expect(source).toContain("q.stageFrom('TBWT_FROM')");
     expect(source).toContain('if (FROM < 3)');
-    expect(source).toContain('if (FROM < 4)');
+    expect(source).toContain('if (FROM < 4 || spearLost)');
     expect(source).toContain('await ensureFireStaff()');
     const keepKjiBlock = source.slice(source.indexOf('const keepKji = new Set(['), source.indexOf('await drop(\'pre-lubufu trim\''));
     expect(keepKjiBlock).toContain('ITEM.staffFire');

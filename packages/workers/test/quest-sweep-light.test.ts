@@ -511,7 +511,7 @@ test("Shades of Mort'ton takes coins for the highest paste price when the bank h
 });
 
 test("a resumed Mort'ton quest brews once more when it holds too few doses", async () => {
-    const { morttonBrewKit, morttonDoses } = await import('../src/quest/sweep-plan');
+    const { morttonBrewKit, morttonBrewParts, morttonDoses } = await import('../src/quest/sweep-plan');
     const held = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
     expect(morttonDoses(held({ 3414: 1, 3412: 1, 3410: 2 }))).toBe(9);
     // Live HaggisNew: one dose and an empty vial in the pack, unidentified tarromin and ashes in the bank.
@@ -522,6 +522,7 @@ test("a resumed Mort'ton quest brews once more when it holds too few doses", asy
     expect(morttonBrewKit(55, held({ 3412: 1 }), bank)).toEqual([]);
     expect(morttonBrewKit(55, pack, held({ 203: 3 }))).toEqual([]);
     expect(morttonBrewKit(5, pack, bank)).toEqual([]);
+    expect([morttonBrewParts(55, pack, held({ 203: 3 })), morttonBrewParts(55, held({ 3410: 1 }), bank)]).toEqual([[{ id: 203, count: 1 }, { id: 229, count: 1 }], []]);
 });
 
 test("a Mort'ton store trip counts the pieces that the pack holds", async () => {
@@ -654,9 +655,9 @@ test('questPickupSlots keeps the hard minimum and the gives of the quest folder'
     expect(questPickupSlots('chompybird')).toBe(28);
 });
 
-test('the bank view gives the pickup slots only when every deposit came from depositPlan', () => {
+test('the bank view gives the pickup slots only when every deposit makes room: depositPlan and the meals above the next fight', () => {
     const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
-    const plan = src.indexOf('const planDeposits = depositPlan(pack(), slots, keep, leftover, quest === \'horror\');');
+    const plan = src.indexOf('const planDeposits = [...chainMeals, ...depositPlan(pack(), slots - chainMealSlots, keep, leftover, quest === \'horror\')];');
     const room = src.indexOf('const roomDeposits = planDeposits.length;');
     const cakes = src.indexOf('const extraCakes = dragonCakeDeposit(quest, pack());');
     expect(plan).toBeGreaterThan(0);

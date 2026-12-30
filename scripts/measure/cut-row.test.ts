@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
+import { deathReport, type DeathEnd } from '../ironman-live-run/row-death';
 import { minEndPlaytime } from './bench-exec';
-import { argsFrom, dropAfter, dropPlan, dropRule, dropsPassed, earlierEntryLine, liveDropRate, rowAfter, CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
+import { argsFrom, dropAfter, dropPlan, dropRule, dropsPassed, earlierEntryLine, liveDropRate, rowAfter, CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, endedByDeath, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
 import { readLiveStages } from './live-goods';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
@@ -12,6 +13,16 @@ import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 const repo = resolve(import.meta.dir, '..', '..');
 const bench = { SIM_LOCKSTEP: '1', BENCH_START_SAVE: 'start.sav', BENCH_SNAPSHOT_PORT: '8892' };
 const row = ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'rune-axe'];
+
+test('a row that ended with a death is not entered again, except after a planned killer or a planned second death', () => {
+    const line = (end: DeathEnd, why?: string) => deathReport('plan-55-family-crest', { step: 'x', record: undefined, lost: null, owned: new Map(), logins: [], reported: false }, end, new Map(), why);
+    const died = ['RESULT fail script threw: Error: died before this login, seen at login', line('died'), 'LOGOUT logged-out'];
+    expect([undefined, { kind: 'gone' }, { kind: 'stuck' }, { kind: 'player' }, { kind: 'again', ticks: 60 }].map(how => endedByDeath(died, how as Parameters<typeof endedByDeath>[1]))).toEqual([true, true, true, false, false]);
+    expect([line('passed'), line('failed')].map(l => endedByDeath([l]))).toEqual([false, false]);
+    // The next try of the step after a death: live waits for a repair of a failed step, except of a failure that clears by itself.
+    const failed = line('failed', 'PLAN_ROW_STEP_FAILED plan-69-witchs-potion: scripts/aio-quester.ts cook-job hetty CAP=6000: RESULT fail Error: quest already complete');
+    expect([[failed, 'RESULT fail Error: PLAN_ROW_STEP_FAILED'], [failed, 'connect ETIMEDOUT 1.2.3.4:443']].map(l => endedByDeath(l))).toEqual([true, false]);
+});
 
 describe('parseCutArgs', () => {
     test('splits the cut from the run-module arguments', () => {

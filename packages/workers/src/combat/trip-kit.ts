@@ -3,6 +3,9 @@ import { resolve } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
+import { FIRE_STAVES } from '../quest/fire-spells';
+import { rechargeAtNatureGrotto } from '../quest/sweep-travel';
+import { openBankFast } from '../../../core/src/bank-fast';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { objPack, objPackIds } from '../../../core/src/obj-pack';
 import { combatTeleportAllowed, depositObserved, eatBetweenCasts } from './survivability';
@@ -36,7 +39,7 @@ function ensureNativeItems(): { byName: ReadonlyMap<string, number>; ids: Set<nu
 function tierRequirements(): Map<string, { skill: string; level: number }> {
     if (cachedTierRequirements) return cachedTierRequirements;
     const map = new Map<string, { skill: string; level: number }>();
-    for (const f of ['tier1.rs2', 'tier20.rs2', 'tier40.rs2', 'tier50.rs2']) {
+    for (const f of ['tier1.rs2', 'tier20.rs2', 'tier40.rs2', 'tier50.rs2', 'tier70.rs2']) {
         const text = readFileSync(resolve(CONTENT, 'scripts/levelrequire/scripts', f), 'utf8');
         for (const m of text.matchAll(/\[opheld2,([^\]]+)\]\s*@levelrequire_(attack|defence|ranged)(?:_lower|_and_defence)?\((\d+),/g)) {
             const name = m[1]!;
@@ -104,7 +107,32 @@ export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks 
     ];
 }
 
-export const KBD_KIT: CombatKit[] = [
+/** The King Black Dragon camp (runKbdCamp). The bow needs both hands, so Protect from Magic takes the
+ *  place of the shield, on the ticks of the breath only. An antifire dose lasts for more than one kill. At Ranged 99 a
+ *  mithril arrow hits for 14 and an iron arrow for 12. Lowe in Varrock sells both. */
+export function kbdKit(arrow: string = 'iron_arrow', arrows = 700): CombatKit[] {
+    if (!(BLACK_ARROWS as readonly string[]).includes(arrow) || !Number.isSafeInteger(arrows) || arrows < 100 || arrows > 5000) {
+        throw Error('King Black Dragon kit: an arrow of ' + BLACK_ARROWS.join(', ') + ' and 100 to 5000 of it');
+    }
+    return [
+        kitItem('magic_shortbow', 1, 3),
+        kitItem(arrow, arrows, 13),
+        kitItem('black_dragonhide_body', 1, 4),
+        kitItem('black_dragonhide_chaps', 1, 7),
+        kitItem('black_dragon_vambraces', 1, 9),
+        kitItem('4dose1antidragon', 2),
+        kitItem('4doseprayerrestore'),
+        kitItem('3doseantipoison'),
+        ...escapeRunes(),
+        // A trip of 6 kills takes about 150 to 180 hitpoints.
+        kitItem('shark', 8),
+    ];
+}
+
+export const KBD_KIT: CombatKit[] = kbdKit();
+
+/** One kill beside the dragon with a sword (runKbdOne, STYLE=melee). */
+export const KBD_MELEE_KIT: CombatKit[] = [
     kitItem('rune_sword', 1, 3),
     kitItem('antidragonbreathshield', 1, 5),
     kitItem('rune_chainbody', 1, 4),
@@ -117,6 +145,37 @@ export const KBD_KIT: CombatKit[] = [
     ...escapeRunes(),
     kitItem('shark', 12),
 ];
+
+/** One Barrows chest (runBarrows) from the bank of Canifis: the bow for Ahrim, Karil and the monsters, the staff and the
+ *  shield with fire bolts for the four melee brothers. The runes of a Varrock teleport are for an escape only. */
+export const BARROWS_KIT: CombatKit[] = [
+    kitItem('magic_shortbow', 1, 3),
+    kitItem('iron_arrow', 500, 13),
+    kitItem('rune_full_helm', 1, 0),
+    kitItem('black_dragonhide_body', 1, 4),
+    kitItem('black_dragonhide_chaps', 1, 7),
+    kitItem('black_dragon_vambraces', 1, 9),
+    kitItem('spade'),
+    kitItem('staff_of_fire'),
+    kitItem('rune_kiteshield'),
+    // A chest takes about 80 casts of Fire Bolt.
+    kitItem('chaosrune', 200),
+    kitItem('airrune', 600),
+    kitItem('lawrune'),
+    kitItem('firerune'),
+    // For Karil in the tunnel (doseDue in barrows.ts).
+    kitItem('4doseprayerrestore'),
+    kitItem('shark', 20),
+];
+
+/** From the bank of Canifis through the gate of Mort Myre and the swamp to the hills. The gate opens after Priest in
+ *  Peril, once Nature Spirit is started (quest_druidspirit.rs2). */
+const ROTTEN_FOOD = 2959;
+/** The point of BARROWS_WAY beside the Nature Grotto. */
+const GROTTO_STOP = 2;
+/** Below this part of the prayer level a Barrows trip visits the altar. */
+const ALTAR_BELOW = 0.9;
+const BARROWS_WAY = [[3512, 3480], [3444, 3457], [3425, 3335], [3432, 3292], [3507, 3291], [3565, 3300]] as const;
 
 export function validateCombatKit(kit: readonly CombatKit[]) {
     const { byName, ids } = ensureNativeItems();
@@ -356,7 +415,7 @@ export function tripMeals(read: () => { inventory: readonly { id: number; name: 
 // A blue trip resumes in the camp when the account already stands on (or beside) the safespot inside Taverley Dungeon:
 // a walk out to the bank and back to restock a kit it carries costs about 450 ticks (live IronKilt plan-45 rerun).
 export function blueTripResumes(
-    kind: 'blue' | 'kbd' | 'black',
+    kind: 'blue' | 'kbd' | 'black' | 'barrows',
     o: { resumeAtSafe?: boolean; safe?: { x: number; z: number } },
     p: { worldX: number; worldZ: number; level: number },
 ): boolean {
@@ -367,12 +426,15 @@ export function blueTripResumes(
 
 export async function combatTrip(
     s: CombatSession,
-    kind: 'blue' | 'kbd' | 'black',
+    kind: 'blue' | 'kbd' | 'black' | 'barrows',
     fight: (stopped: () => boolean) => Promise<{ ok: boolean; failure: string }>,
     o: {
         cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome; returnBy?: 'teleport' | 'walk'; safe?: { x: number; z: number };
         /** A blue trip that starts on its safespot fights at once and banks only on the way out (blueTripResumes). */
         resumeAtSafe?: boolean;
+        /** King Black Dragon: runs in front of the lever of the lair (antifire, prayer). The trip then does not look for
+         *  the dragon, because a fight from the safe tile lets it come. */
+        prime?: () => Promise<void>;
         /** True when the fight ended for a logged-out rest: the account stays on its safespot, and the next login resumes there. */
         stay?: () => boolean;
     },
@@ -421,7 +483,8 @@ export async function combatTrip(
         mark('walk ' + x + ',' + z);
         const r = await walkPath(await sessionWalker(sess), [{ x, z, tol: 1 }], {
             maxTicks: 500,
-            stop: () => !alive() || (s.sdk.getSkill('Hitpoints')?.level ?? 0) < 35 || (!cleanup && over()) || !!until?.(),
+            // After the teleport home nothing attacks, and the way to the bank is the way to food.
+            stop: () => !alive() || (!escaped && (s.sdk.getSkill('Hitpoints')?.level ?? 0) < 35) || (!cleanup && over()) || !!until?.(),
         });
         if (!r.ok && !until?.()) throw Error('combat route ' + r.detail);
     };
@@ -438,9 +501,12 @@ export async function combatTrip(
                 ?.nearbyLocs.filter(l => l.distance <= 3 && /bank|booth|chest/i.test(l.name) && l.optionsWithIndex.some(v => /^bank$|use.quickly/i.test(v.text)))
                 .sort((a, b) => a.distance - b.distance)[0];
             const option = booth?.optionsWithIndex.find(v => /^bank$|use.quickly/i.test(v.text));
-            if (!booth || !option) throw Error('combat stand beside usable bank booth');
+            // The booths of Canifis are not in the list of nearby locations. Its bankers are.
+            const banker = booth ? undefined : s.sdk.findNearbyNpc?.(/banker/i);
+            if ((!booth || !option) && !(banker && banker.distance <= 5)) throw Error('combat stand beside usable bank booth');
             mark('bank-open');
-            await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, option.opIndex);
+            if (booth && option) await s.sdk.sendInteractLoc(booth.x, booth.z, booth.id, option.opIndex);
+            else await openBankFast(sess, { timeoutTicks: 12 });
             if (!(await waitUntil(s, () => !!state()?.bank.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation, { timeoutTicks: 15 }))) {
                 throw Error('combat fresh bank unavailable');
             }
@@ -477,6 +543,8 @@ export async function combatTrip(
         }
         mark('entered ' + id);
     };
+    const prayer = () => state()?.prayers.prayerPoints ?? 0;
+    const needsAltar = () => prayer() < (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) * ALTAR_BELOW;
     const setRetaliate = async (value: boolean) => {
         if (state()?.autoRetaliateEnabled === value) return;
         await s.direct({ type: 'clickComponent', componentId: value ? 150 : 151, reason: 'finite combat trip ownership' });
@@ -501,6 +569,8 @@ export async function combatTrip(
     let failure = '';
     let banked = false;
     let escaped = false;
+    /** A fire staff in the hand pays the fire runes of the teleport. */
+    let fireStaff = false;
     let result: Awaited<ReturnType<typeof fight>> | undefined;
     // A trip that starts under HP70 (an earlier flee) eats owned bank food to the floor instead of failing staging:
     // natural regen is 1 HP a minute. It eats before the trip's asset snapshot, so the food is not a kit loss.
@@ -546,7 +616,7 @@ export async function combatTrip(
             await open();
             const eaten = await healForStaging(70);
             initial = totals();
-            const wanted = o.kit ?? (kind === 'blue' ? BLUE_KIT : kind === 'black' ? BLACK_KIT : KBD_KIT);
+            const wanted = o.kit ?? (kind === 'blue' ? BLUE_KIT : kind === 'black' ? BLACK_KIT : kind === 'barrows' ? BARROWS_KIT : KBD_KIT);
             // The caller chose the food before the heal. The safespot camp starts with less food, a boss trip does not.
             const kit = kind === 'blue' ? kitAfterHeal(wanted, eaten, initial) : wanted;
             const needs = combatKitTotals(kit);
@@ -577,38 +647,44 @@ export async function combatTrip(
             await deposit();
             const alreadyWornCount = (id: number) =>
                 countById(s.sdk.getEquipment(), id);
-            const withdrawReqs: { id: number; amount: number }[] = [];
-            for (const [idStr, n] of Object.entries(needs)) {
-                const id = Number(idStr);
-                const remaining = Math.max(0, n - alreadyWornCount(id));
-                if (remaining > 0) withdrawReqs.push({ id, amount: remaining });
-            }
-            if (over()) throw Error('combat staging stopped');
-            if (withdrawReqs.length > 0) {
-                if (canUseFastBankDirect(s)) {
-                    const wRes = await withdrawFastOrBot(s, withdrawReqs, { timeoutTicks: 8 });
-                    if (!wRes.ok) throw Error('combat batch withdraw failed ' + (wRes.missing ?? 'unknown'));
-                } else {
-                    for (const req of withdrawReqs) {
-                        if (over()) throw Error('combat staging stopped');
-                        await withdrawFireOwned(s, req.id, req.amount);
+            const wornIds = new Set(wornKit.map(i => i.id));
+            // The Barrows kit fills the pack without its worn pieces, so those come out first and go on.
+            const rounds = kind === 'barrows' ? [(id: number) => wornIds.has(id), (id: number) => !wornIds.has(id)] : [() => true];
+            for (const inRound of rounds) {
+                const withdrawReqs: { id: number; amount: number }[] = [];
+                for (const [idStr, n] of Object.entries(needs)) {
+                    const id = Number(idStr);
+                    const remaining = Math.max(0, n - alreadyWornCount(id));
+                    if (remaining > 0 && inRound(id)) withdrawReqs.push({ id, amount: remaining });
+                }
+                if (over()) throw Error('combat staging stopped');
+                if (withdrawReqs.length > 0) {
+                    await open();
+                    if (canUseFastBankDirect(s)) {
+                        const wRes = await withdrawFastOrBot(s, withdrawReqs, { timeoutTicks: 8 });
+                        if (!wRes.ok) throw Error('combat batch withdraw failed ' + (wRes.missing ?? 'unknown'));
+                    } else {
+                        for (const req of withdrawReqs) {
+                            if (over()) throw Error('combat staging stopped');
+                            await withdrawFireOwned(s, req.id, req.amount);
+                        }
                     }
                 }
-            }
-            await close();
-            const toEquip = wornKit.filter(
-                item => !s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count),
-            );
-            if (toEquip.length > 0) {
-                const stackIds = new Set(toEquip.filter(i => i.slot === 13 || i.count > 1).map(i => i.id));
-                for (const item of toEquip) {
-                    if (!s.sdk.getInventory().some(i => i.id === item.id)) throw Error('combat kit disappeared');
-                }
-                const eRes = await equipBatchFastOrBot(s, toEquip.map(i => i.id), { timeoutTicks: 8, stop: over, stackIds });
-                if (!eRes.ok) throw Error('combat equip unknown ' + (eRes.missing[0] ?? ''));
-                for (const item of toEquip) {
-                    if (!s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count)) {
-                        throw Error('combat equip unknown ' + item.id);
+                await close();
+                const toEquip = wornKit.filter(
+                    item => inRound(item.id) && !s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count),
+                );
+                if (toEquip.length > 0) {
+                    const stackIds = new Set(toEquip.filter(i => i.slot === 13 || i.count > 1).map(i => i.id));
+                    for (const item of toEquip) {
+                        if (!s.sdk.getInventory().some(i => i.id === item.id)) throw Error('combat kit disappeared');
+                    }
+                    const eRes = await equipBatchFastOrBot(s, toEquip.map(i => i.id), { timeoutTicks: 8, stop: over, stackIds });
+                    if (!eRes.ok) throw Error('combat equip unknown ' + (eRes.missing[0] ?? ''));
+                    for (const item of toEquip) {
+                        if (!s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count)) {
+                            throw Error('combat equip unknown ' + item.id);
+                        }
                     }
                 }
             }
@@ -646,6 +722,17 @@ export async function combatTrip(
                     },
                 });
                 await pray(false);
+            } else if (kind === 'barrows') {
+                for (const [i, [x, z]] of BARROWS_WAY.entries()) {
+                    if (!i) continue;
+                    await walk(x, z);
+                    // Beside the Nature Grotto: the brothers of the crypts take all the points of an altar.
+                    if (i === GROTTO_STOP && needsAltar() && !over()) {
+                        const altar = await rechargeAtNatureGrotto(sess);
+                        mark(`altar ${prayer()}`);
+                        if (!altar.ok) throw Error('combat route ' + altar.detail);
+                    }
+                }
             } else {
                 if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
                     await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'kbd-trip' });
@@ -669,9 +756,10 @@ export async function combatTrip(
                 }
                 await interact(1765, 3017, 3849, () => near(3069, 10255));
                 await walk(3067, 10253);
+                await o.prime?.();
                 await interact(1816, 3067, 10253, () => near(2717, 9802));
                 const seen = () => !!state()?.nearbyNpcs.some(n => n.id === 50);
-                for (const [x, z] of [
+                for (const [x, z] of o.prime ? [] : [
                     [2717, 9812],
                     [2717, 9826],
                     [2705, 9836],
@@ -691,7 +779,7 @@ export async function combatTrip(
                     }
                     await walk(x!, z!, false, seen);
                 }
-                if ((!seen() && !(await waitUntil(s, () => seen() || over(), { timeoutTicks: 15 }))) || !seen()) {
+                if (!o.prime && (!seen() && !(await waitUntil(s, () => seen() || over(), { timeoutTicks: 15 }))) || (!o.prime && !seen())) {
                     throw Error('KBD native target not visible after bounded search');
                 }
             }
@@ -726,8 +814,11 @@ export async function combatTrip(
                         locAt: (x, z, name) => state()?.nearbyLocs.find(l => l.x === x && l.z === z && name.test(l.name))?.id,
                     });
                 }
-                if (!near(home.square.x, home.square.z, 5) && state()!.player!.worldZ > 4000) {
+                // Hurt and without food, the hills are no place to walk from: the ghasts of the swamp are on the way.
+                const hurt = kind === 'barrows' && (result as { reason?: string } | undefined)?.reason === 'out of food';
+                if (!near(home.square.x, home.square.z, 5) && (hurt || state()!.player!.worldZ > 4000)) {
                     if (!combatTeleportAllowed(state()!.player!)) throw Error('combat return blocked in high Wilderness; use observed exit');
+                    fireStaff = FIRE_STAVES.includes(s.sdk.getEquipment().find(i => i.slot === 3)?.id ?? -1);
                     if (!(await homeTeleport(s, o.home ?? 'varrock', () => !alive()))) throw Error('combat emergency return missing');
                     escaped = true;
                 }
@@ -746,6 +837,8 @@ export async function combatTrip(
                             if (z! < state()!.player!.worldZ) await walk(x!, z!, true);
                         }
                         await walk(home.bank.x, home.bank.z, true);
+                    } else if (kind === 'barrows' && !escaped && !near(p0.worldX, p0.worldZ, 4)) {
+                        for (const [x, z] of BARROWS_WAY.toReversed().slice(1)) await walk(x, z, true);
                     } else if (!near(p0.worldX, p0.worldZ, 4)) {
                         await walk(home.bank.x, home.bank.z, true);
                     }
@@ -763,10 +856,10 @@ export async function combatTrip(
     }
     stopMeals?.();
     const delta: Record<number, number> = { ...meals?.delta };
-    const detail = result as { ammo?: number; ammoUsed?: number; ammoUsedById?: Record<number, number>; escaped?: boolean; drops?: Record<number, number>; potions?: Record<number, number> } | undefined;
+    const detail = result as { ammo?: number; ammoUsed?: number; ammoUsedById?: Record<number, number>; escaped?: boolean; drops?: Record<number, number>; potions?: Record<number, number>; supplies?: Record<number, number> } | undefined;
     // The trip's own teleport home reads the home's runes; a fight that escaped by itself read a Varrock teleport.
     if (escaped || detail?.escaped) {
-        for (const [rune, n] of Object.entries(escaped ? home.runes : TRIP_HOMES.varrock.runes)) delta[kitItem(rune).id] = -n;
+        for (const [rune, n] of Object.entries(escaped ? home.runes : TRIP_HOMES.varrock.runes)) if (!(fireStaff && rune === 'firerune')) delta[kitItem(rune).id] = -n;
     }
     if (detail?.ammoUsedById) {
         for (const [id, n] of Object.entries(detail.ammoUsedById)) {
@@ -777,6 +870,15 @@ export async function combatTrip(
     }
     if (detail?.drops) for (const [id, n] of Object.entries(detail.drops)) delta[canonical(Number(id))] = (delta[canonical(Number(id))] ?? 0) + n;
     if (kind === 'kbd') for (const [id, n] of Object.entries(detail?.potions ?? {})) delta[Number(id)] = (delta[Number(id)] ?? 0) + n;
+    for (const [id, n] of Object.entries(detail?.supplies ?? {})) delta[Number(id)] = (delta[Number(id)] ?? 0) + n;
+    if (kind === 'barrows' && initial && final) {
+        // A ghast of the swamp turns food into rotten food.
+        const rotten = (final[ROTTEN_FOOD] ?? 0) - (initial[ROTTEN_FOOD] ?? 0);
+        if (rotten > 0) {
+            delta[ROTTEN_FOOD] = rotten;
+            delta[385] = (delta[385] ?? 0) - rotten;
+        }
+    }
     const assets = initial && final ? combatAssetIssues(initial, final, delta) : [];
     if (assets.length) failure += [failure ? '; ' : '', 'combat asset mismatch ' + JSON.stringify(assets)].join('');
     return { ok: !failure && !!result?.ok && banked && alive(), kind, failure, banked, escaped, initial, final, delta, assets, result, trace, ticks: s.tick() - start };

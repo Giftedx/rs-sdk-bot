@@ -457,6 +457,93 @@ Ranged it adds is not needed at that point.
   (about 1,200 arrows in 45 minutes, from the trips above); the other arrow shelves (Hickton's, Dargaud's) are not
   in the run.
 
+## The King Black Dragon from a tile that it cannot stand beside
+
+- **Claim.** From 2717,9801 the dragon can only breathe fire from a distance. **Conditions.** `king_dragon` (npc 50) is
+  5 tiles wide. By the collision map it has 244 south-west tiles in the lair, and only three tiles that a player can
+  reach are never beside it: 2714,9830, 2717,9801 and 2716,9801 (`packages/workers/test/combat-boss.test.ts`). With
+  an antifire dose and Protect from Magic the far fire hits 5 at most. With the dose alone it hits 50 at most.
+- **Claim.** A trip from the Varrock west bank and back gives 6 kills at 601 ticks a kill (`runKbdCamp` in
+  `packages/workers/src/combat/boss-minigame.ts`, bench `extra:kbd-trip`). **Evidence (practice, seeds 7 to 16, one
+  trip each, maxed account, magic shortbow, iron arrows; hosted run 52667144567).** Trip ticks: 3,320, 3,856, 3,809,
+  3,717, 3,324, 3,292, 3,509, 3,904, 3,519, 3,797. No death in 60 kills, and the lowest hitpoints are 55. A kill costs
+  70 arrows, 1.1 sharks, 1 antifire dose, 0.43 prayer doses and 0.05 antipoison doses. `boss:kbd` starts in the lair
+  and passes on the same seeds with 3 kills.
+- **Claim.** The next dragon attacks at its respawn only when the account waits at 2717,9802. **Conditions.** An NPC
+  hunts a player that has it in view, and the view is 15 tiles. The spawn 2716,9817 is 16 tiles from 2717,9801. The
+  dragon comes back 150 ticks after its death. The camp goes back to 2717,9801 when the dragon comes near.
+- **Claim.** The prayer needs to be on only for the breath. **Conditions.** Two far breaths are 16 to 19 ticks apart.
+  The camp turns Protect from Magic on for that window (`packages/core/src/prayer-guard/pulse.ts`), so one prayer
+  potion lasts for a trip. Seed 10 had one breath without the prayer in its 6 kills. The other nine seeds had none.
+- **Claim.** The cap of the job ends the fight and not the trip. **Evidence (`extra:kbd-cap`, a cap of 1,000 ticks, seeds 7
+  to 16; hosted run 52672459387).** Each trip banked its 1 or 2 kills 1,327 to 1,329 ticks after its start.
+- **Claim.** Mithril arrows are not faster than iron arrows in a trip. **Evidence.** `extra:kbd-trip-mithril`: 633 and
+  729 ticks a kill in two trips of 5 kills. They ran without the wait at 2717,9802.
+- **Claim.** A sword and thrown knives cost more than the bow. **Evidence (practice).** One kill with a sword
+  (`extra:kbd-melee`, seeds 7, 8 and 9): 574, 823 and 566 ticks in the lair and 4 to 6 sharks. Seed 7, three kills, with
+  the anti-dragon shield and no prayer: 208 rune knives in 1,349 ticks (`extra:kbd-camp-rune-knives`), or 314 adamant
+  knives in 1,680 ticks (`extra:kbd-camp-adamant-knives`). The bow with adamant arrows: 143 arrows in 1,318 ticks
+  (`extra:kbd-camp-bow-adamant`).
+- **Estimate: the price of one dragon med helm.** The chance is 1 in 120.5 kills (`king_black_dragon.rs2` and the shared
+  rare table), so the mean is 72,400 ticks. Half of the attempts need more than 83 kills, and one in ten needs more
+  than 276. The mean attempt uses 8,400 iron arrows, of which the dragon drops 6,500, 30 antifire(4), 13 prayer(4) and
+  130 sharks. These cost about 1.0M coins at asks and last trades. The other drops sell for about 1.0M at the present
+  bids after tax, so the coins are even. A helm has no ask, and its last trade was 8.0M. That is 669,000 ticks of the
+  best knight thieves (11.95 coins a tick, `research/goldfarm.md`).
+- **Gap.** One helm dropped in the 90 kills of the hosted run, so the drop chance comes from the code. No other player
+  enters the lair in the bench, and no live trip has run. The account is maxed.
+
+## Barrows chests with a bow and Fire Bolt
+
+- **Claim.** A chest takes 1,576 ticks from the bank of Canifis and back (`runBarrows` in
+  `packages/workers/src/combat/barrows.ts`, bench `extra:barrows-trip`). **Evidence (practice, seeds 7 to 16, one chest
+  each, maxed account, magic shortbow, black dragonhide, rune kiteshield, 20 sharks and one prayer potion; hosted run
+  52672459387).** Trip ticks: 1,605, 1,568, 1,512, 1,567, 1,585, 1,768, 1,599, 1,550, 1,526, 1,481. Each chest had all six
+  brothers. No death, and the lowest hitpoints are 31. A trip uses 8 sharks (4 to 10), 85 chaos runes, 256 air runes and
+  90 iron arrows.
+- **Claim.** The chest itself takes 1,003 ticks from the hills. **Evidence (`boss:barrows`, the same seeds, no potion;
+  hosted run 52667144567).** 924, 1,096, 876, 976, 1,156, 928, 873, 1,107, 1,058, 1,035 ticks. Seeds 9 and 16 opened the
+  chest with five brothers after 40 doors.
+- **Claim.** The points of the altar go to Dharok and Karil, and a prayer potion is only for Karil in the tunnel.
+  **Conditions.** The crypts drain 8 points and 1 for each brother killed, every 30 ticks. Dharok comes first. When Karil
+  comes from his own crypt he is second. When he is the one in the tunnel, no points are left for him: the run drinks when
+  he appears. It leaves without a chest when potion, points and food do not cover his worst fight (`tunnelFits`).
+  **Evidence.** Karil in the tunnel cost 0 to 12 hitpoints in 12 fights with the potion: 3 of the ten trips above, and 9 of
+  the ten trips of `extra:barrows-karil`, which puts him there (1,537 ticks, 4.8 sharks; seed 16 did not meet him in 40
+  doors). Without the potion he cost 96, 133, 144 and 343.
+- **Claim.** A trip that starts without prayer points costs no more. It recharges at the altar of the Nature Grotto beside
+  the way (`rechargeAtNatureGrotto`), about 40 ticks, and needs Nature Spirit complete. **Evidence
+  (`extra:barrows-drained`, seeds 7 to 16; hosted run 52675522439).** Trip ticks: 1,481, 1,649, 1,523, 1,570, 1,637,
+  1,682, 1,630, 1,366, 1,498, 1,714, mean 1,575. 6.8 sharks, no death, lowest hitpoints 29.
+- **Claim.** A trip is one chest. **Evidence.** Three trips (hosted run 52670752193, seeds 7, 8 and 10) began a second
+  chest with 14 to 18 sharks and no points. All three ran out of food before it. **Estimate.** A second chest saves
+  about 310 ticks for each chest, 8,000 coins at the table below. The prayer potion for it costs 38,000 at the ask, 19,000
+  for each chest.
+- **Claim.** A run without food teleports out, walks to the bank of Varrock and banks what it has. It leaves before the
+  floor of the session acts (`mustLeave`), because the escape of the floor ends the job in the square. **Evidence (the same
+  hosted run as the first claim, seeds 7 to 16, an account with 70 Hitpoints and Defence 45, which is too weak for a
+  chest).** All ten trips banked without a chest and without a death, in 550 to 1,030 ticks. The lowest hitpoints are 18.
+  The controller reads such a trip as a missing supply (`barrowsResultText`).
+- **Estimate: coins a tick.** By the roll table in `barrows_chest.rs2` at the measured potentials, a chest holds 75 death,
+  287 mind, 123 chaos and 38 blood runes and 1,130 coins. The table takes this chest, sells into the present bids by their
+  depth, and takes off the 5% tax and the supplies at asks, with a full potion in 1 of 6 trips. Death runes have bids for
+  360,000 at 800, but the bids for blood, mind and chaos runes end after 692, 13,760 and 1,000.
+
+  | Lot of death runes | Chests | Ticks | Net coins a tick |
+  |---|---|---|---|
+  | 1,000 | 13 | 21,000 | 36 |
+  | 10,000 | 134 | 211,000 | 26 |
+  | 100,000 | 1,341 | 2,114,000 | 24 |
+
+  The best knight thieves make 11.95 coins a tick. Three lots from a shop to a bid made 430 to 537, and those bids are
+  gone.
+- **Claim.** Barrows armour does not pay for the trips. **Conditions.** A chest gives 0.069 pieces, and a piece has asks
+  but no bids.
+- **Gap.** An account at the lowest levels that the preflight admits (Hitpoints, Defence and Ranged 70, Magic 35, Prayer
+  43) got a chest in 1 of 3 trips (hosted run 52674176654), so a pilot needs a maxed account. A death costs the kit, and 20 chests cannot show a rate below
+  about 1 in 7. No live chest has run. A potential above 1,011 adds a dragon med helm at 1 in 1,012 for each
+  roll, which no bench has measured.
+
 ## Ranged on the troopers
 
 - **Claim.** On practice at xpRate 25, an army-shaped account trains Ranged 1 -> 63-66 on the Khazard troopers in about
@@ -1379,6 +1466,26 @@ Evidence in the main checkout: `.practice/full-completion/chain-firestaff/stun-r
 Claim: defeating the grounded form does not finish the encounter. Conditions: the pinned content's `kalphite_queen` death handler creates the corpse, changes the same NPC to `kalphite_flyingqueen`, and restores its HP. Source: `vendor/rs-sdk/server/content/scripts/areas/area_kalphite/scripts/kalphite_queen.rs2:36-57`. The pack identities are grounded form 1158, corpse 1159 and flying form 1160 (`knowledge/npcs.json`).
 
 Consumer decision: reuse combat and session helpers, but adapt boss completion to require the terminal form's defeat. A corpse, an NPC type change or the grounded form's death cannot prove a complete encounter. Gap: owned terminal kill credit, native encounter proof and a bounded live consumer remain unverified. Quest completion and ordinary-monster receipts do not fill this gap.
+
+- **Estimate: the Queen pays less than Barrows.** By `drop tables/scripts/kalphite_queen.rs2` and the bids by their depth
+  after the 5% tax, one kill sells for 19,000 coins in a lot of 10 kills and 8,000 in a lot of 128, for the whole team. The
+  sharks of three fighters cost about 20,000 a kill. At last trades a kill without the dragon chainbody is worth 92,000,
+  but 31,000 of that are mithril arrows, which have no bid. A rival team killed her 7.7 times an hour (its own news feed),
+  which is 1,170 ticks a kill. With the three fighters that its script names by default, that is 3,500 account ticks a
+  kill and at most 20 coins a tick, against 24 to 36 for Barrows chests.
+- **Estimate: one dragon chainbody.** The chance is 1 in 128, so the mean is 150,000 team ticks or 449,000 account ticks.
+  It has no bid and no ask. Its last 30 days have five sales, one at 15M and four at 50M. The Queen earns as much as
+  Barrows only when each chainbody sells for 13M or more.
+- **Claim.** The dragon chainbody does not win more fights than the rune platebody. **Evidence (practice, hosted run
+  52674843314, seeds 7 to 22, 112 fights of one against one, both sides on `champion` in `tribrid-dragon-sara-sharks`, one
+  side with a rune platebody in its place).** The chainbody won 35, lost 31 and drew 46. The mean net damage is 1.2 for 100
+  ticks, with a standard error of 1.6. **Gap.** Fights of teams, and magic hits: the chainbody has magic attack -15, the
+  platebody -30.
+- **Claim.** The lair was empty in 9 samples over 2 minutes with 1,227 to 1,235 players online (world feed). **Gap.** One
+  short window.
+- **What a team needs.** Two ropes for each entry, Shantay passes, a prayer potion and about 8 sharks a kill for each
+  fighter, and a weapon for each form: crush for the first (crush defence 10) and arrows for the second (ranged defence
+  10). **Gap.** No worker.
 
 ## Strict Herblore 99
 

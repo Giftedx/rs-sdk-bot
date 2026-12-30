@@ -11,6 +11,7 @@
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { exitsToArdougne, nextSweep, TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
 import { countById } from '../../packages/core/src/inventory-count';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { OWN_NPCS, trollAttackDelay } from '../../packages/workers/src/quest/helpers';
 import { dadKnockbackBlocked } from '../../packages/workers/src/quest/mm-helpers';
 import { guardAttackSentAt } from '../../packages/core/src/prayer-guard';
@@ -70,7 +71,7 @@ try {
     const pickup = async (label: string, id: number) => {
         for (let i = 0; i < 20 && !q.has(id); i++) {
             await q.guard(label);
-            const g = (q.st()?.groundItems ?? []).filter((o: any) => o.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
+            const g = (q.st()?.groundItems ?? []).filter((o: any) => o.id === id && canSessionLootGroundItem(q.s, o)).sort((a: any, b: any) => a.distance - b.distance)[0];
             if (g && i % 2 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: id, reason: 'SDK' });
             await q.waitTicks(1);
         }
@@ -188,7 +189,8 @@ try {
         if (from('inside') || resumed(10, 20)) {
             await q.walk('to general hall', [{ ...GENERAL_HALL, tol: 4 }]);
             await pfm(true);
-            await fight('general', /^troll general$/i, () => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.keyPrison) || q.has(ITEM.keyPrison), 500, GENERAL_HALL);
+            // After a relog the loot guard refuses the key of the kill before, and a second general drops another one.
+            await fight('general', /^troll general$/i, () => q.has(ITEM.keyPrison) || (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.keyPrison && canSessionLootGroundItem(q.s, g)), 500, GENERAL_HALL);
             await pickup('prison key', ITEM.keyPrison);
         } else {
             await pfm(true);

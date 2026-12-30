@@ -1699,6 +1699,13 @@ describe('the row runner rules', () => {
         expect(purchaseCost('magic-alch-lundail', fixed, selfView)).toBe(FIRE_STAFF_PRICE + sf.seedCoins);
         selfView.ownedCounts!.set(1387, 1);
         expect(purchaseCost('magic-alch-lundail', fixed, selfView)).toBe(sf.seedCoins);
+        // A death in the cellar takes the purse. The next try farms the seed, or it buys no nature rune for the bows of the bank (run 52784710388).
+        const { deathLawFarm } = await import('./plan-row-live');
+        const again = (coins: number, bows: number) => deathLawFarm('magic-alch-lundail', 'RESULT fail died=true milestones=', { ...selfView, coins, ownedCounts: new Map(selfView.ownedCounts!).set(995, coins).set(847, bows) });
+        expect(again(35, 401)).toStartWith(`scripts/aio-skiller.ts thieving knights TARGET_COINS=${sf.seedCoins - 35} `);
+        expect(again(sf.seedCoins, 401)).toBeNull();
+        // Too few bows for the casts: no farm for the whole shelf.
+        expect(again(35, 20)).toBeNull();
         // After cellar self-fund spends all 250 natures, ALCH_ALLOW_EMPTY=1 willow_longbow step skips cleanly once
         // the bank observation confirms 0 natures remain (avoids 74t empty-supply bank trip), while running with natures or no self-fund.
         const { shouldSkipPostSelfFundAlch } = await import('./plan-row-live');
@@ -2326,6 +2333,8 @@ test('a step that found no coins gets a farm step for them, and any other failur
     // A shop of The Golem or the ferry of Between a Rock with no coins in the pack, and a shop that was empty.
     expect(coinRepairStep('scripts/aio-quester.ts sweep golem', `RESULT fail The Golem: ${shopFailure('no papyrus', 12, 200)}`, view(12))).toContain('thieving knights TARGET_COINS=');
     expect(coinRepairStep('scripts/aio-quester.ts sweep golem', `RESULT fail The Golem: ${shopFailure('no papyrus', 800, 200)}`, view(800))).toBeNull();
+    // The Tourist Trap with no coins for the way back into the desert.
+    expect(coinRepairStep('scripts/aio-quester.ts sweep desertrescue', `RESULT fail ${shopFailure('The Tourist Trap has no Shantay pass', 3, 100)}`, view(3))).toContain('thieving knights TARGET_COINS=');
     // Robin's games in Ghosts Ahoy used the coins of the kit.
     expect(coinRepairStep('scripts/aio-quester.ts sweep ahoy', 'RESULT fail Ghosts Ahoy: missing 995:300 for Rune-Draw', view(10))).toContain('thieving knights TARGET_COINS=');
     const slayer = 'scripts/route/slayer-training.ts 99', short = 'RESULT fail Slayer Error: Slayer stock, cash or pack space short for 175: want 1 stock ';

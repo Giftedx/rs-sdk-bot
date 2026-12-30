@@ -54,9 +54,9 @@ import {
     planYommiSeedStep,
     recordLegendsDialogPage,
 } from '../src/quest/legends-helpers';
-import { campReservedSlots, enterLegendsOctagram, legendsHandInGoods, soloSwapBFight, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
+import { campReservedSlots, enterLegendsOctagram, legendsHandInGoods, soloSwapBFight, mineAndCutShiloGems, prepareLegendsSummon, SHILO_GEM_DRY_TICKS, SHILO_GEM_EMPTY_VISITS, SHILO_GEM_MAX_RELOGS, shiloGemsBuyable, shiloGemsEmptyError, shiloGemsLeave } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
-import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsTrialGoodsLost, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
+import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsTrialGoodsLost, legendsWallRunesShort, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
 import { FLEE_HP } from '../../core/src/hp-floor';
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
@@ -548,11 +548,11 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         const all = { [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.water]: 30, [LEGENDS_ITEMS.axe]: 1 };
         expect(legendsTrialGoodsLost('C', count(all))).toBeNull();
         expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bar]: 2, [LEGENDS_ITEMS.axe]: 1 }))).toBeNull();
-        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1 }))).toEqual({ lockpick: false, bars: 2, axe: true, orb: true, charge: false, soul: 1, mind: 1 });
-        expect(legendsTrialGoodsLost('C', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.earth]: 30, [LEGENDS_ITEMS.axe]: 1 }), 60)).toEqual({ lockpick: true, bars: 0, axe: false, orb: false, charge: false, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1 }))).toEqual({ lockpick: false, bars: 2, axe: true, orb: true, charge: false, soul: 1, mind: 1, earth: 1 });
+        expect(legendsTrialGoodsLost('C', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.earth]: 30, [LEGENDS_ITEMS.axe]: 1 }), 60)).toEqual({ lockpick: true, bars: 0, axe: false, orb: false, charge: false, soul: 0, mind: 0, earth: 0 });
         // The magic gate takes the orb, so a lost one alone counts for the caves.
         const noOrb = count({ [LEGENDS_ITEMS.axe]: 1, [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.water]: 30 });
-        expect(legendsTrialGoodsLost('C', noOrb)).toEqual({ lockpick: false, bars: 0, axe: false, orb: true, charge: false, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('C', noOrb)).toEqual({ lockpick: false, bars: 0, axe: false, orb: true, charge: false, soul: 0, mind: 0, earth: 0 });
         // Two Ardougne teleports took water runes, and the gate then answered "You do not have enough Water Runes".
         const spent = count({ ...all, [LEGENDS_ITEMS.water]: 26 });
         expect(legendsOrbKeep(count(all), 56)).toEqual(new Map([[LEGENDS_ITEMS.water, 30]]));
@@ -560,16 +560,34 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         // A death took 25 air runes, and the last kit then had no teleport out of the jungle.
         expect(legendsRunesShort(count({ [LEGENDS_ITEMS.water]: 39, [LEGENDS_ITEMS.air]: 6 }))).toEqual({ water: 5, air: 39 });
         expect(legendsRunesShort(() => 60)).toEqual({ water: 0, air: 0 });
-        expect(legendsTrialGoodsLost('C', spent)).toEqual({ lockpick: false, bars: 0, axe: false, orb: false, charge: true, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('C', spent)).toEqual({ lockpick: false, bars: 0, axe: false, orb: false, charge: true, soul: 0, mind: 0, earth: 0 });
         expect(legendsTrialGoodsLost('B', spent)).toBeNull();
         expect(legendsTrialGoodsLost('B', noOrb)).toBeNull();
+        // Walks past a bank spent the earth runes on teleports. Before the wall each missing rune counts; at the wall it can be placed already.
+        const kitB = { ...all, [LEGENDS_ITEMS.soul]: 1, [LEGENDS_ITEMS.mind]: 1, [LEGENDS_ITEMS.law]: 59 };
+        expect(legendsTrialGoodsLost('B', count(kitB))).toBeNull();
+        expect(legendsTrialGoodsLost('B', count(kitB), 56, true)).toEqual({ lockpick: false, bars: 0, axe: false, orb: false, charge: false, soul: 0, mind: 0, earth: 1 });
+        expect(legendsTrialGoodsLost('B', count({ ...kitB, [LEGENDS_ITEMS.earth]: 1 }), 56, true)).toBeNull();
+        // A shelf without one of them stops the trip there, not at the wall.
+        expect(legendsWallRunesShort(count(kitB))).toEqual(['Earth']);
+        expect(legendsWallRunesShort(() => 1)).toEqual([]);
         const kit = shiloSwapLoadout('C', { [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 9, [LEGENDS_ITEMS.shark]: 20 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 4 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.hammer, amount: 1 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 3 });
         // The Yommi tree asks for the rune axe and the bowl alone.
         expect(legendsTrialGoodsLost('TREE', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.axe]: 1 }))).toBeNull();
-        expect(legendsTrialGoodsLost('TREE', count({}))).toEqual({ lockpick: false, bars: 2, axe: true, orb: false, charge: false, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('TREE', count({}))).toEqual({ lockpick: false, bars: 2, axe: true, orb: false, charge: false, soul: 0, mind: 0, earth: 0 });
+    });
+
+    test('an unblessed bowl in the bank goes along, and no gold for a second one', () => {
+        const bank = { [LEGENDS_ITEMS.bowl]: 1, [LEGENDS_ITEMS.bar]: 1, [LEGENDS_ITEMS.shark]: 20 };
+        for (const seg of ['TREE', 'B_FIGHT', 'C'] as const) {
+            const out = shiloSwapLoadout(seg, bank);
+            expect(out).toContainEqual({ id: LEGENDS_ITEMS.bowl, amount: 1 });
+            expect(out.some(item => item.id === LEGENDS_ITEMS.bar)).toBe(false);
+            expect(shiloSwapLoadout(seg, { ...bank, [LEGENDS_ITEMS.bowlBless]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.bowlBless, amount: 1 });
+        }
     });
 
     test('the kit of the Yommi tree has the seeds and the bowl, or the gold of one, with slots for the reed and the totem', () => {
@@ -1955,6 +1973,71 @@ async function gemSiteWithRival(rollsWanted: number, players: { name: string; x:
     await mineAndCutShiloGems(q, [1609], 1265);
     return { rolls, logsSpent, most, listeners: listeners.size };
 }
+
+/** The site with each rock down and nobody in view. `gemAt`: the tick at which one gem is mined. */
+async function emptyGemSite(name: string, o: { relog: boolean; missing?: number[]; gemAt?: number }) {
+    let tick = 0, relogs = 0;
+    const q: any = {
+        s: {
+            name, tick: () => tick, direct: async () => ({ success: true }),
+            sdk: { getSkill: () => ({ baseLevel: 99 }), getSkillXp: () => (tick >= (o.gemAt ?? Infinity) ? 65 : 0) },
+        },
+        st: () => ({ nearbyLocs: [], nearbyPlayers: [] }),
+        fail: async (why: string) => { throw Error(why); },
+        pos: () => ({ worldX: 2823, worldZ: 3000 }),
+        inv: () => [], has: () => false, cnt: () => 0, dialogOpen: () => false,
+        guard: async () => undefined, walk: async () => undefined, findLoc: () => undefined,
+        waitTicks: async (n: number) => { tick += n; if (tick > 2_000) throw Error('no end'); },
+        waitUntil: async () => false,
+        relogWait: async () => { if (o.relog) { relogs++; tick += 2; } return o.relog; },
+    };
+    const why = await mineAndCutShiloGems(q, o.missing ?? [1609], 1265).then(() => '', (e: Error) => e.message);
+    return { why, tick, relogs };
+}
+
+describe('Shilo gem rocks that stay empty with nobody in view', () => {
+    test('after its relogs a visit goes on logged in, and ends as a lost race below the stall limit of 450 ticks', async () => {
+        const visit = await emptyGemSite('empty-one', { relog: true });
+        expect(visit.relogs).toBe(SHILO_GEM_MAX_RELOGS);
+        expect(visit.tick).toBeGreaterThanOrEqual(SHILO_GEM_DRY_TICKS);
+        expect(visit.tick - 2 * SHILO_GEM_MAX_RELOGS).toBeLessThan(400);
+        expect(isContestedWait(visit.why)).toBe(true);
+        expect(parseSiteToken(visit.why)).toBe('shilo-gems');
+        expect(visit.why).toContain('wait_offline=3000');
+    });
+
+    test('with no relog the visit ends below the stall limit of 450 ticks', async () => {
+        const visit = await emptyGemSite('empty-refused', { relog: false });
+        expect(visit.relogs).toBe(0);
+        expect(visit.tick).toBeGreaterThanOrEqual(SHILO_GEM_DRY_TICKS);
+        expect(visit.tick).toBeLessThan(400);
+        expect(isContestedWait(visit.why)).toBe(true);
+    });
+
+    test('the visits without a gem have a bound, and the last one names the cause and asks for no wait', async () => {
+        for (let i = 1; i < SHILO_GEM_EMPTY_VISITS; i++) expect(isContestedWait((await emptyGemSite('empty-bound', { relog: true })).why)).toBe(true);
+        const { why } = await emptyGemSite('empty-bound', { relog: true });
+        expect(why).toContain(`empty in ${SHILO_GEM_EMPTY_VISITS} visits with no player in view, missing gems 1609, and no shop to buy them. Wait logged out, then give the job a new repair mark`);
+        expect(parseWaitOffline(why)).toBeNull();
+        expect(isContestedWait(why)).toBe(false);
+    });
+
+    test('a mined gem starts the count again', async () => {
+        for (let i = 1; i < SHILO_GEM_EMPTY_VISITS; i++) await emptyGemSite('empty-gem', { relog: true });
+        const visit = await emptyGemSite('empty-gem', { relog: false, gemAt: 50 });
+        expect(visit.why).toContain('empty in 1 visits');
+        expect(visit.tick).toBeGreaterThanOrEqual(50 + SHILO_GEM_DRY_TICKS);
+    });
+
+    test('at the bound the shop is tried once when it sells each missing gem', () => {
+        const open = () => false;
+        expect(shiloGemsBuyable([1603, 1605], open)).toBe(true);
+        expect(shiloGemsBuyable([1603, 1609], open)).toBe(false);
+        expect(shiloGemsBuyable([1603], (id) => id === 1603)).toBe(false);
+        expect(isContestedWait(shiloGemsEmptyError(SHILO_GEM_EMPTY_VISITS, [1605], true))).toBe(true);
+        expect(parseWaitOffline(shiloGemsEmptyError(SHILO_GEM_EMPTY_VISITS + 1, [1605], true))).toBeNull();
+    });
+});
 
 describe('Shilo gem rocks beside a rival that takes each rock 4 ticks after it opens', () => {
     test('a round without a gem beside another player ends in a logged-out wait at the site', async () => {

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {questSweepProofAccountEnv,questSweepProofEndpoints,questSweepChecks,questSweepChildConfiguration,questSweepElenaPreset,runQuestSweepProofCase,selectFreshQuestSweepProofName,selectQuestSweepProofCases,QUEST_SWEEP_PROOF_CASE_IDS} from '../src/quest-sweep-proof';
 import {converseDialogue,createBurstPageRecorder,dialogueTransition,liveDialoguePage,type ConverseIO} from '../../../scripts/generated/quest-lib';
 import {needs,plan,presetFor,shopCoinTake} from '../../workers/src/quest/sweep';
+import {frankMenu,huntResumeStage} from '../../workers/src/quest/sweep-plan';
 import {castable} from '../../workers/src/quest/teleport-runes';
 
 test('the Seer conversation waits through an observed closure or pending continue and fails a refused live page',async()=>{
@@ -52,6 +53,28 @@ test('the Seer conversation waits through an observed closure or pending continu
  expect(dialogueTransition({isOpen:true,isWaiting:false,options:choice.opts},{isOpen:true,isWaiting:false,options:choice.opts.slice(1)})).toBe('new page');
  // A client that refuses while the SDK page never moves on fails after the bounded waits.
  await expect(run(Array.from({length:20},()=>({snap:glass,live:null})))).rejects.toThrow('live open=false waiting=false closed after 6 waits');
+});
+
+test('Pirate\'s Treasure goes on from the menu that Frank opens after a lost chest key',async()=>{
+ // redbeard_frank.rs2: at hunt_received_key with no key he gives a new one, and @redbeard_options follows in the same tick.
+ const cont=[{text:'Click here to continue',componentId:1,buttonType:6}];
+ const menu=['Arr!','Do you have anything for trade?'].map((text,i)=>({text,componentId:2461+i,buttonType:1}));
+ const pages=[cont,cont,cont,cont,menu];
+ const run=async(ok:(open:{text:string}[])=>boolean)=>{
+  let page=0,tick=0;
+  const io:ConverseIO={tick:()=>tick,stopped:()=>false,guard:async()=>{},dialog:()=>({isOpen:true,isWaiting:false,options:pages[page]!}),
+   live:()=>({isOpen:true,isWaiting:false,options:pages[page]!}),
+   click:async opt=>{if(!opt&&pages[page]===menu)return{success:false,message:'Failed to click dialog option'};page++;return{success:true};},
+   wait:async()=>{tick++;},fail:async why=>{throw Error(why);},log:()=>{},planGrace:()=>false};
+  return converseDialogue(io,[/ok thanks, i'll go and get it/i],()=>ok(pages[page]!),10);
+ };
+ await expect(run(()=>false)).rejects.toThrow('dialogue click refused');
+ expect(await run(frankMenu)).toBe(true);
+ expect([frankMenu(cont),frankMenu(menu)]).toEqual([false,true]);
+ expect(huntResumeStage({key:true,message:false},true)).toBe('chest');
+ expect(huntResumeStage({key:false,message:false},true)).toBe('dig');
+ expect(huntResumeStage({key:false,message:false},false)).toBe('rum');
+ expect(huntResumeStage({key:false,message:true},false)).toBe('dig');
 });
 
 test('fresh proof account selection skips an occupied candidate and refuses after its bounded candidates',()=>{
