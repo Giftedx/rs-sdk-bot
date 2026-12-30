@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { travelAllowed, loadTravel } from '../../packages/core/src/travel';
 import {
-    IRON_FIELD, NARNODE_SIDE, ORE_FIELD, ROOT_DOOR_SIDE, TREE_ADAMANTITE, TREE_COAL, axeMade, barsReady, castsPaid, inTunnels, kitRows, steelCasts, treeGoals,
+    IRON_FIELD, NARNODE_SIDE, ORE_FIELD, ROOT_DOOR_SIDE, TREE_ADAMANTITE, TREE_COAL, axeMade, barsReady, castsPaid, inTunnels, kitRows, steelCasts, treeGoals, tunnelSignal,
 } from './gnome-mine';
 import { ADAMANTITE_ORE, ADAMANT_BAR, COAL, STEEL_BAR, STEEL_NAILS } from './steel-nails';
 import { IRON_ORE } from './smith-unlock';
@@ -41,6 +41,23 @@ test('the walk to the root door is for an account in the tunnels, not for one th
     for (const t of [ROOT_DOOR_SIDE, IRON_FIELD, ORE_FIELD]) expect(inTunnels({ worldX: t.x, worldZ: t.z })).toBe(true);
     expect(inTunnels({ worldX: 3222, worldZ: 3218 })).toBe(false);
     expect(inTunnels(null)).toBe(false);
+});
+
+test('a walk in the tunnels stops when a death takes the account to Lumbridge', () => {
+    const player = { worldX: 2486, worldZ: 9914 }, ticks: (() => void)[] = [];
+    const s: any = { sdk: { getState: () => ({ player }) }, onTick: (run: () => void) => { ticks.push(run); return () => ticks.splice(ticks.indexOf(run), 1); } };
+    const { signal, off } = tunnelSignal(s);
+    ticks[0]!();
+    expect(signal.aborted).toBe(false);
+    Object.assign(player, { worldX: 3221, worldZ: 3219 });
+    ticks[0]!();
+    expect(signal.aborted).toBe(true);
+    off();
+    expect(ticks).toHaveLength(0);
+    // A walk that starts elsewhere goes on until it is in the tunnels.
+    const far = tunnelSignal(s);
+    ticks[0]!();
+    expect(far.signal.aborted).toBe(false);
 });
 
 test('a full pack casts only the steel bars that its ores give', () => {

@@ -13,13 +13,14 @@
 //     bars in the bank it runs the guild trip of steel-nails.ts, which goes on with the bars that the bank has.
 import { parsePackKeep, withdrawManyFast, withdrawPackKeep, type PackKeepItem } from '../../packages/core/src/bank-fast';
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
-import { accountOf, openBot, settle } from '../../packages/core/src/bot';
+import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { MINE_SOURCES } from '../../packages/core/src/gather';
 import type { Session } from '../../packages/core/src/inprocess';
 import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { goTo } from '../../packages/core/src/walk';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { HAMMER } from '../../packages/workers/src/bank-artisan/smithing';
 import { equipUsablePickaxeInPack, mineVisiblePack } from '../../packages/workers/src/gather/mining';
@@ -54,6 +55,23 @@ const COINS = 995, COAL_ROUNDS = 4;
 export const MINE_CAP_TICKS = 1_500;
 
 const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
+/** Aborts when an account that stood in the tunnels is out of them: it died, and stands in Lumbridge. */
+export function tunnelSignal(s: Pick<Session, 'sdk' | 'onTick'>): { signal: AbortSignal; off: () => void } {
+    const died = new AbortController(), at = () => s.sdk.getState()?.player;
+    let inside = inTunnels(at());
+    const off = s.onTick(() => { const p = at(); if (inside && p && !inTunnels(p)) died.abort('left the tunnels'); inside ||= inTunnels(p); });
+    return { signal: died.signal, off };
+}
+
+/** A walk in the tunnels. Without the signal it goes on after a death, and its line to an underground tile ends in the Wilderness. */
+async function tunnelWalk(s: Session, to: typeof IRON_STAND, what: string) {
+    const { signal, off } = tunnelSignal(s);
+    try {
+        const r = await goTo(s, await getWorld(), to, accountOf(s), { legTimeoutTicks: 120, signal });
+        if (!r.ok) throw Error(`${what} walk: ${r.detail ?? r.reason}`);
+    } finally { off(); }
+}
+
 const free = (s: Session) => 28 - s.sdk.getInventory().length;
 
 /** What the pack still lacks: iron and coal for the steel bars, and the coal and the ore of the axe bar. */
@@ -127,21 +145,21 @@ export async function mineTree(s: Session, nails: number) {
     const left = () => MINE_CAP_TICKS - (s.tick() - start);
     await dropLeftovers(s);
     await equipUsablePickaxeInPack(s as any);
-    const heater = await superheater(s);
+    const heater = await superheater(s), { signal, off } = tunnelSignal(s);
     const castSteel = async () => { await heater.cast('steel', steelCasts(goals().steel, held(s, IRON_ORE), held(s, COAL))); await heater.castOver(); };
     try {
-        const inWest: typeof mine = (session, gathers) => mine(session, gathers, IRON_FIELD);
-        const inEast: typeof mine = (session, gathers) => mine(session, gathers, ORE_FIELD);
+        const inWest: typeof mine = (session, gathers) => mine(session, gathers, { ...IRON_FIELD, signal });
+        const inEast: typeof mine = (session, gathers) => mine(session, gathers, { ...ORE_FIELD, signal });
         // The coal of the bars gives the last XP to Mining 70: one walk between the two ends of the mine is enough.
         const coalXp = goals().coal * COAL_XP;
         const xpShort = () => goals().ore > 0 && (s.sdk.getSkill('Mining')?.experience ?? 0) + coalXp < xpForLevel(AXE_TIERS.adamant.mining);
         if (goals().iron > 0 || xpShort()) {
-            await walk(s, IRON_STAND, 'Grand Tree iron');
+            await tunnelWalk(s, IRON_STAND, 'Grand Tree iron');
             if (xpShort()) await trainMiningOnIron(s, AXE_TIERS.adamant.mining, goals().steel, inWest, left(), true, coalXp);
             if (goals().iron > 0) await inWest(s, [{ id: IRON_ORE, count: goals().iron, how: 'mine' }]);
         }
-        await walk(s, ORE_STAND, 'Grand Tree coal');
-        for (let idle = 0; goals().coal > 0 && idle < COAL_ROUNDS && left() > 0;) {
+        await tunnelWalk(s, ORE_STAND, 'Grand Tree coal');
+        for (let idle = 0; goals().coal > 0 && idle < COAL_ROUNDS && left() > 0 && !signal.aborted;) {
             const before = goals().coal;
             if (free(s) < 1) await castSteel();
             const count = Math.min(goals().coal, free(s));
@@ -150,6 +168,7 @@ export async function mineTree(s: Session, nails: number) {
                 await inEast(s, [{ id: COAL, count, how: 'mine' }]).catch(err => console.log(`GNOME_MINE_COAL ${JSON.stringify({ err: String(err) })}`));
             idle = goals().coal < before ? 0 : idle + 1;
         }
+        signal.throwIfAborted();
         if (goals().coal > 0) {
             // The guild trip goes on with these bars. The walk ends the mining: an ore that comes in with a cast stops the casts.
             await heater.castOnWalk(ROOT_DOOR_SIDE, { metal: 'steel', count: steelCasts(goals().steel, held(s, IRON_ORE), held(s, COAL)) });
@@ -161,12 +180,13 @@ export async function mineTree(s: Session, nails: number) {
             if (free(s) < 1) await castSteel();
             if (!await takeAdamantite(s, { need: goals().steel, coal: held(s, COAL) }, inEast, undefined, TREE_ADAMANTITE)) throw Error('no adamantite ore');
         }
+        signal.throwIfAborted();
         await heater.castOnWalk(ROOT_DOOR_SIDE, { metal: 'adamantite', count: goals().axe }, { metal: 'steel', count: goals().steel });
         await heater.castOver();
         // The casts that the walk leaves.
         await heater.cast('adamantite', goals().axe);
         await castSteel();
-    } finally { heater.off(); }
+    } finally { heater.off(); off(); }
     if (casts() > 0) throw Error(`${casts()} bars short`);
     return receipt();
 }
@@ -238,7 +258,9 @@ if (import.meta.main) {
                 return { short: String(err) };
             });
         // A death leaves the account in Lumbridge, and the next quest starts from there.
-        if (step === 'mine' && inTunnels(s.sdk.getState()?.player)) await walk(s, NARNODE_SIDE, 'Grand Tree root door');
+        if (step === 'mine' && inTunnels(s.sdk.getState()?.player)) await tunnelWalk(s, NARNODE_SIDE, 'Grand Tree root door').catch(err => {
+            if (inTunnels(s.sdk.getState()?.player)) throw err;
+        });
         const text = `gnome-mine ${JSON.stringify({ step, ...receipt })}`, ok = await settle([s], true, text);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} ${text}`);
         if (!ok) process.exitCode = 1;
