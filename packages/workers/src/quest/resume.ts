@@ -26,7 +26,7 @@ export type QuestResume = {
     readonly complete: number;
     // Items of the start preset that the quest takes before a stage: the sweep does not stage them for that stage.
     // `count` gives the items that the account holds at entry (pack and worn), for a stage that the journal does not split.
-    readonly spent?: (stage: number, count?: (id: number) => number) => readonly number[];
+    readonly spent?: (stage: number, count?: (id: number) => number, varp?: ReadVarp) => readonly number[];
     // The script's FROM value for a varp stage (default: the stage itself). Undefined: the script cannot go on from the
     // start tile at that stage (the account stands in a cell, an arena or a cutscene), and the sweep refuses by name.
     readonly from?: (stage: number, here?: { x: number; z: number; level: number }) => number | undefined;
@@ -347,8 +347,8 @@ export function crestHeld(stage: number): readonly number[] {
 // in %misc_varbit_1 (varp 361) are hidden: Princess Astrid's affection (misc_journal.rs2 marriage_sub_quest shows only
 // "agreed to marry me", %misc_affection 40) and the approval (shown only at 90, while below 96 of 127). The stage is
 // %misc_quest, plus 1 when Astrid has agreed, plus 2 at 90 when the approval is 96 or more. quest-misc.ts courts Astrid
-// before the weeding and the peace, so a journal past 10 has her agreement; a stop inside her three sets (hidden
-// per-answer varbits, princess_astrid.rs2) has no resume. A second weeding is safe: at full approval the gardener says
+// before the weeding and the peace, so a journal past 10 has her agreement. A stop inside her three sets goes on at the
+// first step that %misc_varbit_1 and %misc_varbit_3 do not count (miscCourted). A second weeding is safe: at full approval the gardener says
 // "Don't trouble yourself further" and the herbs add nothing (weed_herbs.rs2).
 export const MISC_AGREED = 1;
 export const MISC_SUPPORTED = 2;
@@ -370,10 +370,25 @@ export function miscJournalStage(body: string): number | undefined {
     return quest + (/agreed to marry me/i.test(text) ? MISC_AGREED : 0)
         + (quest === 90 && !/I need to get the support of the population/i.test(text) ? MISC_SUPPORTED : 0);
 }
-// Astrid's flowers, bow and ring after she agrees; the iron bar and the logs after the pen signed the treaty. Held:
+/** A varp of the client, or undefined when the server did not send it. */
+export type ReadVarp = (id: number) => number | undefined;
+// The bits of %misc_varbit_3 (varp 363, quest_misc.varbit) for each set: her three answers, the gift and the emote.
+const MISC_COURT = {
+    flowers: { base: 1, bit: 25 }, dance: { base: 1, bit: 27 }, bow: { base: 2, bit: 26 }, kiss: { base: 3, bit: 28 },
+    answers1: { base: 1, bit: 16 }, answers2: { base: 2, bit: 19 }, answers3: { base: 3, bit: 22 },
+    // The talk that opens a set: %misc_affection alone counts these.
+    set1: { base: 0 }, set2: { base: 1 }, set3: { base: 2 },
+} as const;
+/** Whether Astrid counted a step of her courting; `n` is the answer of a set (0 to 2). %misc_affection: varp 361 bits 25-31. */
+export function miscCourted(step: keyof typeof MISC_COURT, varp: ReadVarp, n = 0): boolean {
+    const s: { base: number; bit?: number } = MISC_COURT[step];
+    const base = Math.floor((((varp(361) ?? 0) >>> 25) & 0x7f) / 10);
+    return base > s.base || (base === s.base && s.bit !== undefined && (((varp(363) ?? 0) >>> (s.bit + n)) & 1) === 1);
+}
+// Astrid's flowers, bow and ring after she agrees, and before that each gift that she took; the iron bar and the logs after the pen signed the treaty. Held:
 // the item that each peace stage hands on (prince_brand.rs2, advisor_ghrim.rs2, queen_sigrid.rs2, derrik.rs2).
-export function miscSpent(stage: number): readonly number[] {
-    if ((stage & MISC_AGREED) === 0) return [];
+export function miscSpent(stage: number, _held?: (id: number) => number, varp?: ReadVarp): readonly number[] {
+    if ((stage % 10 & MISC_AGREED) === 0) return varp ? [...(miscCourted('flowers', varp) ? [2472] : []), ...(miscCourted('bow', varp) ? [841] : [])] : [];
     return stage >= 90 ? [2472, 841, 1635, 2351, 1511] : [2472, 841, 1635];
 }
 export function miscHeld(stage: number): readonly number[] {
@@ -1624,8 +1639,9 @@ export function tbwtJournalStage(body: string): number | undefined {
     if (/QUEST COMPLETE!/i.test(text)) return TBWT_COMPLETE;
     if (/I must speak with Timfraku/i.test(text)) return 4;
     if (/I need to convince them to return to the village/i.test(text)) {
-        // Lubufu alone can be done: the potion step serves him on its walk north (quest-tbwt.ts until 'lubufu').
-        if (!/\b(?:Tiadeche|Tinsay|Tamayu):/i.test(text) && (!/\bLubufu:/i.test(text) || /I have accepted Lubufu's offer/i.test(text))) return 3;
+        // Lubufu alone can be met: the potion step serves him on its walk north (quest-tbwt.ts until 'lubufu'). The script
+        // goes on with a half-done Lubufu at tbwtLubufuStage.
+        if (!/\b(?:Tiadeche|Tinsay|Tamayu):/i.test(text)) return 3;
         const tamayuDone = /Tamayu has slain the Shaikahan/i.test(text);
         const manualAsked = /retrieve crafting instructions for Tiadeche/i.test(text);
         const manualHeld = /retrieved crafting instructions for Tiadeche/i.test(text);
@@ -1638,6 +1654,22 @@ export function tbwtJournalStage(body: string): number | undefined {
     }
     if (/To start this quest I must deliver the news to Timfraku|I can start this quest by speaking to Timfraku/i.test(text)) return 0;
     return undefined;
+}
+
+/**
+ * %tbwt_lubufu as the journal tells it (quest_tbwt.constant): 0 not met or met without a line, 2 asked about him, 4 help
+ * offered, 5 wants his 20 karambwanji, 25 has them, 29 asks for an apprentice, 30 has one.
+ * Benches: extra:tbwt-lubufu-met, extra:tbwt-lubufu-half, extra:tbwt-lubufu-asked, extra:tbwt-lubufu-lost.
+ */
+export function tbwtLubufuStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (!/I need to convince them to return to the village/i.test(text)) return undefined;
+    return /I have accepted Lubufu's offer/i.test(text) ? 30
+        : /Lubufu has offered to train me/i.test(text) ? 29
+        : /I have given Lubufu 20 Karambwanji/i.test(text) ? 25
+        : /I need to give Lubufu 20 Karambwanji/i.test(text) ? 5
+        : /I have offered to help collect bait/i.test(text) ? 4
+        : /\bLubufu:/i.test(text) ? 2 : 0;
 }
 
 function tbwtMidStage(text: string, tamayuDone: boolean): number {
@@ -1690,12 +1722,13 @@ export function tbwtLateTools(from: number, held: (id: number) => number): reado
 // The quest items that the late steps give, from the bank when the pack does not hold them: banana rum (3164), the
 // seaweed sandwich (3168), the marinated bones (3130) or the pasted bones (3128) that the village fire marinates, the
 // karambwan vessel (3157) that Tinsay trades for the manual (3161).
-export function tbwtHeld(stage: number): readonly number[] {
+export function tbwtHeld(stage: number, held: (id: number) => number = () => 0): readonly number[] {
     switch (stage) {
         // Lubufu's part done early: the raw karambwan, the loaded and the empty vessel, the karambwanji for the paste.
         // An early part that ran out of bait leaves two empty vessels: Tiadeche and Tinsay each take one.
         // The rest is what the village fire makes of the kit, and the monkey corpse.
-        case 3: return [3142, 3159, 3157, 3157, 3150, 3130, 3128, 3127, 3164, 3166, ...TBWT_KP_SPEARS];
+        // The 20 that Lubufu has not taken yet leave no room for the kit: the bank keeps them, and the script catches more.
+        case 3: return [3142, 3159, 3157, 3157, ...(held(3150) > 5 ? [] : [3150]), 3130, 3128, 3127, 3164, 3166, ...TBWT_KP_SPEARS];
         case TBWT_MID.tamayuHunt: return [3032, 3166, 3164, 3130, 3128, 3157, ...TBWT_KP_SPEARS];
         case TBWT_MID.tiadeche:
         case TBWT_MID.tiadecheVessel:
@@ -1936,8 +1969,10 @@ export function vikingJournalStage(body: string): number | undefined {
     const won = (who: string) => new RegExp(`I now have the ${who}'s vote at the council`, 'i').test(text);
     if (/I have\s+five votes so far/i.test(text) && won('Bard')) return 7;
     if (/I have\s+four votes so far/i.test(text) && won('Reveller')) return 6;
-    // Sigli's trial is won when its open line (the Draugen) is gone.
-    if (/I have\s+three votes so far/i.test(text) && !/a creature called the Draugen/i.test(text)) return 5;
+    // Sigli's trial is won when its open line (the Draugen) is gone. The bot wins it on the way back of the trade chain
+    // (chain, 2), so the vote also comes with the Merchant's trial open, or before the lyre is enchanted (east2, 3).
+    const lyreOpen = /get some Golden Wool from a local troll/i.test(text) && !/Now I have an enchanted Lyre/i.test(text);
+    if (/I have\s+three votes so far/i.test(text) && !/a creature called the Draugen/i.test(text)) return lyreOpen && won('Merchant') ? 3 : 5;
     if (
         /I have\s+two votes so far/i.test(text) && won('Navigator') && won('Merchant')
         && /track and defeat a creature called the Draugen/i.test(text) && /Now I have an enchanted Lyre/i.test(text)
@@ -1952,6 +1987,7 @@ export function vikingJournalStage(body: string): number | undefined {
     if (/I don't have any votes yet/i.test(text)) return 0;
     if (/I have\s+one vote so far/i.test(text) && navigator) return merchantOpen ? 2 : 1;
     if (/I have\s+two votes so far/i.test(text) && navigator && merchant) return 3;
+    if (/I have\s+two votes so far/i.test(text) && navigator && /I now have the Hunter's vote at the council/i.test(text) && merchantOpen) return 2;
     return undefined;
 }
 
@@ -1961,8 +1997,8 @@ const VIKING_EAST_SPENT = [995, 1917, 1965, 1942, 1957, 383] as const;
 // The quest items of each middle stage (packages/practice/src/presets-long.ts quest_viking_<stage>): hunters'
 // talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713, lyre 3689.
 // Before the Draugen: every quest item of the stages before it, which the sweep fetches from the bank when banked
-// (talisman, lyre parts, rock, fleece, wool, keg, cracker and the trade chain items 3698-3710).
-const VIKING_EARLY_HELD = [3697, 3688, 3689, 3690, 3692, 3693, 3694, 3695, 3712, 3713, 3698, 3699, 3700, 3701, 3702, 3703, 3704, 3705, 3706, 3707, 3708, 3709, 3710] as const;
+// (both talismans, lyre parts, rock, fleece, wool, keg, cracker and the trade chain items 3698-3710).
+const VIKING_EARLY_HELD = [3697, 3696, 3688, 3689, 3690, 3692, 3693, 3694, 3695, 3712, 3713, 3698, 3699, 3700, 3701, 3702, 3703, 3704, 3705, 3706, 3707, 3708, 3709, 3710] as const;
 const VIKING_HELD: Readonly<Record<number, readonly number[]>> = {
     0: VIKING_EARLY_HELD, 1: VIKING_EARLY_HELD, 2: VIKING_EARLY_HELD, 3: VIKING_EARLY_HELD,
     4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713], 6: [3690], 7: [3689],
@@ -2537,7 +2573,6 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     misc: {
         key: 'misc', title: /Throne of Miscellania/i, stage: miscJournalStage, complete: 100, spent: miscSpent, held: miscHeld,
-        from: (stage) => ((stage & MISC_AGREED) !== 0 ? stage : undefined),
     },
     tbwt: {
         key: 'tbwt',
@@ -2595,10 +2630,10 @@ export function fluffsJournalStage(body: string): number | undefined {
 
 // Quests whose script or sweep branch reads a started journal itself: the journal stage parsers of mm (mm-helpers.ts
 // mmJournal), priestperil, zanaris, rj and totem, the journal-flag branches of cook, fluffs, hetty, hunt, priest, runemysteries, sheepherder
-// and vampire, the held armour and Ceril's greeting of hazeelcult, and the sweep's own Black Knight return to Amik
+// and vampire, the varps that golem, feud and roving read, the held armour and Ceril's greeting of hazeelcult, and the sweep's own Black Knight return to Amik
 // (sweep-plan.ts returnToAmik).
 export const SELF_RESUME: ReadonlySet<string> = new Set([
-    'blackknight', 'cook', 'fluffs', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj',
+    'blackknight', 'cook', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj', 'roving',
     'runemysteries', 'sheepherder', 'totem', 'vampire', 'zanaris',
 ]);
 
@@ -2626,7 +2661,7 @@ export type QuestResumeStart =
     }
     | { readonly kind: 'refuse'; readonly reason: string };
 
-export type QuestResumeAt = { readonly here: { x: number; z: number; level: number }; readonly held: (id: number) => number };
+export type QuestResumeAt = { readonly here: { x: number; z: number; level: number }; readonly held: (id: number) => number; readonly varp?: ReadVarp };
 
 // What the sweep does with the journal stage that it read: the script's FROM value and the items to leave out or fetch,
 // or a named refusal. With `at` (the entry tile and the items held), a quest with inPlace can go on where it stands.
@@ -2639,7 +2674,7 @@ export function resumeStart(resume: QuestResume, name: string, stage: number, at
         const tile = at && resume.inPlace ? ` or from ${at.here.x},${at.here.z},${at.here.level}` : '';
         return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} has no resume from the start tile${tile}` };
     }
-    return { kind: 'resume', from, spent: resume.spent?.(stage, at?.held) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage, at?.held) ?? [] };
+    return { kind: 'resume', from, spent: resume.spent?.(stage, at?.held, at?.varp) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage, at?.held) ?? [] };
 }
 
 /**
