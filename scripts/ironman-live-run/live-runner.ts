@@ -867,8 +867,8 @@ async function main(): Promise<void> {
         for (let idx = 0; idx < plan.length; idx++) {
             // A row whose resource other players hold waits, and so does a row with a cheaper later place: a later row that
             // does not need it goes first, and the next stage edge looks again (contested-defer.ts). With no such row left the
-            // row plays at once, with no look: its worker then waits logged out for the respawn, at most
-            // OFFLINE_CONTESTED_MAX_RERUNS times (plan-row-live.ts), and the stage fails after that.
+            // row plays at once, with no look: its worker then waits logged out for the respawn, for
+            // a day at most (OFFLINE_CONTESTED_MAX_TICKS), and the stage fails after that.
             const deferral = rowDeferral(plan, idx, stages, partWayStage(state.stages));
             let deferSite = deferral?.site;
             if (deferral) {
