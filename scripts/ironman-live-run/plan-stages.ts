@@ -1888,6 +1888,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'qp-free-late': lateLaws(10),
         'dwarf-cannon': lateLaws(10, 8),
     },
+    // The bank stop of Tribal Totem makes room for the Karamja visit of the next quest, and the prayer comes from the church
+    // on the way to the ship: the potion then needs no trip to Ardougne and back.
+    'karamja-visit': { 'qp-mid-late': spec => stepSetting(spec, ' sweep totem', 'QUEST_KARAMJA_VISIT=1') },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
         'smith-superheat-shop-99': spec => ({

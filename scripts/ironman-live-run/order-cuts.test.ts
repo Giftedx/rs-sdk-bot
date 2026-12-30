@@ -64,26 +64,31 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => Object.fromEntries(order.slice(63).map(row => [row, rowDigest(row)])))).toEqual(HAGGIS_NEW_ROWS);
     });
 
-    test('the late quests of Haggisnt change its other last rows only by the quest points that the later ones expect', () => {
-        // The digests of these rows with The Feud, The Golem and Roving Elves (150 points) as the only late quests.
-        const rows: Record<string, string> = {
-            'witchs-potion': '738d456c2aed',
-            'fishing-contest': 'c575b53ce24e',
-            'sheep-shearer': '63bef9c34794',
-            'vampire-slayer': '88c390aed93a',
-            'curse-kit': '8712394ef72b',
-            'water-talisman': 'eb296e93de5c',
-            'magic-66-curse': 'a68e1c3f0328',
-            'magic-curse-99': '08c6c801628e',
-            'ranged-30-unlock': 'a7fefa8c62a0',
-        };
+    // Haggisnt plays these rows on the live server. The cut karamja-visit changes qp-mid-late alone. The late quests
+    // change qp-fenkenstrain, and in the rows after it only the quest points: their digests are those at 150 points.
+    const HAGGISNT_ROWS: Record<string, string> = {
+        'curse-kit': '8712394ef72b',
+        'dwarf-cannon': 'a10e1366d367',
+        'fishing-contest': 'c575b53ce24e',
+        'magic-66-curse': 'a68e1c3f0328',
+        'magic-curse-99': '08c6c801628e',
+        'qp-early-late': 'b59b807a247f',
+        'qp-fenkenstrain': 'd9589b349130',
+        'qp-free-late': 'decccc8ccc32',
+        'qp-mid-late': '3eaa459d9d66',
+        'ranged-30-unlock': 'a7fefa8c62a0',
+        'sheep-shearer': '63bef9c34794',
+        'slayer-99': '1b2ae9623866',
+        'vampire-slayer': '88c390aed93a',
+        'water-talisman': 'eb296e93de5c',
+        'witchs-potion': '738d456c2aed',
+    };
+    test('the rows of Haggisnt from Slayer on stay as the live run reads them', () => {
         asAccount('Haggisnt', () => {
-            const order = planOrder(), late = order.indexOf(lateQuestRow(order, loadIronmanActivities())!);
-            const points = 147 + planCuts().reduce((n, cut) => n + (LATE_QUESTS[cut]?.qp ?? 0), 0);
-            const last = order.slice(order.indexOf('witchs-potion')).filter(row => row !== order[late]);
-            expect(last).toEqual(Object.keys(rows));
-            expect(last.filter(row => order.indexOf(row) > late).map(row => planStageForRow(row)!.outputs!.qpAtLeast)).toEqual(last.filter(row => order.indexOf(row) > late).map(() => points));
-            expect(Object.fromEntries(last.map(row => [row, rowDigest(row, order.indexOf(row) > late ? 150 : undefined)]))).toEqual(rows);
+            const order = planOrder(), rows = order.slice(order.indexOf('slayer-99')), late = order.indexOf(lateQuestRow(order, loadIronmanActivities())!);
+            const after = rows.filter(row => order.indexOf(row) > late), points = 147 + planCuts().reduce((n, cut) => n + (LATE_QUESTS[cut]?.qp ?? 0), 0);
+            expect(after.map(row => planStageForRow(row)!.outputs!.qpAtLeast)).toEqual(after.map(() => points));
+            expect(Object.fromEntries(rows.map(row => [row, rowDigest(row, after.includes(row) ? 150 : undefined)]))).toEqual(HAGGISNT_ROWS);
         });
     });
 
@@ -307,6 +312,12 @@ describe('the cuts of an account order', () => {
         // The trainer skips itself at Ranged 99.
         const spec = planRowSpec('ranged-30-unlock', NEXT, cuts)!;
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
+    });
+
+    test('karamja-visit sets the bank stop of Tribal Totem, and an order without it keeps the row', () => {
+        const totem = (cuts: string[]) => texts('qp-mid-late', cuts).find(t => t.includes(' sweep totem'))!;
+        expect(parseStep(totem(['karamja-visit'])).env).toMatchObject({ QUEST_KARAMJA_VISIT: '1' });
+        expect(totem([])).not.toContain('QUEST_KARAMJA_VISIT');
     });
 
     test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {

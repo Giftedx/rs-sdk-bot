@@ -8,7 +8,7 @@ import { startQuestSustain } from '../../core/src/sustain';
 import { offlineWaitMs } from '../../core/src/wait-offline';
 import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, keepsItem, mealPlan, morttonBuildOf, morttonNextWall, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { afterCrash, castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, leavePickupSlots, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, startStand, swapNeed, sweepEatPolicy } from '../src/quest/sweep';
+import { afterCrash, castShelfEmpty, castSwaps, coinSpawnShort, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, leavePickupSlots, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, startStand, swapNeed, sweepEatPolicy } from '../src/quest/sweep';
 import { hauntedMineBossDoorPath, hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
@@ -626,4 +626,13 @@ test('the sweep eats again after the game drops an eat on a log balance', async 
     }
     expect([sent, state.inventory.length, eater.failure()]).toEqual([2, 0, null]);
     eater.stop();
+});
+
+test('a quest that lacks many coins names them all and collects none from the ground', () => {
+    // The Fremennik Trials needs 5,302 coins. A round of the three reachable spawns gave three coins and cost a boat trip.
+    const pick = { id: 1965, count: 1, how: 'pick' };
+    expect(coinSpawnShort([{ id: 995, count: 999, how: 'spawn' }, pick], 4303, 0)).toStartWith('missing 995:5302 ');
+    expect(coinSpawnShort([{ id: 995, count: 999, how: 'spawn' }], 4303, 60)).toStartWith('missing 995:5362 ');
+    expect(coinSpawnShort([{ id: 995, count: 3, how: 'spawn' }], 0, 0)).toBeNull();
+    expect(coinSpawnShort([pick], 0, 0)).toBeNull();
 });
