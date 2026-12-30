@@ -3,6 +3,7 @@ import type { BotAction } from '../vendor/rs-sdk/sdk/types';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/planner/src/curve';
 import { finish } from '../packages/core/src/bot';
+import type { Session } from '../packages/core/src/inprocess';
 import { miningProfiles, MINING_SITES, incidentalMiningGems, runRotationMining, siteTiles } from '../packages/workers/src/gather';
 import {
     openHelperAndMain,
@@ -35,9 +36,21 @@ export const IRON_ORE_XP_25X = 875;
 
 export const MINING_GLORY_IDS = [OBJ_GLORY_4, 1710, 1708, 1706] as const;
 
-const CWARS_TO_ARDY_ZOO_WAYPOINTS: readonly [number, number, number][] = [
-    [2540, 3185, 4], [2603, 3234, 1],
-];
+/**
+ * The only way on foot from Castle Wars to Ardougne runs over a strip of three tiles past the spawn of a wolf (npc 106 at 2478,3200).
+ * The walker closes it for an account with 10 Hitpoints, so the route clicks these two tiles itself: about 12 ticks at a run.
+ */
+export const WOLF_STRIP = { from: [2480, 3189], over: [[2479, 3201], [2483, 3209]] } as const;
+
+async function runPastWolf(s: Session, stop: () => boolean): Promise<void> {
+    for (const [x, z] of WOLF_STRIP.over) {
+        const there = () => { const p = s.sdk.getState()?.player; return !!p && chebDist({ x, z }, { x: p.worldX, z: p.worldZ }) <= 1; };
+        for (let tries = 0; tries < 4 && !stop() && !there(); tries++) {
+            await s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
+            await waitUntil(s, there, { timeoutTicks: 10 });
+        }
+    }
+}
 
 // 18 supply slots (no Super energy(4) — NODE_INFINITE_RUN=true): Doric's Quest (Mining 1->49) + Castle Wars -> Ardougne Zoo 3t knife.
 export const MINING_SPECIALIST_SUPPLIES: Readonly<Record<number, number>> = {
@@ -204,7 +217,9 @@ if (import.meta.main) {
                 p => p.level === 0 && p.worldX >= 2430 && p.worldX <= 2455 && p.worldZ >= 3075 && p.worldZ <= 3105,
                 isStopped,
             );
-            await walkWaypointsSafe(main, CWARS_TO_ARDY_ZOO_WAYPOINTS, isStopped);
+            await walkWaypointsSafe(main, [[...WOLF_STRIP.from, 1]], isStopped);
+            await runPastWolf(main, isStopped);
+            await walkWaypointsSafe(main, [[2603, 3234, 1]], isStopped);
         } else {
             await rubTeleport(
                 main,
@@ -227,9 +242,6 @@ if (import.meta.main) {
         const need = remainingIronOresTo99(main.sdk.getSkillXp('Mining') ?? 0);
 
         const keepIds = [OBJ_RUNE_PICKAXE, ...MINING_GLORY_IDS, ...RING_OF_DUELING_IDS, OBJ_COINS];
-        const invHasRunePick = () =>
-            main.sdk.getInventory().some(i => i.id === OBJ_RUNE_PICKAXE) ||
-            (main.sdk.getEquipment?.() ?? []).some(e => e.id === OBJ_RUNE_PICKAXE);
         type MiningSendActions = Parameters<NonNullable<Parameters<typeof runRotationMining>[0]['send']>>[0];
         const makeMiningDriver = () => ({
             state: () => main.sdk.getState(),
@@ -249,44 +261,17 @@ if (import.meta.main) {
                 await Promise.all(all.map(a => main.direct(a)));
             },
         });
-        let totalMade = 0;
-        const knifeEnv = process.env.MINING_KNIFE;
-        const xpNow = main.sdk.getSkillXp('Mining') ?? 0;
-        const lvNow = main.sdk.getSkill('Mining')?.baseLevel ?? 1;
-        // Lv 1..41 uses 3t knife-reset; from Lv 41+ Rune pickaxe achieves 3t natively on iron without knife.
-        if (knifeEnv !== '0' && knifeEnv !== '1' && lvNow < 41 && invHasRunePick()) {
-            const preNeed = Math.min(need, Math.max(1, Math.ceil((xpForLevel(41) - xpNow) / (35 * 25))));
-            const preRot = await runRotationMining(
-                makeMiningDriver(),
-                ironProfile,
-                {
-                    maximum: preNeed,
-                    cap: Math.max(200, cap - (main.tick() - t0)),
-                    idleTicks: 240,
-                    knife: true,
-                    drop: true,
-                    make1: SKILL_MULTI3_MAKE1_A,
-                    rocks,
-                    pick: 'roll',
-                    keep: keepIds,
-                },
-                2,
-                incidentalMiningGems,
-            );
-            totalMade += preRot.made;
-        }
-        const remNeed = remainingIronOresTo99(main.sdk.getSkillXp('Mining') ?? 0);
-        const lvAfterPre = main.sdk.getSkill('Mining')?.baseLevel ?? 1;
-        const usePostKnife = knifeEnv === '1' || (knifeEnv !== '0' && !(lvAfterPre >= 41 && invHasRunePick()));
-        const rot = remNeed > 0 && !isStopped()
+        // The knife reset stays on to level 99: without it a rune pickaxe takes 4.3 ticks an ore from level 41 on, with it 3.2
+        // (extra:specialist-mining-live, seeds 7 and 8: 3,828 and 3,809 ticks, and no 99 in 4,400 without it).
+        const rot = need > 0 && !isStopped()
             ? await runRotationMining(
                   makeMiningDriver(),
                   ironProfile,
                   {
-                      maximum: remNeed,
+                      maximum: need,
                       cap: Math.max(200, cap - (main.tick() - t0)),
                       idleTicks: 240,
-                      knife: usePostKnife,
+                      knife: process.env.MINING_KNIFE !== '0',
                       drop: true,
                       make1: SKILL_MULTI3_MAKE1_A,
                       rocks,
@@ -297,7 +282,6 @@ if (import.meta.main) {
                   incidentalMiningGems,
               )
             : { made: 0 };
-        rot.made += totalMade;
 
         const totalTicks = main.tick() - t0;
         const lvl = main.sdk.getSkill('Mining')?.baseLevel ?? 0;
