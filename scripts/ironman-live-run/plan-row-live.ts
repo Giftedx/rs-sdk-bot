@@ -747,6 +747,9 @@ export const SLAYER_RESUME_LAWS = 10;
 /** The part of the Slayer cost that buys the dragon dagger (slayer-training.ts DRAGON_DAGGER_COINS), and the least XP left
  *  with which the worker buys it (chooseSlayerWeaponUpgrade). */
 export const SLAYER_DAGGER_COINS = 30_500, SLAYER_DAGGER_XP = 150_000;
+/** The coins of the 250 air runes that the grind buys when its stock runs low. The dagger leaves them; the scimitar row of seed 18
+ *  (hosted run 52664235308) had none, and walked its altar trips from tick 50,000 on. */
+export const SCIMITAR_AIR_COINS = 2_250;
 /** The scimitar step of the row still runs once the coins are there. */
 const scimitarPays = (view: AccountView): boolean => stepDecision(SLAYER_SCIMITAR_STEP, { ...view, coins: DRAGON_SCIMITAR_COINS }).run;
 /** The coins a tick below which the farm for the scimitar does not pay. The scimitar saves 11,846 ticks of the grind and its trip takes
@@ -784,7 +787,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // farm: its 5,000 coins are 300 ticks and save less.
         const rest = Math.max(0, xpForLevel(99) - (view.skills.Slayer ?? 0)), started = rest < xpForLevel(99);
         const weapon = rest < SLAYER_DAGGER_XP || [DRAGON_SCIMITAR, ...DRAGON_DAGGERS].some(id => have(id) > 0) ? 0
-            : scimitar && scimitarPays(view) ? DRAGON_SCIMITAR_COINS : SLAYER_DAGGER_COINS;
+            : scimitar && scimitarPays(view) ? DRAGON_SCIMITAR_COINS + SCIMITAR_AIR_COINS : SLAYER_DAGGER_COINS;
         const laws = Math.max(0, Math.ceil(rest / SLAYER_LAW_XP) - have(LAW_RUNE) - (started ? SLAYER_RESUME_LAWS : 0));
         const spec = planRowSpec(row, planOrder(), planCuts());
         const runes = [...((spec && 'steps' in spec && spec.spareAlch) || SLAYER_SALE_RUNES).matchAll(/\b(\d+):(\d+)/g)].map(([, id, n]) => ({ id: Number(id), short: Math.max(0, Number(n) - have(Number(id))) }));
