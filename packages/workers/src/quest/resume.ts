@@ -350,7 +350,7 @@ export function crestSpent(stage: number, count?: (id: number) => number): reado
     return [...(stage >= 3 ? CREST_FISH : []), ...(made ? [CREST_BAR, CREST_RUBY] : [])];
 }
 
-/** The needs of a bank pass of the resumed quest: `owned` counts the pack and the bank, because banked jewellery also took the bars and the rubies. */
+/** The needs of a bank pass of the resumed quest: `owned` counts the pack and the bank, because banked jewellery also took the bars and the rubies. Bench: extra:sweep-crest-banked-jewellery. */
 export function crestNeeds(base: ReadonlyMap<number, number>, stage: number | undefined, owned: (id: number) => number): Map<number, number> {
     const spent = stage === undefined ? [] : crestSpent(stage, owned);
     return new Map([...base].filter(([id]) => !spent.includes(id)));
