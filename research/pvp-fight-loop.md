@@ -1293,10 +1293,9 @@ What decided it, each measured against `ganker-max`:
   to 741 through 859.
 - **A super antipoison.** The gang's daggers are poisoned. In full adamant our account lost 337 HP a meeting with no
   antipoison (6 of 8 cleared, 2 left by glory) and 257 HP with one (8 of 8).
-- **A prayer flick each 2 ticks, with no Protect Item** (`flickEvery: 2`, `protectItem: false`). The drain timer fires
-  5 ticks after the prayers came on, and a bow on Rapid gives one cooldown tick each 3 ticks. With a flick each 4
-  ticks the account drank 4 or 5 doses of prayer potion a meeting; with a flick each 2 ticks none, with 44 or more
-  prayer points left. The two potion slots hold sharks.
+- **A prayer flick each 2 ticks, with no Protect Item** (`flickEvery: 2`, `protectItem: false`). The flick saves no
+  prayer point (finding 91). Gap: the doses of prayer potion of a meeting on the pinned server are not measured. The two
+  potion slots hold sharks.
 - **The worn glory is the way out.** The loop takes it off and rubs it (the game rubs a glory only from the pack), so
   the pack holds no second one: 8 of 8 got away from `ganker-max` with 3 sharks at the start
   (`extra:gang-ganker-escape-worn-x4`).
@@ -2203,14 +2202,10 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     the full max hit (20, 22, 23). By the tick of the HP drop the overhead is right for 188 of 196, so the prayer at
     the drop says nothing. Gap: the roll tick comes from the hit delay of each style, one tick before the drop for
     melee, two for ranged, three for magic at one tile.
-17. **With no flick, prayer points are the clock of a fight; with the flick, food is.** With `prayerFlick: false` both
-    sides of a spar that ends in a kill near tick 670 hold 0 prayer points (`prayerLeft` in the `SPAR` lines of
-    `extra:spar-duel-melee-x8`): the overhead, Steel Skin and the two melee prayers drain 12 each for a tick, 60 + 2
-    x prayer bonus of drain costs one point, so 99 points and eight doses of restore last about 700 ticks, and the
-    first side with no points takes full hits. The fight loop flicks by default (every prayer off and on in one tick,
-    each 4 ticks): the sides of `extra:spar-rivals-tribrid-snare-x12` end with 23 to 46 points after 54 to 150
-    flicks, and more restore potions for less food do not win (finding 22). Gap: the flick does not hold every
-    point; where the rest drains is not measured.
+17. **Prayer points are a second clock of a long fight.** The overhead, Steel Skin and the two melee prayers drain 12
+    each for a tick, and 60 + 2 x prayer bonus of drain costs one point. So 99 points and eight doses of restore last
+    about 700 ticks, and the first side with no points takes full hits. A flick does not change the drain
+    (finding 91).
 18. **The offline simulator agrees with the bench on tribrid kits, not on one-style builds.** `bun tools/pk-sim.ts --table 1000`
     runs 16,000 fights in seconds with the server's hit, prayer, food and special rules. Against the tribrid it gives the
     potion kit, the lean kit and the hybrid a win and the mage, adamant and mithril kits a loss, as the bench does, and
@@ -2812,15 +2807,12 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     the dragon med helm from the King Black Dragon 1 in 128 (`king_black_dragon.rs2`) and the shared rare table, the
     left half of the dragon square shield (`dragonshield_a`) 4 in 128 rolls of the mega-rare table. Gap: the roam and
     the army in dragon armour; the square shield's other half is not traced.
-74. **Rev 289 5-tick zero-drain prayer cycling and 1-tick offensive flicking keep overhead protection up without
-    draining points inside the 5-packet tick cap.** Claim: tracking `prayerDrainAt` from the first active prayer
-    (`settimer(prayer_drain, 5)` in `vendor/rs-sdk/server/content/scripts/skill_prayer/scripts/prayer.rs2:30-43`)
-    lets `planPrayerTick` reset all active prayers within 4 ticks (stepping 5 active prayers down to 3 one tick
-    early when `zeroDrainFlick: true`) with overhead prioritized first back on in the same tick, while
-    `offensiveFlick: true` limits Strength/Attack prayers to melee attack ticks (`tribrid-combo-flick` preset).
-    Conditions: in-process client mock and pure unit checks at Prayer 99 (`scripts/pk.test.ts`). Evidence:
-    `scripts/pk.ts` (`planPrayerTick`, `OFFENSIVE_MELEE_PRAYERS`), `packages/planner/src/pk-kits.ts` (`tribrid-combo-flick`). Gap:
-    not yet benched on multi-seed live practice spars.
+74. **`zeroDrainFlick` and `offensiveFlick` keep the overhead first inside the 5-packet tick cap, and the first saves no
+    point.** Claim: `planPrayerTick` steps 5 active prayers down to 3 one tick early with `zeroDrainFlick: true` and puts
+    the overhead back first in the same tick, while `offensiveFlick: true` limits Strength and Attack prayers to melee
+    attack ticks (`tribrid-combo-flick` preset). Only the second leaves a prayer off at the end of a tick, so only it
+    saves points (finding 91). Conditions: in-process client mock and pure unit checks at Prayer 99
+    (`scripts/pk.test.ts`). Evidence: `planPrayerTick` in `packages/workers/src/pvp/fight.ts`. Finding 83 has the spars.
 75. **Zero-gap Dragon Spear stun-lock chains `p_delay(4)` queues while squadmates burst stunned targets.** Claim:
     `defaultSpec`/`defaultStunSpec` recognize `dragon_spear`, `dragon_spear_p`, and `tbwt_dragon_spear_kp` at speed
     6; `stunShare` (`overlap: 1`) queues follow-up `.queue(pvp_dragon_spear_push_*, 0, 0)` on tick 4 of `.p_delay(4)`
@@ -3129,6 +3121,31 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     evidence `climb-style-knives.log`, `climb-knives-lr31.log`. No kit carries a crossbow: the crossbow takes 6 ticks
     for +6 ranged attack at 5 tiles (`[crossbow]` in the content), against the magic shortbow's 4 (3 on rapid), +69
     and 7 tiles. Gap: the spread of a pure mirror (SD 66 to 134 for each 100 ticks) hides an effect under 20.
+91. **A prayer flick saves no prayer point, and the champion with the flick still beats the champion without it.** Claim:
+    `softtimer(prayer_drain, 0)` (`skill_prayer/scripts/prayer.rs2:33`) fires in each tick, after the inputs of that
+    tick (`World.ts` `processClientsIn` comes before `processPlayers`), and turning the prayers off keeps the drain
+    counter. So a prayer that goes off and on in one tick drains in that tick. Each row is the candidate against the
+    champion on `extra:spar-x8` with both sides swapped, pair 0 left out, net damage for each 100 ticks. `met` is the
+    share of the opponent's attacks that hit our right protect prayer (`rolls` in the `SPAR` lines):
+
+    | Candidate | Seeds, cap | n | Net | t | met |
+    |---|---|---|---|---|---|
+    | champion (control) | 1-56, 500 | 392 | +2.27 | | 37 to 39% |
+    | `prayerFlick` false | 1-16, 500 | 112 | −9.05 | −5.45 | |
+    | `prayerFlick` false | 1-16, 900 | 112 | −6.46 (42 kills, 66 deaths) | −3.56 | |
+    | `prayerFlick` false | 1-8, 500 | 56 | −6.87 | −2.20 | 20% |
+    | `prayerFlick` false, `snapLead` 0 | 1-8, 500 | 56 | +1.31 | 0.54 | 40% |
+    | `prayerFlick` false, `counterRead` false | 1-8, 500 | 56 | −4.33 | −1.59 | 39% |
+
+    Cause: a flick tick returns from `planPrayerTick` before the protect prayer changes. With `counterRead` the loop
+    prays against the style that its own overhead does not show, and it reads this again in each tick, so without the
+    flick ticks the overhead swings and the opponent's attack meets it in 20% of the rolls. With the overhead chosen at
+    another time (`snapLead` 0) the loss is gone. So the flick stays on by default for its timing. A rule that
+    chooses the overhead once for each attack of the opponent, with the flick on, reads +4.11 (n 392) against the +2.27
+    of the control, a difference of about 1.3 standard errors, and is not in the loop. The control is not at 0, so a
+    candidate counts against the control of the same seeds and not against 0. Evidence: hosted runs 52640924389,
+    52640932602, 52641734389, 52641744220, 52642190252, 52642210395, 52643113059, 52643744275, and for the rule
+    52642687924, 52643123272, 52643776123. Gap: mirror fights of the kit `tribrid` only.
 92. **Under Tele Block the walk south saves the account that the glory cannot.** Claim: when the server refuses a teleport,
     the account drops the glory and the escape spell and walks out of the Wilderness. Conditions:
     `extra:spar-escape-teleblock-x8`, Wilderness level 30, runner with a glory, 3 sharks and its way out at 60 HP or less,

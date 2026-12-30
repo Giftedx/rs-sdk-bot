@@ -57,7 +57,7 @@ const PRAYER_REQ: Record<number, number> = {
     0: 1, 1: 4, 2: 7, 3: 10, 4: 13, 5: 16, 8: 25, 9: 28, 10: 31, 11: 34, 12: 37, 13: 40, 14: 43,
 };
 
-export type FightResult = { outcome: 'kill' | 'died' | 'escaped' | 'lost' | 'timeout' | 'danger' | 'session ended'; danger?: string; ticks: number; dealt: number; taken: number; eaten: number; attacks: Record<Style, number>; freezes: number; specs: number; flicks?: number; prayerLeft?: number; targetAt?: { x: number; z: number };
+export type FightResult = { outcome: 'kill' | 'died' | 'escaped' | 'lost' | 'timeout' | 'danger' | 'session ended'; danger?: string; ticks: number; dealt: number; taken: number; eaten: number; attacks: Record<Style, number>; freezes: number; specs: number; flicks?: number; prayerLeft?: number; rolls?: { n: number; met: number }; targetAt?: { x: number; z: number };
     // The file of the kill receipt (packages/core/src/kill-receipt.ts), on a kill with a written receipt.
     receipt?: string;
     // True if ownSkull became unexpectedly active while neverSkull was enforced.
@@ -179,7 +179,7 @@ const keepPrayerPriority = (p: number, overhead: number | null) =>
         : p === PRAYER.item ? 1
         : 0;
 
-// Plan prayer toggles during cooldown ticks under rev 289's 5-tick prayer_drain timer (prayer.rs2:30-43).
+// Plan prayer toggles during cooldown ticks. A flick saves no point: prayer_drain fires in each tick (prayer.rs2:33).
 export function planPrayerTick(input: PrayerPlanInput): PrayerPlanResult {
     const {
         now, nextAttack, lastAttackAt, walkingToMelee, prayerBase, overhead,

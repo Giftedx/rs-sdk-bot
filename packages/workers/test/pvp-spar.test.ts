@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { batchSummary, PROFILES, sparOptions, sparScore, sparValid } from '../src/pvp/pk-spar';
+import { batchSummary, countRoll, PROFILES, sparOptions, sparScore, sparValid, type Rolls } from '../src/pvp/pk-spar';
 import { againstSummary, batchLadder, ladderSummary, readBatch, readFight } from '../../../scripts/measure/pk-spar-ladder';
 import { benchCases } from '../../../scripts/measure/aio-bench-cases';
-import type { FightResult, Kit } from '../src/pvp/fight';
+import { PRAYER, type FightResult, type Kit } from '../src/pvp/fight';
 
 const fight = (outcome: FightResult['outcome'], taken: number, attacks = 10): FightResult =>
     ({ outcome, ticks: 200, dealt: 0, taken, eaten: 0, attacks: { magic: attacks, ranged: 0, melee: 0 }, freezes: 0, specs: 0 });
@@ -87,4 +87,16 @@ test('the bench spar is a mirror: both sides start with the same stats and items
     expect({ ...a, position: null }).toEqual({ ...b, position: null });
     expect([a.position, b.position]).toEqual([{ x: 3094, z: 3555, level: 0 }, { x: 3096, z: 3555, level: 0 }]);
     expect(a.inventory!.length).toBeLessThan(28); // a free slot: the shield comes off for the bow
+});
+
+test('a roll counts once at the start of an attack animation, and as met under the protect prayer of the weapon', () => {
+    const rolls: Rolls = { n: 0, met: 0 }, prayers = (on: number) => Array.from({ length: 15 }, (_, i) => i === on);
+    const seen = (primaryAnim: number, primaryAnimCycle = 0) => ({ players: [null, { primaryAnim, primaryAnimCycle, primaryAnimFrame: 0, appearance: [0, 0, 0, 1231 + 512] }] });
+    const attack = (anim: number) => anim === 402;
+    countRoll(rolls, seen(402), 1, prayers(PRAYER.melee), attack);
+    countRoll(rolls, seen(402), 1, prayers(PRAYER.missiles), attack);
+    countRoll(rolls, seen(402, 5), 1, prayers(PRAYER.melee), attack); // the same swing, one tick on
+    countRoll(rolls, seen(829), 1, prayers(PRAYER.melee), attack); // it eats
+    countRoll(rolls, seen(402), 3, prayers(PRAYER.melee), attack); // out of view
+    expect(rolls).toEqual({ n: 2, met: 1 });
 });

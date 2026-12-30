@@ -91,18 +91,18 @@ export type FightOptions = {
     bowBurst?: number;
     // 'keep' retains torso/legs armour and Steel Skin during bowBurst (safer in multi-way); default ('strip') drops them per pvp_magic_shortbow.rs2:39.
     bowBurstArmour?: 'strip' | 'keep';
-    // Prayer flick: prayer points drain on a 5-tick timer that starts when the first prayer goes on and is cleared when
-    // none is on (skill_prayer/scripts/prayer.rs2:30-43). Every 4 ticks, on a cooldown tick, the loop turns every
-    // active prayer off and on again in one tick, so the timer never fires and the prayers cost no points. One tick
-    // holds 5 inputs: with three prayers on, the third comes back on the next tick. false turns the flick off.
+    // Prayer flick: every 4 ticks, on a cooldown tick, the loop turns every active prayer off and on again in one tick. It
+    // saves no prayer point: the drain timer has interval 0 and fires in each tick that ends with a prayer on
+    // (skill_prayer/scripts/prayer.rs2:33). It wins spars all the same, because a flick tick leaves the protect prayer as
+    // it is (research/pvp-fight-loop.md, finding 91). One tick holds 5 inputs: with three prayers on, the third comes back
+    // on the next tick. false turns the flick off.
     prayerFlick?: boolean;
-    // zeroDrainFlick: track prayer_drain timer start (prayer.rs2:30-43) and step down from 5 active prayers before
-    // cycling off+on so overhead protection stays up at the end of every tick with zero drain.
+    // zeroDrainFlick: step down from 5 active prayers before the flick, so the protect prayer stays up at the end of every
+    // tick. It saves no prayer point either.
     zeroDrainFlick?: boolean;
     // offensiveFlick: keep melee Strength/Attack prayers off during cooldown and toggle them on for melee attack ticks only.
     offensiveFlick?: boolean;
-    // Ticks between two flicks (default 4). The drain timer fires 5 ticks after the prayers came on, and a bow on Rapid
-    // gives one cooldown tick each 3 ticks: at 4 each second bow turn has no flick and the timer fires; at 3 it does not.
+    // Ticks between two flicks (default 4).
     flickEvery?: number;
     // Hold a decoy weapon of a different style during cooldown ticks, then 1-tick switch to the real weapon on the attack tick.
     fakieSwitch?: boolean | Style;
