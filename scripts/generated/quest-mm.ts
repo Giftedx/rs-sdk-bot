@@ -93,6 +93,7 @@ import {
     WAYMOTTIN,
     mmReturnAltar,
     mmResumeAltar,
+    mmInHall,
     type MMReturnTo,
     MM_CHILD_LENDS,
     mmJournal,
@@ -2815,7 +2816,7 @@ try {
     const elder2 = (): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^elder guard$/i.test(n.name))
         .sort((a: any, b: any) => (Math.abs(a.x - ELDER.x) + Math.abs(a.z - ELDER.z)) - (Math.abs(b.x - ELDER.x) + Math.abs(b.z - ELDER.z)))[0];
     // Awowogei's hall: 2800-2804,2759-2765; its door (2802,2759) opens south onto the elder guards.
-    const inThrone = (): boolean => q.near(2802, 2762, 3) && z() >= 2759;
+    const inThrone = (): boolean => { const p = q.pos(); return !!p && mmInHall({ x: p.worldX, z: p.worldZ }); };
     const throne = async (label: string, ok: () => boolean, stopOpen = false): Promise<void> => {
         await locOp(label, { x: 2802, z: 2765 }, /awowogei/i, /talk/i, [], ok, 80, 4, false, stopOpen);
     };

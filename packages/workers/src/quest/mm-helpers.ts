@@ -1252,6 +1252,8 @@ export function mmReturnAltar(points: number, to: MMReturnTo, lumbridge: boolean
     if (points >= need || (!lumbridge && to !== 'gate')) return null;
     return lumbridge ? LUMBRIDGE_CHURCH : VARROCK_CHURCH;
 }
+/** Inside Awowogei's hall. Garkor stands at its east wall, and the talk with him is at 2805,2762. */
+export const mmInHall = (at: { x: number; z: number }): boolean => at.x >= 2800 && at.x <= 2804 && at.z >= 2759 && at.z <= 2765;
 /**
  * The church for a resumed quest on the mainland, or null. A stop in the tunnel leaves no points, and the way back does not
  * pass the Gorilla Statue. A church counts when it is within 80 tiles, which holds for the landings of both teleports.

@@ -105,7 +105,7 @@ import {
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
     tutabTravelBudget,
-    tutabLawPlan, tutabResumePlan, mmResumeAltar,
+    tutabLawPlan, tutabResumePlan, mmResumeAltar, mmInHall,
     tutabLawOrder,
     atollBankMeals,
     atollRestock,
@@ -1375,6 +1375,12 @@ describe('pageCutWatch', () => {
     test('a script that moves the player is not cut', () => {
         expect(play([{ open: true }, { open: false, at: '7,5' }, { open: false, at: '7,5' }, { open: false, at: '9,5' }])).toEqual([false, false, false, false]);
     });
+});
+
+test('the place beside Garkor is outside the hall of Awowogei, so a resume there looks for no way out', () => {
+    expect(mmInHall({ x: 2805, z: 2762 })).toBe(false);
+    expect(mmInHall({ x: 2802, z: 2758 })).toBe(false);
+    for (const at of [{ x: 2802, z: 2759 }, { x: 2802, z: 2762 }, { x: 2800, z: 2765 }, { x: 2804, z: 2764 }]) expect(mmInHall(at)).toBe(true);
 });
 
 describe('the prayer of a resumed quest', () => {
