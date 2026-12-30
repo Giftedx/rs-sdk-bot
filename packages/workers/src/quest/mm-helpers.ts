@@ -272,6 +272,21 @@ export function atollPrayer(at: { worldX: number; worldZ: number }, npcs: readon
     return npcs.some(n => melee(n) && d(n) <= 4) ? 14 : null;
 }
 
+/** The prayer points that the walk to Zooknock keeps for the skeletons: 66 ticks at one point for 5 ticks, and a halt. */
+export const MM_SKELETON_POINTS = 20;
+/**
+ * Protect from Melee for a human in the tunnel: 'on', 'save' (off, also after a hit) or 'free' (the prayer guard chooses).
+ * The whole walk is about 300 ticks and costs more points than a full bar. A Monkey Zombie hits up to 7, and the
+ * skeletons in the middle hit up to 19, three or four at a time. So while they are `ahead`, the last points are theirs.
+ */
+export function tunnelPrayer(at: { worldX: number; worldZ: number }, npcs: readonly { name?: string | null; x: number; z: number }[], points: number, ahead: boolean): 'on' | 'save' | 'free' {
+    if (npcs.some(n => /skeleton/i.test(n.name ?? '') && Math.max(Math.abs(n.x - at.worldX), Math.abs(n.z - at.worldZ)) <= 7)) return 'on';
+    if (ahead && points <= MM_SKELETON_POINTS) return 'save';
+    return atollPrayer(at, npcs) === 14 ? 'on' : 'free';
+}
+/** The walk to Zooknock is behind the skeletons (x 2704-2745, z 9100-9135) at the west end of the tunnel. */
+export const pastSkeletons = (at: { worldX: number }): boolean => at.worldX <= 2703;
+
 // Keep 15,000 coins beyond the waiter's meals for Dragon Slayer and the intervening sweeps.
 export function tutabTravelBudget(meals: number, coins: number): number {
     return coins >= meals + 15_000 + 2_000 ? 2_000 : 0;
