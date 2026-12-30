@@ -894,6 +894,12 @@ export function huntRefusalStep(o: {
     return null;
 }
 /**
+ * The ticks that the refused target stays out of the choice. With two targets next to the player, both of which face it, the choice took the
+ * refused one again each turn, and the one that hit the player got no answer.
+ */
+export const refusedTargetTicks = (step: DruidRefusalStep): number =>
+    step.kind === 'block' ? step.ticks : step.kind === 'fight-attacker' ? COMBAT_WINDOW_TICKS : 0;
+/**
  * Whether the hunt still stands after a refused attack. The death of the NPC that fought the player ends the 8 ticks at once
  * (npc_death.rs2 sets %lastcombat to null), so the wait ends when `fallen` is gone or at 0 Hitpoints.
  */
@@ -1294,8 +1300,9 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
                 });
                 if (refused) {
                     refusals++;
-                    if (refused.kind === 'block') failedNpcUntil.set(monster.index, s.tick() + refused.ticks);
-                    else if (refused.kind === 'wait') {
+                    const out = refusedTargetTicks(refused);
+                    if (out > 0) failedNpcUntil.set(monster.index, s.tick() + out);
+                    if (refused.kind === 'wait') {
                         attackAgainAt = s.tick() + refused.ticks;
                         // An older kill is not the fight that the game still counts.
                         if (s.tick() - fallenAt > COMBAT_WINDOW_TICKS) fallen = undefined;
