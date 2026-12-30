@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { healStep, mealDeath, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
+import { healStep, mealDeath, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
 import { noteShelf } from '../../packages/core/src/shop-seen';
 import { parseWaitOffline, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
@@ -138,7 +138,7 @@ describe('healStep', () => {
 test('a needed item that a shelf ran out of is bought at the same counter after a logged-out restock, 12 looks at most', () => {
     noteShelf('ThinShelf', { isOpen: true, title: "Jiminua's Jungle Store.", shopItems: [{ id: 175, name: 'Antipoison(3)', count: 0 }] }, 1_000);
     const fail = 'RESULT fail crest-prep Jiminua sold 1 antipoison too few  xp=magic=1 died=false msgs=You pay the 30 coins...';
-    const ask = (result = fail, step: Parameters<typeof shelfWait>[1] = { text: 'scripts/route/crest-prep.ts' }, since = 900) => shelfWait('ThinShelf', step, result, since);
+    const ask = (result = fail, step: Parameters<typeof shelfWait>[1] = { text: 'scripts/route/crest-prep.ts' }, since = 900) => shelfWait('ThinShelf', step, result, since, SHELF_LOOKS);
     const first = ask()!;
     expect(first.buy).toBe('scripts/route/shelf-buy.ts SHELF_SHOP=jiminuas-jungle-store SHELF_ITEM=175 SHELF_COUNT=1');
     expect(parseWaitOffline(first.result)).toBe(152);
@@ -149,4 +149,75 @@ test('a needed item that a shelf ran out of is bought at the same counter after 
     expect(ask(fail, null, 1_001)).toBeNull();
     for (let i = 2; i <= SHELF_LOOKS; i++) expect(ask()!.result).toContain(`look=${i}/${SHELF_LOOKS}`);
     expect(ask()).toMatchObject({ buy: null, result: expect.stringMatching(/^RESULT fail jiminuas-jungle-store had no Antipoison\(3\) on 12 looks: crest-prep/) });
+});
+
+describe('a step that only an empty shelf ended', () => {
+    const slayer = 'scripts/route/slayer-training.ts 99';
+    const lack = 'RESULT fail Slayer Error: Slayer stock, cash or pack space short for 175: want 1 stock 0 price 432 coins 10273 pack 19';
+    /** A world with one shelf. Each play of the step looks at it, and each wait can restock it. */
+    const world = (o: { account: string; restockAfter?: number; counter?: boolean; fail?: string; see?: boolean; id?: number; name?: string }) => {
+        const id = o.id ?? 175, name = o.name ?? 'Antipoison(3)', log: string[] = [];
+        let count = 0, held = 0, waits = 0;
+        const look = () => { if (o.see !== false) noteShelf(o.account, { isOpen: true, title: "Jiminua's Jungle Store.", shopItems: [{ id, name, count }] }); };
+        const run = playPastWaits({
+            account: o.account,
+            play: playWithShelf({
+                account: o.account, step: { text: slayer }, line: () => {},
+                play: async () => { log.push('step'); look(); return held > 0 || count > 0 ? 'RESULT ok Slayer' : o.fail ?? lack; },
+                buy: async () => {
+                    log.push('buy');
+                    if (o.counter === false) return 'RESULT fail shelf-buy no keeper of jiminuas-jungle-store at the counter';
+                    look();
+                    if (!count) return `RESULT fail shelf-buy bought 0 of 1 ${name}`;
+                    held++;
+                    return 'RESULT ok shelf-buy bought 1 of 1';
+                },
+            }),
+            rest: async (_result, ticks) => { log.push(`wait ${ticks}`); if (++waits === (o.restockAfter ?? Infinity)) count = 1; return () => {}; },
+        });
+        return { run, log };
+    };
+
+    test('waits logged out for one restock, buys at the counter and plays the step again', async () => {
+        const { run, log } = world({ account: 'ShelfBack', restockAfter: 1 });
+        expect(await run).toBe('RESULT ok Slayer');
+        expect(log).toEqual(['step', 'wait 152', 'buy', 'step']);
+    });
+
+    test('plays the step three times more at most when the counter is out of reach', async () => {
+        const { run, log } = world({ account: 'ShelfFar', counter: false });
+        expect(await run).toStartWith('RESULT fail jiminuas-jungle-store had no Antipoison(3) on 3 looks: ');
+        expect(log.filter(l => l === 'step')).toHaveLength(4);
+        expect(log.filter(l => l.startsWith('wait'))).toHaveLength(3);
+    });
+
+    test('ends after the looks at the counter', async () => {
+        const { run, log } = world({ account: 'ShelfNever' });
+        expect(await run).toStartWith('RESULT fail');
+        expect(log.filter(l => l === 'step').length).toBeLessThanOrEqual(2);
+        expect(log.filter(l => l.startsWith('wait')).length).toBeLessThanOrEqual(SHELF_LOOKS);
+    });
+
+    test('an item that no shelf shows or that no shop restocks fails at once', async () => {
+        const nails = 'RESULT fail quest-sweep dragon missing 1539:12';
+        for (const o of [{ account: 'NoShelf', see: false, fail: nails }, { account: 'NoSeller', id: 1539, name: 'Steel nails', fail: nails }]) {
+            const { run, log } = world(o);
+            expect(await run).toBe(nails);
+            expect(log).toEqual(['step']);
+        }
+    });
+
+    test('a step that asks for its own wait plays again three times while the shelf stays empty', async () => {
+        const cake = 'RESULT fail stall-cakes Error: bought 0 of 1 Cake from 1 sellers wait_offline=809';
+        const back = world({ account: 'OwnWait', id: 1891, name: 'Cake', fail: cake, restockAfter: 2 });
+        expect(await back.run).toBe('RESULT ok Slayer');
+        expect(back.log).toEqual(['step', 'wait 809', 'step', 'wait 809', 'step']);
+        const never = world({ account: 'OwnNever', id: 1891, name: 'Cake', fail: cake });
+        expect(await never.run).toBe(cake);
+        expect(never.log.filter(l => l === 'step')).toHaveLength(4);
+        // With no shelf behind it, the same result again ends the waits at once.
+        const other = world({ account: 'OwnOther', see: false, fail: 'RESULT fail no ore wait_offline=60' });
+        await other.run;
+        expect(other.log).toEqual(['step', 'wait 60', 'step']);
+    });
 });

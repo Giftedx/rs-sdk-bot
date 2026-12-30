@@ -36,6 +36,7 @@ import { nearestBanks, TBWT_SPEARS } from '../../packages/workers/src/quest/swee
 import { WATCHTOWER_PREP_ITEMS } from '../../packages/workers/src/quest/watchtower-prep';
 import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
 import { countById } from '../../packages/core/src/inventory-count';
+import { shelfStop } from '../../packages/core/src/shop-seen';
 import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
@@ -368,7 +369,7 @@ async function makeMagicShortbow(s: Session, deadlineTick: number): Promise<bool
 async function buyFromShopNpc(s: Session, npcRe: RegExp, itemId: number, count: number, what: string) {
     await openShopNpc(s, npcRe, what);
     const item = s.sdk.getState()?.shop?.shopItems?.find((i: any) => i.id === itemId && i.count > 0);
-    if (!item) throw Error(`${what} out of stock`);
+    if (!item) throw Error(shelfStop(s.name, itemId, count, `${what} out of stock`));
     const before = held(s, itemId);
     const r = await s.bot.buyFromShop(item, count);
     if (!r.success) throw Error(`${what} buy refused: ${r.message}`);
