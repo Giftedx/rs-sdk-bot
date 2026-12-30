@@ -105,6 +105,8 @@ test('defaultSpec identifies special-attack weapons from kit', () => {
         kit: [1231, 1201], bar: 'combat_stabsword:specbar', cost: 250, below: 0.65, style: 'melee',
     });
     expect(defaultSpec({ melee: [1305, 1201] })?.bar).toBe('combat_hacksword:specbar');
+    expect(defaultSpec({ melee: [4587, 1201] })).toMatchObject({ bar: 'combat_hacksword:specbar', cost: 550 });
+    expect(defaultSpec({ melee: [4151, 1201] })).toMatchObject({ bar: 'combat_whip:specbar', cost: 500 });
     expect(defaultSpec({ ranged: [861] })).toEqual({
         kit: [861], bar: 'combat_bow:specbar', cost: 550, below: 0.5, style: 'ranged',
     });
@@ -418,6 +420,7 @@ test('a thrown weapon attacks one tick sooner than a shortbow, and Rapid takes o
     const names = new Map([[861, 'magic_shortbow'], [868, 'rune_knife'], [811, 'rune_dart'], [5667, 'rune_knife_p']]);
     expect([rangedWeaponDelay([861], false, names), rangedWeaponDelay([861], true, names)]).toEqual([4, 3]);
     expect([rangedWeaponDelay([868, 1201], false, names), rangedWeaponDelay([868, 1201], true, names)]).toEqual([3, 2]);
+    expect([rangedWeaponDelay([4214], false), rangedWeaponDelay([4214], true)]).toEqual([5, 4]); // crystal_equipment.obj attackrate
     expect([rangedWeaponDelay([811], true, names), rangedWeaponDelay([5667], true, names), rangedWeaponDelay(undefined, true, names)]).toEqual([2, 2, 3]);
 });
 

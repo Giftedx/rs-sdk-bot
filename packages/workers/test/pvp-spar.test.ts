@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { batchSummary, countRoll, PROFILES, sparOptions, sparScore, sparValid, type Rolls } from '../src/pvp/pk-spar';
+import { batchSummary, countRoll, flipped, PROFILES, sparOptions, sparScore, sparValid, type Rolls } from '../src/pvp/pk-spar';
 import { againstSummary, batchLadder, ladderSummary, readBatch, readFight } from '../../../scripts/measure/pk-spar-ladder';
 import { benchCases } from '../../../scripts/measure/aio-bench-cases';
 import { PRAYER, type FightResult, type Kit } from '../src/pvp/fight';
@@ -99,4 +99,10 @@ test('a roll counts once at the start of an attack animation, and as met under t
     countRoll(rolls, seen(829), 1, prayers(PRAYER.melee), attack); // it eats
     countRoll(rolls, seen(402), 3, prayers(PRAYER.melee), attack); // out of view
     expect(rolls).toEqual({ n: 2, met: 1 });
+});
+
+test('a flipped spar turns the reserve lead with the sides', () => {
+    const r = { ...sparScore(fight('kill', 10), fight('died', 99)), lead40: 20 };
+    expect(flipped(r)).toMatchObject({ winner: 'b', lead40: -20 });
+    expect('lead40' in flipped(sparScore(fight('kill', 10), fight('died', 99)))).toBe(false);
 });

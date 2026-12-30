@@ -12,7 +12,7 @@ import { fightPlayer, PRAYER } from '../src/pvp/fight';
 // `guard` starts the prayer guard of the session (packages/core/src/bot/open.ts starts one in every session).
 // `dieAt`: the fighter dies that many ticks into the fight, skulled (head icon 1). `prayers`: the prayers on at the
 // start. `fight`: more fight options.
-async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?: number[]; dieAt?: number; prayers?: number[]; fight?: Record<string, unknown> }) {
+async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?: number[]; dieAt?: number; prayers?: number[]; foe?: number; fight?: Record<string, unknown> }) {
     const lag = o.lag ?? 0, ticks = o.ticks ?? 60;
     let tick = 10, dead = false;
     const active: boolean[] = new Array(15).fill(false);
@@ -20,7 +20,7 @@ async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?:
     const inbox: { a: any; at: number }[] = [];
     const listeners = new Set<() => void>();
     const appearance = new Uint16Array(12);
-    appearance[3] = 1231 + 512; // the dummy holds a dragon dagger: Protect from Melee is its overhead
+    appearance[3] = (o.foe ?? 1231) + 512; // by default the dummy holds a dragon dagger: Protect from Melee is its overhead
     const client: any = {
         selfSlot: 7, var: { 300: 0, 301: 0, 172: 1 }, localPlayer: { headicons: 1 },
         players: [null, { headicons: 0, appearance, health: 99, totalHealth: 99 }],
@@ -31,7 +31,7 @@ async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?:
         player: { worldX: 3094, worldZ: 3555, level: 0, combatLevel: 126, hp: 99, maxHp: 99, runEnergy: 100, lifeId: dead ? 2 : 1, isDead: false, animId: -1, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } },
         skills: ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Magic', 'Prayer'].map(name => ({ name, level: 99, baseLevel: 99 })),
         prayers: { prayerPoints: 99, prayerLevel: 99, activePrayers: [...active] },
-        inventory: [{ slot: 0, id: 385, name: 'Shark', count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }],
+        inventory: [{ slot: 0, id: 385, name: 'Shark', count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }, { slot: 1, id: 1381, name: 'Staff of air', count: 1, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }],
         equipment: [{ slot: 3, id: 1231, name: 'Dragon dagger(p)', count: 1, optionsWithIndex: [] }],
         nearbyPlayers: [{ index: 1, name: 'Dummy', combatLevel: 126, x: 3095, z: 3555, distance: 1 }],
         nearbyNpcs: [], combatEvents: [], gameMessages: [],
@@ -57,6 +57,7 @@ async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?:
     };
     const guard = o.guard ? startPrayerGuard(session, { protect: false }) : null;
     const logs: string[] = [];
+    const read1: { type: string; slot?: number; tick: number }[] = [], overheads = new Set<number>();
     let done = false, itemOff = 0, counted = 0;
     const fight = fightPlayer(session, 'Dummy', { kit: { melee: [1231] }, rotation: ['melee'], prayerFlick: false, freeze: false, cap: ticks, log: l => logs.push(l), ...o.fight })
         .finally(() => { done = true; });
@@ -68,6 +69,7 @@ async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?:
             if (inbox[i]!.at + lag >= tick) { i++; continue; }
             const { a } = inbox.splice(i, 1)[0]!;
             read++;
+            read1.push({ type: a.type, slot: a.slot, tick });
             if (a.type !== 'togglePrayer' || o.refuse?.includes(a.prayerIndex)) continue;
             active[a.prayerIndex] = !active[a.prayerIndex];
             if (active[a.prayerIndex]) for (const group of [[0, 3, 9], [1, 4, 10], [2, 5, 11], [12, 13, 14]]) if (group.includes(a.prayerIndex)) for (const g of group) if (g !== a.prayerIndex) active[g] = false;
@@ -77,10 +79,11 @@ async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?:
         published = state();
         // After 4 ticks of set-up, each tick of the fight should hold Protect Item.
         if (tick - start > 4) { counted++; if (!active[PRAYER.item]) itemOff++; }
+        if (tick - start > 6) for (const p of [PRAYER.magic, PRAYER.ranged, PRAYER.melee]) if (active[p]) overheads.add(p);
         for (const cb of [...listeners]) cb();
         await new Promise(r => setTimeout(r, 0));
     }
-    return { res: await fight, itemOff, counted, logs, guard: guard?.stats() };
+    return { read: read1, overheads: [...overheads], res: await fight, itemOff, counted, logs, guard: guard?.stats() };
 }
 
 test('with one sender and no late input, Protect Item stays on', async () => {
@@ -214,4 +217,24 @@ test('the death line counts the kept items from the Protect Item varp, not from 
     expect(off.logs.find(l => l.startsWith('PK died'))).toMatch(/ skull=1 keeps=0 /);
     const on = await arena({ guard: false, dieAt: 20 });
     expect(on.logs.find(l => l.startsWith('PK died'))).toMatch(/ skull=1 keeps=1 /);
+});
+
+// The ticks from each decoy to the attack before it. The dummy fixture wields nothing, so each cycle shows the decoy once.
+const decoyLags = (read: { type: string; slot?: number; tick: number }[]) => read.filter(a => a.type === 'useInventoryItem' && a.slot === 1)
+    .map(d => d.tick - Math.max(...read.filter(a => a.type === 'interactPlayer' && a.tick <= d.tick).map(a => a.tick)));
+
+test('fakieSwitch shows the staff in the first free cooldown tick, and fakieLast only in the last one', async () => {
+    const kit = { melee: [1231], magic: [1381] }, base = { kit, rotation: ['melee'], fakieSwitch: 'magic' };
+    const early = decoyLags((await arena({ guard: false, fight: base })).read), last = decoyLags((await arena({ guard: false, fight: { ...base, fakieLast: true } })).read);
+    expect(early.length).toBeGreaterThan(5);
+    expect(new Set(early)).toEqual(new Set([1]));
+    expect(last.length).toBeGreaterThan(5);
+    expect(new Set(last)).toEqual(new Set([3]));
+});
+
+test('contactMelee holds Protect from Melee at an adjacent opponent that shows a staff', async () => {
+    expect((await arena({ guard: false, foe: 1381 })).overheads).toEqual([PRAYER.magic]);
+    expect((await arena({ guard: false, foe: 1381, fight: { contactMelee: true } })).overheads).toEqual([PRAYER.melee]);
+    // A bow at contact still gets Protect from Missiles.
+    expect((await arena({ guard: false, foe: 861, fight: { contactMelee: true } })).overheads).toEqual([PRAYER.ranged]);
 });
