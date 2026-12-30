@@ -36,6 +36,17 @@ test('a quest ash must be nearby, from a confirmed fire, in its lifetime and per
     expect(passAsh([own,closer],lit,146,()=>true)).toEqual(own);
 });
 
+test('from the Draynor booth both main burn rows are in reach for the missing quest ashes', async () => {
+    const {ASH_REACH_FROM_BANK, passAsh} = await import('../src/gather/wc-burn');
+    const booth = {x:3092,z:3243};
+    const ashes = [{x:3090,z:3238},{x:3089,z:3236}].map(t => ({...t,id:592,distance:Math.max(Math.abs(t.x-booth.x),Math.abs(t.z-booth.z))}));
+    const lit = new Map(ashes.map(a => [`${a.x},${a.z}`,10]));
+    expect(passAsh([ashes[1]!],lit,200,()=>true)).toBeUndefined();
+    expect(passAsh([ashes[1]!],lit,200,()=>true,ASH_REACH_FROM_BANK)).toEqual(ashes[1]!);
+    expect(passAsh(ashes,lit,200,()=>true,ASH_REACH_FROM_BANK)).toEqual(ashes[0]!);
+    expect(passAsh([{...ashes[1]!,distance:9}],lit,200,()=>true,ASH_REACH_FROM_BANK)).toBeUndefined();
+});
+
 test('burn line tiles follow each row in its direction', () => {
     const tiles = burnLineTiles([{ z: 10, sx: 5, ex: 3 }, { z: 9, sx: 3, ex: 5 }]);
     expect(tiles).toEqual([{ x: 5, z: 10 }, { x: 4, z: 10 }, { x: 3, z: 10 }, { x: 3, z: 9 }, { x: 4, z: 9 }, { x: 5, z: 9 }]);
