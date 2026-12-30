@@ -112,8 +112,10 @@ export interface DragonCamp {
     /** Hold Protect from Magic while a dragon is in the fight. */
     prayFight?: boolean;
     /** The animation of the only attack that reaches the safe tile. The server reads the prayer on the tick of that attack,
-     *  so the prayer is on for that tick alone as soon as the camp has seen two attacks and knows the time between them. */
+     *  so between two attacks the prayer is on only from the shortest gap that the camp knows. */
     breath?: number;
+    /** The shortest known gap between two breaths, in ticks. A longer first guess costs one breath without the prayer. */
+    breathGap?: number;
     /** A dragon that another player also fights is a target: several players share the lair. */
     shared?: boolean;
     /** Take each item of a kill, and the ammunition on other tiles while the next dragon is away. */
@@ -145,6 +147,8 @@ const GATHER_MARGIN = 20;
 const READY_TICKS = 5;
 /** The camp takes this long to turn its prayer on for a dragon that comes back. */
 const NEW_DRAGON_TICKS = 3;
+/** A drink holds the player (consume.rs2). An attack in that time walks to the dragon in place of a shot. */
+const POTION_DELAY = 3;
 /** The most that one far breath takes with an antifire dose and without the prayer (king_black_dragon.rs2). */
 const FAR_BREATH_ANTIFIRE = 50;
 /** The teleport to Varrock and the walk to its west bank take about 40 ticks. */
@@ -229,7 +233,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                 lastSplat = splat;
                 poisonAt = s.tick();
             }
-            if (curHp < lastHp && hits++ < 20) {
+            if (curHp < lastHp && (hits++ < 20 || lastHp - curHp >= 10)) {
                 console.log(
                     `${camp.label} hit t=${s.tick() - start} hp=${lastHp}->${curHp} at=${p?.worldX},${p?.worldZ} pray=${praying() ? 1 : 0} by=${JSON.stringify((st()?.nearbyNpcs ?? []).filter(n => Number.isInteger(own) && n.targetIndex === 32768 + own!).map(n => `${n.name}@${swTile(n).x},${swTile(n).z}`))}`,
                 );
@@ -278,6 +282,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         for (const p of camp.potions ?? []) if (p.doses === o.dosed?.doses) lastDose.set(p, o.dosed.tick);
         const sinceDose = (p: CampPotion) => (lastDose.has(p) ? s.tick() - lastDose.get(p)! : Infinity);
         const dose = (p: CampPotion) => p.doses.findLast(id => held(id) > 0);
+        let dosedAt = -Infinity;
         const drinkDue = async () => {
             for (const p of camp.potions ?? []) {
                 const now = st();
@@ -291,6 +296,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                 potions[id] = (potions[id] ?? 0) - 1;
                 potions[next] = (potions[next] ?? 0) + 1;
                 lastDose.set(p, s.tick());
+                dosedAt = s.tick();
             }
         };
         const drops: Record<number, number> = {};
@@ -422,7 +428,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             }
         };
         let breathAt: number | undefined;
-        let period: number | undefined;
+        let period = camp.breathGap;
         let breathing = false;
         /** The pulse has the prayer for a fight. */
         let guarding = false;
@@ -550,6 +556,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                 await drinkDue();
                 await guardBreath();
                 const ground0 = new Set(s.sdk.getGroundItems().filter(g => g.id === camp.hide).map(groundKey));
+                if (s.tick() - dosedAt < POTION_DELAY) await waitTicks(s, POTION_DELAY);
                 if (target.id === camp.npc) tryMsbSnapshotSpec();
                 if (!(await s.sdk.sendInteractNpc(target.index, attackOp(target)!)).success) {
                     await waitTicks(s, 1);
@@ -594,7 +601,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                     }
                     if (!foe && intruder()) break;
                     if (target.id === camp.npc) tryMsbSnapshotSpec();
-                    if (s.tick() - lastHit >= REATTACK) {
+                    if (s.tick() - lastHit >= REATTACK && s.tick() - dosedAt >= POTION_DELAY) {
                         if (target.id === camp.npc && !camp.aim(swTile(n))) break;
                         await s.sdk.sendInteractNpc(n.index, attackOp(n) ?? attackOp(target)!);
                         lastHit = s.tick();
@@ -813,6 +820,8 @@ const ANTIFIRE_LEAD = 15;
 const KBD_KILL_PRAYER = 30;
 /** dragon_firebreath_middle_attack: the breath from a distance (kbd_dragonfire_far in king_black_dragon.rs2). */
 const KBD_FAR_BREATH = 84;
+/** The dragon breathes again after 16 to 19 ticks, because it first tries to walk to the player. */
+const KBD_FAR_GAP = 16;
 
 export function kbdInRange(sw: CampTile, range: number): boolean {
     const { safe, size } = KING_BLACK_DRAGON;
@@ -846,6 +855,7 @@ export function kbdCamp(st: BotWorldState, mates: ReadonlySet<string>): DragonCa
         // Antifire and the shield together stop all of the far fire. Without the shield, Protect from Magic leaves 5.
         prayFight: !shield,
         breath: KBD_FAR_BREATH,
+        breathGap: KBD_FAR_GAP,
         shared: true,
         lootAll: { respawn: KING_BLACK_DRAGON.respawn, watch: KING_BLACK_DRAGON.watch },
         potions: [

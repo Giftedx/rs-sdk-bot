@@ -584,7 +584,7 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: nu
     // Values of the server: a button works in the tick after it goes out, and the dragon reads the prayer as it breathes.
     const PERIOD = 18;
     let tick = 0;
-    let praying = false, queued = false, engaged = -1, xp = 0, onTicks = 0, landAt = -1, secondAt = -1;
+    let praying = false, queued = false, engaged = -1, xp = 0, onTicks = 0, landAt = -1, secondAt = -1, nextBreath = -1;
     const ground: any[] = [];
     const inSight = () => o.diesAt === undefined || tick < o.diesAt || secondAt >= 0;
     const hp = () => o.hurtAt !== undefined && tick >= o.hurtAt ? 49 : 99;
@@ -634,7 +634,12 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: nu
         if (engaged >= 0 && inSight()) {
             const since = tick - engaged;
             if (since % 3 === 0) xp += 10;
-            if (since % PERIOD === 5) breaths.push({ tick, protectedNow: praying });
+            if (since === 0 || nextBreath < engaged) nextBreath = engaged + 5;
+            // One gap is shorter than those before it.
+            if (tick === nextBreath) {
+                breaths.push({ tick, protectedNow: praying });
+                nextBreath += breaths.length === 5 ? 16 : PERIOD;
+            }
             dragon.animId = breaths.length && tick - breaths.at(-1)!.tick < 3 ? 84 : -1;
         }
         for (const f of [...onTick]) f();
@@ -652,16 +657,16 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: nu
         await new Promise(r => setImmediate(r));
     }
     const r = await run;
-    return { r, uncovered, home: player.worldZ === 3424, plan: plan?.(), breaths, onTicks, secondAt, period: PERIOD };
+    return { r, uncovered, home: player.worldZ === 3424, plan: plan?.(), breaths, onTicks, secondAt };
 };
 
 test('the bow camp prays on the ticks of the breath and not between them', async () => {
-    const { r, uncovered, home, plan, breaths, onTicks, period } = await playBowCamp();
+    const { r, uncovered, home, plan, breaths, onTicks } = await playBowCamp();
     // Between two breaths, at the end of the camp and on the walk to the bank the floor stands back.
     expect({ uncovered, home, plan }).toEqual({ uncovered: [], home: true, plan: true });
     expect(breaths.length).toBeGreaterThan(15);
     expect(breaths.filter(b => !b.protectedNow)).toEqual([]);
-    expect(r.breath).toMatchObject({ period, missed: 0 });
+    expect(r.breath).toMatchObject({ period: 16, missed: 0 });
     expect(onTicks).toBeLessThan(120);
 });
 
