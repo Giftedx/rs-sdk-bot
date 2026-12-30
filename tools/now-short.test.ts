@@ -20,7 +20,7 @@ function input(over: Partial<ShortInput> = {}, runs = [run()]): ShortInput {
         swarm: { at: NOW - 1_000, running: 1, maxBots: 29, starting: 0, jobs: [{ account: 'HaggisNew', state: 'running' }, ...finished.map(f => ({ account: f.account, state: 'paused: stop file' }))] },
         brain: { goals: 404, chains: [], idle: [['paused_owner', 95]] }, progress: { ok: 75, stopped: 2, failed: 4, xp: 35_380_342, levels: 341, quests: 2 },
         prs: [], main: { ...tree, github: true }, here: null, more: ['alerts', 'ideas'], ...over,
-        facts: { runs, page: 'up', saves: { goodAt: NOW - 9 * MIN, error: null }, host: { cpu: 30, cores: 16, freeGB: 12, floorGB: 4 }, stops: [], ...over.facts },
+        facts: { runs, page: 'up', saves: { goodAt: NOW - 9 * MIN, error: null }, host: { cpu: 30, cores: 16, freeGB: 12, commitGB: 17.6, floorGB: 4 }, stops: [], ...over.facts },
     };
 }
 const textOf = (i: ShortInput) => shortLines(i, NOW).join('\n');
@@ -30,6 +30,7 @@ describe('shortLines', () => {
     test('a calm state says so in line 1, and each subject has one line', () => {
         const lines = shortLines(input(), NOW);
         expect(lines[0]).toBe('now     12:34 UTC. Nothing needs you.');
+        expect(lines.find(l => l.startsWith('host '))).toContain('free 12.0 GiB, 8.0 above the floor, commit 17.6 GiB free;');
         for (const word of ['ironman HaggisNew ', 'control ', 'host ', 'heavy ', 'stop ', 'swarm ', 'jobs ', 'brain ', 'main ', 'more '])
             expect(lines.filter(l => l.startsWith(word))).toHaveLength(1);
         expect(lines.filter(l => l.includes('Done')).length).toBe(1);   // the finished runs share one line
