@@ -21,15 +21,17 @@ export async function run(ctx: RunnerContext, opts: { onLine?: (line: string) =>
     if (!/^RESULT ok\b/.test(result)) throw Error(`PLAN_ROW_STEP_FAILED stall-rerun: ${step.text}: ${result.slice(0, 200)}`);
 }
 
-if (import.meta.main) {
+// Not awaited at the top level: run-module.ts imports this file again as the stage, and that import waits for its end.
+if (import.meta.main) void drive();
+
+async function drive(): Promise<void> {
     const bot = process.argv[2];
     if (!bot) { console.log('RESULT fail usage: bun scripts/measure/stall-rerun.ts <bot>'); process.exit(2); }
-    const self = await import('./stall-rerun');
     const stage: StageDef = { id: 'stall-rerun', kind: 'module', script: 'scripts/measure/stall-rerun.ts', outputs: {} };
     const env = { ...process.env, ...stageGameplay(false, process.env) }, log = join(resolve(import.meta.dir, '..', '..'), '.practice', 'sim', `stall-rerun-${process.pid}.log`);
     const rounds: string[] = [], standTicks: number[] = [];
     for (const [round, count] of [[1, 1], [2, 2]] as const) {
-        self.setStands(count);
+        stands = count;
         for (let reruns = 0; ; reruns++) {
             const { code, text } = await runInProcessStage(stage, bot, '', env, log, null, false);
             const from = /MILESTONE stand from (\d+)/.exec(text)?.[1], to = /^LEDGER ticks=(\d+)/m.exec(text)?.[1], out = /^LOGOUT logged-out/m.test(text);
@@ -43,5 +45,3 @@ if (import.meta.main) {
     console.log(`RESULT ${ok ? 'ok' : 'fail'} rounds=${rounds.join(' ')} standTicks=${standTicks}`);
     process.exit(ok ? 0 : 1);
 }
-
-export function setStands(n: number): void { stands = n; }
