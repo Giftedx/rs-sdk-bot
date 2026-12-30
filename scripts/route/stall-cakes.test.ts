@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CAKE, cakeOrder, cakeSource, stallCakes } from './stall-cakes';
+import { bankForCakes, CAKE, cakeOrder, cakeSource, stallCakes } from './stall-cakes';
 
 test('quest restocks retain full cakes and funds across logins and exclude slices', () => {
     expect(cakeOrder([{id:1893,count:1}],9)).toEqual({count:9,withdraw:900});
@@ -33,4 +33,10 @@ test('a guard who catches the thief costs a walk, not the row', async () => {
     held = 0;
     const stop = async () => ({ stolen: 0, refused: 0, guardTicks: 0, ticks: 1, why: 'stop' });
     await expect(stallCakes(s, 15, 1200, { steal: stop, leave } as never)).rejects.toThrow('0 cakes of 15 (stolen 0, refused 0, stop)');
+});
+
+test('a pack with a slot for each cake makes no bank trip', async () => {
+    const pack = (used: number) => ({ sdk: { getInventory: () => Array.from({ length: used }, () => ({ id: 946, count: 1 })) } }) as never;
+    expect(await bankForCakes(pack(9), 19)).toBe(false);
+    await expect(bankForCakes(pack(10), 19)).rejects.toThrow();
 });

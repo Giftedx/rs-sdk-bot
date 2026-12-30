@@ -40,6 +40,9 @@ function rowDigest(row: string, qpAtLeast?: number): string {
     })).digest('hex').slice(0, 12);
 }
 
+/** The cuts of an account without its late quests and their stock. */
+const noLate = (cuts: readonly string[]) => cuts.filter(cut => !Object.hasOwn(LATE_QUESTS, cut) && cut !== 'late-stock');
+
 describe('the cuts of an account order', () => {
     // HaggisNew plays these rows on the live server: a changed step, need, price or hold reaches the run at its next row.
     const HAGGIS_NEW_ROWS: Record<string, string> = {
@@ -674,7 +677,7 @@ describe('the cuts of an account order', () => {
     test('one stock serves all late quests, and a start inside a quest makes no trip for it', () => {
         const names = ['the-feud', 'the-golem', 'between-a-rock', 'roving-elves'], magic = { Magic: xpForLevel(99) };
         asAccount('Haggisnt', () => {
-            const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, own = planCuts().filter(cut => !Object.hasOwn(LATE_QUESTS, cut) && cut !== 'late-stock');
+            const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, own = noLate(planCuts());
             const steps = (...cuts: string[]) => (planRowSpec(row, order, [...own, ...cuts]) as { steps: RowStep[] }).steps;
             const late = steps('late-stock', ...names).slice(steps().length);
             expect(late.map(step => step.text.split(' ').slice(0, 2).join(' '))).toEqual(['scripts/aio-skiller.ts thieving', 'scripts/route/stall-cakes.ts 19', 'scripts/route/guild-runes.ts ALCH=1',
@@ -722,7 +725,7 @@ describe('the cuts of an account order', () => {
             asAccount(account, () => {
                 const order = planOrder(), late = Object.keys(LATE_QUESTS), row = lateQuestRow(order, loadIronmanActivities())!;
                 const read = (cuts: string[]) => simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
-                const own = planCuts().filter(cut => !late.includes(cut)), plain = read(own), full = read([...own, ...late]);
+                const own = noLate(planCuts()), plain = read(own), full = read([...own, ...late]);
                 expect(full.boards.map(board => [board.id, board.finish])).toEqual(plain.boards.map(board => [board.id, board.finish]));
                 const ticks = (r: typeof plain) => r.order.find(step => step.id === row)!.workTicks;
                 expect(ticks(full) - ticks(plain)).toBe(Object.values(LATE_QUESTS).reduce((sum, quest) => sum + quest.ticks, 0));
@@ -734,7 +737,7 @@ describe('the cuts of an account order', () => {
         const last = { HaggisNew: 'qp-fenkenstrain', Haggisnt: 'qp-fenkenstrain', HardRockCafe: 'slayer-99', IronKilt: 'slayer-99', MoreHaggis: 'slayer-99' };
         for (const [account, row] of Object.entries(last)) {
             asAccount(account, () => {
-                const order = planOrder(), cuts = [...planCuts().filter(cut => !Object.hasOwn(LATE_QUESTS, cut)), 'the-feud', 'the-golem', 'roving-elves'];
+                const order = planOrder(), cuts = [...noLate(planCuts()), 'the-feud', 'the-golem', 'roving-elves'];
                 const done = planSchedule().order.filter(step => step.qpGained > 0 || step.skillsCompletedHere.length).at(-1)!.id;
                 expect([account, done]).toEqual([account, row]);
                 const playing = order.filter(id => {
