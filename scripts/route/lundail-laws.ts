@@ -20,6 +20,7 @@
 // extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
 // extra:early-order-dear-laws finds 95 laws on the shelf; extra:lundail-laws-cellar-teleport leaves the cellar by a cast;
 // extra:lundail-look only reads the shelf.
+import { shelfClock } from '../../packages/core/src/shop-memory';
 import { parsePackKeep, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import {
     bankCounts,
@@ -139,7 +140,7 @@ const NATURES_ALONE = 100;
  * Whether Lundail's shelf cannot have restocked `natures` (at most NATURES_ALONE) since the account last saw it. Live
  * Haggisnt went back for 35 natures 59 minutes after it had bought the shelf empty: 286 ticks, and the shelf held 5.
  */
-export const lundailNatureShelfShort = (account: string, natures: number, now = Date.now(), base?: string): boolean =>
+export const lundailNatureShelfShort = (account: string, natures: number, now = shelfClock(), base?: string): boolean =>
     shelfShortSinceSeen(account, "Lundail's Arena-side Rune Shop", NATURE, Math.min(natures, NATURES_ALONE), NATURE_RESTOCK_TICKS, now, base);
 
 /** The laws of a trip, from the bank before and after it: the ones that came, and the ones still short of `want`. */

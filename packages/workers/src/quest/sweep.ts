@@ -1,4 +1,5 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
+import { shelfClock } from '../../../core/src/shop-memory';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { isMeal, mealCount, mealIds, mealIdsBySlot } from '../../../core/src/meals';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
@@ -1284,7 +1285,7 @@ export function resolveHorrorCastRunes(
  * (shelfCamped) or short at the account's last open within the restock time (shelfShortSinceSeen). The last check
  * holds after the drained mark ends, also in a new process with no shop memory file.
  */
-export function castShelfEmpty(account: string | undefined, id: number, want: number, at: Tile, now = Date.now(), base?: string): boolean {
+export function castShelfEmpty(account: string | undefined, id: number, want: number, at: Tile, now = shelfClock(), base?: string): boolean {
     const it = catalogItem(id);
     const sellers = it ? sellersByDistance(it.debugname, at) : [];
     if (!sellers.length || drainedSellersWait(sellers, id, now) > 0) return true;

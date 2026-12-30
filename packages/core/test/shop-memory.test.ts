@@ -8,6 +8,7 @@ import {
     advancePracticeShops,
     practiceShopSnapshot,
     restorePracticeShops,
+    shelfClock,
     shopItemDrainedRemainingMs,
     startPracticeShops,
     writePracticeShops,
@@ -26,7 +27,7 @@ test('rehearsal shelf handoff is tied to one save and ages on online ticks and c
     const old = process.env.SIM_LOCKSTEP;
     try {
         delete process.env.SIM_LOCKSTEP;
-        expect(() => startPracticeShops({})).toThrow('lockstep');
+        expect(() => startPracticeShops({ remaining: {} })).toThrow('lockstep');
         process.env.SIM_LOCKSTEP = '1';
         writeFileSync(save, '');
         restorePracticeShops(save, false);
@@ -35,7 +36,7 @@ test('rehearsal shelf handoff is tied to one save and ages on online ticks and c
         writeFileSync(save, 'seed 7');
         expect(() => restorePracticeShops(save, false)).toThrow();
         writePracticeShops(save, practiceShopSnapshot());
-        startPracticeShops({});
+        startPracticeShops({ remaining: {} });
         expect(isShopItemDrained(587, 229)).toBe(false);
         restorePracticeShops(save, false);
         expect(shopItemDrainedRemainingMs(587, 229)).toBe(599600);
@@ -45,6 +46,39 @@ test('rehearsal shelf handoff is tied to one save and ages on online ticks and c
         expect(isShopItemDrained(587, 229)).toBe(false);
         writeFileSync(save, 'seed 8');
         expect(() => restorePracticeShops(save, true)).toThrow('Invalid practice shop checkpoint');
+    } finally {
+        if (old === undefined) delete process.env.SIM_LOCKSTEP;
+        else process.env.SIM_LOCKSTEP = old;
+    }
+});
+
+test('the practice clock of the shelves goes on from save to save by the ticks of the chain, and live it is the wall clock', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shelf-clock-')), save = join(dir, 'row.sav'), old = process.env.SIM_LOCKSTEP;
+    tempDirs.push(dir);
+    writeFileSync(save, 'row 1');
+    const wall = Date.now();
+    expect(shelfClock()).toBeGreaterThanOrEqual(wall);
+    expect(shelfClock()).toBeLessThan(wall + 60_000);
+    try {
+        process.env.SIM_LOCKSTEP = '1';
+        // The first row starts at the wall clock, so its looks stand after those of an earlier chain on this host.
+        startPracticeShops({ remaining: {} });
+        const start = shelfClock();
+        expect(start).toBeGreaterThanOrEqual(wall);
+        for (let tick = 0; tick < 1_000; tick++) advancePracticeShops(400);
+        advancePracticeShopWait(200 * 400);
+        expect(shelfClock()).toBe(start + 1_200 * 400);
+        markShopItemDrained(587, 229);
+        writePracticeShops(save, practiceShopSnapshot());
+        // The next login is a new process.
+        resetDrainedShopsForTest();
+        restorePracticeShops(save, false);
+        expect(shelfClock()).toBe(start + 1_200 * 400);
+        expect(isShopItemDrained(587, 229)).toBe(true);
+        // A caller that hands the clock on reads the drained marks on the same clock.
+        expect(isShopItemDrained(587, 229, shelfClock() + 599_600)).toBe(true);
+        expect(isShopItemDrained(587, 229, shelfClock() + 600_000)).toBe(false);
+        expect(() => startPracticeShops({ remaining: {}, clock: -1 })).toThrow('clock');
     } finally {
         if (old === undefined) delete process.env.SIM_LOCKSTEP;
         else process.env.SIM_LOCKSTEP = old;

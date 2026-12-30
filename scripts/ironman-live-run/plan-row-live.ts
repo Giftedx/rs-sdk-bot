@@ -88,7 +88,7 @@ import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, resum
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
-import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
+import { mostShopPrice, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
 import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
@@ -944,8 +944,8 @@ const scimitarPays = (view: AccountView): boolean => stepDecision(SLAYER_SCIMITA
  *  401; at 10 coins a tick the farm of 78,650 more coins leaves 3,580, above twice the error of 1,562 (12 whole rows, run 52664235308).
  *  A bench case sets SCIMITAR_MIN_PACE to force the dagger. */
 export const SCIMITAR_MIN_PACE = Number(process.env.SCIMITAR_MIN_PACE ?? 10);
-/** A law rune from a Magic Guild shelf below half of its stock (shopUnitPrice: six times the cost of 40). */
-const EMPTY_SHELF_LAW_COINS = 240;
+/** A law rune from a Magic Guild shelf below half of its stock (six times the cost of 40). */
+const EMPTY_SHELF_LAW_COINS = mostShopPrice(40);
 
 /** The coins of the Monkey Madness kit and meals. At the Grand Tree the bar, wool, three return teleports and food are already paid for. */
 function mmKitCost(cost: number, view: AccountView | null): number {
