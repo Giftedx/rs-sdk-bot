@@ -1604,7 +1604,7 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
     specialEnergy = 500;
     expect(isInputDelayed(session, tick)).toBe(false);
 
-    // Full PRAYER_GUARD integration: flick on DDS spec tick defers interactNpc resend to tick+1.
+    // Full PRAYER_GUARD integration: the tick of a DDS special takes no flick, and interactNpc goes again in the next tick.
     const guard = startPrayerGuard(session, { every: 2 });
     try {
         weaponId = 1215;
@@ -1619,13 +1619,14 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
         observeSpecialAttackInputDelay(session, tick);
         tickCb?.();
 
-        // Tick 112: flick due AND DDS spec just fired (energy 750 -> 500, p_delay(0)).
+        // Tick 112: flick due and DDS spec just fired (energy 750 -> 500, p_delay(0)).
         sent.length = 0;
         tick = 112;
         specialEnergy = 500;
         animId = PUNCTURE_ANIM_ID;
         tickCb?.();
-        expect(sent.some(a => a.tick === 112 && a.type === 'togglePrayer')).toBe(true);
+        // The server refuses a prayer button too until the player's turn of tick 113 ends the delay (World.ts, delayedUntil).
+        expect(sent.some(a => a.tick === 112 && a.type === 'togglePrayer')).toBe(false);
         expect(sent.some(a => a.tick === 112 && a.type === 'interactNpc')).toBe(false);
 
         // Tick 113: p_delay(0) cleared -> deferred interactNpc flushes cleanly!
