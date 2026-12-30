@@ -23,6 +23,7 @@ import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
+import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
@@ -348,6 +349,11 @@ export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRA
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
+/** The scimitar of the cut slayer-scimitar. From Slayer 85 the XP left does not pay for its coins and the trip. */
+export const SLAYER_SCIMITAR_STEP: RowStep = {
+    text: 'scripts/route/tutab-runes.ts LAWS=0 SCIMITAR=1', extra: true, skipIfOwnedIds: [DRAGON_SCIMITAR, 1215, 1231, 5698], needsCoins: DRAGON_SCIMITAR_COINS,
+    needsQuests: ['Monkey Madness'], skipAtLevel: { skill: 'Slayer', level: 85 },
+};
 /** One weapon poison for the dragon dagger of the Slayer row: extra, so the row passes without it. */
 export const WEAPON_POISON_STEP: RowStep = {
     text: 'scripts/route/weapon-poison.ts', extra: true, skipIfOwnedIds: [187, 1231, 5698],
@@ -1870,6 +1876,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // Karamja, where no shop sells any.
         'slayer-99': spec => ({ ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS}`, `556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`) }),
         'qp-troll-chain': agilityTo99,
+    },
+    // The scimitar needs no poison, and an account that already owns the dagger keeps it.
+    'slayer-scimitar': {
+        'slayer-99': spec => ({ ...spec, steps: spec.steps.flatMap(s => s.text === WEAPON_POISON_STEP.text ? [SLAYER_SCIMITAR_STEP, { ...s, skipIfOwnedIds: [...s.skipIfOwnedIds!, DRAGON_SCIMITAR] }] : [s]) }),
     },
     // extra:river-order-kit against extra:river-order-plain, and extra:river-stops for a stop at 25, 50 and 75 percent.
     'river-fish': {

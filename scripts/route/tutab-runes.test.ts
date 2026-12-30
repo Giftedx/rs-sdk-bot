@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { tutabAffordable } from '../../packages/workers/src/quest/mm-helpers';
-import { tutabOrder } from './tutab-runes';
+import { scimitarOrder, tutabOrder } from './tutab-runes';
 
 describe('Tutab rune trip', () => {
     const own = (bank: Record<number, number>) => (id: number) => bank[id] ?? 0;
@@ -11,6 +11,14 @@ describe('Tutab rune trip', () => {
         expect(tutabOrder(own({ 563: 107 }), order)).toEqual([]);
         // The teleport home spends 5 of the 200 air runes that the bank already holds.
         expect(tutabOrder(own({ 556: 200 }), { laws: 10, held: { 556: 200 } })).toEqual([{ id: 563, count: 11 }, { id: 556, count: 5 }]);
+    });
+
+    test('buys one dragon scimitar when the account owns none and holds its price', () => {
+        expect(scimitarOrder(own({}), 100_000)).toEqual([{ id: 4587, count: 1 }]);
+        expect(scimitarOrder(own({}), 99_999)).toEqual([]);
+        expect(scimitarOrder(own({ 4587: 1 }), 200_000)).toEqual([]);
+        // Each one that others took adds 2,000 coins, and an empty shelf sells none.
+        expect([tutabAffordable(4587, 1, 4, 100_000, 100_000), tutabAffordable(4587, 1, 3, 102_000, 101_999), tutabAffordable(4587, 1, 0, 0, 200_000)]).toEqual([1, 0, 0]);
     });
 
     test('the coins and the shelf cap the buy', () => {

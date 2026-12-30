@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
-import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, ORDER_CUTS, SCIMITAR_EXTRA_COINS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
@@ -226,6 +226,25 @@ describe('the cuts of an account order', () => {
         expect(price('HardRockCafe', 60)).toBe(price('HaggisNew', 60));
         expect(price('HardRockCafe', 15)).toBeGreaterThan(price('HardRockCafe', 60));
         expect(price('HaggisNew', 15)).toBe(price('HaggisNew', 60));
+    });
+
+    test('slayer-scimitar buys the scimitar before the grind and prices it instead of the dagger', () => {
+        const steps = (cuts: string[]) => (planRowSpec('slayer-99', NEXT, cuts) as { steps: RowStep[] }).steps;
+        const trip = 'scripts/route/tutab-runes.ts LAWS=0 SCIMITAR=1';
+        expect(steps([]).map(s => s.text)).not.toContain(trip);
+        expect(steps(['slayer-scimitar'])[0]!.text).toBe(trip);
+        const rich = (slayer: number, items: [number, number][]): AccountView => ({ ...view({ Slayer: slayer }, items), coins: 120_000, completeQuests: new Set(['monkey madness']) });
+        const [buy, poison] = steps(['slayer-scimitar']);
+        const runs = (step: RowStep, at: AccountView) => stepDecision(step, at).run;
+        expect([runs(buy!, rich(0, [])), runs(buy!, { ...rich(0, []), coins: 99_999 }), runs(buy!, { ...rich(0, []), completeQuests: new Set() })]).toEqual([true, false, false]);
+        expect([runs(buy!, rich(0, [[4587, 1]])), runs(buy!, rich(0, [[1215, 1]])), runs(buy!, rich(xpForLevel(85), []))]).toEqual([false, false, false]);
+        expect([runs(poison!, { ...rich(0, [[4587, 1]]), skills: { Slayer: 0, Herblore: xpForLevel(99) } }), runs(poison!, { ...rich(0, []), skills: { Slayer: 0, Herblore: xpForLevel(99) } })]).toEqual([false, true]);
+        const price = (at: AccountView, scimitar: boolean) => purchaseCost('slayer-99', 999_999, at, scimitar);
+        expect(price(rich(0, []), true) - price(rich(0, []), false)).toBe(SCIMITAR_EXTRA_COINS);
+        expect(price(rich(0, [[4587, 1]]), true)).toBe(price(rich(0, [[1215, 1]]), false));
+        // A grind that is nearly done, or an account without the quest, still prices the dagger.
+        expect(price(rich(xpForLevel(85), []), true)).toBe(price(rich(xpForLevel(85), []), false));
+        expect(price({ ...rich(0, []), completeQuests: new Set() }, true)).toBe(price(rich(0, []), false));
     });
 
     test('the last quests of the order buy the laws of their teleports at the Magic Guild', () => {
