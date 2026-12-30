@@ -3066,7 +3066,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     capacity = await reserve(true);
                 }
             }
-            const boneRunes = capacity?.startsWith('input capacity short') ? demonRunesForBones(quest, need, inputRows()) : [];
+            const boneRunes = capacity?.startsWith('input capacity short') ? demonRunesForBones(quest, inputRows()) : [];
             if (boneRunes.length) {
                 for (const id of boneRunes) need.delete(id);
                 p.withdraw = p.withdraw.filter((w) => !boneRunes.includes(w.id));
