@@ -1872,6 +1872,12 @@ export async function campBlueDragonKills(
     };
 }
 
+/** Most arrow refills between two trips of the camp. */
+export const MAX_EMERGENCY_ARROW_RESTOCKS = 6;
+/** The first trip of a resumed run shoots what it carries. Each later trip can wait for a refill. */
+export const campMayRestock = (o: { resumed: boolean; trips: number; restocks: number }): boolean =>
+    (!o.resumed || o.trips > 0) && o.restocks < MAX_EMERGENCY_ARROW_RESTOCKS;
+
 /** The ground of the blue dragons from the inside of the key gate (2923,9803) to the safespot, as the trip walks it. */
 export const inBlueDragonRoom = (p: { worldX: number; worldZ: number; level: number }): boolean =>
     p.level === 0 && p.worldX >= 2901 && p.worldX <= 2923 && p.worldZ >= 9800 && p.worldZ <= 9811;
@@ -2267,7 +2273,6 @@ export async function runRangedDragons(
     const fromRest = rested.delete(s.name);
     let mayRest = campRestPays(fromRest, fromRest ? campCrowd(s.sdk.getState(), s.sdk.getState()?.player?.name ?? s.name) : []);
     let bonesLater = false;
-    const MAX_EMERGENCY_ARROW_RESTOCKS = 6;
     let ironShelf: number | undefined;
     const runEmergencyArrowRestock = async (restockPlan: EmergencyDargaudRestockPlan): Promise<boolean> => {
         const t0 = s.tick();
@@ -2459,7 +2464,7 @@ export async function runRangedDragons(
         const remaining = opts.cap - (s.tick() - start);
         if (remaining < 400) break;
 
-        const tripMinArrows = bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides
+        let tripMinArrows = bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides
             ? opts.minArrows
             : campMinArrows(opts.minArrows, targetXp - currentXp());
         let arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
@@ -2468,7 +2473,7 @@ export async function runRangedDragons(
         // a refill for 4 bones took live HaggisBTW 596 ticks. pray-finish itself runs with no quest Prayer XP to come: it refills.
         const bonesWait = !arrow && bonesCanWait({ targetReached: currentXp() >= targetXp, prayerBones: !!opts.prayerBones, dragonBones: stock[DRAGON_BONES_ID] ?? 0, dragonBonesMin: opts.dragonBonesMin ?? 0 });
         // A low shelf can sell less than a trip needs, so one refill can follow another.
-        while (!arrow && !(bonesWait && prayerPending() > 0) && emergencyArrowRestocks < MAX_EMERGENCY_ARROW_RESTOCKS && !resume) {
+        while (!arrow && !(bonesWait && prayerPending() > 0) && campMayRestock({ resumed: !!resume, trips: tripSummaries.length, restocks: emergencyArrowRestocks })) {
             emergencyArrowRestocks++;
             const restockPlan = planEmergencyDargaudArrowRestock({
                 alchBows: campAlchBows(s, stock),
@@ -2484,6 +2489,16 @@ export async function runRangedDragons(
             if (!restockPlan || !await runEmergencyArrowRestock(restockPlan)) break;
             arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
             arrow = arrowChain[0];
+        }
+        // The shelf is empty and the refills are used up: a short trip gives the XP of the arrows in hand, and the shelf fills.
+        if (!arrow && !bonesWait) {
+            arrowChain = selectBlueArrowChain(stock, opts.arrow, CAMP_KILL_ARROWS);
+            arrow = arrowChain[0];
+            if (arrow) {
+                tripMinArrows = CAMP_KILL_ARROWS;
+                emergencyArrowRestocks = 0;
+                console.log('RANGED_DRAGONS_SHORT_TRIP ' + JSON.stringify({ arrows: arrowChain.reduce((n, a) => n + a.count, 0) }));
+            }
         }
         if (!arrow) {
             bonesLater = bonesWait;

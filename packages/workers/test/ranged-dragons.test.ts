@@ -65,6 +65,7 @@ import {
     shouldPrelootDragonEadgarRanarr,
     shouldPrelootDragonWatchtowerGuam,
     campLootGains,
+    campMayRestock,
     campResumeArrow,
     dropsFishForBone,
     shouldBuryExcessDragonBones,
@@ -531,6 +532,13 @@ describe('ranged-dragons camp idle', () => {
         for (const [x, z] of [[2904, 9803], [2923, 9803], [2913, 9803], [2904, 9808]] as const) expect(from(x, z)).toMatchObject({ id: 884, count: 400 });
         // Before the gate, on the way from the ladder, and at the bank.
         for (const [x, z] of [[2924, 9803], [2889, 9831], [2885, 9797], [2945, 3368]] as const) expect(from(x, z)).toBeUndefined();
+    });
+
+    test('a run that resumed at the camp buys arrows again after its first trip', () => {
+        expect(campMayRestock({ resumed: true, trips: 0, restocks: 0 })).toBe(false);
+        expect(campMayRestock({ resumed: true, trips: 1, restocks: 0 })).toBe(true);
+        expect(campMayRestock({ resumed: false, trips: 0, restocks: 5 })).toBe(true);
+        expect(campMayRestock({ resumed: false, trips: 2, restocks: 6 })).toBe(false);
     });
 
     test('a run that starts on the safespot with its kit resumes there', () => {
