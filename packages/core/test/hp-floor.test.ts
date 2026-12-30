@@ -1128,3 +1128,17 @@ test('eats that a knockout drops never start an escape once the server carries t
     // The same dropped eats with no jump still start the escape.
     expect(run(false).floor.escaping()).toBe(true);
 });
+
+test('the floor gives the last hit of an attacker, and poison leaves it as it is', () => {
+    const f = world({ hp: 60, max: 99 }), { floor } = start(f.s);
+    // A splat of an attacker: type 1 with damage, type 0 for a blocked hit.
+    const splat = (type: number, damage: number) => { f.hit(damage); f.client.localPlayer.damageTypes[3] = type; f.client.localPlayer.damageCycles[3] = (f.s.tick() + 3) * 30; };
+    f.advance(5); splat(1, 4); f.advance();
+    expect(floor.attackerHitAt()).toBe(6);
+    f.advance(9); f.poison(3); f.advance();
+    expect(floor.attackerHitAt()).toBe(6);
+    f.advance(4); splat(0, 0); f.advance();
+    expect(floor.attackerHitAt()).toBe(21);
+    floor.stop();
+    expect(floor.attackerHitAt()).toBeUndefined();
+});
