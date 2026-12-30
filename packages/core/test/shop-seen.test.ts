@@ -106,6 +106,9 @@ test("an account's opens come from its own world: practice for a practice bot, l
         appendShopSeen('live', rec('lbot', 5), base);
         expect(readShopSeenFor('pbot', "Aubury's Rune Shop.", base).map(r => r.bot)).toEqual(['pbot']);
         expect(readShopSeenFor('lbot', "Aubury's Rune Shop.", base).map(r => r.bot)).toEqual(['lbot']);
+        // A chain runs faster than the host, so its looks can stand after the start of the next chain. They are not of this world.
+        appendShopSeen('localhost:8888', { ...rec('earlier', 3), at: Date.now() + 3_600_000 }, base);
+        expect(readShopSeenFor('pbot', "Aubury's Rune Shop.", base).map(r => r.bot)).toEqual(['pbot']);
     } finally {
         rmSync(base, { recursive: true, force: true });
     }

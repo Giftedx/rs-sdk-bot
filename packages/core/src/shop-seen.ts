@@ -9,8 +9,10 @@ import { join } from 'node:path';
 import { isLocalServer } from './localserver';
 import { liveRoot, repoRoot, simBotsDir, simRoot } from './practice-paths';
 import { relogTicksPerBoard } from './relog-cost';
+import { shelfClock } from './shop-memory';
 
 export type ShopSeenItem = { readonly id: number; readonly name: string; readonly count: number };
+/** `at` is the shelf clock (shop-memory.ts shelfClock): each age of a look compares it with that clock. */
 export type ShopSeen = { readonly at: number; readonly tick: number; readonly bot: string; readonly shop: string; readonly items: readonly ShopSeenItem[] };
 type ShopView = { isOpen?: boolean; title?: string; shopItems?: readonly { id: number; name: string; count: number }[] } | null | undefined;
 
@@ -29,7 +31,7 @@ export const shopSeenDir = (server: string, base = repoRoot): string =>
  * after it closes or another shop opens. The open interface can arrive a tick before its items, so a shelf with no
  * items waits for the next tick.
  */
-export function shopSeenWatcher(bot: string, now: () => number = Date.now) {
+export function shopSeenWatcher(bot: string, now: () => number = shelfClock) {
     let open: string | null = null;
     return (shop: ShopView, tick: number): ShopSeen | null => {
         const title = shop?.isOpen ? (shop.title ?? '') : null;
@@ -149,11 +151,13 @@ export function shouldLookInShop(o: { chance: number; ticksSaved: number; detour
 
 /**
  * The opens on record for an account's world: a practice account (a .practice/sim/bots/<name>/bot.env, the rule of
- * bot/open.ts) reads the practice records, any other account the live ones.
+ * bot/open.ts) reads the practice records, any other account the live ones. A practice look after now is of another world.
  */
 export function readShopSeenFor(account: string, shop: string, base = repoRoot): ShopSeen[] {
     const practice = existsSync(join(simBotsDir(base), account, 'bot.env'));
-    return readShopSeen(practice ? 'localhost:8888' : 'live', shop, base);
+    if (!practice) return readShopSeen('live', shop, base);
+    const now = shelfClock();
+    return readShopSeen('localhost:8888', shop, base).filter(r => r.at <= now);
 }
 
 /** Live ticks run up to this part slower than LIVE_TICK_MS, so a refill counts only this much later. */
@@ -186,7 +190,7 @@ export function shelfNow(seen: readonly ShopSeen[], itemId: number, o: { stock: 
     const last = seen.reduce<ShopSeen | null>((a, r) => (!a || r.at >= a.at ? r : a), null);
     if (!last) return null;
     const count = last.items.find(i => i.id === itemId)?.count ?? 0;
-    const now = o.now ?? Date.now(), tickMs = o.tickMs ?? LIVE_TICK_MS;
+    const now = o.now ?? shelfClock(), tickMs = o.tickMs ?? LIVE_TICK_MS;
     const refills = Math.floor(Math.max(0, now - last.at) / tickMs / o.refillTicks);
     return Math.min(o.stock, count + (refills || Number(refilledSince(seen, itemId, last.at, now, o.refillTicks * tickMs))));
 }
@@ -204,7 +208,7 @@ export const SHOP_OPEN_TICKS = 3;
 export const SHOP_SEEN_RECENT_OPENS = 30;
 
 /** stockChance over the window, or over the last SHOP_SEEN_RECENT_OPENS opens when the window holds too few. */
-export function recentStockChance(seen: readonly ShopSeen[], itemId: number, now = Date.now(), windowMs = SHOP_SEEN_WINDOW_MS): { chance: number; opens: number } {
+export function recentStockChance(seen: readonly ShopSeen[], itemId: number, now = shelfClock(), windowMs = SHOP_SEEN_WINDOW_MS): { chance: number; opens: number } {
     const inWindow = stockChance(seen, itemId, now - windowMs);
     if (inWindow.opens >= SHOP_SEEN_MIN_OPENS) return inWindow;
     return stockChance([...seen].filter(r => r.at <= now).sort((a, b) => a.at - b.at).slice(-SHOP_SEEN_RECENT_OPENS), itemId);
@@ -244,7 +248,7 @@ export function shopStockChanceFor(
     itemId: number,
     opts?: { now?: number; windowMs?: number; minOpens?: number; base?: string },
 ): { chance: number; opens: number; knownEmpty: boolean } {
-    const now = opts?.now ?? Date.now();
+    const now = opts?.now ?? shelfClock();
     const windowMs = opts?.windowMs ?? SHOP_SEEN_WINDOW_MS;
     const minOpens = opts?.minOpens ?? SHOP_SEEN_MIN_OPENS;
     const seen = readShopSeenFor(account, shop, opts?.base);

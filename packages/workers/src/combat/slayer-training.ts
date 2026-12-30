@@ -1,5 +1,6 @@
 // Turael and Vannaka task tables, slayer_category and corresponding server map NPC spawns.
 // The master and gem dialogues expose the assignment. The two permanent Slayer varps do not transmit.
+import { shelfClock } from '../../../core/src/shop-memory';
 import { accountOf, finish, getWorld, isRelogEnded, openBot, relogAllowed, relogSession, sessionDied } from '../../../core/src/bot';
 import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
 import { inWilderness } from '../../../core/src/danger';
@@ -2523,7 +2524,7 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
     if (!stop() && pack().length <= 26 && wantsAmuletParts({ remainingXp, count, stock: stock() })) {
         const account = s.name;
         await buyAmuletParts(s, walk, stop, count(RUBY) + count(amuletSpec('amulet_of_strength').uncut) === 0
-            && !ardougneRubyGone(account ? lastArdougneRubyOpen(account) : undefined, Date.now()));
+            && !ardougneRubyGone(account ? lastArdougneRubyOpen(account) : undefined, shelfClock()));
     }
     const plan = chooseSlayerAmulet({ remainingXp, count, stock: stock() });
     if (!plan || stop()) return false;
