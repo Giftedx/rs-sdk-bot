@@ -1781,6 +1781,10 @@ Findings:
 - At level 99 the skill rolls can still fail: the chain lock (`stat_random(thieving, 20, 250)`), the anvil (Smithing
   61/245, wastes a bar), the feathers (Fletching 61/254, waste 10), the cart (Agility 100/250). The bot carries spares
   and repeats each one. No proof run failed one.
+- Each way south takes a Shantay pass (5 coins). A second try at the dart buys up to 110 feathers, which cost about 1,000
+  coins, so the script takes coins from the chest beside Shantay and buys the pass before the goods. With no coins it
+  stops with `missing 995:100`, and the row farms them (bench `extra:sweep-desertrescue-coins-pass`,
+  `extra:sweep-desertrescue-coins-feathers`, `extra:sweep-desertrescue-coins-poor`).
 - The desert heat does not act in the camp or the Bedabin camp (`area_desert/configs/desert_heat_zones.dbrow`); the
   desert clothes and the waterskins kept the HP at 84 or more.
 

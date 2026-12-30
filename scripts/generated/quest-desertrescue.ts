@@ -17,7 +17,8 @@ import { openQuest, type PlanToken } from './quest-lib';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { ROLL_PACK, refillTries, rollTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
 import { desertrescueStep } from '../../packages/workers/src/quest/resume';
-import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
+import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks, trapCoinTake, TRAP_GOODS_COINS, TRAP_PASS_COINS } from '../../packages/workers/src/quest/tourist-trap-picks';
+import { shopFailure } from '../route/errand-kit';
 import { inMineJail, leaveMineJail } from '../../packages/core/src/walk';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 
@@ -55,7 +56,7 @@ const ANA = { x: 3302, z: 9466 };
 // 24 misses cost 48 of the 75 Hitpoints of the row.
 const CART_TRIES = 24;
 
-const SHANTAY_PASS = 1854;
+const SHANTAY_PASS = 1854, COINS = 995;
 const SLAVE_CLOTHES = [ITEM.sShirt, ITEM.sRobe, ITEM.sBoots];
 // The steps of the way with Ana, from the empty barrel to Irena.
 const ANA_WAY = ['barrel', 'ana', 'load', 'ride', 'find', 'lift', 'exit', 'winch', 'cart', 'driver', 'irena'] as const;
@@ -385,13 +386,25 @@ try {
         await q.walk('to shantay pass north', [{ x: 3304, z: 3115, tol: 1 }]);
         await q.step('pass north', () => q.opLoc(passLoc(), 1), () => z() >= 3118, 12, 4);
     };
-    const shantayStock = async (itemId: number, want: number, shopPat?: RegExp) => {
+    // Each caller goes south again, so the pass comes before the goods: its 5 coins are not left for feathers to take. The
+    // chest beside Shantay holds the coins of the account. Without a pass the gate stays shut, so the script stops here with
+    // the words that make the row farm the coins and play the step again.
+    const shantayStock = async (itemId: number, want: number, shopPat?: RegExp, purse = TRAP_PASS_COINS) => {
         await q.walk('to shantay restock', [{ x: 3306, z: 3121, tol: 2 }]);
         if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 8))) {
-            const row = (q.st()?.bank?.items ?? []).find((b: any) => b.id === itemId && b.count > 0);
+            const inBank = (id: number) => (q.st()?.bank?.items ?? []).find((b: any) => b.id === id && b.count > 0);
+            const row = inBank(itemId);
             if (row) {
                 await q.s.bot.withdrawItem(row, Math.min(want, row.count), { asNote: false });
                 await q.waitTicks(2);
+            }
+            const purchase = !q.has(SHANTAY_PASS) || (shopPat !== undefined && q.cnt(itemId) < want);
+            const coins = purchase ? inBank(COINS) : undefined, held = q.cnt(COINS);
+            const take = trapCoinTake(held, coins?.count ?? 0, purse);
+            if (coins && take > 0) {
+                await q.s.bot.withdrawItem(coins, take, { asNote: false });
+                await q.waitUntil(() => q.cnt(COINS) > held, 4);
+                console.log(`TRAP_COINS ${JSON.stringify({ held, took: q.cnt(COINS) - held, purse })}`);
             }
             await q.s.bot.closeBank();
             await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
@@ -399,11 +412,12 @@ try {
         if ((shopPat && q.cnt(itemId) < want) || !q.has(SHANTAY_PASS)) {
             const shopRes = await q.s.bot.openShop(/^shantay$/i);
             if (shopRes.success) {
-                if (shopPat && q.cnt(itemId) < want) await q.s.bot.buyFromShop(shopPat, want - q.cnt(itemId));
                 if (!q.has(SHANTAY_PASS)) await q.s.bot.buyFromShop(/^shantay pass$/i, 1);
+                if (shopPat && q.cnt(itemId) < want) await q.s.bot.buyFromShop(shopPat, want - q.cnt(itemId));
                 await q.s.bot.closeShop();
             }
         }
+        if (!q.has(SHANTAY_PASS)) await q.fail(shopFailure('The Tourist Trap has no Shantay pass', q.cnt(COINS), TRAP_PASS_COINS));
     };
     const southward = async () => {
         if (!north()) return;
@@ -451,7 +465,7 @@ try {
                 await northward();
                 await shantayStock(ITEM.bar, 5, /^bronze bar$/i);
             }
-            if (!q.has(ITEM.bar)) break;
+            if (!q.has(ITEM.bar)) await q.fail(shopFailure('no bronze bar for the dart tip', q.cnt(COINS), TRAP_PASS_COINS));
             await toTent();
             await forgeTip();
         }
@@ -496,7 +510,7 @@ try {
         // way to them, past the bank and the shop at the pass.
         for (let trip = 0; trip < 3 && !q.has(ITEM.dart); trip++) {
             await northward();
-            if (q.near(3306, 3121, 15)) await shantayStock(ITEM.feather, featherTarget(), /^feather$/i);
+            if (q.near(3306, 3121, 15)) await shantayStock(ITEM.feather, featherTarget(), /^feather$/i, TRAP_GOODS_COINS);
             if (q.cnt(ITEM.feather) < featherLeast()) await gatherLumbridgeFeathers();
             await fletchDart();
         }

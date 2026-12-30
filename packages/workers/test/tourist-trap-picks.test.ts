@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks } from '../src/quest/tourist-trap-picks';
+import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks, trapCoinTake } from '../src/quest/tourist-trap-picks';
 
 describe('Tourist Trap picks', () => {
+    test('a stop at Shantay takes the coins that the pack lacks, and never more than the bank holds', () => {
+        expect(trapCoinTake(0, 9955, 1500)).toBe(1500);
+        expect(trapCoinTake(1023, 9955, 1500)).toBe(477);
+        expect(trapCoinTake(0, 40, 100)).toBe(40);
+        expect(trapCoinTake(1698, 9955, 1500)).toBe(0);
+        expect(trapCoinTake(0, 0, 100)).toBe(0);
+    });
     test('the third lock attempt and a resumed lock wait for nearby mercenaries to leave', () => {
         expect(safeLockPick(1, false, true)).toBe(true);
         expect(safeLockPick(2, false, true)).toBe(false);

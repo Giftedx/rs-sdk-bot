@@ -33,3 +33,11 @@ export function touristTrapPicks(env: Record<string, string | undefined>): [stri
 export function nextPickMatcher(picks: readonly [string, string], made: () => number): RegExp {
     return { test: (t: string) => new RegExp(`^${picks[Math.min(made(), 1)]}`, 'i').test(t) } as unknown as RegExp;
 }
+
+/** The coins for a stop at Shantay that buys the feathers of a second try and the pass (5): 102 feathers from a shelf of 126 cost about 1,000. */
+export const TRAP_GOODS_COINS = 1500;
+/** The coins for a stop that needs the pass alone, or five bronze bars and the pass. */
+export const TRAP_PASS_COINS = 100;
+
+/** The coins to take from the chest of Shantay, so that the pack holds `need` when it leaves. */
+export const trapCoinTake = (held: number, stock: number, need: number): number => Math.max(0, Math.min(stock, need - held));
