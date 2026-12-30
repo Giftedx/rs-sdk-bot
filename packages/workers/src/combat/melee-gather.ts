@@ -3382,7 +3382,8 @@ export async function runGenericCombatSession(
             style: 'melee',
             mode: '1t',
             includeDefence: !!targetConf.prayer,
-            holdExternalGuard: !!targetConf.prayer,
+            // Without the hold the prayer guard of openBot owns the buttons, and the fight has no Strength prayer.
+            holdExternalGuard: !!targetConf.prayer || env.STRENGTH_FLICK === '1',
             tracker: swingTracker,
             paused: () => !!potions,
         });
@@ -4049,7 +4050,8 @@ export async function runMeleeGatherCli(
             style: 'melee',
             mode: '1t',
             includeDefence: !!targetConf.prayer,
-            holdExternalGuard: !!targetConf.prayer,
+            // Without the hold the prayer guard of openBot owns the buttons, and the fight has no Strength prayer.
+            holdExternalGuard: !!targetConf.prayer || env.STRENGTH_FLICK === '1',
             tracker: swingTracker,
             paused: () => !!potions,
         });

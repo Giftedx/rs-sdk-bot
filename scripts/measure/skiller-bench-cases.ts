@@ -1469,10 +1469,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2660, z: 3306, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     // Ticks a kill of the two guard sites and of the bow, from the bank and the kit that a whole run has at this row.
-    ...([['ardougne-guard-60', 'ardougne_guard', []], ['falador-guard-60', 'falador_guard', []], ['falador-guard-bow-60', 'falador_guard', ['COMBAT_STYLE=ranged']]] as const).map(([key, site, style]): BenchCase => ({
+    ...([['ardougne-guard-60', 'ardougne_guard', []], ['falador-guard-60', 'falador_guard', []], ['falador-guard-bow-60', 'falador_guard', ['COMBAT_STYLE=ranged']],
+      ['ardougne-guard-flick-60', 'ardougne_guard', ['STRENGTH_FLICK=1']]] as const).map(([key, site, style]): BenchCase => ({
       key: `extra:${key}`, script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
       scriptArgs: [site, '8000', site, 'MAX_KILLS=60', 'UNTIL_ITEM=', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', ...style], output: /kills=(\d+)/, timeoutMs: 600_000,
-      pass: s => ok(s) && /kills=60\b/.test(s) && (style.length === 0 || /COMBAT_KIT \{"at":"bank","weapon":"Magic shortbow"\}/.test(s)),
+      pass: s => ok(s) && /kills=60\b/.test(s) && (!key.includes('bow') || /COMBAT_KIT \{"at":"bank","weapon":"Magic shortbow"\}/.test(s)),
       presetConfig: { position: { x: 3013, z: 3355, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Agility: 90 },
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1151, count: 1, slot: 0 }, { id: 1540, count: 1, slot: 5 }],
         bank: [{ id: 861, count: 1 }, { id: 884, count: 382 }, { id: 886, count: 141 }, { id: 888, count: 5 }, { id: 882, count: 25 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 1169, count: 1 }, { id: 1063, count: 1 }, { id: 1478, count: 1 }, { id: 3105, count: 1 }, { id: 563, count: 43 }, { id: 556, count: 17 }, { id: 329, count: 13 }] },
