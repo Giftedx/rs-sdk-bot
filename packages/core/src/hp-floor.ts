@@ -25,6 +25,7 @@
 //   began, the floor ends the run with `stop=hp-floor ...`: openBot then prints `RESULT fail stop=hp-floor ...` and
 //   logs the account out (the server allows a logout 16 ticks after combat; the logout retries for 15 s). The floor
 //   keeps walking under the logout while damage still arrives.
+// - A script that gets food itself (`resumes`) goes on after a teleport or a calm camp. An escape on foot still ends the run.
 // - Each eat, the escape start and the stop write one `HP_FLOOR <kind> ...` line.
 //
 // A death ends the escape at once: death recovery (death-recovery.ts) owns the session after it.
