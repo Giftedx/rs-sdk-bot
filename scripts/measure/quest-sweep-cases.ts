@@ -2887,4 +2887,8 @@ const TREASURE_CASES: BenchCase[] = [
   treasureCase('extra:treasure-resume-9', [9, (7 << 6) | (6 << 18) | (1 << 30), 0], [3185, 2982, 0], ['ONLY=start'], treasureEnd(11), {
     inventory: treasureItems([...TREASURE_RUNES, [1514, 5], [1776, 6], [592, 1], [973, 1], [565, 1]]) }),
   treasureCase('extra:treasure-full', [0, 0, 0], [3308, 3120, 0], [], treasureEnd(15)),
+  // The bank of live Haggisnt and only the goods that the steps of the row make (plan-stages.ts TREASURE_GOODS): the script finds the rest.
+  treasureCase('extra:treasure-live', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), {
+    inventory: treasureItems([[995, 1500], [563, 14], [554, 60], [555, 60], [557, 20]]),
+    bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[560, 185], [562, 30], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
 ];

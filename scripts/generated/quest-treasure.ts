@@ -184,10 +184,24 @@ try {
         await curtain(true);
     };
     const attackable = (n: any) => n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text));
-    const attacker = () => {
+    const attackers = (): any[] => {
         const self = (q.s.client as any)?.selfSlot;
-        return typeof self !== 'number' ? undefined : ((q.st()?.nearbyNpcs ?? []) as any[])
-            .filter(n => n.targetIndex === 32768 + self && n.hp !== 0 && n.distance <= 10 && n.reachable !== false && attackable(n)).sort((a, b) => a.distance - b.distance)[0];
+        return typeof self !== 'number' ? [] : ((q.st()?.nearbyNpcs ?? []) as any[])
+            .filter(n => n.targetIndex === 32768 + self && n.hp !== 0 && n.distance <= 10 && n.reachable !== false && attackable(n)).sort((a, b) => a.distance - b.distance);
+    };
+    const attacker = () => attackers()[0];
+    // Outside multi-combat the server refuses each target but the one that hit the player in the last eight ticks
+    // (player_combat.rs2 "I'm already under attack"), and the client does not show which one that is. A refused target rests, and the
+    // next attacker takes its place.
+    const refusals = () => q.msgCount(/already under attack/i);
+    let aimed = -1, refusedAt = refusals();
+    const resting = new Map<number, number>();
+    const aim = (first: any): any => {
+        if (refusals() > refusedAt) { refusedAt = refusals(); if (aimed >= 0) resting.set(aimed, q.T() + 8); }
+        const free = (n: any) => (resting.get(n.index) ?? -1) <= q.T();
+        const n = first && free(first) ? first : attackers().find(free) ?? first;
+        aimed = n?.index ?? -1;
+        return n;
     };
 
     // ---- Fights. One protection at a time, kept on for the whole fight, and one blow each time the last one is over.
@@ -241,21 +255,23 @@ try {
     interface Fight { label: string; foe: () => any; over: () => boolean; spells?: readonly GuardianSpell[]; guard?: (foe: any) => number | undefined; stand?: Spot; seek?: Spot; ticks?: number }
     const fight = async (f: Fight): Promise<boolean> => {
         const t0 = q.T(), hp0 = q.hp(), food0 = q.inv().filter((i: any) => q.food.includes(i.id)).length, deaths0 = held(ITEM.deathRune);
-        let casts = 0, blow = -9, gone = 0;
+        let casts = 0, blow = -9, gone = 0, lastCast = q.T();
         try { while (!f.over() && q.T() - t0 < (f.ticks ?? 500)) {
             await q.guard(f.label);
             await coldBail();
-            const n = f.foe();
-            gone = n ? 0 : gone + 1;
+            const main = f.foe(), n = aim(main);
+            gone = main ? 0 : gone + 1;
             if (gone > (f.seek ? 60 : 25)) break;
             if (f.guard) protect(f.guard(n));
             await drinkPrayer();
+            if (q.T() - lastCast > 25 && n) { lastCast = q.T(); note('STALL', { foe: f.label, me: [x(), z()], n: [n.name, n.x, n.z, n.hp, n.distance], attackers: attackers().map(a => `${a.name}@${a.x},${a.z}`) }); }
             if (f.stand && !at(f.stand)) { await q.s.direct({ type: 'walkTo', x: f.stand.x, z: f.stand.z, running: true, reason: 'SDK' }); await q.waitTicks(1); continue; }
             if (q.dialogOpen()) { await shut(); continue; }
             if (!n && f.seek && !at(f.seek, 1) && q.T() % 4 === 0) await q.s.direct({ type: 'walkTo', x: f.seek.x, z: f.seek.z, running: true, reason: 'SDK' });
             if (!n || n.hp === 0) { await q.waitTicks(1); continue; }
             const spell = ready(f.spells ?? []);
-            if (spell) { if (await cast(n, spell)) casts++; else await q.waitTicks(1); continue; }
+            if (spell) { if (await cast(n, spell)) { casts++; lastCast = q.T(); } else await q.waitTicks(1); continue; }
+            lastCast = q.T();
             await q.wieldWeaponBack();
             if (!q.engaged(n) && q.T() - blow > 3) { blow = q.T(); await q.attack(n); }
             await q.waitTicks(1);
@@ -551,7 +567,7 @@ try {
     const inShadow = () => z() >= 5056 && z() < 5120 && x() >= 2624 && x() < 2752;
     const damis = async () => {
         if (!inShadow()) {
-            await load('shadow kit', [...spells(ITEM.staffFire), { ids: PRAYER_POTIONS, count: 1 }], 10);
+            await load('shadow kit', [...spells(ITEM.staffFire), { ids: PRAYER_POTIONS, count: 2 }], 10);
             if (state().shadow < SHADOW.complete) await pray();
             await go('shadow ladder', { x: 2546, z: 3420, tol: 1 });
             await wear(ITEM.ring);
@@ -569,7 +585,7 @@ try {
                 await q.step('call Damis', () => q.s.direct({ type: 'walkTo', x: 2737, z: 5089, running: true, reason: 'SDK' }), () => !!foe(), 6, 4);
             }
             await fight({ label: 'Damis', foe, over: () => state().shadow >= SHADOW.complete, spells: [FIRE_BLAST], stand: DAMIS_SAFESPOT, ticks: 700,
-                guard: n => !n || n.distance > 2 || (q.st()?.prayers?.prayerPoints ?? 0) === 0 ? undefined : PROTECT.melee });
+                guard: n => !attackers().some(a => a.distance <= 2) || !n || (q.st()?.prayers?.prayerPoints ?? 0) === 0 ? undefined : PROTECT.melee });
         }
         protect(undefined);
         if (state().shadow < SHADOW.complete) await q.fail('Damis stands');
@@ -610,7 +626,7 @@ try {
             let target = -1, casts = 0;
             const pick = () => {
                 const all = npcs(NPC.iceTroll).filter(n => n.hp !== 0 && attackable(n) && n.reachable !== false);
-                const n = attacker() ?? all.find(t => t.index === target) ?? all[0];
+                const n = aim(attackers().find(t => t.index === target) ?? attacker() ?? all.find(t => t.index === target) ?? all[0]);
                 target = n?.index ?? -1;
                 return n;
             };
@@ -784,7 +800,7 @@ try {
     const pyramid = async () => {
         const inside = () => (z() >= 4900 && z() < 5000 && q.lvl() > 0) || (z() >= 9280 && z() < 9344 && x() >= 3200 && x() < 3264) || (x() >= 3231 && x() <= 3234 && z() >= 2895 && z() <= 2898);
         if (!inside()) {
-            if (!south()) await load('pyramid kit', desertKit(), 8, SHANTAY_BANK);
+            if (!south()) { await load('pyramid kit', [...desertKit(), { ids: PRAYER_POTIONS, count: 1 }], 10, SHANTAY_BANK); await drinkPrayer(); }
             await go('pyramid', { x: 3233, z: 2901, tol: 1 });
             await q.step('pyramid door', () => q.opLoc(PYRAMID_DOOR, 1), inside, 8, 4);
         }
@@ -797,6 +813,16 @@ try {
             still = moving ? 0 : still + 1;
             if (!inside()) { note('PYRAMID_OUT', { falls: ++falls }); return; }
             const azz = q.npc(NPC.azzanadra);
+            protect(attacker() ? PROTECT.melee : undefined);
+            await drinkPrayer();
+            // The open lid of a sarcophagus is a wall for ten ticks (dt_pyramid_traps.rs2), and a mummy comes out of it.
+            if (still === 6) note('PYRAMID_STILL', { me: here, foes: attackers().map(a => `${a.name}@${a.x},${a.z}`), locs: ((q.st()?.nearbyLocs ?? []) as any[]).filter(l => q.cheb(l.x, l.z) <= 2).map(l => `${l.id}@${l.x},${l.z}`).slice(0, 12) });
+            if (still >= 6 && still % 6 === 0) {
+                const [dx, dz] = ([[0, -2], [-2, 0], [0, 2], [2, 0]] as const)[(still / 6 - 1) % 4]!;
+                await q.s.direct({ type: 'walkTo', x: x() + dx, z: z() + dz, running: true, reason: 'SDK' });
+                await q.waitTicks(2);
+                continue;
+            }
             if (!moving && still % 3 === 1) {
                 const ladder = LADDERS.find(l => l.level === q.lvl() && z() >= l.z0 && z() <= l.z1);
                 if (ladder) await q.opLoc(ladder, 1);
