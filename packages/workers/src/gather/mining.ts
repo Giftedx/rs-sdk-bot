@@ -812,11 +812,17 @@ export function oreProfileItemId(profile: OreProfile): number | undefined {
     return undefined;
 }
 
+/** The names that ORE_SITE takes, by profile. */
+const ORE_SITES: Partial<Record<OreProfile, readonly string[]>> = { coal: ['barbarian', 'mining-guild', 'falador'], gold: ['alkharid', 'al-kharid', 'rimmington', 'crafting-guild'] };
+
+/** The mine and the bank of a profile. Throws on a site that the profile does not have. */
 export function resolveOreArea(
     profile: OreProfile,
     opts: { miningLevel?: number; craftingLevel?: number; hasBrownApron?: boolean; siteOverride?: string } = {},
 ): { mine: { x: number; z: number; level: number }; bank: { x: number; z: number; level: number } } {
     const site = opts.siteOverride?.trim().toLowerCase();
+    const sites = ORE_SITES[profile] ?? [];
+    if (site && !sites.includes(site)) throw new Error(`ORE_SITE=${site} is no ${profile} site: ${sites.join(', ') || 'none'}`);
     if (profile === 'mixed') return ORE_AREAS.mixed;
     if (profile === 'clay') return ORE_AREAS.clay;
     if (profile === 'coal') {
@@ -1232,7 +1238,7 @@ export function oreDamageEvidence(st: any, before: number, after: number, tick: 
     };
 }
 
-/** The Hitpoints that HURT_START=1 asks for: a third. Zooknock's tunnel left 28 to 42 of 75, and poison took 2 more on the way to the mine. */
+/** The Hitpoints that HURT_START=1 asks for: a third, because Zooknock's tunnel can leave an account below half. */
 const hurtEnough = (hp: number, maxHp: number) => hp * 3 >= maxHp;
 
 /** Reports the first damage. With `poisonOk` (HURT_START=1) a poison hit is none while hurtEnough holds: no walk ends it. */

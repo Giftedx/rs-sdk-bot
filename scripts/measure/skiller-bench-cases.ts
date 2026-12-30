@@ -727,8 +727,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // bars (the worker keeps 1 ore back), emerald rings at the Al Kharid furnace. Enchanting is
     // extra:same-enchant-emerald; cosmic runes are extra:essence-28-distentor plus extra:rc-cosmic-zanaris.
     ...([
-      ['extra:ring-gold-ore-alkharid', 'gold-alkharid', { x: 3269, z: 3167 }],
-      ['extra:ring-gold-ore-rimmington', 'gold', { x: 2946, z: 3368 }],
+      ['extra:ring-gold-ore-alkharid', 'alkharid', { x: 3269, z: 3167 }],
+      ['extra:ring-gold-ore-rimmington', 'rimmington', { x: 2946, z: 3368 }],
     ] as const).map(([key, site, bank]) => skiller('mining', 'ore', 'fresh_lumbridge', ['3000', '11', 'MAX_TRIPS=1', 'NO_ORE_TICKS=400', 'ORE_PROFILE=gold', `ORE_SITE=${site}`], {
       key,
       presetConfig: { position: { ...bank, level: 0 }, skills: { Mining: 99, Attack: 99, Hitpoints: 99, Defence: 99, Agility: 99 }, equipment: [{ id: 1275, count: 1, slot: 3 }] },
