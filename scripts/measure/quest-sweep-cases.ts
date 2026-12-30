@@ -2878,6 +2878,10 @@ FAVOUR_CASES.push(
     lateRow(`extra:slayer-row-lamps-${arm}`, 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 0, equipment: [{ id: 1383, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 300, 417: used * 2 ** 29 },
       inventory: [[1275, 1], [1446, 1], [556, 44], [563, laws], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
     [...LATE_GEAR.map(([id]) => [id, 1] as const), [1231, 1], [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/)),
+  ...([['scimitar', 4587, 1478], ['strength', 1231, 1725], ['power', 1231, 1731]] as const).map(([arm, weapon, neck]) =>
+    lateRow(`extra:slayer-row-lamps-runecraft-${arm}`, 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 0, equipment: [{ id: 1383, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 300, 365: 9, 417: 2 * 2 ** 29 },
+      inventory: [[1275, 1], [1446, 1], [556, 44], [563, 163], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
+    [...LATE_GEAR.map(([id]) => [id === 1478 ? neck : id, 1] as const), [weapon, 1], [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/)),
 );
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
