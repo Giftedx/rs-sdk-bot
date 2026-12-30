@@ -2,9 +2,10 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { addFeed, crowdOf, crowdSums, withFeed } from '../../../tools/live-crowd';
+import { addFeed, crowdOf, crowdSums, withFeed, ZOO_ROCKS } from '../../../tools/live-crowd';
 import { feedWatch, passOf, regionsFor, SIDE, type FeedTick } from '../../../tools/live-crowd-feed';
 import { feedTapes, withFeed as tapesWithFeed } from '../../../tools/live-tapes';
+import crowdFile from '../src/live-crowd.json';
 import type { Crowd } from '../src/live-crowd';
 import type { Tape } from '../src/live-tapes';
 
@@ -97,6 +98,13 @@ test('the feed replaces the places that it watched for long enough and keeps the
     expect(out.stock['2911 9800 0']).toEqual(stock);
     expect(out.locks).toEqual({ pipe: 6 });
     expect(crowdOf(crowdSums()).npcs).toEqual({});
+});
+
+test('the rocks where live accounts mined at the pace of a free rock get no row', () => {
+    const key = ZOO_ROCKS[0]!, row = { full: 2092, empty: 450, fullTicks: 5_000, emptyTicks: 600, takes: 50 };
+    const out = withFeed({ npcs: {}, locks: {}, stock: { [key]: [2092, 450, 7249, 12] } }, addFeed([{ npcs: [], stock: [[key, row], [ROCK, row]] }])).stock;
+    expect(Object.keys(out)).toEqual([ROCK]);
+    expect(ZOO_ROCKS.filter(k => k in crowdFile.stock)).toEqual([]);
 });
 
 test('few regions hold every place with room around it', () => {

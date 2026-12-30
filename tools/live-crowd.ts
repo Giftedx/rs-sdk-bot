@@ -187,6 +187,12 @@ const FEED_TICKS = 1_000;
 /** The feed watches each rock for thousands of ticks, so a rock that nobody visits stays full beside a busy one. */
 const FEED_KIND_TICKS = 100;
 /**
+ * The six iron rocks of the Ardougne Zoo mine get no row, because live-tapes.json.gz already plays the players there. A pack
+ * of 25 ores took two live accounts 72 to 104 ticks, and a third with two rivals about 105 (4.18 ticks an ore). In practice
+ * a pack takes 80 ticks alone, 88 to 100 with the recorded players, and 120 to 129 with the takes of the feed on top.
+ */
+export const ZOO_ROCKS = ['2602 3233 0', '2602 3234 0', '2602 3236 0', '2605 3233 0', '2605 3235 0', '2605 3237 0'];
+/**
  * `base` with each place that the feed watched for long enough: a new row, or no row where no other player came. A monster of
  * `base` with too few fights for a new row keeps its hold and gets the measured share, so a bench case that names it still finds it.
  */
@@ -197,6 +203,7 @@ export function withFeed(base: Crowd, sums: CrowdSums): Crowd {
         if (row) npcs[key] = row;
     }
     for (const [key, s] of sums.stock) if (s.fullTicks + s.emptyTicks >= FEED_TICKS) { delete stock[key]; if (fresh.stock[key]) stock[key] = fresh.stock[key]; }
+    for (const key of ZOO_ROCKS) delete stock[key];
     const sorted = <T>(rows: Record<string, T>, by: (a: string, b: string) => number) => Object.fromEntries(Object.entries(rows).sort(([a], [b]) => by(a, b)));
     return { npcs: sorted(npcs, (a, b) => parseInt(a) - parseInt(b) || a.localeCompare(b)), locks: base.locks, stock: sorted(stock, (a, b) => a.localeCompare(b)) };
 }
