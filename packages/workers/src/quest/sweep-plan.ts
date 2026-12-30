@@ -1132,6 +1132,21 @@ export const lakeDeposits = (pack: readonly Item[], keep: (id: number) => boolea
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
 export const keepsFightMeal = (fight: number, id: number): boolean => fight > 0 && isMeal(id);
+/** The meals above those of the next quest's fight, for a quest that has no fight of its own: the smallest first. A knight farm
+ *  ends with 21 meals, and Jungle Potion needs the slots for its herbs and for the goods of Shilo Village. */
+export function chainMealSurplus(pack: readonly Item[], need: ReadonlyMap<number, number>, fight: number, chainFight: number): Item[] {
+    if (fight > 0 || chainFight <= 0) return [];
+    const rows = mealIds().map((id) => ({ id, heal: questFoodDefinitions().get(id)?.heal ?? 0, spare: countItems(pack, id) - (need.get(id) ?? 0) })).filter((r) => r.spare > 0);
+    let over = rows.reduce((n, r) => n + r.spare, 0) - chainFight;
+    const out: Item[] = [];
+    for (const r of rows.sort((a, b) => a.heal - b.heal)) {
+        const count = Math.min(over, r.spare);
+        if (count <= 0) break;
+        out.push({ id: r.id, count });
+        over -= count;
+    }
+    return out;
+}
 
 // A full withdrawal replaces the pack's meals only if it supplies every requested type as well as the fight minimum.
 // Exclude edible quest inputs. A substituted or partial kit may depend on the food already in the pack.
@@ -2959,6 +2974,14 @@ export function dangerRefusedLeg(detail: string | undefined): Tile | null {
 }
 // Protect from Melee: prayer index 14, level 43 (prayers.dbrow prayer_protect_from_melee).
 export const PROTECT_MELEE = { index: 14, level: 43 } as const;
+// The protection for the retry of a walk that the harm check refused. Thrower Trolls only shoot: Protect from Missiles
+// (prayer index 13, level 40), from 20 points on: the walk below the Troll Stronghold took 14, 13 and 14 points (seeds 7, 8
+// and 9 of extra:sweep-troll-general-weak), and the prayer must not end between them. Every other zone keeps Protect from Melee.
+export const refusedLegPrayer = (detail: string | undefined): { readonly index: number; readonly level: number; readonly points?: number } =>
+    /route danger to \d+,\d+,\d+: Thrower Troll /.test(detail ?? '') ? { index: 13, level: 40, points: 20 } : PROTECT_MELEE;
+/** Whether an account with this Prayer level and these points may retry the refused walk under that protection. */
+export const praysRefusedLeg = (protection: { readonly level: number; readonly points?: number }, level: number, points: number): boolean =>
+    level >= protection.level && points >= (protection.points ?? 1);
 // QUEST_SWEEP_STRICT_SOURCES=1: the gather plan counts every shop as empty, so a spawn, kill, recipe, mine or NPC source
 // wins however far it is. Only an item with no such source goes to the shop plan. IrnBru's live logs found the rune,
 // vial, eye of newt, thread, feather and bait shelves empty in all 283 out-of-stock snapshots

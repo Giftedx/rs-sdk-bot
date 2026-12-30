@@ -74,7 +74,8 @@ import {
     OBSERVATORY_FROM_ARDOUGNE,
     prayerShort,
     prayerWanted,
-    PROTECT_MELEE,
+    praysRefusedLeg,
+    refusedLegPrayer,
     fireQuestMelee,
     questScriptId,
     RAW_ANCHOVIES,
@@ -2288,19 +2289,20 @@ async function walkFarLegs(
     return walkRest();
 }
 
-// A walk leg that the harm check refused: if the account can pray Protect from Melee, walk to the refused waypoint
-// with it on (danger/exposure.ts stateWalkProfile credits an active Protect from Melee against melee hunters), then
-// turn it off. The prayer drains a point every few ticks (prayer.rs2 prayer_drain timer, 5 ticks), so it stays on only
+// A walk leg that the harm check refused: if the account can pray Protect from Melee, or Protect from Missiles against
+// Thrower Trolls (refusedLegPrayer), walk to the refused waypoint with it on (danger/exposure.ts stateWalkProfile credits
+// an active protection against hunters of its style), then turn it off. The prayer drains a point every few ticks (prayer.rs2 prayer_drain timer, 5 ticks), so it stays on only
 // for that leg. A 10-Hitpoints account is refused near the East Ardougne guard dogs with no amount of food (walkVerdict:
 // maximum Hitpoints at or under the floor line; hosted run 47476860291). True when the account reached the waypoint.
 async function prayPastRefusal(s: Session, world: World, refused: Walked, signal?: AbortSignal, reserve?: ReadonlyMap<number, number>, retry?: () => Promise<Walked>): Promise<boolean> {
     const leg = refused.ok ? null : dangerRefusedLeg(refused.detail);
+    const protection = refusedLegPrayer(refused.ok ? undefined : refused.detail);
     const acct = accountOf(s);
     const prayers = s.sdk.getState()?.prayers;
-    if (!leg || (acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1) < PROTECT_MELEE.level || (prayers?.prayerPoints ?? 0) < 1) return false;
-    const on = () => s.sdk.getState()?.prayers?.activePrayers?.[PROTECT_MELEE.index] === true;
+    if (!leg || !praysRefusedLeg(protection, acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1, prayers?.prayerPoints ?? 0)) return false;
+    const on = () => s.sdk.getState()?.prayers?.activePrayers?.[protection.index] === true;
     if (process.env.PRAYER_GUARD !== '0') {
-        const scope = protectSessionPrayer(s.sdk, PROTECT_MELEE.index, 'steady');
+        const scope = protectSessionPrayer(s.sdk, protection.index, 'steady');
         try {
             if (!(await waitUntil(s, on, { timeoutTicks: 8 }))) return false;
             const r = retry ? await retry() : await goToReserved(s, world, leg, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
@@ -2312,7 +2314,7 @@ async function prayPastRefusal(s: Session, world: World, refused: Walked, signal
     }
     const protect = async (want: boolean): Promise<boolean> => {
         if (on() === want) return true;
-        await s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE.index, reason: 'quest sweep walk protection' });
+        await s.direct({ type: 'togglePrayer', prayerIndex: protection.index, reason: 'quest sweep walk protection' });
         return waitUntil(s, () => on() === want, { timeoutTicks: 4 });
     };
     if (!(await protect(true))) return false;

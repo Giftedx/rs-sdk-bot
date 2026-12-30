@@ -36,8 +36,9 @@ import {
     runStepInProcess,
     diedBefore, leftBy, settleForOfflineWait,
     statusFileFor,
+    questOver, type AccountView,
 } from './plan-row-live';
-import { LATE_QUEST_STEPS, planRowInfo, planStageForRow, planStages, stageGameplay } from './plan-stages';
+import { LATE_QUEST_STEPS, planRowInfo, planStageForRow, planStages, stageGameplay, type RowStep } from './plan-stages';
 import { safeEscapeCombat, safeSettleSessions, type RunnerContext } from './session-safety';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -1182,7 +1183,7 @@ describe('the first decision of a row after a session with no confirmed logout',
     // Replay of qp-fenkenstrain at 43%: the result named the walk that the death ended, and the wires were not made again.
     describe('the next try of a quest after a death that only the login saw', () => {
         const WIRE = 1794, SHARK = 385, food = { id: SHARK, count: 14 };
-        const next = async (dead: boolean, broke = false) => {
+        const next = async (dead: boolean, quests = ['Jungle Potion'], broke = false) => {
             const before = process.env[PLAN_ACCOUNT_ENV];
             process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
             const saved = (inventory: { id: number; count: number }[], currentLevel: number) => ({
@@ -1190,7 +1191,7 @@ describe('the first decision of a row after a session with no confirmed logout',
             });
             try {
                 return await play('shilo-village', 'confirmed', {
-                    status: saved([PURSE, food, { id: WIRE, count: 4 }], 10), laterStatus: saved(broke ? [] : [PURSE], broke ? 10 : 2), pack: broke ? [] : [PURSE],
+                    status: saved([PURSE, food, { id: WIRE, count: 4 }], 10), laterStatus: { ...saved(broke ? [] : [PURSE], broke ? 10 : 2), quests: quests.map(name => ({ name, state: 'complete' })) }, pack: broke ? [] : [PURSE],
                     firstEnd: session => {
                         if (dead) {
                             deathRecords.set(session, deathRecord({ tick: 193, at: { x: 2850, z: 2990, level: 0 }, pack: [{ id: WIRE, count: 4 }], worn: [] }, 'by=unknown taken=99 hits=1', 126));
@@ -1206,6 +1207,23 @@ describe('the first decision of a row after a session with no confirmed logout',
         };
         const step = (line: string) => JSON.parse(line.slice(line.indexOf('{'))).step as string;
 
+        test('it does not come when the quest was complete before the death', async () => {
+            const played = await next(true, ['Jungle Potion', 'Shilo Village']);
+            // The row goes on with its next step.
+            expect(played.said('PLAN_ROW_STEP').map(l => step(l).slice(0, 38))).toEqual(['scripts/aio-quester.ts sweep zombieque', 'scripts/aio-market.ts ITEMS=^Vial.of.w']);
+            expect(played.said('PLAN_ROW_QUEST_DONE').map(step)).toEqual(['scripts/aio-quester.ts sweep zombiequeen']);
+            expect(played.said('DEATH').map(l => JSON.parse(l.slice('DEATH row '.length)).end)).toEqual(['passed']);
+        }, 20_000);
+
+        test('Monkey Madness and Rune Mysteries come again, because they go on after the quest', () => {
+            const done = (names: string[]) => ({ skills: {}, coins: 0, completeQuests: new Set(names) }) as AccountView;
+            const quest = (name: string, text: string) => questOver({ quest: name, text } as RowStep, done([name.toLowerCase()]));
+            expect(quest("Witch's Potion", 'scripts/aio-quester.ts cook-job hetty CAP=6000')).toBe(true);
+            expect(quest('Monkey Madness', 'scripts/aio-quester.ts mm QUEST_X=1')).toBe(false);
+            expect(quest('Rune Mysteries Quest', 'scripts/aio-quester.ts runemysteries')).toBe(false);
+            expect(questOver({ quest: 'Romeo & Juliet', text: 'scripts/aio-quester.ts sweep rj' } as RowStep, done([]))).toBe(false);
+        });
+
         test('it takes cabbages when the account has no food', async () => {
             const steps = (await next(true)).said('PLAN_ROW_STEP').map(step);
             expect(steps[0]).toBe('scripts/aio-quester.ts sweep zombiequeen');
@@ -1220,7 +1238,7 @@ describe('the first decision of a row after a session with no confirmed logout',
 
         // Death play qp-mid-late at 31%, seed 7: steel-nails.ts found no coin for its hammer, and the row ended.
         test('it farms the lost coins before the supplies', async () => {
-            const r = await next(true, true), steps = r.said('PLAN_ROW_STEP').map(step);
+            const r = await next(true, undefined, true), steps = r.said('PLAN_ROW_STEP').map(step);
             expect(r.said('PLAN_ROW_FARM').map(l => JSON.parse(l.slice(l.indexOf('{'))).for)).toContain('coins after a death');
             expect(steps[0]).toBe('scripts/aio-quester.ts sweep zombiequeen');
             expect(steps[1]).toStartWith('scripts/aio-skiller.ts thieving knights TARGET_COINS=');
