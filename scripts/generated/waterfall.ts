@@ -1015,8 +1015,10 @@ try {
             await step('Golrie', async () => {
                 const g = s.sdk.findNearbyNpc(/^golrie$/i);
                 if (g) await s.direct({ type: 'interactNpc', npcIndex: g.index, optionIndex: g.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
+                // Golrie walks about, and a talk that finds him gone opens no page: click again, and wait no 40 ticks for it.
+                if (!await waitUntil(s, () => dialogOpen() || gotPebble() || died, { timeoutTicks: 8 })) return;
                 await converse([], gotPebble, 40, golrieBursts);
-            }, gotPebble, 3, 3);
+            }, gotPebble, 3, 6);
             await step('gate out', () => opLoc(LOC.golrieGate), () => inCellar() && !inGolrieRoom(), 15, 3);
             await walk('cellar ladder', [[2533, 9556, 2]]);
             await climb('gnome cellar up', 2533, 9555, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
