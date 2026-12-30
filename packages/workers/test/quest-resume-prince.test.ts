@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { bankedStage } from '../src/quest/resume';
 import { PRINCE_HELD, princeJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { princeGoesOnOutside } from '../src/quest/sweep-needs';
 import { REPO_ROOT } from '../src/quest/types';
@@ -91,4 +92,10 @@ test('the jail visit goes on with Lady Keli in front of the open door', () => {
     expect(princeGoesOnOutside([{ inside: false, reachable: false }], true, 1)).toBe(false);
     expect(princeGoesOnOutside([keli, { inside: true, reachable: false }], true, 1)).toBe(false);
     expect(princeGoesOnOutside([], true, 1)).toBe(false);
+});
+
+test('a banked disguise asks for no materials, and the bank pass takes it', () => {
+    const banked = (...ids: number[]) => bankedStage(QUEST_RESUME.prince!, 40, () => 0, ids.map(id => ({ id, count: 1 })));
+    expect(banked(2418, 2419, 2424)).toMatchObject({ spent: QUEST_RESUME.prince!.spent!(40, () => 1), held: [2418, 2419, 2424] });
+    expect(banked().spent).not.toContain(1759);
 });
