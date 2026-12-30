@@ -1068,6 +1068,9 @@ export function dragonExitRunes(o: { magic: number; bank: readonly Item[]; pack:
     const meals = dragonSailingMeals(o.bank, o.pack.length + slots).map(m => ({ id: m.id, count: m.amount }));
     return o.hp + o.healOf([...o.pack, ...meals]) < o.floor ? [] : runes;
 }
+/** What a withdrawal of `want` still owes: the pack holds less than `before` plus the request, and the bank has more. */
+export const sailingShort = (want: readonly { id: number; amount: number }[], before: readonly Item[], pack: readonly Item[], bank: readonly Item[]): { id: number; amount: number }[] =>
+    want.map(r => ({ id: r.id, amount: Math.min(r.amount - (countItems(pack, r.id) - countItems(before, r.id)), countItems(bank, r.id)) })).filter(r => r.amount > 0);
 export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number {
     return quest === 'dragon' ? Math.max(0, countItems(pack, 1891) - (DRAGON_CAKES - DRAGON_CAKE_RESERVE)) : 0;
 }
