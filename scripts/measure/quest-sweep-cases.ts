@@ -225,6 +225,10 @@ function legendsPrepCases(): BenchCase[] {
       pass: s => ok(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) && !/relogs=[1-9]/.test(s) && Number(s.match(/^REGICIDE_FUNDING .*"coins":(\d+)/m)?.[1] ?? 0) >= 3000 },
     // The whole prep but the summons, with a full pack at the limestone rock: hosted run 51642399480 seed 8 stopped there
     // on "Your inventory is too full to hold any more limestone".
+    // The scroll of the King's messenger is only read: after its stage (1) the quest goes on without it.
+    { key: 'extra:sweep-regicide-no-summons', script: 'scripts/aio-quester.ts', preset: 'quest_regicide', scriptArgs: ['sweep', 'regicide', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_ELIGIBLE=1'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, inventory: PRESETS.quest_regicide!.inventory!.filter(i => i.id !== 3206) },
+      pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":1,/m.test(s) },
     { key: 'extra:regicide-prep-limestone', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
         bank: [{ id: 3206, count: 1 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 563, count: 20 },
@@ -3276,6 +3280,10 @@ FAVOUR_CASES.push(
   lateRow('extra:rc-row', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
     inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
   /^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/),
+  // A death took the law talisman: Dunstan gives another one on the way to the Law altar.
+  withoutBank([1458], lateRow('extra:rc-row-no-talisman', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
+    inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
+  /^RUNE_LOOP_TALISMAN \{"ok":true[^]*^RESULT ok rc-body-loop .*"batches":1/m, /"totalTicks":(\d+)/)),
   // The Guild visit spends what the farm of the row brings, and the quest pays the smithy and its fares after it.
   lateRow('extra:rc-row-low-coins', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 96, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
     inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
