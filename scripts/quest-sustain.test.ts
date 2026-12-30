@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {ANTIPOISON_IDS,selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from '../packages/core/src/sustain';
+import {noteSessionPoison,sessionPoisoned,ANTIPOISON_IDS,selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from '../packages/core/src/sustain';
 import {waitUntil} from '../packages/core/src/ticks';
 import {withdrawBatchFast} from '../packages/core/src/bank-trip';
 
@@ -198,5 +198,65 @@ test('startQuestSustain drinks lowest-dose unreserved antipoison when poisoned u
  await g.step();
  expect(g.sent).toEqual([{type:'useInventoryItem',slot:1,optionIndex:1,reason:'SDK antipoison'}]);
  expect(ANTIPOISON_IDS[0]).toBe(179);
+ e.stop();
+});
+
+test('a poison from one quest is still known to the next sustain of the session, until a dose cures it', async () => {
+ const antiItem=(id:number,slot:number)=>({id,slot,count:1,optionsWithIndex:[{text:'Drink',opIndex:1}]});
+ const base=(inv:any[],texts:string[])=>({skills:[{name:'Hitpoints',level:80,baseLevel:99}],inventory:inv,gameMessages:texts.map(text=>({text}))});
+ const g=game(base([],[]) as any);
+ const first=startQuestSustain(g.s,{food:[385],eatAt:40});
+ g.set(base([],['You have been poisoned!']) as any);
+ await g.step();
+ first.stop();
+ expect(sessionPoisoned(g.s.sdk,g.s.tick())).toBe(true);
+ // The next sustain starts behind the message, and the account now holds a dose.
+ g.set(base([antiItem(175,0)],['You have been poisoned!']) as any);
+ const next=startQuestSustain(g.s,{food:[385],eatAt:40});
+ await g.step();
+ expect(g.sent).toEqual([{type:'useInventoryItem',slot:0,optionIndex:1,reason:'SDK antipoison'}]);
+ g.set(base([],['You have been poisoned!']) as any);
+ await g.step();
+ expect(sessionPoisoned(g.s.sdk,g.s.tick())).toBe(false);
+ next.stop();
+});
+
+test('a withdrawal of the same food hides no failure: the click is lost, and the eater goes on', async () => {
+ const at=(count:number,hp:number)=>snapshot(hp,20,[item(379,0,count)]);
+ const g=game(at(2,8));
+ const e=startQuestSustain(g.s,{food:[379],eatAt:15,dropRetries:2});
+ await g.step();
+ expect(g.sent).toHaveLength(1);
+ // The bank interface takes no eat click, and the same ticks bring four more of the food.
+ g.set(at(6,8));
+ for(let i=0;i<8;i++)await g.step();
+ expect(e.failure()).toBeNull();
+ expect(g.sent.length).toBeGreaterThan(1);
+ e.stop();
+});
+
+test('a poison hit with no message makes the running eater drink a dose', async () => {
+ const g=game({skills:[{name:'Hitpoints',level:80,baseLevel:99}],inventory:[{id:175,slot:0,count:1,optionsWithIndex:[{text:'Drink',opIndex:1}]}],gameMessages:[]} as any);
+ const e=startQuestSustain(g.s,{food:[385],eatAt:40});
+ await g.step();
+ expect(g.sent).toEqual([]);
+ noteSessionPoison(g.s.sdk,g.s.tick());
+ await g.step();
+ expect(g.sent).toEqual([{type:'useInventoryItem',slot:0,optionIndex:1,reason:'SDK antipoison'}]);
+ e.stop();
+});
+
+test('no dose is lost on an open bank after a poison hit, and it goes in when the bank closes', async () => {
+ const at=(hp:number,open:boolean)=>({skills:[{name:'Hitpoints',level:hp,baseLevel:99}],inventory:[{id:175,slot:0,count:1,optionsWithIndex:[{text:'Drink',opIndex:1}]}],gameMessages:[],bank:{isOpen:open}}) as any;
+ const g=game(at(80,true));
+ const e=startQuestSustain(g.s,{food:[385],eatAt:40});
+ noteSessionPoison(g.s.sdk,g.s.tick());
+ await g.step();
+ g.set(at(74,true));
+ await g.step();
+ expect(g.sent).toEqual([]);
+ g.set(at(74,false));
+ await g.step();
+ expect(g.sent).toEqual([{type:'useInventoryItem',slot:0,optionIndex:1,reason:'SDK antipoison'}]);
  e.stop();
 });
