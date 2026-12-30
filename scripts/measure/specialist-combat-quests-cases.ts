@@ -225,30 +225,39 @@ const normalSwingCase = (key: string, mode: CombatBenchMode, pass: (s: string) =
     pass: s => ok(s) && pass(s),
 });
 
-/** The three boards in duels, with `extraTanks` tanks beside the supplier, which is a tank too. */
-const duelCase = (key: string, extraTanks: 1 | 2): BenchCase => {
-    const waiting: SaveConfig = {
-        position: { ...DUEL_TANK_SPOT },
-        skills: { ...TANK_SKILLS },
-        inventory: Array.from({ length: 28 }, () => ({ id: 391, count: 1 })),
-        equipment: [],
-        bank: [...TANK_BANK],
-    };
-    const suffixes = ['t', 'u'].slice(0, extraTanks);
-    return {
-        key,
-        script: SELF,
-        preset: 'fresh_lumbridge',
-        presetConfig: {},
-        scriptArgs: ['duel-boards', '{bot:s}', ...suffixes.map(x => `{bot:${x}}`)],
-        companions: [
-            { suffix: 's', preset: 'fresh_lumbridge', presetConfig: { ...tankSupplierPresetConfig(MELEE_PVP_SCIM_KIT), bank: [...TANK_BANK, ...DUEL_POTION_KIT.map(k => ({ id: k.id, count: k.count * 6 }))] } },
-            ...suffixes.map(suffix => ({ suffix, preset: 'fresh_lumbridge' as const, presetConfig: waiting })),
-        ],
-        timeoutMs: 900_000,
-        pass: s => ok(s) && beatsThreeBoards(s),
-    };
-};
+/** The levels of the two owned accounts with Defence 1 and the most Hitpoints. */
+const OWNED_DUEL_TANKS = [
+    { Attack: 99, Strength: 76, Defence: 1, Hitpoints: 91, Prayer: 53, Magic: 45, Ranged: 1 },
+    { Attack: 89, Strength: 90, Defence: 1, Hitpoints: 83, Prayer: 1, Magic: 45, Ranged: 1 },
+] as const;
+const MAXED_TANK = { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } as const;
+// The accounts own sharks and no manta rays.
+const DUEL_TANK_BANK = [{ id: 563, count: 100 }, { id: 2552, count: 50 }, { id: 385, count: 1500 }, ...DUEL_POTION_KIT.map(k => ({ id: k.id, count: k.count * 6 }))];
+
+/** The three boards in duels against two tanks. The first one is the supplier too. */
+const duelCase = (key: string, tanks: readonly [SaveConfig['skills'], SaveConfig['skills']]): BenchCase => ({
+    key,
+    script: SELF,
+    preset: 'fresh_lumbridge',
+    presetConfig: {},
+    scriptArgs: ['duel-boards', '{bot:s}', '{bot:t}'],
+    companions: [
+        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: { ...tankSupplierPresetConfig(MELEE_PVP_SCIM_KIT, tanks[0]), bank: DUEL_TANK_BANK } },
+        {
+            suffix: 't',
+            preset: 'fresh_lumbridge',
+            presetConfig: {
+                position: { ...DUEL_TANK_SPOT },
+                skills: tanks[1],
+                inventory: Array.from({ length: 28 }, () => ({ id: 385, count: 1 })),
+                equipment: [],
+                bank: DUEL_TANK_BANK,
+            },
+        },
+    ],
+    timeoutMs: 900_000,
+    pass: s => ok(s) && beatsThreeBoards(s),
+});
 
 /** Swings only: the specialist starts at the Keep post, and its first potions come from a tank there. */
 const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 'swing-killer', minRate: number): BenchCase => {
@@ -304,8 +313,8 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     normalSwingCase('extra:specialist-setup', 'strength-setup', s => /\bsetupOnly ticks=\d+/.test(s) && observedTicks(s) <= 1700, 600_000),
     normalSwingCase('extra:specialist-three-boards', 'three-boards', beatsThreeBoards, 900_000),
     normalSwingCase('extra:specialist-three-boards-def40', 'three-boards', beatsThreeBoards, 900_000, { ...TANK_SKILLS, Defence: 40 }),
-    duelCase('extra:specialist-duel-boards', 1),
-    duelCase('extra:specialist-duel-boards-tanks3', 2),
+    duelCase('extra:specialist-duel-boards', OWNED_DUEL_TANKS),
+    duelCase('extra:specialist-duel-boards-def99', [MAXED_TANK, MAXED_TANK]),
     // The plan needs 316 XP a tick at Defence 1 and 286 at Defence 40 when the Strength stage starts.
     swingProbeCase('extra:specialist-swings-def1', 1, 'swing-probe', 280),
     swingProbeCase('extra:specialist-swings-def40', 40, 'swing-probe', 250),
