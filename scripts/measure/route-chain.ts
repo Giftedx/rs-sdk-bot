@@ -274,7 +274,7 @@ type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; end
 async function chainTools(seed: number, sets: readonly string[]) {
   if (process.env.IRONMAN_PUBLIC_PLAN === '') delete process.env.IRONMAN_PUBLIC_PLAN;
   if (process.env.IRONMAN_PLAN_ACCOUNT === '') delete process.env.IRONMAN_PLAN_ACCOUNT;
-  process.env.BENCH_SEED = String(seed);
+  process.env.BENCH_SEED = randomSeed(seed);
   process.env.BENCH_LOCKSTEP = '1';
   process.env.BENCH_ALL = '1';
   const setKeys = sets.map(kv => kv.split('=')[0]!);
@@ -382,11 +382,16 @@ export function pinProbeSettings(sets: string[], span: boolean): void {
 }
 
 // Bound the whole independent replay. The case's own (possibly shorter) timer still applies.
-export function probeDeadline(start: number, limit = '90000'): number {
+/** `long`: a cut, live goods, a start save or a whole row with another random seed, which all play a row to its end. */
+export function probeDeadline(start: number, limit = '90000', long = false): number {
+  if (long) return start + CUT_PROBE_MS;
   const ms = Number(limit);
   if (!Number.isSafeInteger(ms) || ms <= 0) throw Error('Invalid probe BENCH_TIMEOUT_MS');
   return start + Math.min(ms, 90_000);
 }
+
+/** The random seed of the world: that of the start save, or another one for a second play from the same save (cut-sweep.ts --random). */
+const randomSeed = (seed: number): string => process.env.ROUTE_RNG_SEED ?? String(seed);
 
 /** A copy of the start save of a probe with the goods of a live account, which the ROUTE_GOODS word holds. */
 function goodsStart(save: string, seed: number, id: string): string {
@@ -457,7 +462,7 @@ export const benchLines = (out: string): string[] => out.match(/^(?:AIO_BENCH_(?
 async function benchSegmentSubprocess(o: { deadline?: number; key: string; seed: number; sets: readonly string[]; traceDir: string | null; start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string; force?: boolean; env?: Record<string, string> }) {
   let pid: number | undefined;
   const read = async () => {
-    const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${o.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', String(o.seed), '--parallel', '1', ...(o.traceDir ? ['--profile'] : []), ...(o.force ? ['--force'] : []), ...o.sets.flatMap(s => ['--set', s])], {
+    const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${o.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', randomSeed(o.seed), '--parallel', '1', ...(o.traceDir ? ['--profile'] : []), ...(o.force ? ['--force'] : []), ...o.sets.flatMap(s => ['--set', s])], {
       cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
       env: { ...process.env, ...o.env, BENCH_START_SAVE: resolve(root, o.start), BENCH_END_SAVE: resolve(root, o.endSave), BENCH_MODULES_OUT: resolve(root, o.modules), BENCH_OUTPUT_DIR: o.outDir, BENCH_OUT: o.benchOut, BENCH_ALL: '1', ...(o.traceDir ? traceEnv(resolve(root, o.traceDir)) : {}) },
     });
@@ -1275,7 +1280,7 @@ if (import.meta.main) {
   const startSave = value('--start-save');
   if (startSave && (!probeFrom || probeTo)) throw Error('--start-save needs --probe <stage>');
   const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), cutCrash = has('--cut-crash'), cutLive = value('--cut-live'), goods = value('--goods');
-  const deadline = !probe ? undefined : cutTick || goods || startSave ? Date.now() + CUT_PROBE_MS : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS);
+  const deadline = !probe ? undefined : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS, !!(cutTick || goods || startSave || process.env.ROUTE_RNG_SEED));
   if (requestedProbe) {
     // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
     // ROUTE_PLAN_DELAY_MS=<n> (live route-service plan latency, route-plan.ts planDelayMs).
