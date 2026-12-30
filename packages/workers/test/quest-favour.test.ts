@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, SPARE_PART_COINS, TEA_CUPS, bankedGoods, coinSource, coinTake, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { coverNeeded, handItem, FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, SPARE_PART_COINS, TEA_CUPS, bankedGoods, coinSource, coinTake, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
 import { converseDialogue } from '../../../scripts/generated/quest-lib';
@@ -14,6 +14,27 @@ describe('One Small Favour state', () => {
         expect(favourUnpaid(0, 49)).toContain('missing 995:300');
         expect(favourUnpaid(0, 50)).toBeNull();
         expect(favourUnpaid(FAVOUR.apothecary, 7)).toBeNull();
+    });
+
+    test('a Big Wolf at the glider needs the melee prayer, and a weak attacker or an empty prayer does not', () => {
+        expect(coverNeeded(73, 24)).toBe(true);
+        expect(coverNeeded(73, 0)).toBe(false);
+        expect(coverNeeded(13, 24)).toBe(false);
+        expect(coverNeeded(undefined, 24)).toBe(false);
+    });
+
+    test('the hand after a bank stop: the best blade with runes for the casts, the staff of water without them', () => {
+        const [staff, blade] = [1383, 1329];
+        expect(handItem({ hand: staff, best: blade, staff: undefined, water: 21 })).toBe(blade);
+        expect(handItem({ hand: staff, best: blade, staff: undefined, water: 5 })).toBeUndefined();
+        expect(handItem({ hand: staff, best: undefined, staff: undefined, water: 21 })).toBeUndefined();
+        // After a death the hand is empty, and the runes of the pack are gone with the blade.
+        expect(handItem({ hand: undefined, best: undefined, staff, water: 0 })).toBe(staff);
+        expect(handItem({ hand: undefined, best: blade, staff, water: 0 })).toBe(staff);
+        expect(handItem({ hand: undefined, best: blade, staff: undefined, water: 0 })).toBe(blade);
+        expect(handItem({ hand: undefined, best: undefined, staff: undefined, water: 0 })).toBeUndefined();
+        // The blade of the first stop, a bow and a pickaxe stay.
+        for (const hand of [blade, 861, 1275, 1381]) expect(handItem({ hand, best: 4587, staff, water: 14 })).toBeUndefined();
     });
 
     test('the kit of a fresh start, and what each state no longer needs', () => {

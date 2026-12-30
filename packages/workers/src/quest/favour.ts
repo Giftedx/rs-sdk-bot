@@ -36,6 +36,27 @@ export type Counts = (id: number) => number;
 
 /** What Horvik takes for each lost chicken cage (favour_horvik.rs2). */
 export const CAGE_COINS = 100;
+/** The staffs that stand in for water runes. */
+export const WATER_STAFFS: readonly number[] = [1383, 1395, 1403];
+/** The Ardougne and Falador Teleports of the quest took 12 to 14 water runes in 36 plays with no staff in the hand. */
+const WATER_CASTS = 16;
+/**
+ * What a bank stop puts into the hand, or undefined for no change. The best melee weapon kills the Big Wolf and the gang of
+ * Hammerspike in fewer ticks than a staff of water, so it goes in when `water` runes pay for the casts. With too few, as after a
+ * death, the staff goes into an empty hand. A blade, a bow, a pickaxe and any other staff stay.
+ */
+export function handItem(o: { hand: number | undefined; best: number | undefined; staff: number | undefined; water: number }): number | undefined {
+    if (o.hand !== undefined && !WATER_STAFFS.includes(o.hand)) return undefined;
+    if (o.water >= WATER_CASTS) return o.best;
+    return o.hand === undefined ? o.staff ?? o.best : undefined;
+}
+
+/**
+ * Whether an attacker on the way needs Protect from Melee: the Big Wolf (level 73, 74 Hitpoints) stands beside the glider on
+ * White Wolf Mountain and hits until it is dead, and the kit of the first errands has no meal.
+ */
+export const coverNeeded = (level: number | undefined, points: number): boolean => (level ?? 0) >= 60 && points > 0;
+
 /** What Phantuwti takes for one, two and three lost parts of the weather vane (favour_vane.rs2). */
 export const SPARE_PART_COINS: readonly number[] = [335, 670, 1000];
 
