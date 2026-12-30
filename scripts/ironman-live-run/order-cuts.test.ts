@@ -15,6 +15,7 @@ import {
 } from './plan-stages';
 import { MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { parseStep } from '../../packages/core/src/chain-step';
+import { questResumable } from '../../packages/workers/src/quest/resume';
 import { XP_99 } from './stage-receipt';
 
 /** `read` with the plan of `account`, as a live run of it reads its rows. */
@@ -268,6 +269,24 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => laws('dwarf-cannon', []))).toEqual(cannon);
     });
 
+    test('late-casts keeps the Magic Guild visit when the teleports lack another rune than laws', () => {
+        const visit = (row: string, cuts: string[]) => (planRowSpec(row, NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('guild-runes.ts'))!;
+        const run = (row: string, cuts: string[], own: [number, number][]) => stepDecision(visit(row, cuts), view({ Magic: xpForLevel(99) }, own, 5_000)).run;
+        const slayerCuts = [...loadIronmanAccountCuts('HardRockCafe')];
+        const laws = 54, full: [number, number][] = [[563, laws], [556, 160], [555, 30], [557, 30], [554, 30]];
+        const two = full.map(([id, n]): [number, number] => [id, id === 556 ? 2 : n]);
+        for (const row of ['qp-free-late', 'dwarf-cannon']) {
+            expect(run(row, [...slayerCuts], two)).toBe(false);
+            expect(run(row, [...slayerCuts, 'late-casts'], two)).toBe(true);
+            expect(run(row, [...slayerCuts, 'late-casts'], full)).toBe(false);
+        }
+        // Each of the four element runes counts, and one lost teleport is cheaper than the visit.
+        const without = (row: string, id: number) => run(row, [...slayerCuts, 'late-casts'], full.filter(([i]) => i !== id));
+        expect([556, 557, 554, 555].map(id => without('qp-free-late', id))).toEqual([true, true, true, false]);
+        expect(without('dwarf-cannon', 555)).toBe(true);
+        expect(loadIronmanNextCuts()).toContain('late-casts');
+    });
+
     test('chompy-late needs no Ranged 30 before the dragon camp', () => {
         const cuts = ['chompy-late', 'monks-friend-early'];
         expect(NEXT.indexOf('ranged-30-unlock')).toBeGreaterThan(NEXT.indexOf('ranged-dragons'));
@@ -354,6 +373,22 @@ describe('the cuts of an account order', () => {
         expect(Object.keys(cuts).filter(name => cuts[name]!.includes('favour-at-batch'))).toEqual(['NextQuests']);
     });
 
+    test('quest-again gives a quest that can go on from its journal a second try, and then the row stops', () => {
+        const sweep = (own: string[]) => (planRowSpec('waterfall', NEXT, own) as { steps: RowStep[] }).steps.find(s => s.text.includes(' sweep waterfall '))!;
+        const again = sweep(['first-quests-carry', 'quest-again']);
+        expect([afterFailure(again, 1), afterFailure(again, 2)]).toEqual(['again', 'stop']);
+        expect(afterFailure(sweep(['first-quests-carry']), 1)).toBe('stop');
+        // A walk, a purchase and a row with a partner keep one try.
+        for (const row of NEXT) {
+            const spec = planRowSpec(row, NEXT, ['quest-again']);
+            if (!spec || !('steps' in spec)) continue;
+            for (const s of spec.steps.filter(s => s.mustPass)) {
+                expect(spec.needsAlt).toBeFalsy();
+                expect(questResumable(/ sweep (\S+)/.exec(s.text)![1]!)).toBe(true);
+            }
+        }
+        expect(loadIronmanNextCuts()).toContain('quest-again');
+    });
     test('favour-runecraft ends the Runecraft loop where the two lamps of One Small Favour give the rest', () => {
         const cuts = ['favour-runecraft'], spec = (row: string, own: string[]) => planRowSpec(row, NEXT, own) as { steps: RowStep[] };
         const [guild, loop, quest, rest] = spec('rc-fire-yanille', cuts).steps;
@@ -626,11 +661,11 @@ describe('the cuts of an account order', () => {
             }
         });
 
-        test('the two played orders of the next account differ from their run in the lamps of One Small Favour and the laws of Tutab', () => {
+        test('the two played orders of the next account differ from their run in the lamps of One Small Favour, the laws of Tutab, a second try and the late rune visits', () => {
             const { accounts, cuts } = seeds as unknown as Record<'accounts' | 'cuts', Record<string, string[]>>;
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
-                expect(cuts[name]).toEqual([...cuts[run]!, 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : [])]);
+                expect(cuts[name]).toEqual([...cuts[run]!, 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts']);
             }
         });
 

@@ -63,6 +63,7 @@ import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
+import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
@@ -500,8 +501,9 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
     return { ...step, text: step.text.replace(`LAWS=${RUNECRAFT_LAWS}`, 'LAWS=0'), trains: undefined };
 }
 
-/** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or is left out. */
-export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' => !step?.tries ? 'stop' : attempt < step.tries ? 'again' : 'on';
+/** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
+export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
+    step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
 
 /** Slayer XP that one law serves in a whole row, the laws of the quests after the row, and the least laws short that a batch pays for. */
 export const SLAYER_BATCH_LAW_XP = 7_300, AFTER_SLAYER_LAWS = 26, SLAYER_LAW_BATCH_MIN = 20;
@@ -612,7 +614,9 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.skipIfOwnedIds?.length && ownedMin > 1) {
         const min = ownedMin;
         const have = view.ownedCounts ? step.skipIfOwnedIds.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0) : 0;
-        if (have >= min) return { run: false, why: `items ${step.skipIfOwnedIds.join(',')} owned ${have} >= ${min}` };
+        const lost = step.casts && view.ownedCounts ? castsLost(step.casts, id => view.ownedCounts!.get(id) ?? 0) : 0;
+        if (have >= min && lost * LATE_CAST_TICKS < LATE_VISIT_TICKS) return { run: false, why: `items ${step.skipIfOwnedIds.join(',')} owned ${have} >= ${min}` };
+        if (have >= min) return { run: true, why: `${lost} of ${step.casts!.length} teleports lack a rune` };
     } else {
         const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
         if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
@@ -630,6 +634,19 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         return { run: false, why: `pack has ${28 - view.packUsed} free slots >= ${step.needsFreeSlots}` };
     }
     return { run: true, why: 'outputs not met' };
+}
+
+/** The walk that a teleport of the last quests saves, and the Magic Guild visit from the Seers bank (extra:guild-runes-glass). */
+const LATE_CAST_TICKS = 90, LATE_VISIT_TICKS = 288;
+/** The teleports of `casts`, in their order, that the owned runes do not pay. */
+export function castsLost(casts: readonly string[], own: (id: number) => number): number {
+    const spent = new Map<number, number>();
+    return casts.filter(comp => {
+        const runes = Object.entries(spellRunes(comp) ?? {}).map(([id, n]) => [Number(id), n] as const);
+        if (runes.some(([id, n]) => own(id) - (spent.get(id) ?? 0) < n)) return true;
+        for (const [id, n] of runes) spent.set(id, (spent.get(id) ?? 0) + n);
+        return false;
+    }).length;
 }
 
 /** Skips trailing ALCH_ALLOW_EMPTY=1 alch-train steps after cellar self-fund alching already spent all natures. */
@@ -2328,7 +2345,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const next = stepResultOk(step, result) ? 'ok' : afterFailure(step, attempt);
         if (next === 'again' || next === 'on') {
             emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
-            return next === 'again' ? runStep(text, step, repaired, attempt + 1) : undefined;
+            if (next === 'on') return;
+            // After a flee, the quest guard would retreat again at its first check.
+            const meals = healStep(view());
+            if (meals) await runStep(meals);
+            return runStep(text, step, repaired, attempt + 1);
         }
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };

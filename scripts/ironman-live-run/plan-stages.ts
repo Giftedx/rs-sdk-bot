@@ -24,6 +24,7 @@ import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } fro
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
+import { questResumable } from '../../packages/workers/src/quest/resume';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
 export const STAGE_PLANS = ['optimized'] as const;
@@ -70,6 +71,9 @@ export interface RowStep {
     /** With skipIfOwnedMin: each output is spent with one of this item, so the step is also skipped when the account owns
      *  outputs for all but `spare` of the partner it holds. */
     skipIfOwnedCovers?: { id: number; spare: number };
+    /** The teleports that follow a rune visit, in their order (component names of teleports.json). Enough laws skip the visit
+     *  only when the other runes pay these casts too (plan-row-live.ts castsLost). */
+    casts?: readonly string[];
     /** A Magic Guild visit for this many law runes: it runs only while the laws short save more ticks than it takes at the
      *  price of the shelf's last look (GLASS_GUILD_VISIT). */
     guildLaws?: number;
@@ -99,6 +103,8 @@ export interface RowStep {
     extra?: true;
     /** A later step of the row does the same work slower: after this many failures the row goes on. */
     tries?: number;
+    /** With tries: no later step does the work, so the row stops after the last failure. */
+    mustPass?: true;
     /** The step supplies only rows that train this skill to this level: it is skipped when the account is there. */
     skipAtLevel?: { skill: string; level: number };
     /** The step spends coins the row can do without: it is skipped when the account owns fewer. */
@@ -1801,6 +1807,17 @@ const lateLaws = (laws: number, least = 0) => (spec: StepRow): StepRow => {
     return { ...spec, steps: spec.steps.map(s => (visit(s)
         ? { ...s, text: s.text.replace(/ LAWS=(\d+) /, (_, n) => ` LAWS=${Number(n) + laws} `), skipIfOwnedMin: s.skipIfOwnedMin! + least } : s)) };
 };
+const teleports = (names: string) => names.split(' ').map(n => `magic:${n}_teleport`);
+/** The teleports of the last quests, in their order (hosted runs 52658689648 and 52658005210). The list of Dwarf Cannon goes on to
+ *  the visit of Betty in Horror from the Deep, who sells the element runes. */
+const LATE_CASTS: Readonly<Record<string, readonly string[]>> = {
+    'qp-free-late': teleports('varrock varrock varrock varrock lumbridge lumbridge lumbridge lumbridge lumbridge ardougne'),
+    'dwarf-cannon': teleports('camelot falador camelot ardougne falador camelot falador varrock lumbridge falador camelot falador camelot falador'),
+};
+/** Cut late-casts: the rune visit of a row looks at each rune of its teleports. */
+const withCasts = (spec: StepRow, casts: readonly string[]): StepRow => ({
+    ...spec, steps: spec.steps.map(s => (s.text.startsWith('scripts/route/guild-runes.ts ') ? { ...s, casts } : s)),
+});
 /** The gnome course to Agility 99, about 62 XP a tick. */
 export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
 /** Laps that failed on the way from Lundail leave Agility short after the last quest that trains it. */
@@ -2051,6 +2068,11 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
 /** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes and bones. */
 const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(order) && order.indexOf('qp-free-late') < order.indexOf('rc-fire-yanille');
 
+/** Cut quest-again: a quest sweep that stops (a death, low hitpoints) runs once more and goes on from the journal stage. A row
+ *  with a partner keeps one try, because the partner is staged for one meeting. */
+const questsAgain = (spec: StepRow): StepRow => spec.needsAlt ? spec : {
+    ...spec, steps: spec.steps.map(s => questResumable(/^scripts\/aio-quester\.ts sweep (\S+)/.exec(s.text)?.[1] ?? '') ? { ...s, tries: 2, mustPass: true } : s),
+};
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it and the changes of its `cuts`. */
 export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
     let spec = movedRowSpec(row, order, cuts);
@@ -2064,6 +2086,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    if (cuts.includes('quest-again')) spec = questsAgain(spec);
     // Take the sword on the first pass through Al Kharid when the course opens the tree before the desert.
     if (cuts.includes('two-smithing-picks') && order.includes('grand-tree') && order.indexOf('grand-tree') < order.indexOf('tourist-trap')) {
         if (row === 'tourist-trap') spec = { ...spec, steps: spec.steps.filter(step => step.text !== FIRE_MELEE_WEAPON_STEP.text) };
@@ -2104,6 +2127,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     }
     // One visit buys the runes of all nine rows, those of the moved quests too.
     if (row === 'qp-free-late' && questsFirst) spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps.filter(s => !s.text.startsWith('scripts/route/guild-runes.ts'))] };
+    if (cuts.includes('late-casts') && Object.hasOwn(LATE_CASTS, row)) spec = withCasts(spec, LATE_CASTS[row]!);
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
     if (row === 'slayer-99' && questsFirst) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];

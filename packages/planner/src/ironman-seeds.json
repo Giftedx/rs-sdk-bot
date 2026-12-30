@@ -1136,7 +1136,9 @@
       "ecto-bones",
       "favour-runecraft",
       "the-golem",
-      "roving-elves"
+      "roving-elves",
+      "quest-again",
+      "late-casts"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1201,7 +1203,9 @@
       "cook-late",
       "goblin-late",
       "favour-runecraft",
-      "tutab-laws"
+      "tutab-laws",
+      "quest-again",
+      "late-casts"
     ],
     "NextQuests": [
       "camp-99",
@@ -1225,7 +1229,9 @@
       "goblin-late",
       "favour-runecraft",
       "tutab-laws",
-      "favour-at-batch"
+      "favour-at-batch",
+      "quest-again",
+      "late-casts"
     ]
   },
   "next": [
