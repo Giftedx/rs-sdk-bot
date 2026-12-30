@@ -1767,8 +1767,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         moves: [{ quest: 'Big Chompy Bird Hunting', qp: 2, ticks: 1_127, from: 'qp-mid-skilling', to: 'qp-mid-late', first: true, xp: { ranged: 18_375, fletching: 6_550, cooking: 36_750 } }],
         rows: { 'qp-mid-skilling': ({ minLevel: { ranged, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, requires: row.requires?.filter(id => id !== 'ranged-30-unlock') }) },
     },
-    // The bar tour of Scorpion Catcher buys the runes of Horror from the Deep, for an order that plays the two in one row.
-    'horror-runes': {},
+    // The bar tour of Scorpion Catcher buys the runes of Horror from the Deep and the feathers of Big Chompy Bird Hunting in Port
+    // Sarim, for an order that plays the quests in one row.
+    'sarim-shops': {},
     // The Superheat row banks 4 iron bars and 100 arrowtips for later rows, where it banked 119 and 750.
     'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
     // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests. With the kit the

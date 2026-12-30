@@ -1843,8 +1843,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'qp-free-late': lateLaws(10),
         'dwarf-cannon': lateLaws(10, 8),
     },
-    // With `horror-scorpion-late` the two quests stand in one row, and no Lundail trip before it buys the runes of the second.
-    'horror-runes': { 'qp-mid-late': spec => (spec.steps.some(s => s.text.includes(' sweep horror')) ? stepSetting(spec, ' sweep scorpion', 'QUEST_HORROR_RUNES=1') : spec) },
+    // With `horror-scorpion-late` the two quests stand in one row, and no Lundail trip before it buys the runes of the second. The
+    // bar tour of the first passes Betty and Gerrant.
+    'sarim-shops': { 'qp-mid-late': spec => (spec.steps.some(s => s.text.includes(' sweep horror')) ? stepSetting(spec, ' sweep scorpion', 'QUEST_SARIM_SHOPS=1') : spec) },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
         'smith-superheat-shop-99': spec => ({

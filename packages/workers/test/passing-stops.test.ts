@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { shopRules } from '../src/market/shop-price';
-import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HORROR_MEAL_COINS, HORROR_RUNES, HORROR_RUNES_ENV, horrorMealsShort, horrorRuneCoins, horrorRunePurse, horrorRunesShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
+import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HORROR_MEAL_COINS, HORROR_RUNES, horrorMealsShort, horrorRuneCoins, horrorRunesShort, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, SARIM_SHOPS_ENV, sarimPurse, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
 import { resolveHorrorCastRunes } from '../src/quest/sweep';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
@@ -101,12 +101,19 @@ describe('passing stops', () => {
         const staged = resolveHorrorCastRunes(new Map([[556, 200], [555, 100], [557, 100], [565, 40]]), [...all, { id: 554, count: 200 }], 99, { liveServer: false });
         for (const [id, count] of staged) if (id !== 554) expect([id, all.find(i => i.id === id)!.count >= count]).toEqual([id, true]);
         // Betty took 911 coins for 50 chaos runes there.
-        expect(horrorRuneCoins([{ id: 562, name: /x/, count: 50 }])).toBe(Math.ceil(1.25 * 911));
-        const cost = horrorRuneCoins(short), pack = Object.entries(left).map(([id, count]) => ({ id: Number(id), count })), env = { ...ON, [HORROR_RUNES_ENV]: '1' };
+        expect(horrorRuneCoins([{ id: 562, name: /x/, count: 50 }])).toBe(911);
+        const cost = Math.ceil(1.25 * horrorRuneCoins(short)), pack = Object.entries(left).map(([id, count]) => ({ id: Number(id), count })), env = { ...ON, [SARIM_SHOPS_ENV]: '1' };
         const bank = (coins: number) => [{ id: COINS, count: coins }, { id: 329, count: 9 }];
-        expect(horrorRunePurse(horror('not started'), { pack, bank: bank(9_000) }, env)).toBe(cost);
-        expect(horrorRunePurse(horror('not started'), { pack, bank: bank(9_000) }, ON)).toBe(0);
-        expect(horrorRunePurse(horror('not started'), { pack, bank: bank(cost + 500) }, env)).toBe(0);
+        expect(sarimPurse(horror('not started'), { pack, bank: bank(9_000) }, env)).toEqual({ coins: cost, slots: 1 });
+        // A shelf that other players emptied asks more, and the stop then leaves it.
+        expect(horrorRuneCoins(short, () => 400)).toBeGreaterThan(cost);
+        // The feathers of Big Chompy Bird Hunting come from Gerrant, on the way to the ship.
+        const both = [...horror('not started'), { name: 'Big Chompy Bird Hunting', state: 'not started' }];
+        expect(sarimPurse(both, { pack, bank: bank(9_000) }, env)).toEqual({ coins: cost + 250, slots: 2 });
+        expect(sarimPurse(both, { pack: [...pack, { id: 314, count: 68 }], bank: bank(9_000) }, env)).toEqual({ coins: cost, slots: 1 });
+        expect(needs(presetFor('chompybird'), false, 'chompybird').get(314)).toBe(68);
+        expect(sarimPurse(horror('not started'), { pack, bank: bank(9_000) }, ON).coins).toBe(0);
+        expect(sarimPurse(horror('not started'), { pack, bank: bank(cost + 500) }, env).coins).toBe(0);
         expect(passingWithdraw('scorpion', horror('not started'), { pack, bank: bank(9_000), free: 19 }, env)).toEqual([{ id: COINS, count: cost }]);
         // The chaos runes take the one new slot.
         expect(passingSlots('scorpion', horror('not started'), { pack, bank: bank(9_000) }, env)).toBe(1);
