@@ -171,6 +171,11 @@ try {
     // A stop in the fight leaves the account on the boss level, and it goes on there (resume.ts hauntedmineInPlace).
     const ON_FLOOR = (STAGE === 7 || STAGE === 8) && onTreusFloor({ x: x(), z: z(), level: q.pos()?.level });
     if (ON_FLOOR) console.log(`HM_IN_PLACE ${JSON.stringify({ stage: STAGE, x: x(), z: z() })}`);
+    // The staff gives the fire runes of each cast, and the hand-over in place has no kit pass.
+    if (ON_FLOOR && !(q.st()?.equipment ?? []).some((e: any) => e.id === 1387)) {
+        const staff = q.inv().find((i: any) => i.id === 1387);
+        if (staff) await q.s.bot.equipItem(staff);
+    }
     if (!ON_FLOOR) {
     if (FROM !== 'lift') {
     if (STAGE < 1) {

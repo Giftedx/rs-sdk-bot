@@ -1233,7 +1233,13 @@ export function hauntedmineHeld(stage: number): readonly number[] {
  */
 export function hauntedmineInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
     if ((stage !== 7 && stage !== 8) || !onTreusFloor(here)) return undefined;
-    const casts = Math.min(held(560) + held(562) + held(565) + held(558), Math.floor(held(556) / 4));
+    // The fight casts the dearest spell first (quest-hauntedmine.ts spellFor), so each stack takes its air before the next.
+    let air = held(556), casts = 0;
+    for (const [rune, each] of [[565, 5], [560, 4], [562, 3], [558, 2]] as const) {
+        const n = Math.min(held(rune), Math.floor(air / each));
+        casts += n;
+        air -= n * each;
+    }
     return held(1755) > 0 && held(1387) > 0 && casts >= TREUS_CASTS && treusCovered(60, MINE_FOOD.map(id => ({ id, count: held(id) }))) ? stage : undefined;
 }
 /** The casts that a fight in place needs. A live fight with a second round took 29 (sweep.ts). */

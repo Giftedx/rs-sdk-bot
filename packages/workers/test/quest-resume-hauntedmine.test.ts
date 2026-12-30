@@ -92,8 +92,10 @@ describe('Haunted Mine on the boss level', () => {
             resumeStart(QUEST_RESUME.hauntedmine!, 'Haunted Mine', stage, { here: { ...at, level: 0 }, held: id => held.get(id) ?? 0 });
         expect(start({ x: 2782, z: 4456 })).toMatchObject({ kind: 'resume', from: 7, inPlace: true });
         expect(start({ x: 2808, z: 4453 })).toMatchObject({ inPlace: true });
-        for (const [id, count] of [[385, 1], [1755, 0], [1387, 0], [556, 40]] as const)
+        for (const [id, count] of [[385, 1], [1755, 0], [1387, 0], [556, 40], [562, 5]] as const)
             expect(start({ x: 2782, z: 4456 }, new Map([...pack, [id, count]]))).not.toHaveProperty('inPlace');
+        // Fire Wave takes 5 air runes: 120 give 24 casts.
+        expect(start({ x: 2782, z: 4456 }, new Map([[1755, 1], [1387, 1], [565, 30], [556, 120], [385, 18]]))).not.toHaveProperty('inPlace');
         expect(start({ x: 2745, z: 4437 })).not.toHaveProperty('inPlace');
         expect(start({ x: 2782, z: 4456 }, pack, 9)).not.toHaveProperty('inPlace');
         expect(onTreusFloor({ x: 2772, z: 4449, level: 0 })).toBe(false);
