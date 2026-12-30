@@ -399,6 +399,8 @@ const WALK_ALCH_MISSES = 3;
  */
 export function startWalkAlch(s: Session, o: { items: readonly string[]; max: number; toLevel?: number }): { casts(): number; stop(): number } {
     const recipes = o.items.map(name => itemMagicRecipe('high-alch', name));
+    // A cast that gains a level holds the walk for its delay: the level script waits in the engine queue (Player.ts
+    // updateMovement). That is 4 ticks, against 5 for the cast at a bank, so it is not left out.
     const busy = spellDelay('high-alch') + 2;
     const natures = () => invCount(s.sdk.getInventory(), NATURE);
     let casts = 0, misses = 0, before = -1;
