@@ -246,7 +246,7 @@ type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; end
 async function chainTools(seed: number, sets: readonly string[]) {
   if (process.env.IRONMAN_PUBLIC_PLAN === '') delete process.env.IRONMAN_PUBLIC_PLAN;
   if (process.env.IRONMAN_PLAN_ACCOUNT === '') delete process.env.IRONMAN_PLAN_ACCOUNT;
-  process.env.BENCH_SEED = String(seed);
+  process.env.BENCH_SEED = String(seed + 3);
   process.env.BENCH_LOCKSTEP = '1';
   process.env.BENCH_ALL = '1';
   const setKeys = sets.map(kv => kv.split('=')[0]!);
