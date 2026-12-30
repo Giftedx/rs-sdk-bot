@@ -390,3 +390,28 @@ Source -> consumer -> decision -> check: `delivery-cli.ts` import discovery and 
 On Windows with Bun 1.3.14, three matched warm-cache batches of ten controller hashes take 1,046.6922 / 851.7524 / 813.7771 ms with separate reads and 739.5350 / 731.8383 / 598.1209 ms with shared reads. The closure has 90 files totaling 28,778,617 bytes. The owned-bank-observation delivery closure has 269 files totaling 33,451,145 bytes; its ten-hash batches take 2,035.7578 / 2,024.8443 / 1,933.2808 ms and 1,689.7260 / 1,691.0489 / 1,659.2583 ms. Both conditions use identical source bytes in one process and alternate order. `.practice/shared-work-cost/source-timing.json` retains the raw times and source hashes. These measure hashing work, not game progress or a complete coordinator pass.
 
 Source -> consumer -> decision -> check: dashboard `OBJS` and its examine/icon builders -> state collection -> reuse tables for the immutable catalogue's process lifetime, with a fresh visible-item projection per state -> exact sibling-item identity and account-order regressions. Three matched batches of 300 table operations take 605.4404 / 628.0035 / 712.8223 ms with repeated construction and 8.3302 / 8.1925 / 8.0524 ms with prebuilt tables. The pinned catalogue has 2,659 named items and the projection has 131 visible identities. `.practice/shared-work-cost/dashboard-timing.json` retains the conditions and exact-output check. These measure table work, not a complete dashboard refresh.
+
+## Silences of the live game line
+
+**Claim:** a live line that is silent for more than 5.2 s does not come back. A script can stop its wait at 9 s with no false alarm in our records.
+
+**Conditions:** 811,990 ticks in 625 live sessions, nearly all of Iron Man accounts. The server clock is exact: 400.0 ms a tick, with at most 0.7 s of error in a whole session.
+
+| Silence of at least | Events | Came back | False alarms for each million ticks at this limit |
+|---|---:|---:|---:|
+| 2 s | 13 | 10 | 12.3 |
+| 4 s | 5 | 2 | 2.5 |
+| 6 s | 3 | 0 | 0 (at most 3.7 at 95%) |
+| 10 s | 3 | 0 | 0 |
+| 15 s | 3 | 0 | 0 |
+| 45 s | 0 | 0 | 0 |
+
+- The late ticks come at once after the silence. The events at 5.2 s, at 3.6 s and one at 3.2 s match a block of our own event loop (`.practice/live/loop-lag.jsonl`), so they are no fault of the line.
+- Two of the three lost lines are a restart of the server: 26.4 and 27.3 s of silence, then a logout of every player. An earlier login does not help there. The third (19.8 s, `disconnected`) is a silent line.
+- The public server had one tick of 8.2 s in a wave of takeovers (`vendor/rs-sdk/docs/server-performance-2026-10-11.json`). So the limit is 9 s and not 6 s.
+- A limit of 9 s in place of 15 s saves 15 ticks for each silent line, and one occurred in 811,990 ticks.
+- A blocked event loop reads no tick. Live workers had blocks of up to 16.3 s, so the limit counts only the time in which the loop ran (`quietClock` in `packages/core/src/tick-stream.ts`).
+
+**Evidence:** `bun tools/measure/tick-gaps.ts`.
+
+**Gap:** a wait of the script ended each session after 15 s, so a line that comes back later than that is seldom seen. A silence that ends with state changes in each late tick is not counted. No record exists for the days when the VPN changed.

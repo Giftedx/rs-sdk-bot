@@ -13,6 +13,7 @@ export interface PathDeps {
     tick?(): number | undefined;
     pos(): { x: number; z: number; level: number } | null;
     onTick(cb: () => void): () => void;
+    tickIdleMs?: number;
     ended?: Promise<unknown>;
     walk(x: number, z: number): unknown;
     interactLoc(loc: PathLoc, op: number): unknown;
