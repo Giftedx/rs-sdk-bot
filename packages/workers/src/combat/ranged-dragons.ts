@@ -456,6 +456,13 @@ export function excessDragonBonesCount(
     return Math.max(0, heldBones - keepInPack);
 }
 
+/** The fish that stay in the pack when a full pack makes room for a bone that a later row wants (KEEP_BONES). */
+const CAMP_FISH_KEPT = 5;
+/** A full pack drops a fish for a wanted bone: the camp shoots from the safe spot and hardly eats. False: it buries. */
+export function dropsFishForBone(fish: number, heldBones: number, bankedBones: number, keepBankedBones: number): boolean {
+    return fish > CAMP_FISH_KEPT && heldBones > 0 && heldBones + Math.max(0, bankedBones) <= keepBankedBones;
+}
+
 /** Highest-tier owned ranged armour per slot that passes native combat-kit validation and level requirements. */
 export function selectBlueDragonExtraWorn(
     stock: StockMap,
@@ -1483,6 +1490,15 @@ export async function campBlueDragonKills(
         await waitUntil(s, () => halt() || heldCount(s, DRAGON_BONES_ID) < before, { timeoutTicks: 5 });
         return heldCount(s, DRAGON_BONES_ID) < before;
     };
+    const campFish = () => BLUE_DRAGON_FOOD_TIERS.reduce((n, t) => n + heldCount(s, t.id), 0);
+    const dropOneFish = async (halt: () => boolean): Promise<boolean> => {
+        const fish = s.sdk.getInventory().find(i => BLUE_DRAGON_FOOD_TIERS.some(t => t.id === i.id)), before = campFish();
+        if (!fish) return false;
+        const sent = await s.direct({ type: 'dropItem', slot: fish.slot, reason: 'SDK drop a fish for a dragon bone' }) as { success?: boolean } | undefined;
+        if (sent?.success === false) return false;
+        await waitUntil(s, () => halt() || campFish() < before, { timeoutTicks: 5 });
+        return campFish() < before;
+    };
     // The dragons this trip damaged: a camp attempt that ends before the kill leaves its dragon alive and hurt, and
     // only this account may finish it (selectCampTarget claims).
     const claims = new Set<number>();
@@ -1498,7 +1514,7 @@ export async function campBlueDragonKills(
         while (kills < o.kills && !o.stop()) {
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < CAMP_WALK_MIN_HP) foods += await eatSharkIfLow(s, CAMP_EAT_TO_HP);
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
-            const campFood = { hp: s.sdk.getSkill('Hitpoints')?.level ?? 0, food: BLUE_DRAGON_FOOD_TIERS.reduce((n, t) => n + heldCount(s, t.id), 0), kills, bankFood: o.bankFood ?? 0 };
+            const campFood = { hp: s.sdk.getSkill('Hitpoints')?.level ?? 0, food: campFish(), kills, bankFood: o.bankFood ?? 0 };
             if (campLeavesForFood(campFood)) {
                 console.log('RANGED_DRAGONS_FOOD_TRIP ' + JSON.stringify(campFood));
                 break;
@@ -1514,7 +1530,9 @@ export async function campBlueDragonKills(
             const hidingDone = o.hidesNeeded !== undefined && (drops[BLUE_DRAGONHIDE_ID] ?? 0) >= o.hidesNeeded;
             const maxInvBeforeKill = hidingDone ? 27 : 26;
             while (buryEnabled && !o.stop() && s.sdk.getInventory().length > maxInvBeforeKill && excessBones(o.leastBones) > 0) {
-                if (await buryOneDragonBone(o.stop)) bonesBuried++;
+                if (dropsFishForBone(campFish(), heldCount(s, DRAGON_BONES_ID), bankedBones, keepBankedBones)) {
+                    if (!await dropOneFish(o.stop)) break;
+                } else if (await buryOneDragonBone(o.stop)) bonesBuried++;
                 else break;
             }
             if (s.sdk.getInventory().length > maxInvBeforeKill) break;
