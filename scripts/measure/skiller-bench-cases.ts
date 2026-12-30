@@ -1732,18 +1732,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 2448, count: 1 }, { id: 2452, count: 1 }, { id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2434, count: 1 }, { id: 2434, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, ...Array.from({ length: 12 }, () => ({ id: 385, count: 1 }))] } },
     // The King Black Dragon from the tile that it cannot stand beside: three kills in one stay, then the teleport home.
     // Thrown knives leave a hand for the anti-dragon shield. The bow needs both hands, so it holds Protect from Magic.
-    ...([['boss:kbd', 861, 884], ['extra:kbd-camp-rune-knives', 868, 0], ['extra:kbd-camp-adamant-knives', 867, 0], ['extra:kbd-camp-bow-adamant', 861, 890], ['extra:kbd-camp-bow-mithril', 861, 888]] as const).map(([key, weapon, arrow]): BenchCase => ({
+    ...([['boss:kbd', 861, 888], ['extra:kbd-camp-rune-knives', 868, 0], ['extra:kbd-camp-adamant-knives', 867, 0], ['extra:kbd-camp-bow-adamant', 861, 890]] as const).map(([key, weapon, arrow]): BenchCase => ({
       key, script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', 'STAGED=1', 'KILLS=3', 'TRIP_CAP=3000'],
       pass: s => ok(s) && /kbd-camp kills=3 /.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2717, z: 9802, level: 0 }, skills: { Ranged: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99 },
         equipment: [...(arrow ? [{ id: 861, count: 1, slot: 3 }, { id: arrow, count: 500, slot: 13 }] : [{ id: weapon, count: 500, slot: 3 }, { id: 1540, count: 1, slot: 5 }]),
           { id: 2503, count: 1, slot: 4 }, { id: 2497, count: 1, slot: 7 }, { id: 2491, count: 1, slot: 9 }, { id: 1731, count: 1, slot: 2 }],
         inventory: [{ id: 2452, count: 1 }, { id: 2434, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 385, count: 1 }))] } })),
-    // The whole trip from the bank of Varrock: the kit, the Wilderness walk, four kills, the teleport and the deposit.
-    ...([['extra:kbd-trip', 'iron_arrow', 884], ['extra:kbd-trip-mithril', 'mithril_arrow', 888]] as const).map(([key, arrow, id]): BenchCase => ({
-      key, script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', 'TRIP_CAP=5000', `ARROW=${arrow}`], pass: s => ok(s) && /kbd-camp kills=4 /.test(s), timeoutMs: 900_000,
+    // The whole trip from the bank of Varrock: the kit, the Wilderness walk, six kills, the teleport and the deposit.
+    ...([['extra:kbd-trip', 'mithril_arrow', 888], ['extra:kbd-trip-iron', 'iron_arrow', 884]] as const).map(([key, arrow, id]): BenchCase => ({
+      key, script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', 'TRIP_CAP=6000', `ARROW=${arrow}`], pass: s => ok(s) && /kbd-camp kills=6 /.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Ranged: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99 },
-        bank: [{ id: 861, count: 1 }, { id, count: 500 }, { id: 2503, count: 1 }, { id: 2497, count: 1 }, { id: 2491, count: 1 }, { id: 2452, count: 1 }, { id: 2434, count: 2 },
+        bank: [{ id: 861, count: 1 }, { id, count: 500 }, { id: 2503, count: 1 }, { id: 2497, count: 1 }, { id: 2491, count: 1 }, { id: 2452, count: 2 }, { id: 2434, count: 1 },
           { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, { id: 385, count: 5 }] } })),
     { key: 'boss:black-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['black-dragon', '1500', 'STAGED=1', 'KILLS=1'], pass: s => ok(s) && /kills=1 hides=1 bones=1/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2835, z: 9820, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 99, Prayer: 60 },

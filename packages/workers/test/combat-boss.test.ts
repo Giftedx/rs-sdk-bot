@@ -265,7 +265,7 @@ test('every staged kit item exists in native pack and wield handlers have no que
 });
 test('finite combat kits reserve escape and refill from owned bank stock',()=>{
  const blue=combatKitTotals(BLUE_KIT),kbd=combatKitTotals(KBD_KIT);
- expect(blue[877]).toBe(500);expect(blue[1590]).toBe(1);expect(blue[385]).toBe(6);expect(kbd[385]).toBe(5);expect(kbd[2434]).toBe(2);expect(blue[1540]).toBe(1);
+ expect(blue[877]).toBe(500);expect(blue[1590]).toBe(1);expect(blue[385]).toBe(6);expect(kbd[385]).toBe(5);expect(kbd[2434]).toBe(1);expect(kbd[2452]).toBe(2);expect(blue[1540]).toBe(1);
  for(const kit of [blue,kbd]){expect(kit[563]).toBe(1);expect(kit[556]).toBe(3);expect(kit[554]).toBe(1);}
  expect(()=>kbdKit('dragon_arrow')).toThrow('kit');expect(()=>kbdKit('iron_arrow',50)).toThrow('kit');
 });
@@ -571,5 +571,62 @@ test('one stay takes two kills, the rare item, the knives on other tiles, then t
     } finally {
         clearInterval(timer);
     }
+});
+
+test('the bow camp prays on the ticks of the breath and not between them', async () => {
+    // Values of the server: a button works in the tick after it goes out, and the dragon reads the prayer as it breathes.
+    const PERIOD = 18;
+    let tick = 0;
+    let praying = false, queued = false, engaged = -1, xp = 0, onTicks = 0;
+    const onTick = new Set<() => void>();
+    const breaths: { tick: number; protectedNow: boolean }[] = [];
+    const player = { name: 'Helper', worldX: KBD_SAFE.x, worldZ: KBD_SAFE.z, level: 0, lifeId: 1, isDead: false };
+    const dragon = { id: 50, index: 7, name: 'King Black Dragon', x: 2717, z: 9805, tileX: 2717, tileZ: 9805, distance: 4, hp: 240, maxHp: 240, inCombat: true, targetIndex: 32769, animId: -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+    const inventory: any[] = [{ id: 2454, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }].map((i, slot) => ({ ...i, slot, optionsWithIndex: [{ text: i.id === 2454 ? 'Drink' : 'Use', opIndex: 1 }] }));
+    const equipment: any[] = [{ id: 861, count: 1, slot: 3 }, { id: 888, count: 500, slot: 13 }];
+    const state = () => ({
+        tick, player, inventory, equipment, groundItems: [], nearbyPlayers: [], nearbyNpcs: [{ ...dragon }],
+        skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, experience: 0 }, { name: 'Ranged', level: 99, baseLevel: 99, experience: xp }],
+        prayers: { prayerPoints: 99, prayerLevel: 99, activePrayers: Array.from({ length: 15 }, (_, i) => i === 12 && praying) },
+        autoRetaliateEnabled: false,
+        combatStyle: { known: true, currentStyle: 1, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
+    });
+    const s: any = {
+        name: 'Helper', client: { selfSlot: 1 }, tick: () => tick, ended: new Promise(() => {}), bot: {},
+        onTick: (f: () => void) => { onTick.add(f); return () => onTick.delete(f); },
+        direct: async (a: any) => {
+            if (a.type === 'clickComponent' && a.componentId === componentId('magic:varrock_teleport')) { inventory.find(i => i.id === 563).count--; player.worldX = 3213; player.worldZ = 3424; }
+            return { success: true };
+        },
+        sdk: Object.create({
+            getState: state, getInventory: () => inventory, getEquipment: () => equipment, getGroundItems: () => [],
+            getSkill: (name: string) => ({ level: 99, baseLevel: 99, name }), getSkillXp: () => xp,
+            sendUseItem: async () => { inventory[0].id = 2456; return { success: true }; },
+            sendTogglePrayer: async () => { queued = !queued; return { success: true }; },
+            sendCloseModal: async () => ({ success: true }), sendWalk: async () => ({ success: true }),
+            sendInteractNpc: async () => { if (engaged < 0) engaged = tick; return { success: true }; },
+        }),
+    };
+    const step = () => {
+        tick++;
+        if (queued) { praying = !praying; queued = false; }
+        if (praying) onTicks++;
+        if (engaged >= 0) {
+            const since = tick - engaged;
+            if (since % 3 === 0) xp += 10;
+            if (since % PERIOD === 5) breaths.push({ tick, protectedNow: praying });
+            dragon.animId = breaths.length && tick - breaths.at(-1)!.tick < 3 ? 84 : -1;
+        }
+        for (const f of [...onTick]) f();
+    };
+    let running = true;
+    const run = runKbdCamp(s, { cap: 400, kills: 1, mates: new Set() }).finally(() => { running = false; });
+    // One tick at a time: the camp ends its work for a tick before the next one.
+    while (running && tick < 600) { step(); await new Promise(r => setImmediate(r)); }
+    const r = await run;
+    expect(breaths.length).toBeGreaterThan(15);
+    expect(breaths.filter(b => !b.protectedNow)).toEqual([]);
+    expect(r.breath).toMatchObject({ period: PERIOD, missed: 0 });
+    expect(onTicks).toBeLessThan(120);
 });
 });

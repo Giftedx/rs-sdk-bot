@@ -104,10 +104,10 @@ export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks 
     ];
 }
 
-/** The King Black Dragon camp (runKbdCamp). The bow needs both hands, so the camp holds Protect from Magic in place of
- *  the shield: about 80 prayer points a kill. An antifire dose lasts for more than one kill. An iron arrow hits for 12 at
- *  Ranged 99 and a mithril arrow for 14, but the shops sell iron and the dragon drops 690 of them at a time. */
-export function kbdKit(arrow: string = 'iron_arrow', arrows = 500): CombatKit[] {
+/** The King Black Dragon camp (runKbdCamp). The bow needs both hands, so Protect from Magic takes the
+ *  place of the shield, on the ticks of the breath only. An antifire dose lasts for more than one kill. At Ranged 99 a
+ *  mithril arrow hits for 14 and an iron arrow for 12. Lowe in Varrock sells both. */
+export function kbdKit(arrow: string = 'mithril_arrow', arrows = 500): CombatKit[] {
     if (!(BLACK_ARROWS as readonly string[]).includes(arrow) || !Number.isSafeInteger(arrows) || arrows < 100 || arrows > 5000) {
         throw Error('King Black Dragon kit: an arrow of ' + BLACK_ARROWS.join(', ') + ' and 100 to 5000 of it');
     }
@@ -117,8 +117,8 @@ export function kbdKit(arrow: string = 'iron_arrow', arrows = 500): CombatKit[] 
         kitItem('black_dragonhide_body', 1, 4),
         kitItem('black_dragonhide_chaps', 1, 7),
         kitItem('black_dragon_vambraces', 1, 9),
-        kitItem('4dose1antidragon'),
-        kitItem('4doseprayerrestore', 2),
+        kitItem('4dose1antidragon', 2),
+        kitItem('4doseprayerrestore'),
         ...escapeRunes(),
         kitItem('shark', 5),
     ];

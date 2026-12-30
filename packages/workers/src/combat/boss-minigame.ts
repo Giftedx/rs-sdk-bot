@@ -7,6 +7,7 @@ import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { hpFloorOf } from '../../../core/src/hp-floor';
+import { createProtectPulse, holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -109,14 +110,18 @@ export interface DragonCamp {
     bowSpecial?: boolean;
     /** Hold Protect from Magic while a dragon is in the fight. */
     prayFight?: boolean;
+    /** The animation of the only attack that reaches the safe tile. The server reads the prayer on the tick of that attack,
+     *  so the prayer is on for that tick alone as soon as the camp has seen two attacks and knows the time between them. */
+    breath?: number;
     /** A dragon that another player also fights is a target: several players share the lair. */
     shared?: boolean;
     /** Take each item of a kill, and the ammunition on other tiles while the next dragon is away. */
     lootAll?: { respawn: number };
     potions?: readonly CampPotion[];
     /** True while the potions and the prayers of the camp stop almost all of the damage. The hitpoint floor of the
-     *  session knows no antifire dose: without this it eats all the food at full hitpoints and then teleports. */
-    covered?: (st: BotWorldState, sinceDose: (doses: readonly number[]) => number) => boolean;
+     *  session knows no antifire dose: without this it eats all the food at full hitpoints and then teleports.
+     *  `timed`: the prayer is off and comes on for the next attack. */
+    covered?: (st: BotWorldState, sinceDose: (doses: readonly number[]) => number, timed: boolean) => boolean;
     /** A reason to end the camp at once. The prayers stay on for the way out. */
     retreat?: (st: BotWorldState) => string | null;
     label: string;
@@ -381,6 +386,42 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                 await waitUntil(s, () => held(ammo) === 0 || !alive(), { timeoutTicks: 4 });
             }
         };
+        let breathAt: number | undefined;
+        let period: number | undefined;
+        let breathing = false;
+        const timed = () => period !== undefined && breathAt !== undefined && s.tick() <= breathAt + period && points() > 0;
+        const offBreath = camp.breath === undefined ? undefined : s.onTick(() => {
+            const n = dragons()[0];
+            const on = n?.animId === camp.breath;
+            if (!n || n.hp === 0) breathAt = undefined;
+            else if (on && !breathing) {
+                if (breathAt !== undefined) period = Math.min(period ?? Infinity, s.tick() - breathAt);
+                breathAt = s.tick();
+            }
+            breathing = on;
+        });
+        const pulse = !camp.prayFight || camp.breath === undefined ? undefined : createProtectPulse({
+            tick: () => s.tick(),
+            view: () => st() && {
+                attackers: dragons().map(n => ({ index: n.index, id: n.id })),
+                hits: breathAt === s.tick() ? [{ tick: breathAt, damage: 0 }] : [],
+                protectOn: praying(),
+                points: points(),
+                dialogOpen: false,
+            },
+            // One tick of margin for an input that arrives late.
+            rate: () => Math.max(1, (period ?? 5) - 1),
+            careful: () => !timed(),
+            toggle: () => s.sdk.sendTogglePrayer(PROTECT_MAGIC),
+            hold: () => holdSessionPrayer(s.sdk),
+            prayer: PROTECT_MAGIC,
+        });
+        /** Protect from the breath for this tick. True when a button went out: the button ends the attack. */
+        const guardBreath = async () => {
+            if (pulse) return pulse.tick();
+            if (camp.prayFight) await pray(true);
+            return false;
+        };
         let specAt = -99;
         const tryMsbSnapshotSpec = () => {
             if (!camp.bowSpecial || !eq().some(i => i.slot === 3 && i.id === 861) || s.tick() - specAt < 3) return;
@@ -398,7 +439,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         floor?.configure({
             plannedLowHp: () => {
                 const now = st();
-                return !!now && !retreat() && camp.covered!(now, sinceDoses);
+                return !!now && !retreat() && camp.covered!(now, sinceDoses, !!pulse && timed());
             },
         });
         try {
@@ -443,7 +484,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                 if (!target) {
                     if (dragons().length) {
                         await drinkDue();
-                        if (camp.prayFight) await pray(true);
+                        await guardBreath();
                     }
                     await waitTicks(s, 1);
                     idle += 1;
@@ -455,7 +496,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                 }
                 idle = 0;
                 await drinkDue();
-                if (camp.prayFight) await pray(true);
+                await guardBreath();
                 const ground0 = new Set(s.sdk.getGroundItems().filter(g => g.id === camp.hide).map(groundKey));
                 if (target.id === camp.npc) tryMsbSnapshotSpec();
                 if (!(await s.sdk.sendInteractNpc(target.index, attackOp(target)!)).success) {
@@ -492,7 +533,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                         lastHit = s.tick() - REATTACK;
                     }
                     if (camp.potions) await drinkDue();
-                    if (camp.prayFight) await pray(true);
+                    if (await guardBreath()) lastHit = s.tick() - REATTACK;
                     if (!foe && intruder()) break;
                     if (target.id === camp.npc) tryMsbSnapshotSpec();
                     if (s.tick() - lastHit >= REATTACK) {
@@ -502,6 +543,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                     }
                 }
                 if (!gone || target.id !== camp.npc) continue;
+                pulse?.release();
                 if (camp.prayFight) await pray(false);
                 let pile: CampTile | undefined;
                 await waitUntil(
@@ -523,6 +565,8 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             failure = String(e);
         } finally {
             off();
+            offBreath?.();
+            pulse?.release(!!retreat());
             floor?.configure({ plannedLowHp: undefined });
             if (alive() && !retreat()) {
                 try {
@@ -553,6 +597,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             potions,
             drops: camp.lootAll ? drops : { [camp.hide]: hides, [camp.bones]: bones },
             rangedXp: xp() - xp0,
+            ...(pulse ? { breath: { period, ...pulse.stats() } } : {}),
             ticks: s.tick() - start,
         };
     } finally {
@@ -687,8 +732,10 @@ const KNIFE_RANGE = 4;
 const BOW_RANGE = 7;
 /** An antifire dose works for 600 ticks (anti_fire.rs2). */
 const ANTIFIRE_TICKS = 590;
-/** The prayer points of one kill with the bow, as measured with mithril arrows at Ranged 99. */
-const KBD_KILL_PRAYER = 80;
+/** The prayer points that a kill with the bow must find: the prayer stays on until the dragon breathes. */
+const KBD_KILL_PRAYER = 30;
+/** dragon_firebreath_middle_attack: the breath from a distance (kbd_dragonfire_far in king_black_dragon.rs2). */
+const KBD_FAR_BREATH = 84;
 
 export function kbdInRange(sw: CampTile, range: number): boolean {
     const { safe, size } = KING_BLACK_DRAGON;
@@ -721,6 +768,7 @@ export function kbdCamp(st: BotWorldState, mates: ReadonlySet<string>): DragonCa
         aim: sw => kbdInRange(sw, range),
         // Antifire and the shield together stop all of the far fire. Without the shield, Protect from Magic leaves 5.
         prayFight: !shield,
+        breath: KBD_FAR_BREATH,
         shared: true,
         lootAll: { respawn: KING_BLACK_DRAGON.respawn - 20 },
         potions: [
@@ -729,7 +777,7 @@ export function kbdCamp(st: BotWorldState, mates: ReadonlySet<string>): DragonCa
             { doses: KBD_PRAYER, due: v => !shield && v.prayers.prayerPoints <= 20, needed: v => !shield && v.prayers.prayerPoints < KBD_KILL_PRAYER },
         ],
         // The far fire then hits 5 at most, and the camp itself leaves below half of the hitpoints.
-        covered: (v, since) => since(KBD_ANTIFIRE) < ANTIFIRE_TICKS && (shield || (v.prayers.prayerPoints > 0 && !!v.prayers.activePrayers[PROTECT_MAGIC])),
+        covered: (v, since, timed) => since(KBD_ANTIFIRE) < ANTIFIRE_TICKS && (shield || timed || (v.prayers.prayerPoints > 0 && !!v.prayers.activePrayers[PROTECT_MAGIC])),
         retreat: v => kbdRetreat(v, mates) ?? (!shield && v.prayers.prayerPoints <= 0 ? 'no prayer' : null),
         label: 'KBD_CAMP',
     };
@@ -1109,19 +1157,19 @@ export async function runKbdOne(
 export async function runKbd(s: CombatSession, o: { cap: number; kills?: number; stop: () => boolean }, env: Record<string, string | undefined>) {
     const { combatTrip, kbdKit, KBD_MELEE_KIT } = loadTripKitMod();
     const staged = env.STAGED === '1';
-    const tripCap = Number(env.TRIP_CAP ?? 5000);
+    const tripCap = Number(env.TRIP_CAP ?? 6000);
     if (env.STYLE === 'melee') {
         return staged
             ? runKbdOne(s, o)
             : combatTrip(s, 'kbd', tripStop => runKbdOne(s, { cap: o.cap, stop: () => tripStop() || o.stop() }), { cap: tripCap, stop: o.stop, kit: KBD_MELEE_KIT });
     }
-    const kills = o.kills ?? Number(env.KILLS ?? 4);
+    const kills = o.kills ?? Number(env.KILLS ?? 6);
     if (staged) return runKbdCamp(s, { cap: tripCap, kills, stop: o.stop });
     let primed: KbdPrimed | undefined;
     return combatTrip(s, 'kbd', tripStop => runKbdCamp(s, { cap: tripCap, kills, stop: () => tripStop() || o.stop(), ...(primed ? { primed } : {}) }), {
         cap: tripCap,
         stop: o.stop,
-        kit: kbdKit(env.ARROW ?? 'iron_arrow', Number(env.ARROWS ?? 500)),
+        kit: kbdKit(env.ARROW ?? 'mithril_arrow', Number(env.ARROWS ?? 500)),
         prime: async () => {
             primed = await primeKbd(s);
         },
@@ -1145,7 +1193,7 @@ export async function runKbdCli(args: readonly string[], env: Record<string, str
         const line =
             camp?.kills === undefined
                 ? JSON.stringify(result)
-                : `kbd-camp kills=${camp.kills} ticks=${result.ticks} campTicks=${camp.ticks} ammoUsed=${camp.ammoUsed} foods=${camp.foods} hpMin=${camp.hpMin} strays=${camp.strays} drops=${JSON.stringify(camp.drops)} potions=${JSON.stringify(camp.potions)} reason=${camp.reason}${result.failure ? ' failure=' + result.failure : ''}`;
+                : `kbd-camp kills=${camp.kills} ticks=${result.ticks} campTicks=${camp.ticks} ammoUsed=${camp.ammoUsed} foods=${camp.foods} hpMin=${camp.hpMin} strays=${camp.strays} drops=${JSON.stringify(camp.drops)} potions=${JSON.stringify(camp.potions)} breath=${JSON.stringify(camp.breath ?? {})} reason=${camp.reason}${result.failure ? ' failure=' + result.failure : ''}`;
         await finish([s], result.ok, line);
     } catch (e) {
         await finish([s], false, String(e));

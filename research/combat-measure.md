@@ -456,7 +456,7 @@ Ranged it adds is not needed at that point.
 - **Claim.** Thrown knives cost more than the bow. **Evidence (seed 7, three kills).** With the anti-dragon shield and no
   prayer: 208 rune knives in 1,349 ticks (`extra:kbd-camp-rune-knives`), or 314 adamant knives in 1,680 ticks
   (`extra:kbd-camp-adamant-knives`). The bow: 143 adamant arrows in 1,318 ticks (`extra:kbd-camp-bow-adamant`), or 165
-  mithril arrows in 1,361 ticks (`extra:kbd-camp-bow-mithril`).
+  mithril arrows in 1,361 ticks (`boss:kbd`).
 - **Estimate.** The dragon med helm needs about 120 kills (`king_black_dragon.rs2` and the shared rare table), so about
   74,000 ticks at 617 ticks a kill.
 - **Gap.** One seed for the bow. No helm dropped. No player enters the lair in the bench, and no live trip has run.
