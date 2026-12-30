@@ -407,7 +407,7 @@ try {
             { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], ...cross(true), [2796, 4457]] },
             { name: 'N', x: 2788, z: 4463, cast: [[NORTH.x, NORTH.z]], route: (mx, mz) => [...exitNe(mx, mz), ...(mz >= 4459 && mz <= 4461 && mx < 2790 ? [] : mz >= 4462 && mx < 2790 ? [[2780, 4461] as [number, number], [2783, 4461] as [number, number]] : [[2781, 4457] as [number, number], [2781, 4461] as [number, number]])] },
             { name: 'NW', x: 2780, z: 4460, cast: [[HOME.x, HOME.z], [2780, 4459], [2779, 4458], [2780, 4460]], route: (mx, mz) => (mz >= 4462 && mx < 2790 ? [[2780, 4461]] : mz >= 4459 && mx < 2790 ? [[2781, 4461], [2780, 4461]] : exitNe(mx, mz)) },
-            { name: 'W', x: 2780, z: 4454, cast: [[HOME.x, HOME.z], [2782, 4454], [2786, 4454]], route: exitNorthWest },
+            { name: 'W', x: 2780, z: 4454, cast: [[2782, 4454], [2786, 4454]], route: exitNorthWest },
             { name: 'S', x: 2787, z: 4444, cast: [[2786, 4446], [2786, 4448]], route: (mx, mz) => [...exitNorthWest(mx, mz), ...(mx === 2786 && mz < 4455 ? [] : [[2786, 4454] as [number, number], [2786, 4450] as [number, number]])] },
         ];
         const hitFrom = new Set<string>();   // tile>spot pairs that hit in this fight
