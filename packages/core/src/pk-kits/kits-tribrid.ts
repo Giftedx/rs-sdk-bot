@@ -28,6 +28,7 @@ const late = (melee: string, ranged: string, more: Partial<KitSpec> = {}): KitSp
     worn: { ...LATE, weapon: melee }, carried: [ranged, ...FREEZE, ...PRAYER_POTS], food: 21,
     switches: { ranged: [ranged], melee: [melee, 'dragon_sq_shield'] }, options: { rotation: ['ranged', 'melee'] }, ...more,
 });
+const { feet: _feet, ...LATE_NO_BOOTS } = LATE;
 const WHIP_SPEC = { kit: [itemId('dragon_dagger_p'), itemId('dragon_sq_shield')], bar: 'combat_stabsword:specbar', cost: 250, below: 0.65, style: 'melee' } as const;
 const lateIce = (iceFreeze: 'blitz' | 'barrage') => late('abyssal_whip', 'magic_shortbow', { carried: ['magic_shortbow', 'dragon_dagger_p', ...ICE, ...PRAYER_POTS], food: 20,
     options: { rotation: ['ranged', 'melee'], spec: { ...WHIP_SPEC, kit: [...WHIP_SPEC.kit] }, iceFreeze }, varps: { 439: 1 } });
@@ -157,7 +158,7 @@ export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     // The whip for the turns and the dagger for the special, for one shark less.
     'late-whip-dagger': whipDagger(),
     // The same kit with no boots, and with rune boots: the price of the ranger boots (Ranged +8, Magic -10) in a fight.
-    'late-whip-dagger-no-boots': whipDagger({ worn: { ...LATE, weapon: 'abyssal_whip', feet: undefined } }),
+    'late-whip-dagger-no-boots': whipDagger({ worn: { ...LATE_NO_BOOTS, weapon: 'abyssal_whip' } }),
     'late-whip-dagger-rune-boots': whipDagger({ worn: { ...LATE, weapon: 'abyssal_whip', feet: 'rune_armoured_boots' } }),
     // The same kit with an ice spell for the hold: the ancient book is bit 0 of varp 439 (alternate_spells).
     'late-whip-ice-blitz': lateIce('blitz'),
