@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { shelfClock } from '../../../core/src/shop-memory';
 import type { BankProfile } from '../../../core/src/bank-trip';
 import { tickPackets } from '../../../core/src/shop-open';
 import { settle } from '../../../core/src/bot';
@@ -1359,7 +1360,7 @@ const SHELF_LOOKS = 5, MIN_SHELF_LOOKS = 3;
  * with no look on record. Other buyers empty some shelves as fast as they fill, so a shelf holds no more than the best of
  * its last SHELF_LOOKS looks. The count is still an upper limit.
  */
-export function profileShelf(profiles: Record<string, Pick<ShopProfile, 'npc' | 'npcSpot'>>, now = Date.now(), seen: (title: string) => readonly ShopSeen[] = title => readShopSeen('live', title)): ShelfCosts {
+export function profileShelf(profiles: Record<string, Pick<ShopProfile, 'npc' | 'npcSpot'>>, now = shelfClock(), seen: (title: string) => readonly ShopSeen[] = title => readShopSeen('live', title)): ShelfCosts {
     const byId = new Map((loadItems() as readonly { id: number; debugname: string; cost?: number }[]).map(i => [i.id, i]));
     return (profile, q) => {
         const conf = profiles[profile], item = byId.get(q.id);

@@ -60,6 +60,14 @@ describe('The Fremennik Trials quest script', () => {
             expect(source).toContain("if (!up()) await q.walk('to arena ladder', [{ x: 2671, z: 10098, tol: 3 }]);");
     });
 
+    test('a planned stop waits for the end of the fight with Koschei', () => {
+        // The arena has no way out in a fight, and a login after it has few hitpoints and no food.
+        const source = readFileSync('scripts/generated/quest-viking.ts', 'utf8');
+        const order = ["await op('warrior ladder', LOC.warriorLadder", 'trial = await q.holdStop({ calm: true })', 'q.planLowHp(true);', 'koscheiFlick.tick(', 'trial.release()', "q.milestone('koschei')"].map(part => source.indexOf(part));
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
+        expect(order[0]).toBeGreaterThan(0);
+    });
+
     test('every NPC and loc anchor in quest-viking stays strictly outside the Wilderness', () => {
         expect(VIKING_SPOTS.length).toBeGreaterThan(10);
         for (const spot of VIKING_SPOTS) {

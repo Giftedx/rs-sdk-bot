@@ -714,6 +714,14 @@ export function bloomDropSlot(inv: readonly { id: number; slot: number; name?: s
         ?? inv.find(it => /rotten food|trout|salmon|lobster|cake|bread|swordfish|shark|tuna|bass/i.test(it.name ?? '')))?.slot;
 }
 
+/** The ground spawn of the empty druid pouch beside the altar of the grotto, on level 0 and level 1 (maps/m53_152.jm2). */
+export const POUCH_SPAWN = { x: 3443, z: 9741 };
+/** What the grotto gives back after a death: the blessing of a silver sickle (quest_druidspirit.rs2:367-386) and the pouch. */
+export function grottoWork(have: { blessed: boolean; silver: boolean; pouch: boolean }): { bless: boolean; pouch: boolean } | null {
+    const bless = !have.blessed && have.silver, pouch = !have.pouch;
+    return bless || pouch ? { bless, pouch } : null;
+}
+
 export function isMyrequeCutsceneLevel(level: number): boolean {
     return level === 1 || level === 2;
 }

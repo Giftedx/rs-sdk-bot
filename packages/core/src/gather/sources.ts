@@ -63,7 +63,11 @@ const URHNEY = { npc: 458, name: 'Father Urhney', tile: { x: 3235, z: 3153, leve
 // (area_taverly/scripts/lady_of_the_lake.rs2:4-35, m45_53 0 44 13: 250). Holy Grail starts with it
 // (extra:sweep-grail-no-excalibur).
 const LADY_OF_THE_LAKE = { npc: 250, name: 'The Lady of the Lake', tile: { x: 2924, z: 3405, level: 0 } };
+// Dunstan in Burthorpe gives another law talisman after Death Plateau and Troll Stronghold, when the account holds none
+// (quests/quest_death/scripts/death_smithy.rs2:80-91,108-112, m45_55 0 39 54: 1082). Bench: extra:rc-row-no-talisman.
+const DUNSTAN = { npc: 1082, name: 'Dunstan', tile: { x: 2919, z: 3574, level: 0 } };
 export const NPC_SOURCES: Record<number, NpcSource> = {
+    1458: { ...DUNSTAN, needs: [], coins: 0, yields: 1, choices: [/another law talisman/i] },
     35: { ...LADY_OF_THE_LAKE, needs: [], coins: 500, yields: 1, choices: [/seek the sword excalibur/i] },
     552: { ...URHNEY, needs: [], coins: 0, yields: 1, choices: [/lost the amulet/i] },
     954: { ...NED, needs: [], coins: 15, yields: 1, choices: [/yes, i would like some rope/i, /okay, please sell me some rope/i] },
