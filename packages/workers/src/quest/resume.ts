@@ -2102,16 +2102,20 @@ export function shiloInPlace(stage: number, here: { x: number; z: number; level:
 }
 
 // Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70. The client gets no varp 351. The
-// journal strikes the line of the bridge when both halves stand: that is HORROR_BRIDGE, the part of stage 1 after it
-// (practice: extra:sweep-horror-bridge-banked, with one half standing).
-const HORROR_BRIDGE = 1.5;
+// journal splits stage 1: HORROR_GOT_KEY when Gunnjorn gave the key, and HORROR_BRIDGE when the line of the bridge is struck,
+// because both halves stand (practice: extra:sweep-horror-bridge-banked with one half standing,
+// extra:sweep-horror-bridge-stands with both). The line split puts a colour tag after its @str@ (hauntedHeldPart).
+const HORROR_GOT_KEY = 1.25, HORROR_BRIDGE = 1.5;
 export function horrorJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 10;
     if (/I must defeat these sea monsters to save him!/i.test(text)) return 5;
     if (/I must search this place and find out what has happened/i.test(text)) return 4;
     if (/Now I need to find some way of fixing the lighthouse lamp/i.test(text)) return 2;
-    if (/Larrissa is very worried about her boyfriend Jossik/i.test(text)) return /@str@I need to repair the bridge/i.test(body) ? HORROR_BRIDGE : 1;
+    if (/Larrissa is very worried about her boyfriend Jossik/i.test(text)) {
+        if (/@str@(?:@[a-z]{3}@)*I need to repair the bridge/i.test(body)) return HORROR_BRIDGE;
+        return /use the key I got from Gunnjorn/i.test(text) ? HORROR_GOT_KEY : 1;
+    }
     if (/I can start this quest by speaking to Larrissa/i.test(text)) return 0;
     return undefined;
 }
@@ -2121,7 +2125,7 @@ export function horrorFrom(stage: number): number | undefined {
     if (stage === 5) return 5;
     if (stage === 4) return 3;
     if (stage === 2 || stage === 3) return 2;
-    if (stage === 1 || stage === HORROR_BRIDGE) return 1;
+    if (stage >= 1 && stage < 2) return 1;
     return undefined;
 }
 
@@ -2132,12 +2136,12 @@ export function horrorSpent(stage: number, count?: (id: number) => number): read
     if (stage >= 5) return [960, 1539, 2347, 1939, 1775, 590, 1205, 882];
     if (stage >= 4) return [960, 1539, 2347, 1939, 1775, 590];
     if (stage >= HORROR_BRIDGE) return [HORROR_PLANK, HORROR_NAILS, 2347];
-    return stage === 1 && horrorHalf(count) ? [HORROR_PLANK, HORROR_NAILS] : [];
+    return stage >= 1 && horrorHalf(count) ? [HORROR_PLANK, HORROR_NAILS] : [];
 }
-/** Gunnjorn's key, and the plank and the nails of the half that is left. */
+/** Gunnjorn's key, and the plank and the nails of the half that is left. A key that the pack misses can be in the bank, and then Gunnjorn gives no second one (gunnjorn.rs2:4). */
 export function horrorHeld(stage: number, count?: (id: number) => number): readonly number[] {
-    if (stage < 1 || stage >= 2 || !count || count(HORROR_KEY) === 0) return [];
-    return [HORROR_KEY, ...(stage === 1 && horrorHalf(count) ? [HORROR_PLANK, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS] : [])];
+    if (stage < 1 || stage >= 2 || !count || (stage < HORROR_GOT_KEY && count(HORROR_KEY) === 0)) return [];
+    return [HORROR_KEY, ...(stage < HORROR_BRIDGE && horrorHalf(count) ? [HORROR_PLANK, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS] : [])];
 }
 /** Without the key the quest goes on with Gunnjorn, in the Barbarian Outpost. Undefined: the preset start beside the lighthouse. */
 export function horrorStart(stage: number, held: (id: number) => number, here?: { x: number; z: number; level: number }): { x: number; z: number; level: number } | undefined {
