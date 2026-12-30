@@ -2860,7 +2860,7 @@ export async function runMeleePvpSpecialist(
     let gone = false;
     void s.ended?.then(() => { gone = true; });
     const steps = routeSteps(opts.memo ?? newRouteMemo(), () => !gone,
-        process.env.ROUTE_STEP_LOG === '1' ? label => console.log(`ROUTE_STEP tick=${elapsed()} ${label}`) : undefined);
+        process.env.ROUTE_STEP_LOG === '1' ? label => console.log(`ROUTE_STEP tick=${elapsed()} hp=${skillInfo(s, 'Hitpoints').level} ${label}`) : undefined);
     milestone(steps.behind() ? 'return' : 'start', steps.behind() ? `after=${[...opts.memo!.done].at(-1)?.replaceAll(' ', '_')} at=${posOf(s)?.worldX},${posOf(s)?.worldZ}` : '');
     // Drop tutorial runes & tail items first, leaving 7 unstackable tools dropped mid-walk.
     await steps.once('tutorial', () => startAndExitTutorial(s, new Set(), opts.stop, 28 - kitSlotTotal(kit)));
