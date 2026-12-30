@@ -291,7 +291,8 @@ try {
         if (hpFloorOf(q.s)?.mealInFlight()) floorMealSeen = q.T();
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
-        if (mealBusy() || locOpPending || ropeExit) return;
+        if (mealBusy() || locOpPending) return;
+        if (ropeExit) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
         const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree(), q.s.sdk.getSkill('Hitpoints')?.baseLevel));
         if (templeStepping && place() === 'temple') {
