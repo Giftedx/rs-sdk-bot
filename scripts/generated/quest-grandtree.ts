@@ -14,7 +14,8 @@
 import { openQuest, talkLapse, type PlanToken } from './quest-lib';
 import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { grandtreeAway } from '../../packages/workers/src/quest/resume';
-import { questSail } from '../../packages/workers/src/quest/helpers';
+import { ARDOUGNE_CHURCH, VARROCK_CHURCH, prayAtChurch, questSail } from '../../packages/workers/src/quest/helpers';
+import { GRANDTREE_DEMON_POINTS } from '../../packages/workers/src/quest/sweep-plan';
 import { COURSES } from '../../packages/workers/src/agility/courses';
 import { runAgilitySession } from '../../packages/workers/src/agility/runner';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -291,8 +292,13 @@ try {
     }
 
     // Varrock Teleport, the young spirit tree, then the village tree to the stronghold, inside its gate.
+    // The last trip to the stronghold passes a church. No altar is nearer to the demon than East Ardougne's.
+    const demonChurch = async (church: { x: number; z: number }): Promise<void> => {
+        if (!ITEM.prayerPot.some(id => q.has(id))) await prayAtChurch(q, church, GRANDTREE_DEMON_POINTS, walk);
+    };
     const viaVarrock = async (n: number): Promise<void> => {
         await q.teleport(`varrock teleport ${n}`, 'magic:varrock_teleport', 3213, 3424);
+        if (n === 2) await demonChurch(VARROCK_CHURCH);
         await spiritTree(`varrock tree ${n}`, VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 }, true, q.planFor('varrock tree'));
         await spiritTree(`village tree ${n}`, VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND, true, q.planFor('village tree 2'));
     };
@@ -492,11 +498,13 @@ try {
             await q.travel('to brimhaven dock', { x: 2772, z: 3228, tol: 2 });
             await questSail(q)('customs brimhaven', /^customs officer$/i, [/can i journey/i, /search away/i, /^ok/i],
                 { x: 2772, z: 3230 }, { x: 2683, z: 3268 });
+            await demonChurch(ARDOUGNE_CHURCH);
             await q.travel('to village', { x: 2504, z: 3194, tol: 2 });
             await villageIn();
             await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND, false);
         } else {
             await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+            await demonChurch(VARROCK_CHURCH);
             await spiritTree('varrock tree', VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 });
             await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND);
         }
