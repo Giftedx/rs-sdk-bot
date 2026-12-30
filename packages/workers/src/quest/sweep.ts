@@ -2741,6 +2741,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 quest, wanted: process.env.QUEST_LATER_VIALS === '1', buys: shop.buys, pack: pack(), bank: rows(),
                 freeSlots: 28 - vialStays - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
                 coins: Math.max(0, countItems(pack(), COINS) + countItems(rows(), COINS) - shop.coins - (need.get(COINS) ?? 0)),
+                merlinWaits: questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.merlin)?.state === 'not started',
             });
             if (vials.buys.length) {
                 console.log(`QUEST_SWEEP_LATER_VIALS ${JSON.stringify(vials.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })))}`);
