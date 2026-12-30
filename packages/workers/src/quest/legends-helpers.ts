@@ -94,14 +94,15 @@ export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undef
 }
 
 // The points that the protection took at worst, and those for the way to the next refill (3 hosted seeds). The caves have no
-// altar: after the three heroes comes the summon of the water, with a drain of 18, then its fight and the way out. The last
+// altar: after the three heroes comes the summon of the water, with a drain of 18, then its fight and a way out past the death
+// wings, with no food left. The fight of the water starts with 21 to 28 points and keeps them all for that. The last
 // summon drains the points to 0, so the heroes of the final fight keep nothing for later. A fight drinks a dose below 6 points,
 // and the doses are for after the drains, so each `after` but the last one is 8 or more.
 type LegendsFoe = 'nez' | 'san' | 'irvig' | 'ranalph';
 const LEGENDS_BOOST: Record<'first' | 'hero' | 'water' | 'final', Partial<Record<LegendsFoe, readonly [protect: number, after: number]>>> = {
     first: { nez: [9, 8] },
     hero: { san: [7, 67], irvig: [15, 52], ranalph: [9, 43] },
-    water: { nez: [12, 8] },
+    water: {},
     final: { san: [20, 57], irvig: [29, 28], ranalph: [20, 8], nez: [12, 3] },
 };
 /** The points that the boost of a Legends fight leaves for the protection. */

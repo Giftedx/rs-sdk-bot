@@ -398,13 +398,13 @@ describe('Nezikchened summons', () => {
         // The caves: 85 points at the first hero. The water summon needs 22 after the last one, and its fight 20 more.
         expect(legendsBoostReserve('hero 936', 'san', 100)).toBe(74);
         expect(legendsBoostReserve('hero 938', 'ranalph', 0)).toBeGreaterThanOrEqual(42);
-        expect(legendsBoostReserve('nezikchened water', 'nez', 100)).toBe(20);
+        expect(legendsBoostReserve('nezikchened water', 'nez', 0)).toBe(Infinity);
         // The final fight: each hero keeps the protection of the next ones, and the summon after them drains the rest.
         expect(legendsBoostReserve('final', 'san', 0)).toBe(legendsBoostReserve('final', 'irvig', 100));
         expect(legendsBoostReserve('final', 'irvig', 0)).toBe(legendsBoostReserve('final', 'ranalph', 100));
         expect(legendsBoostReserve('final', 'nez', 50)).toBe(9);
         // No boost makes a fight drink a dose (below 6 points) that a later drain needs.
-        for (const [fight, foe] of [['nezikchened', 'nez'], ['nezikchened water', 'nez'], ['final', 'ranalph']]) expect(legendsBoostReserve(fight!, foe, 0)).toBeGreaterThanOrEqual(8);
+        for (const [fight, foe] of [['nezikchened', 'nez'], ['final', 'ranalph']]) expect(legendsBoostReserve(fight!, foe, 0)).toBeGreaterThanOrEqual(8);
         // No known foe in view: no boost.
         expect(legendsBoostReserve('final', undefined, 100)).toBe(Infinity);
     });
