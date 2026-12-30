@@ -542,9 +542,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     teamCase('extra:team-3v5-army-coins-x3', 'late-whip-dagger', 'late-whip-dagger-rune-boots', 3, { x: 3150, z: 3560 }, 3, ['SPAR_A=champion', 'SPAR_B=champion'], 5),
     // The same in the single-way pocket of the rune rocks (Wilderness level 46: no glory and no teleport), where one player at a time can hit an
     // enemy. The three run south at 60 HP or less with no food left.
-    ...([['none', 0, false], ['holds', 0, true], ['block3', 3, false], ['both3', 3, true]] as const).flatMap(([arm, blockers, holds]) => {
+    ...([['none', 0, false], ['holds', 0, true], ['both3', 3, true], ['oneblock', 3, true]] as const).flatMap(([arm, blockers, holds]) => {
       const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${i < blockers ? '-block' : ''}`).join('+'), three = 'late-whip-dagger', profiles = ['SPAR_A=champion', 'SPAR_B=champion'];
-      const plan = (side: 'A' | 'B') => [`SPAR_${side}_BLOCKERS=${blockers}`, ...(holds ? [`SPAR_${side}_HOLDS=1`] : []), `SPAR_${side === 'A' ? 'B' : 'A'}_OPTS={"escapeAt":60}`];
+      const plan = (side: 'A' | 'B') => [`SPAR_${side}_BLOCKERS=${blockers}`, ...(holds ? [`SPAR_${side}_HOLDS=1`] : []), ...(arm.startsWith('one') ? [`SPAR_${side}_ONE=1`] : []), `SPAR_${side === 'A' ? 'B' : 'A'}_OPTS={"escapeAt":60}`];
       return [teamCase(`extra:team-5v3-single-${arm}-x3`, five, three, 3, { x: 3058, z: 3883 }, 5, [...profiles, ...plan('A')], 3), teamCase(`extra:team-3v5-single-${arm}-x3`, three, five, 3, { x: 3058, z: 3883 }, 3, [...profiles, ...plan('B')], 5)];
     }),
     // The five against three that leave a larger team (finding 101): shared holds, Tele Block by one or three members first, and both;
