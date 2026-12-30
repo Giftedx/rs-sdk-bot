@@ -239,6 +239,23 @@ test('funded HP10 western entry takes the two bounded fares before its first ban
  }finally{account.mockRestore();plan.mockRestore();route.mockRestore();path.mockRestore();}
 });
 
+test('Hetty walks past the teleport that the runes of the pack put into a plan',async()=>{
+ // Live runes of Haggisnt, from Barbarian Village to the beef of Lumbridge: the planner took the Lumbridge Teleport and the row stopped.
+ const state:any={inventory:[{id:329,count:1},{id:563,count:5},{id:556,count:90},{id:557,count:19}],player:{level:0,worldX:3151,worldZ:3411,hp:99}};
+ const s:any={client:{ingame:true,ifType:()=>({colour:0xf80000})},sdk:{getState:()=>state},tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),bot:{openBank:async()=>({success:false})}};
+ const account=spyOn(sessionOwner,'accountOf').mockReturnValue({skills:{hitpoints:99,magic:99},varps:{},questStages:{},items:['lawrune','airrune','earthrune','ring_of_dueling_8'],counts:{lawrune:5,airrune:90,earthrune:19},unlocks:[]} as any);
+ const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async(_from,to,a)=>({
+  cost:53,legs:a.counts?.lawrune||a.items.some(i=>i==='lawrune'||i.startsWith('ring_of_dueling'))?[{kind:'travel',travel:{kind:'spell',coins:0},to}]:[{kind:'walk',to}],
+ }) as any);
+ const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls)=>{
+  state.player={...state.player,worldX:ls[0]!.to.x,worldZ:ls[0]!.to.z};return {ok:true,ticks:1} as any;
+ });
+ try{
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('bank refused');
+  expect(route).toHaveBeenCalledTimes(1);
+ }finally{account.mockRestore();plan.mockRestore();route.mockRestore();}
+});
+
 test('Hetty from Seers replans the glider route before moving and checks the replacement legs',async()=>{
  const state:any={inventory:[{id:329,count:1}],player:{level:0,worldX:2724,worldZ:3493,hp:99}};
  const s:any={client:{ingame:true,ifType:()=>({colour:0xf80000})},sdk:{getState:()=>state},tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),bot:{openBank:async()=>({success:false})}};
