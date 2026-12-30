@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { coinRepairStep, ironBarStep, lostBowSteps, lostNailSteps, lostTalismanSteps, stepDecision } from '../../../scripts/ironman-live-run/plan-row-live';
-import { BODY_TALISMAN_STEP, FAVOUR_RUNECRAFT_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
+import { coinRepairStep, ironBarStep, lostBowSteps, lostNailSteps, lostTalismanSteps, lostWeaponSteps, stepDecision } from '../../../scripts/ironman-live-run/plan-row-live';
+import { BODY_TALISMAN_STEP, FAVOUR_RUNECRAFT_STEP, FIRE_MELEE_WEAPON_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
 import { stageSupply } from '../../../scripts/ironman-live-run/stage-supply';
 import { loadIronmanNextCuts, loadIronmanNextOrder } from '../../planner/src/ironman-schedule';
 import { questSweepNeeds } from '../src/quest/bank-needs';
@@ -137,4 +137,23 @@ test('a dragon step that lost its bow and the last bow string makes both again',
         expect(lostBowSteps(dragons.text, 'RESULT fail ranged-dragons out of usable arrows (<3)')).toEqual([]);
         expect(lostBowSteps(spec.steps.at(-1)!.text === dragons.text ? spec.steps[0]!.text : spec.steps.at(-1)!.text, lost)).toEqual([]);
     }
+});
+
+test('a Holy Grail sweep that lost every weapon it takes buys the scimitar of Zeke', () => {
+    const spec = planRowSpec('holy-grail', loadIronmanNextOrder()!, loadIronmanNextCuts());
+    if (!spec || !('steps' in spec)) throw Error('no steps');
+    const sweep = spec.steps.find(s => / sweep grail\b/.test(s.text))!.text;
+    for (const lost of ['1333:1', '954:1,1333:1']) {
+        const steps = lostWeaponSteps(sweep, `RESULT fail quest-sweep grail missing ${lost} xp= at=2757,3478,0`);
+        expect(steps.map(s => s.text)).toEqual([FIRE_MELEE_WEAPON_STEP.text]);
+        const run = (id: number) => stepDecision(steps[0]!, { skills: {}, coins: 5_000, completeQuests: new Set(), bankObserved: true, ownedIds: new Set([id]), ownedCounts: new Map([[id, 1]]) }).run;
+        // The sweep takes no dragon scimitar, dragon longsword or rune dagger, so these leave the purchase in.
+        expect([1329, 1331, 1333, 35].map(run)).toEqual([false, false, false, false]);
+        expect([4587, 1305, 1213].map(run)).toEqual([true, true, true]);
+    }
+    expect(lostWeaponSteps(sweep, 'RESULT fail quest-sweep grail missing 995:60')).toEqual([]);
+    expect(lostWeaponSteps('scripts/aio-quester.ts sweep merlin', 'RESULT fail quest-sweep merlin missing 1333:1')).toEqual([]);
+    // An empty purse has a way of its own: the purchase says so, and the row farms the coins that it can spend.
+    const view = { skills: { Thieving: XP_99 }, coins: 0, completeQuests: new Set<string>(), bankObserved: true, ownedIds: new Set<number>(), ownedCounts: new Map<number, number>() };
+    expect(coinRepairStep(FIRE_MELEE_WEAPON_STEP.text, 'RESULT fail boughtTotal=0 spentTotal=0 stop=coin-reserve', view)).toContain('2000');
 });
