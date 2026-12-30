@@ -617,6 +617,27 @@ describe('the cuts of an account order', () => {
         expect(runes).toMatchObject({ quest: 'Roving Elves', extra: true, skipIfOwnedIds: [563], skipIfOwnedMin: 4 });
     });
 
+    test('a second entry into the last row goes on in the late quest and starts no step of the quests with points', () => {
+        const late = LATE_QUEST_STEPS, texts = (...cuts: string[]) => cuts.flatMap(cut => late[cut]!.steps.map(step => step.text));
+        for (const account of ['Haggisnt', 'HaggisNew', 'HardRockCafe']) {
+            asAccount(account, () => {
+                const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, own = planCuts().filter(cut => !Object.hasOwn(LATE_QUESTS, cut));
+                const plain = planRowSpec(row, order, own)!, spec = planRowSpec(row, order, [...own, 'the-feud', 'the-golem', 'roving-elves'])!;
+                if (!('steps' in plain) || !('steps' in spec)) throw Error(`${row} plays steps`);
+                expect(spec.steps.slice(0, plain.steps.length).map(step => step.text)).toEqual(plain.steps.map(step => step.text));
+                const quests = plain.steps.flatMap(step => step.quest?.toLowerCase() ?? []);
+                // The goods of the quests with points are spent, so only the journal and the levels end their steps.
+                const played = (done: string[], started: string) => {
+                    const now = { ...view({ Magic: xpForLevel(99), Slayer: xpForLevel(99), Herblore: xpForLevel(99) }), completeQuests: new Set([...quests, ...done]), startedQuests: new Set([started]) } as AccountView;
+                    return spec.steps.filter(step => stepDecision(step, now).run).map(step => step.text);
+                };
+                expect(played([], 'the feud')).toEqual(texts('the-feud', 'the-golem', 'roving-elves'));
+                expect(played(['the feud'], 'the golem')).toEqual(texts('the-golem', 'roving-elves'));
+                expect(played(['the feud', 'the golem'], 'roving elves')).toEqual(texts('roving-elves'));
+            });
+        }
+    });
+
     test('the late quests delay no board of the schedule, and their row still holds their ticks', () => {
         for (const account of ['Haggisnt', 'HardRockCafe']) {
             asAccount(account, () => {
