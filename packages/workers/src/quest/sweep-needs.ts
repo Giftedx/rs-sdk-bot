@@ -110,5 +110,15 @@ export function needs(preset: SaveConfig, food = false, quest = ''): Map<number,
 
 let edible: Set<number> | undefined;
 export const isEdible = (id: number) => FOOD.has(id) || (edible ??= new Set(questFoodDefinitions().keys())).has(id);
-export const reservedEdible = (need: ReadonlyMap<number, number>): Record<number, number> =>
-    Object.fromEntries([...need].filter(([id]) => isEdible(id)));
+/**
+ * Edible items that a quest picks or makes after its start, so no preset names them. Without a reserve the eater takes
+ * them at low hitpoints between two steps, and the step that needs the item fails.
+ */
+const QUEST_MADE_EDIBLE: Readonly<Record<string, Readonly<Record<number, number>>>> = {
+    tbwt: { 1963: 1, 3162: 1 }, // the banana from the tree and its slices, for Tinsay's rum
+    elena: { 1977: 1 }, // the chocolatey milk of the hangover cure
+    hero: { 2149: 1 }, // the cooked lava eel
+    hunt: { 1963: 10 }, // Luthas' crate
+};
+export const reservedEdible = (need: ReadonlyMap<number, number>, quest = ''): Record<number, number> =>
+    ({ ...QUEST_MADE_EDIBLE[quest], ...Object.fromEntries([...need].filter(([id]) => isEdible(id))) });
