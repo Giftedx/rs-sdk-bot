@@ -288,6 +288,13 @@ describe('the cuts of an account order', () => {
         expect(bars('HaggisNew') - bars('HardRockCafe')).toBe(73);
     });
 
+    test('sarim-shops buys the goods of the later quests on the bar tour of the same row', () => {
+        const scorpion = (cuts: string[]) => texts('qp-mid-late', cuts).find(t => t.includes(' sweep scorpion'));
+        expect(parseStep(scorpion(['horror-scorpion-late', 'sarim-shops'])!).env).toMatchObject({ QUEST_PASSING_STOPS: '1', QUEST_SARIM_SHOPS: '1' });
+        expect(scorpion(['horror-scorpion-late'])).not.toContain('QUEST_SARIM_SHOPS');
+        expect(texts('qp-mid-late', ['sarim-shops'])).toEqual(texts('qp-mid-late', []));
+    });
+
     test('the gnome course can open The Grand Tree before the desert, carrying the scimitar to the demon', () => {
         const order = ['fletch-10-unlock', 'grand-tree', 'dig-site', 'mine-zoo-iron', 'monkey-madness', 'tourist-trap'];
         const cuts = ['two-smithing-picks'];

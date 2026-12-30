@@ -1871,6 +1871,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'dwarf-cannon': lateLaws(12, 9),
         'qp-mid-late': spec => paysForQuests(lighthouseExit(nailsFirst(spec))),
     },
+    // With `horror-scorpion-late` the two quests stand in one row, and no Lundail trip before it buys the runes of the second. The
+    // bar tour of the first passes Betty and Gerrant.
+    'sarim-shops': { 'qp-mid-late': spec => (spec.steps.some(s => s.text.includes(' sweep horror')) ? stepSetting(spec, ' sweep scorpion', 'QUEST_SARIM_SHOPS=1') : spec) },
     'trials-late': {
         'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),
         'qp-frem-ikov-misc': lighthouseExit,
