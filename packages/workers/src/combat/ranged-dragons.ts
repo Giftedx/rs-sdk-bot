@@ -1999,20 +1999,28 @@ export function campResumeArrow(
 export const campHasItsBones = (o: { bones: number; keep: number; hides: number; hidesNeeded: number }): boolean =>
     o.bones >= o.keep && o.hides >= o.hidesNeeded;
 
+/** What a hunt used of each arrow and took as loot. The trip counts the bites of its food itself (tripMeals). */
+export function huntCounts(before: ReadonlyMap<number, number>, after: ReadonlyMap<number, number>, chain: readonly number[]): { used: Record<number, number>; drops: Record<number, number> } {
+    const used: Record<number, number> = {}, drops: Record<number, number> = {};
+    for (const id of new Set([...before.keys(), ...after.keys()])) {
+        const gain = (after.get(id) ?? 0) - (before.get(id) ?? 0);
+        if (!gain || BLUE_DRAGON_FOOD_ID_SET.has(id)) continue;
+        if (chain.includes(id)) used[id] = -gain;
+        else drops[id] = gain;
+    }
+    return { used, drops };
+}
+
 /** Adds a hunt to the counts of the camp: the trip checks each arrow and each drop against them. */
 async function withHunt(
     s: CombatSession, camp: Awaited<ReturnType<typeof campBlueDragonKills>>, chain: readonly number[], hunt: (arrows: readonly number[]) => Promise<HuntResult>,
 ): Promise<Awaited<ReturnType<typeof campBlueDragonKills>>> {
-    const food = new Set(BLUE_DRAGON_FOOD_TIERS.map(t => t.id)), before = snapshotCarried(s), xp0 = s.sdk.getSkillXp('Ranged') ?? 0, from = s.tick();
+    const before = snapshotCarried(s), xp0 = s.sdk.getSkillXp('Ranged') ?? 0, from = s.tick();
     const { kills, dropped } = await hunt(chain);
-    const after = snapshotCarried(s), used: Record<number, number> = { ...(camp.ammoUsedById ?? { [camp.ammo]: camp.ammoUsed }) }, drops = { ...camp.drops };
+    const counts = huntCounts(before, snapshotCarried(s), chain), used: Record<number, number> = { ...(camp.ammoUsedById ?? { [camp.ammo]: camp.ammoUsed }) }, drops = { ...camp.drops };
     for (const [id, n] of Object.entries(dropped)) drops[Number(id)] = (drops[Number(id)] ?? 0) - n;
-    for (const id of new Set([...before.keys(), ...after.keys()])) {
-        const gain = (after.get(id) ?? 0) - (before.get(id) ?? 0);
-        if (!gain || food.has(id)) continue;
-        if (chain.includes(id)) used[id] = (used[id] ?? 0) - gain;
-        else drops[id] = (drops[id] ?? 0) + gain;
-    }
+    for (const [id, n] of Object.entries(counts.used)) used[Number(id)] = (used[Number(id)] ?? 0) + n;
+    for (const [id, n] of Object.entries(counts.drops)) drops[Number(id)] = (drops[Number(id)] ?? 0) + n;
     const xpGain = (s.sdk.getSkillXp('Ranged') ?? xp0) - xp0;
     console.log('RANGED_DRAGONS_HUNT ' + JSON.stringify({ kills, xpGain, ticks: s.tick() - from, camp: { kills: camp.kills, xpGain: camp.xpGain } }));
     return { ...camp, kills: camp.kills + kills, xpGain: camp.xpGain + xpGain, drops, ammoUsedById: used, ammoUsed: Object.values(used).reduce((n, v) => n + v, 0) };

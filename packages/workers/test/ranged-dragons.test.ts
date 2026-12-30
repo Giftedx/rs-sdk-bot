@@ -42,6 +42,7 @@ import {
     campOccupied,
     campAttemptPaidXp,
     campMissesInRow,
+    huntCounts,
     campYieldedToPlayer,
     tripFailureContinues,
     combineStock,
@@ -226,6 +227,10 @@ describe('ranged-dragons helpers', () => {
         expect(selectCampArrowPiles([{ id: 884, x: 2905, z: 9806, count: 3 }], safe, 884)).toEqual([]);
     });
 
+    test('huntCounts: a bitten cake is food, not loot, and the arrows and bones count', () => {
+        const before = new Map([[1891, 3], [884, 400], [536, 11]]), after = new Map([[1891, 1], [1893, 1], [1895, 1], [884, 350], [536, 11], [534, 2]]);
+        expect(huntCounts(before, after, [884])).toEqual({ used: { 884: 50 }, drops: { 534: 2 } });
+    });
     test('campAttemptPaidXp: an uncredited kill that paid Ranged XP is not a miss', () => {
         expect(campAttemptPaidXp({ injured: false, rangedXp: 10500 })).toBe(true);
         expect(campAttemptPaidXp({ injured: false, rangedXp: 0 })).toBe(false);

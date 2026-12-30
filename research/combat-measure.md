@@ -1683,7 +1683,7 @@ hosted runs 52733258870 and 52733831631.
 
 **Claim.** The guards of west Falador and a bow give no faster body talisman than the scimitar at the market guards of East Ardougne.
 **Conditions.** 60 kills from the bank, seeds 7, 8 and 9. **Evidence.** `extra:ardougne-guard-60`: 1,463, 1,418 and 1,428 ticks.
-`extra:falador-guard-60`: 1,359, 1,460 and 1,451. `extra:falador-guard-bow-60` (bow on Rapid): 1,741, 1,546 and 1,591 (52732847975).
+`fighter:falador_guard`: 1,359, 1,460 and 1,451. `extra:falador-guard-bow-60` (bow on Rapid): 1,741, 1,546 and 1,591 (52732847975).
 Strength prayers flicked on each swing took 1,520, 1,494 and 1,520 (52733564143). The bow hunt that keeps its aim kills 84, 87 and 88
 guards in 1,500 ticks there and 85, 91 and 94 in Falador, about the pace of the scimitar without its bank trips. **Gap.** The Falador guards are
 contested: others killed 8 in 124 ticks. Nobody fought the market guards in 487 ticks.

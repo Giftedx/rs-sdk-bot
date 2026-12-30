@@ -2,10 +2,13 @@
 // Usage: bun scripts/route/ranged-dragons.ts <account> [targetLevel=99] [KEEP_BONES=<n> AFTER_BONES=babies]
 // AFTER_BONES=babies: with KEEP_BONES bones in hand the same trip goes on at the three baby dragons, to the end of the XP.
 import { countById } from '../../packages/core/src/inventory-count';
+import { isMeal, mealHeal } from '../../packages/core/src/meals';
 import type { Session } from '../../packages/core/src/inprocess';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
 import { ensureRangedRapidStyle, MAGIC_SHORTBOW_ID, runRangedDragonsCli, type HuntAfterBones } from '../../packages/workers/src/combat/ranged-dragons';
+import { eatBetweenCasts } from '../../packages/workers/src/combat/survivability';
+import type { CombatSession } from '../../packages/workers/src/combat/types';
 import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { runIkovGatherCombat } from './frem-ikov-misc-prep';
 
@@ -17,14 +20,31 @@ export const babyArrowPile = (o: { carried: number; xpShort: number }): number =
     o.carried >= Math.ceil(Math.max(0, o.xpShort) / BABY_XP + 1) * BABY_ARROWS ? 0 : 4;
 /** One of them fights at a time (no multi-way combat), for at most 5 a hit. The usual floor of 36 sent a full trip home one kill short. */
 const BABY_EAT_AT = 20;
+/** The walk home of the trip stops below 35 Hitpoints (combatTrip, trip-kit.ts). Two hits of a baby dragon can still land on the way out. */
+const HOME_HP = 45;
+/** The hunt ends while the health and the meals in the pack together still reach HOME_HP. */
+export const huntGoesHome = (o: { hp: number; pack: readonly { id: number; count: number }[] }): boolean => o.hp + mealHeal(o.pack) <= HOME_HP;
+const health = (s: CombatSession) => s.sdk.getSkill('Hitpoints')?.level ?? 0;
+/** Eats up to HOME_HP before the way home, with each meal that the pack holds. */
+export async function healForHome(s: CombatSession): Promise<void> {
+    for (let bites = 0; bites < 28 && health(s) < HOME_HP && !s.sdk.getState()?.player?.isDead; bites++) {
+        const food = [...new Set(s.sdk.getInventory().map(i => i.id).filter(isMeal))];
+        if (!food.length || !await eatBetweenCasts(s, { food, eatAt: HOME_HP - 1, timeoutTicks: 5, attempts: 2 })) break;
+    }
+}
 /** The room of three south of the camp, away from the grown dragons. The way leads round the wall by its north door. */
 const BABY_WAY = [{ x: 2895, z: 9792 }, { x: 2893, z: 9777 }, { x: 2896, z: 9766 }] as const;
 const inBabyRoom = (n: { x: number; z: number }) => n.x >= 2885 && n.x <= 2908 && n.z >= 9757 && n.z <= 9778;
 
 export const huntBabyDragons: HuntAfterBones = async (combat, o) => {
-    const s = combat as Session, from = s.tick(), over = () => o.stop() || o.done() || !!s.sdk.getState()?.player?.isDead;
+    const s = combat as Session, from = s.tick();
+    const over = () => o.stop() || o.done() || !!s.sdk.getState()?.player?.isDead || huntGoesHome({ hp: health(combat), pack: s.sdk.getInventory() });
+    if (over()) {
+        await healForHome(combat);
+        return { kills: 0, dropped: {} };
+    }
     const way = await walkPath(await sessionWalker(s), BABY_WAY.map(p => ({ ...p, tol: 2 })), { stop: over });
-    if (!way.ok) throw Error(`the way to the baby dragons failed: ${way.detail}`);
+    if (!way.ok && !over()) throw Error(`the way to the baby dragons failed: ${way.detail}`);
     console.log(`BABY_DRAGONS_WAY ${JSON.stringify({ ticks: s.tick() - from })}`);
     const spot = { ...BABY_WAY.at(-1)!, level: 0 };
     const pile = babyArrowPile({ carried: o.arrows.reduce((n, id) => n + countById(s.sdk.getInventory(), id) + countById(s.sdk.getEquipment(), id), 0), xpShort: o.xpShort() });
@@ -50,6 +70,7 @@ export const huntBabyDragons: HuntAfterBones = async (combat, o) => {
             goalMet: () => over() || (rangedAmmoLeft(s.sdk.getEquipment()) < 1 && !carried()),
         }, s.tick() + 10_000);
     }
+    await healForHome(combat);
     return { kills, dropped };
 };
 

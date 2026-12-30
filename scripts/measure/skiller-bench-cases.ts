@@ -1501,8 +1501,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2660, z: 3306, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     // Ticks a kill of the two guard sites and of the bow, from the bank and the kit that a whole run has at this row.
-    ...([['ardougne-guard-60', 'ardougne_guard', []], ['falador-guard-60', 'falador_guard', []], ['falador-guard-bow-60', 'falador_guard', ['COMBAT_STYLE=ranged']]] as const).map(([key, site, style]): BenchCase => ({
-      key: `extra:${key}`, script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
+    ...([['extra:ardougne-guard-60', 'ardougne_guard', []], ['fighter:falador_guard', 'falador_guard', []], ['extra:falador-guard-bow-60', 'falador_guard', ['COMBAT_STYLE=ranged']]] as const).map(([key, site, style]): BenchCase => ({
+      key, solo: true, script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
       scriptArgs: [site, '8000', site, 'MAX_KILLS=60', 'UNTIL_ITEM=', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', ...style], output: /kills=(\d+)/, timeoutMs: 600_000,
       pass: s => ok(s) && /kills=60\b/.test(s) && (!key.includes('bow') || /COMBAT_KIT \{"at":"bank","weapon":"Magic shortbow"\}/.test(s)),
       presetConfig: { position: { x: 3013, z: 3355, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Agility: 90 },
@@ -2713,7 +2713,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Near the mean start of a whole run: 339,836 Ranged XP to go, the armour and the arrows of the Ranging Guild visit in the bank. The camp
     // alone against the camp that leaves for the baby dragons with its 11 bones. -now: the shares of the world feed for both places.
     ...(['', '-now'] as const).flatMap(now => (['', '-babies', '-babies-no-bones', '-babies-few', '-one', '-babies-one'] as const).map((after): BenchCase => ({
-      key: `extra:ranged-dragons-whole${after}${now}`, script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      key: `extra:ranged-dragons-whole${after}${now}`, solo: true, script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
       ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: '55 45_153=0.47,52 45_153=0.13,52 45_152=0.13' } } : {}),
       scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', `KEEP_BONES=${after.includes('one') ? 1 : 11}`, ...(after.includes('babies') ? ['AFTER_BONES=babies'] : []), ...(after.includes('no-bones') ? ['BABY_BONES=0'] : [])],
       pass: (s: string) => ok(s) && (after.includes('one') ? / bones=1 / : /ranged-dragons ranged=93->99 .*bones=11 /).test(s) && (!after.includes('babies') || /^RANGED_DRAGONS_HUNT \{"kills":[1-9]/m.test(s)), output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
