@@ -408,10 +408,12 @@ try {
             { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], ...cross(true), [2796, 4457]] },
             { name: 'N', x: 2788, z: 4463, cast: [[NORTH.x, NORTH.z]], route: (mx, mz) => [...exitNe(mx, mz), ...(mz >= 4459 && mz <= 4461 && mx < 2790 ? [] : mz >= 4462 && mx < 2790 ? [[2780, 4461] as [number, number], [2783, 4461] as [number, number]] : [[2781, 4457] as [number, number], [2781, 4461] as [number, number]])] },
             { name: 'NW', x: 2780, z: 4460, cast: [[HOME.x, HOME.z], [2780, 4459], [2779, 4458], [2780, 4460]], route: (mx, mz) => (mz >= 4462 && mx < 2790 ? [[2780, 4461]] : mz >= 4459 && mx < 2790 ? [[2781, 4461], [2780, 4461]] : exitNe(mx, mz)) },
-            { name: 'W', x: 2780, z: 4454, cast: [[2782, 4454], [2786, 4454]], route: exitNorthWest },
+            { name: 'W', x: 2780, z: 4454, cast: [[HOME.x, HOME.z], [2782, 4454], [2786, 4454]], route: exitNorthWest },
             { name: 'S', x: 2787, z: 4444, cast: [[2786, 4446], [2786, 4448]], route: (mx, mz) => [...exitNorthWest(mx, mz), ...(mx === 2786 && mz < 4455 ? [] : [[2786, 4454] as [number, number], [2786, 4450] as [number, number]])] },
         ];
         const hitFrom = new Set<string>();   // tile>spot pairs that hit in this fight
+        let shownAt = -1;                    // the tick at which the ghost took its Attack op
+        const TREUS_APPEAR_TICKS = 3;
         const bad = new Set<string>();   // tile>spot pairs that did not hit (a dry cast or a failed walk)
         let prayT = -99;
         const offPray = q.prayerGuardOn() ? () => {} : q.s.onTick(() => {
@@ -515,6 +517,8 @@ try {
                     castAt = '';
                 }
                 const b = boss();
+                if (!b) shownAt = -1;
+                else if (shownAt < 0) shownAt = q.T();
                 const castComp = spellFor();
                 const hasWaveRunes = castComp !== undefined;
                 if (hasWaveRunes && (q.st()?.inventory?.length ?? 28) < 28 && (q.st()?.equipment ?? []).some((e: any) => e?.id > 0 && NEGATIVE_MAGIC_ARMOR.test(e.name ?? ''))) {
@@ -554,6 +558,9 @@ try {
                         } else console.log(`BOSS ${q.T()} moved ${here} -> ${cx},${cz} for ${sp.name} ghost ${gx},${gz}`);
                         continue;
                     }
+                    // hauntedmine_boss_move ends with npc_changetype and npc_delay(2). The server refuses a cast at a delayed npc
+                    // (OpNpcTHandler), but the walk that the client sends before it still runs.
+                    if (q.T() - shownAt < TREUS_APPEAR_TICKS) { await q.waitTicks(1); continue; }
                     spotNow = sp.name;
                     casts++; lastCast = q.T(); mxp = q.xp('Magic');
                     castAt = `${q.pos()!.worldX},${q.pos()!.worldZ}>${gx},${gz}`; castSpot = spotNow;
