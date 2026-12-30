@@ -2569,8 +2569,14 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     deaths.report = reportDeath;
     /** The last login of the row, and what the account held at its end until a step takes the next login. */
     let lastLogin: Session | null = null, left: Left | undefined;
+    /** The death of a step whose result asks for a logged-out wait: the wait plays the step again, and no rule reads that result. */
+    let diedAtWait: DeathRecord | undefined;
     const watchSessionEnd = (s: Session) => {
-        if (lastLogin && lastLogin !== s) left = leftBy(lastLogin);
+        if (lastLogin && lastLogin !== s) {
+            const end = leftBy(lastLogin);
+            left = { ...end, record: end.record ?? diedAtWait };
+            diedAtWait = undefined;
+        }
         lastLogin = s;
         if (deaths.first && !deaths.first.logins.includes(s)) deaths.first.logins.push(s);
         void s.ended?.then(() => {
@@ -2827,6 +2833,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
         const rest = async (result: string, wait: number, rerun: number): Promise<() => void> => {
             abortIfFlagged();
+            if (activeSession && isDeath(result)) diedAtWait = deathRecordOf(activeSession);
             if (activeSession && !activeEnded) {
                 await settleForOfflineWait(ctx, activeSession, stage.id);
                 activeSession = null;

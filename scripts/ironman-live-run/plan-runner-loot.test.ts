@@ -1016,7 +1016,7 @@ describe('the first decision of a row after a session with no confirmed logout',
     });
     /** Plays `row` on a status file and a session with `pack`. It ends at the first step to run: at the start of the step with `stop`, else where the step takes its session. */
     const play = async (row: string, lastLogout: LogoutProof['state'], opts: {
-        status: Record<string, unknown>; pack?: { id: number; count: number }[]; carried?: boolean; journal?: boolean; stop?: 'now' | 'login'; ownLogout?: LogoutProof['state'];
+        status: Record<string, unknown>; pack?: { id: number; count: number }[]; carried?: boolean; journal?: boolean; stop?: 'now' | 'login'; /** The error of the first login's step. */ firstEnd?: (s: Session) => string; ownLogout?: LogoutProof['state'];
     }) => {
         const account = `End${lastLogout.slice(0, 2)}${Date.now().toString(36)}`;
         const statusRoot = mkdtempSync(join(tmpdir(), 'unclean-end-')), statusPath = statusFileFor(account, statusRoot), flag = abortFlagPath(account);
@@ -1029,7 +1029,7 @@ describe('the first decision of a row after a session with no confirmed logout',
             Object.assign(session, { name: account });
             Object.assign(session.sdk, {
                 getInventory: () => pack, getSkillXp: () => null, getState: () => ({ ...state, inventory: pack }),
-                getDialog: () => { crash = process.env.QUEST_SWEEP_AFTER_CRASH; throw Error(REACHED); },
+                getDialog: () => { crash = process.env.QUEST_SWEEP_AFTER_CRASH; throw Error(logins === 1 && opts.firstEnd ? opts.firstEnd(session) : REACHED); },
             });
             setEquipmentObserved((session as unknown as { client: object }).client, true);
             return session;
@@ -1106,6 +1106,28 @@ describe('the first decision of a row after a session with no confirmed logout',
             const home = await row('NextSafe', 3222, 3219);
             expect(home.said('DEATH')).toEqual([]);
             expect(home.logins).toBe(1);
+        } finally {
+            if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else process.env[PLAN_ACCOUNT_ENV] = before;
+        }
+    }, 20_000);
+
+    // Replay of magic-alch-lundail at 70%, seed 8: the wait for the contested course hid the death, and the row spent no entry.
+    test('a death of a step that asks for a logged-out wait counts at the next login', async () => {
+        const before = process.env[PLAN_ACCOUNT_ENV];
+        process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
+        try {
+            const firstEnd = (dead: boolean) => (session: Session) => {
+                if (dead) deathRecords.set(session, deathRecord({ tick: 193, at: { x: 2512, z: 3466, level: 0 }, pack: [{ id: 329, count: 20 }], worn: [] }, 'by=unknown taken=99 hits=1', 126));
+                return `contested wait_offline=1 died=${dead}`;
+            };
+            const held = { ...status([PURSE]), quests: [] };
+            const died = await play('waterfall', 'confirmed', { status: held, pack: [PURSE], firstEnd: firstEnd(true) });
+            expect(died.said('PLAN_ROW_WAIT_OFFLINE')).toHaveLength(1);
+            expect(JSON.parse(died.said('DEATH')[0]!.slice('DEATH row '.length))).toMatchObject({ at: '2512,3466,0', seen: 'at login' });
+            const alive = await play('waterfall', 'confirmed', { status: held, pack: [PURSE], firstEnd: firstEnd(false) });
+            expect(alive.said('PLAN_ROW_WAIT_OFFLINE')).toHaveLength(1);
+            expect(alive.said('DEATH')).toEqual([]);
         } finally {
             if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
             else process.env[PLAN_ACCOUNT_ENV] = before;
