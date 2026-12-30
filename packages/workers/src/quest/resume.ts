@@ -1467,13 +1467,18 @@ export function chompybirdSpent(stage: number): readonly number[] {
 const CHOMPY_SEASONINGS = [1957, 2128, 1982];
 /**
  * In the hills around Rantz (the wolves, the swamp bubbles, the clearing) and in his cave the script goes on where it stands
- * when the pack holds what the stages left need. The Yanille bank and a new load of feathers cost 469 ticks.
+ * when the pack holds what the stages left need. The Yanille bank and a new load of feathers cost 469 ticks. From 25 the account
+ * has had the bellows, and from 50 the bow. One that is not in the pack or worn can be in the bank, where the chest and Rantz
+ * give no second one, so the hunt then starts with a bank pass.
  */
 export function chompybirdInPlace(stage: number, here: { x: number; z: number }, held: (id: number) => number): number | undefined {
     const within = (x0: number, x1: number, z0: number, z1: number) => here.x >= x0 && here.x <= x1 && here.z >= z0 && here.z <= z1;
     if (stage < 5 || !(within(2580, 2680, 2930, 3020) || within(2624, 2687, 9344, 9407))) return undefined;
     if (stage >= 60) return held(2882) > 0 ? stage : undefined;
     if (!CHOMPY_SEASONINGS.every((id) => held(id) > 0)) return undefined;
+    if (stage >= 50 && held(2876) > 0) return stage;
+    if (stage >= 25 && ![2871, 2872, 2873, 2874].some((id) => held(id) > 0)) return undefined;
+    if (stage >= 50 && held(2883) === 0) return undefined;
     // Knife, chisel and bronze axe make arrows of the headless ones and of four feathers each (prep-utils.ts chompyNeedArrows).
     const arrows = held(2866);
     const craftable = [946, 1755, 1351].every((id) => held(id) > 0) ? held(2865) + Math.floor(held(314) / 4) : 0;

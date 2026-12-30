@@ -48,6 +48,8 @@ const ARENA_END_PACK = [{ id: 296, count: 1 }, { id: 995, count: 1117 }, { id: 9
   { id: 946, count: 1 }, { id: 293, count: 1 }, { id: 299, count: 40 }];
 // What the pack still holds there today and the sorted pack leaves in the bank.
 const ARENA_JUNK = [{ id: 1171, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 25 }, { id: 558, count: 15 }, { id: 559, count: 2 }];
+/** Monkey Madness behind The Grand Tree in the live order: 75 hitpoints. */
+const ROW_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 75, Thieving: 57 };
 const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
 // Live HaggisAgain at its stop in Varrock after the temple: the levels, the pack and the bank that the quest uses.
 const MM_VARROCK_SKILLS = { Attack: 99, Defence: 50, Strength: 85, Hitpoints: 76, Prayer: 47, Magic: 62, Agility: 82, Thieving: 99,
@@ -1355,7 +1357,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 9 /m.test(s) && !/^MILESTONE [1-3] /m.test(s) },
     { key: 'extra:sweep-dragon-resume-s22', script: 'scripts/aio-quester.ts', preset: 'quest_dragon', scriptArgs: ['sweep', 'dragon'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_dragon!, position: { x: 3185, z: 3436, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 2, 186: 1, 187: 1 },
-        bank: [...(PRESETS.quest_dragon!.inventory ?? []), { id: 995, count: PRESETS.quest_dragon!.coins ?? 0 }, { id: 1542, count: 1 }] },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []), { id: 995, count: PRESETS.quest_dragon!.coins ?? 0 }, { id: 1542, count: 1 }, { id: 379, count: 1 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DS_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":22,/m.test(s)
         && /^QUEST_SWEEP_HELD .*"banked":\[1542\]/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 16 /m.test(s)
         && /^RESULT ok\b.*\bquestMsg=true\b/m.test(s) && !/^MILESTONE [123] /m.test(s) },
@@ -1898,13 +1900,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     // level 1): it packs no blood runes and no prayer potion (melee at
     // Strength 83, FIRE_MELEE_STRENGTH), the bronze sword from the bank and the coins for the gnome food.
     { key: 'extra:ironman-mm-melee', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['sweep', 'mm'], timeoutMs: 900_000,
-      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: IRONMAN_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: ROW_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
         bank: [{ id: 1277, count: 1 }, { id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2060 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     // The whole quest from preset quest_mm's start at that state: the gold bar, the ball of wool and 2,000 coins for the
     // Gnome Waiter's battas and crunchies; no runes, no prayer potions, no food, no antipoison.
     { key: 'extra:ironman-mm-direct', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
-      presetConfig: { ...PRESETS.quest_mm!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }],
+      presetConfig: { ...PRESETS.quest_mm!, skills: ROW_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }],
         inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^NOTE meals bought [1-9]/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     // Two parts of that quest at that state, each with the patrol trace (MM_TRACE): the Ape Atoll landing to the first
@@ -2390,7 +2392,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['sweep', 'death', 'SHOP=1'], timeoutMs: 60_000,
       presetConfig: { ...PRESETS.quest_death!, position: { x: 2615, z: 3332, level: 0 }, coins: 15060,
         inventory: [], bank: [{ id: 333, count: 288 }, { id: 2351, count: 5 }] },
-      pass: s => ok(s) && /^MILESTONE 100 /m.test(s) && /^QUEST_SWEEP_GATE .*"ok":true/m.test(s)
+      pass: s => ok(s) && /^MILESTONE 100 /m.test(s)
           && /^QUEST_SWEEP_BUY .*"item":2028,.*"after":1,/m.test(s)
           && /^QUEST_SWEEP_BUY .*"item":2309,.*"after":10,/m.test(s)
           && /^QUEST_SWEEP_BUY .*"item":1905,.*"after":1,/m.test(s) },

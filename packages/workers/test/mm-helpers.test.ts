@@ -86,6 +86,7 @@ import {
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
     tutabTravelBudget,
+    atollBankMeals,
     atollRestock,
     battleGuideApproach,
     waiterTrading,
@@ -459,6 +460,14 @@ describe('Monkey Madness pure helpers', () => {
         expect(atollRestock(true, 39, 75, 1, 2000, 2000)).toEqual({minimum:4, target:5, withdraw:848});
         expect(atollRestock(true, 15, 75, 6, 2000, 2000).withdraw).toBe(0);
         expect(atollRestock(false, 32, 75, 7, 2124, 2000).withdraw).toBe(2676);
+    });
+    test('a return crossing takes the banked meals before the waiter\'s, the best first', () => {
+        const bank = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
+        // The bank of the row after its first two crossings: 95 coins, 5 cakes and 13 salmon.
+        expect(atollBankMeals(9, bank({ 329: 13, 1891: 5 }))).toEqual([{ id: 1891, amount: 5 }, { id: 329, amount: 4 }]);
+        expect(atollBankMeals(9, bank({ 329: 3 }))).toEqual([{ id: 329, amount: 3 }]);
+        expect(atollBankMeals(0, bank({ 329: 13 }))).toEqual([]);
+        expect(atollBankMeals(-2, bank({ 329: 13 }))).toEqual([]);
     });
     test('only spare cash above the meal and Dragon Slayer budgets funds travel', () => {
         expect(tutabTravelBudget(2000, 19000)).toBe(2000);
