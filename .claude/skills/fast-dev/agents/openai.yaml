@@ -1,0 +1,7 @@
+interface:
+  display_name: "Fast Dev"
+  short_description: "Sub-second tests, narrow checks, and hosted probe workflow"
+  default_prompt: "Use $fast-dev to run only targeted fast checks and the cheapest verification tier for this change."
+
+policy:
+  allow_implicit_invocation: true
