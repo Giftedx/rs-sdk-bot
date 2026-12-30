@@ -2144,7 +2144,7 @@ export function planStages(): readonly StageDef[] {
     const placed = new Map(schedule.order.map(step => [step.id, step]));
     order.forEach((id, i) => {
         const step = placed.get(id) ?? (id === 'slayer-99' ? { id, qpGained: 0, skillsCompletedHere: ['slayer'] }
-            : id === 'qp-fenkenstrain' ? { id, qpGained: 2, skillsCompletedHere: [] } : undefined);
+            : id === 'qp-fenkenstrain' ? { id, qpGained: byId.get(id)?.qp ?? 2, skillsCompletedHere: [] } : undefined);
         if (!step) throw Error(`No placement for ${id}`);
         const act = byId.get(step.id);
         qp += step.qpGained;
