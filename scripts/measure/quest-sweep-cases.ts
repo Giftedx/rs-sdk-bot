@@ -3036,6 +3036,9 @@ const TREASURE_CASES: BenchCase[] = [
   treasureCase('extra:treasure-banked-cross', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (2 << 24) | (1 << 29)], [2809, 3440, 0], ['ONLY=shadow'],
     /^MILESTONE .*shadow diamond/m, { bank: treasureItems([...TREASURE_BANK.filter(([id]) => id !== 385), [4674, 1]]) }),
   treasureCase('extra:treasure-pyramid', [13 | (31 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (5 << 24)], [3233, 2905, 0], [], treasureEnd(15)),
+  // No law rune for the way home: the portal of the hall leads out.
+  treasureCase('extra:treasure-portal', [13 | (31 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (5 << 24)], [3233, 2905, 0], [], treasureEnd(15),
+    { inventory: treasureItems(TREASURE_RUNES.filter(([id]) => id !== 563)), bank: treasureItems(TREASURE_BANK.filter(([id]) => id !== 563)) }),
   treasureCase('extra:treasure-resume-9', [9, (7 << 6) | (6 << 18) | (1 << 30), 0], [3185, 2982, 0], ['ONLY=start'], treasureEnd(11), {
     inventory: treasureItems([...TREASURE_RUNES, [1514, 5], [1776, 6], [592, 1], [973, 1], [565, 1]]) }),
   // The row of the next account from the bank, the pack and the worn kit of live Haggisnt, in the stage runner with its Iron Man guards:

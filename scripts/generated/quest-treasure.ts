@@ -83,6 +83,8 @@ const TROLL_FIELD: Spot = { x: 2849, z: 3733 };
 const LEDGE: Fixed = { id: 6455, x: 2837, z: 3804 };
 const SMALL_GATE: Fixed = { id: 6461, x: 2853, z: 3808 };
 const ZAROS_ALTAR: Fixed = { id: 6552, x: 3232, z: 9311 };
+/** Beside the altar once the quest is done (dia_down). It leads to the south side of the pyramid. */
+const HALL_PORTAL: Fixed = { id: 6550, x: 3233, z: 9312 };
 const PYRAMID_DOOR: Fixed = { id: 6545, x: 3233, z: 2899 };
 const LADDERS: readonly (Fixed & { level: number; z0: number; z1: number })[] = [
     { id: 6497, x: 3233, z: 2897, level: 0, z0: 2880, z1: 2898 }, { id: 6498, x: 2909, z: 4964, level: 3, z0: 4900, z1: 5000 },
@@ -101,6 +103,8 @@ const NPC = {
 const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM.lawRune, ITEM.deathRune, FIRE_BOLT.key];
 /** The coins that each kit holds. A Shantay pass costs 5. */
 const PURSE = 100;
+/** The bolts take a few more air runes than the blasts in their place, and each way home takes 5. */
+const HOME_AIRS = 20;
 const PROTECT = { magic: 12, melee: 14 } as const;
 const RAPID_RESTORE = 6;
 /** The least Magic for a trip into the ice: the Trollheim Teleport wants 61, and the way to Kamil takes about six levels. */
@@ -465,7 +469,7 @@ try {
     };
     const spells = (staff: number): Take[] => {
         const need = runesFor(state());
-        return [{ ids: [ITEM.deathRune], count: need.death }, { ids: [ITEM.airRune], count: Math.max(need.air, 60) }, { ids: [staff], count: 1, must: true }];
+        return [{ ids: [ITEM.deathRune], count: need.death }, { ids: [ITEM.airRune], count: Math.max(need.air, 60) + HOME_AIRS }, { ids: [staff], count: 1, must: true }];
     };
     const chaosFor = () => boltsFor(state(), owned(ITEM.deathRune));
     const bolts = (g: Guardian, spare = 0): Take[] => { const count = chaosFor()[g] + spare; return count ? [{ ids: [FIRE_BOLT.key], count }] : []; };
@@ -1033,6 +1037,10 @@ try {
         if (book() === 1) await q.step('normal spellbook', async () => { await shut(); await q.opLoc(ZAROS_ALTAR, 1); }, () => book() === 0, 10, 4);
         const home = HOMES.find(([comp]) => q.canCast(comp));
         if (home) await q.teleport('out of the pyramid', ...home);
+        if (hall()) {
+            await q.step('portal of the hall', () => q.opLoc(HALL_PORTAL, 1), () => !hall(), 10, 4);
+            await q.travel('Shantay', { ...SHANTAY_BANK, tol: 4 });
+        }
         note('OUT', { book: book(), inside: hall(), hp: q.hp() });
     };
     const LEGS: Readonly<Record<Exclude<Leg, 'done'>, () => Promise<unknown>>> = { start, smoke, rasool, ice, blood, chest, ring, damis, place, pyramid };
