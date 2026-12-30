@@ -202,6 +202,8 @@ export const USE_SOURCES: Record<number, { name: string; tiles: Tile[]; uses: nu
     1929: { name: 'water source', option: /.*/, uses: [1925], tiles: WATER_SOURCES },
     // A vial of water is an empty vial on a sink or fountain; a well fills only a bucket (water_sources.rs2 oplocu _well).
     227: { name: 'water source', option: /.*/, uses: [229], tiles: VIAL_WATER_SOURCES },
+    // A bowl of water too: its only spawn lies in the desert south of the Shantay Pass, and an empty bowl lies beside the fountain at 2677,3397.
+    1921: { name: 'water source', option: /.*/, uses: [1923], tiles: VIAL_WATER_SOURCES },
     2325: { name: 'range', option: /.*/, uses: [2321], tiles: RANGES, spare: 2, refill: { burnt: 2329, back: 2313, remake: [2315, 2321] }, skill: { name: 'Cooking', level: 10 } },
     1791: { name: "potter's wheel", option: /.*/, uses: [1761], tiles: POTTERS_WHEELS, choice: 'bowl' },
     1781: { name: 'range', option: /.*/, uses: [401], tiles: RANGES },
