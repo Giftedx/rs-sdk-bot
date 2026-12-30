@@ -1781,7 +1781,7 @@ Findings:
 - At level 99 the skill rolls can still fail: the chain lock (`stat_random(thieving, 20, 250)`), the anvil (Smithing
   61/245, wastes a bar), the feathers (Fletching 61/254, waste 10), the cart (Agility 100/250). The bot carries spares
   and repeats each one. No proof run failed one.
-- Each way south takes a Shantay pass (5 coins). The refill for the dart buys up to 110 feathers, which cost about 1,000
+- Each way south takes a Shantay pass (5 coins). The refill for the dart buys up to 110 feathers, which cost up to 1,140
   coins, so the script takes coins from the chest beside Shantay and buys the pass before the goods. With no coins it
   stops with `missing 995:100`, and the row farms them (bench `extra:sweep-desertrescue-coins-pass`,
   `extra:sweep-desertrescue-coins-feathers`).
