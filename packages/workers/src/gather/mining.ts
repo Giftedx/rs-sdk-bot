@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
+import { isOwnDamage } from '../../../core/src/combat-event-cursor';
 import { bankShut, depositBatchFast, directLocRouted, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, leaveBank, pickNearestDirectBankerNpc, pickNearestDirectBankLoc, tryOpenBankerNpc, validateBankRouteJob } from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
 import { depositAllFast, depositFast, withdrawFast, withdrawManyFast } from '../../../core/src/bank-fast';
@@ -1218,7 +1219,7 @@ export function oreDamageEvidence(st: any, before: number, after: number, tick: 
                 inCombat: n.inCombat ?? null,
             })),
         events: (st?.combatEvents ?? [])
-            .filter((e: any) => e.type === 'damage_taken' && e.tick >= tick - 2)
+            .filter((e: any) => isOwnDamage(e) && e.tick >= tick - 2)
             .map((e: any) => ({
                 tick: e.tick,
                 observationId: e.observationId,

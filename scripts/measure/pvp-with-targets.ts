@@ -6,6 +6,7 @@
 // The mode and its arguments are those of scripts/aio-pvp.ts; `{targets}` in an argument becomes the first target.
 import { resolve } from 'node:path';
 import { finish, openBot } from '../../packages/core/src/bot';
+import { isOwnDamage } from '../../packages/core/src/combat-event-cursor';
 import { tickWaits } from '../../packages/core/src/tick-stream';
 import { nextTick } from '../../packages/workers/src/pvp/fight';
 
@@ -36,7 +37,7 @@ const defend = targetProfile ? await (async () => {
     const sawAt = new Map<typeof targets[number], number>();
     return async (t: typeof targets[number]) => {
         const st = t.sdk.getState();
-        const hit = (st?.combatEvents ?? []).find(e => e.type === 'damage_taken' && e.sourceType === 'other_player');
+        const hit = (st?.combatEvents ?? []).find(e => isOwnDamage(e) && e.sourceType === 'other_player');
         // TARGET_SIGHT=<tiles>: a target also takes the nearest other player within that many tiles for its attacker
         // before any hit (a wary target that leaves on sight, with TARGET_OPTS={"flee":true}).
         const sight = Number(process.env.TARGET_SIGHT ?? 0), mates = new Set(names.map(n => n.toLowerCase()));
