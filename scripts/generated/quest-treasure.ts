@@ -22,6 +22,8 @@ import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { getWorld } from '../../packages/core/src/bot';
 import { sessionPoisoned } from '../../packages/core/src/sustain';
+import { declarePlannedWait } from '../../packages/core/src/status';
+import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
 import { componentId } from '../../packages/core/src/logout';
 import { mealsOwned, stockSlayerMeals } from '../route/morytania-prep';
 
@@ -127,6 +129,7 @@ const PRAYER_DOSES = [...PRAYER_POTIONS, ...SUPER_RESTORES];
 const CHEST_JUNK = [179, 229, 1831];
 const ANTIPOISON = [2448, 181, 183, 185, 2446, 175, 177, 179];
 const WATERSKINS = [1823, 1825, 1827, 1829];
+const CHOCOLATE_SLICE = 1901;
 const SWEETS = [ITEM.applePie, 2335, ITEM.cake, 1893, 1895, ITEM.chocolateCake, 1899, 1901, 1973, 2325, 2333, 1955, 1963, 2108];
 const MASKS = [ITEM.gasMask, ITEM.faceMask];
 
@@ -480,19 +483,23 @@ try {
         if (!weak(4)) return;
         const top = Math.min(ICE_MAGIC + 9, q.s.sdk.getSkill('Magic')?.baseLevel ?? 1), from = magicNow(), prayer = prayerLeft(), t0 = q.T();
         await shut();
-        for (let sip = RESTORES.find(i => held(i) > 0); sip !== undefined && magicNow() < top; sip = RESTORES.find(i => held(i) > 0)) {
-            await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' });
-            await q.waitTicks(3);
-        }
-        for (let round = 0; magicNow() < top && round < 6; round++) {
-            await rapid(true);
-            // A long rest fishes and cooks the meals that a lost fight ate. A short one stands still.
-            // The cold takes Fishing as it takes Magic, and lobsters want 40.
-            for (const t1 = q.T(); magicNow() < 40 && q.T() - t1 < 800;) await q.waitTicks(10);
-            if (round > 0 || top - magicNow() > 15) await mealTrip(mealsOwned(q.s) + 14);
-            else for (const t1 = q.T(); magicNow() < top && q.T() - t1 < 800;) await q.waitTicks(10);
-        }
-        await rapid(false);
+        // The runner stops a row that stands for 450 ticks, and eleven levels take longer.
+        const rest = declarePlannedWait(q.s, 'magic after the cold', 2_400);
+        try {
+            for (let sip = RESTORES.find(i => held(i) > 0); sip !== undefined && magicNow() < top; sip = RESTORES.find(i => held(i) > 0)) {
+                await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' });
+                await q.waitTicks(3);
+            }
+            for (let round = 0; magicNow() < top && round < 6; round++) {
+                await rapid(true);
+                // A long rest fishes and cooks the meals that a lost fight ate. A short one stands still.
+                // The cold takes Fishing as it takes Magic, and lobsters want 40.
+                for (const t1 = q.T(); magicNow() < 40 && q.T() - t1 < 800;) await q.waitTicks(10);
+                if (round > 0 || top - magicNow() > 15) await mealTrip(mealsOwned(q.s) + 14);
+                else for (const t1 = q.T(); magicNow() < top && q.T() - t1 < 800;) await q.waitTicks(10);
+            }
+            await rapid(false);
+        } finally { rest('rested'); }
         note('MAGIC', { from, to: magicNow(), ticks: q.T() - t0, prayer: [prayer, prayerLeft()] });
     };
     const spells = (staff: number): Take[] => {
@@ -545,6 +552,24 @@ try {
         if (held(ITEM.coins) < SPICE_COINS) await load('spice coins', [{ ids: [ITEM.coins], count: SPICE_COINS, must: true }], 4);
         await buy('spice seller', { x: 2658, z: 3299 }, /^spice seller$/i, ITEM.spice, /^spice$/i);
     };
+    // The Baker has no cake on two of three live looks (live-shelves.json bakery). The troll child takes a chocolate slice too, and the stall gives a cake
+    // to a thief. The Baker sells nothing to him for 1,500 ticks, so the shop comes first.
+    const treat = async () => {
+        const got = () => SWEETS.some(id => held(id) > 0);
+        await go('baker', { x: 2664, z: 3311, tol: 3 });
+        for (const [id, pattern] of [[ITEM.cake, /^cake$/i], [CHOCOLATE_SLICE, /^chocolate slice$/i]] as const) {
+            if (got()) break;
+            await clearAttackers();
+            await buyFromNpcShop(p, /^baker$/i, [{ id, pattern, wantTotal: 1 }]);
+        }
+        if (q.st()?.shop?.isOpen) await q.s.bot.closeShop();
+        for (let k = 0; k < 4 && !got(); k++) {
+            const r = await stealAtBakerTuck(q.s, { done: got, deadline: q.s.tick() + 200, keep: id => SWEETS.includes(id) });
+            note('TREAT', { stolen: r.stolen, why: r.why, ticks: r.ticks });
+            await clearAttackers();
+        }
+        if (!got()) await q.fail(shelfStop(q.s.name, ITEM.cake, 1, 'baker sold nothing'));
+    };
     // East Ardougne has four of the small goods. A fire at the market burns out while the account fetches the gas mask that the
     // cupboard of Alrena gives again to who has none (quest_elena cupboard.rs2), and a cake is the treat of the troll child. The ashes lie
     // there from 100 to 199 ticks after the fire, for 100 ticks: the far errand comes first.
@@ -572,7 +597,7 @@ try {
             }, () => held(ITEM.gasMask) > 0, 2, 10);
             await shut();
         }
-        if (sweet) await buy('baker', { x: 2664, z: 3311 }, /^baker$/i, ITEM.cake, /^cake$/i);
+        if (sweet) await treat();
         await spice();
         if (fire && !await takeAshes(q.s, fire, () => false)) await q.fail('no ashes');
         note('MARKET', { mask, sweet, ash, ticks: q.T() - t0 });
