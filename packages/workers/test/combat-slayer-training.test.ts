@@ -1090,6 +1090,8 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     // Basilisks give less Slayer XP a tick than a Turael task in their place, unless the bot stands at the camp.
     expect(shouldSkipSlayerTask('basilisks', { ...rich, hasMirrorShield: true })).toBe(true);
     expect(shouldSkipSlayerTask('basilisks', { ...rich, hasMirrorShield: true, atCamp: true })).toBe(false);
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, hasMirrorShield: true, scimitar: true })).toBe(false);
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 4_000, scimitar: true })).toBe(true);
     expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 4_000, atCamp: true })).toBe(true);
     for (const kept of ['ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'hill giants', 'ogres', 'pyrefiends', 'jellies']) {
         expect(shouldSkipSlayerTask(kept, { hasWaterfallAccess: false, hasMirrorShield: false, coins: 0 })).toBe(false);
