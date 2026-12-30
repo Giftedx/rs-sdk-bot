@@ -407,6 +407,9 @@ if (import.meta.main) {
     }
     if (!run) throw new Error('the dispatched run did not appear');
     console.log(`hosted-route: run ${run} (${route}, seeds ${seeds}, ref ${ref})`);
+    const { branchOverlap } = await import('./branch-overlap');
+    const row = effectiveArgs.startsWith('--probe ') ? parseProbeArgs(effectiveArgs).id.split('..')[0] : undefined;
+    for (const line of await branchOverlap({ ref: refCommit(ref, gitCommit) ?? ref, branch: ref, ...(row ? { row } : {}) })) console.log(line);
     if (noWait) process.exit(0);
   }
   await waitForRuns([run], ghRunWaits(repo));
