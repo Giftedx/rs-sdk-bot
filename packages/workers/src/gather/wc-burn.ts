@@ -25,13 +25,17 @@ export function recordQuestFire(lit: Map<string, number>, prior: Map<string, num
     else prior.delete(key);
     lit.set(key, tick);
 }
+// How far the bot walks for a quest ash: right after a burn pass, and on the way back from the bank to the trees. The
+// Draynor booth is 4 to 6 tiles north of the burn lines, and the way back crosses them.
+export const ASH_REACH_AFTER_BURN = 5;
+export const ASH_REACH_FROM_BANK = 8;
 // Collect between burn passes only from an observed
 // successful fire, within its possible 100-199 tick burn and 100 tick ground lifetime.
 export function passAsh<T extends BurnTile & { id: number; distance: number }>(
-    ground: readonly T[], lit: ReadonlyMap<string, number>, tick: number, mayTake: (item: T) => boolean,
+    ground: readonly T[], lit: ReadonlyMap<string, number>, tick: number, mayTake: (item: T) => boolean, reach = ASH_REACH_AFTER_BURN,
 ): T | undefined {
     return ground.filter(item => {
-        if (item.id !== 592 || item.distance > 5) return false;
+        if (item.id !== 592 || item.distance > reach) return false;
         const start = lit.get(`${item.x},${item.z}`);
         return start !== undefined && tick - start >= 100 && tick - start < 300 && mayTake(item);
     }).sort((a,b) => a.distance - b.distance)[0];
