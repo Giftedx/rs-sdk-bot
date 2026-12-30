@@ -908,7 +908,7 @@ export async function runQuestHettyJob(
     let gather: Awaited<ReturnType<typeof gatherQuestItems>> | undefined;
     let quest: Awaited<ReturnType<typeof completeHetty>> | undefined;
     const casts: CastDebit[] = [];
-    let checks: ReturnType<typeof hettyJobChecks> | undefined;
+    let checks: ReturnType<typeof hettyJobChecks> | ReturnType<typeof hettyDrinkChecks> | undefined;
     let detail = '';
     let workOk = false;
     let ended = false;
