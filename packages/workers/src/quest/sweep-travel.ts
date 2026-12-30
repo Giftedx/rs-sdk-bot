@@ -95,6 +95,7 @@ import {
     requeueAlts,
     requeueBuy,
     castSwapAt,
+    type CastSwap,
     REQUEUE_REACH,
     UNDERGROUND,
     STAIRS_DOWN,
@@ -3287,6 +3288,34 @@ export const seenShortFor = (account: string | undefined) => (npcId: number, ite
 };
 
 /**
+ * Buys the first cast-rune swap that the open shelf can fill (castSwapAt), its cast rune first. Another player can empty
+ * the shelf in the tick of the clicks: then no other rune of that spell is bought, and the shelf is read again for the
+ * next spell. A null swap leaves the buy to the next seller. `short` holds the missing runes of a buy that failed at a
+ * shelf that still has them, which a second click would not repair. `lost` holds each spell that did not come whole.
+ */
+export async function buyCastSwap(
+    b: Pick<Buy, 'id' | 'swaps'>,
+    missing: () => number,
+    io: { held: (id: number) => number; shelf: (id: number) => number; buy: (id: number, want: number) => Promise<unknown> },
+): Promise<{ swap: CastSwap | null; short: Item[]; lost: CastSwap[] }> {
+    const lost: CastSwap[] = [];
+    for (;;) {
+        const swap = castSwapAt(b, missing(), io.shelf, io.held);
+        if (!swap) return { swap, short: [], lost };
+        const runes = [{ id: swap.id, count: swap.count }, ...swap.with];
+        const short = () => runes.filter(i => io.held(i.id) < i.count);
+        if (lost.includes(swap)) return { swap, short: short(), lost };
+        for (const i of runes) {
+            const want = i.count - io.held(i.id);
+            if (want > 0) await io.buy(i.id, want);
+            if (io.held(i.id) < i.count) break;
+        }
+        if (!short().length) return { swap, short: [], lost };
+        lost.push(swap);
+    }
+}
+
+/**
  * Whether a seller's last seen shelves were short of a buy and of every cast-rune swap of it (castSwapAt): a seller seen
  * short of chaos with mind and air runes on its shelf can still serve a Haunted Mine buy as Fire Strike runes.
  */
@@ -3548,19 +3577,20 @@ export async function buyFromShops(
                 const shelfNow = (id: number): number => (st()?.shop?.shopItems ?? []).find((x: any) => x.id === id)?.count ?? 0;
                 // The open interface can arrive a tick before its items (core/src/shop-seen.ts).
                 if (b.swaps?.length && !(st()?.shop?.shopItems ?? []).length) await waitUntil(s, () => (st()?.shop?.shopItems ?? []).length > 0, { timeoutTicks: 3 });
-                const swap = castSwapAt(b, target - held(b.id), shelfNow, held);
-                if (swap) {
-                    if (shelfNow(b.id) <= 0) markEmpty(c.npcId, b.id, target - held(b.id));
-                    const coinsBefore = held(COINS);
-                    for (const i of [{ id: swap.id, count: swap.count }, ...swap.with]) {
-                        const had = held(i.id), want = i.count - had;
-                        const row = (st()?.shop?.shopItems ?? []).find((x: any) => x.id === i.id);
-                        if (want <= 0 || !row) continue;
+                const coinsAtSwap = held(COINS), noShelf = shelfNow(b.id) <= 0;
+                const { swap, short, lost } = await buyCastSwap(b, () => target - held(b.id), {
+                    held, shelf: shelfNow,
+                    buy: async (id, want) => {
+                        const row = (st()?.shop?.shopItems ?? []).find((x: any) => x.id === id), had = held(id);
+                        if (!row) return;
                         await s.bot.buyFromShop(row, want);
-                        await waitUntil(s, () => held(i.id) >= had + want, { timeoutTicks: 10 });
-                    }
-                    const short = [{ id: swap.id, count: swap.count }, ...swap.with].filter((i) => held(i.id) < i.count);
-                    console.log(`QUEST_SWEEP_CAST_SWAP ${JSON.stringify({ from: b.id, to: swap.id, count: swap.count, with: swap.with, npc: c.npc, shelf: shelfNow(b.id), coinsBefore, coins: held(COINS), short })}`);
+                        await waitUntil(s, () => held(id) >= had + want || shelfNow(id) < had + want - held(id), { timeoutTicks: 10 });
+                    },
+                });
+                if (lost.length) console.log(`QUEST_SWEEP_SWAP_LOST ${JSON.stringify({ item: b.id, npc: c.npc, lost: lost.map(w => ({ id: w.id, held: held(w.id), shelf: shelfNow(w.id) })), next: swap?.id ?? null, coinsBefore: coinsAtSwap, coins: held(COINS) })}`);
+                if (swap) {
+                    if (noShelf) markEmpty(c.npcId, b.id, target - held(b.id));
+                    console.log(`QUEST_SWEEP_CAST_SWAP ${JSON.stringify({ from: b.id, to: swap.id, count: swap.count, with: swap.with, npc: c.npc, shelf: shelfNow(b.id), coinsBefore: coinsAtSwap, coins: held(COINS), short })}`);
                     if (short.length) {
                         const most = (id: number) => mostShopPrice(catalogItem(id)?.cost ?? 0);
                         const unpaid = short.some((i) => shelfNow(i.id) > 0 && held(COINS) < most(i.id));

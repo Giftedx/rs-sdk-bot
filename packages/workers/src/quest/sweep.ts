@@ -36,7 +36,7 @@ import { mdaughterNeeds } from './mdaughter';
 import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -1794,9 +1794,17 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             entryJournal = journal() as QuestJournalState;
             const entry = questEntry(quest, questName, journal(), questPoints);
             console.log(`QUEST_SWEEP_ENTRY ${JSON.stringify({ quest, journal: journal(), questPoints: questPoints ?? 'unknown', entry: entry.kind })}`);
-            if (entry.kind === 'refuse') return fail(entry.reason);
             const holds = [...(st()?.inventory ?? []), ...(s.sdk?.getEquipment?.() ?? [])].map((i: any) => ({ id: i.id, count: i.count }));
             const stands = st()?.player;
+            if (leavesFallsAfterQuest(quest, entryJournal === 'complete', stands ? { x: stands.worldX, z: stands.worldZ } : undefined)) {
+                console.log(`QUEST_SWEEP_RESUME ${JSON.stringify({ quest, inPlace: true, exit: true, at: { x: stands!.worldX, z: stands!.worldZ, level: stands!.level } })}`);
+                (s as { questFrom?: number }).questFrom = WATERFALL_COMPLETE;
+                observeQuestFlags(s);
+                handed = true;
+                await handOver(s, script, fresh);
+                return;
+            }
+            if (entry.kind === 'refuse') return fail(entry.reason);
             if (stands && selfResumesHere(quest, entryJournal, { x: stands.worldX, z: stands.worldZ }, id => countItems(holds, id))) {
                 console.log(`QUEST_SWEEP_RESUME ${JSON.stringify({ quest, inPlace: true, at: { x: stands.worldX, z: stands.worldZ, level: stands.level } })}`);
                 observeQuestFlags(s);

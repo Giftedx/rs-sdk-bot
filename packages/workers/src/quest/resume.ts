@@ -2428,6 +2428,15 @@ export function tombWayOut(state: LowHpState, food: boolean): boolean {
     return !food && !!at && (inGlarialsTomb(at) || inTiles(at, TOMBSTONE_GROUND));
 }
 
+/** %waterfall_quest after the reward. */
+export const WATERFALL_COMPLETE = 10;
+/**
+ * True while an account stands inside the falls after the quest. The room behind the fire giants opens only with the key of
+ * the script, so the script takes the account out, and no other step may start there (hosted run 52698333641 seed 15).
+ */
+export const leavesFallsAfterQuest = (slug: string, complete: boolean, here: { x: number; z: number } | undefined): boolean =>
+    slug === 'waterfall' && complete && !!here && inTiles(here, [2550, 9855, 2610, 9925]);
+
 export type WaterfallWayOn = 'puzzle' | 'raised' | 'ledge' | 'tomb' | 'golrie';
 /**
  * Where a started quest goes on, from %waterfall_quest (3 the book, 4 in the tomb, 5 in the falls, 6 in the pillar room,
@@ -2595,7 +2604,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // live MoreHaggis run left the falls at 2527,3413 at stage 5, and its next login failed with "waterfall stage
     // unobserved within deadline" because this reader knew stages 3 and 10 only.
     waterfall: {
-        key: 'waterfall', title: /Waterfall Quest/i, complete: 10,
+        key: 'waterfall', title: /Waterfall Quest/i, complete: WATERFALL_COMPLETE,
         stage: body => {
             const text = journalText(body);
             if (/QUEST COMPLETE!/i.test(text)) return 10;
@@ -2816,10 +2825,10 @@ export function fluffsJournalStage(body: string): number | undefined {
 
 // Quests whose script or sweep branch reads a started journal itself: the journal stage parsers of mm (mm-helpers.ts
 // mmJournal), priestperil, zanaris, rj and totem, the journal-flag branches of cook, fluffs, hetty, hunt, priest, runemysteries, sheepherder
-// and vampire, the varps that golem, feud and roving read, and the held armour and Ceril's greeting of hazeelcult.
+// and vampire, the varps that golem, feud, roving and treasure read, and the held armour and Ceril's greeting of hazeelcult.
 export const SELF_RESUME: ReadonlySet<string> = new Set([
     'cook', 'dwarfrock', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj', 'roving',
-    'runemysteries', 'sheepherder', 'totem', 'vampire', 'zanaris',
+    'runemysteries', 'sheepherder', 'totem', 'treasure', 'vampire', 'zanaris',
 ]);
 
 // A quest that can go on from a started journal.

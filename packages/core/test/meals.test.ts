@@ -70,6 +70,8 @@ const OWN_LISTS: Readonly<Record<string, number>> = {
     'packages/workers/src/quest/sweep-needs.ts': 2,
     'packages/workers/src/quest/sweep-plan.ts': 2,
     'scripts/route/crest-prep.ts': 3,
+    // The treat for the troll child in Desert Treasure. The quest takes one, and nobody eats it.
+    'scripts/generated/quest-treasure.ts': 1,
     // The food that the eat guard or the trip kit of this worker takes; the worker eats no other.
     'packages/core/src/eat-guard.ts': 1,
     'packages/workers/src/agility/preflight.ts': 1,

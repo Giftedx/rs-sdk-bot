@@ -7,7 +7,7 @@ import {
     ENTRANA_SEAWEED_TOUR,
     entranaBatchTarget,
     entranaCanApproachLocDirect,
-    entranaGlassOptions,
+    entranaGlassNeedsNoTrip, entranaGlassOptions,
     entranaGlassProduct,
     entranaProductsToDrop,
     entranaRemainingBlowCount,
@@ -119,7 +119,12 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', BUCKETS: '10' })).toMatchObject({ maximum: undefined, targetLevel: 99, bucketCount: 10 });
     // 13 buckets + 13 seaweed + pipe + coins fill the 28 inventory slots.
     expect(entranaGlassOptions({ MEMBERS: '1', BUCKETS: '13' })).toMatchObject({ bucketCount: 13 });
-    for (const bad of [{ MAX_MAKE: '0' }, { TARGET_LEVEL: '1' }, { TARGET_LEVEL: '100' }, { BUCKETS: '0' }, { BUCKETS: '14' }, { BUCKETS: '15' }, { CAP: '0' }]) {
+    expect(entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '0', KEEP_MOLTEN_GLASS: '6' })).toMatchObject({ maximum: 0, keepMoltenGlass: 6, keepOrb: false });
+    expect(entranaGlassNeedsNoTrip({ targetReached: false, maximum: 0, keep: 6, held: 0 })).toBe(false);
+    expect(entranaGlassNeedsNoTrip({ targetReached: false, maximum: 0, keep: 6, held: 6 })).toBe(true);
+    expect(entranaGlassNeedsNoTrip({ targetReached: false, maximum: 1, keep: 0, held: 0 })).toBe(false);
+    expect(entranaGlassNeedsNoTrip({ targetReached: true, maximum: undefined, keep: 1, held: 0 })).toBe(true);
+    for (const bad of [{ MAX_MAKE: '0' }, { MAX_MAKE: '0', KEEP_MOLTEN_GLASS: '0' }, { TARGET_LEVEL: '1' }, { TARGET_LEVEL: '100' }, { BUCKETS: '0' }, { BUCKETS: '14' }, { BUCKETS: '15' }, { CAP: '0' }]) {
         expect(() => entranaGlassOptions(bad)).toThrow('invalid entrana glass');
     }
     expect(entranaGlassProduct(1)).toMatchObject({ id: 1919, menu: 'glass_crafting:com_15', totalXp: 937.5 });
@@ -137,8 +142,8 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '46' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '45' })).toMatchObject({ keepOrb: false, keepMoltenGlass: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', KEEP_ORB: '0', KEEP_MOLTEN_GLASS: '0' })).toMatchObject({ keepOrb: false, keepMoltenGlass: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', KEEP_ORB: '1', KEEP_MOLTEN_GLASS: '1' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
+    expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', KEEP_ORB: '0', KEEP_MOLTEN_GLASS: '0' })).toMatchObject({ keepOrb: false, keepMoltenGlass: 0 });
+    expect(entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', KEEP_ORB: '1', KEEP_MOLTEN_GLASS: '1' })).toMatchObject({ keepOrb: true, keepMoltenGlass: 1 });
 });
 
 test('entranaBatchTarget and entranaRemainingBlowCount size the final cycle to keep 1 unblown Molten glass (1775)', () => {
@@ -153,6 +158,10 @@ test('entranaBatchTarget and entranaRemainingBlowCount size the final cycle to k
     expect(entranaTotalNeededUnits({ remXp: 17_500, level: 98, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(11);
     expect(entranaBatchTarget({ remXp: 17_500, level: 98, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(10);
     expect(entranaBatchTarget({ remXp: 0, level: 99, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 0 })).toBe(1);
+    // Desert Treasure takes 6 (KEEP_MOLTEN_GLASS=6).
+    expect(entranaTotalNeededUnits({ remXp: 0, level: 99, keepMoltenGlass: 6, heldMoltenGlass: 1 })).toBe(5);
+    expect(entranaGlassOptions({ MEMBERS: '1', KEEP_MOLTEN_GLASS: '6' })).toMatchObject({ keepMoltenGlass: 6 });
+    expect(() => entranaGlassOptions({ MEMBERS: '1', KEEP_MOLTEN_GLASS: '14' })).toThrow('KEEP_MOLTEN_GLASS');
     expect(entranaBatchTarget({ remXp: 0, level: 99, bucketCount: 10, keepMoltenGlass: true, heldMoltenGlass: 1 })).toBe(0);
 });
 
