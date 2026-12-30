@@ -3708,7 +3708,7 @@ test('Monkey Madness in melee at Prayer 47 needs no prayer potion', async () => 
 });
 
 test("an owned pickaxe takes the preset rune pickaxe's place when the Mining level uses it",async()=>{
- const {withOwnedPickaxe}=await import('../src/quest/sweep');
+ const {withOwnedAxe,withOwnedPickaxe}=await import('../src/quest/sweep');
  const base=new Map([[2325,1],[2351,2],[1275,1]]);
  // A bronze pickaxe in the bank: The Knight's Sword mines its blurite with it, no rune pickaxe bought.
  expect([...withOwnedPickaxe(base,[{id:1265,count:1}],15)]).toEqual([[2325,1],[2351,2],[1265,1]]);
@@ -3717,6 +3717,8 @@ test("an owned pickaxe takes the preset rune pickaxe's place when the Mining lev
  // The preset's own pickaxe owned: it stays. A death took the only pickaxe: a bronze one, not a rune one for 96,000 coins.
  expect([...withOwnedPickaxe(base,[{id:1275,count:1}],50)]).toEqual([...base]);
  expect([...withOwnedPickaxe(base,[],50)]).toEqual([[2325,1],[2351,2],[1265,1]]);
+ // The same rule for an axe: the preset names the kind of tool and not its price.
+ expect([...withOwnedAxe(new Map([[1359,1]]),[],50)]).toEqual([[1351,1]]);
 });
 
 test('a rolled quest step packs the tries for its level: the Tourist Trap dart feathers', async () => {
@@ -3747,6 +3749,8 @@ test('Tourist Trap refills cover complete dart attempts through the risk thresho
 
 test('a preset melee weapon the account does not own gives way to its best owned one: Holy Grail with Excalibur', async () => {
     const { withOwnedWeapon } = await import('../src/quest/sweep');
+    // The strange wall of Horror from the Deep takes the bronze dagger: no other weapon replaces it.
+    expect([...withOwnedWeapon(new Map([[1205, 1]]), [{ id: 1277, count: 1 }], () => 70, () => true, 'horror')]).toEqual([[1205, 1]]);
     const level = () => 99;
     const tradeable = (id: number) => id !== 35 && id !== 2402;
     // Hosted run 47509088364: "missing 1333:1" (rune scimitar) with Excalibur (35) in the pack, a bronze sword (1277) banked.

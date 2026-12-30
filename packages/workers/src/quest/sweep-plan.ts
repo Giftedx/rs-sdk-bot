@@ -3021,13 +3021,13 @@ export const catalogItem = (id: number) => loadItemsById().get(id);
 // The Mining level each pickaxe needs (skill_mining configs): bronze, iron, steel, mithril, adamant, rune.
 export const PICKAXE_LEVEL: Record<number, number> = { 1265: 1, 1267: 1, 1269: 6, 1273: 21, 1271: 31, 1275: 41 };
 export const AXE_LEVEL: Record<number, number> = { 1351: 1, 1349: 1, 1353: 6, 1361: 11, 1355: 21, 1357: 31, 1359: 41 };
-function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>): Map<number, number> {
+/** The preset's tool gives way to the best owned one that the level uses, and with none owned to the cheapest (`bronze`): a quest buys no dearer variant. */
+function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>, bronze: number): Map<number, number> {
     const out = new Map(base);
     const wanted = [...out.keys()].find((id) => levels[id] !== undefined);
     if (wanted === undefined || countItems(owned, wanted) > 0) return out;
     const usable = owned.map((i) => i.id).filter((id) => (levels[id] ?? Infinity) <= skillLevel);
-    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0];
-    if (best === undefined) return out;
+    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0] ?? bronze;
     out.delete(wanted);
     out.set(best, 1);
     return out;
@@ -3037,11 +3037,11 @@ function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[]
 // buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
 // pickaxe in the bank). With no usable pickaxe owned, a bronze one takes the place.
 export const withOwnedPickaxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> =>
-    withOwnedTool(base, [...owned, { id: 1265, count: 1 }], mining, PICKAXE_LEVEL);
+    withOwnedTool(base, owned, mining, PICKAXE_LEVEL, 1265);
 // Lost City drops only the bronze axe after Shamus. A substitute stays in
 // the pack and the monk refuses passage. Source a bronze axe when short.
 export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number, quest?: string): Map<number, number> =>
-    quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
+    quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL, 1351);
 
 // The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
 // the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run
@@ -3049,9 +3049,10 @@ export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly 
 // stays, and so does the preset's weapon when the account owns no melee weapon. A preset tool stays too: Lost City's
 // bronze axe chops Shamus's tree (quest-zanaris.ts). A quest in QUEST_WEAPON_CHOICES takes only a listed weapon: Holy
 // Grail drops its weapons at the Entrana dock. The guard protects a rune scimitar (1333) from that drop.
-// Leave it banked when an adamant or mithril scimitar or Excalibur can take its place.
+// Leave it banked when an adamant or mithril scimitar or Excalibur can take its place. Horror from the Deep puts its
+// bronze dagger into the strange wall, so no other weapon takes that place.
 const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon|sickle)\b/i;
-export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1331, 1329, 35], routequest: [] };
+export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1331, 1329, 35], routequest: [], horror: [] };
 export function withOwnedWeapon(
     base: ReadonlyMap<number, number>,
     owned: readonly Item[],

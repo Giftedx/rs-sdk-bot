@@ -90,6 +90,19 @@ const STOPS: [file: string, text: string, tool: StartTool][] = [
     ['scripts/route/lundail-laws.ts', 'no slash weapon or knife in the bank or worn', 'knife'],
     ['scripts/generated/quest-magearena.ts', 'web: no knife', 'knife'],
     ['scripts/generated/quest-ahoy.ts', 'no bucket for the slime', 'bucket'],
+    ['packages/workers/src/bank-artisan/crafting-production.ts', 'no soft clay progress: owned bucket missing', 'bucket'],
+    ['packages/workers/src/bank-artisan/firemaking.ts', 'tinderbox or log missing from pack', 'tinderbox'],
+    ['packages/workers/src/bank-artisan/fletching.ts', 'shafts owned knife required', 'knife'],
+    ['packages/workers/src/gather/fishing.ts', 'knife and normal log required for 3-tick reset', 'knife'],
+    ['packages/workers/src/gather/mining.ts', 'native eligible owned pickaxe required', 'pickaxe'],
+    ['packages/workers/src/gather/woodcutting.ts', 'supply owned or shop axe required', 'axe'],
+    ['packages/workers/src/gather/woodcutting.ts', 'oak needs owned usable axe', 'axe'],
+    ['packages/workers/src/quest/cook-job.ts', 'Cook wear-pickaxe route needs one bronze pickaxe in the pack', 'pickaxe'],
+    ['scripts/generated/quest-legends.ts', 'axe, machete or notes missing', 'axe'],
+    ['scripts/generated/quest-vampire.ts', 'Vampire requires hammer and garlic', 'hammer'],
+    ['scripts/route/ensure-knife.ts', 'could not pick up Lumbridge knife', 'knife'],
+    ['scripts/route/steel-nails.ts', 'no hammer in the Falador General Store', 'hammer'],
+    ['scripts/route/bronze-wire.ts', 'no hammer in stock at', 'hammer'],
 ];
 
 test('the row runner reads the missing tool in each stop of a row script', () => {
@@ -104,12 +117,17 @@ test('a bank trip that is short of a tool names it by its id', () => {
     expect(lostTool('RESULT fail bank withdraw short on item 590  xp= at=2945,3368,0 ticks=529')).toBe('tinderbox');
     expect(lostTool('RESULT fail river trout: no item 590  xp= at=2615,3332,0 ticks=48')).toBe('tinderbox');
     expect(lostTool('RESULT fail bank withdraw short on item 12650')).toBeUndefined();
+    // The quest sweep names each item that it lacks and cannot buy.
+    expect(lostTool('RESULT fail quest-sweep merlin missing 1893:2,590:1 (unsold; others in shops)')).toBe('tinderbox');
+    expect(lostTool('RESULT fail quest-sweep horror missing 4587:1 (unsold; others in shops)')).toBeUndefined();
+    expect(lostTool('RESULT fail quest-sweep merlin missing 590:1 (unsold; others in shops)')).toBe('tinderbox');
     expect(lostTool('RESULT fail Error: no item of 1275/1271/1273/1269/1267/1265 in the pack, the worn items or the bank')).toBe('pickaxe');
     expect(lostTool('RESULT fail Error: no item of 1333/1329 in the pack, the worn items or the bank')).toBeUndefined();
     expect(lostTool('RESULT fail bank withdraw short on item 1580')).toBeUndefined();
 });
 
 test('a stop with another cause names no tool', () => {
-    for (const text of ['RESULT ok smith-unlock', 'RESULT fail pickaxe withdraw refused', 'RESULT fail no hammer in stock at Varrock', 'RESULT fail no rune axe on the shelf',
-        'RESULT fail no knife reset for fishing fly', 'RESULT fail no new pickaxe: spawn 3009,3342: spawn taken', 'RESULT fail the pack has no rune pickaxe']) expect([text, lostTool(text)]).toEqual([text, undefined]);
+    for (const text of ['RESULT ok smith-unlock', 'RESULT fail pickaxe withdraw refused', 'RESULT fail no rune axe on the shelf',
+        'RESULT fail no knife reset for fishing fly', 'RESULT fail no new pickaxe: spawn 3009,3342: spawn taken', 'RESULT fail the pack has no rune pickaxe',
+        'RESULT fail Hetty carry checkpoint needs at most one bronze pickaxe in the entry pack', 'RESULT fail smith refused: pack needs 14 free slots plus a hammer slot', 'RESULT fail missing 995:96160 to buy 1933,1275']) expect([text, lostTool(text)]).toEqual([text, undefined]);
 });

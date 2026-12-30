@@ -5,6 +5,8 @@ export {
     countItems,
     deathNeedsAlert,
     deathStep,
+    errorNamesDeath,
+    namesDeath,
     releaseLine,
     serverFromEnv,
     sessionDied,

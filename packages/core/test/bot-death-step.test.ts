@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { deathNeedsAlert, deathStep, sessionDied, stopReasonOf } from '../src/bot';
+import { deathNeedsAlert, deathStep, errorNamesDeath, namesDeath, sessionDied, stopReasonOf } from '../src/bot';
 
 const alive = (lifeId: number, respawnCount = 0) => ({ isDead: false, respawnCount, lifeId });
 const dead = (lifeId: number, respawnCount = 0) => ({ isDead: true, respawnCount, lifeId });
@@ -53,4 +53,13 @@ test('a live death writes an alert, and a death that the caller planned at that 
     // The place of the death is not known.
     expect(deathNeedsAlert(false, null, inPit)).toBe(true);
     expect(deathNeedsAlert(true, at(3376), undefined)).toBe(false);
+});
+
+test('a text names a death only when something died', () => {
+    const none = ['RESULT fail x died=false hpMin=40', '{"died":false,"failure":"no pickaxe"}', '{"died": null}', 'died=0', 'diedA=1'];
+    const dead = ['RESULT fail died during to gerrant', 'x died=true', '{"died":true}', 'stopped=died', 'Error: player died'];
+    for (const text of none) expect([text, namesDeath(text), errorNamesDeath(text)]).toEqual([text, false, false]);
+    for (const text of dead) expect([text, namesDeath(text), errorNamesDeath(text)]).toEqual([text, true, true]);
+    for (const text of ['Cook job death', 'isDead']) expect([text, errorNamesDeath(text)]).toEqual([text, true]);
+    for (const text of ['short of 9 Death runes', 'missing Death rune', 'death rocks down', 'isDead=false']) expect([text, errorNamesDeath(text)]).toEqual([text, false]);
 });
