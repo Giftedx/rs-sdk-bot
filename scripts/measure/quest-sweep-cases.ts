@@ -2891,6 +2891,8 @@ ROVING_CASES.push({ ...ROVING_CASES[2]!, key: 'extra:roving-lost-pebble',
 const AHOY_WRECK_FLAG = (4 << 10) | (1 << 13) | (6 << 16);
 const AHOY_GATHER = (4 << 28) | (3 << 17) | (1 << 24);
 const AHOY_KIT = PRESETS.quest_ahoy!.inventory!.map(i => i.id);
+/** The late quests play with the ground rules of a strict solo run, so a pickup that the live run refuses fails here too. */
+const SOLO_SWEEP_ENV = [...STRICT_SWEEP_CASE_ENV, 'IRONMAN_ELIGIBLE=1'];
 const AHOY_CASES: BenchCase[] = ([
   ['extra:ahoy-full', 0, 0, [3549, 3552, 0], [], []],
   ['extra:ahoy-gather', 40, 0, [3549, 3552, 0], [], []],
@@ -2899,8 +2901,8 @@ const AHOY_CASES: BenchCase[] = ([
   ['extra:ahoy-petition', AHOY_GATHER | (2 << 24) | (8 << 19) | (4 << 10), AHOY_WRECK_FLAG, [3660, 3499, 0], [4248, 4249, 4283, 4285], [[4278, 4]]],
 ] as const).map(([key, one, two, [x, z, level], pack, stacks]) => ({
   key, preset: 'quest_ahoy', timeoutMs: 1_200_000,
-  ...(one === 40 ? { script: 'scripts/chain.ts', scriptArgs: ['scripts/generated/quest-ahoy.ts AHOY_PART=talks', `scripts/aio-quester.ts sweep ahoy ${STRICT_SWEEP_CASE_ENV.join(' ')}`] }
-    : { script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'ahoy', ...STRICT_SWEEP_CASE_ENV] }),
+  ...(one === 40 ? { script: 'scripts/chain.ts', scriptArgs: ['scripts/generated/quest-ahoy.ts AHOY_PART=talks IRONMAN_ELIGIBLE=1', `scripts/aio-quester.ts sweep ahoy ${SOLO_SWEEP_ENV.join(' ')}`] }
+    : { script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'ahoy', ...SOLO_SWEEP_ENV] }),
   // The chain writes the results of its steps behind its own words, and the ticks of the two steps are in the case log.
   pass: (s: string) => ok(s) && (one === 40 ? /^CHAIN .* RESULT ok Ghosts Ahoy talks /m.test(s) && /^CHAIN .* RESULT ok Ghosts Ahoy  /m.test(s) : /^RESULT ok Ghosts Ahoy /m.test(s)),
   presetConfig: { ...PRESETS.quest_ahoy!, position: { x, z, level }, coins: 0, skills: { ...FAVOUR_LIVE.skills, Slayer: 75 },
