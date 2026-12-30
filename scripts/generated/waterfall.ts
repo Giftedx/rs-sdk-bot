@@ -17,6 +17,7 @@ import { messageTally } from '../../packages/core/src/message-tally';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { TombVisit, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND, type Tile } from '../../packages/workers/src/quest/tomb-giants';
 
 const LOC = {
     raft: { id: 1987, x: 2509, z: 3493 },
@@ -134,9 +135,10 @@ export function prayerAfterSpiders(points: number, attacks: number): number {
 }
 // A resume outside the falls prays at the East Ardougne altar before the raft when two spider attacks on the way to the
 // double door would leave less than the reserve: a trip back out from the door costs the ledge exit and a second entry.
-// The tomb and the falls after it take this many points with 10 Hitpoints: about 11 in the tomb, two spider attacks that
-// halve them, the crate trip and the crossing.
-export const WATERFALL_TOMB_PRAYER = 40;
+// The tomb takes up to this many points with 10 Hitpoints. The altar comes after it, so that the falls start with full
+// points: two or three spider attacks halve them, and the crate trip and both crossings take 15 more.
+export const WATERFALL_TOMB_PRAYER = 24;
+export const WATERFALL_FALLS_PRAYER = 43;
 export function waterfallEntryNeedsAltar(points: number): boolean {
     return prayerAfterSpiders(points, 2) < WATERFALL_CROSS_PRAYER;
 }
@@ -1026,8 +1028,14 @@ try {
         const inTomb = () => inBox(2520, 9795, 2560, 9850);
         await step('pebble', () => useOnLoc(ITEM.pebble, LOC.tombstone), inTomb, 15, 3);
         milestone(4);
+        // Past the giants of the tomb only while they cannot attack.
+        const visit = new TombVisit(s, () => guard('tomb walk'));
+        const tombWalk = async (label: string, to: Tile, stay: number): Promise<void> => {
+            if (!await visit.walk(to, stay)) await fail(`tomb walk ${label}`);
+        };
         // The chest can be open or shut (another player); open it if shut, then search the open one in the same try.
         const chestLoc = (id: number) => findLoc(l => l.id === id && l.x === LOC.chest.x && l.z === LOC.chest.z);
+        await tombWalk('to the chest', TOMB_CHEST_STAND, 5);
         await step('chest', async () => {
             const visible = await waterfallApproach(() => chestLoc(LOC.chestOpen) ?? chestLoc(LOC.chestClosed),
                 () => fast([{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 1 }]));
@@ -1040,9 +1048,11 @@ try {
             const open = chestLoc(LOC.chestOpen);
             if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, opIndex(open, /search/i));
         }, () => has(ITEM.amulet), 10, 5);
-        await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
+        await tombWalk('to the coffin', TOMB_COFFIN_STAND, 0);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
+        await tombWalk('to the ladder', TOMB_LADDER_STAND, 0);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
+        console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: visit.ticks, points: prayerPoints(), hp: hp(), ...visit.moves })}`);
         // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
             await guard('pick runes');
@@ -1054,6 +1064,8 @@ try {
         }
         if (tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1))) await fail(`runes not picked up: ${tombHoldIds.map(cnt).join('/')}`);
         console.log(`WARN runes back after ${T() - dropTick} ticks on the ground`);
+
+        if (process.env.IRONMAN_LIVE_STAGE === '1' && prayerMax() >= 43 && prayerPoints() < Math.min(WATERFALL_FALLS_PRAYER, prayerMax())) await rechargeAtAltar('falls');
 
         // 5. Raft again, rope across, the ledge door with the amulet sets 5 (quest_waterfall.rs2:270).
         await enterFalls();
