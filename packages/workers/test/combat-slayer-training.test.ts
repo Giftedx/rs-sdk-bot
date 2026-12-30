@@ -17,7 +17,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { crawlerTripDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -498,6 +498,13 @@ test('a low purse takes the coins of a kill, the larger pile first', () => {
     expect(slayerCoinDrop([pile(450)], 3_000)).toBeUndefined();
 });
 
+test('Protect from Missiles covers the way out of the troll camp', () => {
+    const camp = { worldX: 2842, worldZ: 3682, level: 0 };
+    expect(trollGuardDue(camp, { x: 2725, z: 3493, level: 0 })).toBe(true);
+    expect(trollGuardDue(camp, { x: 2848, z: 3678, level: 0 })).toBe(false);
+    expect(trollGuardDue({ worldX: 2725, worldZ: 3493, level: 0 }, { x: 2848, z: 3678, level: 0 })).toBe(false);
+});
+
 test('an empty purse is filled at the knights when the account can pick them', () => {
     expect([purseTripDue(62, 99), purseTripDue(700, 99), purseTripDue(62, 70)]).toEqual([true, false, false]);
 });
@@ -806,7 +813,7 @@ test('extra:slayer-crawlers-full needs 50 credits, and one shop visit buys the d
     expect(slayerGoal({ baseLevel: 58, experience: 46_534 + 50 * 220 }, 58)).toBe(true);
     const supplies = async (left: number, ids: number[], stock = 10) => {
         const cash = { id: 995, count: 15_000 };
-        const inventory = [cash, ...ids.map(id => ({ id, count: 1 }))];
+        const inventory = [cash, { id: 329, count: 6 }, ...ids.map(id => ({ id, count: 1 }))];
         const item = { id: 175, count: stock, buyPrice: 432 };
         const purchases: number[] = [];
         let walks = 0;
@@ -1925,7 +1932,7 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
 
 test('the gem is used again when its page does not open', async () => {
     // Live Haggisnt logged in beside lesser demons: a prayer click in the tick after the gem left no page for 65 ticks.
-    const run = async (openAt: number) => {
+    const run = async (openAt: number, silentAfter?: number) => {
         let tick = 0;
         const uses: number[] = [];
         const session = {
@@ -1936,11 +1943,31 @@ test('the gem is used again when its page does not open', async () => {
                 getDialog: () => null,
             },
         } as unknown as Session;
-        return { task: await readSlayerDialogue(session, true, () => false, 40, { again: async () => { uses.push(tick); } }), uses };
+        return { task: await readSlayerDialogue(session, true, () => false, 40, { again: async () => { uses.push(tick); }, silentAfter }), uses };
     };
     expect(await run(2)).toEqual({ task: { name: 'lesser demons', left: 22 }, uses: [] });
     expect(await run(10)).toEqual({ task: { name: 'lesser demons', left: 22 }, uses: [4, 8] });
     await expect(run(99)).rejects.toThrow('Slayer assignment not observed');
+    // Between the trolls no use opens the page: 24 ticks are enough, and a master names the task.
+    expect(await run(99, 24)).toEqual({ task: 'silent', uses: [4, 8, 12, 16, 20] });
+    expect(await run(10, 24)).toEqual({ task: { name: 'lesser demons', left: 22 }, uses: [4, 8] });
+});
+
+test('the crawler trip starts while the last dose holds, unless it covers the kills left', () => {
+    const salmon = (count: number) => Array.from({ length: count }, () => ({ id: 329, count: 1 }));
+    // Hosted run 52634310882 seed 10 had 16 kills left. Run 52638540936 seed 7 left poisoned with 3.
+    expect(crawlerTripDue([], 16)).toBe(true);
+    expect(crawlerTripDue(salmon(6), 9)).toBe(true);
+    expect(crawlerTripDue([], 8)).toBe(false);
+    expect(crawlerTripDue([{ id: 179, count: 1 }], 40)).toBe(false);
+    expect(crawlerFoodNeed(65, [], 25)).toBe(0);
+    expect(crawlerFoodNeed(49, salmon(1), 25)).toBe(7);
+});
+
+test('an account with no fish and too few coins for Alfonse needs the knights first', () => {
+    expect(mealCoinsShort([{ id: 995, count: 900 }], [])).toBe(true);
+    expect(mealCoinsShort([{ id: 995, count: 900 }], [{ id: 995, count: 600 }])).toBe(false);
+    expect(mealCoinsShort([{ id: 995, count: 900 }], [{ id: 329, count: 1 }])).toBe(false);
 });
 
 test('wantsAmuletParts sends the grind to Aemad when only the wool of the amulet is missing', () => {
