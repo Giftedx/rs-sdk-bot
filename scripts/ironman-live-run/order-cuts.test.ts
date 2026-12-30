@@ -40,9 +40,6 @@ function rowDigest(row: string, qpAtLeast?: number): string {
     })).digest('hex').slice(0, 12);
 }
 
-/** The cuts of an account without its late quests and their stock. */
-const noLate = (cuts: readonly string[]) => cuts.filter(cut => !Object.hasOwn(LATE_QUESTS, cut) && cut !== 'late-stock');
-
 describe('the cuts of an account order', () => {
     // HaggisNew plays these rows on the live server: a changed step, need, price or hold reaches the run at its next row.
     const HAGGIS_NEW_ROWS: Record<string, string> = {
