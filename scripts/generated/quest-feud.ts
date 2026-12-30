@@ -65,9 +65,8 @@ try {
     const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
     const maxHp = () => q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const strength = () => ({ points: q.st()?.prayers?.prayerPoints ?? 0, level: q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1, hp: q.hp(), maxHp: maxHp(), heal: totalAvailableHeal(q.inv() as { id: number; count: number }[], q.food) });
-    /** The shared altar stop of the quests, from Lumbridge on the way to Ali Morrisane. */
+    /** The shared altar stop of the quests on the way to Ali Morrisane. Without the runes of the cast it starts where the account stands. */
     const pray = async () => {
-        if (!q.near(LUMBRIDGE.x, LUMBRIDGE.z, 60)) return;
         await shut();
         const problem = await prayBefore(q.s, await getWorld(), 'feud', undefined, { ...ALI, level: 0 });
         if (problem) console.log(`FEUD_PRAY ${JSON.stringify({ problem })}`);

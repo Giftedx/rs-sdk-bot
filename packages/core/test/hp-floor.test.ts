@@ -199,7 +199,7 @@ test('a protected scorpion pursuing an escape still blocks logout and cannot str
         covered = true;
         floor.stop();
         advance(10);
-        expect(guard.stats().flicks).toBeGreaterThan(0);
+        expect(requests().length).toBeGreaterThan(2);
     } finally {
         guard.stop();
         floor.stop();
