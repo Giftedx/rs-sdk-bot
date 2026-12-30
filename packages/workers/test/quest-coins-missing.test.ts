@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { coinRepairStep, ironBarStep, lostNailSteps } from '../../../scripts/ironman-live-run/plan-row-live';
 import { FAVOUR_RUNECRAFT_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
+import { stageSupply } from '../../../scripts/ironman-live-run/stage-supply';
+import { questSweepNeeds } from '../src/quest/bank-needs';
 import { coinsMissing } from '../src/quest/prep-utils';
 
 const DIR = join(import.meta.dir, '../../../scripts/generated');
@@ -74,4 +76,12 @@ test('no quest writes a text of its own for missing coins: coinsMissing has the 
     const built = ['scripts/generated', 'scripts/route'].flatMap(d => readdirSync(join(DIR, '../..', d)).filter(f => /\.ts$/.test(f) && !/(?:\.test|-owned)\.ts$/.test(f))
         .filter(f => /['`][^'`\n]*\b(?:short of|not enough|too few) coins\b/.test(readFileSync(join(DIR, '../..', d, f), 'utf8').replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, ''))));
     expect(built).toEqual([]);
+});
+
+test("Merlin's Crystal pays nobody, so a small purse starts no knight farm", () => {
+    expect(readFileSync(join(DIR, 'quest-merlin.ts'), 'utf8')).not.toMatch(/\bcoins?\b|\b995\b/i);
+    expect(questSweepNeeds('merlin', () => 99).coins).toBe(0);
+    const owned = new Map([[30, 1], [530, 1], [590, 1], [2309, 1], [563, 32], [556, 107], [555, 21], [554, 37]]);
+    const supply = stageSupply(['merlin'], { Magic: 737_627 }, id => owned.get(id) ?? 0, 266, () => false, { x: 2757, z: 3478, level: 0 });
+    expect(supply.coins.floor).toBeLessThanOrEqual(60);
 });
