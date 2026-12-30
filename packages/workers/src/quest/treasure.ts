@@ -78,7 +78,7 @@ export type Leg = 'start' | 'smoke' | 'rasool' | 'ice' | 'blood' | 'chest' | 'ri
  * first. Rasool names the chest of the camp, so he comes before the trip that opens it, and that trip also takes the
  * diamonds of ice and blood to their obelisks. A diamond that is won, not placed and not owned is fetched again: the
  * server gives it back where it was won. `weak`: the cold took so much Magic that no teleport leads back to the ice, so the
- * chest and the blood fill the time in which it comes back.
+ * blood fills the time in which it comes back. The chest does not: the cold also takes the Thieving that the bandits want.
  */
 export function nextLeg(s: TreasureState, owned: Counts, weak = false): Leg {
     if (s.stage >= TREASURE.complete) return 'done';
@@ -89,10 +89,9 @@ export function nextLeg(s: TreasureState, owned: Counts, weak = false): Leg {
     if (lost('smoke')) return 'smoke';
     if (open('smoke') && s.shadow < SHADOW.complete) return 'place';
     if (s.shadow < SHADOW.agreed) return 'rasool';
-    const chest = s.shadow === SHADOW.agreed && owned(I.cross) === 0;
-    if (lost('ice')) return !weak ? 'ice' : chest ? 'chest' : lost('blood') ? 'blood' : 'ice';
+    if (lost('ice') && !(weak && lost('blood'))) return 'ice';
     if (lost('blood')) return 'blood';
-    if (chest) return 'chest';
+    if (s.shadow === SHADOW.agreed && owned(I.cross) === 0) return 'chest';
     if (s.shadow < SHADOW.complete) {
         if (open('ice') || open('blood')) return 'place';
         return s.shadow === SHADOW.agreed || owned(I.ring) === 0 ? 'ring' : 'damis';

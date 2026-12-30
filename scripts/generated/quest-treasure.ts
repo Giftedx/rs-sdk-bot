@@ -3,7 +3,7 @@
 // Reward: 3 QP, 500,172 Magic XP after the server rate of 25 (dt_azzanadra.rs2 stat_advance 200069), and Ancient Magicks.
 // The three words of the quest (varps 440 to 442) are transmitted, so a new login goes on where the last one stopped.
 // packages/workers/src/quest/treasure.ts reads them and names the next leg.
-// ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis) or start.
+// ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis), chest or start.
 import { openQuest } from './quest-lib';
 import {
     BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
@@ -20,6 +20,7 @@ import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { getWorld } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
+import { stockSlayerMeals } from '../route/morytania-prep';
 
 type Spot = { x: number; z: number; level?: number; tol?: number };
 type Fixed = { id: number; x: number; z: number };
@@ -115,7 +116,7 @@ const SWEETS = [ITEM.applePie, 2335, ITEM.cake, 1893, 1895, ITEM.chocolateCake, 
 const MASKS = [ITEM.gasMask, ITEM.faceMask];
 
 const only = (process.argv.find(a => a.startsWith('ONLY='))?.slice(5) ?? '').toLowerCase();
-const ONLY_LEGS: Readonly<Record<string, readonly Leg[]>> = { start: ['start'], smoke: ['smoke', 'place'], ice: ['ice'], blood: ['blood'], shadow: ['rasool', 'chest', 'ring', 'damis', 'place'] };
+const ONLY_LEGS: Readonly<Record<string, readonly Leg[]>> = { start: ['start'], smoke: ['smoke', 'place'], ice: ['ice'], blood: ['blood'], shadow: ['rasool', 'chest', 'ring', 'damis', 'place'], chest: ['chest'] };
 if (only && !ONLY_LEGS[only]) throw Error(`ONLY=${only} is not one of ${Object.keys(ONLY_LEGS).join(', ')}`);
 // quest-lib finds the recorded talk plans by this name. Inside the row runner the process has another script name.
 const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
@@ -366,7 +367,8 @@ try {
 
     // ---- Bank stops.
     interface Take { ids: readonly number[]; count: number; note?: number; must?: boolean }
-    const load = async (label: string, takes: readonly Take[], meals: number, where?: { x: number; z: number; level: number }) => {
+    let refills = 0;
+    const load = async (label: string, takes: readonly Take[], meals: number, where?: { x: number; z: number; level: number }): Promise<void> => {
         const mealsHeld = () => q.inv().filter((i: any) => q.food.includes(i.id) && !SWEETS.includes(i.id)).length;
         const short = (t: Take) => Math.max(0, t.count - heldOf(t.ids) - (t.note ? held(t.note) : 0) - (t.ids.some(wears) ? 1 : 0));
         if (takes.every(t => !short(t)) && mealsHeld() >= Math.min(meals, 4)) return;
@@ -374,6 +376,12 @@ try {
         await shut();
         bank = await openBankChecked(p, label, where);
         const stock = (id: number) => bank?.[id] ?? 0;
+        // Bad luck at the chest of Laheeb can eat the whole stock, and no part with a fight or a trap starts without a meal.
+        if (meals >= 7 && mealsHeld() + q.food.filter(f => !SWEETS.includes(f)).reduce((n, id) => n + stock(id), 0) < 4 && ++refills <= 4) {
+            await closeBankChecked(p);
+            note('MEALS', await stockSlayerMeals(q.s, 14));
+            return load(label, takes, meals, where);
+        }
         // A step before the quest can leave the weapon in the bank: the glass trip to Entrana does.
         mainHand ??= WEAPONS.find(id => held(id) > 0 || stock(id) > 0);
         const keep = new Set<number>([...RUNES, ITEM.coins, ITEM.shantayPass, ITEM.etchings, ITEM.translation, ITEM.ring, ITEM.cross, ITEM.fireKey, ITEM.garlicPowder, ...POT_IDS,
@@ -421,7 +429,7 @@ try {
         note('PRAY', { ok: done.ok, before: done.before, after: done.after, ticks: done.ticks });
     };
     // The Trollheim Teleport wants Magic 61, and the cold takes a level in 10 ticks. A level comes back in 100 ticks, with Rapid Restore
-    // in 50 (rapidrestore.rs2). So an account that the cold sent home too weak plays the chest and the blood first, with the prayer on.
+    // in 50 (rapidrestore.rs2). So an account that the cold sent home too weak plays the blood first, with the prayer on.
     const weak = () => magicNow() < Math.min(ICE_MAGIC, q.s.sdk.getSkill('Magic')?.baseLevel ?? 1);
     const rapidOn = () => Boolean(q.st()?.prayers?.activePrayers?.[RAPID_RESTORE]);
     const rapid = async (on: boolean) => {
@@ -671,7 +679,7 @@ try {
         for (const t0 = q.T(); !held(ITEM.cross) && q.T() - t0 < 1500;) {
             await q.guard('Laheeb chest');
             // The pockets hurt, and bad luck lasts longer than the food. He walks to the bank and comes back with a new kit.
-            if (q.hp() < 60 && !q.inv().some((i: any) => q.food.includes(i.id)) && ++campTrips <= 4) {
+            if (q.hp() < 60 && !q.inv().some((i: any) => q.food.includes(i.id)) && ++campTrips <= 8) {
                 note('CHEST', { tries, pockets, hungry: q.hp() });
                 await shut();
                 return q.travel('Shantay bank', { ...SHANTAY_BANK, tol: 3 });
@@ -1005,7 +1013,7 @@ try {
         note('LEG', { leg, ticks: q.T() - t0, stage: state().stage, ice: state().ice, blood: state().blood, shadow: state().shadow });
         q.milestone(leg);
         stuck = print() === before ? stuck + 1 : 0;
-        if (stuck >= (leg === 'pyramid' ? 12 : 3)) await q.fail(`leg ${leg} does not move`);
+        if (stuck >= (leg === 'pyramid' ? 12 : leg === 'chest' ? 9 : 3)) await q.fail(`leg ${leg} does not move`);
         leg = nextLeg(state(), owned, !only && weak());
         if (leg !== 'ice' && weak() && state().ice < ICE.parentsFree) await rapid(true);
     }

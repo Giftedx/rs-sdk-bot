@@ -42,13 +42,12 @@ describe('Desert Treasure state', () => {
         expect(nextLeg(readTreasure(TREASURE.complete, 0, 0), pack())).toBe('done');
     });
 
-    test('an account that the cold made weak plays the chest and the blood before it goes back into the ice', () => {
+    test('an account that the cold made weak plays the blood before it goes back into the ice', () => {
         const s = hunt({ fareedDead: true, shadow: 2, ice: 2, placed: { smoke: true, shadow: false, ice: false, blood: false } });
         expect(nextLeg(s, pack())).toBe('ice');
-        expect(nextLeg(s, pack(), true)).toBe('chest');
-        expect(nextLeg(s, pack(I.cross), true)).toBe('blood');
-        expect(nextLeg({ ...s, blood: 4 }, pack(I.cross, I.bloodDiamond), true)).toBe('ice');
-        expect(nextLeg({ ...s, blood: 4 }, pack(I.bloodDiamond), true)).toBe('chest');
+        expect(nextLeg(s, pack(), true)).toBe('blood');
+        expect(nextLeg({ ...s, blood: 4 }, pack(I.bloodDiamond), true)).toBe('ice');
+        expect(nextLeg({ ...s, ice: 5 }, pack(I.iceDiamond), true)).toBe('blood');
     });
 
     test('a diamond that is neither placed nor owned is fetched again where the server gives it back', () => {
