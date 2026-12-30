@@ -16,6 +16,8 @@ import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, type PathPoint } f
 import { withDoorPolicy } from '../../packages/core/src/door-policy';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
+import { planRun, runField, safeTiles, type PathHunter } from '../../packages/core/src/walk/hunter-path';
+import { groundSteps } from '../../packages/workers/src/quest/tirannwn-walk';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
@@ -776,6 +778,46 @@ try {
             if (!near(x, z, 1)) await fail(`dash ${label} ${x},${z}`);
         }
     };
+    // The hall of the falls (m40_154.jm2): five Shadow spiders spawn around 2576,9876 with wanderrange 10 and huntrange 1. Each
+    // attack takes half of the prayer points, hit or miss, and with fewer than WATERFALL_CROSS_PRAYER left the account pays about
+    // 266 ticks for the altar. So the run ends no tick beside a spider when a way around it costs less.
+    const spiderHall = (x: number, z: number): boolean => x >= 2560 && x <= 2592 && z >= 9861 && z <= 9890;
+    const SPIDER_NEST = { x: 2576, z: 9876 }, SPIDER_RANGE = 10, COMBAT_HOLD = 8;
+    const hallRun = async (label: string, x: number, z: number, stop?: () => boolean): Promise<void> => {
+        const canStep = await groundSteps(), field = runField({ x, z }, canStep, spiderHall), me = 32768 + Number((s.client as any)?.selfSlot);
+        const from = s.tick(), pointsFrom = prayerPoints();
+        let seen = new Map<number, { x: number; z: number }>(), seenAt = -1, hitAt = -99, rat = false, planned = 0;
+        for (let i = 0; i < 60 && !near(x, z, 0); i++) {
+            await guard(`run ${label}`);
+            if (stop?.()) break;
+            const now = s.tick(), at = pos();
+            if (!at || !spiderHall(at.worldX, at.worldZ)) break;
+            for (const e of (st()?.combatEvents ?? []) as any[]) if (e.type === 'damage_taken') hitAt = Math.max(hitAt, e.tick);
+            const around: any[] = st()?.nearbyNpcs ?? [];
+            const spiders = around.filter(n => /^shadow spider$/i.test(n.name)).map(n => ({ index: n.index as number, x: n.tileX as number, z: n.tileZ as number, chasing: n.targetIndex === me }));
+            // An NPC that attacks the player keeps the others away for 8 ticks. A rat has a max hit of 1, and the prayer stops it.
+            const beside = !rat && now - hitAt >= 4 ? around.find(n => /^rat$/i.test(n.name) && n.distance <= 1 && n.reachable !== false) : undefined;
+            const attack = beside?.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text));
+            if (beside && attack && pfmOn() && spiders.some(n => Math.max(Math.abs(n.x - at.worldX), Math.abs(n.z - at.worldZ)) <= 8)) {
+                rat = true;
+                await s.direct({ type: 'interactNpc', npcIndex: beside.index, optionIndex: attack.opIndex, reason: 'SDK' });
+                await waitUntil(s, () => died || ((st()?.combatEvents ?? []) as any[]).some(e => e.type === 'damage_taken' && e.tick > now), { timeoutTicks: 4 });
+                continue;
+            }
+            const hunters: PathHunter[] = spiders.map(n => {
+                const last = seenAt === now - 1 ? seen.get(n.index) : undefined;
+                return { x: n.x, z: n.z, dx: last ? n.x - last.x : 0, dz: last ? n.z - last.z : 0, chasing: n.chasing, from: hitAt + (n.chasing ? 4 : COMBAT_HOLD) - 1 - now };
+            });
+            seen = new Map(spiders.map(n => [n.index, n])); seenAt = now;
+            const next = planRun(field, { x: at.worldX, z: at.worldZ }, safeTiles(field, hunters, SPIDER_NEST, SPIDER_RANGE, canStep, now))?.[1];
+            if (!next) break;
+            planned++;
+            if (next.x !== at.worldX || next.z !== at.worldZ) await s.direct({ type: 'walkTo', x: next.x, z: next.z, running: true, reason: 'SDK' });
+            await waitTicks(s, 1);
+        }
+        console.log(`FALLS_RUN ${JSON.stringify({ label, ticks: s.tick() - from, planned, rat, points: [pointsFrom, prayerPoints()] })}`);
+        if (!near(x, z, 0) && !stop?.()) await dash(label, [[x, z]], stop);
+    };
     // Walk maze corridors with look=4 using mazeWalker so outer-hedge danger boxes cannot bend the path outside the fence.
     const walkMazeLeg = async (label: string, x: number, z: number, tol: number): Promise<void> => {
         if (near(x, z, tol)) return;
@@ -1172,8 +1214,7 @@ try {
     };
     if (!inRoom) coverHall();
     if (!inRoom && !has(ITEM.baxKey)) {
-        await dash('falls crate', [[2574, 9873], [2584, 9876]]);
-        await dash('falls crate', [[2589, 9887]]);
+        await hallRun('falls crate', 2589, 9887);
         await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
     }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is
@@ -1223,7 +1264,7 @@ try {
         await rechargeAtAltar('door');
         await enterFalls();
         coverHall();
-        await dash('return with key', [approachDoor]);
+        await hallRun('return with key', ...approachDoor);
     };
     // quest_waterfall.rs2:392 returns the raised chamber to the original room; door 2000:287 exits to the ledge, and
     // barrel:291 washes safely to 2527,3413. A giant hits up to 11 of 10 Hitpoints, no point comes back in the room, and a
@@ -1256,7 +1297,7 @@ try {
     }
     // The last spider on the way stands beside the ledge exit. With too few points left the account turns back there, not at
     // the door.
-    if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);
+    if (!inRoom) await hallRun('double door', ...approachDoor, reserveLow);
     while (!inRoom) {
         if (reserveLow()) {
             await restoreAndReturn();
