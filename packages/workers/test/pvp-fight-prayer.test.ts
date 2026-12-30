@@ -12,7 +12,7 @@ import { fightPlayer, PRAYER } from '../src/pvp/fight';
 // `guard` starts the prayer guard of the session (packages/core/src/bot/open.ts starts one in every session).
 // `dieAt`: the fighter dies that many ticks into the fight, skulled (head icon 1). `prayers`: the prayers on at the
 // start. `fight`: more fight options.
-async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?: number[]; dieAt?: number; prayers?: number[]; foe?: number; fight?: Record<string, unknown> }) {
+async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?: number[]; dieAt?: number; prayers?: number[]; foe?: number; foeAt?: (tick: number) => number; fight?: Record<string, unknown> }) {
     const lag = o.lag ?? 0, ticks = o.ticks ?? 60;
     let tick = 10, dead = false;
     const active: boolean[] = new Array(15).fill(false);
@@ -61,7 +61,7 @@ async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?:
     let done = false, itemOff = 0, counted = 0;
     const fight = fightPlayer(session, 'Dummy', { kit: { melee: [1231] }, rotation: ['melee'], prayerFlick: false, freeze: false, cap: ticks, log: l => logs.push(l), ...o.fight })
         .finally(() => { done = true; });
-    const start = tick;
+    const start = tick, prayed: (number | null)[] = [];
     while (!done) {
         // The server's tick: 5 inputs that it can read, in the order they came.
         let read = 0;
@@ -76,14 +76,16 @@ async function arena(o: { guard: boolean; lag?: number; ticks?: number; refuse?:
         }
         tick++;
         if (o.dieAt !== undefined && tick - start >= o.dieAt) dead = true;
+        if (o.foeAt) appearance[3] = o.foeAt(tick - start) + 512;
         published = state();
+        prayed.push([PRAYER.magic, PRAYER.missiles, PRAYER.melee].find(p => active[p]) ?? null);
         // After 4 ticks of set-up, each tick of the fight should hold Protect Item.
         if (tick - start > 4) { counted++; if (!active[PRAYER.item]) itemOff++; }
         if (tick - start > 6) for (const p of [PRAYER.magic, PRAYER.missiles, PRAYER.melee]) if (active[p]) overheads.add(p);
         for (const cb of [...listeners]) cb();
         await new Promise(r => setTimeout(r, 0));
     }
-    return { read: read1, overheads: [...overheads], res: await fight, itemOff, counted, logs, guard: guard?.stats() };
+    return { read: read1, prayed, overheads: [...overheads], res: await fight, itemOff, counted, logs, guard: guard?.stats() };
 }
 
 test('with one sender and no late input, Protect Item stays on', async () => {
@@ -237,4 +239,16 @@ test('contactMelee holds Protect from Melee at an adjacent opponent that shows a
     expect((await arena({ guard: false, foe: 1381, fight: { contactMelee: true } })).overheads).toEqual([PRAYER.melee]);
     // A bow at contact still gets Protect from Missiles.
     expect((await arena({ guard: false, foe: 861, fight: { contactMelee: true } })).overheads).toEqual([PRAYER.missiles]);
+});
+
+test("contactMelee 'read' waits for one decoy, and follows the staff of an opponent that casts", async () => {
+    // A staff for the one tick before each melee hit, from tick 20 on.
+    const decoy = (t: number) => (t >= 20 && t % 4 === 3 ? 1381 : 1231);
+    const magicTicks = (r: { prayed: (number | null)[] }) => r.prayed.flatMap((p, t) => (p === PRAYER.magic ? [t] : []));
+    const off = magicTicks(await arena({ guard: false, foeAt: decoy })), read = magicTicks(await arena({ guard: false, foeAt: decoy, fight: { contactMelee: 'read' } }));
+    expect(off.length).toBeGreaterThan(5);
+    expect(read).toEqual(off.slice(0, 1));
+    // A caster wears the staff for the whole cooldown of its spell: no decoy, so the prayers are those without the option.
+    const caster = (t: number) => (t % 9 < 5 ? 1381 : 1231);
+    expect((await arena({ guard: false, foeAt: caster, fight: { contactMelee: 'read' } })).prayed).toEqual((await arena({ guard: false, foeAt: caster })).prayed);
 });

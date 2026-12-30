@@ -114,7 +114,9 @@ export type FightOptions = {
     // sees prays wrong at the hit and has the real weapon in view for the rest of the cooldown.
     fakieLast?: boolean;
     // Keep Protect from Melee against an opponent next to us that shows a staff: the staff can be a decoy for a melee hit.
-    contactMelee?: boolean;
+    // 'read' does so only once the opponent has shown a decoy (a staff for 1 or 2 ticks, then a melee weapon), and only in
+    // the first 2 ticks of a staff, because a caster wears it for the whole cooldown of its spell.
+    contactMelee?: boolean | 'read';
     // true: eat a carried karambwan on each tick where it costs no attack (see the loop). Default off.
     freeFood?: boolean;
     // true: pair standard food with a cooked karambwan in the same tick at or below KO burst threshold (comboAt / koComboAt).

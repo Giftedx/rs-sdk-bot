@@ -534,6 +534,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     teamCase('extra:team-2v2-dragon-x4', 'tribrid-dragon-sara', 'tribrid-snare', 4, { x: 3150, z: 3560 }),
     teamCase('extra:team-3v3-spear-x3', 'tribrid-snare-spear+tribrid-dragon-sara+tribrid-dragon-sara', 'tribrid-snare', 3, { x: 3150, z: 3560 }, 3),
     teamCase('extra:team-3v3-dragon-x3', 'tribrid-dragon-sara', 'tribrid-snare', 3, { x: 3150, z: 3560 }, 3),
+    // The army for the same coins: five members with rune boots against three with ranger boots, and the places swapped.
+    teamCase('extra:team-5v3-army-coins-x3', 'late-whip-dagger-rune-boots', 'late-whip-dagger', 3, { x: 3150, z: 3560 }, 5, ['SPAR_A=champion', 'SPAR_B=champion'], 3),
+    teamCase('extra:team-3v5-army-coins-x3', 'late-whip-dagger', 'late-whip-dagger-rune-boots', 3, { x: 3150, z: 3560 }, 3, ['SPAR_A=champion', 'SPAR_B=champion'], 5),
     teamCase('extra:team-3v3-multi-x3', 'tribrid-snare', 'tribrid-snare', 3, { x: 3150, z: 3560 }, 3),
     teamCase('extra:team-3v3-gang-rune-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, GANKER_POST, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200']),
     teamCase('extra:team-3v3-gang-addy-x2', 'live-walker-iron-snare-nopot', 'ganker-dds', 2, GANKER_POST, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200']),

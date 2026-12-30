@@ -416,6 +416,8 @@ export function observePlayer(client: unknown, index: number): Observed | null {
     if (!p) return null;
     return { headicons: p.headicons ?? 0, worn: Array.from(p.appearance ?? [], part => (part >= 512 ? part - 512 : -1)), health: p.health ?? 0, totalHealth: p.totalHealth ?? 0, spotanim: p.spotanimId ?? -1 };
 }
+// The most ticks an opponent shows a decoy staff before its hit (fakieLast of our own loop shows it for 1).
+const DECOY_TICKS = 2;
 // Special attack energy (0-1000) and the bar's on state, client vars 300 and 301 (scripts/microbot-c-qol.ts enableSpecial).
 const special = (client: unknown) => { const v = (client as { var?: number[] } | undefined)?.var; return { energy: v?.[300] ?? 0, on: v?.[301] === 1 }; };
 // A health bar at or under the fraction, from a hit that showed one.
@@ -1078,6 +1080,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     let seenEvent = 0, seenMessage = 0, lastSeen = start, unattackableSince = -1, poisoned = carriedPoison(s.client, start), poisonSeenAt = start, splatUsed = carriedSplat(s.client), rapidSet = false, pjedByNpc = false;
     let target: NearbyPlayer | undefined, rubbed = -1, teleBlocked = false, teleBlockAt = -1, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
     const predictor = new StylePredictor();
+    let decoySeen = false;
     let oppStyle: Style | null = null, oppChangedAt = start, earlyFreezes = 0;
     // A bench run (BENCH_SEED) with no mixSeed seeds its random choices from the seed and the account name, so a route
     // case (hunt, roam, army) repeats on its seed; a live run keeps Math.random.
@@ -1507,7 +1510,10 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         if (seen) {
             const shown = weaponStyle(seen.worn[3]);
             predictor.observe(shown);
-            if (shown !== oppStyle) { oppStyle = shown; oppChangedAt = now; }
+            if (shown !== oppStyle) {
+                if (oppStyle === 'magic' && shown === 'melee' && now - oppChangedAt <= DECOY_TICKS && target && adjacent(at, target)) decoySeen = true;
+                oppStyle = shown; oppChangedAt = now;
+            }
         }
         const oppDue = oppChangedAt + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
         const shownGuard: Style | null = prayers.activePrayers[PRAYER.melee] ? 'melee' : prayers.activePrayers[PRAYER.missiles] ? 'ranged' : prayers.activePrayers[PRAYER.magic] ? 'magic' : null;
@@ -1530,7 +1536,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const offTargetFacer = o.crowdPrayer && !o.facedPrayer && directFacers.length === 1 && directFacers[0]!.index !== target?.index
             ? weaponStyle(observePlayer(s.client, directFacers[0]!.index)?.worn[3]) : null;
         const threatStyle = o.threatPrayer?.() ?? null;
-        const staffAtContact = o.contactMelee === true && !!seen && !!target && adjacent(at, target) && weaponStyle(seen.worn[3]) === 'magic';
+        const staffAtContact = (o.contactMelee === true || o.contactMelee === 'read' && decoySeen && now - oppChangedAt < DECOY_TICKS) && !!seen && !!target && adjacent(at, target) && weaponStyle(seen.worn[3]) === 'magic';
         let wantedOverhead = o.overheadPrayer === false ? null : crowdStyle ? PROTECT_FROM[crowdStyle] : hitter ? PROTECT_FROM[weaponStyle(hitter.worn[3])] : threatStyle ? PROTECT_FROM[threatStyle] : offTargetFacer ? PROTECT_FROM[offTargetFacer] : staffAtContact ? PRAYER.melee : predicted ? PROTECT_FROM[predicted] : seen ? PROTECT_FROM[weaponStyle(seen.worn[3])] : target && adjacent(at, target) ? PRAYER.melee : PRAYER.magic;
         if (o.prayerLag?.length) {
             if (lagHas === undefined) lagWant = lagHas = wantedOverhead;
