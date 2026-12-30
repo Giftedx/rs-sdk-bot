@@ -26,7 +26,7 @@ import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/sr
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
-import { waitOfflineText } from '../../../core/src/wait-offline';
+import { offlineClock, waitOfflineText } from '../../../core/src/wait-offline';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
 import { eatBeforeWalk, expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
@@ -1986,6 +1986,21 @@ async function fillPurse(s: Session, walk: Walk, stop: () => boolean, short: boo
     return owned() > before;
 }
 
+/** World ticks in which the shelf of a Slayer supply gives one unit again (shop .inv files, held by a test). */
+export const SHELF_RESTOCK_TICKS: Readonly<Record<number, number>> = { [ANTIDOTE]: 150, [ROPE]: 300, [PASS]: 10, [EARMUFFS]: 100, [MIRROR_SHIELD]: 100, [LEAF_BLADED_SPEAR]: 100 };
+/** Waits for one shelf in a task before the task goes back to Turael, or the row ends with a wait of the runner. */
+const SHELF_WAITS = 6;
+/** The shelf is empty. The need stays: the corridor of the hellhounds has poison spiders, and one shop alone sells antipoison. The account
+ *  waits logged out for the restock (waitForShelf), which costs a relog, and then the task goes on. */
+export class SlayerShelfEmpty extends Error {
+    readonly wait: number;
+    constructor(readonly id: number, want: number, stock: number) {
+        const wait = SHELF_RESTOCK_TICKS[id] ?? 300;
+        super(`contested shelf of ${id}: want ${want} stock ${stock} ${waitOfflineText(wait)}`);
+        this.wait = wait;
+    }
+}
+
 export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12, poison?: PoisonState) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
@@ -2020,6 +2035,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         try {
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = held(995);
+            if (!stop() && (!item || item.count < (partial ? 1 : want))) throw new SlayerShelfEmpty(id, want, item?.count ?? 0);
             const amount = partial && item && item.buyPrice > 0 ? affordableBottles(want, item.count, item.buyPrice, cash, 28 - s.sdk.getInventory().length) : want;
             if (stop() || !item || amount <= 0 || item.count < amount || item.buyPrice <= 0 || item.buyPrice * amount > cash - 60 ||
                 s.sdk.getInventory().length + amount > 28) throw Error('Slayer stock, cash or pack space short for ' + id + ': want ' + want + ' stock ' + (item?.count ?? 0) + ' price ' + (item?.buyPrice ?? 0) + ' coins ' + cash + ' pack ' + s.sdk.getInventory().length);
@@ -3483,27 +3499,15 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             now() - start >= cap || interrupted();
     };
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
-    /** Waits logged out until the players of a camp leave room, and logs in again. Returns the last count. */
-    const waitOutCrowd = async (name: string, site: Point, left: number, others: number): Promise<number> => {
-        // In a camp the monsters hold the session in combat, and the server refuses the logout.
-        if (!crowdLeaves(site, left, others) || resumesAtCamp(s.sdk.getState()?.player) || !await relogAllowed(s)) return others;
-        const old = s, server = accountServer(old.name), live = isLiveWorld(server), bank = old.bankView?.() ?? null;
-        const practice = practiceCrowd && { ...practiceCrowd, players: practiceCrowd.then ?? practiceCrowd.players };
-        let wait: CrowdWait = { end: 'timeout', looks: 0, others };
-        console.log('SLAYER_CROWD_WAIT ' + JSON.stringify({ task: name, left, others }));
+    /** Logs out, runs `offline` and logs in again. False when the server refused the logout. */
+    const relogAfter = async (label: string, offline: () => Promise<void>): Promise<boolean> => {
+        const old = s, bank = old.bankView?.() ?? null;
         try {
-            s = await relogSession(old, { beforeLogin: async () => {
-                wait = await waitCrowdGone({
-                    others, holds: n => crowdLeaves(site, left, n), stop: interrupted,
-                    count: async () => (await readSlayerCensus(old.name, server, practice))?.(name, slayerSiteBox(site)) ?? null,
-                    sleep: ms => live ? Bun.sleep(ms) : Promise.resolve(),
-                });
-                if (wait.end === 'stopped') throw Error('Slayer stopped in the crowd wait');
-            } });
+            s = await relogSession(old, { beforeLogin: offline });
         } catch (error) {
             if (isRelogEnded(old)) throw error;
-            console.log('SLAYER_CROWD_WAIT refused ' + String(error).slice(0, 160)); // Still logged in: the crowd rule decides.
-            return others;
+            console.log(label + ' refused ' + String(error).slice(0, 160));
+            return false;
         }
         // The bank stays as it is while the account is logged out: without this view the next task starts with a bank trip.
         const view = s.bankView;
@@ -3512,13 +3516,40 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         poison.immuneUntil -= old.tick();
         poison.seenTick = -1;
         born = s.sdk.getState()?.player;
+        return true;
+    };
+    /** Waits logged out at the counter for one restock. */
+    const waitForShelf = async (e: SlayerShelfEmpty): Promise<boolean> => {
+        const clock = offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => s.tick() });
+        if (!clock || !await relogAllowed(s)) return false;
+        const waited = await relogAfter('SLAYER_SHELF_WAIT', () => clock.wait(e.wait));
+        console.log('SLAYER_SHELF_WAIT ' + JSON.stringify({ id: e.id, wait: e.wait, waited }));
+        return waited;
+    };
+    /** Waits logged out until the players of a camp leave room, and logs in again. Returns the last count. */
+    const waitOutCrowd = async (name: string, site: Point, left: number, others: number): Promise<number> => {
+        // In a camp the monsters hold the session in combat, and the server refuses the logout.
+        if (!crowdLeaves(site, left, others) || resumesAtCamp(s.sdk.getState()?.player) || !await relogAllowed(s)) return others;
+        const account = s.name, server = accountServer(account), live = isLiveWorld(server);
+        const practice = practiceCrowd && { ...practiceCrowd, players: practiceCrowd.then ?? practiceCrowd.players };
+        let wait: CrowdWait = { end: 'timeout', looks: 0, others };
+        console.log('SLAYER_CROWD_WAIT ' + JSON.stringify({ task: name, left, others }));
+        // Still logged in after a refusal: the crowd rule decides.
+        if (!await relogAfter('SLAYER_CROWD_WAIT', async () => {
+            wait = await waitCrowdGone({
+                others, holds: n => crowdLeaves(site, left, n), stop: interrupted,
+                count: async () => (await readSlayerCensus(account, server, practice))?.(name, slayerSiteBox(site)) ?? null,
+                sleep: ms => live ? Bun.sleep(ms) : Promise.resolve(),
+            });
+            if (wait.end === 'stopped') throw Error('Slayer stopped in the crowd wait');
+        })) return others;
         console.log('SLAYER_CROWD_WAIT ' + JSON.stringify({ task: name, left, ...wait }));
         return wait.others;
     };
     let lawVisits = 0, airPurses = 0;
     let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false;
     // A hunt that ended for food goes on with the same task.
-    let resumeTask = false;
+    let resumeTask = false, shelfWaits = 0;
     while (!done()) {
         // A relog gives a new floor.
         hpFloorOf(s)?.configure({ resumes: () => !done() });
@@ -3555,7 +3586,10 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             if (mealCoinsShort(s.sdk.getInventory(), s.bankView?.() ?? [])) await fillPurse(s, walk, stop, true);
             await buySlayerMeals(s, walk, stop);
         }
-        if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) throw Error('Slayer needs food');
+        if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) {
+            const paid = countById([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])], 995) >= MEAL_COINS;
+            throw Error('Slayer needs food' + (paid && !stop() ? ' contested shelf of Alfonse ' + waitOfflineText(300) : ''));
+        }
         if (atCamp) {
             console.log('SLAYER_RESUME at camp');
         } else if (!weaponChecked) {
@@ -3673,12 +3707,26 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         try {
             credited = await hunt(s, { name: activeName, left: task.left }, done, stop, walk, poison, remainingXp, crowd);
         } catch (e) {
+            if (e instanceof SlayerShelfEmpty) {
+                if (++shelfWaits <= SHELF_WAITS && await waitForShelf(e)) {
+                    resumeTask = true;
+                    continue;
+                }
+                if (!turaelReplaces(activeName)) throw e;
+                console.log('MILESTONE slayer skip=' + activeName + ' left=' + task.left + ' shelf=' + e.id);
+                shelfWaits = 0;
+                resumeTask = false;
+                crowded = true;
+                skips++;
+                continue;
+            }
             // The floor refuses each walk during its escape, so the hunt ends in the middle of a step. The teleport ends the escape.
             if ((hpFloorOf(s)?.stats().escapes ?? 0) === escapes || !await waitUntil(s, () => !hpFloorOf(s)?.escaping(), { timeoutTicks: 12 })) throw e;
             console.log('SLAYER_ESCAPED ' + JSON.stringify({ task: activeName, hp: s.sdk.getState()?.player?.hp, error: String(e).slice(0, 120) }));
             crowd.food = true;
         }
         resumeTask = !!crowd.food;
+        shelfWaits = 0;
         if (crowd.leave) { crowded = true; skips++; }
         if (!stop()) await maybeCurePoison(s, poison);
         kills += credited;
