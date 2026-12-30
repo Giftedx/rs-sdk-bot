@@ -1860,7 +1860,7 @@ export const CURSE_START_STEP: RowStep = {
 /** Attack ends Tree Gnome Village about 25,000 XP below 99, and the next quest that pays it is The Grand Tree. The imp hunt
  *  gave it before. */
 export const CURSE_ATTACK_STEP: RowStep = {
-    text: 'scripts/aio-fighter.ts ardougne_guard TRAIN_SKILL=Attack TARGET_LEVEL=99 UNTIL_ITEM= MAX_KILLS=40 CAP=1200', extra: true,
+    text: 'scripts/aio-fighter.ts ardougne_guard ATTACK_TARGET=99 REWARDED_LATER=Strength,Defence MAX_KILLS=40 CAP=1200', extra: true,
     skipAtLevel: { skill: 'Attack', level: 99 },
 };
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */

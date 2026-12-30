@@ -697,6 +697,18 @@ export function prayerGoalFromEnv(env: Record<string, string | undefined>): numb
     return goal;
 }
 
+// ATTACK_TARGET ends a fight at an Attack level, before MAX_KILLS. REWARDED_LATER=Strength,Defence sets its style.
+export function attackGoalFromEnv(env: Record<string, string | undefined>): number | undefined {
+    if (env.ATTACK_TARGET === undefined) return undefined;
+    const goal = Number(env.ATTACK_TARGET);
+    if (!Number.isSafeInteger(goal) || goal < 2 || goal > 99) throw Error('ATTACK_TARGET must be 2..99');
+    return goal;
+}
+
+export function attackGoalMet(s: { sdk: { getSkill(name: string): { baseLevel?: number } | null | undefined } }, goal: number | undefined): boolean {
+    return goal !== undefined && (s.sdk.getSkill('Attack')?.baseLevel ?? 0) >= goal;
+}
+
 export function prayerGoalMet(s: { sdk: { getSkill(name: string): { baseLevel?: number } | null | undefined } }, goal: number | undefined): boolean {
     return goal !== undefined && (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= goal;
 }
@@ -3232,7 +3244,7 @@ export async function runGenericCombatSession(
     const CAP = opts.cap;
     const maximum = opts.maximum;
     const env = opts.env ?? {};
-    const prayerGoal = prayerGoalFromEnv(env);
+    const prayerGoal = prayerGoalFromEnv(env), attackGoal = attackGoalFromEnv(env);
     try {
         validateUntilDrops(opts.untilItemName, TARGET_KEY, conf0Drops(TARGET_KEY));
     } catch (e) {
@@ -3622,7 +3634,7 @@ export async function runGenericCombatSession(
                 continue;
             }
             if (maximum !== undefined && kills >= maximum) break;
-            if (prayerGoalMet(s, prayerGoal)) break;
+            if (prayerGoalMet(s, prayerGoal) || attackGoalMet(s, attackGoal)) break;
             const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
             let monster = targets.pick(s.sdk.getState());
             let sent = false;
@@ -3703,7 +3715,7 @@ export async function runGenericCombatSession(
         }
         const total = kills + itemsLooted;
         const perK = ((total * 1000) / Math.max(1, used())).toFixed(2);
-        const targetMet = untilItem ? !!untilHeld : maximum === undefined || prayerGoalMet(s, prayerGoal) || ((targetConf.gatherOnly ? itemsLooted === maximum : kills === maximum) && !stopCheck());
+        const targetMet = untilItem ? !!untilHeld : maximum === undefined || prayerGoalMet(s, prayerGoal) || attackGoalMet(s, attackGoal) || ((targetConf.gatherOnly ? itemsLooted === maximum : kills === maximum) && !stopCheck());
         const ok = (total > 0 || !!untilHeld) && targetMet;
         return {
             ok,
@@ -3755,7 +3767,7 @@ export async function runMeleeGatherCli(
         return;
     }
     const maximum = TARGET_KEY !== 'cow' && env.MAX_KILLS !== undefined ? Number(env.MAX_KILLS) : undefined;
-    const prayerGoal = prayerGoalFromEnv(env);
+    const prayerGoal = prayerGoalFromEnv(env), attackGoal = attackGoalFromEnv(env);
     if (maximum !== undefined && (!Number.isSafeInteger(maximum) || maximum < 1)) {
         await finish([], false, 'no combat progress: finite positive MAX_KILLS required');
         return;
@@ -4268,7 +4280,7 @@ export async function runMeleeGatherCli(
                 continue;
             }
             if (maximum !== undefined && kills >= maximum) break;
-            if (prayerGoalMet(s, prayerGoal)) break;
+            if (prayerGoalMet(s, prayerGoal) || attackGoalMet(s, attackGoal)) break;
 
             const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
             let monster = targets.pick(s.sdk.getState());
@@ -4373,7 +4385,7 @@ export async function runMeleeGatherCli(
         const perK = ((total * 1000) / Math.max(1, used())).toFixed(2);
         const targetMet = untilItem
             ? !!untilHeld
-            : maximum === undefined || prayerGoalMet(s, prayerGoal) || ((targetConf.gatherOnly ? itemsLooted === maximum : kills === maximum) && !cowStop.stop());
+            : maximum === undefined || prayerGoalMet(s, prayerGoal) || attackGoalMet(s, attackGoal) || ((targetConf.gatherOnly ? itemsLooted === maximum : kills === maximum) && !cowStop.stop());
         const ok = (total > 0 || !!untilHeld) && targetMet;
         await finishCombat(
             ownedSession,

@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { prayerGoalFromEnv, prayerGoalMet, rechargeGiantDeparture } from '../src/combat/melee-gather';
+import { attackGoalFromEnv, attackGoalMet, prayerGoalFromEnv, prayerGoalMet, rechargeGiantDeparture } from '../src/combat/melee-gather';
 
 const at = (level: number) => ({ sdk: { getSkill: (n: string) => (n === 'Prayer' ? { baseLevel: level } : null) } });
+
+test('ATTACK_TARGET ends a fight at the Attack level', () => {
+    const at = (baseLevel: number) => ({ sdk: { getSkill: (name: string) => (name === 'Attack' ? { baseLevel } : { baseLevel: 99 }) } });
+    expect(attackGoalFromEnv({})).toBeUndefined();
+    expect(() => attackGoalFromEnv({ ATTACK_TARGET: '100' })).toThrow('ATTACK_TARGET must be 2..99');
+    expect([attackGoalMet(at(98), 99), attackGoalMet(at(99), 99), attackGoalMet(at(99), undefined)]).toEqual([false, true, false]);
+});
 
 describe('PRAYER_TARGET', () => {
     test('reads a level and refuses one out of range', () => {
