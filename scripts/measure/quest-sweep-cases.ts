@@ -2722,6 +2722,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
     ...FAVOUR_CASES,
+    ...ROVING_CASES,
     ...DESERT_QUEST_CASES,
   ];
 }
@@ -2923,6 +2924,37 @@ FAVOUR_CASES.push(
     inventory: [[1275, 1], [1446, 1], [556, 44], [563, 120], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
   [...LATE_GEAR.map(([id]) => [id, 1] as const), [1231, 1], [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/),
 );
+// Roving Elves with the levels, the worn kit and the bank of live Haggisnt in its Slayer row: no rope, weapon and robes worn, the
+// pebble and the key of the falls in the bank. The resume cases start with the quest items of the stage in the pack: at
+// the elves after Eluned's word, in the tomb with the old seed and no rune, at the ledge with the new seed and no key, in the
+// raised room after the planting, and at the elves for the gift with a full pack. extra:roving-early has the levels of the
+// `next` order after its Regicide row and starts where Regicide ends, and extra:roving-no-laws
+// starts there without a law rune, and extra:roving-lost-pebble gets the pebble from Golrie. %roving_elves_quest is varp 402 and its bits are 403.
+const ROVING_RUNES = [{ id: 556, count: 286 }, { id: 563, count: 24 }, { id: 554, count: 25 }, { id: 557, count: 31 }, { id: 555, count: 24 }];
+const ROVING_BANK = [{ id: 563, count: 12 }, { id: 555, count: 40 }, ...FAVOUR_LIVE.bank.filter(i => i.id !== 329), { id: 294, count: 1 }, { id: 298, count: 1 }, { id: 292, count: 1 }, { id: 952, count: 1 }, { id: 2347, count: 1 },
+  { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 379, count: 12 }];
+const ROVING_PACK = [...ROVING_RUNES, ...[4155, 772, 177, 1590, 329, 329, 329, 329, 329, 329, 329].map(id => ({ id, count: 1 }))];
+const ROVING_TOMB_WORN = FAVOUR_LIVE.equipment.filter(i => i.slot === 2 || i.slot === 10);
+const rovingKitPack = (casts: number, ...ids: number[]) => [...(casts ? [{ id: 563, count: 2 * casts }, { id: 555, count: 2 * casts }] : []), ...ids.map(id => ({ id, count: 1 }))];
+const ROVING_CASES: BenchCase[] = ([
+  ['extra:roving-full', 0, 3185, 3436, ROVING_PACK, FAVOUR_LIVE.equipment],
+  ['extra:roving-resume-3', 3, 2290, 3146, rovingKitPack(4, 294, 298, 954, 952, 329, 329, 329, 329, 329, 329, 329, 329, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-tomb', 3, 2554, 9844, rovingKitPack(0, 294, 298, 954, 952, 4205, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-ledge', 4, 2511, 3463, rovingKitPack(2, 295, 954, 952, 4206, 329, 329, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-5', 5, 2603, 9914, rovingKitPack(2, 295, 298, 954, 952, 329, 329), ROVING_TOMB_WORN],
+  ['extra:roving-resume-gift', 5, 2290, 3146, rovingKitPack(1, ...Array.from({ length: 26 }, () => 329)), ROVING_TOMB_WORN],
+] as const).map(([key, stage, x, z, inventory, equipment]) => ({
+  key, script: 'scripts/generated/quest-roving.ts', scriptArgs: [], preset: 'fresh_lumbridge', timeoutMs: 1_200_000, offlineWait: true,
+  pass: (s: string) => ok(s) && new RegExp(`^ROVING_START .*"stage":${stage},`, 'm').test(s) && /Roving Elves complete qp=1 .*strength=250000/.test(s),
+  presetConfig: { position: { x, z, level: 0 }, skills: { ...FAVOUR_LIVE.skills, Slayer: 90 }, coins: 0, equipment: [...equipment],
+    varps: { ...completeQuestVarps([...FAVOUR_EXCEPT, 'roving_elves_quest']), 65: 10, 165: 30, 212: 14, 328: 15, 402: stage, 403: 0 }, inventory: [...inventory], bank: ROVING_BANK },
+} as BenchCase));
+ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-early',
+  presetConfig: { ...ROVING_CASES[0]!.presetConfig!, position: { x: 2572, z: 3296, level: 0 }, skills: { ...FAVOUR_LIVE.skills, Prayer: 70, Agility: 80, Herblore: 34, Runecraft: 20, Slayer: 18 } } });
+ROVING_CASES.push({ ...ROVING_CASES[0]!, key: 'extra:roving-no-laws',
+  presetConfig: { ...ROVING_CASES[0]!.presetConfig!, position: { x: 2572, z: 3296, level: 0 }, inventory: ROVING_PACK.filter(i => i.id !== 563), bank: ROVING_BANK.filter(i => i.id !== 563) } });
+ROVING_CASES.push({ ...ROVING_CASES[2]!, key: 'extra:roving-lost-pebble',
+  presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2660, z: 3301, level: 0 }, inventory: rovingKitPack(3, 954, 952, 329, 329, 329, 329, 329, 329, 329, 329), bank: ROVING_BANK.filter(i => i.id !== 294) } });
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,

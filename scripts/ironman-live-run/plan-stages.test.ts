@@ -16,7 +16,7 @@ import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW, chooseSlayerWeaponUpgrade } from '../../packages/workers/src/combat/slayer-training';
 import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinRepairStep, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
-import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
+import { lateQuestPoints, loadIronmanNextCuts, shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
 import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
@@ -270,8 +270,7 @@ describe('the optimized-order stage plan', () => {
             expect(order.indexOf('slayer-99')).toBeGreaterThan(order.indexOf('monkey-madness'));
             expect(order[order.indexOf('qp-morytania-chain') + 1]).toBe('qp-fenkenstrain');
             expect(planRowTicks('slayer-99')).toBeUndefined();
-            // The cuts of the next account add The Golem.
-            expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(148);
+            expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(147 + lateQuestPoints(loadIronmanNextCuts()));
             expect(planStages().at(-1)?.outputs.skillsAt99).toContain('Slayer');
             expect(planRowInfo(planStageForRow('slayer-99')!.id)?.train).toEqual({ skill: 'Slayer', level: 99 });
             const spec = planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec;

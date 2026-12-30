@@ -2212,6 +2212,20 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 
 **Gap:** no practice case has other players at the druids, so a crowd is a unit test only.
 
+### Roving Elves
+
+**Claim:** from Varrock with its kit in the bank, the quest takes 1,732, 1,758 and 1,706 logged-in ticks and one relog (MEASURED practice, seeds 7, 8, 9). From the end of Regicide it takes 1,759, 1,739 and 1,780. Conditions: the skills and goods of a late Iron Man account and six law runes. The two elves are at their camp for only a part of a cycle of 1,000 ticks. The script learns the phase from what it sees, and it waits offline when the wait is longer than 15 ticks. Evidence: `extra:roving-full` and `extra:roving-early`, hosted run 52644050771.
+
+**Claim:** six law runes save about 900 ticks. The three Ardougne Teleports out of Tirannwn cost six. Without them the bot walks to the gate of Arandar, and the quest takes 2,709, 2,672 and 2,666 ticks. A visit to the Magic Guild takes about 310. Evidence: `extra:roving-no-laws`, hosted run 52644913199, seeds 7, 8, 9 in no order.
+
+**Claim:** the way out of the waterfall is the barrel. It lands on 2527,3413, 188 tiles from the gate of Arandar. The landing of Ardougne Teleport is 311 tiles from it. The rest of the quest from the ledge takes 484 to 485 ticks with the barrel and 524 to 525 with the teleport. Evidence: `extra:roving-resume-ledge`, hosted runs 52644050771 and 52642908803.
+
+**Claim:** the tomb of Glarial admits no weapon, armour or rune. The script banks them, puts the runes for the way out on the ground at the tombstone, and fights the guardian with bare hands, Protect from Melee and food. The reward is 1 Quest Point, 250,000 Strength XP and a crystal bow or shield.
+
+**Claim:** a lost pebble comes back from Golrie. After Islwyn's word the ladder in the maze leads to his second cellar, where he stands on 2579,4451 (`roving_golrie.rs2`). Evidence: `extra:roving-lost-pebble`, hosted run 52644913199, 3 of 3.
+
+**Gap:** no live run. The Strength XP moves no board of the route, because the quest needs Regicide and Strength is at 99 long before it.
+
 ### The Golem
 
 **Claim:** the quest takes 904, 904 and 902 ticks from the shore of Karamja (2926,3046) (MEASURED practice, seeds 7, 8, 9). Conditions: every skill but Slayer 99, the pestle and a vial in the bank, the runes of three city teleports. It gives 1 Quest Point, 25,000 Crafting XP and 25,000 Thieving XP at the rate of the server. Evidence: bench case `extra:golem-full`, hosted run 52640764624.

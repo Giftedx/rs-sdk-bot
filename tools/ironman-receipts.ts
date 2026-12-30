@@ -10,10 +10,10 @@ import { join } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, relogsOfSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
+import { LATE_QUESTS, lateQuestPoints, loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
 import type { QuestClock } from '../packages/practice/src/save-endpoint';
-import { PLAN_ACCOUNT_ENV, planGaps, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
+import { PLAN_ACCOUNT_ENV, planCuts, planGaps, planOrder, planStages, stageGameplay, stagedHelperEnv, stageIdFor, START_ROW, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
 import { sourceRevision } from '../scripts/ironman-live-run/stage-receipt';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
 import { planRouteSegments, planReceiptPassed } from '../scripts/measure/ironman-plan-route';
@@ -299,6 +299,10 @@ function checkPrayerGuards(log: string, traces: string[], group: string): void {
 // Saved pre-Slayer runs remain readable. Only the public schema can qualify a current run.
 const current = publicBoards.categoriesAfterOverall;
 const legacy = current.map((name, index) => index === 18 ? null : name);
+/** The points and the number of the quests that a run ends with. A late quest (LATE_QUESTS) counts only where the order names its cut. */
+export const questTarget = (modern: boolean, cuts: readonly string[]) => modern
+  ? { qp: publicBoards.maxQuestPoints + lateQuestPoints(cuts), count: publicBoards.questCount + cuts.filter(cut => Object.hasOwn(LATE_QUESTS, cut)).length }
+  : { qp: 145, count: 68 };
 export function checkQualificationSkills(names: readonly string[]) {
   deepStrictEqual(names.map(name => /^stat\d+$/i.test(name) ? null : name), current,
     'practice SDK skills do not match the public boards');
@@ -460,10 +464,9 @@ export interface RelogAccounting {
 // A QP transition is gameplay completion. LoginServer publishes a hiscore separately on save.
 // An old trace without the observer only brackets the transition between stage checkpoints.
 // Raw board clocks and relog penalties are reconciled separately and never double-added.
-export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[]) {
+export function scoreBoards(boards: BoardClocksResult, ends: StageEnd[], cuts: readonly string[] = planCuts()) {
   const modern = Object.hasOwn(boards.skills, 'Slayer');
-  const maxQp = modern ? publicBoards.maxQuestPoints : 145;
-  const questCount = modern ? publicBoards.questCount : 68;
+  const { qp: maxQp, count: questCount } = questTarget(modern, cuts);
   const closes = { ...boards.skills, Overall: boards.overall };
   const base = Object.values(closes).reduce((a, b) => a + b, 0);
   const hasRelogs = boards.relogs !== undefined;
@@ -698,6 +701,7 @@ export function verifyPractice(folder: string, sha: string, seed: number, target
 }
 
 export function verifyPracticeSeed(root: string, sha: string, seed: number, target?: Target) {
+  const cuts = planCuts();
   ok(SHA40.test(sha) && Number.isSafeInteger(seed) && seed >= 0, 'invalid commit or seed');
   const { stages, order, gaps, groups, segments } = resolvePlanRoute();
   const stageIds = stages.map(s => s.id);
@@ -867,7 +871,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       eq(audit.vars[101] ?? 0, state.qp, stage + ' saved QP');
       names ??= Object.hasOwn(state.skills, 'Slayer') ? current : legacy;
       eq(Object.hasOwn(state.skills, 'Slayer'), names === current, stage + ' skill schema changed');
-      const maxQpForRun = names === current ? publicBoards.maxQuestPoints : 145;
+      const maxQpForRun = questTarget(names === current, cuts).qp;
       if (target && prevQp < maxQpForRun && state.qp === maxQpForRun) {
         ok(typeof point?.questClock?.relogs === 'number', stage + ' missing questClock.relogs on QP transition');
       }
@@ -910,7 +914,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       // World can autosave from the transition onward. A checkpoint with unchanged
       // relogs cannot rule out publication, even when the session ends without a relog.
       for (const [j, entry] of segEnds.entries()) {
-        if (entry.qp !== (names === current ? publicBoards.maxQuestPoints : 145)) continue;
+        if (entry.qp !== questTarget(names === current, cuts).qp) continue;
         const transR = entry.questClock?.relogs ?? entry.checkpointRelogs!;
         const nextLogin = segEnds.find((e, idx) => idx >= j && e.checkpointRelogs! > transR);
         const previous = segEnds[j - 1] ?? ends.at(-1);
@@ -931,8 +935,9 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     if (i === groups.length - 1) {
       const final = states.at(-1);
       ok(names);
-      eq(final.qp, names === current ? publicBoards.maxQuestPoints : 145);
-      eq(final.completedQuests, names === current ? publicBoards.questCount : 68);
+      const end = questTarget(names === current, cuts);
+      eq(final.qp, end.qp);
+      eq(final.completedQuests, end.count);
       finalRelogs = segRelogs;
       boards = boardClocks(
         meta.levelPlaytime!,
@@ -946,7 +951,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
   ok(boards);
   deepStrictEqual(receiptIds, stageIds, 'emitted STAGE_RECEIPT stages differ from planStages');
   eq(clock, report.ticks);
-  const scored = scoreBoards(boards, ends);
+  const scored = scoreBoards(boards, ends, cuts);
   if (target) {
     checkPublicRoute(order, groupedIds, receiptIds);
     ok(scored.score !== null, 'missing exact quest finish');

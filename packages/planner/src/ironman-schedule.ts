@@ -1678,8 +1678,17 @@ const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
-/** The Golem from the shore of Karamja to its last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898). */
-const GOLEM_TICKS = 904;
+export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: string; /** The planner row that it ends. */ row: string; qp: number; ticks: number; xp: Partial<Record<Skill, number>> }
+/** Quests that no planner row has. The cut of this name plays one at the end of `row`, and only an account order with the cut has its points.
+ *  They come after 99 in the skills that they train, so their points move the Quest Points board alone. */
+export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
+    // From Varrock to the reward and out of Tirannwn: 1,732, 1,758 and 1,706 ticks (extra:roving-full, hosted run 52644050771, seeds 7, 8, 9).
+    'roving-elves': { quest: 'roving', row: 'fishing-contest', qp: 1, ticks: 1_732, xp: { strength: 250_000 } },
+    // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
+    'the-golem': { quest: 'golem', row: 'fishing-contest', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
+};
+/** The points of the late quests that `cuts` name. */
+export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1851,8 +1860,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
-    // The Golem ends the last quest row: its XP comes after Crafting and Thieving 99, and one point moves the Quest Points board alone.
-    'the-golem': { rows: { 'fishing-contest': addQuest(1, GOLEM_TICKS, { crafting: 25_000, thieving: 25_000 }) } },
+    ...Object.fromEntries(Object.entries(LATE_QUESTS).map(([cut, q]) => [cut, { rows: { [q.row]: addQuest(q.qp, q.ticks, q.xp) } }])),
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {
