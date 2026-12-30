@@ -387,9 +387,9 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     launchCase('extra:specialist-launch-duel-cut-tank', 'cut-tank'),
     launchCase('extra:specialist-launch-duel-cut-specialist', 'cut-specialist'),
     launchCase('extra:specialist-launch-duel-stop', 'stop'),
-    // The plan needs 316 XP a tick at Defence 1 and 286 at Defence 40 when the Strength stage starts.
     tombVisitCase('hall'),
     tombVisitCase('south'),
+    // The plan needs 316 XP a tick at Defence 1 and 286 at Defence 40 when the Strength stage starts.
     swingProbeCase('extra:specialist-swings-def1', 1, 'swing-probe', 280),
     swingProbeCase('extra:specialist-swings-def40', 40, 'swing-probe', 250),
     swingProbeCase('extra:specialist-swings-killer', 1, 'swing-killer', 0),

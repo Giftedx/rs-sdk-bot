@@ -2295,6 +2295,8 @@ export interface SpecialistWaterfallOptions {
     skipCwTeleportToTomb?: boolean;
     /** Extra item IDs to drop alongside Waterfall runes before entering Glarial's tomb (e.g., Staff of fire, Law/Chaos runes). */
     extraTombDropIds?: readonly number[];
+    /** False ends the route in the chalice room, for a caller that teleports from there. Default: ride the barrel out. */
+    exitFalls?: boolean;
 }
 
 export interface WaterfallPhases {
@@ -2743,17 +2745,19 @@ export async function runSpecialistWaterfall(
     await stepAct('chalice', () => useOnLoc(ITEM.urn, LOC.chalice), () => skillInfo(s, 'Attack').experience - atkBeforeChalice >= 300_000, 10, 6);
     const phFalls = markPhase();
 
-    // Exit raised room & falls to 2527,3413 with PFM back on across the giant rooms.
-    await pray(true);
-    await walkFast([{ x: 2604, z: 9901, tol: 1 }], 25, 'raised room exit', () => syncWaterfallPfm(true));
-    await stepAct('raised door', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }); }, () => inBox(2562, 9894, 2572, 9901), 10, 6);
-    await stepAct('south giant door', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.baxKey, LOC.giantDoor); }, () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 10, 4);
-    await walkFast([{ x: 2568, z: 9891, tol: 1 }, { x: 2565, z: 9883, tol: 1 }], 45, 'return giant room', () => syncWaterfallPfm(true));
-    await stepAct('return double door', openDoubleDoor, () => !doorShut(), 6, 3);
-    await walkFast([{ x: 2564, z: 9880, tol: 1 }, { x: 2584, z: 9876, tol: 2 }, { x: 2575, z: 9863, tol: 1 }], 60, 'return ledge exit', () => syncWaterfallPfm(true));
-    await stepAct('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511, 3463, 3), 10, 4);
-    await pray(false);
-    await rideBarrel('return barrel');
+    if (opts.exitFalls !== false) {
+        // Exit raised room & falls to 2527,3413 with PFM back on across the giant rooms.
+        await pray(true);
+        await walkFast([{ x: 2604, z: 9901, tol: 1 }], 25, 'raised room exit', () => syncWaterfallPfm(true));
+        await stepAct('raised door', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }); }, () => inBox(2562, 9894, 2572, 9901), 10, 6);
+        await stepAct('south giant door', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.baxKey, LOC.giantDoor); }, () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 10, 4);
+        await walkFast([{ x: 2568, z: 9891, tol: 1 }, { x: 2565, z: 9883, tol: 1 }], 45, 'return giant room', () => syncWaterfallPfm(true));
+        await stepAct('return double door', openDoubleDoor, () => !doorShut(), 6, 3);
+        await walkFast([{ x: 2564, z: 9880, tol: 1 }, { x: 2584, z: 9876, tol: 2 }, { x: 2575, z: 9863, tol: 1 }], 60, 'return ledge exit', () => syncWaterfallPfm(true));
+        await stepAct('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511, 3463, 3), 10, 4);
+        await pray(false);
+        await rideBarrel('return barrel');
+    }
     const phExit = markPhase();
 
     return {
@@ -2934,6 +2938,8 @@ export async function runMeleePvpSpecialist(
         wfPhases = (await runSpecialistWaterfall(s, opts.stop, {
             steps,
             onEnergy: ensureRunAndEnergy,
+            // goToDuelLobby rubs the ring of dueling, and the server lets it work in the chalice room.
+            exitFalls: place !== 'duel',
             ...(weaponId === DEFAULT_MELEE_WEAPON_ID ? {} : { extraTombDropIds: [weaponId] }),
         })).phases;
     }
