@@ -204,3 +204,10 @@ test('a marked failure gives its shelf without the name of the item in the text'
     shelfStop('Marked', 1539, 12, text);
     expect(emptyShelfOf('marked', text, 900)).toBeNull();
 });
+
+test('a failure that names the item by its id finds the empty shelf', () => {
+    noteShelf('ById', { isOpen: true, title: "Jiminua's Jungle Store.", shopItems: [{ id: 175, name: 'Antipoison(3)', count: 0 }] }, 1_000);
+    for (const text of ['Slayer stock, cash or pack space short for 175: want 1 stock 0', 'Slayer purchase unobserved 175', 'shop Jiminua out of stock 175 (closed)', 'not bought 175'])
+        expect(emptyShelfOf('byid', text, 900)?.id).toBe(175);
+    for (const text of ['no route in 175 ticks', 'price 175 coins 10', 'short for 1755']) expect(emptyShelfOf('byid', text, 900)).toBeNull();
+});

@@ -87,7 +87,7 @@ export function shelfStop(bot: string | undefined, id: number, missing: number, 
 
 /** An item in a failure text, by its name ("failed to buy antipoison" is Antipoison(3)), as a short count ("missing 175:1") or by its id ("short for 175"). */
 const names = (text: string, { id, name }: ShopSeenItem): boolean => {
-    if (new RegExp(`(?:^|[\\s,])${id}:\\d|\\b(?:for|item|tool|refused|stock|not bought) ${id}\\b`).test(text)) return true;
+    if (new RegExp(`(?:^|[\\s,])${id}:\\d|\\b(?:for|item|tool|refused|stock|not bought|purchase|unobserved) ${id}\\b`).test(text)) return true;
     const bare = name.toLowerCase().replace(/\s*\(\d+\)$/, '');
     return bare.length > 2 && new RegExp(`(?:^|[^a-z])${bare.replace(/[^a-z0-9]+/g, '[^a-z0-9]+')}s?(?:[^a-z]|$)`).test(text.toLowerCase());
 };
