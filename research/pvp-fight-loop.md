@@ -3309,8 +3309,8 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     finding 101, a blocker has 20 Tele Blocks for three sharks less, seeds 25 to 39. The standard error is 0.06 to 0.11 dead a
     meeting, so the last plan (1.30) is ahead of 3 blockers with holds (1.00) and not clearly ahead of 3 blockers alone (1.08).
     Evidence: hosted runs 52671575565, 52672356779 and 52673572026. Gap: nine plans on the same seeds, so the best number is a
-    little too high; dragon spears (finding 67) are not in this table; no live worker uses a plan (`SPAR_A_HOLDS`,
-    `SPAR_A_BLOCKERS`, `SPAR_A_ONE` of the team meeting).
+    little too high; dragon spears (finding 67) are not in this table. The meeting sets a plan with `SPAR_A_HOLDS`,
+    `SPAR_A_BLOCKERS` and `SPAR_A_ONE`; finding 105 has the army worker.
 103. **At the rune rocks no plan helps the five.** Claim: the rocks at 3059,3885 lie in single-way land at Wilderness level 46, where
     no teleport works and one member at a time can hit an enemy. 90 meetings for each cell:
 
@@ -3327,12 +3327,64 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     run from the first tick), start at 3058,3883, cap 900, kits of finding 102, seeds 25 to 39. Evidence: hosted runs 52676071243
     and 52675701690. Gap: the five lost the runners that
     are alive inside at the end from view, and a search for them is not measured; in about a fifth of the deaths of the standing
-    meetings, of both sides together, no enemy was in a fight with the dead account at that tick, and the cause is not known. A guard at the ways out of the maze is not measured.
-104. **An account that runs from the rune rocks needs a routed path.** Claim: a click 14 tiles straight south seldom
-    gets an account out of the Lava Maze. `escapeStep` in `packages/workers/src/pvp/fight.ts` follows the path of the SDK pathfinder,
-    147 tiles from 3058,3883 to level 30, where a glory works. Of 72 runners on seed 24
-    (the four plans of finding 103), 4 got out and 57 died with the straight click; 66 got out and 6 died with the path. On seeds
-    25 to 39 with the path and no plan, 20 of 270 died. Conditions: a fight that starts above level 30 loads the
-    paths at its start; other fights keep the straight click. Evidence: hosted runs 52674470926 (straight), 52675344534 and
-    52675701690 (path); `packages/workers/test/pvp-escape-route.test.ts`. Gap: one seed for the straight click; why the clicks stick
-    is not shown, because clicks straight south leave the maze in the pathfinder model; live play is not tested.
+    meetings, of both sides together, no enemy was in a fight with the dead account at that tick, and the cause is not known. Finding 106 has a guard at the ways out of the maze.
+104. **An account that leaves deep Wilderness on foot needs one computed path to one fixed goal.** Claim: a click 14 tiles straight
+    south stops at a wall, a closed door or a fence. The client refuses a walk click behind a closed door ("Failed to walk"), so the
+    account stands. Three run from the first tick with five after them, 18 runners for each cell:
+
+    | Start (Wilderness level) | Straight click: out, dead | Path: out, dead | In the way |
+    |---|---|---|---|
+    | rune rocks 3058,3883 (46) | 0, 15 | 17, 1 | the Lava Maze |
+    | chaos temple 2950,3821 (38) | 0, 18 | 12, 0 | the doors at 2958,3820 |
+    | scorpion pit 3233,3945 (54) | 0, 18 | 10, 6 | the gate at 3224,3904 |
+    | demonic ruins 3288,3886 (46) | 7, 5 | 11, 5 | nothing: the straight click gets to level 30 too |
+    | green dragons 3092,3808 (37) | 17, 0 | 17, 0 | nothing |
+
+    The others of each cell were alive in the Wilderness when the meeting ended. `wildEscapeGoal` (`packages/core/src/walk/path.ts`) gives the goal: the level where a teleport of the account works
+    (glory 30, Varrock Teleport 20, none 0), at the column of the first tile, between x 2958 and 3330, where the south edge is open. The fight loop (`escapeTile`, `escapeDoor`), the
+    roamer, the hunter, the army and the green dragon worker use it. The other four plan with `walkPath`, which goes round walls
+    and opens doors; they aimed 20 to 48 tiles south of each new tile, and in the pathfinder model such a run is 13%
+    to 66% longer from the rocks, and one that aims 20 tiles on never leaves the bone yard or the pit. The miners of the rune rocks go back along
+    their own measured way in. No path leads south from the lever at 3154,3924 or the bank of Lundail: the way out there is a lever (`planWildernessEscape`).
+    An account whose glory rub gets no answer runs on after four rubs: at the ruins such accounts stood and rubbed 31 to 138 times.
+    Conditions: `extra:escape-*-x3`, seeds 25 and 26, cap 900. Evidence: hosted run 52683672631; seed 24 and four other
+    plans at the rocks 52674470926 and 52675344534; `packages/workers/test/pvp-escape-route.test.ts`. Gap: the change in the roamer, the hunter and
+    the dragon worker is proved on the collision map only; why a rub gets no answer is not shown; live play is not tested.
+105. **The army worker with the plan kills three and a half times as many enemies that leave.** Claim: `ARMY_PLAN=auto` of
+    `packages/workers/src/pvp/pk-army.ts` takes the plan from the land of the target in the zone data of the server (`isMulti`): in multi-way land three
+    casters, shared holds and one target, in single-way land nothing. The default is off. Five members against three enemies that leave
+    a larger team, multi-way land at Wilderness level 6:
+
+    | `ARMY_PLAN`, `ARMY_PROFILE` | Dead of the enemies | Dead of the army |
+    |---|---|---|
+    | off, champion | 6 of 135 | 0 of 225 |
+    | auto, champion | 21 of 135 | 0 of 225 |
+    | off, army | 2 of 45 | 0 of 75 |
+    | holds, champion | 4 of 45 | 0 of 75 |
+    | auto, army | 3 of 45 | 0 of 75 |
+
+    On seeds 40 to 69, which were chosen before the first two rows were compared there, it is 14 against 4 of 90. The profile `army` keeps
+    its specials for a target at 35% health, and half of these enemies leave at 96 HP or more, so the plan fights as `champion`. At the rune rocks
+    the plan casts nothing (0 Tele Blocks) while the targets stay in the pocket; its multi-way edge starts at x 3072, and a target that
+    walks there gets the plan. There 8 of 45 enemies died and an army account died in 4 of 15 runs, against 7 and 2 with the plan off: no
+    difference that 15 runs can show. With a plan the leader also stands against a group no larger than the army near it; without one it leaves two enemies
+    in multi-way land at once, as a solo hunter does (`ARMY_STAND=1` in the bench gives both arms the same rule).
+    Kits: `ARMY_PLAN_KITS` in `packages/core/src/pk-kits/kits.ts`; the caster kit costs 63,690 coins more than the member kit at the asks of the market file.
+    Conditions: `extra:army-plan-*`, 3150,3560 and 3058,3883, cap 700 and 900 ticks, enemies `champion`, seeds 25 to 39, rows 1 and 2 also 40 to 69. Evidence: hosted runs
+    52685467096 and 52686036775; `packages/workers/test/pvp-army.test.ts`. Gap: the enemies here fight alone and leave sooner than the team of
+    finding 102, which may be why fewer die than there; no live army ran.
+106. **Two guards on the way out of the Lava Maze do not pay.** Claim: each path from the rune rocks to level 30 goes over 3022,3870
+    (multi-way land) and 3028,3795 (single-way land). Two of the five wait there and three chase; the three enemies run at once.
+    90 meetings for each cell:
+
+    | Place of the two guards | Dead of the three (of 270) | Dead a meeting | Dead of the five |
+    |---|---|---|---|
+    | none, all five chase | 15 | 0.17 +- 0.04 | 0 |
+    | end of the maze | 23 | 0.26 +- 0.06 | 0 |
+    | west bend | 13 | 0.14 +- 0.04 | 0 |
+    | end of the maze, with Tele Block | 0 | 0 | 0 |
+    | west bend, with Tele Block | 0 | 0 | 0 |
+
+    The best number is not clearly above no guard. A runner with a Tele Block goes on to the south edge on foot and gets there at tick 206 in the median
+    with 99 HP. Conditions: `extra:team-*-guard-*-x3`, seeds 25 to 39, kits of finding 102. Evidence: hosted run 52684990541. Gap: with
+    Tele Block the three chasers wait up to 20 ticks for the block, so a chase and a block at the same time is not measured.
