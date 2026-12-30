@@ -866,15 +866,26 @@ sweep packs no blood runes and no prayer potion at Strength 83 (`FIRE_MELEE_STRE
   when one run tick reaches it, else the ladder beside the trapdoor. One clock of game ticks (`templeBoxTicks`) ends the
   box with the Varrock Teleport. A guard there does not die to a mithril scimitar at Strength 85 in 640 ticks (live
   HaggisAgain): it heals 24 at 30 hitpoints or less.
-- The whole quest at the lowest state the row's gates allow (Attack 99, Strength 83, Prayer 47, Hitpoints 37, Magic 61,
-  Agility 82, Thieving 57, no runes, potions, food or antipoison): `extra:ironman-mm-direct`, hosted runs 47460062804
-  and 47460704619, 9 of 12 pass, 3,985-4,413 ticks. The sweep from the Ardougne south bank (`extra:ironman-mm-melee`,
-  run 47460704619): 4 of 6, 4,112-4,820 ticks.
+- The row behind The Grand Tree at Hitpoints 76 and Defence 30, with banked law runes and salmon
+  (`extra:mm-row-shilo-food`, `extra:mm-row-glider`): hosted run 52673088160, seeds 7 to 12, 12 of 12 pass,
+  1,953-2,232 ticks. The restock at the Grand Tree bank takes the banked meals before it buys from the Gnome Waiter
+  (`atollBankMeals`), because the coins alone can be too few for the way back.
 
 Gap: a temple landing boxed by the trapdoor guards (`temple out`, 1 of 6 direct and 1 of 6 sweep runs) still fails:
 the open trapdoor is reached only from its east side (`forceapproach=east`), and the one-tile steps out (`temple
 steps`) do not always find a gap. One sweep run died to the demon in the first ticks of the battle (26 in one hit at
 Hitpoints 37), before the kite had seen an attack.
+
+Gap: the quest without law runes fails (Attack 99, Strength 83, Prayer 47, Hitpoints 37, Magic 61, Agility 82, Thieving
+57, no runes, potions, food or antipoison). `extra:ironman-mm-direct` and `extra:ironman-mm-melee` pass 0 of 12 on seeds 7
+to 12 (run 52672358459), and 0 of 6 at Hitpoints 75 (run 52671521299). The account walks out of the tunnel past the
+skeletons with 0 prayer points and runs out of meals. To keep the last 20 points for that walk is not enough (the same 0
+of 12). An account that carries law runes teleports out and does not meet this. The quest casts three (`MM_VARROCK_CASTS`:
+after each visit to Zooknock and for the report), and Tutab sells laws only after the first two. The cut `tutab-laws`
+holds three from `lundail-runes` on (`CUT_HOLDS`), and the row buys them at Lundail first when the account has none
+(`MM_LAW_STEP`). `extra:mm-laws-fetch` starts with no law at Hitpoints 76 and passes 6 of 6 on seeds 7 to 12 (run
+52679818220): 328 to 334 ticks for the trip, 3,553 to 4,051 for the quest. The hold does not cover the planned casts of
+other rows, and a Lundail shelf that stays empty leaves the row without its laws.
 
 ## 1i. Measured: Dragon Slayer (the `dragon` row)
 

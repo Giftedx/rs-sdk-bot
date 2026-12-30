@@ -1,12 +1,14 @@
 // Death Plateau takes 10 trout. No shop sells them, so an account whose fish are gone catches them: feathers from Roachey
 // in the Fishing Guild, the river spots south-west of it, and a fire on the bank. The salmon caught with them are meals
-// for the quests after it. It ends at the river: eadgar-prep.ts, the next step, banks in Ardougne.
-// Usage: bun scripts/route/river-trout.ts <account> [trout=10]
+// for the quests after it, and `meals` asks for a number of them: a run without a meal came to Arrg at 65 of 99.
+// A trip for meals alone is left out when a tool or the feathers are missing. It ends at the river: eadgar-prep.ts, the next step, banks in Ardougne.
+// Usage: bun scripts/route/river-trout.ts <account> [trout=10] [meals=0]
 import { getWorld } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
 import { dropSlotsFast } from '../../packages/core/src/tick-burst';
 import { runSessionCookingBatch } from '../../packages/workers/src/bank-artisan/cooking';
+import { STAGING_FOODS } from '../../packages/workers/src/combat/trip-kit';
 import { foodRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { createFishingDriver, runStagedFishing } from '../../packages/workers/src/gather/fishing';
 import { lightFire } from '../../packages/workers/src/gather/foraging';
@@ -31,13 +33,23 @@ export function salmonDrops(pack: readonly { id: number; slot: number }[], short
     return over > 0 ? pack.filter((i) => i.id === RAW_SALMON).slice(0, over).map((i) => i.slot) : [];
 }
 
-export async function runRiverTrout(account: string, want = 10): Promise<void> {
+const MEALS = [...STAGING_FOODS.map(([id]) => id), 1891];
+/** The fish still to catch: the trout that are short, or the meals that the account lacks beside those trout. `own` counts pack and bank. */
+export const fishShort = (own: (id: number) => number, trout: number, meals: number): number => Math.max(
+    0, trout - own(TROUT) - own(RAW_TROUT),
+    meals > 0 ? trout + meals - [...MEALS, RAW_TROUT, RAW_SALMON].reduce((n, id) => n + own(id), 0) : 0,
+);
+
+export async function runRiverTrout(account: string, want = 10, meals = 0): Promise<void> {
     const q = await openQuest({ name: account, cap: 1500, eatAt: 40 });
     try {
         const h = prepHandle(q);
         const bank = await openBankChecked(h, 'river trout kit');
         const short = () => Math.max(0, want - (bank[TROUT] ?? 0) - q.cnt(TROUT) - q.cnt(RAW_TROUT));
-        if (short()) {
+        const more = () => fishShort((id) => q.cnt(id) + (id === RAW_TROUT || id === RAW_SALMON ? 0 : bank[id] ?? 0), want, meals);
+        const tools = [ROD, TINDERBOX, LOGS].every((id) => q.has(id) || (bank[id] ?? 0) > 0);
+        if (!short() && more() && !tools) console.log('RIVER_TROUT no tools for the meals');
+        if (short() || (more() && tools)) {
             await depositAllExcept(h, new Set([COINS, ROD, FEATHER, KNIFE, LOGS, TINDERBOX, TROUT, RAW_TROUT, RAW_SALMON]));
             await withdrawIdsChecked(h, riverKit(q.cnt, (id) => bank[id] ?? 0));
             await closeBankChecked(h);
@@ -45,16 +57,18 @@ export async function runRiverTrout(account: string, want = 10): Promise<void> {
             const feathers = TROUT_FEATHERS - q.cnt(FEATHER);
             const buy = feathers > 0 ? sellerBuy(FEATHER, feathers, { x: q.pos()!.worldX, z: q.pos()!.worldZ, level: q.lvl() }) : null;
             const why = buy ? await buyFromShops(q.s, await getWorld(), [{ ...buy, atLeast: Math.min(want, feathers) }]) : null;
-            if (why) await q.fail(`river trout feathers: ${why}`);
-            await q.travel('to the river', { ...RIVER, level: 0, tol: 3 });
+            if (why && short()) await q.fail(`river trout feathers: ${why}`);
+            if (why) console.log(`RIVER_TROUT no feathers for the meals: ${why}`);
+            else await q.travel('to the river', { ...RIVER, level: 0, tol: 3 });
             const started = q.s.tick();
             const driver = createFishingDriver(q.s, () => false);
-            while (short()) {
+            while (!why && more()) {
                 const drops = salmonDrops(q.inv(), short());
                 if (drops.length) await dropSlotsFast(q.s, drops, { waitForSettle: true });
+                if (q.inv().length >= 28 && !short()) break;
                 if (q.inv().length >= 28) await q.fail('river trout: pack full');
                 const knife = q.has(KNIFE) && q.cnt(LOGS) > 1 ? { make1: componentId('skill_multi3:make1_a'), drop: false } : undefined;
-                await runStagedFishing(driver, { method: 'fly', amount: Math.min(short(), 28 - q.inv().length), cap: 600, maxAttempts: 100, progressTicks: 200, ...(knife ? { knife } : {}) });
+                await runStagedFishing(driver, { method: 'fly', amount: Math.min(more(), 28 - q.inv().length), cap: 600, maxAttempts: 100, progressTicks: 200, ...(knife ? { knife } : {}) });
             }
             console.log(`RIVER_TROUT ${JSON.stringify({ trout: q.cnt(RAW_TROUT), salmon: q.cnt(RAW_SALMON), ticks: q.s.tick() - started })}`);
         } else await closeBankChecked(h);
@@ -78,10 +92,10 @@ export async function runRiverTrout(account: string, want = 10): Promise<void> {
 }
 
 if (import.meta.main) {
-    const [account, want = '10'] = process.argv.slice(2);
+    const [account, want = '10', meals = '0'] = process.argv.slice(2);
     if (!account) {
-        console.error('RESULT fail usage: bun scripts/route/river-trout.ts <account> [trout]');
+        console.error('RESULT fail usage: bun scripts/route/river-trout.ts <account> [trout] [meals]');
         process.exit(2);
     }
-    await runRiverTrout(account, Number(want));
+    await runRiverTrout(account, Number(want), Number(meals));
 }

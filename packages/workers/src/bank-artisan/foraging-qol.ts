@@ -1,4 +1,5 @@
 // Unified foraging, care, Miscellania coffer, and combat QoL utility worker.
+import { healthFell } from '../../../core/src/hp-floor';
 import { readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { openBot, settle } from '../../../core/src/bot';
@@ -147,7 +148,7 @@ export async function weedMiscellania(s: Session, maximum: number, cap: number, 
             p.isDead ||
             p.lifeId !== life ||
             (p.respawnCount ?? 0) !== respawns ||
-            s.sdk.getSkill('Hitpoints')?.level !== hp ||
+            healthFell(s.sdk.getSkill('Hitpoints')?.level, hp) ||
             s.sdk.getStateAge() > 5000 ||
             !equipmentObserved(client) ||
             JSON.stringify(pack()) !== originalPack ||
@@ -742,7 +743,7 @@ function qolOwnedState(s: Session, stop: () => boolean) {
             me.isDead ||
             me.lifeId !== life ||
             (me.respawnCount ?? 0) !== respawns ||
-            s.sdk.getSkill('Hitpoints')?.level !== hp ||
+            healthFell(s.sdk.getSkill('Hitpoints')?.level, hp) ||
             me.worldX !== x ||
             me.worldZ !== z ||
             me.level !== plane ||

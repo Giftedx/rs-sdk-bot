@@ -30,7 +30,9 @@ export function stopBorrower(lender: Session, reason: unknown): void {
 
 // Adapt the SDK runner/MCP execution lifetime to hosted workers. Cleanup is run
 // outside the cancelled work scope so logout and retained-stock settlement work.
-// A call made by cancelled work parks: a catch-all loop cannot flood the host.
+// A call made by cancelled work parks: a catch-all loop cannot flood the host. A read of the state answers, because its
+// caller takes the value without an await.
+const READER = /^(?:get|find|count|is)[A-Z]/;
 export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unknown[]) => void) {
     const controller = new AbortController();
     const context = { signal: controller.signal, log };
@@ -46,8 +48,13 @@ export function workerExecution(log: (level: 'log' | 'warn' | 'error', args: unk
                 const cached = fnCache.get(property);
                 if (cached !== undefined && cached.fn === value) return cached.wrapped;
                 const wrapped = (...args: unknown[]) => {
-                    if (cancelled()) return new Promise(() => {});
-                    return value.apply(target, args);
+                    if (!cancelled()) return value.apply(target, args);
+                    if (typeof property === 'string' && READER.test(property)) {
+                        const read: unknown = value.apply(target, args);
+                        if (!(read instanceof Promise)) return read;
+                        read.catch(() => undefined);
+                    }
+                    return new Promise(() => {});
                 };
                 fnCache.set(property, { fn: value, wrapped });
                 return wrapped;

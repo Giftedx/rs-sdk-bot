@@ -1,12 +1,15 @@
-import { hasPlainFood } from '../eat-guard';
 import { guardProtectsMelee, protectedFromMelee } from '../danger';
-import { fleeHit, npcMaxHitEstimate } from '../hp-floor';
+import { fleeHit, npcMaxHitEstimate, sessionFeeds } from '../hp-floor';
 import { npcTooStrongSkipped } from '../loot';
+import { meleeGap, pulseCoversMelee } from '../prayer-guard';
 import { isHostedPool } from '../route-query';
 import {
     FLEE_RANGE, canAttack, cheb, clientHasNpcMatch, invOf, meOf, outOfReach, targetsMe, tileOf,
     type JobSpec, type PathFinder, type Tile, type TileLevel, type WatcherContext,
 } from './model';
+
+// The prayer guard has the prayer on when an attacker comes to this gap.
+const FLEE_CONTACT = 1;
 
 function pathLen(finder: PathFinder | null, from: TileLevel, to: Tile): number | null {
     if (!finder) return cheb(from, to);
@@ -237,7 +240,7 @@ export function createFleeJob(ctx: WatcherContext, idx: number, onSafe?: (detail
 }
 
 /** Create the low-HP flee guard scanner and last-seen tracker for non-event attackers. */
-export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSafe(detail: string): void; plannedLowHp?: () => boolean }) {
+export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSafe(detail: string): void; plannedLowHp?: () => boolean; holdsFood?: () => boolean }) {
     let fleeing = false;
     let fleeKey: string | null = null;
     // Hitpoints when the current attack began; the flicked-protection credit ends once HP falls below it.
@@ -277,14 +280,17 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         if (!attackers) { attackHp = null; return; }
         const since = (attackHp ??= hp);
         // The line holds FLEE_HITS hits of the hardest hitter, so a 10-13 Hitpoints account runs before one hit kills it.
-        const protectedMelee = protectedFromMelee(st);
+        const protectedMelee = protectedFromMelee(st) || pulseCoversMelee(ctx.session.sdk);
         let strongest = Math.max(...attackers.map((x: any) => fleeHit(x, protectedMelee)));
-        // The prayer guard flicks Protect from Melee, so most states show it off. Against melee-only attackers it counts
-        // while no hit has got through since the attack began and one more hit cannot kill; a hit ends the credit.
-        if (strongest > 0 && hp >= since && hp > strongest && guardProtectsMelee(st)
+        // The prayer guard has Protect from Melee on only at the hits, so most states show it off. Against melee-only attackers it counts
+        // while no hit has got through since the attack began and one more hit cannot kill; a hit ends the credit. An
+        // attacker that is not in reach yet cannot kill, and the guard has the prayer on when it is.
+        if (strongest > 0 && hp >= since && guardProtectsMelee(st)
+            && (hp > strongest || attackers.every((x: any) => meleeGap(x, st) > FLEE_CONTACT))
             && attackers.every((x: any) => fleeHit(x, true) === 0)) strongest = 0;
         if (strongest === 0 || hp > fleeHpLine(max, fleeOpt.hp, null, strongest)) return;
-        if (hasPlainFood(invOf(st))) return;
+        // A quest eats cakes and bread too (hp-floor.ts holdsQuestFood). When the meals end or do nothing, the HP floor escapes.
+        if (sessionFeeds(ctx.session, invOf(st)) || fleeOpt.holdsFood?.()) return;
         const n = attackers.sort((a: any, b: any) => a.distance - b.distance)[0];
         fleeing = true;
         fleeKey = `flee:${n.index}`;

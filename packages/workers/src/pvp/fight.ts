@@ -9,7 +9,7 @@
 import { loadGear } from '../../../knowledge/src/gear-query';
 import { gearByDebugname, itemsById } from '../../../knowledge/src/runtime-catalog';
 import { objPack } from '../../../core/src/obj-pack';
-import { isGameText } from '../../../core/src/game-messages';
+import { isGameText, TELEPORT_REFUSED } from '../../../core/src/game-messages';
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
@@ -17,10 +17,13 @@ import { amendKillReceipt, KILL_MESSAGES, killMessage, killReceiptProof, writeKi
 import { componentId } from '../../../core/src/logout';
 import { POISON_HITMARK, poisonSplat } from '../../../core/src/own-hitsplats';
 import { decodeHeadicons, weaponNameStyle } from '../../../core/src/opponent';
+import { loadPathfinding } from '../../../core/src/pathcache';
 import { believedPrayers, holdSessionPrayer, intendToggle, type PrayerIntent } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
+import { offThreadRouteWanted } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { tickWaits } from '../../../core/src/tick-stream';
+import { expandPath, sessionWalker, wildEscapeGoal } from '../../../core/src/walk';
 import { isOwnDamage } from '../../../core/src/combat-event-cursor';
 import { checkKillFeed, killFeed, settleKillFeed } from './pk-kill-feed';
 import { armourDefence, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
@@ -58,7 +61,7 @@ const PRAYER_REQ: Record<number, number> = {
     0: 1, 1: 4, 2: 7, 3: 10, 4: 13, 5: 16, 8: 25, 9: 28, 10: 31, 11: 34, 12: 37, 13: 40, 14: 43,
 };
 
-export type FightResult = { outcome: 'kill' | 'died' | 'escaped' | 'lost' | 'timeout' | 'danger' | 'session ended'; danger?: string; ticks: number; dealt: number; taken: number; eaten: number; attacks: Record<Style, number>; freezes: number; specs: number; flicks?: number; prayerLeft?: number; targetAt?: { x: number; z: number };
+export type FightResult = { outcome: 'kill' | 'died' | 'escaped' | 'lost' | 'timeout' | 'danger' | 'session ended'; danger?: string; ticks: number; dealt: number; taken: number; eaten: number; attacks: Record<Style, number>; freezes: number; specs: number; flicks?: number; prayerLeft?: number; rolls?: { n: number; met: number }; targetAt?: { x: number; z: number };
     // The file of the kill receipt (packages/core/src/kill-receipt.ts), on a kill with a written receipt.
     receipt?: string;
     // True if ownSkull became unexpectedly active while neverSkull was enforced.
@@ -180,7 +183,7 @@ const keepPrayerPriority = (p: number, overhead: number | null) =>
         : p === PRAYER.item ? 1
         : 0;
 
-// Plan prayer toggles during cooldown ticks under rev 289's 5-tick prayer_drain timer (prayer.rs2:30-43).
+// Plan prayer toggles during cooldown ticks. A flick saves no point: prayer_drain fires in each tick (prayer.rs2:33).
 export function planPrayerTick(input: PrayerPlanInput): PrayerPlanResult {
     const {
         now, nextAttack, lastAttackAt, walkingToMelee, prayerBase, overhead,
@@ -340,6 +343,9 @@ export function defaultSpec(kit: Kit, names = getObjNames()): SpecConfig | undef
         if (n === 'dragon_mace') return { kit: kit.melee!, bar: 'combat_spiked:specbar', cost: 250, below: 0.6, style: 'melee' };
         // The halberd is a weapon_polearm (polearms.obj): its tab is combat_polearm.
         if (n === 'dragon_halberd') return { kit: kit.melee!, bar: 'combat_polearm:specbar', cost: 300, below: 0.6, style: 'melee' };
+        // The dragon scimitar's special takes the target's protect prayers off for 8 ticks (pvp_dragon_scimitar.rs2).
+        if (n === 'dragon_scimitar') return { kit: kit.melee!, bar: 'combat_hacksword:specbar', cost: specEnergy(id, names), below: 0.6, style: 'melee' };
+        if (n === 'abyssal_whip') return { kit: kit.melee!, bar: 'combat_whip:specbar', cost: specEnergy(id, names), below: 0.6, style: 'melee' };
         if (n === 'rune_claws') return { kit: kit.melee!, bar: 'combat_claw:specbar', cost: 250, below: 0.6, style: 'melee' };
         // The dragon spear's special does no damage: it holds the target 5 ticks with no input (pvp_dragon_spear.rs2
         // p_delay(4)), so it cannot eat or change its prayer: it goes out when the target is low enough to want food.
@@ -405,13 +411,19 @@ export type Observed = { headicons: number; worn: number[]; health: number; tota
 export const HOLD_IMPACT: readonly number[] = [179, 180, 181], SPLASH_IMPACT = 85;
 // spotanim.pack:255 stunned_shove, applied by pvp_dragon_spear.rs2 on stun impact.
 export const STUNNED_SHOVE_SPOTANIM = 254;
+// tele_block_impact, on the target of a Tele Block that landed.
+const TELE_BLOCK_IMPACT = 345;
+// The ticks to the next Tele Block on one target: the block holds 500 ticks, and the target is immune for 100 more (tele_block.constant).
+const TELE_BLOCK_TICKS = 600;
 // The hold spell of each impact graphic (magic_combat_spells.dbrow spotanim_target): its freeze_time sets the hold.
-export const IMPACT_SPELL: Readonly<Record<number, number>> = { 179: SPELLS.entangle, 180: SPELLS.snare, 181: SPELLS.bind };
+export const IMPACT_SPELL: Readonly<Record<number, number>> = { 179: SPELLS.entangle, 180: SPELLS.snare, 181: SPELLS.bind, 363: SPELLS.iceBlitz, 369: SPELLS.iceBarrage };
 export function observePlayer(client: unknown, index: number): Observed | null {
     const p = (client as { players?: ({ headicons?: number; appearance?: ArrayLike<number>; health?: number; totalHealth?: number; spotanimId?: number } | null)[] } | undefined)?.players?.[index];
     if (!p) return null;
     return { headicons: p.headicons ?? 0, worn: Array.from(p.appearance ?? [], part => (part >= 512 ? part - 512 : -1)), health: p.health ?? 0, totalHealth: p.totalHealth ?? 0, spotanim: p.spotanimId ?? -1 };
 }
+// The most ticks an opponent shows a decoy staff before its hit (fakieLast of our own loop shows it for 1).
+const DECOY_TICKS = 2;
 // Special attack energy (0-1000) and the bar's on state, client vars 300 and 301 (scripts/microbot-c-qol.ts enableSpecial).
 const special = (client: unknown) => { const v = (client as { var?: number[] } | undefined)?.var; return { energy: v?.[300] ?? 0, on: v?.[301] === 1 }; };
 // A health bar at or under the fraction, from a hit that showed one.
@@ -605,8 +617,9 @@ export function packGain(before: readonly { id: number; count: number }[], after
 // Attack delays in ticks: dragon dagger/scimitar/claws 4, longsword/mace 5, magic shortbow 4 (3 on rapid, 4 on spec per pvp_special_attack.rs2:35), spells 5.
 const TURN: Record<Style, number> = { magic: 5, ranged: 4, melee: 4 };
 // A thrown weapon attacks each 3 ticks, each 2 on Rapid (knives.obj, darts.obj attackrate 3); a shortbow each 4, each 3 on Rapid.
+// A crystal bow attacks each 5 ticks (attackrate in the gear data).
 export const rangedWeaponDelay = (ids: readonly number[] | undefined, rapid: boolean, names = getObjNames()) =>
-    ((ids ?? []).some(id => /_(knife|dart)(_p)?$/.test(names.get(id) ?? '')) ? 3 : TURN.ranged) - (rapid ? 1 : 0);
+    ((ids ?? []).some(id => /_(knife|dart)(_p)?$/.test(names.get(id) ?? '')) ? 3 : (ids ?? []).some(id => /crystal_bow/.test(names.get(id) ?? '')) ? 5 : TURN.ranged) - (rapid ? 1 : 0);
 export const meleeWeaponDelay = (ids: readonly number[] | undefined, names = getObjNames()) => {
     let maxDelay = 4;
     for (const id of ids ?? []) {
@@ -750,6 +763,9 @@ export function isMulti(x: number, z: number, root = REPO_ROOT): boolean {
     return multi.has(packZoneKey(x >> 3, z >> 3));
 }
 
+/** The glory asks for its destination. Until the answer is sent, a prayer click, a meal or a potion closes the choice on the server. */
+export const gloryChoiceOpen = (st: { dialog?: { isOpen?: boolean; options?: readonly { text: string }[] } } | null | undefined): boolean =>
+    !!st?.dialog?.isOpen && (st.dialog.options ?? []).some(q => /^Edgeville/i.test(q.text));
 export const wildernessLevel = (z: number) => (z >= 9920 ? Math.floor((z - 9920) / 8) + 1 : z >= 3520 ? Math.floor((z - 3520) / 8) + 1 : 0);
 // Both players must stand in the Wilderness and the combat gap must fit inside the shallower player's level.
 export function attackable(me: { z: number; combatLevel: number }, other: { z: number; combatLevel: number }): boolean {
@@ -759,7 +775,13 @@ export function attackable(me: { z: number; combatLevel: number }, other: { z: n
 // The freeze spell the magic level allows: Entangle 79, Snare 50, Bind 20.
 export const freezeSpell = (magic: number) => (magic >= 79 ? SPELLS.entangle : magic >= 50 ? SPELLS.snare : magic >= 20 ? SPELLS.bind : null);
 const FREEZE_RUNES: Record<number, [number, number, number]> = { [SPELLS.entangle]: [5, 5, 4], [SPELLS.snare]: [4, 4, 3], [SPELLS.bind]: [3, 3, 2] };
-const FREEZE_TICKS: Record<number, number> = { [SPELLS.entangle]: 24, [SPELLS.snare]: 16, [SPELLS.bind]: 8 };
+const FREEZE_TICKS: Record<number, number> = { [SPELLS.entangle]: 24, [SPELLS.snare]: 16, [SPELLS.bind]: 8, [SPELLS.iceBlitz]: 24, [SPELLS.iceBarrage]: 32 };
+// The ice spells for a hold: the Magic level, then the death, blood and water runes (ancient_combat_spells.dbrow).
+const ICE_FREEZE = { blitz: { spell: SPELLS.iceBlitz, magic: 82, runes: [2, 2, 3] }, barrage: { spell: SPELLS.iceBarrage, magic: 94, runes: [4, 2, 6] } } as const;
+export function castableIce(ice: 'blitz' | 'barrage', magic: number, carried: readonly { id: number; count: number }[]): number | null {
+    const { spell, magic: level, runes } = ICE_FREEZE[ice];
+    return magic >= level && [ITEMS.deathRune, ITEMS.bloodRune, ITEMS.waterRune].every((id, i) => countCarried(carried, id) >= runes[i]!) ? spell : null;
+}
 const SPELL_KEY_BY_ID = new Map<number, string>(Object.entries(Spells).map(([k, id]) => [id, `magic:${k.toLowerCase()}`]));
 function countCarried(carried: readonly { id: number; count: number }[], id: number): number {
     let total = 0;
@@ -769,7 +791,8 @@ function countCarried(carried: readonly { id: number; count: number }[], id: num
 // Freeze duration in ticks (magic_combat_spells.dbrow freeze_time; halved against Protect from Magic in pvp_magic.rs2:156-158).
 export const freezeDuration = (spell: number, protectFromMagic: boolean) => {
     const base = FREEZE_TICKS[spell] ?? 16;
-    return protectFromMagic ? Math.floor(base / 2) : base;
+    // Protect from Magic does not shorten an ice spell (ancient_magicks.rs2 pvp_ancient_freeze).
+    return protectFromMagic && spell !== SPELLS.iceBlitz && spell !== SPELLS.iceBarrage ? Math.floor(base / 2) : base;
 };
 // Whether the escape teleport (a spell component id, sdk/spells.ts) can be cast from the pack, the worn staff and the
 // Magic level (packages/workers/src/quest/teleport-runes.ts). Live, a squad account with no law runes clicked Camelot Teleport four times
@@ -906,6 +929,32 @@ export function pickFrozenKiteTile(opts: {
     for (const [ddx, ddz] of KITE_DIRS) {
         const alt = { x: target.x + ddx * keep, z: Math.max(3522, target.z + ddz * keep) };
         if (canWalkTo(alt.x, alt.z)) return alt;
+    }
+    return null;
+}
+/** The path of a run out of the Wilderness on foot, kept from click to click. No tiles: there is no path to `goalZ`. */
+export type EscapeRoute = { goalZ?: number; tiles?: { x: number; z: number }[]; plannedAt?: number };
+/** The tile of the next click on the way to `goalZ`, 20 tiles on. A click straight south ends at a wall that the way out goes round
+ *  (research/pvp-fight-loop.md, finding 104). Null when the route has no such tile; `plan` is called when it needs a new path. */
+export function escapeTile(at: { x: number; z: number }, goalZ: number, route: EscapeRoute, now: number, plan: () => void): { x: number; z: number } | null {
+    const tiles = route.goalZ === goalZ ? route.tiles ?? [] : [];
+    const near = tiles.reduce((best, t, i) => { const d = cheb(at, t); return d <= best.d ? { d, i } : best; }, { d: Infinity, i: -1 });
+    if (near.d > 3) {
+        if (route.goalZ !== goalZ || tiles.length > 0 || now - (route.plannedAt ?? -100) >= 10) plan();
+        return null;
+    }
+    return near.i === tiles.length - 1 ? null : tiles[Math.min(near.i + 20, tiles.length - 1)]!;
+}
+/** The closed door or gate on the next 20 tiles of the path: the client refuses a walk click behind it, so the run opens it. The search starts
+ *  4 tiles back: beside a closed door the nearest path tile can lie behind the wall. A door is asked at most 8 times. */
+export function escapeDoor(at: { x: number; z: number }, route: EscapeRoute, locs: readonly { id: number; x: number; z: number; optionsWithIndex: readonly { text: string; opIndex: number }[] }[], tries: Map<string, number>): { x: number; z: number; id: number; op: number } | null {
+    const tiles = route.tiles ?? [], near = tiles.reduce((best, t, i) => { const d = cheb(at, t); return d <= best.d ? { d, i } : best; }, { d: 4, i: -1 }).i;
+    if (near < 0) return null;
+    for (const t of tiles.slice(Math.max(0, near - 4), near + 21)) for (const l of locs) {
+        const op = l.x === t.x && l.z === t.z ? l.optionsWithIndex.find(o => /^open$/i.test(o.text)) : undefined, key = `${l.x},${l.z}`;
+        if (!op || (tries.get(key) ?? 0) >= 8) continue;
+        tries.set(key, (tries.get(key) ?? 0) + 1);
+        return { x: l.x, z: l.z, id: l.id, op: op.opIndex };
     }
     return null;
 }
@@ -1064,8 +1113,29 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     // The bow turn's style index and the melee turn's (meleeStyle, rangedStyle); a set rangedStyle gives melee its own.
     const rangedIdx = o.rangedStyle ?? 1, meleeIdx = o.meleeStyle ?? (o.rangedStyle !== undefined ? 1 : undefined);
     let seenEvent = 0, seenMessage = 0, lastSeen = start, unattackableSince = -1, poisoned = carriedPoison(s.client, start), poisonSeenAt = start, splatUsed = carriedSplat(s.client), rapidSet = false, pjedByNpc = false;
-    let target: NearbyPlayer | undefined, rubbed = -1, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
+    let target: NearbyPlayer | undefined, rubbed = -1, teleBlocked = false, teleBlockAt = -1, teleBlockCastAt = -10, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
+    // The path of an escape on foot. The walker plans it, in the route service where the fleet runs one, and the run goes straight until it is there.
+    const escapeRoute: EscapeRoute = {}, doorTries = new Map<string, number>();
+    // Rubs in a row with no way out, and the tick until which the run goes on before the next rub.
+    let rubs = 0, runOnUntil = -1;
+    let escapeWalker: ReturnType<typeof sessionWalker> | undefined, escapePlanning = false;
+    const planEscape = (at: { x: number; z: number }, level: number, reach: number) => {
+        if (escapePlanning || o.escapeRoute === false) return;
+        escapePlanning = true;
+        const goal = wildEscapeGoal(at, reach);
+        void (escapeWalker ??= sessionWalker(s)).then(w => w.planAsync ? w.planAsync(level, at, goal) : w.plan(level, at, goal))
+            .then(corners => { escapeRoute.tiles = corners.length ? [at, ...expandPath(at, corners)] : []; }, () => { escapeRoute.tiles = []; })
+            .finally(() => { escapeRoute.goalZ = goal.z; escapeRoute.plannedAt = s.tick(); escapePlanning = false; });
+    };
+    const startAt = sdk.getState()?.player;
+    if (startAt && wildernessLevel(startAt.worldZ) > 30 && o.escapeRoute !== false && (o.flee || o.escapeAt !== undefined || o.escapeOutnumbered !== undefined)) {
+        // Above level 30 no teleport works. Without the route service the first load of the map can take 2 s, so it comes at the start of the fight.
+        escapeWalker = sessionWalker(s);
+        if (!offThreadRouteWanted()) void loadPathfinding().then(async () => { (await import('../../../../vendor/rs-sdk/sdk/pathfinding')).initPathfinding(); })
+            .catch(error => log(`PK no paths for the escape: ${error instanceof Error ? error.message : String(error)}`));
+    }
     const predictor = new StylePredictor();
+    let decoySeen = false;
     let oppStyle: Style | null = null, oppChangedAt = start, earlyFreezes = 0;
     // A bench run (BENCH_SEED) with no mixSeed seeds its random choices from the seed and the account name, so a route
     // case (hunt, roam, army) repeats on its seed; a live run keeps Math.random.
@@ -1263,6 +1333,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                 freezeReady = Math.max(freezeReady, now + 4);
                 frozenUntil = Math.max(frozenUntil, now + 4);
             }
+            if (/already being affected by this spell/i.test(m.text)) teleBlockAt = now + 100;
+            if (TELEPORT_REFUSED.test(m.text) && !teleBlocked) { teleBlocked = true; log(`PK tele blocked at HP ${me.hp}: the way out is the walk south`); }
             if (/have been poisoned/i.test(m.text)) { poisoned = true; poisonSeenAt = now; }
             if (/not earned the right to wear/i.test(m.text)) torsoLocked = true;
             if (/feel charged with magic power/i.test(m.text)) charged = true;
@@ -1297,6 +1369,12 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             // an impact graphic a hold, failedspell_impact a splash (of ours only within 3 ticks of our cast). The tile read
             // below cannot tell a hold from a target that stands still (SPOT_READ=0 leaves only the tile read).
             const spotRead = process.env.SPOT_READ !== '0', seenNow = observePlayer(s.client, target.index), spot = spotRead ? seenNow?.spotanim ?? -1 : -1;
+            if (spot !== lastSpot && spot === TELE_BLOCK_IMPACT) {
+                teleBlockAt = now + TELE_BLOCK_TICKS; log('PK Tele Block holds');
+                if (o.teleBlockShare) o.teleBlockShare.until = o.teleBlockShare.clock() + TELE_BLOCK_TICKS;
+            }
+            // A splash ends only the wait of 3 ticks for a cast: a later splash of another spell leaves a block that holds.
+            if (o.teleBlockShare && spot !== lastSpot && spot === SPLASH_IMPACT && now - teleBlockCastAt <= 3 && o.teleBlockShare.until <= o.teleBlockShare.clock() + 3) o.teleBlockShare.until = o.teleBlockShare.clock();
             if (spot !== lastSpot && HOLD_IMPACT.includes(spot)) {
                 const dur = freezeDuration(IMPACT_SPELL[spot]!, protectedStyles(seenNow?.headicons).has('magic'));
                 frozenUntil = Math.max(frozenUntil, now + dur); freezeReady = Math.max(freezeReady, now + dur + 5); frozenTile = null;
@@ -1363,6 +1441,16 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             sentEvents++;
             return true;
         };
+        // A click on the way to the Wilderness level `reach`, else to `straight`.
+        const walkOut = (reach: number, straight: { x: number; z: number }): boolean => {
+            const to = escapeTile(at, wildEscapeGoal(at, reach).z, escapeRoute, now, () => planEscape({ x: at.x, z: at.z }, me.level ?? 0, reach)) ?? straight;
+            const door = to !== straight ? escapeDoor(at, escapeRoute, state.nearbyLocs ?? [], doorTries) : null;
+            if (!door) return walk(to.x, to.z);
+            if (sentEvents >= 5) return false;
+            void sdk.sendInteractLoc(door.x, door.z, door.id, door.op);
+            sentEvents++;
+            return true;
+        };
         const use = (item: { slot: number; optionsWithIndex: { text: string; opIndex: number }[] }, verb: RegExp): boolean => {
             const op = item.optionsWithIndex.find(x => verb.test(x.text));
             if (!op || sentEvents >= 5) return false;
@@ -1394,11 +1482,20 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const castShield = (o.kiteMelee !== undefined || o.freezeStill === true) && now <= freezeCastAt + 2 && me.hp > oppMax;
         // freezeStill: the ticks after a cast until the hold shows (the target stood: held two ticks after the cast).
         const freezeHolding = o.freezeStill === true && now <= freezeCastAt + 3 && !(now < frozenUntil && now >= freezeCastAt + 2 && !!frozenTile);
-        const wornGlory = state.equipment.find(e => e.slot === 2 && (ITEMS.glory as readonly number[]).includes(e.id));
+        // teleBlocked: no glory and no spell is a way out for the rest of the fight (500 ticks, or until the account is out).
+        const wornGlory = teleBlocked ? undefined : state.equipment.find(e => e.slot === 2 && (ITEMS.glory as readonly number[]).includes(e.id));
         // The escape spell counts only when its runes, staff and level allow a cast (escapeCastable).
-        const spellReady = o.escapeSpell !== undefined && escapeCastable(o.escapeSpell, inv, state.equipment.map(e => e.id), state.skills.find(k => k.name === 'Magic')?.level ?? 1);
+        const spellReady = !teleBlocked && o.escapeSpell !== undefined && escapeCastable(o.escapeSpell, inv, state.equipment.map(e => e.id), state.skills.find(k => k.name === 'Magic')?.level ?? 1);
         const instantSpellOut = spellReady && wildernessLevel(at.z) <= 20;
         const escaping = escapeNow(inv);
+        // The answer to the glory goes out first and alone in its tick: each prayer click, meal and potion closes the choice on the server
+        // (if_close, clearPendingAction), and the account then stays where it is.
+        const gloryAsks = gloryChoiceOpen(state);
+        if (gloryAsks && escaping && !ateFreeFood && wildernessLevel(at.z) <= 30 && now >= delayedUntil && sentEvents < 5) {
+            void sdk.clickDialogByText(/^Edgeville/i);
+            sentEvents++;
+            continue;
+        }
         // A worn glory needs a pack slot before it can be rubbed, unless an instant teleport spell is castable in Wild <= 20.
         const gloryRoom = !instantSpellOut && escaping && wildernessLevel(at.z) <= 30 && !!wornGlory && !slotOf(ITEMS.glory)
             && inv.length >= 28 && typeof sdk.sendUseEquipmentItem === 'function';
@@ -1491,7 +1588,10 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         if (seen) {
             const shown = weaponStyle(seen.worn[3]);
             predictor.observe(shown);
-            if (shown !== oppStyle) { oppStyle = shown; oppChangedAt = now; }
+            if (shown !== oppStyle) {
+                if (oppStyle === 'magic' && shown === 'melee' && now - oppChangedAt <= DECOY_TICKS && target && adjacent(at, target)) decoySeen = true;
+                oppStyle = shown; oppChangedAt = now;
+            }
         }
         const oppDue = oppChangedAt + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
         const shownGuard: Style | null = prayers.activePrayers[PRAYER.melee] ? 'melee' : prayers.activePrayers[PRAYER.missiles] ? 'ranged' : prayers.activePrayers[PRAYER.magic] ? 'magic' : null;
@@ -1514,7 +1614,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const offTargetFacer = o.crowdPrayer && !o.facedPrayer && directFacers.length === 1 && directFacers[0]!.index !== target?.index
             ? weaponStyle(observePlayer(s.client, directFacers[0]!.index)?.worn[3]) : null;
         const threatStyle = o.threatPrayer?.() ?? null;
-        let wantedOverhead = o.overheadPrayer === false ? null : crowdStyle ? PROTECT_FROM[crowdStyle] : hitter ? PROTECT_FROM[weaponStyle(hitter.worn[3])] : threatStyle ? PROTECT_FROM[threatStyle] : offTargetFacer ? PROTECT_FROM[offTargetFacer] : predicted ? PROTECT_FROM[predicted] : seen ? PROTECT_FROM[weaponStyle(seen.worn[3])] : target && adjacent(at, target) ? PRAYER.melee : PRAYER.magic;
+        const staffAtContact = (o.contactMelee === true || o.contactMelee === 'read' && decoySeen && now - oppChangedAt < DECOY_TICKS) && !!seen && !!target && adjacent(at, target) && weaponStyle(seen.worn[3]) === 'magic';
+        let wantedOverhead = o.overheadPrayer === false ? null : crowdStyle ? PROTECT_FROM[crowdStyle] : hitter ? PROTECT_FROM[weaponStyle(hitter.worn[3])] : threatStyle ? PROTECT_FROM[threatStyle] : offTargetFacer ? PROTECT_FROM[offTargetFacer] : staffAtContact ? PRAYER.melee : predicted ? PROTECT_FROM[predicted] : seen ? PROTECT_FROM[weaponStyle(seen.worn[3])] : target && adjacent(at, target) ? PRAYER.melee : PRAYER.magic;
         if (o.prayerLag?.length) {
             if (lagHas === undefined) lagWant = lagHas = wantedOverhead;
             else if (wantedOverhead !== lagWant) { lagWant = wantedOverhead; lagAt = now + pickWeighted(o.prayerLag, rand); }
@@ -1540,7 +1641,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     flickAt,
                     flickEvery: o.flickEvery ?? 4,
                     zeroDrainFlick: o.zeroDrainFlick === true,
-                    prayerFlick: o.prayerFlick !== false,
+                    // A flick can leave Protect Item off until the next tick, and the tick after a rub has no prayer click.
+                    prayerFlick: o.prayerFlick !== false && wildernessLevel(at.z) > 30,
                     offensiveFlick: false,
                     upcomingStyle: null,
                     specMeleeLikely: false,
@@ -1557,7 +1659,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         if (gloryRoom && ateThisTick) continue;
         // Deeper than the teleports reach (glory 30, spells 20): run south first.
         if (o.escapeWalk !== undefined && escaping && wildernessLevel(at.z) <= o.escapeWalk) {
-            if (now >= delayedUntil && now - ranAt > 2 && walk(at.x, Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2))) {
+            if (now >= delayedUntil && now - ranAt > 2 && walkOut(0, { x: at.x, z: Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2) })) {
                 if (ranAt < 0) log(`PK walks out of the Wilderness at HP ${me.hp}`);
                 ranAt = now;
             }
@@ -1565,18 +1667,18 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         }
         // The game rubs a glory only from the pack (amulet_of_glory.rs2 has no worn option), so a worn one comes off first:
         // the amulet that an account wears is then its way out, and its pack needs no second one.
-        const reach = slotOf(ITEMS.glory) || wornGlory ? 30 : spellReady ? 20 : 0;
+        const reach = teleBlocked ? 0 : slotOf(ITEMS.glory) || wornGlory ? 30 : spellReady ? 20 : 0;
         // No teleport at all (no glory, no escape spell): the way out is a run south, at any level, or the escape
         // stands beside its attacker until its cap (review of PR #804).
         const runSouth = () => {
-            if (now >= delayedUntil && now - ranAt > 2 && walk(at.x, Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2))) {
+            if (now >= delayedUntil && now - ranAt > 2 && walkOut(0, { x: at.x, z: Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2) })) {
                 if (ranAt < 0) log(`PK walks out of the Wilderness at HP ${me.hp}`);
                 ranAt = now;
             }
         };
         if (escaping && !reach && wildernessLevel(at.z) > 0) { runSouth(); continue; }
         if (escaping && reach && wildernessLevel(at.z) > reach) {
-            if (now >= delayedUntil && now - ranAt > 3 && walk(at.x, at.z - 14)) {
+            if (now >= delayedUntil && now - ranAt > 3 && walkOut(reach, { x: at.x, z: at.z - 14 })) {
                 if (ranAt < 0) log(`PK run south at HP ${me.hp}`);
                 ranAt = now;
             }
@@ -1593,10 +1695,16 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     void sdk.sendClickComponent(o.escapeSpell);
                     sentEvents++;
                     rubbed = now;
-                } else if (glory && (rubbed < 0 || now - rubbed >= 2) && !state.dialog?.isOpen) {
+                } else if (glory && now < runOnUntil && !gloryAsks) {
+                    runSouth();
+                } else if (glory && rubs >= 4 && now - rubbed >= 2 && !gloryAsks) {
+                    log(`PK glory gives no way out after ${rubs} rubs: runs on at HP ${me.hp}`);
+                    rubs = 0; runOnUntil = now + 12;
+                    runSouth();
+                } else if (glory && (rubbed < 0 || now - rubbed >= 2) && !gloryAsks) {
                     if (use(glory, /^Rub$/i)) {
                         log(`PK rub glory at HP ${me.hp}`);
-                        rubbed = now;
+                        rubbed = now; rubs++;
                     }
                 } else if (!glory && wornGlory && inv.length < 28 && typeof sdk.sendUseEquipmentItem === 'function') {
                     if (now - gloryOffAt > 2) {
@@ -1618,12 +1726,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     log(`PK eats for glory slot at HP ${me.hp}`);
                 } else if (!glory && wornGlory && ateThisTick && inv.length >= 28) {
                     /* wait one tick for eaten food to free a pack slot */
-                } else if (!glory && (!wornGlory || inv.length >= 28) && (!spellReady || wildernessLevel(at.z) > 20) && !state.dialog?.isOpen) {
+                } else if (!glory && (!wornGlory || inv.length >= 28) && (!spellReady || wildernessLevel(at.z) > 20) && !gloryAsks) {
                     runSouth();
-                }
-                if (state.dialog?.isOpen && now >= delayedUntil && sentEvents < 5) {
-                    void sdk.clickDialogByText(/^Edgeville/i);
-                    sentEvents++;
                 }
             }
             continue;
@@ -1760,7 +1864,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             // account toward the target to find one. CollisionFlag.PLAYER is the engine's BLOCK_NPC_AND_PLAYERS (0x100000).
             const foe = target, sight = (from: { x: number; z: number }) => kiteLos!.hasLineOfSight(level, from.x, from.z, foe.x, foe.z, 1, 1, 1, 1, kiteLos!.CollisionFlag.PLAYER);
             kiteCast = !held && now >= freezeReady && now >= nextAttack && gap <= 10 && sight(at)
-                && (kiteRunes ? castableFreeze(kiteMagic, inv) : hasStyle(o.kit, 'magic') ? freezeSpell(kiteMagic) : null) !== null;
+                && (o.iceFreeze ? castableIce(o.iceFreeze, kiteMagic, inv) : kiteRunes ? castableFreeze(kiteMagic, inv) : hasStyle(o.kit, 'magic') ? freezeSpell(kiteMagic) : null) !== null;
             // A spell click while the account still runs is re-pathed and mostly never cast (Player.ts tryInteract: the
             // ap trigger runs only within the approach distance after movement). So the account stops first, and casts on
             // the next tick, stood still.
@@ -1794,12 +1898,14 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const magicLevel = state.skills.find(k => k.name === 'Magic')?.level ?? 1;
         const hasFreezeRunes = inv.some(i => i.id === ITEMS.natureRune || i.id === ITEMS.earthRune || i.id === ITEMS.waterRune);
         const freezeMagic = Math.min(magicLevel, o.freezeMagicCap ?? magicLevel);
-        const freeze = freezeRule ? (hasFreezeRunes ? castableFreeze(freezeMagic, inv) : freezeSpell(freezeMagic)) : null;
+        const freeze = freezeRule ? (o.iceFreeze ? castableIce(o.iceFreeze, freezeMagic, inv) : hasFreezeRunes ? castableFreeze(freezeMagic, inv) : freezeSpell(freezeMagic)) : null;
         const belowFreezeFloor = freezeRule === 'low' && o.freezeFloor !== undefined && now >= fleeingUntil && adjacent(at, target)
             && !!seen && seen.totalHealth > 0 && seen.health > 0 && seen.health / seen.totalHealth <= o.freezeFloor;
         const smiteBurstNow = !!o.smiteBurst?.();
         const holdSpecForDrainNow = !!o.holdSpecForDrain?.();
-        const freezeWindowDue = freeze !== null && !dying && !belowFreezeFloor && (hasStyle(o.kit, 'magic') || hasFreezeRunes) && now >= freezeReady && now >= frozenUntil
+        const teleBlockDue = o.teleBlock === true && !dying && magicLevel >= 85 && now >= teleBlockAt && (!o.teleBlockShare || o.teleBlockShare.clock() >= o.teleBlockShare.until) && cheb(at, target) <= 10
+            && [ITEMS.lawRune, ITEMS.chaosRune, ITEMS.deathRune].every(id => inv.some(i => i.id === id));
+        const freezeWindowDue = teleBlockDue || freeze !== null && !dying && !belowFreezeFloor && (hasStyle(o.kit, 'magic') || hasFreezeRunes) && now >= freezeReady && now >= frozenUntil
             && (freezeRule === true || smiteBurstNow || now < fleeingUntil || (o.openFreeze === true && !hasAttacked) || (freezeRule === 'low' && earlyFreezes < (o.freezeEarlyMax ?? Infinity) && lowHealth(seen, o.freezeBelow ?? 0.62)))
             && !(o.freezeShare && o.freezeShare.clock() < o.freezeShare.until);
         const energy = special(s.client);
@@ -1903,7 +2009,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             // 1-tick fakie switch: hold a decoy weapon style during cooldown (accounting for upcoming melee/ranged specs), then swap back on the attack tick.
             const drankThisTick = potionReady === now + 3;
             const fakieRealStyle = specPlan.triggerNoVolley ? specPlan.specStyle : freezeWindowDue ? 'magic' : upcomingTurn?.style;
-            if (o.fakieSwitch && fakieRealStyle && hasAttacked && !drankThisTick && now > lastAttackAt && now < nextAttack - 1 && !walkingToMelee && !castingFreeze && lastFakieAt < lastAttackAt && budget >= 1) {
+            if (o.fakieSwitch && fakieRealStyle && hasAttacked && !drankThisTick && now > lastAttackAt && (o.fakieLast ? now === nextAttack - 1 : now < nextAttack - 1) && !walkingToMelee && !castingFreeze && lastFakieAt < lastAttackAt && budget >= 1) {
                 const decoy = pickFakieWeapon({
                     kit: o.kit, realStyle: fakieRealStyle, preferred: o.fakieSwitch,
                     inventory: inv, equipment: state.equipment, names,
@@ -2156,9 +2262,14 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             void sdk.sendUseEquipmentItem(eq.slot, 1);
         }
         if (turn.style === 'magic') {
-            const spell = castFreeze ? freeze! : (o.damageSpell ?? bestDamageSpell(magicLevel, inv));
+            const spell = castFreeze ? (teleBlockDue ? SPELLS.teleBlock : freeze!) : (o.damageSpell ?? bestDamageSpell(magicLevel, inv));
             void sdk.sendSpellOnPlayer(target.index, spell);
-            if (castFreeze) {
+            if (castFreeze && teleBlockDue) {
+                // The hit rolls in the next tick; a graphic that names no result by then is a miss.
+                teleBlockAt = now + 6; teleBlockCastAt = now;
+                if (o.teleBlockShare) o.teleBlockShare.until = o.teleBlockShare.clock() + 3;
+                log(`PK Tele Block cast at distance ${cheb(at, target)}`);
+            } else if (castFreeze) {
                 log(`PK freeze cast at distance ${cheb(at, target)}, target health ${seen?.health}/${seen?.totalHealth}, target protects ${[...guarded].join('+') || 'nothing'}`);
                 result.freezes++;
                 if (now >= fleeingUntil) earlyFreezes++;

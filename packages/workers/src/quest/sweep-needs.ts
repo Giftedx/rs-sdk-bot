@@ -54,6 +54,14 @@ export const PRINCE_BEER_LOW_COMBAT = 5;
 export const PRINCE_BEER_SAFE_ATTACK = 60;
 export const PRINCE_BEER_SAFE_COMBAT = 53;
 
+/**
+ * The jail visit goes on with an NPC outside the jail: Lady Keli can stand on the tile in front of the open door, and
+ * the bot in the doorway blocks her way in. An account that clears the guards fast goes on at once. Another one waits
+ * for her one time first, because a guard's hit closes the talk.
+ */
+export function princeGoesOnOutside(need: readonly { inside: boolean; reachable: boolean }[], clearsFast: boolean, waited: number): boolean {
+    return need.some(n => !n.inside) && need.every(n => n.reachable) && (clearsFast || waited > 0);
+}
 /** Target beers for Joe in Prince Ali Rescue (joe_guard.rs2 drinks 3; low-combat accounts carry +2 interruption buffer). */
 export function princeBeerTarget(attackLevel: number, combatLevel: number): number {
     return attackLevel >= PRINCE_BEER_SAFE_ATTACK || combatLevel >= PRINCE_BEER_SAFE_COMBAT

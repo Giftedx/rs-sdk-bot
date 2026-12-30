@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { IRONMAN_SAVE_TAG, RELOG_SAVE_TAG, parsePracticeSave, saveClock, saveFingerprint } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { loadIronmanAccountOrder, loadIronmanNextOrder } from '../packages/planner/src/ironman-schedule';
+import { LATE_QUESTS, lateQuestPoints, loadIronmanAccountOrder, loadIronmanNextOrder } from '../packages/planner/src/ironman-schedule';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
-import { STAGE_GUARDS, planOrder, planStages, stageGameplay, stageIdFor, stageProfile, stagedHelperEnv } from '../scripts/ironman-live-run/plan-stages';
+import { STAGE_GUARDS, planCuts, planOrder, planStages, stageGameplay, stageIdFor, stageProfile, stagedHelperEnv } from '../scripts/ironman-live-run/plan-stages';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
 import { caseHashPrefix, harnessDigest, isHashableEnvKey } from '../scripts/measure/bench-exec';
 import { IRONMAN_PLAN_STAGES, segmentKey } from '../scripts/measure/route-cases';
@@ -18,7 +18,7 @@ import { RELOG_PENALTY_TICKS } from '../vendor/rs-sdk/server/engine/src/util/Pla
 import { auditFrames } from './ironman-frames';
 import {
   boardClocks, checkBenchIdentity, checkPracticeManifest, checkPublicRoute, checkQualificationSkills,
-  checkReceiptPartners, hostedSdkBytes, proofSettings, resolvePlanRoute, resolveQualificationMode, scoreBoards,
+  checkReceiptPartners, hostedSdkBytes, proofSettings, questTarget, resolvePlanRoute, resolveQualificationMode, scoreBoards,
   sdkCheckoutReader, takeAccountArg, takeWorkflowShaArg, traceLength, verifyPractice, type Target,
 } from './ironman-receipts';
 
@@ -153,6 +153,72 @@ test('current qualification needs Slayer in slot 18 and the last two Fenkenstrai
   expect(() => scoreBoards(clocks, [first, { ...final, skills: { ...skills, Slayer: 0 } }])).toThrow(/Slayer/);
   levels[18] = 0;
   expect(() => boardClocks(levels, ms, 30, publicBoards.categoriesAfterOverall)).toThrow(/Slayer/);
+});
+
+test('a late quest adds its points and itself to the end of the run only where the order names its cut', () => {
+  const plain = { qp: publicBoards.maxQuestPoints, count: publicBoards.questCount };
+  expect(questTarget(true, [])).toEqual(plain);
+  expect(questTarget(true, ['camp-99'])).toEqual(plain);
+  expect(questTarget(false, ['the-golem'])).toEqual({ qp: 145, count: 68 });
+  const cuts = ['camp-99', ...Object.keys(LATE_QUESTS)];
+  const late = questTarget(true, cuts);
+  expect(late).toEqual({ qp: plain.qp + lateQuestPoints(cuts), count: plain.count + Object.keys(LATE_QUESTS).length });
+  // One Small Favour in the Runecraft row gives 2 points.
+  expect(questTarget(true, ['favour-runecraft'])).toEqual({ qp: plain.qp + 2, count: plain.count + 1 });
+
+  const levels = Array<number>(21).fill(7);
+  levels[19] = 0;
+  const clocks = boardClocks(levels, levels.map(t => BigInt(t * LIVE_TICK_MS)), 30, publicBoards.categoriesAfterOverall);
+  const skills = Object.fromEntries(Object.keys(clocks.skills).map(name => [name, xpForLevel(99)]));
+  const run = ({ qp, count }: { qp: number; count: number }) => [
+    { stage: 'before', end: 15, checkpoint: 14, qp: 145, completedQuests: 68, skills },
+    { stage: 'last', end: 30, checkpoint: 29, qp, completedQuests: count, skills, questClock: { before: 145, qp, playtime: 20, playtimeMs: 20 * LIVE_TICK_MS } },
+  ];
+  expect(scoreBoards(clocks, run(plain), []).score).toBe(scoreBoards(clocks, run(late), cuts).score);
+  // The routed quests alone do not end a run that owes a late quest, and a late quest without its cut is no known end.
+  expect(() => scoreBoards(clocks, run(plain), cuts)).toThrow(/incomplete route clock/);
+  expect(() => scoreBoards(clocks, run(late), [])).toThrow(/invalid QP/);
+});
+
+test('the Quest Points board closes at the routed points, and the late points stay a second value', () => {
+  const cuts = Object.keys(LATE_QUESTS);
+  const board = questTarget(true, []), late = questTarget(true, cuts);
+  const levels = Array<number>(21).fill(7);
+  levels[19] = 0;
+  const clocks = boardClocks(levels, levels.map(t => BigInt(t * LIVE_TICK_MS)), 50, publicBoards.categoriesAfterOverall,
+    { relogs: 1, levelRelogs: Array<number>(21).fill(0) });
+  const skills = Object.fromEntries(Object.keys(clocks.skills).map(name => [name, xpForLevel(99)]));
+  const stamp = (before: number, qp: number, playtime: number, relogs: number) => ({ before, qp, playtime, playtimeMs: playtime * LIVE_TICK_MS, relogs });
+  const first = { stage: 'before', end: 15, checkpoint: 14, qp: 145, completedQuests: board.count - 1, skills, relogs: 0 };
+  const last = { stage: 'late', end: 50, checkpoint: 49, qp: late.qp, completedQuests: late.count, skills, startRelogs: 1, relogs: 1,
+    questClock: stamp(late.qp - 1, late.qp, 45, 1) };
+  const base = 20 * 7 + 7;
+
+  const split = scoreBoards(clocks, [first,
+    { ...first, stage: 'routed', end: 30, checkpoint: 29, qp: board.qp, completedQuests: board.count, questClock: stamp(145, board.qp, 20, 0) }, last], cuts);
+  expect(split.score).toBe(base + 20);
+  expect(split.stages.map(s => s.finishes.includes('Quest Points'))).toEqual([false, true, false]);
+  expect(split.stages[2]!.boardTicks).toBe(0);
+  expect(split.lastQuestPoint).toEqual({ playtime: 45, relogs: 1 });
+  // The relog after the board closed costs that board nothing.
+  expect(split.relogAccounting!.chargedScore).toBe(base + 20);
+  expect(split.relogAccounting!.questTransition!.playtime).toBe(20);
+  expect(split.relogAccounting!.questPublication.relogs).toBe(1);
+
+  // With the late quests in the same stage, the change that reached the routed points closes the board.
+  const exact = scoreBoards(clocks, [first, { ...last, questClock: { ...last.questClock, earlier: [
+    stamp(144, 145, 10, 0), stamp(145, board.qp, 25, 1), stamp(board.qp, late.qp - 1, 35, 1)] } }], cuts);
+  expect(exact.score).toBe(base + 25);
+  expect(exact.lastQuestPoint).toEqual({ playtime: 45, relogs: 1 });
+  for (const wrong of [stamp(145, board.qp, 15, 1), stamp(145, board.qp, 46, 1), stamp(145, board.qp, 25, 2)]) {
+    expect(() => scoreBoards(clocks, [first, { ...last, questClock: { ...last.questClock, earlier: [wrong] } }], cuts)).toThrow(/QP/);
+  }
+  // An old trace keeps the last change only, so the board has a range and no exact tick.
+  const joined = scoreBoards(clocks, [first, last], cuts);
+  expect(joined.score).toBeNull();
+  expect(joined.questRange).toEqual([16, 44]);
+  expect(joined.scoreRange).toEqual([base + 16, base + 44]);
+  expect(joined.lastQuestPoint).toEqual({ playtime: 45, relogs: 1 });
 });
 
 test('partial revisions and invalid seeds cannot select an artifact', () => {
@@ -677,8 +743,7 @@ function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill
       let questClock: { before: number; qp: number; playtime: number; playtimeMs: number; relogs: number } | null = null;
       if (globalStageIdx === qpFinishGlobalIdx) {
         const beforeQp = currentQp;
-        currentQp = publicBoards.maxQuestPoints;
-        completedQuests = publicBoards.questCount;
+        ({ qp: currentQp, count: completedQuests } = questTarget(true, planCuts()));
         const transitionTick = stageStartClock + 1;
         questClock = {
           before: beforeQp, qp: currentQp, playtime: transitionTick,
@@ -1086,7 +1151,7 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
     const seg2SavPath = join(fx.seedDir, seg2Name + '.sav');
     const seg2UnderStamped = encodeV10Save({
       playtime: fx.report.rows[2]!.endPlaytime!,
-      qp: publicBoards.maxQuestPoints,
+      qp: questTarget(true, planCuts()).qp,
       skillsXp: fx.skillsXp,
       levelPlaytime: fx.levelPlaytime,
       ironman: { eligible: true, reasonCode: 0 },

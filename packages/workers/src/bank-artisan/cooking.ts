@@ -119,7 +119,7 @@ export async function runCookingBatch(
         if (!s?.player) throw Error('cooking session ended');
         if (d.stop()) throw Error('cooking stopped');
         if (d.tick() - start >= o.cap) throw Error('cooking cap');
-        if (s.player.lifeId !== initial.player!.lifeId || s.player.level !== initial.player!.level || s.player.isDead || (s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0) !== initialHp) {
+        if (s.player.lifeId !== initial.player!.lifeId || s.player.level !== initial.player!.level || s.player.isDead || (s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0) * 2 < initialHp) {
             throw Error('cooking life, floor or health changed');
         }
         return s;
