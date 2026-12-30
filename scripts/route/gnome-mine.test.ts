@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { travelAllowed, loadTravel } from '../../packages/core/src/travel';
-import { NARNODE_SIDE, ROOT_DOOR_SIDE, TREE_ADAMANTITE, TREE_COAL, barsReady, castsPaid, kitRows, steelCasts, treeGoals } from './gnome-mine';
+import {
+    IRON_FIELD, NARNODE_SIDE, ORE_FIELD, ROOT_DOOR_SIDE, TREE_ADAMANTITE, TREE_COAL, barsReady, castsPaid, inTunnels, kitRows, steelCasts, treeGoals,
+} from './gnome-mine';
 import { ADAMANTITE_ORE, ADAMANT_BAR, COAL, STEEL_BAR, STEEL_NAILS } from './steel-nails';
 import { IRON_ORE } from './smith-unlock';
 
@@ -29,6 +31,12 @@ test('the bank stop asks for the runes of all seven casts', () => {
     expect(castsPaid(12, 49, runes(1, 4, 12))).toBe(true);
 });
 
+test('the walk to the root door is for an account in the tunnels, not for one that died there', () => {
+    for (const t of [ROOT_DOOR_SIDE, IRON_FIELD, ORE_FIELD]) expect(inTunnels({ worldX: t.x, worldZ: t.z })).toBe(true);
+    expect(inTunnels({ worldX: 3222, worldZ: 3218 })).toBe(false);
+    expect(inTunnels(null)).toBe(false);
+});
+
 test('a full pack casts only the steel bars that its ores give', () => {
     expect(steelCasts(6, 6, 3)).toBe(1);
     expect(steelCasts(6, 1, 8)).toBe(1);
@@ -42,7 +50,7 @@ test('the coal and the adamantite of the trip stand in the east tunnel behind th
 });
 
 test('the trip ends on the side of the root door where the next quest starts', () => {
-    const out = loadTravel().filter(t => t.id.startsWith('loc:grandtree_rootdoor@') && t.from.z === ROOT_DOOR_SIDE.z);
+    const out = loadTravel().filter(t => t.id.startsWith('loc:grandtree_rootdoor@') && t.from?.z === ROOT_DOOR_SIDE.z);
     expect(out.length).toBeGreaterThan(0);
     for (const t of out) expect(t.to.z >= NARNODE_SIDE.z && t.to.z < ROOT_DOOR_SIDE.z).toBe(true);
     const account: any = { skills: {}, varps: {}, items: [], counts: {}, coins: 0, unlocks: ['grandtree-glider'] };

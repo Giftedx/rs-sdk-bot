@@ -41,12 +41,17 @@ const IRON_STAND = { x: 2438, z: 9903, level: 0 }, ORE_STAND = { x: 2487, z: 991
 export const ROOT_DOOR_SIDE = { x: 2467, z: 9905, level: 0 };
 /** The tunnel of King Narnode. The step ends here, because a click on him does not open the root door. */
 export const NARNODE_SIDE = { x: 2466, z: 9901, level: 0 };
+/** Whether the account stands in the tunnels under the Grand Tree. */
+export const inTunnels = (p: { worldX: number; worldZ: number } | null | undefined): boolean =>
+    !!p && p.worldX >= 2430 && p.worldX <= 2500 && p.worldZ >= 9860 && p.worldZ <= 9930;
 const inField = (f: typeof IRON_FIELD) => (t: { x: number; z: number }) => Math.max(Math.abs(t.x - f.x), Math.abs(t.z - f.z)) <= f.tiles;
 export const TREE_COAL = MINE_SOURCES[COAL]!.tiles.filter(inField(ORE_FIELD));
 export const TREE_ADAMANTITE = MINE_SOURCES[ADAMANTITE_ORE]!.tiles.filter(inField(ORE_FIELD));
 /** What The Grand Tree leaves in the pack: the book, the journal, the scroll, the order and Glough's key. */
 const QUEST_LEFTOVERS = [784, 785, 786, 787, 788];
-const COINS = 995, COAL_ROUNDS = 4, FIELD_CAP_TICKS = 900;
+const COINS = 995, COAL_ROUNDS = 4;
+/** The mine step gives up after this many ticks and leaves the rest to the guild trip. With two miners beside it, it takes 570 to 730. */
+export const MINE_CAP_TICKS = 1_500;
 
 const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const free = (s: Session) => 28 - s.sdk.getInventory().length;
@@ -116,6 +121,7 @@ export async function mineTree(s: Session, nails: number) {
     const owned = [...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => i.id);
     if (!PICKAXES.some(id => owned.includes(id))) throw Error('no pickaxe in the kit');
     if ((s.sdk.getSkill('Magic')?.level ?? 1) < SUPERHEAT_MAGIC || !heatRunes(casts()).every(r => held(s, r.id) >= r.amount)) throw Error('no runes for the bars');
+    const left = () => MINE_CAP_TICKS - (s.tick() - start);
     await dropLeftovers(s);
     await equipUsablePickaxeInPack(s as any);
     const heater = await superheater(s);
@@ -128,20 +134,24 @@ export async function mineTree(s: Session, nails: number) {
         const xpShort = () => goals().ore > 0 && (s.sdk.getSkill('Mining')?.experience ?? 0) + coalXp < xpForLevel(AXE_TIERS.adamant.mining);
         if (goals().iron > 0 || xpShort()) {
             await walk(s, IRON_STAND, 'Grand Tree iron');
-            if (xpShort()) await trainMiningOnIron(s, AXE_TIERS.adamant.mining, goals().steel, inWest, FIELD_CAP_TICKS, true, coalXp);
+            if (xpShort()) await trainMiningOnIron(s, AXE_TIERS.adamant.mining, goals().steel, inWest, left(), true, coalXp);
             if (goals().iron > 0) await inWest(s, [{ id: IRON_ORE, count: goals().iron, how: 'mine' }]);
         }
         await walk(s, ORE_STAND, 'Grand Tree coal');
-        for (let idle = 0; goals().coal > 0 && idle < COAL_ROUNDS;) {
+        for (let idle = 0; goals().coal > 0 && idle < COAL_ROUNDS && left() > 0;) {
             const before = goals().coal;
             if (free(s) < 1) await castSteel();
             const count = Math.min(goals().coal, free(s));
             if (count < 1) throw Error('no free slot for the coal');
-            if (!await mineVisiblePack(s, COAL, TREE_COAL, count, FIELD_CAP_TICKS))
+            if (!await mineVisiblePack(s, COAL, TREE_COAL, count, left()))
                 await inEast(s, [{ id: COAL, count, how: 'mine' }]).catch(err => console.log(`GNOME_MINE_COAL ${JSON.stringify({ err: String(err) })}`));
             idle = goals().coal < before ? 0 : idle + 1;
         }
-        if (goals().coal > 0) throw Error(`${goals().coal} coal short`);
+        if (goals().coal > 0) {
+            // The guild trip goes on with these bars.
+            await castSteel();
+            throw Error(`${goals().coal} coal short after ${s.tick() - start} ticks`);
+        }
         if (goals().ore > 0) {
             if (free(s) < 1) await castSteel();
             if (!await takeAdamantite(s, { need: goals().steel, coal: held(s, COAL) }, inEast, undefined, TREE_ADAMANTITE)) throw Error('no adamantite ore');
@@ -222,7 +232,8 @@ if (import.meta.main) {
                 if (/rocks bare, wait \d/.test(String(err))) throw err;
                 return { short: String(err) };
             });
-        if (step === 'mine') await walk(s, NARNODE_SIDE, 'Grand Tree root door');
+        // A death leaves the account in Lumbridge, and the next quest starts from there.
+        if (step === 'mine' && inTunnels(s.sdk.getState()?.player)) await walk(s, NARNODE_SIDE, 'Grand Tree root door');
         const text = `gnome-mine ${JSON.stringify({ step, ...receipt })}`, ok = await settle([s], true, text);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} ${text}`);
         if (!ok) process.exitCode = 1;

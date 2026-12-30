@@ -97,3 +97,15 @@ test('a completed Grand Tree opens the root door of its mine, and the quest list
     expect(door.filter(t => travelAllowed(t, account([])))).toHaveLength(0);
     expect(door.filter(t => travelAllowed(t, account(['grandtree-glider'])))).toHaveLength(4);
 });
+
+test('the root door is the only way into the mine, so no walk between two other places goes through it', async () => {
+    const world = createWorld({ pathLength: await rsPathLength({ lazyLabels: true }), travel: loadTravel('') }), account = (unlocks: string[]): any => ({ skills: {}, varps: {}, items: [], counts: {}, coins: 0, unlocks });
+    const outside = { x: 2466, z: 9901, level: 0 }, mine = [{ x: 2438, z: 9903, level: 0 }, { x: 2487, z: 9914, level: 0 }];
+    for (const rock of mine) {
+        for (const [from, to] of [[outside, rock], [rock, outside]] as const) {
+            expect(planTripOutcome(world, from, to, account([]), undefined).plan).toBeFalsy();
+            const legs = planTripOutcome(world, from, to, account(['grandtree-glider']), undefined).plan!.legs;
+            expect(legs.filter(l => l.kind === 'travel').map(l => l.kind === 'travel' && l.travel.run.how === 'loc' && l.travel.run.loc)).toEqual(['grandtree_rootdoor']);
+        }
+    }
+});
