@@ -17,6 +17,7 @@ import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
 import { childResult, streamChildOutput } from '../../packages/core/src/run-child';
 import { practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { tickWaits } from '../../packages/core/src/tick-stream';
+import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { nextTick } from '../../packages/workers/src/pvp/fight';
 import { findLongPath } from '../../vendor/rs-sdk/sdk/pathfinding';
 
@@ -132,7 +133,8 @@ if (mode.endsWith('.ts')) {
         }
         waits++;
         if (!done) { done = true; await settle(targets, true, 'the target logged out'); }
-        await practiceOfflineWait(port, wait);
+        // A world in real time (--wall-clock) has no save port: the wait passes on the clock.
+        await (port ? practiceOfflineWait(port, wait) : Bun.sleep(wait * LIVE_TICK_MS));
     }
     done = true;
     console.log(`HUNTED ${JSON.stringify({ kills, failed, waits, ticks: ticks + RELOG_PENALTY_TICKS * (Math.min(failed, tries - 1) + waits) })}`);
