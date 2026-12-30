@@ -1,6 +1,7 @@
 // Buys the units that an empty shelf kept back, at the counter where a step ended. plan-row-live.ts (shelfWait) runs it
 // after the logged-out wait for the restock and before it starts the step again.
-// Usage: bun scripts/route/shelf-buy.ts <account> SHOP=<SHOP_SEEN key> ITEM=<id> COUNT=<units>
+// The row profile owns the key SHOP, so each key here starts with SHELF_.
+// Usage: bun scripts/route/shelf-buy.ts <account> SHELF_SHOP=<SHOP_SEEN key> SHELF_ITEM=<id> SHELF_COUNT=<units>
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -38,9 +39,9 @@ export async function shelfBuy(s: Session, shop: string, id: number, count: numb
 
 if (import.meta.main) {
     const account = process.argv[2], arg = (k: string) => process.argv.slice(3).find(a => a.startsWith(`${k}=`))?.slice(k.length + 1) ?? process.env[k];
-    const shop = arg('SHOP'), id = Number(arg('ITEM')), count = Number(arg('COUNT') ?? 1);
+    const shop = arg('SHELF_SHOP'), id = Number(arg('SHELF_ITEM')), count = Number(arg('SHELF_COUNT') ?? 1);
     if (!account || !shop || !Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(count) || count < 1) {
-        console.log('RESULT fail usage: bun scripts/route/shelf-buy.ts <account> SHOP=<SHOP_SEEN key> ITEM=<id> COUNT=<units>');
+        console.log('RESULT fail usage: bun scripts/route/shelf-buy.ts <account> SHELF_SHOP=<SHOP_SEEN key> SHELF_ITEM=<id> SHELF_COUNT=<units>');
         process.exit(2);
     }
     const s = await openBot(account);

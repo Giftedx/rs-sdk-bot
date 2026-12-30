@@ -527,7 +527,7 @@ export function shelfWait(account: string, step: RowStep | null, result: string,
     if (!shelf || !every) return null;
     const key = `${account.toLowerCase()}:${shelf.shop}:${shelf.id}`, wait = shelfWaitText(key, { missing: shelf.missing, every });
     if (!wait) return { result: result.replace(/^RESULT fail /, `RESULT fail ${shelf.shop} had no ${shelf.name} on ${SHELF_LOOKS} looks: `), buy: null, key };
-    return { result: `${result} ${wait}`, buy: `scripts/route/shelf-buy.ts SHOP=${shelf.shop} ITEM=${shelf.id} COUNT=${shelf.missing}`, key };
+    return { result: `${result} ${wait}`, buy: `scripts/route/shelf-buy.ts SHELF_SHOP=${shelf.shop} SHELF_ITEM=${shelf.id} SHELF_COUNT=${shelf.missing}`, key };
 }
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
 export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && /\bdied\b(?!=false)/.test(result);
