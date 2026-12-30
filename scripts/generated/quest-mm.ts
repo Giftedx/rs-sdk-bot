@@ -2603,6 +2603,8 @@ try {
             for (let i = 0; i < tries && !ok(); i++) {
                 await q.guard(label);
                 await toOutside();
+                // The server puts a talisman that finds a full pack on the ground, and the child then cries for a lost one.
+                await q.overflow.makeRoom(label);
                 await auntWait(label, auntNeed(childWork(label)));
                 const child = q.npc(/^monkey child$/i);
                 // Line 160 sets %mm_monkey_child before "Ok Uncle!"; opnpcu skips greeting pages (3 'R' -> inv_del + 100t timer).
@@ -2667,6 +2669,8 @@ try {
         for (let i = 0; !leg.toyReady && i < 20 && q.cnt(ITEM.banana) < 5; i++) {
             await q.guard('bananas');
             await toOutside();
+            // The food trip after a death can fill the pack with meals.
+            await q.overflow.makeRoom('bananas', 5 - q.cnt(ITEM.banana));
             await auntWait('banana', auntNeed(5));
             const t = pickableBananaTree();
             if (!t) { await q.waitTicks(1); continue; }
