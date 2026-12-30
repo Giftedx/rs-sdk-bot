@@ -2,14 +2,16 @@
 // (SIM_LIVE_CROWD), from the live tick records (.practice/ticks): where each player in view stood on each tick, which
 // monster it fought, and whether that monster died.
 // The file holds map tiles, monster ids and combat levels, and no player name.
-// Usage: bun tools/live-tapes.ts [--write] [--base <checkout with the live records>]
+// Usage: bun tools/live-tapes.ts [--write] [--base <checkout with the live records>] [--ticks 1500] [--square 45_153]
+//   --ticks   the ticks that each spot keeps. A camp where an account stays for hours needs 6000 to show each live crowd
+//   --square  fits the tapes of that map square alone and keeps the others of the file, so no other place of a route changes
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { shelfRandom } from '../packages/practice/src/live-shelves';
-import { spotKey, TAPE_FILE, TAPE_TICKS, type Tape, type TapeFight, type TapePlayer } from '../packages/practice/src/live-tapes';
+import { readTapes, spotKey, TAPE_FILE, TAPE_TICKS, type Tape, type TapeFight, type TapePlayer } from '../packages/practice/src/live-tapes';
 import { linesOf, part } from './live-crowd';
 
 const PLAYER = /"kind":"player","index":(\d+),"name":"([^"]*)","combatLevel":(\d+),"x":\d+,"z":\d+,"worldX":(\d+),"worldZ":(\d+)/g;
@@ -96,20 +98,36 @@ export function tapesOf(lines: Iterable<string>): Tape[] {
     return out;
 }
 
-/** Keeps for each spot a fair sample of `ticks` ticks from all tapes: the empty ones count too, or the world is too full. */
+/** The players that a tape shows, as a mean over its ticks. */
+const crowdedness = (t: Tape): number => t.p.reduce((n, p) => { for (let i = 4; i < p.length; i += 3) n += p[i]!; return n; }, 0) / t.n;
+
+/**
+ * Keeps for each spot about `ticks` ticks of all tapes: the empty ones count too, or the world is too full. A spot keeps a
+ * few tapes of up to TAPE_TICKS ticks, so a free draw can show a busy place empty. The tapes of a spot are ordered by the players that they
+ * show, and each n-th one is kept.
+ */
 export function sample(tapes: readonly Tape[], ticks: number, random: () => number): Tape[] {
     const spots = new Map<string, Tape[]>();
     for (const t of tapes) { const key = spotKey(t.x, t.z, t.l); (spots.get(key) ?? spots.set(key, []).get(key)!).push(t); }
     return [...spots.keys()].sort().flatMap(key => {
-        const list = spots.get(key)!.map(t => ({ t, r: random() })).sort((a, b) => a.r - b.r);
-        let sum = 0;
-        return list.filter(({ t }) => sum < ticks && (sum += t.n) > 0).map(({ t }) => t);
+        const list = spots.get(key)!.map(t => ({ t, busy: crowdedness(t), r: random() })).sort((a, b) => a.busy - b.busy || a.r - b.r).map(({ t }) => t);
+        const every = list.reduce((n, t) => n + t.n, 0) / ticks;
+        if (every <= 1) return list;
+        const kept: Tape[] = [];
+        for (let at = random() * every; at < list.length; at += every) kept.push(list[Math.floor(at)]!);
+        return kept.length ? kept : [list[Math.floor(random() * list.length)]!];
     });
 }
 
+/** The tapes of `file` with those of one map square replaced. */
+export const withSquare = (file: readonly Tape[], square: string, tapes: readonly Tape[]): Tape[] => {
+    const inside = (t: Tape) => `${t.x >> 6}_${t.z >> 6}` === square;
+    return [...file.filter(t => !inside(t)), ...tapes.filter(inside)];
+};
+
 if (import.meta.main) {
     const root = resolve(import.meta.dir, '..');
-    const { values } = parseArgs({ options: { write: { type: 'boolean' }, base: { type: 'string', default: mainCheckout(root) }, ticks: { type: 'string', default: '1500' }, part: { type: 'string' } } });
+    const { values } = parseArgs({ options: { write: { type: 'boolean' }, base: { type: 'string', default: mainCheckout(root) }, ticks: { type: 'string', default: '1500' }, part: { type: 'string' }, square: { type: 'string' } } });
     const dir = join(values.base, '.practice', 'ticks');
     const files = (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).sort().map(f => join(dir, f)).filter(f => statSync(f).size > 20_000);
     if (values.part) {
@@ -128,7 +146,8 @@ if (import.meta.main) {
             const proc = Bun.spawn([process.execPath, import.meta.path, '--part', `${k}/${PARTS}`, '--base', values.base], { stdout: 'pipe', stderr: 'inherit', windowsHide: true });
             return JSON.parse(await new Response(proc.stdout).text()) as { torn: number; tapes: Tape[] };
         }));
-        const all = parts.flatMap(p => p.tapes), kept = sample(all, Number(values.ticks), shelfRandom('live tapes'));
+        const all = parts.flatMap(p => p.tapes), fair = sample(all, Number(values.ticks), shelfRandom('live tapes'));
+        const kept = values.square ? withSquare(readTapes(), values.square, fair) : fair;
         const sum = (list: readonly Tape[]) => {
             const ticks = list.reduce((n, t) => n + t.n, 0), seen = list.reduce((n, t) => n + t.p.reduce((m, p) => { let s = 0; for (let i = 4; i < p.length; i += 3) s += p[i]!; return m + s; }, 0), 0);
             return `${list.length} tapes, ${ticks} ticks, ${(seen / ticks).toFixed(2)} players in view, ${list.reduce((n, t) => n + t.f.length, 0)} fights`;
