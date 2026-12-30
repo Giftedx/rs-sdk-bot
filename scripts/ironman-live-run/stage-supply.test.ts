@@ -9,6 +9,7 @@ import { SHILO_STAGE } from '../../packages/workers/src/quest/resume';
 import { partnerStep, releaseBeforeStep, resolveInProcessStep, withOfflineTrip } from './plan-row-live';
 import { gatherItems } from '../../packages/core/src/gather';
 import { druidTripOptions, druidBankAlternative, rememberDruidTripTimeout, resumeDruidSupplies, YANILLE_BANK, EDGEVILLE_BANK, type HerbloreDruidsOptions } from '../../packages/workers/src/bank-artisan/herblore-druids';
+import { isDeath } from './row-death';
 
 test('Watchtower logout resumes the Yanille bank leg without restarting the shop circuit', async () => {
     const key = '2934,4714,2,2612,3093,0';
@@ -285,7 +286,8 @@ test('the Squire sweep funds pie ingredients and uses the existing pickaxe for b
     const cost = (pick: number) => stageSupply(['squire'], { ...SKILLS, Mining: 2000 }, id => id === pick ? 1 : 0, 22348, ALL_DRAINED);
     expect(cost(1265).coins.floor).toBe(45);
     expect(supplyCoinShort(cost(1265))).toBe(0);
-    expect(cost(0).coins.floor).toBe(32045);
+    // With none owned, the sweep takes a bronze pickaxe for 1 coin, not a rune pickaxe for 32,000.
+    expect(cost(0).coins.floor).toBe(45);
 });
 
 test('the plan-45 sweeps take 40 death runes: 31 held leaves 9 short, with every seller drained', () => {
@@ -465,6 +467,14 @@ test('a lost Treus fight fetches food and plays Haunted Mine again', () => {
     }
     expect(fightAgain(sweep, 'RESULT fail worker finished: died', false, 0)).toBeNull();
     expect(fightAgain(sweep, 'RESULT fail quest-sweep hauntedmine bought 60 of 75 Chaos rune from 1 sellers: out of coins (1 left)', false, 0)).toBeNull();
+});
+
+test('a quest that counts too few meals for its fight steals them, and no death reads out of a JSON result', () => {
+    const quest = 'scripts/aio-quester.ts sweep biohazard', short = 'RESULT fail quest-sweep biohazard food short: 3 meals for the fight, 2 short';
+    expect(fightAgain(quest, short, false, 0)).toEqual({ prep: 'scripts/route/stall-cakes.ts 3', feed: false });
+    expect(fightAgain(quest, short, false, FIGHT_TRIES)).toBeNull();
+    const essence = 'RESULT fail essence {"ok":false,"died":false,"failure":"Error: no eligible owned native pickaxe"}';
+    expect([isDeath(essence), isDeath(essence.replace('"died":false', '"died":true')), isDeath('RESULT fail x died=false'), isDeath('RESULT fail worker finished: died')]).toEqual([false, true, false, true]);
 });
 
 test('a walk goes on after a flee, with no trip for the meals of a fight', () => {

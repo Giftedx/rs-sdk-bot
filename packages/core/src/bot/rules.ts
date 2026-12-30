@@ -67,6 +67,12 @@ export function assertServerAllowed(server: string, env: Record<string, string |
 export const releaseLine = (release: string | undefined, script?: string | null) =>
     `RELEASE ${/^[0-9a-f]{12,}$/i.test(release ?? '') ? release!.slice(0, 12).toLowerCase() : 'unpinned'}${script ? ` script=${script}` : ''}`;
 
+/** True when a text names a death. The readings `died=false`, `"died":false`, `died=null` and `died=0` name none. */
+export const namesDeath = (text: string): boolean => /\bdied\b(?!"?[=:]\s*(?:false|null|0)\b)/i.test(text);
+/** The same for an error text, which can also say "death" or "isDead". A Death rune, Death Plateau and its rocks name no death. */
+export const errorNamesDeath = (text: string): boolean =>
+    namesDeath(text) || /\bdeath\b(?!\s*(?:runes?|plateau|rocks)\b)|\bisdead\b(?!"?[=:]\s*(?:false|null)\b)/i.test(text);
+
 export function sessionDied(initial: any, now: any): boolean {
     return !!now && (now.isDead === true || (now.respawnCount ?? 0) > (initial?.respawnCount ?? 0)
         || (initial?.lifeId !== undefined && now.lifeId !== undefined && now.lifeId !== initial.lifeId));
