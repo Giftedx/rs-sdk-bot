@@ -923,6 +923,11 @@ export function coinFarmStep(cost: number, view: AccountView | null, menMax = EA
  *  The runes of a fight (an order with chaos runes) still wait for an empty shelf. */
 export const repeatedText = (text: string): string => text.replace(/ NEED_ALL=1\b/, /\bRUNES_HELD=\S*\b562:/.test(text) ? ' NEED_ALL=paid' : '');
 
+/** The step of a priced farm, or null when no coins are short or the account cannot farm them. */
+const farmText = (farm: ReturnType<typeof coinFarmStep>): string | null => farm && !('error' in farm) ? farm.text : null;
+/** A coin farm that the runner adds to a row. `price` prices it again, so a new try after an escape earns only what is still short. */
+interface CoinFarm extends RowStep { price: () => string | null }
+
 /** The fares and antipoison of the rest of a Slayer row. The runner repairs a step once, so the farm covers all of them. */
 export const SLAYER_REPAIR_COINS = 3_000;
 
@@ -937,6 +942,11 @@ export const emptyPurse = (view: AccountView | null): boolean => !!view?.bankObs
 /** The purse that an account with none gets when the row names no price. */
 const PURSE_REFILL = 1_000;
 export function coinRepairStep(text: string, result: string, view: AccountView | null, rowFloor = 0): string | null {
+    const need = coinRepairNeed(text, result, view, rowFloor);
+    return need === null ? null : farmText(coinFarmStep(need, view, REPAIR_MEN_COIN_MAX));
+}
+/** The coins that the account must hold before it plays the failed step again, or null for a failure that is not for want of coins. */
+function coinRepairNeed(text: string, result: string, view: AccountView | null, rowFloor: number): number | null {
     const missing = /\bmissing (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const withdraw = /\bwithdraw short (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const unpaid = /\bstop=(?:coin-reserve|bounded-purchase-unaffordable)\b/.test(result);
@@ -948,8 +958,7 @@ export function coinRepairStep(text: string, result: string, view: AccountView |
     if (!missing && !withdraw && !unpaid && !slayerUnpaid && !broke) return null;
     const env = parseStep(text).env;
     const need = slayerUnpaid ? SLAYER_REPAIR_COINS : missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
-    const farm = coinFarmStep(missing || withdraw || broke ? Math.max(need, rowFloor, broke ? PURSE_REFILL : 0) : need, view, REPAIR_MEN_COIN_MAX);
-    return farm && !('error' in farm) ? farm.text : null;
+    return missing || withdraw || broke ? Math.max(need, rowFloor, broke ? PURSE_REFILL : 0) : need;
 }
 
 /** A step can spend farmed coins and then lack a few, so it farms twice. A step that lacks coins a third time ends the row. */
@@ -3034,7 +3043,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             emit(`PLAN_ROW_NO_MEALS ${JSON.stringify({ stage: stage.id, hp: observedView()?.hp?.now, error: error.message.slice(0, 200) })}`);
         }
     };
-    const runStep = async (text: string, step: RowStep | null = null, farms = 0, attempt = 1): Promise<void> => {
+    const runCoinFarm = (text: string, price: CoinFarm['price'], farms = 0): Promise<void> => runStep(text, { text, price } as CoinFarm, farms);
+    const runStep = async (text: string, step: RowStep | CoinFarm | null = null, farms = 0, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
         const rest = async (result: string, wait: number, rerun: number): Promise<() => void> => {
@@ -3159,7 +3169,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         const farm = stepResultOk(step, result) ? null : coinFarmAgain(farms, text, result, observedView(), questFloor());
         if (farm) {
             emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: farm, for: 'coins-short' })}`);
-            await runStep(farm, null, COIN_FARMS);
+            // "withdraw short" counts from the coins of now, so the farm must not change this sum.
+            const need = coinRepairNeed(text, result, observedView(), questFloor())!;
+            await runCoinFarm(farm, () => farmText(coinFarmStep(need, observedView(), REPAIR_MEN_COIN_MAX)), COIN_FARMS);
             return runStep(repeatedText(text), step, farms + 1, attempt);
         }
         const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : [...lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostSickleSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostTalismanSteps(text, result), ...lostBowSteps(text, result), ...lostWeaponSteps(text, result)];
@@ -3226,11 +3238,18 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             // After a flee, the quest guard would retreat again at its first check.
             const meals = mealFlee(text, result, attempt) ? null : healStep(view(), died);
             if (meals) await heal(meals, died);
+            if (escaped && 'price' in step!) {
+                // The bank had no meal: cakes of the Ardougne stall feed the account, or the row ends.
+                if (healStep(observedView())) await feedForFight();
+                const left = step.price();
+                emit(`PLAN_ROW_FARM_AGAIN ${JSON.stringify({ stage: stage.id, step: text, left })}`);
+                return left ? runStep(left, { ...step, text: left }, farms, attempt + 1) : undefined;
+            }
             const lawFarm = died && !lawsFarmed ? deathLawFarm(row, result, observedView()) : null;
             if (lawFarm) {
                 emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: lawFarm, for: 'coins after a death' })}`);
                 lawsFarmed = true;
-                await runStep(lawFarm, null, COIN_FARMS);
+                await runCoinFarm(lawFarm, () => deathLawFarm(row, result, observedView()), COIN_FARMS);
             }
             const lost = deathSupplySteps(step, result, 'steps' in info.spec ? info.spec.steps : [], died).filter(s => stepDecision(s, observedView()).run);
             if (lost.length) emit(`PLAN_ROW_SUPPLY_AGAIN ${JSON.stringify({ stage: stage.id, step: text, steps: lost.map(s => s.text) })}`);
@@ -3238,7 +3257,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             const purse = lost.length && emptyPurse(observedView()) ? rowFarm() : null;
             if (purse && !('error' in purse)) {
                 emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: purse.text, for: 'coins after a death' })}`);
-                await runStep(purse.text, null, COIN_FARMS);
+                await runCoinFarm(purse.text, () => farmText(rowFarm()), COIN_FARMS);
             }
             for (const supply of lost) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
             return runStep(text, step, farms, attempt + 1);
@@ -3516,7 +3535,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     const saleCoins = spare || spec.spareAlch === undefined ? null : spareAlchFirstFarm(curView, quote.farm);
     if (saleCoins) {
         emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: quote.cost, supply: 0, short: saleCoins.short, step: saleCoins.text, for: 'spare-alch' })}`);
-        await runStep(saleCoins.text);
+        await runCoinFarm(saleCoins.text, () => spareAlchFirstFarm(observedView(), price(observedView()).farm)?.text ?? null);
         curView = observedView() ?? curView;
         quote = price(curView);
         spare = planSale();
@@ -3547,9 +3566,14 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
     const runFarm = async (q: typeof quote): Promise<void> => {
         if (!q.farm || 'error' in q.farm) return;
-        const step = scimitar && curView && scimitarPays(curView) ? `${q.farm.text} MIN_PACE=${SCIMITAR_MIN_PACE}` : q.farm.text;
+        const paced = (text: string) => scimitar && curView && scimitarPays(curView) ? `${text} MIN_PACE=${SCIMITAR_MIN_PACE}` : text;
+        const step = paced(q.farm.text);
         emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: q.cost, supply: q.supply?.coins.floor ?? 0, short: q.farm.short, step })}`);
-        await runStep(step);
+        await runCoinFarm(step, () => {
+            curView = observedView() ?? curView;
+            const left = farmText(price(curView).farm);
+            return left && paced(left);
+        });
         if (step === q.farm.text) return;
         // A crowded market ends the farm for the scimitar early: the row then pays for the dagger.
         curView = observedView() ?? curView;
@@ -3667,7 +3691,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             if (ownFarm && 'error' in ownFarm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${ownFarm.error}`);
             if (ownFarm) {
                 emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: own, supply: 0, short: ownFarm.short, step: ownFarm.text, for: step.quest })}`);
-                await runStep(ownFarm.text);
+                await runCoinFarm(ownFarm.text, () => farmText(coinFarmStep(own, observedView())));
             }
             // Ground errands of later rows whose source is near this step's place (errand-stack.ts). A failed errand
             // leaves the gather to the later row.

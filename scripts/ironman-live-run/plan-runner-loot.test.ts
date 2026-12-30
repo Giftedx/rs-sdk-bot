@@ -1247,6 +1247,52 @@ describe('the first decision of a row after a session with no confirmed logout',
         }, 20_000);
     });
 
+    // Hit plays of smith-superheat-shop-99 at tick 100, seeds 7 and 8: the floor stopped the walk to the knights, and the row ended.
+    describe('a coin farm whose login escaped at low Hitpoints', () => {
+        const FLOOR = 'travel to Ardougne from 3092,3245,0 failed: walk rejected 3 times reply={"reason":"hp_floor","message":"hp floor: the session escapes at low Hitpoints"}';
+        const LOBSTER = { id: 379, count: 20 };
+        const farmed = async (end: string, coins: number, hp = 99) => {
+            const before = process.env[PLAN_ACCOUNT_ENV];
+            process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
+            const pack = [{ id: 995, count: 10 }, LOBSTER];
+            const saved = (count: number, currentLevel: number) => ({
+                ...status([{ id: 995, count }, LOBSTER]), skills: [{ name: 'Thieving', xp: 13_034_431 }, { name: 'Hitpoints', xp: 13_034_431, level: 99, currentLevel }],
+            });
+            try {
+                return await play('smith-superheat-shop-99', 'confirmed', { status: saved(10, 99), laterStatus: saved(coins, hp), pack, firstEnd: () => { pack.splice(0, 1, { id: 995, count: coins }); return end; } });
+            } finally {
+                if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+                else process.env[PLAN_ACCOUNT_ENV] = before;
+            }
+        };
+        const target = (line: string) => Number(/TARGET_COINS=(\d+)/.exec(line)?.[1] ?? 0);
+        const farms = (r: Awaited<ReturnType<typeof farmed>>) => r.said('PLAN_ROW_STEP').filter(l => l.includes('thieving knights'));
+
+        test('it plays once more, and only for the coins that are still short', async () => {
+            const r = await farmed(FLOOR, 1_010), played = farms(r);
+            expect(played).toHaveLength(2);
+            expect(target(played[1]!)).toBe(target(played[0]!) - 1_000);
+            expect(r.said('PLAN_ROW_FARM_AGAIN')).toHaveLength(1);
+        }, 20_000);
+
+        test('it plays no more when the coins are there', async () => {
+            const r = await farmed(FLOOR, 500_000);
+            expect(farms(r)).toHaveLength(1);
+            expect(r.said('PLAN_ROW_STEP').length).toBeGreaterThan(1);
+        }, 20_000);
+
+        test('it heals first', async () => {
+            const steps = (await farmed(FLOOR, 1_010, 3)).said('PLAN_ROW_STEP');
+            expect(steps[0]).toContain('thieving knights');
+            expect(steps[1]).toContain('scripts/eat-to-full.ts AT=50 BANK=1');
+        }, 20_000);
+
+        test('any other failure and an attack by a player end the row', async () => {
+            expect(farms(await farmed('no knight in reach', 1_010))).toHaveLength(1);
+            expect(farms(await farmed('stop=hp-floor hp=3/99 floor=34 maxHit=17 food=0 by=player:Someone escape=walk', 1_010))).toHaveLength(1);
+        }, 20_000);
+    });
+
     // Replays of magic-alch-lundail at 70%, seed 8, and of pray-finish at 50%, seed 12: the wait for the contested place hid the
     // death, and the row spent no entry. The result of the bone yard does not name the death.
     test('a death of a step that asks for a logged-out wait counts at the next login', async () => {
