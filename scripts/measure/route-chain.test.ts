@@ -66,6 +66,8 @@ test('a failed session exposes only its ordered receipt and clock prefix, never 
 test('probe deadline covers setup and drains a timed out replay before returning', async () => {
   expect(probeDeadline(100, '89000')).toBe(89100);
   expect(probeDeadline(100, '1200000')).toBe(90100);
+  // A whole row with another random seed runs as long as a cut one, and a plain probe keeps the short limit.
+  expect(probeDeadline(100, undefined, true)).toBe(12 * 60_000 + 100);
   for (const invalid of ['0', '-1', 'NaN']) expect(() => probeDeadline(0, invalid)).toThrow('BENCH_TIMEOUT_MS');
   const log: string[] = [];
   let end!: () => void;

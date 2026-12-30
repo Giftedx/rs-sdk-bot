@@ -58,7 +58,8 @@ export function cutPlan(rows: readonly string[], uncutOf: (row: string) => numbe
     return rows.flatMap((word): Cut[] => {
         const row = rowOf(word), own = word.split('@')[1], uncut = uncutOf(row), long = LONG_ROWS[row];
         if (uncut === undefined) return [{ row, at: 0, tick: null, tasks: 0, uncut: null }];
-        const cuts = (own ? [Number(own)] : long?.at ?? at).map(pct => ({ row, at: pct, tick: Math.round(uncut * pct / 100), tasks: long?.tasks ?? 0, uncut }));
+        // 0 percent is the whole row, also for a long one.
+        const cuts = (own ? [Number(own)] : at.includes(0) ? at : long?.at ?? at).map(pct => ({ row, at: pct, tick: Math.round(uncut * pct / 100), tasks: pct ? long?.tasks ?? 0 : 0, uncut }));
         return uncut < MIN_ROW_TICKS ? [] : cuts;
     });
 }
@@ -226,8 +227,6 @@ export const uncutTicks = (report: RehearsalTicks, practice: PracticeRowTicks): 
     ...report.rows.filter(r => r.ok).flatMap(r => r.rows ?? []).map((r): [string, number] => [r.row, r.ticks]),
 ]);
 
-/** The limit of a whole row with no cut: slayer-99 takes about 7 minutes. */
-const WHOLE_ROW_MS = '720000';
 
 /** The hosted half: plays the cuts of one shard, one engine at a time, from the start saves of the rehearsal in `dir`. */
 async function runShard(args: SweepArgs, shard: number, seed: number, dir: string): Promise<number> {
@@ -246,7 +245,7 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         if (cut.tick === null) return { result: readCut(cut, seed, 'the rehearsal has no ticks of this row', null, 0), log: '' };
         const goods = stages && encodeGoods(stages[cut.row]!.goods);
         const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, ...(goods ? ['--goods', goodsId(goods), ...(cut.live ? ['--cut-live', cut.live] : [])] : cut.tick ? ['--cut-tick', String(cut.tick)] : []), ...(crash ? ['--cut-crash'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
-            '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1', ...(cut.tick ? {} : { BENCH_TIMEOUT_MS: WHOLE_ROW_MS }), ...(cut.rng === undefined ? {} : { ROUTE_RNG_SEED: String(cut.rng) }), ...(goods ? { ROUTE_GOODS: goods } : {}), ...(drop ? { CUT_DROP: `${drop.at}+${args.alone}`, CUT_AGAIN: String(AGAIN) } : args.alone ? { CUT_ALONE: String(args.alone) } : {}) } });
+            '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1', ...(cut.rng === undefined ? {} : { ROUTE_RNG_SEED: String(cut.rng) }), ...(goods ? { ROUTE_GOODS: goods } : {}), ...(drop ? { CUT_DROP: `${drop.at}+${args.alone}`, CUT_AGAIN: String(AGAIN) } : args.alone ? { CUT_ALONE: String(args.alone) } : {}) } });
         const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
         await proc.exited;
         const stage = /^AUDIT_STAGE \{.*?"i":(\d+)/m.exec(out), probe = /^AUDIT_RESULT .*"dir":"([^"]+)"/m.exec(out);

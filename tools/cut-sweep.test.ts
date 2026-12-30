@@ -50,6 +50,8 @@ test('--random plays each cut once for each random seed, and names the trouble o
     expect(cuts.map(c => c.tick)).toEqual([0]);
     expect(randomCuts(cuts, args.random).map(c => c.rng)).toEqual([100, 101, 102, 103]);
     expect(randomCuts(cuts)).toEqual(cuts);
+    // A long row plays to its end too, with no early cuts and no limit of tasks.
+    expect(cutPlan(['slayer-99'], row => ticks[row], [0])).toEqual([{ row: 'slayer-99', at: 0, tick: 0, tasks: 0, uncut: 60_000 }]);
     // A step that failed and then passed is no clean pass, whichever way the row tried it again.
     expect(troubleOf(['PLAN_ROW_STEP {"stage":"a","step":"sweep x","result":"RESULT fail quest-sweep x walk failed"}', 'PLAN_ROW_FIGHT_AGAIN {}',
         'PLAN_ROW_STEP {"stage":"a","step":"sweep x","result":"RESULT ok qp=1"}'].join('\n'))).toBe('failed steps 1');

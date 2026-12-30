@@ -382,7 +382,9 @@ export function pinProbeSettings(sets: string[], span: boolean): void {
 }
 
 // Bound the whole independent replay. The case's own (possibly shorter) timer still applies.
-export function probeDeadline(start: number, limit = '90000'): number {
+/** `long`: a cut, live goods, a start save or a whole row with another random seed, which all play a row to its end. */
+export function probeDeadline(start: number, limit = '90000', long = false): number {
+  if (long) return start + CUT_PROBE_MS;
   const ms = Number(limit);
   if (!Number.isSafeInteger(ms) || ms <= 0) throw Error('Invalid probe BENCH_TIMEOUT_MS');
   return start + Math.min(ms, 90_000);
@@ -1278,7 +1280,7 @@ if (import.meta.main) {
   const startSave = value('--start-save');
   if (startSave && (!probeFrom || probeTo)) throw Error('--start-save needs --probe <stage>');
   const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), cutCrash = has('--cut-crash'), cutLive = value('--cut-live'), goods = value('--goods');
-  const deadline = !probe ? undefined : cutTick || goods || startSave ? Date.now() + CUT_PROBE_MS : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS);
+  const deadline = !probe ? undefined : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS, !!(cutTick || goods || startSave || process.env.ROUTE_RNG_SEED));
   if (requestedProbe) {
     // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
     // ROUTE_PLAN_DELAY_MS=<n> (live route-service plan latency, route-plan.ts planDelayMs).
