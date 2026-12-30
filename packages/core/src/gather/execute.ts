@@ -649,7 +649,9 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
             const swung = () => s.sdk.getState()?.gameMessages?.some(m =>
                 m.type === 0 && m.tick > sentTick && m.text === 'You swing your pick at the rock.');
             const actions: { type: string; [k: string]: unknown }[] = [];
-            if (winOpen) actions.push({ type: 'closeModal', reason: 'SDK' });
+            // OpLocHandler refuses a rock that another player took in this tick before it clears the queued cut, and the cut
+            // then takes the log. closeModal clears the weak queue after the packets of the tick and keeps the interaction.
+            if (winOpen || sentTick >= nextCutTick) actions.push({ type: 'closeModal', reason: 'SDK' });
             if (sentTick >= nextCutTick) {
                 actions.push(
                     { type: 'useItemOnItem', sourceSlot: knife.slot, targetSlot: log.slot, reason: 'SDK' },
