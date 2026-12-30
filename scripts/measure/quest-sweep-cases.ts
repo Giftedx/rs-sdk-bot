@@ -1,5 +1,6 @@
 // Quest, quest-sweep, and build-restricted quest bench cases and rival tick baselines.
 import { PRESETS } from '../../packages/practice/src/presets';
+import { ECTO_BONES } from '../../packages/workers/src/gather/ectofuntus';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { MEALS } from '../../packages/workers/src/quest/sweep-plan';
 import { UPASS_STAGES } from '../../packages/workers/src/quest/upass-resume';
@@ -2918,6 +2919,12 @@ AHOY_CASES.push(noStrength(ahoyCase('extra:ahoy-full'), 'extra:ahoy-weak'), noSt
   presetConfig: { ...ahoyCase('extra:ahoy-gather').presetConfig!, position: { x: 3185, z: 3436, level: 0 }, equipment: FAVOUR_LIVE.equipment,
     bank: [...ahoyCase('extra:ahoy-gather').presetConfig!.bank!, { id: 552, count: 1 }] },
 });
+// The goods of Haggisnt after Creature of Fenkenstrain (saves of the hosted run 52378149396): no bones, no ectotokens, no kit, few coins.
+const ECTO_GOODS = [...ECTO_BONES.flatMap(b => [b.bone, b.meal]), 1925, 1931, 4278, 4286, 995];
+AHOY_CASES.push({ ...ahoyCase('extra:ahoy-far'), key: 'extra:ahoy-no-bones',
+  presetConfig: { ...ahoyCase('extra:ahoy-far').presetConfig!, varps: { ...PRESETS.quest_ahoy!.varps, 408: 0, 409: 0 },
+    inventory: ahoyCase('extra:ahoy-far').presetConfig!.inventory!.filter(i => !ECTO_GOODS.includes(i.id)),
+    bank: [...ahoyCase('extra:ahoy-far').presetConfig!.bank!.filter(i => !ECTO_GOODS.includes(i.id)), { id: 1925, count: 6 }, { id: 1931, count: 4 }, { id: 995, count: 1_600 }] } });
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
   cook: 4, sheep: 44, doric: 58, gobdip: 88, imp: 108, elemental: 201, drunkmonk: 214, druid: 247, murder: 264,

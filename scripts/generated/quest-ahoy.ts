@@ -21,11 +21,11 @@ import { writeOpLoc1, type OpLocClient } from '../../packages/core/src/op-obj-u'
 import { questFlags } from '../../packages/core/src/quest-status';
 import { buyAtFidelio, SHOP_COINS, worshipWithPack } from '../route/ectofuntus';
 
-const TEMPLE: Spot = { x: 3654, z: 3519 };
+const TEMPLE: Spot = { x: 3654, z: 3519 }, UNDEAD_ANIMALS: Spot = { x: 3626, z: 3528, tol: 3 }, BONES = 526;
 const VELORINA: Spot = { x: 3678, z: 3509 }, NECROVARUS: Spot = { x: 3660, z: 3515, tol: 3 }, DISCIPLE: Spot = { x: 3656, z: 3516, tol: 3 };
 const GRAVINGAS: Spot = { x: 3660, z: 3500, tol: 3 }, AK_HARANU: Spot = { x: 3689, z: 3494 };
-/** One Camelot Teleport. */
-const EXIT_RUNES: readonly (readonly [number, number])[] = [[563, 1], [556, 5]];
+/** One Camelot Teleport, and one Varrock Teleport after the first talks. */
+const EXIT_RUNES: readonly (readonly [number, number])[] = [[563, 1], [556, 5]], TALKS_EXIT_RUNES: typeof EXIT_RUNES = [[563, 1], [556, 3], [554, 1]];
 const INN = { door: { x: 3670, z: 3497 }, outside: { x: 3669, z: 3497 } }, INNKEEPER: Spot = { x: 3681, z: 3495 }, ROBIN: Spot = { x: 3673, z: 3492 };
 const HARBOUR: Spot = { x: 3702, z: 3487 }, ISLAND_LANDING: Spot = { x: 3791, z: 3560 }, BURIED_BOOK: Spot = { x: 3803, z: 3530, tol: 1 };
 const PHASMATYS_BANK = { x: 3689, z: 3466, level: 0 }, BANK_DOOR = { x: 3690, z: 3472 };
@@ -63,7 +63,7 @@ try {
     const state = () => ahoyState(word(AHOY_VARP), word(AHOY_FLAG_VARP));
     const stage = () => state().stage;
     const board = () => runeDraw(word(RUNEDRAW_VARPS[0]), word(RUNEDRAW_VARPS[1]));
-    const { wearing: worn, shut, wear, takeOff, itemOnItem: use, itemOp, talk: talkAt, pickUp, banked, bankStop: kitStop } = errandKit(q, 'AHOY', (label, to) => go(label, to));
+    const { wearing: worn, shut, wear, takeOff, itemOnItem: use, itemOp, talk: talkAt, pickUp } = errandKit(q, 'AHOY', (label, to) => go(label, to));
     const held = (id: number): number => q.cnt(id) + (worn(id) ? 1 : 0);
     const here = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, level: q.lvl() ?? 0 });
     const modal = (): number => (q.s.client as any)?.mainModalId ?? -1;
@@ -152,7 +152,8 @@ try {
         if (innSide(to)) await q.dash(label, to.x, to.z, to.tol ?? 2);
         else await q.travel(label, { x: to.x, z: to.z, level: to.level ?? 0, tol: to.tol ?? 2 });
     };
-    const attacker = (re: RegExp) => ((q.st()?.nearbyNpcs ?? []) as any[]).filter(n => re.test(n.name) && n.hp !== 0 && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text))).sort((a, b) => a.distance - b.distance)[0];
+    const attackers = (re: RegExp) => ((q.st()?.nearbyNpcs ?? []) as any[]).filter(n => re.test(n.name) && n.hp !== 0 && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text))).sort((a, b) => a.distance - b.distance);
+    const attacker = (re: RegExp) => attackers(re)[0];
 
     const wantsSheet = () => stage() <= AHOY.gather && signaturesLeft(state()) > 0 && !held(I.sheetGreen);
 
@@ -162,12 +163,16 @@ try {
         await talkAt(label, re, at, pats, ok, ...rest);
     };
 
+    /** The first talks alone: they need the amulet and tokens, and no other part of the kit. */
+    const TALKS = (process.argv.find(a => a.startsWith('AHOY_PART='))?.slice(10) ?? process.env.AHOY_PART) === 'talks';
+    const kitLeft = (count: (id: number) => number) => ahoyKit(state(), count).filter(k => !TALKS || k.id === I.amulet);
+
     // The bank. The kit is what ahoyKit says is left to use. The bones, pots and buckets come first when both do not fit.
     const bankStop = async (label: string, at: { x: number; z: number; level: number }) => {
         await shut();
         const stock = await openBankChecked(p, label, at);
         const bank = (id: number) => stock[id] ?? 0;
-        const kit = ahoyKit(state(), held);
+        const kit = kitLeft(held);
         const spareSlime = wantsSheet();
         const bones = [...ECTO_BONES].sort((a, b) => (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 99 ? a.xp - b.xp : b.xp - a.xp);
         const owned = (id: number) => bank(id) + q.cnt(id);
@@ -180,46 +185,47 @@ try {
             if (n > 0) ecto.push({ id, amount: n });
             left -= n;
         }
-        const n = loads - left;
-        if (n > 0) {
+        // The undead animals beside the temple give the bones that the bank does not hold (takeBones).
+        if (loads > 0) {
             const full = Math.min(buckets, owned(I.slime));
             if (full) ecto.push({ id: I.slime, amount: full });
             if (buckets > full) ecto.push({ id: I.bucket, amount: Math.min(buckets - full, owned(I.bucket)) });
-            ecto.push({ id: POT, amount: Math.min(n, ECTO_POTS, owned(POT)) });
+            ecto.push({ id: POT, amount: Math.min(loads, ECTO_POTS, owned(POT)) });
         }
         const slots = (rows: { id: number; amount: number }[]) => rows.reduce((sum, r) => sum + (r.id === I.coins || r.id === I.tokens ? 1 : r.amount), 0);
         const finds = AHOY_FINDS.filter(id => bank(id) + q.cnt(id) > 0).map(id => ({ id, amount: 1 }));
         const supplies = kit.map(k => ({ id: k.id, amount: Math.min(k.count, bank(k.id) + q.cnt(k.id)) })).filter(r => r.amount > 0);
         const holds = ahoyKit(state(), () => 0).map(k => ({ id: k.id, amount: Math.min(k.count, q.cnt(k.id)) })).filter(r => r.amount > 0);
         for (const h of holds) if (!supplies.some(r => r.id === h.id)) supplies.push(h);
-        if (!n && spareSlime && owned(I.slime)) finds.push({ id: I.slime, amount: 1 });
+        if (!loads && spareSlime && owned(I.slime)) finds.push({ id: I.slime, amount: 1 });
         const tokens = [{ id: I.tokens, amount: bank(I.tokens) + q.cnt(I.tokens) }].filter(r => r.amount > 0);
-        const together = slots([...ecto, ...finds, ...supplies]) + 2 <= 28;
+        const together = slots([...ecto, ...finds, ...supplies]) + left + 2 <= 28;
         // The nettles stand beside Canifis, so the tea comes with the bones. The bank of Port Phasmatys gives the rest.
         const early = supplies.filter(r => ([I.amulet, I.bowlWater, I.gloves, I.logs, I.tinderbox] as number[]).includes(r.id));
-        const shop = n > 0 && load.shop;
+        const shop = loads > 0 && load.shop;
         const want = [...ecto, ...finds, ...tokens, ...(together ? supplies : early), ...(shop && !together ? [{ id: I.coins, amount: SHOP_COINS }] : [])];
-        // The runes of the teleport out of the town, two slots, when they leave two free.
-        const exit = EXIT_RUNES.map(([id, amount]) => ({ id, amount }));
-        if (slots(want) + exit.length + 2 <= 28 && exit.every(r => owned(r.id) >= r.amount)) want.push(...exit);
+        // The runes of the teleport out of the town, when they leave two free.
+        const exit = (TALKS ? TALKS_EXIT_RUNES : EXIT_RUNES).map(([id, amount]) => ({ id, amount }));
+        if (slots(want) + left + exit.length + 2 <= 28 && exit.every(r => owned(r.id) >= r.amount)) want.push(...exit);
         const total = new Map<number, number>();
         for (const r of want) total.set(r.id, (total.get(r.id) ?? 0) + r.amount);
         await depositAllExcept(p, new Set(total.keys()));
         await withdrawIdsChecked(p, [...total].map(([id, amount]) => ({ id, amount: amount - q.cnt(id) })).filter(r => r.amount > 0));
-        console.log(`AHOY_BANK ${JSON.stringify({ label, stage: stage(), tokens: q.cnt(I.tokens), waiting: state().tokensWaiting, worships: n, short: left, shop, together, took: [...total] })}`);
+        console.log(`AHOY_BANK ${JSON.stringify({ label, stage: stage(), tokens: q.cnt(I.tokens), waiting: state().tokensWaiting, worships: loads, bonesShort: left, shop, together, took: [...total] })}`);
         if (shop) {
             await closeBankChecked(p);
             await wear(I.gloves);
             await buyAtFidelio(p);
         } else await closeBankChecked(p);
         // The bank gives these. What it does not hold, the sweep gathers before the quest (sweep.ts ahoyNeeds).
-        const missing = together ? ahoyKit(state(), held).filter(k => bank(k.id) + q.cnt(k.id) < k.count && k.key !== 'coins') : [];
+        const missing = together ? kitLeft(held).filter(k => bank(k.id) + q.cnt(k.id) < k.count && k.key !== 'coins') : [];
         if (missing.length) await q.fail(`missing ${missing.map(k => `${k.key} ${k.id}x${k.count - held(k.id)}`).join(', ')}`);
     };
-    const loaded = () => ECTO_BONES.some(b => held(b.bone) + held(b.meal) > 0) && held(I.slime) + held(I.bucket) > 0;
+    const bonesHeld = () => ECTO_BONES.reduce((n, b) => n + q.cnt(b.bone) + q.cnt(b.meal), 0);
+    const loaded = () => bonesHeld() + held(POT) > 0 && held(I.slime) + held(I.bucket) > 0;
     const supplies = async () => {
         if (stage() >= AHOY.complete || onIsland()) return;
-        const short = ahoyKit(state(), held).length > 0, tokens = worshipsWanted(state(), held, inTown()) > 0 && !inTown();
+        const short = kitLeft(held).length > 0, tokens = worshipsWanted(state(), held, inTown()) > 0 && !inTown();
         if (!short && !tokens) return;
         if (!short && loaded()) return;
         if (inTown()) {
@@ -244,10 +250,26 @@ try {
         await go('to a disciple', DISCIPLE);
         await talk('tokens', /^ghost disciple$/i, DISCIPLE, [], () => state().tokensWaiting === 0 && q.cnt(I.tokens) > 0);
     };
+    /** The undead cows and chickens on the way to the temple leave bones at each death (drop tables/scripts/undead_cow.rs2). */
+    const takeBones = async (want: number) => {
+        const from = q.T(), had = bonesHeld(), enough = () => bonesHeld() >= want || q.inv().length >= 28;
+        if (enough()) return;
+        await go('to the undead animals', UNDEAD_ANIMALS);
+        for (let k = 0, sent = -9; k < 60 * want && !enough(); k++) {
+            await q.guard('bones');
+            const bone = ((q.st()?.groundItems ?? []) as any[]).filter(i => i.id === BONES && i.distance <= 12).sort((a, b) => a.distance - b.distance)[0];
+            const animals = bone ? [] : attackers(/^undead (cow|chicken)$/i), prey = animals.find(n => q.engaged(n)) ?? animals[0];
+            if (bone) await pickUp('take the bones', BONES, ((n: number) => () => q.cnt(BONES) > n)(q.cnt(BONES)));
+            else if (prey && !q.engaged(prey) && q.s.tick() - sent > 3) { sent = q.s.tick(); await q.attack(prey); }
+            await q.waitTicks(1);
+        }
+        console.log(`AHOY_BONES ${JSON.stringify({ want, had, held: bonesHeld(), ticks: q.T() - from })}`);
+    };
     /** Worships the bones in the pack for the tokens that are short, and fills the bucket for the bedsheet. */
     const worship = async (spare: number): Promise<boolean> => {
-        const loads = ECTO_BONES.reduce((n, b) => n + q.cnt(b.bone) + q.cnt(b.meal), 0);
-        const n = Math.min(loads, tokenLoad(state(), held, q.cnt(I.bucket) + q.cnt(I.slime), spare > 0).worships);
+        const wanted = tokenLoad(state(), held, q.cnt(I.bucket) + q.cnt(I.slime), spare > 0).worships;
+        if (here().z < 6400 && held(POT)) await takeBones(wanted);
+        const n = Math.min(bonesHeld(), wanted);
         if (!n && !(spare && !q.has(I.slime) && q.has(I.bucket))) return false;
         if (here().z < 6400) await go('to the Ectofuntus', TEMPLE);
         await shut();
@@ -491,12 +513,10 @@ try {
 
     if (journal() === 'complete') await q.end(true, 'Ghosts Ahoy');
     // The talk with Velorina draws the colours of the flag, so after the first talks the sweep fetches only the dyes that it takes
-    // (ahoyNeeds). They need the tokens of the last worships and the amulet, which an order without Creature of Fenkenstrain
-    // before this quest leaves in the bank.
-    const TALKS = (process.argv.find(a => a.startsWith('AHOY_PART='))?.slice(10) ?? process.env.AHOY_PART) === 'talks';
-    if (TALKS && stage() < AHOY.findCrone && !held(I.amulet) && banked(I.amulet) !== 0)
-        await kitStop('bank with the amulet', q.inv().map((i: any) => i.id), bank => [I.amulet, I.tokens].filter(id => bank(id) > 0).map(id => [id, bank(id) + q.cnt(id)] as const));
-    if (TALKS && (stage() >= AHOY.findCrone || !held(I.amulet) || q.cnt(I.tokens) + state().tokensWaiting < TALK_TOKENS)) {
+    // (ahoyNeeds). They need the amulet and the tokens of the last worships, or bones for new ones.
+    const talkReady = () => held(I.amulet) > 0 && (q.cnt(I.tokens) + state().tokensWaiting >= TALK_TOKENS || loaded());
+    if (TALKS && stage() < AHOY.findCrone && !talkReady()) await supplies();
+    if (TALKS && (stage() >= AHOY.findCrone || !talkReady())) {
         console.log(`AHOY_TALKS ${JSON.stringify({ stage: stage(), amulet: held(I.amulet), tokens: q.cnt(I.tokens) + state().tokensWaiting })}`);
         await q.end(true, 'Ghosts Ahoy talks');
     }
@@ -514,7 +534,7 @@ try {
         if (same > 2) await q.fail(`${move} changes nothing`);
         console.log(`AHOY_MOVE ${JSON.stringify({ move, stage: stage(), t: q.T(), at: here(), tokens: q.cnt(I.tokens), waiting: state().tokensWaiting })}`);
         // The temple stands before the gate of the town, so the bones in the pack give the tokens first.
-        if (!TALKS && !makeTea && !inTown() && loaded() && await worship(wantsSheet() ? 1 : 0)) continue;
+        if (!makeTea && !inTown() && loaded() && await worship(wantsSheet() ? 1 : 0)) continue;
         await act[move]();
         // A pack that left its kit in Canifis for the bones takes it from the bank of the town.
         if (!TALKS && stage() === AHOY.findCrone && inTown() && ahoyKit(state(), held).length) await supplies();
