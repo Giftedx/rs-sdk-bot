@@ -1212,9 +1212,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let noRouteTo: { x: number; z: number } | undefined;
     const opLoc = async (l: Loc, op = 1) => {
         const at = s.tick();
-        const result = await s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }) as { success?: boolean; reason?: string } | null;
+        const result = await s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }) as { success?: boolean; reason?: string; data?: { routed?: boolean } } | null;
         if (result?.success === true) locSentAt = at;
-        noRouteTo = result?.reason === 'cant_reach' ? { x: l.x, z: l.z } : undefined;
+        // The client also sends a click without a route (data.routed false) and reports success.
+        noRouteTo = result?.reason === 'cant_reach' || result?.data?.routed === false ? { x: l.x, z: l.z } : undefined;
         return result;
     };
     const locs = (): any[] => st()?.nearbyLocs ?? [];

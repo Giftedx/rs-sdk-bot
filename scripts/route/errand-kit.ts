@@ -110,11 +110,14 @@ export function errandKit(q: Quest, name: string, walk?: (label: string, to: Spo
     let bank: ((id: number) => number) | undefined = last ? id => (id === COINS ? last.coins : last.items?.[itemName(id) ?? '']) ?? 0 : undefined;
     /** What the last seen bank holds of an id; undefined when no bank was seen. */
     const banked = (id: number): number | undefined => bank?.(id);
-    /** One bank stop: puts all but `keep` and the worn kit away and takes what `wants` names ([id, total in the pack]) for the stock that it sees. */
-    const bankStop = async (label: string, keep: Iterable<number>, wants: (stock: (id: number) => number) => readonly (readonly [number, number])[], at?: { x: number; z: number; level: number }) => {
+    /** One bank stop: puts all but `keep` and the worn kit away and takes what `wants` names ([id, total in the pack]) for the stock that it sees.
+     *  An id of `trim` that the pack holds more of than `wants` names goes back, and the named count comes out again. */
+    const bankStop = async (label: string, keep: Iterable<number>, wants: (stock: (id: number) => number) => readonly (readonly [number, number])[], at?: { x: number; z: number; level: number }, trim: readonly number[] = []) => {
         await shut();
         const rows = await openBankChecked(p, label, at), want = wants(id => rows[id] ?? 0);
-        await depositAllExcept(p, new Set([...keep, ...want.map(([id]) => id), ...worn().map(i => i.id)]));
+        const over = new Set(trim.filter(id => held(id) > (want.find(([w]) => w === id)?.[1] ?? 0)));
+        for (const id of over) rows[id] = (rows[id] ?? 0) + held(id);
+        await depositAllExcept(p, new Set([...[...keep, ...want.map(([id]) => id)].filter(id => !over.has(id)), ...worn().map(i => i.id)]));
         const take = bankTakes(want, held, id => rows[id] ?? 0);
         await withdrawIdsChecked(p, take);
         for (const t of take) rows[t.id] = (rows[t.id] ?? 0) - t.amount;
