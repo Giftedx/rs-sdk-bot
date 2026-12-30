@@ -27,6 +27,7 @@ import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packa
 import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
+import { LAIR_TELEPORT_FLOOR } from '../../packages/core/src/hp-floor';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
@@ -60,7 +61,13 @@ const DRAGON_CRASH_PLAN = ['R', 'R', 'R'] as const;
 const PFM = 14;                                            // protect_from_melee (sdk PRAYER_INDICES)
 
 const food = [...new Set([...DRAGON_GNOME_MEALS, ...mealIds()])];
-const q = await openQuest({ cap: 6000, eatAt: 45, food, lumbridgeOk: true, burst: true });
+// With the shield on, Elvarg hits at most 10 with fire (elvarg.rs2 elvarg_max_hit: 70 - 60) and 8 with a claw (Strength 70, no
+// bonus: npc_combat_melee.rs2), one attack in 4 ticks. The hit that crosses a line of 35 leaves 26 or more, a second one that lands
+// before the meal 16 or more, and one meal fits between two attacks. A meal holds the next swing back for 3 ticks, so a higher line
+// and small meals only lengthen the fight. The largest meals go first here. Everywhere else the first slot saves the fish for her.
+const ELVARG_EAT_AT = LAIR_TELEPORT_FLOOR;
+let atElvarg = false;
+const q = await openQuest({ cap: 6000, eatAt: () => atElvarg ? ELVARG_EAT_AT : 45, largestMeal: () => atElvarg, food, lumbridgeOk: true, burst: true });
 try {
     const FROM = q.stageFrom('DS_FROM');
     console.log(`DS_FROM ${FROM}`);
@@ -605,7 +612,8 @@ try {
                     await q.walk('Elvarg south contact', [{ ...contact, tol: 0 }]);
                     console.log('DRAGON_CONTACT south');
                 }
-                await kill('elvarg', NPC.elvarg, undefined, 400, true);
+                atElvarg = true;
+                try { await kill('elvarg', NPC.elvarg, undefined, 400, true); } finally { atElvarg = false; }
                 // dragon_complete is a normal queue (elvarg.rs2:13-15): it waits while a level-up dialog is open, so close
                 // dialogs until the quest completes (a partner below 99 Hitpoints levels up on the kill). Break early once
                 // Elvarg respawns after 10 ticks so a stolen last hit retries immediately instead of stalling 20 more ticks.

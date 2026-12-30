@@ -777,6 +777,16 @@ export const FIRE_MELEE_WEAPON_STEP: RowStep = {
     text: 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500',
     skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS],
 };
+/**
+ * The same visit with a second choice (cut steel-scimitar). Zeke has one mithril scimitar and gets one in 4,000 ticks, but two
+ * steel ones (alkharid.inv), so a wait of 1,000 ticks mostly ends at an empty shelf: hosted run 52685315548 seed 18 then fought
+ * Elvarg with an adamant axe, one swing in 5 ticks, for 390 ticks and lost.
+ */
+export const STEEL_SCIMITAR = 1325;
+export const SECOND_MELEE_WEAPON_STEP: RowStep = {
+    text: FIRE_MELEE_WEAPON_STEP.text.replace(' -- ', ' SECOND=^Steel.scimitar$ -- '),
+    skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS, STEEL_SCIMITAR],
+};
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -2300,6 +2310,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
             spec = { ...spec, steps: spec.steps.flatMap(step => step.text.includes(' sweep grandtree ') ? [FIRE_MELEE_WEAPON_STEP, step] : [step]) };
         }
     }
+    if (cuts.includes('steel-scimitar')) spec = { ...spec, steps: spec.steps.map(step => (step.text === FIRE_MELEE_WEAPON_STEP.text ? SECOND_MELEE_WEAPON_STEP : step)) };
     // When Superheat and all three Magic rewards precede Lundail, the trip must finish Magic.
     if ((row === 'arrows-own' || row === 'ranged-dragons') && spec.steps.some(s => s.text.includes('arrows-own.ts'))) {
         const beforeAlch = order.slice(0, Math.max(0, order.indexOf('magic-alch-lundail')));

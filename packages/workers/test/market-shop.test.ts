@@ -956,64 +956,86 @@ test('isPreFundedRealmShop skips realm bank only when coins, toll item, and free
     expect(isPreFundedRealmShop({ ...base, freeSlots: 3 })).toBe(false);
 });
 
+const makeShopSession = (opts: {
+    inCombat: () => boolean;
+    attackerNpc?: () => any;
+    onOpenShop: () => { success: boolean; message?: string };
+    shelf?: { id: number; name: string; count: number; baseCost: number; buyPrice: number; slot: number }[];
+}) => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const inv = [{ id: 995, name: 'Coins', count: 5000, slot: 0 }];
+    const shop = {
+        isOpen: false,
+        shopConfig: { sellMultiplier: 1000, haggle: 10 },
+        shopItems: opts.shelf ?? [{ id: 556, name: 'Air rune', count: 100, baseCost: 4, buyPrice: 4, slot: 0 }],
+    };
+    const timer = setInterval(() => {
+        tick++;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    const s: any = {
+        name: 'shopCombatBot',
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        ended: new Promise(() => {}),
+        direct: async () => ({ success: true }),
+        sdk: {
+            getInventory: () => inv,
+            getEquipment: () => [],
+            getDialog: () => ({ isOpen: false }),
+            getState: () => ({
+                tick,
+                player: { index: 2, worldX: 3253, worldZ: 3402, level: 0, combat: { inCombat: opts.inCombat() } },
+                inventory: inv,
+                equipment: [],
+                shop,
+                bank: { isOpen: false, items: [{ id: 995, name: 'Coins', count: 5000 }] },
+                nearbyNpcs: [
+                    { id: 553, index: 1, name: 'Aubury', distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] },
+                    ...(opts.attackerNpc ? [opts.attackerNpc()] : []),
+                ],
+                nearbyPlayers: [],
+            }),
+        },
+        bot: {
+            openBank: async () => ({ success: true }),
+            closeInterface: async () => ({ success: true }),
+            dismissBlockingUI: async () => {},
+            openShop: async () => opts.onOpenShop(),
+            buyFromShop: async (name: string) => {
+                const row = shop.shopItems.find(i => i.name === name) ?? shop.shopItems[0]!;
+                inv.push({ id: row.id, name: row.name, count: 1, slot: 1 });
+                inv[0]!.count -= row.buyPrice;
+                return { success: true, amountBought: 1 };
+            },
+        },
+    };
+    return { s: s as Session, shop, inv, dispose: () => clearInterval(timer) };
+};
+
+test('a shelf without the first choice sells the second one, and only then', async () => {
+    const { runShopBuy } = await import('../src/market/shop-buy');
+    const shelf = (fire: number, air: number) => [['Air rune', 556, air, 4], ['Fire rune', 554, fire, 4]]
+        .map(([name, id, count, price], slot) => ({ id: id as number, name: name as string, count: count as number, baseCost: price as number, buyPrice: price as number, slot }));
+    const buy = async (fire: number, air: number, second?: string) => {
+        const f = makeShopSession({ inCombat: () => false, shelf: shelf(fire, air), onOpenShop: () => { f.shop.isOpen = true; return { success: true }; } });
+        try {
+            const res = await runShopBuy(f.s, { mode: 'shop-buy', profile: 'aubury', items: '^Fire.rune$', second, stockTarget: 1, stopAtTarget: true, maxItems: 1, cap: 200, float: 5000, offlineWaitTicks: 1000 });
+            return [f.inv.slice(1).map(i => i.name), res.stop];
+        } finally {
+            f.dispose();
+        }
+    };
+    const second = '^Air.rune$';
+    expect(await buy(1, 2, second)).toEqual([['Fire rune'], 'stock-target']);
+    expect(await buy(0, 2, second)).toEqual([['Air rune'], 'stock-target']);
+    expect(await buy(0, 0, second)).toEqual([[], 'stock-wait']);
+    expect(await buy(0, 2)).toEqual([[], 'stock-wait']);
+});
+
 test('runShopBuy breaks aggro via leaveCombat on combat-blocked openShop and fails fast on repeated combat/shop blocks', async () => {
     const { runShopBuy } = await import('../src/market/shop-buy');
-    const makeShopSession = (opts: {
-        inCombat: () => boolean;
-        attackerNpc?: () => any;
-        onOpenShop: () => { success: boolean; message?: string };
-    }) => {
-        let tick = 0;
-        const listeners = new Set<() => void>();
-        const inv = [{ id: 995, name: 'Coins', count: 5000, slot: 0 }];
-        const shop = {
-            isOpen: false,
-            shopConfig: { sellMultiplier: 1000, haggle: 10 },
-            shopItems: [{ id: 556, name: 'Air rune', count: 100, baseCost: 4, buyPrice: 4, slot: 0 }],
-        };
-        const timer = setInterval(() => {
-            tick++;
-            for (const cb of [...listeners]) cb();
-        }, 1);
-        const s: any = {
-            name: 'shopCombatBot',
-            tick: () => tick,
-            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
-            ended: new Promise(() => {}),
-            direct: async () => ({ success: true }),
-            sdk: {
-                getInventory: () => inv,
-                getEquipment: () => [],
-                getDialog: () => ({ isOpen: false }),
-                getState: () => ({
-                    tick,
-                    player: { index: 2, worldX: 3253, worldZ: 3402, level: 0, combat: { inCombat: opts.inCombat() } },
-                    inventory: inv,
-                    equipment: [],
-                    shop,
-                    bank: { isOpen: false, items: [{ id: 995, name: 'Coins', count: 5000 }] },
-                    nearbyNpcs: [
-                        { id: 553, index: 1, name: 'Aubury', distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] },
-                        ...(opts.attackerNpc ? [opts.attackerNpc()] : []),
-                    ],
-                    nearbyPlayers: [],
-                }),
-            },
-            bot: {
-                openBank: async () => ({ success: true }),
-                closeInterface: async () => ({ success: true }),
-                dismissBlockingUI: async () => {},
-                openShop: async () => opts.onOpenShop(),
-                buyFromShop: async () => {
-                    inv.push({ id: 556, name: 'Air rune', count: 1, slot: 1 });
-                    inv[0]!.count -= 4;
-                    return { success: true, amountBought: 1 };
-                },
-            },
-        };
-        return { s: s as Session, shop, inv, dispose: () => clearInterval(timer) };
-    };
-
     // 1) Combat blocks first openShop, leaveCombat breaks aggro, second openShop succeeds.
     let aggro = true;
     let leaves = 0;
