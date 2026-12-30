@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { writeAtomicFile } from '../../../core/src/atomic-file';
 import type { Session } from '../../../core/src/inprocess';
 import { approveShopBuy, clearShopApproval } from '../../../core/src/ironman-loss-gate';
+import { questFlags } from '../../../core/src/quest-status';
 import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import { shopRules, shopUnitPrice } from './shop-price';
 import type { ShopRule } from './types';
@@ -30,6 +31,12 @@ export function overstockAdvantage(cost: number, rule: Pick<ShopRule, 'sell' | '
         if (paid <= normal * IRONMAN_SHOP_OVERSTOCK_PRICE) saving += normal - paid;
     }
     return saving;
+}
+
+/** The rules of the shelves that the keepers open to an account: the shelf of a quest only when the quest is complete. */
+export function openShopRules(rules: readonly ShopRule[], complete: (quest: string) => boolean): ShopRule[] {
+    const open = new Set(rules.filter(r => r.quest !== undefined && complete(r.quest)));
+    return rules.filter(r => (r.quest !== undefined ? open.has(r) : ![...open].some(o => o.npc === r.npc)));
 }
 
 export type IronmanShopVerdict =
@@ -127,8 +134,9 @@ export function attachIronmanShopGuard(
             const item = shelf.find(i => i.slot === a.slot);
             const pos = { x: st?.player?.worldX ?? 0, z: st?.player?.worldZ ?? 0, level: st?.player?.level ?? 0 };
             const spent = readIronmanShopSaving(opts.account, opts.root);
+            const questComplete = (quest: string) => !!questFlags(client)?.some(f => f.name === quest && f.state === 'complete');
             const verdict = item
-                ? judgeIronmanShopBuy(shopRules(/./, pos, opts.root), shelf, item, amount, spent, itemCostMap())
+                ? judgeIronmanShopBuy(openShopRules(shopRules(/./, pos, opts.root), questComplete), shelf, item, amount, spent, itemCostMap())
                 : { ok: false as const, why: 'unknown-shop' as const, detail: `no shop item in slot ${a.slot}` };
             if (!verdict.ok) {
                 log(`IRONMAN_SHOP_BLOCKED ${JSON.stringify({ why: verdict.why, detail: verdict.detail, spent })}`);

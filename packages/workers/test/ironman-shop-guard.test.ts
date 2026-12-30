@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { installIronmanLossGate, SHOP_SHELF_INV } from '../../core/src/ironman-loss-gate';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
-import { shopRules, shopUnitPrice } from '../src/market/shop-price';
+import { keeperUnitPrice, shopRules, shopUnitPrice } from '../src/market/shop-price';
 import {
     attachIronmanShopGuard,
     judgeIronmanShopBuy,
+    openShopRules,
     overstockAdvantage,
     readIronmanShopSaving,
     writeIronmanShopSaving,
@@ -58,6 +59,20 @@ describe('Iron Man shop buys', () => {
         const fish = rule('fishingshop', { feather: 1000 });
         expect(judgeIronmanShopBuy([runes, fish], [{ id: FEATHER, count: 900 }], { id: FEATHER, count: 900 }, 1, 0, items)).toMatchObject({ ok: true, inv: 'fishingshop' });
         expect(judgeIronmanShopBuy([runes], [{ id: FEATHER, count: 900 }], { id: FEATHER, count: 900 }, 1, 0, items)).toMatchObject({ ok: false, why: 'unknown-shop' });
+    });
+
+    // Hosted run 52661987857: the guard read Daga's shelf before the quest and refused the scimitar that his other shelf stocks.
+    test('Daga sells the dragon scimitar from the shelf that Monkey Madness opens, and only after the quest', () => {
+        const rules = shopRules(/^daga$/i, { x: 2759, z: 2775 }), after = openShopRules(rules, quest => quest === 'Monkey Madness');
+        expect(openShopRules(rules, () => false).map(r => r.inv)).toEqual(['mm_scimitar_shop']);
+        expect(after.map(r => r.inv)).toEqual(['mm_scimitar_shop2']);
+        const all = new Map((loadItems() as readonly { id: number; debugname: string; cost?: number }[]).map(i => [i.id, { debugname: i.debugname, cost: i.cost ?? 0 }]));
+        const shelf = [[1321, 10], [1323, 10], [1325, 8], [1329, 6], [4587, 4]].map(([id, count]) => ({ id: id!, count: count! }));
+        const judge = (open: typeof rules) => judgeIronmanShopBuy(open, shelf, shelf[4]!, 1, 0, all);
+        expect(judge(after)).toEqual({ ok: true, inv: 'mm_scimitar_shop2', saving: 0 });
+        // Another player can sell a scimitar to the shelf before the quest, which does not stock it.
+        expect(judge(openShopRules(rules, () => false))).toMatchObject({ ok: false, why: 'unstocked' });
+        expect(keeperUnitPrice('Daga', { x: 2759, z: 2775 }, 'dragon_scimitar', 100_000)).toBe(100_000);
     });
 
     test('the ledger keeps the larger saving, so a server count can only raise it', () => {
