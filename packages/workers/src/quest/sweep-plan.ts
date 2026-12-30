@@ -2959,6 +2959,10 @@ export function dangerRefusedLeg(detail: string | undefined): Tile | null {
 }
 // Protect from Melee: prayer index 14, level 43 (prayers.dbrow prayer_protect_from_melee).
 export const PROTECT_MELEE = { index: 14, level: 43 } as const;
+// The protection for the retry of a walk that the harm check refused. Thrower Trolls only shoot: Protect from Missiles
+// (prayer index 13, level 40). Every other zone keeps Protect from Melee.
+export const refusedLegPrayer = (detail: string | undefined): { readonly index: number; readonly level: number } =>
+    /route danger to \d+,\d+,\d+: Thrower Troll /.test(detail ?? '') ? { index: 13, level: 40 } : PROTECT_MELEE;
 // QUEST_SWEEP_STRICT_SOURCES=1: the gather plan counts every shop as empty, so a spawn, kill, recipe, mine or NPC source
 // wins however far it is. Only an item with no such source goes to the shop plan. IrnBru's live logs found the rune,
 // vial, eye of newt, thread, feather and bait shelves empty in all 283 out-of-stock snapshots
