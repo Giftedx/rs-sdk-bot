@@ -1267,7 +1267,7 @@ export function needsCampArrowWalk(held: number, xpShort: number | undefined): b
 /**
  * Arrows in the bank that start a trip. A full trip and a bone goal keep the configured floor (default 100). For the last
  * kills before the target XP it is the usual use of a kill (CAMP_FILL_ARROWS_PER_KILL). `refilled`: a refill has emptied
- * the shelf, so the next one buys a few arrows for 97 to 339 ticks, and the lower CAMP_COVER_ARROWS_PER_KILL is enough.
+ * the shelf, so the next one buys a few arrows for 97 to 339 ticks, and the lower CAMP_COVER_ARROWS_PER_KILL is enough. Bench: extra:ranged-dragons-last-kills.
  */
 export function campMinArrows(minArrows: number, xpShort: number | undefined, refilled = false): number {
     if (xpShort === undefined || !Number.isFinite(xpShort)) return minArrows;

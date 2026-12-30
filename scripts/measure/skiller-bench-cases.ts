@@ -2692,6 +2692,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 92 }, { id: 1590, count: 1 },
           { id: 536, count: 27 }, { id: 385, count: 60 }, { id: 563, count: 24 }, { id: 556, count: 90 }, { id: 555, count: 20 }, { id: 995, count: 13_000 }] },
     },
+    // The last kills on a shelf that other players keep at 40 arrows, with the live crowd at the camp: a refill leaves about 70
+    // arrows, which are enough for the kills that are left (campMinArrows). The output is the ticks of the whole step.
+    {
+      key: 'extra:ranged-dragons-last-kills', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow'],
+      engineEnv: { SIM_LIVE_CROWD: '1', SIM_LIVE_SHELVES: [882, 884, 886, 888, 890, 892].map(id => `ranging_guild_bowshop:${id}=40`).join(',') },
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=98->99 /.test(s) && s.includes('RANGED_DRAGONS_EMERGENCY_RESTOCK '),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 98, Hitpoints: 99, Defence: 99, Prayer: 80, Magic: 99, Thieving: 99 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 100 }, { id: 1590, count: 1 }, { id: 995, count: 6000 },
+          { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
+    },
     // The same step when the account logs in at the safespot with the kit worn and food in the pack (a rerun after a
     // stopped trip): it shoots at once and walks to the bank only at the end.
     {
