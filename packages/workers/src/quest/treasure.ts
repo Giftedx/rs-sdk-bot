@@ -104,6 +104,16 @@ const POTS: Readonly<Record<number, { blessed: boolean; blood: boolean; garlic: 
         [Number(id) + (blessed ? 1 : 0), { blessed, blood: String(has).includes('b'), garlic: String(has).includes('g'), spice: String(has).includes('s') }])));
 export const POT_IDS: readonly number[] = Object.keys(POTS).map(Number);
 
+/** The quest items in the bank that the stage still needs. A meal trip banks the whole pack (morytania-prep.ts stockSlayerMeals). */
+export function banked(s: TreasureState, held: Counts, stock: Counts): number[] {
+    const pot = s.blood >= BLOOD.agreed && s.blood < BLOOD.dessousDead && bestPot(held) === undefined ? bestPot(stock) : undefined;
+    const need = [
+        ...(s.stage < TREASURE.bandits ? [I.etchings, I.translation] : []), ...(s.fareedDead ? [] : [I.fireKey]),
+        ...(s.shadow === SHADOW.agreed ? [I.cross] : []), ...(s.shadow === SHADOW.ring || s.shadow === SHADOW.changed ? [I.ring] : []),
+    ];
+    return [...need.filter(id => held(id) === 0 && stock(id) > 0), ...(pot === undefined ? [] : [pot])];
+}
+
 export type PotStep = 'bar' | 'make' | 'bless' | 'blood' | 'garlic' | 'spice' | 'pour';
 /** The pot that is nearest to done. */
 export function bestPot(held: Counts): number | undefined {
