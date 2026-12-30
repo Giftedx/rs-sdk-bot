@@ -10,6 +10,7 @@ import {
     bankCounts,
     buyFromNpcShop,
     closeBankChecked,
+    coinsMissing,
     fromBank,
     depositAllExcept,
     openBankChecked,
@@ -147,10 +148,10 @@ export interface CrestCoinBudgetInput {
 
 // Karamja shop prices on the server (shop.rs2 calc_shop_value: item cost x the keeper's sell multiplier at base stock,
 // plus the keeper's delta for each item under base). Jiminua (karamja.npc, 1500, delta 20) sells Antipoison(3) (cost 288)
-// at 432, then 437. Alfonse (brimhaven.npc, 1300) sells tuna (cost 100) at 130 and swordfish (cost 200) at 260. Route chain
+// at 432, then 437, and the last one at 483. Alfonse (brimhaven.npc, 1300) sells tuna (cost 100) at 130 and swordfish (cost 200) at 260. Route chain
 // 50059665101 seeds 8 and 9 budgeted 200 an antipoison and 100 for both fish, and Jiminua refused the antipoison:
 // "You don't have enough coins."
-export const CREST_KARAMJA_PRICES = { ship: 30, antipoison: 440, tuna: 130, swordfish: 260 } as const;
+export const CREST_KARAMJA_PRICES = { ship: 30, antipoison: 440, antipoisonLast: 483, tuna: 130, swordfish: 260 } as const;
 
 // Minimum law runes kept in bank+pack after prep teleports so lundail-laws.ts (CREST_BIOHAZARD_LAWS=10) does not run unnecessarily.
 export const CREST_PREP_KEEP_LAWS = 10;
@@ -998,6 +999,20 @@ export function crestPrepEntryBank(pos: { worldX: number; worldZ: number; level?
     return Math.max(Math.abs(pos.worldX - CATHERBY_BANK.x), Math.abs(pos.worldZ - CATHERBY_BANK.z)) <= 60 ? CATHERBY_BANK : undefined;
 }
 
+const JIMINUA = { x: 2767, z: 3122 };
+/** karamja.inv junglestore: 10 antipoisons, one more each 150 ticks. */
+const ANTIPOISON_RESTOCK_TICKS = 150;
+/** Jiminua is the only seller. A shelf with too few asks for a logged-out wait, and the next run starts at her counter with what this one bought. */
+export async function buyAntipoison(q: CrestPrepHandle, wantTotal: number, junk?: ReadonlySet<number>): Promise<void> {
+    const id = CREST_PREP_ITEMS.antipoison3;
+    await buyFromNpcShop(q, /^jiminua$/i, [{ id, pattern: /^antipoison\(3\)$/i, wantTotal }], junk ? { junk } : undefined);
+    const short = wantTotal - q.cnt(id);
+    if (short <= 0) return;
+    const coins = q.cnt(CREST_PREP_ITEMS.coins), price = CREST_KARAMJA_PRICES.antipoisonLast;
+    await q.fail(coins < price ? coinsMissing('The antipoison of Jiminua', coins, price * short)
+        : `crest-prep Jiminua sold ${short} antipoison too few ${waitOfflineText(short * ANTIPOISON_RESTOCK_TICKS)}`);
+}
+
 export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const flags = questFlags((q.s as { client?: unknown }).client) ?? undefined;
     const crestFlag = flags?.find(f => /^family crest$/i.test(f.name))?.state;
@@ -1019,6 +1034,9 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const oreShort = 2 - q.cnt(CREST_PREP_ITEMS.perfectOre) - q.cnt(CREST_PREP_ITEMS.perfectBar);
     if (inGoldRoom(q) && stageNeeds.needBars && oreShort > 0 && PICKS.some((id) => q.has(id) || (q.st()?.equipment ?? []).some((e: any) => e?.id === id))) await minePerfectOre(q, 2 - q.cnt(CREST_PREP_ITEMS.perfectBar));
     await leaveGoldRooms(q);
+    // A rerun after the logged-out wait for Jiminua's shelf: no bank is near, so she sells the rest first.
+    const antiShort = stageNeeds.needAntiCount - CREST_ANTI_IDS.reduce((n, id) => n + q.cnt(id), 0);
+    if (antiShort > 0 && q.cnt(CREST_PREP_ITEMS.antipoison3) > 0 && q.lvl() === 0 && q.cheb(JIMINUA.x, JIMINUA.z) <= 8) await buyAntipoison(q, q.cnt(CREST_PREP_ITEMS.antipoison3) + antiShort);
     const firstBank = crestPrepEntryBank(q.pos());
     let bank = await openBankChecked(q, 'crest-prep entry bank', firstBank);
     // The made ring and necklace stay in the pack until Avan takes them (stage 8): the sweep reads the pack before it
@@ -1289,11 +1307,8 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             ], { junk: shopJunk });
         }
         const needBuy = needAntiTarget - haveAnti;
-        await q.travel('to jiminua antipoison', { x: 2767, z: 3122, tol: 3 });
-        await buyFromNpcShop(q, /^jiminua$/i, [
-            { id: CREST_PREP_ITEMS.antipoison3, pattern: /^antipoison\(3\)$/i, wantTotal: q.cnt(CREST_PREP_ITEMS.antipoison3) + needBuy },
-        ], { junk: shopJunk });
-        if (q.cnt(CREST_PREP_ITEMS.antipoison3) < needBuy) await q.fail('crest-prep failed to buy antipoison from Jiminua');
+        await q.travel('to jiminua antipoison', { ...JIMINUA, tol: 3 });
+        await buyAntipoison(q, q.cnt(CREST_PREP_ITEMS.antipoison3) + needBuy, shopJunk);
     }
 
     // Rubies still in the bank count toward the 2; the pack gathers the rest, the merchant's 1 first.
