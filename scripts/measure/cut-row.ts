@@ -41,6 +41,7 @@ import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import type { AttackRun } from '../../packages/practice/src/live-attack';
 import { shelfRandom } from '../../packages/practice/src/live-shelves';
 import { abortFlagPath } from '../ironman-live-run/live-flags';
+import { isTransientStageFailure } from '../ironman-live-run/stage-receipt';
 import { ownedOfSave, type LiveStages, type LiveStop, type LiveTries } from './live-goods';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -50,12 +51,13 @@ const FIRST = '--first-entry';
 const DIE_AGAIN = 2;
 
 /**
- * True when a death ended the entry of a row (row-death.ts endStepDeath). Live enters such a row again only with a repair
- * mark (fleet live-repair.ts, kind `died`), so the play stops there too. A planned second death and a planned killer end the
+ * True when a death ended the entry of a row (row-death.ts endStepDeath), or when a step of a row with a death failed for good.
+ * Live enters such a row again only with a repair mark (fleet live-repair.ts, `died` and `stage-failure`), so the play stops there too. A planned second death and a planned killer end the
  * entry by design, and those plays show what the row does after the mark.
  */
 export const endedByDeath = (lines: readonly string[], how?: DieHow): boolean =>
-    how?.kind !== 'again' && how?.kind !== 'player' && lines.some(l => /^DEATH row \{.*"end":"died"/.test(l));
+    how?.kind !== 'again' && how?.kind !== 'player' && (lines.some(l => /^DEATH row \{.*"end":"died"/.test(l))
+        || lines.some(l => /^DEATH row \{.*"end":"failed","why":"PLAN_ROW_STEP_FAILED /.test(l)) && !isTransientStageFailure(1, lines.join('\n')));
 
 /** The median live gap between a stop and the next entry is 0.8 minutes: 120 ticks of 400 ms. */
 export const CUT_GAP_TICKS = 120;

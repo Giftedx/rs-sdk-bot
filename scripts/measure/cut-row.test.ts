@@ -15,10 +15,13 @@ const bench = { SIM_LOCKSTEP: '1', BENCH_START_SAVE: 'start.sav', BENCH_SNAPSHOT
 const row = ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'rune-axe'];
 
 test('a row that ended with a death is not entered again, except after a planned killer or a planned second death', () => {
-    const line = (end: DeathEnd) => deathReport('plan-55-family-crest', { step: 'x', record: undefined, lost: null, owned: new Map(), logins: [], reported: false }, end, new Map());
+    const line = (end: DeathEnd, why?: string) => deathReport('plan-55-family-crest', { step: 'x', record: undefined, lost: null, owned: new Map(), logins: [], reported: false }, end, new Map(), why);
     const died = ['RESULT fail script threw: Error: died before this login, seen at login', line('died'), 'LOGOUT logged-out'];
     expect([undefined, { kind: 'gone' }, { kind: 'stuck' }, { kind: 'player' }, { kind: 'again', ticks: 60 }].map(how => endedByDeath(died, how as Parameters<typeof endedByDeath>[1]))).toEqual([true, true, true, false, false]);
     expect([line('passed'), line('failed')].map(l => endedByDeath([l]))).toEqual([false, false]);
+    // The next try of the step after a death: live waits for a repair of a failed step, except of a failure that clears by itself.
+    const failed = line('failed', 'PLAN_ROW_STEP_FAILED plan-69-witchs-potion: scripts/aio-quester.ts cook-job hetty CAP=6000: RESULT fail Error: quest already complete');
+    expect([[failed, 'RESULT fail Error: PLAN_ROW_STEP_FAILED'], [failed, 'connect ETIMEDOUT 1.2.3.4:443']].map(l => endedByDeath(l))).toEqual([true, false]);
 });
 
 describe('parseCutArgs', () => {
