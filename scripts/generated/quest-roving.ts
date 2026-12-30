@@ -8,7 +8,7 @@
 // packages/workers/src/quest/roving.ts reads the stage, the place and the kit; tirannwn-walk.ts finds the way in Isafdar.
 import { openQuest } from './quest-lib';
 import {
-    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingCasts, rovingLaws, rovingPlace, rovingRunes, rovingShort, rovingSpell, rovingStage, tombWorn, type RovingSpell,
+    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingCasts, rovingEatLine, rovingLaws, rovingPlace, rovingRunes, rovingShort, rovingSpell, rovingStage, tombWorn, type RovingSpell,
 } from '../../packages/workers/src/quest/roving';
 import { groundSteps, planTirannwn, tirannwnWalker, type CanStep } from '../../packages/workers/src/quest/tirannwn-walk';
 import { mealTakes } from '../../packages/workers/src/quest/favour';
@@ -63,7 +63,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
     const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
     const prevQuestId = handoff.QUEST_SCRIPT_ID;
     handoff.QUEST_SCRIPT_ID = 'quest-roving';
-    const q = await openQuest({ session: leg.session, ownsSession: !!leg.session, cap: 6000, eatAt: 45, burst: true });
+    let eatLine = (_max: number): number => 45;
+    const q = await openQuest({ session: leg.session, ownsSession: !!leg.session, cap: 6000, eatAt: max => eatLine(max), burst: true });
     try {
         const p = prepHandle(q);
         const held = (id: number) => q.cnt(id);
@@ -116,6 +117,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         // The bank stop. Everything that the tomb refuses stays in the bank, so no later leg needs a bank.
         const packHeal = () => totalAvailableHeal(q.inv() as { id: number; count: number }[], q.food);
         const tombAhead = () => stage < ROVING.fetchSeed || (stage === ROVING.fetchSeed && !held(ITEM.oldSeed)) || (stage < ROVING.seedPlanted && !held(ITEM.amulet));
+        let toElves = false;
+        eatLine = max => rovingEatLine(max, place(), toElves, packHeal() - (tombAhead() ? FIGHT_HEAL / 2 : 0));
         const kitIds = () => new Set<number>([...kit().map(n => n.id), ...RUNES, ITEM.pebble, ITEM.amulet, ITEM.key, ITEM.oldSeed, ITEM.seed, ITEM.coins, ITEM.climbingBoots, ...SUPER_STRENGTH_IDS, ...q.food]);
         const clean = () => !tombAhead() || (q.inv().every((i: any) => kitIds().has(i.id)) && worn().every(tombWorn));
         const lacks = () => rovingShort(kit(), held).filter(n => n.id !== ITEM.pebble || !banked);
@@ -204,7 +207,12 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         const toCamp = async () => {
             if (place() !== 'tirannwn') {
                 await outside();
-                await go('to Arandar', { x: 2385, z: 3336, tol: 1 });
+                toElves = true;
+                try {
+                    await go('to Arandar', { x: 2385, z: 3336, tol: 1 });
+                    // The walk eats on its way, so this waits only after a short one.
+                    await q.waitUntil(() => q.hp() > eatLine(q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) || !packHeal(), 30);
+                } finally { toElves = false; }
                 await doorTo('Arandar gate', GATE, () => z() <= 3333 && z() > 3000);
                 await q.waitTicks(1);
             }
