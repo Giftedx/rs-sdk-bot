@@ -462,12 +462,13 @@ export const inSleeperZone = (x: number, z: number): boolean => x >= 2762 && x <
 export const ROPE_CLIMB_TICKS = 4;
 
 /**
- * Whether this tick is a tick of the jail patrol's timer: a patrol guard makes its first step off a route stop only when
- * its timer runs (mm_jail.rs2:204-246). A guard in the rest room wanders on any tick. The sleeping guard, Aberab and
- * Trefaji all have timer=2 from the start of the world (quest_mm.npc), so their timers run in the same ticks.
+ * Whether this tick is a tick of the jail patrol's timer: a patrol guard makes its first step off a stop in the lane
+ * (SW tiles 2771-2772, quest_mm.enum mm_jail_patrol_route) only when its timer runs (mm_jail.rs2:204-246). Outside the
+ * lane a guard also wanders. The sleeping guard, Aberab and Trefaji all have timer=2 from the start of the world
+ * (quest_mm.npc), so their timers run in the same ticks. `before` is the guard in the tick before this one.
  */
 export function patrolTimerTick(before: { x: number; z: number; stood: number }, now: { x: number; z: number }): boolean {
-    return before.stood >= 5 && !inRestRoom(before) && Math.max(Math.abs(now.x - before.x), Math.abs(now.z - before.z)) === 1;
+    return before.stood >= 5 && before.x >= 2771 && before.x <= 2772 && Math.max(Math.abs(now.x - before.x), Math.abs(now.z - before.z)) === 1;
 }
 
 /**

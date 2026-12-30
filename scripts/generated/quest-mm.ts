@@ -266,7 +266,7 @@ try {
     // The temple loop walks in this tick, so a meal waits (templeStepMealAt).
     let templeStepping = false;
     // A meal in the tick of a walk click drops the walk (World.ts processClientsIn), so none goes out on the way from the
-    // rope to the warehouse door. The session's HP floor still eats at its line.
+    // rope through the warehouse door. The session's HP floor still eats at its line.
     let ropeExit = false;
     const greegree = (): boolean => (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.greegree);
     const mealBusy = () => q.T() < nextBite || hpFloorOf(q.s)?.mealInFlight();
@@ -1350,12 +1350,15 @@ try {
     };
     // The last tick in which the patrol's timer ran (patrolTimerTick): the sleeping guard's timer runs in the same ticks.
     let patrolTick: number | undefined;
-    const patrolAt = new Map<number, { x: number; z: number; stood: number }>();
+    let patrolAt = new Map<number, { x: number; z: number; stood: number }>();
     addTick(() => {
-        if (!nearJail()) { patrolAt.clear(); return; }
+        // Only the guards of the tick before count: a guard that comes back into view can be one tile on.
+        const last = patrolAt;
+        patrolAt = new Map();
+        if (!nearJail()) return;
         for (const n of (q.st()?.nearbyNpcs ?? []) as any[]) {
             if (!/^(aberab|trefaji)$/i.test(n.name)) continue;
-            const at = { x: n.tileX ?? n.x - 1, z: n.tileZ ?? n.z - 1 }, before = patrolAt.get(n.index);
+            const at = { x: n.tileX ?? n.x - 1, z: n.tileZ ?? n.z - 1 }, before = last.get(n.index);
             if (before && patrolTimerTick(before, at)) patrolTick = q.T();
             patrolAt.set(n.index, { ...at, stood: before && before.x === at.x && before.z === at.z ? before.stood + 1 : 0 });
         }
@@ -1942,23 +1945,27 @@ try {
             if (z() > 6400) ropeExit = false;
         }
         if (z() > 6400) await q.fail('east rope');
+        try {
         await leaveSleeper();
-        ropeExit = false;
         const ropeGuards = () => (q.st()?.nearbyNpcs ?? [])
             .filter((n: any) => /^(duke|oipuis|uyoro|ouhai|uodai|monkey guard)$/i.test(n.name))
             .map((n: any) => ({ x: n.x, z: n.z }));
         if (!inCell() && ropeExitMove(ropeGuards()) === 'hold') {
             const t0 = q.T();
+            ropeExit = false;
             await q.waitUntil(() => inCell() || ropeExitMove(ropeGuards()) === 'door', 55);
+            ropeExit = true;
             console.log(`NOTE warehouse door held ${q.T() - t0} t for guards outside`);
         }
         for (let i = 0; i < 6 && z() >= 2764 && !inCell() && !knockedOut(); i++) {
             await q.guard('warehouse exit');
+            await mealFree();
             if (knockedOut() || inCell()) break;
             const d = q.findLoc(l => l.x === 2764 && l.z === 2764 && /door/i.test(l.name)) ?? { id: 4710, x: 2764, z: 2764 };
             await q.opLoc(d, 1);
             await q.waitUntil(() => z() <= 2763 || inCell() || knockedOut(), 6);
         }
+        } finally { ropeExit = false; }
         if (knockedOut()) await q.waitUntil(() => inCell(), 10);
         if (z() >= 2764 && !inCell()) await q.fail('warehouse exit');
         await ms(90);

@@ -275,10 +275,11 @@ describe('Monkey Madness pure helpers', () => {
     });
 
     test('the rope op waits for the parity of the patrol timer', () => {
-        // The first step off the lane top is a timer tick. A step of the walk, and a step in the rest room, prove nothing.
+        // The first step off the lane top is a timer tick. A step of the walk, and a step outside the lane, prove nothing.
         expect(patrolTimerTick({ x: 2772, z: 2801, stood: 8 }, { x: 2771, z: 2801 })).toBe(true);
         expect(patrolTimerTick({ x: 2771, z: 2801, stood: 1 }, { x: 2770, z: 2800 })).toBe(false);
         expect(patrolTimerTick({ x: 2767, z: 2802, stood: 9 }, { x: 2767, z: 2801 })).toBe(false);
+        expect(patrolTimerTick({ x: 2767, z: 2800, stood: 9 }, { x: 2768, z: 2800 })).toBe(false);
         expect(patrolTimerTick({ x: 2772, z: 2801, stood: 8 }, { x: 2772, z: 2801 })).toBe(false);
         // Landing in tick 104 with the timer in tick 12: the next call check is tick 106.
         expect(ropeClickWait(100, 12)).toBe(0);
