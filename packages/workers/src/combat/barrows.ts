@@ -179,6 +179,9 @@ const SPADE = 952;
 /** One of these in the pack pays the fire runes of the casts. It takes the place of the bow, which needs both hands. */
 const FIRE_STAVES = [1387, 1393, 1401] as const;
 const WIELD = /^(wield|wear|equip)$/i;
+/** Ticks without experience after which a fight with a tunnel monster is not the open one. The tunnels are single-way
+ *  combat: while one monster fights the player, no attack on another starts. */
+const STALL_TICKS = 12;
 const CAST_TICKS = 5;
 
 export interface BarrowsOptions {
@@ -280,6 +283,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
     const worn = () => s.sdk.getEquipment().find(i => i.slot === 3)?.id;
     const bow = worn();
     const staff = inv().find(i => (FIRE_STAVES as readonly number[]).includes(i.id))?.id;
+    const shield = inv().find(i => /shield/i.test(i.name))?.id;
     const ammoLeft = () => s.sdk.getEquipment().find(i => i.slot === 13)?.count ?? 0;
     const ammo0 = ammoLeft();
     const setRapid = async () => {
@@ -292,7 +296,14 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         await s.sdk.sendUseItem(row.slot, row.optionsWithIndex.find(v => WIELD.test(v.text))?.opIndex ?? 2);
         await waitUntil(s, () => worn() === id || !alive(), { timeoutTicks: 3 });
         if (id === bow) await setRapid();
+        // The bow takes both hands. With the staff the shield goes back on.
+        const guard = id === staff && shield !== undefined ? inv().find(i => i.id === shield) : undefined;
+        if (guard) {
+            await s.sdk.sendUseItem(guard.slot, guard.optionsWithIndex.find(v => WIELD.test(v.text))?.opIndex ?? 2);
+            await waitUntil(s, () => !inv().some(i => i.id === shield) || !alive(), { timeoutTicks: 3 });
+        }
     };
+    const passed = new Map<number, number>();
 
     const fight = async (first: NearbyNpc) => {
         const brother = BROTHERS.find(b => BROTHER_DATA[b].npc === first.id);
@@ -304,6 +315,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         const xp = () => (st()?.skills ?? []).reduce((n, k) => n + k.experience, 0);
         let lastXp = xp();
         let acted = -99;
+        let gained = -99;
         let killed = false;
         await wield(data?.spell ? staff : bow);
         while (!over()) {
@@ -315,10 +327,15 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
                 continue;
             }
             if (lowHp()) break;
+            if (!data && s.tick() - Math.max(began, gained) >= STALL_TICKS && attackers(MONSTERS).some(n => n.index !== first.index)) {
+                passed.set(first.index, s.tick());
+                break;
+            }
             await setPrayer(data ? data.protect : null);
             const ate = await eatBelow(data ? (praying(data.protect) ? 45 : data.eatAt) : 45);
             if (xp() > lastXp) {
                 lastXp = xp();
+                gained = s.tick();
                 if (!data?.spell) acted = s.tick();
             }
             // A click on an open fight keeps it; the swing or cast itself waits for the weapon.
@@ -466,7 +483,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             await waitUntil(s, () => me()?.level === 3 || !alive(), { timeoutTicks: 14 });
             return;
         }
-        const monster = attackers(MONSTERS)[0];
+        const monster = attackers(MONSTERS).sort((a, b) => (passed.get(a.index) ?? 0) - (passed.get(b.index) ?? 0))[0];
         if (monster && r.potential < wantPotential) {
             await fight(monster);
             return;
