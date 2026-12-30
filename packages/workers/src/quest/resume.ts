@@ -2184,11 +2184,25 @@ export function biohazardMainland(here: { x: number; z: number; level: number })
     return here.level === 0 && here.x >= 2880 && here.x <= 3330 && here.z >= 3200 && here.z <= 3520;
 }
 
+export type MournerHqRoom = 'hall' | 'stairs' | 'landing' | 'ward' | 'crate';
+
+// The room of the mourners' headquarters in West Ardougne (maps/m39_51.jm2). Its street door is at 2551,3320, the stairs
+// room door at 2546,3325, the door of the ward upstairs at 2547,3325 and the key gate at 2551,3325.
+export function mournerHqRoom(here: { x: number; z: number; level: number }): MournerHqRoom | undefined {
+    if (here.z > 3327 || here.x > 2555) return undefined;
+    if (here.x >= 2542 && here.x <= 2546 && here.z >= 3324) return here.level === 0 ? 'stairs' : here.level === 1 ? 'landing' : undefined;
+    if (here.x < 2547 || here.z < 3321) return undefined;
+    if (here.level === 1) return here.x >= 2552 && here.z >= 3325 ? 'crate' : 'ward';
+    return here.level === 0 ? 'hall' : undefined;
+}
+
 const BIO_SAMPLE = 418, BIO_PAPER = 419, BIO_PRIEST_GOWN = 426, BIO_PRIEST_ROBE = 428;
 
 // A stage-12 account on that land with the plague sample and the priest gown and robe walks on from where it stands: a
-// staging teleport would destroy the sample (teleport.rs2:94-97).
+// staging teleport would destroy the sample (teleport.rs2:94-97). A stage-6 account in the headquarters with the doctors'
+// gown goes on there: the bank pass leaves West Ardougne by teleport, and the way back goes over the wall.
 export function biohazardInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage === 6) return held(BIO_DOCTOR) > 0 && mournerHqRoom(here) ? 6 : undefined;
     const kit = held(BIO_SAMPLE) > 0 && held(BIO_PRIEST_GOWN) > 0 && held(BIO_PRIEST_ROBE) > 0;
     return stage === 12 && kit && biohazardMainland(here) ? 12 : undefined;
 }
