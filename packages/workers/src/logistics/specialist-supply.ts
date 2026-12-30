@@ -312,7 +312,8 @@ export const MELEE_PVP_SPECIALIST_KIT: readonly KitSpecItem[] = [
 ] as const;
 
 export const MELEE_PVP_SCIM_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_KIT.map(item =>
-    item.id === 1319 ? { id: 1333, name: 'Rune scimitar', count: 1, stackable: false } : item,
+    item.id === 1319 ? { id: 1333, name: 'Rune scimitar', count: 1, stackable: false }
+        : item.id === 385 ? { ...item, count: 3 } : item,
 );
 
 export const STRENGTH_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_KIT;

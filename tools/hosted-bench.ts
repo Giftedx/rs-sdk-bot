@@ -14,15 +14,9 @@ import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync} 
 import {join, resolve} from 'node:path';
 import {Refusal} from '../packages/core/src/known-name';
 import type {BenchCase} from '../scripts/measure/aio-bench-cases';
-import {gitCommit, limitResetMs, refCommit} from './hosted-route';
+import {ghRunWaits, gitCommit, refCommit, repoSlug, waitForRuns} from './hosted-route';
 
 export const MAX_JOBS = 40;
-export const INITIAL_POLL_WAIT_MS = 10_000;
-export const POLL_BACKOFF_MS = [10_000, 15_000] as const;
-
-export function pollDelayMs(pollIndex: number): number {
-    return POLL_BACKOFF_MS[Math.min(Math.max(0, Math.trunc(pollIndex)), POLL_BACKOFF_MS.length - 1)]!;
-}
 export type PlanRow = {id: string; pattern: string; seed: string; seeds?: string; seedJobs?: string; parallel?: string};
 export type PlanOptions = {batch?: number; seedJobs?: number};
 
@@ -221,27 +215,10 @@ export function parseBoundedIntFlag(flag: string, raw: string, min: number, max:
     return n;
 }
 
-export type PollState =
-    | { done: false }
-    | { done: true; planFailed: boolean; conclusion?: string | null };
-
-/** What a failed look at the run means: an exhausted API limit waits for its reset (`waitMs`), and three other failures in a row end the wait (null). */
-export function afterFailedPoll(err: string, failures: number, resetMs: () => number = limitResetMs): {failures: number; waitMs: number} | null {
-    if (/rate limit/i.test(err)) return {failures, waitMs: Math.max(INITIAL_POLL_WAIT_MS, resetMs())};
-    return failures + 1 < 3 ? {failures: failures + 1, waitMs: 0} : null;
-}
-
-export function evaluatePollState(view: { status?: string; jobs?: { name: string; status: string; conclusion?: string | null }[] }): PollState {
-    const jobs = view.jobs ?? [];
-    const planJob = jobs.find(j => j.name === 'bench-plan');
-    if (planJob?.status === 'completed' && planJob.conclusion && planJob.conclusion !== 'success') {
-        return { done: true, planFailed: true, conclusion: planJob.conclusion };
-    }
-    const bench = jobs.filter(j => j.name.startsWith('bench-cases'));
-    if (view.status === 'completed' || (bench.length > 0 && bench.every(j => j.status === 'completed') && planJob?.status === 'completed')) {
-        return { done: true, planFailed: false };
-    }
-    return { done: false };
+/** The end of the job that plans the matrix, when it failed: then no bench job started. */
+export function failedPlan(jobs: readonly {name: string; conclusion?: string | null}[]): string | null {
+    const plan = jobs.find(j => j.name === 'bench-plan');
+    return plan?.conclusion && plan.conclusion !== 'success' ? plan.conclusion : null;
 }
 
 export function mergeHostedBenchArgs(
@@ -286,7 +263,6 @@ if (import.meta.main) {
     const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
     const gh = (args: string[]) => { const r = Bun.spawnSync(['gh', ...args], {cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true}); return {ok: r.exitCode === 0, out: r.stdout.toString(), err: r.stderr.toString()}; };
     const runArg = value('--run');
-    const startedFreshRun = runArg === undefined;
     let run = runArg !== undefined ? parseRunId(runArg) : undefined;
     const seeds = value('--seeds') ?? '', args = value('--args') ?? '', wait = !has('--no-wait');
     const noBatch = has('--no-batch'), cliBatch = value('--batch'), cliSeedJobs = value('--seed-jobs'), cliArms = value('--arms');
@@ -326,41 +302,15 @@ if (import.meta.main) {
         console.error(`hosted-bench: unexpected arguments with --run: ${argv.join(' ')}`);
         process.exit(2);
     }
-    // Wait for the bench jobs only: the other jobs of the workflow take longer and hold no bench result.
-    let deadline = Date.now() + 40 * 60_000;
-    if (startedFreshRun) await Bun.sleep(INITIAL_POLL_WAIT_MS);
-    let pollFailures = 0;
-    let pollIndex = 0;
-    for (;;) {
-        const res = gh(['run', 'view', run, '--json', 'status,jobs']);
-        if (!res.ok) {
-            const next = afterFailedPoll(res.err, pollFailures);
-            if (!next) {
-                console.error(`hosted-bench: could not inspect run ${run}: ${res.err.trim() || 'gh run view failed'}`);
-                process.exit(2);
-            }
-            pollFailures = next.failures;
-            if (next.waitMs) {
-                console.error(`hosted-bench: GitHub API rate limit reached; next check in ${Math.round(next.waitMs / 1000)} s`);
-                deadline += next.waitMs;
-                await Bun.sleep(next.waitMs);
-                continue;
-            }
-        } else {
-            pollFailures = 0;
-            const view = JSON.parse(res.out || '{}') as {status?: string; jobs?: {name: string; status: string; conclusion?: string | null}[]};
-            const poll = evaluatePollState(view);
-            if (poll.done) {
-                if (poll.planFailed) {
-                    console.error(`hosted-bench: run ${run} bench-plan ended with conclusion=${poll.conclusion}`);
-                    process.exit(2);
-                }
-                break;
-            }
-        }
-        if (Date.now() > deadline) { console.error(`hosted-bench: run ${run} did not end in 40 minutes`); process.exit(2); }
-        await Bun.sleep(pollDelayMs(pollIndex++));
-    }
+    // A run that this tool starts holds only the plan, the bench jobs and a short end job, so the end of the run is the end
+    // of the bench. A failed plan starts no bench job and ends the run at once.
+    try {
+        const slug = repoSlug(Bun.spawnSync(['git', '-C', root, 'remote', 'get-url', 'origin'], {stdout: 'pipe', windowsHide: true}).stdout.toString());
+        await waitForRuns([run], ghRunWaits(slug), 40 * 60_000);
+    } catch (e) { console.error(`hosted-bench: run ${run}: ${e instanceof Error ? e.message : String(e)}`); process.exit(2); }
+    const view = gh(['run', 'view', run, '--json', 'jobs']);
+    const planEnd = view.ok ? failedPlan((JSON.parse(view.out) as {jobs: {name: string; conclusion?: string | null}[]}).jobs) : null;
+    if (planEnd) { console.error(`hosted-bench: run ${run} bench-plan ended with conclusion=${planEnd}`); process.exit(2); }
     const dir = join(root, '.practice', 'hosted-bench', run);
     rmSync(dir, {recursive: true, force: true}); mkdirSync(dir, {recursive: true});
     const download = gh(['run', 'download', run, '-p', 'bench-*', '-D', dir]);

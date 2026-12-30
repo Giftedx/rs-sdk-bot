@@ -261,6 +261,7 @@ import {
     leaveTrollStronghold,
     lightAtBank,
     leaveWestArdougne,
+    lowShelfTake,
     manorIO,
     planStageTeleportRunes,
     teleportPlanTile,
@@ -2869,6 +2870,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                             (shop.buys.some((b) => wornKit.wear.some((i) => i.required && i.id === b.id)) ? ' (required worn kit unavailable)' : ''),
                     );
                 }
+                const free = Math.max(0, countItems(pack(), COINS) + plannedCoins - (need.get(COINS) ?? 0));
+                take = lowShelfTake(shop.buys.map((b) => ({ count: b.count, cost: catalogItem(b.id)?.cost ?? 0 })), take, free, plannedCoins, countItems(rows(), COINS));
                 if (take > 0) {
                     const c = p.withdraw.find((w) => w.id === COINS);
                     if (c) c.count += take;

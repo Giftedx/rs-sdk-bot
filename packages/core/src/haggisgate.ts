@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import {isLocalServer} from './localserver';
 import {assertSpecialistLogin} from './specialist-launch';
 import {gateProblem,launchContext,readBound,fresh} from './launch-evidence';
 
@@ -12,7 +13,13 @@ export const GATE_FILE = join(root, '.practice', 'haggis-go.json');
 const MAIN = MAIN_ACCOUNT;
 export { MAIN_ACCOUNT };
 
+/** The folder of a practice case that takes its accounts through the specialist gate. Only a local server can have one. */
+export const practiceGateRoot = (server: string | undefined, env: Record<string, string | undefined> = process.env): string | undefined =>
+    server !== undefined && isLocalServer(server) && env.PRACTICE_GATE_BOARD ? env.PRACTICE_GATE_ROOT || undefined : undefined;
+
 export function assertLoginAllowed(name: string, now = Date.now(), env = process.env, server?: string): string | undefined {
+    // The practice case of the specialist return: the same gate reads launch files that the case wrote in a folder of its own.
+    if (name.toLowerCase() !== MAIN && practiceGateRoot(server, env)) return assertSpecialistLogin(practiceGateRoot(server, env)!, name, now, env, server);
     if (name.toLowerCase() !== MAIN) return assertSpecialistLogin(root,name,now,env,server);
     if (env.HAGGIS_RUN !== '1') throw new Error('Haggis login refused: HAGGIS_RUN=1 is not set (the main account runs only the final route)');
     if (!existsSync(GATE_FILE)) throw new Error('Haggis login refused: no gate file; run bun scripts/haggis-gate.ts');

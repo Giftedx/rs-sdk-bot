@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { searchGaugeFountain } from '../src/quest/helpers';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HAUNTED_COMPLETE, HAUNTED_PART, hauntedJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
@@ -72,4 +73,36 @@ describe('Ernest the Chicken resume', () => {
         expect(resume.spent!(2 + HAUNTED_PART.tube)).toEqual([952]);
         expect(resume.held!(1)).toEqual([277, 271, 276, 275, 274]);
     });
+});
+
+/** The fountain of Draynor Manor: a search shows two pages, and with dead fish the gauge comes after the second one. */
+function fountain(fishDead: () => boolean) {
+    let open = false, gauge = false;
+    const said: string[] = [];
+    const q = {
+        has: (id: number) => id === 271 && gauge,
+        dialogOpen: () => open,
+        sawText: (re: RegExp) => said.some(t => re.test(t)),
+        opLoc: async () => { open = true; },
+        step: async (_label: string, act: () => Promise<unknown>, ok: () => boolean) => { await act(); return ok(); },
+        converse: async (_pats: RegExp[], ok: () => boolean, max: number) => {
+            const pages = fishDead() ? ['There seems to be a pressure gauge in here...', '... and a lot of dead fish.'] : ['There seems to be a pressure gauge in here...', "I can't get the gauge out, those piranhas bite!"];
+            for (let i = 0; i < max && !ok(); i++) {
+                const page = pages.shift();
+                if (page) { said.push(page); open = false; if (ok()) return true; open = pages.length > 0; if (!open && fishDead()) gauge = true; }
+            }
+            return ok();
+        },
+    };
+    return q;
+}
+
+test('the search after the poisoned food goes on to the gauge, also when an earlier search met live piranhas', async () => {
+    let dead = false;
+    const q = fountain(() => dead), loc = { id: 153, x: 3087, z: 3334 };
+    await searchGaugeFountain(q, loc, 271, false);
+    expect(q.has(271)).toBe(false);
+    dead = true;
+    await searchGaugeFountain(q, loc, 271, true);
+    expect(q.has(271)).toBe(true);
 });
