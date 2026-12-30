@@ -479,7 +479,7 @@ describe('grail journal stage', () => {
         expect(grailInPlace(4, at(2761, 4703), kit(3, [15, 1], [16, 2]))).toBe(3);
         expect(grailInPlace(8, at(2762, 4688, 1), pack([563, 3], [16, 2]))).toBe(7);
         expect(grailInPlace(9, at(2649, 4684, 2), pack([563, 1], [16, 1]))).toBe(8);
-        expect(grailInPlace(9, at(2649, 4684, 2), pack([16, 1]))).toBeUndefined();
+        expect(grailInPlace(9, at(2965, 3378), pack([16, 1]))).toBeUndefined();
         expect(grailInPlace(6, at(2761, 4703), kit(8))).toBeUndefined();
     });
 
@@ -1491,4 +1491,16 @@ test('the desert quests and Roving Elves go on from a started journal through th
     for (const [slug, name] of [['golem', 'The Golem'], ['feud', 'The Feud'], ['roving', 'Roving Elves']] as const) {
         expect(questEntry(slug, name, 'started')).toEqual({ kind: 'run' });
     }
+});
+
+test('Holy Grail goes on in the Fisher realm without law runes', () => {
+    const pack = (ids: readonly number[]) => (id: number) => ids.filter((i) => i === id).length;
+    const titan = { x: 2793, z: 4722, level: 0 }, castle = { x: 2765, z: 4689, level: 1 }, restored = { x: 2649, z: 4684, level: 2 };
+    expect(grailInPlace(4, titan, pack([15, 16, 35]))).toBe(3);
+    expect(grailInPlace(8, castle, pack([16, 16]))).toBe(7);
+    expect(grailInPlace(9, restored, pack([16, 19]))).toBe(8);
+    // No Excalibur for the titan, no whistle for the way back, and a place with a road to the bank.
+    expect(grailInPlace(4, titan, pack([15, 16]))).toBeUndefined();
+    expect(grailInPlace(8, castle, pack([15]))).toBeUndefined();
+    expect(grailInPlace(8, { x: 2742, z: 3235, level: 0 }, pack([16, 16]))).toBeUndefined();
 });
