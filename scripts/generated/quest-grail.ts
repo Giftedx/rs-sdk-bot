@@ -379,8 +379,6 @@ try {
         const titanPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         const titan = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === NPC.titan);
         const beaten = () => q.msgCount(/defeated the black knight titan/i) > 0;
-        // The protection took 5 to 11 points (3 hosted seeds), and the way to the next altar none.
-        const boost = q.boostPrayer(titan, 11, 3);
         try {
             await q.walk('to titan', [{ x: TITAN.x + 2, z: TITAN.z, tol: 1 }]);
             const progressing = grailTitanProgress(), started = q.s.tick();
@@ -401,7 +399,6 @@ try {
             }
             if (!beaten()) await q.fail('titan');
         } finally {
-            boost.release();
             titanPfm?.release();
         }
         if (!worn(ITEM.excalibur)) await wield(ITEM.excalibur);
