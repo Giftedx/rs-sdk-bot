@@ -941,6 +941,18 @@ export function escapeTile(at: { x: number; z: number }, goalZ: number, route: E
     }
     return near.i === tiles.length - 1 ? null : tiles[Math.min(near.i + 20, tiles.length - 1)]!;
 }
+/** The closed door or gate on the next 20 tiles of the path: a walk click stops at it, so the run opens it. A door is asked at most 8 times. */
+export function escapeDoor(at: { x: number; z: number }, route: EscapeRoute, locs: readonly { id: number; x: number; z: number; optionsWithIndex: readonly { text: string; opIndex: number }[] }[], tries: Map<string, number>): { x: number; z: number; id: number; op: number } | null {
+    const tiles = route.tiles ?? [], near = tiles.reduce((best, t, i) => { const d = cheb(at, t); return d <= best.d ? { d, i } : best; }, { d: 4, i: -1 }).i;
+    if (near < 0) return null;
+    for (const t of tiles.slice(near, near + 21)) for (const l of locs) {
+        const op = l.x === t.x && l.z === t.z ? l.optionsWithIndex.find(o => /^open$/i.test(o.text)) : undefined, key = `${l.x},${l.z}`;
+        if (!op || (tries.get(key) ?? 0) >= 8) continue;
+        tries.set(key, (tries.get(key) ?? 0) + 1);
+        return { x: l.x, z: l.z, id: l.id, op: op.opIndex };
+    }
+    return null;
+}
 let kitePaths: typeof import('../../../../vendor/rs-sdk/sdk/pathfinding') | null = null;
 let kiteLos: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | null = null;
 // A spell goes out only with a line of sight to the target (GameMap.ts isApproached, rsmod hasLineOfSight with
@@ -1098,7 +1110,9 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     let seenEvent = 0, seenMessage = 0, lastSeen = start, unattackableSince = -1, poisoned = carriedPoison(s.client, start), poisonSeenAt = start, splatUsed = carriedSplat(s.client), rapidSet = false, pjedByNpc = false;
     let target: NearbyPlayer | undefined, rubbed = -1, teleBlocked = false, teleBlockAt = -1, teleBlockCastAt = -10, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
     // The path of an escape on foot. The walker plans it, in the route service where the fleet runs one, and the run goes straight until it is there.
-    const escapeRoute: EscapeRoute = {};
+    const escapeRoute: EscapeRoute = {}, doorTries = new Map<string, number>();
+    // Rubs in a row with no way out, and the tick until which the run goes on before the next rub.
+    let rubs = 0, runOnUntil = -1;
     let escapeWalker: ReturnType<typeof sessionWalker> | undefined, escapePlanning = false;
     const planEscape = (at: { x: number; z: number }, level: number, reach: number) => {
         if (escapePlanning || o.escapeRoute === false) return;
@@ -1425,7 +1439,12 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         // A click on the way to the Wilderness level `reach`, else to `straight`.
         const walkOut = (reach: number, straight: { x: number; z: number }): boolean => {
             const to = escapeTile(at, wildEscapeGoal(at, reach).z, escapeRoute, now, () => planEscape({ x: at.x, z: at.z }, me.level ?? 0, reach)) ?? straight;
-            return walk(to.x, to.z);
+            const door = to !== straight ? escapeDoor(at, escapeRoute, state.nearbyLocs, doorTries) : null;
+            if (!door) return walk(to.x, to.z);
+            if (sentEvents >= 5) return false;
+            void sdk.sendInteractLoc(door.x, door.z, door.id, door.op);
+            sentEvents++;
+            return true;
         };
         const use = (item: { slot: number; optionsWithIndex: { text: string; opIndex: number }[] }, verb: RegExp): boolean => {
             const op = item.optionsWithIndex.find(x => verb.test(x.text));
@@ -1662,10 +1681,16 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     void sdk.sendClickComponent(o.escapeSpell);
                     sentEvents++;
                     rubbed = now;
+                } else if (glory && now < runOnUntil && !state.dialog?.isOpen) {
+                    runSouth();
+                } else if (glory && rubs >= 4 && now - rubbed >= 2 && !state.dialog?.isOpen) {
+                    log(`PK glory gives no way out after ${rubs} rubs: runs on at HP ${me.hp}`);
+                    rubs = 0; runOnUntil = now + 12;
+                    runSouth();
                 } else if (glory && (rubbed < 0 || now - rubbed >= 2) && !state.dialog?.isOpen) {
                     if (use(glory, /^Rub$/i)) {
                         log(`PK rub glory at HP ${me.hp}`);
-                        rubbed = now;
+                        rubbed = now; rubs++;
                     }
                 } else if (!glory && wornGlory && inv.length < 28 && typeof sdk.sendUseEquipmentItem === 'function') {
                     if (now - gloryOffAt > 2) {

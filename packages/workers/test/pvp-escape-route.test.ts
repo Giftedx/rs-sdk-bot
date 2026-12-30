@@ -1,6 +1,6 @@
 // The run out of the Wilderness on foot, on the collision map of the server.
 import { beforeAll, expect, test } from 'bun:test';
-import { escapeTile, type EscapeRoute } from '../src/pvp/fight';
+import { escapeDoor, escapeTile, type EscapeRoute } from '../src/pvp/fight';
 import { armyEscapeReach } from '../src/pvp/pk-army';
 import { wildDragonEscapeReach } from '../src/combat/survivability';
 import { loadPathfinding } from '../../core/src/pathcache';
@@ -65,6 +65,16 @@ test('escapeTile: one click goes at most 20 tiles, one path serves the whole run
     expect(calls).toBe(1);
     escapeTile({ x: 110, z: 170 }, 160, none, 15, plan);
     expect(calls).toBe(2);
+});
+
+test('escapeDoor: the run opens the closed temple door on its path, and leaves an open door and a door beside the path', () => {
+    const at = STANDS.temple!, route: EscapeRoute = { goalZ: 3757, tiles: [at, ...path(at, wildEscapeGoal(at, 30))] };
+    const loc = (x: number, z: number, text: string) => ({ id: 1, x, z, optionsWithIndex: [{ text, opIndex: 1 }] }), tries = new Map<string, number>();
+    const door = route.tiles!.find(t => t.x === 2958)!;
+    expect(escapeDoor(at, route, [loc(2958, 3830, 'Open'), loc(door.x, door.z, 'Open')], tries)).toEqual({ x: door.x, z: door.z, id: 1, op: 1 });
+    expect(escapeDoor(at, route, [loc(door.x, door.z, 'Close')], tries)).toBeNull();
+    for (let i = 0; i < 7; i++) escapeDoor(at, route, [loc(door.x, door.z, 'Open')], tries);
+    expect(escapeDoor(at, route, [loc(door.x, door.z, 'Open')], tries)).toBeNull();
 });
 
 test('the run goes to the level where the teleport of the account works', () => {
