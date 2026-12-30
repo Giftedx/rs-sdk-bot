@@ -547,6 +547,15 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
     return { ...step, text: step.text.replace(`LAWS=${RUNECRAFT_LAWS}`, 'LAWS=0'), trains: undefined };
 }
 
+/** The quest scripts that go on after their quest: the training of Monkey Madness, and the way out of the tower of Rune Mysteries. */
+const PLAYS_ON: ReadonlySet<string> = new Set(['mm', 'runemysteries']);
+/**
+ * Whether a failed quest step has nothing left to play: its quest is complete, so a new entry of the row skips it. Most quest
+ * scripts refuse a complete quest or play it from its start, and the row would stop on that after a death behind the reward.
+ */
+export const questOver = (step: RowStep | null, view: AccountView | null): boolean =>
+    !!step?.quest && !!view?.completeQuests.has(step.quest.toLowerCase()) && !PLAYS_ON.has(resumableQuestOf(step.text) ?? '') && !stepDecision(step, view).run;
+
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
@@ -3125,6 +3134,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 activeEnded = false;
             }
             if (next === 'on') return;
+            if (questOver(step, observedView())) {
+                emit(`PLAN_ROW_QUEST_DONE ${JSON.stringify({ stage: stage.id, step: text })}`);
+                if (deaths.first?.step === text) reportDeath('passed');
+                return;
+            }
             // After a flee, the quest guard would retreat again at its first check.
             const meals = mealFlee(text, result, attempt) ? null : healStep(view(), died);
             if (meals) await heal(meals, died);
