@@ -33,7 +33,7 @@ import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl'
 import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, openerFirst, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -1720,6 +1720,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     // The kit items that a resumed stage spent (QuestResume.spent): the later packs below do not add them back.
     let spent: readonly number[] = [];
     let resumed: { resume: QuestResume; stage: number } | undefined;
+    let caughtStart: Tile | undefined;
     let heldAtEntry: (id: number) => number = () => 0;
     let entryJournal: QuestJournalState | undefined;
     let arenaCover: { release(): void } | undefined;
@@ -1828,6 +1829,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 heldAtEntry = (id) => countItems(holds, id);
                 resumed = { resume: r, stage };
                 (s as { questFrom?: number }).questFrom = start.from;
+            }
+            const caught = entry.kind === 'run' ? caughtBeforeStart(quest, (id) => countItems(holds, id) + countItems(s.bankView?.() ?? [], id)) : undefined;
+            if (caught) {
+                console.log(`QUEST_SWEEP_CAUGHT ${JSON.stringify({ quest, ...caught })}`);
+                spent = caught.spent;
+                for (const id of spent) base.delete(id);
+                held = caught.held;
+                caughtStart = caught.start;
             }
         }
         const baseLevel = (name: string) => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
@@ -3455,7 +3464,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         const resumeTile = resumed?.resume.start?.(resumed.stage, (id) => countItems(holds, id), here());
         if (resumeTile) console.log(`QUEST_SWEEP_RESUME_START ${JSON.stringify({ quest, stage: resumed!.stage, at: resumeTile })}`);
-        const start = resumeTile ?? preset.position;
+        const start = resumeTile ?? caughtStart ?? preset.position;
         const exit = await leaveStronghold(s);
         if (!exit.ok) return fail(exit.detail!);
         const reachReserve = stagingReserve(need, food);
