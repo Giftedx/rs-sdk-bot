@@ -754,13 +754,14 @@ try {
     // Client-routed run through waypoints: one walk click per leg, sent again when the bot stands still for 2 ticks or
     // an eat landed. bot.walkTo stalled 26 ticks at 2581,9875 among the falls spiders (MEASURED practice).
     // Falls back to bot.walkTo for a leg the client cannot route.
-    const dash = async (label: string, pts: [number, number][]): Promise<void> => {
+    const dash = async (label: string, pts: [number, number][], stop?: () => boolean): Promise<void> => {
         const end = pts[pts.length - 1]!;
         if (near(end[0], end[1], 1)) return;
         for (const [x, z] of pts) {
             let sent = -99, prev = '', still = 0;
             for (let i = 0; i < 40 && !near(x, z, 0); i++) {
                 await guard(`dash ${label}`);
+                if (stop?.()) return;
                 const at = `${pos()?.worldX},${pos()?.worldZ}`;
                 still = at === prev ? still + 1 : 0;
                 prev = at;
@@ -1253,7 +1254,9 @@ try {
         await finish([s], !died, `left the falls after the quest ${detail()}`);
         return { attackXp: 0, strengthXp: 0, ticks: T() };
     }
-    if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor]);
+    // The last spider on the way stands beside the ledge exit. With too few points left the account turns back there, not at
+    // the door.
+    if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);
     while (!inRoom) {
         if (reserveLow()) {
             await restoreAndReturn();

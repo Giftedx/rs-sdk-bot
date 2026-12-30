@@ -9,6 +9,7 @@
 // again, TARGET_TRIES=<n> times in all. HUNTED counts the kills, the failed tries, the waits and the logged-in ticks with 6 for each relog.
 import { resolve } from 'node:path';
 import { finish, openBot, settle } from '../../packages/core/src/bot';
+import { isOwnDamage } from '../../packages/core/src/combat-event-cursor';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
 import { runChild } from '../../packages/core/src/run-child';
@@ -43,7 +44,7 @@ const defend = targetProfile ? await (async () => {
     const sawAt = new Map<typeof targets[number], number>();
     return async (t: typeof targets[number]) => {
         const st = t.sdk.getState();
-        const hit = (st?.combatEvents ?? []).find(e => e.type === 'damage_taken' && e.sourceType === 'other_player');
+        const hit = (st?.combatEvents ?? []).find(e => isOwnDamage(e) && e.sourceType === 'other_player');
         // TARGET_SIGHT=<tiles>: a target also takes the nearest other player within that many tiles for its attacker
         // before any hit (a wary target that leaves on sight, with TARGET_OPTS={"flee":true}).
         const sight = Number(process.env.TARGET_SIGHT ?? 0), mates = new Set(names.map(n => n.toLowerCase()));

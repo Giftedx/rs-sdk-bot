@@ -79,13 +79,15 @@ export function feudStep(s: FeudState, held: Counts): FeudStep {
 export const wantsSnake = (s: FeudState, held: Counts): boolean => s.stage < 18 && !held(I.snake);
 export const wantsDung = (s: FeudState, held: Counts): boolean => s.stage < 22 && !held(I.dung);
 
+/** The goods of Ali Morrisane (4) and the junk that each talk with him sells for 10 (ali_morrisane.rs2). */
+export const ALI_COINS = 35;
 /** The goods and coins that the shops of the way still have to give, and one pass for an account north of the desert. */
 export interface FeudNeeds { coins: number; disguise: boolean; bucket: boolean; pass: boolean }
 export function feudNeeds(s: FeudState, held: Counts, wearsDisguise: boolean, inDesert: boolean): FeudNeeds {
     const disguise = s.stage < 14 && !wearsDisguise && !held(I.disguise) && !(held(I.beard) && held(I.headpiece));
     const bucket = wantsDung(s, held) && !held(I.bucket);
-    // The camels, the drinks, a bottle of small coins for the shops, the urchin and the junk of Ali Morrisane.
-    const coins = (s.stage < 4 ? CAMEL_PRICE : 0) + (s.stage < 2 ? 30 : 0) + (s.stage < 14 ? 70 : 20);
+    // The camels, the drinks, the small coins of the way (pass, charmer, sauce, urchin), and Ali Morrisane until he is paid.
+    const coins = (s.stage < 4 ? CAMEL_PRICE : 0) + (s.stage < 2 ? 30 : 0) + (s.stage < 14 ? 35 : 20) + (disguise ? ALI_COINS : 0);
     return { coins: s.stage >= 27 ? 0 : coins, disguise, bucket, pass: s.stage < 27 && !inDesert && !held(I.pass) };
 }
 

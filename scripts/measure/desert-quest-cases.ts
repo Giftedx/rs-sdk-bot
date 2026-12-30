@@ -46,6 +46,7 @@ const feudVarps = (state: Parameters<typeof feudWords>[0]) => { const [main, mul
 const F = FEUD_ITEM;
 /** The same case for an account that a fight left with half its hitpoints and no prayer point. */
 const weakened = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig, current: { Hitpoints: 47, Prayer: 0 } } } as BenchCase);
+const moneyless = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig, inventory: c.presetConfig!.inventory!.filter(i => i.id !== FEUD_ITEM.coins) } } as BenchCase);
 const FEUD_CASES: BenchCase[] = [
   lateCase('extra:feud-full', 'scripts/aio-quester.ts', ['feud'], [2926, 3046, 0], {}, LATE_IRONMAN.pack, feudPass('start')),
   // By the camels with both receipts paid: the Operator, the pockets, the villa, the hag and the fights follow.
@@ -62,6 +63,9 @@ const FEUD_CASES: BenchCase[] = [
   lateCase('extra:feud-full-pack', 'scripts/aio-quester.ts', ['feud'], [2662, 3303, 0], {}, one(772, 177, 1590, 3859, 946, 590, 1755, 233, ...Array<number>(19).fill(1891)), feudPass('start')),
   // After Roving Elves: beside the Ardougne landing with half the hitpoints, no prayer point and no food.
   weakened(lateCase('extra:feud-weak', 'scripts/aio-quester.ts', ['feud'], [2662, 3303, 0], {}, one(772, 177), feudPass('start'))),
+  // No coin in the pack or the bank: the knights of Ardougne pay exactly the coins that the quest names.
+  moneyless(lateCase('extra:feud-farmed', 'scripts/chain.ts', ['scripts/aio-skiller.ts thieving knights TARGET_COINS=600 TICKS=1101', 'scripts/aio-quester.ts feud'],
+    [2662, 3303, 0], {}, LATE_IRONMAN.pack, s => /^RESULT ok chain rounds=1 ok=2 /m.test(s) && /coinsGained=600 /.test(s) && /^  \| RESULT ok The Feud 28 /m.test(s))),
   // Before the first fight as weak as that, and without food.
   weakened(lateCase('extra:feud-resume-weak', 'scripts/generated/quest-feud.ts', [], [3336, 2952, 0], feudVarps({ stage: 24, asked: 3, paid: 3, doorOpen: true, traitorKnown: true, jewelsGiven: true }), [], feudPass('leader'))),
 ];

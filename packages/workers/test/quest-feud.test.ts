@@ -53,10 +53,18 @@ test('the snake and the dung are collected once, before the hag asks', () => {
 
 test('a resumed quest buys nothing twice', () => {
     expect(feudNeeds(at(0), holds(), false, false)).toEqual({ coins: 600, disguise: true, bucket: true, pass: true });
-    expect(feudNeeds(at(5), holds(I.beard, I.headpiece, I.bucket), false, true)).toEqual({ coins: 70, disguise: false, bucket: false, pass: false });
+    expect(feudNeeds(at(5), holds(I.beard, I.headpiece, I.bucket), false, true)).toEqual({ coins: 35, disguise: false, bucket: false, pass: false });
     expect(feudNeeds(at(13), holds(I.dung), true, true)).toMatchObject({ disguise: false, bucket: false });
     expect(feudNeeds(at(23), holds(), false, false)).toEqual({ coins: 20, disguise: false, bucket: false, pass: true });
     expect(feudNeeds(at(27), holds(), false, true)).toEqual({ coins: 0, disguise: false, bucket: false, pass: false });
+});
+
+test('the goods of Ali Morrisane come out of the coins of the start', () => {
+    // A farm of exactly the coins that the start names. The goods cost 4 and his junk 10 for each of up to three talks.
+    const farmed = feudNeeds(at(0), holds(), false, false).coins, bought = holds(I.beard, I.headpiece, I.bucket);
+    for (const paid of [24, 34]) expect(feudNeeds(at(1), bought, false, false).coins).toBeLessThanOrEqual(farmed - paid);
+    // The camels, the beers, the pass, the snake charmer, the sauce and the urchin are still to pay.
+    expect(feudNeeds(at(1), bought, false, false).coins).toBeGreaterThanOrEqual(500 + 12 + 5 + 1 + 5 + 20);
 });
 
 test('the villager with the fewest witnesses comes first', () => {

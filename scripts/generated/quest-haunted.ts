@@ -10,6 +10,7 @@
 // manor, its secret room or its cellar goes on from there (resume.ts hauntedInPlace). Benches:
 // extra:sweep-haunted-resume-*.
 import { cellarAfter, cellarBeyond, cellarLevers, cellarMove, cellarRoom, ernestPlace, type CellarDoor, type CellarRoom } from '../../packages/workers/src/quest/closed-rooms';
+import { searchGaugeFountain } from '../../packages/workers/src/quest/helpers';
 import { openQuest, type Loc } from './quest-lib';
 
 const VERONICA = { x: 3110, z: 3330 };
@@ -70,20 +71,16 @@ try {
     // 2. Poison the fish food, pour it into the fountain, search it for the pressure gauge (quest_haunted.rs2:48-93).
     // The poisoned fountain is a perm varp (quest_haunted.varp), so a resume searches first: with live piranhas the
     // search costs 1 hitpoint and says "I can't get the gauge out".
-    const search = async () => {
-        // The gauge is added after the two chatplayer pages (:56-60), so the pages are clicked through.
-        await q.step('gauge', () => q.opLoc(L.fountain, 1), () => q.dialogOpen() || q.has(ITEM.gauge), 8, 4);
-        await q.converse([], () => (q.has(ITEM.gauge) || q.sawText(/can't get the gauge out/i)) && !q.dialogOpen(), 15);
-    };
+    const search = (dead: boolean) => searchGaugeFountain(q, L.fountain, ITEM.gauge, dead);
     if (needGauge) {
         if (!q.has(ITEM.poisoned)) await q.useOnItem(ITEM.poison, ITEM.fishFood);
         if (!q.locAt(L.fountain.x, L.fountain.z)) await q.walk('to fountain', [{ x: 3088, z: 3336, tol: 2 }]);
-        if (FROM >= 1) await search();
+        if (FROM >= 1) await search(false);
         if (!q.has(ITEM.gauge)) {
             if (!q.has(ITEM.poisoned)) await q.step('poison food', () => q.useOnItem(ITEM.poison, ITEM.fishFood), () => q.has(ITEM.poisoned), 3, 4);
             const poured = () => q.msgCount(/then die and float/i) > 0;
             await q.step('pour', () => q.useOnLoc(ITEM.poisoned, L.fountain), poured, 10, 4);
-            await search();
+            await search(true);
         }
         if (!q.has(ITEM.gauge)) await q.fail('no pressure gauge');
         q.milestone('gauge');

@@ -1862,6 +1862,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'troll-meals': {},
     // plan-stages.ts looks for cakes when Scorpion Catcher ends hurt or poisoned (stall-cakes.ts hurtCakes).
     'horror-meals': {},
+    // The scimitar of Zeke for the melee quest fights has a second choice (plan-stages.ts SECOND_MELEE_WEAPON_STEP).
+    'steel-scimitar': {},
     // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
     'favour-runecraft': {
         rows: {
@@ -1879,8 +1881,6 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             }),
         },
     },
-    // The same row with the quest right after the law batch: no board of the score moves, only the public Quest Points clock.
-    'favour-at-batch': {},
     // Two laws stay in the bank for the ring trip and the anvil walk of the Superheat row.
     'forging-laws': { rows: { 'smith-superheat-shop-99': setup(-FORGING_LAWS_TICKS) } },
     // Both picks of The Tourist Trap go to Smithing. The gnome course gives the Agility 25 that The Grand Tree needs, and

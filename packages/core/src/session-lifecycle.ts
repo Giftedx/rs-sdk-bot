@@ -20,16 +20,18 @@ export const LIFECYCLE_SCHEMA = 'session-lifecycle/1';
 export const DEFAULT_LIFECYCLE_ROOT = liveLifecycleRoot(repoRoot);
 export const SIM_LIFECYCLE_ROOT = simLifecycleRoot(repoRoot);
 export type LifecycleDomain = 'practice' | 'live';
-export type LifecycleEventKind = 'connecting' | 'connected' | 'connect-failed' | 'ready' | 'ready-failed' | 'ended' | 'logout' | 'closed';
+export type LifecycleEventKind = 'connecting' | 'connected' | 'connect-failed' | 'ready' | 'ready-failed' | 'ended' | 'cut' | 'logout' | 'closed';
 export type LifecycleEvent = { at: number; kind: LifecycleEventKind; detail?: string };
 export type LifecycleOwner = { pid: number; machine?: string; coordinatorRunId: string | null; workerRelease: string | null; script: string; role: string | null; participants: string[] | null; sharedClaimNonce?: string;
-    specialistAuthorization?: {ticket: string; mission: string} };
+    specialistAuthorization?: {ticket: string; mission: string; return?: {n: number; after: string}} };
 export type AttemptReceipt = {
     schema: typeof LIFECYCLE_SCHEMA; attemptId: string; account: string; server: string; domain: LifecycleDomain;
     owner: LifecycleOwner; config: { members: boolean | null }; createdAt: number; updatedAt: number; events: LifecycleEvent[];
 };
 export type LatestPointer = { schema: typeof LIFECYCLE_SCHEMA; account: string; server: string; domain: LifecycleDomain; attemptId: string; at: number };
-export type SessionAttempt = { readonly attemptId: string; readonly account: string; readonly server: string; readonly domain: LifecycleDomain; record(kind: LifecycleEventKind, detail?: string): boolean };
+export type SessionAttempt = { readonly attemptId: string; readonly account: string; readonly server: string; readonly domain: LifecycleDomain; record(kind: LifecycleEventKind, detail?: string): boolean;
+    /** The end reason when this session was cut (cutReason), else null. */
+    readonly cut?: string | null };
 
 const ACCOUNT = /^[A-Za-z0-9_ -]{1,12}$/;
 const SERVER = /^[A-Za-z0-9.:[\]-]{1,253}$/;
@@ -175,6 +177,7 @@ export function beginSessionAttempt(identity: { account: string; server: string;
     let ended = false;
     return {
         attemptId, account: identity.account, server: identity.server, domain: receipt.domain,
+        get cut() { return cutReason(receipt); },
         // Updates touch only this attempt's file. The first server end is kept; later ends cannot replace it.
         record(kind, detail) {
             if (kind === 'ended' && ended) return false;
@@ -198,6 +201,17 @@ export function beginSessionAttempt(identity: { account: string; server: string;
             }
         },
     };
+}
+
+/**
+ * The reason of a cut: the session ended, and at that time nobody had asked it to stop and its script had not finished.
+ * `watchUnexpectedEnd` (bot/rules.ts) writes the event, and no other code does. A script that is told to stop, that ends its
+ * work or that loses its process leaves no such event.
+ */
+export function cutReason(r: Pick<AttemptReceipt, 'events'>): string | null {
+    const end = r.events.findIndex(e => e.kind === 'ended');
+    const cut = r.events.findIndex(e => e.kind === 'cut');
+    return end > 0 && cut > end && r.events[cut]!.detail === r.events[end]!.detail ? r.events[cut]!.detail ?? null : null;
 }
 
 // The read contract for admission and repair. Only `confirmed` permits a release step. A `held` session starts again

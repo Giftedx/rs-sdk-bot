@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { deathStep, sessionDied, stopReasonOf } from '../src/bot';
+import { deathNeedsAlert, deathStep, sessionDied, stopReasonOf } from '../src/bot';
 
 const alive = (lifeId: number, respawnCount = 0) => ({ isDead: false, respawnCount, lifeId });
 const dead = (lifeId: number, respawnCount = 0) => ({ isDead: true, respawnCount, lifeId });
@@ -42,4 +42,15 @@ test('after a death that the caller handles, a stop file, a lost lease and a sta
     expect(afterDeath({ stopTicks: 24, stopFile: () => true })).toBeNull();
     expect(afterDeath({ stopTicks: 25, stalled: () => true })).toBeNull();
     expect(stopReasonOf({ ...base, died: true, stopTicks: 1 })).toBe('died');
+});
+
+test('a live death writes an alert, and a death that the caller planned at that tile does not', () => {
+    const inPit = (at: { x: number }) => at.x === 3350;
+    const at = (x: number) => ({ x, z: 3250, level: 0 });
+    expect(deathNeedsAlert(false, at(3350), undefined)).toBe(true);
+    expect(deathNeedsAlert(false, at(3350), inPit)).toBe(false);
+    expect(deathNeedsAlert(false, at(3376), inPit)).toBe(true);
+    // The place of the death is not known.
+    expect(deathNeedsAlert(false, null, inPit)).toBe(true);
+    expect(deathNeedsAlert(true, at(3376), undefined)).toBe(false);
 });

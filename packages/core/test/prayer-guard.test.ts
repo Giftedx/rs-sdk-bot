@@ -1037,7 +1037,7 @@ test('protection stays on when one hit can kill', () => {
     for (let i = 0; i < 40; i++) { advance(); expect(w.active[PROTECT.melee]).toBe(true); }
 });
 
-test('worthPoints: a deadly hit always, a hit of a tenth above a quarter of the points or in a named fight, and a hunter that did not choose the player only when deadly', () => {
+test('worthPoints: a deadly hit always, a hit of a tenth above a quarter of the points or in a named fight, and a hunter that did not choose the player when deadly or above half of the points', () => {
     expect(worthPoints(5, 20, 1, 50)).toBe(true);
     expect(worthPoints(5, 21, 1, 50)).toBe(false);
     expect(worthPoints(5, 50, 13, 50)).toBe(true);
@@ -1046,7 +1046,11 @@ test('worthPoints: a deadly hit always, a hit of a tenth above a quarter of the 
     expect(worthPoints(5, 51, 50, 50, true, true)).toBe(false);
     expect(worthPoints(5, 51, 50, 50)).toBe(false);
     expect(worthPoints(1, 10, 50, 50)).toBe(false);
-    expect(worthPoints(5, 50, 50, 50, false)).toBe(false);
+    // An NPC that has not chosen the player can strike in the next tick. More than half of the points pay for that strike.
+    expect(worthPoints(11, 77, 98, 99, false)).toBe(true);
+    expect(worthPoints(5, 50, 26, 50, false)).toBe(true);
+    expect(worthPoints(5, 50, 25, 50, false)).toBe(false);
+    expect(worthPoints(5, 51, 50, 50, false)).toBe(false);
     expect(worthPoints(5, 20, 50, 50, false)).toBe(true);
 });
 
@@ -2208,6 +2212,69 @@ test('guard records a protectable hit once with its event tick, observed tile an
     expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken).toBe(1);
 });
 
+test('a hit that the guard let through on purpose is spared, and each other hit of the same attacker is protectable', () => {
+    // Cow 81 hits 5 of the 99 Hitpoints at most: under a tenth. With a max hit of 10 the guard prays, so a hit is a miss.
+    const reasonOf = (maxHit: number, attacksFrom: number, points = 50, damage = 3) => {
+        const lines: string[] = [], { w, s, advance } = world({ points });
+        w.hp = 99;
+        const guard = startPrayerGuard(s, { log: line => lines.push(line), npcThreats: new Map([[81, { maxHit }]]) as any });
+        for (let i = 1; i <= 6; i++) {
+            w.npcs = [{ ...cow(i < attacksFrom ? -1 : 32768 + 7), name: 'Cow', distance: 1 }];
+            if (i === 6) w.events = [{ tick: s.tick() + 1, type: 'damage_taken', targetType: 'player', targetIndex: -1, damage, sourceIndex: -1 }];
+            advance(1);
+        }
+        advance(2);
+        guard.stop();
+        const hit = JSON.parse(lines.find(line => line.startsWith('PRAYER_DAMAGE '))!.slice('PRAYER_DAMAGE '.length));
+        const total = JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length));
+        if (hit.reason === 'spared') expect(hit.before).toMatchObject({ at: hit.tick - 1, hp: 99, worn: -1, needed: null, manual: false, saw: { index: 3, incoming: maxHit } });
+        return [hit.reason, total.protectableTaken, total.sparedTaken];
+    };
+    expect(reasonOf(5, 1)).toEqual(['spared', 0, 3]);
+    expect(reasonOf(5, 6)).toEqual(['protectable', 3, 0]);
+    expect(reasonOf(10, 6)).toEqual(['protectable', 3, 0]);
+    expect(reasonOf(12, 1, 12)).toEqual(['few-points', 3, 0]);
+    // The hit was higher than the guard expected.
+    expect(reasonOf(5, 1, 50, 6)).toEqual(['protectable', 6, 0]);
+});
+
+test('the first hit of a hunter that had not chosen the player is a first-hit, and still counts as protectable damage', () => {
+    // Hunter 82 hits 12 of the 99 Hitpoints at most: worth points when it attacks, and with half of the points left not while it only hunts.
+    const lines: string[] = [], { w, s, advance } = world({ level: 99, points: 49 });
+    w.hp = 99;
+    w.combat = 30;
+    const guard = startPrayerGuard(s, { log: line => lines.push(line), hunters, npcThreats: new Map([[82, { maxHit: 12 }]]) as any });
+    w.npcs = [{ ...idle(82, 1), name: 'Lesser demon' }];
+    advance(6);
+    expect(on(w)).toEqual([]);
+    w.npcs = [{ ...idle(82, 1), name: 'Lesser demon', targetIndex: 32768 + 7 }];
+    w.events = [{ tick: s.tick() + 1, type: 'damage_taken', targetType: 'player', targetIndex: -1, damage: 12, sourceIndex: -1 }];
+    advance(3);
+    guard.stop();
+    const hits = lines.filter(line => line.startsWith('PRAYER_DAMAGE ')).map(line => JSON.parse(line.slice('PRAYER_DAMAGE '.length)).reason);
+    expect([hits, JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken]).toEqual([['first-hit'], 12]);
+});
+
+test('the record of a hit that came while a script held the guard has the Hitpoints of its tick', () => {
+    const lines: string[] = [], { w, s, advance } = world();
+    w.hp = 99;
+    const guard = startPrayerGuard(s, { log: line => lines.push(line), npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+    w.npcs = [{ ...cow(32768 + 7), name: 'Cow', distance: 1 }];
+    advance(4);
+    const hold = holdSessionPrayer(s.sdk);
+    const tick = s.tick() + 1;
+    w.hp = 31;
+    w.events = [{ tick, type: 'damage_taken', targetType: 'player', targetIndex: -1, damage: 4, sourceIndex: -1 }];
+    advance(3);
+    w.hp = 50;
+    advance(3);
+    hold.release();
+    advance(2);
+    guard.stop();
+    const hit = JSON.parse(lines.find(line => line.startsWith('PRAYER_DAMAGE '))!.slice('PRAYER_DAMAGE '.length));
+    expect([hit.tick, hit.observedAt > tick + 3, hit.hpAfter]).toEqual([tick, true, 31]);
+});
+
 test('the damage line of a deadly hit shows the tick of the hit, not the respawn', () => {
     const lines: string[] = [];
     const { w, s, advance } = world({ points: 47, prayers: [PROTECT.melee] });
@@ -2404,9 +2471,29 @@ test('a blue dragon beside an account with no Anti-dragon shield gets Protect fr
         return on(w);
     };
     expect(play([], 32768 + 7)).toEqual([PROTECT.magic]);
-    // It has not chosen the player: its melee hit of 10 alone is worth no points, its breath of 50 is.
+    // It has not chosen the player: its breath of 50 is deadly, and with the shield 85 of 99 points pay for its first melee hit.
     expect(play([], -1)).toEqual([PROTECT.magic]);
-    expect(play([{ id: 1540, count: 1, name: 'Anti-dragon shield' }], -1)).toEqual([]);
+    expect(play([{ id: 1540, count: 1, name: 'Anti-dragon shield' }], -1)).toEqual([PROTECT.melee]);
+});
+
+test('the first strike of a Hellhound that has not chosen the player is covered from two tiles, above half of the points', () => {
+    const run = (points: number): number[][] => {
+        const { w, s, advance } = world({ level: 99, points });
+        w.hp = 77;
+        const x = w.x - 8;
+        const guard = startPrayerGuard(s, { npcThreats: new Map([[49, { maxHit: 11 }]]), hunters: new Map([[49, { range: 6, wander: 5, level: 122, tooStrong: true }]]) });
+        // The state shows the prayer in the tick after the click: the click goes out at two tiles.
+        const seen = [8, 6, 4, 2, 2].map(gap => {
+            w.x = x + gap;
+            w.npcs = [{ ...cow(-1), id: 49, name: 'Hellhound', size: 1, combatLevel: 122, distance: gap, x, z: w.z }];
+            advance();
+            return on(w);
+        });
+        guard.stop();
+        return seen;
+    };
+    expect(run(98)).toEqual([[], [], [], [], [PROTECT.melee]]);
+    expect(run(49)).toEqual([[], [], [], [], []]);
 });
 
 test('an in-flight ranged projectile after the melee guard is not protectableTaken', () => {
