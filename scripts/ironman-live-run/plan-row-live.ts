@@ -1121,7 +1121,10 @@ export function openStepCoins(steps: readonly RowStep[], view: AccountView | nul
 
 /** The coins that `step` needs of its own (RowStep.ownCoins). For the rune store it is the price of the runes still short and the coins that it keeps. */
 export function stepOwnCoins(step: RowStep, view: AccountView | null): number {
-    if (!step.ownCoins || !view?.bankObserved || !step.text.includes('route/guild-runes.ts')) return step.ownCoins ?? 0;
+    if (!step.ownCoins) return 0;
+    // The rune store of a quest that runs still buys what the rest of it needs. A quest that runs has paid most of its coins, and a lack of the rest is a coin repair.
+    if (!step.text.includes('route/guild-runes.ts')) return step.quest && view?.startedQuests?.has(step.quest.toLowerCase()) ? 0 : step.ownCoins;
+    if (!view?.bankObserved) return step.ownCoins;
     const env = parseStep(step.text).env;
     return Math.min(step.ownCoins, Number(env.KEEP_COINS ?? 0) + guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(env)), view.guildLaws));
 }
