@@ -237,6 +237,10 @@ first, because Tenzing of Death Plateau takes 10.
 
 One banked load costs 82 to 159 ticks: `extra:fish-cook-lumbridge-food` takes 4,284, 4,209 and 4,241 ticks. The plan row
 needs that load. With the last load alone (18 to 22 fish) Regicide has too little food, and Dragon Slayer steals cakes first.
+With three banked loads (cut `river-reserve`) the bank holds 33 to 39 fish that heal 9 or more at Dragon Slayer. The row then
+steals no cakes in 5 of 5 seeds and takes 1,486 to 1,538 ticks (hosted run 52718212286). A skip rule by the healing of all fish
+skips the same step there (1,334 to 1,543 ticks, 52716122013). It pays only for a bank with fewer such fish: 292 to 637 ticks
+from the saves of 52685315548 (52713703677 against 52715546956, one run a seed).
 
 `extra:river-order-kit` less `extra:river-order-plain` is the price of the row with the shop and each walk: 4,056, 4,144 and
 4,054 ticks. The row fish-3t-shilo with Cooking 1 at its start takes 4,177, 4,204 and 4,199 ticks (hosted probe 52640565877).

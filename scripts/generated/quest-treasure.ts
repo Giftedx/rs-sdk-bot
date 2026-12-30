@@ -3,6 +3,7 @@
 // Reward: 3 QP, 500,172 Magic XP after the server rate of 25 (dt_azzanadra.rs2 stat_advance 200069), and Ancient Magicks.
 // The three words of the quest (varps 440 to 442) are transmitted, so a new login goes on where the last one stopped.
 // packages/workers/src/quest/treasure.ts reads them and names the next leg.
+// Bench: extra:treasure-live-rest plays it from the bank of a live account, extra:treasure-row-live the row with its goods.
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis), chest or start.
 import { openQuest } from './quest-lib';
 import {
@@ -20,6 +21,9 @@ import { accountServer } from '../../packages/core/src/quest-complete';
 import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { getWorld } from '../../packages/core/src/bot';
+import { sessionPoisoned } from '../../packages/core/src/sustain';
+import { declarePlannedWait } from '../../packages/core/src/status';
+import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
 import { componentId } from '../../packages/core/src/logout';
 import { mealsOwned, stockSlayerMeals } from '../route/morytania-prep';
 
@@ -107,6 +111,8 @@ const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM
 const CHEST_TICKS = 4_500;
 /** The coins that each kit holds. A Shantay pass costs 5. */
 const PURSE = 100;
+/** A spice costs 230 from its shelf of one. */
+const SPICE_COINS = 400;
 /** The bolts take a few more air runes than the blasts in their place, and each way home takes 5. */
 const HOME_AIRS = 20;
 const PROTECT = { magic: 12, melee: 14 } as const;
@@ -123,6 +129,7 @@ const PRAYER_DOSES = [...PRAYER_POTIONS, ...SUPER_RESTORES];
 const CHEST_JUNK = [179, 229, 1831];
 const ANTIPOISON = [2448, 181, 183, 185, 2446, 175, 177, 179];
 const WATERSKINS = [1823, 1825, 1827, 1829];
+const CHOCOLATE_SLICE = 1901;
 const SWEETS = [ITEM.applePie, 2335, ITEM.cake, 1893, 1895, ITEM.chocolateCake, 1899, 1901, 1973, 2325, 2333, 1955, 1963, 2108];
 const MASKS = [ITEM.gasMask, ITEM.faceMask];
 
@@ -379,7 +386,11 @@ try {
     interface Take { ids: readonly number[]; count: number; note?: number; must?: boolean }
     let refills = 0;
     // The trip banks the whole pack, so what the script knew of the bank before it is wrong.
+    // It also banks the last meals, and the poison of the chest takes up to 105 hitpoints without a cure. So the account eats and drinks the
+    // cure first. Nobody fights it there: low hitpoints end no trip that fetches the food.
     const mealTrip = async (count: number) => {
+        q.planLowHp(true);
+        await q.feedTo((q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 10, 'meal trip');
         const got = await stockSlayerMeals(q.s, count);
         bank = await openBankChecked(p, 'after the meals');
         await closeBankChecked(p);
@@ -388,12 +399,25 @@ try {
     const load = async (label: string, takes: readonly Take[], meals: number, where?: { x: number; z: number; level: number }): Promise<void> => {
         const mealsHeld = () => q.inv().filter((i: any) => q.food.includes(i.id) && !SWEETS.includes(i.id)).length;
         const short = (t: Take) => Math.max(0, t.count - heldOf(t.ids) - (t.note ? held(t.note) : 0) - (t.ids.some(wears) ? 1 : 0));
-        if (takes.every(t => !short(t)) && mealsHeld() >= Math.min(meals, 4)) return;
+        if (takes.every(t => !short(t)) && mealsHeld() >= Math.min(meals, 4)) {
+            // A rest for Magic makes its meal trip without a load behind it, and the retreat must work again from here.
+            q.planLowHp(false);
+            return;
+        }
         if (where && inKharidDesert(where) !== south() && !south()) await q.travel(`${label} bank`, { ...where, tol: 3 });
         await shut();
         bank = await openBankChecked(p, label, where);
         const stock = (id: number) => bank?.[id] ?? 0;
         // Bad luck at the chest of Laheeb can eat the whole stock, and no part with a fight or a trap starts without a meal.
+        const cure = [...ANTIPOISON].reverse().find(id => stock(id) > 0);
+        const cured = () => !sessionPoisoned(q.s.sdk, q.T());
+        if (cure !== undefined && !cured() && heldOf(ANTIPOISON) === 0 && q.inv().length < 28) {
+            await withdrawIdsChecked(p, [{ id: cure, amount: 1 }]);
+            await closeBankChecked(p);
+            await q.waitUntil(cured, 6);
+            note('CURE', { cured: cured() });
+            bank = await openBankChecked(p, label, where);
+        }
         if (meals >= 7 && mealsHeld() + q.food.filter(f => !SWEETS.includes(f)).reduce((n, id) => n + stock(id), 0) < 4 && ++refills <= 4) {
             await closeBankChecked(p);
             note('MEALS', await mealTrip(14));
@@ -463,19 +487,23 @@ try {
         if (!weak(4)) return;
         const top = Math.min(ICE_MAGIC + 9, q.s.sdk.getSkill('Magic')?.baseLevel ?? 1), from = magicNow(), prayer = prayerLeft(), t0 = q.T();
         await shut();
-        for (let sip = RESTORES.find(i => held(i) > 0); sip !== undefined && magicNow() < top; sip = RESTORES.find(i => held(i) > 0)) {
-            await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' });
-            await q.waitTicks(3);
-        }
-        for (let round = 0; magicNow() < top && round < 6; round++) {
-            await rapid(true);
-            // A long rest fishes and cooks the meals that a lost fight ate. A short one stands still.
-            // The cold takes Fishing as it takes Magic, and lobsters want 40.
-            for (const t1 = q.T(); magicNow() < 40 && q.T() - t1 < 800;) await q.waitTicks(10);
-            if (round > 0 || top - magicNow() > 15) await mealTrip(mealsOwned(q.s) + 14);
-            else for (const t1 = q.T(); magicNow() < top && q.T() - t1 < 800;) await q.waitTicks(10);
-        }
-        await rapid(false);
+        // The runner stops a row that stands for 450 ticks, and eleven levels take longer.
+        const rest = declarePlannedWait(q.s, 'magic after the cold', 2_400);
+        try {
+            for (let sip = RESTORES.find(i => held(i) > 0); sip !== undefined && magicNow() < top; sip = RESTORES.find(i => held(i) > 0)) {
+                await q.s.direct({ type: 'useInventoryItem', slot: q.slot(sip)!, optionIndex: 1, reason: 'SDK' });
+                await q.waitTicks(3);
+            }
+            for (let round = 0; magicNow() < top && round < 6; round++) {
+                await rapid(true);
+                // A long rest fishes and cooks the meals that a lost fight ate. A short one stands still.
+                // The cold takes Fishing as it takes Magic, and lobsters want 40.
+                for (const t1 = q.T(); magicNow() < 40 && q.T() - t1 < 800;) await q.waitTicks(10);
+                if (round > 0 || top - magicNow() > 15) await mealTrip(mealsOwned(q.s) + 14);
+                else for (const t1 = q.T(); magicNow() < top && q.T() - t1 < 800;) await q.waitTicks(10);
+            }
+            await rapid(false);
+        } finally { rest('rested'); }
         note('MAGIC', { from, to: magicNow(), ticks: q.T() - t0, prayer: [prayer, prayerLeft()] });
     };
     const spells = (staff: number): Take[] => {
@@ -522,7 +550,30 @@ try {
         for (let k = 0; k < 4 && !held(id); k++) { await clearAttackers(); await buyFromNpcShop(p, seller, [{ id, pattern, wantTotal: 1 }]); }
         if (!held(id)) await q.fail(shelfStop(q.s.name, id, 1, `${label} sold nothing`));
     };
-    const spice = async () => { if (wantsSpice()) await buy('spice seller', { x: 2658, z: 3299 }, /^spice seller$/i, ITEM.spice, /^spice$/i); };
+    const spice = async () => {
+        if (!wantsSpice()) return;
+        // The purse of a kit pays the passes, and a meal trip banks the rest of the coins.
+        if (held(ITEM.coins) < SPICE_COINS) await load('spice coins', [{ ids: [ITEM.coins], count: SPICE_COINS, must: true }], 4);
+        await buy('spice seller', { x: 2658, z: 3299 }, /^spice seller$/i, ITEM.spice, /^spice$/i);
+    };
+    // The Baker has no cake on two of three live looks (live-shelves.json bakery). The troll child takes a chocolate slice too, and the stall gives a cake
+    // to a thief. The Baker sells nothing to him for 1,500 ticks, so the shop comes first.
+    const treat = async () => {
+        const got = () => SWEETS.some(id => held(id) > 0);
+        await go('baker', { x: 2664, z: 3311, tol: 3 });
+        for (const [id, pattern] of [[ITEM.cake, /^cake$/i], [CHOCOLATE_SLICE, /^chocolate slice$/i]] as const) {
+            if (got()) break;
+            await clearAttackers();
+            await buyFromNpcShop(p, /^baker$/i, [{ id, pattern, wantTotal: 1 }]);
+        }
+        if (q.st()?.shop?.isOpen) await q.s.bot.closeShop();
+        for (let k = 0; k < 4 && !got(); k++) {
+            const r = await stealAtBakerTuck(q.s, { done: got, deadline: q.s.tick() + 200, keep: id => SWEETS.includes(id) });
+            note('TREAT', { stolen: r.stolen, why: r.why, ticks: r.ticks });
+            await clearAttackers();
+        }
+        if (!got()) await q.fail(shelfStop(q.s.name, ITEM.cake, 1, 'baker sold nothing'));
+    };
     // East Ardougne has four of the small goods. A fire at the market burns out while the account fetches the gas mask that the
     // cupboard of Alrena gives again to who has none (quest_elena cupboard.rs2), and a cake is the treat of the troll child. The ashes lie
     // there from 100 to 199 ticks after the fire, for 100 ticks: the far errand comes first.
@@ -550,7 +601,7 @@ try {
             }, () => held(ITEM.gasMask) > 0, 2, 10);
             await shut();
         }
-        if (sweet) await buy('baker', { x: 2664, z: 3311 }, /^baker$/i, ITEM.cake, /^cake$/i);
+        if (sweet) await treat();
         await spice();
         if (fire && !await takeAshes(q.s, fire, () => false)) await q.fail('no ashes');
         note('MARKET', { mask, sweet, ash, ticks: q.T() - t0 });
@@ -1008,7 +1059,7 @@ try {
         }
         const add = step === 'garlic' ? ITEM.garlicPowder : ITEM.spice, before = pot();
         // A lost fight with Dessous leaves an empty pot, and its new filling needs a second spice.
-        if (add === ITEM.spice && !owned(add)) { await load('spice coins', [{ ids: [ITEM.coins], count: 400, must: true }], 4); await spice(); }
+        if (add === ITEM.spice && !owned(add)) await spice();
         if (!held(add)) await load('spice', [{ ids: [add], count: 1, must: true }], 4);
         await q.step(`add ${step}`, () => q.useOnItem(add, pot()!), () => pot() !== before, 5);
     };

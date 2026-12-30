@@ -6,6 +6,7 @@ import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositPack } from '../../../core/src/deposit';
 import { BRONZE_PICKAXE, WOOLLY_SHEEP } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
+import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { questFlags } from '../../../core/src/quest-status';
 import { GIANT_ARROWS, GIANT_BOWS } from '../../../core/src/ranged-tiers';
 import { planTripOffThread } from '../../../core/src/route-plan';
@@ -16,6 +17,7 @@ import { GROUND_SHEARS, inSheepPen, SHEEP_PEN_GATE_ENTRY, takeGroundShears } fro
 import { type CastDebit, gatherQuestItems, HETTY_EYE_MAX, hettyTravelChecks, type HettyTravelDebit } from './items-order';
 import { LUMBRIDGE_KNIFE, takeLumbridgeKnife, takesLumbridgeKnife } from './helpers';
 import { questSpec } from './order';
+import { hettyPotionWaits } from './resume';
 import { resolveCompleteCook, resolveCompleteHetty, resolveLeaveRuneStarter } from './runtime';
 import { inMorytania, leaveMorytania } from './sweep-travel';
 
@@ -866,6 +868,20 @@ export function hettyJobChecks(
     };
 }
 
+// The drink after an earlier hand-in: it takes no item and no coin.
+export function hettyDrinkChecks(before: CookJobSnapshot, after: CookJobSnapshot) {
+    const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
+    return {
+        entry: before.quest === 'started',
+        identity: before.account.toLowerCase() === after.account.toLowerCase(),
+        quest: after.quest === 'complete',
+        questPoints: after.qp === before.qp + 1,
+        reward: after.magicXp !== undefined && before.magicXp !== undefined && after.magicXp - before.magicXp === 8125,
+        assets: [...ids].every((id) => assets(before, id) === assets(after, id)),
+        alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
+    };
+}
+
 // routeCheckpoint ends a practice route segment at Hetty's house: the strict Ironman route goes on to Rimmington,
 // the Hobgoblin Peninsula and Falador after Witch's Potion, so the walk back to Draynor is not on the route.
 // skipBankIfReady lets a route checkpoint skip Draynor bank when the tool, onion, shop coins and free slots fit.
@@ -892,7 +908,7 @@ export async function runQuestHettyJob(
     let gather: Awaited<ReturnType<typeof gatherQuestItems>> | undefined;
     let quest: Awaited<ReturnType<typeof completeHetty>> | undefined;
     const casts: CastDebit[] = [];
-    let checks: ReturnType<typeof hettyJobChecks> | undefined;
+    let checks: ReturnType<typeof hettyJobChecks> | ReturnType<typeof hettyDrinkChecks> | undefined;
     let detail = '';
     let workOk = false;
     let ended = false;
@@ -959,7 +975,13 @@ export async function runQuestHettyJob(
         // exit checks below require exactly one on the player (pack or equipment).
         if (carryPickaxe && pickaxeCarried(entry.pack, entry.equipment) > 1) throw Error('Hetty carry checkpoint needs at most one bronze pickaxe in the entry pack');
         console.log('QUEST_HETTY_OBSERVED_ENTRY ' + JSON.stringify(entry));
-        gather = await cookJobRuntime.gatherQuestItems(s, 'hetty', null, workDeadline - s.tick(), {
+        // A run that stopped between the hand-in and the cauldron needs no ingredients: it drinks, and buys nothing.
+        const short = [1957, 221, 2146].some((id) => sum(entry.pack, id) < 1);
+        const potionWaits = short && entry.quest === 'started' && await readQuestJournalStage(
+            { s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, 'hetty', /Witch's Potion/i, hettyPotionWaits);
+        guard();
+        if (potionWaits) before = { ...entry, bank: [], bankGeneration: 0 };
+        gather = potionWaits ? { ok: true, ticks: 0, pack: entry.pack } : await cookJobRuntime.gatherQuestItems(s, 'hetty', null, workDeadline - s.tick(), {
             stop: stopped,
             onCast: (debit) => casts.push(debit),
             fromPack: allowFromPack,
@@ -978,7 +1000,10 @@ export async function runQuestHettyJob(
         if (!walk.ok) throw Error('Hetty approach: ' + walk.detail);
         quest = await completeHetty(s, workDeadline - s.tick(), stopped);
         guard();
-        if (routeCheckpoint) {
+        if (potionWaits) {
+            after = { ...observeCookJobSnapshot(s, false, 'hetty'), bank: [], bankGeneration: 0 };
+            checks = hettyDrinkChecks(before!, after);
+        } else if (routeCheckpoint) {
             if (skippedBank) {
                 before = { ...entry, bank: [], bankGeneration: 0 };
                 after = { ...observeCookJobSnapshot(s, false, 'hetty'), bank: [], bankGeneration: 0 };

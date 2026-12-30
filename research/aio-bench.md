@@ -112,6 +112,11 @@ keeps last-run estimates. It is not a receipt ledger for concurrent writes to di
 **Evidence:** `extra:mining-shilo-gem-99` 558, 557, 549 ticks and `extra:mining-shilo-gem-70` 558, 596, 585 ticks (`MINING_RATE` lines in `.practice/hosted-bench/47409105971/`).
 **Gap:** a banked run (no drop) is not measured; a full inventory comes about every 760 ticks, so the bank trip adds little.
 
+**Claim:** with no other player at the site, the gem mining of Legends' Quest logs out while all 7 rocks are down. A round of 7 gems then takes 46-85 logged-in ticks, and a gem costs about 12 board ticks with its share of the relogs. Without the relog a gem costs about 28.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:legends-shilo-ruby`: Mining 99, a bronze pickaxe with the knife kit, only the ruby missing. Each number holds the 6-tick penalty of its relogs.
+**Evidence:** without the relog 2,148, 1,603 and 2,516 ticks for 29, 11 and 44 gems (run 52712814629). With it 1,547, 1,575 and 1,957 ticks for 11, 19 and 45 gems (run 52713191544). The seeds do not give the same gems, so the ticks for one gem are the slope over the three seeds.
+**Gap:** no live run. Beside another player the race rule of `shiloGemsLeave` applies, which this does not change.
+
 ## XP for each 1,000 ticks
 
 **Claim:** each run prints `xpGain`, the XP over all skills that the account gained, on its `LEDGER` line, and the bench table shows it for each 1,000 ticks. Every case has this speed number with no pattern for each case. **Conditions:** XP rate 25 on practice; a case that ends after one unit of work has a rate that is mostly its walk. **Evidence:** `packages/core/src/ledger.ts`, `scripts/measure/aio-practice-bench.ts`. **Gap:** a route that makes gold or supplies and no XP shows 0.

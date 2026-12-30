@@ -106,7 +106,7 @@ const OWN_LISTS: Readonly<Record<string, number>> = {
     'packages/practice/src/quest-sweep-proof/fixtures.ts': 1,
     'packages/practice/src/ranged-progression-case.ts': 1,
     'scripts/measure/fleet-practice.ts': 1,
-    'scripts/measure/quest-sweep-cases.ts': 14,
+    'scripts/measure/quest-sweep-cases.ts': 15,
     'scripts/measure/skiller-bench-cases.ts': 5,
 };
 const IDS = new Set([SHARK, 373, LOBSTER, 365, 361, SALMON, TROUT, CAKE, CUT_CAKE, 1895, 1897, 1901, BREAD, MEAT_PIZZA, MEAT_PIE]);

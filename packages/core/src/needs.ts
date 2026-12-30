@@ -44,7 +44,7 @@ export interface NeedFacts {
     /** The accounts whose open session refuses every live login (loginBlockers of worker-release.ts). */
     loginsRefusedBy?: readonly string[] | null;
     /** `top`: the programs that use most of the CPU, each with its cores. `drive`: the drive of the main checkout, where the live runs write. */
-    host?: { cpu?: number | null; cores?: number; top?: readonly { name: string; cores: number }[]; freeGB?: number | null; floorGB?: number | null; drive?: { name: string; freeGB: number } | null } | null;
+    host?: { cpu?: number | null; cores?: number; top?: readonly { name: string; cores: number }[]; freeGB?: number | null; commitGB?: number | null; floorGB?: number | null; drive?: { name: string; freeGB: number } | null } | null;
     /** `slow`: the dashboard runs, but it gave no answer in PAGE_WAIT_MS. */
     page?: 'up' | 'slow' | 'down' | null;
     /** The commits on master that the main checkout does not hold. `why`: the last word of the fleet agent on it. */

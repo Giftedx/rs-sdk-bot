@@ -7,6 +7,7 @@ import { planProgressiveSkiller } from '../aio-skiller';
 import { agilityFixturePreset, bothEntries, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, slayerDelivery, stoppedAt, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 
 /** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
 const ERRAND_PROOFS: readonly (readonly [string, number, number, number, number])[] = [
@@ -473,6 +474,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('woodcutting', 'yews', 'fresh_lumbridge', ['1500', '1', 'TREE=magic', 'WOOD_GROVE=seers-magic', 'WC_BURY=0', 'MAX_TRIPS=1'], {
       key: 'extra:wc-magic-log-1-grove', timeoutMs: 600_000, output: /logs?=(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1355, count: 1 }], bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }] },
+    }),
+    // The 12 logs of Desert Treasure with 1 log left in the pack by a short trip: 11 cuts, and all 12 go to the bank.
+    skiller('woodcutting', 'yews', 'fresh_lumbridge', ['3000', '12', 'TREE=magic', 'WOOD_GROVE=seers-magic', 'WC_BURY=0', 'MAX_TRIPS=1'], {
+      key: 'extra:wc-magic-logs-12-rest', timeoutMs: 600_000, output: /banked=(\d+)/,
+      presetConfig: { position: { x: 2692, z: 3426, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1359, count: 1 }, { id: 1513, count: 1 }], bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }] },
+      pass: s => ok(s) && /RESULT ok .*\bbanked=12 held=0\b/.test(s),
     }),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
       key: 'extra:fletch-magic-shortbow-cut', timeoutMs: 300_000, output: /"made":(\d+)/,
@@ -961,7 +968,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 995, count: 26396 }, { id: 229, count: 4 }, { id: 385, count: 3 }] } },
     // The potion step from the Ardougne bank with the legs and the water there: six tickets of the Brimhaven arena, then the
     // brew. The line "arena tickets=6 ticks=" times the tickets alone.
-    { key: 'extra:tbwt-agility-potion-tickets', script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 600_000,
+    { key: 'extra:tbwt-agility-potion-tickets', solo: true, script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 600_000,
       output: /arena tickets=6 ticks=(\d+)/, pass: s => ok(s) && /^RESULT ok tbwt-agility-potion .*"potion4":1/m.test(s),
       presetConfig: { position: { x: 2655, z: 3283, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Herblore: 87, Agility: 99, Thieving: 99 },
@@ -1042,6 +1049,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       }),
       key,
     })),
+    // Legends' Quest at the golden bowl (journal stage 8) at the Shilo bank with every gem but the ruby and no coins for one:
+    // the gem rocks give it (LEGENDS_GEM_PAIRS, one gem in 26), and each empty site is a logged-out wait.
+    { key: 'extra:legends-shilo-ruby', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B', 'IRONMAN_ELIGIBLE=1'], timeoutMs: 900_000, offlineWait: true, output: /\bplayed=(\d+)/,
+      pass: (s: string) => ok(s) && /LEGENDS_GEM_SHOP .*"buy":\[\]/.test(s) && !/LEGENDS_GEM_RACE/.test(s) && /^MILESTONE book /m.test(s) && !/relog [^\n]*error/i.test(s),
+      presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, x: 2852, z: 2955 },
+        skills: { ...LEGENDS_PLANNER_LEVELS, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Smithing: 99, Thieving: 99, Mining: 99 },
+        equipment: [{ id: 1731, count: 1, slot: 2 }, { id: 1231, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [1265, LEGENDS_ITEMS.axe, 715, 975, 1755, 946, 1511, 1601, 1607, 1611, 716, 1609, 1613, 1605].map(id => ({ id, count: 1 })),
+        bank: [[995, 300], [563, 2], [556, 15], [555, 37], [557, 56], [558, 6], [554, 500], [566, 1], [2357, 2], [776, 1], [2347, 1], [1523, 1],
+          [1329, 1], [567, 1], [564, 4], [139, 44], [954, 1], [227, 1], [333, 17], [329, 100], [257, 4], [231, 10]].map(([id, count]) => ({ id: id!, count: count! })),
+        varps: { ...PRESETS.quest_legends!.varps, 139: 8, 140: 0b111 | 0b110000 } } },
     // The strict rune pickaxe: from Varrock east bank with the bronze starter, Nurmof's pickaxeshop (rune_pickaxe stock 1,
     // base 32,000), back to the bank, then one 28-essence trip (extra:essence-28-trip prices that trip).
     {
@@ -1687,6 +1706,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:cure-poison-bank', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['cure-poison'],
       presetConfig: { position: { x: 3185, z: 3438, level: 0 }, inventory: [], bank: [{ id: 175, count: 2 }] },
       pass: s => ok(s) && /cure-poison drank Antipoison\(3\) from the bank/.test(s) && s.includes('LOGOUT logged-out') },
+    // The login slot of a second login while the first one plays, and the logout after a poison splat with no attacker near.
+    { key: 'extra:login-slot-takeover', script: 'scripts/measure/login-logout-check.ts', preset: 'fresh_lumbridge', scriptArgs: ['slot'], timeoutMs: 120_000,
+      pass: s => ok(s) && /LOGIN_SLOT_CHECK .*"afterLogout":null/.test(s) },
+    { key: 'extra:logout-after-poison', script: 'scripts/measure/login-logout-check.ts', preset: 'fresh_lumbridge', scriptArgs: ['poison'], timeoutMs: 120_000,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Hitpoints: 60 }, varps: { 102: 27 } },
+      output: /POISON_LOGOUT_CHECK .*"ticks":(\d+)/, pass: s => ok(s) && Number(/POISON_LOGOUT_CHECK .*"ticks":(\d+)/.exec(s)?.[1] ?? 99) <= 8 },
+    // A game line that says nothing for 10 s, then one that stays silent past the live limits (tick-stream.ts, tick-stall.ts).
+    { key: 'extra:silent-line', script: 'scripts/measure/login-logout-check.ts', preset: 'fresh_lumbridge', scriptArgs: ['silent'], timeoutMs: 120_000,
+      pass: s => ok(s) && /SILENT_LINE_CHECK .*"out":true/.test(s) },
     { key: 'logistics:restore-prayer', script: 'scripts/measure/restore-prayer-entry.ts', preset: 'fresh_lumbridge', scriptArgs: [],
       presetConfig: { position: { x: 3241, z: 3205, level: 0 }, skills: { Hitpoints: 60, Prayer: 43 } },
       pass: s => ok(s) && /"drained":true/.test(s) && /pray-at-altar prayer 43 at the Lumbridge church/.test(s) && s.includes('LOGOUT logged-out') },
@@ -2054,7 +2082,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           ...(laws ? [{ id: 563, count: laws }] : [])],
       } })),
     // The air runes end late in the loop: a small batch at the Air altar gives those of the trips that are left.
-    { key: 'extra:rc-body-loop-99-airs-end', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
+    { key: 'extra:rc-body-loop-99-airs-end', solo: true, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
       output: /"totalTicks":(\d+)/, pass: s => ok(s) && /RUNE_LOOP_BATCH .*"altar":"air"/.test(s),
       presetConfig: {
         position: { x: 2655, z: 3283, level: 0 }, varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
@@ -2062,7 +2090,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 2 }, { id: 555, count: 20 }, { id: 1383, count: 1 }, { id: 563, count: 208 }],
       } },
     // Mining 40 cannot use the rune pickaxe of the bank: the loop takes the adamant one.
-    { key: 'extra:rc-body-loop-mining-40', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
+    { key: 'extra:rc-body-loop-mining-40', solo: true, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
       output: /"totalTicks":(\d+)/, pass: s => ok(s),
       presetConfig: {
         position: { x: 2655, z: 3283, level: 0 }, varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
@@ -2108,7 +2136,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       ['-nine', 3440, 9896, 58_808, 4, 6, []],
       ['-in-cellar', 3683, 9888, 20_000, 0, 0, [[536, 3], [1931, 2], [1925, 1], [4286, 2], [563, 1], [556, 3], [554, 1]]],
     ] as const).map(([name, x, z, short, pots, buckets, inventory]): BenchCase => ({
-      key: `extra:ectofuntus-bones${name}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      key: `extra:ectofuntus-bones${name}`, solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
       scriptArgs: [`scripts/route/ectofuntus.ts 99 PENDING_XP=${xpForLevel(99) - xpForLevel(90) - short}`, 'scripts/route/morytania-prep.ts exit'],
       pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /RESULT ok ectofuntus .*"stop":"target"/.test(s) && s.includes('"exited":true,"tele":true'),
       output: /RESULT ok ectofuntus .*"ticks":(\d+)/,
@@ -2691,6 +2719,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2615, z: 3332, level: 0 }, varps: completeQuestVarps([]), skills: { Ranged: 99, Hitpoints: 99, Defence: 99, Prayer: 98, Magic: 99 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 92 }, { id: 1590, count: 1 },
           { id: 536, count: 27 }, { id: 385, count: 60 }, { id: 563, count: 24 }, { id: 556, count: 90 }, { id: 555, count: 20 }, { id: 995, count: 13_000 }] },
+    },
+    // The last kills on a shelf that other players keep at 40 arrows, with the live crowd at the camp: 100 arrows give about 8 of
+    // 12 kills, and each refill buys a few. A trip that starts with fewer arrows than campMinArrows asks can end with no kill.
+    {
+      key: 'extra:ranged-dragons-last-kills', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow'],
+      engineEnv: { SIM_LIVE_CROWD: '1', SIM_LIVE_SHELVES: [882, 884, 886, 888, 890, 892].map(id => `ranging_guild_bowshop:${id}=40`).join(',') },
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=97->99 /.test(s) && s.includes('RANGED_DRAGONS_EMERGENCY_RESTOCK '),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 97, Hitpoints: 99, Defence: 99, Prayer: 80, Magic: 99, Thieving: 99 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 100 }, { id: 1590, count: 1 }, { id: 995, count: 6000 },
+          { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
     },
     // The same step when the account logs in at the safespot with the kit worn and food in the pack (a rerun after a
     // stopped trip): it shoots at once and walks to the bank only at the end.
@@ -3473,7 +3513,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         ['atoll-scimitar-empty', 'SCIMITAR=1 SCIMITAR_WAITS=6', 0, /(?:offline=500 [\s\S]*){4}(?:offline=1500 [\s\S]*){2}TUTAB_LAWS .*"scimitar":0/],
         // No logged-out wait is possible, as behind a closed release gate: the account looks again online, 14 times.
         ['atoll-scimitar-online', 'SCIMITAR=1', 0, /(?:SCIMITAR_ONLINE_WAIT[\s\S]*){14}TUTAB_LAWS .*"scimitar":0/],
-    ] as const).map(([name, args, shelf, pass]): BenchCase => ({ key: `extra:${name}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+    ] as const).map(([name, args, shelf, pass]): BenchCase => ({ key: `extra:${name}`, solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: [`scripts/route/tutab-runes.ts LAWS=${name === 'atoll-scimitar-laws' ? 56 : 0} ${args}`], timeoutMs: 600_000, offlineWait: name !== 'atoll-scimitar-online',
       ...(shelf === undefined ? {} : { engineEnv: { SIM_LIVE_SHELVES: `mm_scimitar_shop2:4587=${shelf}` } }),
       pass: s => ok(s) && pass.test(s), output: /TUTAB_LAWS .*"ticks":(\d+)/,
@@ -3481,7 +3521,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 90 },
         bank: [{ id: 995, count: 126_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 333, count: 20 }] } })),
     // The trip from the knights: 58 Hitpoints at the start and swordfish in the bank. The meals go down on the walk to the shop.
-    { key: 'extra:atoll-scimitar-hurt', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+    { key: 'extra:atoll-scimitar-hurt', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/tutab-runes.ts LAWS=0 SCIMITAR=1'], timeoutMs: 600_000,
       pass: s => ok(s) && /TUTAB_LAWS .*"scimitar":1/.test(s) && Number(s.match(/hpMin=(\d+)/)?.[1] ?? 0) >= 50,
       output: /TUTAB_LAWS .*"ticks":(\d+)/,
@@ -3490,7 +3530,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 995, count: 126_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 373, count: 10 }] } },
     // The look at both shelves for the plan of the next account: it buys nothing. The start is a finished account in the Heroes' Guild
     // mine with no law rune, so it walks there and goes home by boat and glider.
-    { key: 'extra:atoll-look', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+    { key: 'extra:atoll-look', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/tutab-runes.ts LOOK=1'], timeoutMs: 600_000,
       pass: s => ok(s) && /SHOP_SEEN .*4587[\s\S]*TUTAB_SHELF \{"id":4587,"shelf":4,"price":100000,"want":0[\s\S]*"spent":0[\s\S]*TUTAB_LAWS .*"scimitar":0/.test(s),
       output: /TUTAB_LAWS .*"ticks":(\d+)/,
@@ -3546,7 +3586,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         current: { Hitpoints: 39 }, inventory: [{ id: 995, count: 12805 }],
         bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 329, count: 9 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
     // A look at the shelf before a run starts: nothing is bought, and the coins stay.
-    { key: 'extra:lundail-look', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:561=5,magearena_runeshop:563=7' },
+    { key: 'extra:lundail-look', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:561=5,magearena_runeshop:563=7' },
       scriptArgs: ['scripts/route/lundail-laws.ts 0 LOOK=1'], timeoutMs: 600_000,
       pass: s => ok(s) && /\bLUNDAIL_LOOK \{.*"561":5,.*"563":7\b/m.test(s) && !/SHOP_BUY/.test(s),
       output: /RESULT ok lundail-laws .* ticks=(\d+)/,

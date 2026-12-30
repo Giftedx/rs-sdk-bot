@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    CENTRE_FLAMES, CHAMBERS, COPPER_ROCKS, GOLD_ROCKS, ROCK, ROCK_ITEM as I, avatarPrayer, chamberAt, goldLeft, inRock, pagesLeft, pickaxeToBuy, rockCasts, rockRunes, rockState, rockStep, rockWord,
+    CENTRE_FLAMES, CHAMBERS, COPPER_ROCKS, GOLD_ROCKS, ROCK, ROCK_ITEM as I, avatarPrayer, chamberAt, goldLeft, goldTrips, inRock, pagesLeft, pickaxeToBuy, rockCasts, rockRunes, rockState, rockStep, rockWord,
     schematicPresses, sheetOf, type PuzzleButton, type Sheet,
 } from '../src/quest/dwarfrock';
 import { groundSteps } from '../src/quest/tirannwn-walk';
@@ -55,6 +55,24 @@ describe('Between a Rock', () => {
 
     test('the quest uses four pieces of gold, and what is made or fired needs none', () => {
         expect([goldLeft(at(0), held()), goldLeft(at(50), held(I.ore, I.bar)), goldLeft(at(60), held(I.ball)), goldLeft(at(80), held(I.bar, I.bar)), goldLeft(at(80), held(I.helmet))]).toEqual([4, 2, 3, 1, 0]);
+    });
+
+    test('the trips to the vein end when they give no ore', async () => {
+        let ore = 0, trips = 0;
+        const give = (...gains: number[]) => { ore = 0; trips = 0; return () => { ore += gains[trips++] ?? 0; return Promise.resolve(); }; };
+        // Another player can empty the vein for a while, so one trip without ore is no end.
+        const now = give(1, 0, 0, 1, 1);
+        expect([await goldTrips(() => ore < 3, () => ore, now), trips]).toEqual([true, 5]);
+        const none = give(1);
+        expect([await goldTrips(() => ore < 3, () => ore, none), trips]).toEqual([false, 4]);
+        expect(await goldTrips(() => false, () => 0, () => Promise.reject(Error('no trip is due')))).toBe(true);
+    });
+
+    test('a missing mould is bought after the way off the north bank', () => {
+        const script = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-dwarfrock.ts'), 'utf8');
+        const cast = script.slice(script.indexOf("'cast ball': async"), script.indexOf("'fire ball': async"));
+        expect(cast.indexOf('await toFalador()')).toBeGreaterThan(0);
+        expect(cast.indexOf('await mould()')).toBeGreaterThan(cast.indexOf('await toFalador()'));
     });
 
     test('the runes pay for the casts that are left', () => {

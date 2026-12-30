@@ -1229,7 +1229,7 @@ const TREUS_SPARE_FOOD = [2293, 2327];
  * mid-round exit (treusReserve). The sweep stages the preset's meal count and fills a shark shortfall with other
  * owned meals in the order of mealIds (mealPlan). The script eats every meal (resolveQuestFood). Each
  * fished shark replaces one of those meals. Owned cooked food that covers the fight gives 0. The sweep also refuses the
- * mine with fewer meals than its fight plan counts (fightMealsShort).
+ * mine with fewer meals than its fight plan counts, unless they carry the start reserve (treusMealsShort).
  */
 export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: number): number {
     const food = withFightMeals(needs(presetFor('hauntedmine'), true, 'hauntedmine'), 'hauntedmine', hitpoints);

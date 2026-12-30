@@ -82,13 +82,15 @@ test('marketQuotes and shopLots preserve exact filtering and sorting semantics',
             name: q.name,
             bid: q.bid!,
             want: q.buyQuantity,
+            price: q.bid!,
+            units: q.buyQuantity,
             margin: q.bid! - q.basePrice,
         })),
         (_items, qs) => qs.reduce((sum, q) => sum + (q.bid ?? 0) * q.buyQuantity, 0),
         1000,
     );
     expect(lots).toEqual([
-        { profile: 'shopA', value: 20_000, items: [{ id: 314, name: 'Feather', bid: 4, want: 5000, margin: 2 }] },
+        { profile: 'shopA', value: 20_000, items: [{ id: 314, name: 'Feather', bid: 4, want: 5000, price: 4, units: 5000, margin: 2 }] },
     ]);
 });
 

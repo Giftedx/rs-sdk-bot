@@ -2824,16 +2824,24 @@ export function fluffsJournalStage(body: string): number | undefined {
 }
 
 // Quests whose script or sweep branch reads a started journal itself: the journal stage parsers of mm (mm-helpers.ts
-// mmJournal), priestperil, zanaris, rj and totem, the journal-flag branches of cook, fluffs, hetty, hunt, priest, runemysteries, sheepherder
-// and vampire, the varps that golem, feud, roving and treasure read, and the held armour and Ceril's greeting of hazeelcult.
+// mmJournal), legends (legendsJournalStage), priestperil, zanaris, rj and totem, the journal-flag branches of cook, doric, fluffs, hetty, hunt, imp, priest, runemysteries, sheepherder and vampire, the varps that golem, feud, roving and treasure read, and the held armour and Ceril's greeting of hazeelcult.
 export const SELF_RESUME: ReadonlySet<string> = new Set([
-    'cook', 'dwarfrock', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj', 'roving',
+    'cook', 'doric', 'dwarfrock', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'imp', 'legends', 'mm', 'priest', 'priestperil', 'rj', 'roving',
     'runemysteries', 'sheepherder', 'totem', 'treasure', 'vampire', 'zanaris',
 ]);
 
+// Dwarf Cannon runs its script alone (the sweep has no route to it) and reads the journal there (dwarfcannonJournal).
+const DIRECT_RESUME: ReadonlySet<string> = new Set(['dwarfcannon']);
+
+// Hetty has the ingredients and the potion waits in her cauldron (hetty_journal.rs2, stage 2): only the drink is left.
+export const hettyPotionWaits = (body: string): boolean | undefined => {
+    const text = journalText(body);
+    return /I should drink from the cauldron/i.test(text) ? true : /Hetty needs me to bring her/i.test(text) ? false : undefined;
+};
+
 // A quest that can go on from a started journal.
 export function questResumable(slug: string): boolean {
-    return SELF_RESUME.has(slug) || Object.hasOwn(QUEST_RESUME, slug);
+    return SELF_RESUME.has(slug) || DIRECT_RESUME.has(slug) || Object.hasOwn(QUEST_RESUME, slug);
 }
 
 // The quest points that the start of a quest tests: the Champions' Guild door before the guildmaster of Dragon Slayer

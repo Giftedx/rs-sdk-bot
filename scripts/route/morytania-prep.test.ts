@@ -531,6 +531,13 @@ test('a run at Canifis with only the Haunted Mine open fights with its salmon (l
     expect(treusSharkShortfall(owned({ 329: 91, 333: 129 }), 99)).toBe(0);
     expect(treusMealsCarry(owned({ 329: 91, 333: 129 }), 99)).toBe(true);
     expect(treusMealsCarry(owned({ 329: 2 }), 99)).toBe(false);
+    // Eight meals at Canifis: six sharks, a stew and a chocolate cake. The fight counts nine, and the preparation goes on.
+    const { fightMeals, fightMealsShort } = await import('../../packages/workers/src/quest/sweep-plan');
+    const { treusMealsShort } = await import('../../packages/workers/src/quest/treus');
+    for (const [rows, short] of [[{ 385: 6, 2003: 1, 1897: 1 }, 0], [{ 329: 2 }, 7]] as [Record<number, number>, number][]) {
+        const pack = Object.entries(rows).map(([id, count]) => ({ id: Number(id), count }));
+        expect([treusMealsCarry(owned(rows), 99), treusMealsShort(fightMealsShort(fightMeals('hauntedmine', 99), pack, []), 99, pack)]).toEqual([short === 0, short]);
+    }
 });
 
 test('mode mortton makes no kit for the three quests that a later row plays, and keeps the free herb table', () => {
