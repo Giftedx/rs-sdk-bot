@@ -245,7 +245,10 @@ try {
         q.milestone(20);
     }
 
-    if (FROM < 30) {
+    // From 30 a death can have taken the key, the wig or the paste. The prince takes all three (100). Bench extra:sweep-prince-resume-40-lost.
+    const lostKit = FROM >= 30 && FROM < 100 && [ITEM.key, ITEM.blond, ITEM.paste].some(id => !q.has(id));
+    if (lostKit) console.log(`PRINCE_KIT_AGAIN ${JSON.stringify([ITEM.key, ITEM.blond, ITEM.paste].filter(id => !q.has(id)))}`);
+    if (FROM < 30 || lostKit) {
         // A resume at 20 with no key and no print asks Leela first: she gives the key once Osman made it, or for 15 coins
         // when it was lost (leela.rs2:10-29); else her talk ends on a choice, and the last one closes it.
         let probed = false;
@@ -294,7 +297,7 @@ try {
             await q.talk('aggie', /^aggie$/i, [/make skin paste/i, /mix me some skin paste/i], () => q.has(ITEM.paste), AGGIE, 60);
             q.milestone('paste');
         }
-        if (x() < GATE.x) await ensureBeers();
+        if (x() < GATE.x && FROM < 40) await ensureBeers();
 
         // 6. Al Kharid: Osman takes the print and the bar; the key is made (osman.rs2:107-126).
         if (needKey) {
@@ -308,8 +311,10 @@ try {
         // 7. Draynor: Leela gives the key and, with the disguise in the pack, sets 30 (leela.rs2:10-37).
         if (x() >= GATE.x) await lumbridge('lumbridge teleport 3', { x: LEELA.x + 1, z: LEELA.z - 1 });
         await fillPrayer();
-        if (!near(LEELA.x + 1, LEELA.z - 1, 2)) await q.walk('to leela', [{ x: LEELA.x + 1, z: LEELA.z - 1, tol: 2 }]);
-        await talkWait('leela', /^leela$/i, [], () => q.has(ITEM.key) && q.sawText(/deal with the guard on the door/i) && !q.dialogOpen(), LEELA, 40);
+        if (FROM < 30) {
+            if (!near(LEELA.x + 1, LEELA.z - 1, 2)) await q.walk('to leela', [{ x: LEELA.x + 1, z: LEELA.z - 1, tol: 2 }]);
+            await talkWait('leela', /^leela$/i, [], () => q.has(ITEM.key) && q.sawText(/deal with the guard on the door/i) && !q.dialogOpen(), LEELA, 40);
+        }
         q.milestone(30);
     }
     // 8. Joe takes 3 beers via [opnpcu,joe] (40, joe_guard.rs2:9-43, skipping post-varp pages); the rope on Keli (50,

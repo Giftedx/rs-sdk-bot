@@ -20,6 +20,7 @@ import { goTo } from '../../packages/core/src/walk';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { componentId } from '../../packages/core/src/logout';
 import { countById } from '../../packages/core/src/inventory-count';
+import { isMeal } from '../../packages/core/src/meals';
 import { spawnsByDistance } from '../../packages/core/src/spawn-index';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { TOOL_COINS, replaceTool } from '../../packages/workers/src/gather/start-tools';
@@ -200,12 +201,12 @@ export async function smelt(s: Session, bar: string, ore: number, wantBars: numb
 }
 
 /** `within`: the gather stays in this area and ends short rather than walk to a mine elsewhere. */
-export async function mine(s: Session, gathers: Gather[], within?: { x: number; z: number; tiles: number }) {
+export async function mine(s: Session, gathers: Gather[], within?: { x: number; z: number; tiles: number; /** Ends each walk to a rock. */ signal?: AbortSignal }) {
     const world = await getWorld();
     const err = await gatherItems(s, world, gathers, within && (async to =>
         Math.max(Math.abs(to.x - within.x), Math.abs(to.z - within.z)) > within.tiles
             ? { ok: false, reason: 'outside', detail: 'outside the mine of this trip' }
-            : goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100 })));
+            : goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100, ...(within.signal && { signal: within.signal }) })));
     if (err) throw Error(`mining: ${err}`);
 }
 
@@ -405,6 +406,19 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
     return receipt(made);
 }
 
+/** The pack slots of the meals that make room for `kit` pickups: the fishing row can leave a pack full of its catch. */
+export const kitRoomSlots = (pack: readonly { id: number; slot: number }[], kit: number): number[] =>
+    pack.filter(i => isMeal(i.id)).slice(0, Math.max(0, kit - (28 - pack.length))).map(i => i.slot);
+
+async function dropForKit(s: Session, kit: number): Promise<void> {
+    for (const slot of kitRoomSlots(s.sdk.getInventory(), kit)) {
+        const item = s.sdk.getInventory().find(i => i.slot === slot), before = s.sdk.getInventory().length;
+        if (!item || !isMeal(item.id) || !(await s.bot.dropItem(item, 1)).success) return;
+        await waitUntil(s, () => s.sdk.getInventory().length < before, { timeoutTicks: 3 });
+        console.log(`SMITH_KIT_ROOM ${JSON.stringify({ dropped: item.id, free: freeSlots(s) })}`);
+    }
+}
+
 /** `teleport`: UNLOCK_TELEPORT=1. `superheat`: UNLOCK_SUPERHEAT=1. `bucket`: UNLOCK_BUCKET=1. `keep`: PACK_KEEP. */
 export async function smithUnlock(s: Session, opts: { teleport?: boolean; superheat?: boolean; bucket?: boolean; keep?: ReturnType<typeof parsePackKeep> } = {}) {
     const start = s.tick();
@@ -415,6 +429,7 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
     };
     const startAtVarrock = near(VARROCK_EAST_BANK, 30);
     const kit = startAtVarrock ? [] : knifeKitGathers(s.sdk.getInventory().map(i => i.id), s.bankView?.()?.map(i => i.id), pos() ?? undefined);
+    await dropForKit(s, kit.length);
     for (const g of kit) {
         // The reset only saves ticks: a refused pickup leaves plain mining.
         const why = await gatherItems(s, await getWorld(), [g]).catch(String);

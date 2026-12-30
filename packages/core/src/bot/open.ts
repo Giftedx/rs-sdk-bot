@@ -17,6 +17,7 @@ import {
     attachTickStallWatch,
     awaitBotReady,
     closeWithin,
+    deathRecords,
     deathRecoveries,
     eatGuards,
     logoutSession,
@@ -38,12 +39,14 @@ import {
     repoRoot,
     serverFromEnv,
     sessionDied,
+    unseenDeath,
     stopStep,
     watchUnexpectedEnd,
     type LifeFields,
     type OpenBotOptions,
 } from './rules';
-import { finish } from './settle';
+import { finish, isForcedOut, stopGuard } from './settle';
+import { outsideWorker } from '../worker-execution';
 import { accountOnline, currentHostedScope } from './host-scope';
 import { endLoginHold, holdForLogin } from '../login-hold';
 import { RELOG_GATE, RELOG_REOPEN, setRelogHook } from './relog';
@@ -183,7 +186,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         { GUARD_VALUE, recordRun, sellsItems, sharedLootTables },
         { createTickRecorder },
         { startStatus, activeStatusPhase, declaredWait },
-        { FLEE_HP, appendDeathAlert, damageLog, deathAlert, deathLine, recoverDeath },
+        { FLEE_HP, appendDeathAlert, damageLog, deathAlert, deathLine, deathRecord, recoverDeath },
         fleetLeaseMod,
         prayerMod,
         attackStylesMod,
@@ -360,7 +363,9 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     }
     // A live death also goes to .practice/alerts.jsonl (death-recovery.ts deathAlert), so it alerts with no monitor running.
     const logDeath = () => {
-        const line = `${deathLine(lastAlive, lastHpText(), damage.cause(), scriptFile)} bot=${name}`;
+        const cause = damage.cause();
+        if (lastAlive) deathRecords.set(s, deathRecord(lastAlive, cause, s.sdk.getState()?.player?.combatLevel ?? 0));
+        const line = `${deathLine(lastAlive, lastHpText(), cause, scriptFile)} bot=${name}`;
         log(line);
         if (deathNeedsAlert(localServer, lastAlive?.at ?? null, opts.plannedDeath)) appendDeathAlert(repoRoot, deathAlert(name, line, Date.now()));
     };
@@ -383,7 +388,10 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const continueAfterDeath = opts.continueAfterDeath === true;
     // Every shop open prints its whole shelf and joins the shop's open record (shop-seen.ts), stocked or not.
     const shopSeen = shopSeenWatcher(name);
+    let stopWhy = '';
+    const overdue = (opts.stopLimit ?? !opts.onStop) ? stopGuard(s, { stopping: () => stopping || settling.has(s), why: () => stopWhy || 'settle', ended: stop, log }) : () => {};
     s.onTick(() => {
+        overdue();
         const st = s.sdk.getState();
         const seen = shopSeen(st?.shop, st?.tick ?? 0);
         noteShelf(name, st?.shop);
@@ -399,8 +407,11 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         }
         let died = false;
         let announce = false;
-        if (sessionDied(born, lastLife)) {
-            const step = deathStep(born, lastLife, continueAfterDeath, deathSeen);
+        const unseen = !sessionDied(born, lastLife) && unseenDeath(lastAlive?.at, pNow, st?.tick ?? 0, () => st?.gameMessages);
+        // The recovery waits for a new life of the state, and none comes.
+        if (unseen && lastAlive) lastAlive.lifeId = undefined;
+        if (unseen || sessionDied(born, lastLife)) {
+            const step = deathStep(born, lastLife, continueAfterDeath, deathSeen, unseen);
             died = step.died;
             born = step.born;
             deathSeen = step.seen;
@@ -451,17 +462,26 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         }
         if (!stopping && !settling.has(s) && reason) {
             stopping = true;
+            stopWhy = reason;
             if (reason === 'died') logDeath();
             const watch = randomEvents.get(s), at = lastAlive ? { ...lastAlive, at: { ...lastAlive.at } } : null;
             if (reason !== 'died' || !deathOn || !watch || !at) { stop(reason); return; }
             // The walker's world loads during the respawn wait, not after it.
             const worldReady = getWorld();
-            const run = watch.exclusive(() => recoverDeath(s, at, {
-                walk: async (to, signal) => (await import('../walk')).goTo(s, await worldReady, to, accountOf(s), { legTimeoutTicks: 100, signal }),
+            // Outside the worker's scope: a wait in a stopped scope never ends, and the settle waits for this recovery.
+            const run = outsideWorker(() => watch.exclusive(() => recoverDeath(s, at, {
+                walk: async (to, signal, ticks) => (await import('../walk')).goTo(s, await worldReady, to, accountOf(s), { legTimeoutTicks: ticks, signal }),
                 tables: (cachedSharedLootTables ??= sharedLootTables()), danger: (dangerTable ?? (cachedDanger ??= randomEventsMod!.loadDanger())), friends: new Set(loadOwners().keys()), log: line => log(`${line} bot=${name}`),
-            })).catch(e => { log(`DEATH_RECOVERY error ${String(e)} bot=${name}`); return 'error'; });
+            }))).catch(e => { log(`DEATH_RECOVERY error ${String(e)} bot=${name}`); return 'error'; });
             deathRecoveries.set(s, run);
-            void run.then(() => stop(reason));
+            void run.then(() => {
+                const record = deathRecords.get(s), now = s.sdk.getState()?.player;
+                if (record && now && !now.isDead && now.maxHp > 0) {
+                    record.respawnHp = now.hp;
+                    log(`DEATH_RESPAWN hp=${now.hp}/${now.maxHp} bot=${name}`);
+                }
+                if (!isForcedOut(s)) stop(reason);
+            });
         }
     });
     // A tick stream that stops arriving without a disconnect (tick-stall.ts) ends the session on the clock.
@@ -495,9 +515,11 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     trackLoginTriggers(s);
     // No more game ticks arrive after disconnect. End a script waiting on them
     // through its own session owner, while planned logout/stop keeps its result.
-    watchUnexpectedEnd(s, () => settling.has(s), () => stopping, detail =>
-        opts.onSessionEnd ? opts.onSessionEnd(s, sessionDied(born, lastLife) ? 'died' : detail)
-            : finish([s], false, sessionDied(born, lastLife) ? 'died' : detail));
+    watchUnexpectedEnd(s, () => settling.has(s), () => stopping, lost => {
+        const died = sessionDied(born, lastLife), detail = died ? 'died' : lost;
+        if (died) s.lifecycle?.record('died'); // session-lifecycle.ts droppedSessionAt: no login window after a death.
+        return opts.onSessionEnd ? opts.onSessionEnd(s, detail) : finish([s], false, detail);
+    });
     if (process.env.SIM_LOCKSTEP !== '1') {
         ensureLiveGcTimer();
     }

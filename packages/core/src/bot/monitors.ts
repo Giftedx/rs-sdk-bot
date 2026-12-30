@@ -1,5 +1,6 @@
 // Per-session monitors, hooks, readiness, logout, tick-stall and stand watches, and close cleanup.
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
+import type { DeathRecord } from '../death-recovery';
 import type { startEatGuard } from '../eat-guard';
 import type { Session } from '../inprocess';
 import { formatLedger, type startLedger } from '../ledger';
@@ -21,6 +22,8 @@ export const randomEvents = new Map<Session, RandomEventWatch>();
 // A WeakMap: finish() and deathRecoveryOf() read it after the session ended, so nothing deletes an entry, and a long host
 // process must not keep each dead session's object graph through it.
 export const deathRecoveries = new WeakMap<Session, Promise<string>>();
+export const deathRecords = new WeakMap<Session, DeathRecord>();
+export const deathRecordOf = (s: Session): DeathRecord | undefined => deathRecords.get(s);
 export const prayerGuards = new Map<Session, ReturnType<typeof startPrayerGuard>>();
 export const eatGuards = new Map<Session, ReturnType<typeof startEatGuard>>();
 export const records = new Map<Session, NonNullable<ReturnType<typeof createTickRecorder>>>();

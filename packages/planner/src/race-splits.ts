@@ -32,7 +32,19 @@ export interface RaceStage {
     ticks: number;
     planned: number | null;
     idlePct: number | null;
+    /** The ticks at which the row ends (`rowTicksLeft`). Null for a row with no steady XP rate. */
+    forecast: number | null;
+    tries: FailedTries | null;
+    now: RightNow | null;
 }
+
+/** The failed attempts of a row: their number, their ticks after the last step that each one finished, and the last reason. `open`: no later attempt got past that step. */
+export interface FailedTries { tries: number; ticks: number; reason: string | null; open: boolean }
+
+/** A Slayer task against its usual ticks (TASK_PACE of slayer-training.ts). `usual` is null for a task with no measured pace. */
+export interface TaskPace { name: string; ticks: number; usual: number | null }
+/** What a run does at this moment. `task.left` of its `of` kills are left, null when the XP does not tell it. `others` are the players near it, `food` the pieces of food in its pack. */
+export interface RightNow { task: (TaskPace & { left: number | null; of: number }) | null; last: TaskPace | null; others: number; food: number }
 
 export interface RaceRun {
     account: string;
@@ -43,6 +55,8 @@ export interface RaceRun {
     clock: number;
     stage: RaceStage | null;
     next: string[];
+    /** The ids of the rows that are left, in the order of play, without the current row. */
+    nextRows: string[];
     splits: Split[];
     done: number;
     /** The boards that one more logged-in tick costs a point on. */
@@ -87,6 +101,9 @@ export interface Target { name: string; ticks: number }
 /** `rank` is the place on the Iron Man Overall board; null for an account that is not on the Iron Man boards. `lost` is as in RaceRun. */
 export interface FinishedRun { account: string; score: number; times: Record<string, number>; rank?: number | null; lost?: LostRow[] }
 
+/** What the finished Slayer tasks of a row say of its pace: the share of the row's XP that they gave, and their ticks. */
+export interface OwnRate { share: number; ticks: number }
+
 export interface RunInput {
     account: string;
     state: Exclude<RaceState, 'done'>;
@@ -96,7 +113,7 @@ export interface RunInput {
     /** The plan rows that passed. A row can pass before an earlier row (a deferred row), so this is a set. */
     passed: ReadonlySet<string>;
     /** `xpLeft` is the share of the row's XP that is still to make (0 to 1), for a row that makes its XP at a steady rate. */
-    current: { row: string; ticks: number; idlePct: number | null; xpLeft?: number } | null;
+    current: { row: string; ticks: number; idlePct: number | null; xpLeft?: number; own?: OwnRate; tries?: FailedTries | null; now?: RightNow | null } | null;
     /** The clock at which a passed row completed each board. It stands in until the hiscores show the board. */
     settled: Readonly<Record<string, number>>;
     source?: string | null;
@@ -337,13 +354,20 @@ export function bestRun(runs: readonly FinishedRun[]): FinishedRun | null {
     return runs.reduce<FinishedRun | null>((best, r) => !best || r.score < best.score ? r : best, null);
 }
 
+/** The planned pace of a row weighs as much as this many ticks of the run's own tasks. */
+const PLAN_WEIGHT_TICKS = 80_000;
 /**
  * The ticks that the running row still takes. With its XP share known, the ticks played say nothing about the rest: a slow
- * half leaves half of the planned ticks. On 24 practice Slayer rows this misses the finish by a mean of 1,477 ticks at 45%
- * of the XP and 765 at 85%. The planned ticks less the ticks played miss it by 2,006.
+ * half leaves half of the planned ticks. The own pace of the run moves that rest a little, because the tasks of one row
+ * differ by luck. Mean miss of the finish at 25%, 50% and 75% of the XP, with the planned pace alone and with the own pace:
+ * 9,464, 6,772 and 3,958 ticks against 8,996, 5,758 and 2,939 on 11 live Slayer rows; 3,289, 2,788 and 2,489 against 3,159,
+ * 2,558 and 2,359 on 18 practice rows. A smaller weight is better early in the row and worse late in the newest live rows.
  */
-export const rowTicksLeft = (planned: number, cur: { ticks: number; xpLeft?: number }): number =>
-    cur.xpLeft === undefined ? Math.max(0, planned - cur.ticks) : planned * Math.min(1, Math.max(0, cur.xpLeft));
+export function rowTicksLeft(planned: number, cur: { ticks: number; xpLeft?: number; own?: OwnRate }): number {
+    if (cur.xpLeft === undefined) return Math.max(0, planned - cur.ticks);
+    const left = Math.min(1, Math.max(0, cur.xpLeft)), { share, ticks } = cur.own ?? { share: 0, ticks: 0 };
+    return planned > 0 ? left * (ticks + PLAN_WEIGHT_TICKS) / (share + PLAN_WEIGHT_TICKS / planned) : 0;
+}
 
 export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: FinishedRun | null): RaceRun {
     const rows = rowsOf(snapshot, input.account);
@@ -406,9 +430,10 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
         stage: cur ? {
             row: cur.row, title: rowTitle(cur.row, input.order[at]?.label ?? ''), detail: input.order[at]?.label ?? cur.row,
             place: input.order.filter(r => input.passed.has(r.id) && r.id !== cur.row).length + 1, of: input.order.length,
-            ticks: cur.ticks, planned, idlePct: cur.idlePct,
+            ticks: cur.ticks, planned, idlePct: cur.idlePct, forecast: planned !== null && cur.xpLeft !== undefined ? cur.ticks + rest : null, tries: cur.tries ?? null, now: cur.now ?? null,
         } : null,
         next: left.slice(0, 3).map(r => rowTitle(r.id, r.label)),
+        nextRows: left.map(r => r.id),
         splits, done, open: BOARD_COUNT - done, score,
         delta: score !== null && best ? score - best.score : null,
         toBeat: rival && overall.ticks !== null ? overall.ticks - rival.ticks : null,

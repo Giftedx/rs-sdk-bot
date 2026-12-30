@@ -39,6 +39,12 @@ describe('a live Ironman end that needs a person holds, with its reason', () => 
         expect(r.why.length).toBeGreaterThan(0);
     });
 
+    test('a stop that did not end holds, whatever else the lines name', () => {
+        const result = 'RESULT fail stop overdue: forced logout=logged-out';
+        const runnerLine = '[live-runner] Stage plan-45-arrows-own failed (exit 1); transient launch failure, safe to retry';
+        expect(classifyLiveEnd({ reason: GAVE_UP, result, runnerLine })).toMatchObject({ kind: 'stage-failure', retry: false, why: result, stage: 'plan-45-arrows-own' });
+    });
+
     test('a partner that needs a session recovery holds, even after an offline wait or a held claim', () => {
         const runnerLine = '[live-runner] Stopped before plan-32-qp-free-early: partner Billionaire needs a session recovery: '
             + 'its account claim is held by swarm (billionaire by pid 30696 since 2026-12-16T22:32:10.932Z; logout held)';
@@ -329,6 +335,47 @@ describe('a failed live Ironman stage holds across release changes until a new r
         expect(start(end(marked, repair), [...ARGS, '--retry-repeat', `${LEGENDS}:2`]).start).toEqual(['HaggisIron']);
         // A mark for another stage is not a repair of this one.
         expect(start(end(ARGS, repair), [...ARGS, '--retry-repeat', 'plan-59-regicide']).start).toEqual([]);
+    });
+
+    describe('a death in the open row of an ended run', () => {
+        const DIED = 'died after 1 runs', failed = (stage: string, tail: string) => `[live-runner] Stage ${stage} failed (exited with code 1); ${tail}.`;
+        const CLEARS = 'transient launch failure, safe to retry', REPAIR = 'trace and repair on practice before a retry';
+        test.each([
+            ['a server restart', 'RESULT fail session ended: logged-out'],
+            ['a moved release', 'RESULT fail worker finished: died'],
+            ['the account cap', 'RESULT fail script threw: Error: LIVE_ACCOUNT_CAP: 11 fleet accounts are online'],
+        ])('starts again after %s that the runner calls transient', (_, result) => {
+            expect(classifyLiveEnd({ reason: DIED, result, runnerLine: failed('plan-05-fight-arena', CLEARS) })).toMatchObject({ kind: 'transient-stage', retry: true });
+        });
+        test.each([
+            ['a second death', 'RESULT fail worker finished: died', failed('plan-05-fight-arena', REPAIR)],
+            ['another failed stage', 'RESULT fail no route', failed('plan-06-tree-gnome-village', REPAIR)],
+            ['the words in the result alone', `RESULT fail ${failed('plan-05-fight-arena', CLEARS)}`, undefined],
+            ['the words inside another runner line', undefined, `[live-runner] Stopped before plan-06: ${failed('plan-05-fight-arena', CLEARS)}`],
+            ['no runner line', 'RESULT fail session ended: logged-out', undefined],
+        ])('holds after %s', (_, result, runnerLine) => {
+            expect(classifyLiveEnd({ reason: DIED, result, runnerLine })).toMatchObject({ kind: 'died', retry: false });
+        });
+    });
+
+    test('a run that ended after a death starts once on a new repair mark, and never by itself', () => {
+        const DIED = 'died after 1 runs', died = classifyLiveEnd({ reason: DIED, result: STAGE_FAIL });
+        expect(died).toMatchObject({ kind: 'died', retry: false });
+        const marked = [...ARGS, '--retry-repeat', LEGENDS];
+        const none = start(end(ARGS, died, DIED), ARGS);
+        expect(none.start).toEqual([]);
+        expect(none.blocked.HaggisIron).toContain('held: died');
+        expect(start(end(ARGS, died, DIED), marked).start).toEqual(['HaggisIron']);
+        // A second death spends the mark, on this release and on the next one.
+        for (const release of ['bb829907d1f2', '8945b951d800']) expect(start(end(marked, died, DIED), marked, release).start).toEqual([]);
+        expect(start(end(marked, died, DIED), [...ARGS, '--retry-repeat', `${LEGENDS}:2`]).start).toEqual(['HaggisIron']);
+        // A stop file and an owner hold win over the mark.
+        const held = (stopped: boolean, noOp?: string) => startable(['HaggisIron'], false, end(ARGS, died, DIED), () => Infinity, undefined, sig(marked),
+            () => stopped, undefined, '8945b951d800', undefined, () => noOp).start;
+        expect(held(true)).toEqual([]);
+        expect(held(false, 'owner hold')).toEqual([]);
+        expect(start(end(ARGS, { kind: 'owner-hold', retry: false, why: 'owner hold: OD-2' }, 'gave-up after 1 runs'), marked, 'bb829907d1f2').start).toEqual([]);
+        expect(liveRepairStep({ end: { at: 1, reason: DIED }, repair: { ...died, attempts: 0 }, now: 1e9, stopFile: false, logout: 'confirmed' } as never).act).toBe('hold');
     });
 
     test('the release-reload and release-paused restarts stay as they are', () => {

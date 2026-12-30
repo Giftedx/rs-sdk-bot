@@ -5,8 +5,12 @@ import {
     LEGENDS_LEAVE_PART,
     legendsGateWing,
     legendsLeavesFinal,
+    legendsDaggerStep,
+    legendsFurnaceCrystals,
+    legendsHeroesToFight,
     legendsJournalEntry,
     legendsJournalStage,
+    legendsViyeldiDead,
     LEGENDS_FIRE_SUMMON_RE,
     LEGENDS_WATER_SUMMON_RE,
     LEGENDS_ITEMS,
@@ -37,7 +41,9 @@ import {
     LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
     shiloSwapLoadout,
+    legendsOrbKeep,
     legendsOrbSpell,
+    legendsRunesShort,
     legendsBoulderApproachWaypoints,
     legendsRockPocket,
     LEGENDS_DRIVE_POST_DIALOG_TICKS,
@@ -48,9 +54,9 @@ import {
     planYommiSeedStep,
     recordLegendsDialogPage,
 } from '../src/quest/legends-helpers';
-import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
+import { campReservedSlots, enterLegendsOctagram, legendsHandInGoods, soloSwapBFight, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
-import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
+import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsTrialGoodsLost, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
 import { FLEE_HP } from '../../core/src/hp-floor';
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
@@ -528,13 +534,61 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
     });
 
     test('the kit of the caves takes the crystals out of the bank, for a hero gives each one once', () => {
-        const bank = { [LEGENDS_ITEMS.crystalA]: 1, [LEGENDS_ITEMS.crystalB]: 1, [LEGENDS_ITEMS.shark]: 20 };
+        const bank = { [LEGENDS_ITEMS.crystalA]: 1, [LEGENDS_ITEMS.crystalB]: 1, [LEGENDS_ITEMS.shark]: 20, [LEGENDS_ITEMS.bowlBless]: 1 };
         expect(shiloSwapLoadout('C', { [LEGENDS_ITEMS.daggerDone]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.daggerDone, amount: 1 });
         const kit = shiloSwapLoadout('C', bank);
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.crystalA, amount: 1 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.crystalB, amount: 1 });
         // The pieces take the place of food, so the kit needs no more slots.
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 6 });
+    });
+
+    test('a death that took the lockpick, the bowl or the wall runes names them, and the kit then has the parts of a bowl', () => {
+        const count = (o: Record<number, number>) => (id: number) => o[id] ?? 0;
+        const all = { [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.water]: 30, [LEGENDS_ITEMS.axe]: 1 };
+        expect(legendsTrialGoodsLost('C', count(all))).toBeNull();
+        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bar]: 2, [LEGENDS_ITEMS.axe]: 1 }))).toBeNull();
+        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1 }))).toEqual({ lockpick: false, bars: 2, axe: true, orb: true, charge: false, soul: 1, mind: 1 });
+        expect(legendsTrialGoodsLost('C', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.orb]: 1, [LEGENDS_ITEMS.earth]: 30, [LEGENDS_ITEMS.axe]: 1 }), 60)).toEqual({ lockpick: true, bars: 0, axe: false, orb: false, charge: false, soul: 0, mind: 0 });
+        // The magic gate takes the orb, so a lost one alone counts for the caves.
+        const noOrb = count({ [LEGENDS_ITEMS.axe]: 1, [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.water]: 30 });
+        expect(legendsTrialGoodsLost('C', noOrb)).toEqual({ lockpick: false, bars: 0, axe: false, orb: true, charge: false, soul: 0, mind: 0 });
+        // Two Ardougne teleports took water runes, and the gate then answered "You do not have enough Water Runes".
+        const spent = count({ ...all, [LEGENDS_ITEMS.water]: 26 });
+        expect(legendsOrbKeep(count(all), 56)).toEqual(new Map([[LEGENDS_ITEMS.water, 30]]));
+        expect(legendsOrbKeep(spent, 56).size).toBe(0);
+        // A death took 25 air runes, and the last kit then had no teleport out of the jungle.
+        expect(legendsRunesShort(count({ [LEGENDS_ITEMS.water]: 39, [LEGENDS_ITEMS.air]: 6 }))).toEqual({ water: 5, air: 39 });
+        expect(legendsRunesShort(() => 60)).toEqual({ water: 0, air: 0 });
+        expect(legendsTrialGoodsLost('C', spent)).toEqual({ lockpick: false, bars: 0, axe: false, orb: false, charge: true, soul: 0, mind: 0 });
+        expect(legendsTrialGoodsLost('B', spent)).toBeNull();
+        expect(legendsTrialGoodsLost('B', noOrb)).toBeNull();
+        const kit = shiloSwapLoadout('C', { [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 9, [LEGENDS_ITEMS.shark]: 20 });
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 4 });
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.hammer, amount: 1 });
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 3 });
+        // The Yommi tree asks for the rune axe and the bowl alone.
+        expect(legendsTrialGoodsLost('TREE', count({ [LEGENDS_ITEMS.bowlBless]: 1, [LEGENDS_ITEMS.axe]: 1 }))).toBeNull();
+        expect(legendsTrialGoodsLost('TREE', count({}))).toEqual({ lockpick: false, bars: 2, axe: true, orb: false, charge: false, soul: 0, mind: 0 });
+    });
+
+    test('the kit of the Yommi tree has the seeds and the bowl, or the gold of one, with slots for the reed and the totem', () => {
+        const bank = { [LEGENDS_ITEMS.comp]: 1, [LEGENDS_ITEMS.bull]: 1, [LEGENDS_ITEMS.axe]: 1, [LEGENDS_ITEMS.machete]: 1, [LEGENDS_ITEMS.seedsGerm]: 3, [LEGENDS_ITEMS.seeds]: 3,
+            [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 9, [LEGENDS_ITEMS.law]: 20, [LEGENDS_ITEMS.air]: 90, [LEGENDS_ITEMS.coins]: 900, [LEGENDS_ITEMS.shark]: 99, 2434: 4 };
+        const slots = (kit: Array<{ id: number; amount: number }>) => kit.reduce((n, i) => n + ([LEGENDS_ITEMS.law, LEGENDS_ITEMS.air, LEGENDS_ITEMS.coins].includes(i.id as 563) ? 1 : i.amount), 0);
+        const gold = shiloSwapLoadout('TREE', bank), bowl = shiloSwapLoadout('TREE', { ...bank, [LEGENDS_ITEMS.bowlBless]: 1 });
+        for (const id of [LEGENDS_ITEMS.comp, LEGENDS_ITEMS.axe, LEGENDS_ITEMS.machete, LEGENDS_ITEMS.seedsGerm, LEGENDS_ITEMS.seeds]) expect([id, gold.some(i => i.id === id)]).toEqual([id, true]);
+        expect(gold).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 4 });
+        expect(bowl).toContainEqual({ id: LEGENDS_ITEMS.bowlBless, amount: 1 });
+        expect(bowl.some(i => i.id === LEGENDS_ITEMS.bar)).toBe(false);
+        for (const kit of [gold, bowl]) { expect(slots(kit)).toBeLessThanOrEqual(26); expect(kit.find(i => i.id === LEGENDS_ITEMS.shark)!.amount).toBeGreaterThan(3); }
+    });
+
+    test('the kits take what the quest gave last out of the bank', () => {
+        expect(shiloSwapLoadout('C', { [LEGENDS_ITEMS.holyforce]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.holyforce, amount: 1 });
+        expect(shiloSwapLoadout('A', { [LEGENDS_ITEMS.gift]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.gift, amount: 1 });
+        // Without the bowl, the fight before the fire wall takes the gold of another one.
+        expect(shiloSwapLoadout('B_FIGHT', { [LEGENDS_ITEMS.book]: 1, [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 2 })).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 2 });
     });
 
     test('the Shilo fight restock keeps an evaporated blessed bowl for the refill at the pool', () => {
@@ -1403,6 +1457,33 @@ describe('Legends journal', () => {
         expect(legendsJournalEntry(15)).toEqual({ from: 'C', env: 'LEG_C2' });
         expect(legendsJournalEntry(25)).toEqual({ from: 'D', env: 'LEG_D_WATER' });
     });
+    // Hosted cut sweep, legends-quest at 70% on seed 9: the death took the glowing dagger after Viyeldi fell, and the run
+    // waited at the hat for a Viyeldi that comes once.
+    test('stage 20 goes on from what is left of the dagger', () => {
+        const dead = [...D, '@str@The spirit gave me a dagger', "@str@I've killed Viyeldi with a dagger", 'said I should return the @dre@dagger@dbl@ to him.', 'I need to find a way to get some'];
+        const alive = [...D, '@str@The spirit gave me a dagger', 'once I had @dre@killed Viyeldi', 'I need to find a way to get some'];
+        expect([legendsJournalStage(page(dead)), legendsViyeldiDead(page(dead)), legendsViyeldiDead(page(alive))]).toEqual([20, true, false]);
+        const step = (killed: boolean, ...ids: number[]) => legendsDaggerStep(killed, id => ids.includes(id));
+        expect(step(false, LEGENDS_ITEMS.dagger)).toBe('viyeldi');
+        expect(step(false)).toBe('spirit');
+        expect(step(true, LEGENDS_ITEMS.daggerDone)).toBe('boulder');
+        // A second dagger never glows: the shaman trades it for the spell that shows the demon.
+        expect(step(true)).toBe('spirit');
+        expect(step(true, LEGENDS_ITEMS.dagger)).toBe('shaman');
+        expect(step(true, LEGENDS_ITEMS.holyforce)).toBe('boulder');
+        expect(LEGENDS_WATER_SUMMON_RE.test('Nezikchened: Perish, Vacu!')).toBe(true);
+    });
+    test('stage 16 fights only the heroes whose crystal is neither held nor in the furnace', () => {
+        const S16 = [...D, "I'm able to access the @dre@Viyeldi Caves"];
+        const one = page([...S16, "I've placed a @dre@crystal@dbl@ chunk"]), more = page([...S16, "I've place some @dre@crystal chunks"]);
+        expect([legendsFurnaceCrystals(page(S16)), legendsFurnaceCrystals(one), legendsFurnaceCrystals(more)]).toEqual([0, 1, 2]);
+        expect(legendsJournalStage(more)).toBe(16);
+        expect(legendsHeroesToFight([false, false, false], 0)).toEqual([0, 1, 2]);
+        expect(legendsHeroesToFight([true, true, false], 0)).toEqual([2]);
+        expect(legendsHeroesToFight([false, false, false], 1)).toEqual([1, 2]);
+        expect(legendsHeroesToFight([false, false, true], 1)).toEqual([1]);
+        expect(legendsHeroesToFight([false, false, false], 2)).toEqual([2]);
+    });
     test('a run that still holds the kit of a segment skips the bank trip', () => {
         const kit = (seg: 'B' | 'C') => new Set(shiloSwapLoadout(seg, Object.fromEntries([...Object.values(LEGENDS_ITEMS), ...LEGENDS_GEM_PAIRS.map(([cut]) => cut)].map(id => [id, 50]))).map(i => i.id));
         for (const seg of ['B', 'C'] as const) {
@@ -1594,8 +1675,8 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
             { id: LEGENDS_ITEMS.earth, name: 'Earth rune', count: 99 },
             scimitar,
         ], []);
-        // The glass menu is a chat box (chat.rs2 skill_multi3): its buttons are options of the dialog, not a modal window.
-        const orbButton = componentId('skill_multi3:make1_c');
+        // The glass menu is a chat box (glass.rs2 craft_glass_interface): its buttons are options of the dialog, not a modal window.
+        const orbButton = componentId('glass_crafting:com_11');
         let menu = false;
         q.useOnItem = async () => { menu = true; };
         q.s.sdk.getDialog = () => ({ isOpen: menu, options: menu ? [{ text: 'Orb', componentId: orbButton }] : [] });
@@ -1626,6 +1707,21 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
         } finally {
             end();
         }
+    });
+
+    test('stage 11 without the book of binding asks for the trials again, and stage 45 takes the two hand-ins', async () => {
+        const fight = atBank([{ id: LEGENDS_ITEMS.bowlBless, name: 'Blessed gold bowl', count: 1 }], []);
+        Object.assign(fight.state.player, { worldX: 2852, worldZ: 2955 });
+        Object.assign(fight.q, { lvl: () => 0, cheb: () => 0 });
+        try {
+            expect(await soloSwapBFight(fight.q)).toBe(false);
+            expect(fight.state.bank.isOpen).toBe(false);
+        } finally { fight.end(); }
+        const last = atBank([{ id: LEGENDS_ITEMS.gift, name: 'Gilded totem', count: 1 }, { id: LEGENDS_ITEMS.comp, name: 'Complete map', count: 1 }], []);
+        try {
+            await legendsHandInGoods(last.q);
+            expect(last.state.inventory.map((i: any) => i.id).sort()).toEqual([LEGENDS_ITEMS.comp, LEGENDS_ITEMS.gift]);
+        } finally { last.end(); }
     });
 
     test('a banked orb needs no second one', async () => {
@@ -2073,6 +2169,11 @@ describe('Legends prep route & altar optimizations', () => {
         const landedCam = await leaveKaramjaForAltar(q as any, { waterReserve: 30, reserveSegELaw: true });
         expect(landedCam).toBe('camelot');
         expect(castComps).toEqual([ardyComp, componentId('magic:camelot_teleport')]);
+        // The keep of the quest and the reserve are the same 30 runes, so 32 pay for the teleport.
+        pos = { worldX: 2853, worldZ: 2956 };
+        waterCount = 32;
+        const keeps = { ...q, keptForQuest: () => legendsOrbKeep(q.cnt, 56) };
+        expect(await leaveKaramjaForAltar(keeps as any, { waterReserve: 30, reserveSegELaw: true })).toBe('ardougne');
     });
 
     test('deferred Obli Shilo buy fits segA loadout alongside notes+machete and segE altarTrip carries 2 waters in 27 slots', () => {

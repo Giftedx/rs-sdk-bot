@@ -192,9 +192,9 @@ const riverStopAtFire: BenchCase = {
 };
 
 // Gerrant's shelf is short (river-short-shelf.ts), with the coins of HaggisNew. A second account holds the shelf at 300
-// feathers in the first login and empty in the next three. The kit-only run buys the 300, waits logged out two times and
-// ends ok without the rest. The fish row waits once more, buys the rest when the second account has left, and goes on to
-// Fishing 99 and Cooking 99.
+// feathers in the first login and empty in the next three. The kit-only run waits logged out twice
+// before it buys, finds the shelf empty and ends ok without the feathers. The fish row waits at a contested shelf, buys them
+// when the second account has left, and goes on to Fishing 99 and Cooking 99.
 const riverShortShelf: BenchCase = {
   ...fishCookLumbridge,
   key: 'extra:river-short-shelf',

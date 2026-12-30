@@ -1203,6 +1203,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           bank: [{ id: 995, count: 22146 }, { id: 1275, count: 1 }, { id: 563, count: 23 }, { id: 556, count: 387 }, { id: 555, count: 21 }, { id: 333, count: 289 }, { id: 329, count: 182 }],
         }),
         ...(['curse-kit', 'water-talisman', 'magic-66-curse'] as const).map(skipRow),
+        // A death took one talisman of a Curse row (plan-row-live.ts lostTalismanSteps): the row kills for it and goes on.
+        ...([['water', 1444, 1446], ['body', 1446, 1444]] as const).map(([rune, lost, kept]) => row(`extra:row-curse-lost-${rune}-talisman`, 'magic-66-curse',
+          s => /^PLAN_ROW_DONE /m.test(s) && new RegExp(`next acquisition: ${rune} talisman${lost} required`).test(s) && /^PLAN_ROW_GOODS_AGAIN .*"retry":1,/m.test(s), {
+            position: { x: 3013, z: 3355, level: 0 }, varps: { ...questPointVarps(152), 351: 10 }, skills: maxed({ Magic: 65, Runecraft: 99 }),
+            equipment: [{ id: 1385, count: 1, slot: 3 }],
+            bank: [{ id: 995, count: 20000 }, { id: 1275, count: 1 }, { id: 1287, count: 1 }, { id: kept, count: 1 }, { id: 1436, count: 200 }, { id: 333, count: 100 }],
+          })),
       ];
     })(),
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
@@ -1500,6 +1507,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:ardougne_guard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=300', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2660, z: 3306, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
+    // Ticks a kill of the two guard sites and of the bow, from the bank and the kit that a whole run has at this row.
+    ...([['extra:ardougne-guard-60', 'ardougne_guard', []], ['fighter:falador_guard', 'falador_guard', []], ['extra:falador-guard-bow-60', 'falador_guard', ['COMBAT_STYLE=ranged']]] as const).map(([key, site, style]): BenchCase => ({
+      key, solo: true, script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [site, '8000', site, 'MAX_KILLS=60', 'UNTIL_ITEM=', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', ...style], output: /kills=(\d+)/, timeoutMs: 600_000,
+      pass: s => ok(s) && /kills=60\b/.test(s) && (!key.includes('bow') || /COMBAT_KIT \{"at":"bank","weapon":"Magic shortbow"\}/.test(s)),
+      presetConfig: { position: { x: 3013, z: 3355, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Agility: 90 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1151, count: 1, slot: 0 }, { id: 1540, count: 1, slot: 5 }],
+        bank: [{ id: 861, count: 1 }, { id: 884, count: 382 }, { id: 886, count: 141 }, { id: 888, count: 5 }, { id: 882, count: 25 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 1169, count: 1 }, { id: 1063, count: 1 }, { id: 1478, count: 1 }, { id: 3105, count: 1 }, { id: 563, count: 43 }, { id: 556, count: 17 }, { id: 329, count: 13 }] },
+    })),
     // Compare equal kill counts regardless of the talisman drop. The body-talisman row tests the pickup.
     ...(['extra:ardougne-guard-unarmed-start', 'extra:ardougne-guard-staff-start'] as const).map((key): BenchCase => ({
       key, script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
@@ -2701,6 +2717,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
             { id: 329, count: 24 }, { id: 379, count: 20 }, { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
       };
     }),
+    // Near the mean start of a whole run: 339,836 Ranged XP to go, the armour and the arrows of the Ranging Guild visit in the bank. The camp
+    // alone against the camp that leaves for the baby dragons with its 11 bones. -now: the shares of the world feed for both places.
+    ...(['', '-now'] as const).flatMap(now => (['', '-babies', '-babies-no-bones', '-babies-few', '-one', '-babies-one'] as const).map((after): BenchCase => ({
+      key: `extra:ranged-dragons-whole${after}${now}`, solo: true, script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: '55 45_153=0.47,52 45_153=0.13,52 45_152=0.13' } } : {}),
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', `KEEP_BONES=${after.includes('one') ? 1 : 11}`, ...(after.includes('babies') ? ['AFTER_BONES=babies'] : []), ...(after.includes('no-bones') ? ['BABY_BONES=0'] : [])],
+      pass: (s: string) => ok(s) && (after.includes('one') ? / bones=1 / : /ranged-dragons ranged=93->99 .*bones=11 /).test(s) && (!after.includes('babies') || /^RANGED_DRAGONS_HUNT \{"kills":[1-9]/m.test(s)), output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 99, Prayer: 57, Magic: 99, Thieving: 99, Herblore: 34 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, ...(after.includes('few') ? [{ id: 884, count: 400 }] : [{ id: 884, count: 515 }, { id: 886, count: 170 }, { id: 888, count: 90 }]), { id: 1590, count: 1 }, { id: 995, count: 2000 },
+          { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 1169, count: 1 }, { id: 1063, count: 1 }, { id: 1731, count: 1 }, { id: 329, count: 24 }, { id: 379, count: 20 },
+          { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
+    }))),
     // The refill with no coins and no longbows: the Ardougne knights pay for it, past the failed picks (live HaggisBTW stole
     // nothing after its first failed pick and came back with 0 arrows).
     {
@@ -2816,14 +2844,27 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // walk: what a target would give in place of the blue dragon camp up to Ranged 99. `pick` takes arrow piles again, and
     // `pick-few` starts with 60 arrows, so it lives on the piles.
     ...([['hobgoblin', 2911, 3281, 0, 1000], ['hobgoblin', 2911, 3281, 4, 1000], ['hobgoblin', 2911, 3281, 4, 60], ['terrorbird', 2380, 3436, 0, 1000],
-      ['ghoul', 3416, 3511, 0, 1000], ['moss-giant', 2555, 3405, 0, 1000], ['hill-giant', 3113, 9831, 0, 1000]] as const).map(([site, x, z, pick, arrows]): BenchCase => ({
-      key: `extra:soft-target-${site}${pick ? '-pick' : ''}${arrows < 1000 ? '-few' : ''}`, script: 'scripts/measure/soft-target.ts', preset: 'fresh_lumbridge',
+      ['ghoul', 3416, 3511, 0, 1000], ['moss-giant', 2555, 3405, 0, 1000], ['hill-giant', 3113, 9831, 0, 1000],
+      ['falador-guard', 2961, 3386, 0, 1000], ['ardougne-guard', 2660, 3306, 0, 1000], ['baby-dragon', 2896, 9766, 0, 1000],
+      // -now: with the other players of the world feed.
+      ['baby-dragon', 2896, 9766, 0, 1000, '52 45_152=0.13'], ['hill-giant', 3113, 9831, 0, 1000, '117 48_153=0.28']] as const).map(([site, x, z, pick, arrows, now]): BenchCase => ({
+      key: `extra:soft-target-${site}${pick ? '-pick' : ''}${arrows < 1000 ? '-few' : ''}${now ? '-now' : ''}`, script: 'scripts/measure/soft-target.ts', preset: 'fresh_lumbridge',
+      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: now } } : {}),
       scriptArgs: [site, 'TICKS=1500', `PICK=${pick}`], pass: (s: string) => ok(s) && /soft-target [a-z-]+ kills=[1-9]/.test(s) && (arrows === 1000 || /HUNT_ARROWS_WORN \{"ok":true/.test(s)),
       timeoutMs: 600_000, output: /xpPerTick=([\d.]+)/,
       presetConfig: { position: { x, z, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 92, Magic: 90, Prayer: 81, Agility: 85 },
         equipment: [{ id: 74, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 861, count: 1, slot: 3 }, { id: 884, count: arrows, slot: 13 }],
         inventory: [{ id: 385, count: 4 }] },
+    })),
+    // The other half of extra:ranged-dragons-whole-babies at the Edgeville giants: 223,000 XP from the Falador bank and back.
+    ...(['', '-now'] as const).map((now): BenchCase => ({
+      key: `extra:soft-target-giant-visit${now}`, script: 'scripts/measure/soft-target.ts', preset: 'fresh_lumbridge', scriptArgs: ['hill-giant', 'XP=223000'],
+      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: '117 48_153=0.28' } } : {}),
+      pass: (s: string) => ok(s) && s.includes('SOFT_TARGET_WAY '), timeoutMs: 600_000, output: /soft-target hill-giant .* ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 95, Magic: 99, Prayer: 60, Agility: 85 },
+        equipment: [{ id: 1169, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 861, count: 1, slot: 3 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 1063, count: 1, slot: 9 }, { id: 884, count: 300, slot: 13 }],
+        inventory: [{ id: 886, count: 170 }, { id: 888, count: 90 }, { id: 379, count: 5 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }] },
     })),
     // The same gather from the Seers bank, where the step opens on a first run: the Magic shortbow from the banked magic
     // log and bow string (Fletching 99 after plan-43 fletch-willow), then the peninsula hobgoblins.
@@ -2849,6 +2890,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1287, count: 1, slot: 3 }],
         bank: [{ id: 861, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 225, count: 8 }, { id: 329, count: 20 },
           { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
+    },
+    // Temple of Ikov at 70 after a death: Winelda has the roots, so no hobgoblin dies.
+    {
+      key: 'extra:ikov-prep-roots-spent', script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['ikov', 'CAP=6000', 'IRONMAN_ELIGIBLE=1'],
+      pass: (s: string) => ok(s) && /ikov-roots-spent ready=true/.test(s) && !/ikov-hobgoblins/.test(s),
+      timeoutMs: 600_000,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, varps: { 26: 70 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 91, Magic: 91, Prayer: 81, Agility: 82 },
+        bank: [{ id: 861, count: 1 }, { id: 563, count: 21 }, { id: 556, count: 30 }] },
     },
     // Wizards' Guild Yanille floor-2 empty vial spawn (229) + Yanille sink (874) fill + Yanille bank deposit benchmark.
     {
@@ -3681,6 +3732,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1155, count: 1, slot: 0 }, { id: 1171, count: 1, slot: 5 }, { id: 1061, count: 1, slot: 10 }],
         inventory: [{ id: 1127, count: 1 }, { id: 436, count: 1 }, { id: 438, count: 1 }, { id: 440, count: 1 }] },
       pass: s => /^DEATH_RECOVERY ok .* worn=3/m.test(s) && /^DEATH at=\S+ wild=0 hp=\S+ by=Man#\d+ /m.test(s) },
+    { key: 'extra:stop-limit', script: 'scripts/measure/death-probe.ts', preset: 'fresh_lumbridge', scriptArgs: ['stuck'],
+      presetConfig: { position: { x: 3233, z: 3219, level: 0 }, skills: { Hitpoints: 2 } },
+      pass: s => ok(s) && /^STOP_OVERDUE logout=logged-out /m.test(s) && /^RESULT ok death-probe stuck reason=stop overdue: 1000 ticks, /m.test(s) },
     { key: 'extra:flee-guard', script: 'scripts/measure/flee-probe.ts', preset: 'fresh_lumbridge', scriptArgs: [],
       presetConfig: { position: { x: 3210, z: 3460, level: 0 } },
       pass: s => ok(s) && /^FLEE_GUARD safe flee_guard id=9 /m.test(s) },

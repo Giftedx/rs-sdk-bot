@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseJm2 } from '../../knowledge/src/jm2';
 import { FALADOR_COOK_RANGE } from '../../../scripts/generated/quest-hero';
-import { HERO_BLACKARM, HERO_JOURNAL_TITLE, HERO_RESUME_FARES, heroBlackArmPlan, heroBlackArmStage, heroResumeFares, heroResumeKitHeld, heroSarimAirs, heroTeleportBill } from '../src/quest/hero-resume';
+import { HERO_BLACKARM, HERO_JOURNAL_TITLE, HERO_RESUME_FARES, heroBlackArmPlan, heroBlackArmStage, heroResumeFares, heroResumeKitHeld, heroSarimAirs, inHeroMansion, heroTeleportBill } from '../src/quest/hero-resume';
 
 const counts = (ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 // HaggisIron's pack and worn items when plan-39-heroes-quest stopped in the mansion (status file).
@@ -68,9 +68,15 @@ describe('heroBlackArmPlan', () => {
 
     test('at %heroquest 11 without Grip\'s keys, Grip dies again; the chest, the armband and the eel items skip their parts', () => {
         expect(heroBlackArmPlan(11, counts(LIVE.filter(id => id !== 1588))).gripKill).toBe(true);
-        expect(heroBlackArmPlan(12, counts([])).treasure).toBe(false);
+        expect(heroBlackArmPlan(12, counts([1577])).treasure).toBe(false);
+        // A death took both candlesticks: the chest gives them again (brimhaven_scarface_mansion.rs2 opencandlechest).
+        expect(heroBlackArmPlan(12, counts([1588])).treasure).toBe(true);
+        expect(heroBlackArmPlan(12, counts([])).gripKill).toBe(true);
         expect(heroBlackArmPlan(12, counts([])).armband).toBe(true);
-        expect(heroBlackArmPlan(13, counts([])).armband).toBe(false);
+        expect(heroBlackArmPlan(13, counts([1579])).armband).toBe(false);
+        // Katrine gives a spare armband for a lost one (katrine.rs2), and the mansion stays shut.
+        const again = heroBlackArmPlan(13, counts([]));
+        expect([again.armband, again.treasure, again.gripKill, again.katrine]).toEqual([true, false, false, false]);
         const late = heroBlackArmPlan(13, counts([1583, 1585]));
         expect([late.iceQueen, late.entrana, late.gerrant, late.eel]).toEqual([false, false, false, true]);
         expect(heroBlackArmPlan(13, counts([2149])).eel).toBe(false);
@@ -154,4 +160,10 @@ describe('heroSarimAirs', () => {
     test('the coins of Gerrant and his bait stay in the pack', () => {
         expect(heroSarimAirs(held({ 556: 2, 563: 3, 995: 135 }), 1)).toBe(9);
     });
+});
+
+test('the jetty of Brimhaven and the ground north of the wall are outside the mansion', () => {
+    expect([[2774, 3188], [2775, 3197], [2765, 3199]].map(([x, z]) => inHeroMansion(x!, z!))).toEqual([true, true, true]);
+    // A run without Grip's keys stood at 2775,3200 behind the wall and never went to Garv's door.
+    expect([[2775, 3234], [2775, 3200], [2774, 3187]].map(([x, z]) => inHeroMansion(x!, z!))).toEqual([false, false, false]);
 });

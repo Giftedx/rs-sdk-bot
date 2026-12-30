@@ -31,12 +31,14 @@ test('pathWork counts a leg that the pathfinder measures, and not a leg that the
 test('a plan reports the CPU time and page faults of its search, and a worker logs the scope labels it preloads', async () => {
     const { cpuMark, cpuSince, preloadScopeLabels } = await import('../src/route-worker');
     const mark = cpuMark();
+    // The loop ends on the CPU time that the process used, so a busy host makes it longer and not smaller.
+    const own = process.cpuUsage();
+    const ownMs = () => { const { user, system } = process.cpuUsage(own); return (user + system) / 1000; };
     let x = 0;
-    const until = performance.now() + 60;
-    while (performance.now() < until) x++;
+    while (ownMs() < 60) x++;
     const used = cpuSince(mark);
     expect(x).toBeGreaterThan(0);
-    expect(used.cpuMs).toBeGreaterThanOrEqual(30);
+    expect(used.cpuMs).toBeGreaterThanOrEqual(60);
     expect(used.faults).toBeGreaterThanOrEqual(0);
     const lines: string[] = [], log = console.log;
     console.log = (line: string) => { lines.push(line); };

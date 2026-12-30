@@ -12,7 +12,11 @@
 //   ["LATE_QUESTS=<journal name>,...": quests whose Magic and Agility XP come too late to count]
 //   [LAWS_MIN=<laws>: a shelf that leaves fewer gets one logged-out wait in the cellar, one law for each 300 ticks]
 //   [LOOK=1 with 0 laws: walk in, record the shelf (SHOP_SEEN, LUNDAIL_LOOK), buy nothing and leave]
-//   [NATURE_WAIT=<ticks>: the most ticks logged out in the cellar for the natures that the shelf lacks, one hour at a time]
+//   [NATURE_WAIT=<ticks>: the most ticks logged out in the cellar for the natures that the shelf lacks, one hour at a time,
+//    and then for the laws of LAWS_MIN, before the trip buys them]
+//   [LAW_FLOOR=<laws>: the laws to own at any price; the rest only as cheap as from a full shelf, because a later shop sells them]
+//   [THIN_WAIT=<ticks>: the most ticks of one logged-out wait in the cellar for a cheaper law shelf]
+//   [HELD_WAIT=<ticks>: the most ticks logged out in the cellar for the natures of RUNES_HELD that the purchase left short]
 //   A player who can attack ends the walk between the levers with a logout before his first hit (site-census.ts wild-course),
 //   and the next login goes on from the same tile. PRACTICE_FEED=1 reads the feed of a practice world (extra:lundail-hunted-*).
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
@@ -237,17 +241,17 @@ export function parseLapsToAgility(v: string | undefined): number | undefined {
 }
 
 /** LAWS_MIN, or undefined when the trip takes what the shelf holds. */
-export function parseLawsMin(v: string | undefined): number | undefined {
+export function parseLawsMin(v: string | undefined, name: 'LAWS_MIN' | 'LAW_FLOOR' = 'LAWS_MIN'): number | undefined {
     if (v === undefined || v === '') return undefined;
     const n = Number(v);
-    if (!Number.isSafeInteger(n) || n < 0 || n > 250) throw Error(`LAWS_MIN=${v}: expected 0..250`);
+    if (!Number.isSafeInteger(n) || n < 0 || n > 250) throw Error(`${name}=${v}: expected 0..250`);
     return n;
 }
 
 /** NATURE_WAIT, or 0 when the trip casts what the shelf holds. */
-export function parseNatureWait(v: string | undefined): number {
+export function parseNatureWait(v: string | undefined, name: 'NATURE_WAIT' | 'HELD_WAIT' | 'THIN_WAIT' = 'NATURE_WAIT'): number {
     const n = Number(v || 0);
-    if (!Number.isSafeInteger(n) || n < 0) throw Error(`NATURE_WAIT=${v}: expected ticks`);
+    if (!Number.isSafeInteger(n) || n < 0) throw Error(`${name}=${v}: expected ticks`);
     return n;
 }
 
@@ -287,7 +291,7 @@ if (import.meta.main) {
     const late = parseLateQuests(process.env.LATE_QUESTS);
     let packKeep: ReturnType<typeof parsePackKeep>;
     let minLaws: number | undefined;
-    let natureWait: number;
+    let natureWait: number, heldWait: number, thinWait: number, lawFloor: number | undefined;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
         naturesTo = parseNaturesToLevel(process.env.NATURES_TO_LEVEL);
@@ -298,6 +302,9 @@ if (import.meta.main) {
         packKeep = parsePackKeep(process.env.PACK_KEEP);
         minLaws = parseLawsMin(process.env.LAWS_MIN);
         natureWait = parseNatureWait(process.env.NATURE_WAIT);
+        heldWait = parseNatureWait(process.env.HELD_WAIT, 'HELD_WAIT');
+        thinWait = parseNatureWait(process.env.THIN_WAIT, 'THIN_WAIT');
+        lawFloor = parseLawsMin(process.env.LAW_FLOOR, 'LAW_FLOOR');
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
     // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
     if (topUp && !lundailTopUpRoom(topUp.leave) && parsed.want === 0 && !Object.keys(held).length) {
@@ -430,6 +437,9 @@ if (import.meta.main) {
                     guard,
                     minLaws,
                     natureWait,
+                    heldWait,
+                    thinWait,
+                    lawFloor,
                     ...(look ? { look: (shelf) => console.log(`LUNDAIL_LOOK ${JSON.stringify(Object.fromEntries(shelf.map((i) => [i.id, i.count])))}`) } : {}),
                 },
             );

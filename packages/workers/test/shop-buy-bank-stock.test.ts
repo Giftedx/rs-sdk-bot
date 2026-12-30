@@ -36,7 +36,7 @@ test('ownStatusRow reads the status folder of the account server only', () => {
         [join(simStatusDir(), 'Iron.json'), JSON.stringify({ server: '127.0.0.1', bank: [{ name: 'Thread', count: 1 }] })],
         [join(liveStatusDir(), 'Iron.json'), JSON.stringify({ server: 'w1.example', bank: [{ name: 'Thread', count: 9 }] })],
     ]);
-    const read = (f: string) => { const t = files.get(f); if (t === undefined) throw new Error('missing'); return t; };
+    const read = (f: string) => { const t = files.get(f); if (t === undefined) throw new Error('missing'); return JSON.parse(t); };
     expect(statusBankStock(ownStatusRow('Iron', '127.0.0.1', read), THREAD).get('thread')).toBe(1);
     expect(statusBankStock(ownStatusRow('Iron', 'w1.example', read), THREAD).get('thread')).toBe(9);
     expect(ownStatusRow('Iron', 'w2.example', read)).toBeUndefined();

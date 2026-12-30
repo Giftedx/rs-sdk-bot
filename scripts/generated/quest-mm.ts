@@ -19,7 +19,7 @@ import { holdSessionPrayer, protectSessionPrayer } from '../../packages/core/src
 import { depositPack } from '../../packages/core/src/deposit';
 import { withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { solvePanel, solved, applyClick } from './mm-puzzle';
-import { selectQuestFood } from '../../packages/core/src/sustain';
+import { consumeInputDelayMap, selectQuestFood } from '../../packages/core/src/sustain';
 import {
     bridgeStagingWaypoints,
     dungeonStops,
@@ -55,7 +55,11 @@ import {
     opClickDropped,
     opPageClosedByHit,
     JAIL_FALLBACK_ITER,
+    inSleeperZone,
+    patrolTimerTick,
+    ropeClickWait,
     ropeExitMove,
+    ropeExitPlan,
     childTalkTicks,
     demonOffencePrayers,
     kitePrayers,
@@ -79,10 +83,17 @@ import {
     onTempleRoof,
     mmStatueFirst,
     MM_TUNNEL_POINTS,
+    demonOpeningPrayer,
+    demonRetreat,
     demonStopHolds,
     mmFillPoints,
     mmSigilAltar,
+    mmSigilLost,
+    mmWayOut,
+    WAYMOTTIN,
     mmReturnAltar,
+    mmResumeAltar,
+    mmInHall,
     type MMReturnTo,
     MM_CHILD_LENDS,
     mmJournal,
@@ -107,6 +118,7 @@ import {
     waitsForScimitar,
     tutabTravelBudget,
     tutabLawPlan,
+    tutabResumePlan,
     tutabLawOrder,
     atollRestock,
     atollPrayer,
@@ -261,6 +273,9 @@ try {
     let nextBite = 0, sharks = -1, gardenReserve = 0;
     // The temple loop walks in this tick, so a meal waits (templeStepMealAt).
     let templeStepping = false;
+    // A meal in the tick of a walk click drops the walk (World.ts processClientsIn), so none goes out on the way from the
+    // rope through the warehouse door. The session's HP floor still eats at its line.
+    let ropeExit = false;
     const greegree = (): boolean => (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.greegree);
     const mealBusy = () => q.T() < nextBite || hpFloorOf(q.s)?.mealInFlight();
     // True when an eat went out at or after `t`: each meal sets nextBite to its send tick plus EAT_TICKS.
@@ -285,6 +300,7 @@ try {
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
         if (mealBusy() || locOpPending) return;
+        if (ropeExit) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
         const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree(), q.s.sdk.getSkill('Hitpoints')?.baseLevel));
         if (templeStepping && place() === 'temple') {
@@ -339,6 +355,8 @@ try {
         }
     }
     const FROM = opts.shop ? 999 : start;
+    // A try that starts here passes no milestone 120, and the row must know that the shop is behind (plan-row-live.ts deathLawFarm).
+    if (journal && FROM >= 120 && !opts.shop) q.milestone('past tutab');
     const STOP = Number(process.env.MM_STOP ?? 999);
     const ms = async (k: number | string): Promise<void> => { q.milestone(k); if (typeof k === 'number' && k >= STOP) await q.end(true, `stopped at ${k}`); };
     const near3 = (l: any, p: { x: number; z: number }, r: number) => Math.max(Math.abs(l.x - p.x), Math.abs(l.z - p.z)) <= r;
@@ -645,6 +663,14 @@ try {
             ? 0
             : Math.min(MM_VARROCK_CASTS, mmLumbridgeCasts(id => q.cnt(id))) * MM_GLIDER_TOLL;
     let travelCoins = leg.travelCoins, travelLaws = leg.travelLaws;
+    const resumeLaws = (have: (id: number) => number, toll: number): void => {
+        const plan = tutabResumePlan({ from: FROM, want: Number(process.env.MM_LAWS ?? 0), owned: have(563), casts: mmCastsLeft(FROM), coins: have(995) - toll, meals: meals() });
+        travelLaws = plan.laws;
+        travelCoins = plan.coins;
+        if (plan.laws) console.log(`MM_LAW_PLAN ${JSON.stringify({ from: FROM, owned: have(563), coins: have(995), buy: plan.laws, cost: plan.coins })}`);
+    };
+    // A new process has no order of the bank pass. A leg that relogged brings its own.
+    if (leg.from === undefined) resumeLaws(id => q.cnt(id), tollReserve());
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
         const reserve = travelCoins + tollReserve();
@@ -829,7 +855,10 @@ try {
         const magicLevel = q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
         const haveCasts = Math.max(mmVarrockCasts(held), magicLevel >= 31 ? mmLumbridgeCasts(held) : 0);
         const castsShort = haveCasts < wantCasts;
-        if (!needs.length && !castsShort && meals() >= Math.min(food, 2)) return;
+        // `food` is the stop before a second demon fight: Tutab is behind it. A leg that relogged has its order.
+        const planLaws = !food && leg.from === undefined;
+        const lawsShort = planLaws && FROM < 120 && !travelLaws && Number(process.env.MM_LAWS ?? 0) > held(563);
+        if (!needs.length && !castsShort && !lawsShort && meals() >= Math.min(food, 2)) return;
         await walk('to the resume bank', [{ ...bank, tol: 3 }]);
         const o = await q.s.bot.openBank();
         if (!o.success) { console.log(`WARN resume bank: ${o.message}`); return; }
@@ -846,7 +875,8 @@ try {
         const batch = [...needs, ...MM_QUEST_ITEMS.filter(id => !held(id))].filter(id => banked(id) > 0).map(id => ({ id, amount: 1 }))
             .concat(mmTeleportRunes(held, banked, wantCasts, preferLumbridge), atollBankMeals(food - meals(), banked));
         const coinsNeed = (!food && meals() < 8 ? MEAL_COINS : 0) + gliderToll;
-        const coins = Math.min(banked(995), Math.max(0, coinsNeed - q.cnt(995)));
+        if (planLaws) resumeLaws(totalHave, gliderToll);
+        const coins = Math.min(banked(995), Math.max(0, coinsNeed + (planLaws ? travelCoins : 0) - q.cnt(995)));
         if (coins > 0) batch.push({ id: 995, amount: coins });
         if (batch.length) await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
         await q.s.bot.closeBank();
@@ -856,7 +886,13 @@ try {
     /** From the mainland to the stronghold spirit tree (2461,3443), with the bank pass on the way. */
     const toStronghold = async (label: string): Promise<void> => {
         if (place() !== 'mainland') return;
+        const church = async (): Promise<void> => {
+            const p = q.pos(), altar = p && mmResumeAltar(q.st()?.prayers?.prayerPoints ?? 0, FROM, { x: p.worldX, z: p.worldZ });
+            if (altar && label === 'resume' && !ITEM.prayerPot.some(id => q.has(id))) await prayAtChurch(q, altar, Infinity, walk);
+        };
+        await church();
         if (Math.min(away(VARROCK_TREE), away(VILLAGE_TREE)) > 150 && q.cnt(563) > 0 && q.canCast('magic:varrock_teleport')) await varrockTele(label);
+        await church();
         if (away(VARROCK_TREE) < away(VILLAGE_TREE)) await resumeBank(VARROCK_WEST);
         await toVillageTree();
         await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
@@ -1341,6 +1377,21 @@ try {
         }
         return out;
     };
+    // The last tick in which the patrol's timer ran (patrolTimerTick): the sleeping guard's timer runs in the same ticks.
+    let patrolTick: number | undefined;
+    let patrolAt = new Map<number, { x: number; z: number }>();
+    addTick(() => {
+        // Only the guards of the tick before count: a guard that comes back into view can be one tile on.
+        const last = patrolAt;
+        patrolAt = new Map();
+        if (!nearJail()) return;
+        for (const n of (q.st()?.nearbyNpcs ?? []) as any[]) {
+            if (!/^(aberab|trefaji)$/i.test(n.name)) continue;
+            const at = { x: n.tileX ?? n.x - 1, z: n.tileZ ?? n.z - 1 }, before = last.get(n.index);
+            if (before && patrolTimerTick(before, at)) patrolTick = q.T();
+            patrolAt.set(n.index, at);
+        }
+    });
     const fmtGuards = (gs: readonly PatrolGuardState[]): string => gs.map(g => `${g.x},${g.z}${g.prevX !== undefined ? `<${g.prevX},${g.prevZ}` : ''}`).join(' ');
     // Out of the door (2771,2796): up the lane to its top (2772,2801), hold there while jailDashBranch says so, then
     // run past the rest room door to 2764,2798, along z 2799 ('direct') or z 2798 by 2769,2798 ('south'). The NOTE
@@ -1790,16 +1841,21 @@ try {
         await hangarToAtoll(to === 'gate');
     };
     const offAtoll = (): boolean => /^(mainland|stronghold|hangar|crash)$/.test(place());
+    const wayOut = () => mmWayOut(c => q.canCast(c));
     /** Back to the landing for a resume. The zoo monkey does not survive a teleport or a spirit tree: that leg walks (below). */
     const resumeAtoll = async (): Promise<void> => {
         if (!journal || !offAtoll() || q.has(ITEM.backpackMonkey)) return;
         await toStronghold('resume');
         await resumeBones();
-        if (place() === 'stronghold' && (mmResumeKit(FROM, journal, id => q.cnt(id) + wornCnt(id)).length || !q.cnt(563))) {
+        if (place() === 'stronghold' && (mmResumeKit(FROM, journal, id => q.cnt(id) + wornCnt(id)).length || !wayOut())) {
             await treeTo(1);
             await resumeBank(KIT_BANK);
         }
-        await hangarToAtoll();
+        // The tunnel to Waymottin takes nearly all of 47 prayer points, and the walk back out without them failed in 4 of 6 plays
+        // (hosted run 52763642419). So a pack with no teleport does not go in.
+        if (mmSigilLost(FROM, id => q.cnt(id) + wornCnt(id), place()) && !wayOut()) await q.fail('resume: no runes for the Varrock or Lumbridge Teleport out of the dungeon of Waymottin');
+        // Before Zooknock's second spell the garden and the tunnel are ahead, as on the return trip of a whole quest.
+        await hangarToAtoll(FROM < 110);
     };
     /** A human gets into the village only through the jail. */
     const enterVillage = async (label: string, reentry: number): Promise<void> => {
@@ -1818,6 +1874,41 @@ try {
     const roofWay = async (): Promise<void> => {
         await walk('temple roof back', [{ x: 2794, z: 2774, tol: 1 }]);
         await locOp('temple down', { x: 2794, z: 2773 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10);
+    };
+
+    const atollPath = (a: { x: number; z: number }, b: { x: number; z: number }): { x: number; z: number }[] | null => {
+        if (a.x === b.x && a.z === b.z) return [];
+        const turns = pfAtoll.findLongPath(0, a.x, a.z, b.x, b.z, 200) as { x: number; z: number }[], end = turns.at(-1);
+        if (!end || end.x !== b.x || end.z !== b.z) return null;
+        const out: { x: number; z: number }[] = [];
+        let { x, z: atZ } = a;
+        for (const t of turns) while (x !== t.x || atZ !== t.z) out.push({ x: x += Math.sign(t.x - x), z: atZ += Math.sign(t.z - atZ) });
+        return out;
+    };
+    /** From the landing of the eastern rope to the front of the warehouse door, past the sleeping guard. */
+    const leaveSleeper = async (): Promise<void> => {
+        const land = q.pos(), t0 = q.T();
+        if (!land || inCell()) return;
+        const plan = ropeExitPlan({ x: land.worldX, z: land.worldZ }, atollPath);
+        const go = (to: { x: number; z: number }) => void q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+        go(plan.stops[0]!);
+        await q.waitTicks(1);
+        const p = q.pos();
+        let hid = -1;
+        if (p && inSleeperZone(p.worldX, p.worldZ) && !mealBusy()) {
+            const meal = (q.inv() ?? []).filter((i: any) => MEALS.includes(i.id) && (consumeInputDelayMap().get(i.id) ?? 0) >= 3)
+                .sort((a: any, b: any) => MEALS.indexOf(b.id) - MEALS.indexOf(a.id))[0];
+            if (meal) {
+                hid = meal.id;
+                nextBite = q.T() + EAT_TICKS;
+                sharks = meals();
+                void q.s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
+        }
+        if (plan.stops.length > 1 && !inCell()) go(plan.stops[1]!);
+        console.log(`NOTE rope landing=${land.worldX},${land.worldZ} at=${t0} patrol=${patrolTick ?? '-'} stops=${plan.stops.map(s => `${s.x},${s.z}`).join('/')} hide=${plan.hide} meal=${hid}`);
+        await walkStop('to warehouse exit', [WAREHOUSE_DOOR_FRONT], inCell);
     };
 
     // 90. Garkor (2805,2762): his story sends you to Zooknock (%mm_garkor 2, mm_garkor.rs2:95-126). The dentures from the
@@ -1870,39 +1961,45 @@ try {
         await walk('to mould crate', [{ x: 2782, z: 9171, tol: 1 }]);
         await locOp('mould', { x: 2782, z: 9172 }, /crate/i, /search/i, [/^yes$/i], () => q.has(ITEM.mould) && !q.dialogOpen());
         // The eastern rope (2798,9169): the western one lands in a warehouse whose only ground door (2744,2767) is locked
-        // (quest_mm.rs2:1019-1020). The eastern lands within 2 of 2764,2769, inside the sleeping guard's zone, so the bot
-        // runs south out of it at once (a guard call means a knockout and the jail, which toDungeon handles). It stops on
-        // the door's front tile: from the side tile (2765,2764) the door holds the player one tick more (hosted run
-        // 50295358473 seed 8, Uyoro reached it then). A guard that the call put outside the shut door cannot come in, so
-        // the bot waits inside until it leaves (ropeExitMove).
-        await walk('to east rope', [{ x: 2797, z: 9169, tol: 1 }]);
+        // (quest_mm.rs2:1019-1020). The eastern lands within 2 of 2764,2769, inside the sleeping guard's zone. His timer
+        // runs every second tick and calls the guards on a human there, so the op goes out in the tick that puts the
+        // landing on a timer tick (ropeClickWait), and the first run tick leaves the zone, or a meal hides the bot
+        // (ropeExitPlan). The walk stops on the door's front tile: from the side tile (2765,2764) the door holds the player
+        // one tick more (hosted run 50295358473 seed 8, Uyoro reached it then). A guard that a call put outside the shut
+        // door cannot come in, so the bot waits inside until it leaves (ropeExitMove).
+        await walk('to east rope', [{ x: 2797, z: 9169, tol: 0 }]);
         for (let i = 0; i < 6 && z() > 6400; i++) {
             await q.guard('east rope');
+            await mealFree();
+            ropeExit = true;
+            await q.waitTicks(ropeClickWait(q.T(), patrolTick));
             const r = q.findLoc(l => l.x === 2798 && l.z === 9169 && /rope/i.test(l.name)) ?? { id: 4728, x: 2798, z: 9169 };
             await q.opLoc(r, 1);
             await q.waitUntil(() => z() < 6400, 10);
+            if (z() > 6400) ropeExit = false;
         }
         if (z() > 6400) await q.fail('east rope');
-        // Sprint out of the sleeping guard's timer=2 zone immediately on arrival before walkStop plans a route.
-        if (!inCell() && !q.near(WAREHOUSE_DOOR_FRONT.x, WAREHOUSE_DOOR_FRONT.z, 0)) {
-            void q.s.direct({ type: 'walkTo', x: WAREHOUSE_DOOR_FRONT.x, z: WAREHOUSE_DOOR_FRONT.z, running: true, reason: 'SDK' });
-        }
-        await walkStop('to warehouse exit', [WAREHOUSE_DOOR_FRONT], inCell);
+        try {
+        await leaveSleeper();
         const ropeGuards = () => (q.st()?.nearbyNpcs ?? [])
             .filter((n: any) => /^(duke|oipuis|uyoro|ouhai|uodai|monkey guard)$/i.test(n.name))
             .map((n: any) => ({ x: n.x, z: n.z }));
         if (!inCell() && ropeExitMove(ropeGuards()) === 'hold') {
             const t0 = q.T();
+            ropeExit = false;
             await q.waitUntil(() => inCell() || ropeExitMove(ropeGuards()) === 'door', 55);
+            ropeExit = true;
             console.log(`NOTE warehouse door held ${q.T() - t0} t for guards outside`);
         }
         for (let i = 0; i < 6 && z() >= 2764 && !inCell() && !knockedOut(); i++) {
             await q.guard('warehouse exit');
+            await mealFree();
             if (knockedOut() || inCell()) break;
             const d = q.findLoc(l => l.x === 2764 && l.z === 2764 && /door/i.test(l.name)) ?? { id: 4710, x: 2764, z: 2764 };
             await q.opLoc(d, 1);
             await q.waitUntil(() => z() <= 2763 || inCell() || knockedOut(), 6);
         }
+        } finally { ropeExit = false; }
         if (knockedOut()) await q.waitUntil(() => inCell(), 10);
         if (z() >= 2764 && !inCell()) await q.fail('warehouse exit');
         await ms(90);
@@ -1924,7 +2021,7 @@ try {
     };
     const toDungeon = async (label: string, tries = 0, reentry?: number): Promise<void> => {
         if (inCell()) await knockout(`${label} jail`, reentry);
-        // Stage at (2791,2747) outside Dugopul's 10-tile hunt zone (mm_dugopul.rs2:1-24), then sprint directly onto
+        // Stage at (2790,2749) outside Dugopul's 10-tile hunt zone (bridgeStagingWaypoints), then sprint directly onto
         // mm_bridge_ladder (4743 at 2803,2734) while dismissing dugopul_caught dialogs in the same tick.
         const sprintLoc = async (subLabel: string, id: number, xLoc: number, zLoc: number, nameRe: RegExp, maxTicks: number, done: () => boolean): Promise<void> => {
             let lastX = -1, lastZ = -1, idleTicks = 0, sent = false;
@@ -1994,7 +2091,7 @@ try {
                 await returnToAtollViaVarrock('zooknock2 landing restock', 'tunnel');
             }
             if (!greegree()) { want = PFM; await setPfm(true); }
-            // A human here takes the ravine archers' arrows (knockout 1 in 20, mm_archer.rs2:51-53): a knockout puts the
+            // A guard that Dugopul's call put on this side of the ravine can still reach a human here: a knockout puts the
             // bot back in the cell (practice seed 8 at t=1770 from 2799,2721), so the crossing starts again from it.
             await walkStop(`${label} to dungeon ladder`, [{ x: 2763, z: 2704, tol: 1 }], inCell);
             if (inCell() && tries < 4) {
@@ -2199,24 +2296,30 @@ try {
             want = 'auto';
             await locOp('dungeon up', { x: 2763, z: 9103 }, /ladder/i, /climb/i, [], () => z() < 6400, 10);
         }
-        // A resume can stand in the village; every other way here ends at the landing.
-        if (!journal || place() !== 'village') await knockout('jail2', 100);
-        want = 'auto';
-        // A resume on the roof is past the ladder.
-        const roof = onRoof();
-        const templeInPfm = !roof && q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
-        try {
-            if (!roof) await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
-        } finally {
-            templeInPfm?.release();
+        // A resume can stand beside the trapdoor. The guards there hold a walk out, so it goes straight down.
+        const atTrapdoor = !!journal && place() === 'temple';
+        if (!atTrapdoor) {
+            // A resume can stand in the village; every other way here ends at the landing.
+            if (!journal || place() !== 'village') await knockout('jail2', 100);
+            want = 'auto';
+            // A resume on the roof is past the ladder.
+            const roof = onRoof();
+            const templeInPfm = !roof && q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
+            try {
+                if (!roof) await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
+            } finally {
+                templeInPfm?.release();
+            }
+            // The temple and the fire room: the religious guards (level 167) and the zombie guards hit 10-12 through a late
+            // toggle, so Protect from Melee stays on and the bot eats up to 30 first.
+            await topUp(30);
+            want = PFM;
+            if (!roof) await locOp('temple ladder', { x: 2794, z: 2773 }, /ladder/i, /climb/i, [], () => level() === 1, 10);
+            await walk('temple roof', [{ x: 2806, z: 2785, tol: 0 }]);
+            await locOp('temple drop', { x: 2805, z: 2785 }, /ladder/i, /climb/i, [], () => level() === 0, 10);
         }
-        // The temple and the fire room: the religious guards (level 167) and the zombie guards hit 10-12 through a late
-        // toggle, so Protect from Melee stays on and the bot eats up to 30 first.
-        await topUp(30);
         want = PFM;
-        if (!roof) await locOp('temple ladder', { x: 2794, z: 2773 }, /ladder/i, /climb/i, [], () => level() === 1, 10);
-        await walk('temple roof', [{ x: 2806, z: 2785, tol: 0 }]);
-        await locOp('temple drop', { x: 2805, z: 2785 }, /ladder/i, /climb/i, [], () => level() === 0, 10);
+        if (atTrapdoor) await topUp(30);
         await locOp('trapdoor open', { x: 2807, z: 2785 }, /trapdoor/i, /open/i, [], () => !!q.findLoc(l => l.x === 2807 && l.z === 2785 && /climb/i.test((l.optionsWithIndex ?? []).map((o: any) => o.text).join())), 6);
         await locOp('trapdoor down', { x: 2807, z: 2785 }, /trapdoor/i, /climb/i, [], () => z() > 9152, 10);
        }
@@ -2724,7 +2827,7 @@ try {
     const elder2 = (): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^elder guard$/i.test(n.name))
         .sort((a: any, b: any) => (Math.abs(a.x - ELDER.x) + Math.abs(a.z - ELDER.z)) - (Math.abs(b.x - ELDER.x) + Math.abs(b.z - ELDER.z)))[0];
     // Awowogei's hall: 2800-2804,2759-2765; its door (2802,2759) opens south onto the elder guards.
-    const inThrone = (): boolean => q.near(2802, 2762, 3) && z() >= 2759;
+    const inThrone = (): boolean => { const p = q.pos(); return !!p && mmInHall({ x: p.worldX, z: p.worldZ }); };
     const throne = async (label: string, ok: () => boolean, stopOpen = false): Promise<void> => {
         await locOp(label, { x: 2802, z: 2765 }, /awowogei/i, /talk/i, [], ok, 80, 4, false, stopOpen);
     };
@@ -3027,6 +3130,24 @@ try {
         await ms(120);
     }
 
+    // A lost fight: the way to Waymottin is the way to Zooknock, as a human with Protect from Melee.
+    if (mmSigilLost(FROM, id => q.cnt(id) + wornCnt(id), place())) {
+        want = 'auto';
+        await resumeAtoll();
+        await toDungeon('waymottin');
+        await talk1('waymottin', /^waymottin$/i, [], () => q.has(ITEM.sigil), 40, WAYMOTTIN);
+        await shutDialog();
+        q.milestone('sigil again');
+        // The points for the demon come from the church beside a mainland bank.
+        const out = wayOut();
+        if (out) {
+            want = PFM;
+            await q.teleport('waymottin tele', out.spell, out.x, out.z);
+            want = null;
+            await setPfm(false);
+        }
+    }
+
     // The atoll helpers stop here: the battle keeps its own prayer and potions.
     want = null; offWant(); offPot(); offFlick();
     console.log(`NOTE atoll done antipoisons=${antipoisons} potions=${potionsAtoll} pestCasts=${pestCasts} rejails=${rejails} flicks=${flicksAtoll} prayer=${pts()} meals=${meals()}`);
@@ -3098,9 +3219,18 @@ try {
             void q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
         };
         const prayerHold = holdSessionPrayer(q.s.sdk);
+        let left = false;
         try {
         for (let t = 0; t < 3000; t++) {
             await q.guard('demon');
+            const out = wayOut();
+            if (out && demonRetreat({ points: points(), hp: q.hp(), canTeleport: true })) {
+                console.log(`NOTE demon left at ${q.T()} points=${points()} hp=${q.hp()} blows=${blows}`);
+                setTo(PFMAGIC, points() > 0);
+                await q.teleport('demon retreat', out.spell, out.x, out.z);
+                left = true;
+                break;
+            }
             const dl: any = q.s.sdk.getDialog();
             if (dl?.isOpen && !dl.isWaiting) void q.s.sdk.sendClickDialog(0);
             hpMin = Math.min(hpMin, q.hp());
@@ -3147,20 +3277,22 @@ try {
             if (strength !== undefined) setTo(strength, false);
             prayerHold.release();
         }
-        return { blows, waves, demonMelee, inRange, hpMin };
+        return { blows, waves, demonMelee, inRange, hpMin, left };
     };
     let demonStop: Awaited<ReturnType<typeof q.holdStop>> | undefined, offDemonStop: (() => void) | undefined, demonDown = false;
-    if (FROM < 140) {
+    /** One battle, from the points and the food to a dead demon. False: the bot left the arena with too few points. */
+    const fightDemon = async (): Promise<boolean> => {
         // Equip mm_sigil (4035, wearpos=front) and keep it worn until arrival: equip.rs2:111-112 clears
         // teleport_mm_sigil if unequipped before mm_demon.rs2:17 fires.
         // An open page (Garkor's objbox) stops the sigil's normal timer (Player.ts processTimers, canAccess).
         if (q.dialogOpen()) await shutDialog();
         // The Gorilla Statue is 13 ticks from Garkor. The sigil works there too, and beside a church or a bank.
         const at = q.pos()!, tile = { x: at.worldX, z: at.worldZ, level: at.level }, altar = inBattle() ? null : mmSigilAltar(tile);
+        const demonPoints = Math.min(MM_SIGIL_POINTS, q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1);
         const fillForDemon = () => mmFillPoints({
             points, hasDose: () => ITEM.prayerPot.some(id => q.has(id)), drink: drinkDose,
-            statue: async () => { if (altar) await prayAtChurch(q, altar, Infinity, walk); else await prayAtStatue(MM_SIGIL_POINTS, true); },
-        });
+            statue: async () => { if (altar) await prayAtChurch(q, altar, Infinity, walk); else await prayAtStatue(demonPoints, true); },
+        }, demonPoints);
         if (altar) {
             // An escape took the points, the meals and the runes of the way out. The way out on foot goes through the village.
             if (meleeFight) await fillForDemon();
@@ -3177,6 +3309,7 @@ try {
         }
         if (q.hp() < entryHp) await q.fail(`insufficient health to wear sigil: ${q.hp()}/${maxHp}`);
         const junglePfm = q.prayerGuardOn() ? q.protectPrayer(PFMAGIC) : null;
+        let openHold: { release(): void } | undefined;
         try {
             if (meleeFight && !inBattle()) {
                 if (!(await fillForDemon())) await q.fail(`too few prayer points for the demon: ${points()}`);
@@ -3184,9 +3317,9 @@ try {
             }
             // A planned stop waits until the demon is dead and the teleport took the account out (demonStopHolds). The hold is
             // `calm`, because planLowHp below ends each other hold: the waves of the demon do no damage under the prayer.
-            demonStop = await q.holdStop({ calm: true });
+            const stop = demonStop = await q.holdStop({ calm: true });
             offDemonStop = addTick(() => {
-                if (!demonStopHolds({ inArena: inBattle(), down: demonDown, hp: q.hp() })) { offDemonStop?.(); demonStop?.release(); }
+                if (!demonStopHolds({ inArena: inBattle(), down: demonDown, hp: q.hp() })) { offDemonStop?.(); stop?.release(); }
             });
             // The teleport timer does not outlive a logout: a sigil still worn comes off first.
             const wornSigil = inBattle() ? undefined : q.s.sdk.getEquipment().find((i: any) => i?.id === ITEM.sigil);
@@ -3203,7 +3336,14 @@ try {
             // a monkey beside the elder guards). Start on the first actionable tick after the cutscene.
             const wield = [1387, weapon0].filter((id): id is number => id !== undefined && q.has(id));
             console.log(`NOTE battle wield ${wield.join(',') || 'none'} at ${q.T()}`);
-            let lastWield = -9, readyAt: number | undefined;
+            let lastWield = -9, readyAt: number | undefined, askedAt = -9;
+            // The guard turns a prayer on only at an attack, and the first wave comes one tick after the demon.
+            openHold = q.prayerGuardOn() ? holdSessionPrayer(q.s.sdk) : undefined;
+            const openPrayer = (): void => {
+                if (!openHold || !demonOpeningPrayer({ tick: q.T(), readyAt, visible: !!demon(), on: pmOn(), points: points(), askedAt })) return;
+                askedAt = q.T();
+                void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
+            };
             const wieldNext = (): boolean => {
                 while (wield.length && !q.has(wield[0]!)) wield.shift();
                 const id = wield.length ? wield[0]! : (q.has(1727) ? 1727 : undefined);
@@ -3217,12 +3357,14 @@ try {
                 if (!q.prayerGuardOn() && !pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
                 const visible = !!demon();
                 if (readyAt === undefined && q.sawText(/ready yourself, human/i)) readyAt = q.T();
+                openPrayer();
                 return battleWieldReady(q.T(), readyAt, visible);
             }, 80);
             for (let t = 0; t < 40; t++) {
                 await q.guard('battle wield');
                 if (!q.prayerGuardOn() && !pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
                 const visible = !!demon();
+                openPrayer();
                 const worn = wieldNext();
                 if (visible && (q.prayerGuardOn() || pmOn()) && worn) break;
                 await q.waitTicks(1);
@@ -3239,9 +3381,12 @@ try {
                 const k = await kiteDemon(demon);
                 blows = k.blows;
                 fightTicks = q.T() - t0;
+                if (k.left) { offDemonStop?.(); stop?.release(); return false; }
                 if (demon()) await q.fail('demon: not dead');
                 console.log(`NOTE demon down after ${fightTicks} ticks casts=0 melee=${blows} waves=${k.waves} demonMelee=${k.demonMelee} inRange=${k.inRange} prayer=${points()} potions=${potions} hp=${q.hp()} hpMin=${k.hpMin}`);
             }
+            // The magic loop leaves the prayer to the guard. The kite has its own hold, and the opening one ends after it.
+            if (!meleeFight) openHold?.release();
             for (let t = 0; t < 1500 && !meleeFight; t++) {
                 await q.guard('demon');
                 const d: any = q.s.sdk.getDialog();
@@ -3279,9 +3424,14 @@ try {
             if (!q.prayerGuardOn() && pmOn()) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
         } finally {
             if (meleeFight) q.planLowHp(false);
+            openHold?.release();
             junglePfm?.release();
         }
         demonDown = true;
+        return true;
+    };
+    if (FROM < 140) {
+        for (let fight = 1; !await fightDemon(); fight++) if (fight >= 3) await q.fail('demon: left the arena 3 times');
         await ms(140);
     }
 

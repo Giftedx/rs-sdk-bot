@@ -1,12 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, cutWords, deathLosses, deathMark, deathText, dropResult, dropTable, leftOutLines, leftOutOf, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
 
 describe('cutPlan', () => {
+    test('names each row that it leaves out, once', () => {
+        const words = ['herb-34-unlock@35', 'herb-34-unlock@70', 'rune-axe@35'], lines = leftOutLines(words, plan(...words), row => ticks[row], 8);
+        expect(lines).toEqual(['CUT_LEFT_OUT herb-34-unlock s8: 6 ticks uncut, below 40']);
+        expect(leftOutOf(`route-cuts s8 0\tstep\t2026-01-01T00:00:00Z ${lines[0]}\r\nCUT_SHARD {}`)).toEqual(lines);
+        expect(leftOutLines(['rune-axe'], [], () => undefined, null, 'Someone')).toEqual(['CUT_LEFT_OUT rune-axe: no live stage of Someone']);
+    });
     test('cuts a row at each percentage of its uncut ticks', () => {
         expect(plan('rune-axe').map(c => c.tick)).toEqual([150, 300, 450]);
     });
@@ -15,6 +21,11 @@ describe('cutPlan', () => {
     });
     test('a row with a percentage has that one cut', () => {
         expect(plan('rune-axe@30', 'rune-axe@60', 'slayer-99@30').map(c => [c.row, c.at, c.tick, c.tasks])).toEqual([['rune-axe', 30, 180, 0], ['rune-axe', 60, 360, 0], ['slayer-99', 30, 18_000, 2]]);
+    });
+    test('a number after a comma is one more place of the same row', () => {
+        expect(cutWords(['rune-axe@30,53', 'slayer-99@10', 'legends-quest,rune-axe@75'])).toEqual(['rune-axe@30', 'rune-axe@53', 'slayer-99@10', 'legends-quest', 'rune-axe@75']);
+        expect(plan(...cutWords(['rune-axe@30,60'])).map(c => c.tick)).toEqual([180, 360]);
+        for (const bad of ['53', '30,53', 'rune-axe,53', 'rune-axe@', 'rune-axe@x']) expect(() => cutWords([bad])).toThrow('<row>@<percent>');
     });
     test('has no cut for a row that only logs in, and names a row the rehearsal did not reach', () => {
         expect(plan('herb-34-unlock')).toEqual([]);
@@ -38,7 +49,7 @@ test('the dispatch input round-trips, and other text is refused', () => {
     expect(parseSweepArgs(sweepRouteArgs(args))).toEqual(args);
     expect(parseSweepArgs(sweepRouteArgs({ ...args, sets: [] })).sets).toEqual([]);
     expect(parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toEqual({ ...args, crash: true });
-    for (const bad of ['--probe-cuts a;b --at 25 --hydrate-run 1 --shards 8', '--probe-cuts a --at 25 --hydrate-run 1 --shards 3', '--probe-cuts a --at 25 --hydrate-run 1 --shards 8 --set PATH=x'])
+    for (const bad of ['--probe-cuts a;b --at 25 --hydrate-run 1 --shards 8', '--probe-cuts a --at 25 --hydrate-run 1 --shards 3', '--probe-cuts a --at 25 --hydrate-run 1 --shards 8 --set PATH=x', '--probe-cuts a@30,53 --at 25 --hydrate-run 1 --shards 8'])
         expect(() => parseSweepArgs(bad)).toThrow('--probe-cuts');
 });
 
@@ -119,6 +130,13 @@ describe('a finished cut', () => {
         expect(r).toMatchObject({ ok: false, step: 'the check of the saves', line: 'preset not loaded: START 3244 3244 0, preset 3247 3245 0' });
     });
 
+    test('a row that ended ok after a death names the death: the bench fails each row with one', () => {
+        const log = 'DEATH at=2723,9119,0 wild=0 hp=6/75 by=Skeleton#1471\nRESULT ok live scripts/ironman-live-run/plan-row-live.ts complete\n';
+        const audit = 'AUDIT_STAGE {"seed":7,"i":18,"id":"monkey-madness","ok":false,"ticks":null,"result":"RESULT ok live scripts/ironman-live-run/plan-row-live.ts complete"}';
+        expect(readCut(cut, 7, audit, log, 9_000)).toMatchObject({ ok: false, step: 'a death, after which the row finished', line: 'DEATH at=2723,9119,0 wild=0 hp=6/75 by=Skeleton#1471' });
+        expect(readCut(cut, 7, audit, log.replace(/^DEATH.*\n/, ''), 9_000).step).toBe('a check of the bench');
+    });
+
     test('a row that ends before its cut is cut again at the same share of its real length', () => {
         const drop: Cut = { row: 'fire-talisman', at: 50, tick: 1_105, tasks: 0, uncut: 2_210 };
         expect(recut(drop, 'x\nRESULT fail row cut: the first entry ended with code 0 at tick 292, before its cut at 1105\n')).toEqual({ ...drop, tick: 146, uncut: 292 });
@@ -183,4 +201,26 @@ test('a lost connection at a dangerous tick reads its own drop, and a death come
     expect(drop(0)).toMatchObject({ at: 387, again: [{ ticks: 8, line: 'RESULT fail x' }], hp: 10, low: 0, stood: 25, position: [2604, 3167, 0], ok: true });
     const row = { ...readCut(cut, 7, 'AUDIT_STAGE {"i":5,"ok":true,"ticks":700}', '', 1), drops: [drop(4), drop(0)] };
     expect(dropTable([row]).split('\n').filter(l => !l.startsWith(' ')).map(l => l.slice(0, 5))).toEqual(['DEATH', 'lives']);
+});
+
+describe('a death at a cut', () => {
+    test('a row that passed with no death is no proof', () => {
+        const death = { at: 1, tile: [1, 2, 0], entries: 1, lost: [] };
+        expect([deathMark({ ok: true, death }), deathMark({ ok: true, death: null }), deathMark({ ok: false, death })]).toEqual(['ok    ', 'NO DEATH', 'FAILED']);
+    });
+    const args = { rows: ['waterfall', 'qp-fenkenstrain@40'], at: [30, 70], run: '123', shards: 8, crash: false, sets: ['IRONMAN_ELIGIBLE=1'] };
+    test('both ends of the dispatch read the same mode', () => {
+        expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true }))).toEqual({ ...args, die: true });
+        for (const how of ['again:60', 'player', 'stuck']) expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true, how }))).toEqual({ ...args, die: true, how });
+        expect(() => parseSweepArgs(sweepRouteArgs({ ...args, how: 'player' }))).toThrow('--probe-cuts');
+        expect(parseSweepArgs(sweepRouteArgs({ ...args, at: [0], without: [2963, 1458] }))).toEqual({ ...args, at: [0], without: [2963, 1458] });
+        expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true, die: true }))).toThrow('--probe-cuts');
+    });
+
+    test('a loss is an item of the uncut end that is gone or under half its count', () => {
+        const uncut = new Map([[2963, 1], [995, 1000], [379, 10], [1458, 1]]);
+        const lost = deathLosses(uncut, { at: 90, tile: [1, 2, 0], had: [[2963, 1], [379, 10]], now: [[995, 400], [379, 6], [1458, 1]] });
+        expect(lost).toEqual([[2963, 1, 0, true], [995, 1000, 400, false]]);
+        expect(deathText({ at: 90, tile: [1, 2, 0], entries: 2, lost })).toBe('died 90 at 1,2,0, entries 2, lost 2963; 995 400/1000 (not held)');
+    });
 });

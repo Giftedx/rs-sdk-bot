@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { OpenBotOptions } from '../../packages/core/src/bot';
+import type { loginAfterDrop as LoginAfterDrop, OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ironmanGroundRules } from '../../packages/core/src/ironman-ground';
 import { hasIronmanGroundGate, isProtectedIronmanName, onGroundOp } from '../../packages/core/src/ironman-ground-gate';
@@ -17,7 +17,10 @@ import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironma
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
 import { advancePracticeShops, practiceShopSnapshot, restorePracticeShops, writePracticeShops } from '../../packages/core/src/shop-memory';
 import { stopWaits } from '../../packages/core/src/stop-hold';
+import { isLocalServer } from '../../packages/core/src/localserver';
+import { droppedSessionAt } from '../../packages/core/src/session-lifecycle';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
+import { readStatusFile } from '../../packages/core/src/practice-paths';
 import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
 import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, STAGED_HELPER, stagedHelperEnv, stageGameplay, stageProfile, planStages, assertStageGuards } from './plan-stages';
@@ -25,6 +28,7 @@ import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 import { STAGE_OUTPUTS_ENV, withEnvOutputs } from './contested-defer';
 import { buildReceipt, lastReceiptState, sourceRevisionAsync, stageDrift, stageForScript, type SourceRevision, type StageDef, type StageReceipt, type StageState } from './stage-receipt';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
+import { liveHold } from './owner-hold';
 
 export type { OpenQuestFn, OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 
@@ -112,7 +116,7 @@ export function heldItems(session: Session, statusRoot?: string): Record<string,
     if (named) add(named);
     else {
         try {
-            const row = JSON.parse(readFileSync(statusFileFor(session.name, statusRoot), 'utf8')) as { name?: string; bank?: unknown };
+            const row = readStatusFile(statusFileFor(session.name, statusRoot)) as { name?: string; bank?: unknown };
             if (row.name?.toLowerCase() === session.name.toLowerCase()) add(row.bank);
         } catch { /* no bank observation: the bank adds nothing */ }
     }
@@ -144,7 +148,12 @@ export interface RunStageModuleOptions {
      * (sourceRevisionAsync); the stage loads its modules then. A practice chain of one release reads it once.
      */
     source?: SourceRevision | Promise<SourceRevision>;
+    /** The lost connection of an account (default: its session receipts and its live server). */
+    drop?: (name: string) => DropLogin | null;
 }
+
+/** What a login needs to know of a lost connection (core bot/relog.ts loginAfterDrop). */
+export type DropLogin = Pick<Parameters<typeof LoginAfterDrop>[0], 'droppedAt' | 'answers' | 'stopped' | 'now' | 'sleep'>;
 
 export interface RunStageModuleResult {
     ok: boolean;
@@ -203,7 +212,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     let sentinel: IronmanSentinel | null = null;
 
     const [
-        { openBot: rawOpenBot },
+        { openBot: rawOpenBot, loggedOutBySettle, DROP_WINDOW_MS, gameHostAnswers, loginAfterDrop },
         { openQuest: rawOpenQuest },
         { safeSettleSessions: defaultSettleSessions, installSafeProcessHooks, toggleSessionHpFloor },
         scriptMod,
@@ -257,8 +266,10 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             for (const s of trackedSessions) stopWaits(s, detail);
             return settlePromise;
         }
-        settlePromise = trackedSessions.length > 0
-            ? safeSettleSessions(trackedSessions, okFlag, detail)
+        // The row passed, so a login that an earlier try of a step closed as failed does not fail it.
+        const open = okFlag ? trackedSessions.filter(s => !loggedOutBySettle(s)) : trackedSessions;
+        settlePromise = open.length > 0
+            ? safeSettleSessions(open, okFlag, detail)
             : Promise.resolve(true);
         return settlePromise;
     };
@@ -393,6 +404,16 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         }
     };
 
+    const dropOf = (name: string): DropLogin | null => {
+        const server = accountServer(name);
+        if (!server) return null;
+        return {
+            droppedAt: () => droppedSessionAt(name, server),
+            answers: () => gameHostAnswers(server),
+            // The live holds do not apply to a practice account. Its own stop file ends the session after the login.
+            stopped: () => isLocalServer(server) ? null : liveHold(account, alt),
+        };
+    };
     const trackedOpenBot = async (name: string = account, openOpts?: OpenBotOptions): Promise<Session> => {
         let s!: Session;
         const mergedOpts: OpenBotOptions = {
@@ -402,7 +423,18 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             // off the event loop (fleetGitWindowAsync), so the main bot plays on while it waits.
             patientClaim: openOpts?.patientClaim ?? true,
         };
-        for (let attempt = 1; ; attempt++) {
+        const drop = opts.drop?.(name) ?? dropOf(name);
+        const droppedAt = drop?.droppedAt() ?? null;
+        const inWindow = droppedAt !== null && (drop!.now ?? Date.now)() - droppedAt < DROP_WINDOW_MS;
+        if (inWindow) {
+            s = await loginAfterDrop({
+                ...drop!, name,
+                open: () => rawOpenBot(name, mergedOpts),
+                stopped: () => readAbortReason() ?? drop!.stopped(),
+                // Not in the stage log: its text would class a later failure of the row as a launch failure (isTransientStageFailure).
+                log: line => console.warn(`[run-module] ${line} bot=${name}`),
+            });
+        } else for (let attempt = 1; ; attempt++) {
             try {
                 s = await rawOpenBot(name, mergedOpts);
                 break;
@@ -494,7 +526,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills, quests: quests.completed, items })}`);
         } else if (offline) {
             let raw: unknown = null;
-            try { raw = JSON.parse(readFileSync(statusFileFor(account, opts.statusRoot), 'utf8')); } catch { /* no status: the receipt fails */ }
+            try { raw = readStatusFile(statusFileFor(account, opts.statusRoot)); } catch { /* no status: the receipt fails */ }
             state = stageStateFromStatus(raw, account);
             if (state) emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, from: 'status', qp: state.qp, completedQuests: state.completedQuests, skills: state.skills, quests: state.quests, items: state.items })}`);
         }
@@ -615,7 +647,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
  * live-runner invocation over those rows plays them: the same stage edges (session-plan.ts carriesSessionInto and
  * keepsSessionAfter) keep one login across rows, and the last row logs out.
  */
-async function practiceSession(account: string, start: string, end: string, partners: ReadonlyMap<string, string>, base: Readonly<Record<string, string | undefined>>): Promise<void> {
+async function practiceSession(account: string, start: string, end: string, partners: ReadonlyMap<string, string>, base: Readonly<Record<string, string | undefined>>, onSession?: (s: Session) => void): Promise<void> {
     const { simStatusDir } = await import('../../packages/core/src/practice-paths');
     const port = Number(process.env.BENCH_SNAPSHOT_PORT);
     if (process.env.SIM_LOCKSTEP !== '1' ||
@@ -671,7 +703,7 @@ async function practiceSession(account: string, start: string, end: string, part
         const result: RunStageModuleResult = await runStageModule({
             args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!, ...(partner ? ['--alt', account + partner] : [])],
             session, keepSessionOpen: keepOpen, profile, source,
-            skipProcessHooks: true, onSession: s => { active.add(s); bindGrid(s); },
+            skipProcessHooks: true, onSession: s => { active.add(s); bindGrid(s); onSession?.(s); },
             beforeSettle: async s => {
                 const response = await fetch(`http://127.0.0.1:${port}/save/${account}`, { signal: AbortSignal.timeout(5000) });
                 if (!response.ok) throw Error(`Missing engine snapshot at ${stage.id} (${response.status})`);
@@ -736,9 +768,12 @@ function finishPracticeShops() {
     if (replayShops) console.log('IRONMAN_SHOPS ' + JSON.stringify(practiceShopSnapshot()));
 }
 
-if (import.meta.main) {
+/**
+ * The command line of this script: one stage, or with --session-end the practice session of its rows. It returns the exit
+ * code. `onSession` gets each session (scripts/measure/cut-row.ts ends a practice session at a tick with it).
+ */
+export async function playEntry(args: string[], onSession?: (s: Session) => void): Promise<number> {
     try {
-        const args = process.argv.slice(2);
         let base: Record<string, string | undefined> | undefined;
         let profile: ReturnType<typeof stageProfile> | undefined;
         if (flagValue(args, '--script') === PLAN_ROW_SCRIPT) {
@@ -783,21 +818,23 @@ if (import.meta.main) {
         const end = flagValue(args, '--session-end');
         if (end) {
             if (!base) throw Error('Session rehearsal requires practice gameplay settings');
-            await practiceSession(args[0]!, flagValue(args, '--row')!, end, partnerSuffixes(flagValue(args, '--partners')), base);
+            await practiceSession(args[0]!, flagValue(args, '--row')!, end, partnerSuffixes(flagValue(args, '--partners')), base, onSession);
             finishPracticeShops();
-            process.exit(0);
+            return 0;
         }
-        const res = await runStageModule({ args, profile });
+        const res = await runStageModule({ args, profile, ...(onSession ? { onSession } : {}) });
         const offlineResult = offlineResultLine(res, flagValue(args, '--script'));
         if (offlineResult) console.log(offlineResult);
         if (res.ok) finishPracticeShops();
-        process.exit(res.ok ? 0 : 1);
+        return res.ok ? 0 : 1;
     } catch (err) {
         console.error('[run-module] Stage failed:', err);
         // A successful offline settlement can be the last RESULT even when the trip failed.
         if (process.env.SIM_LOCKSTEP === '1' && process.env.BENCH_START_SAVE) {
             console.error('RESULT fail ' + String(err).split(/\r?\n/, 1)[0]);
         }
-        process.exit(1);
+        return 1;
     }
 }
+
+if (import.meta.main) process.exit(await playEntry(process.argv.slice(2)));

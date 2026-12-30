@@ -5,7 +5,7 @@
 // The open.ts tick hook prints `SHOP_SEEN {...}` and appends the same record to <sim|live>/shop-seen/<shop>.jsonl, and in a
 // practice chain to sim/shop-seen/worlds/<login>/<shop>.jsonl.
 // A file over SHOP_SEEN_MAX_BYTES keeps its newest SHOP_SEEN_KEEP_LINES lines.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isLocalServer } from './localserver';
 import { liveRoot, repoRoot, simBotsDir, simRoot } from './practice-paths';
@@ -121,7 +121,7 @@ function lookFolders(server: string, base: string): { dir: string; until: number
     return worlds?.map(w => ({ dir: join(dir, 'worlds', w.id), until: w.until })) ?? [{ dir, until: Infinity }];
 }
 
-/** The looks of a practice login have no reader after this time. */
+/** The looks of a practice login go this long after the last login that used them: the one that wrote them, or one that plays on from its save. */
 const WORLD_KEEP_MS = 7 * 24 * 3_600_000;
 function dropOldWorlds(worlds: string): void {
     for (const id of readdirSync(worlds)) {
@@ -131,9 +131,13 @@ function dropOldWorlds(worlds: string): void {
 }
 
 export function appendShopSeen(server: string, rec: ShopSeen, base = repoRoot): void {
-    const { dir } = lookFolders(server, base).at(-1)!, first = !existsSync(dir);
+    const folders = lookFolders(server, base), { dir } = folders.at(-1)!, first = !existsSync(dir);
     mkdirSync(dir, { recursive: true });
-    if (first && dir !== shopSeenDir(server, base)) dropOldWorlds(join(dir, '..'));
+    if (first && dir !== shopSeenDir(server, base)) {
+        const now = new Date();
+        for (const used of folders) if (existsSync(used.dir)) utimesSync(used.dir, now, now);
+        dropOldWorlds(join(dir, '..'));
+    }
     const file = join(dir, `${rec.shop}.jsonl`);
     appendFileSync(file, `${JSON.stringify(rec)}\n`);
     if (statSync(file).size > SHOP_SEEN_MAX_BYTES) {

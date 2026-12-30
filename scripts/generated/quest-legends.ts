@@ -58,9 +58,14 @@ import {
     legendsCaveEscapeStep,
     legendsClock,
     legendsKitHeld,
+    legendsOrbKeep,
     legendsOrbSpell,
+    legendsDaggerStep,
+    legendsFurnaceCrystals,
+    legendsHeroesToFight,
     legendsJournalEntry,
     legendsJournalStage,
+    legendsViyeldiDead,
     legendsBoulderApproachWaypoints,
     LEGENDS_YOMMI_MAX_REFILLS,
     planYommiSeedStep,
@@ -84,6 +89,7 @@ const TO = ORDER.indexOf(process.env.LEG_TO ?? 'E');
 // The journal stage that a started quest goes on from; 0 for a fresh run and for a preset (LEG_FROM). The tile, the pack and
 // this stage say which steps are done: a stopped run stands at any of them.
 let AT = 0;
+let journal = '';
 // LEG_PREP_ONLY=1 (with solo) runs only the solo prep (legends-prep.ts prepSoloSegA) and passes at the guild gate.
 const PREP_ONLY = process.env.LEG_PREP_ONLY === '1';
 const TRAIN = (process.env.LEG_TRAIN ?? 'Attack,Defence,Strength,Hitpoints').split(',').map(k => k.trim()).filter(Boolean);
@@ -94,12 +100,12 @@ const ITEM = {
     bar: 2357, hammer: 2347, lockpick: 1523, pick: 1275, soul: 566, mind: 558, earth: 557, law: 563, air: 556, water: 555, cosmic: 564,
     bowl: 721, bowlBless: 722, bowlPure: 726, reed: 727, book: 730, seeds: 735, seedsGerm: 736, weedU: 1525, weed: 1526, ardrigalU: 1527, ardrigal: 1528,
     vialWater: 227, vial: 229, weedSol: 737, ardrigalSol: 738, bravery: 739, rope: 954, orb: 567, crystalA: 741, crystalB: 742, crystalC: 743, heart: 744, heartGlow: 745,
-    dagger: 746, daggerDone: 747, hat: 740, totem: 749, gift: 750,
+    dagger: 746, daggerDone: 747, holyforce: 748, hat: 740, totem: 749, gift: 750,
 };
 const GEMS: Array<[number, number, number]> = [[1611, 2771, 9303], [1609, 2764, 9309], [1605, 2757, 9297], [1603, 2767, 9289], [1601, 2774, 9287], [1607, 2781, 9291], [1613, 2772, 9295]];
 const PRAYER_POT = [...LEGENDS_PRAYER_POTS].reverse();
 const SUPER_ATT = [149, 147, 145, 2436];
-const NPC = { guards: [398, 399], radimus: 400, foresters: [401, 402], barnaby: 381, hajedy: 510, gujuo: 928, ungadulu: 929, nez: 934, viyeldi: 935, san: 936, irvig: 937, ranalph: 938, boulder: 939, deathwing: 79 };
+const NPC = { guards: [398, 399], radimus: 400, foresters: [401, 402], barnaby: 381, hajedy: 510, gujuo: 928, ungadulu: 929, nez: 934, viyeldi: 935, san: 936, irvig: 937, ranalph: 938, boulder: 939, echned: 940, deathwing: 79 };
 const ANIMALS = [48, 143, 931];
 const JUNGLE = [2887, 2889, 2890, 2892, 2893];
 const PFM = 14;
@@ -453,6 +459,10 @@ try {
     // The swing: every oomlie bird, savage and wolf within 10 tiles rolls 1/6 to take a dislike, then 5/6 Gujuo. A swing within 8
     // ticks of a hit or an eat is "too busy". Gujuo walks up and opens the talk himself; a click during his walk sets both walking.
     const gujuo = async (label: string, pats: RegExp[], ok: () => boolean, ticks: number) => {
+        if (AT && !q.has(ITEM.bull)) {
+            await takeBullroarer();
+            await beltSouth(`${label} in`, 2819);
+        }
         await walk(`${label} spot`, GUJUO_SPOT, 0);
         const meditating = label === 'bless' ? watchGujuoMeditation(texts) : undefined;
         const start = async () => {
@@ -504,17 +514,8 @@ try {
     };
     const questFlag = () => questFlags((q.s as any).client)?.find(f => /^legends'? quest$/i.test(f.name))?.state ?? 'unknown';
     const questStarted = () => questFlag() === 'started';
-    // ---- A: guild, map, Gujuo ----
-    const segA = async () => {
-        if (inCave()) await escapeCave();
-        if (AT) await toOpenGround();
-        if (SOLO && !process.env.LEG_SKIP_PREP && !(AT && legendsKitHeld('A', owns))) {
-            await beltNorth('out A');
-            await (await loadPrep()).prepSoloSegA(q as any);
-        }
-        // The router keeps the cave wall runes until the wall takes them (the solo prep sets the same keep at its kit).
-        q.keepForQuest(LEGENDS_RUNE_WALL);
-        if (PREP_ONLY) return;
+    // The notes and the machete from the guild, the way to Shilo, and the map of the jungle.
+    const mapTheJungle = async () => {
         if (!legendsGuildDone(q.has)) {
             if (AT && q.cheb(2728, 3350) > 30) await q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 });
             // legends_guard.rs2:98-107 runs ~forcemove(2729,3348) + p_delay(0) + p_teleport(2728,3350) (5 ticks after if_close).
@@ -524,7 +525,7 @@ try {
                 () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = legendsGuardToAsk(npcsOf(NPC.guards)); return n ? talkTo(n) : undefined; }, 6, 6));
             q.milestone('gate');
             await walk('study', { x: 2725, z: 3369 }, 1);
-            await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
+            if (!q.has(ITEM.map) && !q.has(ITEM.comp)) await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/, /^Terrible, I lost my map of the Kharazi Jungle\.$/, /^Yes, I'll pay for it\.$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
             q.milestone('notes');
             for (let k = 0; k < 8 && !q.has(ITEM.machete); k++) {
                 await q.guard('cupboard');
@@ -590,7 +591,20 @@ try {
         }
         if (!q.has(ITEM.comp)) await q.fail('map not complete');
         q.milestone('map');
-        await takeBullroarer();
+        if (!q.has(ITEM.gift)) await takeBullroarer();
+    };
+    // ---- A: guild, map, Gujuo ----
+    const segA = async () => {
+        if (inCave()) await escapeCave();
+        if (AT) await toOpenGround();
+        if (SOLO && !process.env.LEG_SKIP_PREP && !(AT && legendsKitHeld('A', owns))) {
+            await beltNorth('out A');
+            await (await loadPrep()).prepSoloSegA(q as any);
+        }
+        // The router keeps the cave wall runes until the wall takes them (the solo prep sets the same keep at its kit).
+        q.keepForQuest(LEGENDS_RUNE_WALL);
+        if (PREP_ONLY) return;
+        await mapTheJungle();
         await beltSouth('in 2819', 2819);
         const m = mark();
         await gujuo('gujuo rescue', [/^I was hoping to attract the attention of a native\.$/, /^I want to develop friendly relations with your people\.$/,
@@ -635,6 +649,12 @@ try {
         await opUntil('octagram in', LOC.fireWall, 1, () => x() >= 2789, [], 30, 5);
         await q.waitTicks(2);
     };
+    const toShaman = async (label: string) => {
+        if (inOctagram()) return;
+        await enterCave(label);
+        await escapeCave(true);
+        await intoOctagram();
+    };
     const downTheBoulders = async () => {
         for (const [b, zz] of [[LOC.boulder1, 9326], [LOC.boulder2, 9322], [LOC.boulder3, 9318]] as Array<[L, number]>) await opUntil('boulder', b, 1, () => z() <= zz, [], 80, LEGENDS_BOULDER_RECLICK_TICKS);
         await opUntil('strength gate', LOC.strGate, 1, () => z() <= 9313 && !open(), [/^Yes, I'm very strong, I'll force them open\.$/, /^Yes, I'll try to push through\.$/], 120, 8);
@@ -645,6 +665,26 @@ try {
         await useUntil('reed', ITEM.machete, LOC.reeds, () => q.has(ITEM.reed), [], 60);
         await useUntil('pool', ITEM.reed, LOC.pool, () => q.has(ITEM.bowlPure), [], 30);
         await shut();
+    };
+    // The bowl, the axe and the seeds that a death took (`bank`: the account goes for them in any case), and the water. The belt
+    // empties the bowl, and the pool of the jungle fills it: up to stage 12, and again from stage 22 on (quest_legends.rs2
+    // oplocu sacred_water).
+    const treeKit = async (bank = false) => {
+        if (bank || !bowlHeld() || !owns(ITEM.axe) || !q.has(ITEM.machete)) {
+            await climbOut();
+            await escapeCave();
+            await beltNorth('out tree');
+            await (await loadPrep()).soloSwapTree(q as any);
+            if (q.has(ITEM.totem)) return;
+            if (!bowlHeld()) await makeBowl();
+            await beltSouth('in tree');
+            if (!bowlHeld()) await blessBowl();
+        }
+        if (q.has(ITEM.bowlPure)) return;
+        await climbOut();
+        await escapeCave();
+        await beltSouth('in for water');
+        await pureWater();
     };
     // LEG_B2=1 (with LEG_FROM=B): a run stopped after the book (stage 11, Nezikchened summoned) restocks at Shilo and goes
     // back through the fire wall to summon him again.
@@ -659,9 +699,12 @@ try {
         } else {
             await escapeCave();
             await beltNorth('out B fight');
-            await (await loadPrep()).soloSwapBFight(q as any);
+            // Without the book the gem room gives another one: its gems are clear since the first book (quest_legends.rs2 opobj3).
+            if (!(await (await loadPrep()).soloSwapBFight(q as any))) return segBWallResume();
+            if (!bowlHeld()) await makeBowl();
         }
         await beltSouth('in B fight');
+        if (!bowlHeld()) await blessBowl();
         // Cutting the jungle belt empties the bowl (jungle_tree.rs2: "The water from your golden bowl evaporates"), so it
         // fills at the pool south of the belt.
         if (!q.has(ITEM.bowlPure)) await pureWater();
@@ -688,38 +731,8 @@ try {
         await topUp(0.8, 0);
         q.milestone('B');
     };
-    const segB = async () => {
-        if (SOLO && process.env.LEG_B2 === '1') { await segBFight(); return; }
-        if (SOLO && AT === 10) { await segBFilled(); return; }
-        // LEG_B_BOWL=1 (with LEG_FROM=B): a run stopped after Gujuo told it about the bowl (stage 8) goes to the B kit.
-        const askWater = !(SOLO && process.env.LEG_B_BOWL === '1');
-        const kitHeld = AT > 0 && !askWater && legendsKitHeld('B', owns);
-        if (!askWater && !kitHeld) {
-            await escapeCave();
-            await beltNorth('out B');
-            if (AT) await toOpenGround();
-            await (await loadPrep()).buyGemsBeforeBowl(q as any);
-        }
-        q.keepForQuest(LEGENDS_RUNE_WALL);
-        if (askWater && AT < 7) {
-            await enterCave('cave 1');
-            await walk('fire wall', { x: 2787, z: 9326 }, 0);
-            await opUntil('ungadulu', LOC.fireWall, 2, () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Where do I get pure water from\?$/.test(o.text)) && !(q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Who are you\?$/.test(o.text)), [/^Who are you\?$/], 90, 6);
-            await q.s.direct({ type: 'closeModal', reason: 'SDK' });
-            await q.waitTicks(1);
-            q.milestone('ungadulu');
-        }
-        if (askWater) {
-            if (inCave()) await leaveCave();
-            await beltSouth('in for Gujuo');
-            const m = mark();
-            await gujuo('gujuo water', [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
-            q.milestone('water asked');
-            await beltNorth('out B');
-        }
-        if (!SOLO) await meet('B');
-        // A run that starts again at the bowl can have spent the laws of the rune wall: it buys them before the cave.
-        else if (!kitHeld) await (await loadPrep()).soloSwapB(q as any, askWater ? {} : { wallLaws: 2 });
+    /** A golden bowl from the anvil beside the jungle, when the account holds none. */
+    const makeBowl = async () => {
         if (!q.has(ITEM.bowl) && !q.has(ITEM.bowlBless) && !q.has(ITEM.bowlPure)) {
             await walk('anvil', { x: 2790, z: 3100 }, 1);
             for (let k = 0; k < 4 && !q.has(ITEM.bowl); k++) {
@@ -738,8 +751,9 @@ try {
             await shut();
             await dropIds([ITEM.hammer, ITEM.bar]);
         }
-        q.milestone('bowl');
-        await beltSouth('in B');
+    };
+    /** Gujuo's blessing. He blesses a second bowl at each later stage too (gujuo.rs2 gujuo_start). */
+    const blessBowl = async () => {
         const unblessed = !q.has(ITEM.bowlBless);
         if (unblessed) await walk('bless spot', GUJUO_SPOT, 1);
         const burnPrayer = async () => {
@@ -777,6 +791,43 @@ try {
             await gujuo('bless', [/^Yes, I'd like (you )?to bless my gold bowl\.$/, /^Ok thanks for your help\.$/, /^Ok, thanks\.\.\. Goodbye\.$/], () => (q.has(ITEM.bowlBless) && !open()) || (prayer() < 42 && !open()), 300);
         }
         if (!q.has(ITEM.bowlBless)) await q.fail('bowl not blessed');
+    };
+    const segB = async () => {
+        if (SOLO && process.env.LEG_B2 === '1') { await segBFight(); return; }
+        if (SOLO && AT === 10) { await segBFilled(); return; }
+        // LEG_B_BOWL=1 (with LEG_FROM=B): a run stopped after Gujuo told it about the bowl (stage 8) goes to the B kit.
+        const askWater = !(SOLO && process.env.LEG_B_BOWL === '1');
+        const kitHeld = AT > 0 && !askWater && legendsKitHeld('B', owns);
+        if (!askWater && !kitHeld) {
+            await escapeCave();
+            await beltNorth('out B');
+            if (AT) await toOpenGround();
+            await (await loadPrep()).buyGemsBeforeBowl(q as any);
+        }
+        q.keepForQuest(LEGENDS_RUNE_WALL);
+        if (askWater && AT < 7) {
+            await enterCave('cave 1');
+            await walk('fire wall', { x: 2787, z: 9326 }, 0);
+            await opUntil('ungadulu', LOC.fireWall, 2, () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Where do I get pure water from\?$/.test(o.text)) && !(q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Who are you\?$/.test(o.text)), [/^Who are you\?$/], 90, 6);
+            await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+            await q.waitTicks(1);
+            q.milestone('ungadulu');
+        }
+        if (askWater) {
+            if (inCave()) await leaveCave();
+            await beltSouth('in for Gujuo');
+            const m = mark();
+            await gujuo('gujuo water', [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
+            q.milestone('water asked');
+            await beltNorth('out B');
+        }
+        if (!SOLO) await meet('B');
+        // A run that starts again at the bowl can have spent the laws of the rune wall: it buys them before the cave.
+        else if (!kitHeld) await (await loadPrep()).soloSwapB(q as any, askWater ? {} : { wallLaws: 2 });
+        await makeBowl();
+        q.milestone('bowl');
+        await beltSouth('in B');
+        await blessBowl();
         q.milestone('blessed');
         await pureWater();
         q.milestone('pure water');
@@ -785,37 +836,34 @@ try {
     // Stage 10: the bowl is filled. The book and the pack say which part of the trials is left.
     const segBFilled = async () => {
         if (q.has(ITEM.book)) await segBFight();
-        else if (inGemRoom() || legendsKitHeld('B', owns)) await segBCave('front');
+        else if (inGemRoom() || legendsKitHeld('B', owns)) await segBCave(true);
         else await segBWallResume();
     };
     const inGemRoom = () => inLegendsGemRoom({ x: x(), z: z() }) && inCave();
     const doorOffered = () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Yes, I'll go through!$/.test(o.text));
     const WALL_RUNES = [ITEM.soul, ITEM.mind, ITEM.earth, ITEM.law, ITEM.law];
     // One rune on the rune wall (quest_legends.rs2): 'taken' (it merged), 'burnt' (the wall holds that rune already: it
-    // burns red hot, deals 5 and drops, and is picked up again) or 'inside' (all 5 are placed: any rune opens the door).
+    // burns red hot, deals 5 and drops to the floor) or 'inside' (all 5 are placed: any rune opens the door).
     const tryRune = async (r: number): Promise<'taken' | 'burnt' | 'inside'> => {
         const m = mark(), n0 = q.cnt(r);
         await drive(`probe ${r}`, [], () => q.cnt(r) < n0 || seen(/burns red hot/i, m) || inGemRoom() || doorOffered(), 30, () => useL(r, LOC.markIn), 6);
         if (inGemRoom()) return 'inside';
         if (seen(/burns red hot/i, m)) {
-            await must(`pick ${r}`, drive(`pick ${r}`, [], () => q.cnt(r) >= n0, 20, () => {
-                const g = ground(r);
-                return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined;
-            }, 4));
+            await must(`drop ${r}`, drive(`drop ${r}`, [], () => q.cnt(r) < n0, 10));
             return 'burnt';
         }
         if (q.cnt(r) < n0) return 'taken';
         await q.fail(`rune ${r}: the wall gave no answer`);
         return 'burnt';
     };
-    // The 5 runes in the wall's order. `probe`: the wall keeps the runes a stopped run placed (%legends_bits), so the run tries
-    // its runes until the wall takes one, and the order goes on from there. A pack that went through no bank since has lost
-    // the placed runes ('front'); a new kit has them all again, and the last law is the likely one ('back').
-    const placeWallRunes = async (probe?: 'front' | 'back') => {
+    // The 5 runes in the wall's order. `probe`: the wall keeps the runes that a stopped run placed (%legends_bits), so the run
+    // tries its runes until the wall takes one, and the order goes on from there. With tries from the first to the last, the wall
+    // refuses only a rune that it holds, so a rune that drops to the floor is one that nothing needs again.
+    const placeWallRunes = async (probe = false) => {
         let from = 0;
         if (probe) {
             from = -1;
-            for (const k of probe === 'front' ? [0, 1, 2, 3] : [3, 2, 1, 0]) {
+            for (const k of [0, 1, 2, 3]) {
                 const r = WALL_RUNES[k]!;
                 if (!q.has(r)) continue;
                 const res = await tryRune(r);
@@ -836,7 +884,7 @@ try {
         }
     };
     // From the cave rocks, or from the part of the trials that a stopped run stands in (`probe`), to the end of segment B.
-    const segBCave = async (probe?: 'front' | 'back') => {
+    const segBCave = async (probe = false) => {
         if (!inGemRoom()) {
             if (!q.has(ITEM.bowlPure) && !inCave()) await pureWater();
             await enterCave('cave 2');
@@ -847,18 +895,26 @@ try {
         }
         await shut();
         q.milestone('gem room');
-        // Each rock keeps its gem, and a search shows the book again when all seven are in.
-        if (!GEMS.some(([g]) => q.has(g)) && !ground(ITEM.book)) {
+        // Each rock keeps its gem over a death and refuses a second one (quest_legends.rs2 lg_gemplacerock).
+        let added = false;
+        for (const [g, gx, gz] of GEMS) {
+            if (!q.has(g)) continue;
+            await walk(`gem ${g}`, { x: gx, z: gz }, 2);
+            const used = mark();
+            await must(`gem ${g}`, drive(`gem ${g}`, [], () => !q.has(g) || seen(/already placed an? /i, used), 60, () => useL(g, loc(2928, gx, gz)), 6));
+            if (!q.has(g)) added = true;
+        }
+        // The seventh gem shows the book. With all seven in, a search shows it again.
+        if (!added && !ground(ITEM.book)) {
             const [, gx, gz] = GEMS.at(-1)!;
             await walk('gem rock', { x: gx, z: gz }, 2);
             await opUntil('gem rock', loc(2928, gx, gz), 2, () => !!ground(ITEM.book), [], 60, 8);
         }
-        for (const [g, gx, gz] of GEMS) {
-            if (!q.has(g)) continue;
-            await walk(`gem ${g}`, { x: gx, z: gz }, 2);
-            await must(`gem ${g}`, drive(`gem ${g}`, [], () => !q.has(g), 60, () => useL(g, loc(2928, gx, gz)), 6));
-        }
         await q.waitUntil(() => !!ground(ITEM.book), 45);
+        // A full pack sends the book back to the ground and clears the rocks. A gem that its rock holds already goes first.
+        const spare = GEMS.map(([g]) => g).find(q.has);
+        if (!free() && spare !== undefined) await dropIds([spare]);
+        await room(1);
         await must('book', drive('book', [], () => q.has(ITEM.book), 40, () => { const g = ground(ITEM.book); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined; }, 4));
         q.milestone('book');
         await walk('wall out', { x: 2775, z: 9303 }, 1);
@@ -949,10 +1005,12 @@ try {
         await beltNorth('wall resume out');
         await (await loadPrep()).soloSwapB(q as any, { wallLaws: 2 });
         q.keepForQuest(LEGENDS_RUNE_WALL);
+        await makeBowl();
         await beltSouth('wall resume in');
+        if (!bowlHeld()) await blessBowl();
         // The belt empties the bowl both ways (jungle_tree.rs2), so it fills at the pool as in segment B.
         if (!q.has(ITEM.bowlPure)) await pureWater();
-        await segBCave('back');
+        await segBCave(true);
     };
 
     const pocket = (): string => legendsRockPocket(x(), z());
@@ -986,13 +1044,11 @@ try {
     const segC = async () => {
         if (process.env.LEG_C2 !== '1') {
         await dropIds([ITEM.book, ITEM.hammer, ITEM.bar, ITEM.rock, ITEM.logs]);
-        await room(1);
-        if (!q.has(ITEM.seedsGerm)) {
-            if (!inOctagram()) {
-                await enterCave('cave seeds');
-                await escapeCave(true);
-                await intoOctagram();
-            }
+        // After stage 12 the seeds have done their part here, and growTotem fetches lost ones for the soil.
+        if (AT < 13 && !q.has(ITEM.seedsGerm)) {
+            if (AT && !q.has(ITEM.bowlPure)) await treeKit();
+            await room(1);
+            await toShaman('cave seeds');
             await must('seeds', drive('seeds', [/Yommi tree seeds for Gujuo/i], () => q.has(ITEM.seeds) && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? talkTo(n) : undefined; }));
             await q.s.direct({ type: 'closeModal', reason: 'SDK' });
             await must('germinate', drive('germinate', [], () => q.has(ITEM.seedsGerm) && !open(), 30, () => q.useOnItem(ITEM.seeds, ITEM.bowlPure), 4));
@@ -1025,18 +1081,32 @@ try {
             await opUntil('barrier', LOC.barrier, 1, () => z() <= 4690, [], 20, 5);
         }
         q.milestone('barrier');
+        await spiritDagger();
+        q.milestone('C');
+    };
+    // The spirit under the boulder gives a dagger to an account without one (echned_zekin.rs2 echned_mustwater).
+    const spiritDagger = async () => {
+        await southOfBarrier();
         await room(1);
         await walk('boulder', { x: 2388, z: 4690 }, 3);
         await must('echned', drive('echned', [/^Er\.\.\. me/i, /need it for my quest/i, /What can I do about that/i, /do what I must/i, /^Ok, I'll do it/i], () => q.has(ITEM.dagger) && !open(), 120, () => {
             const b = npcsOf([NPC.boulder]).filter(n => n.z <= 4692)[0];
             return b ? q.s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: 1, reason: 'SDK' }) : undefined;
         }, 10));
-        q.milestone('C');
+    };
+    const southOfBarrier = async () => {
+        if (!north()) return;
+        if (pocket() !== 'C') await traverse(toCave, 'C');
+        await walk('barrier south', { x: 2421, z: 4691 }, 0);
+        await opUntil('barrier south', LOC.barrier, 1, () => !north(), [], 30, 6);
     };
     // The kit, the potion, the trials and the winch. The bravery potion works for good (%legends_bits), so with the kit in
-    // the pack and no part of the potion left, it is drunk.
-    const toLowerCaves = async () => {
-        const kitHeld = AT >= 15 && (caveStep() === 'winch' || legendsKitHeld('C', owns));
+    // the pack and no part of the potion left, it is drunk. The same goes for an account that stands behind the rune wall. A
+    // pack that cannot pay for the magic gate goes back to the bank once (`again`).
+    const toLowerCaves = async (again = false): Promise<void> => {
+        const magic = q.s.sdk.getSkill('Magic')?.level ?? 1, charged = () => !!legendsOrbSpell(q.cnt, magic);
+        const kitHeld = AT >= 15 && (caveStep() === 'winch' || (legendsKitHeld('C', owns) && charged()));
+        const brave = again || (AT >= 15 && caveDepth() >= 5);
         if (!kitHeld) {
             await escapeCave();
             await beltNorth('out C');
@@ -1046,9 +1116,18 @@ try {
                 const prep = await loadPrep();
                 if (AT >= 15) await prep.soloOrbForCaves(q as any);
                 await prep.soloSwapC(q as any);
+                if (!bowlHeld()) {
+                    await makeBowl();
+                    await beltSouth('in to bless');
+                    await blessBowl();
+                    await beltNorth('out blessed');
+                }
             }
         }
-        if (!kitHeld || [ITEM.vialWater, ITEM.weedSol, ITEM.ardrigalSol, ITEM.bravery].some(q.has)) await drinkBravery(kitHeld);
+        q.keepForQuest(legendsOrbKeep(q.cnt, magic));
+        // From stage 16 on the account was in the caves, so the potion is drunk.
+        if (AT < 16 && (kitHeld ? [ITEM.vialWater, ITEM.weedSol, ITEM.ardrigalSol, ITEM.bravery].some(q.has) : !brave)) await drinkBravery(kitHeld);
+        else if (!kitHeld) await toBelt(2816);
         await beltSouth('in C');
         if (!inCave()) {
             await walk('cave rocks', { x: 2781, z: 2933 }, 1);
@@ -1060,8 +1139,12 @@ try {
             await opUntil('rune door', LOC.markIn, 1, () => q.near(2774, 9301, 1), [], 40, 8);
         }
         if (depth < 6) {
+            if (SOLO && !again && !(charged() && q.has(ITEM.orb))) {
+                console.log(`LEGENDS_GATE_SHORT ${JSON.stringify({ orb: q.has(ITEM.orb), water: q.cnt(ITEM.water), at: { x: x(), z: z() } })}`);
+                return toLowerCaves(true);
+            }
             await walk('magic gate', { x: 2763, z: 9312 }, 0);
-            const orbSpell = legendsOrbSpell(q.cnt, q.s.sdk.getSkill('Magic')?.level ?? 1)?.spell ?? 'magic:water_orb';
+            const orbSpell = legendsOrbSpell(q.cnt, magic)?.spell ?? 'magic:water_orb';
             await must('magic gate', drive('magic gate', [], () => z() >= 9320 && !open(), 40, () => {
                 // The SDK has no spell-on-loc action: OPLOCT is x, z, loc id, spell component (Client.ts TGT_LOC).
                 const c: any = (q.s as any).client, g = LOC.magicGate;
@@ -1069,6 +1152,7 @@ try {
             }, 12));
             q.milestone('magic gate');
         }
+        q.keepForQuest();
         await walk('winch', { x: 2760, z: 9328 }, 2);
         // The winch keeps the first rope and takes no second one.
         const atWinch = mark();
@@ -1101,18 +1185,25 @@ try {
         await must('drink', drive('drink', [/bravely drink/i], () => !q.has(ITEM.bravery) && !open(), 30, () => held1(ITEM.bravery), 6));
         q.milestone('brave');
     };
-    // The heroes fall and the furnace takes their crystals in the same order, so a held crystal shows that the earlier ones
-    // are done. The furnace keeps its pieces, and a search gives the heart when all three are in.
+    // The furnace keeps its pieces over a death, and a search gives the heart when all three are in. The journal of stage 16
+    // tells how many it holds, but not two from three.
     const meltCrystals = async () => {
         const crystals = [ITEM.crystalA, ITEM.crystalB, ITEM.crystalC], hearts = () => q.has(ITEM.heart) || q.has(ITEM.heartGlow);
-        const fallen = crystals.reduce((n, id, k) => q.has(id) ? k + 1 : n, 0);
-        const allIn = AT >= 17 || (AT === 16 && !fallen && (hearts() || q.near(2425, 4725, 8)));
-        const from = allIn ? 3 : fallen;
-        for (const [id, crystal, home] of ([[NPC.san, ITEM.crystalA, { x: 2386, z: 4707 }], [NPC.irvig, ITEM.crystalB, { x: 2402, z: 4706 }], [NPC.ranalph, ITEM.crystalC, { x: 2409, z: 4699 }]] as Array<[number, number, Tile]>).slice(from)) {
+        const heroes: Array<[number, Tile]> = [[NPC.san, { x: 2386, z: 4707 }], [NPC.irvig, { x: 2402, z: 4706 }], [NPC.ranalph, { x: 2409, z: 4699 }]];
+        const inFurnace = AT === 16 ? legendsFurnaceCrystals(journal) : 0;
+        if (inFurnace > 1 && !hearts()) {
+            await room(1);
+            await walk('furnace', { x: 2425, z: 4725 }, 3);
+            const m = mark();
+            await opUntil('furnace pieces', LOC.furnace, 2, () => (hearts() || seen(/needs (one|two) more piece/i, m)) && !open(), [], 40, 8);
+        }
+        const allIn = AT >= 17 || hearts();
+        for (const k of allIn ? [] : legendsHeroesToFight(crystals.map(q.has), inFurnace)) {
+            const [id, home] = heroes[k]!;
             await room(1);
             await topUp(0.8, 0.6);
             await walk(`hero ${id}`, home, 3);
-            await fight(`hero ${id}`, [id], () => q.has(crystal), 400, { home });
+            await fight(`hero ${id}`, [id], () => q.has(crystals[k]!), 400, { home });
             await shut();
         }
         q.milestone('crystals');
@@ -1139,44 +1230,84 @@ try {
         await traverse(toLanding, 'A');
     };
     const segD = async () => {
-        if (process.env.LEG_D2 === '1') { await segDFinal(); return; }
-        // The sacred water (stage 25) is the last step in the lower caves. Before it, a teleport out of them leaves the way in.
-        if (AT && AT < 25 && !inLowerCaves()) await toLowerCaves();
-        // Echned's boulder is the nearest one after segment C; a resumed run stands anywhere.
-        const boulderAt = AT >= 20 ? { x: 2386, z: 4689 } : [{ x: 2373, z: 4692 }, { x: 2386, z: 4689 }, { x: 2392, z: 4678 }].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;
-        const skipViyeldi = process.env.LEG_D_WATER === '1' || q.has(ITEM.daggerDone);
-        if (!skipViyeldi) {
-            await toRope();
-            q.milestone('landing');
-            let stab = -100, take = -100, vSeenAt = -1;
-            for (let t = 0; t < 120 && !q.has(ITEM.daggerDone); t++) {
-                await q.guard('viyeldi');
-                const v = npcsOf([NPC.viyeldi])[0];
-                if (v && vSeenAt < 0) vSeenAt = tick();
-                // viyeldi.rs2:10-16 runs npc_add; p_teleport; p_delay(0); npc_setmode; p_delay(0) = 2 ticks before unlock.
-                if (v && q.has(ITEM.dagger) && tick() - vSeenAt >= 2 && tick() - stab >= 3) { stab = tick(); await q.useOnNpc(ITEM.dagger, v); }
-                else if (!v && open()) await q.s.sdk.sendClickDialog(0);
-                else if (!v && tick() - take >= 6) { take = tick(); await q.s.direct({ type: 'pickupItem', x: 2379, z: 4712, itemId: ITEM.hat, reason: 'SDK' }); }
-                await q.waitTicks(1);
-            }
-            if (!q.has(ITEM.daggerDone)) await q.fail('viyeldi not stabbed');
-            await q.waitUntil(() => !npcsOf([NPC.viyeldi]).length, 14);
-            await shut();
-            q.milestone('viyeldi');
+        if (process.env.LEG_D2 === '1') {
+            if (AT && AT < 35 && !q.has(ITEM.totem)) await totemAgain();
+            await segDFinal();
+            return;
         }
-        if (AT !== 25) await sacredWater(boulderAt);
+        // From stage 22 on the pool of the jungle has the sacred water too, so only an account in the caves takes it there.
+        if (AT < 22 || (AT < 25 && inLowerCaves())) {
+            const viyeldiDead = legendsViyeldiDead(journal), next = () => legendsDaggerStep(viyeldiDead, q.has);
+            const dagger = process.env.LEG_D_WATER !== '1';
+            if (AT && !inLowerCaves()) {
+                if (dagger && next() === 'shaman') await holyForce();
+                await toLowerCaves();
+            }
+            // Echned's boulder is the nearest one after segment C; a resumed run stands anywhere.
+            const boulderAt = AT >= 20 ? { x: 2386, z: 4689 } : [{ x: 2373, z: 4692 }, { x: 2386, z: 4689 }, { x: 2392, z: 4678 }].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;
+            if (dagger) {
+                console.log(`LEGENDS_DAGGER_STEP ${JSON.stringify({ next: next(), viyeldiDead })}`);
+                if (next() === 'spirit') await spiritDagger();
+                if (next() === 'shaman') {
+                    await holyForce();
+                    await toLowerCaves();
+                }
+                if (next() === 'viyeldi') await stabViyeldi();
+            }
+            await sacredWater(boulderAt);
+        } else if (!q.has(ITEM.bowlPure) || !owns(ITEM.axe)) await treeKit();
         await outToSoil();
         await growTotem();
         await segDFinal();
     };
+    const stabViyeldi = async () => {
+        await toRope();
+        q.milestone('landing');
+        let stab = -100, take = -100, vSeenAt = -1;
+        for (let t = 0; t < 120 && !q.has(ITEM.daggerDone); t++) {
+            await q.guard('viyeldi');
+            const v = npcsOf([NPC.viyeldi])[0];
+            if (v && vSeenAt < 0) vSeenAt = tick();
+            // viyeldi.rs2:10-16 runs npc_add; p_teleport; p_delay(0); npc_setmode; p_delay(0) = 2 ticks before unlock.
+            if (v && q.has(ITEM.dagger) && tick() - vSeenAt >= 2 && tick() - stab >= 3) { stab = tick(); await q.useOnNpc(ITEM.dagger, v); }
+            else if (!v && open()) await q.s.sdk.sendClickDialog(0);
+            else if (!v && tick() - take >= 6) { take = tick(); await q.s.direct({ type: 'pickupItem', x: 2379, z: 4712, itemId: ITEM.hat, reason: 'SDK' }); }
+            await q.waitTicks(1);
+        }
+        if (!q.has(ITEM.daggerDone)) await q.fail('viyeldi not stabbed');
+        await q.waitUntil(() => !npcsOf([NPC.viyeldi]).length, 14);
+        await shut();
+        q.milestone('viyeldi');
+    };
+    // Viyeldi dies once, and only his death lights the dagger. After a death took it, the shaman trades a second, dark one for
+    // the Holy Force spell, and the spell brings the demon out (ungadulu.rs2 opnpcu, quest_legends.rs2 use_holy_force).
+    const holyForce = async () => {
+        await climbOut();
+        await toShaman('holy force');
+        await room(1);
+        await must('holy force', drive('holy force', [], () => q.has(ITEM.holyforce) && !open(), 60, () => {
+            const n = npcsOf([NPC.ungadulu])[0];
+            return n && q.has(ITEM.dagger) ? q.useOnNpc(ITEM.dagger, n) : undefined;
+        }, 5));
+        q.milestone('holy force');
+    };
+    // The spell works within 5 tiles of the spirit. Its talk closes first: a page keeps the player busy.
+    const readHolyForce = async (from: number, pushBoulder: () => unknown) => {
+        let push = -100, read = -100;
+        for (let t = 0; t < 80 && !seen(LEGENDS_WATER_SUMMON_RE, from); t++) {
+            await q.guard('holy force');
+            const spirit = npcsOf([NPC.echned])[0], near = spirit?.distance <= 4;
+            if (open()) await (spirit ? q.s.direct({ type: 'closeModal', reason: 'SDK' }) : q.s.sdk.sendClickDialog(0));
+            else if (near && tick() - read >= 6) { read = tick(); await held1(ITEM.holyforce); }
+            else if (!near && tick() - push >= 8) { push = tick(); await pushBoulder(); }
+            await q.waitTicks(1);
+        }
+        if (!seen(LEGENDS_WATER_SUMMON_RE, from)) await q.fail('holy force: the demon did not come');
+    };
     // Past the barrier: the demon under the boulder (until stage 22), then the bowl in the pool that it hid.
     const sacredWater = async (boulderAt: Tile) => {
         const pushStand = { x: boulderAt.x + 2, z: boulderAt.z };
-        if (north()) {
-            if (pocket() !== 'C') await traverse(toCave, 'C');
-            await walk('barrier south', { x: 2421, z: 4691 }, 0);
-            await opUntil('barrier south', LOC.barrier, 1, () => !north(), [], 30, 6);
-        }
+        await southOfBarrier();
         const goPushStand = async (label: string) => {
             const liveB = npcsOf([NPC.boulder]).filter(n => q.cheb(n.tileX ?? n.x, n.tileZ ?? n.z) <= 6)[0];
             const bPos = liveB ? { x: liveB.tileX ?? liveB.x, z: liveB.tileZ ?? liveB.z } : boulderAt;
@@ -1193,7 +1324,8 @@ try {
             await prepareSummon('water');
             const m = mark();
             await withPfm(async () => {
-                await must('reveal', drive('reveal', [], () => seen(LEGENDS_WATER_SUMMON_RE, m) && !open(), 60, pushBoulder, 8));
+                if (AT !== 21 && q.has(ITEM.holyforce)) await readHolyForce(m, pushBoulder);
+                else await must('reveal', drive('reveal', [], () => seen(LEGENDS_WATER_SUMMON_RE, m) && !open(), 60, pushBoulder, 8));
                 await fight('nezikchened water', [NPC.nez], () => seen(/falls to the floor in a pile of ashes/i, m), 900, { boost: true });
             });
             await shut();
@@ -1211,12 +1343,14 @@ try {
         await shut();
         q.milestone('sacred water');
     };
+    const climbOut = async () => {
+        if (!inLowerCaves()) return;
+        await toRope();
+        await walk('rope', { x: 2378, z: 4712 }, 1);
+        await opUntil('rope up', LOC.rope, 1, () => z() > 9000, [], 30, 6);
+    };
     const outToSoil = async () => {
-        if (inLowerCaves()) {
-            await toRope();
-            await walk('rope', { x: 2378, z: 4712 }, 1);
-            await opUntil('rope up', LOC.rope, 1, () => z() > 9000, [], 30, 6);
-        }
+        await climbOut();
         if (AT) await escapeCave(false, true);
         else {
             await walk('magic gate back', { x: 2762, z: 9319 }, 1);
@@ -1232,6 +1366,11 @@ try {
         q.milestone('surface');
         await beltSouth('in for the soil');
         await walk('soil', { x: 2779, z: 2919 }, 1);
+    };
+    // The totem is gone before it stands on the pole: another tree (ungadulu.rs2 gives its seeds up to stage 35).
+    const totemAgain = async () => {
+        await treeKit(true);
+        if (!q.has(ITEM.totem)) await growTotem();
     };
     const growTotem = async () => {
         const soil = (id: number) => loc(id, SOIL.x, SOIL.z);
@@ -1253,8 +1392,7 @@ try {
             if (step.kind === 'fetch_seeds') {
                 seedRefills++;
                 await shut();
-                await enterCave('yommi seeds');
-                await intoOctagram();
+                await toShaman('yommi seeds');
                 await room(1);
                 await must('refill seeds', drive('refill seeds', [/I need more Yommi tree seeds/i], () => q.has(ITEM.seeds) && !open(), 80, () => {
                     const n = npcsOf([NPC.ungadulu])[0];
@@ -1309,6 +1447,16 @@ try {
         // nezikchened_defeat), and a use sent inside it is dropped (OpLocUHandler). Sent every 2 ticks, the first use
         // after the delay lands.
         const won = tick();
+        // The journal shows one text for the stages 35 (the pole waits for the totem) and 40 (it has it). Gujuo tells them apart:
+        // he gives the gift at 40, and greets at 35.
+        if (AT >= 35 && !q.has(ITEM.totem)) {
+            if (SOLO && !inJungle() && !(owns(ITEM.axe) && q.has(ITEM.machete) && q.has(ITEM.comp))) await (await loadPrep()).legendsHandInGoods(q as any);
+            await takeBullroarer();
+            await beltSouth('in for the gift', 2819);
+            const m = mark();
+            await gujuo('gift or totem', [/^Ok thanks for your help/i], () => (q.has(ITEM.gift) || seen(/Things seem much happier now/i, m)) && !open(), 400);
+            if (!q.has(ITEM.gift)) await totemAgain();
+        }
         if (AT >= 35 && q.has(ITEM.totem)) {
             await beltSouth('in for the pole');
             await walk('pole', { x: 2792, z: 2909 }, 2);
@@ -1316,7 +1464,7 @@ try {
         await useUntil('pole', ITEM.totem, LOC.pole, () => !q.has(ITEM.totem), [], 60, 2);
         const placed = tick() - won;
         // Gujuo comes to the new pole by himself, and leaves with the player's session.
-        if (AT >= 35 && !(await q.waitUntil(() => q.has(ITEM.gift) || npcsOf([NPC.gujuo]).length > 0, 12))) {
+        if (AT >= 35 && !q.has(ITEM.gift) && !(await q.waitUntil(() => q.has(ITEM.gift) || npcsOf([NPC.gujuo]).length > 0, 12))) {
             await takeBullroarer();
             await beltSouth('in for the gift', 2819);
             await gujuo('gift', [], () => q.has(ITEM.gift) && !open(), 400);
@@ -1357,7 +1505,22 @@ try {
     };
 
     // ---- E: Radimus ----
+    // Both hand-ins come again after a death: Radimus gives new notes for 30 coins (radimus_erkle.rs2), and Gujuo a second
+    // totem (gujuo.rs2 gujuo_lost_gift).
+    const handInGoods = async () => {
+        const held = () => q.has(ITEM.gift) && q.has(ITEM.comp);
+        if (held()) return;
+        if (SOLO && !inJungle()) await (await loadPrep()).legendsHandInGoods(q as any);
+        if (held()) return;
+        console.log(`LEGENDS_HAND_IN ${JSON.stringify({ gift: q.has(ITEM.gift), map: q.has(ITEM.comp) })}`);
+        if (!q.has(ITEM.comp) || !q.has(ITEM.machete)) await mapTheJungle();
+        if (q.has(ITEM.gift)) return;
+        await beltSouth('in for the gift', 2819);
+        await gujuo('gift again', [/lost the tribal gift/i], () => q.has(ITEM.gift) && !open(), 400);
+        q.milestone('gift again');
+    };
     const segE = async () => {
+        if (AT === 45) await handInGoods();
         if (AT < 50 && (!q.has(ITEM.gift) || !q.has(ITEM.comp))) await q.fail('E needs the gilded totem and the map');
         if (attackers().length) await fightOff('E');
         const inGuild = AT > 0 && z() >= 3350 && q.near(2728, 3365, 20);
@@ -1399,7 +1562,10 @@ try {
         if (process.env.LEG_FROM === undefined) {
             await q.waitUntil(() => questFlag() !== 'unknown', 20);
             if (questStarted()) {
-                const stage = await readQuestJournalStage(q, 'legends', /Legends Quest/i, legendsJournalStage);
+                const stage = await readQuestJournalStage(q, 'legends', /Legends Quest/i, (body) => {
+                    journal = body;
+                    return legendsJournalStage(body);
+                });
                 const entry = legendsJournalEntry(stage);
                 AT = stage;
                 FROM = ORDER.indexOf(entry.from);
@@ -1407,6 +1573,8 @@ try {
                 console.log(`LEG_JOURNAL ${JSON.stringify({ stage, from: entry.from, env: entry.env ?? null, at: { x: x(), z: z(), level: q.lvl() }, cave: caveStep() })}`);
             }
         }
+        // The guild takes the map in stage 45, and an account in the jungle or in the caves holds what it needs there.
+        if (SOLO && AT >= 5 && AT < 45 && !inCave() && !inLowerCaves() && !inJungle() && await (await loadPrep()).legendsFieldKitAgain(q as any, { trialsDone: AT >= 12 })) await mapTheJungle();
         for (let i = FROM; i <= TO; i++) await segs[i]!();
         await q.end(TO < 4 || questDone, `qp=4 from=${ORDER[FROM]} to=${ORDER[TO]} questDone=${questDone} relogs=${relogs} played=${played + q.T()}`);
     }

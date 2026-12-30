@@ -2,9 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, canRelog, relogAllowed, relogSession, setRelogHook } from '../../packages/core/src/bot';
-import { loginWaitOf } from '../../packages/core/src/relog-chain';
+import { borrowedFrom, loginWaitOf } from '../../packages/core/src/relog-chain';
 import type { Session } from '../../packages/core/src/inprocess';
-import { borrowSession, CLAIM_LEAD_MS, endDeadLogin, endFledLogin, fightOnInArena, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
+import { borrowSession, CLAIM_LEAD_MS, endDeadLogin, endFledLogin, fightOnInArena, lendRelog, releaseSpentBait, restBeforeClaim, rowLogin } from './plan-row-live';
 
 test('a contested wait ends early for the fleet claim, and the login holds the rest', async () => {
     let near = false, up = false;
@@ -162,6 +162,24 @@ describe('stun relog through a borrowed live session', () => {
         expect(events).toEqual(['release', 'logout real', 'LEDGER ticks=98', 'ended', 'reopen']);
         expect(readFileSync(join(import.meta.dir, 'plan-row-live.ts'), 'utf8')).toMatch(/lendRelog\(handle, real, \{[^}]*\}[^}]*log: emit,/);
         expect(handle.realEnded()).toBe(true);
+    });
+
+    test('a refused login of a relog is tried again and never gives the ended session back', async () => {
+        const { real } = fakeReal();
+        const next = fakeReal().real;
+        let active = real, ended = false, dials = 0;
+        const lend = (s: Session) => {
+            const handle = borrowSession(s, { logoutComponentId: 2458 });
+            lendRelog(handle, s, { isActive: () => active === s && !ended, release: () => {}, onLoggedOut: () => { ended = true; }, logout: async () => {} });
+            setRelogHook(handle.session, RELOG_REOPEN, async () => lend(await rowLogin(ended ? null : active, async () => {
+                if (++dials === 1) throw new Error('login refused: your account is already logged in');
+                return next;
+            }, s => { active = s; ended = false; })));
+            return handle.session;
+        };
+        const got = await relogSession(lend(real), { sleep: async () => {} });
+        expect(dials).toBe(2);
+        expect(borrowedFrom(got)).toBe(next);
     });
 
     test('a borrow of a session that is no longer the active one refuses to relog', async () => {

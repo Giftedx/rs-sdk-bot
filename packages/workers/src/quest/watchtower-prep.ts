@@ -1065,9 +1065,9 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<boolean>
 
     const owned: Record<number, number> = { ...bank };
     for (const it of q.inv()) owned[it.id] = (owned[it.id] ?? 0) + it.count;
-    // The ogres, the city guard and the mad skavid give a lost quest item again, but the quest script does not ask: it
-    // would brew and win the other crystals, and end at the wizard.
-    const lost = stage < 3 ? [] : itwatchtowerHeld(stage).filter((id) => !((owned[id] ?? 0) > 0));
+    // Up to 10 the quest script asks the ogres, the wizard, the city guard and the mad skavid for a lost quest item. At 11
+    // it goes to the lever with the four crystals.
+    const lost = stage < 11 ? [] : itwatchtowerHeld(stage).filter((id) => !((owned[id] ?? 0) > 0));
     if (lost.length) await q.fail(`Watch Tower journal stage ${stage}: quest items ${lost.join(',')} are not in the pack or the bank`);
     const spent = itwatchtowerSpent(stage, (id) => owned[id] ?? 0);
     const short = (id: number) => !spent.includes(id) && (bank[id] ?? 0) === 0;

@@ -17,6 +17,8 @@ import {
     MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS,
     ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS,
     TRAIBORN_KEY_POST_ADD_DELAY_TICKS,
+    CHOMPY_TOAD_LIFE_TICKS,
+    chompyBaitWait,
     chompyNeedArrows,
     chompyWolfPrayerOps,
     chompyWolfWeaponId,
@@ -124,7 +126,9 @@ test('Scorpion Catcher resumes after the Seer, in place with the card and at the
     expect(resumeStart(r, 'Scorpion Catcher', 6).kind).toBe('refuse');
     const falador = { x: 2965, z: 3376, level: 0 };
     expect(r.start!(2, (id) => (id === 455 ? 1 : 0), falador)).toEqual(falador);
-    expect(r.start!(2, () => 0, falador)).toEqual(SCORPION_OUTPOST_WEST);
+    expect(r.start!(2, (id) => (id === SCORPION_CAGE_EMPTY ? 1 : 0), falador)).toEqual(SCORPION_OUTPOST_WEST);
+    // Without a cage the run goes on beside the tower of Thormac, who gives another one.
+    expect(r.start!(2, () => 0, falador)).toEqual(SCORPION_SEERS);
     // A cage with scorpion B: the outpost is done, so the run goes on from where it stands.
     expect(r.start!(2, (id) => (id === 460 ? 1 : 0), falador)).toEqual(falador);
 });
@@ -466,4 +470,24 @@ test('a talk that lost its box stops for a visible ghast in combat beside the ac
     const script = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8');
     expect(script).toContain('if (i > 0) await killGhast(label);');
     expect(script).toContain('shut => shut > 2 && !!ghast()');
+});
+
+test('the wait for a chompy is declared once a bait round, and only for the life of the last toad', () => {
+    const log: string[] = [];
+    const wait = chompyBaitWait(ticks => { log.push(`declare ${ticks}`); return outcome => log.push(`end ${outcome}`); });
+    // No toad placed yet: nothing to wait for.
+    wait.wait(90);
+    wait.placed(100); wait.placed(103); wait.placed(106);
+    wait.wait(108); wait.wait(109); wait.wait(206);
+    expect(log).toEqual([`declare ${CHOMPY_TOAD_LIFE_TICKS - 2}`]);
+    // The toad of another player still stands here: no new wait, so the stall watch acts again.
+    wait.wait(208); wait.wait(300);
+    expect(log).toHaveLength(1);
+    wait.end('bait gone');
+    wait.wait(301);
+    wait.placed(340);
+    wait.wait(342);
+    wait.end('done');
+    wait.end('done');
+    expect(log).toEqual([`declare ${CHOMPY_TOAD_LIFE_TICKS - 2}`, 'end bait gone', `declare ${CHOMPY_TOAD_LIFE_TICKS - 2}`, 'end done']);
 });

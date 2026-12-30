@@ -62,7 +62,11 @@ import {
     opClickDropped,
     opPageClosedByHit,
     planTempleEscape,
+    inSleeperZone,
+    patrolTimerTick,
+    ropeClickWait,
     ropeExitMove,
+    ropeExitPlan,
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     canReturnViaVarrock,
@@ -78,7 +82,12 @@ import {
     mmStatueFirst,
     MM_CHILD_LENDS,
     MM_GATE_POINTS,
+    demonOpeningPrayer,
+    demonRetreat,
     demonStopHolds,
+    mmSigilLost,
+    mmWayOut,
+    MM_SIGIL_POINTS,
     mmFillPoints,
     mmReturnAltar,
     mmSigilAltar,
@@ -96,7 +105,7 @@ import {
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
     tutabTravelBudget,
-    tutabLawPlan,
+    tutabLawPlan, tutabResumePlan, mmResumeAltar, mmInHall,
     tutabLawOrder,
     atollBankMeals,
     atollRestock,
@@ -243,6 +252,46 @@ describe('Monkey Madness pure helpers', () => {
             }
             expect(zone(px, pz)).toBe(false);
         }
+    });
+
+    test('the way out of the rope landing leaves the sleeping zone in one run tick or hides behind a meal', () => {
+        const path = (from: { x: number; z: number }, to: { x: number; z: number }) => {
+            const out: { x: number; z: number }[] = [], turns = findLongPath(0, from.x, from.z, to.x, to.z), end = turns.at(-1);
+            if (from.x === to.x && from.z === to.z) return [];
+            if (!end || end.x !== to.x || end.z !== to.z) return null;
+            let { x, z } = from;
+            for (const turn of turns) while (x !== turn.x || z !== turn.z) {
+                x += Math.sign(turn.x - x);
+                z += Math.sign(turn.z - z);
+                out.push({ x, z });
+            }
+            return out;
+        };
+        const hides: string[] = [];
+        for (let x = 2762; x <= 2766; x++) for (let z = 2767; z <= 2771; z++) {
+            const plan = ropeExitPlan({ x, z }, path);
+            expect(plan.stops.at(-1)).toMatchObject({ x: WAREHOUSE_DOOR_FRONT.x, z: WAREHOUSE_DOOR_FRONT.z });
+            if (plan.hide) { hides.push(`${x},${z}`); continue; }
+            const first = plan.stops[0]!;
+            expect(inSleeperZone(first.x, first.z)).toBe(false);
+            expect(path({ x, z }, first)!.length).toBeLessThanOrEqual(2);
+        }
+        expect(hides).toEqual(['2764,2769', '2764,2770', '2764,2771', '2765,2769', '2765,2770', '2765,2771', '2766,2769', '2766,2770', '2766,2771']);
+    });
+
+    test('the rope op waits for the parity of the patrol timer', () => {
+        // The first step off a lane stop is a timer tick. A step of the walk, and a step outside the lane, prove nothing.
+        expect(patrolTimerTick({ x: 2772, z: 2801 }, { x: 2771, z: 2801 })).toBe(true);
+        expect(patrolTimerTick({ x: 2772, z: 2796 }, { x: 2772, z: 2797 })).toBe(true);
+        expect(patrolTimerTick({ x: 2771, z: 2796 }, { x: 2772, z: 2796 })).toBe(true);
+        expect(patrolTimerTick({ x: 2771, z: 2801 }, { x: 2770, z: 2800 })).toBe(false);
+        expect(patrolTimerTick({ x: 2767, z: 2802 }, { x: 2767, z: 2801 })).toBe(false);
+        expect(patrolTimerTick({ x: 2767, z: 2800 }, { x: 2768, z: 2800 })).toBe(false);
+        expect(patrolTimerTick({ x: 2772, z: 2801 }, { x: 2772, z: 2801 })).toBe(false);
+        // Landing in tick 104 with the timer in tick 12: the next call check is tick 106.
+        expect(ropeClickWait(100, 12)).toBe(0);
+        expect(ropeClickWait(101, 12)).toBe(1);
+        expect(ropeClickWait(101, undefined)).toBe(0);
     });
 
     test('reacquire the missing squad guide near the actual sigil landing without leaving the arena', () => {
@@ -557,24 +606,32 @@ describe('Monkey Madness pure helpers', () => {
         }
         expect(tutabTravelOrder(15, () => 100)).toEqual([]);
     });
-    test('bridgeStagingWaypoints stages at walkable (2791,2747) >=11 tiles west of Dugopul', () => {
+    test('bridgeStagingWaypoints stages at (2790,2749), 12 tiles west of Dugopul and an even number of steps from the ladder', () => {
         const dug = { x: 2802, z: 2746 };
         const fromWh = bridgeStagingWaypoints({ x: 2764, z: 2763 });
         expect(fromWh).toEqual([
             { x: 2786, z: 2758, tol: 1 },
-            { x: 2791, z: 2747, tol: 1 },
+            { x: 2790, z: 2749, tol: 0 },
         ]);
         for (const p of fromWh) {
             expect(Math.max(Math.abs(p.x - dug.x), Math.abs(p.z - dug.z))).toBeGreaterThanOrEqual(11);
         }
 
+        const { x, z } = fromWh.at(-1)!;
+        const steps = findLongPath(0, x, z, 2803, 2735).reduce((n: number, t: { x: number; z: number }, i: number, all: { x: number; z: number }[]) => {
+            const last = all[i - 1] ?? { x, z };
+            return n + Math.max(Math.abs(t.x - last.x), Math.abs(t.z - last.z));
+        }, 0);
+        expect(steps).toBe(14);
+
         const fromJail = bridgeStagingWaypoints({ x: 2771, z: 2796 });
-        expect(fromJail[fromJail.length - 1]).toEqual({ x: 2791, z: 2747, tol: 1 });
+        expect(fromJail[fromJail.length - 1]).toEqual({ x: 2790, z: 2749, tol: 0 });
 
         const fromGarden = bridgeStagingWaypoints({ x: 2746, z: 2800 });
         expect(fromGarden[0]).toEqual({ x: 2749, z: 2800, tol: 1 });
-        expect(fromGarden[fromGarden.length - 1]).toEqual({ x: 2791, z: 2747, tol: 1 });
+        expect(fromGarden[fromGarden.length - 1]).toEqual({ x: 2790, z: 2749, tol: 0 });
         expect(bridgeStagingWaypoints({ x: 2791, z: 2747 })).toEqual([]);
+        expect(bridgeStagingWaypoints({ x: 2790, z: 2749 })).toEqual([]);
     });
 
     test('planTempleEscape handles Seed 9 landing, ladder-only exits, diagonal blocks, boxed trapdoor, and wait', () => {
@@ -1104,7 +1161,7 @@ describe('a stopped Monkey Madness goes on', () => {
             };
             return { io, calls };
         };
-        for (const [points, doses, calls] of [[0, 4, ['drink', 'drink']], [10, 1, ['drink']], [0, 1, ['drink', 'statue']], [0, 0, ['statue']], [22, 4, []]] as const) {
+        for (const [points, doses, calls] of [[0, 4, ['drink', 'drink']], [12, 1, ['drink']], [0, 1, ['drink', 'statue']], [0, 0, ['statue']], [30, 4, []]] as const) {
             const e = entry(points, doses);
             expect(await mmFillPoints(e.io)).toBe(true);
             expect(e.calls).toEqual([...calls]);
@@ -1131,6 +1188,70 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(order).toEqual(order.toSorted((a, b) => a - b));
     });
 
+    test('a resume with no sigil gets another one from Waymottin before the battle', () => {
+        const none = () => 0;
+        // A death in the arena: the resume starts in Lumbridge at milestone 120 with an empty slot where the sigil was.
+        expect(mmSigilLost(120, none, 'mainland')).toBe(true);
+        expect(mmSigilLost(120, none, 'dungeon')).toBe(true);
+        expect(mmSigilLost(120, id => id === 4035 ? 1 : 0, 'mainland')).toBe(false);
+        // In the arena the worn sigil has done its work, and before 120 Garkor still has to give the first one.
+        expect(mmSigilLost(120, none, 'battle')).toBe(false);
+        for (const from of [115, 118, 140]) expect(mmSigilLost(from, none, 'mainland')).toBe(false);
+        const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
+        const order = ['if (mmSigilLost(', "talk1('waymottin'", 'offFlick();\n    console.log(`NOTE atoll done', "q.step('wear sigil'"].map(part => src.replaceAll('\r', '').indexOf(part));
+        expect(order.every(i => i > 0)).toBe(true);
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
+    });
+
+    test('the kite leaves the arena before a wave without protection can take the account below 20 Hitpoints', () => {
+        const at = (points: number, hp: number, canTeleport = true) => demonRetreat({ points, hp, canTeleport });
+        // Hosted run 52754094801, seed 41: 45 Hitpoints when the points ended, and four waves took 43 of them.
+        expect(at(1, 45)).toBe(true);
+        expect(at(0, 75)).toBe(true);
+        expect(at(1, 51)).toBe(false);
+        expect(at(2, 30)).toBe(false);
+        expect(at(0, 30, false)).toBe(false);
+        // 1 point for each 10 ticks with Strength, then 1 for each 20: the longest stored fight had 497 ticks.
+        expect((MM_SIGIL_POINTS - KITE_STRENGTH_POINTS) * 10 + KITE_STRENGTH_POINTS * 20).toBeGreaterThanOrEqual(460);
+    });
+
+    test('the way out before the demon takes the Lumbridge Teleport when no fire rune is left', () => {
+        const only = (...spells: string[]) => mmWayOut(c => spells.includes(c))?.spell;
+        expect(only('magic:varrock_teleport', 'magic:lumbridge_teleport')).toBe('magic:varrock_teleport');
+        expect(only('magic:lumbridge_teleport')).toBe('magic:lumbridge_teleport');
+        expect(only()).toBeUndefined();
+    });
+
+    test('a resume with no teleport goes to the bank for one, and never into the dungeon of Waymottin without it', () => {
+        const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8').replaceAll('\r', '');
+        const from = src.indexOf('const resumeAtoll = async'), resume = src.slice(from, src.indexOf('\n    };', from));
+        // A law rune alone casts nothing: the spells decide on the bank pass.
+        expect(resume).toContain('.length || !wayOut()))');
+        const order = ['await resumeBank(KIT_BANK)', '&& !wayOut()) await q.fail(', 'await hangarToAtoll('].map(part => resume.indexOf(part));
+        expect(order.every(i => i > 0)).toBe(true);
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
+    });
+
+    test('the guard gets the prayer back before the magic loop, and the kite takes its hold before the opening one ends', () => {
+        const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
+        const order = ['openHold = q.prayerGuardOn()', 'const worn = wieldNext();', 'await kiteDemon(demon)', 'if (!meleeFight) openHold?.release();', 't < 1500 && !meleeFight'].map(part => src.indexOf(part));
+        expect(order.every(i => i > 0)).toBe(true);
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
+        // No release stands between the opening and the kite.
+        expect(src.slice(order[0], order[2])).not.toContain('openHold?.release()');
+    });
+
+    test('Protect from Magic goes on at the page of Garkor, before the demon shows', () => {
+        const ask = (o: Partial<Parameters<typeof demonOpeningPrayer>[0]>) => demonOpeningPrayer({ tick: 1405, readyAt: undefined, visible: false, on: false, points: 27, askedAt: -9, ...o });
+        expect(ask({})).toBe(false);
+        // Hosted run 52754094801, seed 41: the page at 1405, the demon at 1406, its first cast at 1407.
+        expect(ask({ readyAt: 1405 })).toBe(true);
+        expect(ask({ tick: 1406, readyAt: 1405, visible: true, askedAt: 1405 })).toBe(false);
+        expect(ask({ tick: 1407, readyAt: 1405, visible: true, askedAt: 1405 })).toBe(true);
+        expect(ask({ visible: true, on: true })).toBe(false);
+        expect(ask({ visible: true, points: 0 })).toBe(false);
+    });
+
     test('a planned stop waits for the end of the demon fight and for the way out of its arena', () => {
         const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
         const order = ['await fillForDemon()', 'demonStop = await q.holdStop({ calm: true })', "q.step('wear sigil'", 'await kiteDemon(demon)', 'demonDown = true'].map(part => src.indexOf(part));
@@ -1153,7 +1274,7 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(mmReturnAltar(MM_GATE_POINTS, 'gate', true)).toBeNull();
         expect(mmReturnAltar(26, 'tunnel', true)).toEqual(lumbridge);
         expect(mmReturnAltar(4, 'demon', true)).toEqual(lumbridge);
-        expect(mmReturnAltar(26, 'demon', true)).toBeNull();
+        expect(mmReturnAltar(MM_SIGIL_POINTS, 'demon', true)).toBeNull();
         // The church of Varrock is out of the way, and the Gorilla Statue serves the tunnel and the demon.
         expect(mmReturnAltar(4, 'tunnel', false)).toBeNull();
         expect(mmReturnAltar(4, 'demon', false)).toBeNull();
@@ -1253,5 +1374,57 @@ describe('pageCutWatch', () => {
 
     test('a script that moves the player is not cut', () => {
         expect(play([{ open: true }, { open: false, at: '7,5' }, { open: false, at: '7,5' }, { open: false, at: '9,5' }])).toEqual([false, false, false, false]);
+    });
+});
+
+test('the place beside Garkor is outside the hall of Awowogei, so a resume there looks for no way out', () => {
+    expect(mmInHall({ x: 2805, z: 2762 })).toBe(false);
+    expect(mmInHall({ x: 2802, z: 2758 })).toBe(false);
+    for (const at of [{ x: 2802, z: 2759 }, { x: 2802, z: 2762 }, { x: 2800, z: 2765 }, { x: 2804, z: 2764 }]) expect(mmInHall(at)).toBe(true);
+});
+
+describe('the prayer of a resumed quest', () => {
+    const LUMBRIDGE = { x: 3222, z: 3217 }, VARROCK = { x: 3213, z: 3424 }, ARDOUGNE = { x: 2653, z: 3302 };
+    const lumbridgeChurch = { x: 3243, z: 3207 }, varrockChurch = { x: 3253, z: 3486 };
+    test('a stop in the tunnel leaves no points, and the way back prays in the church near the teleport', () => {
+        expect(mmResumeAltar(0, 107, LUMBRIDGE)).toEqual(lumbridgeChurch);
+        expect(mmResumeAltar(0, 107, VARROCK)).toEqual(varrockChurch);
+        expect(mmResumeAltar(31, 90, VARROCK)).toEqual(varrockChurch);
+        expect(mmResumeAltar(0, 107, ARDOUGNE)).toBeNull();
+    });
+    test('enough points, as after a respawn, make no way to a church', () => {
+        expect(mmResumeAltar(32, 107, LUMBRIDGE)).toBeNull();
+        // From 110 on no tunnel is left, but the archers at the ravine are.
+        expect(mmResumeAltar(12, 110, LUMBRIDGE)).toBeNull();
+        expect(mmResumeAltar(11, 110, LUMBRIDGE)).toEqual(lumbridgeChurch);
+        expect(mmResumeAltar(0, 120, LUMBRIDGE)).toBeNull();
+    });
+});
+
+describe('the laws of a resumed quest', () => {
+    // The pack of a new process on the atoll after a stop: 3 laws, 7,117 coins and 12 meals (run 52775059040).
+    const at = (o: Partial<Parameters<typeof tutabResumePlan>[0]> = {}) => tutabResumePlan({ from: 110, want: 106, owned: 3, casts: 1, coins: 7_117, meals: 12, ...o });
+    test('a new process that still passes Tutab buys with the coins in its pack', () => {
+        expect(at().laws).toBeGreaterThanOrEqual(50);
+        expect(at().coins).toBeLessThanOrEqual(7_117 - 3 * 212);
+        // The Grand Tree bank pass plans the order of chapter 1 itself, and from 120 on the shop is behind.
+        for (const from of [0, 40, 69, 120, 140]) expect(at({ from }).laws).toBe(0);
+        for (const from of [70, 100, 115, 118]) expect(at({ from }).laws).toBeGreaterThan(0);
+        expect(at({ want: 0 }).laws).toBe(0);
+    });
+    test('an empty purse or enough laws make no way to the shop, and a pack that has bought pays only what is left', () => {
+        expect(at({ owned: 51, coins: 1_147 }).coins).toBeLessThanOrEqual(1_147 - 3 * 212);
+        expect(at({ coins: 35 })).toEqual({ laws: 0, coins: 0 });
+        expect(at({ owned: 107 })).toEqual({ laws: 0, coins: 0 });
+    });
+    test('the bank stop before a second demon fight takes no coins for laws', () => {
+        const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8').replaceAll('\r', '');
+        const from = src.indexOf('const resumeBank = async'), bank = src.slice(from, src.indexOf('\n    };', from));
+        expect(bank).toContain('const planLaws = !food && leg.from === undefined;');
+        for (const use of ['lawsShort = planLaws &&', 'if (planLaws) resumeLaws(', '(planLaws ? travelCoins : 0)']) expect(bank).toContain(use);
+    });
+    test('the meals that the crossing still lacks come first', () => {
+        expect(at({ meals: 0 }).laws).toBeLessThan(at().laws);
+        expect(at({ meals: 0 }).coins).toBeLessThanOrEqual(7_117 - 2_800);
     });
 });

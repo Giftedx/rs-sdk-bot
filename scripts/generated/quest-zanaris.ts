@@ -296,11 +296,16 @@ try {
             for (const i of fightPrayers) await setPrayer(i, false);
             q.milestone(3);
         }
-        if (stage < 4 && !q.has(ITEM.branch)) {
+        // A death takes the staff or the branch also at 4 and 5: the tree gives another (bench '^extra:zanaris-lost-').
+        if (!q.has(ITEM.branch)) {
+            if (stage >= 4) console.log(`ZANARIS_BRANCH_AGAIN ${JSON.stringify({ stage })}`);
             await q.walk('to tree branch', [{ x: TREE.x, z: TREE.z + 2, tol: 1 }]);
             await q.step('branch', () => q.opLoc(TREE, 1), () => q.has(ITEM.branch), 10, 4);
             q.milestone(4);
         }
+        // Slayer goes to Chaeldar with one staff and a death can take it. The tree gives a branch at each chop
+        // (quest_zanaris.rs2:28-67), so a second staff for the bank costs a few ticks here and a trip to Entrana later.
+        if (q.has(ITEM.branch) && q.inv().length < 28) await q.step('second branch', () => q.opLoc(TREE, 1), () => q.cnt(ITEM.branch) > 1, 10, 4);
     }
 
     if (!hasStaff()) {
@@ -310,6 +315,7 @@ try {
     } else if (!wornItem(ITEM.staff)) {
         await wield(ITEM.staff);
     }
+    if (q.has(ITEM.branch)) await q.step('second staff', () => q.useOnItem(ITEM.knife, ITEM.branch), () => !q.has(ITEM.branch), 5, 3);
 
     // 7. The magic door to the Wilderness (3250,3772, level 32), south to level 20 (z 3679), Lumbridge teleport, the
     // swamp shed with the staff worn (quest_zanaris.rs2:89-101).

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre, leavesFallsAfterQuest, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
+import { crestExtra, crestNeeds, withExtra, dragonLost, dragonNeedsKey, mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -388,6 +388,29 @@ describe('crest resume start', () => {
         expect(crestSpent(5, holds(773))).toEqual(crestSpent(3));
         const made = resumeStart(QUEST_RESUME.crest!, 'Family Crest', 5, { here: { x: 3278, z: 3404, level: 0 }, held: holds(773, 774) });
         expect(made).toMatchObject({ kind: 'resume', from: 5, spent: crestSpent(6), held: [779, 773, 774] });
+        // A death at 6 or 7 takes the jewellery, which Avan takes at 7 -> 8: the bars and rubies are staged again.
+        for (const stage of [6, 7]) {
+            expect(crestSpent(stage, holds())).toEqual(crestSpent(3));
+            expect(crestSpent(stage, holds(773, 774))).toEqual(crestSpent(6));
+        }
+        expect(crestSpent(8, holds())).toEqual(crestSpent(6));
+        // The bank can hold the jewellery: the login sees only the pack, and the bank pass counts both.
+        const kit = new Map([[2365, 2], [1603, 2], [563, 6]]);
+        expect([...crestNeeds(kit, 6, holds(773, 774)).keys()]).toEqual([563]);
+        expect(crestNeeds(kit, 6, holds(773))).toEqual(kit);
+        expect(crestNeeds(kit, undefined, holds(773, 774))).toEqual(kit);
+        // A piece in the bank is not lost: the runes of the way to its owner come off the list, once.
+        const lost = crestExtra(8, holds()), airs = new Map([[556, 108], [557, 16], [563, 6]]);
+        expect(withExtra(airs, lost, crestExtra(8, holds(779, 780)))).toEqual(new Map([[556, 100], [557, 15], [563, 6]]));
+        expect(withExtra(airs, lost, crestExtra(8, holds(779)))).toEqual(new Map([[556, 103], [557, 16], [563, 6]]));
+        expect(withExtra(airs, lost, lost)).toEqual(airs);
+        expect(withExtra(new Map([[556, 5]]), [{ id: 556, count: 5 }], [])).toEqual(new Map());
+        // The teleports to the brothers for the pieces that a death took. Avan has no second piece before 8.
+        const extra = (stage: number, ...ids: number[]) => { const r = resumeStart(QUEST_RESUME.crest!, 'Family Crest', stage, { here: { x: 3278, z: 3404, level: 0 }, held: holds(...ids) }); return r.kind === 'resume' ? r.extra : undefined; };
+        expect(extra(8)).toEqual([{ id: 556, count: 8 }, { id: 557, count: 1 }]);
+        expect(extra(10, 779)).toEqual([{ id: 556, count: 3 }, { id: 557, count: 1 }]);
+        expect(extra(6)).toEqual([{ id: 556, count: 5 }]);
+        expect([extra(8, 779, 780), extra(10, 782), extra(2)]).toEqual([[], [], []]);
         expect(crestHeld(2)).toEqual([]);
         expect(crestHeld(4)).toEqual([779]);
         expect(crestHeld(7)).toEqual([779, 773, 774]);
@@ -567,6 +590,8 @@ describe('ikov journal stage', () => {
         expect(resumeStart(ikov, 'Temple of Ikov', 10)).toEqual({ kind: 'resume', from: 1, spent: [], held: [86], extra: [] });
         expect(resumeStart(ikov, 'Temple of Ikov', 20)).toEqual({ kind: 'resume', from: 2, spent: [33, 946], held: [86, 78], extra: [] });
         expect(resumeStart(ikov, 'Temple of Ikov', 90)).toEqual({ kind: 'refuse', reason: 'refused: Temple of Ikov journal stage 90 is complete' });
+        // A death at 70 took the pendant of Armadyl: the way to the guardian takes the pendant of Lucien again.
+        expect([ikov.held!(70, () => 0), ikov.held!(70, id => Number(id === 87)), ikov.held!(70)]).toEqual([[87, 86], [87], [87]]);
         // Inside the temple with the whole kit (live NotHaggis plan-48: 2654,9767 behind the web) it goes on in place.
         const kit = (id: number) => ({ 86: 1, 946: 1, 33: 1, 225: 20 } as Record<number, number>)[id] ?? 0;
         const closet = { x: 2654, z: 9767, level: 0 };
@@ -690,7 +715,17 @@ describe('dragon', () => {
             expect(dragonHeld(10)).toEqual([]);
             expect(dragonHeld(22)).toEqual([1542, 1537, 1535, 1540]);
             expect(dragonHeld(21)).toEqual([1542, 1537, 1535, 1540]);
-            expect(dragonHeld(70)).toEqual([1535, 1536, 1537, 1538, 1540]);
+            expect(dragonHeld(70)).toEqual([1535, 1536, 1537, 1538, 1542, 1540]);
+            // A death on the ship: the journal shows stage 70, and the pack holds no piece, no map and no shield.
+            expect(dragonLost(12, id => id === 1536)).toEqual([1535, 1537, 1540]);
+            expect(dragonLost(12, id => id === 1538 || id === 1540)).toEqual([]);
+            expect(dragonLost(14, () => false)).toEqual([1540]);
+            expect(dragonLost(4, () => false)).toEqual([]);
+            // The journal of a death in the maze reads 2, and the maze door takes only the key.
+            for (const from of [2, 3, 4, 5, 13]) expect(dragonNeedsKey(from, () => false)).toBe(true);
+            for (const from of [0, 1, 14, 15]) expect(dragonNeedsKey(from, () => false)).toBe(false);
+            for (const has of [1542, 1535, 1538]) expect(dragonNeedsKey(2, id => id === has)).toBe(false);
+            expect(dragonLost(15, () => false)).toEqual([]);
             expect(dragonHeld(90)).toEqual([1540]);
             expect(dragonSpent(22)).toEqual([]);
             expect(dragonSpent(23)).toEqual([1907, 1791, 301, 950]);
@@ -748,7 +783,7 @@ describe('dragon', () => {
             expect(dragonStart(80, noShield)).toBeUndefined();
             expect(dragonStart(80, hasShield)).toBeUndefined();
             const dragonSrc = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-dragon.ts'), 'utf8');
-            expect(dragonSrc).toContain('if ((FROM >= 10 && !resail) || holds(ITEM.shield)) return;');
+            expect(dragonSrc).toContain('if ((FROM >= 10 && !resail && !lost.includes(ITEM.shield)) || holds(ITEM.shield)) return;');
             expect(dragonSrc).toContain('if (FROM < 10) await ms(10);');
         });
 
@@ -1069,7 +1104,16 @@ describe('tbwt resume', () => {
         expect(horror.start!(1, pack({ 3848: 1 }), yard)).toBeUndefined();
         expect([horror.held!(1, pack({ 3848: 1, 960: 2 })), horror.spent!(1, pack({ 3848: 1, 960: 2 }))]).toEqual([[3848], []]);
         expect([horror.held!(1, pack({ 3848: 1, 960: 1 })), horror.spent!(1, pack({ 3848: 1, 960: 1 }))]).toEqual([[3848, 960, 1539, 1539, 1539, 1539], [960, 1539]]);
-        expect([horror.held!(1, pack({ 3848: 1 })), horror.spent!(1, pack({ 3848: 1 }))]).toEqual([[3848], [960, 1539, 2347]]);
+        // No plank: a lost kit, unless the journal strikes the line of the bridge (horror_journal.rs2:37-41).
+        expect([horror.held!(1, pack({ 3848: 1 })), horror.spent!(1, pack({ 3848: 1 }))]).toEqual([[3848], []]);
+        const journal = (bridge: string, key = '') => horrorJournalStage(`@dbl@Larrissa is very worried about her boyfriend Jossik.|${bridge} leading to Rellekka.|${key}`)!;
+        const open = journal('@dbl@I need to @dre@repair the bridge@dbl@'), stands = journal('@str@@bla@I need to repair the bridge');
+        expect([open, horrorFrom(stands), stands > 1 && stands < 2]).toEqual([1, 1, true]);
+        for (const planks of [0, 2]) expect([horror.held!(stands, pack({ 3848: 1, 960: planks })), horror.spent!(stands, pack({ 3848: 1, 960: planks }))]).toEqual([[3848], [960, 1539, 2347]]);
+        // The journal says that Gunnjorn gave the key: without it the sweep looks in the bank first.
+        const got = journal('@dbl@I need to @dre@repair the bridge@dbl@', '@dbl@I also need to use the key I got from Gunnjorn to enter @dbl@the lighthouse.|');
+        expect([horrorFrom(got), horror.held!(got, pack({})), horror.held!(stands, pack({})), horror.held!(got, pack({ 3848: 1, 960: 1 })).length, horror.spent!(got, pack({ 3848: 1 }))]).toEqual([1, [3848], [3848], 6, []]);
+        expect([horror.start!(stands, pack({}), yard), horror.start!(stands, pack({ 3848: 1 }), yard)]).toEqual([yard, undefined]);
         expect(horror.start!(2, pack({}), yard)).toBeUndefined();
     });
 

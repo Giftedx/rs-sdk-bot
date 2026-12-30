@@ -22,6 +22,16 @@ test('three goblin mail from Lumbridge go to the Goblin Village; one mail by the
     expect(inVillage(seriesSpawns(GOBLIN_MAIL, 1, faladorWest)[0]!)).toBe(true);
 });
 
+// goblin.rs2: goblin_drop_table gives an air talisman on 1 of 128 rolls, goblin_village_drop_table none.
+test('an air talisman comes from the goblins outside the Goblin Village, with kills enough for its chance', () => {
+    const air = KILL_SOURCES[1438]!;
+    expect(air.chance).toBe(1 / 128);
+    expect(1 - (1 - air.chance) ** air.minAttempts!).toBeGreaterThan(0.98);
+    const places = seriesSpawns(1438, 1, { x: 3253, z: 3420, level: 0 });
+    expect(places.length).toBeGreaterThan(0);
+    expect(places.some(inVillage)).toBe(false);
+});
+
 test('a kill source with one chance ranks its dense spawns by distance', () => {
     const imps = seriesSpawns(1470, 1, lumbridge);
     expect(imps.length).toBeGreaterThan(0);

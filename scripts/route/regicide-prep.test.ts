@@ -159,9 +159,9 @@ test('a start at stage 11 with the bomb made needs only the rope of the last cro
     expect(buildRegicidePrepPlan(bank, 11)).toEqual({ ...none, needRopes: 1 });
     expect(buildRegicidePrepPlan({ ...bank, [rope]: 2 }, 11)).toEqual({ ...none, needRopes: 0 });
     // The lime dust is made and the still has not run: the coal is short, the limestone and the pot are not.
-    expect(buildRegicidePrepPlan({ ...bank, 3219: 0, 3214: 1, 3220: 2, 3224: 1, [rope]: 1 }, 11)).toEqual({ ...none, needRopes: 0, needCoal: 8 });
+    expect(buildRegicidePrepPlan({ ...bank, 3219: 0, 3214: 1, 3220: 2, 3215: 1, 3224: 1, [rope]: 1 }, 11)).toEqual({ ...none, needRopes: 0, needCoal: 8 });
     // Nothing made, or no stage read: the whole kit, as before the first crossing.
-    expect(buildRegicidePrepPlan({ ...bank, 3219: 0 }, 11)).toEqual({ ...none, needRopes: 1, needLimestone: true, needCoal: 8, needWool: 4 });
+    expect(buildRegicidePrepPlan({ ...bank, 3219: 0 }, 11)).toEqual({ ...none, needRopes: 2, needLimestone: true, needCoal: 8, needWool: 4 });
     expect(buildRegicidePrepPlan(bank, 0)).toMatchObject({ needSummons: true, needRopes: 2 });
     // From the catapult on (12) nothing goes into the bomb, and from 13 on nobody crosses the pass.
     expect(buildRegicidePrepPlan({ [law]: 5 }, 12)).toMatchObject({ needLimestone: false, needCoal: 0, needWool: 0, needRopes: 1, needIronArrows: 2, needShortbow: true });

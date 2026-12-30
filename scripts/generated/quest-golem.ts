@@ -176,6 +176,7 @@ try {
             await k.npcOp('pick the curator', n => NPC.curator.test(n.name ?? ''), /^pickpocket$/i, () => held(I.key) > 0);
         },
         case: async () => { await go('display case', { x: 3260, z: 3450, level: 1, tol: 2 }); await k.useLoc('open the display case', CASE, 1, () => held(I.statuette) > 0); },
+        'empty case': async () => { await go('display case', { x: 3260, z: 3450, level: 1, tol: 2 }); await k.itemOnLoc('key on the empty case', I.key, CASE, () => held(I.statuette) > 0); },
         insert: async () => {
             if (!inDesert()) await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
             await south();

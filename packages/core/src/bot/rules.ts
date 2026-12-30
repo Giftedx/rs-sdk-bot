@@ -33,6 +33,8 @@ export interface OpenBotOptions {
     // writes no alert. Each other death of a live account still writes one.
     plannedDeath?: (at: { x: number; z: number; level: number }) => boolean;
     onSessionEnd?: (s: Session, detail: string) => Promise<unknown>;
+    /** False for a script with an own `onStop` that plays on after a stop: no forced logout follows (settle.ts stopGuard). */
+    stopLimit?: boolean;
     record?: BotRecord;
     trade?: Parameters<typeof connectInProcess>[0]['trade'];
     allowTradePartners?: readonly string[];
@@ -65,9 +67,35 @@ export function assertServerAllowed(server: string, env: Record<string, string |
 export const releaseLine = (release: string | undefined, script?: string | null) =>
     `RELEASE ${/^[0-9a-f]{12,}$/i.test(release ?? '') ? release!.slice(0, 12).toLowerCase() : 'unpinned'}${script ? ` script=${script}` : ''}`;
 
+/** True when a text names a death. The readings `died=false`, `"died":false`, `died=null` and `died=0` name none. */
+export const namesDeath = (text: string): boolean => /\bdied\b(?!"?[=:]\s*(?:false|null|0)\b)/i.test(text);
+/** The same for an error text, which can also say "death" or "isDead". A Death rune, Death Plateau and its rocks name no death. */
+export const errorNamesDeath = (text: string): boolean =>
+    namesDeath(text) || /\bdeath\b(?!\s*(?:runes?|plateau|rocks)\b)|\bisdead\b(?!"?[=:]\s*(?:false|null)\b)/i.test(text);
+
 export function sessionDied(initial: any, now: any): boolean {
     return !!now && (now.isDead === true || (now.respawnCount ?? 0) > (initial?.respawnCount ?? 0)
         || (initial?.lifeId !== undefined && now.lifeId !== undefined && now.lifeId !== initial.lifeId));
+}
+
+interface LifeTile { worldX: number; worldZ: number; level?: number; isDead?: boolean }
+/** The tiles from `t` to the respawn tile of a death, or Infinity on another level. */
+export const tilesFromRespawn = (t: { x: number; z: number; level: number }): number =>
+    t.level === 0 ? Math.max(Math.abs(t.x - 3221), Math.abs(t.z - 3218)) : Infinity;
+/** True when `now` is at the respawn tile of a death and `from` was not near it. A teleport to Lumbridge does this too. */
+export function atRespawn(from: { x: number; z: number; level: number }, now: { x: number; z: number; level: number }): boolean {
+    return tilesFromRespawn(now) <= 3 && tilesFromRespawn(from) > 10;
+}
+/**
+ * True on the tick of a respawn whose death the Hitpoints never showed. The server gives 1 Hitpoint back on a clock of its own,
+ * also between the lethal hit and the respawn. Then the client reads 1 in place of 0, and the state has no death and no new
+ * life. The jump to the respawn tile and the death message of that tick remain. `messages` is read only after such a jump.
+ */
+export function unseenDeath(from: { x: number; z: number; level: number } | undefined, now: LifeTile | null | undefined, tick: number,
+    messages: () => readonly { type: number; text: string; sender?: string; tick: number }[] | undefined): boolean {
+    if (!from || !now || now.isDead) return false;
+    if (!atRespawn(from, { x: now.worldX, z: now.worldZ, level: now.level ?? 0 })) return false;
+    return !!messages()?.some(m => m.type === 0 && !m.sender && !(m.tick > tick) && tick - m.tick <= 1 && /^oh dear,? you are dead/i.test(m.text));
 }
 
 /** True when a death goes to .practice/alerts.jsonl: a live death that `planned` does not name. */
@@ -77,8 +105,10 @@ export const deathNeedsAlert = (localServer: boolean, at: { x: number; z: number
 // One tick of the death check of openBot. With `keep` (opts.continueAfterDeath) the caller handles its own death: the first tick of a
 // death asks for one DEATH line, the new life becomes the baseline once the account is alive in it, and `died` is false, so
 // every other stop reason stays live. Without it a death is a stop (the default).
-export function deathStep(born: LifeFields, now: LifeFields, keep: boolean, seen: boolean): { died: boolean; born: LifeFields; seen: boolean; announce: boolean } {
+// `unseen` is the sign of unseenDeath. It counts only when the life shows no death, so both signs give one death.
+export function deathStep(born: LifeFields, now: LifeFields, keep: boolean, seen: boolean, unseen = false): { died: boolean; born: LifeFields; seen: boolean; announce: boolean } {
     const dead = sessionDied(born, now);
+    if (!dead && unseen) return { died: !keep, born, seen: false, announce: keep };
     if (!dead || !keep) return { died: dead, born, seen: false, announce: false };
     const alive = !!now && now.isDead !== true;
     return { died: false, born: alive ? now : born, seen: !alive, announce: !seen };

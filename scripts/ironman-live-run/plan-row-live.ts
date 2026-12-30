@@ -15,15 +15,16 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { inspect } from 'node:util';
-import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
+import { executionContext, throwIfExecutionAborted } from '../../vendor/rs-sdk/sdk/execution-context';
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
     RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
-    BORROWED_FROM, borrowedFrom, deathRecoveryOf, setRelogHook, settle, settleTargets, type OpenBotOptions,
+    BORROWED_FROM, borrowedFrom, deathRecordOf, deathRecoveryOf, forceOut, isForcedOut, isStopOverdue, setRelogHook, settle, settleTargets, type DeathRecord, type OpenBotOptions,
+    tilesFromRespawn,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
-import { hostedOpenOptions } from '../../packages/core/src/host';
+import { hostedOpenOptions, openingsEnd } from '../../packages/core/src/host';
 import {
     BOT_LOAD_FILTER, BOT_Q, SCRIPT_FN_LOAD_FILTER, SCRIPT_FN_Q,
     botWrapper, hostedCallableSource,
@@ -38,7 +39,7 @@ import { readLogoutProof, type LogoutProof } from '../../packages/core/src/sessi
 import { optionalWrite } from '../../packages/core/src/log-rotate';
 import { componentId } from '../../packages/core/src/logout';
 import { isAnyWindowOpen } from '../../packages/core/src/windows';
-import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
+import { liveStopFile, readStatusFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
 import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
@@ -54,9 +55,10 @@ import { activePin, pinnedSource } from '../../packages/core/src/release-pin-loa
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { setLoginWait } from '../../packages/core/src/relog-chain';
 import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-proxy';
+import { REST_HP } from '../../packages/core/src/walk';
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
-import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline, waitedShelf, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { isFleeStop } from '../../packages/practice/src/supervise';
 import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
 import { restockTicksAt } from '../../packages/core/src/shop-index';
@@ -71,17 +73,20 @@ import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
+import { QUEST_WEAPON_CHOICES } from '../../packages/workers/src/quest/sweep-plan';
 import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
+import { deathAtLogin, afterStepDeath, deathBefore, deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type LastSeen, type RowDeathRecord, type RowDeaths } from './row-death';
+import { ROW_DEATH_ENV } from './repeat-failure';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
+import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, BOW_STRING_STEP, CURSE_KIT_THREAD, CUT_MAGIC_BOW_STEP, FIRE_MELEE_WEAPON_STEP, MAGIC_LOG_STEP, CURSE_TALISMAN_STEPS, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
-import { MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
+import { resumableQuestOf, MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
-import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
+import { inLegendsJungle, legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
 import { ingredientsLeft, readTreasure, TREASURE_VARPS } from '../../packages/workers/src/quest/treasure';
 import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
@@ -91,7 +96,7 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { mostShopPrice, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
-import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
+import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildCoinsTooFew, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
 import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { buysAtHickton, campArrowsAtArmourVisit, inBlueDragonRoom, startsAtSeers } from '../../packages/workers/src/combat/ranged-dragons';
@@ -99,7 +104,7 @@ import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { alchBowReserve } from '../../packages/workers/src/market/lundail-shelf';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
-import { XP_99 } from './stage-receipt';
+import { isServerStall, XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
 
@@ -211,9 +216,29 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
 /** The meals of an account at or under a quarter of its hitpoints, before its row starts, or null: under that line the quest
  *  guard retreats at its first check (quest-lib.ts RETREAT_AT), and under half no quest fight starts. Bench:
  *  extra:row-after-pvp-death. The fight arena has no way to a bank, so its quest goes on first. */
-export function healStep(view: AccountView | null): string | null {
+export function healStep(view: AccountView | null, afterDeath = false): string | null {
     const hp = arenaLocked(view?.pos) ? undefined : view?.hp;
+    // The next try after a death starts at full. A walk rests for the last REST_HP Hitpoints itself (core/src/walk/harm.ts).
+    if (hp && afterDeath && hp.now < hp.max - REST_HP) return `scripts/eat-to-full.ts AT=${hp.max} BANK=1`;
     return hp && hp.now <= Math.max(5, Math.ceil(hp.max / 4)) ? `scripts/eat-to-full.ts AT=${Math.ceil(hp.max / 2)} BANK=1` : null;
+}
+/** An account that went on after a death with fewer Hitpoints than this would lose the next fight. */
+const SAFE_HP = 20;
+/** Draynor's bank is 129 tiles from the respawn tile, and the meal step looks there first. */
+const CABBAGE = 1965, CABBAGE_REACH = 150;
+/**
+ * The steps that feed an account after a death whose own meals leave it under SAFE_HP or at the line of healStep, or null.
+ * Fred's farm grows 78 cabbages 66 tiles from the respawn tile. Each heals 1 and takes no level, coin or guard, and a rest
+ * takes 100 ticks for the same (login.rs2 health_regen). Far from there the next field is a walk of 200 ticks and more, so an
+ * account that a later entry finds elsewhere gets none. The pack must have room: the worker would bank a full one. A bank that nobody read can hold meals: the step of healStep looks
+ * there first. Bench: extra:row-after-pvp-death-no-food, extra:cabbages-after-death.
+ */
+export function cabbageSteps(view: AccountView | null): string[] | null {
+    if (!view?.hp || !view.bankObserved || !view.pos || tilesFromRespawn(view.pos) > CABBAGE_REACH) return null;
+    const { now, max } = view.hp, meals = mealHeal([...view.ownedCounts ?? []].map(([id, count]) => ({ id, count })));
+    if (now + meals >= Math.min(max - REST_HP, Math.max(SAFE_HP, Math.ceil(max / 4) + REST_HP + 1))) return null;
+    const count = Math.min(28 - (view.packUsed ?? 0), Math.max(Math.ceil(max / 2), Math.min(SAFE_HP, max)) - now);
+    return count < 1 ? null : [`scripts/aio-skiller.ts foraging spawn ${CABBAGE} ${count} HOLD=1 TICKS=600`, `scripts/eat-to-full.ts AT=${now + count} EAT=${CABBAGE}`];
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -525,6 +550,13 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
+/**
+ * The end of the row when `result` says that the connection went quiet, or null. The login is as quiet for the next step, so
+ * no retry rule of the row plays on in it. The runner logs the account out and starts the row again (stage-receipt.ts
+ * STALL_RERUNS). The message starts with no PLAN_ROW_STEP_FAILED, so no optional step takes it for its own failure.
+ */
+export const stalledRow = (stage: string, text: string, result: string): Error | null =>
+    isServerStall(1, result) ? new Error(`PLAN_ROW_STALLED ${stage}: PLAN_ROW_STEP_FAILED ${stage}: ${text}: ${result.slice(0, 200)}`) : null;
 /** How often a step plays again for a shelf that nobody could buy from in between. */
 export const SHELF_REPLAYS = 3;
 /** The failure of a result without the readings that finish() adds. */
@@ -539,7 +571,7 @@ export function shelfWait(account: string, step: RowStep | null, result: string,
     if (stepResultOk(step, result) || parseWaitOffline(result) !== null || afterFailure(step, Infinity) === 'on') return null;
     const why = whyOf(result);
     // "coins 10273" is a reading of the purse beside the empty shelf and not the cause.
-    if (/\bdied\b(?!=false)/.test(result) || /\b995:\d|\bcoins?\b(?! \d)/i.test(why)) return null;
+    if (isDeath(result) || /\b995:\d|\bcoins?\b(?! \d)/i.test(why)) return null;
     const shelf = emptyShelfOf(account, why, since), every = shelf && restockTicksAt(shelf.shop, shelf.id, shopSlug);
     if (!shelf || !every) return null;
     const key = `${account.toLowerCase()}:${shelf.shop}:${shelf.id}`, wait = shelfWaitText(`${looks}:${key}`, { missing: shelf.missing - (shelf.left ?? 0), every }, looks);
@@ -585,6 +617,8 @@ export async function playPastWaits(o: {
 }): Promise<string> {
     const from = Date.now();
     let result = await o.play(), previous: string | undefined;
+    // Each shelf has its own count, and starts it once.
+    const shelves = new Set([waitedShelf(result)]);
     const still = (reruns: number) => reruns < SHELF_REPLAYS && !!emptyShelfOf(o.account, whyOf(result), from);
     for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; reruns++, wait = shouldWaitOffline(result, reruns, still(reruns) ? undefined : previous)) {
         const endHold = await o.rest(result, wait, reruns + 1);
@@ -594,16 +628,18 @@ export async function playPastWaits(o: {
             result = await o.play();
         } finally { endHold(); }
         if (previous.trim() === result.trim()) o.noProgress?.(reruns + 1);
-        if (contestedProgress(result, previous)) reruns = -1;
+        const next = waitedShelf(result);
+        if (contestedProgress(result, previous) || (next !== undefined && !shelves.has(next))) reruns = -1;
+        if (next !== undefined) shelves.add(next);
     }
     return result;
 }
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
-export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && /\bdied\b(?!=false)/.test(result);
-/** How often the walk to the meals at a bank plays again after a flee: each login goes on from where the flee ended. */
+export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && isDeath(result);
+/** How often the walk to the meals at a bank, or to the cabbages, plays again after a flee: each login goes on from where the flee ended. */
 const MEAL_FLEES = 3;
 export const mealFlee = (text: string, result: string, attempt: number): boolean =>
-    /^scripts\/eat-to-full\.ts\b.*\bBANK=1\b/.test(text) && isFleeStop(result) && attempt <= MEAL_FLEES;
+    /^scripts\/(?:eat-to-full\.ts\b.*\bBANK=1\b|aio-skiller\.ts foraging spawn \d+ \d+ HOLD=1\b)/.test(text) && isFleeStop(result) && attempt <= MEAL_FLEES;
 
 /** Slayer XP that one law serves in a whole row, the laws of the quests after the row, and the least laws short that a batch pays for. */
 export const SLAYER_BATCH_LAW_XP = 7_300, AFTER_SLAYER_LAWS = 26, SLAYER_LAW_BATCH_MIN = 20;
@@ -764,6 +800,10 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
         if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
     }
+    if (step.skipIfGuildTooDear && view.bankObserved && view.ownedCounts) {
+        const few = guildCoinsTooFew(guildRunesOrder(parseStep(step.text).env), { ...view, ownedCounts: view.ownedCounts });
+        if (few) return { run: false, why: `${view.coins} coins buy ${few.buys} of ${few.short} laws at the Magic Guild, and there is nothing to cast` };
+    }
     if (step.guildLaws && view.guildLaws !== undefined && view.ownedCounts) {
         const laws = view.ownedCounts.get(LAW_RUNE) ?? 0, airs = view.ownedCounts.get(556) ?? 0;
         const saves = Math.floor(guildLawTicks(step.guildLaws - laws, view.guildLaws, GLASS_GUILD_VISIT.perLaw));
@@ -837,8 +877,9 @@ export function coinFarmStep(cost: number, view: AccountView | null, menMax = EA
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}${gems ? ` SELL_DIAMONDS=${gems}` : ''}`, short };
 }
 
-/** A step after its coin farm. Another buyer can raise the prices again, and the row farms once: a Guild visit then takes what its coins pay. */
-export const repeatedText = (text: string): string => text.replace(/ NEED_ALL=1\b/, '');
+/** A step after its coin farm. Another buyer can raise the prices again, and the row farms once: a Guild visit then takes what its coins pay.
+ *  The runes of a fight (an order with chaos runes) still wait for an empty shelf. */
+export const repeatedText = (text: string): string => text.replace(/ NEED_ALL=1\b/, /\bRUNES_HELD=\S*\b562:/.test(text) ? ' NEED_ALL=paid' : '');
 
 /** The fares and antipoison of the rest of a Slayer row. The runner repairs a step once, so the farm covers all of them. */
 export const SLAYER_REPAIR_COINS = 3_000;
@@ -848,6 +889,10 @@ export const SLAYER_REPAIR_COINS = 3_000;
  * that other players keep low costs more, so the last purchase of the row can find no coins. `rowFloor` is what the open
  * quests of the row still spend: one trip pays them all. Null for any other failure.
  */
+/** With fewer coins than this an account buys nothing: a death took its purse. */
+export const EMPTY_PURSE = 100;
+/** The purse that an account with none gets when the row names no price. */
+const PURSE_REFILL = 1_000;
 export function coinRepairStep(text: string, result: string, view: AccountView | null, rowFloor = 0): string | null {
     const missing = /\bmissing (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
     const withdraw = /\bwithdraw short (?:\d+:\d+,\s*)*995:(\d+)/.exec(result)?.[1];
@@ -856,10 +901,11 @@ export function coinRepairStep(text: string, result: string, view: AccountView |
     const slayer = /\bSlayer stock, cash or pack space short for \d+: want (\d+) stock (\d+) price (\d+) coins (\d+)/.exec(result)?.slice(1).map(Number);
     const slayerUnpaid = /\bSlayer bank lacks fare and supply reserve\b/.test(result)
         || !!slayer && slayer[1]! >= slayer[0]! && slayer[2]! > 0 && slayer[0]! * slayer[2]! + 60 > slayer[3]!;
-    if (!missing && !withdraw && !unpaid && !slayerUnpaid) return null;
+    const broke = /\bYou don't have enough coins\b/.test(result) && !!view?.bankObserved && view.coins < EMPTY_PURSE;
+    if (!missing && !withdraw && !unpaid && !slayerUnpaid && !broke) return null;
     const env = parseStep(text).env;
     const need = slayerUnpaid ? SLAYER_REPAIR_COINS : missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
-    const farm = coinFarmStep(missing || withdraw ? Math.max(need, rowFloor) : need, view, REPAIR_MEN_COIN_MAX);
+    const farm = coinFarmStep(missing || withdraw || broke ? Math.max(need, rowFloor, broke ? PURSE_REFILL : 0) : need, view, REPAIR_MEN_COIN_MAX);
     return farm && !('error' in farm) ? farm.text : null;
 }
 
@@ -948,6 +994,25 @@ export const SCIMITAR_MIN_PACE = Number(process.env.SCIMITAR_MIN_PACE ?? 10);
 /** A law rune from a Magic Guild shelf below half of its stock (six times the cost of 40). */
 const EMPTY_SHELF_LAW_COINS = mostShopPrice(40);
 
+/** The laws of the order cut tutab-laws that Monkey Madness buys, and their price. The quest keeps the meal coins and the tolls first. */
+const tutabOrder = (row: string): number => (row === 'monkey-madness' && planCuts().includes('tutab-laws') ? TUTAB_QUEST_LAWS + RUNECRAFT_LAWS : 0);
+const tutabOrderCoins = (want: number, laws: number): number => tutabLawPlan({ want, owned: laws, casts: MM_VARROCK_CASTS, coins: Infinity, meals: 0 }).coins;
+const TUTAB_KEPT_COINS = MM_MEAL_COINS + MM_VARROCK_CASTS * MM_GLIDER_TOLL;
+
+/**
+ * The knight farm after a death in Monkey Madness, or null. The death takes the coins for Tutab's laws, and purchaseCost
+ * prices no laws for a started quest. The milestones of the failed try say if his shop is still ahead (quest-mm.ts: 120 is
+ * the sigil).
+ */
+export function deathLawFarm(row: string, result: string, view: AccountView | null): string | null {
+    const want = tutabOrder(row);
+    if (!want || !view?.bankObserved || !view.ownedCounts || /\bmilestones=[^=]*\b(?:120|past tutab|battle|140|150)\b/.test(result)) return null;
+    const laws = tutabOrderCoins(want, view.ownedCounts.get(LAW_RUNE) ?? 0);
+    const farm = laws ? coinFarmStep(TUTAB_KEPT_COINS + laws, view) : null;
+    // The wool, the bananas and the laws of the quest need free slots.
+    return farm && !('error' in farm) ? `${farm.text} MAX_FOOD=4` : null;
+}
+
 /** The coins of the Monkey Madness kit and meals. At the Grand Tree the bar, wool, three return teleports and food are already paid for. */
 function mmKitCost(cost: number, view: AccountView | null): number {
     if (!view?.bankObserved || !view.ownedCounts || view.startedQuests?.has('monkey madness')) return cost;
@@ -963,13 +1028,13 @@ function mmKitCost(cost: number, view: AccountView | null): number {
 export function purchaseCost(row: string, cost: number, view: AccountView | null, scimitar = planCuts().includes('slayer-scimitar')): number {
     // The order cut tutab-laws: the row also buys laws at Tutab, on top of its kit and meals. A started quest can be past
     // the shop, so it gets no coins for them.
-    const lawOrder = row === 'monkey-madness' && planCuts().includes('tutab-laws') ? TUTAB_QUEST_LAWS + RUNECRAFT_LAWS : 0;
+    const lawOrder = tutabOrder(row);
     if (lawOrder && view?.bankObserved && view.ownedCounts) {
         const kit = cost - TUTAB_LAWS_MM_COINS;
-        const laws = tutabLawPlan({ want: lawOrder, owned: view.ownedCounts.get(LAW_RUNE) ?? 0, casts: MM_VARROCK_CASTS, coins: Infinity, meals: 0 }).coins;
+        const laws = tutabOrderCoins(lawOrder, view.ownedCounts.get(LAW_RUNE) ?? 0);
         const started = view.startedQuests?.has('monkey madness'), rest = mmKitCost(kit, view);
         // quest-mm.ts keeps MM_MEAL_COINS and the glider tolls before it buys a law.
-        return started || !laws ? rest : Math.max(rest, MM_MEAL_COINS + MM_VARROCK_CASTS * MM_GLIDER_TOLL) + laws;
+        return started || !laws ? rest : Math.max(rest, TUTAB_KEPT_COINS) + laws;
     }
     if (row === 'monkey-madness') return mmKitCost(cost, view);
     if (row === 'smith-iron-furnace' && view?.bankObserved) {
@@ -1068,9 +1133,10 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     }
     if (row === 'heroes-quest' && view?.bankObserved) {
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-        if (!stepDecision(HERO_LAW_STEP, view).run) return heroRowCoins(have);
+        const started = !!view.startedQuests?.has("hero's quest");
+        if (!stepDecision(HERO_LAW_STEP, view).run) return heroRowCoins(have, started);
         const order = guildRunesOrder(parseStep(HERO_LAW_STEP.text).env);
-        return heroRowCoins(id => id === LAW_RUNE ? order.laws : have(id)) + guildRunesCost(guildRunesShort(have, order), view.guildLaws);
+        return heroRowCoins(id => id === LAW_RUNE ? order.laws : have(id), started) + guildRunesCost(guildRunesShort(have, order), view.guildLaws);
     }
     if (row === 'legends-quest' && view?.bankObserved) {
         const owned: Record<number, number> = {};
@@ -1125,8 +1191,13 @@ export function openStepCoins(steps: readonly RowStep[], view: AccountView | nul
     return steps.reduce((sum, s) => sum + (s.coins && stepDecision(s, view).run ? s.coins : 0), 0);
 }
 
-/** The coins that `step` needs of its own (RowStep.ownCoins). For the rune store it is the price of the runes still short and the coins that it keeps. */
+/** The coins that `step` needs of its own (RowStep.ownCoins) or pays ahead (RowStep.coinsAhead). For the rune store it is the price of the runes still short and the coins that it keeps. */
 export function stepOwnCoins(step: RowStep, view: AccountView | null): number {
+    if (step.coinsAhead && view?.bankObserved && view.ownedCounts) {
+        const { coins, laws, cast, until } = step.coinsAhead;
+        if ((view.ownedCounts.get(until.id) ?? 0) >= until.count) return 0;
+        return coins + tutabLawPlan({ want: laws, owned: (view.ownedCounts.get(LAW_RUNE) ?? 0) - cast, casts: MM_VARROCK_CASTS, coins: Infinity, meals: 0 }).coins;
+    }
     if (!step.ownCoins) return 0;
     // The rune store of a quest that runs still buys what the rest of it needs. A quest that runs has paid most of its coins, and a lack of the rest is a coin repair.
     if (!step.text.includes('route/guild-runes.ts')) return step.quest && view?.startedQuests?.has(step.quest.toLowerCase()) ? 0 : step.ownCoins;
@@ -1249,23 +1320,65 @@ export async function endFledLogin(s: Session, logout: () => Promise<void>, floo
 
 /** The new tries of one row after its quest lost a fight and lived. */
 export const FIGHT_TRIES = 2;
+/** nezikchened.rs2 adds the demon at the totem pole for 500 ticks. */
+const NEZIKCHENED_STAY = 500;
+/**
+ * A flee from Nezikchened in the Kharazi Jungle, by the flee guard or the hitpoint floor. No walk of a food step leads out of the jungle. The quest cuts its own way
+ * through the belt, and its restock takes the meals and the prayer of the next fight (legends-prep.ts soloRestockE). The demon
+ * stands on that way, so the account waits logged out until it is gone.
+ */
+export function fledFromJungleDemon(result: string): boolean {
+    const m = /\b(?:flee_guard id=934|stop=hp-floor .*\bby=Nezikchened#934 .*?)\s*\bat=(\d+),(\d+)\b/.exec(result);
+    return !!m && inLegendsJungle({ x: Number(m[1]), z: Number(m[2]) });
+}
 /**
  * How a quest step that lost a fight and lived plays again, or null when the failure ends the row. The hitpoint floor or
  * the flee guard took the account to a safe place, and the quest goes on from its journal. `escaping` is a floor that
  * still holds the login: the step then ends with any text, for example a walk that the floor refused. A Treus fight that
  * runs out of meals ends outside the boss room, or in Varrock after the flee guard. Its `prep` walks out of the mine and
  * fishes what the fight needs. A death is no such end: its login is over. A walk that fled goes on from where it stands:
- * `feed` false leaves out the meals of a fight.
+ * `feed` false leaves out the meals of a fight, and `wait` is a logged-out wait before the next try.
  */
-export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null; feed?: boolean } | null {
+export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null; feed?: boolean; wait?: number } | null {
     const walk = text.startsWith('scripts/aio-logistics.ts walk-to');
-    if (tries >= FIGHT_TRIES || !(walk || text.startsWith('scripts/aio-quester.ts')) || /\bdied\b(?!=false)/.test(result)) return null;
+    if (tries >= FIGHT_TRIES || !(walk || text.startsWith('scripts/aio-quester.ts')) || isDeath(result)) return null;
     const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b|\bretreat during\b/.test(result);
     if (sweepQuestName(text) === 'hauntedmine') {
         return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
     }
+    if (!walk && fledFromJungleDemon(result)) return { prep: null, feed: false, wait: NEZIKCHENED_STAY };
+    // A quest fight counts its own meals, and a death can leave fewer than it asks for.
+    const quest = sweepQuestName(text), meals = quest ? Number(new RegExp(`\\b${quest} food short: (\\d+) meals for the fight\\b`).exec(result)?.[1] ?? 0) : 0;
+    if (!fled && meals) return { prep: `scripts/route/stall-cakes.ts ${meals}`, feed: false };
     return fled ? { prep: null, ...(walk ? { feed: false } : {}) } : null;
 }
+/**
+ * The supply steps that a row plays again before the next try of a quest whose try ended in a death, or none: the death took
+ * what they brought. Each plays by its own skip rule. The step of a quest that the row holds once more stays out. `died` is the
+ * death that the login saw, because a walk can end before its result names one ("quest corridor stopped/deadline").
+ */
+export function deathSupplySteps(step: RowStep | null, result: string, steps: readonly RowStep[], died = isDeath(result)): RowStep[] {
+    const quest = step?.quest, slug = step && resumableQuestOf(step.text);
+    if (!quest || !slug || !died) return [];
+    const at = steps.findIndex(s => s.quest === quest && resumableQuestOf(s.text) === slug);
+    return at < 0 ? [] : steps.slice(0, at).filter(s => s.quest === quest && !resumableQuestOf(s.text));
+}
+/**
+ * The steps that give the dragon camp a Magic shortbow again after deaths took the bow and the last string, or none
+ * (ranged-dragons.ts ensureMagicShortbowOwned). Each makes only what is missing. The rows cut a new bow themselves, but the
+ * strings come from the flax row alone. No level leaves a step out: the Watch Tower needs the bow at Ranged 99.
+ */
+export const lostBowSteps = (text: string, result: string): RowStep[] =>
+    text.startsWith('scripts/route/ranged-dragons.ts ') && /\bmissing magic_shortbow \(861\) or unstrung_magic_shortbow \+ bow_string\b/.test(result)
+        ? [...[MAGIC_LOG_STEP, CUT_MAGIC_BOW_STEP].map(({ text, skipIfOwnedIds }) => ({ text, skipIfOwnedIds })), BOW_STRING_STEP] : [];
+/**
+ * The step that buys the scimitar of Zeke for a Holy Grail sweep that lost every weapon it takes, or none (sweep-plan.ts
+ * QUEST_WEAPON_CHOICES: the sweep then asks for the rune scimitar, which no shop of an Iron Man sells). Other weapons do
+ * not count there, so the step has the list of the sweep and not its own.
+ */
+export const lostWeaponSteps = (text: string, result: string): RowStep[] =>
+    sweepQuestName(text) === 'grail' && /\bmissing (?:\d+:\d+,\s*)*1333:\d/.test(result)
+        ? [{ text: FIRE_MELEE_WEAPON_STEP.text, skipIfOwnedIds: [...QUEST_WEAPON_CHOICES.grail!, 1333] }] : [];
 const STEEL_NAIL_SCRIPT = 'scripts/route/steel-nails.ts';
 const IRON_BAR = 2351;
 /**
@@ -1280,13 +1393,36 @@ export function lostNailSteps(text: string, result: string, steps: readonly RowS
     return supply.some(s => s.text.startsWith(STEEL_NAIL_SCRIPT)) ? supply : [];
 }
 /**
+ * The preparation of Morytania that a row plays again when Nature Spirit or In Search of the Myreque misses the sickle or the
+ * steel nails that a death took, or none. No shop sells a sickle. The preparation supplies more than one quest, so it carries
+ * the name of none, and it goes by the failure: after a death that took nothing it would make a second sickle.
+ */
+export function lostSickleSteps(text: string, result: string, steps: readonly RowStep[]): RowStep[] {
+    if (!['druidspirit', 'routequest'].includes(sweepQuestName(text) ?? '') || !/\bmissing (?:\d+:\d+,\s*)*(?:2961|2963|1539):\d/.test(result)) return [];
+    return [steps.find(s => /^scripts\/route\/morytania-prep\.ts(?: fenk)?$/.test(s.text)) ?? { text: 'scripts/route/morytania-prep.ts' }];
+}
+/**
+ * The step that gives the Runecraft loop (rc-body-loop.ts takeKit) or a Curse row (runecraft/altars.ts chooseRuneAltar) its
+ * talisman again after a death took it, or none: no shop or spawn has one. The row buys the runes itself, because a death
+ * starts it again from its first step. Bench cases extra:row-curse-lost-water-talisman and extra:row-curse-lost-body-talisman.
+ */
+export function lostTalismanSteps(text: string, result: string): RowStep[] {
+    if (text.startsWith('scripts/route/rc-body-loop.ts 99 ') && /\bthe bank has no (?:pickaxe, |talisman 1438, )*talisman 1446\b/.test(result)) return [BODY_TALISMAN_STEP];
+    const id = text.startsWith('scripts/aio-skiller.ts magic own-curse ') && /\bnext acquisition: \w+ talisman(\d+) required for requested altar\b/.exec(result)?.[1];
+    const step = id && CURSE_TALISMAN_STEPS[id];
+    return step ? [step] : [];
+}
+/**
  * The step that makes an iron bar before a quest that uses one up (IRON_BAR_QUESTS), or null. No shop sells a bar, so a
  * quest without one fails the same way on each try. Before the quest starts, the empty bank is enough. After a start the
- * quest may have used its bar, so then only `result`, a failure for want of the bar, asks for one.
+ * quest may have used its bar, so then only `result`, a failure for want of the bar, asks for one. The Knight's Sword has
+ * its two bars from the row before it, so it asks for them only after such a failure: a death leaves them on the ground.
  */
 export function ironBarStep(text: string, view: AccountView | null | undefined, result?: string): string | null {
-    const quest = IRON_BAR_QUESTS.find(q => q.step.test(text))?.quest.toLowerCase();
-    if (!quest || !view?.bankObserved || !view.ownedCounts || view.completeQuests.has(quest) || (view.ownedCounts.get(IRON_BAR) ?? 0) > 0) return null;
+    const squire = sweepQuestName(text) === 'squire';
+    if (squire && result === undefined) return null;
+    const quest = squire ? "the knight's sword" : IRON_BAR_QUESTS.find(q => q.step.test(text))?.quest.toLowerCase();
+    if (!quest || !view?.bankObserved || !view.ownedCounts || view.completeQuests.has(quest) || (view.ownedCounts.get(IRON_BAR) ?? 0) > (squire ? 1 : 0)) return null;
     if (result === undefined) return view.startedQuests?.has(quest) ? null : IRON_BAR_STEP;
     if (/\bmend the pillar\b/.test(result)) return `${IRON_BAR_STEP} PACK_KEEP=${FAVOUR_QUEST_ITEMS.map(id => `${id}:1`).join(',')}`;
     return new RegExp(`\\bmissing (?:\\d+:\\d+,\\s*)*${IRON_BAR}:\\d`).test(result) ? IRON_BAR_STEP : null;
@@ -1340,6 +1476,8 @@ export function resumeBeforeFarm(steps: readonly RowStep[], view: AccountView | 
         if (name === 'legends quest' && view.coins < legendsRowCoins(Object.fromEntries(view.ownedCounts ?? []), true, view.rubySoldOut)) return 0;
         const sweep = sweepQuestName(step.text);
         if (sweep && sweepFloor(sweep) > view.coins) return 0;
+        // A step without a price of its own (hero-prep.ts) walks from shop to shop with an empty purse.
+        if (!sweep && view.coins < EMPTY_PURSE) return 0;
     }
     return quest === undefined ? 0 : steps.length;
 }
@@ -1411,8 +1549,44 @@ export function stopFilesFor(account: string): string[] {
     return [isLocalServer(server) ? simStopFile(account) : liveStopFile(account)];
 }
 
+/** Each login that settleForOfflineWait ended, as it was before the logout: a death in the logout moves the account. */
+const beforeLogout = new WeakMap<Session, { seen: LastSeen | undefined; record: DeathRecord | undefined }>();
+/** What a login holds in its last state. Undefined with no state, or for an account that is dead in it. */
+function lastSeenOf(s: Session): LastSeen | undefined {
+    const p = s.sdk?.getState?.()?.player, hp = s.sdk?.getSkill?.('Hitpoints');
+    if (!p || p.isDead || !hp) return undefined;
+    const carried = new Map<number, number>();
+    for (const { id, count } of [...s.sdk.getInventory(), ...s.sdk.getEquipment()]) carried.set(id, (carried.get(id) ?? 0) + count);
+    return { at: { x: p.worldX, z: p.worldZ, level: p.level }, hp: { now: hp.level, max: hp.baseLevel }, combat: p.combatLevel ?? 0, carried };
+}
+/** The end of a login: what the account held, and the death that the login itself saw in its logout. No step reported that one. */
+interface Left { readonly seen: LastSeen | undefined; readonly record?: DeathRecord }
+/** What the account held when the login `s` ended: before its logout, else in the last state of a lost connection. */
+export const leftBy = (s: Session): Left => {
+    const at = beforeLogout.get(s), record = deathRecordOf(s);
+    return { seen: at?.seen ?? lastSeenOf(s), record: at && record !== at.record ? record : undefined };
+};
+/** The same from the status row of a login that another process lost. */
+function leftByStatus(v: AccountView): LastSeen | undefined {
+    if (!v.pos || !v.hp || !v.ownedCounts) return undefined;
+    const carried = new Map([...v.ownedCounts].map(([id, n]) => [id, n - (v.bank?.counts.get(id) ?? 0)] as const).filter(([, n]) => n > 0));
+    return { at: v.pos, hp: v.hp, combat: 0, carried };
+}
+/** The death of an account between `before` and the first state of the login `s`, with what it carries there. */
+export async function diedBefore(s: Session, before: Left | undefined): Promise<{ record: RowDeathRecord; carried: LastSeen['carried'] } | undefined> {
+    if (!before?.seen && !before?.record) return undefined;
+    await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
+    const now = packObserved(s.client, s.sdk.getInventory().length) ? lastSeenOf(s) : undefined;
+    if (!now) return undefined;
+    const record = before.record ? { ...before.record, tick: 0, respawnHp: before.record.respawnHp ?? now.hp.now, seen: 'at login' as const } : deathAtLogin(before.seen, now);
+    return record && { record, carried: now.carried };
+}
+
 export async function settleForOfflineWait(ctx: Pick<RunnerContext, 'settle'>, session: Session, stage: string): Promise<void> {
+    beforeLogout.set(session, { seen: lastSeenOf(session), record: deathRecordOf(session) });
     if (!await ctx.settle([session], true, `wait-offline logout (${stage})`)) {
+        // The controller holds an overdue stop until a repair mark. The other name lets a new release start the row again.
+        if (isForcedOut(session)) throw new Error(`PLAN_ROW_STOP_OVERDUE ${stage}: stop overdue: forced logout=${await forceOut(session, 'wait-offline')}`);
         throw new Error(`PLAN_ROW_WAIT_LOGOUT_UNCONFIRMED ${stage}`);
     }
 }
@@ -1424,7 +1598,7 @@ const DEATH_SEEN_TICKS = 10;
  * items and then stops the session, so a step that starts on this login ends with `worker finished: died`.
  */
 export async function endDeadLogin(s: Session, result: string, logout: () => Promise<void>, recovery = deathRecoveryOf): Promise<boolean> {
-    if (!recovery(s) && !s.sdk.getState()?.player?.isDead && !/\bdied\b(?!=false)/.test(result)) return false;
+    if (!recovery(s) && !s.sdk.getState()?.player?.isDead && !isDeath(result)) return false;
     // A logout before the watch sees the death would skip the item recovery.
     await waitUntil(s, () => !!recovery(s), { timeoutTicks: DEATH_SEEN_TICKS }).catch(() => false);
     await logout();
@@ -1526,7 +1700,7 @@ export async function openRoutedSession(open: (o: OpenBotOptions) => Promise<Ses
         if (cb) return cb(s, detail);
         route.pending ??= { end, s, detail };
     };
-    const s = await open({ ...openOpts, onStop: deliver(false), onSessionEnd: deliver(true) });
+    const s = await open({ ...openOpts, stopLimit: true, onStop: deliver(false), onSessionEnd: deliver(true) });
     stopRoutes.set(s, route);
     fightOnInArena(s);
     return s;
@@ -1538,6 +1712,28 @@ export function fightOnInArena(s: Session, floor: typeof hpFloorOf = hpFloorOf):
     if (!arenaLockedNow(s)) return false;
     floor(s)?.configure({ plannedLowHp: () => arenaLockedNow(s) });
     return true;
+}
+
+/**
+ * The live login of a row, or the next one. A refused login leaves the old one ended: relogSession tries again, and a
+ * try that finds the old login marked live gets a dead session (`session ended: logged-out`).
+ */
+export async function rowLogin(live: Session | null, open: () => Promise<Session>, hold: (s: Session) => void): Promise<Session> {
+    if (live) return live;
+    const next = await open();
+    hold(next);
+    return next;
+}
+
+/**
+ * Closes the dialogue that the last step left open, before a step gets the login. A stop in between ends the opening: a wait
+ * that starts in a stopped step never ends (ticks.ts), and the step would hold the login for the whole stop limit.
+ */
+export async function closeLentDialog(real: Session): Promise<void> {
+    if (!real.sdk?.getDialog?.()?.isOpen) return;
+    await real.bot?.dismissBlockingUI?.().catch(() => undefined);
+    throwIfExecutionAborted();
+    await waitUntil(real, () => !real.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
 }
 
 /** Sends the stops of a session from openRoutedSession to `callbacks` until the returned release runs. */
@@ -2066,6 +2262,10 @@ function installStepHost(): Map<string, StepHostInstance> {
     return registry;
 }
 
+/** How long a step that stops on a quiet connection waits for its openings. The login stays online in that time, and no
+ *  opening gets an answer, so the stop limit of 10 minutes (bot/settle.ts) is too long. The logout comes next. */
+const STALL_OPENING_MS = 20_000;
+
 export async function runStepInProcess(opts: {
     account: string;
     step: Step;
@@ -2076,6 +2276,8 @@ export async function runStepInProcess(opts: {
     out?: (line: string) => void;
     cancel?: AbortSignal;
     root?: string;
+    /** See STALL_OPENING_MS. */
+    stallOpeningMs?: number;
 }): Promise<{ code: number; result: string; output: string }> {
     const root = opts.root ?? ROOT;
     const registry = installStepHost();
@@ -2129,7 +2331,7 @@ export async function runStepInProcess(opts: {
                 const pending = [...inst.openings];
                 if (inst.sessions.length || pending.length) {
                     void inst.execution.cleanup(async () => {
-                        await Promise.allSettled(pending);
+                        await openingsEnd(pending);
                         return settle(inst.sessions, code === 0 && !pending.length, `script exit ${code}`, { log: l => inst.log(l) });
                     }).then(
                         ok => resolveDone(code || (ok ? 0 : 1)),
@@ -2206,7 +2408,7 @@ export async function runStepInProcess(opts: {
             const pending = [...inst.openings];
             inst.execution.stop(new Error(`worker finished: ${detail}`));
             const final = await inst.execution.cleanup(async () => {
-                await Promise.allSettled(pending);
+                await openingsEnd(pending, isServerStall(1, String(detail)) ? opts.stallOpeningMs ?? STALL_OPENING_MS : undefined);
                 const targets = settleTargets([...sessions, ...inst.sessions]);
                 const log = (line: string) => inst.log(line);
                 // A stop from the physical session owns its escape and confirmed logout.
@@ -2413,10 +2615,12 @@ export interface PlanRowRunResult {
 let endRuniteFeed: (() => void) | null = null;
 
 export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Promise<PlanRowRunResult> {
-    try { return await runRow(ctx, opts); } finally { endRuniteFeed?.(); endRuniteFeed = null; }
+    try {
+        return await playRowEntry((deaths, again) => runRow(ctx, again ? { ...opts, session: null } : opts, deaths), deathBefore(process.env[ROW_DEATH_ENV]));
+    } finally { endRuniteFeed?.(); endRuniteFeed = null; }
 }
 
-async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<PlanRowRunResult> {
+async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDeaths): Promise<PlanRowRunResult> {
     const row = opts.row ?? flag(process.argv, '--row');
     if (!row) throw new Error('plan-row-live.ts needs --row <planner row id>');
     const stage = planStageForRow(row);
@@ -2437,8 +2641,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const rubySoldOut = row === 'legends-quest' ? legendsRubySoldOut(ctx.account) : undefined;
     const withShelf = (v: AccountView | null) => (v && (guildLaws !== undefined || guildShelf || rubySoldOut) ? { ...v, guildLaws, guildShelf, rubySoldOut } : v);
     const view = (): AccountView | null => {
-        if (!existsSync(statusPath)) return null;
-        try { return withShelf(parseStatusView(JSON.parse(readFileSync(statusPath, 'utf8')), ctx.account)); } catch { return null; }
+        try { return withShelf(parseStatusView(readStatusFile(statusPath), ctx.account)); } catch { return null; }
     };
     const abortIfFlagged = () => {
         if (existsSync(ABORT_FLAG)) throw new Error(`LIVE_ANOMALY_ABORT: ${readFileSync(ABORT_FLAG, 'utf8').trim() || 'graceful abort flag present'}`);
@@ -2448,7 +2651,24 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     let activeEnded = false;
     let usedQuest = false;
     let selfFundAlchCompleted = false;
+    const reportDeath = (end: DeathEnd, why?: string) => {
+        if (!deaths.first || deaths.first.reported) return;
+        deaths.first.reported = true;
+        emit(deathReport(stage.id, deaths.first, end, observedView()?.ownedCounts ?? new Map(), why));
+    };
+    deaths.report = reportDeath;
+    /** The last login of the row, and what the account held at its end until a step takes the next login. */
+    let lastLogin: Session | null = null, left: Left | undefined;
+    /** The death in a step whose result asks for a logged-out wait: the wait plays the step again, and no rule reads that result. */
+    let diedAtWait: DeathRecord | undefined;
     const watchSessionEnd = (s: Session) => {
+        if (lastLogin && lastLogin !== s) {
+            const end = leftBy(lastLogin);
+            left = { ...end, record: end.record ?? diedAtWait };
+            diedAtWait = undefined;
+        }
+        lastLogin = s;
+        if (deaths.first && !deaths.first.logins.includes(s)) deaths.first.logins.push(s);
         void s.ended?.then(() => {
             if (activeSession === s) activeEnded = true;
         }, () => {
@@ -2456,6 +2676,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         });
     };
     if (activeSession) watchSessionEnd(activeSession);
+    const login = (open: () => Promise<Session>) => rowLogin(activeEnded ? null : activeSession, open, s => {
+        activeSession = s;
+        activeEnded = false;
+        watchSessionEnd(s);
+    });
     // A session carried from a quest stage still has its eat guard held: a quest worker holds it with no release. A
     // stage with no quest gets the guard back, as a new login would (session-plan.ts canShareLiveSession).
     if (restoreGuardForStage(stage, activeSession?.sdk, restoreSessionEater)) {
@@ -2505,7 +2730,15 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     };
 
     const accountKey = ctx.account.toLowerCase();
+    /** The death that a step in a child process reported. */
+    let childDeath: RowDeathRecord | undefined;
+    /** The death that the login of a step found, and the step that played before that login. */
+    let deathAway: { record: RowDeathRecord; carried: LastSeen['carried']; step: string } | undefined, lastStep: string | undefined;
     const runOnce = async (text: string): Promise<string> => {
+        childDeath = undefined;
+        deathAway = undefined;
+        const stepBefore = lastStep ?? text;
+        lastStep = text;
         abortIfFlagged();
         await holdIfReleaseMoved();
         const step = await resolveInProcessStep(text, stage.needsAlt ? ctx.alt : undefined);
@@ -2527,7 +2760,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             if (hook) openHooks.delete(key);
             try {
                 // Keep long-lived session I/O and tick listeners outside any single step's AbortController scope.
-                return await executionContext.exit(() => ctx.openBot(name, openOpts));
+                return await executionContext.exit(() => ctx.openBot(name, { ...openOpts, stopLimit: true }));
             } finally {
                 if (hook && !openHooks.has(key)) openHooks.set(key, hook);
             }
@@ -2538,12 +2771,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                     if (tripRequest) tripRequest.unsafe = true;
                     return callRealOpenBot(name, openOpts);
                 }
-                if (!activeSession || activeEnded) {
-                    activeEnded = false;
-                    activeSession = await openRoutedSession(o => callRealOpenBot(name, o), openOpts);
-                    watchSessionEnd(activeSession);
-                }
-                const real = activeSession;
+                const real = await login(() => openRoutedSession(o => callRealOpenBot(name, o), openOpts));
                 const release = adoptStopRoute(real, openOpts);
                 const handle = borrowSession(real, { restoreEater: !stageUsesQuest(stage) });
                 const prevRelease = releaseStopRoute;
@@ -2555,11 +2783,15 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                     onLoggedOut: () => { activeEnded = true; },
                     log: emit,
                 });
+                // Without the death rule of endStepDeath the row goes on from the account that it finds.
+                const before = planCuts().includes('quest-again') ? left : undefined;
+                left = undefined;
+                const death = await diedBefore(real, before);
+                if (death) deathAway = { ...death, step: stepBefore };
+                // A script that opens again after this error gets the same answer.
+                if (deathAway) throw new Error('died before this login, seen at login');
                 await releaseSpentBait(real);
-                if (real.sdk?.getDialog?.()?.isOpen) {
-                    await real.bot?.dismissBlockingUI?.().catch(() => undefined);
-                    await waitUntil(real, () => !real.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
-                }
+                await closeLentDialog(real);
                 return handle.session;
             };
             const res = await runStepInProcess({
@@ -2575,6 +2807,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                     if (scope && step.script.endsWith('/quest-legends.ts') && /^MILESTONE gate\b/.test(line)) scope.unsafe = true;
                     if (scope && /^(?:HP_FLOOR (?:escape|dead|stop)|EVENT flee_guard flee|WARN logout)/.test(line)) scope.unsafe = true;
                     if (/\/(lundail-laws|guild-runes)\.ts$/.test(step.script) && /^(LUNDAIL_SELF_FUND_ALCH|GUILD_RUNES)\b/.test(line)) selfFundAlchCompleted = true;
+                    childDeath = recordOfLine(line) ?? childDeath;
                     emit(line);
                 },
             });
@@ -2658,16 +2891,38 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const fed = observedView(), lack = fightFoodLack(fed);
         if (lack <= 0 && fightReady(fed)) return;
         const cakes = Math.ceil(lack / foodTotalHeal(CAKE)!) + CAKES.reduce((n, id) => n + (fed?.ownedCounts?.get(id) ?? 0), 0);
-        const why = lack <= 0 ? ': no room for the meals of the bank' : await runStep(`scripts/route/stall-cakes.ts ${cakes}`).then(() => '', e => `: ${String(e).slice(0, 160)}`);
+        const why = lack <= 0 ? ': no room for the meals of the bank' : await runStep(`scripts/route/stall-cakes.ts ${cakes}`).then(() => '', error => {
+            if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+            return `: ${String(error).slice(0, 160)}`;
+        });
         if (lack > 0) await runStep(fightFeedStep(max));
         const now = observedView();
         if (!fightReady(now)) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${mealIds().some(id => now?.packIds?.has(id)) ? 'a meal' : 'no meal'} in the pack, so the next try would lose the fight again${why}`);
+    };
+    let lawsFarmed = false;
+    /** Runs the step of healStep. After a death an account with too little food eats cabbages. With none to be had, the row goes on. */
+    const heal = async (meals: string, afterDeath: boolean): Promise<void> => {
+        let steps = afterDeath ? cabbageSteps(observedView()) : null;
+        if (!steps) {
+            await runStep(meals);
+            steps = afterDeath ? cabbageSteps(observedView()) : null;
+        }
+        try {
+            // Above 90 Hitpoints one pack of cabbages ends under the line of healStep.
+            for (let round = 0; steps && round < 2; round++, steps = cabbageSteps(observedView())) for (const step of steps) await runStep(step);
+        } catch (error) {
+            if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+            emit(`PLAN_ROW_NO_MEALS ${JSON.stringify({ stage: stage.id, hp: observedView()?.hp?.now, error: error.message.slice(0, 200) })}`);
+        }
     };
     const runStep = async (text: string, step: RowStep | null = null, farms = 0, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
         const rest = async (result: string, wait: number, rerun: number): Promise<() => void> => {
             abortIfFlagged();
+            // The result need not name the death, so the record of the login tells it.
+            const record = activeSession ? deathRecordOf(activeSession) : undefined;
+            if (record !== recordBefore) diedAtWait = record;
             if (activeSession && !activeEnded) {
                 await settleForOfflineWait(ctx, activeSession, stage.id);
                 activeSession = null;
@@ -2702,6 +2957,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             });
         };
         await makeBar();
+        const recordBefore = activeSession ? deathRecordOf(activeSession) : undefined;
         const result = await playPastWaits({
             account: ctx.account, rest,
             play: playWithShelf({
@@ -2717,6 +2973,51 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         });
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
+        // The account is logged out, and the cause is not known: no rule below plays this step or the next one.
+        if (isStopOverdue(result)) throw new Error(`PLAN_ROW_STOP_OVERDUE ${stage.id}: ${text}: ${result.slice(0, 200)}`);
+        const away = deathAway as { record: RowDeathRecord; carried: LastSeen['carried']; step: string } | undefined;
+        if (!away && deaths.first && text === deaths.first.step && stepResultOk(step, result)) reportDeath('passed');
+        const died = !!away || stepDied(result, { ok: stepResultOk(step, result), ending: !!activeSession && !activeEnded && !!deathRecoveryOf(activeSession), record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
+        const cut = planCuts().includes('quest-again');
+        const follows = afterStepDeath({ cut, ok: stepResultOk(step, result), meal: !away && mealDeath(text, result), failure: afterFailure(step, attempt) });
+        if (died && cut) {
+            const login = activeSession;
+            await endStepDeath({
+                deaths, stage: stage.id, step: away?.step ?? text, result, login, emit,
+                // The partner of Hero's Quest logs in again with each try (quest-hero.ts).
+                partner: !!stage.needsAlt && row !== 'heroes-quest',
+                logOut: async () => {
+                    if (!login || activeEnded) return dropEndedLogin();
+                    const logout = () => settleForOfflineWait(ctx, login, stage.id);
+                    await (away ? logout() : endDeadLogin(login, 'died', logout));
+                    activeSession = null;
+                    activeEnded = false;
+                },
+                record: () => away?.record ?? (login ? deathRecordOf(login) : undefined) ?? childDeath,
+                goods: () => {
+                    const after = view(), owned = after?.ownedCounts ?? new Map<number, number>();
+                    return { owned, carried: away?.carried ?? new Map([...owned].map(([id, n]) => [id, n - (after?.bank?.counts.get(id) ?? 0)] as const)) };
+                },
+                waitFree: async wait => {
+                    (await rest(wait, parseWaitOffline(wait)!, 1))();
+                    return !isLiveWorld(serverOf(ctx.account)) || process.env[SITE_CLEARED_ENV] === parseSiteToken(wait);
+                },
+            });
+            // This death counts already, also when its record came in the logout.
+            lastLogin = null;
+            // The meals of a wait start on the login that finds the death of the step before them: that step decides.
+            if (follows === 'row') {
+                emit(`PLAN_ROW_DEATH_AGAIN ${JSON.stringify({ stage: stage.id, step: away?.step ?? text })}`);
+                throw new RowDeathAgain(stage.id, away?.step ?? text);
+            }
+        } else if (died && follows === 'login') {
+            // Without that cut the row goes on. The next step gets a new login, because the death ends this one.
+            await settleForOfflineWait(ctx, activeSession!, stage.id);
+            activeSession = null;
+            activeEnded = false;
+        }
+        const stalled = stepResultOk(step, result) ? null : stalledRow(stage.id, text, result);
+        if (stalled) throw stalled;
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
         const farm = stepResultOk(step, result) ? null : coinFarmAgain(farms, text, result, observedView(), questFloor());
@@ -2725,10 +3026,10 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             await runStep(farm, null, COIN_FARMS);
             return runStep(repeatedText(text), step, farms + 1, attempt);
         }
-        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []);
+        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : [...lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostSickleSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostTalismanSteps(text, result), ...lostBowSteps(text, result), ...lostWeaponSteps(text, result)];
         if (nails.length) {
             nailTries++;
-            emit(`PLAN_ROW_NAILS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
+            emit(`PLAN_ROW_GOODS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
             for (const supply of nails) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
             return runStep(text, step, farms, attempt);
         }
@@ -2754,6 +3055,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             if (login) {
                 if (await endFledLogin(login, () => settleForOfflineWait(ctx, login, stage.id), hpFloorOf, result)) activeSession = null;
             } else await dropEndedLogin();
+            if (retry.wait) (await rest(waitOfflineText(retry.wait), retry.wait, 1))();
             if (retry.prep) await runStep(retry.prep);
             const meals = retry.feed === false ? healStep(view()) : null;
             if (meals) await runStep(meals);
@@ -2772,8 +3074,17 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             }
             if (next === 'on') return;
             // After a flee, the quest guard would retreat again at its first check.
-            const meals = mealFlee(text, result, attempt) ? null : healStep(view());
-            if (meals) await runStep(meals);
+            const meals = mealFlee(text, result, attempt) ? null : healStep(view(), died);
+            if (meals) await heal(meals, died);
+            const lawFarm = died && !lawsFarmed ? deathLawFarm(row, result, observedView()) : null;
+            if (lawFarm) {
+                emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: lawFarm, for: 'laws after a death' })}`);
+                lawsFarmed = true;
+                await runStep(lawFarm, null, COIN_FARMS);
+            }
+            const lost = deathSupplySteps(step, result, 'steps' in info.spec ? info.spec.steps : [], died).filter(s => stepDecision(s, observedView()).run);
+            if (lost.length) emit(`PLAN_ROW_SUPPLY_AGAIN ${JSON.stringify({ stage: stage.id, step: text, steps: lost.map(s => s.text) })}`);
+            for (const supply of lost) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
             return runStep(text, step, farms, attempt + 1);
         }
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
@@ -2804,9 +3115,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const uncleanEnd = !activeSession && lastLogout() === 'held';
     const openAndRead = async (): Promise<void> => {
         abortIfFlagged();
+        const status = lastLogin ? null : view();
         const s = activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
         activeEnded = false;
         watchSessionEnd(s);
+        if (uncleanEnd && status) left = { seen: leftByStatus(status) };
         await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
     };
     // Each row sets or removes it, so it never carries into the next row (sweep.ts afterCrash).
@@ -2930,12 +3243,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     }
     const fundingBank = rowFundingBank(info.spec, info.coinCost);
     if (!idle && ((row === 'pray-finish' && !curView?.bankObserved) || checkWool)) {
-        if (!activeSession || activeEnded) {
-            abortIfFlagged();
-            activeEnded = false;
-            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-            watchSessionEnd(activeSession);
-        }
+        if (!activeSession || activeEnded) abortIfFlagged();
+        await login(() => openRoutedSession(o => ctx.openBot(ctx.account, o)));
         curView = sessionView() ?? curView;
     }
     const checkBank = prayerBank ?? stockBank ?? fundingBank;
@@ -2943,16 +3252,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     // that the pack already holds need no bank read.
     if (checkBank === 'nearest' && !curView) {
         abortIfFlagged();
-        if (!activeSession || activeEnded) {
-            activeEnded = false;
-            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-            watchSessionEnd(activeSession);
-        }
+        await login(() => openRoutedSession(o => ctx.openBot(ctx.account, o)));
         curView = observedView();
     }
-    const heal = idle ? null : healStep(curView);
-    if (heal) {
-        await runStep(heal);
+    const meals = idle ? null : healStep(curView, !!deaths.first);
+    if (meals) {
+        await heal(meals, !!deaths.first);
         // A death took this login and a part of the pack.
         if (uncleanEnd && !activeSession) await openAndRead();
         curView = observedView();
@@ -3249,6 +3554,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         // The started quest's steps were the row's last: the farm still funds the batch (price above).
         if (farmDeferred) await deferredFarm(true);
     }
+    reportDeath('passed');
     emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped, workers, profile })}`);
     // Reuse the active session from the final worker to emit STAGE_STATE right before logout. A row that skipped every
     // step with no session open logs in nothing: the skips read the status file, so the receipt reads it too
@@ -3257,13 +3563,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         emit(`PLAN_ROW_OFFLINE ${JSON.stringify({ stage: stage.id, skipped })}`);
         return { session: null, usedQuest, offline: true };
     }
-    if (!activeSession || activeEnded) {
-        activeEnded = false;
-        activeSession = await ctx.openBot(ctx.account);
-        watchSessionEnd(activeSession);
-    }
-    await waitForJournalIfNeeded(activeSession, 25);
-    return { session: activeSession, usedQuest };
+    const last = await login(() => ctx.openBot(ctx.account));
+    await waitForJournalIfNeeded(last, 25);
+    return { session: last, usedQuest };
 }
 
 export default run;

@@ -8,13 +8,15 @@
 import {assertWorkerRelease,isWorkerReleaseHold} from '../../core/src/worker-release';
 import {fleetLeaseAllowsWorker} from '../../core/src/fleet-lease';
 import {unplacedCause} from '../../core/src/order-refusal';
-import {hasStopFile,readStopFile,statusReadDirs} from '../../core/src/practice-paths';
+import {hasStopFile,readStopFile,resolveBotEnvPath,simStatusDir,statusReadDirs} from '../../core/src/practice-paths';
+import {serverFromEnv} from '../../core/src/bot-env-server';
+import {isLocalServer} from '../../core/src/localserver';
 import {DRAIN_STOP_TEXT,workerDrain} from '../../core/src/live-update-pending';
 import {killTree} from '../../core/src/proc';
 import {parseStep,runChainSteps,type Step} from '../../core/src/chain-step';
 import {leanBunEnv} from '../../core/src/lean-bun-env';
 import {childResult,indentWriter} from '../../core/src/run-child';
-import {existsSync,statSync} from 'node:fs';
+import {existsSync,readFileSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 
 // A worker whose event loop is blocked (a synchronous loop) prints nothing and writes no status, but its process
@@ -24,11 +26,20 @@ import {join} from 'node:path';
 export const STALL_MS = 15 * 60_000;
 export const STALL_RESULT = 'RESULT fail no worker progress: stalled with no output and no status write';
 
+// The folders that hold the status row of an account: a session on a practice server writes to .practice/sim/status
+// (statusDirForServer). An account on the live server counts only its live row.
+function statusDirsOf(account: string, root: string): string[] {
+    try {
+        if (isLocalServer(serverFromEnv(readFileSync(resolveBotEnvPath(account, root), 'utf8')))) return [simStatusDir(root)];
+    } catch { /* no account file: the live folders */ }
+    return statusReadDirs(root);
+}
+
 // The newest status file write of the accounts, in ms; 0 when none exists.
 export function newestStatusWrite(accounts: readonly string[], root = process.cwd()): number {
     let newest = 0;
-    for (const dir of statusReadDirs(root)) {
-        for (const a of accounts) {
+    for (const a of accounts) {
+        for (const dir of statusDirsOf(a, root)) {
             const file = join(dir, `${a}.json`);
             try { if (existsSync(file)) newest = Math.max(newest, statSync(file).mtimeMs); } catch { /* a file being replaced */ }
         }
@@ -241,26 +252,31 @@ export function gainedInRun(stdout: string): boolean {
 
 // openBot prints `DEATH at=...` for every death of the account (packages/core/src/death-recovery.ts deathLine), also
 // inside a chain step (`  | DEATH at=...`). A worker can fail after the death without naming it in its RESULT, so a
-// failed run with a DEATH line ends as died: a restart would walk the account back into the same danger.
-const DEATH_LINE_RE = /^(?:\s*\|\s*)?DEATH at=/;
+// failed run with a DEATH line ends as died: a restart would walk the account back into the same danger. A row of the
+// Iron Man run can pass after a death (scripts/ironman-live-run/row-death.ts), and the death then says nothing about the
+// end of a later row. Only the line of live-runner.ts for a passed stage tells that.
+const DEATH_LINE_RE = /^(?:\s*\|\s*)?DEATH at=/, STAGE_PASSED_RE = /^\[live-runner\] <<< Stage \S+ PASSED\b/;
 export const isDeathLine = (line: string) => DEATH_LINE_RE.test(line);
-export const diedInRun = (stdout: string) => lastMatchingLine(stdout, isDeathLine) !== undefined;
+const isPassedStage = (line: string) => STAGE_PASSED_RE.test(line);
+/** True when `stdout` holds such a line in no stage that passed after it. */
+const inOpenStage = (stdout: string, isLine: (line: string) => boolean) => isLine(lastMatchingLine(stdout, l => isLine(l) || isPassedStage(l)) ?? '');
+export const diedInRun = (stdout: string) => inOpenStage(stdout, isDeathLine);
 
 // The openBot flee guard (packages/core/src/bot/open.ts) stops the session `fled at low hitpoints: ...`, and the combat
 // workers put `fled=true` in their RESULT. pk-spar's `fled=<count>` is a fight tally, not a flee stop.
 // The session HP floor (packages/core/src/hp-floor.ts) ends a run `stop=hp-floor ...` after it escaped at low
 // Hitpoints, and logs `HP_FLOOR escape ...` when the escape starts. The floor acts only when the other guards and the
 // script's food plan did not keep the account alive, so the next run of the same job walks into the same fight: the
-// job ends as blocked, a defect to fix, never a retry.
+// job ends as blocked, a defect to fix, never a retry. A row that passed after the escape clears it, as it does a death.
 const HP_FLOOR_LINE_RE = /^(?:\s*\|\s*)?HP_FLOOR escape /;
 export const isHpFloorLine = (line: string) => HP_FLOOR_LINE_RE.test(line);
 export const isHpFloorStop = (result: string) => /^RESULT fail\b/.test(result) && /\bstop=hp-floor\b/.test(result);
-export const hpFloorInRun = (stdout: string) => lastMatchingLine(stdout, isHpFloorLine) !== undefined;
+export const hpFloorInRun = (stdout: string) => inOpenStage(stdout, isHpFloorLine);
 
-// The stdout lines a supervisor keeps from a run (lineKeeper keys): its RESULT, its last LEDGER, a DEATH line and an
-// HP_FLOOR escape line.
+// The stdout lines a supervisor keeps from a run (lineKeeper keys): the last RESULT, LEDGER, DEATH, HP_FLOOR
+// escape and passed-stage line, in the order of the run.
 export const supervisorStdoutMatch = (l: string): string | null =>
-    l.startsWith('RESULT') ? 'RESULT' : isLedgerLine(l) ? 'LEDGER' : isDeathLine(l) ? 'DEATH' : isHpFloorLine(l) ? 'HP_FLOOR' : null;
+    l.startsWith('RESULT') ? 'RESULT' : isLedgerLine(l) ? 'LEDGER' : isDeathLine(l) ? 'DEATH' : isHpFloorLine(l) ? 'HP_FLOOR' : isPassedStage(l) ? 'PASSED' : null;
 
 export const isFleeStop = (result: string) => /^RESULT fail\b/.test(result) && /\bfled=true\b|fled at low hitpoints/.test(result);
 
@@ -305,13 +321,13 @@ export const repeatableFailure = (result: string) => /^RESULT fail\b/.test(resul
     && !/^RESULT fail (?:login:|session ended|.*TickStallError)/.test(result);
 
 // A run's output can be hours long. The supervisor reads only the last RESULT line and the last LEDGER line (one for
-// each key), so this keeps those lines and drops the rest. `match` returns the key of a line to keep, or null. A line
+// each key), so this keeps those lines in the order of the run and drops the rest. `match` returns the key of a line to keep, or null. A line
 // over MAX_KEPT_LINE characters keeps its first MAX_KEPT_LINE characters.
 export const MAX_KEPT_LINE = 65_536;
 export function lineKeeper(match: (line: string) => string | null) {
     const kept = new Map<string, string>();
     let partial = '';
-    const take = (raw: string) => { const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw, key = match(line); if (key !== null) kept.set(key, line); };
+    const take = (raw: string) => { const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw, key = match(line); if (key === null) return; kept.delete(key); kept.set(key, line); };
     return {
         push(chunk: string): void {
             let start = 0;

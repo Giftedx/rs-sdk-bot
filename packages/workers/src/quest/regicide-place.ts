@@ -109,6 +109,17 @@ const SOUTH_BANK: Point = { x: 2655, z: 3283 };
 /** Falador and Rimmington: the furnace, the west bank and the still of the bomb. */
 export const byStill = (t: Tile): boolean => inBox(t, [2880, 3060, 3180, 3420]);
 
+/**
+ * Whether a run at stage 11 crosses the pass twice: a death took a part of the bomb that only Tirannwn gives (the tar, the
+ * sulphur, the cloth from the loom) or the rabbit. The barrels, the pit, the formation and the loom ask for no stage
+ * (quest_regicide.rs2:636-691), so the run fetches them again as on the first visit.
+ */
+export function regicideGathers(stage: number, held: (id: number) => number): boolean {
+    const has = (...ids: number[]) => ids.some(id => held(id) > 0);
+    return stage === 11 && !(has(I.rabbit, I.rawRabbit) && has(I.tar, I.naphtha, I.mixQ, I.lid, I.fused)
+        && has(I.sulphurDust, I.lid, I.fused) && has(I.cloth, I.fused));
+}
+
 /** The parts of quest-regicide.ts, in the order of the quest. */
 export type RegicidePart = 'castle' | 'pass 1' | 'tirannwn 1' | 'falador' | 'pass 2' | 'tirannwn 2' | 'home';
 
@@ -135,6 +146,9 @@ export function regicidePart(stage: number, here: Tile, held: (id: number) => nu
         return area && FIRST_VISIT[stage]?.includes(area) ? 'tirannwn 1' : undefined;
     }
     if (stage === 11) {
+        // On the way to fetch lost parts, with the kit that turns them into the bomb.
+        if (crossing && regicideGathers(stage, held) && (has(I.cloth, I.fused) || held(I.wool) >= 4)
+            && (has(I.limeDust, I.mixQ, I.lid, I.fused) || (has(I.quicklime, I.limestone) && all(I.pestle, I.pot)))) return 'pass 1';
         if (!has(I.fused) || byStill(here)) {
             const parts = (has(I.limeDust, I.mixQ, I.lid, I.fused) || (has(I.quicklime, I.limestone) && all(I.pestle, I.pot)))
                 && has(I.tar, I.naphtha, I.mixQ, I.lid, I.fused) && has(I.sulphurDust, I.lid, I.fused) && has(I.cloth, I.fused);

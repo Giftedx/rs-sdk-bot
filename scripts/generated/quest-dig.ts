@@ -185,7 +185,8 @@ try {
     if (at('')) {
         await specimenJar();
         if (!q.has(ITEM.stamped)) {
-            await talkId('examiner 1', NPC.examiner, [/can i take an exam/i], () => q.has(ITEM.letter), EXAMINER, 60);
+            // A resumed stage 1 can have lost the letter to a death. She gives another one (examiner.rs2:83-95).
+            await talkId('examiner 1', NPC.examiner, [/can i take an exam/i, /i have lost the letter you gave me/i], () => q.has(ITEM.letter), EXAMINER, 60);
             q.milestone(1);
             await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
             await q.walk('to curator', [{ x: CURATOR.x, z: CURATOR.z - 2, tol: 2 }]);
@@ -203,8 +204,18 @@ try {
         q.milestone(2);
     }
 
-    // A resumed run before the cave needs the jar for the specimen tray and the talisman dig.
+    // A death takes the trowel, and only the examiner has another: an option of her talk at stages 3 and 4, and without a
+    // question from stage 5 on (examiner.rs2 itexam_examiner_lost_trowel).
+    const needTrowel = async (): Promise<void> => {
+        if (q.has(ITEM.trowel)) return;
+        await toExaminer();
+        await talkId('new trowel', NPC.examiner, [/i have lost my trowel/i], () => q.has(ITEM.trowel), EXAMINER, 40);
+        q.milestone('trowel');
+    };
+    // A resumed run before the cave needs the jar for the specimen tray and the talisman dig, and the trowel for the barrel
+    // and the digs. It starts beside both. Exam 1 gives the first trowel.
     if (resumed && !at('') && at('talisman') && !q.has(ITEM.jar)) await specimenJar();
+    if (resumed && !at('errands') && at('talisman')) await needTrowel();
 
     const worn = (id: number, slot: number): boolean => (q.st()?.equipment ?? []).some((e: any) => e.slot === slot && e.id === id);
     // The level-1 dig kit, in the pack or worn (the quest sweep packs an owned pair: sweep-plan.ts digOpalKitNeeds).
@@ -290,6 +301,28 @@ try {
         console.log(`OPAL_DIGS ${digs} FINDS ${tally(/^you find/i)}`);
     };
 
+    // Pickpockets a workman until the pack holds `want`: rock sample 1, at stage 2 only, and a specimen brush, 3 picks in 11
+    // at each stage (digsite_workman.rs2:48-116).
+    const pickWorkman = async (want: readonly number[]): Promise<void> => {
+        const done = () => want.every(id => q.has(id));
+        let picks = 0;
+        for (let i = 0; i < 60 && !done(); i++) {
+            await q.guard('pickpocket');
+            await dropJunk(3);
+            const n = await findNpc('workman', NPC.workman);
+            picks++;
+            const t0 = q.T(), had = q.has(ITEM.s1);
+            await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /pickpocket/i.test(o.text))?.opIndex ?? 3, reason: 'SDK' });
+            // The rock sample comes with an objbox and no game message; the other results are messages.
+            await q.waitUntil(() => msgSince(/^you (steal|find a specimen|fail)/i, t0) || (!had && q.has(ITEM.s1)), 10);
+            if (q.dialogOpen()) await closeDialog();
+            // A failed pick stuns for 8 ticks (:67-81).
+            if (msgSince(/fail to pick/i, t0)) await q.waitTicks(7);
+        }
+        if (!done()) await q.fail(`pickpocket: no ${want.filter(id => !q.has(id)).join(',')} after ${picks} picks`);
+        console.log(`PICKS ${picks} FINDS ${tally(/^you (steal|find a specimen|fail)/i)}`);
+    };
+
     // 2. Exam 1 errands: rock sample 3 (bush), 2 (panning), 1 (pickpocket); the brush too.
     if (at('errands')) {
         if (!q.has(ITEM.s3)) {
@@ -307,23 +340,7 @@ try {
         q.milestone('tea');
         await panForOpal(true);
         q.milestone('s2');
-        // Pickpocket a workman until rock sample 1 and a specimen brush (digsite_workman.rs2:48-116).
-        let picks = 0;
-        for (let i = 0; i < 60 && !(q.has(ITEM.s1) && q.has(ITEM.brush)); i++) {
-            await q.guard('pickpocket');
-            await dropJunk(3);
-            const n = await findNpc('workman', NPC.workman);
-            picks++;
-            const t0 = q.T(), had = q.has(ITEM.s1);
-            await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /pickpocket/i.test(o.text))?.opIndex ?? 3, reason: 'SDK' });
-            // The rock sample comes with an objbox and no game message; the other results are messages.
-            await q.waitUntil(() => msgSince(/^you (steal|find a specimen|fail)/i, t0) || (!had && q.has(ITEM.s1)), 10);
-            if (q.dialogOpen()) await closeDialog();
-            // A failed pick stuns for 8 ticks (:67-81).
-            if (msgSince(/fail to pick/i, t0)) await q.waitTicks(7);
-        }
-        if (!(q.has(ITEM.s1) && q.has(ITEM.brush))) await q.fail('pickpocket');
-        console.log(`PICKS ${picks} FINDS ${tally(/^you (steal|find a specimen|fail)/i)}`);
+        await pickWorkman([ITEM.s1, ITEM.brush]);
         q.milestone('s1');
         // Each sample used on its student finishes the errand with no stage check (student1-3.rs2 opnpcu).
         await useOnId('student 1 sample', ITEM.s1, NPC.s1, () => !q.has(ITEM.s1));
@@ -339,6 +356,7 @@ try {
     // 3. Exam 2: one talk with each student (the tips set the errands, student1-3.rs2); the barrel's liquid on the way.
     const fillVial = async (): Promise<void> => {
         if ([ITEM.liquid, ITEM.nitro, ITEM.mix1, ITEM.mix2, ITEM.compound].some((id) => q.has(id))) return;
+        await needTrowel();
         await q.walk('to barrel', [{ x: L.barrel.x, z: L.barrel.z - 1, tol: 1 }]);
         await useLoc('barrel open', ITEM.trowel, L.barrel, () => q.sawText(/it's opened it/i), 20);
         await useLoc('barrel vial', ITEM.vial, L.barrel, () => q.has(ITEM.liquid), 20);
@@ -392,9 +410,16 @@ try {
 
     // 5. The talisman: a trowel on level 3 soil, with the jar and the brush; 1 in 20 a dig (area_digsite.rs2:400-454).
     if (at('talisman')) {
+        // The digs give no second talisman to an account whose expert has seen one: he writes his letter again, an option that
+        // his talk offers only then (arcaeological_expert.rs2). His other page ends the talk.
+        if (resumed && FROM === 'talisman' && !q.has(ITEM.invite) && !q.has(ITEM.talisman)) {
+            const notOffered = (): boolean => { const o: any[] = q.s.sdk.getDialog()?.options ?? []; return o.length > 2 && !o.some(p => /lost the letter/i.test(p.text)); };
+            await talkId('expert letter', NPC.expert, [/i lost the letter you gave me/i], () => q.has(ITEM.invite) || notOffered(), EXPERT, 40);
+        }
         await ensureCharcoal();
         // A resumed stage 5 can hold the expert's letter already.
         if (!q.has(ITEM.invite)) {
+            if (!q.has(ITEM.brush)) await pickWorkman([ITEM.brush]);
             await q.walk('to level 3 site', [{ x: 3354, z: 3403, tol: 1 }]);
             let digs = 0;
             for (let i = 0; i < 300 && !q.has(ITEM.talisman); i++) {

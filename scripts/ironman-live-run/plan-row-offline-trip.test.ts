@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
+import { cabbageSteps, healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
 import { noteShelf } from '../../packages/core/src/shop-seen';
-import { OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { staffDetail } from '../../packages/workers/src/market/stock-staff';
+import { OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, RESTOCK_MAX_RERUNS, shelfText, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
@@ -118,6 +119,38 @@ describe('healStep', () => {
         expect(healStep(status(25))).toBe('scripts/eat-to-full.ts AT=50 BANK=1');
     });
 
+    test('after a death with too little food it eats cabbages near the respawn tile', () => {
+        const trout = (count: number) => [{ id: 333, name: 'Trout', count }];
+        const steps = (count: number, at: number) => [`scripts/aio-skiller.ts foraging spawn 1965 ${count} HOLD=1 TICKS=600`, `scripts/eat-to-full.ts AT=${at} EAT=1965`];
+        const view = (now: number, max: number, o: { bank?: object[]; pack?: number; at?: [number, number, number] } = {}) => {
+            const [x, z, level] = o.at ?? [3221, 3218, 0];
+            return parseStatusView({
+                name: 'Iron', skills: [{ name: 'Hitpoints', level: max, currentLevel: now, xp: 1_000 }], pos: { x, z, level },
+                inventory: Array.from({ length: o.pack ?? 0 }, () => ({ id: 1329, count: 1 })), ...(o.bank === undefined ? { bank: [] } : { bank: o.bank }),
+            }, 'Iron')!;
+        };
+        // Half of the hitpoints and at least 20, but no more than all of them or the room of the pack.
+        expect(cabbageSteps(view(1, 10))).toEqual(steps(9, 10));
+        expect(cabbageSteps(view(1, 20))).toEqual(steps(19, 20));
+        expect(cabbageSteps(view(1, 50))).toEqual(steps(24, 25));
+        expect(cabbageSteps(view(1, 99, { pack: 4 }))).toEqual(steps(24, 25));
+        expect(cabbageSteps(view(26, 99))).toEqual(steps(24, 50));
+        expect(cabbageSteps(view(1, 50, { pack: 28 }))).toBeNull();
+        // A walk rests for the last two.
+        expect([view(8, 10), view(20, 50), view(28, 99)].map(cabbageSteps)).toEqual([null, null, null]);
+        // 7 hitpoints for each trout.
+        expect(cabbageSteps(view(1, 50, { bank: trout(1) }))).toEqual(steps(24, 25));
+        expect(cabbageSteps(view(1, 50, { bank: trout(3) }))).toBeNull();
+        // From Draynor's bank too, but not from a place that a later entry starts at: the Fight Arena, or a cellar.
+        expect(cabbageSteps(view(1, 50, { at: [3092, 3243, 0] }))).toEqual(steps(24, 25));
+        expect(cabbageSteps(view(1, 50, { at: [2617, 3166, 0] }))).toBeNull();
+        expect(cabbageSteps(view(1, 50, { at: [3221, 3218, 1] }))).toBeNull();
+        // The bank was not read: the meal step looks there first.
+        expect(cabbageSteps({ ...view(1, 50), bankObserved: false })).toBeNull();
+        expect(cabbageSteps({ ...view(1, 50), pos: undefined })).toBeNull();
+        expect(cabbageSteps(null)).toBeNull();
+    });
+
     test('an account that a lost connection left in the fight arena fights on, and a death there does not end its row', () => {
         const at = (x: number, z: number) => healStep({ ...status(4), pos: { x, z, level: 0 } });
         expect([at(2603, 3167), at(2600, 3142)]).toEqual([null, null]);
@@ -128,6 +161,8 @@ describe('healStep', () => {
         // A flee on the way to the bank ends the login a few tiles on: the walk to the meals goes on from there.
         const fled = 'RESULT fail fled at low hitpoints: flee_guard id=95 at=2659,3580 ticks=5', walk = 'scripts/eat-to-full.ts AT=50 BANK=1';
         expect([1, 2, 3, 4].map(attempt => mealFlee(walk, fled, attempt))).toEqual([true, true, true, false]);
+        expect([1, 3, 4].map(attempt => mealFlee('scripts/aio-skiller.ts foraging spawn 1965 24 HOLD=1 TICKS=600', fled, attempt))).toEqual([true, true, false]);
+        expect(mealFlee('scripts/aio-skiller.ts foraging spawn 1939 1 TICKS=600', fled, 1)).toBe(false);
         expect(mealFlee(walk, 'RESULT fail no route', 1)).toBe(false);
         expect(mealFlee('scripts/aio-quester.ts sweep viking', fled, 1)).toBe(false);
     });
@@ -160,6 +195,14 @@ test('a needed item that a shelf ran out of is bought at the same counter after 
     expect(ask()).toMatchObject({ buy: null, result: expect.stringMatching(/^RESULT fail jiminuas-jungle-store had no Antipoison\(3\) on 12 looks: crest-prep/) });
 });
 
+test('the staff of fire of the alchemy row is bought at Zaff after the restock, in place of the walk to the Magic Guild', () => {
+    noteShelf('NoStaff', { isOpen: true, title: "Zaff's Superior Staffs!", shopItems: [{ id: 1387, name: 'Staff of fire', count: 0 }, { id: 1381, name: 'Staff of air', count: 0 }] }, 1_000);
+    const end = `RESULT fail stock-staff ${staffDetail({ ok: false, sold: { 847: 17 }, coins: 2_132, ticks: 68, empty: true })}  xp= at=3203,3433,0 ticks=68`;
+    const wait = shelfWait('NoStaff', null, end, 900)!;
+    expect(wait.buy).toBe('scripts/route/shelf-buy.ts SHELF_SHOP=zaffs-superior-staffs SHELF_ITEM=1387 SHELF_COUNT=1');
+    expect(parseWaitOffline(wait.result)).toBe(1_002);
+});
+
 test('a contested step that still gains goes on past the cap of its reruns, and a dry one ends there', async () => {
     const waits = async (progress: (play: number) => number) => {
         let plays = 0, n = 0;
@@ -169,6 +212,19 @@ test('a contested step that still gains goes on past the cap of its reruns, and 
     };
     expect(await waits(play => Math.floor(play / 20))).toBe(100);
     expect(await waits(() => 1)).toBe(OFFLINE_CONTESTED_MAX_RERUNS);
+});
+
+test('each shelf of a step has its own count of restock waits, and a shelf that comes again does not start a new one', async () => {
+    const waits = async (shelfOf: (play: number) => string) => {
+        let plays = 0, n = 0;
+        await playPastWaits({ account: 'Cellar', rest: async () => { n++; return () => {}; },
+            play: async () => `RESULT fail Lundail is short: ${shelfText(shelfOf(plays))} found ${plays++} (wait_restock=9000)` });
+        return n;
+    };
+    expect(await waits(() => 'nature')).toBe(RESTOCK_MAX_RERUNS);
+    // Eight looks for natures and then the laws: hosted run 52740753915 ended at 12 with one law short of the row.
+    expect(await waits(play => play < 8 ? 'nature' : 'law')).toBe(8 + RESTOCK_MAX_RERUNS);
+    expect(await waits(play => play % 2 ? 'nature' : 'law')).toBeLessThanOrEqual(2 * RESTOCK_MAX_RERUNS);
 });
 
 describe('a step that only an empty shelf ended', () => {

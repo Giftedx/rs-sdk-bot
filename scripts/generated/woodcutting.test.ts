@@ -137,3 +137,9 @@ test('seers oak longbow plan scales across Fletching 1..39 and stops at exact re
     expect(source).toContain('onEntrana({ x: start.worldX, z: start.worldZ, level: start.level })');
     expect(source).toContain('fletchLogMenuOption(menu, slot, want, count() - keep)');
 });
+
+test('the knife cycle closes its cut in the same tick, because the server refuses the click on a tree that fell', () => {
+    const cycle = source.slice(source.indexOf('// The knife-on-log also closes a level-up dialog.'));
+    const sent = [...cycle.slice(0, cycle.indexOf('cycles++;')).matchAll(/type: '(\w+)'/g)].map(m => m[1]);
+    expect(sent).toEqual(['useItemOnItem', 'clickComponent', 'interactLoc', 'closeModal']);
+});

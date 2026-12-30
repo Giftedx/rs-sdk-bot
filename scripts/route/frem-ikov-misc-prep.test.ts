@@ -8,7 +8,7 @@ import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
 import { CANDLE_COINS } from '../../packages/workers/src/market/iron-arrow-supply';
 import { coinRepairStep } from '../ironman-live-run/plan-row-live';
-import { CANDLE_PRICE, candleCoins, candleLack, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, HUNT_MEALS, mealWhileWaiting, waitsForAttack, turnsBackForDrop, wantsArrowPile, wearsPickedArrows, HUNT_ARROW_PILE, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, questRanarrs, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { ikovRootsSpent, CANDLE_PRICE, candleCoins, candleLack, prepSharks, firedArrowsKill, huntRefusalStep, refusedTargetTicks, huntsOnInPlace, HUNT_MEALS, mealWhileWaiting, waitsForAttack, turnsBackForDrop, wantsArrowPile, wearsPickedArrows, HUNT_ARROW_PILE, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, questRanarrs, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -441,6 +441,13 @@ test('a refused attack of the hunt ends the wait for that fight', () => {
     expect(huntRefusalStep({ ...at, messages: refusal("I'm already under attack!", 490, 'Someone') })).toBeNull();
 });
 
+test('a refused target leaves the choice while the NPC that hit the player is fought', () => {
+    expect(refusedTargetTicks({ kind: 'fight-attacker', npcIndex: 5790 })).toBe(8);
+    expect(refusedTargetTicks({ kind: 'block', ticks: 5 })).toBe(5);
+    // The clicked target stays the next one when only the combat window of a dead NPC holds the attack back.
+    expect(refusedTargetTicks({ kind: 'wait', ticks: 7 })).toBe(0);
+});
+
 test('a refused attack goes out again when the killed hobgoblin falls, not 8 ticks after its last hit', () => {
     const at = { now: 914, until: 919, fallen: 5788 };
     expect(waitsForAttack({ ...at, npcs: [{ index: 5788, hp: 6 }] })).toBe(true);
@@ -473,4 +480,8 @@ test('a bow hunt picks up its own arrows and wears them before the quiver is emp
     expect(wearsPickedArrows({ quiver: 0, pack: 0, freeSlots: 5 })).toBe(false);
     expect(wearsPickedArrows({ quiver: 300, pack: 40, freeSlots: 5 })).toBe(false);
     expect(wearsPickedArrows({ quiver: 300, pack: 40, freeSlots: 0 })).toBe(true);
+});
+
+test('the roots and the candle are asked for until Winelda has them', () => {
+    expect([0, 10, 20, 40, 50, 60, 70].map(ikovRootsSpent)).toEqual([false, false, false, false, false, true, true]);
 });
