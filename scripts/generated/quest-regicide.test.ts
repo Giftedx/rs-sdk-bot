@@ -389,6 +389,8 @@ describe('Regicide spike grid replay helper', () => {
         expect(REGICIDE_CATAPULT_POST_TELEPORT_TICKS).toBeGreaterThanOrEqual(4);
         const src = readFileSync(join(import.meta.dir, 'quest-regicide.ts'), 'utf8');
         expect(src).toContain('REGICIDE_CATAPULT_WAIT_TICKS');
+        // Iorwerth gives his book once, so a run that fetches lost parts at stage 11 does not wait for it.
+        expect(src).toMatch(/if \(!done\(11\)\) await q\.talk\('iorwerth 3'/);
         expect(src).toContain('await q.waitTicks(REGICIDE_CATAPULT_POST_TELEPORT_TICKS);');
     });
 });

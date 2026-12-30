@@ -7,7 +7,7 @@ import {
 import { floorLine } from '../src/hp-floor';
 import { npcHunters } from '../../knowledge/src/npc-hunters';
 import { installDoorPolicy } from '../src/world';
-import { eatBeforeWalk, foodToTake, routeHarm, walkPath, walkRoute, type PathDeps } from '../src/walk';
+import { eatBeforeWalk, foodToTake, restBeforeWalk, routeHarm, walkPath, walkRoute, type PathDeps } from '../src/walk';
 
 const pf: any = await import('../../../vendor/rs-sdk/sdk/pathfinding');
 const grid: any = await import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
@@ -392,6 +392,29 @@ test('Lumbridge to Draynor bank: routeHarm prices the walk round the deadly jail
         else process.env.ROUTE_SERVICE = prevService;
     }
 }, 120_000);
+
+test('restBeforeWalk waits for one or two Hitpoints, and leaves a longer wait, a full account and a hit refused', async () => {
+    const rest = async (hp: number, maxHp: number, needHeal: number, at: (tick: number) => number) => {
+        let tick = 0;
+        const listeners = new Set<() => void>();
+        const s: any = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            sdk: { getState: () => ({ tick, player: { hp: hp + at(tick), maxHp } }), onStateUpdate: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); } },
+            bot: { walkTo: async () => ({}), interactLoc: async () => ({}) },
+        };
+        const timer = setInterval(() => { tick += 5; for (const l of [...listeners]) l(); }, 1);
+        try { return { ok: await restBeforeWalk(s, needHeal), ticks: tick }; } finally { clearInterval(timer); }
+    };
+    const natural = (tick: number) => Math.floor(tick / 100);
+    // A fresh account at 9 of 10 with a bear on its way (10 needed), and no food in the pack or the bank.
+    expect(await rest(9, 10, 1, natural)).toEqual({ ok: true, ticks: 100 });
+    expect(await rest(20, 30, 2, natural)).toEqual({ ok: true, ticks: 200 });
+    expect(await rest(20, 30, 3, natural)).toEqual({ ok: false, ticks: 0 });
+    expect(await rest(10, 10, 1, natural)).toEqual({ ok: false, ticks: 0 });
+    expect((await rest(9, 10, 1, tick => tick >= 40 ? -1 : 0)).ok).toBe(false);
+    expect((await rest(9, 10, 1, () => 0)).ok).toBe(false);
+});
 
 test('food staging takes the highest heal first within the free slots and 20 pieces', () => {
     const heal = (n: string) => ({ lobster: 12, trout: 7, shrimps: 3 } as Record<string, number>)[n];

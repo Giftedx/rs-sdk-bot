@@ -148,7 +148,9 @@ describe('regicide resume', () => {
 
     test('a start at 11 stays where the bank pass ends: the script teleports to Falador first', () => {
         const here = { x: 2946, z: 3368, level: 0 };
-        expect([10, 11, 12].map((s) => QUEST_RESUME.regicide!.start?.(s, () => 0, here))).toEqual([undefined, here, undefined]);
+        expect([10, 11, 12].map((s) => QUEST_RESUME.regicide!.start?.(s, () => 1, here))).toEqual([undefined, here, undefined]);
+        // After a death with no part of the bomb left, the run crosses the pass first: it starts in Ardougne.
+        expect(QUEST_RESUME.regicide!.start?.(11, () => 0, here)).toBeUndefined();
     });
 });
 

@@ -388,6 +388,18 @@ describe('crest resume start', () => {
         expect(crestSpent(5, holds(773))).toEqual(crestSpent(3));
         const made = resumeStart(QUEST_RESUME.crest!, 'Family Crest', 5, { here: { x: 3278, z: 3404, level: 0 }, held: holds(773, 774) });
         expect(made).toMatchObject({ kind: 'resume', from: 5, spent: crestSpent(6), held: [779, 773, 774] });
+        // A death at 6 or 7 takes the jewellery, which Avan takes at 7 -> 8: the bars and rubies are staged again.
+        for (const stage of [6, 7]) {
+            expect(crestSpent(stage, holds())).toEqual(crestSpent(3));
+            expect(crestSpent(stage, holds(773, 774))).toEqual(crestSpent(6));
+        }
+        expect(crestSpent(8, holds())).toEqual(crestSpent(6));
+        // The teleports to the brothers for the pieces that a death took. Avan has no second piece before 8.
+        const extra = (stage: number, ...ids: number[]) => { const r = resumeStart(QUEST_RESUME.crest!, 'Family Crest', stage, { here: { x: 3278, z: 3404, level: 0 }, held: holds(...ids) }); return r.kind === 'resume' ? r.extra : undefined; };
+        expect(extra(8)).toEqual([{ id: 556, count: 8 }, { id: 557, count: 1 }]);
+        expect(extra(10, 779)).toEqual([{ id: 556, count: 3 }, { id: 557, count: 1 }]);
+        expect(extra(6)).toEqual([{ id: 556, count: 5 }]);
+        expect([extra(8, 779, 780), extra(10, 782), extra(2)]).toEqual([[], [], []]);
         expect(crestHeld(2)).toEqual([]);
         expect(crestHeld(4)).toEqual([779]);
         expect(crestHeld(7)).toEqual([779, 773, 774]);

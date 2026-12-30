@@ -24,3 +24,26 @@ test('the digs for the talisman drop every uncut opal and stop at once when the 
     expect(spareSlots(inv, new Set(pack))).toEqual([]);
     expect(spareSlots(inv, new Set(pack), { 1625: 0 }).map(slot => pack[slot])).toEqual(pack.filter(id => id === 1625));
 });
+
+test('a run that goes on after a death gets the trowel, the brush and the letter again before it uses them', () => {
+    const server = (file: string) => readFileSync(`vendor/rs-sdk/server/content/scripts/quests/quest_itexam/scripts/${file}.rs2`, 'utf8');
+    const source = readFileSync('scripts/generated/quest-dig.ts', 'utf8');
+    const picked = (label: string, options: string[]) => {
+        const patterns = [...new RegExp(`talkId\\('${label}', NPC\\.\\w+, \\[(.*?)\\], `).exec(source)![1]!.matchAll(/\/((?:[^/\\]|\\.)+)\/([a-z]*)/g)].map(m => new RegExp(m[1]!, m[2]));
+        return options.find(o => patterns.some(p => p.test(o)));
+    };
+    // The choice pages of the examiner that hold the lost trowel, and the page of the expert that holds the lost letter.
+    const pages = (text: string, line: RegExp) => [...text.matchAll(line)].map(m => [...m[0].matchAll(/"([^"]*)"/g)].map(o => o[1]!));
+    const exams = pages(server('examiner'), /~p_choice4\([^)]*lost my trowel[^)]*\)/g);
+    expect(exams).toHaveLength(2);
+    for (const options of exams) expect(picked('new trowel', options)).toBe('I have lost my trowel.');
+    const [letter] = pages(server('arcaeological_expert'), /@multi5\(.*\)/g);
+    expect(picked('expert letter', letter!)).toBe('I lost the letter you gave me.');
+    // The start of a resumed run, each use of the barrel and the digs for the talisman come behind them.
+    const at = (text: string, from = 0) => { const i = source.indexOf(text, from); expect([text, i >= 0]).toEqual([text, true]); return i; };
+    expect(at("if (resumed && !at('errands') && at('talisman')) await needTrowel();")).toBeLessThan(at('// 2. Exam 1 errands'));
+    expect(at('await needTrowel();', at('const fillVial = '))).toBeLessThan(at("useLoc('barrel open', ITEM.trowel"));
+    const digs = at("await q.walk('to level 3 site'");
+    expect(at("await talkId('expert letter'")).toBeLessThan(digs);
+    expect(at('if (!q.has(ITEM.brush)) await pickWorkman([ITEM.brush]);')).toBeLessThan(digs);
+});

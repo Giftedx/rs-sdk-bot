@@ -130,6 +130,29 @@ export function foodToTake(stock: BankStock, needHeal: number, freeSlots: number
     return left <= 0 ? want : null;
 }
 
+// One Hitpoint comes back in 100 ticks (login.rs2 health_regen). A longer wait than REST_HP Hitpoints costs more than
+// other work of the account, so the walk stays refused.
+const REGEN_TICKS = 100, REST_HP = 2;
+
+// Waits until natural regeneration gives the `needHeal` Hitpoints that a refused walk is short of, for an account with
+// no food in reach: a 10 HP account that one rat bit stands before each walk past a bear with 9. False when the
+// maximum Hitpoints do not reach that far, or when a hit lands during the wait.
+export async function restBeforeWalk(s: Walker, needHeal: number, stop: () => boolean = () => false): Promise<boolean> {
+    const life = () => s.sdk.getState()?.player as { hp?: number; maxHp?: number } | undefined;
+    let last = life()?.hp ?? 0;
+    const target = last + needHeal, end = s.tick() + needHeal * REGEN_TICKS + 5;
+    if (last <= 0 || needHeal > REST_HP || target > (life()?.maxHp ?? 0)) return false;
+    console.log(`WALK_DANGER ${JSON.stringify({ action: 'rest', hp: last, until: target })}`);
+    while (last < target) {
+        if (stop() || s.tick() >= end) return false;
+        await waitTicks(s, 1);
+        const hp = life()?.hp ?? 0;
+        if (hp < last) return false;
+        last = hp;
+    }
+    return true;
+}
+
 // Takes food at the nearest bank that a walk reaches, then walks to `to`. `go` is goTo (walk/goto.ts); both walks run
 // with noFoodStage, so a walk to the bank that is itself refused ends the stage.
 export async function stageFood(s: Walker, world: World, to: Tile, acct: Account, stock: BankStock, needHeal: number, opts: WalkOptions, go: (s: Walker, world: World, to: Tile, acct: Account, opts: WalkOptions) => Promise<Outcome>): Promise<Outcome | null> {
