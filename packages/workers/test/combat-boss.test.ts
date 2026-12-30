@@ -10,6 +10,7 @@ import {
     GREEN_DRAGON_ID,
     GREEN_DRAGON_SPOT,
     KBD_KIT,
+    KING_BLACK_DRAGON,
     PROTECT_MAGIC,
     SAFE_SOUTH_TILE,
     TELEPORT_RUNES,
@@ -26,10 +27,14 @@ import {
     inKbdLair,
     inVarrockSquare,
     insideLegacyTrawler,
+    kbdCamp,
     kbdEntryFailure,
+    kbdInRange,
     kbdKillCredit,
+    kbdRetreat,
     kbdRetreatReason,
     leaveKbdEntrancePit,
+    runKbdCamp,
     runKbdOne,
     runTrawlerSupport,
     selectGreenDragon,
@@ -51,6 +56,7 @@ import {
     type TrawlerDriver,
 } from '../src/combat';
 import { type Session } from '../../../packages/core/src/inprocess';
+import { componentId } from '../../../packages/core/src/logout';
 import { loadPathfinding } from '../../../packages/core/src/pathcache';
 import { ITEMS, wildernessLevel } from '../src/pvp/fight';
 import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
@@ -419,3 +425,139 @@ test('bailing cycles finish with same empty bucket and no XP claim',async()=>{
 });
 });
 
+describe('King Black Dragon camp', () => {
+beforeAll(async () => { await loadPathfinding(); }, 120_000);
+const KBD_SAFE = KING_BLACK_DRAGON.safe, SIZE = KING_BLACK_DRAGON.size;
+function lairReach(start: { x: number; z: number }, size: number) {
+    initPathfinding();
+    const seen = new Set([`${start.x},${start.z}`]), queue = [start], out = [start];
+    while (queue.length) {
+        const { x, z } = queue.pop()!;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+            const t = { x: x + dx, z: z + dz }, k = `${t.x},${t.z}`;
+            if (t.x < 2688 || t.x > 2751 || t.z < 9792 || t.z > 9855 || seen.has(k) || !rsmod.canTravel(0, x, z, dx, dz, size, 0, CollisionType.NORMAL)) continue;
+            seen.add(k); queue.push(t); out.push(t);
+        }
+    }
+    return out;
+}
+
+test('the dragon can stand beside every lair tile near the lever but the camp tile', () => {
+    const dragon = lairReach(KING_BLACK_DRAGON.spawn, SIZE);
+    const nearest = (t: { x: number; z: number }) => Math.min(...dragon.map(d => footprintDistance(d, t, SIZE)));
+    expect(nearest(KBD_SAFE)).toBe(2);
+    expect(nearest({ x: 2717, z: 9802 })).toBeLessThanOrEqual(1);
+    expect(lairReach({ x: 2717, z: 9802 }, 1)).toContainEqual({ ...KBD_SAFE });
+    // Knives reach the dragon where it stops, and a bow reaches it from more of its tiles.
+    const knives = dragon.filter(d => kbdInRange(d, 4)).length;
+    expect(knives).toBeGreaterThan(0);
+    expect(dragon.filter(d => kbdInRange(d, 7)).length).toBeGreaterThan(knives);
+    expect(kbdInRange(KING_BLACK_DRAGON.spawn, 7)).toBe(false);
+});
+
+const lair = (over: Record<string, unknown> = {}) => ({
+    player: { name: 'Helper', worldX: 2717, worldZ: 9802, level: 0, lifeId: 1, isDead: false },
+    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }, { name: 'Ranged', level: 99, baseLevel: 99 }],
+    equipment: [{ id: 868, count: 500, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+    nearbyPlayers: [], nearbyNpcs: [], inventory: [], prayers: { prayerPoints: 99, prayerLevel: 99, activePrayers: Array(15).fill(false) },
+    ...over,
+}) as unknown as BotWorldState;
+
+test('the camp leaves below half hitpoints and for a stranger, and shares the lair with its own accounts', () => {
+    const mates = new Set(['mate']);
+    expect(kbdRetreat(lair(), mates)).toBeNull();
+    expect(kbdRetreat(lair({ skills: [{ name: 'Hitpoints', level: 49, baseLevel: 99 }] }), mates)).toBe('half hitpoints');
+    expect(kbdRetreat(lair({ skills: [{ name: 'Hitpoints', level: 50, baseLevel: 99 }] }), mates)).toBeNull();
+    expect(kbdRetreat(lair({ nearbyPlayers: [{ name: 'Mate' }] }), mates)).toBeNull();
+    expect(kbdRetreat(lair({ nearbyPlayers: [{ name: 'Mate' }, { name: 'Other' }] }), mates)).toBe('another player entered');
+});
+
+test('knives with the shield need no prayer, a bow does, and an antifire dose lasts its 600 ticks', () => {
+    const knives = kbdCamp(lair(), new Set());
+    expect(knives.ammo.slot).toBe(3);
+    expect(knives.prayFight).toBe(false);
+    const bow = kbdCamp(lair({ equipment: [{ id: 861, count: 1, slot: 3 }, { id: 890, count: 500, slot: 13 }] }), new Set());
+    expect(bow.ammo.slot).toBe(13);
+    expect(bow.prayFight).toBe(true);
+    const [antifire, ranging, prayer] = knives.potions!;
+    expect(antifire!.due(lair(), 500)).toBe(false);
+    expect(antifire!.due(lair(), 595)).toBe(true);
+    expect(ranging!.due(lair({ skills: [{ name: 'Ranged', level: 103, baseLevel: 99 }] }), 0)).toBe(false);
+    expect(prayer!.due(lair({ prayers: { prayerPoints: 5 } }), 0)).toBe(false);
+});
+
+test('one stay takes two kills, the rare item, the knives on other tiles, then teleports', async () => {
+    let tick = 0;
+    const onTick = new Set<() => void>();
+    let respawnAt = 0, kills = 0, xp = 0;
+    const player = { name: 'Helper', worldX: 2717, worldZ: 9802, level: 0, lifeId: 1, isDead: false };
+    const dragon = { id: 50, index: 7, name: 'King Black Dragon', x: 2717, z: 9804, tileX: 2717, tileZ: 9804, distance: 3, hp: 240, maxHp: 240, inCombat: false, targetIndex: -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+    const inventory: any[] = [{ id: 2452, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }].map((i, slot) => ({ ...i, slot, optionsWithIndex: [{ text: i.id === 2452 ? 'Drink' : 'Use', opIndex: 1 }] }));
+    const equipment: any[] = [{ id: 868, count: 300, slot: 3 }, { id: 1540, count: 1, slot: 5 }];
+    let groundItems: any[] = [];
+    const add = (id: number, count = 1) => {
+        const row = inventory.find(i => i.id === id && [868, 563].includes(id));
+        if (row) row.count += count;
+        else inventory.push({ id, count, slot: Math.max(-1, ...inventory.map(i => i.slot)) + 1, optionsWithIndex: [{ text: id === 868 ? 'Wield' : 'Use', opIndex: 2 }] });
+    };
+    const pickup = (x: number, z: number, id: number) => {
+        const i = groundItems.findIndex(g => g.id === id && g.x === x && g.z === z);
+        player.worldX = x; player.worldZ = z;
+        if (i >= 0) add(id, groundItems.splice(i, 1)[0].count);
+        return { success: true };
+    };
+    const use = (slot: number) => {
+        const row = inventory.find(i => i.slot === slot)!;
+        if (row.id === 2452) row.id = 2454;
+        if (row.id === 868) { equipment[0].count += row.count; inventory.splice(inventory.indexOf(row), 1); }
+        return { success: true };
+    };
+    const state = () => ({
+        tick, player, inventory, equipment, groundItems, nearbyPlayers: [], nearbyNpcs: dragon.hp > 0 ? [{ ...dragon }] : [],
+        skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, experience: 0 }, { name: 'Ranged', level: 99, baseLevel: 99, experience: xp }],
+        prayers: { prayerPoints: 99, prayerLevel: 99, activePrayers: Array(15).fill(false) },
+        autoRetaliateEnabled: false,
+        combatStyle: { known: true, currentStyle: 1, styles: [{ index: 0, name: 'Accurate', trainsSkills: ['Ranged'] }, { index: 1, name: 'Rapid', trainsSkills: ['Ranged'] }] },
+    });
+    const s: any = {
+        name: 'Helper', client: { selfSlot: 1 }, tick: () => tick, ended: new Promise(() => {}), bot: {},
+        onTick: (f: () => void) => { onTick.add(f); return () => onTick.delete(f); },
+        direct: async (a: any) => {
+            if (a.type === 'pickupItem') return pickup(a.x, a.z, a.itemId);
+            if (a.type === 'useInventoryItem') return use(a.slot);
+            if (a.type === 'walkTo') { player.worldX = a.x; player.worldZ = a.z; }
+            if (a.type === 'clickComponent' && a.componentId === componentId('magic:varrock_teleport')) { inventory.find(i => i.id === 563).count--; player.worldX = 3213; player.worldZ = 3424; }
+            return { success: true };
+        },
+        sdk: Object.create({
+            getState: state, getInventory: () => inventory, getEquipment: () => equipment, getGroundItems: () => groundItems,
+            getSkill: (name: string) => ({ level: 99, baseLevel: 99, name }), getSkillXp: () => xp,
+            sendUseItem: async (slot: number) => use(slot), sendTogglePrayer: async () => ({ success: true }), sendCloseModal: async () => ({ success: true }),
+            sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+            sendPickup: async (x: number, z: number, id: number) => pickup(x, z, id),
+            sendInteractNpc: async () => {
+                if (dragon.hp <= 0) return { success: false };
+                xp += 960; kills++; dragon.hp = 0; respawnAt = tick + 150; equipment[0].count -= 40;
+                groundItems = [
+                    { id: 536, count: 1, x: 2717, z: 9804 }, { id: 1747, count: 1, x: 2717, z: 9804 }, { id: 868, count: 20, x: 2717, z: 9804 }, { id: 868, count: 3, x: 2718, z: 9806 },
+                    ...(kills === 1 ? [{ id: 1149, count: 1, x: 2717, z: 9804 }] : []),
+                ];
+                return { success: true };
+            },
+        }),
+    };
+    const timer = setInterval(() => { for (let i = 0; i < 5; i++) { tick++; if (dragon.hp === 0 && tick >= respawnAt) dragon.hp = 240; for (const f of [...onTick]) f(); } }, 1);
+    try {
+        player.worldZ = KBD_SAFE.z;
+        const r = await runKbdCamp(s, { cap: 2000, kills: 2, mates: new Set() });
+        expect(r.failure).toBe('');
+        expect(r).toMatchObject({ ok: true, kills: 2, escaped: true, reason: 'kills met', drops: { 536: 2, 1747: 2, 1149: 1 } });
+        // One dose covers both kills. 40 knives thrown and 23 found, twice.
+        expect(r.potions).toEqual({ 2452: -1, 2454: 1 });
+        expect(r.ammoUsed).toBe(34);
+        expect(inventory.find(i => i.id === 563).count).toBe(0);
+    } finally {
+        clearInterval(timer);
+    }
+});
+});

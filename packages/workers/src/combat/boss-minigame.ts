@@ -381,6 +381,11 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             }
         };
         try {
+            // A lone dragon breathes at the arrival: the potion and the prayer come before the settings.
+            if (camp.lootAll) {
+                await drinkDue();
+                if (camp.prayFight) await pray(true);
+            }
             if (initialRetaliate) {
                 await s.direct({ type: 'clickComponent', componentId: 151, reason: 'camp holds its tile' });
                 if (!(await waitUntil(s, () => st()?.autoRetaliateEnabled === false, { timeoutTicks: 8 }))) throw Error('auto-retaliate off unobserved');
