@@ -431,13 +431,16 @@ const SLEEPING_GUARD_BYPASS: readonly Point2D[] = [
 ];
 
 /**
- * Walkable staging waypoints to (2791,2747) on the SW corridor outside Dugopul's 10-tile hunt range
- * (mm_dugopul.rs2:1-24, spawn 2802,2746) before sprinting straight to mm_bridge_ladder (2803,2734).
+ * Waypoints to 2790,2749 in the corridor outside Dugopul's 10-tile hunt range (mm_dugopul.rs2:1-24, spawn 2802,2746),
+ * for the sprint to the front of the bridge ladder (2803,2735). His call brings a guard 6 ticks later, at the bot's place
+ * and level. When he first sees the bot at most 10 steps from the ladder, the climb starts first: the guard comes on
+ * level 2, too far away to reach the bot. The sprint starts 14 steps from the ladder, because he then looks at the bot at
+ * 12, 10 and 8 steps. From an odd number of steps he looks at 11, which is one tick too early.
  */
 export function bridgeStagingWaypoints(from: { x: number; z: number }): Point2D[] {
-    if (from.z <= 2748 && from.x >= 2789) return [];
+    if (from.z <= 2749 && from.x >= 2789) return [];
     const prefix = from.x < 2760 ? [...SLEEPING_GUARD_BYPASS] : [];
-    return [...prefix, { x: 2786, z: 2758, tol: 1 }, { x: 2791, z: 2747, tol: 1 }];
+    return [...prefix, { x: 2786, z: 2758, tol: 1 }, { x: 2790, z: 2749, tol: 0 }];
 }
 
 // The eastern warehouse rope (quest_mm.rs2:1011-1016) lands within 2 tiles of 2764,2769, inside the sleeping guard's
@@ -459,6 +462,59 @@ export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold
     // South of the wall only: a guard west, east or north of the warehouse walks in through the open north side.
     const outside = guards.some(g => g.z <= WAREHOUSE_DOOR_OUTSIDE.z && Math.max(Math.abs(g.x - WAREHOUSE_DOOR_OUTSIDE.x), Math.abs(g.z - WAREHOUSE_DOOR_OUTSIDE.z)) <= 8);
     return outside ? 'hold' : 'door';
+}
+
+/** The sleeping guard's zone (mm_sleeping_monkey_guard.rs2:5). */
+export const inSleeperZone = (x: number, z: number): boolean => x >= 2762 && x <= 2767 && z >= 2767 && z <= 2772;
+
+/** The stops of the jail patrol with a pause of 6 ticks (quest_mm.enum mm_jail_patrol_route, mm_jail.rs2:248-260). */
+const LANE_STOPS = [{ x: 2772, z: 2801 }, { x: 2772, z: 2796 }, { x: 2771, z: 2796 }];
+
+/** Ticks from the state that sends the rope op (from the tile beside the rope) to the state that shows the landing. */
+export const ROPE_CLIMB_TICKS = 4;
+
+/**
+ * Whether this tick is a tick of the jail patrol's timer. The timer gives a guard on a stop in the lane a pause of 6
+ * ticks, and only the timer starts the walk after it (mm_jail.rs2:204-260), so each first step off such a stop is a timer
+ * tick. Outside the lane a guard also wanders. The sleeping guard, Aberab and Trefaji all have timer=2 from the start of
+ * the world (quest_mm.npc), so their timers run in the same ticks. `before` is the guard's SW tile one tick ago.
+ */
+export function patrolTimerTick(before: { x: number; z: number }, now: { x: number; z: number }): boolean {
+    return LANE_STOPS.some(s => s.x === before.x && s.z === before.z) && Math.max(Math.abs(now.x - before.x), Math.abs(now.z - before.z)) === 1;
+}
+
+/**
+ * Ticks to wait with the rope op, so that the sleeping guard's timer runs in the landing tick, before the landing. Its
+ * next run is then 2 ticks later, after one run tick of the bot. With the other parity it runs before the first step.
+ */
+export function ropeClickWait(now: number, timerTick: number | undefined): 0 | 1 {
+    return timerTick !== undefined && Math.abs(now + ROPE_CLIMB_TICKS - timerTick) % 2 === 1 ? 1 : 0;
+}
+
+/**
+ * The way from a rope landing to the door front. The first run tick (`reach` tiles) must end outside the zone, and so must
+ * the third. `hide` is true when no such way exists: then the bot eats a meal with a p_delay in the second tick. The guard
+ * calls only a player that p_finduid can take (PlayerOps.ts), and a delayed player still walks its path (OpHeldHandler.ts).
+ */
+export function ropeExitPlan(
+    land: { x: number; z: number },
+    path: (from: { x: number; z: number }, to: { x: number; z: number }) => readonly { x: number; z: number }[] | null,
+    reach = 2,
+): { stops: Point2D[]; hide: boolean } {
+    const door = WAREHOUSE_DOOR_FRONT;
+    let best: { stops: Point2D[]; ticks: number } | null = null;
+    for (let x = land.x - reach; x <= land.x + reach; x++) for (let z = land.z - reach; z <= land.z + reach; z++) {
+        if (inSleeperZone(x, z) || !inWarehouse({ x, z })) continue;
+        const out = path(land, { x, z });
+        if (!out || out.length > reach) continue;
+        const rest = path({ x, z }, door);
+        if (!rest) continue;
+        const third = rest[Math.min(2 * reach, rest.length) - 1];
+        if (third && inSleeperZone(third.x, third.z)) continue;
+        const ticks = 1 + Math.ceil(rest.length / reach);
+        if (!best || ticks < best.ticks) best = { stops: [{ x, z, tol: 0 }, ...(rest.length ? [door] : [])], ticks };
+    }
+    return best ? { stops: best.stops, hide: false } : { stops: [door], hide: true };
 }
 
 // Three Varrock or Lumbridge Teleports: out of the dungeon after each Zooknock visit, and the return after the demon.

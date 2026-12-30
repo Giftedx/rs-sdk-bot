@@ -62,7 +62,11 @@ import {
     opClickDropped,
     opPageClosedByHit,
     planTempleEscape,
+    inSleeperZone,
+    patrolTimerTick,
+    ropeClickWait,
     ropeExitMove,
+    ropeExitPlan,
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     canReturnViaVarrock,
@@ -243,6 +247,46 @@ describe('Monkey Madness pure helpers', () => {
             }
             expect(zone(px, pz)).toBe(false);
         }
+    });
+
+    test('the way out of the rope landing leaves the sleeping zone in one run tick or hides behind a meal', () => {
+        const path = (from: { x: number; z: number }, to: { x: number; z: number }) => {
+            const out: { x: number; z: number }[] = [], turns = findLongPath(0, from.x, from.z, to.x, to.z), end = turns.at(-1);
+            if (from.x === to.x && from.z === to.z) return [];
+            if (!end || end.x !== to.x || end.z !== to.z) return null;
+            let { x, z } = from;
+            for (const turn of turns) while (x !== turn.x || z !== turn.z) {
+                x += Math.sign(turn.x - x);
+                z += Math.sign(turn.z - z);
+                out.push({ x, z });
+            }
+            return out;
+        };
+        const hides: string[] = [];
+        for (let x = 2762; x <= 2766; x++) for (let z = 2767; z <= 2771; z++) {
+            const plan = ropeExitPlan({ x, z }, path);
+            expect(plan.stops.at(-1)).toMatchObject({ x: WAREHOUSE_DOOR_FRONT.x, z: WAREHOUSE_DOOR_FRONT.z });
+            if (plan.hide) { hides.push(`${x},${z}`); continue; }
+            const first = plan.stops[0]!;
+            expect(inSleeperZone(first.x, first.z)).toBe(false);
+            expect(path({ x, z }, first)!.length).toBeLessThanOrEqual(2);
+        }
+        expect(hides).toEqual(['2764,2769', '2764,2770', '2764,2771', '2765,2769', '2765,2770', '2765,2771', '2766,2769', '2766,2770', '2766,2771']);
+    });
+
+    test('the rope op waits for the parity of the patrol timer', () => {
+        // The first step off a lane stop is a timer tick. A step of the walk, and a step outside the lane, prove nothing.
+        expect(patrolTimerTick({ x: 2772, z: 2801 }, { x: 2771, z: 2801 })).toBe(true);
+        expect(patrolTimerTick({ x: 2772, z: 2796 }, { x: 2772, z: 2797 })).toBe(true);
+        expect(patrolTimerTick({ x: 2771, z: 2796 }, { x: 2772, z: 2796 })).toBe(true);
+        expect(patrolTimerTick({ x: 2771, z: 2801 }, { x: 2770, z: 2800 })).toBe(false);
+        expect(patrolTimerTick({ x: 2767, z: 2802 }, { x: 2767, z: 2801 })).toBe(false);
+        expect(patrolTimerTick({ x: 2767, z: 2800 }, { x: 2768, z: 2800 })).toBe(false);
+        expect(patrolTimerTick({ x: 2772, z: 2801 }, { x: 2772, z: 2801 })).toBe(false);
+        // Landing in tick 104 with the timer in tick 12: the next call check is tick 106.
+        expect(ropeClickWait(100, 12)).toBe(0);
+        expect(ropeClickWait(101, 12)).toBe(1);
+        expect(ropeClickWait(101, undefined)).toBe(0);
     });
 
     test('reacquire the missing squad guide near the actual sigil landing without leaving the arena', () => {
@@ -557,24 +601,32 @@ describe('Monkey Madness pure helpers', () => {
         }
         expect(tutabTravelOrder(15, () => 100)).toEqual([]);
     });
-    test('bridgeStagingWaypoints stages at walkable (2791,2747) >=11 tiles west of Dugopul', () => {
+    test('bridgeStagingWaypoints stages at (2790,2749), 12 tiles west of Dugopul and an even number of steps from the ladder', () => {
         const dug = { x: 2802, z: 2746 };
         const fromWh = bridgeStagingWaypoints({ x: 2764, z: 2763 });
         expect(fromWh).toEqual([
             { x: 2786, z: 2758, tol: 1 },
-            { x: 2791, z: 2747, tol: 1 },
+            { x: 2790, z: 2749, tol: 0 },
         ]);
         for (const p of fromWh) {
             expect(Math.max(Math.abs(p.x - dug.x), Math.abs(p.z - dug.z))).toBeGreaterThanOrEqual(11);
         }
 
+        const { x, z } = fromWh.at(-1)!;
+        const steps = findLongPath(0, x, z, 2803, 2735).reduce((n: number, t: { x: number; z: number }, i: number, all: { x: number; z: number }[]) => {
+            const last = all[i - 1] ?? { x, z };
+            return n + Math.max(Math.abs(t.x - last.x), Math.abs(t.z - last.z));
+        }, 0);
+        expect(steps).toBe(14);
+
         const fromJail = bridgeStagingWaypoints({ x: 2771, z: 2796 });
-        expect(fromJail[fromJail.length - 1]).toEqual({ x: 2791, z: 2747, tol: 1 });
+        expect(fromJail[fromJail.length - 1]).toEqual({ x: 2790, z: 2749, tol: 0 });
 
         const fromGarden = bridgeStagingWaypoints({ x: 2746, z: 2800 });
         expect(fromGarden[0]).toEqual({ x: 2749, z: 2800, tol: 1 });
-        expect(fromGarden[fromGarden.length - 1]).toEqual({ x: 2791, z: 2747, tol: 1 });
+        expect(fromGarden[fromGarden.length - 1]).toEqual({ x: 2790, z: 2749, tol: 0 });
         expect(bridgeStagingWaypoints({ x: 2791, z: 2747 })).toEqual([]);
+        expect(bridgeStagingWaypoints({ x: 2790, z: 2749 })).toEqual([]);
     });
 
     test('planTempleEscape handles Seed 9 landing, ladder-only exits, diagonal blocks, boxed trapdoor, and wait', () => {
