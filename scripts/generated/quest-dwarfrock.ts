@@ -38,6 +38,7 @@ const ANVIL: LocAt = { id: 2783, x: 3012, z: 9811 }, ANVIL_STAND: Spot = { x: 30
 const FALADOR_STORE: Spot = { x: 2957, z: 3387, tol: 3 };
 const KHORVAK: Spot = { x: 2864, z: 9877 };
 const COPPER_ORE = 436;
+const CHEAP_PICKAXES = [1265, 1267, 1269];  // bronze, iron, steel
 const NPC = { dondakan: /^Dondakan the Dwarf$/i, engineer: /^Dwarven Engineer$/i, khorvak: /^Khorvak/i, rolad: /^Rolad$/i, ferryman: /ferryman/i, avatar: /^Arzinian Avatar/i, scorpion: /^Scorpion$/i, nurmof: /^Nurmof$/i, nulodion: /^Nulodion$/i };
 /** Hitpoints of food for the fight: a flame costs 5, the ring 1 to 3 each 25 ticks, and the avatar hits up to 8 through a miss of the prayer. */
 const FIGHT_HEAL = 90;
@@ -77,7 +78,7 @@ try {
         if (pickRate() === undefined && s.stage < ROCK.defeated && MINING_PICKAXES_DESC.some(bankHas)) out.push('pickaxe');
         if (goldLeft(s, held) && ((k.banked(I.bar) ?? 0) || (k.banked(I.ore) ?? 0))) out.push('gold');
         if (s.stage < ROCK.defeated && packHeal() < FIGHT_HEAL / 2) out.push('food');
-        if (s.stage < ROCK.defeated && q.inv().filter((i: any) => !keep.has(i.id)).length > 2) out.push('room');
+        if (s.stage < ROCK.defeated && q.inv().filter((i: any) => !keep.has(i.id) && i.id !== COPPER_ORE).length > 2) out.push('room');
         return out;
     };
     const supplies = async () => {
@@ -132,7 +133,8 @@ try {
         const t0 = q.T(), rock = () => q.findLoc((l: any) => ids.includes(l.id) && l.reachable !== false && l.optionsWithIndex?.some((o: any) => /^mine$/i.test(o.text)));
         while (!ok() && q.T() - t0 < max) {
             await q.guard(label);
-            if (k.free() === 0) await room(1);
+            // The page behind a rock comes with the ore.
+            if (k.free() < 2) await room(2, 7);
             const r = rock();
             if (!r) { await q.waitTicks(1); continue; }
             const ore = q.inv().length;
@@ -141,19 +143,26 @@ try {
             await q.waitUntil(() => ok() || q.inv().length !== ore || !q.findLoc((l: any) => l.id === r.id && l.x === r.x && l.z === r.z), 60);
         }
     };
-    /** Slots for what comes: ore that no step uses first, then the food of the lowest value. */
-    const room = async (slots: number) => {
-        const spare = () => {
-            const inv = q.inv() as { id: number; slot: number }[];
-            return inv.find(i => i.id === COPPER_ORE) ?? (held(I.helmet) ? inv.find(i => i.id === I.hammer) : undefined) ?? inv.filter(i => q.food.includes(i.id)).sort((a, b) => (foodTotalHeal(a.id) ?? 0) - (foodTotalHeal(b.id) ?? 0))[0]
-                ?? inv.find(i => !keep.has(i.id) && i.id !== I.runePickaxe);
+    /** Slots for what comes: copper ore, the hammer and the cheap pickaxe that no step uses any more go first, then the food of the lowest
+     *  value. No other goods of the account are dropped. A gift into a full pack falls on the ground, and the engineer gives none.
+     *  `wish`: the slots to clear while there is copper ore. */
+    const room = async (slots: number, wish = slots) => {
+        const spare = (): { id: number; slot: number }[] => {
+            const inv = q.inv() as { id: number; slot: number }[], best = pickRate();
+            const junk = inv.filter(i => (i.id === I.hammer && held(I.helmet)) || (i.id !== best && CHEAP_PICKAXES.includes(i.id)));
+            const food = inv.filter(i => q.food.includes(i.id)).sort((a, b) => (foodTotalHeal(a.id) ?? 0) - (foodTotalHeal(b.id) ?? 0));
+            const ore = inv.filter(i => i.id === COPPER_ORE);
+            return [...ore, ...[...junk, ...food].slice(0, Math.max(0, slots - k.free() - ore.length))];
         };
-        for (let i = 0; i < 28 && k.free() < slots; i++) {
-            const drop = spare(), n = k.free();
-            if (!drop) await q.fail(`no room for ${slots} items`);
-            await shut();
-            await q.step('make room', () => q.s.direct({ type: 'dropItem', slot: drop!.slot, reason: 'SDK' }), () => k.free() > n, 3);
+        if (k.free() >= slots) return;
+        await shut();
+        for (let i = 0; i < 12 && k.free() < slots; i++) {
+            const drops = spare().slice(0, Math.min(5, Math.max(slots, wish) - k.free())), n = k.free();
+            if (!drops.length) await q.fail(`no room for ${slots} items`);
+            for (const d of drops) void q.s.direct({ type: 'dropItem', slot: d.slot, reason: 'SDK' });
+            await q.waitUntil(() => k.free() >= Math.min(slots, n + drops.length), 3);
         }
+        if (k.free() < slots) await q.fail(`no room for ${slots} items`);
     };
     const vein = async () => {
         if (!goldLeft(state(), held) || pickRate() === undefined) return;
@@ -402,6 +411,10 @@ try {
     if (!lacks().length) q.keepForQuest(new Map([[563, 99]]));
     await k.run(() => `${step()} ${state().stage}${state().heard ? '+' : ''} gold${goldLeft(state(), held)} ore${held(I.ore)}`, () => step() === 'done', async () => {
         const next = step() as Exclude<RockStep, 'done'>;
+        // A pack full of other goods goes to the bank first.
+        const bankDue = () => stops < 1 && lacks().includes('room');
+        if (k.free() < 2 && bankDue() && river() === 'out') await toCamelot();
+        if (!inside() && !bankDue()) await room(2);
         await errands[next]();
         q.milestone(next);
     });
