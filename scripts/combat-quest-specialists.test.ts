@@ -661,7 +661,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
     });
 
     test('keepStrangers names only players that are not ours and can attack at the Keep', async () => {
-        const { keepStrangers } = await import('./combat-quest-specialists');
+        const { facing, keepStrangers, lostSwingTicks } = await import('./combat-quest-specialists');
         const at = { x: 3156, z: 3926 };
         const players = [
             { name: 'Tank1', combatLevel: 101, ...at },
@@ -671,6 +671,19 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             { name: 'FarOff', combatLevel: 87, x: 3190, z: 3926 },
         ];
         expect(keepStrangers(players, ['tank1'], 62).map(p => p.name)).toEqual(['Killer']);
+        expect(keepStrangers([{ name: 'Haggisnt', combatLevel: 87, ...at }], [], 62)).toEqual([]);
+        const strangers = [{ index: 5 }, { index: 6 }];
+        const client = { players: { 5: { faceEntity: 32768 + 9 }, 6: { faceEntity: 32768 + 7 } } };
+        expect(facing(strangers, client, 7)).toEqual([{ index: 6 }]);
+        expect(facing(strangers, undefined, 7)).toEqual([]);
+        expect([4, 8, 12, 5, 11, 0].map(gap => lostSwingTicks(gap, 4))).toEqual([0, 0, 0, 1, 3, 0]);
+    });
+
+    test('no Iron Man account joins the Keep crew', async () => {
+        const { assertNoIronmanAtKeep } = await import('./combat-quest-specialists');
+        const { PROTECTED_IRONMAN_ACCOUNTS } = await import('../packages/core/src/ironman-accounts');
+        expect(() => assertNoIronmanAtKeep(['tank1', 'tank2'])).not.toThrow();
+        for (const name of PROTECTED_IRONMAN_ACCOUNTS) expect(() => assertNoIronmanAtKeep(['tank1', name])).toThrow('Iron Man account');
     });
 
     test('the three-board case passes only when each board beats its live first place by 2%', () => {

@@ -101,7 +101,8 @@ const SWING_PROBE_SKILLS = { Attack: 83, Strength: 83, Defence: 1, Hitpoints: 10
 // Combat 87: within the level gap of the Keep (51) for the specialist and for each tank.
 const KILLER_SKILLS = { Attack: 80, Strength: 80, Defence: 60, Hitpoints: 80, Prayer: 1 } as const;
 const SWING_PROBE_TICKS = 600;
-const KILLER_DELAY_TICKS = 150;
+// The other sessions need about 135 ticks to start, so the killer comes about 265 ticks after the first swing.
+const KILLER_DELAY_TICKS = 400;
 const KILLER_STAY_TICKS = 100;
 
 export function supplierPresetConfig(kit: readonly KitSpecItem[]): SaveConfig {

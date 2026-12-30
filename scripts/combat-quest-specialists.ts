@@ -7,6 +7,7 @@ import { withDoorPolicy } from '../packages/core/src/door-policy';
 import { gameTextWatch } from '../packages/core/src/game-messages';
 import { connectInProcess, type Session } from '../packages/core/src/inprocess';
 import { formatLedger, ledgerScriptId, startLedger } from '../packages/core/src/ledger';
+import { isProtectedIronmanName } from '../packages/core/src/ironman-accounts';
 import { isLocalServer } from '../packages/core/src/localserver';
 import { componentId } from '../packages/core/src/logout';
 import { simBotsDir } from '../packages/core/src/practice-paths';
@@ -14,6 +15,7 @@ import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
 import { startStatus } from '../packages/core/src/status';
 import { createTickRecorder } from '../packages/core/src/tick-record';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { tradePartners } from '../packages/core/src/tradeguard';
 import { WATERFALL_ISLAND_TRAVEL } from '../packages/core/src/travel';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
 import { escortGate } from '../packages/workers/src/pvp/escort';
@@ -222,6 +224,12 @@ export function assertNonReservedAccount(name: string, label = 'account'): strin
     if (!name || !/^[A-Za-z0-9_ -]{1,12}$/.test(name)) throw Error(`combat-specialists: invalid ${label}: ${name}`);
     if (RESERVED_ACCOUNTS.includes(name.toLowerCase())) throw Error(`combat-specialists: refuses reserved ${label}: ${name}`);
     return name;
+}
+
+/** Tanks take player hits and hand over goods. Both end Iron Man status, so no Iron Man account joins the Keep crew. */
+export function assertNoIronmanAtKeep(names: readonly string[]): void {
+    const iron = names.find(isProtectedIronmanName);
+    if (iron) throw Error(`combat-specialists: Iron Man account ${iron} never joins a combat specialist or its tanks`);
 }
 
 export function readServerHost(root: string, bot: string): string {
@@ -1236,12 +1244,24 @@ export function keepStrangers<T extends { name?: string; combatLevel?: number; x
 ): T[] {
     const owned = new Set(ownedNames.map(n => n.toLowerCase()));
     return players.filter(p => {
-        if (owned.has((p.name ?? '').toLowerCase())) return false;
+        if (owned.has((p.name ?? '').toLowerCase()) || isProtectedIronmanName(p.name)) return false;
         const at = { x: p.x ?? p.worldX ?? 0, z: p.z ?? p.worldZ ?? 0 };
         if (at.z < 3900 || d8(at, KEEP_SPECIALIST_POST) > radius) return false;
         return myCombatLevel === undefined || p.combatLevel === undefined || Math.abs(p.combatLevel - myCombatLevel) <= 51;
     });
 }
+
+/** The strangers that have the specialist as their target: a player faces the one that it attacks from its first click. */
+export function facing<T extends { index: number }>(strangers: readonly T[], client: unknown, targetIndex: number): T[] {
+    const players = (client as { players?: ({ faceEntity?: number } | null | undefined)[] } | undefined)?.players;
+    return strangers.filter(p => (players?.[p.index]?.faceEntity ?? -1) === 32768 + targetIndex);
+}
+
+/** Ticks that swings lost: a tank is hit on multiples of the weapon speed, so the rest of a gap is a delay. */
+export const lostSwingTicks = (gap: number, attackRate: number): number => (gap > 0 ? gap % attackRate : 0);
+
+/** A drink shows in the state one tick later, so the same kind is not taken twice in a row. */
+export const DRINK_GAP_TICKS = 3;
 
 /** True when `name` asked for a trade in the last `within` ticks. */
 export function tradeAsked(s: Session, name: string, within = 4): boolean {
@@ -1265,6 +1285,10 @@ export interface SwingReport {
     escapes: number;
     escapeTicks: number;
     doses: number;
+    /** Ticks by which the hits came later than the weapon speed allows. */
+    lostTicks: number;
+    /** Lowest Hitpoints in the stage. */
+    lowHp: number;
 }
 
 /** Trains one skill on the owned tanks at the Keep with normal swings, in the session that it gets. No relog. */
@@ -1278,6 +1302,8 @@ export async function runWildyPvpSwings(
         /** The tank that brings KEEP_POTION_KIT. */
         supplierName: string;
         shouldStop: () => boolean;
+        /** Our other accounts: they are not strangers. */
+        ownedNames?: readonly string[];
         /** Ends the stage earlier, for a measurement. */
         until?: (r: SwingReport) => boolean;
     },
@@ -1285,9 +1311,12 @@ export async function runWildyPvpSwings(
     const skill = MELEE_BOARD_SKILL[opts.board];
     const start = s.tick();
     const xp0 = skillInfo(s, skill).experience;
-    const r: SwingReport = { skill, ticks: 0, xp: 0, noTank: 0, tankChanges: 0, handovers: 0, handoverTicks: 0, escapes: 0, escapeTicks: 0, doses: 0 };
+    const r: SwingReport = { skill, ticks: 0, xp: 0, noTank: 0, tankChanges: 0, handovers: 0, handoverTicks: 0, escapes: 0, escapeTicks: 0, doses: 0, lostTicks: 0, lowHp: 99 };
     const attackRate = opts.weaponId === SCIMITAR_MELEE_WEAPON_ID ? 4 : 7;
-    const owned = [...opts.tankNames, opts.supplierName, s.name];
+    const owned = [...opts.tankNames, opts.supplierName, s.name, ...(opts.ownedNames ?? [])];
+    let lastDrink = -99;
+    let lastXp = xp0;
+    let lastXpTick: number | null = null;
     let current: string | null = null;
     let lastClick = -99;
     let lastHp = skillInfo(s, 'Hitpoints').level;
@@ -1317,13 +1346,21 @@ export async function runWildyPvpSwings(
         const players = s.sdk.getState()?.nearbyPlayers ?? [];
         const myCb = (s.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel;
         const hp = skillInfo(s, 'Hitpoints').level;
-        // The shield of a tank (runCompanionRole) hits for 2 at most, so a larger loss is a stranger.
-        const hitByStranger = lastHp - hp > 2 && keepStrangers(players, owned, myCb).length > 0;
+        // Only a stranger takes Hitpoints here. An idle tank then attacks him, and the single-way zone stops his next hits
+        // (runCompanionRole). Leave only when one more hit can kill.
+        const hitByStranger = hp < lastHp && keepStrangers(players, owned, myCb).length > 0;
         lastHp = hp;
-        if (hitByStranger && p.worldZ >= 3900) {
+        r.lowHp = Math.min(r.lowHp, hp);
+        if (stat.experience > lastXp) {
+            if (lastXpTick !== null && current !== null) r.lostTicks += lostSwingTicks(now - lastXpTick, attackRate);
+            lastXpTick = now;
+            lastXp = stat.experience;
+        }
+        if (hitByStranger && hp <= 30 && p.worldZ >= 3900) {
             r.escapes++;
             console.log(`SWING_ESCAPE tick=${r.ticks} hp=${hp}`);
-            if (await leaveKeepByLever(s, opts.shouldStop)) await waitTicks(s, 15);
+            if (await leaveKeepByLever(s, opts.shouldStop)) await waitTicks(s, 15 * 2 ** Math.min(r.escapes - 1, 3));
+            lastXpTick = null;
             r.escapeTicks += s.tick() - now;
             current = null;
             continue;
@@ -1346,6 +1383,7 @@ export async function runWildyPvpSwings(
                 console.log(`SWING_HANDOVER_FAILED ${String(e)}`);
             }
             r.handoverTicks += s.tick() - now;
+            lastXpTick = null;
             lastClick = -99;
             continue;
         }
@@ -1366,9 +1404,11 @@ export async function runWildyPvpSwings(
             inventory: s.sdk.getInventory(),
         });
         for (const prayerIndex of upkeep.prayers) void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
-        if (upkeep.drinkSlot !== null) {
+        const drinks = upkeep.drinkSlot !== null && now - lastDrink >= DRINK_GAP_TICKS;
+        if (drinks) {
             r.doses++;
-            void s.direct({ type: 'useInventoryItem', slot: upkeep.drinkSlot, optionIndex: 1, reason: 'SDK' });
+            lastDrink = now;
+            void s.direct({ type: 'useInventoryItem', slot: upkeep.drinkSlot!, optionIndex: 1, reason: 'SDK' });
         }
         if (upkeep.dropSlot !== null) void s.direct({ type: 'dropItem', slot: upkeep.dropSlot, reason: 'SDK' });
 
@@ -1382,7 +1422,7 @@ export async function runWildyPvpSwings(
             if (changed && current !== null) r.tankChanges++;
             current = name;
             // An inventory action, a dialog (a level up) or a new tank ends the attack: click again in the same tick.
-            const interrupted = upkeep.drinkSlot !== null || upkeep.dropSlot !== null || !!s.sdk.getDialog()?.isOpen;
+            const interrupted = drinks || upkeep.dropSlot !== null || !!s.sdk.getDialog()?.isOpen;
             if (changed || interrupted || now - lastClick >= attackRate) {
                 lastClick = now;
                 void s.direct({ type: 'interactPlayer', playerIndex: target.index, optionIndex: 2, reason: 'SDK' });
@@ -1394,7 +1434,7 @@ export async function runWildyPvpSwings(
 }
 
 export const formatSwingReport = (r: SwingReport): string =>
-    `${r.skill.toLowerCase()}Swings=${r.ticks} rate=${r.ticks > 0 ? Math.round(r.xp / r.ticks) : 0} noTank=${r.noTank} changes=${r.tankChanges} handovers=${r.handovers}/${r.handoverTicks}t escapes=${r.escapes}/${r.escapeTicks}t doses=${r.doses}`;
+    `${r.skill.toLowerCase()}Swings=${r.ticks} rate=${r.ticks > 0 ? Math.round(r.xp / r.ticks) : 0} noTank=${r.noTank} changes=${r.tankChanges} handovers=${r.handovers}/${r.handoverTicks}t escapes=${r.escapes}/${r.escapeTicks}t doses=${r.doses} lost=${r.lostTicks} lowHp=${r.lowHp}`;
 
 export const TANK_FOOD_ITEMS = [
     { id: 391, name: 'Manta ray' },
@@ -1542,10 +1582,11 @@ export async function runCompanionRole(
         swingMode?: SwingMode;
         /** Potions that this tank brings to the Keep and trades to the specialist (KEEP_POTION_KIT). */
         keepKit?: readonly KitSpecItem[];
-        /** Our accounts at the Keep. Given, the tank shields the specialist from any other player there. */
+        /** Our accounts. An idle tank attacks any other player who attacks the specialist. Default: our trade partners. */
         ownedNames?: readonly string[];
     },
 ): Promise<{ ok: boolean; detail: string }> {
+    assertNoIronmanAtKeep([s.name, opts.specialistName]);
     const root = resolve(import.meta.dir, '..');
     const serverHost = readServerHost(root, s.name);
     const t0 = s.tick();
@@ -1600,6 +1641,7 @@ export async function runCompanionRole(
     const specialistRe = exactNameRe(opts.specialistName);
     let lastEatTick = -10;
     const normal = opts.swingMode === 'normal';
+    const ownedNames = opts.ownedNames ?? [...tradePartners(serverHost)];
     const keepKit = opts.keepKit ?? [];
     const holdsKit = () => keepKit.length > 0 && keepKit.every(k => countById(s.sdk.getInventory(), k.id) >= k.count);
     let lastHandover = -KEEP_REFILL_TICKS;
@@ -1669,13 +1711,15 @@ export async function runCompanionRole(
                     lastKnock = s.tick();
                     void s.direct({ type: 'interactPlayer', playerIndex: specialist.index, optionIndex: 4, reason: 'SDK' });
                 }
-            } else if (specialist && opts.ownedNames && s.tick() - lastHit < 8 && s.tick() - lastShield >= 5) {
-                // The Keep is single-way: while the tank that the specialist hits attacks it back, no stranger can attack
-                // either of them (pvp_combat.rs2 pvp_in_combat_check, 8 ticks). Wind Strike hits for 2 at most.
-                const specialistCb = (specialist as { combatLevel?: number }).combatLevel;
-                if (keepStrangers(nearby as any[], [...opts.ownedNames, opts.specialistName, s.name], specialistCb).length > 0) {
+            } else if (normal && specialist && s.tick() - lastHit >= 8 && s.tick() - lastShield >= 5) {
+                // The Keep is single-way: a player who was attacked in the last 8 ticks can attack only his attacker
+                // (pvp_combat.rs2 pvp_in_combat_check). So one Wind Strike each 5 ticks stops his hits on the specialist.
+                const mine = (s.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel;
+                const strangers = keepStrangers(nearby as any[], [...ownedNames, opts.specialistName, s.name], mine);
+                const attacker = facing(strangers, s.client, specialist.index)[0];
+                if (attacker) {
                     lastShield = s.tick();
-                    void s.direct({ type: 'spellOnPlayer', playerIndex: specialist.index, spellComponent: SPELLS.windStrike, reason: 'SDK' });
+                    void s.direct({ type: 'spellOnPlayer', playerIndex: attacker.index, spellComponent: SPELLS.windStrike, reason: 'SDK' });
                 }
             }
             const wantsRebank = normal
@@ -2166,6 +2210,7 @@ export async function runMeleePvpSpecialist(
         runWaterfallFn?: (o: { session: Session; stop: StopFn; cap: number; food: { id: number; heal: number; count: number; eatAt: number; crossAt: number }; mighty: boolean; exitFalls: boolean; keepAlive: boolean; protectMelee?: boolean; tombHoldIds?: readonly number[]; looseRailing?: boolean; superEnergy?: boolean }) => Promise<unknown>;
     },
 ): Promise<{ session: Session; message: string }> {
+    assertNoIronmanAtKeep([s.name, opts.supplierName, ...opts.tankNames]);
     const skill = opts.board === 'attack' ? 'Attack' : opts.board === 'strength' ? 'Strength' : opts.board === 'defence' ? 'Defence' : 'Hitpoints';
     const weaponId = opts.weaponId ?? resolveMeleeWeaponId();
     const swingMode = opts.swingMode ?? resolveSwingMode(weaponId);
@@ -2295,6 +2340,7 @@ export async function runMeleePvpSpecialist(
     milestone('setup', setupDetail);
     if (setupOnly) return { session: s, message: `setupOnly ticks=${setupTicks} ${setupDetail}` };
     if (swingMode === 'normal') {
+        const ownedNames = [...tradePartners(readServerHost(resolve(import.meta.dir, '..'), opts.botName ?? s.name))];
         const done: string[] = [];
         const reports: string[] = [];
         for (const board of [opts.board, ...nextBoards]) {
@@ -2305,6 +2351,7 @@ export async function runMeleePvpSpecialist(
                 tankNames: opts.tankNames,
                 supplierName: opts.supplierName,
                 shouldStop: opts.stop,
+                ownedNames,
             });
             const at = elapsed();
             done.push(`${board}=${skillInfo(s, MELEE_BOARD_SKILL[board]).baseLevel}@${at}`);
