@@ -1226,29 +1226,27 @@ describe('the row runner rules', () => {
             bank: shield ? [{ id: 4156, name: 'Mirror shield', count: 1 }] : [] }, 'Solo')!;
         expect([SLAYER_RESUME_COINS, SLAYER_LAW_XP, SLAYER_DAGGER_COINS]).toEqual([CHAELDAR_MIN_COINS + 500, SLAYER_XP_PER_LAW, DRAGON_DAGGER_COINS]);
         const price = (view: ReturnType<typeof at>) => purchaseCost('slayer-99', 55_000, view), farm = (view: ReturnType<typeof at>) => coinFarmStep(price(view), view);
-        // The live stop of DeadHaggis: 20,420 coins, the dagger worn, no laws. The knights pay the laws and not the 55,000 of the planner.
+        // The live stop of DeadHaggis: 20,420 coins, the dagger worn, no laws. The planner's 55,000 farmed 34,580 coins.
         const live = at(28_300, true, 20_420);
-        expect(price(live)).toBe(3_300 + (133 - SLAYER_RESUME_LAWS) * 240);
-        expect(farm(live)).toMatchObject({ short: 12_400 });
-        // Live NotHaggis at Slayer 94: 37 laws short and 11,121 coins. A row with too few coins for its laws still farms.
+        expect(price(live)).toBe(3_300 + (75 - SLAYER_RESUME_LAWS) * 240);
+        expect(farm(live)).toBeNull();
+        // Live NotHaggis at Slayer 94: 21 laws short and 11,121 coins. A row with too few coins for its laws still farms.
         expect(farm(at(XP_99 - 269_018, true, 11_121))).toBeNull();
-        expect(farm(at(XP_99 - 500_000, true, 3_500))).toMatchObject({ short: 3_300 + 59 * 240 - 3_500 });
+        expect(farm(at(XP_99 - 500_000, true, 3_500))).toMatchObject({ short: 3_300 + 29 * 240 - 3_500 });
         // The shield never adds a farm. A row with no dagger prices it, until the XP left no longer pays for it.
         expect(price(at(28_300, true, 0, true))).toBe(price(at(28_300, true, 0)));
-        expect(price(at(XP_99 - 500_000, false, 20_420))).toBe(3_300 + 59 * 240 + DRAGON_DAGGER_COINS);
+        expect(price(at(28_300, false, 20_420))).toBe(price(live) + DRAGON_DAGGER_COINS);
         const buys = (remainingXp: number) => chooseSlayerWeaponUpgrade({ weaponId: 1287, remainingXp, totalCoins: 40_000, ownedIds: new Set([772, 1601]), attackLevel: 99, craftingLevel: 1, questPoints: 200, hasLostCity: true });
         expect([buys(SLAYER_DAGGER_XP), buys(SLAYER_DAGGER_XP - 1)]).toEqual(['dragon_dagger', null]);
-        expect(price(at(XP_99 - SLAYER_DAGGER_XP + 1, false, 0))).toBe(3_300 + 11 * 240);
+        expect(price(at(XP_99 - SLAYER_DAGGER_XP + 1, false, 0))).toBe(3_300 + 2 * 240);
         expect(price(at(XP_99, true, 0))).toBe(SLAYER_RESUME_COINS);
-        // HaggisNew before the row, with no dagger. The batch of the row makes the laws, so no coins are farmed for them. With no
-        // talisman the knights pay them, up to the cost of the row.
-        const owns = (laws: number, airs: number, coins: number, talisman = 1) => parseStatusView({ name: 'Solo', skills: ['Thieving', 'Runecraft'].map(name => ({ name, xp: XP_99 })),
-            inventory: [{ id: 563, name: 'Law rune', count: laws }, { id: 556, name: 'Air rune', count: airs }, ...(talisman ? [{ id: 1458, name: 'Law talisman', count: 1 }] : [])], bank: [{ id: 995, name: 'Coins', count: coins }] }, 'Solo')!;
-        expect(price(owns(SLAYER_ROW_LAWS, 300, 37_773))).toBe(30_500 + 6_800);
-        expect(price(owns(SLAYER_ROW_LAWS, 300, 37_773, 0))).toBe(55_000);
-        expect(price(owns(130, 300, 37_773, 0))).toBe(30_500 + 6_800 + 7 * 240);
-        expect(farm(owns(SLAYER_ROW_LAWS, 300, 37_000))).toMatchObject({ short: 300 });
-        expect(farm(owns(SLAYER_ROW_LAWS, 300, 37_300))).toBeNull();
+        // HaggisNew before the row, with no dagger: the sale of the spare gear buys its laws up to 56, and the rest still needs 21.
+        const owns = (laws: number, airs: number, coins: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Thieving', xp: XP_99 }],
+            inventory: [{ id: 563, name: 'Law rune', count: laws }, { id: 556, name: 'Air rune', count: airs }], bank: [{ id: 995, name: 'Coins', count: coins }] }, 'Solo')!;
+        expect(price(owns(28, 43, 17_643))).toBe(30_500 + 6_800 + 49 * 240 + 2_223);
+        expect(price(owns(SLAYER_ROW_LAWS, 300, 37_773))).toBe(30_500 + 6_800 + 21 * 240);
+        expect(farm(owns(SLAYER_ROW_LAWS, 300, 37_773))).toMatchObject({ short: 4_567 });
+        expect(farm(owns(SLAYER_ROW_LAWS, 300, 42_340))).toBeNull();
         // A sale that lacks only the first nature rune gets a short knight visit, not the farm of the whole bill.
         const sale = (coins: number, pick: number) => parseStatusView({ name: 'Solo', skills: ['Thieving', 'Magic', 'Mining', 'Runecraft', 'Smithing'].map(name => ({ name, xp: XP_99 })),
             inventory: [], bank: [{ id: 995, name: 'Coins', count: coins }, { id: 1275, name: 'Rune pickaxe', count: pick }, { id: 554, name: 'Fire rune', count: 75 }] }, 'Solo')!;

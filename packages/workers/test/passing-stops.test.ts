@@ -161,8 +161,7 @@ describe('passing stops', () => {
     test('Aemad sells the ropes and the wool that the quests to come still need', () => {
         const quests = (state: string) => ['Digsite Quest', 'Shilo Village', 'Monkey Madness'].map(name => ({ name, state }));
         const plan = (flags: ReturnType<typeof quests> | null, owned: Record<number, number>) => aemadShort(flags, of(owned)).map(i => [i.id, i.count]);
-        expect(plan(quests('not started'), { 954: 1 })).toEqual([[1759, 2], [954, 2]]);
-        expect(plan(quests('not started'), { 954: 1, 1759: 1 })).toEqual([[1759, 1], [954, 2]]);
+        expect(plan(quests('not started'), { 954: 1 })).toEqual([[1759, 1], [954, 2]]);
         expect(plan(quests('not started'), { 954: 3, 1759: 1 })).toEqual([]);
         expect(plan(quests('complete'), {})).toEqual([]);
         expect(plan(null, {})).toEqual([]);

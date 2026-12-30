@@ -499,7 +499,7 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
 }
 
 /** Slayer XP that one law serves in a whole row, the laws of the quests after the row, and the least laws short that a batch pays for. */
-export const AFTER_SLAYER_LAWS = 26, SLAYER_LAW_BATCH_MIN = 20;
+export const SLAYER_BATCH_LAW_XP = 7_300, AFTER_SLAYER_LAWS = 26, SLAYER_LAW_BATCH_MIN = 20;
 const LAW_TALISMAN = 1458, PURE_ESSENCE = 1436;
 /**
  * The law batch of the Slayer row with its count: the laws of the XP left and of the quests after the row. With essence in the
@@ -512,7 +512,7 @@ export function slayerLawStep(step: RowStep, view: AccountView | null): RowStep 
     if ((view.skills.Runecraft ?? 0) < xpForLevel(54)) return skip('the Law altar needs Runecraft 54');
     const have = (id: number) => view.ownedCounts!.get(id) ?? 0;
     if (!have(LAW_TALISMAN)) return skip('no law talisman');
-    const stock = Math.ceil(Math.max(0, XP_99 - (view.skills.Slayer ?? 0)) / SLAYER_LAW_XP) + AFTER_SLAYER_LAWS, short = stock - have(LAW_RUNE);
+    const stock = Math.ceil(Math.max(0, XP_99 - (view.skills.Slayer ?? 0)) / SLAYER_BATCH_LAW_XP) + AFTER_SLAYER_LAWS, short = stock - have(LAW_RUNE);
     if (short < (have(PURE_ESSENCE) ? 1 : SLAYER_LAW_BATCH_MIN)) return skip(`${have(LAW_RUNE)} laws owned of ${stock}`);
     return { ...step, text: step.text.replace('LAW_STOCK=0', `LAW_STOCK=${stock}`) };
 }
@@ -739,7 +739,7 @@ const DRAGON_DAGGERS = [1215, 1231, 5698];
  *  500 for the fares. A whole row buys 3,500 coins of antipoison more. Less than that sends the row to Vannaka. */
 export const SLAYER_RESUME_COINS = 3_300, SLAYER_CRAWLER_COINS = 3_500;
 /** Slayer XP a law rune serves (slayer-training.ts SLAYER_XP_PER_LAW). */
-export const SLAYER_LAW_XP = 7_300;
+export const SLAYER_LAW_XP = 13_000;
 /** Laws that a started row may lack with no farm: the trip leaves the camp of the task and walks back to it. */
 export const SLAYER_RESUME_LAWS = 10;
 /** The part of the Slayer cost that buys the dragon dagger (slayer-training.ts DRAGON_DAGGER_COINS), and the least XP left
@@ -776,11 +776,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // farm: its 5,000 coins are 300 ticks and save less.
         const rest = Math.max(0, xpForLevel(99) - (view.skills.Slayer ?? 0)), started = rest < xpForLevel(99);
         const weapon = rest < SLAYER_DAGGER_XP || DRAGON_DAGGERS.some(id => have(id) > 0) ? 0 : SLAYER_DAGGER_COINS;
+        const laws = Math.max(0, Math.ceil(rest / SLAYER_LAW_XP) - have(LAW_RUNE) - (started ? SLAYER_RESUME_LAWS : 0));
         const spec = planRowSpec(row, planOrder(), planCuts());
-        // The law batch of the row makes the laws that it lacks, so no coins are farmed for them.
-        const batch = spec && 'steps' in spec ? spec.steps.find(step => step.text === SLAYER_LAW_STEP) : undefined;
-        const laws = batch && !slayerLawStep(batch, view).skipReason ? 0
-            : Math.max(0, Math.ceil(rest / SLAYER_LAW_XP) - have(LAW_RUNE) - (started ? SLAYER_RESUME_LAWS : 0));
         const runes = [...((spec && 'steps' in spec && spec.spareAlch) || SLAYER_SALE_RUNES).matchAll(/\b(\d+):(\d+)/g)].map(([, id, n]) => ({ id: Number(id), short: Math.max(0, Number(n) - have(Number(id))) }));
         const start = started ? 0 : SLAYER_CRAWLER_COINS + guildRunesCost(runes, undefined, view.guildShelf);
         return Math.min(cost, weapon + SLAYER_RESUME_COINS + laws * EMPTY_SHELF_LAW_COINS + start);

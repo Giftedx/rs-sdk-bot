@@ -1103,12 +1103,12 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('cockatrice', { ...shield, defenceLevel: 19 })).toBe(true);
     expect(shouldSkipSlayerTask('cockatrice', { ...shield, defenceLevel: 1, hasMirrorShield: false, coins: 15_000 })).toBe(true);
     expect(shouldSkipSlayerTask('basilisks', { ...shield, defenceLevel: 19, atCamp: true })).toBe(true);
-    // The laws of the row come before the shield: 116 owned laws of 137 leave 21 to buy at 240 coins, beside 3,300 for the next task.
-    expect(slayerCoinReserve(998_457, 99, 116)).toBe(8_340);
+    // The laws of the row come before the shield: 56 owned laws of 77 leave 21 to buy at 240 coins, beside 3,300 for the next task.
+    expect(slayerCoinReserve(998_457, 99, 56)).toBe(8_340);
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 13_439, keepCoins: 8_340 })).toBe(true);
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 13_440, keepCoins: 8_340 })).toBe(false);
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, hasMirrorShield: true, coins: 0, keepCoins: 8_340 })).toBe(false);
-    expect(slayerCoinReserve(998_457, 99, 137)).toBe(3_300);
+    expect(slayerCoinReserve(998_457, 99, 90)).toBe(3_300);
     expect([slayerCoinReserve(74_999, 99, 0), slayerCoinReserve(998_457, 65, 0)]).toEqual([0, 0]); // no law visit
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, hasMirrorShield: true, coins: 500 })).toBe(false);
     // Basilisks give less Slayer XP a tick than a Turael task in their place, unless the bot stands at the camp.
@@ -1165,14 +1165,14 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyTeleportRunes(34_500, 99, 30, 25, 10, 10_000)).toBeNull();
     expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 6_000)).toBeNull();
     // Live NotHaggis at Slayer 94 with its laws spent: 21 laws for the 269,018 XP left, and 3,300 coins stay.
-    expect(slayerLawOrder(269_018, 99, 0, 11_121)).toEqual({ alch: false, laws: 37, held: { 556: 185, 555: 19, 557: 19, 554: 10 }, keepCoins: 3_300 });
-    expect(slayerLawOrder(998_457, 99, 3, 20_000)).toMatchObject({ laws: 137, keepCoins: 3_300 });
+    expect(slayerLawOrder(269_018, 99, 0, 11_121)).toEqual({ alch: false, laws: 21, held: { 556: 105, 555: 11, 557: 11, 554: 10 }, keepCoins: 3_300 });
+    expect(slayerLawOrder(998_457, 99, 3, 20_000)).toMatchObject({ laws: 77, keepCoins: 3_300 });
     expect(slayerLawOrder(269_018, 99, 4, 11_121)).toBeNull(); // laws left
     expect(slayerLawOrder(269_018, 65, 0, 11_121)).toBeNull(); // the Guild door needs Magic 66
     expect(slayerLawOrder(74_999, 99, 0, 11_121)).toBeNull(); // the visit costs more than the walks
     expect(slayerLawOrder(269_018, 99, 0, 4_799)).toBeNull(); // no coins for it
     // Live HaggisBTW had 6,515 coins and walked for a session and a half with no laws.
-    expect(slayerLawOrder(269_018, 99, 0, 6_515)).toMatchObject({ laws: 37, keepCoins: 3_300 });
+    expect(slayerLawOrder(269_018, 99, 0, 6_515)).toMatchObject({ laws: 21, keepCoins: 3_300 });
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }], 25)).toBe(true);
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 5 }], 45)).toBe(false); // Camelot-only not east
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 2 }, { id: 554, count: 1 }], 99)).toBe(false);

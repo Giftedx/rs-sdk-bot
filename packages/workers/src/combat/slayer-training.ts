@@ -452,9 +452,8 @@ export const runeCoinFloor = (ownsMirror: boolean, keep: number, banked: number)
     return keep > 0 ? keep + Math.max(0, reserve - banked) : reserve;
 };
 
-/** Slayer XP a law rune serves: 7,345 to 12,357 in six rows from level 75 with enough laws (hosted run 52624672580). The low end
- *  keeps the last tasks supplied: with no laws the ways of 100,000 XP take 4,476 ticks and not 1,775. */
-export const SLAYER_XP_PER_LAW = 7_300;
+/** Slayer XP a law rune serves: live NotHaggis spent 38 laws and its loot on 18 tasks of about 26,000 XP. */
+export const SLAYER_XP_PER_LAW = 13_000;
 /** A task takes about 350 ticks more with no laws (live NotHaggis: blue dragons 393 ticks outside the fights with laws and
  *  891 without, fire giants 629 and 922), and the store visit takes about 400: with less XP left it does not pay. */
 const SLAYER_LAW_MIN_XP = 75_000;
@@ -614,14 +613,6 @@ export function wantsAmuletParts(o: Parameters<typeof chooseSlayerAmulet>[0]): b
     if (o.stock.ballsOfWool > 0 || o.stock.shears > 0) return false;
     const plan = chooseSlayerAmulet({ ...o, stock: { ...o.stock, ballsOfWool: 1 } });
     return plan !== null && plan.saved >= 2 * (plan.cost + AMULET_PARTS_TICKS);
-}
-
-/** True when the ruby of an amulet of strength is worth the stop at the gem merchant for an account that holds the wool. */
-export function wantsAmuletRuby(o: Parameters<typeof chooseSlayerAmulet>[0]): boolean {
-    const spec = amuletSpec('amulet_of_strength');
-    if ((o.stock.ballsOfWool < 1 && o.stock.shears < 1) || o.count(spec.gem) + o.count(spec.uncut) > 0) return false;
-    const now = chooseSlayerAmulet(o), ruby = chooseSlayerAmulet({ ...o, count: id => o.count(id) + (id === spec.gem ? 1 : 0) });
-    return ruby?.kind === 'amulet_of_strength' && ruby.saved - ruby.cost - (now ? now.saved - now.cost : 0) >= 2 * AMULET_PARTS_TICKS;
 }
 
 export function slayerSpecBar(weaponId: number | undefined): string | undefined {
@@ -2411,7 +2402,7 @@ const PICKAXE_IDS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 const RUBY_COINS_LEFT = 1_000;
 
 /** Buys the ball of wool, and on the way the ruby of the better amulet when the merchant has it. */
-async function buyAmuletParts(s: Session, walk: Walk, stop: () => boolean, ruby: boolean, wool: boolean): Promise<void> {
+async function buyAmuletParts(s: Session, walk: Walk, stop: () => boolean, ruby: boolean): Promise<void> {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const buy = async (npc: RegExp, at: { x: number; z: number; level: number }, id: number, coinsLeft: number) => {
         await walk(at, 2);
@@ -2428,7 +2419,7 @@ async function buyAmuletParts(s: Session, walk: Walk, stop: () => boolean, ruby:
     try {
         await leaveCamp(s, walk, stop);
         if (ruby) await buy(ARDOUGNE_GEM_MERCHANT_NPC, ARDOUGNE_GEM_MERCHANT, RUBY, RUBY_COINS_LEFT);
-        if (wool) await buy(AEMAD_NPC, AEMAD_SHOP, BALL_OF_WOOL, 0);
+        await buy(AEMAD_NPC, AEMAD_SHOP, BALL_OF_WOOL, 0);
     } catch (e) { why = e instanceof Error ? e.message : String(e); }
     console.log('SLAYER_AMULET_PARTS ' + JSON.stringify({ looked: ruby, ruby: held(RUBY), wool: held(BALL_OF_WOOL), ticks: s.tick() - from, ...(why ? { why } : {}) }));
 }
@@ -2448,11 +2439,10 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
         hasPickaxe: pickaxe !== undefined && level('Smithing') >= 40,
         legendsDone: done('Legends Quest'), watchtowerDone: done('Watch Tower'), familyCrestDone: done('Family Crest'),
     });
-    if (!stop() && pack().length <= 26) {
-        const account = s.name, order = { remainingXp, count, stock: stock() }, wool = wantsAmuletParts(order);
-        const ruby = (wool || wantsAmuletRuby(order)) && count(RUBY) + count(amuletSpec('amulet_of_strength').uncut) === 0
-            && !ardougneRubyGone(account ? lastArdougneRubyOpen(account) : undefined, Date.now());
-        if (wool || ruby) await buyAmuletParts(s, walk, stop, ruby, wool);
+    if (!stop() && pack().length <= 26 && wantsAmuletParts({ remainingXp, count, stock: stock() })) {
+        const account = s.name;
+        await buyAmuletParts(s, walk, stop, count(RUBY) + count(amuletSpec('amulet_of_strength').uncut) === 0
+            && !ardougneRubyGone(account ? lastArdougneRubyOpen(account) : undefined, Date.now()));
     }
     const plan = chooseSlayerAmulet({ remainingXp, count, stock: stock() });
     if (!plan || stop()) return false;
