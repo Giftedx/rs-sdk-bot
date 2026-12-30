@@ -2751,8 +2751,15 @@ try {
         console.log(`TUTAB_RUNES ${JSON.stringify({ bought, spent: before - q.cnt(995), ticks: q.T() })}`);
         q.milestone('shop bought');
         if (q.cnt(563) > 0 && q.cnt(556) >= 5) {
-            await unwearGreegree();   // the greegree hides the spellbook
+            // The greegree hides the spellbook. An archer shoots each time that it comes off here, up to 28, and the knights leave the
+            // account 55 to 61 Hitpoints: Protect from Missiles goes on in the same tick.
+            const shield = pts() > 0 && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 40;
+            if (shield && !prayOn(PFMISS)) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
+            if (shield) want = PFMISS;
+            await unwearGreegree();
             await q.teleport('camelot tele', 'magic:camelot_teleport', 2757, 3478, { noWalkFallback: true });
+            want = null;
+            if (shield && prayOn(PFMISS)) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMISS, reason: 'SDK' });
         }
         if (!offAtoll()) {
             // No teleport: the way back is the bridge, Lumdo and Waydar.
