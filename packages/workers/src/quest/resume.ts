@@ -10,7 +10,10 @@ import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type Upas
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
 import { regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
+import { blackknightInPlace, blackknightJournalStage, blackknightSpent, FORTRESS_FRONT } from './fortress';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { ahoyJournalStage, ahoyResumeInPlace } from './ahoy';
+import { mdaughterJournalStage, mdaughterResumeInPlace } from './mdaughter';
 import { BARCRAWL_CARD, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlCostFrom, barcrawlDoneByCage, castRunes } from './barcrawl';
 
 export type QuestJournalState = 'not started' | 'started' | 'complete' | 'unknown';
@@ -286,6 +289,12 @@ export function arenaInPlace(stage: number, here: { x: number; z: number; level:
  *  Hitpoints that it has. */
 export const arenaLocked = (p?: { x: number; z: number; level: number } | null): boolean => ['floor', 'cells'].includes(arenaPlace(p) ?? '');
 
+/** arenaLocked for the tile of a session. */
+export function arenaLockedNow(s?: { sdk: { getState(): { player?: { worldX: number; worldZ: number; level: number } | null } | null } }): boolean {
+    const p = s?.sdk.getState()?.player;
+    return !!p && arenaLocked({ x: p.worldX, z: p.worldZ, level: p.level });
+}
+
 // The arena floor has its own resume of the ogre fight. The key and both pieces of the disguise prove the entry kit.
 export function arenaFloor(p?: { worldX: number; worldZ: number; level: number } | null): boolean {
     return !!p && arenaPlace({ x: p.worldX, z: p.worldZ, level: p.level }) === 'floor';
@@ -535,11 +544,13 @@ export function grailLaws(stage: number, here: { x: number; z: number }, held: (
 /**
  * quest-grail.ts goes on where the account stands when the pack holds the law runes of the rest of the route. Before
  * the titan it also needs Excalibur; on Entrana and on the dock the sword lies where the script dropped it. A bank pass
- * from the realm costs the way back over Ardougne and the ship, and one from Entrana the 300 ticks of the dropped sword.
+ * from Entrana costs the 300 ticks of the dropped sword. The realm has no road out: only a whistle leaves it, so there the
+ * script goes on without the law runes and walks or sails where it cannot cast.
  */
 export function grailInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
     const from = grailFrom(stage), place = grailPlace(here);
-    if (from === undefined || stage < 2 || held(GRAIL_LAW) < grailLaws(stage, here, held)) return undefined;
+    if (from === undefined || stage < 2) return undefined;
+    if (place === 'realm' || place === 'restored' ? held(GRAIL_WHISTLE) === 0 : held(GRAIL_LAW) < grailLaws(stage, here, held)) return undefined;
     if (stage < 8 && held(EXCALIBUR) === 0 && place !== 'entrana' && place !== 'dock') return undefined;
     // King Arthur and Merlin stand in Camelot: a resume before Merlin goes on there only.
     if (stage === 2 && Math.max(Math.abs(here.x - 2764), Math.abs(here.z - 3508)) > 40) return undefined;
@@ -1081,6 +1092,14 @@ export function trollFrom(stage: number): number | undefined {
     const at = TROLL_STAGES.indexOf(`j${stage}` as (typeof TROLL_STAGES)[number]);
     return at < 0 ? undefined : at;
 }
+/**
+ * From the rocks above Death Plateau to the arena the script goes on where the account stands. The way back to a bank takes
+ * the same rocks, and the client finds no path from the pass down to the troll rocks (2864,3621 to 2856,3613).
+ */
+export function trollInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const pass = here.level === 0 && here.x >= 2850 && here.x <= 2925 && here.z >= 3596 && here.z <= 3628;
+    return pass && stage >= 10 && stage <= 40 && held(3105) > 0 ? trollFrom(stage) : undefined;
+}
 // The prison key until the prison door takes it (quest_troll.rs2:221-230); the cell keys until their cells take them
 // (:283-305). Twig and Berry give a key only when the pack holds none (troll_stronghold_camp_guard.rs2:69-75).
 export function trollHeld(stage: number): readonly number[] {
@@ -1203,8 +1222,7 @@ export function eadgarHeld(stage: number): readonly number[] {
 // Haunted Mine: %hauntedmine (varp 382), quests/quest_hauntedmine/configs/hauntedmine.constant (the Zealot 1, the
 // secondary entrance 3, the lift found 4, the lift used 5, the dark stairs 6, the light stairs 7, the boss 8, the boss
 // killed 9, the reward door 10) and quest.constant:30 (complete 11). hauntedmine_journal.rs2 prints one page for each
-// stage, and one page for 7 and 8: the reader gives that page as 7, where the dark stairs still need a fungus
-// (hauntedmine_darkstairs.rs2:36). The highest stage is tested first, since each page repeats the lower ones.
+// stage, and one page for 7 and 8, which the reader gives as 7. The highest stage is tested first, since each page repeats the lower ones.
 export function hauntedmineJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 11;
@@ -1224,11 +1242,10 @@ export function hauntedmineJournalStage(body: string): number | undefined {
 
 // The lift key opens the valve (hauntedmine_lift.rs2:72-91) until the lift is used (5), after which the lift needs no
 // power (:8-16); the Zealot gives another to a pickpocket whatever the bank holds (zealot.rs2:287-303). A glowing
-// fungus kept from before the relog lights the dark stairs to 7 (hauntedmine_darkstairs.rs2:36) and spares the cart
-// puzzle; from 8 the stairs need none, and the script takes the 7 of the journal for 8 (quest-hauntedmine.ts). The reward
-// key opens the reward door (hauntedmine_crystals.rs2:6-29).
+// fungus lights both dark stairs at each stage (hauntedmine_darkstairs.rs2), so a kept one spares the cart puzzle. The
+// reward key opens the reward door (hauntedmine_crystals.rs2:6-29).
 export function hauntedmineHeld(stage: number): readonly number[] {
-    return [...(stage >= 1 && stage < 5 ? [4078] : []), ...(stage >= 3 && stage < 7 ? [4075] : []), ...(stage >= 9 ? [4077] : [])];
+    return [...(stage >= 1 && stage < 5 ? [4078] : []), ...(stage >= 3 ? [4075] : []), ...(stage >= 9 ? [4077] : [])];
 }
 
 // Troll Romance: %troll_love (varp 385), quests/quest_troll_love/configs/quest_troll_love.constant (complete 45);
@@ -1350,6 +1367,8 @@ export function grandtreeAway(here: { x: number; z: number; level: number }): 'j
 }
 export function grandtreeInPlace(stage: number, here: { x: number; z: number; level: number }): number | undefined {
     const away = grandtreeAway(here);
+    // At 80 the guard lets no player out of the stronghold gate (gnome_gate.rs2 gnome_areagate): only the glider leaves it.
+    if (stage === 80 && here.x >= 2369 && here.x <= 2505 && here.z >= 3385 && here.z <= 3524) return stage;
     return (away === 'jail' && stage === 70) || (away === 'karamja' && (stage === 80 || stage === 90))
         || (away === 'roots' && (stage === 140 || stage === 150)) ? stage : undefined;
 }
@@ -2561,6 +2580,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: stage => [...(stage >= 2 ? [952, 995] : []), ...(stage >= 3 ? [1733, 1734] : []), ...(stage >= 4 ? [1794, 2355] : [])],
         inPlace: fenkResumeInPlace,
     },
+    // The script reads each finer step from the varps, and the sweep's kit comes from them too (ahoy.ts ahoyNeeds).
+    ahoy: { key: 'ahoy', title: /Ghosts Ahoy/i, stage: ahoyJournalStage, complete: 8, inPlace: ahoyResumeInPlace },
+    mdaughter: { key: 'mdaughter', title: /Mountain Daughter/i, stage: mdaughterJournalStage, complete: 70, inPlace: mdaughterResumeInPlace },
     hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld },
     // The candles and Excalibur are tradeable=no (quest_arthur.obj:16,63,94): an earlier run at stage 4 can have made
     // the candle (candle_maker.rs2:11) or got Excalibur (beggar.rs2:122), and the sweep withdraws a banked one. A banked
@@ -2599,7 +2621,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         inPlace: (stage, here, held) => (regicidePart(stage, here, held) === undefined ? undefined : regicideFrom(stage)),
     },
     prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
-    troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
+    troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld, inPlace: trollInPlace },
     mortton: { key: 'mortton', title: /Shades of Mort'ton/i, stage: morttonJournalStage, complete: 85, spent: morttonSpent, held: morttonHeld, inPlace: morttonInPlace },
     eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
     druidspirit: {
@@ -2641,6 +2663,12 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: horrorSpent,
         held: horrorHeld,
         start: horrorStart,
+    },
+    // Stage 3 goes to Sir Amik (sweep.ts finishBlackKnight).
+    blackknight: {
+        key: 'fortress', title: /Black Knights?'?s? Fortress/i, stage: blackknightJournalStage, complete: 4,
+        from: (stage) => (stage >= 1 && stage <= 3 ? stage : undefined), spent: blackknightSpent,
+        start: (stage) => (stage < 3 ? FORTRESS_FRONT : undefined), inPlace: blackknightInPlace,
     },
     // A stop at sea leaves the account on the platform or the island, with no walk to a bank: the script goes on there.
     // Stage 5 lasts one crossing (platform Holgart sets it and rows to the island), so it goes on only from the island.
@@ -2710,10 +2738,9 @@ export function fluffsJournalStage(body: string): number | undefined {
 
 // Quests whose script or sweep branch reads a started journal itself: the journal stage parsers of mm (mm-helpers.ts
 // mmJournal), priestperil, zanaris, rj and totem, the journal-flag branches of cook, fluffs, hetty, hunt, priest, runemysteries, sheepherder
-// and vampire, the varps that golem, feud and roving read, the held armour and Ceril's greeting of hazeelcult, and the sweep's own Black Knight return to Amik
-// (sweep-plan.ts returnToAmik).
+// and vampire, the varps that golem, feud and roving read, and the held armour and Ceril's greeting of hazeelcult.
 export const SELF_RESUME: ReadonlySet<string> = new Set([
-    'blackknight', 'cook', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj', 'roving',
+    'cook', 'dwarfrock', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj', 'roving',
     'runemysteries', 'sheepherder', 'totem', 'vampire', 'zanaris',
 ]);
 

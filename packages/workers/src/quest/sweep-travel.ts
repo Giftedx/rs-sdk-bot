@@ -27,6 +27,7 @@ import { loadTransports, type Account, type Tile, type World } from '../../../co
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
+import { FORTRESS_WEST_DOORS, fortressRoom, fortressWay } from './fortress';
 import { inFishingContest } from './resume';
 import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
@@ -586,8 +587,26 @@ export async function leaveFortress(
         return p ? `${p.worldX},${p.worldZ},${p.level}` : 'unknown';
     };
     const p = pos();
-    if (!p || !inBoxRoom(p)) return { ok: true };
+    const room = () => { const p = pos(); return p ? fortressRoom({ x: p.worldX, z: p.worldZ, level: p.level }) : undefined; };
     const log = (step: string, ok: boolean) => console.log(`QUEST_SWEEP_FORTRESS ${JSON.stringify({ step, ok, at: where() })}`);
+    // The rooms behind the first secret wall: the route service knows no way through it.
+    const from = room();
+    if (from && !['out', 'entry', 'hall', 'corridor', 'hole'].includes(from)) {
+        for (let tries = 0; tries < 24 && room() !== 'entry'; tries++) {
+            const next = fortressWay(room()!, 'entry')[0];
+            if (!next) break;
+            for (const d of room() === 'west' ? FORTRESS_WEST_DOORS : []) {
+                const shut = s.sdk.getState()?.nearbyLocs?.find((l) => l.x === d.x && l.z === d.z && l.optionsWithIndex.some((o) => /^open$/i.test(o.text)));
+                if (!shut) continue;
+                await s.direct({ type: 'interactLoc', x: d.x, z: d.z, locId: shut.id, optionIndex: 1, reason: 'SDK' });
+                await waitTicks(s, 3);
+            }
+            await s.direct({ type: 'interactLoc', x: next.loc.x, z: next.loc.z, locId: next.loc.id, optionIndex: 1, reason: 'SDK' });
+            log(next.name, await waitUntil(s, () => room() === next.to, { timeoutTicks: 12 }));
+        }
+        return room() === 'entry' ? { ok: true } : { ok: false, detail: `no way out of the fortress from ${where()}` };
+    }
+    if (!p || !inBoxRoom(p)) return { ok: true };
     if (!(await approach([{ x: 3030, z: 3509, level: 1 }])).ok || !at(3030, 3509, 1)) {
         log('wall tile', false);
         return { ok: false, detail: `fortress secret wall tile 3030,3509,1 unobserved at ${where()}` };
@@ -2766,6 +2785,12 @@ export function hauntedMineLightStairs(x: number): { stand: { x: number; z: numb
         : { stand: { x: 2758, z: 4454, tol: 2 }, loc: { x: 2755, z: 4452 } };
 }
 
+/** The dark level behind the dark stairs, where a player without a glowing fungus lands (hauntedmine_darkstairs.rs2): the nearest stairs back. */
+export function hauntedMineDarkLevelStairs(x: number, z: number): { x: number; z: number } | undefined {
+    if (x < 2688 || x > 2751 || z < 4544 || z > 4607) return undefined;
+    return [{ x: 2731, z: 4561 }, { x: 2709, z: 4591 }].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+}
+
 /**
  * The way from a tile of the boss room to its door at 2799,4453. East of the crane the room has no way to the west stairs,
  * so a stop at 2788,4454 left the walk to them at 2775,4459. Undefined outside that part. North of the cart track the way
@@ -2791,6 +2816,13 @@ export async function exitMorytaniaPocketsToSurface(s: Session): Promise<{ ok: b
             const w = await morytaniaWalk(s, [{ x: 2772, z: 4449, tol: 1 }]);
             if (!w.ok) return w;
             const d = await morytaniaLocStep(s, 'haunted mine reward door out', [4964, 4963], 2772, 4450, /^open$/i, () => (pos()?.worldZ ?? 0) >= 4450);
+            if (!d.ok) return d;
+        }
+        const dark = hauntedMineDarkLevelStairs(pos()?.worldX ?? 0, pos()?.worldZ ?? 0);
+        if (dark) {
+            const w = await morytaniaWalk(s, [{ ...dark, tol: 2 }]);
+            if (!w.ok) return w;
+            const d = await morytaniaLocStep(s, 'haunted mine dark stairs out', [4972], dark.x, dark.z, /./, () => (pos()?.worldZ ?? 9999) <= 4470);
             if (!d.ok) return d;
         }
         const toDoor = hauntedMineBossDoorPath(pos()?.worldX ?? 0, pos()?.worldZ ?? 0);

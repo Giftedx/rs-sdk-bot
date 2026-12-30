@@ -327,9 +327,57 @@ test('after a prayer input from the script the guard keeps that prayer free and 
     expect(w.drains).toBe(0);
     expect(guard.stats()).toMatchObject({ manual: true, yielded: false, protects: 0 });
     client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.magic });
-    advance(30);
+    advance(15);
     expect(w.toggles % 2).toBe(0);
     expect(on(w)).toEqual([]);
+});
+
+// Two buttons at Daga left the guard off for the 85,000 ticks after them (hosted run 52677266127, seed 10).
+test('the guard protects again when the prayers of a script are off and some ticks have passed', () => {
+    for (const flick of [false, true]) {
+        const { w, s, client, advance } = world();
+        const guard = startPrayerGuard(s), press = () => client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.missiles });
+        advance(2);
+        press();
+        if (flick) { press(); press(); }
+        advance(5);
+        press();
+        advance(2);
+        expect(on(w)).toEqual([]);
+        expect(guard.stats()).toMatchObject({ manual: true, yielded: flick });
+        advance(60);
+        expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+        w.npcs = [cow(32768 + 7)];
+        advance(6);
+        expect(on(w)).toEqual([PROTECT.melee]);
+        guard.stop();
+    }
+});
+
+test('a wrong record of a delay does not hold the protection back', () => {
+    const { w, s, advance } = world();
+    const guard = startPrayerGuard(s);
+    advance(2);
+    recordOpHeldInputDelay(s, 60_000, 4);
+    w.npcs = [cow(32768 + 7)];
+    advance(6);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    guard.stop();
+});
+
+test('a protection that a script asks for comes on at once after a button of a script', () => {
+    const { w, s, client, advance } = world();
+    const guard = startPrayerGuard(s);
+    advance(2);
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.missiles });
+    advance(5);
+    client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.missiles });
+    advance(3);
+    const scope = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
+    advance(4);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    scope.release();
+    guard.stop();
 });
 
 test('a script that sends a prayer input in each tick ends with the prayers it chose, at no cost', () => {

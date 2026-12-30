@@ -162,10 +162,10 @@ export function mealTakes(heal: number, free: number, foods: readonly { id: numb
     return out;
 }
 
-/** The coins to start with: Tindel 100, Yohnus 20 (yohnus.rs2), the ship to Brimhaven 30, and the fares of the way back. */
+/** The coins to start with: Yohnus takes 20 for the smithy (yohnus.rs2). The rest pays the fares and a new mattress of Tindel (100) for a lost one. */
 export const FAVOUR_COINS = 300;
-/** The quest cannot end with fewer: the two fees and the ship. */
-export const FAVOUR_COINS_LEAST = 150;
+/** A quest with fewer does not start: the smithy and the ship of 30 to Brimhaven. */
+export const FAVOUR_COINS_LEAST = 50;
 /** Why a new quest does not start, in the words that the farm repair of a plan row reads (plan-row-live.ts coinRepairStep). */
 export const favourUnpaid = (stage: number, coins: number): string | null =>
     stage === 0 && coins < FAVOUR_COINS_LEAST ? `One Small Favour has ${coins} coins: missing 995:${FAVOUR_COINS}` : null;

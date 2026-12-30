@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 import { shopRules } from '../src/market/shop-price';
-import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, ENTRANA_VIAL_STAND, ENTRANA_VIALS, entranaVialsShort, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, mealsThatFit, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort, HORROR_RUNES, horrorRuneCoins, horrorRunesShort, SARIM_SHOPS_ENV, sarimPurse } from '../src/quest/passing-stops';
+import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, ENTRANA_VIAL_STAND, ENTRANA_VIALS, entranaVialsShort, gobdipDyesOwed, HORROR_MEAL_COINS, horrorMealsShort, mealsThatFit, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingSlots, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, seaslugBearDue, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort, HORROR_RUNES, horrorRuneCoins, horrorRunesShort, SARIM_SHOPS_ENV, sarimPurse, toadLegsShort } from '../src/quest/passing-stops';
 import { ENTRANA_SANDPIT_STAND } from '../src/bank-artisan/crafting';
 import { resolveHorrorCastRunes } from '../src/quest/sweep';
 import { needs } from '../src/quest/sweep-needs';
@@ -87,6 +87,14 @@ describe('passing stops', () => {
         expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: [{ id: COINS, count: 100 }], free: 19 }, ON)).toEqual([]);
         expect(passingWithdraw('scorpion', chompy('complete'), { pack, bank: rich, free: 19 }, ON)).toEqual([]);
         expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: rich, free: 19 }, {})).toEqual([]);
+    });
+
+    test('the bar tour takes the toad legs that the Agility potion of Tai Bwo Wannai Trio lacks', () => {
+        const trio = (state: string) => [{ name: 'Tai Bwo Wannai Trio', state }], own = (id: number, n: number) => (x: number) => (x === id ? n : 0);
+        expect([0, 1, 2].map(n => toadLegsShort(trio('not started'), own(2152, n)))).toEqual([2, 1, 0]);
+        expect(toadLegsShort(trio('not started'), own(3032, 1))).toBe(0);
+        expect(toadLegsShort(trio('started'), () => 0)).toBe(0);
+        expect(toadLegsShort(undefined, () => 0)).toBe(0);
     });
 
     test('the Scorpion Catcher sweep takes coins for the meals of Horror from the Deep only when meals are short', () => {

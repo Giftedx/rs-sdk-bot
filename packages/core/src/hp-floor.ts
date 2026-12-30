@@ -25,6 +25,7 @@
 //   began, the floor ends the run with `stop=hp-floor ...`: openBot then prints `RESULT fail stop=hp-floor ...` and
 //   logs the account out (the server allows a logout 16 ticks after combat; the logout retries for 15 s). The floor
 //   keeps walking under the logout while damage still arrives.
+// - A script that gets food itself (`resumes`) goes on after a teleport or a calm camp. An escape on foot still ends the run.
 // - Each eat, the escape start and the stop write one `HP_FLOOR <kind> ...` line.
 //
 // A death ends the escape at once: death recovery (death-recovery.ts) owns the session after it.
@@ -110,6 +111,11 @@ export interface HpFloorConfig {
     takeOver?: () => void;
     // True during intentional low-HP quest steps (e.g. Koschei 4th form); skips eating and escaping on that tick.
     plannedLowHp?: () => boolean;
+    // A quest session: true while the pack holds a meal that the quest eats, cakes and bread too.
+    questFood?: () => boolean;
+    // True when the script goes on after an escape by teleport: it gets food itself. The escape then ends at the landing and
+    // the run does not. An escape on foot, or one that took the session from another mover, still ends the run.
+    resumes?: () => boolean;
 }
 
 export const FLOOR_HITS = 2;
@@ -130,6 +136,7 @@ export const TRAIL_TICKS = 400;
 export const ESCAPE_DIST = 10;
 // Standard teleports cannot be cast above this Wilderness level.
 export const TELEPORT_WILD_MAX = 20;
+const TELEPORT_CASTS = 3;
 const RAY_DISTANCES = [6, 10, 14, 20];
 const STUCK_TICKS = 3;
 const RESEND_TICKS = 3;
@@ -243,6 +250,8 @@ export interface HpFloor {
     /** True until the floor's inventory request settles and its input cooldown expires. */
     mealInFlight(): boolean;
     isPlannedLowHp(): boolean;
+    /** True while a quest session holds a meal: the floor eats it, so the flee guard has no reason to end the run. */
+    holdsQuestFood(): boolean;
     /** True while the last loss of Hitpoints came from poison and not from a hit. */
     poisonHit(): boolean;
     stop(): void;
@@ -330,7 +339,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     // The escape, from its start to the end of the session or a death.
     let escape: {
         at: number; from: Tile; dest: Tile | null; sentAt: number; sentFrom: string; refused: Set<string>;
-        teleport: 'none' | 'equipping' | 'sent' | 'done'; teleportAt: number; staffId?: number; staffTried?: boolean;
+        teleport: 'none' | 'equipping' | 'sent' | 'done'; teleportAt: number; casts: number; staffId?: number; staffTried?: boolean;
         took: boolean; stopSent: boolean; how: string; by: string; lair: boolean;
         lastMoveAt: number; lastPos: string; hp: number; max: number;
     } | null = null;
@@ -690,7 +699,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (!escape && hitLanded && (lairRetreat || (h.hp <= curFloor && !feeds(st)))) {
             stats.escapes++;
             escape = {
-                at: now, from: { x: me.x, z: me.z, level: me.level }, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity,
+                at: now, from: { x: me.x, z: me.z, level: me.level }, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity, casts: 0,
                 took: false, stopSent: false, how: 'none', by: describe(att), lastMoveAt: now, lastPos: key(me), hp: h.hp, max: h.max,
             };
             log(`HP_FLOOR escape hp=${h.hp}/${h.max} floor=${curFloor} maxHit=${curMaxHit} food=${food} refusedEats=${refusedStreak} by=${escape.by} at=${me.x},${me.z},${me.level} wild=${wildernessLevel(me.x, me.z)}${s.name ? ` bot=${s.name}` : ''}`);
@@ -716,6 +725,21 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         // explicit quiet window, keeping the escape active until the server confirms.
         const canPress = pursuing && p.combat?.inCombat === false && activeNpcAttackers === 0 &&
             att.players.length === 0 && logoutQuiet(now, lastHit, false);
+        const resume = () => {
+            log(`HP_FLOOR resume hp=${h.hp}/${h.max} at=${me.x},${me.z},${me.level} ticks=${now - e.at}${s.name ? ` bot=${s.name}` : ''}`);
+            escapeCover?.release();
+            escapeCover = undefined;
+            // The hits of the escape say nothing about what comes next.
+            escape = null; pendingEat = null; refusedStreak = 0; drops.length = 0; lastDropTick = -Infinity;
+        };
+        const resumes = !e.took && !e.stopSent && !!cfg.resumes?.();
+        // The server can hold a cast back for many ticks, so the landing counts at any time after it.
+        if (e.teleportAt > -Infinity && e.how !== 'teleport' && jumped && (cheb(me, e.from) > 30 || me.level !== e.from.level)) {
+            e.teleport = 'done'; e.how = 'teleport'; stats.teleports++;
+            if (resumes && !pursuing) resume();
+            return;
+        }
+        if (resumes && calm) { resume(); return; }
         if (!e.stopSent && (calm || canPress || now - e.at >= ESCAPE_BUDGET)) {
             e.stopSent = true;
             if (!calm && !canPress) e.how = `${e.how}-timeout`;
@@ -725,9 +749,10 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
 
         // A teleport that landed ends the walk.
         if (e.teleport === 'sent') {
-            if (cheb(me, e.from) > 30 || me.level !== e.from.level) { e.teleport = 'done'; e.how = 'teleport'; stats.teleports++; return; }
             if (now - e.teleportAt < 5) return;
-            e.teleport = 'done';
+            // The server drops a cast without a message, for example under a level-up page (extra:slayer-fire-giants-dry seed 8).
+            e.casts++;
+            e.teleport = e.casts < TELEPORT_CASTS ? 'none' : 'done';
         }
         if (e.teleport === 'equipping') {
             const equipped = (st?.equipment ?? []).some((i: any) => i && i.slot === 3 && i.id === e.staffId);
@@ -749,7 +774,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (e.teleport === 'none') {
             const choice = teleportFor(st, me, !e.staffTried);
             if (choice) {
-                cfg.takeOver?.(); e.took = true;
+                // The take-over ends the random event watcher of the session, so a run that goes on keeps it.
+                if (cfg.fleeActive?.() || !cfg.resumes?.()) { cfg.takeOver?.(); e.took = true; }
                 if (choice.equip) {
                     e.staffTried = true; e.staffId = choice.equip.id;
                     e.teleport = 'equipping'; e.teleportAt = now; e.how = 'teleport-staff';
@@ -860,6 +886,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         feeds: () => !stopped && feeds(s.sdk.getState()),
         mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
+        holdsQuestFood: () => !stopped && Boolean(cfg.questFood?.()),
         poisonHit: () => lastPoisonTick > lastDropTick,
         stop,
     };

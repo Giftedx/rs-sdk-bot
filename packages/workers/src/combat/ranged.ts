@@ -3185,20 +3185,27 @@ export async function runRangedCamp(
         if (over() || !witness || !death) throw Error('camp death not observed inside budget');
         // Pre-activate Protect from Melee and swap Anti-dragon shield during the 5-tick dragon death animation so
         // both finish before the guaranteed bones spawn, cutting 2-3t/kill without leaving the safespot unshielded.
+        // The walk to the death tile starts in the same tick: the server puts the shield on before it moves the
+        // account, and the dragon falls where it stands. The bones then lie under the account when they appear.
         if (p.shield > 0 && requiredLoot.length > 0 && !over()) {
             meleeProtect = startDragonLootProtect(s);
-            if (isMsb && !eq().some(i => i.slot === 5 && i.id === p.shield) && held(p.shield) > 0) {
-                const swap = await equipBatchFastOrBot(s, [p.shield], { timeoutTicks: 4, stop: over });
+            const needSwap = isMsb && !eq().some(i => i.slot === 5 && i.id === p.shield) && held(p.shield) > 0;
+            const swapping = needSwap ? equipBatchFastOrBot(s, [p.shield], { timeoutTicks: 4, stop: over }) : undefined;
+            await s.sdk.sendWalk(death.x, death.z);
+            if (swapping) {
+                const swap = await swapping;
                 if (!swap.ok || !eq().some(i => i.slot === 5 && i.id === p.shield)) throw Error('camp anti-dragon shield swap failed');
                 swappedShield = true;
             }
         }
         const countAtDeath = (id: number) =>
             countWhere(s.sdk.getGroundItems(), i => i.id === id && i.x === death!.x && i.z === death!.z);
-        if (!(await waitUntil(s, () => {
+        const lootDown = () => {
             lowerGround0();
             return requiredLoot.every(id => countAtDeath(id) > (ground0.get(`${id}:${death!.x}:${death!.z}`) ?? 0));
-        }, { timeoutTicks: 12 }))) {
+        };
+        await waitUntil(s, () => over() || lootDown(), { timeoutTicks: 12 });
+        if (!lootDown()) {
             throw Error('camp guaranteed loot missing');
         }
         const allAtDeath = s.sdk.getGroundItems().filter(i => i.x === death!.x && i.z === death!.z && !usedAmmoIds.has(i.id));

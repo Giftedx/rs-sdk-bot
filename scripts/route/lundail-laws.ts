@@ -37,7 +37,7 @@ import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHEL
 import { shelfShortSinceSeen } from '../../packages/workers/src/quest/sweep-plan';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
-import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
+import { mealIds } from '../../packages/core/src/meals';
 import { lundailLawTrip } from './regicide-prep';
 import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld, type LundailLine } from '../../packages/workers/src/quest/lundail-runes';
 
@@ -253,7 +253,7 @@ if (import.meta.main) {
         process.exit(0);
     }
     // The trip's food (acquireCosmicRunes takes 4 and tops HP up before the lever) is eaten at HP 50 in the Wilderness.
-    const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [...LEGENDS_FOOD_PRIORITY], strictFood: true, name: parsed.account });
+    const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [...mealIds()], strictFood: true, name: parsed.account });
     const server = accountServer(parsed.account);
     const wild = isLiveWorld(server) ? { site: 'wild-course' as const, exclude: censusExclude({ site: 'wild-course', account: parsed.account, owned: ownedAccounts(server!) }) } : undefined;
     const watch = wild && lapsTo !== undefined ? watchSite(wild) : undefined;
@@ -300,21 +300,23 @@ if (import.meta.main) {
             await depositAllExcept(handle, new Set());
             bank = bankCounts(q.s);
         }
-        const rawLawShort = lundailRawLawShort(bank, parsed.want);
+        // A weapon in the hand cuts the webs too (legends-prep.ts lundailSlashSource), so the trip counts it with the bank.
+        const stock = addCounts(bank, worn().filter((i) => canSlashLundail({ [i.id]: 1 })));
+        const rawLawShort = lundailRawLawShort(stock, parsed.want);
         const flags = process.env.MAGIC_PENDING_XP === 'quests' ? questFlags(q.s.client) : null;
         const magicXp = (q.s.sdk.getSkillXp('Magic') ?? 0) + (flags ? pendingQuestMagicXp(questDone(), late) : 0);
         // A Superheat top-up names its whole buy: no preset runes of later rows.
         let runes = topUp
-            ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
-            : lundailTripRunes(bank, PRESETS as any, magicXp, naturesTo, held, flags ? SELF_FUND_ALCH_ITEMS.reduce((n, i) => n + (bank[i.id] ?? 0), 0) : undefined);
+            ? [...lundailHeldShort(stock, held), ...lundailSuperheatShort(stock, topUp.total, topUp.leave)]
+            : lundailTripRunes(stock, PRESETS as any, magicXp, naturesTo, held, flags ? SELF_FUND_ALCH_ITEMS.reduce((n, i) => n + (bank[i.id] ?? 0), 0) : undefined);
         const lawLine = rawLawShort + lundailExitLaws(cellarTeleportKnown(handle), !!laps);
         const selfFundOtherCost = (lawLine > 0 ? lundailShelfCost(LAW, lawLine + lundailTravelLaws(bank)) : 0)
             + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0);
         const selfFund = !topUp && naturesTo !== undefined
             ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank: owned, otherRunesCost: selfFundOtherCost })
             : undefined;
-        if (selfFund?.eligible) runes = mergeRuneShort(runes, lundailFundedRunes(runes, lundailHeldShort(bank, funded), selfFund.endCoins));
-        const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
+        if (selfFund?.eligible) runes = mergeRuneShort(runes, lundailFundedRunes(runes, lundailHeldShort(stock, funded), selfFund.endCoins));
+        const lawShort = lundailTripLawShort(stock, parsed.want, Boolean(selfFund?.eligible));
         // The runner leaves its alch steps out after this line (plan-row-live.ts): the stop came after the casts of the trip.
         if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
         const look = process.env.LOOK === '1';

@@ -112,7 +112,7 @@ If an entry covers the task, extend its modules. Start from the fastest method t
 
 ## Accounts
 
-- `swarm.json` owns the live assignments. Each job names its account, script, role and goal, and `enabled: false` holds it. Raise `maxBots` only with measured headroom. Keep 4 GiB free and one practice slot.
+- `swarm.json` owns the live assignments. Each job names its account, script, role and goal, and `enabled: false` holds it. Raise `maxBots` only with measured headroom. The fleet holds at most 11 accounts online, from every tool together (`packages/core/src/live-account-cap.ts`). Only the owner raises that cap, and `maxBots` stays below it. Keep 4 GiB free and one practice slot.
 - Accounts with an owner hold stay offline (OD-2). Fill other slots with qualified work, in batches of at most 4 accounts after two fresh useful live results. Prefer shark stock over new trout or salmon.
 - Create an account only for a proved useful first job. Its first login starts its clock. Take the name from `packages/core/src/names.ts` (1-12 characters). Keep existing accounts.
 - Each fleet side owns its accounts (`.practice/fleet-data/fleet/owners.json`, on branch `fleet-data`; the tracked `fleet/` folder is the seed of a new side), and `openBot` refuses other sides. The main account and the specialists never move. Goods move between sides only with fleet orders ([one account pool](docs/fleet-operations.md#one-account-pool-across-sides)). Withdraw an order with `bun scripts/fleet-order.ts --withdraw <order id>`, never by deleting its file.

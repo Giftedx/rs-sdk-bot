@@ -1,5 +1,6 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { mealIds, mealsToTake } from '../../../core/src/meals';
 import { KNIFE } from '../gather/knife-reset';
 import { fireMeleeWeapon } from './sweep-plan';
 import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
@@ -148,7 +149,24 @@ export function needsLegendsCavesAltarRecharge(
     return !water.covered || effectivePoints < Math.min(base, LEGENDS_CAVES_MIN_PRAYER);
 }
 export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as const;
-export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
+/** The meals of a full kit heal this: 10 salmon. */
+export const LEGENDS_KIT_HEAL = 90;
+/** Hitpoints beyond a full bar that the pack holds at the start of the last fight. */
+export const LEGENDS_FINAL_HEAL = 30;
+/** Under this part of the Hitpoints, with no meal left, the last fight goes on after a trip. The flee guard ends the run at 0.3. */
+export const LEGENDS_LEAVE_PART = 0.45;
+export const legendsLeavesFinal = (hp: number, maxHp: number, meals: number, canTeleport: boolean): boolean =>
+    canTeleport && meals === 0 && hp > 0 && hp <= maxHp * LEGENDS_LEAVE_PART;
+
+/**
+ * The Death wing to kill at the strength gate, or undefined when the gate is free. Each hit of a wing closes the pages of
+ * the gate, so the wings that hunt the player (`self`) and those beside it die first. A wing farther off that hunts nobody
+ * is left alone: a walk to it costs a fight of about 60 ticks.
+ */
+export function legendsGateWing<W extends { index: number; z: number; distance: number; targetIndex?: number }>(wings: readonly W[], self: number, current: number): W | undefined {
+    const near = wings.filter(w => w.z < 9314 && w.distance <= 5 && (w.targetIndex === self || w.distance <= 2));
+    return near.find(w => w.index === current) ?? near[0];
+}
 export const LEGENDS_SUPER_STRENGTH = [161, 159, 157, 2440];
 
 // The runes the cave wall takes, in its order (quest_legends.rs2 [oplocu,lgancientwalldoor]: soul, mind, earth, then
@@ -612,7 +630,7 @@ export function missingLegendsSupplies(owned: Readonly<Record<number, number>>):
     const needCharcoal = cnt(LEGENDS_ITEMS.comp) > 0 ? 0 : Math.max(0, 5 - cnt(LEGENDS_ITEMS.charcoal));
     const needGoldBars = hasBowl ? 0 : Math.max(0, 2 - cnt(LEGENDS_ITEMS.bar));
     const missingGems = LEGENDS_GEM_PAIRS.filter(([cutId]) => cnt(cutId) === 0).map(([cutId]) => cutId);
-    const foodCount = LEGENDS_FOOD_PRIORITY.reduce((sum, id) => sum + cnt(id), 0);
+    const foodCount = mealIds().reduce((sum, id) => sum + cnt(id), 0);
     return {
         coinsShort: Math.max(0, (needPickaxe ? 35_000 : 1_500) - cnt(LEGENDS_ITEMS.coins)),
         needPapyrus,
@@ -646,16 +664,7 @@ function addIfAvail(out: ItemAmount[], counts: Readonly<Record<number, number>>,
 }
 
 function addFood(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {
-    let rem = wantCount;
-    for (const fid of LEGENDS_FOOD_PRIORITY) {
-        if (rem <= 0) break;
-        const avail = counts[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, rem);
-            out.push({ id: fid, amount: take });
-            rem -= take;
-        }
-    }
+    out.push(...mealsToTake(counts, Infinity, wantCount));
 }
 
 function addPrayerPot(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {

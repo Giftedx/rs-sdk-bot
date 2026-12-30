@@ -4,6 +4,8 @@
 // is missing or a leg fails, it says so and the row goes on with the plain dagger.
 // Usage: bun scripts/route/weapon-poison.ts <account> [CAP=1200]
 import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { mealIds } from '../../packages/core/src/meals';
+import { foodTotalHeal } from '../../packages/core/src/sustain';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -13,7 +15,7 @@ import { runGenericCombatSession } from '../../packages/workers/src/combat/melee
 import { FALADOR_WEST_BANK, walk } from './smith-unlock';
 
 const POISON = 187, KWUARM = 263, DIRTY_KWUARM = 213, UNFINISHED = 105, SCALE = 243, DUST = 241, PESTLE = 233;
-const VIAL = 229, WATER_VIAL = 227, SHIELD = 1540, DUSTY_KEY = 1590, FOOD = [333, 329, 379, 385];
+const VIAL = 229, WATER_VIAL = 227, SHIELD = 1540, DUSTY_KEY = 1590;
 const POISONED_DAGGERS = [1231, 5698];
 const FOUNTAIN = { x: 2949, z: 3381 };
 
@@ -36,7 +38,7 @@ export function poisonPlan(owned: Stock, herblore: number): PoisonPlan {
     if (owned(PESTLE) < 1) return { skip: 'no pestle and mortar' };
     if (owned(SCALE) > 0) return { take: [...take, PESTLE, SCALE].map(id => ({ id, amount: 1 })), scale: false };
     if (owned(SHIELD) < 1 || owned(DUSTY_KEY) < 1) return { skip: 'no shield or dusty key' };
-    const food = FOOD.find(id => owned(id) >= 5);
+    const food = [...mealIds()].reverse().find(id => owned(id) >= 5 && foodTotalHeal(id)! >= 7);
     if (food === undefined) return { skip: 'no food' };
     return { take: [...[...take, PESTLE, SHIELD, DUSTY_KEY].map(id => ({ id, amount: 1 })), { id: food, amount: 5 }], scale: true };
 }
@@ -103,7 +105,7 @@ export async function makeWeaponPoison(s: Session, cap: number) {
         // The gather can bank its loot, and the parts with it.
         if (!held(s, SCALE) || !held(s, PESTLE)) {
             await bankOpen();
-            const again = now.take.filter(t => ![SHIELD, DUSTY_KEY, ...FOOD].includes(t.id)).concat({ id: SCALE, amount: 1 }).filter(t => !held(s, t.id));
+            const again = now.take.filter(t => ![SHIELD, DUSTY_KEY, ...mealIds()].includes(t.id)).concat({ id: SCALE, amount: 1 }).filter(t => !held(s, t.id));
             const more = await withdrawBatchFast(s as never, again, (pred, ticks) => waitUntil(s, pred, { timeoutTicks: ticks }), { timeoutTicks: 10 });
             await s.bot.closeBank();
             if (!more.ok) throw Error(`no ${more.missing} after the scale trip`);

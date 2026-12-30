@@ -380,9 +380,9 @@ test('the meals fill the pack before the laps, because a player can attack there
     const salmon = (n: number) => Array.from({ length: n }, () => ({ id: 329, count: 1 })), slash = { id: RUNE_SCIMITAR, count: 1 };
     // The bank of live WeeHaggis at the trip where a player took 163 HP and the 8 meals of the pack ran out.
     const bank = { 329: 16, 333: 14, 361: 3 };
-    expect(lapMealTake(13, [slash, ...salmon(4)], bank)).toEqual([{ id: 329, amount: 16 }, { id: 361, amount: 3 }, { id: 333, amount: 2 }]);
+    expect(lapMealTake(13, [slash, ...salmon(4)], bank)).toEqual([{ id: 361, amount: 3 }, { id: 329, amount: 16 }, { id: 333, amount: 2 }]);
     // Two slots stay free, also when the pack holds other items.
-    expect(lapMealTake(4, [slash, slash, slash, ...salmon(20)], bank)).toEqual([{ id: 329, amount: 3 }]);
+    expect(lapMealTake(4, [slash, slash, slash, ...salmon(20)], bank)).toEqual([{ id: 361, amount: 3 }]);
     expect(lapMealTake(4, [slash, ...salmon(4)], {})).toEqual([]);
     // No laps to run: the 4 meals of the trip are enough.
     expect(lapMealTake(0, [slash, ...salmon(4)], bank)).toEqual([]);
@@ -682,16 +682,21 @@ test('a shelf that leaves fewer laws than LAWS_MIN asks for a logged-out wait in
 });
 
 test('a thin nature shelf gets one hour offline at a time, until the natures are there, another player buys, or the limit ends', () => {
-    const look = (key: string, missing: number, found: number, maxTicks = 54_000) => restockWait(key, { missing, found, left: 0, every: 300, maxTicks });
+    const look = (key: string, missing: number, found: number, maxTicks = 54_000) => restockWait(key, { missing, found, left: 0, every: 300, maxTicks, least: 2 });
     // The shelf of 77 natures leaves 173 missing. Each hour gives 30.
     expect(look('a', 173, 77)).toBe(9_000);
     expect(look('a', 143, 30)).toBe(9_000);
     expect(look('a', 20, 30)).toBe(6_000);
     expect(look('a', 0, 20)).toBe(0);
-    // Less than half of the restock: another player buys. The trip goes on, and a later trip starts a new count.
+    // Another player buys most of the restock. Two natures still pay for a look, one does not: the trip goes on, and a later
+    // trip starts a new count.
     expect(look('b', 173, 77)).toBe(9_000);
-    expect(look('b', 159, 14)).toBe(0);
     expect(look('b', 159, 14)).toBe(9_000);
+    expect(look('b', 157, 2)).toBe(9_000);
+    expect(look('b', 156, 1)).toBe(0);
+    expect(look('b', 156, 1)).toBe(9_000);
+    // The next look is as short as the natures that are missing, so its catch counts at the growth of the last one.
+    expect([look('e', 40, 0), look('e', 10, 15), look('e', 1, 5)]).toEqual([9_000, 3_000, 0]);
     // The limit is the sum of the waits.
     expect([look('c', 173, 0, 12_000), look('c', 143, 30, 12_000), look('c', 133, 10, 12_000)]).toEqual([9_000, 3_000, 0]);
     expect(look('d', 173, 0, 0)).toBe(0);
