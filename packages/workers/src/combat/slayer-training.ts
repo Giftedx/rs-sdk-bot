@@ -2213,14 +2213,17 @@ async function withdrawFromNearestBank(
     stop: () => boolean,
     reqs: readonly BankRequest[] | ((bank: Stock) => readonly BankRequest[]),
     label: string,
+    /** Deposits what the requests need the room of. */
+    room?: () => Promise<unknown>,
 ): Promise<boolean> {
-    if (typeof reqs !== 'function' && !reqs.length) return true;
+    if (typeof reqs !== 'function' && !reqs.length && !room) return true;
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error(label + ' bank start unknown');
     if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) return false;
     try {
+        await room?.();
         const wanted = typeof reqs === 'function' ? reqs(s.bankView?.() ?? []) : reqs;
         return !wanted.length || (await withdrawFastOrBot(s, [...wanted])).ok;
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
@@ -2454,6 +2457,11 @@ async function buyAmuletParts(s: Session, walk: Walk, stop: () => boolean, ruby:
 }
 
 /** Makes and wears a better neck item when the rest of the grind pays for the trip. A failed trip costs its ticks and no more. */
+/** The slots over 28 at the fullest moment of the amulet trip. The mould that the trip buys and the ore that it mines come on top of
+ *  the kit. The wool, the bar and the finished amulet each replace an item. Case extra:slayer-amulet-full-pack. */
+export const amuletPackOver = (pack: number, kit: number, plan: { goldBar: boolean; mould: boolean }): number =>
+    pack + kit + (plan.mould ? 0 : 1) + (plan.goldBar ? 0 : 1) - 28;
+
 async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop: () => boolean): Promise<boolean> {
     const pack = () => s.sdk.getInventory();
     const count = (id: number) => countById(pack(), id) + countById(s.bankView?.() ?? [], id) + (s.sdk.getEquipment().some(e => e.id === id) ? 1 : 0);
@@ -2481,14 +2489,16 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
         [COSMIC_RUNE, 1], [spec.rune, spec.runes + 5], [plan.wool ? BALL_OF_WOOL : SHEARS, 1],
         ...(plan.mould ? [[AMULET_MOULD, 1] as [number, number]] : []), plan.goldBar ? [GOLD_BAR, 1] : [pickaxe!, 1]];
     const reqs = kit.map(([id, n]) => ({ id, amount: Math.min(n, count(id)) - countById(pack(), id) })).filter(r => r.amount > 0);
-    // Wool, ore, bar and the finished amulet each replace an item of the kit.
-    if (pack().length + reqs.length > 27) {
+    // The bank visit before the next task gives the meals back.
+    const over = amuletPackOver(pack().length, reqs.length, plan), meals = pack().filter(i => PLAIN_FOOD.includes(i.id)).length;
+    if (over > meals) {
         console.log('SLAYER_AMULET ' + JSON.stringify({ ...plan, made: false, why: 'pack ' + pack().length + ' + ' + reqs.length }));
         return false;
     }
     let made = false, why: string | undefined;
     try {
-        if (!(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer amulet'))) throw Error('withdrawal failed');
+        const room = over > 0 ? () => depositPack(s, i => !PLAIN_FOOD.includes(i.id)) : undefined;
+        if (!(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer amulet', room))) throw Error('withdrawal failed');
         made = await runAmuletTrip(s, plan.kind, to => walk(to, 1), s.tick() + 900);
         if (made) await equipBatchFastOrBot(s, [spec.product], { stop });
     } catch (e) {
