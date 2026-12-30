@@ -73,7 +73,7 @@ describe('the cuts of an account order', () => {
         'magic-66-curse': 'a68e1c3f0328',
         'magic-curse-99': '08c6c801628e',
         'qp-early-late': 'b59b807a247f',
-        'qp-fenkenstrain': 'd9589b349130',
+        'qp-fenkenstrain': '8183001daf92',
         'qp-free-late': 'decccc8ccc32',
         'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
