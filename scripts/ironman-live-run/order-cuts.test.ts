@@ -499,7 +499,7 @@ describe('the cuts of an account order', () => {
             if (!spec || !('steps' in spec)) continue;
             for (const s of spec.steps.filter(s => s.mustPass)) {
                 expect(spec.needsAlt).toBeFalsy();
-                expect(questResumable(/^scripts\/aio-quester\.ts (?:sweep )?(\S+)/.exec(s.text)![1]!)).toBe(true);
+                expect(questResumable(/^scripts\/aio-quester\.ts (?:sweep |cook-job )?(\S+)/.exec(s.text)![1]!)).toBe(true);
             }
         }
         expect(loadIronmanNextCuts()).toContain('quest-again');
@@ -507,12 +507,12 @@ describe('the cuts of an account order', () => {
     test('quest-again also covers a quest that runs without the sweep, and changes no step text', () => {
         const order = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts(), without = cuts.filter(cut => cut !== 'quest-again');
         const steps = (own: string[]) => order.flatMap(row => { const spec = planRowSpec(row, order, own); return spec && 'steps' in spec ? spec.steps : []; });
-        const played = steps(cuts), step = (quest: string) => played.find(s => s.text.split(' ', 2).join(' ') === `scripts/aio-quester.ts ${quest}`)!;
-        for (const quest of ['mm', 'itwatchtower', 'runemysteries', 'feud', 'golem', 'roving']) {
+        const played = steps(cuts), step = (quest: string) => played.find(s => `${s.text} `.startsWith(`scripts/aio-quester.ts ${quest} `))!;
+        for (const quest of ['mm', 'itwatchtower', 'runemysteries', 'feud', 'golem', 'roving', 'legends', 'dwarfcannon', 'sweep doric', 'sweep imp', 'cook-job hetty']) {
             expect([quest, afterFailure(step(quest), 1), afterFailure(step(quest), 2)]).toEqual([quest, 'again', 'stop']);
         }
         // A quest with no resume stage and the supply steps of a quest keep one try.
-        for (const quest of ['arrav', 'hero', 'legends', 'dwarfcannon', 'watchtower-prep']) expect(afterFailure(step(quest), 1)).toBe('stop');
+        for (const quest of ['arrav', 'hero', 'watchtower-prep']) expect(afterFailure(step(quest), 1)).toBe('stop');
         expect(played.map(s => s.text)).toEqual(steps(without).map(s => s.text));
     });
     test('quest-again gives each Lundail trip three tries, and then the row goes on without it', () => {
