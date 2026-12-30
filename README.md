@@ -99,6 +99,7 @@ To choose another case, run `bun run bench --list <word>`, for example `bun run 
 | `bun tools/now.ts` | Says what needs you now, then shows the live run, the controllers, the PC and the checkout (`--all` prints every detail) |
 | `bun tools/race.ts` | Prints the live Iron Man runs, or one named run, as splits: one clock, 22 boards, each against our best finished run. `--lost` prints the plan rows that cost the most board ticks |
 | `bun tools/ready-proof.ts` | Names, for the next 3 rows of each run in play, a practice proof that is older than the SDK pin, and the commits since the proof that touch the row |
+| `bun tools/fail-loops.ts --close <run id or account>` | Lists the finished rows of a hosted run or a live account that came close to a failure, the closest first |
 | `bun tools/fail-loops.ts --fixes` | Says which merged fixes a live run confirmed, and which faults have no check |
 | `bun tools/typecheck-narrow.ts` | Checks the types of the changed files, their importers and all that these import, in about 8 s with 1.4 GB of memory (CI checks all files) |
 | `bun tools/test-shards.ts --changed origin/master --list` | Names the test files nearest to your change, for a first local check (CI runs all tests) |

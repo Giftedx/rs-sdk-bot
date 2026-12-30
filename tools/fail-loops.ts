@@ -3,12 +3,16 @@
 // repeated ok runs with no change (packages/core/src/noop-runs.ts). It reads the files and changes nothing.
 // Usage: bun tools/fail-loops.ts [hours]
 //        bun tools/fail-loops.ts --fixes
+//        bun tools/fail-loops.ts --close <run id | account | log file ...>
 // --fixes answers two questions: which faults have no check, and which fixes did a live run confirm? The faults and their
 // checks come from the table of research/catch-ledger.md. The state of each fix comes from the live stage logs: each stage
 // try names its release, and the reflog of the main checkout tells the commit at which that release first played.
+// --close lists the finished rows that came close to a failure, the closest first (closeCalls). It reads the stage logs of
+// one hosted run (run-files.ts takes them in about 10 s), of one live account, or the given files.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { crossAccountFaults, crossAccountLines, failLoops, loopLines, readRecentResults } from '../packages/core/src/fail-loops';
+import { levelForXp } from '../packages/core/src/xp-curve';
 import { noOpLines, noOpRunsFile, readNoOpRuns } from '../packages/core/src/noop-runs';
 import type { StageTry } from '../scripts/ironman-live-run/stage-clock';
 
@@ -103,10 +107,163 @@ async function printFixes(here: string, main: string): Promise<void> {
     console.log(`checks: ${bare.length} fault${bare.length === 1 ? ' has' : 's have'} none${bare.length ? ` (${bare.map(r => r.pr).join(', ')})` : ''}, and only a bench case on demand holds ${demand.length}${demand.length ? ` (${demand.map(r => r.pr).join(', ')})` : ''}`);
 }
 
+/** One finished row that came close to a failure. `left` is the lowest share of the Hitpoints level that its signs give, or null. */
+export interface CloseCall { row: string; left: number | null; signs: string[]; line: string }
+/** Low Hitpoints that the content makes by design: the step and the reason. */
+const BY_DESIGN: { step: RegExp; why: string }[] = [
+    { step: /quester\.ts sweep viking\b/, why: 'the last form of Koschei ends The Fremennik Trials at 1 Hitpoint' },
+];
+/** Hitpoints under this share of the level are a close call. */
+const LOW_HP = 0.25;
+/** Most steps of a quest have 3 to 5 tries, so the third repeat is a close call. */
+const LATE_ATTEMPT = 3;
+/** A pause that reaches this share of the stall limit is a close call. */
+const LONG_IDLE = 0.5, STALL_TICKS = 1_200;
+/**
+ * The close calls of one stage log, one for each finished row. `level` is the Hitpoints level at the start of the log, and
+ * the answer holds the level at its end. A log with no plan rows is one row, `name`, which is green when its last result is.
+ *
+ * The signs: Hitpoints under a quarter of the level, a flight at low Hitpoints, hits of a quarter of the level that a
+ * prayer could stop while no point was left, the last food of the pack eaten in danger, no law rune or coin left after a
+ * row that had some, a third repeat of one step, a try of the row that failed before the one that passed, and an idle
+ * time of half the stall limit. The level is that of the row start, so a row that trains Hitpoints can hide a close call.
+ */
+export function closeCalls(text: string, name: string, level = 10): { calls: CloseCall[]; level: number } {
+    interface Sign { left: number | null; text: string; line: string }
+    const calls: CloseCall[] = [], failed = new Map<string, Sign>(), whole = !/^PLAN_ROW_START /m.test(text);
+    let row = whole ? name : '', signs: Sign[] = [], step: Sign[] = [], hits: { damage: number; count: number; by: Set<string>; line: string } | null = null, held: Record<string, number> = {}, steps = 0, ok = false, low: number | null = null, tries = new Map<string, Sign>();
+    const json = (line: string): any => { try { return JSON.parse(/\{.*\}/.exec(line)?.[0] ?? '{}'); } catch { return {}; } };
+    const add = (left: number | null, sign: string, line: string) => { step.push({ left, text: sign, line }); };
+    const hp = (now: number, line: string) => {
+        if (now <= 0) return;
+        low = Math.min(low ?? 1, now / level);
+        if (now < level * LOW_HP) add(now / level, `${now} of ${level} Hitpoints`, line);
+    };
+    /** The step of the pending signs is known at its end. */
+    const endStep = (command: string) => {
+        if (hits && hits.damage >= level * LOW_HP) add(null, `0 prayer points at ${hits.count} hits for ${hits.damage} by ${[...hits.by].join(', ')}`, hits.line);
+        hits = null;
+        step.push(...tries.values()); tries = new Map();
+        const design = BY_DESIGN.some(d => d.step.test(command));
+        // A sign with no Hitpoints of its own takes the lowest ones of its step.
+        signs.push(...step.filter(x => !(design && x.left !== null)).map(x => x.left === null && low !== null && !design ? { ...x, left: low, text: `${x.text} (lowest Hitpoints ${Math.round(low * 100)}%)` } : x));
+        step = []; low = null;
+    };
+    const endRow = (green: boolean) => {
+        endStep('');
+        const before = failed.get(row);
+        if (green && before) signs.push(before);
+        if (green && signs.length) {
+            const worst = signs.reduce((a, b) => (b.left ?? 1) < (a.left ?? 1) ? b : a);
+            calls.push({ row, left: worst.left, signs: [...new Set([worst, ...signs].map(x => x.text))], line: worst.line });
+        }
+        signs = [];
+    };
+    for (const raw of text.split('\n')) {
+        const line = raw.replace(/^(?:\[[^\]]*\])+ /, '');
+        const kind = /^[A-Z][A-Z_]+/.exec(line)?.[0];
+        if (kind === 'PLAN_ROW_START') { signs = []; step = []; hits = null; low = null; tries = new Map(); row = json(line).row ?? ''; }
+        else if (kind === 'PLAN_ROW_STEP') { endStep(json(line).step ?? ''); steps++; }
+        else if (kind === 'PLAN_ROW_DONE') endRow(true);
+        else if (kind === 'START') steps = 0;
+        else if (kind === 'STAGE_STATE') {
+            const state = json(line), items = state.items ?? {};
+            // The state comes after the end of its row, so a count that ran out belongs to the row before it.
+            for (const item of ['Law rune', 'Coins']) if (held[item] && !items[item] && row) calls.push({ row, left: null, signs: [`${held[item]} ${item === 'Coins' ? 'coins' : 'law runes'} at the start, 0 at the end`], line: line.slice(0, 120) });
+            held = items;
+            level = Math.max(10, levelForXp(Number(state.skills?.Hitpoints ?? 0)));
+        } else if (kind === 'RESULT') {
+            ok = /^RESULT ok/.test(line);
+            const min = /\bhpMin=(\d+)/.exec(line);
+            if (min) hp(Number(min[1]), line);
+            // An offline wait for another player or for a shop is planned.
+            if (!ok && row && !/wait_offline=/.test(line)) failed.set(row, { left: null, text: `an earlier try failed: ${line.split('RESULT fail ').at(-1)!.replace(/  xp=.*/, '').slice(0, 90)}`, line });
+        } else if (kind === 'EAT_GUARD') {
+            // One session can play several steps. Its lowest Hitpoints belong to a step only when it played no more than one.
+            const now = json(line).hp?.[1];
+            if (steps === 0 && typeof now === 'number') hp(now, line);
+            steps = 0;
+        } else if (kind === 'HP_FLOOR') {
+            const [, now, max] = /\bhp=(\d+)\/(\d+)/.exec(line) ?? [];
+            // The level can rise in a row, and this line gives the present one.
+            if (max) level = Number(max);
+            if (/^HP_FLOOR escape/.test(line)) add(Number(now) / Number(max), `a flight at ${now} of ${max} Hitpoints`, line);
+            else if (/^HP_FLOOR eat .*\bleft=0\b/.test(line)) add(null, `the last food eaten at ${now} of ${max} Hitpoints`, line);
+        } else if (kind === 'PRAYER_DAMAGE') {
+            const hit = json(line);
+            if (hit.points !== 0 || hit.reason !== 'protectable') continue;
+            hits ??= { damage: 0, count: 0, by: new Set(), line };
+            hits.damage += hit.damage; hits.count++;
+            if (hit.candidate?.name) hits.by.add(hit.candidate.name);
+        } else if (kind === 'QUEST_RETRY') {
+            const retry = json(line);
+            if (retry.attempt >= LATE_ATTEMPT) tries.set(retry.label, { left: null, text: `repeat ${retry.attempt} of ${retry.label}`, line });
+        } else if (kind === 'LEDGER') {
+            const idle = Number(/longestIdle=(\d+)/.exec(line)?.[1] ?? 0);
+            if (idle >= STALL_TICKS * LONG_IDLE) add(null, `${idle} idle ticks of the ${STALL_TICKS} that stop a stage`, line);
+        }
+    }
+    if (whole) endRow(ok);
+    return { calls, level };
+}
+
+/**
+ * The worker logs of a hosted run by seed, from the paths below the folder of the run. A route and a row probe also keep a
+ * copy of each log in `output`, so those copies count only for a bench case, which has no other log.
+ */
+export function seedLogs(paths: readonly string[]): { where: string; files: string[] }[] {
+    const seeds = new Map<string, string[]>();
+    for (const path of paths) {
+        if (!path.endsWith('.log') || path.endsWith('.bench.log')) continue;
+        const parts = path.split(/[\\/]/), seed = parts.find(p => /^seed-\d+$/.test(p)) ?? /-s(\d+)(?:-|$)/.exec(parts[0]!)?.[0].replace(/^-s(\d+)-?$/, 'seed-$1') ?? parts[0]!;
+        seeds.set(seed, [...seeds.get(seed) ?? [], path]);
+    }
+    const nameOf = (path: string) => path.split(/[\\/]/).at(-1)!, copy = (path: string) => /[\\/]output[\\/]/.test(path);
+    return [...seeds].map(([where, all]) => {
+        const own = all.some(f => !copy(f)) ? all.filter(f => !copy(f)) : all;
+        return { where, files: [...new Map(own.map(f => [nameOf(f), f])).values()].sort((a, b) => nameOf(a) < nameOf(b) ? -1 : 1) };
+    });
+}
+
+/** The logs of `target`: a hosted run, a live account or files. `where` names the seed, the account or the file. */
+async function closeLogs(here: string, main: string, target: readonly string[]): Promise<{ where: string; files: string[] }[]> {
+    const [first = ''] = target;
+    if (/^\d+$/.test(first)) {
+        const root = join(here, '.practice', 'run-files', first);
+        const get = (...only: string[]) => Bun.spawnSync(['bun', join(here, 'tools', 'run-files.ts'), first, '.log', ...only, '--get'], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+        // The small artifact of a route holds its logs without the trace. A bench of single cases has no such artifact.
+        let got = get('--artifact', 'probe-inputs');
+        if (got.exitCode === 2) got = get();
+        if (got.exitCode) throw Error(`run ${first}: ${got.stderr.toString().trim()}`);
+        return seedLogs(got.stdout.toString().split('\n').map(l => l.trim()).filter(l => l.startsWith(root)).map(l => l.slice(root.length + 1)))
+            .map(({ where, files }) => ({ where, files: files.map(f => join(root, f)) }));
+    }
+    if (target.every(existsSync)) return target.map(f => ({ where: f, files: [f] }));
+    const { stageLogNames } = await import('../scripts/ironman-live-run/stage-clock'), { stageLogsRoot } = await import('../scripts/ironman-live-run/stage-logs');
+    const dir = join(stageLogsRoot(join(main, '.practice', 'ironman-live-run')), first);
+    if (!existsSync(dir)) throw Error(`${first} is no run id, no live account and no file`);
+    return [{ where: first, files: stageLogNames(readdirSync(dir)).map(f => join(dir, f)) }];
+}
+
+async function printClose(here: string, main: string, target: readonly string[]): Promise<void> {
+    const all: (CloseCall & { where: string })[] = [], logs = await closeLogs(here, main, target);
+    for (const { where, files } of logs) {
+        let level = 10;
+        for (const file of files) {
+            const found = closeCalls(readFileSync(file, 'utf8'), file.split(/[\\/]/).at(-1)!.replace(/\.log$/, ''), level);
+            level = found.level;
+            all.push(...found.calls.map(c => ({ ...c, where })));
+        }
+    }
+    all.sort((a, b) => (a.left ?? 1) - (b.left ?? 1) || b.signs.length - a.signs.length);
+    for (const c of all) console.log(`${c.row} (${c.where}): ${c.signs.join('; ')}\n    ${c.line.slice(0, 260)}`);
+    console.log(`close calls ${all.length} of finished rows in ${logs.length} seed${logs.length === 1 ? '' : 's'}, account or file. By design and not listed: ${BY_DESIGN.map(d => d.why).join('; ')}.`);
+}
+
 if (import.meta.main) {
     const argv = process.argv.slice(2);
     if (argv.includes('--help') || argv.includes('-h')) {
-        console.log('Prints the faults that repeat: runs that fail fast in a loop, and one error on three or more accounts.\nUsage: bun tools/fail-loops.ts [hours]   (default 2)\n       bun tools/fail-loops.ts --fixes   the state of each merged fix on the live runs, and the faults with no check');
+        console.log('Prints the faults that repeat: runs that fail fast in a loop, and one error on three or more accounts.\nUsage: bun tools/fail-loops.ts [hours]   (default 2)\n       bun tools/fail-loops.ts --close <run id | account | log file ...>   the finished rows that came close to a failure\n       bun tools/fail-loops.ts --fixes   the state of each merged fix on the live runs, and the faults with no check');
         process.exit(0);
     }
     const hours = Number(argv[0] ?? 2);
@@ -114,6 +271,7 @@ if (import.meta.main) {
     const here = resolve(import.meta.dir, '..');
     const list = Bun.spawnSync(['git', '-C', here, 'worktree', 'list', '--porcelain'], { stdout: 'pipe', stderr: 'ignore', windowsHide: true }).stdout.toString();
     const main = resolve(/^worktree (.+)$/m.exec(list)?.[1] ?? here);
+    if (argv[0] === '--close') { await printClose(here, main, argv.slice(1)); process.exit(0); }
     if (argv.includes('--fixes')) { await printFixes(here, main); process.exit(0); }
     const file = process.env.RESULTS_FILE ?? join(main, '.practice', 'results.jsonl');
     console.log(`results ${file}`);
