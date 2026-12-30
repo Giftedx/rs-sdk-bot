@@ -624,6 +624,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 995, count: 23_000 }, { id: 1893, count: 4 }, ...(mode === 'worn-cheese' ? [] : [{ id: 1985, count: 1 }])] },
       pass: (s: string) => ok(s) && (mode === 'gather') === /^QUEST_SWEEP_GATHER .*"item":1059,.*"held":1/m.test(s)
         && (mode === 'worn-cheese') === /^QUEST_SWEEP_GATHER .*"item":1985,.*"held":1/m.test(s) } as BenchCase)),
+    // The pack that a sweep chain brings from Hazeel Cult: with the armour that the suit takes off, no slot is left for the
+    // bones. With the leg armour too, no slot is left for the cattle prod before them.
+    ...([['full-pack', 12, []], ['full-pack-prod', 13, [{ id: 1067, count: 1, slot: 7 }]]] as const).map(([name, trout, legs]): BenchCase => ({
+      key: `extra:sweep-sheepherder-${name}`, script: 'scripts/generated/quest-sheepherder.ts', preset: 'quest_sheepherder', timeoutMs: 600_000,
+      scriptArgs: [], presetConfig: { ...PRESETS.quest_sheepherder!, equipment: [{ id: 1115, count: 1, slot: 4 }, { id: 1329, count: 1, slot: 3 }, ...legs],
+        inventory: [{ id: 995, count: 2165 }, { id: 1359, count: 1 }, { id: 975, count: 1 }, { id: 563, count: 7 }, { id: 556, count: 25 },
+            ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 })), ...Array.from({ length: trout }, () => ({ id: 333, count: 1 }))] },
+      pass: ok })),
     // Live HaggisAgain after the stall of sheep 4: three bones, the feed and the suit in the pack, so no walk to Halgrive.
     { key: 'extra:sweep-sheepherder-last-sheep', script: 'scripts/aio-quester.ts', preset: 'quest_sheepherder', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'sheepherder'],
@@ -1305,6 +1313,18 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_demon!.inventory!.filter(i => pack.length === 0 || i.id !== 526), ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) } as BenchCase)),
+    // Demon Slayer that kills for its bones with a weapon from the bank: the bones, the weapon, the coins and the teleport
+    // runes need 29 slots. -no-bones kills for 25 bones with Excalibur in the hand, -20-bones for the last 5 with a pack
+    // too full for the runes of the way by Draynor (demonBankBoneNeeds).
+    ...([['no-bones', 35, 0, 0, 6], ['20-bones', 1215, 5, 15, 14]] as const).map(([name, hand, held, banked, trout]): BenchCase => ({
+      key: `extra:sweep-demon-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_demon', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'demon', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_demon!, position: { x: 3211, z: 3421, level: 0 }, equipment: [{ id: hand, count: 1, slot: 3 }],
+        skills: { ...PRESETS.quest_demon!.skills, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Magic: 99 },
+        inventory: [{ id: 995, count: 60 }, { id: 556, count: 3 }, ...Array.from({ length: held }, () => ({ id: 526, count: 1 })), ...Array.from({ length: trout }, () => ({ id: 333, count: 1 }))],
+        bank: [{ id: 1329, count: 1 }, { id: 563, count: 40 }, { id: 554, count: 60 }, { id: 556, count: 200 }, { id: 557, count: 20 }, { id: 333, count: 13 }, { id: 995, count: 5_000 },
+            ...(banked ? [{ id: 526, count: banked }] : [])] },
+      pass: ok })),
     // Murder Mystery from a started journal (resume.ts murderJournalStage): varp 192 %murderquest 1, 195 the murderer,
     // 193 the poison proof, 194 the evidence bits. Anna with every proof found and the dagger and her necklace in the
     // bank (a banked copy blocks a new one); Elizabeth with only the thread bit. Before the reader, the sweep refused
@@ -2144,6 +2164,20 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { ...LEGENDS_PLANNER_LEVELS },
         inventory: [],
         bank: [...LEGENDS_STRICT_BANK],
+      } },
+    // The wall runes come from the Magic Guild, one of each, and the druids for the ranarr come right after it. The fire runes
+    // travel in the pack, so it holds the runes of a Fire Strike there. Without a lockpick in the bank the way from the guild
+    // to the druids passes no bank. The case ends at the guild gate, where the pack or the bank must hold the mind rune.
+    { key: 'extra:legends-wall-runes-bought', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1'], timeoutMs: 900_000,
+      pass: s => ok(s) && / gate=true .* mind=1\b/.test(s),
+      presetConfig: {
+        ...PRESETS.quest_legends!,
+        position: { level: 0, x: 2725, z: 3493 },
+        skills: { ...LEGENDS_PLANNER_LEVELS },
+        inventory: [{ id: 554, count: 4 }],
+        bank: [...LEGENDS_STRICT_BANK.filter(i => i.id !== LEGENDS_ITEMS.soul && i.id !== LEGENDS_ITEMS.mind && i.id !== LEGENDS_ITEMS.earth && i.id !== LEGENDS_ITEMS.lockpick),
+            { id: LEGENDS_ITEMS.earth, count: 60 }, { id: 554, count: 80 }],
       } },
     // The Ironman account's restart before the first Nezikchened (LEG_B2=1): its own levels and worn kit (rune axe, iron
     // platebody, dragonfire shield) and its salmon, not the rune set and sharks of the other Legends cases.

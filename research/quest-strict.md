@@ -37,6 +37,11 @@ is not measured.
 quests' shops. **Conditions:** `scripts/route/strict-start.ts` (tutorial skip). **Evidence:** the start save's bank and
 the R&J sweep's `WALK_FARE_FLOAT took 995x21`. **Gap:** none.
 
+**Claim:** when Demon Slayer still kills for its bones with a weapon from the bank, the 25 bones, the weapon, the coins and the
+law and fire rune need 29 slots. The sweep then leaves the runes in the bank (`demonRunesForBones` in `sweep-plan.ts`), and
+the runner takes them at the Draynor bank. **Evidence:** seed 11 of 52652066903 stops with `input capacity short: free 22,
+required 23`. **Cases:** `extra:sweep-demon-no-bones`, `extra:sweep-demon-20-bones`.
+
 **Claim:** Demon Slayer at combat 3 needs a ranged answer to the dark wizards. Eleven dark wizards (levels 7 and 20,
 huntrange 3 and 5) stand within about 5 tiles of Delrith; at combat 3 they attack, and single-way combat then refuses
 Delrith ("I'm already under attack!"). Bare-handed chickens leave Strength 1 (melee max hit 1). The script buys Fire
@@ -101,6 +106,9 @@ altar trip of the second door check is proved by the source test only.
 
 ## legends-quest: a stop at the rune wall
 
+**Claim:** the druids of the preparation can spend the mind rune of the wall, because the quest attack casts a strike when
+the pack holds its runes. The runes that `keepForQuest` names are no ammunition for it. **Conditions:** the run buys the wall
+runes at the Magic Guild and holds 3 or more fire runes. **Evidence:** `extra:legends-wall-runes-bought`.
 **Claim:** a Legends run that stops in the Kharazi trial cave before the Book of Binding resumes at the rune wall in
 1273-1297 ticks to the end of segment B when the bank holds the 2 wall laws, and in 1644-1792 ticks when it holds none
 (the Lundail trip). **Conditions:** bench cases `extra:legends-wall-resume` and `extra:legends-wall-resume-laws` start at

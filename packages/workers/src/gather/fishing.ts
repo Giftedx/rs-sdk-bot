@@ -2530,7 +2530,7 @@ async function fallbackVillageCookBatch(
             st.player.lifeId !== initial.player!.lifeId ||
             st.player.level !== initial.player!.level ||
             st.player.isDead ||
-            (st.skills.find(k => k.name === 'Hitpoints')?.level ?? 0) !== initialHp
+            (st.skills.find(k => k.name === 'Hitpoints')?.level ?? 0) * 2 < initialHp
         ) {
             throw Error('cooking life, floor or health changed');
         }
