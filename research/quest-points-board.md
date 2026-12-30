@@ -2281,16 +2281,16 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 | Diamond of Blood | 1,217, 1,206, 1,197 | the same |
 | Diamond of Shadow | 1,253, 1,932, 1,586 | the same |
 | Pyramid | 358, 357, 375 | the same |
-| The quest behind Haggisnt's last quests, with live shelves and other players | 8,721, 6,367, 6,593 | 52689539041 |
-| The same with the coins and the goods | 13,124, 11,151, 11,713 | the same |
+| The quest behind Haggisnt's last quests, with live shelves and other players | 8,604, 8,626, 6,578 | 52697472716 |
+| The same with the coins and the goods | 13,299, 12,995, 10,843 | the same |
 
-Each run keeps the ground rule and the loss rule of an Iron Man. The quest without a death rune in the bank (`extra:treasure-bolts`) takes 8,134, 8,380 and 10,825 ticks. The slow seed ate its whole stock at the chest and fished again.
+Each run keeps the ground rule and the loss rule of an Iron Man. The quest without a death rune in the bank (`extra:treasure-bolts`) takes 8,279, 8,443 and 10,970 ticks (52693627590). The slow seed ate its whole stock at the chest and fished again.
 
 - The server refuses a cast from right beside Fareed and takes the weapon (`dt_fareed.rs2` dt_fareed_disarm). With an empty hand it refuses nothing, so the water runes pay in place of the staff.
 - The five ice trolls take a whole prayer bar: Protect from Melee costs a point in 5 ticks and the cold one in 10. Without a prayer potion the script makes two trips. The server keeps the dead trolls.
 - The cold also takes Magic. Fire Blast wants 59, and Fire Bolt goes on from 35. The Trollheim Teleport wants 61, so an account below 66 after the trolls leaves before Kamil and rests with Rapid Restore: 14 levels in 702 ticks (`quester:quest:treasure`, seed 8).
 - Damis walks one tile a tick and the player runs two. No tile of his hall hides the player and still gives a line for a spell, so the script plans its run 12 ticks ahead and stops only to cast. He never stood beside the player in 30 fights, and 39 or more of 99 prayer points were left. The altar before the fight costs about 21 ticks.
-- One try at Laheeb's chest succeeds one time in eight at Thieving 99 (three locks of 50.2%, `dt_rasool.rs2`), and only the pockets of the bandits give lockpicks. So the leg takes 128 to 1,696 ticks, and the script cooks new meals when the bank has none left (`extra:treasure-hungry`).
+- One try at Laheeb's chest succeeds one time in eight at Thieving 99 (three locks of 50.2%, `dt_rasool.rs2`), and only the pockets of the bandits give lockpicks. A try with its lockpick takes about 85 ticks, so the script allows 4,500 ticks. One run needed 29 tries. Also, the script cooks new meals when the bank has none left (`extra:treasure-hungry`).
 - The straight line to Kamil ends in a valley without a way out at 2877,3740. The way goes round it over 2896,3740 and 2889,3760.
 - Laheeb's chest puts the Gilded Cross on the ground when the pack is full, so one slot stays free.
 - The scene that loads in the west of the pyramid floor ends at x 3255, and the way to the hall turns at x 3260. The script walks to 3246,9333 first.
@@ -2298,7 +2298,9 @@ Each run keeps the ground rule and the loss rule of an Iron Man. The quest witho
 - Other players empty the shelf of death runes: one visit gave 89 to 181 of the 177 to 182 that were short. The script then casts bolts with chaos runes, and Damis gets the blasts first. All three guardians and the trolls also fall to bolts alone.
 - The dagger killed one ice troll in 595 ticks of fights (52684096944), so the trolls need runes too.
 - Dunstan puts an iron bar on the climbing boots, and no shop sells one. `smith-unlock.ts` makes it in 239 to 279 ticks.
-- A meal trip inside the quest banks the whole pack. Each kit takes back the quest items of the stage and 100 coins (`extra:treasure-banked-cross`).
+- A meal trip inside the quest banks the whole pack. Each kit takes back the quest items of the stage and 100 coins (`extra:treasure-banked-cross`), and the script counts the bank again after the trip.
+- A lost fight with Dessous leaves an empty pot. The next filling needs a second spice from East Ardougne (`extra:treasure-second-pot`).
+- The reward sets the spellbook to Ancient Magicks. The altar in the hall changes it back and takes all prayer points. The script does this, then casts a teleport. Without the runes it uses the portal beside the altar (`extra:treasure-portal`).
 - Ancient Magicks do not pay for Slayer or Magic: a barrage costs about 280 coins and beats the poisoned dragon dagger only with four or more monsters in one place of multi-combat (ESTIMATE).
 
 **Gap:** no live run yet. No case plays an empty shelf of death runes and an empty shelf of chaos runes together: the quest then stops before its first talk.
