@@ -15,7 +15,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import {
-    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, morttonDoses, morttonDosesNeeded, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonSets, morttonShadeLost, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
+    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, morttonDoses, morttonDosesNeeded, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonRemainsShort, morttonSets, morttonShadeLost, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
 } from '../../packages/workers/src/quest/sweep-plan';
 import { morttonOilLost } from '../../packages/workers/src/quest/resume';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
@@ -434,21 +434,23 @@ try {
             if (q.cnt(ITEM.remains) > 3) await q.fail('razmire kept the remains');
             q.milestone(45);
         }
+        if (morttonRemainsShort(STAGE, q.cnt(ITEM.remains))) await killShades(1);
         await buy('store 1');
 
         // 6. Ulsquire sees a remains (47, ulsquire_shauncy.rs2:73-87).
-        for (let t = 0; t < 4 && q.cnt(ITEM.remains) > 2; t++) {
+        const shown = q.cnt(ITEM.remains) - 1;
+        for (let t = 0; t < 4 && q.cnt(ITEM.remains) > shown; t++) {
             await shut();
             await clearShade();
             await open(`ulsquire 1.${t}`, 'ulsquire');
             let closed = 0;
             await chat([], () => {
-                if (q.cnt(ITEM.remains) <= 2 && !q.dialogOpen()) return true;
+                if (q.cnt(ITEM.remains) <= shown && !q.dialogOpen()) return true;
                 closed = q.dialogOpen() ? 0 : closed + 1;
                 return closed >= 3;
             }, 40);
         }
-        if (q.cnt(ITEM.remains) > 2) await q.fail('ulsquire kept the remains');
+        if (q.cnt(ITEM.remains) > shown) await q.fail('ulsquire kept the remains');
         q.milestone(47);
     } else if (STAGE < 50) {
         await buy('store 1');

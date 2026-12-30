@@ -3611,6 +3611,8 @@ export const MORTTON_JUNK: readonly number[] = [2313, 2959, 229, 2327, 2323, 203
 
 export const morttonShadesToKill = (stage: number, counted: number): number =>
     Math.max(0, Math.min(5, (40 - Math.max(15, stage)) / 5) - counted);
+/** At 45 Ulsquire takes one shade remains and says nothing of the temple without it. A death can leave the account with none. */
+export const morttonRemainsShort = (stage: number, held: number): boolean => stage === 45 && held < 1;
 /** Tiles that a risen Loar Shade costs more than a Loar Shadow: another player woke it, and may get its drop. */
 const MORTTON_RISEN_SHADE_TILES = 15;
 export function morttonShadeTarget<T extends { name: string; hp?: number | null; distance: number; reachable?: boolean }>(
