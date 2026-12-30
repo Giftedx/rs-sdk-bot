@@ -10,7 +10,7 @@
 import { openQuest } from './quest-lib';
 import {
     BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, SPELLBOOK_VARP, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST, WATER_BOLT, banked, boltsFor, deathsKept, runesLast,
-    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, damisHp, firePower, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type Guardian, type GuardianSpell, type Leg,
+    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, buyRunesForDamis, damisHp, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type Guardian, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { lightFire, takeAshes } from '../../packages/workers/src/gather/foraging';
@@ -26,7 +26,7 @@ import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { getWorld } from '../../packages/core/src/bot';
 import { sessionPoisoned } from '../../packages/core/src/sustain';
-import { LAW_REFILL_TICKS, runGuildRunes } from '../../packages/workers/src/market/spare-alch';
+import { DEATH_REFILL_TICKS, LAW_REFILL_TICKS, runGuildRunes } from '../../packages/workers/src/market/spare-alch';
 import { crossTrollArena, TROLL_ARENA_WEST } from '../../packages/workers/src/combat/slayer-training';
 import { clearShelfWaits, shelfWaitText } from '../../packages/core/src/wait-offline';
 import { declarePlannedWait } from '../../packages/core/src/status';
@@ -873,22 +873,28 @@ try {
     };
     const inShadow = () => z() >= 5056 && z() < 5120 && x() >= 2624 && x() < 2752;
     // Lost fights with Dessous and the cold can take the runes of the last guardian, and no step of the row buys them inside the quest.
-    const runesForDamis = async () => {
-        const enough = () => firePower(owned(ITEM.deathRune), owned(FIRE_BOLT.key), owned(ITEM.airRune)) >= 1.15 * damisHp(state());
-        if (enough()) return;
-        // The Magic Guild asks for the level of now (magic_guild.rs2).
-        if (magicNow() >= 66) {
-            const casts = blastCasts(damisHp(state()), FIRE_BLAST.maxHit);
-            const r = await runGuildRunes(q.s, { alch: false, laws: 0, held: { 556: 4 * casts + HOME_AIRS, 560: casts, 562: blastCasts(damisHp(state()), FIRE_BOLT.maxHit) }, keepCoins: PURSE });
-            note('RUNES', { bought: r.bought, coins: r.coins, ticks: r.ticks });
-            bank = await openBankChecked(p, 'after the runes');
-            await closeBankChecked(p);
-        }
-        if (!enough()) await q.fail(`the runes do not last for Damis: ${owned(ITEM.deathRune)} death, ${owned(FIRE_BOLT.key)} chaos, ${owned(ITEM.airRune)} air`);
+    const fillForDamis = async () => {
+        const key = `treasure-damis:${q.s.name.toLowerCase()}`;
+        const lack = await buyRunesForDamis({
+            hp: damisHp(state()), spareAirs: HOME_AIRS,
+            have: () => ({ deaths: owned(ITEM.deathRune), chaos: owned(FIRE_BOLT.key), airs: owned(ITEM.airRune) }),
+            buy: async order => {
+                // The Magic Guild asks for the level of now (magic_guild.rs2).
+                if (magicNow() < 66) return {};
+                const r = await runGuildRunes(q.s, { alch: false, laws: 0, held: order, keepCoins: PURSE });
+                note('RUNES', { bought: r.bought, coins: r.coins, ticks: r.ticks });
+                bank = await openBankChecked(p, 'after the runes');
+                await closeBankChecked(p);
+                return 'missing' in r ? { missing: r.missing } : {};
+            },
+            wait: deaths => magicNow() < 66 ? null : shelfWaitText(key, { missing: deaths, every: DEATH_REFILL_TICKS }),
+        });
+        if (lack) await q.fail(lack);
+        clearShelfWaits(key);
     };
     const damis = async () => {
         if (!inShadow()) {
-            await runesForDamis();
+            await fillForDamis();
             await load('shadow kit', shadowKit(), 10);
             // The skeletons and hounds of his hall join in, and only Protect from Melee stops them all.
             if (state().shadow < SHADOW.complete) await pray(true);
