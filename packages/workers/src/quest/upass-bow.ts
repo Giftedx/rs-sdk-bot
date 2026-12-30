@@ -35,6 +35,19 @@ export function bridgeBow(has: (id: number) => boolean, ranged: number): number 
     return BRIDGE_BOWS.find(([id, level]) => ranged >= level && has(id))?.[0];
 }
 
+/** The arrows of a pass that is fought with the bow, best first. */
+export const FIGHT_ARROWS: readonly number[] = [892, 884];
+
+/**
+ * What the hand of a pass fight takes when its bow has no arrow left: the arrows of the pack, else the melee weapon, else
+ * nothing ('unwield', fists). An attack with an empty bow does no damage and gives no error. Undefined when the bow can
+ * shoot, or when no bow is in the hand.
+ */
+export function emptyBowSwap(worn: readonly { id: number; slot: number }[], pack: readonly { id: number }[], melee: number | undefined): number | 'unwield' | undefined {
+    if (worn.some(i => i.slot === 13) || !worn.some(i => i.slot === 3 && BRIDGE_BOWS.some(([id]) => id === i.id))) return undefined;
+    return FIGHT_ARROWS.find(id => pack.some(i => i.id === id)) ?? melee ?? 'unwield';
+}
+
 // The sweep need with the shop bow replaced by the best owned bow, when the account owns no shop bow.
 export function withOwnedBridgeBow(base: ReadonlyMap<number, number>, owned: readonly { id: number; count: number }[], ranged: number): Map<number, number> {
     const out = new Map(base);

@@ -17,14 +17,17 @@ import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast
 import {
     BRIDGE_SHOT_TICKS,
     ORB_FURNACE_DONE_RE,
+    FIGHT_ARROWS,
     PASS_ORBS,
     bridgeBow,
+    emptyBowSwap,
     ibanCollapse,
     orbFurnaceDone,
     templeSpace,
     ROPE_MISS_RE,
     shootBridge,
 } from '../../packages/workers/src/quest/upass-bow';
+import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { templeFood, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
 import { crossSpikeGrid, passGrid, questGridUnderJournal } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
@@ -47,7 +50,7 @@ const HOLDS = { id: 3365, x: 2395, z: 9559 };             // upass_grilltrap_han
 // FIGHT_ARROWS that large, shot from the magic shortbow when the pack holds one, else from the shortbow of the rope.
 // An account with every melee and the Ranged board complete casts instead when the pack casts a combat spell and the
 // Magic board is open (openBoardFocus): the bow then trains no board. The rope alone needs 5 arrows, so 10 are a stack for fights.
-const RANGED_ARROWS = 10, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
+const RANGED_ARROWS = 10, FIGHT_BOW = 861;
 // The quest sweep starts a started quest at an index of UPASS_ENTRIES (packages/workers/src/quest/resume.ts upassFrom):
 // 'koftik' once King Lathas has set the started bit, 'cave' once Koftik has set 1. Both go on from the start tile in
 // Lathas's room. After a stop inside the pass the sweep names the block from the tile and the items held (upass-resume.ts
@@ -81,9 +84,21 @@ try {
     const cast = () => openBoardCast(lvl('Magic'), q.inv(), q.s.sdk.getEquipment().map((i: any) => i.id));
     const fightArrows = () => FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS);
     const castFocus = openBoardFocus(lvl, { ranged: fightArrows() !== undefined && lvl('Ranged') < 99, magic: cast() !== undefined }, k => q.xp(k)) === 'magic';
+    const unwieldBow = () => q.step('unwield bow', () => q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' } as any), () => !q.s.sdk.getEquipment().some((e: any) => e?.slot === 3), 4, 3);
+    // The arrows can run out in a fight: a pass that goes on after a death starts with what is left of them.
+    const armEmptyBow = async () => {
+        const swap = emptyBowSwap(q.s.sdk.getEquipment() as any[], q.inv(), fireMeleeWeapon(q.inv() as any[], lvl));
+        if (swap === undefined) return;
+        console.log(`UPASS_NO_ARROWS ${JSON.stringify({ tick: q.s.tick(), swap })}`);
+        if (swap === 'unwield') await unwieldBow();
+        else await wield('hand of the empty bow', swap);
+    };
     const hit = async (n: any) => {
         const c = castFocus ? cast() : undefined;
-        if (!c) return q.attack(n);
+        if (!c) {
+            await armEmptyBow();
+            return q.attack(n);
+        }
         if (c.staff !== undefined) await wield('staff', c.staff);
         await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(c.component), reason: 'SDK' });
     };
@@ -372,7 +387,7 @@ try {
             } else if (previous && previous.id !== bow && q.has(previous.id)) {
                 await wield('restore bridge weapon', previous.id);
             } else if (q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === bow)) {
-                await q.step('unwield bow', () => q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' } as any), () => !q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === bow), 4, 3);
+                await unwieldBow();
             }
             const shield = hands.find(e => e.slot === 5);
             if (shield && q.has(shield.id)) await wield('restore bridge shield', shield.id);

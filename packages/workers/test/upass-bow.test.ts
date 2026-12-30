@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { BRIDGE_ARROWS, bridgeBow, ibanCollapse, ROPE_MISS_RE, shootBridge, SURE_PASS_ROLL_LEVEL, templeSpace, withOwnedBridgeBow, withSpareBridgeArrows } from '../src/quest/upass-bow';
+import { BRIDGE_ARROWS, bridgeBow, emptyBowSwap, ibanCollapse, ROPE_MISS_RE, shootBridge, SURE_PASS_ROLL_LEVEL, templeSpace, withOwnedBridgeBow, withSpareBridgeArrows } from '../src/quest/upass-bow';
 import { withExitRunes, withPassBow } from '../src/quest/sweep-plan';
 
 test('only the confirmed Iban cutscene locks temple inputs, ending immediately on landing', () => {
@@ -49,6 +49,16 @@ test('a Ranged level that can miss the rope takes spare owned arrows', () => {
     expect(withSpareBridgeArrows(base, [{ id: 884, count: 1 }], 99, 10).get(884)).toBe(2);
     // A stage past the bridges needs no arrow.
     expect(withSpareBridgeArrows(new Map(), [{ id: 884, count: 40 }], 1).has(884)).toBe(false);
+});
+
+test('a bow with no arrow left gives its place to the melee weapon', () => {
+    const bow = { id: 861, slot: 3 }, arrows = { id: 884, slot: 13 };
+    expect(emptyBowSwap([bow, arrows], [{ id: 1333 }], 1333)).toBeUndefined();
+    expect(emptyBowSwap([bow], [{ id: 1333 }], 1333)).toBe(1333);
+    expect(emptyBowSwap([bow], [{ id: 884 }, { id: 1333 }], 1333)).toBe(884);
+    expect(emptyBowSwap([bow], [], undefined)).toBe('unwield');
+    // A melee weapon in the hand needs no arrow.
+    expect(emptyBowSwap([{ id: 1333, slot: 3 }], [], undefined)).toBeUndefined();
 });
 
 test('the sure level is the first one whose stat_random(level, 160, 300) cannot fail', () => {
