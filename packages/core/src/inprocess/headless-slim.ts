@@ -1610,18 +1610,6 @@ for (const name of Object.getOwnPropertyNames(LiteClient.prototype)) {
     ], 'LiteClient.ts');
 }
 
-/**
- * The trade side view (3322) opens before its first item list arrives. An offer in that tick would carry item id 0, and
- * the server refuses it without a message (InvButtonHandler), so the handover loses 2 ticks. The view shows the
- * inventory, slot by slot, so the id comes from there while the view is empty.
- */
-export function slimActionsSource(src: string): string {
-    return replaceOrKeep(src, [[
-        '    const itemId = slotItemId(componentId, slot);\n\n    c.writeOpcode([ClientProt.INV_BUTTON1,',
-        '    const itemId = slotItemId(componentId, slot) || (componentId === 3322 ? slotItemId(INVENTORY_INTERFACE_ID, slot) : 0);\n\n    c.writeOpcode([ClientProt.INV_BUTTON1,',
-    ]], 'actions.ts');
-}
-
 export function slimReachSource(src: string): string {
     return replaceOrKeep(src, [
         [
@@ -5720,7 +5708,6 @@ export const SLIM_TRANSFORMS: readonly [RegExp, (src: string) => string][] = [
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]interfaces\.ts(?:\?.*)?$/, slimInterfacesSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]LiteClient\.ts(?:\?.*)?$/, slimLiteClientSource],
     [/[\\/]webclient[\\/]src[\\/]bot[\\/]reach\.ts(?:\?.*)?$/, slimReachSource],
-    [/[\\/]webclient[\\/]src[\\/]lite[\\/]actions\.ts(?:\?.*)?$/, slimActionsSource],
     [/[\\/]webclient[\\/]src[\\/]bot[\\/]StateCollector\.ts(?:\?.*)?$/, slimStateCollectorSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]LocIndex\.ts(?:\?.*)?$/, slimLocIndexSource],
     [/[\\/]webclient[\\/]src[\\/]lite[\\/]world[\\/]SceneLite\.ts(?:\?.*)?$/, slimSceneLiteSource],
