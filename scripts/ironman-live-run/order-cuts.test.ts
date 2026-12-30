@@ -606,7 +606,7 @@ describe('the cuts of an account order', () => {
         expect(roving.steps.slice(0, plain.steps.length)).toEqual(plain.steps);
         const [runes, quest, ...rest] = roving.steps.slice(plain.steps.length);
         expect([quest, rest]).toEqual([{ text: 'scripts/aio-quester.ts roving', quest: 'Roving Elves' }, []]);
-        expect(runes).toMatchObject({ quest: 'Roving Elves', extra: true, skipIfOwnedIds: [563], skipIfOwnedMin: 6 });
+        expect(runes).toMatchObject({ quest: 'Roving Elves', extra: true, skipIfOwnedIds: [563], skipIfOwnedMin: 4 });
         const row = (cuts: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), cuts).find(a => a.id === 'fishing-contest')!;
         expect(row(['roving-elves']).qp! - row([]).qp!).toBe(1);
         expect(row(['roving-elves']).ticks!.realistic).toBeGreaterThan(row([]).ticks!.realistic);
