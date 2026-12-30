@@ -78,7 +78,7 @@
     }
   },
   "NextSafe": {
-    "run": "52685315548",
+    "run": "52823730588",
     "closes": {
       "attack": "knight-coins",
       "thieving": "thieve-knights",
@@ -96,7 +96,7 @@
       "ranged": "ranged-dragons",
       "magic": "watchtower",
       "agility": "qp-troll-chain",
-      "prayer": "pray-finish",
+      "prayer": "legends-quest",
       "herblore": "herb-druids",
       "runecraft": "rc-fire-yanille",
       "slayer": "slayer-99",
