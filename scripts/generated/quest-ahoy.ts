@@ -131,6 +131,8 @@ try {
     const go = async (label: string, to: Spot) => {
         await shut();
         const town = inPhasmatys(to);
+        // Every place of the quest is east of the Salve, and the walker has no link over it.
+        if (here().x < 3400 && !inMorytania(q.pos()!)) await reachStart(q.s, await getWorld(), CANIFIS_BANK);
         await outOfCabin();
         await offRocks();
         await outOfCoffinRoom();
