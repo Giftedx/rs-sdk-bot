@@ -1769,6 +1769,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'quest-again': {},
     // The rune visits before the last quests look at each rune of the teleports, not at the laws alone (plan-stages.ts withCasts).
     'late-casts': {},
+    // Two shop visits of the route also buy for the last quests: the runes of the nails (plan-stages.ts SLAYER_NAIL_RUNES) and the
+    // thread of Creature of Fenkenstrain (ALL_THREAD, extra:qp-free-early-all-thread-dig-kit-buy).
+    'late-supplies': {},
     // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
     'favour-runecraft': {
         rows: {

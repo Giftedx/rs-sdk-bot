@@ -9,7 +9,7 @@ import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
 import { completeQuestVarps, questPointVarps } from './skiller-bench-cases';
-import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
+import { ALL_THREAD, CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -1825,8 +1825,8 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
       pass: (s: string) => /ok=1 failed=0/.test(s) && /boughtTotal=2 /.test(s) },
     // qp-free-early's thread buy alone, and with the dig kit in the same visit (plan-stages.ts threadAndDigKitOrder),
-    // from the same bank: the difference is the kit's cost on the row.
-    ...([['thread-buy', threadOrder(CURSE_KIT_THREAD + 1), 3], ['thread-dig-kit-buy', threadAndDigKitOrder(CURSE_KIT_THREAD + 1), 9]] as const).map(([tag, step, bought]) => ({
+    // from the same bank: the difference is the kit's cost on the row. The third buys the thread of the whole route.
+    ...([['thread-buy', threadOrder(CURSE_KIT_THREAD + 1), 3], ['thread-dig-kit-buy', threadAndDigKitOrder(CURSE_KIT_THREAD + 1), 7], ['all-thread-dig-kit-buy', threadAndDigKitOrder(ALL_THREAD), 12]] as const).map(([tag, step, bought]) => ({
       key: `extra:qp-free-early-${tag}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
       scriptArgs: [step.text],
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
@@ -1837,7 +1837,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       key: `extra:qp-free-early-${tag}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
       scriptArgs: [...first, threadAndDigKitOrder(CURSE_KIT_THREAD + 1)].map(s => s.text),
       presetConfig: { position: { x: 3221, z: 3476, level: 0 }, bank: [{ id: 995, count: 1000 }, { id: 882, count: 25 }] },
-      pass: (s: string) => new RegExp(`ok=${first.length + 1} failed=0`).test(s) && /boughtTotal=9 /.test(s) }) as BenchCase),
+      pass: (s: string) => new RegExp(`ok=${first.length + 1} failed=0`).test(s) && /boughtTotal=7 /.test(s) }) as BenchCase),
     // ranged-30-unlock from the Falador west bank with the 25 starter arrows (the trainer walks to Lowe) and with the
     // arrows of RANGED_30_ARROW_STEP (it stays at the chickens).
     ...[25, RANGED_30_ARROWS].map(arrows => ({

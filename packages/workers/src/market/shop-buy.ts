@@ -43,7 +43,8 @@ export {
     SWORD_PROFILES,
 };
 
-const SHOP_TOOL_LIMIT_RE = /axe|pickaxe|tinderbox|hammer|chisel|mould|knife|pestle|harpoon|lobster pot/i;
+/** Goods that an account needs once: a large STOCK_TARGET of a mixed order buys two of them at most. */
+const SHOP_TOOL_LIMIT_RE = /axe|pickaxe|tinderbox|hammer|chisel|mould|knife|pestle|harpoon|lobster pot|leather (?:gloves|boots)/i;
 /** A stackable shop item by name or target pattern. "Rune" counts only as the last word: a rune pickaxe does not stack. */
 export const SHOP_STACKABLE_RE = /arrow|\brunes?\b(?![.\s]?\w)|feather|thread|fishing bait/i;
 
