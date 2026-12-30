@@ -2,7 +2,7 @@
 // rehearsal plays each row from its start to its end, so only this sweep plays the entry that follows a live stop.
 //
 // Usage: bun tools/cut-sweep.ts [rows...] --hydrate-run <id> [--at 25,50,75] [--crash] [--account HaggisNew] [--from <row>]
-//          [--seeds 7] [--ref <branch>] [--shards 1|2|4|8|16] [--no-wait]
+//          [--seeds 7] [--ref <branch>] [--shards 1|2|4|8|16] [--no-wait] [--set SIM_LIVE_DOORS=1|hard] [--set SIM_LATE_CLICKS=1]
 //        bun tools/cut-sweep.ts [rows...] [--at ...] --list       the cuts from practice-ticks.json, without a run
 //        bun tools/cut-sweep.ts [rows...] --hydrate-run <id> --live <account>   no cut: each row starts with what the live
 //                  account held there (live-stages.json.gz), among the recorded players and shops, and its ticks stand
@@ -77,7 +77,7 @@ export const LIVE_SETS = ['IRONMAN_ELIGIBLE=1', 'SIM_LIVE_SHELVES=1', 'SIM_LIVE_
 export const sweepRouteArgs = (a: SweepArgs): string =>
     `--probe-cuts ${a.rows.join(',')} --at ${a.at.join(',')} --hydrate-run ${a.run} --shards ${a.shards}${a.crash ? ' --crash' : ''}${a.live ? ` --live ${a.live}` : ''}${a.sets.map(s => ` --set ${s}`).join('')}`;
 export function parseSweepArgs(text: string): SweepArgs {
-    const m = /^--probe-cuts ([a-z0-9-]+(?:@\d{1,2})?(?:,[a-z0-9-]+(?:@\d{1,2})?)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)(?: --crash| --live [A-Za-z0-9_]{1,12})?((?: --set (?:IRONMAN_ELIGIBLE|SIM_LIVE_SHELVES|SIM_LIVE_CROWD)=1)*)$/.exec(text.trim());
+    const m = /^--probe-cuts ([a-z0-9-]+(?:@\d{1,2})?(?:,[a-z0-9-]+(?:@\d{1,2})?)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)(?: --crash| --live [A-Za-z0-9_]{1,12})?((?: --set (?:(?:IRONMAN_ELIGIBLE|SIM_LIVE_SHELVES|SIM_LIVE_CROWD)=1|SIM_LIVE_DOORS=(?:1|hard)|SIM_LATE_CLICKS=(?:1|0\.\d{1,4})))*)$/.exec(text.trim());
     if (!m) throw Error('expected --probe-cuts <row,row@percent> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16 [--crash | --live <account>]');
     const live = / --live (\w+)/.exec(text)?.[1];
     return { rows: m[1]!.split(','), at: m[2]!.split(',').map(Number), run: m[3]!, shards: Number(m[4]), crash: / --crash\b/.test(text), sets: m[5]!.split(' --set ').filter(Boolean), ...(live ? { live } : {}) };
@@ -112,13 +112,15 @@ const endedOffline = (log: string | null): boolean => !!log && /^PLAN_ROW_IDLE \
 
 /** Reads one `route-chain.ts --probe <row> --cut-tick <n>` run: its AUDIT_STAGE line and the worker log. */
 export function readCut(cut: Cut, seed: number, out: string, log: string | null, wallMs: number): CutResult {
-    const stage = /^AUDIT_STAGE (\{.*\})$/m.exec(out), played = stage ? JSON.parse(stage[1]!) as { ok: boolean; ticks: number | null } : null;
+    const stage = /^AUDIT_STAGE (\{.*\})$/m.exec(out), played = stage ? JSON.parse(stage[1]!) as { ok: boolean; ticks: number | null; result?: string | null } : null;
     const row = played && !played.ok && endedOffline(log) ? { ok: true, ticks: 0 } : played;
     const mark = log && /^ROW_CUT (\{.*\})\r?$/m.exec(log), first = mark ? JSON.parse(mark[1]!) as { ticks: number; position: number[]; crash?: CutCrash } : null;
     const tries = log && /^ROW_TRIES (\{.*\})\r?$/m.exec(log);
     // The live records do not count the ticks that a character stood with no client.
     const tried = tries ? JSON.parse(tries[1]!) as RowTries : null, stood = tried?.stops.reduce((n, s) => n + (s.stood ?? 0), 0) ?? 0;
-    const fail = row?.ok ? { step: null, line: null } : cutFailure(log ?? out);
+    // The row ended ok and the check of its start or its end save failed: no step of the row has the cause.
+    const complete = !!log && /^RESULT ok live \S+ complete\r?$/m.test(log);
+    const fail = row?.ok ? { step: null, line: null } : complete ? { step: 'the check of the saves', line: clip(/^ROUTE_CHAIN_SAVE_CHECK_FAIL .*$/m.exec(out)?.[0] ?? played?.result ?? 'no result', 320) } : cutFailure(log ?? out);
     return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok && row.ticks !== null ? row.ticks - stood : null, first: first?.ticks ?? null, position: first?.position ?? null, ...(first?.crash ? { crash: first.crash } : {}), ...(tried ? { tries: tried } : {}), ...fail, wallMs };
 }
 
@@ -260,6 +262,8 @@ async function main(): Promise<number> {
     const live = value('--live');
     const account = value('--account') ?? live ?? 'HaggisNew', at = (value('--at') ?? '25,50,75').split(',').map(Number), from = value('--from'), hydrate = value('--hydrate-run');
     const shards = Number(value('--shards') ?? 8), list = has('--list'), noWait = has('--no-wait'), crash = has('--crash');
+    const more: string[] = [];
+    for (let set = value('--set'); set; set = value('--set')) more.push(set);
     let run = value('--run');
     const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout.trim();
     if (!run) {
@@ -276,7 +280,7 @@ async function main(): Promise<number> {
         if (!hydrate) throw Error(`--hydrate-run <id> is missing: start a traced rehearsal with
   gh workflow run CI -f route_chain=${ROUTE} -f bench_seeds=${seeds} -f route_args='--no-cache --trace' -f plan_account=${account}`);
         const playable = rows.filter(word => cuts.some(c => c.row === rowOf(word)));
-        const route_args = sweepRouteArgs({ rows: playable, at, run: hydrate, shards, crash, sets: live ? LIVE_SETS : ['IRONMAN_ELIGIBLE=1'], ...(live ? { live } : {}) });
+        const route_args = sweepRouteArgs({ rows: playable, at, run: hydrate, shards, crash, sets: [...(live ? LIVE_SETS : ['IRONMAN_ELIGIBLE=1']), ...more], ...(live ? { live } : {}) });
         parseSweepArgs(route_args);
         const unsaved = unsavedSeeds(hydrate, seeds, JSON.parse(gh(['api', `repos/${repo()}/actions/runs/${hydrate}/artifacts?per_page=100`])).artifacts);
         if (unsaved) throw Error(unsaved);
