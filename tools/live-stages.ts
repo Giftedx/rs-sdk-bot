@@ -254,9 +254,9 @@ if (import.meta.main) {
         for (const p of sessions.flatMap(s => s.stages)) ticks.set(p.stage, (ticks.get(p.stage) ?? 0) + p.ticks);
         const quests = stageQuests(Object.values(texts)), tries = stageTries(sessions, ownWaits(texts));
         for (const [stage, t] of tries) console.log(`  ${stage}: ${t.stops.map(s => `${s.how} at ${s.at}, ${s.gap} ticks away`).join('; ')}${t.attacks.map(a => `; killed: ${a.hits.length} hits and ${a.holds.length} holds of ${a.p.length} players from ${a.at}`).join('')}`);
-        runs[account] = Object.fromEntries([...starts].flatMap(([stage, goods]): [string, LiveStage][] => stage && ticks.get(stage) ? [[stage, { ticks: ticks.get(stage)!, goods: { ...goods, ...(quests.has(stage) ? { quests: quests.get(stage)! } : {}) }, ...(tries.has(stage) ? { tries: tries.get(stage)! } : {}) }]] : []));
+        runs[account] = Object.fromEntries([...starts].flatMap(([stage, goods]): [string, LiveStage][] => stage && ticks.get(stage) ? [[stage, { ticks: ticks.get(stage)!, ...(texts[stage]?.includes('STAGE_RECEIPT ') ? {} : { open: true }), goods: { ...goods, ...(quests.has(stage) ? { quests: quests.get(stage)! } : {}) }, ...(tries.has(stage) ? { tries: tries.get(stage)! } : {}) }]] : []));
         const stages = Object.values(runs[account]!);
-        console.log(`${account}: ${files.length} records, ${stages.length} stages, ${stages.reduce((n, s) => n + s.ticks, 0)} ticks`);
+        console.log(`${account}: ${files.length} records, ${stages.length} stages, ${stages.reduce((n, s) => n + s.ticks, 0)} ticks${Object.entries(runs[account]!).filter(([, s]) => s.open).map(([n]) => `, ${n} has not ended`).join('')}`);
     }
     if (values.write) {
         const gz = Bun.gzipSync(JSON.stringify(runs), { level: 9 });
