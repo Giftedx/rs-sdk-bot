@@ -115,6 +115,8 @@ export interface InProcessOptions {
     scriptArgs?: string[]; // passed after the bot name
     pass: (stdout: string) => boolean;
     timeoutMs?: number;
+    /** Tiles that the START line may be off the preset. The server can put a loaded save one tile off its saved tile. */
+    startSlack?: number;
     parallel?: number; // runs at once; default 1. Runs that share a resource (rocks, NPCs) can affect each other.
     outcome?: PracticeOutcome;
 }
@@ -143,16 +145,16 @@ export const realInProcessDeps: InProcessDeps = {
     },
 };
 
-// The script prints `START x z level` right after login; it must equal the preset position. A pair script
+// The script prints `START x z level` right after login; it must equal the preset position (startSlack). A pair script
 // (quest-arrav.ts) prints one START per account, the companion's first, so any START line may match. scripts/chain.ts
 // prints each step's lines after "  | " (packages/core/src/run-child.ts streamChildOutput), and its first step logs in
 // at the preset position.
-function startMatches(stdout: string, preset?: string): { ok: boolean; detail: string } {
+function startMatches(stdout: string, preset?: string, slack = 0): { ok: boolean; detail: string } {
     const all = [...stdout.matchAll(/^(?: {2}\| )?START (\d+) (\d+) (\d+)/gm)];
     if (!all.length) return { ok: false, detail: 'no START line' };
     const p = preset ? PRESETS[preset]?.position : undefined;
     if (!p) return { ok: true, detail: all[0]![0] };
-    const m = all.find(m => Number(m[1]) === p.x && Number(m[2]) === p.z && Number(m[3]) === (p.level ?? 0));
+    const m = all.find(m => Math.max(Math.abs(Number(m[1]) - p.x), Math.abs(Number(m[2]) - p.z)) <= slack && Number(m[3]) === (p.level ?? 0));
     return { ok: !!m, detail: `${(m ?? all[0]!)[0]}, preset ${p.x} ${p.z} ${p.level ?? 0}` };
 }
 
@@ -179,7 +181,7 @@ export async function proveInProcess(opts: InProcessOptions, deps: InProcessDeps
                 }
             }
             const { stdout, exitCode } = await deps.run(opts.script, bot, opts.timeoutMs ?? 300_000, opts.scriptArgs);
-            const start = startMatches(stdout, opts.preset);
+            const start = startMatches(stdout, opts.preset, opts.startSlack);
             const logOk = exitCode === 0 && start.ok && opts.pass(stdout);
             if (opts.outcome && before && deps.snapshot) {
                 try {

@@ -5,6 +5,7 @@ import { componentId } from '../../../core/src/logout';
 import type { PathOptions, PathPoint, PathResult } from '../../../core/src/walk';
 import { waitUntil } from '../../../core/src/ticks';
 import { resolveExitRuneTower, resolveOpenQuest, resolveWalkTargetPersist } from './runtime';
+export { OWN_NPCS, ownNpc, type OwnNpcRule, type SeenNpc } from './own-npc';
 
 /** The Lumbridge knife (maps/m50_50.jm2). Its house is about 38 tiles off each road that passes it. */
 export const LUMBRIDGE_KNIFE = { x: 3224, z: 3202, id: 946 };
@@ -24,6 +25,23 @@ interface ChurchIO {
     opLoc(l: any, op: number): Promise<unknown>;
     waitUntil(pred: () => boolean, ticks: number): Promise<unknown>;
 }
+/**
+ * Searches the fountain of Draynor Manor (quest_haunted.rs2:48-93). The gauge comes after two pages. With live piranhas the
+ * search says "I can't get the gauge out" and ends. `dead`: the fish are poisoned, so only the gauge ends the search. sawText
+ * keeps the text of an earlier search, which would end this one between its two pages.
+ */
+export async function searchGaugeFountain<L>(q: {
+    has(id: number): boolean;
+    dialogOpen(): boolean;
+    sawText(re: RegExp): boolean;
+    opLoc(l: L, op: number): Promise<unknown>;
+    step(label: string, act: () => Promise<unknown>, ok: () => boolean, ticks: number, tries: number): Promise<unknown>;
+    converse(pats: RegExp[], ok: () => boolean, maxTicks: number): Promise<unknown>;
+}, fountain: L, gauge: number, dead: boolean): Promise<void> {
+    await q.step('gauge', () => q.opLoc(fountain, 1), () => q.dialogOpen() || q.has(gauge), 8, 4);
+    await q.converse([], () => (q.has(gauge) || !dead && q.sawText(/can't get the gauge out/i)) && !q.dialogOpen(), 15);
+}
+
 export const LUMBRIDGE_CHURCH = { x: 3243, z: 3207 };
 export const VARROCK_CHURCH = { x: 3253, z: 3486 };
 export const ARDOUGNE_CHURCH = { x: 2617, z: 3309 };
@@ -209,7 +227,11 @@ type ContestWalkIO = {
     opLoc: (loc: any, opIndex?: number) => Promise<unknown>;
     step: (label: string, fn: () => Promise<unknown>, ok: () => boolean, tries?: number, wait?: number) => Promise<void>;
     walk: (label: string, points: PathPoint[]) => Promise<void>;
+    spareCast?: (label: string, comp: string, landing: { x: number; z: number }, dest: { x: number; z: number }) => Promise<boolean>;
 };
+
+/** Camelot Teleport and its landing: the two long legs of Fishing Contest. */
+export const CAMELOT_CAST = { comp: 'magic:camelot_teleport', x: 2757, z: 3478 } as const;
 
 // quest_fishingcompo.rs2:22-35 moves a winner from the west gate tile to its east neighbour.
 // A walk planner cannot perform this controlled crossing. The return stays east of McGrubor's gate.
@@ -226,12 +248,14 @@ export async function returnFishingContestTrophy(q: ContestWalkIO): Promise<void
         8,
         4,
     );
+    const dwarf = { x: 2820, z: 3487, tol: 2 };
+    if (await q.spareCast?.('camelot teleport dwarf', CAMELOT_CAST.comp, CAMELOT_CAST, dwarf)) return q.walk('trophy to west dwarf', [dwarf]);
     await q.walk('trophy to west dwarf', [
         { x: 2645, z: 3459, tol: 2 },
         { x: 2666, z: 3462, tol: 2 },
         { x: 2679, z: 3472, tol: 2 },
         { x: 2731, z: 3484, tol: 3 },
-        { x: 2820, z: 3487, tol: 2 },
+        dwarf,
     ]);
 }
 

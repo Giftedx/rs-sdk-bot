@@ -1,6 +1,7 @@
 import { test, expect } from 'bun:test';
 import { pulseCoversMelee, startPrayerGuard } from '../src/prayer-guard';
 import { watchRandomEvents } from '../src/randomevents';
+import { installHpFloor } from '../src/hp-floor';
 
 const wizard = (index: number, combatLevel: number | undefined) =>
     ({ index, id: 13, name: 'Wizard', combatLevel, x: 3213, z: 3462, tileX: 3213, tileZ: 3462, distance: 1, targetIndex: 32768 + 5 });
@@ -261,6 +262,27 @@ test('flee guard: cake or bread with an Eat option does not turn the flee off; a
     fish.w.stop();
 });
 
+test('flee guard: with a Hitpoints floor each food that the floor eats turns the flee off, and a reserved or missing one does not', async () => {
+    const food = (id: number) => ({ slot: 0, id, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] });
+    const cases: [any[], Record<number, number>, boolean][] = [
+        [[food(1891)], {}, false], [[food(329)], {}, false], [[food(1891)], { 1891: 1 }, true], [[food(333)], { 333: 1 }, true], [[], {}, true],
+    ];
+    for (const [inventory, reserved, flees] of cases) {
+        const f = fake({ hp: 6, maxHp: 10, combatLevel: 9 });
+        const hitpoints = (hp: number) => { f.st.player.hp = hp; f.st.skills = [{ name: 'Hitpoints', level: hp, baseLevel: 10 }]; };
+        f.st.inventory = inventory;
+        hitpoints(6);
+        const floor = installHpFloor(f.s, { reserved: () => reserved, log: () => {} });
+        await f.step();
+        hitpoints(5);
+        await f.step();
+        expect(f.lines.some(l => /flee_guard flee/.test(l))).toBe(flees);
+        expect(f.sent.some(a => a.type === 'useInventoryItem')).toBe(!flees);
+        floor.stop();
+        f.w.stop();
+    }
+});
+
 test('flee guard: the flee job sends no walk after the player dies', async () => {
     const f = fake({ hp: 2, maxHp: 10, combatLevel: 9 });
     await f.step(3);
@@ -438,4 +460,22 @@ test('flee guard skips fleeing while plannedLowHp returns true and resumes when 
     } finally {
         w.stop();
     }
+});
+
+test('flee guard leaves a quest with cakes to the HP floor, and flees when the quest has no meal left', async () => {
+    const f = fake({ hp: 29, maxHp: 99, combatLevel: 88 });
+    f.w.stop();
+    f.st.inventory = [{ slot: 0, id: 1891, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+    let meal = true;
+    const safe: string[] = [];
+    const w = watchRandomEvents(f.s, {
+        pf: null, ifReader: null, danger: new Map(), events: false, log: () => {},
+        flee: { hp: 0.3, holdsFood: () => meal, onSafe: d => safe.push(d) },
+    });
+    await f.step(3);
+    expect(w.busy()).toBe(false);
+    meal = false;
+    await f.step();
+    expect(w.busy()).toBe(true);
+    w.stop();
 });

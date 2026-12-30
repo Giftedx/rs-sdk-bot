@@ -1,4 +1,5 @@
 // Consolidated woodcutting module: Seers yews / Draynor oak & normal, Edgeville oaks, Lumbridge supply logs->shafts, and basic chop loop.
+import { healthFell } from '../../../core/src/hp-floor';
 import { isFleetAccountName } from '../../../core/src/account-name';
 import { accountOf, countItems, finish, getWorld, openBot, settle } from '../../../core/src/bot';
 import {
@@ -1183,7 +1184,7 @@ export async function chopProcessingTree(
             p.lifeId === life &&
             (p.respawnCount ?? 0) === respawns &&
             p.level === plane &&
-            (original.sdk.getSkill('Hitpoints')?.level ?? 0) === hp &&
+            !healthFell(original.sdk.getSkill('Hitpoints')?.level, hp) &&
             !stop() &&
             !productionStopRequested(original.name)
         );

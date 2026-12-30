@@ -12,6 +12,7 @@ import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
+import { countEvent } from './world-events';
 
 export const DROP_EVERY_ENV = 'SIM_DROP_EVERY';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_DROP_EVERY and may import this module. */
@@ -49,6 +50,7 @@ export function dropRule(every: number, seed: number, tick: () => number, write:
             next.set(p.username, now + every);
             waits.set(script, now);
             write(JSON.stringify({ t: now, player: p.username, drop: script, at: [p.x, p.z, p.level] }));
+            countEvent('drops');
         }
         state.pushInt(drop ? 1 : 0);
     };

@@ -8,6 +8,7 @@
 import { resolve } from 'node:path';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
+import { parseWaitOffline } from '../../packages/core/src/wait-offline';
 import { firstEntryLine } from './cut-row';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -24,12 +25,15 @@ export function parseStepCut(argv: readonly string[], env: Readonly<Record<strin
     return { account, tick, text, step: parseStep(text), first: first === FIRST };
 }
 
+/** Whether the first entry ended by itself for a logged-out wait, before the cut tick. */
+const asksWait = (out: string): boolean => out.split('\n').some(l => l.startsWith('RESULT fail ') && parseWaitOffline(l) !== null);
+
 /** The result of both entries: the first logged out at the cut, and the second one passed. A second entry that finds its
  *  quest complete passes too, as on a live row (plan-row-live.ts stepResultOk). */
 export function stepCutResult(tick: number, first: { code: number; out: string }, second: { code: number; out: string } | null): string {
     const entries = [first, second].flatMap(e => [...(e?.out ?? '').matchAll(/^LEDGER ticks=(\d+)/gm)].map(m => Number(m[1])));
     const ticks = entries.reduce((n, t) => n + t, 0) + RELOG_PENALTY_TICKS * Math.max(0, entries.length - 1);
-    const stopped = first.code === 0 && /^LOGOUT logged-out/m.test(first.out);
+    const stopped = (first.code === 0 || asksWait(first.out)) && /^LOGOUT logged-out/m.test(first.out);
     const passed = !!second && ((second.code === 0 && /^RESULT ok\b/m.test(second.out)) || /^RESULT fail .*refused:? .+ is complete\b/m.test(second.out));
     const ok = stopped && passed;
     return `RESULT ${ok ? 'ok' : 'fail'} cut-step ${JSON.stringify({ cut: tick, stopped, entries, ticks })}`;
@@ -65,7 +69,7 @@ async function main(): Promise<number> {
     // handOver) runs outside the scope of the hosted bot, so it reads the environment of its process.
     const { script, args, env } = cut.step;
     const first = await run([import.meta.path, cut.account, String(cut.tick), cut.text, FIRST], env, firstEntryLine);
-    const second = first.code === 0 ? await run([script, cut.account, ...args], env, text => text) : null;
+    const second = first.code === 0 || asksWait(first.out) ? await run([script, cut.account, ...args], env, text => text) : null;
     const result = stepCutResult(cut.tick, first, second);
     console.log(result);
     return result.startsWith('RESULT ok') ? 0 : 1;

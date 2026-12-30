@@ -260,6 +260,10 @@ test('Hetty checks exact price-limited purchases, reward, inputs, assets and lif
   expect(Object.values(hettyJobChecks(b,{...a,...change},prices)).every(Boolean)).toBe(false);
  }
  expect(hettyJobChecks(b,a,[...prices,prices[0]!]).purchases).toBe(false);
+ // A cast on the way takes its own runes and gives its own Magic XP, and nothing else.
+ const mage={...b,pack:[...b.pack,{id:563,count:2}]},landed={...a,magicXp:8125+410,pack:[...a.pack,{id:563,count:1}]},cast=[{runes:{563:1},magicXp:410}];
+ expect(Object.values(hettyJobChecks(mage,landed,prices,[],true,cast)).every(Boolean)).toBe(true);
+ expect(hettyJobChecks(mage,landed,prices)).toMatchObject({assets:false,reward:false});
  const travel=[{id:'npc:captain_barnaby:brimhaven@2679,3275',coins:30,packBefore:80,packAfter:50},
   {id:'npc:customs_officer:port-sarim@2953,3147',coins:30,packBefore:50,packAfter:20}];
  const western=snapshot({...b,pack:[{id:995,count:80},{id:1933,count:3}],bank:[{id:995,count:19895}]});
@@ -383,6 +387,8 @@ test('planned walk refuses a fare or bank-stop route and an unplannable one, and
   expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('no HP-safe route 3222,3218 -> 3092,3243');
   expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('unsupported route 3222,3218 -> 3092,3243');
   expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('unsupported route 3222,3218 -> 3092,3243');
+  // The plan never sees the runes of the pack: a teleport would only be refused.
+  for(const call of plan.mock.calls)expect((call as any)[2]).toMatchObject({coins:0,counts:{lawrune:0}});
   plans.push({cost:1,legs:[{kind:'walk',to}]});
   expect(await walkPlanned(s,to,{deadline:100,stop:()=>true})).toEqual({ok:false,detail:'stopped'});
   expect(route).not.toHaveBeenCalled();

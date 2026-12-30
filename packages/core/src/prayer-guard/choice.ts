@@ -1,4 +1,4 @@
-import { attackableNpc, attackTarget, meleeGap } from './threats';
+import { attackableNpc, attackTarget, CHROMATIC_DRAGON_IDS, meleeGap, unshieldedBreath, wearsDragonShield } from './threats';
 import type { AttackStyle, Pending, PrayerGuardOptions, PrayerIntent, ThreatAssessment } from './types';
 
 export const PROTECT = { magic: 12, missiles: 13, melee: 14 } as const;
@@ -15,9 +15,10 @@ const best = (prayers: readonly number[], level: number): number | null => praye
 
 const PROTECT_FROM: Record<AttackStyle, number> = { melee: PROTECT.melee, ranged: PROTECT.missiles, magic: PROTECT.magic };
 
-const ANTI_DRAGON_SHIELD_ID = 1540;
-
-const CHROMATIC_OR_METAL_DRAGON_IDS = new Set([53, 54, 55, 941, 1590, 1591, 1592]);
+const KING_BLACK_DRAGON_ID = 50, METAL_DRAGON_IDS: ReadonlySet<number> = new Set([1590, 1591, 1592]);
+// A chromatic dragon breathes only from the next tile (dragon.rs2 dragon_ai_opplayer2). The player runs two tiles and the
+// dragon walks one in the tick before the prayer works; one more tick for a late input.
+const BREATH_CONTACT = 5;
 
 function npcInMeleeRange(npc: any, st?: any): boolean {
     const p = st?.player;
@@ -28,8 +29,9 @@ function npcInMeleeRange(npc: any, st?: any): boolean {
 // The protection prayer for one NPC, from a table of the styles its attack script can use
 // (packages/knowledge/src/npc-attack-styles.ts). An NPC that is not in the table uses melee. An NPC with melee and
 // another style uses melee while it stands next to the player. `magic` first in the list: a spell of the NPC binds or
-// drains, and magic protection comes first at each distance — except dragons when wearing Anti-dragon shield (1540),
-// because server dragon.rs2/metal_dragon.rs2 give zero Protect from Magic reduction while shielded.
+// drains, and magic protection comes first at each distance. Dragons differ. Protect from Magic caps the breath of a
+// chromatic dragon at 10 of 50 and gives nothing more with an Anti-dragon shield, which caps it at 5 (dragon.rs2
+// dragon_fire). The breath of a metal dragon ignores the prayer (metal_dragon.rs2 metal_dragon_breath_maxhit).
 export const protectByStyle = (table: ReadonlyMap<number, readonly AttackStyle[]>) => {
     let maxId = -1;
     for (const id of table.keys()) if (Number.isInteger(id) && id >= 0 && id <= 8191 && id > maxId) maxId = id;
@@ -49,11 +51,10 @@ export const protectByStyle = (table: ReadonlyMap<number, readonly AttackStyle[]
             else if (s === 'magic') hasMagic = true;
             else if (s === 'ranged') hasRanged = true;
         }
-        if (hasMelee && hasMagic && (CHROMATIC_OR_METAL_DRAGON_IDS.has(id) || /\bdragon\b/i.test(String(npc.name ?? '')))) {
-            let hasDfs = false;
-            const eq = st?.equipment;
-            if (eq) for (let i = 0; i < eq.length; i++) if (eq[i]?.id === ANTI_DRAGON_SHIELD_ID) { hasDfs = true; break; }
-            if (id !== 50 ? (hasDfs || meleeGap(npc, st) <= 6) : (hasDfs && npcInMeleeRange(npc, st))) return PROTECT.melee;
+        if (hasMelee && hasMagic) {
+            if (METAL_DRAGON_IDS.has(id)) return PROTECT.melee;
+            if (CHROMATIC_DRAGON_IDS.has(id)) return unshieldedBreath(npc, st) && meleeGap(npc, st) <= BREATH_CONTACT ? PROTECT.magic : PROTECT.melee;
+            if (id === KING_BLACK_DRAGON_ID && npcInMeleeRange(npc, st) && wearsDragonShield(st)) return PROTECT.melee;
         }
         if (styles[0] === 'magic') return PROTECT.magic;
         if (hasMelee && npcInMeleeRange(npc, st)) return PROTECT.melee;
@@ -89,8 +90,10 @@ export const STATE_LAG = 2;
 
 const EMPTY_PRAYERS: number[] = [];
 
-// The active prayers: the state, with each prayer input of the last STATE_LAG ticks applied.
-export function believedPrayers(st: any, intents: Map<number, PrayerIntent>, now: number): number[] {
+// The active prayers: the state, with each prayer input of the last STATE_LAG ticks applied. `onLag` is that time for an
+// input that turned a prayer on: the server drops a button in a delay (a door, a wall), and one more button would then
+// turn the prayer the wrong way.
+export function believedPrayers(st: any, intents: Map<number, PrayerIntent>, now: number, onLag = STATE_LAG): number[] {
     const active: readonly boolean[] = st?.prayers?.activePrayers ?? EMPTY_PRAYERS;
     if (intents.size === 0) {
         let out: number[] | null = null;
@@ -102,7 +105,7 @@ export function believedPrayers(st: any, intents: Map<number, PrayerIntent>, now
     for (let i = 0; i < len; i++) {
         const intent = intents.get(i);
         if (intent) {
-            if (now - intent.at > STATE_LAG) {
+            if (now - intent.at > (intent.on ? onLag : STATE_LAG)) {
                 intents.delete(i);
                 if (active[i]) raw.push(i);
             } else if (intent.on) {
@@ -114,7 +117,7 @@ export function believedPrayers(st: any, intents: Map<number, PrayerIntent>, now
     }
     let appended = false;
     for (const [i, v] of intents) {
-        if (now - v.at > STATE_LAG) { intents.delete(i); continue; }
+        if (now - v.at > (v.on ? onLag : STATE_LAG)) { intents.delete(i); continue; }
         if (i >= len && v.on) { raw.push(i); appended = true; }
     }
     if (appended) raw.sort((a, b) => a - b);
@@ -172,7 +175,7 @@ export function worthPoints(incoming: number, hp: number, points: number, base: 
 // `forced`: a script names this protection (hold.ts protectSessionPrayer), so an attacker is worth it at any strength. The
 // Monkey Madness sigil step asks for Protect from Magic beside Garkor, where Dugopul (combat level 0) can be the
 // nearest hunter.
-export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending, forced = false): number[] {
+export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending, forced = false, both = false): number[] {
     const wanted: number[] = [];
     let hasProtect = false;
     const { npc, rival, incoming, attacks = true } = threat;
@@ -197,7 +200,8 @@ export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions
             if (i === null) continue;
             // Under threat with a protection overhead active, cap simultaneous prayers to <= 2
             // (Protection + at most 1 highest-DPS offensive prayer = 4 toggles + 1 attack resend <= 5 events in 1 tick).
-            if (hasProtect && wanted.length >= 2) break;
+            // `both`: a fight that named its reserve gets the two on the tick of the swing, with no flick.
+            if (hasProtect && wanted.length >= 2 && !both) break;
             wanted.push(i);
         }
     }

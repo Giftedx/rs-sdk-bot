@@ -17,6 +17,8 @@ import {
     chooseDruidSite,
     chooseTeleportSpellForLeg,
     cleanDropJunkItems,
+    herbReserveShort,
+    parseHerbReserve,
     planDruidCooldownPackActions,
     cleanableDirtyIds,
     druidLowHpStep,
@@ -454,6 +456,22 @@ describe('herblore-druids planner & site selection', () => {
         expect(cleanDropJunkItems(inv, 0).map(i => [i.id, i.slot])).toEqual([[249, 0], [251, 1], [253, 4]]);
         expect(cleanDropJunkItems(inv, 2).map(i => [i.id, i.slot])).toEqual([[249, 0], [251, 1], [253, 2], [253, 3], [253, 4]]);
         expect(cleanDropJunkItems([{ id: 203, slot: 0 }, { id: 253, slot: 1 }, { id: 253, slot: 2 }], 0).map(i => [i.id, i.slot])).toEqual([[253, 2]]);
+    });
+
+    test('HERB_RESERVE keeps the herbs of a later quest, counts the bank and the pack, and drops the rest', () => {
+        const reserve = parseHerbReserve('249:2,251:1,255:1');
+        expect([...parseHerbReserve(undefined)]).toEqual([]);
+        expect(() => parseHerbReserve('199:2')).toThrow(/HERB_RESERVE/);
+        const bank: Record<number, number> = { 199: 1, 205: 1 };
+        const short = herbReserveShort(id => bank[id] ?? 0, reserve);
+        expect([...short]).toEqual([[249, 1], [251, 1], [255, 0]]);
+        const guams = [{ id: 249, slot: 0 }, { id: 249, slot: 1 }, { id: 251, slot: 2 }, { id: 251, slot: 3 }];
+        expect(cleanDropJunkItems(guams, 2, 2, short).map(i => i.slot)).toEqual([1, 3]);
+        // A herb in the pack that is not clean yet counts too.
+        expect(cleanDropJunkItems([{ id: 249, slot: 0 }, { id: 199, slot: 1 }], 2, 2, short).map(i => i.slot)).toEqual([0]);
+        const done = { herbloreLevel: 34, xpDone: true, totalTarromin: 2, droppedLootIds: new Set<number>() };
+        expect([199, 201, 205].map(id => shouldLootEdgevilleUnlockItem(id, { ...done, short }))).toEqual([true, true, false]);
+        expect([199, 201, 205].map(id => shouldLootEdgevilleUnlockItem(id, done))).toEqual([false, false, false]);
     });
 
     test('shouldLootEdgevilleUnlockItem blocks dropped and un-cleanable high-level herbs while keeping ranarr, laws, and cleanable herbs', () => {

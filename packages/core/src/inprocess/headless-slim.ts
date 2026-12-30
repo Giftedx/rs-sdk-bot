@@ -1782,9 +1782,12 @@ export function slimZoneSource(src: string): string {
                 const objs = c.groundObj[level][x]?.[z];
                 // World.addObj can mark the owner's public pile SHARED_OWNER on a count-only merge.
                 // The wire identifies a stack by its old count, so an equal-count collision is ambiguous.
+                // The reveal of an own pile comes before the count changes of its tick and holds the final count: a change
+                // up to that count is an own arrow that landed while the pile was private.
                 if (objs && (c as any).onPublicGround) {
                     for (let p = objs.head(); p !== null; p = objs.next()) {
                         if (p.id === (type & 0x7fff) && p.count === oldCount && (p as any).publicPile) {
+                            if (count <= ((p as any).revealCount ?? 0)) break;
                             (c as any).onPublicGround(p.id, c.mapBuildBaseX + x, c.mapBuildBaseZ + z, level);
                             break;
                         }
@@ -1797,7 +1800,9 @@ export function slimZoneSource(src: string): string {
                 (c as any).onPublicGround?.(id, c.mapBuildBaseX + x, c.mapBuildBaseZ + z, level, true);
                 const objs = c.groundObj[level][x]?.[z];
                 if (objs) for (let p = objs.head(); p !== null; p = objs.next()) {
-                    if (p.id === id) (p as any).publicPile = true;
+                    if (p.id !== id) continue;
+                    if (!(p as any).publicPile) (p as any).revealCount = count;
+                    (p as any).publicPile = true;
                 }
             }
             if (inArea && pid !== c.selfSlot) {`,

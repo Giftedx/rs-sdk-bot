@@ -288,6 +288,8 @@ export interface RotationOptions {
     /** Give a route its partial load at the deadline so it can choose a different site. */
     returnAtLimit?: boolean;
     keepLastLoad?: boolean;
+    /** End the run when a finished knife cut used the only log. Without a log the rotation takes about 6 ticks an ore, not 3. */
+    endWithoutLog?: boolean;
     keep?: readonly number[];
     make1: number;
     logId?: number;
@@ -474,6 +476,7 @@ export async function runRotationMining(
         prevXp = xp;
         prevInv = inv;
         if (made >= o.maximum) break;
+        if (o.endWithoutLog && o.knife && fletches > 0 && !inv[resetLogId]) break;
         if (o.returnAtLimit && (n - start >= o.cap || n - progress >= o.idleTicks)) break;
         if (n - progress >= o.idleTicks) throw Error('mining no useful ore progress');
         for (const r of rocks) {

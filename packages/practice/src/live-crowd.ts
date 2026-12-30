@@ -22,6 +22,7 @@ import { isMainThread } from 'node:worker_threads';
 import { nextBuyer, shelfRandom } from './live-shelves';
 import { attackTicks } from './live-attack';
 import { readTapes, tapeTicks, type Tape, type TapeWorld } from './live-tapes';
+import { countEvent } from './world-events';
 
 export const CROWD_ENV = 'SIM_LIVE_CROWD';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_LIVE_CROWD and may import this module. */
@@ -244,6 +245,7 @@ async function install(engineRoot: string) {
             npc.vars[fighter] = NOBODY_UID;
             if (npc.faceEntity === face) return;
             count.taken++;
+            countEvent('crowd');
             turn(npc, face);
             // The engine turns a monster with no target away at its next turn.
             npc.setFaceEntity = () => {};
@@ -262,6 +264,7 @@ async function install(engineRoot: string) {
             },
             lock(name, tick) {
                 count.locked++;
+                countEvent('crowd');
                 World.vars[id(VarShared, name)] = tick;
             },
         };
@@ -291,6 +294,7 @@ async function install(engineRoot: string) {
                 rsbuf.addPlayer(slot);
                 people.set(person, player);
                 count.shown++;
+                countEvent('crowd');
                 enter(x, z, level);
             },
             move(person, x, z) {
