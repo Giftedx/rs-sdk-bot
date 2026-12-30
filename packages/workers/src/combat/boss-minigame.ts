@@ -686,7 +686,7 @@ const BOW_RANGE = 7;
 /** An antifire dose works for 600 ticks (anti_fire.rs2). */
 const ANTIFIRE_TICKS = 590;
 /** The prayer points of one kill with the bow, as measured with mithril arrows at Ranged 99. */
-const KBD_KILL_PRAYER = 60;
+const KBD_KILL_PRAYER = 80;
 
 export function kbdInRange(sw: CampTile, range: number): boolean {
     const { safe, size } = KING_BLACK_DRAGON;
@@ -1113,13 +1113,13 @@ export async function runKbd(s: CombatSession, o: { cap: number; kills?: number;
             ? runKbdOne(s, o)
             : combatTrip(s, 'kbd', tripStop => runKbdOne(s, { cap: o.cap, stop: () => tripStop() || o.stop() }), { cap: tripCap, stop: o.stop, kit: KBD_MELEE_KIT });
     }
-    const kills = o.kills ?? Number(env.KILLS ?? 5);
+    const kills = o.kills ?? Number(env.KILLS ?? 4);
     if (staged) return runKbdCamp(s, { cap: tripCap, kills, stop: o.stop });
     let primed: KbdPrimed | undefined;
     return combatTrip(s, 'kbd', tripStop => runKbdCamp(s, { cap: tripCap, kills, stop: () => tripStop() || o.stop(), ...(primed ? { primed } : {}) }), {
         cap: tripCap,
         stop: o.stop,
-        kit: kbdKit(env.ARROW ?? 'mithril_arrow', Number(env.ARROWS ?? 500)),
+        kit: kbdKit(env.ARROW ?? 'iron_arrow', Number(env.ARROWS ?? 500)),
         prime: async () => {
             primed = await primeKbd(s);
         },

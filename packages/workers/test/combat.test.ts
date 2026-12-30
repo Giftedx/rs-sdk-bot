@@ -67,7 +67,7 @@ function makeAccount(overrides: Partial<WorkerAccountView> = {}): WorkerAccountV
                 1540: 1, // Anti-dragon shield
                 1289: 1, // Rune sword
                 861: 1, // Magic shortbow
-                888: 500, // Mithril arrow
+                884: 500, // Iron arrow
                 2448: 2, // Super antipoison(4)
                 2452: 2, // Antifire potion(4)
                 2434: 5, // Prayer potion(4)
