@@ -2341,30 +2341,17 @@ const opIndex = (loc: any, re: RegExp): number => loc?.optionsWithIndex?.find((o
 const TOMB = { stone: { id: 1992, x: 2558, z: 3444 }, coffin: { id: 1993, x: 2542, z: 9811 }, chestClosed: 1994, chestOpen: 1995, chest: { x: 2530, z: 9844 }, pebble: 294, amulet: 295, urn: 296 } as const;
 
 /**
- * The way through Glarial's tomb. Three guardians (npc 1681, wander range 3, hunt range 2) stand on 2528,9843, 2541,9845 and
- * 2542,9819. A second attack roll of a guardian ignores each prayer (roving_tomb.rs2). `hall` goes along the straight line
- * past the one on 2541,9845. `south` stays on the free rows south of it for the same number of tiles.
+ * Takes the amulet and the urn out of Glarial's tomb. Starts and ends at the tombstone. Three guardians (npc 1681, maximum
+ * hit 14) stand in the only corridor and in the coffin room, so no path avoids them. A second attack roll of a guardian
+ * ignores each prayer (roving_tomb.rs2).
  */
-export type TombPath = 'hall' | 'south';
-const TOMB_LEGS: Record<TombPath, { chest: Point[]; coffin: Point[]; ladder: Point[] }> = {
-    hall: { chest: [{ x: 2532, z: 9844, tol: 2 }], coffin: [{ x: 2542, z: 9813, tol: 2 }], ladder: [{ x: 2555, z: 9844, tol: 1 }] },
-    south: {
-        chest: [{ x: 2547, z: 9838, tol: 1 }, { x: 2537, z: 9838, tol: 1 }, { x: 2532, z: 9843, tol: 1 }],
-        coffin: [{ x: 2537, z: 9838, tol: 1 }, { x: 2542, z: 9813, tol: 2 }],
-        ladder: [{ x: 2545, z: 9834, tol: 1 }, { x: 2550, z: 9839, tol: 1 }, { x: 2555, z: 9844, tol: 1 }],
-    },
-};
-
-/** Takes the amulet and the urn out of Glarial's tomb. Starts and ends at the tombstone. */
 export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
     stepAct: ReturnType<typeof specialistWaterfallSteps>['stepAct'];
     walkFast: (pts: Point[], maxTicks: number, label: string, extra?: () => void) => Promise<void>;
     climb: (label: string, x: number, z: number, dir: RegExp, donePred: () => boolean) => Promise<void>;
     pfm: () => void;
-    path?: TombPath;
 }): Promise<void> {
     const { stepAct, walkFast, climb, pfm } = h;
-    const legs = TOMB_LEGS[h.path ?? 'hall'];
     const has = (id: number) => countById(s.sdk.getInventory(), id) > 0;
     const locs = () => s.sdk.getState()?.nearbyLocs ?? [];
     const chest = (id: number) => locs().find(l => l.id === id && l.x === TOMB.chest.x && l.z === TOMB.chest.z);
@@ -2375,7 +2362,7 @@ export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
         const pebble = s.sdk.getInventory().find(i => i.id === TOMB.pebble);
         if (pebble) await s.sdk.sendUseItemOnLoc(pebble.slot, TOMB.stone.x, TOMB.stone.z, TOMB.stone.id);
     }, inTomb, 10, 11);
-    await walkFast(legs.chest, 45, 'to tomb chest', pfm);
+    await walkFast([{ x: 2532, z: 9844, tol: 2 }], 30, 'to tomb chest', pfm);
     await stepAct('tomb chest', async () => {
         pfm();
         const shut = chest(TOMB.chestClosed);
@@ -2386,14 +2373,14 @@ export async function visitGlarialTomb(s: Session, stop: StopFn, h: {
         const open = chest(TOMB.chestOpen);
         if (open) await click(open, /search/i);
     }, () => has(TOMB.amulet), 8, 5);
-    await walkFast(legs.coffin, 60, 'to tomb coffin', pfm);
+    await walkFast([{ x: 2542, z: 9813, tol: 2 }], 45, 'to tomb coffin', pfm);
     await stepAct('tomb coffin', async () => {
         pfm();
         const coffin = locs().find(l => l.id === TOMB.coffin.id);
         if (coffin) await click(coffin, /search/i);
         else await s.sdk.sendInteractLoc(TOMB.coffin.x, TOMB.coffin.z, TOMB.coffin.id, 1);
     }, () => has(TOMB.urn), 12, 4);
-    await walkFast(legs.ladder, 60, 'to tomb ladder', pfm);
+    await walkFast([{ x: 2555, z: 9844, tol: 1 }], 45, 'to tomb ladder', pfm);
     await climb('tomb up', 2556, 9844, /climb-up/i, () => (posOf(s)?.worldZ ?? 0) < 4000);
 }
 

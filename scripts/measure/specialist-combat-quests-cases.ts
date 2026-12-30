@@ -38,14 +38,12 @@ import {
     runCompanionRole,
     runWildyPvpSwings,
     PROTECT_MELEE_INDEX,
-    SUPER_ENERGY_IDS,
     skillInfo,
     setPrayerState,
     specialistWaterfallSteps,
     createPfmSustainer,
     visitGlarialTomb,
     walkWaypoints,
-    type TombPath,
     swingKitsNeeded,
     type KitSpecItem,
     type SwingMode,
@@ -309,23 +307,26 @@ const launchCase = (key: string, variant: LaunchVariant): BenchCase => ({
     pass: s => ok(s) && (variant === 'stop' ? /\bstopWait=\d+/.test(s) : beatsThreeBoards(s)),
 });
 
-/** Repeated visits of Glarial's tomb with 99 Hitpoints: how often a guardian (npc 1681) attacks and hits on each path. */
+/**
+ * Repeated visits of Glarial's tomb: how often a guardian (npc 1681) attacks and hits. The combat level stays below 26, as
+ * in the route, so the zombies and skeletons attack too and hold the guardians off (single-way combat).
+ */
 const TOMB_VISIT_TICKS = 2_400;
-const tombVisitCase = (path: TombPath): BenchCase => ({
-    key: `extra:tomb-visits-${path}`,
+const TOMB_VISIT_CASE: BenchCase = {
+    key: 'extra:tomb-visits',
     script: SELF,
     preset: 'fresh_lumbridge',
     presetConfig: {
         position: { x: 2557, z: 3444, level: 0 },
-        skills: { Hitpoints: 99, Prayer: 99, Agility: 99, Defence: 1 },
+        skills: { Hitpoints: 30, Prayer: 43, Agility: 99 },
         varps: { 65: 3 },
         equipment: [{ id: 1725, count: 1, slot: 2 }],
-        inventory: [{ id: 294, count: 1 }, ...Array.from({ length: 9 }, () => ({ id: 2434, count: 1 })), ...Array.from({ length: 12 }, () => ({ id: 3016, count: 1 }))],
+        inventory: [{ id: 294, count: 1 }, ...Array.from({ length: 9 }, () => ({ id: 2434, count: 1 }))],
     },
-    scriptArgs: [`tomb:${path}`],
+    scriptArgs: ['tomb-visits'],
     timeoutMs: 600_000,
     pass: s => ok(s) && loggedOutOnce(s),
-});
+};
 
 /** Swings only: the specialist starts at the Keep post, and its first potions come from a tank there. */
 const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 'swing-killer', minRate: number): BenchCase => {
@@ -387,8 +388,7 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     launchCase('extra:specialist-launch-duel-cut-tank', 'cut-tank'),
     launchCase('extra:specialist-launch-duel-cut-specialist', 'cut-specialist'),
     launchCase('extra:specialist-launch-duel-stop', 'stop'),
-    tombVisitCase('hall'),
-    tombVisitCase('south'),
+    TOMB_VISIT_CASE,
     // The plan needs 316 XP a tick at Defence 1 and 286 at Defence 40 when the Strength stage starts.
     swingProbeCase('extra:specialist-swings-def1', 1, 'swing-probe', 280),
     swingProbeCase('extra:specialist-swings-def40', 40, 'swing-probe', 250),
@@ -497,29 +497,23 @@ async function runKillerRole(s: Session, specialist: string, stopFile: string | 
 const gameMessageNow = (s: Session, re: RegExp): boolean =>
     ((s.sdk.getState()?.gameMessages ?? []) as { text?: string; tick?: number }[]).some(m => re.test(m.text ?? '') && s.tick() - (m.tick ?? -99) <= 0);
 
-async function runTombVisits(bot: string, path: TombPath): Promise<void> {
+async function runTombVisits(bot: string): Promise<void> {
     configureSpecialistGuardEnv();
     const s = await openBot(bot);
     const stop = () => s.tick() > TOMB_VISIT_TICKS + 200;
     const pos = () => s.sdk.getState()?.player;
-    let drankAt = -10;
-    const energy = () => {
-        if ((pos()?.runEnergy ?? 100) > 40 || s.tick() - drankAt < 4) return;
-        const dose = s.sdk.getInventory().find(i => (SUPER_ENERGY_IDS as readonly number[]).includes(i.id));
-        if (!dose) return;
-        drankAt = s.tick();
-        void s.direct({ type: 'useInventoryItem', slot: dose.slot, optionIndex: 1, reason: 'SDK' });
-    };
-    const { stepAct } = specialistWaterfallSteps(s, stop, { onEnergy: energy });
+    const { stepAct } = specialistWaterfallSteps(s, stop);
     const pfm = createPfmSustainer(s);
-    let visits = 0, hits = 0, damage = 0, lowest = 99, lastHp = 99, ticks = 0, inside = false;
+    let visits = 0, hits = 0, damage = 0, lowest = 30, lastHp = 30, ticks = 0, attacks = 0, lastSpot = -1;
     const off = s.onTick(() => {
         const p = pos(), hp = skillInfo(s, 'Hitpoints').level;
-        inside = !!p && p.worldZ > 9000;
-        if (inside) {
+        if (p && p.worldZ > 9000) {
             ticks++;
+            // roving_mossgiant_impact plays on the player at each attack of a guardian.
+            if (p.spotanimId === 339 && lastSpot !== 339) attacks++;
+            lastSpot = p.spotanimId;
             const guards = s.sdk.getNearbyNpcs().filter(n => n.id === 1681).map(n => `${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}/${n.animId ?? -1}`);
-            console.log(`TOMB ${visits} ${s.tick()} ${p!.worldX},${p!.worldZ} hp=${hp} spot=${p!.spotanimId} run=${p!.runEnergy} pray=${s.sdk.getState()?.prayers?.prayerPoints} ${guards.join(' ')}`);
+            console.log(`TOMB ${visits} ${s.tick()} ${p.worldX},${p.worldZ} hp=${hp} spot=${p.spotanimId} run=${p.runEnergy} pray=${s.sdk.getState()?.prayers?.prayerPoints} ${guards.join(' ')}`);
         }
         if (hp < lastHp) { hits++; damage += lastHp - hp; lowest = Math.min(lowest, hp); }
         lastHp = hp;
@@ -528,8 +522,8 @@ async function runTombVisits(bot: string, path: TombPath): Promise<void> {
         while (s.tick() < TOMB_VISIT_TICKS) {
             await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
             await visitGlarialTomb(s, stop, {
-                stepAct, pfm: () => pfm(true), path,
-                walkFast: (pts, max, label) => walkWaypoints(s, pts, max, stop, label, { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true, onTickExtra: () => { energy(); pfm(true); } }),
+                stepAct, pfm: () => pfm(true),
+                walkFast: (pts, max, label) => walkWaypoints(s, pts, max, stop, label, { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true, onTickExtra: () => pfm(true) }),
                 climb: (label, x, z, dir, done) => stepAct(label, async () => {
                     const l = (s.sdk.getState()?.nearbyLocs ?? []).find(k => Math.max(Math.abs(k.x - x), Math.abs(k.z - z)) <= 3 && k.optionsWithIndex.some(o => dir.test(o.text)));
                     if (l) await s.sdk.sendInteractLoc(l.x, l.z, l.id, l.optionsWithIndex.find(o => dir.test(o.text))!.opIndex);
@@ -540,10 +534,10 @@ async function runTombVisits(bot: string, path: TombPath): Promise<void> {
             await waitTicks(s, 2);
         }
         off();
-        await finish([s], true, `path=${path} visits=${visits} tombTicks=${ticks} hits=${hits} damage=${damage} lowest=${lowest}`);
+        await finish([s], true, `visits=${visits} tombTicks=${ticks} attacks=${attacks} hits=${hits} damage=${damage} lowest=${lowest}`);
     } catch (e) {
         off();
-        await finish([s], false, `path=${path} visits=${visits} ${String(e)}`);
+        await finish([s], false, `visits=${visits} ${String(e)}`);
     }
 }
 
@@ -1097,8 +1091,8 @@ if (import.meta.main) {
         ? runCompanionMain(args.slice(1))
         : args[0] === '--probe'
             ? runSwingProbe(args[1]!)
-        : args[1]?.startsWith('tomb:')
-            ? runTombVisits(args[0]!, args[1].slice('tomb:'.length) as TombPath)
+        : args[1] === 'tomb-visits'
+            ? runTombVisits(args[0]!)
         : args[1] === '--companion'
             ? runCompanionMain([args[0]!, ...args.slice(2)])
             : args[0] === '--rehearse'
