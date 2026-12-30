@@ -235,12 +235,14 @@ const SUPERHEAT_RESERVE_BARS = 119;
 /** The iron bars that a quest takes from the bank, by the worker of its step: the spikes of Death Plateau, the sled of Troll
  *  Romance, the weather vane of One Small Favour and the pen nib of Throne of Miscellania. No shop sells a bar. Desert
  *  Treasure and The Knight's Sword smelt their own (smith-unlock.ts). */
-const IRON_BAR_QUESTS: readonly { step: RegExp; quest: string; bars: number }[] = [
+export const IRON_BAR_QUESTS: readonly { step: RegExp; quest: string; bars: number }[] = [
     { step: / sweep death\b/, quest: 'Death Plateau', bars: 1 },
     { step: / sweep trolllove\b/, quest: 'Troll Romance', bars: 1 },
     { step: /\/quest-favour\.ts\b/, quest: 'One Small Favour', bars: 1 },
     { step: / sweep misc\b/, quest: 'Throne of Miscellania', bars: 1 },
 ];
+/** Mines iron ore and smelts two bars, for an account whose bank holds none. */
+export const IRON_BAR_STEP = 'scripts/route/smith-unlock.ts';
 /** The bars that the Smithing row banks in an order that ends Magic with its quests and so smiths no splash kit. */
 const QUEST_IRON_BARS = IRON_BAR_QUESTS.reduce((n, q) => n + q.bars, 0);
 /** The iron bars that `row` and the rows after it in the order still take for quests. `done` holds quest names in lower case. */
@@ -2005,7 +2007,7 @@ export const TREASURE_GOODS: readonly RowStep[] = [
     { text: 'scripts/route/morytania-prep.ts meals 20', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 14 },
     { text: 'scripts/route/steel-nails.ts 12 -- BARS_ONLY=1', skipIfOwnedIds: [2353], skipIfOwnedMin: 6 },
     // Dunstan puts an iron bar on the climbing boots, and no shop sells one.
-    { text: 'scripts/route/smith-unlock.ts', skipIfOwnedIds: [2351, 3107] },
+    { text: IRON_BAR_STEP, skipIfOwnedIds: [2351, 3107] },
     // Six glass and no product: with a target level the worker ends at once on an account that has the level.
     { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 MAX_MAKE=0 CAP=4000 KEEP_MOLTEN_GLASS=6', skipIfOwnedIds: [1775], skipIfOwnedMin: 6 },
     { text: 'scripts/route/morytania-prep.ts silver-bar', skipIfOwnedIds: [2355] },

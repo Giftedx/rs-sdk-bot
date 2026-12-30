@@ -59,7 +59,7 @@ import { clearShelfWaits, isContestedWait, offlineWaitMs, parseWaitOffline, prac
 import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
 import { restockTicksAt } from '../../packages/core/src/shop-index';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
-import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
+import { FAVOUR_QUEST_ITEMS, LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { loadIronmanActivities, TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
 import { mmBankMeals, GRAND_TREE_BANK, MM_GLIDER_TOLL, MM_MEAL_COINS, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts, tutabCoins, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
@@ -73,7 +73,7 @@ import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
 import { SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP } from './plan-stages';
@@ -1207,6 +1207,7 @@ export function fightAgain(text: string, result: string, escaping: boolean, trie
     return fled ? { prep: null, ...(walk ? { feed: false } : {}) } : null;
 }
 const STEEL_NAIL_SCRIPT = 'scripts/route/steel-nails.ts';
+const IRON_BAR = 2351;
 /**
  * The supply steps that a row plays again for a quest that lost its steel nails, or none. A sail to Crandor takes the 12
  * nails and wrecks the ship (dragonslayer_ned.rs2), so a lost Elvarg fight needs a second set, and no shop or spawn has
@@ -1217,6 +1218,18 @@ export function lostNailSteps(text: string, result: string, steps: readonly RowS
     const at = steps.findIndex(s => sweepQuestName(s.text) === sweepQuestName(text)), quest = steps[at]?.quest;
     const supply = quest ? steps.slice(0, at).filter(s => s.quest === quest && !sweepQuestName(s.text)) : [];
     return supply.some(s => s.text.startsWith(STEEL_NAIL_SCRIPT)) ? supply : [];
+}
+/**
+ * The step that makes an iron bar before a quest that uses one up (IRON_BAR_QUESTS), or null. No shop sells a bar, so a
+ * quest without one fails the same way on each try. Before the quest starts, the empty bank is enough. After a start the
+ * quest may have used its bar, so then only `result`, a failure for want of the bar, asks for one.
+ */
+export function ironBarStep(text: string, view: AccountView | null | undefined, result?: string): string | null {
+    const quest = IRON_BAR_QUESTS.find(q => q.step.test(text))?.quest.toLowerCase();
+    if (!quest || !view?.bankObserved || !view.ownedCounts || view.completeQuests.has(quest) || (view.ownedCounts.get(IRON_BAR) ?? 0) > 0) return null;
+    if (result === undefined) return view.startedQuests?.has(quest) ? null : IRON_BAR_STEP;
+    if (/\bmend the pillar\b/.test(result)) return `${IRON_BAR_STEP} PACK_KEEP=${FAVOUR_QUEST_ITEMS.map(id => `${id}:1`).join(',')}`;
+    return new RegExp(`\\bmissing (?:\\d+:\\d+,\\s*)*${IRON_BAR}:\\d`).test(result) ? IRON_BAR_STEP : null;
 }
 /**
  * What the account lacks for the next try, in hitpoints: three quarters of its hitpoints (entry-check.ts ENTRY_HP) and
@@ -2539,7 +2552,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
     let questFloor = () => 0;
     let fightTries = 0;
-    let nailTries = 0, toolTries = 0;
+    let nailTries = 0, toolTries = 0, barTries = 0;
     /** Takes a login that ended with its step out of the sessions that the end of the row settles: its result is that of the step. */
     const dropEndedLogin = async (): Promise<void> => {
         if (!activeSession || !activeEnded) return;
@@ -2588,6 +2601,19 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 return restOffline(result, offlineWaitMs(wait));
             }
         };
+        /** Makes the iron bar of a quest that has none. When that fails, the result of the quest itself stands. */
+        const makeBar = async (failed?: string): Promise<boolean> => {
+            const make = barTries < FIGHT_TRIES ? ironBarStep(text, observedView(), failed) : null;
+            if (!make) return false;
+            barTries++;
+            emit(`PLAN_ROW_IRON_BAR ${JSON.stringify({ stage: stage.id, step: text, try: barTries, make })}`);
+            return runStep(make).then(() => true, error => {
+                if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+                emit(`PLAN_ROW_IRON_BAR_FAILED ${JSON.stringify({ stage: stage.id, error: error.message.slice(0, 200) })}`);
+                return false;
+            });
+        };
+        await makeBar();
         const result = await playPastWaits({
             account: ctx.account, rest,
             play: playWithShelf({
@@ -2631,6 +2657,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             });
             if (got) return runStep(text, step, farms, attempt);
         }
+        if (!stepResultOk(step, result) && await makeBar(result)) return runStep(text, step, farms, attempt);
         const login = activeEnded ? null : activeSession;
         const retry = stepResultOk(step, result) ? null : fightAgain(text, result, !!(login && hpFloorOf(login)?.escaping()), fightTries);
         if (retry) {
