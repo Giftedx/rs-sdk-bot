@@ -58,6 +58,8 @@ import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-prox
 import { REST_HP } from '../../packages/core/src/walk';
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
+import { RETRY_REPEAT_FLAG } from '../../packages/core/src/ironman-accounts';
+import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline, waitedShelf, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { isFleeStop } from '../../packages/practice/src/supervise';
 import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
@@ -604,9 +606,14 @@ export function playWithShelf(o: { account: string; step: RowStep | null; play: 
         return result;
     };
 }
+/** Why a row ends at a contested resource, with the way out for a person. */
+export const contestedGiveUp = (stage: string, waits: number, ticks: number): string =>
+    `other players held the resource for ${(offlineWaitMs(ticks) / 3_600_000).toFixed(1)} hours, ${waits} waits logged out. When the site is free, give the job a new repair mark (${RETRY_REPEAT_FLAG} ${stage})`;
 /**
  * Plays a step, and plays it again after each logged-out wait that its result asks for (core/src/wait-offline.ts). The same
  * result again ends the waits, but a shelf that is still short gets SHELF_REPLAYS plays. `rest` waits logged out and returns the end of its hold.
+ * A contested wait goes on for a day (OFFLINE_CONTESTED_MAX_TICKS), counted from its first wait or its last progress. Live, a rest can last
+ * longer than it was asked to, because the census of the site holds the login. `gaveUp` gets the waits and the ticks of a day that gave nothing.
  */
 export async function playPastWaits(o: {
     account: string;
@@ -614,13 +621,22 @@ export async function playPastWaits(o: {
     rest: (result: string, ticks: number, rerun: number) => Promise<() => void>;
     beforePlay?: () => Promise<void>;
     noProgress?: (rerun: number) => void;
+    gaveUp?: (waits: number, ticks: number) => void;
+    now?: () => number;
 }): Promise<string> {
-    const from = Date.now();
+    const from = Date.now(), now = o.now ?? Date.now;
+    let since = now(), asked = 0;
+    const waited = () => Math.max(asked, (now() - since) / LIVE_TICK_MS);
     let result = await o.play(), previous: string | undefined;
     // Each shelf has its own count, and starts it once.
     const shelves = new Set([waitedShelf(result)]);
     const still = (reruns: number) => reruns < SHELF_REPLAYS && !!emptyShelfOf(o.account, whyOf(result), from);
-    for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; reruns++, wait = shouldWaitOffline(result, reruns, still(reruns) ? undefined : previous)) {
+    let reruns = 0;
+    for (let wait = shouldWaitOffline(result, 0, undefined, 0); wait !== null; reruns++, wait = shouldWaitOffline(result, reruns, still(reruns) ? undefined : previous, waited())) {
+        // The day starts at the first contested wait, so a wait for something else does not count.
+        const contested = isContestedWait(result);
+        if (!contested || !asked) since = now();
+        asked = contested ? asked + wait : 0;
         const endHold = await o.rest(result, wait, reruns + 1);
         previous = result;
         try {
@@ -629,9 +645,10 @@ export async function playPastWaits(o: {
         } finally { endHold(); }
         if (previous.trim() === result.trim()) o.noProgress?.(reruns + 1);
         const next = waitedShelf(result);
-        if (contestedProgress(result, previous) || (next !== undefined && !shelves.has(next))) reruns = -1;
+        if (contestedProgress(result, previous) || (next !== undefined && !shelves.has(next))) { reruns = -1; asked = 0; since = now(); }
         if (next !== undefined) shelves.add(next);
     }
+    if (reruns > 0 && isContestedWait(result) && parseWaitOffline(result) !== null) o.gaveUp?.(reruns, waited());
     return result;
 }
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
@@ -3010,6 +3027,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         };
         await makeBar();
         const recordBefore = activeSession ? deathRecordOf(activeSession) : undefined;
+        let gaveUp = '';
         const result = await playPastWaits({
             account: ctx.account, rest,
             play: playWithShelf({
@@ -3022,6 +3040,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 if (meals) await runStep(meals);
             },
             noProgress: rerun => emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun })}`),
+            gaveUp: (waits, ticks) => { gaveUp = contestedGiveUp(stage.id, waits, ticks); emit(`PLAN_ROW_WAIT_OFFLINE_GAVE_UP ${JSON.stringify({ stage: stage.id, step: text, waits, why: gaveUp })}`); },
         });
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
@@ -3139,7 +3158,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             for (const supply of lost) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
             return runStep(text, step, farms, attempt + 1);
         }
-        if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
+        if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}${gaveUp && `; ${gaveUp}`}`);
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);

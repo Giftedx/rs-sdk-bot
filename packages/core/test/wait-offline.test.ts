@@ -17,6 +17,7 @@ import {
     shelfWaitText,
     clearWaits,
 } from '../src/wait-offline';
+import { LIVE_TICK_MS } from '../src/websocket-proxy';
 import { OFFLINE_WAIT_LINE_MS, sleepOffline, withWaitLines } from '../../../scripts/ironman-live-run/plan-row-live';
 import { STALL_MS } from '../../practice/src/supervise';
 
@@ -120,12 +121,20 @@ describe('respawnWatch sizes a respawn wait', () => {
 });
 
 test('a contested respawn wait keeps polling on the same result, up to its own cap', async () => {
-    const { OFFLINE_CONTESTED_MAX_RERUNS, isContestedWait, shouldWaitOffline: should } = await import('../src/wait-offline');
+    const { OFFLINE_CONTESTED_MAX_RERUNS, OFFLINE_CONTESTED_MAX_TICKS, OFFLINE_WAIT_MAX_TICKS, isContestedWait, shouldWaitOffline: should } = await import('../src/wait-offline');
     const camped = 'RESULT fail rune-axe Error: runite: depleted after 0t wait_offline=2402 contested';
     expect(isContestedWait(camped)).toBe(true);
     expect(should(camped, 1, camped)).toBe(2402);
     expect(should(camped, OFFLINE_CONTESTED_MAX_RERUNS - 1, camped)).toBe(2402);
     expect(should(camped, OFFLINE_CONTESTED_MAX_RERUNS, camped)).toBeNull();
+    // With the time of the waits, a day of live time is the bound, and the waits after the cap are longer.
+    expect(OFFLINE_CONTESTED_MAX_TICKS * LIVE_TICK_MS).toBe(24 * 3_600_000);
+    expect(should(camped, OFFLINE_CONTESTED_MAX_RERUNS - 1, camped, 84_070)).toBe(2402);
+    expect(should(camped, OFFLINE_CONTESTED_MAX_RERUNS, camped, 86_472)).toBe(OFFLINE_WAIT_MAX_TICKS);
+    expect(should(camped, 200, camped, OFFLINE_CONTESTED_MAX_TICKS - 1)).toBe(OFFLINE_WAIT_MAX_TICKS);
+    expect(should(camped, 2, camped, OFFLINE_CONTESTED_MAX_TICKS)).toBeNull();
+    expect(should('RESULT fail contested shelf wait_restock=9000', 40, undefined, 0)).toBe(9_000);
+    expect(should('RESULT fail contested, no wait', 1, undefined, 0)).toBeNull();
     // An ordinary wait still stops when a rerun repeats its result word for word.
     const shop = 'bought 0 of 9 Law rune wait_offline=300';
     expect(isContestedWait(shop)).toBe(false);

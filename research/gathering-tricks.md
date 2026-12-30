@@ -259,7 +259,7 @@ Gerrant's shelf holds 1,000 feathers when it is full. One feather comes back eac
 players buy there too. The bot buys what the shelf has. It buys a rest of up to 12 feathers in game, one a tick. A larger
 rest is a logged-out wait (`wait_offline`), because another look at the shelf costs each open board 12 ticks: the relog, the
 login and the shop. An empty shelf asks 12 coins a feather, 7,181 for the kit, so with fewer coins the bot waits until the
-shelf is full enough for them. The row itself waits as at a contested resource, up to 36 times. A run with `FISH_KIT_ONLY`
+shelf is full enough for them. The row itself waits as at a contested resource, for a day at most. A run with `FISH_KIT_ONLY`
 waits two times at most, then ends ok with what it has, and the row buys the rest. In `extra:river-short-shelf` a second
 account holds the shelf at 300 feathers in the first login and empty in the next three
 (`scripts/measure/river-short-shelf.ts`). The kit is complete there after 65, 66 and 72 ticks, the 4 relogs included. A full

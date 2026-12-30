@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { cabbageSteps, healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
+import { cabbageSteps, contestedGiveUp, healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
 import { noteShelf } from '../../packages/core/src/shop-seen';
 import { staffDetail } from '../../packages/workers/src/market/stock-staff';
-import { OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, RESTOCK_MAX_RERUNS, shelfText, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { OFFLINE_CONTESTED_MAX_RERUNS, OFFLINE_CONTESTED_MAX_TICKS, OFFLINE_WAIT_MAX_TICKS, parseWaitOffline, RESTOCK_MAX_RERUNS, shelfText, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
@@ -203,7 +203,7 @@ test('the staff of fire of the alchemy row is bought at Zaff after the restock, 
     expect(parseWaitOffline(wait.result)).toBe(1_002);
 });
 
-test('a contested step that still gains goes on past the cap of its reruns, and a dry one ends there', async () => {
+test('a contested step that still gains goes on, and a dry one ends after a day of live time', async () => {
     const waits = async (progress: (play: number) => number) => {
         let plays = 0, n = 0;
         await playPastWaits({ account: 'Grove', rest: async () => { n++; return () => {}; },
@@ -211,7 +211,43 @@ test('a contested step that still gains goes on past the cap of its reruns, and 
         return n;
     };
     expect(await waits(play => Math.floor(play / 20))).toBe(100);
-    expect(await waits(() => 1)).toBe(OFFLINE_CONTESTED_MAX_RERUNS);
+    expect(await waits(() => 1)).toBe(OFFLINE_CONTESTED_MAX_RERUNS + Math.ceil((OFFLINE_CONTESTED_MAX_TICKS - OFFLINE_CONTESTED_MAX_RERUNS * 62) / OFFLINE_WAIT_MAX_TICKS));
+});
+
+describe('a runite rock that other players hold', () => {
+    const camped = 'RESULT fail rune-axe Error: runite: depleted after 0t wait_offline=2402 contested site=heroes-runite';
+    /** The row at rocks that are free at play `freeAt`. Each rest takes `restMs` of wall time. */
+    const row = async (o: { freeAt: number; restMs?: number }) => {
+        let plays = 0, clock = 0;
+        const waits: number[] = [], gaveUp: string[] = [];
+        const result = await playPastWaits({
+            account: 'Axe', now: () => clock,
+            play: async () => ++plays >= o.freeAt ? 'RESULT ok rune-axe' : camped,
+            rest: async (_result, ticks) => { waits.push(ticks); clock += o.restMs ?? 0; return () => {}; },
+            gaveUp: (n, ticks) => gaveUp.push(contestedGiveUp('plan-39-rune-axe', n, ticks)),
+        });
+        return { result, waits, gaveUp };
+    };
+
+    test('the row goes on when the 40th play finds one, with longer waits after the 36th', async () => {
+        const { result, waits, gaveUp } = await row({ freeAt: 40 });
+        expect(result).toBe('RESULT ok rune-axe');
+        expect(waits).toEqual([...Array(36).fill(2402), 3000, 3000, 3000]);
+        expect(gaveUp).toEqual([]);
+    });
+
+    test('a day with no rock ends the row and names the way out', async () => {
+        const { result, waits, gaveUp } = await row({ freeAt: Infinity });
+        expect(result).toBe(camped);
+        expect(waits).toHaveLength(80);
+        expect(gaveUp).toEqual(['other players held the resource for 24.3 hours, 80 waits logged out. When the site is free, give the job a new repair mark (--retry-repeat plan-39-rune-axe)']);
+    });
+
+    test('live, a login that the census holds counts with its real time', async () => {
+        const { waits, gaveUp } = await row({ freeAt: Infinity, restMs: 6 * 3_600_000 });
+        expect(waits).toHaveLength(4);
+        expect(gaveUp[0]).toStartWith('other players held the resource for 24.0 hours, 4 waits');
+    });
 });
 
 test('each shelf of a step has its own count of restock waits, and a shelf that comes again does not start a new one', async () => {
