@@ -843,6 +843,22 @@ test('plannedLowHp skips eating and escaping while tracking Hitpoints drops and 
     floor.stop();
 });
 
+test('a plan for low Hitpoints ends an escape that began before it', () => {
+    const { w, s, advance, hit, attacker } = world({ hp: 17, max: 17, inventory: [] });
+    let lowPlanned = false;
+    const { floor, stops } = start(s, { plannedLowHp: () => lowPlanned });
+    w.npcs = [attacker({ index: 3, id: 99010, combatLevel: 60 })];
+    advance(1);
+    hit(8);
+    advance(1);
+    expect(floor.escaping()).toBe(true);
+    lowPlanned = true;
+    advance(1);
+    expect(floor.escaping()).toBe(false);
+    expect(stops).toEqual([]);
+    floor.stop();
+});
+
 test('unreachable, distant melee-only, knockout-only, and non-attackable NPCs do not bloat HP floor estimate', () => {
     const { w, s, advance, attacker } = world({ hp: 78, max: 78, inventory: [food(SHARK, 0)] });
     const { floor } = start(s);
