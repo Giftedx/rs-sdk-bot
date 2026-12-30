@@ -416,6 +416,17 @@ test('restBeforeWalk waits for one or two Hitpoints, and leaves a longer wait, a
     expect((await rest(9, 10, 1, () => 0)).ok).toBe(false);
 });
 
+test('restBeforeWalk ends when the session ends: no tick and no Hitpoint comes after a lost connection', async () => {
+    const s: any = {
+        tick: () => 7, ended: Promise.resolve({ reason: 'connection lost' }), onTick: () => () => {},
+        sdk: { getState: () => ({ tick: 7, player: { hp: 9, maxHp: 10 } }), onStateUpdate: () => () => {} },
+    };
+    let gone = false;
+    const rested = await Promise.race([restBeforeWalk(s, 1, () => gone), new Promise(resolve => setTimeout(() => resolve('still waits'), 1500))]);
+    gone = true;
+    expect(rested).toBe(false);
+});
+
 test('food staging takes the highest heal first within the free slots and 20 pieces', () => {
     const heal = (n: string) => ({ lobster: 12, trout: 7, shrimps: 3 } as Record<string, number>)[n];
     expect(foodToTake({ coins: 0, items: { trout: 50, lobster: 3, logs: 9 } }, 40, 28, heal)).toEqual({ lobster: 3, trout: 1 });

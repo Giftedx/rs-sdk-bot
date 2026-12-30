@@ -37,6 +37,8 @@ test('a run that goes on after a death gets the trowel, the brush and the letter
     const exams = pages(server('examiner'), /~p_choice4\([^)]*lost my trowel[^)]*\)/g);
     expect(exams).toHaveLength(2);
     for (const options of exams) expect(picked('new trowel', options)).toBe('I have lost my trowel.');
+    const [first] = pages(server('examiner'), /~p_choice2\("I have lost the letter[^)]*\)/g);
+    expect(picked('examiner 1', first!)).toBe('I have lost the letter you gave me.');
     const [letter] = pages(server('arcaeological_expert'), /@multi5\(.*\)/g);
     expect(picked('expert letter', letter!)).toBe('I lost the letter you gave me.');
     // The start of a resumed run, each use of the barrel and the digs for the talisman come behind them.

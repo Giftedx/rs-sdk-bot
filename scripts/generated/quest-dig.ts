@@ -185,7 +185,8 @@ try {
     if (at('')) {
         await specimenJar();
         if (!q.has(ITEM.stamped)) {
-            await talkId('examiner 1', NPC.examiner, [/can i take an exam/i], () => q.has(ITEM.letter), EXAMINER, 60);
+            // A resumed stage 1 can have lost the letter to a death. She gives another one (examiner.rs2:83-95).
+            await talkId('examiner 1', NPC.examiner, [/can i take an exam/i, /i have lost the letter you gave me/i], () => q.has(ITEM.letter), EXAMINER, 60);
             q.milestone(1);
             await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
             await q.walk('to curator', [{ x: CURATOR.x, z: CURATOR.z - 2, tol: 2 }]);

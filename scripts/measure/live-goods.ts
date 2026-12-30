@@ -33,11 +33,11 @@ export function goodsOf(status: GoodsStatus): LiveGoods {
   });
 }
 
-/** The goods in a save, as the account would know them after a visit to its bank. Null for a save with an empty bank. */
-export function goodsOfSave(raw: Uint8Array): LiveGoods | null {
+/** The goods in a save, as the account would know them after a visit to its bank. The bank of an early save is empty. */
+export function goodsOfSave(raw: Uint8Array): LiveGoods {
   const save = parsePracticeSave(raw);
   const [pack, worn, bank] = CONTAINERS.map(([, id]) => (save.inventories[id] ?? []).map((i): Item => [i.slot, i.id, i.count]));
-  return bank!.length ? checkGoods({ skills: save.skills.map(s => [s.level, s.xp]), pack: pack!, worn: worn!, bank: bank! }) : null;
+  return checkGoods({ skills: save.skills.map(s => [s.level, s.xp]), pack: pack!, worn: worn!, bank: bank! });
 }
 
 /** Each item that the account owns in the pack, worn and in the bank, with its count. `held` leaves out the bank. */

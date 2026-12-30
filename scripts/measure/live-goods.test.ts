@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { ironmanOfSave, parsePracticeSave, parseSaveMeta, saveClock, withIronmanBlock } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { parseStatusView } from '../ironman-live-run/plan-row-live';
-import { decodeGoods, encodeGoods, goodsId, goodsOf, goodsOfSave, goodsStatusRow, goodsWithout, questsOfSave, withGoods, type GoodsStatus, type LiveGoods } from './live-goods';
+import { decodeGoods, encodeGoods, goodsId, goodsOf, goodsOfSave, goodsStatusRow, goodsWithout, ownedOfSave, questsOfSave, withGoods, type GoodsStatus, type LiveGoods } from './live-goods';
 
 const status = (): GoodsStatus => ({
   skills: Array.from({ length: 21 }, (_, i) => ({ currentLevel: i === 3 ? 10 : 1, xp: i === 3 ? 1154 : 0 })),
@@ -64,10 +64,13 @@ test('the plan reads the bank, the coins and the XP of the live account before t
   expect([view!.ownedCounts!.get(554), view!.ownedCounts!.get(1383), view!.ownedCounts!.get(1437)]).toEqual([41_026, 1, 27]);
 });
 
-test('a save gives the goods that its account owns, and none before its first bank', () => {
+test('a save gives the goods that its account owns, also before its first bank', () => {
   const goods = goodsOf(status());
   expect(goodsOfSave(withGoods(withIronmanBlock(old), goods))).toEqual(goods);
-  expect(goodsOfSave(createSaveData({ inventory: [{ id: 995, count: 25 }] }))).toBeNull();
+  // cut-sweep.ts --without takes an item out of the pack of an account that has nothing in the bank.
+  const early = createSaveData({ inventory: [{ id: 995, count: 25 }, { id: 590, count: 1 }] }), less = goodsWithout(goodsOfSave(early), new Set([590]))!;
+  expect(less).toMatchObject({ pack: [[0, 995, 25]], worn: [], bank: [] });
+  expect(ownedOfSave(withGoods(early, less))).toEqual(new Map([[995, 25]]));
 });
 
 test('goods that no account can hold are refused', () => {
