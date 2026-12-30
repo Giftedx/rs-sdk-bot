@@ -296,7 +296,9 @@ try {
             for (const i of fightPrayers) await setPrayer(i, false);
             q.milestone(3);
         }
-        if (stage < 4 && !q.has(ITEM.branch)) {
+        // A death takes the staff or the branch also at 4 and 5: the tree gives another (bench '^extra:zanaris-lost-').
+        if (!q.has(ITEM.branch)) {
+            if (stage >= 4) console.log(`ZANARIS_BRANCH_AGAIN ${JSON.stringify({ stage })}`);
             await q.walk('to tree branch', [{ x: TREE.x, z: TREE.z + 2, tol: 1 }]);
             await q.step('branch', () => q.opLoc(TREE, 1), () => q.has(ITEM.branch), 10, 4);
             q.milestone(4);
