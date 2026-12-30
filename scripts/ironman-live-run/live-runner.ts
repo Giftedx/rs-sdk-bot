@@ -27,7 +27,7 @@ import { stageRowId } from '../../packages/core/src/tick-record';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { activePin, createReleasePin, installReleasePin, pinnedEnv } from '../../packages/core/src/release-pin';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { STAGE_GUARDS, stageGameplay, assertStageGuards, cutOrder, orderPlays, orderRefusal, parseStagePlan, planGaps, planRowInfo, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
+import { PERSON_STEPS_ENV, personSteps, STAGE_GUARDS, stageGameplay, assertStageGuards, cutOrder, orderPlays, orderRefusal, parseStagePlan, planGaps, planRowInfo, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
 import { STEP_RELEASE_HOLD, carriesSessionInto, inProcessStartLine, keepsPinnedRelease, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, stepReleaseHold, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
@@ -784,6 +784,10 @@ async function main(): Promise<void> {
         }
         if (readyStop) console.log(`[live-runner] ${READY_ONLY_FLAG}: ${plan.length} ready stage(s), then a stop before ${readyStop.stage} (row ${readyStop.row})`);
     }
+    // The steps that a person put before one row. A setting that cannot play ends the run here, before a login, and a new mark starts it again.
+    let asked: ReturnType<typeof personSteps>;
+    try { asked = personSteps(process.env[PERSON_STEPS_ENV]); } catch (e) { throw Error(`Stopped before ${plan[0]!.id}: ${(e as Error).message}`); }
+    if (asked) console.log(`[live-runner] ${PERSON_STEPS_ENV} ${JSON.stringify({ stage: asked.stage, asked: 'by a person', steps: asked.steps.map(s => s.text), inThisRun: plan.some(s => s.id === asked.stage) })}`);
     // The server's Iron Man status, read before the run and after each stage. A run that loses it stops at once.
     const ironServer = accountServer(account);
     const ironmanNow = async (when: string): Promise<IronmanStatus | null> => {

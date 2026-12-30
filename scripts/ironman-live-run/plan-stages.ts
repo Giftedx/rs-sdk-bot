@@ -9,6 +9,7 @@
 // runner stops before it and prints the reason. A step that trains a skill names the level it trains to, and the row
 // runner skips the step when the account is already there, so no stage trains a skill past the planner's target or
 // past 99.
+import { parseStep } from '../../packages/core/src/chain-step';
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
@@ -2661,6 +2662,49 @@ export function planStages(): readonly StageDef[] {
 export function planRowInfo(stageId: string): PlanRowInfo | undefined {
     planStages();
     return cachedInfo!.get(stageId);
+}
+
+/** The job setting with which a person puts steps before one row, once (personSteps). */
+export const PERSON_STEPS_ENV = 'PLAN_ROW_FIRST';
+export interface PersonSteps { setting: string; stage: string; steps: RowStep[] }
+/** The settings of the ore and smelting steps, which no row of an order plays by itself. */
+const PERSON_STEP_KEYS = ['ORE_PROFILE', 'ORE_SITE', 'NO_ORE_TICKS', 'HURT_START', 'ORE_RESERVE'];
+/**
+ * Each script and each setting that a step names after parseStep has decoded it, also in the step that a wrapper starts
+ * (route/retry-safe-stop.ts). Throws on a text that is no step.
+ */
+function stepNames(text: string): { scripts: string[]; keys: string[] } {
+    const { script, args, env } = parseStep(text);
+    const inner = [...args, ...Object.values(env)].filter(a => a.includes('scripts/')).map(stepNames);
+    return {
+        scripts: [script, ...inner.flatMap(i => i.scripts)],
+        keys: [...Object.keys(env), ...args.flatMap(a => /^([A-Z][A-Z0-9_]*)=/.exec(a)?.[1] ?? []), ...inner.flatMap(i => i.keys)],
+    };
+}
+
+/**
+ * The steps that a person asks for before a row: `<stage>:<n>|<good> <step>|<good> <step>`. A good is `<item id>:<count>`, or
+ * `free:<slots>` for room in the pack. A new number asks again. The steps come only from the scripts and settings that the rows of
+ * the order use, so no guard of the run can be set. Throws, with the reason, on anything else.
+ */
+export function personSteps(setting: string | undefined): PersonSteps | null {
+    if (!setting) return null;
+    const no = (why: string): never => { throw Error(`${PERSON_STEPS_ENV}: ${why}`); };
+    const [word = '', ...texts] = setting.split('|').map(t => t.trim()), [, stage = word, n] = /^(.*):(\d+)$/.exec(word) ?? [];
+    const stages = planStages();
+    if (!stages.some(s => s.id === stage)) no(`${stage} is no stage of this order`);
+    if (!n) no('no number after the stage');
+    if (!texts.length) no('no step');
+    const known = stages.flatMap(s => { const spec = planRowInfo(s.id)!.spec; return 'steps' in spec ? spec.steps.map(x => stepNames(x.text)) : []; });
+    const scripts = new Set(known.flatMap(k => k.scripts)), keys = new Set([...known.flatMap(k => k.keys), ...PERSON_STEP_KEYS]);
+    const steps = texts.map((part): RowStep => {
+        const [, what, count, text] = /^(free|\d+):(\d+)\s+(.+)$/.exec(part) ?? no(`no good before the step: ${part.slice(0, 80)}`);
+        const names = ((): ReturnType<typeof stepNames> => { try { return stepNames(text!); } catch (error) { return no(`no script: ${error instanceof Error ? error.message : error}`); } })();
+        for (const script of names.scripts) if (!scripts.has(script)) no(`no row of this order plays ${script}`);
+        for (const key of names.keys) if (!keys.has(key)) no(`no step of this order sets ${key}`);
+        return { text: text!, ...(what === 'free' ? { needsFreeSlots: Number(count) } : { skipIfOwnedIds: [Number(what)], skipIfOwnedMin: Number(count) }) };
+    });
+    return { setting, stage, steps };
 }
 
 /** The plan stage that runs a planner row. */
