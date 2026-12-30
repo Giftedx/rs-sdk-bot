@@ -8,7 +8,7 @@
 import { questErrands, type Spot } from './quest-errands';
 import { openQuest } from './quest-lib';
 import {
-    AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys,
+    AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, freeTile, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys,
     onDragontooth, PETITION, runeDraw, runeDrawPlan, RUNEDRAW_VARPS, signaturesLeft, tokenLoad, tokensReserved, worshipsWanted, type AhoyMove,
 } from '../../packages/workers/src/quest/ahoy';
 import { ECTO_BONES, ECTO_LOADS, ECTO_POTS, POT } from '../../packages/workers/src/gather/ectofuntus';
@@ -145,13 +145,15 @@ try {
     };
     const attacker = (re: RegExp) => ((q.st()?.nearbyNpcs ?? []) as any[]).filter(n => re.test(n.name) && n.hp !== 0 && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text))).sort((a, b) => a.distance - b.distance)[0];
 
+    const wantsSheet = () => stage() <= AHOY.gather && signaturesLeft(state()) > 0 && !held(I.sheetGreen);
+
     // The bank. The kit is what ahoyKit says is left to use. The bones, pots and buckets come first when both do not fit.
     const bankStop = async (label: string, at: { x: number; z: number; level: number }) => {
         await shut();
         const stock = await openBankChecked(p, label, at);
         const bank = (id: number) => stock[id] ?? 0;
         const kit = ahoyKit(state(), held);
-        const spareSlime = kit.some(n => n.key === 'bucket') || q.has(I.milk) || kit.some(n => n.key === 'milk');
+        const spareSlime = wantsSheet();
         const bones = [...ECTO_BONES].sort((a, b) => (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 99 ? a.xp - b.xp : b.xp - a.xp);
         const owned = (id: number) => bank(id) + q.cnt(id);
         const load = tokenLoad(state(), held, owned(I.bucket) + owned(I.slime), spareSlime, owned(I.coins) >= SHOP_COINS ? 2 : 0);
@@ -175,7 +177,7 @@ try {
         const supplies = kit.map(k => ({ id: k.id, amount: Math.min(k.count, bank(k.id) + q.cnt(k.id)) })).filter(r => r.amount > 0);
         const holds = ahoyKit(state(), () => 0).map(k => ({ id: k.id, amount: Math.min(k.count, q.cnt(k.id)) })).filter(r => r.amount > 0);
         for (const h of holds) if (!supplies.some(r => r.id === h.id)) supplies.push(h);
-        if (!n && spareSlime && bank(I.slime) > (ecto.find(r => r.id === I.slime)?.amount ?? 0)) finds.push({ id: I.slime, amount: 1 });
+        if (!n && spareSlime && owned(I.slime)) finds.push({ id: I.slime, amount: 1 });
         const tokens = [{ id: I.tokens, amount: bank(I.tokens) + q.cnt(I.tokens) }].filter(r => r.amount > 0);
         const together = slots([...ecto, ...finds, ...supplies]) + 2 <= 28;
         // The nettles stand beside Canifis, so the tea comes with the bones. The bank of Port Phasmatys gives the rest.
@@ -235,7 +237,6 @@ try {
         console.log(`AHOY_WORSHIP ${JSON.stringify({ ...did, spare, t: q.T() })}`);
         return did.played > 0;
     };
-    const wantsSheet = () => stage() <= AHOY.gather && signaturesLeft(state()) > 0 && !held(I.sheetGreen);
 
     const act: Record<Exclude<AhoyMove, 'done'>, () => Promise<void>> = {
         velorina: async () => {
@@ -263,9 +264,13 @@ try {
             }
             const fire = () => q.findLoc((l: any) => /^fire$/i.test(l.name ?? '') && l.distance <= 6);
             if (!q.has(I.tea)) {
-                for (const [dx, dz] of [[0, 0], [1, 0], [0, -1], [-1, 0], [-1, 0], [0, 1], [0, 1]] as const) {
-                    if (fire()) break;
-                    if (dx || dz) await q.dash('to a free tile', here().x + dx, here().z + dz, 0, 4);
+                // No fire burns on the tile of a nettle (firemaking.rs2 area_allow_loc_add), and the player walks through them.
+                const tried: { x: number; z: number }[] = [];
+                for (let k = 0; k < 6 && !fire(); k++) {
+                    const at = freeTile(here(), [...((q.st()?.nearbyLocs ?? []) as any[]), ...tried]);
+                    if (!at) break;
+                    tried.push(at);
+                    if (q.cheb(at.x, at.z)) await q.dash('to a free tile', at.x, at.z, 0, 4);
                     await lightFire(q.s, () => false);
                 }
                 if (!fire()) await q.fail('no fire for the tea');

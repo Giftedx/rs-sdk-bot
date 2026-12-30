@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
-    AHOY, AHOY_ITEM as I, ahoyJournalStage, ahoyKit, ahoyMove, ahoyNeeds, ahoyState, dyeKit, dyesLeft, FLAG_DYE, inPhasmatys, runeDraw, runeDrawPlan, tokenLoad, tokensReserved, tokensWanted,
+    AHOY, AHOY_ITEM as I, ahoyJournalStage, ahoyKit, ahoyMove, ahoyNeeds, ahoyState, dyeKit, dyesLeft, FLAG_DYE, freeTile, inPhasmatys, runeDraw, runeDrawPlan, tokenLoad, tokensReserved, tokensWanted,
     worshipsWanted, type AhoyState,
 } from '../src/quest/ahoy';
 
@@ -129,6 +129,14 @@ describe('Ghosts Ahoy', () => {
         expect(tokenLoad(start, none, 6, true)).toEqual({ worships: 8, shop: false });
         // The worships of an earlier row wait with the disciples.
         expect(tokenLoad(at({ tokensWaiting: 40 }), none, 1, true)).toEqual({ worships: 0, shop: false });
+    });
+
+    test('the fire for the tea burns on the nearest tile without a nettle', () => {
+        const nettles = [[3529, 3491], [3530, 3491], [3528, 3491], [3529, 3490], [3528, 3490], [3529, 3492]].map(([x, z]) => ({ x: x!, z: z! }));
+        const at = freeTile({ x: 3529, z: 3491 }, nettles)!;
+        expect(nettles).not.toContainEqual(at);
+        expect(Math.max(Math.abs(at.x - 3529), Math.abs(at.z - 3491))).toBe(1);
+        expect(freeTile({ x: 1, z: 1 }, [])).toEqual({ x: 1, z: 1 });
     });
 
     test('the need of the sweep: the kit of the state, the finds, and no amulet that the account owns', () => {

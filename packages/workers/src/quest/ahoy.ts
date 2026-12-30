@@ -118,6 +118,14 @@ export const TOKENS_PER_WORSHIP = 5;
 export const worshipsWanted = (s: AhoyState, held: Counts, inTown: boolean): number =>
     Math.ceil(Math.max(0, tokensWanted(s, held, inTown) - held(I.tokens) - s.tokensWaiting) / TOKENS_PER_WORSHIP);
 
+/** The nearest tile within three steps that holds none of `taken`. */
+export function freeTile(from: Tile, taken: readonly Tile[]): Tile | undefined {
+    const out: Tile[] = [];
+    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) out.push({ x: from.x + dx, z: from.z + dz });
+    const steps = (t: Tile) => Math.max(Math.abs(t.x - from.x), Math.abs(t.z - from.z));
+    return out.filter(t => !taken.some(l => l.x === t.x && l.z === t.z)).sort((a, b) => steps(a) - steps(b))[0];
+}
+
 /** The worships of one way down to the pool. A second way costs about 110 ticks, more than the asks that the tokens of the last
  *  worships save, so the buckets limit them while the tolls and the boat are paid. `spare`: one bucket of slime is for the
  *  bedsheet. `shop`: the two buckets of the general store in Canifis make one way enough. */
