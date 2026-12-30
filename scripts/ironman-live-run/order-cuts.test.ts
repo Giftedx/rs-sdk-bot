@@ -504,7 +504,9 @@ describe('the cuts of an account order', () => {
             // A full pack of food leaves no slot for the wool, the bananas and the laws of the quest (run 52779484030).
             expect(farm(cuts, 3, 35, 'talisman')).toEndWith(' MAX_FOOD=4');
             for (const none of [farm(cuts, 3, due, 'talisman'), farm(cuts, want + 3, 35, 'talisman'), farm(plain, 3, 35, 'talisman'),
-                farm(cuts, 3, 35, 'zoo,awowogei done,120'), farm(cuts, 3, 35, 'battle'), farm(cuts, 3, 35, 'talisman', 'grand-tree')]) expect(none).toBeNull();
+                farm(cuts, 3, 35, 'zoo,awowogei done,120'), farm(cuts, 3, 35, 'battle'),
+                // A try that starts with the sigil passes no 120. It names that itself.
+                farm(cuts, 3, 35, 'past tutab'), farm(cuts, 3, 35, 'past tutab,sigil again'), farm(cuts, 3, 35, 'talisman', 'grand-tree')]) expect(none).toBeNull();
         } finally {
             if (plan === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = plan;
         }

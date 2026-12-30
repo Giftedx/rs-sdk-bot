@@ -986,7 +986,7 @@ const TUTAB_KEPT_COINS = MM_MEAL_COINS + MM_VARROCK_CASTS * MM_GLIDER_TOLL;
  */
 export function deathLawFarm(row: string, result: string, view: AccountView | null): string | null {
     const want = tutabOrder(row);
-    if (!want || !view?.bankObserved || !view.ownedCounts || /\bmilestones=[^=]*\b(?:120|battle|140|150)\b/.test(result)) return null;
+    if (!want || !view?.bankObserved || !view.ownedCounts || /\bmilestones=[^=]*\b(?:120|past tutab|battle|140|150)\b/.test(result)) return null;
     const laws = tutabOrderCoins(want, view.ownedCounts.get(LAW_RUNE) ?? 0);
     const farm = laws ? coinFarmStep(TUTAB_KEPT_COINS + laws, view) : null;
     // The wool, the bananas and the laws of the quest need free slots.
