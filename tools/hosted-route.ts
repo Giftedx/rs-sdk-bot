@@ -17,12 +17,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { dirname, join, resolve } from 'node:path';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { encodeGoods, goodsId, goodsOf } from '../scripts/measure/live-goods';
+import { liveStopLine, type LiveStop } from '../scripts/measure/live-entries';
 import { parseHostedProbe, parseProbeArgs, unsavedSeeds, wrongOrder, type PlanLogins, type SavedRun } from '../scripts/measure/route-probe';
 export { parseProbeArgs } from '../scripts/measure/route-probe';
 
 type Segment = { seed: number; i: number; id: string; ok: boolean; escaped?: boolean; cached: boolean; ticks: number | null; ledger: { move: number; idle: number; dialog: number; anim: number } | null; result: string | null };
 export type SpeculateSegment = { seed: number; i: number; id: string; ok: boolean; guessed: boolean; ticks?: number | null; wallMs: number };
-type Result = { seed: number; ok: boolean; verdict?: 'green' | 'escaped' | 'stopped'; ticks: number | null; partialTicks: number; segments: number; of: number; cached: number; failed: string | null; secondStart?: { row: string; goesOn: boolean } };
+type Result = { seed: number; ok: boolean; verdict?: 'green' | 'escaped' | 'stopped'; ticks: number | null; partialTicks: number; segments: number; of: number; cached: number; failed: string | null; secondStart?: { row: string; goesOn: boolean }; liveStops?: LiveStop[] };
 
 function gh(args: string[]): string {
   const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
@@ -586,6 +587,7 @@ if (import.meta.main) {
     }
   })).sort((a, b) => a.seed - b.seed);
   console.log(formatSeeds(rows));
+  for (const r of rows) for (const stop of r.result?.liveStops ?? []) console.log(liveStopLine(r.seed, stop));
   const totals = rows.map(r => r.result?.ok ? r.result.ticks! : null);
   const ok = totals.filter((t): t is number => t !== null).sort((a, b) => a - b);
   console.log(`HOSTED_ROUTE ${JSON.stringify({ run, route, seeds: rows.map(r => r.seed), totals, verdicts: rows.map(r => r.result?.verdict ?? null), secondStarts: rows.map(r => r.result?.secondStart ?? null), median: ok.length ? ok[Math.floor((ok.length - 1) / 2)] : null })}`);

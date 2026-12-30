@@ -40,6 +40,7 @@ import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { writePracticeShops, type PracticeShops } from '../../packages/core/src/shop-memory';
 import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
+import { liveStopLine, liveStops, type LiveStop } from './live-entries';
 import { decodeGoods, goodsOfSave, questsOfSave, withGoods, writeSeenGoods } from './live-goods';
 import { probeSetsOk } from './route-probe';
 export { PROBE_SETS, probeSetsOk } from './route-probe';
@@ -271,7 +272,7 @@ type ChainOpts = { from?: string; to?: string; cache: boolean; verify: boolean; 
 type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; endFingerprint?: string; endSettled?: boolean; result: string | null };
 
 // The bench environment of a chain, and the bench modules it reads, loaded once.
-async function chainTools(seed: number, sets: readonly string[]) {
+export async function chainTools(seed: number, sets: readonly string[]) {
   if (process.env.IRONMAN_PUBLIC_PLAN === '') delete process.env.IRONMAN_PUBLIC_PLAN;
   if (process.env.IRONMAN_PLAN_ACCOUNT === '') delete process.env.IRONMAN_PLAN_ACCOUNT;
   process.env.BENCH_SEED = randomSeed(seed);
@@ -1062,7 +1063,7 @@ async function secondStart(o: { dir: string; name: string; seed: number; row: st
   return secondStartOf(o.row, out + err);
 }
 
-async function runChain(route: Route, seed: number, opts: ChainOpts) {
+export async function runChain(route: Route, seed: number, opts: ChainOpts) {
   const spanProbe = !!opts.probeFile && opts.from !== opts.to;
   if (spanProbe) assertProbeSpan(route, opts.from!, opts.to!);
   const audit = spanProbe || opts.sets.includes('IRONMAN_AUDIT_SAVES=1');
@@ -1086,6 +1087,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
   writeFileSync(start, new Uint8Array());
   const rows: SegmentRow[] = [];
   const segManifests: SegmentManifest[] = [];
+  const stops: LiveStop[] = [];
   let stopped: { name: string; row: string; start: string; endSave: string } | undefined;
   const last = opts.to ? segmentOfRow(route, opts.to) : route.segments.length - 1;
   if (last < 0) throw new Error(`route ${route.name} has no segment ${opts.to}`);
@@ -1169,6 +1171,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         }
         if (before) console.log(`ROUTE_CHAIN_VERIFY ${JSON.stringify(verifyLine(seed, name, before, row))}`);
       }
+      stops.push(...liveStops(readFileSync(log, 'utf8')));
       if (!audit) {
         segDeps ??= tools.computeDeps(c, modules);
         segManifests.push({
@@ -1211,11 +1214,12 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
     console.log(`AUDIT_RESULT ${JSON.stringify({seed, stages, failed: rows.filter(r => !r.ok).map(r => r.id), ...(opts.probeFile && {dir})})}`);
     return { summary, rows };
   }
+  for (const stop of stops) console.log(liveStopLine(seed, stop));
   const second = stopped && await secondStart({ dir, seed, sets: opts.sets, ...stopped });
   if (second) console.log(`ROUTE_CHAIN_SECOND_START ${JSON.stringify({ seed, ...second })}`);
   const total = rows.reduce((n, r) => n + (r.ticks ?? 0), 0);
   const verdict = routeVerdict(rows, last + 1);
-  const summary = { route: route.name, seed, account: process.env.IRONMAN_PLAN_ACCOUNT ?? null, ok: done, verdict, segments: rows.length, of: route.segments.length, ticks: verdict === 'stopped' ? null : total, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null, ...(second ? { secondStart: second } : {}) };
+  const summary = { route: route.name, seed, account: process.env.IRONMAN_PLAN_ACCOUNT ?? null, ok: done, verdict, segments: rows.length, of: route.segments.length, ticks: verdict === 'stopped' ? null : total, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null, ...(stops.length ? { liveStops: stops } : {}), ...(second ? { secondStart: second } : {}) };
   writeFileSync(join(dir, 'report.json'), JSON.stringify({ ...summary, rows }, null, 1));
   if (!opts.from && !opts.to) {
     const meta = tools.manifestMeta();
