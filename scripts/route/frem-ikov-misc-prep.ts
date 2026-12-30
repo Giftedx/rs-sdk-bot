@@ -905,6 +905,16 @@ export function waitsForAttack(o: { now: number; until: number; fallen?: number;
 }
 /** A hunt takes all its arrows: 20 roots cost about 800, and each return to the bank for more costs about 200 ticks. */
 export const HUNT_ARROW_CARRY = 2_000;
+/** A bow hunt picks up its own piles of this many arrows. The game holds the next attack back after a kill, so the walk costs no
+ *  Ranged XP: 1,500 ticks of hobgoblins take 180 arrows and give 122 XP a tick, against 369 and 124 without it (hosted run
+ *  52727865003, seeds 7, 8 and 9). */
+export const HUNT_ARROW_PILE = 4;
+const HUNT_ARROW_REACH = 8, HUNT_QUIVER_LOW = 20;
+export const wantsArrowPile = (g: { id: number; count?: number; distance: number }, o: { arrow: number | undefined; least: number; room: boolean }): boolean =>
+    o.arrow !== undefined && g.id === o.arrow && o.least > 0 && o.room && (g.count ?? 0) >= o.least && g.distance <= HUNT_ARROW_REACH;
+/** The picked arrows go from the pack to the quiver before it is empty, and also when they take the last slot of the pack. */
+export const wearsPickedArrows = (o: { quiver: number; pack: number; freeSlots: number }): boolean =>
+    o.pack > 0 && (o.quiver < HUNT_QUIVER_LOW || o.freeSlots === 0);
 /** Longest walk to a drop. The way between the two rooms of the ice dungeon is about 26 tiles round the wall. */
 const LOOT_WALK_TICKS = 30;
 
@@ -933,9 +943,13 @@ export function huntsOnInPlace(o: { site: HobgoblinSite | undefined; weapon: num
     return o.site !== undefined && (FAST_MELEE_WEAPONS as readonly (number | undefined)[]).includes(o.weapon) && o.limps < 20 && o.freeSlots >= 20 - o.limps;
 }
 
-type IkovCombatJob = {
+export type IkovCombatJob = {
     /** The first trip starts at the spot with the kit worn: no bank visit and no walk before it. */
     inPlace?: boolean;
+    /** The kit worn at a start in place, melee without a value. */
+    inPlaceStyle?: 'melee' | 'ranged';
+    /** The hunt ends at the spot: no walk to the bank after the goal. */
+    stayAtEnd?: boolean;
     bankTile: { x: number; z: number; level: number };
     spotTile: { x: number; z: number; level: number };
     label: string;
@@ -948,6 +962,8 @@ type IkovCombatJob = {
     /** Full hitpoints of a target: a bow hunt leaves a target that its fired arrows kill. */
     npcHitpoints?: (id: number) => number | undefined;
     wantLootId: (id: number) => boolean;
+    /** The least arrows of an own pile that a bow hunt picks up again, HUNT_ARROW_PILE without a value, 0 for none. */
+    arrowPile?: number;
     expectsDropOnKill?: boolean;
     nearFinalDrop: () => boolean;
     goalMet: () => boolean;
@@ -980,7 +996,7 @@ function gatherStyle(s: Session): 'melee' | 'ranged' {
 export const hunterBuysSword = (o: { style: 'melee' | 'ranged'; ownsFastMelee: boolean; coins: number }) =>
     o.style === 'melee' && !o.ownsFastMelee && o.coins >= 2150;
 
-async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
+export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
     let inPlace = job.inPlace === true;
     if (!inPlace) await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
     let kills = 0, trips = 0, missedLoot = 0, turnedBack = 0, refusals = 0;
@@ -995,7 +1011,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             break;
         }
         // A bow once every melee board is complete and Ranged is open (open-board-kit.ts); the fast melee weapon otherwise.
-        const loadoutStyle = atSpot ? 'melee' : gatherStyle(s);
+        const loadoutStyle = atSpot ? job.inPlaceStyle ?? 'melee' : gatherStyle(s);
         if (!atSpot) {
             const weaponPin = loadoutStyle === 'ranged' ? undefined : ownedFastMeleeWeapon(s);
             const kit = await reconcileCombatLoadout(s, {
@@ -1086,8 +1102,10 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         let fallen: number | undefined, fallenAt = 0;
         let tripKills = 0;
         let lastSpecAt = -99;
-        const wantedDrop = (g: { id: number; x: number; z: number; distance: number; reachable?: boolean }, st: unknown, now: number) =>
-            job.wantLootId(g.id)
+        const arrow = loadoutStyle === 'ranged' ? s.sdk.getEquipment().find(e => e.slot === 13)?.id : undefined;
+        let wearAgainAt = 0;
+        const wantedDrop = (g: { id: number; x: number; z: number; distance: number; count?: number; reachable?: boolean }, st: unknown, now: number) =>
+            (job.wantLootId(g.id) || wantsArrowPile(g, { arrow, least: job.arrowPile ?? HUNT_ARROW_PILE, room: inv(s).length < 28 || held(s, arrow ?? -1) > 0 }))
             && g.reachable !== false && g.distance <= 16
             && (failedLootUntil.get(`${g.x},${g.z},${g.id}`) ?? 0) <= now
             && (!guard || guard.canLoot(st, g, now));
@@ -1114,6 +1132,13 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 await waitTicks(s, 2);
                 continue;
             }
+            if (arrow !== undefined && s.tick() >= wearAgainAt
+                && wearsPickedArrows({ quiver: rangedAmmoLeft(s.sdk.getEquipment()), pack: held(s, arrow), freeSlots: 28 - inv(s).length })) {
+                const worn = await equipBatchFastOrBot(s as any, [arrow], { timeoutTicks: 6, stackIds: new Set([arrow]) });
+                wearAgainAt = s.tick() + 10;
+                console.log(`HUNT_ARROWS_WORN ${JSON.stringify({ ok: worn.ok, quiver: rangedAmmoLeft(s.sdk.getEquipment()) })}`);
+                continue;
+            }
             const st = s.sdk.getState();
             const now = s.tick();
             if (st?.groundItems?.length) {
@@ -1121,8 +1146,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     .filter(g => wantedDrop(g, st, now))
                     .sort((a, b) => a.distance - b.distance)[0];
                 if (lootCand) {
-                    const stacksIntoLaw = lootCand.id === LAW_RUNE && held(s, LAW_RUNE) > 0;
-                    if (inv(s).length >= 28 && !stacksIntoLaw) {
+                    const stacks = (lootCand.id === LAW_RUNE || lootCand.id === arrow) && held(s, lootCand.id) > 0;
+                    if (inv(s).length >= 28 && !stacks) {
                         if (!(await freeFoodSlot())) break;
                     }
                     const from = `${st.player?.worldX},${st.player?.worldZ}`;
@@ -1311,6 +1336,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             }
         }
 
+        if (job.stayAtEnd) break;
         await enterAndExit(false);
         await ensureBankOpen(s as any, { targetBank: job.bankTile, boundsRadius: 5 });
         await depositPack(s, () => false);

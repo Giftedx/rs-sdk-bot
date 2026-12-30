@@ -8,6 +8,7 @@ import {
     HORROR_BASALT_SOUTH,
     horrorBridgeGapCrossed,
     horrorDoorEntered,
+    horrorTorchTarred,
     JUNIOR_GONE_TICKS,
     juniorDefeated,
     motherTarget,
@@ -22,6 +23,24 @@ test('a visit to Razmire buys the planks of the lighthouse bridge only while Hor
     // Free slots and coins limit the extra planks, never those of In Search of the Myreque.
     expect(razmireVisitPlanks(6, false, 7, 5000)).toBe(7);
     expect(razmireVisitPlanks(6, false, 20, 600)).toBe(6);
+});
+
+test('the torch of the lighthouse is tarred when the tar is gone, or when the server says that it had tar before', () => {
+    expect(horrorTorchTarred(false, [], 10)).toBe(true);
+    expect(horrorTorchTarred(true, [], 10)).toBe(false);
+    // A login on the top floor brings new tar to a torch that took the first one before the stop.
+    expect(horrorTorchTarred(true, [{ tick: 12, text: 'You have already put tar on the torch.' }], 10)).toBe(true);
+    expect(horrorTorchTarred(true, [{ tick: 8, text: 'You have already put tar on the torch.' }], 10)).toBe(false);
+});
+
+test('a planned stop waits for the end of the fight below the lighthouse', () => {
+    // The cavern has no way out that the logout step knows, and the mother reaches each tile of it.
+    const src = readFileSync('scripts/generated/quest-horror.ts', 'utf8');
+    const order = ['FIGHT_START_HP, \'mother\'', 'await q.holdStop({ closed: true })', 'junior.wake()', 'mother.wake()', 'MOTHER casts=', 'fight?.release()'].map(part => src.indexOf(part));
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    expect(order[0]).toBeGreaterThan(0);
+    // A login that finds the mother holds the stop too.
+    expect(src.split('await q.holdStop({ closed: true })').length - 1).toBe(2);
 });
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {

@@ -321,11 +321,16 @@ export async function approach(s: Session, to: Tile, stop: () => boolean = () =>
 // with the same pack and bank gives the same answer.
 export const noRouteResult = (r: { reason?: string; detail?: string }) => r.reason === 'precondition' && /^no route\b/.test(r.detail ?? '');
 
+/**
+ * Walks to `to` and tries again while each try comes nearer. `wayOut` leaves ground that no route knows, for example the
+ * lighthouse of a quest: it runs once, after a first search with no route.
+ */
 export async function walkTargetPersist(
     s: Session,
     to: Tile,
     tries = 4,
     walk: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }> = t => walkTarget(s, t, false),
+    wayOut?: (s: Session) => Promise<{ ok: boolean; detail?: string }>,
 ) {
     let best = Infinity, last: { ok: boolean; reason?: string; detail?: string } = { ok: false };
     const tileOf = () => { const p = s.sdk.getState()?.player; return p ? `${p.worldX},${p.worldZ},${p.level}` : ''; };
@@ -335,7 +340,12 @@ export async function walkTargetPersist(
         if (last.ok) return last;
         const p = s.sdk.getState()?.player, distance = p && p.level === to.level ? Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) : Infinity;
         console.log(`WALK_RETRY try=${n} reason=${last.reason ?? '-'} detail=${last.detail ?? '-'} distance=${distance}`);
-        if (noRouteResult(last) && tileOf() === before) break;
+        if (noRouteResult(last)) {
+            const at = tileOf(), left = n === 1 && wayOut ? await wayOut(s) : { ok: true };
+            if (!left.ok) return { ...last, detail: `${last.detail}; ${left.detail}` };
+            if (tileOf() !== at) continue;
+            if (at === before) break;
+        }
         if (distance >= best) break;
         best = distance;
     }

@@ -168,6 +168,8 @@ export type RowSpec =
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const DRAGON_BONES = 536, GOLD_RING = 1635;
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
+/** The teleport out of Morytania at the end of its quests. */
+export const MORYTANIA_EXIT_STEP = 'scripts/route/morytania-prep.ts exit';
 /** Skulgrimen's steel warhammer beside the Rellekka dock: three bars less for the steel of the Morytania prep. */
 const WARHAMMER_STEP: RowStep = { text: `${MORYTANIA_PREP} warhammer`, skipIfQuest: 'In Search of the Myreque', skipIfOwnedIds: [1339] };
 /** Dommik's sickle mould beside the end of Prince Ali Rescue: the Morytania prep then needs no trip to Al Kharid. */
@@ -232,6 +234,10 @@ const HORROR_NAILS = 8;
 // melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
 // drop a root: 116 on the mean). The margin above the need is bought with the coins held, so it adds no farm.
 export const ARROWS_OWN_GOAL = 1_000;
+// The same for a hunt that picks its arrows up (cut hunt-arrows): 3.6 to 3.8 a kill alone and 4.0 to 4.7 beside other players
+// (eight hosted hunts). Over 79 hunts of 81 to 197 kills 750 arrows leave under 50 in 1% and 5%. Fewer cost second trips of
+// 200 ticks at nine open boards, and more cost coins at three.
+export const HUNT_PICKUP_ARROWS = 750;
 const IRON_TIPS = 40;
 /** What the Superheat row banks for later rows. */
 const SUPERHEAT_RESERVE_BARS = 119;
@@ -457,6 +463,10 @@ const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 export const CURSE_SHOP_BODY = 1239;
 /** Thread the curse-kit row banks for the vambraces leg (magic-own-curse.ts VAMBRACES_THREAD_NEED, held equal by its test). */
 export const CURSE_KIT_THREAD = 2;
+/** The thread of Creature of Fenkenstrain. */
+const FENK_THREAD = 5;
+/** All thread of the route: the bellows of Elemental Workshop take one. */
+export const ALL_THREAD = 1 + CURSE_KIT_THREAD + FENK_THREAD;
 /** The Curse kit rows (curse-kit, water-talisman) supply only the own-curse rows to Magic 99. */
 const CURSE_SUPPLY_DONE = { skill: 'Magic', level: 99 };
 /** The body talisman takes the Runecraft loop to 99 (rc-fire-yanille). */
@@ -473,8 +483,8 @@ export const DIG_OPAL_KIT_ORDER: RowStep = {
     text: 'scripts/aio-market.ts ITEMS=^Leather.(gloves|boots)$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=2 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600',
     skipIfOwnedIds: [...DIG_OPAL_KIT], skipIfOwnedMin: DIG_OPAL_KIT.length,
 };
-// qp-free-early's thread with the dig kit in the same shop visit. One STOCK_TARGET covers every item, so it buys as many
-// gloves and boots as thread. A second visit for the kit alone costs a bank-shop-bank walk (100 ticks from the Varrock
+// qp-free-early's thread with the dig kit in the same shop visit. The shop worker buys at most three of the gloves and boots
+// (shop-buy.ts shopItemLimit). A second visit for the kit alone costs a bank-shop-bank walk (100 ticks from the Varrock
 // west bank, extra:qp-free-early-dig-kit-buy). DIG_OPAL_KIT_ORDER after it buys the kit only when this step was skipped.
 export const threadAndDigKitOrder = (count: number): RowStep => ({
     ...threadOrder(count),
@@ -780,7 +790,9 @@ export const TOPUP_LAWS = 22;
 /** A Guild visit for a run that found Lundail's shelf empty: live Haggisnt got 19 of 94 laws. With none left the rows from
  *  qp-mid-skilling to heroes-quest took 1,690 ticks more (route probe 52373190571, seeds 7 and 8). */
 export const LAW_TOPUP_STEP: RowStep = {
-    text: guildRunes('', TOPUP_LAWS, { 556: 60 }), needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 12, skipIfQuest: 'Lost City',
+    // The kept coins pay the runes that Elemental Workshop and Lost City lack. A visit that left 12 coins cost Lost City 354 ticks:
+    // a trip to Betty for one earth rune at 24 coins, one to the knights and one back (run 52720899607, seed 48).
+    text: guildRunes('KEEP_COINS=100 ', TOPUP_LAWS, { 556: 60 }), needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 12, skipIfQuest: 'Lost City',
 };
 /** The second visit, on the way from the knight farm to Heroes' Quest. The store gets one law back each 300 ticks, and live
  *  Haggisnt found 1 law of 1,000 at qp-mid-skilling. The quest casts HERO_TELEPORT_LAWS, and the rows after it the others. */
@@ -1362,7 +1374,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: 'scripts/route/bronze-wire.ts 3', quest: 'Creature of Fenkenstrain', skipIfOwnedIds: [1794], skipIfOwnedMin: 3 },
             { text: 'scripts/route/morytania-prep.ts fenk-bar', quest: 'Creature of Fenkenstrain', skipIfOwnedIds: [2355] },
-            { ...threadOrder(5), quest: 'Creature of Fenkenstrain' },
+            { ...threadOrder(FENK_THREAD), quest: 'Creature of Fenkenstrain' },
             sweep('fenk', 'Creature of Fenkenstrain'),
         ],
         evidence: 'extra:sweep-fenk and extra:sweep-fenk-tele compare walks with both conductor teleports from Varrock East bank. extra:sweep-fenk-castle checks the journal and Ring of Charos from the castle. extra:fenk-graves, extra:fenk-garden and extra:fenk-roof isolate resumptions. Route supplies must also pass from the preceding save.',
@@ -1374,7 +1386,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: PRIEST_ESSENCE_STEP, quest: 'Priest in Peril' },
             sweep('priestperil', 'Priest in Peril'), sweep('druidspirit', 'Nature Spirit'), sweep('mortton', 'Shades of Mortton'),
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
-            { text: 'scripts/route/morytania-prep.ts exit' },
+            { text: MORYTANIA_EXIT_STEP },
         ],
         evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them); extra:ironman-mortton-exit (one store trip and the teleport out), extra:sweep-mortton-coins-again (the repair after an empty purse), extra:ironman-hauntedmine-exit-last-law (the last law pays the way out), extra:sweep-mortton-nature-later and extra:sweep-hauntedmine-nature-later (both before Nature Spirit)',
     },
@@ -1760,6 +1772,10 @@ const QUESTS_FIRST_QUEST_LAWS = 44;
 export const QUESTS_FIRST_LAWS = QUESTS_FIRST_QUEST_LAWS + RUNECRAFT_LAWS;
 /** The nature and fire runes that Superheat the 19 steel bars of the 38 nails (Horror from the Deep 8, In Search of the Myreque 30). */
 export const LATE_NAIL_RUNES = { 561: 19, 554: 76 } as const;
+/** The same runes in the visit before Slayer, when the late quests come after it. The teleports on the way to the nail trip take
+ *  about 50 fire runes, and the sales of the visits between take up to 5 nature runes. Without them the trip makes 8 nails in
+ *  341 to 375 ticks, and the Morytania prep mines and smelts the other 15 bars in 864. With them the 38 nails take 760 to 884. */
+const SLAYER_NAIL_RUNES = `554:${LATE_NAIL_RUNES[554] + 54},561:${LATE_NAIL_RUNES[561] + 5}`;
 export const QUESTS_FIRST_RUNES: Readonly<Record<number, number>> = { 554: 140 + LATE_NAIL_RUNES[554], 555: 115, 556: 300, 557: 110, 561: LATE_NAIL_RUNES[561], 562: 50 };
 const QUESTS_FIRST_RUNE_STEP: RowStep = {
     ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES), skipIfOwnedMin: QUESTS_FIRST_QUEST_LAWS,
@@ -2069,6 +2085,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             return { ...spec, steps: spec.steps.toSpliced(priest + 1, 0, ECTO_STEP) };
         },
     },
+    'hunt-arrows': { 'arrows-own': spec => stepReplace(spec, `arrows-own.ts ${ARROWS_OWN_GOAL} `, `arrows-own.ts ${HUNT_PICKUP_ARROWS} `) },
     // The bone yard gives the Prayer XP. After a stop in its root hunt, the prep would count the Ranged XP of that hunt and
     // take up to 35 big bones from the giants of Edgeville.
     'bone-yard': { 'qp-frem-ikov-misc': spec => stepSetting(spec, 'frem-ikov-misc-prep.ts ikov', 'IKOV_BIG_BONES=0') },
@@ -2143,6 +2160,15 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         },
     },
     // Horror from the Deep and In Search of the Myreque come after Herblore 99, and the steps before them make the steel there.
+    // The thread of Creature of Fenkenstrain in the shop visit of qp-free-early. A visit of its own took 69 to 71 ticks.
+    'late-supplies': {
+        'qp-free-early': spec => {
+            // The whole step changes: its skip limit is the same number as the target in its text.
+            const today = threadAndDigKitOrder(CURSE_KIT_THREAD + 1).text;
+            if (!spec.steps.some(s => s.text === today)) throw Error('late-supplies: qp-free-early has no thread visit');
+            return { ...spec, steps: spec.steps.map(s => (s.text === today ? { ...s, ...threadAndDigKitOrder(ALL_THREAD) } : s)) };
+        },
+    },
     'no-steel-kit': {
         'smith-superheat-shop-99': spec => stepReplace(spec, ` STEEL_KIT=${LATER_STEEL_KIT}`, ''),
     },
@@ -2419,6 +2445,9 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     // One visit buys the runes of all nine rows, those of the moved quests too.
     if (row === 'qp-free-late' && questsFirst) spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps.filter(s => !s.text.startsWith('scripts/route/guild-runes.ts'))] };
     if (cuts.includes('late-casts') && Object.hasOwn(LATE_CASTS, row)) spec = withCasts(spec, LATE_CASTS[row]!);
+    if (row === 'slayer-99' && cuts.includes('late-supplies') && spec.spareAlch && order.indexOf(row) < order.indexOf('qp-mid-late')) {
+        spec = { ...spec, spareAlch: `${spec.spareAlch},${SLAYER_NAIL_RUNES}` };
+    }
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
     if (row === 'slayer-99' && questsFirst) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];

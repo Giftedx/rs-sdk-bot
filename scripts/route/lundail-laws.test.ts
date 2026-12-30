@@ -6,7 +6,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { appendShopSeen } from '../../packages/core/src/shop-seen';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { onlySlashInPack, lundailBladeMissing, LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailRuneReport, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { onlySlashInPack, lundailCoinsShort, lundailBladeMissing, LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailRuneReport, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -772,4 +772,15 @@ test('a trip with something to buy and nothing that cuts the webs names the miss
     expect(blade({ 995: 5000, 563: 38 }, 38)).toBe(false);
     expect(blade({ 995: 5000, 946: 1 }, 38)).toBe(false);
     expect(blade({ 995: 5000, 1205: 1 }, 38)).toBe(false);
+});
+
+test('a trip that the coins do not pay for says so, with the coins that it needs', () => {
+    const knife = 946, coins = 995, law = 563;
+    // 10 laws and the trip's own at 100 coins each.
+    expect(lundailCoinsShort({ [knife]: 1, [coins]: 400 }, 10, false)).toMatch(/^ coins=400 need=1[0-3]00$/);
+    expect(lundailCoinsShort({ [knife]: 1, [coins]: 2_116 }, 10, false)).toBe('');
+    // The laws are there, the alchs in the cellar pay, or the blade is what lacks.
+    expect(lundailCoinsShort({ [knife]: 1, [coins]: 0, [law]: 10 }, 10, false)).toBe('');
+    expect(lundailCoinsShort({ [knife]: 1, [coins]: 400 }, 10, true)).toBe('');
+    expect(lundailCoinsShort({ [coins]: 400 }, 10, false)).toBe('');
 });

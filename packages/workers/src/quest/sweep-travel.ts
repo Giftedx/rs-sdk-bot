@@ -29,6 +29,7 @@ import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-contex
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
 import { elenaPlace } from './closed-rooms';
+import { leaveExperimentCavern } from './fenk';
 import { FORTRESS_WEST_DOORS, fortressRoom, fortressWay } from './fortress';
 import { inFishingContest } from './resume';
 import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
@@ -114,6 +115,7 @@ import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { hpFloorOf } from '../../../core/src/hp-floor';
 import { hasPlainFood } from '../../../core/src/eat-guard';
 import { inGlarialsTomb, tombWayOut } from './resume';
+import { QUEST_NAMES } from './chain';
 
 type Item = { id: number; count: number };
 
@@ -1229,6 +1231,24 @@ export async function recoverLowHpInRellekka(s: Session): Promise<{ ok: boolean;
         ok: false,
         detail: `rellekka low-hp heal hp=${hpNow}/${RELLEKKA_EXIT_MIN_HP} ${waitOfflineText(RELLEKKA_TANKARD_RESPAWN_TICKS)}`,
     };
+}
+
+/** The way out of Keep Le Faye or the lighthouse for a player who came down their stairs. */
+export async function leaveBelowStairs(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const keep = await leaveKeepLeFaye(s);
+    return keep.ok ? leaveLighthouse(s) : keep;
+}
+
+/**
+ * Leaves the ground that only a quest's own way out opens: the fortress, the caves, West Ardougne, the lighthouse, the
+ * arena, the stronghold and the cavern. Each step does nothing for a player who stands elsewhere.
+ */
+export async function leaveQuestGround(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    for (const leave of [leaveFortress, leaveHazeelCave, leaveWestArdougne, leaveLighthouse, leaveKoscheiArena, leaveTrollStronghold, leaveExperimentCavern]) {
+        const left = await leave(s);
+        if (!left.ok) return { ok: false, detail: left.detail ?? `${leave.name} failed` };
+    }
+    return { ok: true };
 }
 
 export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; detail?: string }> {
@@ -3419,6 +3439,16 @@ export function seenShortForBuy(
     return !(b.swaps ?? []).some((sw) => !seenShort(npcId, sw.id, sw.count) && sw.with.every((w) => !seenShort(npcId, w.id, w.count)));
 }
 
+// Fremennik market NPCs refuse trade until The Fremennik Trials is complete (viking.npc / shops).
+const VIKING_LOCKED_SHOPS: ReadonlySet<number> = new Set([1282, 1300, 1301, 1303, 1315, 1316]);
+// Gu'Tanoth ogre shops require Watchtower completion to pass the city gate (ogre.npc / watchtower).
+const WATCHTOWER_LOCKED_SHOPS: ReadonlySet<number> = new Set([873, 874]);
+/** Whether a seller refuses the account until it has completed a quest. */
+export function sellerLocked(npcId: number, flags: ReturnType<typeof questFlags>): boolean {
+    const open = (quest: string) => flags?.find((f) => f.name === quest)?.state === 'complete';
+    return (VIKING_LOCKED_SHOPS.has(npcId) && !open(QUEST_NAMES.viking!)) || (WATCHTOWER_LOCKED_SHOPS.has(npcId) && !open(QUEST_NAMES.watchtower!));
+}
+
 /**
  * The order in which a buy tries its sellers: the open shop first, then the sellers not marked drained, then the
  * sellers whose last seen shelf was not short (seenShortFor), and a seller near here before one far away.
@@ -3513,7 +3543,7 @@ export async function buyFromShops(
             const target = before + b.count;
             // Spares alone (rollShopBuys, laterVialBuys): an empty shelf or a shop with no route ends this buy, not the sweep.
             const optional = b.atLeast !== undefined && b.atLeast <= 0;
-            const rawSellers = [b, ...(b.alts ?? [])];
+            const rawSellers = [b, ...(b.alts ?? [])].filter(c => !sellerLocked(c.npcId, questFlags(s.client)));
             const sellers = sellerOrder(rawSellers, {
                 open: npcId => openNpcId !== null && !!st()?.shop?.isOpen && npcId === openNpcId && !emptyAt.get(npcId)?.has(b.id),
                 drained: npcId => isEmptyHere(npcId, b.id),

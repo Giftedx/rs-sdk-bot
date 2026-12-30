@@ -4273,6 +4273,32 @@ test('the south end of the post-quest lighthouse basement needs the iron ladder'
     } finally { timer(); }
 });
 
+test('a sweep that comes down the stairs of the lighthouse goes on out of it', async () => {
+    const { leaveBelowStairs } = await import('../src/quest/sweep-travel');
+    const player = { worldX: 2441, worldZ: 4600, level: 0 }, callbacks = new Set<() => void>(), locs: number[] = [];
+    let tick = 0;
+    const s = {
+        tick: () => tick, ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+        sdk: { getState: () => ({ player: { ...player }, nearbyLocs: [], nearbyNpcs: [], nearbyPlayers: [],
+            skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }] }) },
+        direct: async (action: any) => {
+            if (action.type === 'walkTo') Object.assign(player, { worldX: action.x, worldZ: action.z });
+            if (action.type === 'interactLoc') {
+                locs.push(action.locId);
+                if (action.locId === 4577) Object.assign(player, { worldX: 2509, worldZ: 3635 });
+                if (action.locId === 4615) player.worldX = 2599;
+            }
+            return { success: true };
+        },
+    } as any;
+    const timer = startTickPump(() => { tick++; for (const cb of callbacks) cb(); });
+    try {
+        expect(await leaveBelowStairs(s)).toEqual({ ok: true });
+        expect(locs).toEqual([4577, 4615]);
+    } finally { timer(); }
+});
+
 test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHouse without re-triggering inHouse', async () => {
     const { leaveLighthouse } = await import('../src/quest/sweep-travel');
     let tick = 0;

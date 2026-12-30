@@ -31,6 +31,19 @@ test('a shop walk that moved before its search found no route plans again from t
     expect(searches).toBe(2);
 });
 
+test('a first search that moved the account a few tiles still takes the way out', async () => {
+    // The basement of the lighthouse: the account walks to the ladder, and no route knows the way up.
+    const pos = { x: 2515, z: 10001 }, far = { x: 2654, z: 3283, level: 1 };
+    let ways = 0;
+    const r = await walkTargetPersist(session(pos), far, 4, async () => {
+        if (pos.z < 4000) return { ok: true };
+        Object.assign(pos, { x: 2522, z: 9993 });
+        return { ok: false, reason: 'precondition', detail: 'no route to 2654,3283,0' };
+    }, async () => { ways++; Object.assign(pos, { x: 2599, z: 3608 }); return { ok: true }; });
+    expect(r.ok).toBe(true);
+    expect(ways).toBe(1);
+});
+
 test('a shop walk leg that times out while it gets closer still retries', async () => {
     const pos = { x: 3221, z: 3220 };
     let legs = 0;

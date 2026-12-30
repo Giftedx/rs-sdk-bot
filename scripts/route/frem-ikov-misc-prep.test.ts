@@ -8,7 +8,7 @@ import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
 import { CANDLE_COINS } from '../../packages/workers/src/market/iron-arrow-supply';
 import { coinRepairStep } from '../ironman-live-run/plan-row-live';
-import { CANDLE_PRICE, candleCoins, candleLack, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, HUNT_MEALS, mealWhileWaiting, waitsForAttack, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, questRanarrs, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { CANDLE_PRICE, candleCoins, candleLack, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, HUNT_MEALS, mealWhileWaiting, waitsForAttack, turnsBackForDrop, wantsArrowPile, wearsPickedArrows, HUNT_ARROW_PILE, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, questRanarrs, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -459,4 +459,18 @@ test('the hunt takes four meals and eats one in a refused attack only when it he
     expect(mealWhileWaiting({ hp: 70, maxHp: 79, items })).toBe(5);
     expect(mealWhileWaiting({ hp: 71, maxHp: 79, items })).toBeUndefined();
     expect(mealWhileWaiting({ hp: 50, maxHp: 79, items: [{ id: 225, slot: 0 }] })).toBeUndefined();
+});
+
+test('a bow hunt picks up its own arrows and wears them before the quiver is empty', () => {
+    const kit = { arrow: 884, least: HUNT_ARROW_PILE, room: true };
+    expect(wantsArrowPile({ id: 884, count: 5, distance: 4 }, kit)).toBe(true);
+    // A small or far pile, a full pack, another arrow and a melee hunt.
+    expect([{ id: 884, count: 3, distance: 1 }, { id: 884, count: 9, distance: 9 }, { id: 882, count: 9, distance: 1 }].map(g => wantsArrowPile(g, kit))).toEqual([false, false, false]);
+    expect(wantsArrowPile({ id: 884, count: 9, distance: 1 }, { ...kit, room: false })).toBe(false);
+    expect(wantsArrowPile({ id: 884, count: 9, distance: 1 }, { ...kit, arrow: undefined })).toBe(false);
+    expect(wantsArrowPile({ id: 884, count: 9, distance: 1 }, { ...kit, least: 0 })).toBe(false);
+    expect(wearsPickedArrows({ quiver: 19, pack: 40, freeSlots: 5 })).toBe(true);
+    expect(wearsPickedArrows({ quiver: 0, pack: 0, freeSlots: 5 })).toBe(false);
+    expect(wearsPickedArrows({ quiver: 300, pack: 40, freeSlots: 5 })).toBe(false);
+    expect(wearsPickedArrows({ quiver: 300, pack: 40, freeSlots: 0 })).toBe(true);
 });

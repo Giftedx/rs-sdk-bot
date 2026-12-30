@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { lastUnitPrice, shopRules } from '../../packages/workers/src/market/shop-price';
 import { fightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, mealsOwned, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, castMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
+import { PASSING_BUYS, LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, mealsOwned, passingBuySkip, prepDone, varrockAirs, varrockGoods, varrockShort, silverByFalador, canCastMorytaniaTeleport, castMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -171,6 +172,27 @@ test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mo
     expect(p.needFallbackSharks).toBe(false);
     // Downstream reserve (5800 + 250 + 50 = 6100) stays unwithdrawn in the bank.
     expect(p.coins - p.varrockWithdrawCoins).toBeGreaterThanOrEqual(1000);
+});
+
+// Seed 49 of run 52720899607 (Aubury's shelf held 730 of 2,000 air runes, 24 coins each): the runes took 2,544 of the 2,555 coins,
+// the sword shop sold nothing, and a sweep walked back from Morytania for all four weapons. Seed 48 did the same at 289 runes.
+test('the air runes of a low shelf leave the coins of the steel weapons, and the round names what is short', () => {
+    for (const [coins, airs, shelf, bought] of [[4_773, 100, 730, 101], [4_100, 113, 289, 73]] as const) {
+        const own: Record<number, number> = { 995: coins, 556: airs, 1387: 1, 1755: 1, 2961: 1 };
+        const plan = planMorytaniaPrep(id => own[id] ?? 0, 99, 99, new Set(['nature spirit', 'shades of mortton']), true, 99);
+        const goods = varrockGoods(plan), pack = { 995: plan.varrockWithdrawCoins } as Record<number, number>;
+        expect(goods.map(g => [g.id, g.count])).toEqual([[590, 1], [1295, 1], [1281, 2], [1207, 1]]);
+        expect(varrockAirs(plan, pack[995]!, shelf, id => pack[id] ?? 0)).toBe(bought);
+        // The coins of the later shops of the row stay in the bank.
+        expect(coins - pack[995]!).toBeGreaterThanOrEqual(800);
+        expect(varrockShort(goods, id => ({ 590: 1, 1281: 1 } as Record<number, number>)[id] ?? 0)).toEqual([{ id: 1295, count: 1 }, { id: 1281, count: 1 }, { id: 1207, count: 1 }]);
+        expect(varrockShort(goods, () => 2)).toEqual([]);
+    }
+    // A full shelf sells every rune, and a round that starts at the sword shop keeps no coins for owned weapons.
+    const plan = planMorytaniaPrep(id => ({ 995: 4_167, 556: 86, 1387: 1, 1755: 1, 2961: 1 } as Record<number, number>)[id] ?? 0, 99, 99, new Set(['nature spirit', 'shades of mortton']), true, 99);
+    expect(varrockAirs(plan, plan.varrockWithdrawCoins, 2_000, () => 0)).toBe(174);
+    expect(varrockAirs(plan, 1_200, 730, () => 2)).toBe(50);
+    expect(varrockAirs(plan, 1_200, 730, () => 0)).toBe(0);
 });
 
 test('planMorytaniaPrep requests fallback sharks only when both decent meals and high meals are low', () => {
@@ -558,7 +580,11 @@ test('the silver comes from beside Varrock only with an owned mould and work in 
 test('a passing visit starts only beside its shop, with the coins in the pack', () => {
     const dock = { x: 2629, z: 3692, level: 0 };
     expect(passingBuySkip('warhammer', dock, 3_706, 0)).toBeNull();
-    expect(passingBuySkip('warhammer', dock, 999, 0)).toBe('coins');
+    // Seed 49 of run 52720899607: 993 coins were refused for a hammer of 832 to 870 coins, and three more bars had to be made.
+    expect(passingBuySkip('warhammer', dock, 993, 0)).toBeNull();
+    expect(passingBuySkip('warhammer', dock, 869, 0)).toBe('coins');
+    const smith = shopRules(PASSING_BUYS.warhammer.npc, PASSING_BUYS.warhammer.at).find(r => r.stock.has('steel_warhammer'))!;
+    expect<number>(PASSING_BUYS.warhammer.coins).toBe(lastUnitPrice(640, smith, smith.stock.get('steel_warhammer')!));
     expect(passingBuySkip('warhammer', dock, 3_706, 1)).toBe('owned');
     expect(passingBuySkip('warhammer', { x: 2725, z: 3485, level: 0 }, 3_706, 0)).toBe('far');
     expect(passingBuySkip('warhammer', null, 3_706, 0)).toBe('far');

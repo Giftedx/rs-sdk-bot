@@ -22,6 +22,7 @@ import {
     HORROR_BASALT_SOUTH,
     horrorBridgeGapCrossed,
     horrorDoorEntered,
+    horrorTorchTarred,
     juniorDefeated,
     motherTarget,
     type BasaltRockStep,
@@ -224,7 +225,7 @@ try {
         await q.step('stairs up 1', () => q.opLoc(loc(STAIRS_BASE), 1), () => lvl() === 1, 6, 6);
         await q.step('stairs up 2', () => q.opLoc(loc(STAIRS_MID), 2), () => lvl() === 2, 6, 6);
         const t2 = q.s.tick();
-        await useOn('tar', ITEM.tar, COG, () => !q.has(ITEM.tar));
+        await useOn('tar', ITEM.tar, COG, () => horrorTorchTarred(q.has(ITEM.tar), q.st()?.gameMessages ?? [], t2));
         await useOn('light', ITEM.tinder, COG, () => msgSince(/light the torch|already lit/i, t2));
         await useOn('glass', ITEM.glass, COG, () => !q.has(ITEM.glass) && z() < 4000);
         q.milestone(4);
@@ -278,9 +279,13 @@ try {
             motherProtIdx = picked;
             steady = entry;
         };
+        // The cavern has no way out that the logout step knows, and the mother reaches each tile of it. So a planned stop
+        // waits for the end of the fight (packages/core/src/stop-hold.ts).
+        let fight: Awaited<ReturnType<typeof q.holdStop>> | undefined;
         try {
             if (FROM !== 'mother') {
                 await q.feedTo(FIGHT_START_HP, 'mother');
+                fight = await q.holdStop({ closed: true });
                 setMotherProt(14);
                 junior.wake();
                 await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
@@ -328,6 +333,7 @@ try {
                 // She arrives a few ticks after the junior's death dialog (spawn_dagmother: p_delay 0, 1, 1, 1).
                 await q.converse([], () => !!mother.find() && !q.dialogOpen(), 60);
             } else {
+                fight = await q.holdStop({ closed: true });
                 setMotherProt(13, true);
                 if (!mother.find()) {
                     await q.feedTo(FIGHT_START_HP, 'mother');
@@ -432,6 +438,7 @@ try {
             }
             console.log(`MOTHER casts=${casts} ${q.T()}`);
         } finally {
+            fight?.release();
             releaseMotherProt();
             // prayer-guard releases on tick when combat ends
         }

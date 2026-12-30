@@ -137,3 +137,8 @@ export function horrorBridgeGapCrossed(x: number, agiXp: number, agiXp0: number)
 export function horrorDoorEntered(z: number): boolean {
     return z >= 4596;
 }
+
+/** Whether the torch has its tar. The journal does not show it, so a login can bring new tar to a tarred torch. */
+export function horrorTorchTarred(holdsTar: boolean, messages: readonly { tick: number; text: string }[], since: number): boolean {
+    return !holdsTar || messages.some((m) => m.tick >= since && /already put tar on the torch/i.test(m.text));
+}
