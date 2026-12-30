@@ -23,6 +23,9 @@ describe('One Small Favour state', () => {
         expect(kit(FAVOUR.lightsFixed).chisel).toBeUndefined();
         expect(kit(FAVOUR.vaneFixed)).toEqual({ pot: 1, cages: 5 });
         expect(kit(FAVOUR.horvikCages)).toEqual({ cages: 5 });
+        // New salts ask for another airtight pot (favour_apothecary.rs2).
+        expect(kit(FAVOUR.backHorvik)).toEqual({ pot: 1, cages: 5 });
+        expect(kit(FAVOUR.backHorvik, 0, pack(I.salts))).toEqual({ cages: 5 });
         // Horvik converts one pigeon cage for each chicken cage that a death took (favour_horvik.rs2).
         expect(kit(FAVOUR.backSeth)).toEqual({ cages: 5 });
         expect(kit(FAVOUR.backSeth, 0, pack(I.chickenCage, I.chickenCage))).toEqual({ cages: 3 });
@@ -32,9 +35,11 @@ describe('One Small Favour state', () => {
 
     test('a lost item is paid from the pack, a bank with enough coins, or the knights of Ardougne', () => {
         const from = (held: number, price: number, bank: number | undefined, knights = true) => coinSource({ held, price, bank, knights });
-        expect(from(100, 100, undefined)).toBeNull();
+        expect(from(150, 100, undefined)).toBeNull();
+        // The gate of Al Kharid took 10 of the 200 coins for the mahogany.
+        expect(from(200, 200, undefined)).toBe('knights');
         expect(from(0, 100, 5000)).toBe('bank');
-        expect(from(60, 100, 40)).toBe('bank');
+        expect(from(60, 100, 90)).toBe('bank');
         // A death took the 1,414 coins and the scroll: Cromperty gives another one only for 100 coins (favour_cromperty.rs2).
         expect(from(0, 100, undefined)).toBe('knights');
         expect(from(0, 100, 99)).toBe('knights');
@@ -50,8 +55,8 @@ describe('One Small Favour state', () => {
                 expect(held + coinTake(held, bank)).toBeGreaterThanOrEqual(price);
             }
         }
-        expect(coinSource({ held: 0, price: 1000, bank: 1000, knights: true })).toBe('bank');
-        expect(coinTake(0, 1000)).toBe(1000);
+        expect(coinSource({ held: 0, price: 1000, bank: 1050, knights: true })).toBe('bank');
+        expect(coinTake(0, 1050)).toBe(1050);
         expect(coinTake(1500, 9000)).toBe(0);
     });
 
