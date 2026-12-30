@@ -115,6 +115,8 @@ test('the potion is for Karil in the tunnel, and only when the points run out', 
 });
 
 test('without food the run leaves before the floor of the session acts', () => {
+    expect(mustLeave(70, 70, 0, 104)).toBe(true);
+    expect(mustLeave(70, 99, 0, 48)).toBe(false);
     // The floor escapes at two hits of 24 or less, for an account with 99 hitpoints.
     expect(mustLeave(64, 99, 0)).toBe(true);
     expect(mustLeave(65, 99, 0)).toBe(false);

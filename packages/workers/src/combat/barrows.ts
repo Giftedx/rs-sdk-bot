@@ -193,15 +193,17 @@ const PASS_TICKS = 60;
  *  that began a second chest with 11 to 17 sharks and no points ran out of food before it. */
 const CHEST_FOOD = 14;
 const CHEST_POINTS = 90;
-/** Without food the run leaves below this part of the hitpoints. The floor of the session acts at two hits of the
- *  brother, 48 for most of them, and its escape ends the job before the bank. */
+/** Without food the run leaves below this part of the hitpoints, or at the floor of the session when that is higher. The
+ *  escape of the floor ends the job before the bank, so the run has to go first. */
 const LEAVE_HP = 0.65;
 /** The floor stands back for the teleport out, and for the walk to the bank after it. */
 const LEAVE_TICKS = 15;
+/** A hit counts as recent for this long (ATTACK_TICKS in hp-floor.ts). */
+const HURT_TICKS = 16;
 const WALK_HOME_TICKS = 90;
 
-/** Whether the run has to leave: no food is left and the next hits can reach the floor of the session. */
-export const mustLeave = (hp: number, base: number, food: number): boolean => food === 0 && hp < base * LEAVE_HP;
+/** Whether the run has to leave. `floor` is the line of the session's floor, 0 when nothing hit the account lately. */
+export const mustLeave = (hp: number, base: number, food: number, floor = 0): boolean => food === 0 && hp > 0 && (hp < base * LEAVE_HP || hp <= floor);
 /** The prayer points that one fight with Karil takes. He does the most damage of the six, so the others do not get them. */
 const KARIL_PRAYER = 48;
 
@@ -296,15 +298,29 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
     const chests: BarrowsChest[] = [];
     const fights: { npc: number; ticks: number; hpLost: number; foods: number; prayed: boolean; killed: boolean }[] = [];
     let leftAt = -1;
+    let hurtAt = -Infinity;
+    const floor = hpFloorOf(s);
+    const checkLeave = () => {
+        if (leftAt >= 0) return;
+        if (hp() < lastHp) hurtAt = s.tick();
+        if (!mustLeave(hp(), baseHp(), foodCount(), s.tick() - hurtAt <= HURT_TICKS ? floor?.line().floor : 0)) return;
+        leftAt = s.tick();
+        reason ||= 'out of food';
+    };
     const off = s.onTick(() => {
         const v = hp();
+        checkLeave();
         if (v < lastHp) hpLost += lastHp - v;
         lastHp = v;
         hpMin = Math.min(hpMin, v);
-        if (!reason && v > 0 && mustLeave(v, baseHp(), foodCount())) reason = 'out of food';
-        if (reason === 'out of food' && leftAt < 0) leftAt = s.tick();
     });
-    hpFloorOf(s)?.configure({ plannedLowHp: () => leftAt >= 0 && s.tick() - leftAt <= ((me()?.worldZ ?? 0) > 9000 ? LEAVE_TICKS : WALK_HOME_TICKS) });
+    // The floor asks this before it acts, and its tick comes before that of the run: the decision to leave falls here.
+    floor?.configure({
+        plannedLowHp: () => {
+            checkLeave();
+            return leftAt >= 0 && s.tick() - leftAt <= ((me()?.worldZ ?? 0) > 9000 ? LEAVE_TICKS : WALK_HOME_TICKS);
+        },
+    });
     const points = () => st()?.prayers?.prayerPoints ?? 0;
     const praying = (i: number) => !!st()?.prayers?.activePrayers?.[i];
     const setPrayer = async (want: number | null) => {
