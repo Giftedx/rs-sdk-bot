@@ -1,4 +1,5 @@
 // Fresh-account 1-to-99 Herblore specialist via Games necklace Druidic Ritual (+6,250 XP) and Edgeville 4-tick 13-potion bank cycles.
+import { ownTileWalk } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
 import { sessionWalker, walkPath, type PathDeps } from '../packages/core/src/walk';
 import { ClientProt } from '../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -685,7 +686,7 @@ async function brewCyclePotions(spec: Session, unfId: number, secId: number, tar
    const maxCloseBatch = Math.min(4, unfs.length, secs.length);
    if (pNow && maxCloseBatch > 0 && (!openBankAtEnd || (unfs.length > maxCloseBatch && secs.length > maxCloseBatch))) {
     const acts: Promise<unknown>[] = [
-     spec.direct({ type: 'walkTo', x: pNow.worldX, z: pNow.worldZ, running: true, reason: 'SDK' }),
+     ownTileWalk(spec),
     ];
     for (let k = 0; k < maxCloseBatch; k++) {
      acts.push(spec.direct({ type: 'useItemOnItem', sourceSlot: unfs[k]!.slot, targetSlot: secs[k]!.slot, reason: 'SDK' }));

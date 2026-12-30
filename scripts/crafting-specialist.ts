@@ -1,4 +1,5 @@
 // Fresh-account 1-to-99 Crafting specialist using unnoted companion gem exchanges and 5-per-tick cutting.
+import { ownTileWalk } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
 import {
  assertCatalogItems,
@@ -436,7 +437,7 @@ async function cutUnlockedGems(
    const { gems: bGems, batch: bBatch } = selectCutGemBatch(inv, curBase, skillXp(spec, 'Crafting'), 4);
    if (pNow && bBatch.length > 0 && (!openBankOnFinal || bGems.length > bBatch.length)) {
     await Promise.all([
-     spec.direct({ type: 'walkTo', x: pNow.worldX, z: pNow.worldZ, running: true, reason: 'SDK' }),
+     ownTileWalk(spec),
      ...bBatch.map(gem => spec.direct({ type: 'useItemOnItem', sourceSlot: chisel.slot, targetSlot: gem.slot, reason: 'SDK' })),
     ]);
     await waitTicks(spec, 1);
@@ -1045,9 +1046,10 @@ async function craftAtCastleWarsBank(
     }
     const targetSlots = [...inv.filter(i => i.id === gemId).map(i => i.slot), ...freeSlots].slice(0, 2);
     if (chiselItem && targetSlots.length === 2) {
+     // ownTileWalk writes its packet at once, so the bank clicks go first.
+     await Promise.all(tickActs.map(a => spec.direct(a)));
+     await ownTileWalk(spec);
      await Promise.all([
-      ...tickActs.map(a => spec.direct(a)),
-      spec.direct({ type: 'walkTo', x: pNow.worldX, z: pNow.worldZ, running: true, reason: 'SDK' }),
       ...targetSlots.map(slot => spec.direct({ type: 'useItemOnItem', sourceSlot: chiselItem.slot, targetSlot: slot, reason: 'SDK' })),
      ]);
      await waitTicks(spec, 1);
@@ -1062,9 +1064,10 @@ async function craftAtCastleWarsBank(
     const openSlot = inv.find(i => i.id !== ITEM_IDS.chisel && !wantSet.has(i.id))?.slot ?? [1, 2, 3].find(s => s !== chiselItem?.slot);
     const cutSlot = existingSlot ?? openSlot;
     if (chiselItem && cutSlot !== undefined) {
+     // ownTileWalk writes its packet at once, so the bank clicks go first.
+     await Promise.all(tickActs.map(a => spec.direct(a)));
+     await ownTileWalk(spec);
      await Promise.all([
-      ...tickActs.map(a => spec.direct(a)),
-      spec.direct({ type: 'walkTo', x: pNow.worldX, z: pNow.worldZ, running: true, reason: 'SDK' }),
       spec.direct({ type: 'useItemOnItem', sourceSlot: chiselItem.slot, targetSlot: cutSlot, reason: 'SDK' }),
      ]);
      await waitTicks(spec, 1);
