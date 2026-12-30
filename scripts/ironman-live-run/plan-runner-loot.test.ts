@@ -1182,15 +1182,15 @@ describe('the first decision of a row after a session with no confirmed logout',
     // Replay of qp-fenkenstrain at 43%: the result named the walk that the death ended, and the wires were not made again.
     describe('the next try of a quest after a death that only the login saw', () => {
         const WIRE = 1794, SHARK = 385, food = { id: SHARK, count: 14 };
-        const next = async (dead: boolean) => {
+        const next = async (dead: boolean, broke = false) => {
             const before = process.env[PLAN_ACCOUNT_ENV];
             process.env[PLAN_ACCOUNT_ENV] = 'NextSafe';
             const saved = (inventory: { id: number; count: number }[], currentLevel: number) => ({
-                inventory, quests: [{ name: 'Jungle Potion', state: 'complete' }], pos: { x: 3222, z: 3218, level: 0 }, skills: [{ name: 'Hitpoints', xp: 1154, level: 10, currentLevel }],
+                inventory, quests: [{ name: 'Jungle Potion', state: 'complete' }], pos: { x: 3222, z: 3218, level: 0 }, skills: [{ name: 'Hitpoints', xp: 1154, level: 10, currentLevel }, ...(broke ? [{ name: 'Thieving', xp: 13_034_431 }] : [])],
             });
             try {
                 return await play('shilo-village', 'confirmed', {
-                    status: saved([PURSE, food, { id: WIRE, count: 4 }], 10), laterStatus: saved([PURSE], 2), pack: [PURSE],
+                    status: saved([PURSE, food, { id: WIRE, count: 4 }], 10), laterStatus: saved(broke ? [] : [PURSE], broke ? 10 : 2), pack: broke ? [] : [PURSE],
                     firstEnd: session => {
                         if (dead) {
                             deathRecords.set(session, deathRecord({ tick: 193, at: { x: 2850, z: 2990, level: 0 }, pack: [{ id: WIRE, count: 4 }], worn: [] }, 'by=unknown taken=99 hits=1', 126));
@@ -1216,6 +1216,15 @@ describe('the first decision of a row after a session with no confirmed logout',
             const again = (await next(true)).said('PLAN_ROW_SUPPLY_AGAIN');
             expect(again.map(l => JSON.parse(l.slice(l.indexOf('{'))).steps)).toEqual([['scripts/route/bronze-wire.ts 4']]);
             expect((await next(false)).said('PLAN_ROW_SUPPLY_AGAIN')).toEqual([]);
+        }, 20_000);
+
+        // Death play qp-mid-late at 31%, seed 7: steel-nails.ts found no coin for its hammer, and the row ended.
+        test('it farms the lost coins before the supplies', async () => {
+            const r = await next(true, true), steps = r.said('PLAN_ROW_STEP').map(step);
+            expect(r.said('PLAN_ROW_FARM').map(l => JSON.parse(l.slice(l.indexOf('{'))).for)).toContain('coins after a death');
+            expect(steps[0]).toBe('scripts/aio-quester.ts sweep zombiequeen');
+            expect(steps[1]).toStartWith('scripts/aio-skiller.ts thieving knights TARGET_COINS=');
+            expect((await next(true)).said('PLAN_ROW_FARM').some(l => l.includes('coins after a death'))).toBe(false);
         }, 20_000);
     });
 
