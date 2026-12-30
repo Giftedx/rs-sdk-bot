@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from 'bun:test';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
-import { endLoginHold, holdForLogin, LOGIN_HOLD_MS, loginHoldLeft } from '../src/inprocess/login-hold';
+import { endLoadHold, endLoginHold, holdForLoad, holdForLogin, LOGIN_HOLD_MS, loginHoldLeft } from '../src/inprocess/login-hold';
 
 const native = globalThis.WebSocket, lockstep = process.env.SIM_LOCKSTEP;
 class FakeSocket extends EventTarget {
@@ -39,6 +39,7 @@ test('without lockstep a login holds nothing and the WebSocket class stays the s
     setLockstep(false);
     const before = globalThis.WebSocket;
     holdForLogin('partner');
+    holdForLoad('step');
     expect(loginHoldLeft()).toBe(0);
     expect(globalThis.WebSocket).toBe(before);
 });
@@ -87,6 +88,17 @@ test('a second call for the same login keeps the first bound', () => {
     Bun.sleepSync(5);
     holdForLogin('partner');
     expect(loginHoldLeft(start + LOGIN_HOLD_MS + 4)).toBe(0);
+});
+
+test('the load of a step holds until the step ends it, and a login block of another account does not end it', () => {
+    setLockstep(true);
+    holdForLoad('step');
+    holdForLogin('partner');
+    const socket = new WebSocket('ws://localhost:1', 'binary');
+    for (let i = 0; i < 2; i++) socket.send(new Uint8Array(1));
+    expect(loginHoldLeft()).toBeGreaterThan(0);
+    endLoadHold('step');
+    expect(loginHoldLeft()).toBe(0);
 });
 
 test('each of two logins holds until its own block is out, and other sockets and later packets end no hold', () => {

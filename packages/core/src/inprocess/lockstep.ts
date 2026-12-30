@@ -331,7 +331,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             // A script that ended after its last tick wait leaves no wait: SIM_SCRIPT_MS (500) bounds that hold.
             const limitMs = routeBusy ? routeHoldMs : scriptTick ? scriptMs : busyMs;
             const elapsed = performance.now() - since;
-            // A partner that logs in: no tick passes until its login block is out (login-hold.ts).
+            // A partner that logs in, or a step that loads: no tick passes until it is ready (login-hold.ts).
             const loginBusy = loginHoldLeft() > 0;
             if (loginBusy || (busy && elapsed < limitMs)) {
                 if (turns++ < 20) {
