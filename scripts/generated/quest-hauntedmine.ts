@@ -407,7 +407,7 @@ try {
             // NE: cross the z=4456 cart track (treusTrackCross; x=2795,4455-4456 are blocked machinery) and end on 2796,4457 (never 2794,4455 which pulls onto track).
             { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], ...cross(true), [2796, 4457]] },
             { name: 'N', x: 2788, z: 4463, cast: [[NORTH.x, NORTH.z]], route: (mx, mz) => [...exitNe(mx, mz), ...(mz >= 4459 && mz <= 4461 && mx < 2790 ? [] : mz >= 4462 && mx < 2790 ? [[2780, 4461] as [number, number], [2783, 4461] as [number, number]] : [[2781, 4457] as [number, number], [2781, 4461] as [number, number]])] },
-            { name: 'NW', x: 2780, z: 4460, cast: [[HOME.x, HOME.z], [2780, 4459], [2779, 4458], [2780, 4460]], route: (mx, mz) => (mz >= 4462 && mx < 2790 ? [[2780, 4461]] : mz >= 4459 && mx < 2790 ? [[2781, 4461], [2780, 4461]] : exitNe(mx, mz)) },
+            { name: 'NW', x: 2780, z: 4460, cast: [[2780, 4459], [2779, 4458], [2780, 4460]], route: (mx, mz) => (mz >= 4462 && mx < 2790 ? [[2780, 4461]] : mz >= 4459 && mx < 2790 ? [[2781, 4461], [2780, 4461]] : exitNe(mx, mz)) },
             { name: 'W', x: 2780, z: 4454, cast: [[HOME.x, HOME.z], [2782, 4454], [2786, 4454]], route: exitNorthWest },
             { name: 'S', x: 2787, z: 4444, cast: [[2786, 4446], [2786, 4448]], route: (mx, mz) => [...exitNorthWest(mx, mz), ...(mx === 2786 && mz < 4455 ? [] : [[2786, 4454] as [number, number], [2786, 4450] as [number, number]])] },
         ];
@@ -510,7 +510,8 @@ try {
                     continue;
                 }
                 // A cast with no Magic XP after 4 ticks (a splash still gives XP) never fired: only blacklist tiles not already proven to hit.
-                if (castAt && q.T() - lastCast >= 4) {
+                // A cast that walks the bot first fires some ticks later.
+                if (castAt && q.T() - lastCast >= (`${mx},${mz}` === castAt.split('>')[0] || q.xp('Magic') > mxp ? 4 : 7)) {
                     const pair = `${castAt.split('>')[0]}>${castSpot}`;
                     if (q.xp('Magic') === mxp && boss()) {
                         if (!hitFrom.has(pair)) bad.add(pair);
@@ -543,7 +544,7 @@ try {
                         lastCast = q.T();
                         await q.s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: q.opIndex(b, /attack/i), reason: 'SDK' });
                     }
-                } else if (b && !q.dialogOpen() && q.T() - lastCast >= castCooldown) {
+                } else if (b && !q.dialogOpen() && !(castAt && q.T() - lastCast < 7) && q.T() - lastCast >= castCooldown) {
                     const gx = b.tileX ?? b.x, gz = b.tileZ ?? b.z;
                     // The ghost's spot (nearest of the 6, :308-342) gives the cast tiles: the tiles that hit in the
                     // proof runs (BOSS hit lines). The SDK collision has no projectile blockers in this room, so its
