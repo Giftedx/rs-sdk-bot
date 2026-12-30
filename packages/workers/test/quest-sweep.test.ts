@@ -3083,6 +3083,13 @@ test('a melee fire quest packs no cast runes and wears the best melee weapon own
  expect(questWornKit('tree',true,1277)).toEqual([{id:1277,required:true}]);
  expect(questWornKit('arena',true)).toEqual([]);
  expect(questWornKit('ikov',true,1277)).toEqual([{id:861,required:true}]);
+ // Dragon Slayer wields the best weapon that the account owns, at any Magic level.
+ expect(questWornKit('dragon',false,1329)).toEqual([{id:1329,required:true}]);
+ expect(questWornKit('dragon',false)).toEqual([]);
+ // Witch's House and The Tourist Trap wear their clothes and the best owned weapon, not one fixed scimitar.
+ expect(questWornKit('ball',false,1357)).toEqual([{id:1059,required:true},{id:1357,required:true}]);
+ expect(questWornKit('ball',false)).toEqual([{id:1059,required:true}]);
+ expect(questWornKit('desertrescue',false,1329).map(i=>i.id)).toEqual([1833,1835,1837,1329]);
  // The banked sword is withdrawn to be worn; no staff of fire is asked for.
  const plan=wornKitPlan('tree',fireQuestPack('tree',base,strict),[],[{id:1277,count:1}],[],questWornKit('tree',true,1277));
  expect(plan.need.get(1277)).toBe(1);
