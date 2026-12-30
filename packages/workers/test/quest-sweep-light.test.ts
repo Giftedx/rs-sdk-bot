@@ -3,7 +3,7 @@ import { inDimintheisEstate, VARROCK_EAST_GATE } from '../src/quest/sweep-travel
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, bulkGathersLast, emptySteps, inputsLeaveFirst, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, bulkGathersLast, emptySteps, inputsLeaveFirst, missingAfterGather, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS, sellerLocked } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
@@ -1306,6 +1306,10 @@ test('with a full pack, the grain and the chickens of Eadgar\'s Ruse come after 
     // Feathers stack, and a pass with bulk gathers only gains nothing.
     expect(bulkGathersLast(gathers, (id) => id === 1947).map((g) => g.id)).toEqual([2138]);
     expect(bulkGathersLast(gathers.filter((g) => g.count > 1), none)).toEqual([]);
+    // The boots are on before the grain, and the check after the gathers counts them.
+    const need = new Map([[3105, 1]]), boots = [{ id: 3105, count: 1 }], kit = [{ id: 3105, required: true }];
+    expect(missingAfterGather(need, [], boots, kit)).toEqual([{ id: 3105, count: 1 }]);
+    expect(missingAfterGather(need, [], boots, kit, undefined, undefined, [3105])).toEqual([]);
     // The herb of the potion is an input of another gather.
     expect(bulkGathersLast([{ id: 227, count: 3, how: 'pick' }, { id: 99, count: 3, how: 'combine' }], none)).toEqual([]);
 });

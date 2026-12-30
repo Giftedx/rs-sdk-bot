@@ -3504,8 +3504,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const why = await trainFishing(s, world, training.level);
                 if (why) return fail(why);
             }
+            const wornEarly: number[] = [];
             if (bulkLater.length) {
-                const on = await wearQuestKit(s, wornKit.wear.filter((i) => countItems(pack(), i.id) > 0));
+                const ready = wornKit.wear.filter((i) => countItems(pack(), i.id) > 0);
+                const on = await wearQuestKit(s, ready);
+                wornEarly.push(...ready.map((i) => i.id));
                 if (on) return fail(on);
                 const short = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon, earlyWeapon);
                 const rest = bulkLater.flatMap((g) => { const m = short.find((i) => i.id === g.id); return m ? [{ ...g, count: m.count }] : []; });
@@ -3515,7 +3518,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     : null;
                 if (why) return fail(why);
             }
-            const left = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon, earlyWeapon);
+            const left = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon, earlyWeapon, wornEarly);
             if (left.length) return fail('withdraw short ' + left.map((i) => `${i.id}:${i.count}`).join(','));
             const carry = sweepCarry().filter((c) => !need.has(c.id));
             if (carry.length) {

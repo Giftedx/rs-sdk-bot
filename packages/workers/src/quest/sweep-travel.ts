@@ -1289,7 +1289,7 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
         if (!out.ok) return out;
     }
     // With the runes of a Falador Teleport the walker casts from the mountain. It knows no way down from there on foot.
-    const count = (id: number) => (st()?.inventory ?? []).filter((i) => i.id === id).reduce((n, i) => n + i.count, 0);
+    const count = (id: number) => countItems(st()?.inventory ?? [], id);
     const casts = (accountOf(s).skills.magic ?? 1) >= 37 && count(563) >= 1 && count(556) >= 3 && count(555) >= 1;
     if (byEadgarCave(pos()!) && !casts) {
         if ((pos()?.worldX ?? 0) >= 2880) {

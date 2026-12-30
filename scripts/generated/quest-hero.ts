@@ -1205,7 +1205,8 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
         await q.talk('garv', /^garv$/i, [], () => q.sawText(/grip will want to talk to you/i) && !q.dialogOpen(), AT.garv, 40);
         await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door');
     } else if ((plan.grip || plan.gripKill || plan.treasure) && !inMansion()) {
-        // From %heroquest 10 Garv's door opens with no talk (brimhaven_scarface_mansion.rs2 garvdoor).
+        // From %heroquest 10 Garv's door opens with no talk (brimhaven_scarface_mansion.rs2 garvdoor), also after a death
+        // took Grip's keys (bench extra:hero-resume-mansion-died).
         await q.walk('to garv door', [{ x: 2774, z: 3187, tol: 1 }]);
         await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door');
     }
