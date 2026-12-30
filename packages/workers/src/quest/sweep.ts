@@ -197,6 +197,8 @@ import {
     scorpionShopBeforeBank,
     wydinBeforeBank,
     merlinBaker,
+    grailBankWeapons,
+    REPEAT_CASTS,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
     stageQuestTeleRunes,
@@ -241,6 +243,7 @@ import {
     talkOpener,
     heckelIO,
     inputSlots,
+    leaveFishingContest,
     leaveFortress,
     leaveHazeelCave,
     leaveKeepLeFaye,
@@ -1781,7 +1784,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     await s.bot?.dismissBlockingUI?.().catch(() => undefined);
                     await waitUntil(s, () => !s.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
                 }
-                const stage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
+                const readStage = () => readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
+                let stage = await readStage();
                 if (arenaCover && canResumeArenaOgre(stage, arenaFloor(st()?.player),
                     [...(st()?.inventory ?? []), ...s.sdk.getEquipment()], prayerCovers('arena', st()?.prayers?.prayerPoints ?? 0, true, true))) {
                     console.log(`QUEST_SWEEP_RESUME ${JSON.stringify({ quest, stage, from: stage, inArena: true })}`);
@@ -1794,7 +1798,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 const p = st()?.player;
                 const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id), varp: (id: number) => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[id] } : undefined;
-                const start = resumeStart(r, questName, stage, at);
+                let start = resumeStart(r, questName, stage, at);
+                if (quest === 'fishingcompo' && !(start.kind === 'resume' && start.inPlace)) {
+                    const contest = await leaveFishingContest(s);
+                    if (!contest.ok) return fail(contest.detail!);
+                    if (contest.moved) start = resumeStart(r, questName, stage = await readStage(), at && { ...at, here: { x: 2643, z: 3442, level: 0 } });
+                }
                 const logged = start.kind === 'resume'
                     ? { quest, stage, spent: start.spent, from: start.from, held: start.held, extra: start.extra, ...(start.inPlace ? { inPlace: true, at: at?.here } : {}) }
                     : { quest, stage, kind: start.kind, reason: start.reason };
@@ -2393,6 +2402,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 quest === 'fenk' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }
                     // Without WALK_RESERVE_COUNTS: the casts come before a later row's hold (sweep-plan.ts GRAND_TREE_CASTS).
                     : quest === 'grandtree' ? { pack: pack(), bank: rows(), melee, reserve: fenkRuneHolds(baseLevel('Magic'), { QUEST_CHAIN_NEXT: process.env.QUEST_CHAIN_NEXT }) }
+                    : REPEAT_CASTS[quest] || quest === 'grail' ? { pack: pack(), bank: rows(), reserve: new Map() }
                     : quest === 'scorpion' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')),
                         gliders: questFlags(s.client)?.find((f) => f.name === 'The Grand Tree')?.state === 'complete' } : undefined);
             const lawBuyable = lawShopCanSupply(
@@ -2426,6 +2436,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (tbwtMonkey && tbwtMelee(ownedAll)) base = withTbwtMonkeyKit(base, [...pack(), ...rows()], s.sdk.getEquipment(), baseLevel('Ranged'));
             }
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
+            const bankWeapons = grailBankWeapons(quest, !!resumed, baseLevel('Magic'), new Map([...food, ...base]), (id) => countItems(ownedAll, id));
+            for (const id of bankWeapons) base.delete(id);
             if (quest === 'hauntedmine' && base.has(565)) {
                 const n = base.get(565)!;
                 // A rune whose every seller the shop memory marks drained, or the world's open record shows camped, has
@@ -2996,6 +3008,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());
             if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
+            for (const { id } of pack()) if (bankWeapons.includes(id) && !planDeposits.some((d) => d.id === id)) planDeposits.push({ id, count: -1 });
             lakeVisit = karamjaVisit(quest, upcomingQuests, [...pack(), ...rows()]);
             if (lakeVisit) {
                 for (const d of lakeDeposits(pack(), (id) => keep(id) || p.withdraw.some((w) => w.id === id))) if (!planDeposits.some((x) => x.id === d.id)) planDeposits.push(d);

@@ -1196,7 +1196,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     ...(['plain', 'stops'] as const).map((mode) => ({ key: `extra:sweep-grail-passing-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_grail', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'grail', ...STRICT_SWEEP_CASE_ENV, ...(mode === 'stops' ? ['QUEST_PASSING_STOPS=1'] : [])],
       presetConfig: { ...PRESETS.quest_grail!, position: { x: 2763, z: 3516, level: 0 }, inventory: [], coins: 500, skills: LIVE_GRAIL_SKILLS, varps: { ...PRESETS.quest_grail!.varps, 176: 0, 131: 0, 188: 0 },
-        bank: [{ id: 35, count: 1 }, { id: 1329, count: 1 }, { id: 995, count: 20_000 }, { id: 563, count: 11 }, { id: 556, count: 67 }, { id: 555, count: 8 }, { id: 329, count: 200 }, { id: 1925, count: 10 }] },
+        bank: [{ id: 35, count: 1 }, { id: 1329, count: 1 }, { id: 995, count: 20_000 }, { id: 563, count: 11 }, { id: 556, count: 67 }, { id: 555, count: 8 }, { id: 557, count: 4 }, { id: 329, count: 200 }, { id: 1925, count: 10 }] },
       pass: (s: string) => ok(s) && /^MILESTONE 9 /m.test(s) && (mode === 'stops'
         ? /^QUEST_PASSING_STOP .*"stop":"entrana-glass","item":1775,"took":1/m.test(s) && /^QUEST_PASSING_STOP .*"stop":"entrana-vial","item":229,"took":2/m.test(s) && /^QUEST_PASSING_STOP .*"stop":"outpost-planks","item":960,"took":[34]/m.test(s)
         : !/^QUEST_PASSING_STOP /m.test(s)) } as BenchCase)),
@@ -2383,6 +2383,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:arrav-ironman', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1', 'IRONMAN_ELIGIBLE=1'],
       companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
       pass: s => ok(s) && s.includes('MILESTONE trade') && s.includes('HELPER_SETTLE LOGOUT logged-out') && s.includes('helper=left helperDone=false') },
+    // The row from the Varrock west bank: the runes of one Varrock Teleport are in the bank (packCupboardCast).
+    { key: 'extra:arrav-ironman-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_arrav', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-free-early'],
+      presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3185, z: 3436, level: 0 }, coins: 0, inventory: [{ id: 1351, count: 1 }],
+        bank: [[995, 21_593], [563, 60], [556, 60], [554, 10]].map(([id, count]) => ({ id: id!, count: count! })) },
+      companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) },
     { key: 'extra:arrav-ironman-resume', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'IRONMAN_ELIGIBLE=1'],
       presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3185, z: 3436, level: 0 }, varps: { ...PRESETS.quest_arrav!.varps, 145: 3 },
         bank: [763, 765].map(id => ({ id, count: 1 })) },
@@ -2841,6 +2848,24 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_gobdip!, position: { x: 3092, z: 3243, level: 0 }, equipment: [], bank: [{ id: 1333, count: 1 }],
         inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
+    // The quests that cast one teleport more than once (sweep-plan.ts REPEAT_CASTS), from a bank with 30 laws or only one.
+    ...([['rj', 3185, 3436], ['fluffs', 3185, 3436], ['fishingcompo', 2946, 3368]] as const).flatMap(([quest, x, z]) => ([30, 1] as const).map((laws): BenchCase => {
+      const { inventory = [], coins = 0, ...preset } = PRESETS[`quest_${quest}`]!, runes: readonly number[] = [563, 556, 554, 555];
+      return { key: `extra:sweep-${quest}-laws-${laws}`, script: 'scripts/aio-quester.ts', preset: `quest_${quest}`, scriptArgs: ['sweep', quest], timeoutMs: 600_000,
+        presetConfig: { ...preset, position: { x, z, level: 0 }, coins: 0, inventory: [], bank: [...inventory.filter(i => !runes.includes(i.id)), { id: 563, count: laws }, { id: 556, count: 200 },
+          { id: 554, count: 40 }, { id: 555, count: 40 }, { id: 995, count: coins + 1000 }, { id: 329, count: 40 }] },
+        pass: s => ok(s) && /^MILESTONE (6|100) /m.test(s) };
+    })),
+    // A restart of Fishing Contest at each stage inside the contest (varps 11 to 13: the journal, the fee and the catches, the
+    // garlic in the pipe): at 2 in Camelot with the kit in the pack, at 3 in Camelot with the carp caught, and at 3 beside the
+    // pipes with the whole kit in the bank, where the run leaves by the gate and enters again.
+    ...([['2', 2, 1, 0, [27, 307, 313, 313, 25, 1550]], ['3', 3, 2, 1, [27, 307, 313, 313, 338]], ['3-no-kit', 3, 1, 1, []]] as const).map(([name, journal, comp, garlic, pack]): BenchCase => {
+      const { inventory = [], ...preset } = PRESETS.quest_fishingcompo!, inside = pack.length === 0;
+      return { key: `extra:fishing-contest-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_fishingcompo', scriptArgs: ['sweep', 'fishingcompo'], timeoutMs: 600_000,
+        presetConfig: { ...preset, position: inside ? { x: 2638, z: 3446, level: 0 } : { x: 2757, z: 3478, level: 0 }, varps: { ...preset.varps, 11: journal, 12: comp, 13: garlic }, coins: 0,
+          inventory: pack.map(id => ({ id, count: 1 })), bank: [...inventory.filter(i => i.id !== 563 && i.id !== 556), ...(inside ? [{ id: 27, count: 1 }] : []), { id: 563, count: 8 }, { id: 556, count: 200 }, { id: 995, count: 1000 }, { id: 329, count: 40 }] },
+        pass: s => ok(s) && /^MILESTONE 100 /m.test(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${inside ? 1 : journal},`, 'm').test(s) };
+    }),
     ...FAVOUR_CASES,
     ...ROVING_CASES,
     ...DESERT_QUEST_CASES,
