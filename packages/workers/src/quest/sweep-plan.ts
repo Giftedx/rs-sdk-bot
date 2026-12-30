@@ -3514,6 +3514,14 @@ export const PRESTAGE_FAR = 2 * PRESTAGE_REACH;
 // Pack slots that a prestage leaves free beyond the current quest's own plan (prestageBankHubItems keeps 4).
 export const PRESTAGE_SPARE_SLOTS = 4;
 
+/** Redbeard Frank's menu. The server opens it after he hands over a new chest key, and no page of it takes a "continue"
+ *  (redbeard_frank.rs2 [label,redbeard_options]). */
+export const frankMenu = (options: readonly { text: string }[]): boolean => options.some((o) => /anything for trade/i.test(o.text));
+/** Where a started Pirate's Treasure goes on after the talk with Frank. He gives a new key until the message is read. So his
+ *  menu with no key means that the message is read, and the dig does not ask for it (dig.rs2 [label,hunt_dig]). */
+export const huntResumeStage = (held: { key: boolean; message: boolean }, menu: boolean): 'rum' | 'chest' | 'dig' =>
+    held.message ? 'dig' : held.key ? 'chest' : menu ? 'dig' : 'rum';
+
 // Port Sarim food store, m47_50.jm2. The employee door at 3012,3204 separates the crate from the public exit.
 export function wydinRoom(x: number, z: number): 'storeroom' | 'shop' | undefined {
     if (z < 3203 || z > 3210 || x < 3009 || x > 3016) return undefined;
