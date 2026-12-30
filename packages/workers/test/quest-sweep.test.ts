@@ -155,6 +155,7 @@ test('Nature Spirit does without the wolfbane dagger 2952; another quest still n
  expect(QUEST_KEEP.tbwt).toEqual([3125, 3127]);
  expect(keepsItem('druidspirit',2952,()=>true)).toBe(true);
  expect(keepsItem('priest',2952,()=>true)).toBe(false);
+ expect(keepsItem('tbwt',3150,()=>false)).toBe(false);
  // Another quest with 2952 in its preset still needs it, and its list is unchanged.
  const other={...preset,inventory:[...(preset.inventory??[])]};
  expect(needs(other,false,'priest').get(2952)).toBe(1);
@@ -2997,22 +2998,35 @@ test('a base Prayer level that covers a fight quest restores drained points at t
  // Below the cover the sweep stages the potions and makes no altar trip.
  expect(prayerWanted('tree',43)).toBeUndefined();
  expect(prayerWanted('zanaris',99)).toBeUndefined();
- expect(prayerWanted('zanaris',81,false,true)).toBe(75);
- expect(prayerShort(67,81,prayerWanted('zanaris',81,false,true)!)).toBe(true);
+ // The cave monk takes 95% of the points, so Lost City wants only what its entry check asks for.
+ expect(prayerWanted('zanaris',81,false,true)).toBe(43);
+ expect(prayerShort(67,81,prayerWanted('zanaris',81,false,true)!)).toBe(false);
  expect(prayerWanted('tbwt',81,false,true)).toBe(43);
- expect(prayerWanted('grail',47,false,true)).toBe(10);
+ expect(prayerWanted('grail',47,false,true)).toBe(27);
  expect(prayerWanted('grail',42,false,true)).toBe(PRAYER_QUESTS.grail);
  expect(prayerWanted('grail',47,false,false)).toBe(PRAYER_QUESTS.grail);
  // Shilo Village needs the points for its boss, so the altar comes before it.
- expect(prayerWanted('zombiequeen',81,false,true)).toBe(45);
+ expect(prayerWanted('zombiequeen',81,false,true)).toBe(47);
  for (const quest of ['scorpion','elemental','chompybird']) {
-  expect(prayerWanted(quest,81,false,true)).toBe(PRAYER_MARGIN);
+  expect(prayerWanted(quest,81,false,true)).toBeGreaterThanOrEqual(8);
   expect(prayerShort(6,81,prayerWanted(quest,81,false,true)!)).toBe(true);
   expect(prayerShort(42,81,prayerWanted(quest,81,false,true)!)).toBe(false);
   expect(prayerWanted(quest,42,false,true)).toBeUndefined();
   expect(prayerWanted(quest,81,false,false)).toBeUndefined();
  }
  expect(prayerWanted('merlin',1)).toBe(PRAYER_QUESTS.merlin);
+});
+test('with the prayer guard each fight quest wants the most points that it used and a margin for a slow fight', async () => {
+ const {prayerWanted,GUARDED_USED,GRANDTREE_DEMON_POINTS}=await import('../src/quest/sweep-plan');
+ for (const [quest,used] of Object.entries(GUARDED_USED)) expect(prayerWanted(quest,81,false,true)!).toBeGreaterThanOrEqual(used+5);
+ // Witch's House used 24 points, so 10 at the start were too few.
+ expect(prayerWanted('ball',47,false,true)).toBe(30);
+ // A quest with no potion row gets its altar stop too.
+ expect(prayerWanted('regicide',81,false,true)).toBe(37);
+ // The Grand Tree prays in a church on its way to the demon. A resume behind that church prays before it starts.
+ expect(prayerWanted('grandtree',47,false,true)).toBe(9);
+ expect(prayerWanted('grandtree',47,false,true,100)).toBe(GRANDTREE_DEMON_POINTS);
+ expect(prayerWanted('grandtree',47,false,true,140)).toBe(9);
 });
 test('a preset antipoison is a food row, never a need: Monkey Madness carries its superantipoison only when held', async () => {
  const {ANTIPOISONS}=await import('../src/quest/sweep');
@@ -3066,6 +3080,7 @@ test('rune swaps only for the fire-spell quests', async () => {
 
 test('a melee fire quest packs no cast runes and wears the best melee weapon owned in place of the staff', async () => {
  const {fireQuestPack,fireQuestMelee,questWornKit,fireMeleeWeapon,wornKitPlan}=await import('../src/quest/sweep');
+ const {armedStage,praysOnTheWay}=await import('../src/quest/sweep-plan');
  // The strict Ironman state at Tree Gnome Village: Attack 88, Strength 83 (Waterfall), Magic 44 (Imp Catcher).
  const strict=(k:string)=>({Attack:88,Strength:83,Magic:44} as Record<string,number>)[k]??1;
  const haggis=(k:string)=>({Attack:94,Magic:99} as Record<string,number>)[k]??1;
@@ -3085,6 +3100,18 @@ test('a melee fire quest packs no cast runes and wears the best melee weapon own
  expect(questWornKit('tree',true,1277)).toEqual([{id:1277,required:true}]);
  expect(questWornKit('arena',true)).toEqual([]);
  expect(questWornKit('ikov',true,1277)).toEqual([{id:861,required:true}]);
+ // Dragon Slayer wields the best weapon that the account owns, at any Magic level.
+ expect(questWornKit('dragon',false,1329)).toEqual([{id:1329,required:true}]);
+ expect(questWornKit('dragon',false)).toEqual([]);
+ // Witch's House and The Tourist Trap wear their clothes and the best owned weapon, not one fixed scimitar.
+ expect(questWornKit('ball',false,1357)).toEqual([{id:1059,required:true},{id:1357,required:true}]);
+ expect(questWornKit('ball',false)).toEqual([{id:1059,required:true}]);
+ expect(questWornKit('desertrescue',false,1329).map(i=>i.id)).toEqual([1833,1835,1837,1329]);
+ // The Fremennik Trials wield it for the Draugen (stage 4). Thorvald's ladder refuses a weapon in the stages after it.
+ expect(questWornKit('viking',false,1329)).toEqual([{id:1329,required:true}]);
+ expect([armedStage('viking'),armedStage('viking',4),armedStage('viking',8),armedStage('dragon',9),armedStage('grail')]).toEqual([true,true,false,true,false]);
+ // The Fremennik Trials pray in Seers' Village, before the first fight. A resume after that village prays first.
+ expect([praysOnTheWay('viking'),praysOnTheWay('viking',2),praysOnTheWay('viking',4),praysOnTheWay('grail')]).toEqual([true,true,false,false]);
  // The banked sword is withdrawn to be worn; no staff of fire is asked for.
  const plan=wornKitPlan('tree',fireQuestPack('tree',base,strict),[],[{id:1277,count:1}],[],questWornKit('tree',true,1277));
  expect(plan.need.get(1277)).toBe(1);

@@ -2107,14 +2107,16 @@ test('the bench case runs the garlic step from Draynor Manor', async () => {
 });
 
 test('the knight stop covers both Digsite ropes and the Shilo rope', async () => {
-    const { DIG_ROPE_STEP, DIG_ROPES, QUEST_ROPES, ROPE } = await import('./plan-stages');
+    const { DIG_ROPE_STEP, DIG_ROPES, QUEST_ROPES, ROPE, SLAYER_ROPES } = await import('./plan-stages');
     const order = rows();
     expect(order.indexOf('thieve-knights')).toBeLessThan(order.indexOf('dig-site'));
     const steps = (PLAN_ROWS['thieve-knights'] as { steps: RowStep[] }).steps;
     expect(steps.at(-1)).toBe(DIG_ROPE_STEP);
     expect(DIG_ROPE_STEP.quest).toBeUndefined();
     expect(QUEST_ROPES).toBe(DIG_ROPES + 1);
-    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${QUEST_ROPES}`);
+    // The ropes of the Slayer row come with a purchase that is due, and make none due.
+    expect(SLAYER_ROPES).toBe(3);
+    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${QUEST_ROPES + SLAYER_ROPES} `);
     expect(DIG_ROPE_STEP.text).toContain('shop-buy data:adventurershop');
     const { derivedProfile } = await import('../../packages/workers/src/market/shop-profiles');
     expect(derivedProfile('adventurershop')!.items.some(i => i.re.test('Rope'))).toBe(true);

@@ -7,8 +7,6 @@ import { join } from 'node:path';
 const ROOT = join(import.meta.dir, '../../..');
 const REQUEST = /protect(?:Session)?Prayer\(/, WAIT = /waitUntil\(.*(?:activePrayers|\bp[fm]?mOn\b)/;
 const NEXT_LINES = 6;
-// These two waits belong to the change that gives both fights their own prayer pulse.
-const OWN_PULSE = /generated\/quest-(?:mm|grandtree)\.ts$/;
 
 export function waitsWithoutThreat(text: string): number[] {
     const rows = text.split('\n'), out: number[] = [];
@@ -32,7 +30,6 @@ test('each caller that waits for protection with no threat in view asks for a st
         for (const file of new Bun.Glob('**/*.ts').scanSync({ cwd: join(ROOT, dir) })) {
             if (/node_modules|\.test\.ts$/.test(file)) continue;
             const path = `${dir}/${file.replaceAll('\\', '/')}`;
-            if (OWN_PULSE.test(path)) continue;
             for (const line of waitsWithoutThreat(readFileSync(join(ROOT, path), 'utf8'))) found.push(`${path}:${line}`);
         }
     }

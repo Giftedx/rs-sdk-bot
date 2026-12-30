@@ -2,6 +2,7 @@
 // Dugopul corridor staging, temple guard 2x2 BFS escape, and jail patrol lockpick timing.
 import { journalText } from '../../../core/src/quest-journal';
 import { relogTicksPerBoard } from '../../../core/src/relog-cost';
+import { LUMBRIDGE_CHURCH, VARROCK_CHURCH } from './helpers';
 
 export interface Point2D {
     x: number;
@@ -166,8 +167,10 @@ export const GARDEN_BEND = { x: 2760, z: 2801, tol: 0 } as const;
 // Keep two market hits plus poison covered. Allow another hit where HP
 // permits. At 37 HP, a fixed 44 spends a whole meal on each poison tick.
 export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean, maxHp = 99): number {
-    if (!pos || transformed || pos.worldX < 2688 || pos.worldX > 2816 ||
-        pos.worldZ < 2688 || pos.worldZ > 2816) return 0;
+    if (!pos || transformed || pos.worldX < 2688 || pos.worldX > 2816) return 0;
+    // The tunnel to Zooknock: a zombie, spider or skeleton hits up to 7, and the flee guard runs at 30% of the Hitpoints.
+    if (pos.worldZ >= 9088 && pos.worldZ <= 9151) return Math.min(32, maxHp - 7);
+    if (pos.worldZ < 2688 || pos.worldZ > 2816) return 0;
     const twoHits = 2 * 14 + 2;
     // On the jungle path the scorpion hits 15 and the flee floor rises to 30.
     return Math.max(twoHits, Math.min(3 * 15 + 2, maxHp - 7));
@@ -252,6 +255,37 @@ export function atollRestock(transformed: boolean, hp: number, maxHp: number, me
         withdraw: meals < minimum ? Math.max(0, (transformed ? MEAL_PRICE * (target - meals) : MM_MEAL_COINS) - (coins - reserved)) : 0,
     };
 }
+
+const ATOLL_MELEE = /scorpion|spider|snake|zombie|skeleton|^monkey guard$/i;
+/**
+ * The protection for the NPCs near a human on the atoll: 14 Melee, 13 Missiles, or null. A melee NPC within 2 tiles comes
+ * first, then an archer in its hunt range, then a melee NPC within 4. A spider or a snake does not take the prayer off an
+ * archer in range, because the archer hits harder. In one tick the player runs 2 tiles and the NPC walks 1, so an NPC at 4
+ * tiles can attack one tick after a button works.
+ */
+export function atollPrayer(at: { worldX: number; worldZ: number }, npcs: readonly { name?: string | null; x: number; z: number }[]): 13 | 14 | null {
+    const d = (n: { x: number; z: number }) => Math.max(Math.abs(n.x - at.worldX), Math.abs(n.z - at.worldZ));
+    const melee = (n: { name?: string | null }) => ATOLL_MELEE.test(n.name ?? '');
+    const archer = npcs.some(n => /archer/i.test(n.name ?? '') && d(n) <= (n.x <= 2731 && n.z <= 2765 ? 15 : 10));
+    if (npcs.some(n => melee(n) && d(n) <= 2 && !(archer && /spider|snake/i.test(n.name ?? '')))) return 14;
+    if (archer) return 13;
+    return npcs.some(n => melee(n) && d(n) <= 4) ? 14 : null;
+}
+
+/** The prayer points that the walk to Zooknock keeps for the skeletons: 66 ticks at one point for 5 ticks, and a halt. */
+export const MM_SKELETON_POINTS = 20;
+/**
+ * Protect from Melee for a human in the tunnel: 'on', 'save' (off, also after a hit) or 'free' (the prayer guard chooses).
+ * The whole walk is about 300 ticks and costs more points than a full bar. A Monkey Zombie hits up to 7, and the
+ * skeletons in the middle hit up to 19, three or four at a time. So while they are `ahead`, the last points are theirs.
+ */
+export function tunnelPrayer(at: { worldX: number; worldZ: number }, npcs: readonly { name?: string | null; x: number; z: number }[], points: number, ahead: boolean): 'on' | 'save' | 'free' {
+    if (npcs.some(n => /skeleton/i.test(n.name ?? '') && Math.max(Math.abs(n.x - at.worldX), Math.abs(n.z - at.worldZ)) <= 7)) return 'on';
+    if (ahead && points <= MM_SKELETON_POINTS) return 'save';
+    return atollPrayer(at, npcs) === 14 ? 'on' : 'free';
+}
+/** The walk to Zooknock is behind the skeletons (x 2704-2745, z 9100-9135) at the west end of the tunnel. */
+export const pastSkeletons = (at: { worldX: number }): boolean => at.worldX <= 2703;
 
 // Keep 15,000 coins beyond the waiter's meals for Dragon Slayer and the intervening sweeps.
 export function tutabTravelBudget(meals: number, coins: number): number {
@@ -864,7 +898,6 @@ export function childTalkTicks(pages: number, burst: boolean): number {
 
 const DEMON_STRENGTH_PRAYERS: readonly [number, number][] = [[10, 31], [4, 13], [1, 4]];
 const DEMON_ATTACK_PRAYERS: readonly [number, number][] = [[11, 34], [5, 16], [2, 7]];
-const DEMON_PFMAGIC = 12;
 
 /** Highest Strength + Attack prayer indices unlocked at `prayerLevel`. */
 export function demonOffencePrayers(prayerLevel: number): number[] {
@@ -876,61 +909,21 @@ export function demonOffencePrayers(prayerLevel: number): number[] {
     return out;
 }
 
-export interface KitePrayerInput {
-    attackTick: boolean;
-    retreatTick: boolean;
-    keepOffence: boolean;
-    protectOn: boolean;
-    offenceOn: boolean;
-    points: number;
-    offence: readonly number[];
-    needFlick: boolean;
-}
+/** At these Hitpoints the kite keeps Protect from Magic on while it has points to spare: a wave hits up to 31. */
+export const KITE_STEADY_HP = 31;
+/** The points that the kite keeps for the protection: it needs 1 for each 5 waves. */
+export const KITE_STRENGTH_POINTS = 16;
 
 /**
- * Tick-exact prayer toggles for melee kiting the Jungle Demon within the 5-input/tick cap:
- * - On an attack tick (+1 attack input = <=5): flick Protect from Magic off->on (clearing prayer_drain
- *   when no other prayer is active, prayer.rs2:30-44) and enable Strength+Attack prayers for the tick+1 hit.
- * - On the retreat tick (+1 walkTo input = <=5): disable Strength+Attack prayers so Protect from Magic
- *   is sole active prayer for the next clean zero-drain flick.
- * - Never leaves Protect from Magic off at tick end; skips offensive prayers below 5 prayer points.
+ * The prayers that the next tick of the Jungle Demon kite needs. The demon reads Protect from Magic on the tick of its cast
+ * (mm_demon.rs2 mm_demon_spellcast), and it casts each 4 ticks. A button works one tick after its view, so the protection
+ * goes on 3 ticks after a cast and off again on the cast. Strength counts on the tick of the swing only.
  */
-export function kitePrayerOps(i: KitePrayerInput): { toggles: number[]; nextOffenceOn: boolean; flicked: boolean } {
-    if (i.points <= 0) return { toggles: [], nextOffenceOn: i.offenceOn, flicked: false };
-    if (!i.protectOn) {
-        return { toggles: [DEMON_PFMAGIC], nextOffenceOn: i.offenceOn, flicked: false };
-    }
-    const canOffence = i.points > 4 && i.offence.length > 0;
-    if (i.attackTick) {
-        if (!i.offenceOn) {
-            if (i.needFlick) {
-                const add = canOffence ? i.offence : [];
-                return { toggles: [DEMON_PFMAGIC, DEMON_PFMAGIC, ...add], nextOffenceOn: add.length > 0, flicked: true };
-            }
-            if (canOffence) return { toggles: [...i.offence], nextOffenceOn: true, flicked: false };
-            return { toggles: [], nextOffenceOn: false, flicked: false };
-        }
-        return { toggles: [], nextOffenceOn: true, flicked: false };
-    }
-    if (i.retreatTick) {
-        if (i.offenceOn) {
-            if (i.needFlick && i.offence.length + 2 <= 4) {
-                return { toggles: [...i.offence, DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
-            }
-            return { toggles: [...i.offence], nextOffenceOn: false, flicked: false };
-        }
-        if (i.needFlick) return { toggles: [DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
-        return { toggles: [], nextOffenceOn: false, flicked: false };
-    }
-    if (i.keepOffence) return { toggles: [], nextOffenceOn: i.offenceOn, flicked: false };
-    if (i.offenceOn) {
-        if (i.needFlick && i.offence.length + 2 <= 4) {
-            return { toggles: [...i.offence, DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
-        }
-        return { toggles: [...i.offence], nextOffenceOn: false, flicked: false };
-    }
-    if (i.needFlick) return { toggles: [DEMON_PFMAGIC, DEMON_PFMAGIC], nextOffenceOn: false, flicked: true };
-    return { toggles: [], nextOffenceOn: false, flicked: false };
+export function kitePrayers(i: { sinceAttack: number | undefined; attackTick: boolean; points: number; hp: number }): { protect: boolean; strength: boolean } {
+    return {
+        protect: i.points > 0 && (i.sinceAttack === undefined || i.sinceAttack >= 3 || (i.hp <= KITE_STEADY_HP && i.points > KITE_STRENGTH_POINTS)),
+        strength: i.attackTick && i.points > KITE_STRENGTH_POINTS,
+    };
 }
 
 // Troll Stronghold Dad knockback (troll_champion.rs2:83-87): anim(human_troll_flyback, 20) (seq.pack:1158 -> 1157)
@@ -1006,8 +999,30 @@ export function mmPlace(p: { x: number; z: number; level: number }): MMPlace {
     return 'mainland';
 }
 
-/** The prayer points for a pass of the tunnel to Zooknock: the 3-tick flicks use 1 or 2, and the rest is a margin. */
-export const MM_TUNNEL_POINTS = 8;
+/** The prayer points in the village for a pass of the tunnel to Zooknock: the way there costs about 10 and the tunnel 20. */
+export const MM_TUNNEL_POINTS = 32;
+/** The points for the Jungle Demon: about 60 waves, the opening talk and the way out. */
+export const MM_SIGIL_POINTS = 22;
+/** The points for the way from the landing through the archers at the ravine: a walk with 47 reached the cell with 38. */
+export const MM_GATE_POINTS = 12;
+/** Fills the prayer points to `need` before the sigil: the doses in the pack first, then the Gorilla Statue. */
+export async function mmFillPoints(io: { points(): number; hasDose(): boolean; drink(): Promise<boolean>; statue(): Promise<void> }, need = MM_SIGIL_POINTS): Promise<boolean> {
+    for (let i = 0; i < 12 && io.points() < need && io.hasDose(); i++) if (!(await io.drink())) break;
+    if (io.points() < need && !io.hasDose()) await io.statue();
+    return io.points() >= need;
+}
+/** What comes after a return trip: the archers at the ravine, the tunnel to Zooknock, or the walk as a monkey to the demon. */
+export type MMReturnTo = 'gate' | 'tunnel' | 'demon';
+/**
+ * The church for a return trip that is too short of prayer points, or null. Lumbridge Church stands beside the way from
+ * the teleport to the toll gate, and is nearer than the Gorilla Statue. The church of Varrock is about 28 ticks out of
+ * the way, so only the ravine sends the bot there: with 0 points the archers dealt 51 to 64 there in 10 ticks.
+ */
+export function mmReturnAltar(points: number, to: MMReturnTo, lumbridge: boolean): { x: number; z: number } | null {
+    const need = to === 'gate' ? MM_GATE_POINTS : to === 'tunnel' ? MM_TUNNEL_POINTS : MM_SIGIL_POINTS;
+    if (points >= need || (!lumbridge && to !== 'gate')) return null;
+    return lumbridge ? LUMBRIDGE_CHURCH : VARROCK_CHURCH;
+}
 /**
  * The options that get the talisman from the Monkey Child again after a death took it (mm_monkey_child.rs2:58-98): he
  * cries for 100 ticks, or until a relog, and then lends his new toy.
