@@ -50,9 +50,10 @@ export function errandKit(q: Quest, name: string) {
         await shut();
         await q.step(label, () => q.useOnItem(used, on), ok, ticks, tries);
     };
-    /** The npc option that `op` names, on the nearest npc that `pick` allows. */
+    /** The npc option that `op` names, on the nearest npc that `pick` allows, and on one behind a closed door only when no other is near. */
     const npcOp = async (label: string, pick: (n: any) => boolean, op: RegExp, ok: () => boolean, ticks = 10, tries = 5) => {
-        const find = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => pick(n) && n.optionsWithIndex?.some((o: any) => op.test(o.text))).sort((a: any, b: any) => a.distance - b.distance)[0];
+        const find = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => pick(n) && n.optionsWithIndex?.some((o: any) => op.test(o.text)))
+            .sort((a: any, b: any) => Number(a.reachable === false) - Number(b.reachable === false) || a.distance - b.distance)[0];
         await q.waitUntil(() => !!find() || ok(), 10);
         await q.step(label, () => {
             const n = find();

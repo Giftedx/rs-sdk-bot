@@ -1135,12 +1135,14 @@
       "tutab-laws",
       "ecto-bones",
       "favour-runecraft",
+      "the-feud",
       "the-golem",
       "roving-elves",
       "quest-again",
       "late-casts",
       "troll-meals",
-      "slayer-scimitar"
+      "slayer-scimitar",
+      "karamja-visit"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1182,7 +1184,12 @@
       "first-quests-carry",
       "glass-relog",
       "cook-late",
-      "goblin-late"
+      "goblin-late",
+      "the-feud",
+      "the-golem",
+      "roving-elves",
+      "karamja-visit",
+      "sarim-shops"
     ],
     "NextSafe": [
       "camp-99",
@@ -1204,6 +1211,11 @@
       "glass-relog",
       "cook-late",
       "goblin-late",
+      "the-feud",
+      "the-golem",
+      "roving-elves",
+      "karamja-visit",
+      "sarim-shops",
       "favour-runecraft",
       "tutab-laws",
       "quest-again",

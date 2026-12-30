@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { routePrices, type ChainRow } from '../../../tools/ironman-calibrate';
 import practice from '../../../scripts/ironman-live-run/practice-ticks.json';
-import { SCORED_QUEST_POINTS, ironmanTarget, lateQuestPoints, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, trySimulate, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
+import { LATE_QUESTS, SCORED_QUEST_POINTS, ironmanTarget, lateQuestPoints, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, trySimulate, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
 import { priceAge } from '../src/ironman-cli';
 import { optimizeIronmanSchedule } from '../src/ironman-model';
 import { loadIronmanPrices, movedRows, newerRuns, placedRows, pricedIronmanRows, wholeRoutes } from '../src/ironman-prices';
@@ -101,12 +101,12 @@ test('a new whole route replaces the prices and the single rows that are older',
 });
 
 test('a late quest brings its own needs to the row that it ends', () => {
-    const next = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts(), moved = ['qp-free-late', 'fishing-contest'];
-    const early = next.filter(id => !moved.includes(id));
-    early.splice(early.indexOf('regicide'), 0, ...moved);
-    const run = (names: readonly string[]) => trySimulate(early, new Map(withQuestMoves(next, loadIronmanActivities(), names).map(row => [row.id, row])), noRanks, 'realistic', false);
-    expect(run(cuts.filter(cut => cut !== 'roving-elves'))).toMatchObject({ ok: true });
-    expect(run(cuts)).toMatchObject({ ok: false, reason: 'fishing-contest requires regicide first' });
+    const next = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts(), rows = loadIronmanActivities(), plain = cuts.filter(cut => cut !== 'roving-elves');
+    const end = lateQuestRow(next, withQuestMoves(next, rows, cuts.filter(cut => !Object.hasOwn(LATE_QUESTS, cut))))!;
+    const needs = (own: readonly string[]) => withQuestMoves(next, rows, own).find(row => row.id === end)!;
+    expect(needs(plain).requires ?? []).not.toContain('regicide');
+    expect(needs(cuts).requires).toContain('regicide');
+    expect(needs(cuts).minLevel!.agility).toBeGreaterThanOrEqual(56);
 });
 
 test('more random starts never end above one, and the points of the late quests stand apart from the target', () => {

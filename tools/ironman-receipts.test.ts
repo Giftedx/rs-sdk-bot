@@ -178,6 +178,39 @@ test('a late quest adds its points and itself to the end of the run only where t
   expect(() => scoreBoards(clocks, run(late), [])).toThrow(/invalid QP/);
 });
 
+test('the Quest Points board closes at the routed points, and the late points stay a second value', () => {
+  const cuts = Object.keys(LATE_QUESTS);
+  const board = questTarget(true, []), late = questTarget(true, cuts);
+  const levels = Array<number>(21).fill(7);
+  levels[19] = 0;
+  const clocks = boardClocks(levels, levels.map(t => BigInt(t * LIVE_TICK_MS)), 50, publicBoards.categoriesAfterOverall,
+    { relogs: 1, levelRelogs: Array<number>(21).fill(0) });
+  const skills = Object.fromEntries(Object.keys(clocks.skills).map(name => [name, xpForLevel(99)]));
+  const stamp = (before: number, qp: number, playtime: number, relogs: number) => ({ before, qp, playtime, playtimeMs: playtime * LIVE_TICK_MS, relogs });
+  const first = { stage: 'before', end: 15, checkpoint: 14, qp: 145, completedQuests: board.count - 1, skills, relogs: 0 };
+  const last = { stage: 'late', end: 50, checkpoint: 49, qp: late.qp, completedQuests: late.count, skills, startRelogs: 1, relogs: 1,
+    questClock: stamp(late.qp - 1, late.qp, 45, 1) };
+  const base = 20 * 7 + 7;
+
+  const split = scoreBoards(clocks, [first,
+    { ...first, stage: 'routed', end: 30, checkpoint: 29, qp: board.qp, completedQuests: board.count, questClock: stamp(145, board.qp, 20, 0) }, last], cuts);
+  expect(split.score).toBe(base + 20);
+  expect(split.stages.map(s => s.finishes.includes('Quest Points'))).toEqual([false, true, false]);
+  expect(split.stages[2]!.boardTicks).toBe(0);
+  expect(split.lastQuestPoint).toEqual({ playtime: 45, relogs: 1 });
+  // The relog after the board closed costs that board nothing.
+  expect(split.relogAccounting!.chargedScore).toBe(base + 20);
+  expect(split.relogAccounting!.questTransition!.playtime).toBe(20);
+  expect(split.relogAccounting!.questPublication.relogs).toBe(1);
+
+  // The stamp keeps the last change only: with the late quests in the same stage the board has a range and no exact tick.
+  const joined = scoreBoards(clocks, [first, last], cuts);
+  expect(joined.score).toBeNull();
+  expect(joined.questRange).toEqual([16, 44]);
+  expect(joined.scoreRange).toEqual([base + 16, base + 44]);
+  expect(joined.lastQuestPoint).toEqual({ playtime: 45, relogs: 1 });
+});
+
 test('partial revisions and invalid seeds cannot select an artifact', () => {
   expect(() => verifyPractice('.', 'ab12', 7)).toThrow('invalid commit or seed');
   expect(() => verifyPractice('.', '1'.repeat(40), NaN)).toThrow('invalid commit or seed');
