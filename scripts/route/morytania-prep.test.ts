@@ -126,6 +126,16 @@ test('trout and cakes are spare meals of an account that can fish sharks, becaus
     expect(planMorytaniaPrep(bank({ 333: 10, 1891: 3 }), 99, 99, done, false).needFallbackSharks).toBe(true);
 });
 
+test('the spare meals cover the fight of Priest in Peril at low Hitpoints, because the sweep refuses to start it short', () => {
+    // With both tarromins banked no herb trip asks for food.
+    const prep = (n: number, hitpoints: number, done: string[]) =>
+        planMorytaniaPrep(id => (id === 329 ? n : id === 253 ? 2 : 0), 99, 99, new Set(['haunted mine', ...done]), true, hitpoints).needFallbackSharks;
+    expect([prep(2, 60, []), prep(3, 60, [])]).toEqual([true, false]);
+    expect([prep(3, 40, []), prep(4, 40, [])]).toEqual([true, false]);
+    expect(prep(2, 85, [])).toBe(false);
+    expect(prep(2, 60, ['priest in peril'])).toBe(false);
+});
+
 test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mortton, and skips sharks with banked salmon', () => {
     const bank = new Map<number, number>([
         [995, 16164],
