@@ -1,5 +1,6 @@
 // Pure planning helpers, tables, item catalogs, routing geometry, and bank/shop/skill-training calculators for quest sweep.
 import { PASS_ORBS } from './upass-bow';
+import type { PackKeepItem } from '../../../core/src/bank-fast';
 import { isMeal, mealIds } from '../../../core/src/meals';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -3697,6 +3698,31 @@ export const POTION_STEP_COINS = 600;
 const NEXT_START_RUNES: Readonly<Record<string, { next: string; magic: number; items: readonly Item[] }>> = {
     tbwt: { next: 'misc', magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
 };
+
+/**
+ * QUEST_SWEEP_NEXT_KIT=<item id>[|<item id>...]:<count>,...: what the step after this quest takes from the bank stop of the
+ * quest. A rune count comes on top of the runes of the quest. The kit comes whole or not at all: the next step then does
+ * without it, and the quest keeps its slots. `held` names the tools of the kit that the pack holds: the deposits of the stop
+ * must leave them, and `free` has no slot for them unless `keeps` names them.
+ */
+export function nextStepKit(kit: readonly PackKeepItem[], pack: readonly Item[], bank: readonly Item[], taken: readonly Item[], free: number,
+    keeps: (id: number) => boolean = () => false): { items: Item[]; held: number[] } {
+    const out: Item[] = [], held: number[] = [], none = { items: [], held: [] };
+    for (const want of kit) {
+        const ids = [want.id, ...(want.alts ?? [])];
+        const own = STACKS.has(want.id) ? undefined : ids.find(id => countItems(pack, id) + countItems(taken, id) >= want.amount);
+        if (own !== undefined) {
+            if (countItems(pack, own) > 0) held.push(own);
+            continue;
+        }
+        const id = ids.find(i => countItems(bank, i) - countItems(taken, i) >= want.amount);
+        if (id === undefined) return none;
+        out.push({ id, count: want.amount });
+    }
+    const slots = out.reduce((n, i) => n + (STACKS.has(i.id) ? Number(countItems(pack, i.id) + countItems(taken, i.id) === 0) : i.count), 0)
+        + held.reduce((n, id) => n + (keeps(id) ? 0 : countItems(pack, id)), 0);
+    return slots <= free ? { items: out, held } : none;
+}
 
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
 export function prestageBankHubItems(
