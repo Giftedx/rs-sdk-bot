@@ -4,25 +4,27 @@
 // tree and stall.
 // The file holds monster ids and map squares, and no player name.
 // Usage: bun tools/live-crowd.ts [--write] [--base <checkout with the live records>]
+//        bun tools/live-crowd.ts --feed <file.jsonl> [--write] puts the places that tools/live-crowd-feed.ts watched over those
+//        of the file and keeps the others.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { constants, gunzipSync } from 'node:zlib';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
-import { CROWD_FILE, crowdKey, LOCKS, type Crowd, type CrowdStock } from '../packages/practice/src/live-crowd';
+import { CROWD_FILE, crowdKey, LOCKS, type Crowd, type CrowdFight, type CrowdStock } from '../packages/practice/src/live-crowd';
 
 const NPC = /"kind":"npc","id":(\d+),"index":(\d+),"name":"[^"]*","combatLevel":(\d+),"x":(\d+),"z":(\d+).*?"distance":(\d+).*?"targetIndex":(-?\d+)/g;
 const PLAYER = /"kind":"player","index":(\d+),"name":"([^"]*)","combatLevel":\d+,"x":\d+,"z":\d+,"worldX":(\d+),"worldZ":(\d+)/g;
 const TICK = /"t":(\d+)/, SELF = /"player":\{.*?"worldX":(\d+),"worldZ":(\d+)(?:,"level":(\d))?/;
 const LOC = /\{"id":(\d+),"name":"([^"]*)","x":(\d+),"z":(\d+),"level":\d+,"distance":(\d+)/g;
 /** The locs that a player empties and that come back alone. A door or a chest is no stock. */
-const FULL = /^(?:Rocks\b.*|.*\b[Tt]ree|Oak|Willow|Maple|Yew|.* stall)$/, EMPTY = /^(?:Tree stump|Market stall)$/;
+export const FULL = /^(?:Rocks\b.*|.*\b[Tt]ree|Oak|Willow|Maple|Yew|.* stall)$/; export const EMPTY = /^(?:Tree stump|Market stall)$/;
 /** An empty rock has the name of a full one. */
-const EMPTY_ROCKS: ReadonlySet<number> = new Set([450, 451, 452, 453]);
+export const EMPTY_ROCKS: ReadonlySet<number> = new Set([450, 451, 452, 453]);
 /** Our account can empty what stands this near, and no message tells it apart from a player beside us. */
-const OURS = 2;
+export const OURS = 2;
 /** The server keeps a monster for its fighter for this long after a hit. A shorter look at a player is no fight: a pickpocket turns a knight for 2 ticks. */
-const FIGHT_TICKS = 8;
+export const FIGHT_TICKS = 8;
 /** The distance at which monsters, pipes and players are in view. */
 const VIEW = 14;
 
@@ -68,7 +70,7 @@ function stockWatch(stock: Map<string, StockSum>) {
  * it leans on the others of its kind in the same map square with the weight of KIND_TICKS ticks.
  */
 const KIND_TICKS = 1_000;
-export function stockOf(stock: ReadonlyMap<string, StockSum>, minTakes = 3): Record<string, CrowdStock> {
+export function stockOf(stock: ReadonlyMap<string, StockSum>, minTakes = 3, kindTicks = KIND_TICKS): Record<string, CrowdStock> {
     const kind = (key: string, s: StockSum) => { const [x, z] = key.split(' ').map(Number) as [number, number]; return crowdKey(s.full, x, z); };
     const kinds = new Map<string, StockSum>();
     for (const [key, s] of stock) {
@@ -79,8 +81,10 @@ export function stockOf(stock: ReadonlyMap<string, StockSum>, minTakes = 3): Rec
     return Object.fromEntries([...stock].sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, s]) => {
         const k = s.full ? kinds.get(kind(key, s))! : undefined;
         if (!k || k.takes < minTakes || !k.empty) return [];
-        const rate = (s.takes + KIND_TICKS * k.takes / k.fullTicks) / (s.fullTicks + KIND_TICKS);
-        return [[key, [s.full, s.empty || k.empty, Math.round(100_000 * rate), Math.max(1, Math.round(k.emptyTicks / k.takes))] as const]];
+        const hold = Math.max(1, Math.round(k.emptyTicks / k.takes));
+        // A stump that stands for the whole watch shows no take, so the empty ticks give the takes when they stand for more.
+        const takes = Math.max(s.takes, s.emptyTicks / hold), rate = Math.min(1, (takes + kindTicks * k.takes / Math.max(1, k.fullTicks)) / (s.fullTicks + kindTicks));
+        return [[key, [s.full, s.empty || k.empty, Math.round(100_000 * rate), hold] as const]];
     }));
 }
 
@@ -151,14 +155,57 @@ export function addRecord(lines: Iterable<string>, sums: CrowdSums): void {
 }
 
 /** The monsters with at least `minFights` fights of other players and a share of 1% or more, and the pipes with an entry. */
-export function crowdOf(sums: CrowdSums, minFights = 5): Crowd {
+export function crowdOf(sums: CrowdSums, minFights = 5, kindTicks = KIND_TICKS): Crowd {
     const round = (n: number, by: number) => Math.round(n * by) / by;
     const npcs = [...sums.npcs].filter(([, s]) => s.fights >= minFights && s.ticks / s.seen >= 0.01)
         .sort(([a], [b]) => parseInt(a) - parseInt(b) || a.localeCompare(b))
         .map(([key, s]) => [key, { share: round(s.ticks / s.seen, 1000), hold: Math.max(1, Math.round(s.ticks / s.fights)), dies: round(s.deaths / s.fights, 100) }] as const);
     const locks = [...sums.locks].filter(([, s]) => s.entries > 0)
         .map(([name, s]) => [name, Math.max(1, Math.round(s.watched / s.entries - LOCKS[name]!.lock))] as const);
-    return { npcs: Object.fromEntries(npcs), locks: Object.fromEntries(locks), stock: stockOf(sums.stock) };
+    return { npcs: Object.fromEntries(npcs), locks: Object.fromEntries(locks), stock: stockOf(sums.stock, 3, kindTicks) };
+}
+
+/** One line of tools/live-crowd-feed.ts: the sums of one pass over one region. */
+export interface FeedPass { npcs: [string, FightSum][]; stock: [string, StockSum][] }
+/** Adds up the passes of the world feed. */
+export function addFeed(passes: Iterable<FeedPass>, sums: CrowdSums = crowdSums()): CrowdSums {
+    for (const p of passes) {
+        for (const [key, s] of p.npcs) {
+            const sum = sums.npcs.get(key) ?? sums.npcs.set(key, { seen: 0, fights: 0, deaths: 0, ticks: 0 }).get(key)!;
+            for (const k of ['seen', 'fights', 'deaths', 'ticks'] as const) sum[k] += s[k];
+        }
+        for (const [key, s] of p.stock) {
+            const sum = sums.stock.get(key) ?? sums.stock.set(key, { full: s.full, empty: 0, fullTicks: 0, emptyTicks: 0, takes: 0 }).get(key)!;
+            sum.empty ||= s.empty;
+            for (const k of ['fullTicks', 'emptyTicks', 'takes'] as const) sum[k] += s[k];
+        }
+    }
+    return sums;
+}
+/** The ticks of a monster, or of a rock, that a place needs before the feed replaces its row. */
+const FEED_TICKS = 1_000;
+/** The feed watches each rock for thousands of ticks, so a rock that nobody visits stays full beside a busy one. */
+const FEED_KIND_TICKS = 100;
+/**
+ * The six iron rocks of the Ardougne Zoo mine get no row, because live-tapes.json.gz already plays the players there. A pack
+ * of 25 ores took two live accounts 72 to 104 ticks, and a third with two rivals about 105 (4.18 ticks an ore). In practice
+ * a pack takes 80 ticks alone, 88 to 100 with the recorded players, and 120 to 129 with the takes of the feed on top.
+ */
+export const ZOO_ROCKS = ['2602 3233 0', '2602 3234 0', '2602 3236 0', '2605 3233 0', '2605 3235 0', '2605 3237 0'];
+/**
+ * `base` with each place that the feed watched for long enough: a new row, or no row where no other player came. A monster of
+ * `base` with too few fights for a new row keeps its hold and gets the measured share, so a bench case that names it still finds it.
+ */
+export function withFeed(base: Crowd, sums: CrowdSums): Crowd {
+    const fresh = crowdOf(sums, 5, FEED_KIND_TICKS), npcs: Record<string, CrowdFight> = { ...base.npcs }, stock: Record<string, CrowdStock> = { ...base.stock };
+    for (const [key, s] of sums.npcs) if (s.seen >= FEED_TICKS) {
+        const row = fresh.npcs[key] ?? (npcs[key] && { ...npcs[key], share: Math.round(1000 * s.ticks / s.seen) / 1000 });
+        if (row) npcs[key] = row;
+    }
+    for (const [key, s] of sums.stock) if (s.fullTicks + s.emptyTicks >= FEED_TICKS) { delete stock[key]; if (fresh.stock[key]) stock[key] = fresh.stock[key]; }
+    for (const key of ZOO_ROCKS) delete stock[key];
+    const sorted = <T>(rows: Record<string, T>, by: (a: string, b: string) => number) => Object.fromEntries(Object.entries(rows).sort(([a], [b]) => by(a, b)));
+    return { npcs: sorted(npcs, (a, b) => parseInt(a) - parseInt(b) || a.localeCompare(b)), locks: base.locks, stock: sorted(stock, (a, b) => a.localeCompare(b)) };
 }
 
 /** The start of each gzip member that tick-record.ts writes: no flags and no time. */
@@ -186,11 +233,12 @@ export function* linesOf(file: string): Generator<string> {
 
 if (import.meta.main) {
     const root = resolve(import.meta.dir, '..');
-    const { values } = parseArgs({ options: { write: { type: 'boolean' }, base: { type: 'string', default: mainCheckout(root) } } });
+    const { values } = parseArgs({ options: { write: { type: 'boolean' }, feed: { type: 'string' }, base: { type: 'string', default: mainCheckout(root) } } });
     const dir = join(values.base, '.practice', 'ticks'), sums = crowdSums();
     let read = 0, practice = 0, torn = 0;
-    const files = (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).map(f => join(dir, f)).filter(f => statSync(f).size > 20_000);
-    for (const file of files) {
+    const files = values.feed ? [] : (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).map(f => join(dir, f)).filter(f => statSync(f).size > 20_000);
+    if (values.feed) addFeed(readFileSync(values.feed, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as FeedPass), sums);
+    else for (const file of files) {
         try {
             const lines = linesOf(file), meta = lines.next().value as string;
             if (/"server":"(?:localhost|127\.|\[::1)/.test(meta) || !meta.includes('"server":"')) { practice++; continue; }
@@ -198,7 +246,7 @@ if (import.meta.main) {
             read++;
         } catch (e) { torn++; console.error(`${file}: ${String(e).slice(0, 120)}`); }
     }
-    const crowd = crowdOf(sums), text = JSON.stringify(crowd, null, 1).replace(/\{\s+"share": ([\d.]+),\s+"hold": (\d+),\s+"dies": ([\d.]+)\s+\}/g, '{ "share": $1, "hold": $2, "dies": $3 }').replace(/\[\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+)\s+\]/g, '[$1, $2, $3, $4]') + '\n';
+    const crowd = values.feed ? withFeed(JSON.parse(readFileSync(CROWD_FILE, 'utf8')) as Crowd, sums) : crowdOf(sums), text = JSON.stringify(crowd, null, 1).replace(/\{\s+"share": ([\d.]+),\s+"hold": (\d+),\s+"dies": ([\d.]+)\s+\}/g, '{ "share": $1, "hold": $2, "dies": $3 }').replace(/\[\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+)\s+\]/g, '[$1, $2, $3, $4]') + '\n';
     console.log(`${read} live records read, ${practice} of practice left out, ${torn} not readable: ${Object.keys(crowd.npcs).length} monster places, ${Object.keys(crowd.locks).length} obstacles, ${Object.keys(crowd.stock).length} rocks, trees and stalls.`);
     const busiest = Object.entries(crowd.npcs).sort(([, a], [, b]) => b.share - a.share).slice(0, 12);
     console.log(`Most taken: ${busiest.map(([key, f]) => `${key} ${(100 * f.share).toFixed(0)}% for ${f.hold} t, ${(100 * f.dies).toFixed(0)}% die`).join(', ')}`);

@@ -366,6 +366,14 @@ export function withExtra(base: ReadonlyMap<number, number>, was: readonly { rea
     return new Map([...next].filter(([, count]) => count > 0));
 }
 
+/** The needs `base` without the items that the stage spent. An item that `extra` names too stays with that count: the last rope of The Dig Site. */
+export function withoutSpent(base: ReadonlyMap<number, number>, spent: readonly number[], extra: readonly { readonly id: number; readonly count: number }[] = []): Map<number, number> {
+    const next = new Map(base);
+    for (const id of spent) next.delete(id);
+    for (const i of extra) if (spent.includes(i.id)) next.set(i.id, i.count);
+    return next;
+}
+
 // The quest items of a stage that quest-crest.ts needs: Caleb's piece from 3 (crest_caleb.rs2:79); the 'perfect' ring
 // and necklace from 5 until Avan takes them at 7 -> 8 (crest_man.rs2:53-59); Avan's piece from 8; at 10 Johnathon's
 // piece (Chronozon's drop, crest_chronozon.rs2:4-5) or the joined crest (quest_crest.rs2:117-123).
@@ -1615,12 +1623,14 @@ const CHOMPY_KIT = [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 19
 // hosted run 50345252585 extra:sweep-chompybird-resume-60) and killed for 60 feathers (900 ticks, run 50345968850
 // extra:sweep-chompybird-resume-55-raw). The hunt keeps the 50 worn ogre arrows.
 const CHOMPY_ARROW_KIT = [2862, 2859, 1351, 314];
+/** The ogre arrows that the hunt makes at a time (quest-chompybird.ts makeOgreArrows). A death can leave one of a stack. */
+const CHOMPY_HUNT_ARROWS = 4;
 /** The cooked chompy is lost at 60: the hunt, the seasonings and the roast come again (raw_chompy.rs2:41-45). */
 const chompyLost = (stage: number, count?: (id: number) => number): boolean => stage >= 60 && count !== undefined && count(2882) === 0;
 export function chompybirdSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 60 && !chompyLost(stage, count)) return [...CHOMPY_KIT, 1351];
-    // With no ogre arrow left, the hunt makes new ones.
-    return stage < 10 || (count !== undefined && count(2866) === 0 && count(2876) === 0) ? [] : CHOMPY_ARROW_KIT;
+    // With too few ogre arrows left, the hunt makes new ones.
+    return stage < 10 || (count !== undefined && count(2866) < CHOMPY_HUNT_ARROWS && count(2876) === 0) ? [] : CHOMPY_ARROW_KIT;
 }
 /** From 45 Rantz sells another ogre bow for 500 to 550 coins (rantz.rs2:2-21). */
 export const chompybirdExtra = (stage: number, count: (id: number) => number = () => 1): readonly { id: number; count: number }[] =>
@@ -1648,7 +1658,7 @@ export function chompybirdInPlace(stage: number, here: { x: number; z: number },
     const arrows = held(2866);
     const craftable = [946, 1755, 1351].every((id) => held(id) > 0) ? held(2865) + Math.floor(held(314) / 4) : 0;
     if (stage < 10) return craftable > 0 && arrows + craftable >= 9 ? stage : undefined;
-    return held(2876) > 0 || arrows + craftable > 0 ? stage : undefined;
+    return held(2876) > 0 || arrows + craftable >= CHOMPY_HUNT_ARROWS ? stage : undefined;
 }
 export function chompybirdHeld(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 60) return chompyLost(stage, count) ? [2882, 2871, 2872, 2873, 2874, 2883, 2876] : [2882];
@@ -1701,25 +1711,32 @@ const DIG = { letter: 682, stamped: 683, jar: 669, brush: 670, trowel: 676, tali
     pestle: 233, tinderbox: 590, law: 563, air: 556, fire: 554 };
 const DIG_LIQUID = [DIG.liquid, DIG.nitro, DIG.mix1, DIG.mix2, DIG.compound];
 // Student 2 takes the opal at 4 -> 5 (student2.rs2:253-283); the opal is not staged, so nothing is spent before 5.
-export function digHeld(stage: number): readonly number[] {
+export function digHeld(stage: number, held: (id: number) => number = () => 0): readonly number[] {
     if (stage === 1) return [DIG.letter, DIG.stamped, DIG.jar];
     if (stage === 2) return [DIG.jar, DIG.brush, DIG.opal, DIG.uncutOpal];
     if (stage === 3 || stage === 4) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground, DIG.uncutOpal, DIG.opal];
-    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground];
-    if (stage === 6) return [DIG.trowel, DIG.key, DIG.root, DIG.powder, DIG.nitrate, DIG.ground, ...DIG_LIQUID];
+    if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground, ...digCharcoal(held).filter((id) => id !== DIG.jar)];
+    if (stage === 6) return [DIG.trowel, DIG.key, DIG.root, DIG.powder, DIG.nitrate, DIG.ground, ...DIG_LIQUID, ...digCharcoal(held)];
     if (stage === 8) return [DIG.tablet];
     return [];
 }
+/** The specimen tray gave the charcoal: a bank pass that stores it costs the sifting again, which takes the specimen jar. */
+const digCharcoal = (held: (id: number) => number): readonly number[] => ([DIG.ground, DIG.mix2, DIG.compound].some((id) => held(id) > 0) ? [] : held(DIG.charcoal) > 0 ? [DIG.charcoal] : [DIG.charcoal, DIG.jar]);
 /**
- * What a stage no longer needs from the kit. A winch keeps its rope: at 6 a pack with one rope has tied the other, and a
- * pack with the compound needs at most the rope that it holds. A pack that a death emptied gets both ropes again.
+ * Whether stage 6 needs one rope and not the two of the kit. Each winch keeps its rope (area_digsite.rs2 [oplocu,digwinch1],
+ * [oplocu,digwinch2]): a pack with one rope has tied winch 2, and the compound comes after winch 2.
  */
+const digOneRope = (stage: number, held: (id: number) => number): boolean => stage === 6 && (held(DIG.compound) > 0 || held(DIG.rope) === 1);
+/** The rope of winch 1. The client does not get %itexam_bits, so it is asked for until the compound is on the bricks. */
+export const digExtra = (stage: number, held: (id: number) => number = () => 0): readonly { readonly id: number; readonly count: number }[] =>
+    digOneRope(stage, held) ? [{ id: DIG.rope, count: 1 }] : [];
+/** What a stage no longer needs from the kit. A pack that a death emptied gets both ropes again. digExtra asks for the last one. */
 export function digSpent(stage: number, held: (id: number) => number = () => 0): readonly number[] {
     if (stage < 6) return [];
     const surface = [DIG.tea, DIG.opal, DIG.chisel, DIG.law, DIG.air, DIG.fire];
     if (stage > 6) return [...surface, DIG.rope, DIG.vial, DIG.charcoal, DIG.pestle, ...(stage > 7 ? [DIG.tinderbox] : [])];
     const any = (ids: readonly number[]) => ids.some((id) => held(id) > 0);
-    return [...surface, ...(any([DIG.rope, DIG.compound]) ? [DIG.rope] : []), ...(any(DIG_LIQUID) ? [DIG.vial] : []),
+    return [...surface, ...(digOneRope(stage, held) ? [DIG.rope] : []), ...(any(DIG_LIQUID) ? [DIG.vial] : []),
         ...(any([DIG.ground, DIG.mix2, DIG.compound]) ? [DIG.charcoal, DIG.pestle] : [])];
 }
 /** A stop in a cave of the dig (maps m52_152 and m52_153) goes on there when the pack holds what the rest of it takes. */
@@ -2193,33 +2210,50 @@ export const VIKING_ALL_PRESET_ITEMS = [995, 1917, 590, 1359, 946, 1965, 1942, 1
 // The preset items that the stages before the Draugen use up: coins, beer, cabbage, potato, onion and raw shark.
 const VIKING_EAST_SPENT = [995, 1917, 1965, 1942, 1957, 383] as const;
 // The quest items of each middle stage (packages/practice/src/presets-long.ts quest_viking_<stage>): hunters'
-// talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713, lyre 3689.
+// talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713 (lit 3714), the Reveller's keg of beer 3711. From 7 on Peer banks the whole pack.
 // Before the Draugen: every quest item of the stages before it, which the sweep fetches from the bank when banked
 // (both talismans, lyre parts, rock, fleece, wool, keg, cracker and the trade chain items 3698-3710).
 const VIKING_EARLY_HELD = [3697, 3696, 3688, 3689, 3690, 3692, 3693, 3694, 3695, 3712, 3713, 3698, 3699, 3700, 3701, 3702, 3703, 3704, 3705, 3706, 3707, 3708, 3709, 3710] as const;
 const VIKING_HELD: Readonly<Record<number, readonly number[]>> = {
     0: VIKING_EARLY_HELD, 1: VIKING_EARLY_HELD, 2: VIKING_EARLY_HELD, 3: VIKING_EARLY_HELD,
-    4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713], 6: [3690], 7: [3689],
+    4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713, 3711, 3714], 6: [3690],
 };
-// The preset start tile of each middle stage.
+// The start tile of each middle stage: the preset's, and at 7 Peer's door. The preset stands behind the stage door of the
+// longhall, where no walk leads.
 const VIKING_START: Readonly<Record<number, { x: number; z: number; level: number }>> = {
-    4: { x: 2626, z: 3600, level: 0 }, 5: { x: 2660, z: 3655, level: 0 }, 6: { x: 2664, z: 3674, level: 0 }, 7: { x: 2660, z: 3683, level: 0 },
+    4: { x: 2626, z: 3600, level: 0 }, 5: { x: 2660, z: 3655, level: 0 }, 6: { x: 2664, z: 3674, level: 0 }, 7: { x: 2634, z: 3668, level: 0 },
 };
 
 export function vikingFrom(stage: number): number | undefined {
     return stage >= 0 && stage <= 9 ? stage : undefined;
 }
 /** What a death took of the goods of east2 that a later trial needs: the lyre for the Bard (up to 6), the keg and the
- * strange object for the Reveller (up to 5). The script makes them again before that trial. */
-export const vikingLost = (stage: number, count: (id: number) => number): { lyre: boolean; keg: boolean; cracker: boolean } => ({
-    lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && count(3712) === 0, cracker: stage <= 5 && count(3713) + count(3714) === 0,
-});
+ * strange object for the Reveller (up to 5). The script makes them again before that trial. With his keg of beer in hand the
+ * strange object is in the pipe, and the low-alcohol beer is still in its keg or in his. */
+export const vikingLost = (stage: number, count: (id: number) => number): { lyre: boolean; keg: boolean; cracker: boolean } => {
+    const beer = stage === 5 && count(3711) > 0;
+    return { lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && !beer && count(3712) === 0, cracker: stage <= 5 && !beer && count(3713) + count(3714) === 0 };
+};
+/** The server sends neither the strange object in the pipe nor the swapped keg (%viking_bits has no transmit). A run at the
+ * Reveller with his keg of beer, or with the low-alcohol keg and no strange object, tries the drink first.
+ * Benches: extra:sweep-viking-reveller-pipe, extra:sweep-viking-reveller-keg, extra:sweep-viking-reveller-swapped,
+ * extra:sweep-viking-reveller-caught. The stops at Peer: extra:sweep-viking-peer-door, extra:sweep-viking-peer-herring. */
+export const vikingDrinksNext = (stage: number, count: (id: number) => number): boolean =>
+    stage === 5 && (count(3711) > 0 || (count(3712) > 0 && count(3713) + count(3714) === 0));
+/** The coins for another low-alcohol keg (250) and for the workman's beer. A lost lyre brings the coins of the start kit. */
+export const vikingExtra = (stage: number, count: (id: number) => number = () => 1): readonly { id: number; count: number }[] => {
+    if (stage !== 4 && stage !== 5) return [];
+    const lost = vikingLost(stage, count);
+    return !lost.lyre && (lost.keg || count(3713) + count(3714) === 0) ? [{ id: 995, count: 300 }] : [];
+};
 export function vikingSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 8) return VIKING_ALL_PRESET_ITEMS;
     if (stage < 4) return [];
+    // Peer banks the pack: the tools of the trials before him stay in the bank.
+    if (stage === 7) return [...VIKING_EAST_SPENT, 590, 1359, 946];
     const lost = count && vikingLost(stage, count);
     if (lost?.lyre) return [];
-    return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 995 && id !== 1917) : VIKING_EAST_SPENT;
+    return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 1917) : VIKING_EAST_SPENT;
 }
 export const vikingHeld = (stage: number): readonly number[] => VIKING_HELD[stage] ?? [];
 export const vikingStart = (stage: number) => VIKING_START[stage];
@@ -2862,7 +2896,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion
     // (fred_the_farmer.rs2:64-84): the 20 staged balls cover every stage.
     sheep: { key: 'sheep', title: /Sheep Shearer/i, stage: sheepJournalStage, complete: 22, from: (stage) => (stage >= 1 && stage <= 20 ? 1 : undefined) },
-    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld, spent: digSpent, inPlace: digInPlace },
+    dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld, spent: digSpent, extra: digExtra, inPlace: digInPlace },
     itwatchtower: {
         key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom, spent: itwatchtowerSpent,
         held: itwatchtowerHeld,
@@ -2926,6 +2960,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         from: vikingFrom,
         spent: vikingSpent,
         held: vikingHeld,
+        extra: vikingExtra,
         start: vikingStart,
         // In the Seer's trial everything is in the bank, and quest-viking.ts goes on from any room of the house.
         inPlace: (stage, here) => (stage === 7 && vikingSeerHouse(here) ? 7 : undefined),
