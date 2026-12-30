@@ -1729,6 +1729,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 99), { id: 227, count: 1 }, { id: 1329, count: 1 },
           { id: 995, count: 15_000 }, ...(kind ? [{ id: 329, count: 11 }] : [])] },
       pass: (s: string) => ok(s) && (kind ? /^QUEST_SWEEP_EAT_FIRST .*"eatTo":90,"take":\[\{"id":329/m : /^QUEST_SWEEP_(?:EAT_FIRST .*"eatTo":90\}|FEED .*"take":\[\{"id":329)/m).test(s) && !/flee_guard flee/.test(s) })),
+    // A death took the sled at 22 or 25, or the sled and the flower at 30: Dunstan makes another one of banked materials.
+    ...([22, 25, 30] as const).map((stage): BenchCase => ({ key: `extra:sweep-trolllove-lost-sled-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_trolllove', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_trolllove!, position: { x: 2946, z: 3368, level: 0 }, coins: 0, varps: { ...PRESETS.quest_trolllove!.varps, 385: stage },
+        inventory: [], bank: [...(PRESETS.quest_trolllove!.inventory ?? []), { id: 995, count: 1000 }] },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) && /^TROLLLOVE_AGAIN \{"sled":true/m.test(s) && /^MILESTONE 30 /m.test(s) })),
     // Arrg with no meal at 65 of 99 (hosted run 52664401271, seed 8).
     { key: 'extra:trolllove-arrg-no-meal', script: 'scripts/aio-quester.ts', preset: 'quest_trolllove_arrg', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_trolllove_arrg!, current: { Hitpoints: 65 }, inventory: [...(PRESETS.quest_trolllove_arrg!.inventory ?? []).filter(i => i.id !== 385), { id: 1333, count: 1 }] },
@@ -2955,6 +2960,9 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['65-sacred', 65, [], [3432, 3396]],
         ['75-relog', 75, [], [3438, 3396]],
         ['75-oil', 75, [], [3430, 3396]],
+        // A death took the sacred oil at 65, and the pyre logs at 75.
+        ['65-lost', 65, [], []],
+        ['75-lost', 75, [], []],
     ] as const).map(([name, stage, pack, bank]) => ({ key: `extra:sweep-mortton-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_mortton!, varps: { ...PRESETS.quest_mortton!.varps, 339: stage },

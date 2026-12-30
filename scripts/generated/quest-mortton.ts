@@ -17,6 +17,7 @@ import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import {
     MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, morttonDoses, morttonDosesNeeded, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonSets, morttonShadeLost, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
 } from '../../packages/workers/src/quest/sweep-plan';
+import { morttonOilLost } from '../../packages/workers/src/quest/resume';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 import { razmireVisitPlanks } from '../../packages/workers/src/quest/horror';
@@ -236,7 +237,7 @@ try {
         }
     };
     // A resumed quest with too few doses for the store and the last talk brews once more (sweep-plan.ts morttonBrewKit).
-    if (STAGE >= 10 && morttonDoses(id => q.cnt(id)) < morttonDosesNeeded(STAGE) && q.has(ITEM.ashes) && (q.has(ITEM.tarromin) || q.has(203)) && (q.has(ITEM.vial) || q.has(VIAL_EMPTY))) {
+    if (STAGE >= 10 && morttonDoses(id => q.cnt(id)) < morttonDosesNeeded(STAGE, morttonOilLost(STAGE, id => q.cnt(id))) && q.has(ITEM.ashes) && (q.has(ITEM.tarromin) || q.has(203)) && (q.has(ITEM.vial) || q.has(VIAL_EMPTY))) {
         const d0 = morttonDoses(id => q.cnt(id));
         if (!q.has(ITEM.tarromin)) {
             await q.step('clean tarromin', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(203)!, optionIndex: 1, reason: 'SDK' }), () => q.has(ITEM.tarromin), 5, 2);
@@ -527,7 +528,8 @@ try {
 
     // 8. The altar lit with the tinderbox (flamtaer_temple.rs2:167-234); olive oil from Razmire's general store,
     // sanctified in the flame (65, :280-304); the sacred oil on the logs (70, mortton_pyre.rs2:1-42).
-    if (STAGE < 65 && !first(ITEM.sacred)) {
+    // A death at 65 to 75 took the oil or the pyre logs: the altar gives the oil again (flamtaer_temple.rs2:280-304 from 60 on).
+    if (STAGE < 80 && !first(ITEM.sacred) && !q.has(ITEM.pyreLogs)) {
         await shut();
         for (let t = 0; t < 6 && !first(ITEM.sacred); t++) {
             await shut();

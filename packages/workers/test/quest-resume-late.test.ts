@@ -7,9 +7,9 @@ import {
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
+    morttonSpent, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
 } from '../src/quest/resume';
-import { questLeftover } from '../src/quest/sweep-plan';
+import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -276,8 +276,26 @@ describe('troll romance resume', () => {
         expect([5, 10, 15, 20, 22, 25, 30, 35, 40].map((s) => TROLLLOVE_STAGES[trollloveFrom(s)!]))
             .toEqual(['aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend']);
         expect([0, 45].map(trollloveFrom)).toEqual([undefined, undefined]);
-        expect([20, 22, 25].map(trollloveSpent)).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
-        expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4084], [4086]]);
+        expect([20, 22, 25].map(s => trollloveSpent(s))).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
+        expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4083, 4085, 4084], [4083, 4085, 4084, 4086]]);
+    });
+    test('a sled or a flower that a death took asks for the materials again, and a lost sled starts at Dunstan', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        expect([22, 25, 30].map(s => trollloveSpent(s, has()))).toEqual([[], [], []]);
+        expect(trollloveSpent(22, has(4083))).toEqual([1517, 2351, 954]);
+        expect(trollloveSpent(25, has(4083))).toEqual([1517, 2351, 954]);
+        expect(trollloveSpent(25, has(4083, 4085))).toEqual([1517, 2351, 954, 30, 1939]);
+        expect([trollloveSpent(25, has(4084)), trollloveSpent(30, has(4086)), trollloveSpent(30, has(4084)), trollloveSpent(35, has())]).toEqual(Array(4).fill([1517, 2351, 954, 30, 1939]));
+        const start = QUEST_RESUME.trolllove!.start!;
+        expect([22, 25, 30].map(s => start(s, has()))).toEqual(Array(3).fill({ x: 2921, z: 3570, level: 0 }));
+        expect([start(20, has()), start(25, has(4084)), start(30, has(4086)), start(35, has())]).toEqual([undefined, undefined, undefined, undefined]);
+    });
+    test('Shades of Mort\'ton keeps the hammer and a second dose while the sacred oil is lost', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        for (const stage of [60, 65, 70, 75]) expect([stage, morttonSpent(stage, has()).includes(2347)]).toEqual([stage, false]);
+        for (const oil of [3432, 3430, 3438]) expect(morttonSpent(70, has(oil))).toContain(2347);
+        expect(morttonSpent(80, has())).toContain(2347);
+        expect([[55, false], [65, false], [65, true], [80, true]].map(([s, lost]) => morttonDosesNeeded(s as number, lost as boolean))).toEqual([2, 1, 2, 1]);
     });
 });
 
