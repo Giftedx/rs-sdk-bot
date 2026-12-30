@@ -432,9 +432,10 @@ export function questWornKit(quest: string, melee: boolean, weapon?: number): Wo
     return weapon ? [{ id: weapon, required: true }] : [];
 }
 
-// Quests with a melee fight that start with the tool or the staff of an earlier quest in the hand.
+// Quests with a melee fight that start with the tool or the staff of an earlier quest in the hand. Priest in Peril is not
+// here: its essence leaves no slot for a weapon in the pack.
 export const TOOL_HANDED_QUESTS: ReadonlySet<string> = new Set([
-    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'priestperil', 'routequest', 'vampire',
+    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'routequest', 'vampire',
 ]);
 /** The best weapon in place of that tool. The worn items of the other slots stay in the kit. */
 export function toolHandedKit(quest: string, weapon?: number): WornKit {
