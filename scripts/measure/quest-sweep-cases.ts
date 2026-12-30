@@ -2801,6 +2801,12 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_zanaris!, position: { x: 2860, z: 9737, level: 0 }, varps: { ...PRESETS.quest_zanaris!.varps, 147: 2 },
         equipment: [...(PRESETS.quest_zanaris!.equipment ?? []).filter(i => i.slot !== 3), { id: 1351, count: 1, slot: 3 }] },
       pass: s => ok(s) && s.includes('NOTE lost city resumed at stage 2') && !s.includes('QUEST_SWEEP_BANK ') && s.includes('qp=3') },
+    // A death took the Dramen staff at 5 or the branch at 4: from Lumbridge, and beside the tree with the axe and the knife.
+    ...([['lost-staff', 5, { x: 3222, z: 3218, level: 0 }], ['lost-staff-dungeon', 5, { x: 2848, z: 9758, level: 0 }], ['lost-branch-dungeon', 4, { x: 2860, z: 9737, level: 0 }]] as const).map(([name, stage, position]): BenchCase => ({
+      key: `extra:zanaris-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_zanaris', scriptArgs: ['sweep', 'zanaris'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_zanaris!, position, varps: { ...PRESETS.quest_zanaris!.varps, 147: stage },
+        ...(position.z > 9000 ? { equipment: [...(PRESETS.quest_zanaris!.equipment ?? []).filter(i => i.slot !== 3), { id: 1351, count: 1, slot: 3 }] } : { bank: [{ id: 995, count: 2000 }] }) },
+      pass: s => ok(s) && new RegExp(`^ZANARIS_BRANCH_AGAIN .*"stage":${stage}`, 'm').test(s) && s.includes('qp=3') })),
     ...VIKING_BUILDS.flatMap(kit => (['', 'draugen', 'thorvald'] as const).map(stage => {
       const preset = stage ? `quest_viking_${stage}` : 'quest_viking', before = levelsBeforeRoute(kit);
       return {
