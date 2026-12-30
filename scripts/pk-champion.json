@@ -18,6 +18,8 @@
   "crowdPrayer": true,
   "raceExit": false,
   "noFoodAt": 2,
+  "fakieSwitch": "magic",
+  "fakieLast": true,
   "dropForStrip": {
     "free": 5,
     "minFood": 8,

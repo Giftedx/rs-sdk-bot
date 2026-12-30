@@ -106,3 +106,7 @@ test('a flipped spar turns the reserve lead with the sides', () => {
     expect(flipped(r)).toMatchObject({ winner: 'b', lead40: -20 });
     expect('lead40' in flipped(sparScore(fight('kill', 10), fight('died', 99)))).toBe(false);
 });
+
+test('the champion shows its staff in the last tick before the attack (research/pvp-fight-loop.md, finding 96)', () => {
+    expect(sparOptions('champion', undefined, kit, 900)).toMatchObject({ fakieSwitch: 'magic', fakieLast: true });
+});

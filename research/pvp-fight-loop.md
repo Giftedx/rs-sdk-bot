@@ -421,7 +421,8 @@ any other case.
   on targets 2 or more tiles away, not the adjacent casts. Gap: why the freeze kills more is not traced (a frozen gang account cannot walk off, an unchecked mechanism);
   every enemy of the 49 is in view at every rung, so a freeze rule by the count of enemies in view cannot tell 15
   from 20.
-- Cost. One spar alone: about 62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
+- Cost. A batch of 8 pairs: about 1.3 ms for each pair and tick on the hosted bench (finding 95). One spar alone: about
+  62 ms for each game tick with 2 accounts, so 44 s for a 711-tick mirror fight and
   about 20 s for an escape fight. A batch of 8 escape fights: 36 s, and a 16-fight ladder 69 s (4.3 s a fight).
 - Where the time went, from a CPU profile of the worker (`BUN_OPTIONS="--cpu-prof-md --cpu-prof-dir=<dir>"`) and the
   engine's `.practice/logs/sim-stat.log`:
@@ -3019,8 +3020,8 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     the `tribrid` mirror (`extra:spar-kit-tribrid-x8`, both sides `champion`) side A of pair 0 won 5 of 5 decided
     spars at net +27.6; pairs 1 to 7 averaged -2.2. Pair 0 gave the candidate +19.4 (the no-op), +20.5 (`eatAt` 58),
     +29.1 and +28.2 (`fakieSwitch`, seeds 1 to 6 and 31 to 36) against pairs 1 to 7 at -1.66, +0.26, +3.49 (t 1.30)
-    and +2.38 (t 0.88): the near-pass of `fakieSwitch` (+6.69, t 2.46; +5.60, t 1.92 on fresh seeds) is pair 0, and
-    the champion does not take it. The climb and the kit matrix leave pair 0 out, and a matrix case puts a filler
+    and +2.38 (t 0.88): the near-pass of `fakieSwitch` (+6.69, t 2.46; +5.60, t 1.92 on fresh seeds) is pair 0. That
+    is the decoy at the first free tick; the champion shows it in the last tick (finding 96). The climb and the kit matrix leave pair 0 out, and a matrix case puts a filler
     matchup there. Conditions: `extra:spar-x8`, `SPAR_A=champion`, `SPAR_B=champion`,
     `SPAR_SWAP=1`, `SPAR_CAP=500`. Evidence: `.practice/pk-spar/climb.jsonl` (the raw samples with `firstSeed`),
     `scripts/measure/pk-spar-climb.ts` (`--patch`, `--fixed`). Gap: `offensiveFlick` and `zeroDrainFlick` save
@@ -3161,3 +3162,76 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     The rule is in the fight loop, the hunt, the roam, the army and the squad rescue (`teleportRefused` in
     `packages/core/src/game-messages.ts`). Evidence: hosted runs 52644318607, 52644334188, 52644932946 and
     52644942605. Gap: only the fight loop has a bench case.
+93. **For a maxed tribrid the whip wins the melee slot, and the magic shortbow stays.** Claim:
+    against the kit `tribrid-dragon-sara-sharks` (dragon dagger and magic shortbow), on the same armour and with one weapon
+    changed, net damage for each 100 ticks:
+
+    | Kit | Changed weapon | Fights | Net | t | Kills to deaths |
+    |---|---|---|---|---|---|
+    | `late-whip-dagger` | whip, dagger for the special | 63 | +15.79 | 6.86 | 47 to 11 |
+    | `late-whip` | whip | 63 | +11.95 | 5.80 | 46 to 11 |
+    | `late-scimitar` | dragon scimitar | 63 | +1.20 | 0.44 | 25 to 27 |
+    | `late-crystal` | crystal bow for the shortbow | 63 | -9.90 | -4.38 | 1 to 21 |
+    | `late-karil` | Karil's crossbow for the shortbow | 63 | -11.82 | -5.51 | 1 to 25 |
+
+    So `ARMY_TARGET_KIT` (`packages/core/src/pk-kits/kits.ts`) is `late-whip-dagger`. The lead of that kit over the whip
+    alone is about 1.2 standard errors, so it is not shown. Conditions: `extra:spar-gear-*-x8`,
+    both sides `champion`, cap 900, seeds 7 to 15, pair 0 left out, sides swapped on every second pair group. The crystal bow
+    attacks each 5 ticks and each 4 on Rapid. Evidence: hosted runs 52647054661 and 52649238371. Gap: practice fights only;
+    the value of the armour and the ranger boots is not measured.
+94. **A guard that attacks the hunter first in single-way land cuts the damage of a runner, and saves no life against one
+    hunter.** Claim: a player hit in the last 8 ticks can attack only the player who hit him last (`pvp_in_combat_check`), so
+    the guard draws the hunter off. In 40 trips with the guard the walkers take 72 damage in total, and 383 in 40 trips
+    without it. No walker dies in either case, and the guard takes 823. So the supply trips have no guard. Conditions:
+    `extra:spar-bodyguard-on-x5` and `-off-x5`, Wilderness level 30, walker with 8 sharks and no weapon that runs south, one
+    `hunter` 2 tiles behind it, seeds 8 to 15. The rule is that of UberMouse `strike-rule.ts` (MIT). Evidence: hosted run
+    52649238371, `scripts/measure/pk-bodyguard-proof.ts`. Gap: two hunters, and a walker that stands still, are not measured.
+95. **A fight simulator without clients is not worth its cost.** Claim: the spar batch costs a median of 1.34 ms for each pair
+    and tick (0.74 to 2.75 in the logs of the hosted runs), not the 62 ms of one spar alone. The decisions of
+    `fightPlayer` take 0.08 ms for each side and tick with a session that costs nothing (one local run, 15,000 ticks), so
+    0.16 ms of it stays in any simulator. The simulator of notdiogenes (MIT, `server/engine/tools/lockstep/pvp.ts`) reports
+    8,323 ticks a second on 4 workers, which is 0.48 ms for each tick of a worker. The two together are 0.64 ms, ESTIMATE, so
+    the fight part gains about 2 times, and a build needs 5. Evidence: `SPAR_TIMING` in the hosted runs 52647054661,
+    52648557509, 52649238371 and 52649704846. Gap: no simulator of ours ran, and the start and login of a batch, about half
+    of a case, are not in the 1.34 ms.
+96. **A staff shown in the last tick before the attack turns the opponent's protect prayer away.** Claim: with
+    `fakieSwitch: 'magic'` and `fakieLast: true` the share of our hits that meet the right protect prayer falls, and the
+    net damage for each 100 ticks rises against most opponents:
+
+    | Opponent | Fights | Net without | Net with | Hits met without and with |
+    |---|---|---|---|---|
+    | `champion` (mirror) | 63 | +0.07 | +9.09 | 37% and 5% |
+    | `base`, prays by the weapon it sees | 63 | +25.82 | +30.95 | 13% and 6% |
+    | `ganker` | 56 | +14.25 | +22.79 | 20% and 1% |
+    | `clone-goondelf` | 56 | +12.45 | +18.84 | 20% and 8% |
+    | `clone-ligma` | 56 | +12.42 | +19.25 | 21% and 6% |
+    | `clone-sugma` | 112 | +12.57 | +11.77 | 20% and 9% |
+
+    No gain shows against `clone-sugma`, and no loss: the difference is 0.8 with a standard error of 2.4. The trick is in
+    the champion (`scripts/pk-champion.json`); a kit with no staff does not change. An opponent that has the trick beats the
+    champion without it by 8.94 (119 fights, t 4.83). With `contactMelee` (Protect from Melee at an adjacent opponent that
+    shows a staff) that loss reads 3.25 (112 fights, t 1.55), a difference of 2.0 standard errors, and with both options the
+    champion leads by 8.45 (56 fights, t 3.00). `contactMelee` stays off: that last row has no control on the same seeds.
+    The idea is that of notdiogenes (MIT, `ENCOUNTER.md`); the code is ours. Conditions: `extra:spar-x8` with `SPAR_A_OPTS`,
+    `SPAR_SWAP=1`, `SPAR_OPTS_FROM=1`, cap 500, seeds 7 to 23, all opponents in the tribrid kit of the spar. Evidence: hosted
+    runs 52647054661, 52648557509, 52649704846 and 52655763828. Gap: the copies have the prayer and food habits of the rivals and
+    not their levels or gear; squad fights are not measured.
+97. **Ice Barrage has no shown gain over Entangle as the hold, and loses as an attack.** Claim: on the whip kit against
+    `late-whip-dagger`, with one hold cast a fight, Ice Blitz reads +1.46 (t 0.51, 25 kills to 29 deaths) and Ice Barrage
+    +4.17 (t 1.44, 32 to 22). Cast at each chance (19.2 casts a fight) Ice Barrage reads -21.51 (t -4.90, 15 to 41), because the
+    casts take the turns of the whip and the bow. The runes of one cast at the average market price cost about 1,363 coins for
+    Entangle, 4,370 for Ice Blitz and 6,278 for Ice Barrage, so a fight with 19.2 Barrages costs about 120,000. Protect
+    from Magic does not shorten an ice hold. Conditions: `extra:spar-gear-late-whip-ice-blitz-x8`,
+    `extra:spar-gear-late-whip-ice-barrage-x8` and `extra:spar-ice-barrage-often-x8`, seeds 16 to 23, 56 fights each, cap 900.
+    Evidence: hosted run 52655763828. Gap: one-to-one only, so the area hit of the Barrage on a group is not measured;
+    in the last case the Barrage is always side A.
+98. **The nearest member with no fight fetches the kit of a dead member.** Claim: the items are private for 100 ticks and gone
+    after 200, so the member arrives when they turn public (`MemberDrops` in `packages/workers/src/pvp/squad.ts`).
+    `extra:squad-member-drop-x1` starts with a kit on the ground: the near member picks up all 3 items and the far one stays, on
+    seeds 16 to 23. The idea is `looterNext` of Rs-harness (Apache-2.0). Evidence: hosted runs
+    52651395041 and 52655763828. Gap: no pickup after a real death is proved, because the member of the fight case escaped or the
+    pickup ended before the items showed.
+99. **The lead in Hitpoints and food at tick 40 is a weak signal to leave.** Claim: in the decided gear fights the side that
+    leads by 20 or more wins 35 of 54, and the side that is behind by 20 or more still wins 21 of 54. So no leave rule uses it.
+    Conditions: `lead40` of the cases of finding 93, a shark counts 20. Evidence: hosted runs 52647054661 and 52649238371. Gap: the
+    two sides have different weapons in these fights.

@@ -885,15 +885,6 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     sparBatch('extra:spar-escape-x8', 8, sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape']),
     // At Wilderness level 30, where the glory works at once, so the refusal and the walk south are the whole escape.
     sparBatch('extra:spar-escape-teleblock-x8', 8, sparFixture(3125, 3755, { food: 15, teleBlock: true }), sparFixture(3127, 3755, { food: 3, glory: true }), ['SPAR_SCENARIO=escape-teleblock']),
-    // TMP-DUEL
-    ...([
-      ['champion', '{}', '{"fakieSwitch":"magic","fakieLast":true}'],
-      ['champion', '{"contactMelee":true}', '{"fakieSwitch":"magic","fakieLast":true}'],
-      ['champion', '{"contactMelee":true,"fakieSwitch":"magic","fakieLast":true}', '{"fakieSwitch":"magic","fakieLast":true}'],
-      ['clone-sugma', '{}', ''],
-      ['clone-sugma', '{"fakieSwitch":"magic","fakieLast":true}', ''],
-      ['base', '{"contactMelee":true}', ''],
-    ] as const).map(([foe, mine, theirs], i) => sparBatch(`extra:tmp-duel3-${String(i).padStart(2, '0')}-x8`, 8, sparFixture(3094), sparFixture(3096), ['SPAR_A=champion', `SPAR_B=${foe}`, 'SPAR_SWAP=1', 'SPAR_OPTS_FROM=1', 'SPAR_CAP=500', `SPAR_A_OPTS=${mine}`, ...(theirs ? [`SPAR_B_OPTS=${theirs}`] : [])])),
     sparBatch('extra:spar-x8', 8, sparFixture(3094), sparFixture(3096)),
     sparBatch('extra:spar-x16', 16, sparFixture(3094), sparFixture(3096), ['SPAR_PROCS=8']),
     sparBatch('extra:spar-escape-spell-x8', 8, sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, teleport: true }), ['SPAR_SCENARIO=escape-spell']),
