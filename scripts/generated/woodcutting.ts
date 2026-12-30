@@ -1149,7 +1149,7 @@ try {
         await waitTicks(s, 1);
     };
     const takeQuestAshes = async (packSize: number, from: 'burn' | 'bank') => {
-        while (shouldCollectQuestAsh({ saveAsh, ashTaken, burnNeed: burnNeed(), packSize }) && invLen() < 26 && !died && left() > 0) {
+        while (shouldCollectQuestAsh({ saveAsh, ashTaken, burnNeed: burnNeed(), packSize }) && (from === 'bank' || ashTaken < 1) && invLen() < 26 && !died && left() > 0) {
             const ground = s.sdk.getState()?.groundItems ?? [], reach = from === 'bank' ? ASH_REACH_FROM_BANK : ASH_REACH_AFTER_BURN;
             const mayTake = (item: (typeof ground)[number]) => canSessionLootGroundItem(s, item);
             const ash = passAsh(ground, questFires, now(), mayTake, reach) ?? passAsh(ground, previousFires, now(), mayTake, reach);
