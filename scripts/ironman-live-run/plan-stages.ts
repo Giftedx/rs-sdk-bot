@@ -2056,7 +2056,7 @@ export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep
     },
     // Two Lumbridge Teleports and one to Varrock. Papyrus, jugs of water and two passes.
     'the-golem': { steps: [quester('golem', 'The Golem')], stock: { laws: 3, coins: 200, heal: 0, runes: { 554: 1, 556: 9, 557: 2 } }, evidence: 'The Golem: extra:golem-full, and extra:golem-resume-elissa, extra:golem-resume-turn and extra:golem-resume-lost from a stop inside it' },
-    'desert-treasure': { steps: [...TREASURE_GOODS, quester('treasure', TREASURE_QUEST)], stock: { laws: 0, coins: 0, heal: 0 }, evidence: 'Desert Treasure: extra:treasure-row from the goods of a real account, extra:treasure-live with the goods in the bank, extra:treasure-smoke, extra:treasure-ice, extra:treasure-blood, extra:treasure-shadow and extra:treasure-pyramid for each part, extra:treasure-hungry without a meal in the bank, extra:treasure-bolts without a death rune, and extra:treasure-resume-9 and extra:treasure-resume-11 from a stop inside it' },
+    'desert-treasure': { steps: [...TREASURE_GOODS, quester('treasure', TREASURE_QUEST)], stock: { laws: 0, coins: 0, heal: 0 }, evidence: 'Desert Treasure: extra:treasure-row from the goods of a real account, extra:treasure-live with the goods in the bank, extra:treasure-smoke, extra:treasure-ice, extra:treasure-blood, extra:treasure-shadow and extra:treasure-pyramid for each part, extra:treasure-hungry without a meal in the bank, extra:treasure-bolts without a death rune, extra:treasure-banked-cross after a meal trip that banked the pack, and extra:treasure-resume-9 and extra:treasure-resume-11 from a stop inside it' },
 };
 
 /** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */

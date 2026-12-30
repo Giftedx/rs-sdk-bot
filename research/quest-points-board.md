@@ -2281,10 +2281,10 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 | Diamond of Blood | 1,217, 1,206, 1,197 | the same |
 | Diamond of Shadow | 1,253, 1,932, 1,586 | the same |
 | Pyramid | 358, 357, 375 | the same |
-| The quest from Haggisnt's bank, with the goods bought and made first | 7,259, 6,972, 7,116 | the same |
-| The coins, the goods and the quest | 10,603, 10,687, 10,625 | the same |
+| The quest behind Haggisnt's last quests, with live shelves and other players | 8,721, 6,367, 6,593 | 52689539041 |
+| The same with the coins and the goods | 13,124, 11,151, 11,713 | the same |
 
-Seeds 10, 11 and 12 of the last two lines: 9,224, 7,279 and 7,219; 12,767, 11,039 and 10,744 (52680812073, 52681149010, 52681497040). Each run keeps the ground rule and the loss rule of an Iron Man.
+Each run keeps the ground rule and the loss rule of an Iron Man. The quest without a death rune in the bank (`extra:treasure-bolts`) takes 7,999 to 10,825 ticks. The slow seed ate its whole stock at the chest and fished again.
 
 - The server refuses a cast from right beside Fareed and takes the weapon (`dt_fareed.rs2` dt_fareed_disarm). With an empty hand it refuses nothing, so the water runes pay in place of the staff.
 - The five ice trolls take a whole prayer bar: Protect from Melee costs a point in 5 ticks and the cold one in 10. Without a prayer potion the script makes two trips. The server keeps the dead trolls.
@@ -2294,7 +2294,11 @@ Seeds 10, 11 and 12 of the last two lines: 9,224, 7,279 and 7,219; 12,767, 11,03
 - The straight line to Kamil ends in a valley without a way out at 2877,3740. The way goes round it over 2896,3740 and 2889,3760.
 - Laheeb's chest puts the Gilded Cross on the ground when the pack is full, so one slot stays free.
 - The scene that loads in the west of the pyramid floor ends at x 3255, and the way to the hall turns at x 3260. The script walks to 3246,9333 first.
-- The runes for 183 blasts are the largest cost: 17,164 coins at the Magic Guild store from the bank of a finished account, and that account lacks 14,273 of them: 711 to 779 ticks of knights (`extra:treasure-row`).
+- The runes for 183 blasts are the largest cost: about 17,000 coins at the Magic Guild store. A finished account lacks 13,909 to 14,474 of the coins: 796 to 835 ticks of knights.
+- Other players empty the shelf of death runes: one visit gave 89 to 181 of the 177 to 182 that were short. The script then casts bolts with chaos runes, and Damis gets the blasts first. All three guardians and the trolls also fall to bolts alone.
+- The dagger killed one ice troll in 595 ticks of fights (52684096944), so the trolls need runes too.
+- Dunstan puts an iron bar on the climbing boots, and no shop sells one. `smith-unlock.ts` makes it in 239 to 279 ticks.
+- A meal trip inside the quest banks the whole pack. Each kit takes back the quest items of the stage and 100 coins (`extra:treasure-banked-cross`).
 - Ancient Magicks do not pay for Slayer or Magic: a barrage costs about 280 coins and beats the poisoned dragon dagger only with four or more monsters in one place of multi-combat (ESTIMATE).
 
-**Gap:** no live run yet. Damis is proved only with the runes for Fire Blast: without them the script fights with the weapon, and no case plays that.
+**Gap:** no live run yet. No case plays an empty shelf of death runes and an empty shelf of chaos runes together: the quest then stops before its first talk.
