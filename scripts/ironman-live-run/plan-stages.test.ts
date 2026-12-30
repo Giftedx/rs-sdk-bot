@@ -2240,6 +2240,8 @@ test('a step that found no coins gets a farm step for them, and any other failur
     const viking = 'scripts/aio-quester.ts sweep viking', poor = 'RESULT fail quest-sweep viking missing 995:5302 for the quest (pack and bank 4303)';
     expect(coinRepairStep(viking, poor, view(4303))).toContain('thieving knights TARGET_COINS=999 ');
     expect(coinRepairStep(viking, poor, view(4303), 7000)).toContain('thieving knights TARGET_COINS=2697 ');
+    const runes = 'RESULT fail quest-sweep horror bought 24 of 38 Chaos rune from 1 sellers: out of coins (85 left), missing 995:1345';
+    expect(coinRepairStep('scripts/aio-quester.ts sweep horror', runes, view(85), 7000)).toContain('thieving knights TARGET_COINS=6915 ');
     expect(coinRepairStep(viking, 'RESULT fail quest-sweep viking died=true', view(4303), 7000)).toBeNull();
     expect(coinRepairStep(buy, 'RESULT fail stop=stock-out', view(0))).toBeNull();
     expect(coinRepairStep('scripts/aio-quester.ts sweep crest', 'RESULT fail quest-sweep crest missing 560:8', view(0))).toBeNull();
