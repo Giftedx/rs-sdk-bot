@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { LOW_SHELF_PRICE, stageSupply, supplyCoinShort } from './stage-supply';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
 import { SHILO_STAGE } from '../../packages/workers/src/quest/resume';
@@ -326,11 +327,26 @@ test('the farm before Horror from the Deep leaves the coins of The Fremennik Tri
     }
 });
 
-test('an account that owns the cast runes of Horror from the Deep buys no mind runes', () => {
-    const maxed = { ...SKILLS, Magic: 13034431 }, all = { 554: 120, 555: 100, 556: 200, 557: 100 };
-    const floor = (runes: Record<number, number>) => stageSupply(['horror'], maxed, id => runes[id] ?? 0, 0, () => false).coins.floor;
-    expect(floor({ ...all, 562: 50 })).toBe(floor({ ...all, 565: 40 }));
-    expect(floor(all) - floor({ ...all, 562: 50 })).toBe(80 * 3 * LOW_SHELF_PRICE);
+const HORROR_RUNES = { 554: 120, 555: 100, 556: 200, 557: 100 }, MAGIC_99 = xpForLevel(99), MAGIC_65 = xpForLevel(65);
+const horrorFloor = (runes: Record<number, number>, magic = MAGIC_99) =>
+    stageSupply(['horror'], { ...SKILLS, Magic: magic }, id => runes[id] ?? 0, 0, () => false).coins.floor;
+
+test('an account that owns the cast runes of Horror from the Deep buys none', () => {
+    expect(horrorFloor({ ...HORROR_RUNES, 562: 50 })).toBe(horrorFloor({ ...HORROR_RUNES, 565: 40 }));
+});
+
+test('the floor of Horror from the Deep counts the dearer cast rune that the sweep can buy', () => {
+    // From Magic 66 the sweep orders 50 chaos runes (value 15) from the guild shelf, and 80 mind runes (value 3) when it is short.
+    const owned = horrorFloor({ ...HORROR_RUNES, 562: 50 }), owned65 = horrorFloor({ ...HORROR_RUNES, 562: 50 }, MAGIC_65);
+    expect(horrorFloor(HORROR_RUNES) - owned).toBe(50 * 15 * LOW_SHELF_PRICE);
+    expect(horrorFloor(HORROR_RUNES, MAGIC_65) - owned65).toBe(80 * 3 * LOW_SHELF_PRICE);
+});
+
+test('an owned elemental staff takes its runes off the floor of Horror from the Deep', () => {
+    // The staff of air (1381) casts for the air runes. The strange wall still takes one.
+    const staff = { ...HORROR_RUNES, 1381: 1, 562: 50 };
+    expect(horrorFloor({ ...staff, 556: 1 })).toBe(horrorFloor(staff));
+    expect(horrorFloor({ ...staff, 556: 0 }) - horrorFloor(staff)).toBe(4 * LOW_SHELF_PRICE);
 });
 
 test('the coin floor counts the preset coins; Mort\'ton buys no vial of water', () => {

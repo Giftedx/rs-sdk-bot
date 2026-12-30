@@ -13,6 +13,7 @@ import {
     ANTIPOISONS, AXE_LEVEL, PICKAXE_LEVEL, catalogItem, presetFor, scorpionBarcrawlNeeds, withOwnedAxe, withOwnedPickaxe,
 } from '../../packages/workers/src/quest/sweep-plan';
 import { isEdible, needs } from '../../packages/workers/src/quest/sweep-needs';
+import { physicalStaffRuneCount, staffMetRunes, staffWieldable } from '../../packages/workers/src/quest/cast-staff';
 import { resolveHorrorCastRunes } from '../../packages/workers/src/quest/sweep';
 
 /** The supplies that ran out mid-stage in the strict runs (research/ironman-run-lessons.md, fix 2). */
@@ -29,14 +30,21 @@ const COINS_ID = 995;
 export const LOW_SHELF_PRICE = 5;
 
 /**
- * The runes that Horror from the Deep takes at the bank (sweep.ts resolveHorrorCastRunes), with the mind runes that its
- * sweep buys on a shelf without chaos runes. Null when the account owns its cast rune, because the sweep then keeps it.
+ * The runes that Horror from the Deep takes at the bank (sweep.ts resolveHorrorCastRunes) in place of `need`, less those
+ * that an owned staff stands in for. From Magic 66 the sweep orders chaos runes, and it buys mind runes when the shelf is
+ * short of them: the dearer order counts. Null when the account owns its cast rune, because the sweep then keeps it.
  */
-function horrorRunes(need: ReadonlyMap<number, number>, owned: (id: number) => number, magic: number): Map<number, number> | null {
+function horrorRunes(need: ReadonlyMap<number, number>, owned: (id: number) => number, level: (skill: string) => number): Map<number, number> | null {
     const runes = new Map([...need].filter(([id]) => isRune(id)));
     const held = Array.from({ length: 13 }, (_, i) => ({ id: 554 + i, count: owned(554 + i) }));
-    const taken = resolveHorrorCastRunes(runes, held, magic, { liveServer: true, chaosBuyable: false });
-    return taken.has(558) || taken.has(562) ? taken : null;
+    const orders = [{}, { chaosBuyable: false }].map(shelf => {
+        const taken = resolveHorrorCastRunes(runes, held, level('Magic'), { liveServer: true, ...shelf });
+        const staff = staffMetRunes('horror', taken, owned, id => staffWieldable(id, level));
+        const order = new Map([...taken].map(([id, count]) => [id, staff.has(id) ? physicalStaffRuneCount('horror', id) : count]));
+        return { order, coins: [...order].reduce((n, [id, count]) => n + Math.max(0, count - owned(id)) * Math.max(1, catalogItem(id)?.cost ?? 1), 0) };
+    });
+    const { order } = orders.reduce((a, b) => (b.coins > a.coins ? b : a));
+    return order.has(558) || order.has(562) ? order : null;
 }
 
 export interface StageSupplyItem {
@@ -111,7 +119,7 @@ export function stageSupply(
         const requested = new Map(shop.map(r => [r.id, r.count]));
         const picks = withOwnedPickaxe(requested, tools, level('Mining'));
         const actual = withOwnedAxe(picks, tools, level('Woodcutting'), quest);
-        const runes = quest === 'horror' ? horrorRunes(requested, owned, level('Magic')) : null;
+        const runes = quest === 'horror' ? horrorRunes(requested, owned, level) : null;
         for (const [id, count] of runes ?? []) {
             const lack = Math.max(0, count - owned(id));
             floor += lack * (LOW_SHELF_PRICE - 1) * Math.max(1, catalogItem(id)?.cost ?? 1);
