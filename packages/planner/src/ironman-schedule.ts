@@ -1864,6 +1864,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'horror-meals': {},
     // The scimitar of Zeke for the melee quest fights has a second choice (plan-stages.ts SECOND_MELEE_WEAPON_STEP).
     'steel-scimitar': {},
+    // The limpwurt hunt picks its arrows up, so arrows-own buys fewer (plan-stages.ts HUNT_PICKUP_ARROWS).
+    'hunt-arrows': {},
     // One Small Favour in the Runecraft row, with both lamps on Runecraft. The rate is the XP of level 99 over the row ticks.
     'favour-runecraft': {
         rows: {

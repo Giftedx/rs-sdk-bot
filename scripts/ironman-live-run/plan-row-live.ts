@@ -878,11 +878,12 @@ function visitArrows(view: AccountView, step: RowStep): number {
     });
 }
 
-/** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). */
-function arrowSupplyCoins(view: AccountView, goal: number, sellsBows = false): number {
+/** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). Its own step names the goal. */
+function arrowSupplyCoins(view: AccountView, planned: number, sellsBows = false): number {
     const spec = sellsBows ? planRowSpec('arrows-own', planOrder(), planCuts()) : undefined;
     const shop = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('arrows-own.ts')) : undefined;
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    const goal = shop ? Number(parseStep(shop.text).args[0]) : planned;
     const need = shop ? Number(parseStep(shop.text).env.ARROWS_NEED ?? IRON_ARROW_NEED) : IRON_ARROW_NEED;
     const price = ironArrowSupplyCoins(goal, need, { arrows: have(884), tips: have(40), headless: have(53), feathers: have(314), shafts: have(52) }, view.coins,
         shop ? BOW_FLOOR_COINS * saleBows(view, shop) : 0);
