@@ -66,7 +66,8 @@ const NPC = { guard2: 254 };
 const PFM = 14;                                             // protect_from_melee (sdk PRAYER_INDICES)
 const PRAYER_REFILL = 8;
 // The three fights took up to 19 points under the prayer guard. With fewer at the way in, the altar comes first.
-// Bench: extra:sweep-arena-low-prayer-corridor, extra:sweep-arena-low-prayer-outside, extra:sweep-arena-low-prayer-cells.
+// Bench: extra:sweep-arena-low-prayer-corridor, extra:sweep-arena-low-prayer-outside, extra:sweep-arena-low-prayer-cells,
+// extra:sweep-arena-low-prayer-floor.
 export const ARENA_ENTRY_POINTS = 25;
 export const arenaAltarFirst = (points: number, level: number, locked: boolean): boolean => !locked && points < Math.min(ARENA_ENTRY_POINTS, level);
 
