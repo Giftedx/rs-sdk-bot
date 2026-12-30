@@ -6,7 +6,7 @@
 // scripts/generated/quest-lib.ts). A quest in SELF_RESUME reads the started journal in its own script or sweep branch.
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { journalText } from '../../../core/src/quest-journal';
-import { UPASS_STAGES, upassInPlace } from './upass-resume';
+import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
 import { regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
@@ -2112,10 +2112,16 @@ export function biohazardHeld(stage: number): readonly number[] {
 
 // Underground Pass: %upass (varp 161, quests/quest_upass/configs/quest_upass.constant; complete 10, quest.constant:58).
 // King Lathas sets only the started bit of %ibanmulti (king_lathas.rs2:104), and the journal of that state names Koftik
-// (upass_journal.rs2:20-27): stage 0 of a started quest. Every stage from 2 shows the bridge line, and returns 2.
+// (upass_journal.rs2:20-27): stage 0 of a started quest. Each later value adds its own line. The well line of 3 comes back
+// struck (@str@) once the unicorn is dead (4). 7 and 8 share their lines: the parts of the doll name what is left.
 export function upassJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 10;
+    if (/Throwing Iban's doll into the Well of the Damned/i.test(text)) return 9;
+    if (/After distracting the witch with her cat I was able to steal a/i.test(text)) return 7;
+    if (/I have met some dwarfs living here/i.test(text)) return 6;
+    if (/After 'feeding' crests and a horn to the well/i.test(text)) return 5;
+    if (/After destroying four orbs I was able to climb down a well/i.test(text)) return /@str@Something is watching me/i.test(body) ? 4 : 3;
     if (/I managed to cross the bridge by shooting the stay rope/i.test(text)) return 2;
     if (/I have met Koftik\. He fears these caves/i.test(text)) return 1;
     if (/King Lathas asked me to meet a tracker named Koftik/i.test(text)) return 0;
@@ -2214,19 +2220,18 @@ export function cogResumeInPlace(stage: number, here: { x: number; z: number; le
     return held(1929) > 0 || [20, 21, 22, 23].some(id => held(id) > 0) ? stage : undefined;
 }
 
-// The index in UPASS_STAGES: 'koftik' at stage 0, 'cave' at stage 1. Stage 2 (%upass 2-9) has no resume from the start
-// tile: the later blocks start inside the pass with no walk in from the entrance, and the bridge needs a new lit arrow.
-// Inside the pass, and with Iban's staff anywhere, upassInPlace names the block from the tile and the items held.
-export function upassFrom(stage: number): number | undefined {
-    if (stage === 0) return UPASS_STAGES.indexOf('koftik');
-    if (stage === 1) return UPASS_STAGES.indexOf('cave');
-    return undefined;
+// The index in UPASS_ENTRIES: 'koftik' at stage 0, 'cave' at stage 1, a second crossing at 2 to 8 and King Lathas at 9. A stop
+// inside the pass goes on at its tile (upassEntry). When that finds no way, the sweep has no walk from there to its bank.
+export function upassFrom(stage: number, here?: { x: number; z: number; level: number }): number | undefined {
+    const entry: UpassEntry | undefined = stage === 0 ? 'koftik' : stage === 1 ? 'cave' : stage === 9 ? 'lathas'
+        : stage >= 2 && stage <= 8 && !(here && (passStep(here) || inUpassMain(here))) ? `again ${stage === 8 ? 7 : stage}` as UpassEntry : undefined;
+    return entry && UPASS_ENTRIES.indexOf(entry);
 }
 
-export function upassResumeInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
-    const block = upassInPlace(stage, here, held);
-    return block === undefined ? undefined : UPASS_STAGES.indexOf(block);
-}
+// The quest items that a second crossing uses, when a bank holds them: the horn for the well of the paladins, then the doll,
+// the gauntlets and the robes of Iban's temple.
+export const upassHeld = (stage: number): readonly number[] => stage === 4 ? [UPASS_ITEM.horn]
+    : stage === 7 ? [UPASS_ITEM.doll, UPASS_ITEM.gauntlets, UPASS_ITEM.zamrobetop, UPASS_ITEM.zamrobebottom] : [];
 
 // The kit that takes a Waterfall account at stage 5 back into the falls and through steps 6-10: Glarial's amulet (the
 // ledge door, quest_waterfall.rs2:264), the urn of ashes (the chalice), a rope (the rock and the dead tree) and 6 each
@@ -2576,7 +2581,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld },
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld, inPlace: biohazardInPlace },
-    upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, inPlace: upassResumeInPlace },
+    upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, held: upassHeld, inPlace: upassEntry },
     // quest-cog.ts reads the struck cog lines itself (cogJournalPlaced) and skips each cog that is on its spindle.
     elemental: { key: 'elemental_workshop', title: /Elemental Workshop/i, stage: elementalJournalStage, complete: ELEMENTAL_COMPLETE, spent: elementalSpent, held: elementalHeld, inPlace: elementalInPlace },
     cog: { key: 'cog', title: /Clock Tower/i, stage: cogJournalStage, complete: 8, inPlace: cogResumeInPlace },

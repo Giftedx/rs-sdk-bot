@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
-import { PASS_BRIDGES } from '../src/quest/upass-ledge';
-import { dollParts, inUpassCellRoom, inUpassRim, UPASS_DOVE_WAIT_TICKS, UPASS_ITEM, UPASS_STAGES, upassArea2Step, upassDoveReady, upassInPlace, type UpassArea2Step, type UpassStage } from '../src/quest/upass-resume';
+import { bridgesBetween, PASS_BRIDGES, type PassBridge } from '../src/quest/upass-ledge';
+import { dollParts, inUpassCellRoom, inUpassRim, passIsland, UPASS_ENTRIES, upassEntry, UPASS_DOVE_WAIT_TICKS, UPASS_ITEM, UPASS_STAGES, upassArea2Step, upassDoveReady, upassInPlace, type UpassArea2Step, type UpassStage } from '../src/quest/upass-resume';
 
 const QUEST = 'vendor/rs-sdk/server/content/scripts/quests/quest_upass';
 const r = QUEST_RESUME.upass!;
@@ -38,7 +38,7 @@ describe('underground pass resume in place', () => {
         expect(upassInPlace(2, tile(2615, 3332), holding(horn))).toBeUndefined();
         // East of the bridge (before the shot, %upass 1) and on the spike grid no part starts.
         for (const t of [tile(2449, 9716), tile(2470, 9677), tile(2440, 9600)]) expect([t, upassInPlace(2, t, holding(spade, rope))]).toEqual([t, undefined]);
-        expect(resumeStart(r, 'Underground Pass', 2, { here: tile(2381, 9619), held: holding() }))
+        expect(resumeStart(r, 'Underground Pass', 3, { here: tile(2381, 9619), held: holding() }))
             .toEqual({ kind: 'resume', from: at('area2'), spent: [], held: [], extra: [], inPlace: true });
     });
 
@@ -67,8 +67,7 @@ describe('underground pass resume in place', () => {
     // "refused: Underground Pass journal stage 2 has no resume from the start tile" (.practice/swarm-logs/IronKilt.log).
     test('the live stop south of the temple bridges goes on at the temple block, with no bank pass', () => {
         const live = { here: tile(2162, 4653, 1), held: holding(doll, zamrobetop, zamrobebottom) };
-        expect(resumeStart(r, 'Underground Pass', 2, live)).toEqual({ kind: 'resume', from: at('temple'), spent: [], held: [], extra: [], inPlace: true });
-        expect(resumeStart(r, 'Underground Pass', 2)).toEqual({ kind: 'refuse', reason: 'refused: Underground Pass journal stage 2 has no resume from the start tile' });
+        expect(resumeStart(r, 'Underground Pass', 7, live)).toEqual({ kind: 'resume', from: at('temple'), spent: [], held: [], extra: [], inPlace: true });
     });
 
     test('each area with the doll names the block that starts there', () => {
@@ -96,7 +95,7 @@ describe('underground pass resume in place', () => {
         expect(upassInPlace(2, tile(2495, 9714), holding(staff, doll))).toBe('out');
         expect(upassInPlace(2, tile(2615, 3332), holding(staff))).toBe('lathas');
         expect(upassInPlace(2, tile(2550, 3300), holding(staff))).toBe('lathas');
-        expect(resumeStart(r, 'Underground Pass', 2, { here: tile(2615, 3332), held: holding(staff) }))
+        expect(resumeStart(r, 'Underground Pass', 9, { here: tile(2615, 3332), held: holding(staff) }))
             .toEqual({ kind: 'resume', from: at('lathas'), spent: [], held: [], extra: [], inPlace: true });
     });
 
@@ -112,9 +111,51 @@ describe('underground pass resume in place', () => {
         for (const t of [tile(2131, 4602, 1), tile(2162, 4653, 1), tile(2423, 9660), tile(2615, 3332)]) {
             expect([t, upassInPlace(2, t, holding())]).toEqual([t, undefined]);
         }
-        expect(resumeStart(r, 'Underground Pass', 2, { here: tile(2423, 9660), held: holding() })).toEqual({
-            kind: 'refuse', reason: 'refused: Underground Pass journal stage 2 has no resume from the start tile or from 2423,9660,0',
+        // Inside the pass without the spade that the mud needs: no block, and no walk to a bank.
+        expect(resumeStart(r, 'Underground Pass', 3, { here: tile(2423, 9660), held: holding() })).toEqual({
+            kind: 'refuse', reason: 'refused: Underground Pass journal stage 3 has no resume from the start tile or from 2423,9660,0',
         });
+    });
+
+    test('each tile of the pass has a way on at each stage', () => {
+        const { horn, spade, rope } = UPASS_ITEM;
+        const entry = (stage: number, t: ReturnType<typeof tile>, ...ids: number[]) => UPASS_ENTRIES[upassEntry(stage, t, holding(spade, rope, 884, 841, 590, ...ids))!];
+        // The first crossing: the block of the tile.
+        expect([entry(2, tile(2462, 9699)), entry(2, tile(2477, 9677)), entry(2, tile(2464, 9677)), entry(3, tile(2423, 9660)), entry(4, tile(2371, 9666), horn), entry(5, tile(2173, 4725, 1)), entry(6, tile(2323, 9803))])
+            .toEqual(['swing', 'grid', 'orbs', 'area2', 'paladins', 'main', 'main']);
+        // A second crossing: the obstacles again and no work that is done. Before, the tile alone named a block whose work is done.
+        expect([entry(2, tile(2480, 9718)), entry(3, tile(2464, 9677)), entry(4, tile(2423, 9660)), entry(4, tile(2495, 9716), horn), entry(5, tile(2423, 9660)), entry(7, tile(2477, 9677), doll)])
+            .toEqual(['again 2', 'again 3', 'again 4', 'again 4', 'again 5', 'again 7']);
+        // The unicorn is dead and the horn is not in the pack yet.
+        expect(entry(4, tile(2380, 9600))).toBe('again 4');
+        // The islands of the main cavern across the broken bridges, with and without the doll.
+        for (const t of [tile(2135, 4556, 1), tile(2123, 4562, 1), tile(2146, 4583, 1), tile(2125, 4588, 1), tile(2150, 4546, 1), tile(2173, 4725, 1)]) {
+            expect([t, entry(7, t, doll), entry(7, t)]).toEqual([t, 'again 7', 'again 7']);
+        }
+        for (const t of [tile(2131, 4602, 1), tile(2159, 4569, 1), tile(2157, 4565, 1)]) expect([t, entry(6, t)]).toEqual([t, 'again 6']);
+        // The parts of the doll name the way in the dwarves' cave: a fall from a bridge can end there before the shadow.
+        expect(entry(7, tile(2323, 9803), doll)).toBe('again 7');
+        expect(entry(7, tile(2134, 4701, 1), doll)).toBe('dove');
+        expect(entry(9, tile(2482, 9607))).toBe('out');
+        // Outside the pass the sweep fetches the kit first.
+        for (const v of [2, 3, 4, 5, 6, 7, 9]) expect([v, upassEntry(v, tile(2615, 3332), holding(doll))]).toEqual([v, undefined]);
+    });
+
+    test('the islands of the main cavern and the bridges between them', () => {
+        for (const [name, b] of Object.entries(PASS_BRIDGES)) if (b.tunnel === 'south') {
+            expect([name, passIsland({ ...b.back, level: 1 })]).toEqual([name, name]);
+            expect([name, passIsland({ ...b.out, level: 1 })]).toEqual([name, b.after]);
+        }
+        // The work of the demons block and the witch: Othainian, Doomion, Holthion, the shadow chest, the cat, the corridor.
+        for (const [t, name] of [[tile(2123, 4562, 1), 'west 2'], [tile(2134, 4563, 1), 'demons'], [tile(2133, 4556, 1), 'demons'], [tile(2136, 4577, 1), 'demons'], [tile(2131, 4602, 1), 'cat'], [tile(2159, 4569, 1), 'witch'], [tile(2157, 4565, 1), undefined], [tile(2150, 4546, 1), undefined]] as const) {
+            expect([t, passIsland(t)]).toEqual([t, name]);
+        }
+        const way = (from: PassBridge | undefined, to: PassBridge | undefined) => bridgesBetween(from, to).map(b => `${b.name}${b.back ? ' back' : ''}`);
+        expect(way(undefined, 'west 2')).toEqual(['witch', 'cat', 'west 1', 'west 2']);
+        expect(way('cat', 'west 2')).toEqual(['west 1', 'west 2']);
+        expect(way('west 2', 'demons')).toEqual(['west 2 back', 'west 1 back', 'demons']);
+        expect(way('demons', undefined)).toEqual(['demons back', 'cat back', 'witch back']);
+        expect(way('cat', 'cat')).toEqual([]);
     });
 
     test('stages 0, 1 and 10 keep their start-tile resume or refusal', () => {

@@ -2,7 +2,7 @@
 import { PRESETS } from '../../packages/practice/src/presets';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { MEALS } from '../../packages/workers/src/quest/sweep-plan';
-import { UPASS_STAGES } from '../../packages/workers/src/quest/upass-resume';
+import { UPASS_ENTRIES, UPASS_STAGES } from '../../packages/workers/src/quest/upass-resume';
 import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
 import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
@@ -2422,8 +2422,8 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [[995, 15634], [555, 2], [373, 1], [373, 1], [373, 1], [430, 1], [425, 1], [75, 1], [423, 1]].map(([id, count]) => ({ id, count })),
         bank: [[884, 624], [590, 1], [1925, 14], [952, 1], [861, 1], [329, 196], [333, 310]].map(([id, count]) => ({ id, count })),
       } },
-    // Journal stage 2 (%upass 2-9) after a stop inside the pass: the sweep hands over where the account stands
-    // (packages/workers/src/quest/upass-resume.ts upassInPlace), with no bank pass, and the quest completes.
+    // Journal stages 2 to 9 after a stop inside the pass: the sweep hands over where the account stands
+    // (packages/workers/src/quest/upass-resume.ts upassEntry), with no bank pass, and the quest completes.
     // %ibanmulti bits: 1-4 the doll parts, 5-8 the orbs, 9 the cat, 11 started, 14-16 the badges, 17 Koftik insane,
     // 18 the horn, 21 the brew poured, 22-31 the grid path (quest_upass.constant).
     ...(() => {
@@ -2431,7 +2431,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       const doll = (1 << 1) + (1 << 2) + (1 << 3) + (1 << 4);
       const items = (rows: number[][]) => rows.map(([id, count]) => ({ id: id!, count: count! }));
       const worn = (rows: number[][]) => rows.map(([id, slot]) => ({ id: id!, slot: slot!, count: 1 }));
-      const resumed = (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":2,.*"inPlace":true/m.test(s) && !/^QUEST_SWEEP_BANK/m.test(s) && /^MILESTONE 100 /m.test(s);
+      const resumed = (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":[2-9],.*"inPlace":true/m.test(s) && !/^QUEST_SWEEP_BANK/m.test(s) && /^MILESTONE 100 /m.test(s);
       return [
         // IronKilt plan-58: "RESULT fail temple reward space ... at=2162,4653,1", robes worn, the doll complete (%upass 7).
         // The pack of IronKilt.log: 4 items kept before the bank pass (coins and the fire strike runes of
@@ -2473,6 +2473,27 @@ export function buildQuestSweepCases(): BenchCase[] {
           key: `extra:sweep-upass-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 900_000,
           pass: (s: string) => resumed(s) && s.includes(`"from":${UPASS_STAGES.indexOf(block)},`) && steps(s),
           presetConfig: { ...preset, position } }) satisfies BenchCase),
+        // A second crossing (upass-resume.ts 'again N') at the levels and the kit of extra:sweep-upass-mithril-scimitar.
+        // city-4: from a bank with the unicorn dead and no horn. city-7: from a bank with the doll lost and no part done.
+        // cat: the west side of the bridge to the witch's cat at %upass 6. demons: the demons' floor with one amulet at %upass 7.
+        ...([
+          ['city-4', { x: 2615, z: 3332, level: 0 }, 4, base & ~(0b111111 << 14) & ~(1 << 9), [], 'again 4',
+            (s: string) => /^MILESTONE paladins [\s\S]*^MILESTONE badges [\s\S]*^MILESTONE 6 /m.test(s) && !/^MILESTONE (?:orbs|4) /m.test(s)],
+          ['city-7', { x: 2615, z: 3332, level: 0 }, 7, base, [], 'again 7',
+            (s: string) => /^MILESTONE portcullis [\s\S]*^MILESTONE amulets [\s\S]*^MILESTONE blood [\s\S]*^MILESTONE dove /m.test(s) && !/^MILESTONE (?:orbs|badges|6|7) /m.test(s)],
+          ['cat', { x: 2146, z: 4583, level: 1 }, 6, base & ~(1 << 9), [], 'again 6', (s: string) => /^MILESTONE 7 [\s\S]*^MILESTONE amulets /m.test(s) && !/^MILESTONE 6 /m.test(s)],
+          ['demons', { x: 2135, z: 4556, level: 1 }, 7, base, [[1492, 1], [1497, 1]], 'again 7', (s: string) => /^MILESTONE amulets [\s\S]*^MILESTONE ashes /m.test(s)],
+        ] as const).map(([name, position, stage, bits, extra, entry, steps]) => ({
+          key: `extra:sweep-upass-again-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 900_000,
+          pass: (s: string) => ok(s) && /^MILESTONE 100 /m.test(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage},.*"from":${UPASS_ENTRIES.indexOf(entry)},`, 'm').test(s) && steps(s),
+          presetConfig: {
+            ...PRESETS.quest_upass!, position,
+            varps: { ...PRESETS.quest_upass!.varps, 161: stage, 162: bits },
+            skills: { ...PRESETS.quest_upass!.skills, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Magic: 93, Prayer: 82, Agility: 86, Herblore: 68, Runecraft: 1 },
+            equipment: worn([[1731, 2], [1329, 3], [426, 4], [1540, 5], [428, 7]]),
+            ...(position.z < 4000 ? { inventory: items([[995, 6828]]), bank: items([[884, 50], [590, 1], [1925, 10], [952, 1], [954, 1], [861, 1], [329, 101]]) }
+              : { inventory: items([[590, 1], [1925, 1], ...extra.map(e => [...e]), ...Array.from({ length: 16 }, () => [329, 1])]) }),
+          } }) satisfies BenchCase),
         { key: 'extra:sweep-upass-resume-lathas', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 90_000,
           pass: (s: string) => resumed(s) && !/^MILESTONE [89] /m.test(s),
           presetConfig: {
