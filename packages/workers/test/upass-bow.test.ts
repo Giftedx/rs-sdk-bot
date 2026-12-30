@@ -77,9 +77,9 @@ test('the magic shortbow does the kills of the pass when the account owns no str
     expect(Object.fromEntries(withPassBow(base, owned, next))).toEqual({ 861: 1, 884: 220, 590: 1 });
     // A rune scimitar does more damage. A small stack stays for the later rows.
     expect(withPassBow(base, [...owned, { id: 1333, count: 1 }], next)).toEqual(base);
-    expect(withPassBow(base, [owned[0]!, { id: 884, count: 189 }, owned[2]!], next)).toEqual(base);
-    // The dragon camp left 230 iron arrows in one of six hosted rows. The bow takes 140, and 50 keep it in the hand.
-    for (const [count, kit] of [[230, 220], [190, 190]] as const) expect(withPassBow(base, [owned[0]!, { id: 884, count }, owned[2]!], next).get(884)).toBe(kit);
+    expect(withPassBow(base, [owned[0]!, { id: 884, count: 149 }, owned[2]!], next)).toEqual(base);
+    // The camp with the baby dragons leaves 73 to 191 iron arrows. The bow takes 140, and 10 keep it in the hand.
+    for (const [count, kit] of [[230, 220], [190, 190], [150, 150]] as const) expect(withPassBow(base, [owned[0]!, { id: 884, count }, owned[2]!], next).get(884)).toBe(kit);
     expect(withPassBow(base, owned, level({ Attack: 81, Strength: 80, Ranged: 49 }))).toEqual(base);
 });
 

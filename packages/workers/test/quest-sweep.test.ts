@@ -3708,15 +3708,17 @@ test('Monkey Madness in melee at Prayer 47 needs no prayer potion', async () => 
 });
 
 test("an owned pickaxe takes the preset rune pickaxe's place when the Mining level uses it",async()=>{
- const {withOwnedPickaxe}=await import('../src/quest/sweep');
+ const {withOwnedAxe,withOwnedPickaxe}=await import('../src/quest/sweep');
  const base=new Map([[2325,1],[2351,2],[1275,1]]);
  // A bronze pickaxe in the bank: The Knight's Sword mines its blurite with it, no rune pickaxe bought.
  expect([...withOwnedPickaxe(base,[{id:1265,count:1}],15)]).toEqual([[2325,1],[2351,2],[1265,1]]);
  // The best usable one wins; a rune pickaxe at Mining 20 is not usable, the steel one is.
  expect(withOwnedPickaxe(base,[{id:1265,count:1},{id:1269,count:1},{id:1271,count:1}],20).has(1269)).toBe(true);
- // The preset's own pickaxe owned, or no pickaxe owned: the preset stays.
+ // The preset's own pickaxe owned: it stays. A death took the only pickaxe: a bronze one, not a rune one for 96,000 coins.
  expect([...withOwnedPickaxe(base,[{id:1275,count:1}],50)]).toEqual([...base]);
- expect([...withOwnedPickaxe(base,[],50)]).toEqual([...base]);
+ expect([...withOwnedPickaxe(base,[],50)]).toEqual([[2325,1],[2351,2],[1265,1]]);
+ // The same rule for an axe: the preset names the kind of tool and not its price.
+ expect([...withOwnedAxe(new Map([[1359,1]]),[],50)]).toEqual([[1351,1]]);
 });
 
 test('a rolled quest step packs the tries for its level: the Tourist Trap dart feathers', async () => {
@@ -3747,6 +3749,8 @@ test('Tourist Trap refills cover complete dart attempts through the risk thresho
 
 test('a preset melee weapon the account does not own gives way to its best owned one: Holy Grail with Excalibur', async () => {
     const { withOwnedWeapon } = await import('../src/quest/sweep');
+    // The strange wall of Horror from the Deep takes the bronze dagger: no other weapon replaces it.
+    expect([...withOwnedWeapon(new Map([[1205, 1]]), [{ id: 1277, count: 1 }], () => 70, () => true, 'horror')]).toEqual([[1205, 1]]);
     const level = () => 99;
     const tradeable = (id: number) => id !== 35 && id !== 2402;
     // Hosted run 47509088364: "missing 1333:1" (rune scimitar) with Excalibur (35) in the pack, a bronze sword (1277) banked.
@@ -3955,6 +3959,56 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
     const vikingZeroLaw = new Map<number, number>();
     stageQuestTeleRunes('viking', 99, 0, 1000, vikingZeroLaw);
     expect(vikingZeroLaw.size).toBe(0);
+});
+
+test('an empty purse leaves no owned teleport rune of the Grand Tree in the bank', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const base = new Map<number, number>(), food = new Map([[556, 250], [563, 2]]);
+    stageQuestTeleRunes('grandtree', 59, 27, 29, base, food, {
+        pack: [], bank: [{ id: 563, count: 27 }, { id: 556, count: 186 }, { id: 554, count: 44 }], reserve: new Map(), melee: true,
+    });
+    expect(Object.fromEntries(base)).toEqual({ 563: 2, 556: 6, 554: 2 });
+    expect(food.has(556)).toBe(false);
+});
+
+test('the casts of the Grand Tree leave the runes of the next kit whole', async () => {
+    const { stageQuestTeleRunes, nextStepKit, withNextKitHolds } = await import('../src/quest/sweep-plan');
+    const kit = [{ id: 946, amount: 1 }, { id: 561, amount: 7 }, { id: 554, amount: 28 }];
+    const play = (fires: number, natures = 7) => {
+        const bank = [{ id: 946, count: 1 }, { id: 561, count: natures }, { id: 554, count: fires }, { id: 563, count: 27 }, { id: 556, count: 186 }];
+        const base = new Map<number, number>();
+        stageQuestTeleRunes('grandtree', 59, 27, 1600, base, new Map(), { pack: [], bank, reserve: withNextKitHolds(kit, [], bank), melee: true });
+        return { fires: base.get(554) ?? 0, kit: nextStepKit(kit, [], bank, [...base].map(([id, count]) => ({ id, count })), 20).items };
+    };
+    const whole = [{ id: 946, count: 1 }, { id: 561, count: 7 }, { id: 554, count: 28 }];
+    expect(play(28)).toEqual({ fires: 0, kit: whole });
+    expect(play(29)).toEqual({ fires: 1, kit: whole });
+    expect(play(44)).toEqual({ fires: 2, kit: whole });
+    // A bank that lacks another part of the kit holds nothing back for it.
+    expect(play(29, 6)).toEqual({ fires: 2, kit: [] });
+});
+
+test('an empty purse leaves no owned earth rune of Holy Grail in the bank, and a missing one is not staged', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const kit: [number, number][] = [[563, 9], [556, 37], [555, 4]];
+    const staged = (bank: { id: number; count: number }[]) => {
+        const base = new Map(kit);
+        stageQuestTeleRunes('grail', 59, 18, 110, base, new Map(), { pack: [], bank, reserve: new Map() });
+        return [...base];
+    };
+    expect(staged([{ id: 557, count: 10 }])).toEqual([...kit, [557, 1]]);
+    expect(staged([])).toEqual(kit);
+});
+
+test('a quest that may have to buy its teleport runes stages none below 500 coins', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    for (const quest of ['blackknight', 'murder', 'hunt', 'viking', 'scorpion']) {
+        const poor = new Map<number, number>(), able = new Map<number, number>();
+        stageQuestTeleRunes(quest, 45, 5, 499, poor);
+        stageQuestTeleRunes(quest, 45, 5, 500, able);
+        expect(poor.size).toBe(0);
+        expect(able.size).toBeGreaterThan(0);
+    }
 });
 
 test('the melee Grand Tree leaves air for the trip to the tree after both return casts', async () => {
@@ -5324,6 +5378,21 @@ test('Dragon Slayer buys the ship before the Duke only from the maze door, or wi
     expect(dragonShipFirst(null, true, true)).toBe(false);
     expect(dragonShipFirst({ x: 3191, z: 3362 }, true, false)).toBe(true);
     expect(dragonShipFirst(outside, false, true)).toBe(false);
+});
+
+test('a login on Crandor or in the lair goes on to Elvarg and does not sail again', async () => {
+    const { elvargEntryShort, onCrandor } = await import('../src/quest/sweep-plan');
+    // The crash, and three tiles of the way round the north to the hole.
+    for (const [x, z] of [[2851, 3235], [2831, 3303], [2846, 3296], [2820, 3292]] as const) expect(onCrandor({ x, z })).toBe(true);
+    // The west, east, south and north edge.
+    for (const [x, z] of [[2814, 3269], [2864, 3290], [2825, 3232], [2851, 3310]] as const) expect(onCrandor({ x, z })).toBe(true);
+    // Lumbridge after a death, Karamja with its north coast, the lair and the ship at Port Sarim.
+    for (const [x, z] of [[3222, 3218], [2856, 3167], [2850, 3206], [2849, 9638], [3047, 9640]] as const) expect(onCrandor({ x, z })).toBe(false);
+    expect(elvargEntryShort({ inLair: true, effective: 248, prayer: 0 })).toBe(false);
+    expect(elvargEntryShort({ inLair: true, effective: 119, prayer: 40 })).toBe(true);
+    expect(elvargEntryShort({ inLair: false, effective: 248, prayer: 0 })).toBe(true);
+    expect(elvargEntryShort({ inLair: false, effective: 209, prayer: 40 })).toBe(true);
+    expect(elvargEntryShort({ inLair: false, effective: 210, prayer: 1 })).toBe(false);
 });
 
 test('a start tile behind a shut door asks for a walk in; an open way, a far tile and an unknown scene do not', () => {

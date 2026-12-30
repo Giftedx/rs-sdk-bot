@@ -5,13 +5,14 @@ import seeds from '../../packages/planner/src/ironman-seeds.json';
 import { ALL_BOW_STRINGS, LATE_QUESTS, ORDER_CUTS, SCIMITAR_EXTRA_COINS, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-loop';
+import { RESTOCK_WAIT_MAX_TICKS } from '../../packages/core/src/wait-offline';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, parseStatusView, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, deathSupplySteps, stepsToFund, superheatNatures, superheatReserve, stepShort } from './plan-row-live';
+import { deathLawFarm, SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinFarmStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, parseStatusView, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, deathSupplySteps, stepsToFund, superheatNatures, superheatReserve, stepShort } from './plan-row-live';
 import {
     ARROWS_OWN_GOAL, HUNT_PICKUP_ARROWS, IRON_ARROW_NEED, FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
-    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LAW_FLOOR, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, resumableQuestOf, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
@@ -375,8 +376,9 @@ describe('the cuts of an account order', () => {
         expect(LAWS_MIN).toBe(String(tutab.skipIfOwnedMin));
         expect(rest).toEqual(env(cuts));
         const runes = (own: string[]) => (planRowSpec('lundail-runes', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text));
-        const { HELD_WAIT, ...held } = runes(loadIronmanAccountCuts('NextSafe'))[0]!.env;
+        const { HELD_WAIT, THIN_WAIT, ...held } = runes(loadIronmanAccountCuts('NextSafe'))[0]!.env;
         expect(runes(cuts)[0]!.env).toEqual(held);
+        expect(Number(THIN_WAIT)).toBe(RESTOCK_WAIT_MAX_TICKS);
         // An empty shelf gives the natures of the row in half of the limit.
         expect(Number(HELD_WAIT)).toBe(2 * 300 * Number(/561:(\d+)/.exec(held.RUNES_HELD!)![1]));
         expect(loadIronmanNextCuts()).toContain('nature-wait');
@@ -490,6 +492,21 @@ describe('the cuts of an account order', () => {
             expect(price(cuts, want + 3)).toBe(7 * 212);
             // A started quest can be past the shop: no farm for the laws.
             expect(price(cuts, 14, true)).toBe(coins('monkey-madness', plain));
+
+            // A death takes the coins for Tutab's laws (run 52775059040). The next try farms them once, while his shop is ahead.
+            const farm = (own: string[], laws: number, purse: number, milestones: string, row = 'monkey-madness') => {
+                process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: NEXT, measurements, cuts: own });
+                const at = { ...view({ Thieving: xpForLevel(99) }), coins: purse, bankObserved: true, startedQuests: new Set(['monkey madness']), ownedCounts: new Map([[563, laws]]) };
+                return deathLawFarm(row, `RESULT fail died during x xp= ticks=336 died=true milestones=${milestones} jumps=109:2764,2703->2764,9103,0 msgs=`, at);
+            };
+            const due = MM_MEAL_COINS + 3 * MM_GLIDER_TOLL + laws(3);
+            expect(farm(cuts, 3, 35, 'talisman')).toContain(`thieving knights TARGET_COINS=${due - 35} `);
+            // A full pack of food leaves no slot for the wool, the bananas and the laws of the quest (run 52779484030).
+            expect(farm(cuts, 3, 35, 'talisman')).toEndWith(' MAX_FOOD=4');
+            for (const none of [farm(cuts, 3, due, 'talisman'), farm(cuts, want + 3, 35, 'talisman'), farm(plain, 3, 35, 'talisman'),
+                farm(cuts, 3, 35, 'zoo,awowogei done,120'), farm(cuts, 3, 35, 'battle'),
+                // A try that starts with the sigil passes no 120. It names that itself.
+                farm(cuts, 3, 35, 'past tutab'), farm(cuts, 3, 35, 'past tutab,sigil again'), farm(cuts, 3, 35, 'talisman', 'grand-tree')]) expect(none).toBeNull();
         } finally {
             if (plan === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = plan;
         }
@@ -794,6 +811,56 @@ describe('the cuts of an account order', () => {
         expect(top.needsOwnedMin! - 2 * 14).toBeGreaterThanOrEqual(held);
     });
 
+    test('the knights beside the Lundail lever pay for the rows up to Monkey Madness, so a thin law shelf costs no way back', () => {
+        const kit = (order: readonly string[] = NEXT) => (planRowSpec('imp-catcher', order, loadIronmanAccountCuts('NextSafe')) as { steps: RowStep[] }).steps[0]!;
+        const farm = (coins: number, laws: number) => asAccount('NextSafe', () => {
+            const purse = { ...view({ Thieving: XP_99 }), coins, bankObserved: true, ownedCounts: new Map([[563, laws]]) };
+            return coinFarmStep(stepOwnCoins(kit(), purse), purse);
+        });
+        expect(kit().text).toContain(' FISH_KIT_ONLY=');
+        // The river kit takes 4,763 coins, and Monkey Madness then makes no farm from 8,778. A shelf of 85 laws left 5,878.
+        expect(farm(4_763 + 8_778, 38)).toBeNull();
+        expect(farm(4_763 + 8_778 - 40, 38)).not.toBeNull();
+        expect(farm(5_878, 38)).toMatchObject({ text: expect.stringContaining('thieving knights TARGET_COINS=') });
+        const short = (laws: number) => (farm(5_878, laws) as { short: number }).short;
+        expect(short(38)).toBeGreaterThanOrEqual(4_763 + 8_778 - 5_878);
+        // The laws that the trip left out cost coins at Tutab.
+        expect(short(22) - short(38)).toBe(tutabLawPlan({ want: 106, owned: 6, casts: 3, coins: Infinity, meals: 0 }).coins - tutabLawPlan({ want: 106, owned: 22, casts: 3, coins: Infinity, meals: 0 }).coins);
+        // A restart after the kit was bought stands at Port Sarim, far from the knights: the later row farms what it lacks.
+        const bought = { ...view({ Thieving: XP_99 }), coins: 5_878, bankObserved: true, ownedCounts: new Map([[563, 38], [314, 596]]) };
+        expect(asAccount('NextSafe', () => stepOwnCoins(kit(), bought))).toBe(0);
+        // Knights want Thieving 99, and the way to them is short only from the lever.
+        const without = (row: string) => NEXT.filter(r => r !== row);
+        expect(kit(without('thieve-knights')).coinsAhead).toBeUndefined();
+        expect(kit(without('lundail-runes')).coinsAhead).toBeUndefined();
+    });
+    test('with tutab-laws the laws of the rows after Monkey Madness are held from Tutab on, and a small Lundail trip leaves its teleports to the rows before', () => {
+        const cuts = loadIronmanAccountCuts('NextSafe'), held = (row: string, own = cuts) => runeHolds(row, NEXT, planHolds(own)).lawrune ?? 0;
+        expect(cuts).toContain('tutab-laws');
+        for (const row of ['imp-catcher', 'fish-3t-shilo', 'grand-tree']) expect({ row, laws: held(row) }).toEqual({ row, laws: 3 });
+        // Heroes' Quest casts 6, and the Superheat rows 2.
+        for (const row of ['wc-3t-draynor', 'dig-site', 'fletch-40-unlock']) expect({ row, laws: held(row) }).toEqual({ row, laws: 8 });
+        // Without Tutab the Lundail trip pays for them, as before.
+        expect(held('grand-tree', cuts.filter(c => c !== 'tutab-laws'))).toBe(8);
+        // Each moved hold still ends after Monkey Madness, so no order drops it.
+        for (const h of planHolds(cuts).filter(h => h.from.includes('monkey-madness'))) expect(NEXT.indexOf(h.until)).toBeGreaterThan(NEXT.indexOf('monkey-madness'));
+        // 16 casts before Monkey Madness, 3 in its pack, and 2 for each of two entries after a death.
+        expect(TUTAB_CUT_LAW_FLOOR).toBe(16 + 3 + 2 + 2);
+    });
+    test('gnome-mine moves the nails and the axe to the mine under the Grand Tree, for NextSafe only', () => {
+        const cuts = ['early-lundail', 'gnome-mine'], sweep = texts('grand-tree', cuts).find(t => t.includes(' sweep grandtree '))!;
+        expect(texts('knights-sword', cuts).some(t => t.includes('steel-nails.ts'))).toBe(false);
+        // The bank stop keeps the kit of Druidic Ritual and Witch's House.
+        expect(texts('knights-sword', cuts).at(-1)).toBe(`scripts/route/gnome-mine.ts kit -- NAILS=12 BRONZE_WIRE=4 ${/PACK_KEEP=\S+/.exec(texts('knights-sword', ['early-lundail']).at(-1)!)![0]}`);
+        expect(parseStep(sweep).env.QUEST_SWEEP_NEXT_KIT).toContain('561:7,554:28');
+        expect(texts('grand-tree', cuts).at(-1)).toContain('gnome-mine.ts mine');
+        // The mine leaves bars and no axe: a count of axes here would play the step, and its tick limit, a second time.
+        expect((planRowSpec('grand-tree', NEXT, cuts) as { steps: RowStep[] }).steps.at(-1)!.skipIfOwnedMin).toBeUndefined();
+        expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
+        expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
+        expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe']);
+    });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);
         expect(texts('lundail-runes', cuts)).toEqual(['scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:30,556:219,557:13,561:21,564:4']);
@@ -924,7 +991,7 @@ describe('the cuts of an account order', () => {
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
                 // NextSafe makes a batch at the Law altar in front of the last quests when the laws of Lundail and Tutab do not reach them.
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'feud-coins', 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', ...(name === 'NextSafe' ? ['late-supplies'] : []), 'hunt-arrows', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch', 'camp-babies'] : [])]);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'feud-coins', 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', ...(name === 'NextSafe' ? ['late-supplies'] : []), 'hunt-arrows', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch', 'camp-babies', 'gnome-mine'] : [])]);
             }
         });
 

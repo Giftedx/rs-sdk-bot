@@ -9,7 +9,7 @@
 import { openQuest } from './quest-lib';
 import {
     FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUEST_ITEMS, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
-    CAGE_COINS, coverNeeded, favourKit, favourUnpaid, fightLost, fightNeeds, handItem, LIGHT_GEM_COINS, lightGemGoal, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, WATER_STAFFS, type KitNeed,
+    bankedGoods, CAGE_COINS, coverNeeded, handItem, WATER_STAFFS, coinSource, coinTake, FARES, favourKit, favourUnpaid, fightLost, fightNeeds, LIGHT_GEM_COINS, lightGemGoal, mealTakes, SPARE_PART_COINS, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, coinsMissing, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
@@ -74,6 +74,7 @@ const HAM_TRAPDOOR_SIDE: Spot = { x: 3166, z: 3251, tol: 1 };
 const PIGEON_PEN: Spot = { x: 2618, z: 3324 };                  // three cages, 2618,3323-3325
 const RANGING_BOWL: Spot = { x: 2667, z: 3387 };
 const LEGENDS_MINE: Spot = { x: 2709, z: 3330 };                // 7 coal rocks and 6 iron rocks within 6 tiles
+const VARROCK_MINE: Spot = { x: 3180, z: 3372 };                // the clay rocks southwest of Varrock
 const SHILO_SMITHY_DOOR = { id: 1532, x: 2856, z: 2963 };
 const SHILO_FURNACE = { x: 2856, z: 2965 };
 const ARDY_FURNACE = { x: 2601, z: 3310 };
@@ -234,10 +235,11 @@ try {
     /** What the pack takes from the bank as last seen. */
     const bankTakes = (keys: readonly string[]): { id: number; amount: number }[] => {
         const stock = (id: number) => bank?.[id] ?? 0;
-        const take = kit().filter(n => keys.includes(n.key)).flatMap(n => kitWithdraw(n, held, stock));
+        const take = [...bankedGoods(fav(), stock), ...kit().filter(n => keys.includes(n.key)).flatMap(n => kitWithdraw(n, held, stock))];
         for (const id of RUNES) if (held(id) < 60 && stock(id) > 0) take.push({ id, amount: Math.min(stock(id), 100) });
-        if (held(ITEM.coins) < 1500 && stock(ITEM.coins) > 0) take.push({ id: ITEM.coins, amount: Math.min(stock(ITEM.coins), 5000) });
-        for (const id of pickaxeTakes({ held: ownPick, stock, mine: steelWork(), fight: fav() < FAVOUR.slagilithDead, mining: skillLevel('Mining'), attack: skillLevel('Attack') })) {
+        const coins = coinTake(held(ITEM.coins), stock(ITEM.coins));
+        if (coins > 0) take.push({ id: ITEM.coins, amount: coins });
+        for (const id of pickaxeTakes({ held: ownPick, stock, mine: steelWork() || clayDue, fight: fav() < FAVOUR.slagilithDead, mining: skillLevel('Mining'), attack: skillLevel('Attack') })) {
             take.push({ id, amount: 1 });
         }
         if (keys.includes('steel') && steelWork()) {
@@ -248,6 +250,7 @@ try {
         }
         return take;
     };
+    let clayDue = false;
     let mainHand: number | undefined = worn().find((i: any) => i.slot === 3 && !PICKS.has(i.id))?.id;
     const banked = (key: string): number => {
         const need = kit().find(n => n.key === key);
@@ -262,9 +265,9 @@ try {
     };
 
     const steelShort = () => { const n = kit().find(k => k.key === 'steel'); return n ? kitShort(n, held) : 0; };
-    const mineOre = async (profile: string, id: number, want: number) => {
+    const mineOre = async (profile: string, id: number, want: number, mine: Spot = LEGENDS_MINE) => {
         if (held(id) >= want) return;
-        await go(`favour ${profile}`, { ...LEGENDS_MINE, tol: 3 });
+        await go(`favour ${profile}`, { ...mine, tol: 3 });
         const knife = held(ITEM.knife) > 0 && held(ITEM.logs) > 0;
         await runMiningSession(q.s, normalizeGatherConfig({
             skill: 'mining', method: 'at-site', args: [profile, String(want - held(id)), '900'],
@@ -416,19 +419,28 @@ try {
         }
     };
 
+    /** Fills the pack to `goal` coins when it cannot pay `price`: a death takes the coins too. */
+    const coinsFor = async (what: string, price: number, goal = price + FARES) => {
+        for (let k = 0; k < 2; k++) {
+            const from = coinSource({ held: held(ITEM.coins), price, bank: bank?.[ITEM.coins], knights: k === 0 && skillLevel('Thieving') >= KNIGHT_LEVEL });
+            if (from === null) return;
+            if (from === 'missing') break;
+            if (from === 'bank') await bankStop('favour coins', []);
+            else {
+                await go('knights of Ardougne', { ...KNIGHT_SPOT, tol: 3 });
+                await pickKnightCoins(q.s, goal, to => go('knight', { ...to, tol: 2 }), () => false);
+            }
+        }
+        if (held(ITEM.coins) < price) await q.fail(coinsMissing(what, held(ITEM.coins), goal));
+    };
     // The chisel can smash an opal, a jade or a red topaz (uncut_gem.rs2), and Gnormadium sells a new one for coins only. The
     // first bank stop took all coins of an account with few, so they come from the knights of Ardougne, one teleport away.
     const gemCoins = async () => {
         const goal = lightGemGoal(multi(), held(ITEM.coins));
         if (goal === null) return;
         const from = held(ITEM.coins), t0 = q.T();
-        if ((bank?.[ITEM.coins] ?? 0) + from >= LIGHT_GEM_COINS) await bankStop('favour gem coins', []);
-        if (held(ITEM.coins) < LIGHT_GEM_COINS && skillLevel('Thieving') >= KNIGHT_LEVEL) {
-            await go('knights of Ardougne', { ...KNIGHT_SPOT, tol: 3 });
-            await pickKnightCoins(q.s, goal, to => go('knight', { ...to, tol: 2 }), () => false);
-        }
+        await coinsFor('The new gem of the landing lights', LIGHT_GEM_COINS, goal);
         console.log(`FAVOUR_GEM_COINS ${JSON.stringify({ lost: lightsLeft(multi()).length, from, to: held(ITEM.coins), goal, ticks: q.T() - t0 })}`);
-        if (held(ITEM.coins) < LIGHT_GEM_COINS) await q.fail(coinsMissing('The new gem of the landing lights', held(ITEM.coins), goal));
     };
     const lights = async () => {
         await fromBank('chisel');
@@ -549,11 +561,18 @@ try {
             await go('weather vane', { x: 2702, z: 3475, level: 3, tol: 1 });
             if (fav() === FAVOUR.vane) await q.step('search the vane', () => q.opLoc(vaneLoc(), 5), () => fav() >= FAVOUR.vaneSearched, 8);
             if (fav() === FAVOUR.vaneSearched) await q.step('hit the vane', () => q.useOnLoc(ITEM.hammer, vaneLoc()), () => fav() >= FAVOUR.vaneLoosened, 8);
-            for (let k = 0; k < 3 && 28 - q.inv().length < 3; k++) await q.overflow.makeRoom('vane parts');
+            // The search gives nothing to a pack with less than three free slots (favour_vane.rs2). A pack with no meal to spare goes to the bank.
+            if (!await q.overflow.makeRoom('vane parts', 3)) {
+                await bankStop('favour vane room', []);
+                if (28 - q.inv().length < 3) await q.fail(`${28 - q.inv().length} free slots for the three vane parts`);
+                await go('weather vane', { x: 2702, z: 3475, level: 3, tol: 1 });
+            }
             await q.step('take the vane parts', () => q.opLoc(vaneLoc(), 5), () => fav() >= FAVOUR.vaneParts, 8);
         }
         const broken = () => vanePartsLeft(multi()).filter(part => held(part.broken) > 0);
-        if (fav() === FAVOUR.vaneParts && vanePartsLeft(multi()).some(part => !held(part.broken) && !held(part.fixed))) {
+        const lostParts = () => vanePartsLeft(multi()).filter(part => !held(part.broken) && !held(part.fixed)).length;
+        if (fav() === FAVOUR.vaneParts && lostParts() > 0) await coinsFor('The spare parts of the weather vane', SPARE_PART_COINS[lostParts() - 1]!);
+        if (fav() === FAVOUR.vaneParts && lostParts() > 0) {
             await talk('Phantuwti spare parts', /^Phantuwti/i, PHANTUWTI, [/spare parts/i, /^Ok, I'll pay for them/i], () => vanePartsLeft(multi()).every(part => held(part.broken) > 0 || held(part.fixed) > 0));
         }
         if (broken().length) {
@@ -586,11 +605,33 @@ try {
         if (fav() < FAVOUR.gangBeaten) await q.fail('the gang of Hammerspike still stands');
     };
 
+    /** Tassie gives her clay only with the lesson. A death after it takes the clay or the lid, so the quest makes its own. */
+    const softClay = async () => {
+        if (held(ITEM.softClay)) return;
+        clayDue = true;
+        await coinsFor('The bucket and the pot of the general store', 10);
+        if (miningPick() === undefined) await bankStop('favour clay', ['pot']);
+        if (miningPick() === undefined) await q.fail('no pickaxe for the clay of the pot lid');
+        if (!held(ITEM.bucketWater)) {
+            const wants = [{ id: ITEM.bucket, pattern: /^bucket$/i, wantTotal: 1 }, { id: ITEM.pot, pattern: /^pot$/i, wantTotal: 1 }].filter(w => !held(w.id));
+            if (wants.length) {
+                await go('Varrock general store', { x: 3217, z: 3414, tol: 3 });
+                await buyFromNpcShop(p, /^shop (keeper|assistant)$/i, wants);
+                await shut();
+            }
+            await go('fountain', { x: VARROCK_FOUNTAIN.x, z: VARROCK_FOUNTAIN.z - 1, tol: 1 });
+            await q.step('fill the bucket', () => q.useOnLoc(ITEM.bucket, loc(VARROCK_FOUNTAIN, /fountain/i)), () => held(ITEM.bucketWater) > 0, 10);
+        }
+        await mineOre('clay_rock_table', ITEM.clay, 1, VARROCK_MINE);
+        await wear(mainHand);
+        await q.step('soften the clay', () => q.useOnItem(ITEM.clay, ITEM.bucketWater), () => held(ITEM.softClay) > 0, 5);
+        clayDue = false;
+    };
     const airtightPot = async () => {
         if (held(ITEM.airtightPot) || (held(ITEM.lid) && held(ITEM.pot))) return;
         if (!held(ITEM.lid)) {
             if (!held(ITEM.lidUnfired)) {
-                if (!held(ITEM.softClay)) await talk('Tassie clay', /^Tassie/i, TASSIE, [], () => held(ITEM.softClay) > 0);
+                await softClay();
                 await go('potters wheel', { x: 3086, z: 3408, tol: 1 });
                 const lid = componentId('skill_multi4:make1_d');
                 await q.step('shape the lid', async () => {
@@ -613,9 +654,12 @@ try {
     };
 
     // The quest items that a death or a drop took: their owners sell or give another (favour_*.rs2 `lost`).
-    const again = async (label: string, id: number, re: RegExp, at: Spot, pats: RegExp[]) => {
-        if (held(id)) return;
+    const again = async (label: string, id: number, re: RegExp, at: Spot, pats: RegExp[], price = 0, has = () => held(id) > 0) => {
+        if (has()) return;
         console.log(`FAVOUR_LOST ${JSON.stringify({ item: id, stage: fav(), from: label })}`);
+        if (price) await coinsFor(`${label} again`, price);
+        // The bank stop for the coins gives back the goods that lay there.
+        if (has()) return;
         await talk(`${label} again`, re, at, pats, () => held(id) > 0);
         await shut();
     };
@@ -686,28 +730,28 @@ try {
         [F.lightsFixed, 'switch', () => talk('Gnormadium switch', NPC.gnormadium, GNORMADIUM, [/fixed all the lights/i], worked(F.lightsFixed))],
         [F.backRantz, 'back rantz', async () => {
             await q.waitUntil(() => !q.st()?.player?.delayed, 12);
-            if (!held(ITEM.stodgy)) await again('Tindel', ITEM.stodgy, NPC.tindel, TINDEL, [/^Ask about mattress/i, /^Ok, here's 100 coins/i]);
+            if (!held(ITEM.stodgy)) await again('Tindel', ITEM.stodgy, NPC.tindel, TINDEL, [/^Ask about mattress/i, /^Ok, here's 100 coins/i], 100);
             await talk('Rantz feathers', NPC.rantz, RANTZ, [NO_BOW, /helped that Gnome/i], worked(F.backRantz));
         }],
         [F.backTindel, 'back tindel', async () => {
             if (!held(ITEM.comfy)) {
-                await again('Tindel', ITEM.stodgy, NPC.tindel, TINDEL, [/^Ask about mattress/i, /^Ok, here's 100 coins/i]);
-                await again('Rantz', ITEM.comfy, NPC.rantz, RANTZ, [NO_BOW, /lost that filled mattress/i, /^Ok, I'll give you 200/i]);
+                await again('Tindel', ITEM.stodgy, NPC.tindel, TINDEL, [/^Ask about mattress/i, /^Ok, here's 100 coins/i], 100, () => held(ITEM.stodgy) + held(ITEM.comfy) > 0);
+                await again('Rantz', ITEM.comfy, NPC.rantz, RANTZ, [NO_BOW, /lost that filled mattress/i, /^Ok, I'll give you 200/i], 200);
             }
             await talk('Tindel mattress', NPC.tindel, TINDEL, [/^I have the mattress/i], worked(F.backTindel));
         }],
         [F.backCromperty, 'back cromperty', async () => {
-            await again('Tindel', ITEM.ironOxide, NPC.tindel, TINDEL, [/lost the iron oxide/i, /^Ok, I'll buy it/i]);
+            await again('Tindel', ITEM.ironOxide, NPC.tindel, TINDEL, [/lost the iron oxide/i, /^Ok, I'll buy it/i], 200);
             await talk('Cromperty oxide', NPC.cromperty, CROMPERTY, [/have that iron oxide/i], worked(F.backCromperty));
         }],
         [F.slagilith, 'slagilith', async () => {
-            await again('Cromperty', ITEM.scroll, NPC.cromperty, CROMPERTY, [/another animate rock spell/i, /^Ok, here you go/i]);
+            await again('Cromperty', ITEM.scroll, NPC.cromperty, CROMPERTY, [/another animate rock spell/i, /^Ok, here you go/i], 100);
             // FIGHT=raw goes in as the account stands: the case that makes it leave and come back.
             if (!process.argv.includes('FIGHT=raw')) await readyForFight();
             await slagilith();
         }],
         [F.slagilithDead, 'petra', async () => {
-            await again('Cromperty', ITEM.scroll, NPC.cromperty, CROMPERTY, [/another animate rock spell/i, /^Ok, here you go/i]);
+            await again('Cromperty', ITEM.scroll, NPC.cromperty, CROMPERTY, [/another animate rock spell/i, /^Ok, here you go/i], 100);
             await scrollRead('free Petra', () => at() >= F.petraFreed, 14);
         }],
         [F.petraFreed, 'petra talk', async () => {
@@ -741,10 +785,11 @@ try {
         }],
         [F.backHorvik, 'back horvik', async () => {
             await again('Apothecary tincture', ITEM.tincture, NPC.apothecary, APOTHECARY, [/lost that herbal tincture/i]);
+            if (!held(ITEM.salts)) await coinsFor('The breathing salts', 200);
             if (!held(ITEM.salts)) {
                 await airtightPot();
                 if (!held(ITEM.airtightPot)) await q.step('close the pot', () => q.useOnItem(ITEM.lid, ITEM.pot), () => held(ITEM.airtightPot) > 0, 5);
-                await again('Apothecary salts', ITEM.salts, NPC.apothecary, APOTHECARY, [/more breathing salts/i, /^Ok, I'll buy it/i]);
+                await again('Apothecary salts', ITEM.salts, NPC.apothecary, APOTHECARY, [/more breathing salts/i, /^Ok, I'll buy it/i], 200);
             }
             await talk('Horvik medicine', NPC.horvik, HORVIK, [/tincture and the breathing salts/i], worked(F.backHorvik));
         }],
@@ -753,12 +798,11 @@ try {
             await talk('Horvik cages', NPC.horvik, HORVIK, [/five pigeon cages/i], worked(F.horvikCages));
         }],
         [F.backSeth, 'back seth', async () => {
-            const lost = 5 - held(ITEM.chickenCage);
-            if (lost > 0) {
-                await bringCages(lost);
-                if (held(ITEM.coins) < lost * CAGE_COINS) await bankStop('favour cage coins', []);
-                await talk('Horvik lost cages', NPC.horvik, HORVIK, [/^I've lost/i, /^Ok/i], () => held(ITEM.chickenCage) >= 5);
-            }
+            // Each bank stop gives back the cages that lay there.
+            const lost = () => 5 - held(ITEM.chickenCage);
+            if (lost() > 0) await bringCages(lost());
+            if (lost() > 0) await coinsFor('The lost chicken cages', lost() * CAGE_COINS);
+            if (lost() > 0) await talk('Horvik lost cages', NPC.horvik, HORVIK, [/^I've lost/i, /^Ok/i], () => held(ITEM.chickenCage) >= 5);
             await talk('Seth cages', NPC.seth, SETH, [], worked(F.backSeth));
         }],
         [F.backJohanhus, 'back johanhus', async () => { await toJohanhus(); await talk('Johanhus deal', NPC.johanhus, JOHANHUS, [/swing that chicken deal/i], worked(F.backJohanhus)); }],
@@ -770,6 +814,7 @@ try {
             await talk('forester axe', NPC.forester, FORESTER, [/have your sharpened axe/i], worked(F.backForester));
         }],
         [F.backYanni, 'finish', async () => {
+            if (!held(ITEM.mahogany)) await coinsFor('The red mahogany log', 200);
             if (!held(ITEM.mahogany)) { await toForester(); await again('forester log', ITEM.mahogany, NPC.forester, FORESTER, [/lost that red mahogany/i, /^Ok, here's 200 gold/i]); }
             await talk('Yanni finish', NPC.yanni, YANNI, [/red mahogany you asked for/i], () => at() >= FAVOUR_COMPLETE, 90, true);
         }],
@@ -808,6 +853,7 @@ try {
     // The errand of the Slagilith makes its own stop. Any other state with few hitpoints and no meal starts at the nearest bank.
     const fightNext = at() > F.backCromperty && at() <= F.slagilith;
     if (hurt() && !fightNext && at() < FAVOUR_COMPLETE) await bankStop('favour meals', ['meals']);
+    if (bankedGoods(at(), id => bank?.[id] ?? 0).length) await bankStop('favour own goods', []);
     if (!fightNext) q.planLowHp(false);
     let stuck = 0;
     while (at() < FAVOUR_COMPLETE) {

@@ -391,6 +391,15 @@ export function tutabLawPlan(o: { want: number; owned: number; casts: number; co
     const laws = tutabAffordable(563, short, TUTAB_SHELF, TUTAB_RUNES[563]!, o.coins - o.meals);
     return { laws, coins: tutabCoins(563, laws) };
 }
+/**
+ * The order of a resumed quest, whose process did not see the bank pass of chapter 1. The zoo walk passes Tutab until Garkor
+ * gives the sigil (120). `owned` and `coins` count the pack, and the bank too when it is open. Coins still there mean that
+ * the laws are not bought. The `meals` that the crossing lacks are paid first.
+ */
+export function tutabResumePlan(o: { from: number; want: number; owned: number; casts: number; coins: number; meals: number }): { laws: number; coins: number } {
+    if (o.from < 70 || o.from >= 120) return { laws: 0, coins: 0 };
+    return tutabLawPlan({ ...o, meals: Math.min(MM_MEAL_COINS, Math.max(0, CROSSING_TARGET - o.meals) * MEAL_PRICE) });
+}
 /** The laws of that plan as an order: a pack with no law needs one slot above the reserve. */
 export function tutabLawOrder(free: number, held: number, laws: number): { id: number; count: number }[] {
     return laws > 0 && (held > 0 || free > tutabReserve) ? [{ id: 563, count: laws }] : [];
@@ -1176,8 +1185,19 @@ export const onTempleRoof = (p: { x: number; z: number; level: number }): boolea
 
 /** The prayer points in the village for a pass of the tunnel to Zooknock: the way there costs about 10 and the tunnel 20. */
 export const MM_TUNNEL_POINTS = 32;
-/** The points for the Jungle Demon: about 60 waves, the opening talk and the way out. */
-export const MM_SIGIL_POINTS = 22;
+/**
+ * The points for the Jungle Demon. The kite uses 1 for each 10 ticks above KITE_STRENGTH_POINTS and 1 for each 20 below, so
+ * 30 last about 460 ticks. 456 of 459 stored fights are shorter (practice; 190 to 340 ticks are usual).
+ */
+export const MM_SIGIL_POINTS = 30;
+/** Waymottin digs beside Zooknock (m43_142.jm2). He gives the sigil again after a loss (mm_zooknock.rs2 mm_sapper_dialogue). */
+export const WAYMOTTIN = { x: 2805, z: 9147 };
+/**
+ * True for a resume that has no sigil: a death in the arena leaves it there. Garkor has no spare one (mm_garkor.rs2), and
+ * his replica counts only in the pack or worn.
+ */
+export const mmSigilLost = (from: number, held: (id: number) => number, place: MMPlace): boolean =>
+    from === 120 && place !== 'battle' && !held(4035);
 /** The points for the way from the landing through the archers at the ravine: a walk with 47 reached the cell with 38. */
 export const MM_GATE_POINTS = 12;
 const GROUND_ALTARS = SAFE_ALTARS.filter(a => a.level === 0);
@@ -1194,6 +1214,26 @@ export const DEMON_WAVE_MAX = 31;
  * Hitpoints above one wave. An escape from the arena starts the fight again, with the prayer points of the first one gone.
  */
 export const demonStopHolds = (o: { inArena: boolean; down: boolean; hp: number }): boolean => o.hp > DEMON_WAVE_MAX && (o.inArena || !o.down);
+/**
+ * The teleport to a church and a bank before the demon, or null. A resume with no fire rune carries the runes of the Lumbridge
+ * Teleport alone (hosted run 52756236650, seed 8): it stood beside Waymottin with 0 points.
+ */
+export const mmWayOut = (canCast: (spell: string) => boolean): { spell: string; x: number; z: number } | null =>
+    [{ spell: 'magic:varrock_teleport', x: 3213, z: 3424 }, { spell: 'magic:lumbridge_teleport', x: 3221, z: 3218 }].find(t => canCast(t.spell)) ?? null;
+/** The Hitpoints that a wave must leave: no hit of the demon may take the account below them. */
+export const DEMON_HP_LEFT = 20;
+/**
+ * True when the kite must leave the arena with a teleport: the points of the protection are gone, or the last one is in use
+ * and one wave without it would leave fewer than DEMON_HP_LEFT Hitpoints. The sigil stays with the account.
+ */
+export const demonRetreat = (o: { points: number; hp: number; canTeleport: boolean }): boolean =>
+    o.canTeleport && (o.points <= 0 || (o.points === 1 && o.hp - DEMON_WAVE_MAX < DEMON_HP_LEFT));
+/**
+ * True when Protect from Magic must go on before the demon shows. It casts one tick after it appears, and a button works one
+ * tick after its view, so Garkor's page is the signal. `askedAt`: the tick of the last button, which can show 2 ticks late.
+ */
+export const demonOpeningPrayer = (o: { tick: number; readyAt: number | undefined; visible: boolean; on: boolean; points: number; askedAt: number }): boolean =>
+    !o.on && o.points > 0 && (o.visible || o.readyAt !== undefined) && o.tick - o.askedAt >= 2;
 /** Fills the prayer points to `need` before the sigil: the doses in the pack first, then the altar (`statue`). */
 export async function mmFillPoints(io: { points(): number; hasDose(): boolean; drink(): Promise<boolean>; statue(): Promise<void> }, need = MM_SIGIL_POINTS): Promise<boolean> {
     for (let i = 0; i < 12 && io.points() < need && io.hasDose(); i++) if (!(await io.drink())) break;
@@ -1211,6 +1251,16 @@ export function mmReturnAltar(points: number, to: MMReturnTo, lumbridge: boolean
     const need = to === 'gate' ? MM_GATE_POINTS : to === 'tunnel' ? MM_TUNNEL_POINTS : MM_SIGIL_POINTS;
     if (points >= need || (!lumbridge && to !== 'gate')) return null;
     return lumbridge ? LUMBRIDGE_CHURCH : VARROCK_CHURCH;
+}
+/** Inside Awowogei's hall. Garkor stands at its east wall, and the talk with him is at 2805,2762. */
+export const mmInHall = (at: { x: number; z: number }): boolean => at.x >= 2800 && at.x <= 2804 && at.z >= 2759 && at.z <= 2765;
+/**
+ * The church for a resumed quest on the mainland, or null. A stop in the tunnel leaves no points, and the way back does not
+ * pass the Gorilla Statue. A church counts when it is within 80 tiles, which holds for the landings of both teleports.
+ */
+export function mmResumeAltar(points: number, from: number, at: { x: number; z: number }): { x: number; z: number } | null {
+    if (from >= 120 || points >= (from < 110 ? MM_TUNNEL_POINTS : MM_GATE_POINTS)) return null;
+    return [LUMBRIDGE_CHURCH, VARROCK_CHURCH].find(c => Math.max(Math.abs(c.x - at.x), Math.abs(c.z - at.z)) <= 80) ?? null;
 }
 /**
  * The options that get the talisman from the Monkey Child again after a death took it (mm_monkey_child.rs2:58-98): he

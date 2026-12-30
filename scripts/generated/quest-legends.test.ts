@@ -257,7 +257,8 @@ test('final summoned ancient heroes wait out nezikchened.rs2 npc_delay(1) before
  expect(fightSection).toContain('refusedUntil');
  expect(src).toContain('seen(LEGENDS_FIRE_SUMMON_RE, m4)');
  expect(src).toContain('seen(LEGENDS_WATER_SUMMON_RE, m)');
- expect(src).toContain("process.env.LEG_D_WATER === '1' || q.has(ITEM.daggerDone)");
+ expect(src).toContain("const dagger = process.env.LEG_D_WATER !== '1'");
+ expect(src).toContain("if (next() === 'viyeldi') await stabViyeldi()");
 });
 
 test('a relog leaves no tick of the old session behind: a kept swing tick stopped the bullroarer for the whole blessing', () => {

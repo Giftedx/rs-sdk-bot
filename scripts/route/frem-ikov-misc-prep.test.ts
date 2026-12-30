@@ -8,7 +8,7 @@ import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
 import { CANDLE_COINS } from '../../packages/workers/src/market/iron-arrow-supply';
 import { coinRepairStep } from '../ironman-live-run/plan-row-live';
-import { CANDLE_PRICE, candleCoins, candleLack, prepSharks, firedArrowsKill, huntRefusalStep, refusedTargetTicks, huntsOnInPlace, HUNT_MEALS, mealWhileWaiting, waitsForAttack, turnsBackForDrop, wantsArrowPile, wearsPickedArrows, HUNT_ARROW_PILE, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, questRanarrs, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { ikovRootsSpent, CANDLE_PRICE, candleCoins, candleLack, prepSharks, firedArrowsKill, huntRefusalStep, refusedTargetTicks, huntsOnInPlace, HUNT_MEALS, mealWhileWaiting, waitsForAttack, turnsBackForDrop, wantsArrowPile, wearsPickedArrows, HUNT_ARROW_PILE, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, questRanarrs, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -480,4 +480,8 @@ test('a bow hunt picks up its own arrows and wears them before the quiver is emp
     expect(wearsPickedArrows({ quiver: 0, pack: 0, freeSlots: 5 })).toBe(false);
     expect(wearsPickedArrows({ quiver: 300, pack: 40, freeSlots: 5 })).toBe(false);
     expect(wearsPickedArrows({ quiver: 300, pack: 40, freeSlots: 0 })).toBe(true);
+});
+
+test('the roots and the candle are asked for until Winelda has them', () => {
+    expect([0, 10, 20, 40, 50, 60, 70].map(ikovRootsSpent)).toEqual([false, false, false, false, false, true, true]);
 });

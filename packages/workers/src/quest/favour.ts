@@ -23,7 +23,7 @@ export const FAVOUR = {
 export const FAVOUR_ITEM = {
     coins: 995, guam: 249, grimyGuam: 199, marentill: 251, grimyMarentill: 201, harralander: 255, grimyHarralander: 205,
     steel: 2353, iron: 2351, bronze: 2349, ironOre: 440, coal: 453, knife: 946, logs: 1511, hammer: 2347, chisel: 1755,
-    pot: 1931, softClay: 1761, lidUnfired: 4438, lid: 4440, airtightPot: 4436,
+    pot: 1931, clay: 434, bucket: 1925, bucketWater: 1929, softClay: 1761, lidUnfired: 4438, lid: 4440, airtightPot: 4436,
     bowl: 1923, bowlWater: 1921, bowlHot: 4456, cup: 1980, cupTea: 1978, cupHot: 4460, tea: 4419,
     pigeonCage: 425, pigeons: 424, chickenCage: 4443,
     axeBlunt: 4415, axeSharp: 4444, tincture: 4416, salts: 4442, stodgy: 4425, comfy: 4426, ironOxide: 4427, scroll: 4428,
@@ -36,7 +36,6 @@ export type Counts = (id: number) => number;
 
 /** What Horvik takes for each lost chicken cage (favour_horvik.rs2). */
 export const CAGE_COINS = 100;
-
 /** The staffs that stand in for water runes. */
 export const WATER_STAFFS: readonly number[] = [1383, 1395, 1403];
 /** The Ardougne and Falador Teleports of the quest took 12 to 14 water runes in 36 plays with no staff in the hand. */
@@ -57,6 +56,27 @@ export function handItem(o: { hand: number | undefined; best: number | undefined
  * White Wolf Mountain and hits until it is dead, and the kit of the first errands has no meal.
  */
 export const coverNeeded = (level: number | undefined, points: number): boolean => (level ?? 0) >= 60 && points > 0;
+
+/** What Phantuwti takes for one, two and three lost parts of the weather vane (favour_vane.rs2). */
+export const SPARE_PART_COINS: readonly number[] = [335, 670, 1000];
+
+/** The coins that a bank stop takes: with fewer than 1,500 in the pack, up to 5,000. That pays each price of the quest. */
+export const coinTake = (held: number, stock: number): number => held < 1500 ? Math.min(stock, 5000) : 0;
+
+/** The coins kept for the way to a seller. The gate of Al Kharid takes 10 (border_gate). */
+export const FARES = 50;
+
+/**
+ * Where the coins for a lost item come from: the bank when it is known to hold enough, else the knights of Ardougne. An account
+ * that cannot pick a knight tries a bank that it did not open yet. Null when the pack pays the price and the FARES.
+ */
+export function coinSource(o: { held: number; price: number; bank: number | undefined; knights: boolean }): 'bank' | 'knights' | 'missing' | null {
+    const need = o.price + FARES;
+    if (o.held >= need) return null;
+    if (o.bank !== undefined && o.bank + o.held >= need) return 'bank';
+    if (o.knights) return 'knights';
+    return o.bank === undefined ? 'bank' : 'missing';
+}
 
 const bit = (word: number, n: number): boolean => ((word >>> n) & 1) === 1;
 
@@ -107,6 +127,18 @@ export const TEA_CUPS: readonly number[] = [4478, 4480, 4482, 4470, 4472, 4474, 
 /** The items that only the quest gives: a bank stop in the middle of the quest leaves them in the pack. */
 export const FAVOUR_QUEST_ITEMS: readonly number[] = [...Object.values(I).filter(id => id >= I.axeBlunt), ...TEA_CUPS];
 
+/** The last stage that uses each item of the quest. Its owner gives no second one while the bank holds the first (obj_gettotal). */
+const LAST_USE: readonly (readonly [stage: number, ...ids: number[]])[] = [
+    [FAVOUR.brian, I.axeBlunt], [FAVOUR.teaMade, I.tea], [FAVOUR.backTindel, I.stodgy, I.comfy], [FAVOUR.backCromperty, I.ironOxide],
+    [FAVOUR.petraFreed, I.scroll],
+    [FAVOUR.vaneParts, I.directionalsBroken, I.directionalsFixed, I.ornamentBroken, I.ornamentFixed, I.pillarBroken, I.pillarFixed],
+    [FAVOUR.backArhein, I.weatherReport], [FAVOUR.backHorvik, I.tincture, I.lidUnfired, I.lid, I.airtightPot, I.salts],
+    [FAVOUR.backSeth, I.chickenCage], [FAVOUR.backForester, I.axeSharp], [FAVOUR.backYanni, I.mahogany], [FAVOUR.complete, I.lamp],
+];
+/** The items of the quest that the bank holds and that `stage` or a later one uses: a coin farm after a death banks a full pack. */
+export const bankedGoods = (stage: number, bank: Counts): { id: number; amount: number }[] =>
+    LAST_USE.flatMap(([last, ...ids]) => stage <= last ? ids.map(id => ({ id, amount: bank(id) })).filter(g => g.amount > 0) : []);
+
 export interface KitNeed { key: string; ids: readonly number[]; count: number }
 /**
  * The items that the rest of the quest uses and that a bank or a trip outside the quest gives. An `ids` list names forms
@@ -134,7 +166,7 @@ export function favourKit(stage: number, multi: number, held: Counts): KitNeed[]
     }
     if (stage < FAVOUR.lightsFixed) add('chisel', [I.chisel], 1);
     if (left.length) add('hammer', [I.hammer], 1);
-    if (stage < FAVOUR.backHorvik && held(I.airtightPot) === 0) add('pot', [I.pot], 1);
+    if ((stage < FAVOUR.backHorvik || (stage === FAVOUR.backHorvik && held(I.salts) === 0)) && held(I.airtightPot) === 0) add('pot', [I.pot], 1);
     if (stage < FAVOUR.backSeth) add('cages', [I.pigeonCage, I.pigeons], 5);
     // Horvik gives a lost chicken cage again for a pigeon cage and CAGE_COINS.
     if (stage === FAVOUR.backSeth) add('cages', [I.pigeonCage, I.pigeons], 5 - held(I.chickenCage));

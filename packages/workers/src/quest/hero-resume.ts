@@ -99,6 +99,12 @@ export function heroBlackArmStage(body: string): number | undefined {
     return undefined;
 }
 
+/**
+ * Inside Scarface Pete's mansion: its north wall is on the north side of row 3199 (maps/m43_49.jm2). The jetty of Brimhaven
+ * (2775,3234), where each run arrives, is in the same columns.
+ */
+export const inHeroMansion = (x: number, z: number): boolean => x >= 2759 && x <= 2781 && z >= 3188 && z <= 3199;
+
 /** The Black Arm parts that are still to do, in the order of quest-hero.ts blackarm. */
 export interface HeroBlackArmPlan {
     start: boolean;

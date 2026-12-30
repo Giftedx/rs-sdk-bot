@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { openQuest } from './quest-lib';
 import { loadPathfinding } from '../../packages/core/src/pathcache';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { declarePlannedWait } from '../../packages/core/src/status';
 import { herdStep, ownMove, PlayerWalls, pushCollision, pushPath, tileKey, type Dir, type Pending, type Tile } from '../../packages/workers/src/quest/sheepherder-plan';
 
 const HALGRIVE = { x: 2617, z: 3299 };
@@ -68,8 +69,9 @@ try {
                 const stage = q.sawText(/more protective clothing/i) ? 1 : 2;
                 console.log(`NOTE sheep herder resumed at stage ${stage}: feed ${q.has(ITEM.feed)}, suit ${suited()}, prod ${held(ITEM.prod)}`);
                 if (!q.has(ITEM.feed)) await q.fail('resume: Halgrive handed over no poisoned feed');
-                // Orbon sells his one suit at stage 1 only (doctor_orbon.rs2); past that the suit comes from the bank pass.
-                if (!suited() && stage === 2) await q.fail('resume: plague suit not held at stage 2 and Orbon sells none; bank it');
+                // At stage 2 Orbon sells the suit again when a piece is missing (doctor_orbon.rs2 doctor_orbon_post_clothing_purchase).
+                // Bench extra:sweep-sheepherder-lost-suit.
+                if (!suited()) console.log(`SHEEPHERDER_SUIT_AGAIN ${JSON.stringify({ stage, coins: q.cnt(995) })}`);
             }
             q.milestone(1);
         } else {
@@ -141,6 +143,8 @@ try {
         if (left.size) await gateOut();
     };
     const ORDER = [1, 2, 3, 4];
+    /** The longest herd of one sheep. The longest of 80 plays took 542 ticks. */
+    const SHEEP_TICKS = 900;
     // A resumed run that holds the prod stands at Halgrive or further away, out of reach of the dashes below.
     if (left.size && q.cheb(GATE.x, GATE.z) > 40) await q.walk('to pen gate', [{ x: 2593, z: 3361, tol: 0 }]);
     while (left.size) {
@@ -154,6 +158,9 @@ try {
         if (!pick(n) || n === 1) for (const [wx, wz] of [...via, [SPAWN[n]!.x, SPAWN[n]!.z]]) await q.dash(`to sheep ${n}`, wx!, wz!, 3, 40);
         // 5. Push it into the gate zone, then one more prod: one decision each tick (herdStep), sent for the next tick.
         const j0 = jumps(), t0 = q.T();
+        // A herd gives no XP and no item, and with copies left behind it can last longer than the 450 ticks after which the
+        // runner ends a step that stands. The limits of this loop (28 ticks no nearer, SHEEP_TICKS in all) end a herd that hangs.
+        const herds = declarePlannedWait(q.s, `herds sheep ${n}`, SHEEP_TICKS);
         let m: any = pick(n), pending: Pending | null = null, lastTick = -1, walkTo = '';
         let prods = 0, walks = 0, waits = 0, missed = 0, noSheep = 0, lastSeen: Tile | null = null, bestAt = Infinity, bestTick = q.T();
         let ownBefore = false, noPush = 0, stops = 0, wallKey = '';
@@ -201,7 +208,7 @@ try {
                 banned.add(cur.index); m = null; bestAt = Infinity; bestTick = q.T();
                 continue;
             }
-            if (q.T() - t0 > 900) await q.fail(`sheep ${n}: not in the pen after 900 ticks at ${sheepAt.x},${sheepAt.z}`);
+            if (q.T() - t0 > SHEEP_TICKS) await q.fail(`sheep ${n}: not in the pen after ${SHEEP_TICKS} ticks at ${sheepAt.x},${sheepAt.z}`);
             const act = herdStep({ tick: lastTick, bot: { x: x(), z: z() }, botMovedAt, sheep: sheepAt, pending, wandering, delayed: Boolean(q.st()?.player?.delayed) }, canPush, planFrom(cur.index));
             // No push at all for 4 ticks: a dead end (the lane at 2610,3351-3352 takes a sheep that wanders home from
             // the pen's east side, and no tile behind it is open). Its wander cannot walk it out, so the next copy.
@@ -221,6 +228,7 @@ try {
                 walks++;
             } else waits++;
         }
+        herds('in the pen');
         console.log(`NOTE sheep ${n} in the pen after ${prods} prods (${walks} walk ticks, ${waits} waits, ${missed} missed, ${stops} wander stops) in ${q.T() - t0} ticks at ${q.T()}`);
         left.delete(n);
         q.milestone(`sheep${n}`);
