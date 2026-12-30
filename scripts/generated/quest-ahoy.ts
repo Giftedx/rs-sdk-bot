@@ -136,7 +136,7 @@ try {
         if (inTown() && !town) await leaveTown();
         if (!inTown() && town) await enterTown();
         if (q.lvl() === (to.level ?? 0) && q.near(to.x, to.z, to.tol ?? 2) && !inInn()) return;
-        const innSide = (t: Spot) => t === INNKEEPER || t === ROBIN;
+        const innSide = (t: Spot) => [INNKEEPER, ROBIN].some(i => i.x === t.x && i.z === t.z);
         if (innSide(to) && !inInn()) {
             await q.travel(`${label}: inn door`, { ...INN.outside, tol: 1 });
             await q.openDoor('inn door', INN.door.x, INN.door.z);
