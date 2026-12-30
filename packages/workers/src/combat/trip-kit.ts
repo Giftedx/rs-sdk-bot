@@ -305,11 +305,11 @@ export const STAGING_FOODS: readonly (readonly [number, number])[] = [
 ];
 
 /** Foods to withdraw to lift hp to floor: cheapest first, each count capped by stock and free slots. */
-export function stagingFoodPlan(bank: readonly { id: number; count: number }[], hp: number, floor: number, freeSlots: number): { id: number; n: number }[] {
+export function stagingFoodPlan(bank: readonly { id: number; count: number }[], hp: number, floor: number, freeSlots: number, foods = STAGING_FOODS): { id: number; n: number }[] {
     const out: { id: number; n: number }[] = [];
     let need = floor - hp;
     let slots = freeSlots;
-    for (const [id, heal] of STAGING_FOODS) {
+    for (const [id, heal] of foods) {
         if (need <= 0 || slots <= 0) break;
         const stock = countById(bank, id);
         const n = Math.min(stock, Math.ceil(need / heal), slots);

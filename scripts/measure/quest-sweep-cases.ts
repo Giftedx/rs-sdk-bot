@@ -1566,13 +1566,13 @@ export function buildQuestSweepCases(): BenchCase[] {
           { id: 995, count: 15_000 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS .*"item":207,"at":\{"x":2(?:69|70|71)/m.test(s) && !/^QUEST_SWEEP_GATHER .*"item":227/m.test(s) && /^MILESTONE quest-sweep eadgar staged /m.test(s) },
     // Eadgar's Ruse behind Troll Stronghold: 57 of 99 Hitpoints and eleven salmon in the pack. The kit fills the pack, so the
-    // account eats on its way to the bank (NO_MEAL_SLOT in packages/workers/src/quest/entry-check.ts).
-    { key: 'extra:sweep-eadgar-hurt', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
+    // account eats on its way to the bank, or with banked meals at the bank (packages/workers/src/quest/entry-check.ts).
+    ...(['', '-banked'] as const).map((kind): BenchCase => ({ key: `extra:sweep-eadgar-hurt${kind}`, script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_eadgar!, position: { x: 2757, z: 3478, level: 0 }, coins: 0, current: { Hitpoints: 57 },
-        inventory: Array.from({ length: 11 }, () => ({ id: 329, count: 1 })),
+        inventory: kind ? [] : Array.from({ length: 11 }, () => ({ id: 329, count: 1 })),
         bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 99), { id: 227, count: 1 }, { id: 1329, count: 1 },
-          { id: 995, count: 15_000 }] },
-      pass: (s: string) => ok(s) && /^QUEST_SWEEP_EAT_FIRST .*"eatTo":90/m.test(s) && !/flee_guard flee/.test(s) },
+          { id: 995, count: 15_000 }, ...(kind ? [{ id: 329, count: 11 }] : [])] },
+      pass: (s: string) => ok(s) && (kind ? /^QUEST_SWEEP_EAT_FIRST .*"eatTo":90,"take":\[\{"id":329/m : /^QUEST_SWEEP_EAT_FIRST .*"eatTo":90\}/m).test(s) && !/flee_guard flee/.test(s) })),
     // Eadgar's Ruse stage 71: %eadgar_quest 70, the logs, 6 grain and 3 chickens still owed (varps 336, 337 and 338),
     // the kit in the Falador bank. Master refused: "journal stage 71 has no resume".
     { key: 'extra:sweep-eadgar-resume-71', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,

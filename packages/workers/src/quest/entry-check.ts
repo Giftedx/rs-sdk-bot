@@ -1,6 +1,6 @@
 // The hitpoints, food and poison that the sweep checks before a quest. The prayer points are in sweep-plan.ts (prayerWanted).
 // Practice: extra:sweep-chompybird-hurt, extra:sweep-chompybird-stocked, extra:sweep-chompybird-poisoned.
-import { ANTIPOISON_IDS, questFoodDefinitions } from '../../../core/src/sustain';
+import { ANTIPOISON_IDS } from '../../../core/src/sustain';
 import { countById } from '../../../core/src/inventory-count';
 import { STAGING_FOODS, stagingFoodPlan } from '../combat/trip-kit';
 import { eatAtFor, NO_FIGHT_QUESTS, type Item } from './sweep-plan';
@@ -10,20 +10,31 @@ export const ENTRY_HP = 0.75;
 /** The hitpoints of extra meals for an account that goes on with a poison and owns no dose. */
 export const POISON_MEAL_HP = 30;
 
-/**
- * Quests whose kit leaves no free slot, with the part of the hitpoints level to eat to before their bank pass puts the meals
- * away. Eadgar's Ruse takes 22 slots of kit: each recorded route run left the bank with no meal for it, and one lost
- * 68 hitpoints to the trolls that Protect from Melee lets through (extra:sweep-eadgar-hurt).
- */
-export const NO_MEAL_SLOT: Readonly<Record<string, number>> = { eadgar: 0.9 };
+/** The part of the hitpoints level that an account eats to when the kit of the quest leaves no slot for a meal. */
+export const NO_SLOT_HP = 0.9;
+const CAKE = 1891;
 
-/** The hitpoints to eat to from the pack on the way to the bank, or null for a quest that has room for its meals. */
-export function eatBeforeBank(o: { quest: string; hp: number; maxHp: number; pack: readonly Item[]; reserved: Readonly<Record<number, number>> }): number | null {
-    const part = NO_MEAL_SLOT[o.quest];
-    if (part === undefined) return null;
-    const want = Math.ceil(o.maxHp * part);
-    return o.hp < want && o.pack.some((i) => questFoodDefinitions().has(i.id) && countById(o.pack, i.id) > (o.reserved[i.id] ?? 0)) ? want : null;
+/** The pack slots that a bank pass leaves for meals: the slots free now and after the deposits, less those of the kit. */
+export function mealSlots(o: { pack: readonly Item[]; deposits: readonly Item[]; required: number }): number {
+    const left = o.deposits.reduce((sum, d) => {
+        const rows = o.pack.filter((i) => i.id === d.id).length;
+        return sum + (d.count < 0 ? rows : Math.min(rows, d.count));
+    }, 0);
+    return 28 - o.pack.length + left - o.required;
 }
+
+/**
+ * The hitpoints to eat to before the kit goes into the pack, or null. Eadgar's Ruse fills the pack: an account put ten salmon
+ * into the bank at 66 of 99, left with none and lost 68 hitpoints to trolls that Protect from Melee lets through
+ * (extra:sweep-eadgar-hurt). `below` is the part of the level under which the eat starts.
+ */
+export function eatFirst(o: { quest: string; hp: number; maxHp: number; slots: number; below: number }): number | null {
+    return o.slots > 0 || NO_FIGHT_QUESTS.has(o.quest) || o.hp >= Math.ceil(o.maxHp * o.below) ? null : Math.ceil(o.maxHp * NO_SLOT_HP);
+}
+
+/** The meals of the bank for that eat, cake last. */
+export const firstMeals = (bank: readonly Item[], hp: number, goal: number, free: number): Item[] =>
+    stagingFoodPlan(bank, hp, goal, free, [...STAGING_FOODS, [CAKE, 12]]).map(({ id, n }) => ({ id, count: n }));
 
 export type EntryCheck = {
     /** The hitpoints to eat to on the way to the start, or null when the account has them. */

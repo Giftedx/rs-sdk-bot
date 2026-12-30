@@ -11,7 +11,7 @@ import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core
 import { guardGatedSession } from '../../../core/src/loot';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
-import { eatBeforeBank, entryCheck, type EntryCheck } from './entry-check';
+import { eatFirst, ENTRY_HP, entryCheck, firstMeals, mealSlots, NO_SLOT_HP, type EntryCheck } from './entry-check';
 import { bankShut, depositBatchFast, ensureBankOpen, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
@@ -2145,6 +2145,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (viewRows) console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: true, rows: viewRows.length, missing: plan(need, pack(), viewRows).missing, at: here() })}`);
             const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
             const sustainFoodIds = [...questFoodDefinitions().keys()];
+            // Whether the plan from the last bank view leaves no slot for a meal, and whether the account ate at the bank.
+            let fullKit = false, ateAtBank = false;
             let bankCloseRetries = 0;
             const retryClosedBank = async (reason: string): Promise<boolean> => {
                 if (!shouldRetryClosedBankPass(!!st()?.bank?.isOpen, bankCloseRetries)) return false;
@@ -2180,7 +2182,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 return result;
             };
-            entryEatTo = eatBeforeBank({ quest, hp: st()?.player?.hp ?? maxHp(), maxHp: maxHp(), pack: pack(), reserved: reservedEdible(need) });
+            // The walk to the bank takes the ticks of these eats. An account with no food in the pack eats at the bank, below.
+            entryEatTo = fullKit ? eatFirst({ quest, hp: st()?.player?.hp ?? maxHp(), maxHp: maxHp(), slots: 0, below: NO_SLOT_HP }) : null;
             if (entryEatTo !== null) console.log(`QUEST_SWEEP_EAT_FIRST ${JSON.stringify({ quest, hp: st()?.player?.hp, eatTo: entryEatTo })}`);
             let walked = await findBank();
             if (!walked.ok && countItems(pack(), COINS) < 200 && (await raiseFare(s, world))) walked = await findBank();
@@ -3018,6 +3021,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         // The open bank pass replans from the observed pack, including a missed purchase.
                     }
                     bankOnward = stageStops[0] ?? teleDest;
+                    fullKit = mealSlots({ pack: pack(), deposits: net.deposits, required: inputSlots(s, inputRows()) }) <= 0;
                     dropView(work);
                     continue bankPass;
                 }
@@ -3170,7 +3174,26 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (p.withdraw !== planned) console.log(`QUEST_SWEEP_PICKUP_ROOM ${JSON.stringify({ quest, planned, withdraw: p.withdraw })}`);
             if (!viewRows) {
                 const left = rows().map((r) => ({ id: r.id, count: r.count - countItems(p.withdraw, r.id) }));
-                const check = entry(left, 28 - pack().length - inputSlots(s, inputRows()));
+                const free = 28 - pack().length, slots = free - inputSlots(s, inputRows()), hp = st()?.player?.hp ?? maxHp();
+                const eatTo = ateAtBank ? null : eatFirst({ quest, hp, maxHp: maxHp(), slots, below: ENTRY_HP });
+                const meals = eatTo === null ? [] : firstMeals(left, hp, eatTo, free);
+                if (eatTo !== null && meals.length) {
+                    ateAtBank = true;
+                    console.log(`QUEST_SWEEP_EAT_FIRST ${JSON.stringify({ quest, hp, eatTo, take: meals })}`);
+                    const took = await runSweepWithdrawBatch(s, meals, waitBank, pack, rows);
+                    if (!took.ok) {
+                        if (took.bankClosed && (await retryClosedBank(took.reason))) continue bankPass;
+                        return fail(took.reason);
+                    }
+                    await leaveBank(s);
+                    await bankShut(s);
+                    entryEatTo = eatTo;
+                    await waitUntil(s, fed, { timeoutTicks: 40 });
+                    entryEatTo = null;
+                    dropView('ate first');
+                    continue bankPass;
+                }
+                const check = entry(left, slots);
                 if (check.eatTo !== null || check.take.length) console.log(`QUEST_SWEEP_FEED ${JSON.stringify({ quest, hp: st()?.player?.hp, poisoned: sessionPoisoned(s.sdk, s.tick()), eatTo: check.eatTo, take: check.take })}`);
                 p.withdraw.push(...check.take);
                 entryCheckDone = check;
