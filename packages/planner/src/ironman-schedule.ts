@@ -1686,8 +1686,9 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     'roving-elves': { quest: 'roving', row: 'fishing-contest', qp: 1, ticks: 1_732, xp: { strength: 250_000 } },
     // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
     'the-golem': { quest: 'golem', row: 'fishing-contest', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
-    // TREASURE_MEASURE
-    'desert-treasure': { quest: 'treasure', row: 'fishing-contest', qp: 3, ticks: 5_000, xp: { magic: 500_172, thieving: 3_750 },
+    // The goods of plan-stages.ts TREASURE_GOODS and the quest, without the knights for the coins: 9,633, 9,800 and 9,384 ticks
+    // (extra:treasure-row, hosted runs 52665730897 and 52666115303, seeds 7, 8, 9).
+    'desert-treasure': { quest: 'treasure', row: 'fishing-contest', qp: 3, ticks: 9_633, xp: { magic: 500_172, thieving: 3_750 },
         coins: { cost: 18_700, source: 'the Magic Guild store for 183 Fire and Water Blasts, 17,164 coins from the bank of live Haggisnt (guildRunesCost), and 1,500 for the passes, the axe, the cake and the spice' } },
 };
 /** The points of the late quests that `cuts` name. */

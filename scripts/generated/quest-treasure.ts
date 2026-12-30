@@ -616,12 +616,19 @@ try {
     };
     // Three locks in a row at one in two (stat_random 52,128), and each failure breaks a lockpick. The bandits round the
     // chest carry them: 18 of 128 pockets (pickpocket.dbrow pickpocket_desert_bandit).
+    let campTrips = 0;
     const chest = async () => {
         if (!south()) await load('camp kit', [{ ids: [ITEM.lockpick], count: 25 }, { ids: ANTIPOISON, count: 1 }, ...diamondTakes(), ...desertKit()], 7, SHANTAY_BANK);
         await go('Laheeb chest', { x: 3169, z: 2968, tol: 1 });
         let tries = 0, pockets = 0;
         for (const t0 = q.T(); !held(ITEM.cross) && q.T() - t0 < 1500;) {
             await q.guard('Laheeb chest');
+            // The pockets hurt, and bad luck lasts longer than the food. He walks to the bank and comes back with a new kit.
+            if (q.hp() < 60 && !q.inv().some((i: any) => q.food.includes(i.id)) && ++campTrips <= 4) {
+                note('CHEST', { tries, pockets, hungry: q.hp() });
+                await shut();
+                return q.travel('Shantay bank', { ...SHANTAY_BANK, tol: 3 });
+            }
             // The pockets fill the pack, and the server puts a cross that has no slot on the ground.
             if (onGround(ITEM.cross) || q.inv().length >= 28) {
                 const spare = CHEST_JUNK.find(id => held(id) > 0) ?? (held(ITEM.lockpick) > 1 ? ITEM.lockpick : undefined);
