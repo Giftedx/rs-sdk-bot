@@ -20,10 +20,12 @@
 // (dragon_journal.rs2:103-125 count inv only). At FROM 15 off Crandor it sails again first.
 import { openQuest } from './quest-lib';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot/own-kill';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
+import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
@@ -138,21 +140,23 @@ try {
     };
     const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
     const npcId = (id: number): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
-    const ground = (id: number): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === id);
+    // The loot guard refuses a key that dropped before a lost connection: its NPC then gives a new one.
+    const ground = (id: number): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && canSessionLootGroundItem(q.s, g));
     const pickUp = async (label: string, id: number): Promise<void> => {
         await q.step(label, () => { const g = ground(id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(id), 10, 3);
     };
     // Melee kill of the NPC with this config id; then its drop `drop` is picked up.
-    const kill = async (label: string, id: number, drop?: number, ticks = 200, boss = false): Promise<void> => {
+    const kill = async (label: string, id: number, drop?: number, ticks = 200, boss = false, again = 2): Promise<void> => {
         if (drop && q.has(drop)) return;
-        if (!npcId(id)) await q.waitUntil(() => !!npcId(id), 20);
+        const dropped = () => !!drop && !!ground(drop);
+        if (!npcId(id) && !dropped()) await q.waitUntil(() => !!npcId(id) || dropped(), MAZE_RESPAWN_TICKS);
         const n0 = npcId(id);
-        if (!n0) await q.fail(`${label}: no npc ${id}`);
+        if (!n0 && !dropped()) await q.fail(`${label}: no npc ${id}`);
         let moves = 0;
         for (let t = 0; t < ticks; t++) {
             await q.guard(label);
             if (drop && ground(drop)) break;
-            const n = (q.st()?.nearbyNpcs ?? []).find((x: any) => x.index === n0.index);
+            const n = (q.st()?.nearbyNpcs ?? []).find((x: any) => x.index === n0?.index);
             if (!n || n.id !== id) break;
             const clear = boss && moves < 3 ? elvargBlocked(n, q.pos()) : null;
             if (clear) {
@@ -171,6 +175,11 @@ try {
         }
         if (drop) {
             await q.waitUntil(() => !!ground(drop), 6);
+            // A fight that a lost login began can end as nobody's kill for the loot guard: the next kill is ours.
+            if (!ground(drop) && again > 0) {
+                console.log(`DRAGON_KILL_AGAIN ${JSON.stringify({ label, id, again })}`);
+                return kill(label, id, drop, ticks, boss, again - 1);
+            }
             await pickUp(`${label} drop`, drop);
         }
     };
@@ -290,8 +299,8 @@ try {
     // Ground floor: rat (red key, door 2926,3253), ladder 2928,3256 up. Level 1: ghost (orange, door 2931,3253),
     // ladder 2934,3254 up. Level 2: skeleton (yellow, door 2924,3249), ladders down 2940,3240 and 2937,3240, then
     // funladdertop 2932,3240 to the basement. Basement: zombie (blue, door 2931,9643), Melzar (magenta, door
-    // 2929,9652), lesser demon (green, door 2936,9655), chest 2935,9657. A resumed run outside the maze starts at its
-    // door again: Melzar's key stays in the pack (melzars_maze.rs2:13-17) and each NPC drops its key again (:69-138).
+    // 2929,9652), lesser demon (green, door 2936,9655), chest 2935,9657. A resumed run inside the maze goes on in its
+    // room (packages/workers/src/quest/melzar-maze.ts). One outside starts at its door again: Melzar's key stays in the pack (melzars_maze.rs2:13-17) and each NPC drops its key again (:69-138).
     // A held piece 1 skips the maze.
     const doorAt = (x: number, z: number) => () => q.findLoc(l => l.x === x && l.z === z && /door/i.test(l.name));
     const keyDoor = async (label: string, key: number, x: number, z: number, from: { x: number; z: number }, through: () => boolean): Promise<void> => {
@@ -299,7 +308,9 @@ try {
         if (!q.has(key) || !doorAt(x, z)()) console.log(`WARN ${label}: key=${q.has(key)} door=${JSON.stringify(doorAt(x, z)())} near=${q.locs().filter((l: any) => l.distance <= 3).map((l: any) => `${l.name}@${l.x},${l.z}`).join(' ')}`);
         await q.step(label, () => { const d = doorAt(x, z)(); return d ? q.useOnLoc(key, d) : q.waitTicks(1); }, through, 8, 4);
     };
-    if (FROM < 5 && !holds(ITEM.part1, ITEM.map)) {
+    const room = () => { const p = q.pos(); return mazeRoom(p && { x: p.worldX, z: p.worldZ, level: p.level }); };
+    const ahead = (r: MazeRoom): boolean => mazeAhead(r, room());
+    if (FROM < 5 && !room() && !holds(ITEM.part1, ITEM.map)) {
         if (q.canCast('magic:falador_teleport')) await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
         const mine = q.pos();
         if (mine && mine.level === 0 && mine.worldZ >= 9780 && mine.worldZ <= 9900 && mine.worldX >= 2980 && mine.worldX <= 3060) {
@@ -313,59 +324,62 @@ try {
         await ms(5);
     }
     if (FROM < 6 && !holds(ITEM.part1, ITEM.map)) {
-        await kill('rat', NPC.rat, ITEM.red);
-        await keyDoor('red door', ITEM.red, 2926, 3253, { x: 2927, z: 3253 }, () => (q.pos()?.worldX ?? 99999) <= 2925);
-        await q.dash('to rat ladder', 2928, 3255, 1, 25);
-        await q.climb('rat ladder up', ladder(/climb-up/i, { x: 2928, z: 3256 }), /climb-up/i, levelIs(1));
+        if (ahead('rat')) await kill('rat', NPC.rat, ITEM.red);
+        if (ahead('rat')) await keyDoor('red door', ITEM.red, 2926, 3253, { x: 2927, z: 3253 }, () => (q.pos()?.worldX ?? 99999) <= 2925);
+        if (ahead('red')) await q.dash('to rat ladder', 2928, 3255, 1, 25);
+        if (ahead('red')) await q.climb('rat ladder up', ladder(/climb-up/i, { x: 2928, z: 3256 }), /climb-up/i, levelIs(1));
         await ms(6);
     }
     if (FROM < 7 && !holds(ITEM.part1, ITEM.map)) {
-        await kill('ghost', NPC.ghost, ITEM.orange);
-        await keyDoor('orange door', ITEM.orange, 2931, 3253, { x: 2930, z: 3253 }, () => (q.pos()?.worldX ?? 0) >= 2931);
-        await q.climb('ghost ladder up', ladder(/climb-up/i, { x: 2934, z: 3254 }), /climb-up/i, levelIs(2));
+        if (ahead('ghost')) await kill('ghost', NPC.ghost, ITEM.orange);
+        if (ahead('ghost')) await keyDoor('orange door', ITEM.orange, 2931, 3253, { x: 2930, z: 3253 }, () => (q.pos()?.worldX ?? 0) >= 2931);
+        if (ahead('orange')) await q.climb('ghost ladder up', ladder(/climb-up/i, { x: 2934, z: 3254 }), /climb-up/i, levelIs(2));
         await ms(7);
     }
     if (FROM < 8 && !holds(ITEM.part1, ITEM.map)) {
-        await kill('skeleton', NPC.skeleton, ITEM.yellow);
-        await keyDoor('yellow door', ITEM.yellow, 2924, 3249, { x: 2924, z: 3250 }, () => (q.pos()?.worldZ ?? 99999) <= 3249);
-        await q.dash('to ladder room', 2939, 3240, 1, 40);
-        await q.climb('ladder down 2', ladder(/climb-down/i, { x: 2940, z: 3240 }), /climb-down/i, levelIs(1));
-        await q.climb('ladder down 1', ladder(/climb-down/i, { x: 2937, z: 3240 }), /climb-down/i, levelIs(0));
-        await q.climb('basement ladder', ladder(/climb-down/i, { x: 2932, z: 3240 }, 5), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
+        if (ahead('skeleton')) await kill('skeleton', NPC.skeleton, ITEM.yellow);
+        if (ahead('skeleton')) await keyDoor('yellow door', ITEM.yellow, 2924, 3249, { x: 2924, z: 3250 }, () => (q.pos()?.worldZ ?? 99999) <= 3249);
+        if (ahead('yellow')) await q.dash('to ladder room', 2939, 3240, 1, 40);
+        if (ahead('yellow')) await q.climb('ladder down 2', ladder(/climb-down/i, { x: 2940, z: 3240 }), /climb-down/i, levelIs(1));
+        if (ahead('down')) await q.climb('ladder down 1', ladder(/climb-down/i, { x: 2937, z: 3240 }), /climb-down/i, levelIs(0));
+        if (ahead('cellar ladder')) await q.climb('basement ladder', ladder(/climb-down/i, { x: 2932, z: 3240 }, 5), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
         await ms(8);
     }
     if (FROM < 9 && !holds(ITEM.part1, ITEM.map)) {
         await setPfm(true);
-        await kill('zombie', NPC.zombie, ITEM.blue);
-        await keyDoor('blue door', ITEM.blue, 2931, 9643, { x: 2931, z: 9643 }, () => (q.pos()?.worldX ?? 99999) <= 2930);
+        if (ahead('zombie')) await kill('zombie', NPC.zombie, ITEM.blue);
+        if (ahead('zombie')) await keyDoor('blue door', ITEM.blue, 2931, 9643, { x: 2931, z: 9643 }, () => (q.pos()?.worldX ?? 99999) <= 2930);
         const melzarPfm = q.protectPrayer(PFM);
         try {
-            await kill('melzar', NPC.melzar, ITEM.magenta, 200, true);
+            if (ahead('melzar')) await kill('melzar', NPC.melzar, ITEM.magenta, 200, true);
         } finally {
             melzarPfm.release();
         }
-        await keyDoor('magenta door', ITEM.magenta, 2929, 9652, { x: 2929, z: 9651 }, () => (q.pos()?.worldZ ?? 0) >= 9652);
+        if (ahead('melzar')) await keyDoor('magenta door', ITEM.magenta, 2929, 9652, { x: 2929, z: 9651 }, () => (q.pos()?.worldZ ?? 0) >= 9652);
         const demonPfm = q.protectPrayer(PFM);
         try {
-            await kill('demon', NPC.demon, ITEM.green, 200, true);
+            if (ahead('demon')) await kill('demon', NPC.demon, ITEM.green, 200, true);
         } finally {
             demonPfm.release();
         }
-        await keyDoor('green door', ITEM.green, 2936, 9655, { x: 2936, z: 9655 }, () => (q.pos()?.worldZ ?? 0) >= 9656);
+        if (ahead('demon')) await keyDoor('green door', ITEM.green, 2936, 9655, { x: 2936, z: 9655 }, () => (q.pos()?.worldZ ?? 0) >= 9656);
         await searchChest('maze chest', { x: 2935, z: 9657 }, ITEM.part1);
         await setPfm(false);
+    }
+    if (FROM < 9 && room()) {
         // The next stop is Port Sarim (dragonShipFirst) or, with no law rune, a walk to Lumbridge. The walker finds no
         // route out of the chest room (hosted run 47517004111: "no route to 3221,3218,0" from 2935,9656): every key door
         // shut behind the player and took its key. The way out: the cellar ladder (loc 1755 at 2939,9657) up to a closed room, its exit door (funexit 2602 at
         // 2938,3252, a west wall; melzars_maze.rs2 [oploc1,funexit]) into the ground floor, and Melzar's key, which the
         // maze door keeps (melzars_maze.rs2:13-17), on the maze door from inside.
         const canCastLumbridge = castable('magic:lumbridge_teleport', q.cnt, q.s.sdk.getEquipment().map((i: any) => i.id), q.s.sdk.getSkill('Magic')?.level ?? 1);
-        if ((!canCastLumbridge || (STOP >= 15 && q.has(ITEM.melzarKey))) && (q.pos()?.worldZ ?? 0) > 9000) {
-            await q.dash('to cellar ladder', 2939, 9656, 0, 15);
-            await q.climb('cellar ladder up', ladder(/climb-up/i, { x: 2939, z: 9657 }), /climb-up/i, () => (q.pos()?.worldZ ?? 99999) < 9000);
-            await q.dash('to maze exit', 2938, 3252, 0, 15);
+        if ((!canCastLumbridge || holds(ITEM.shield) || (STOP >= 15 && q.has(ITEM.melzarKey)))) {
+            const inCellar = () => (q.pos()?.worldZ ?? 0) > 9000;
+            if (inCellar()) await q.dash('to cellar ladder', 2939, 9656, 0, 15);
+            if (inCellar()) await q.climb('cellar ladder up', ladder(/climb-up/i, { x: 2939, z: 9657 }), /climb-up/i, () => (q.pos()?.worldZ ?? 99999) < 9000);
+            if (room() === 'exit') await q.dash('to maze exit', 2938, 3252, 0, 15);
             const exit = () => q.findLoc(l => l.id === 2602 && l.x === 2938 && l.z === 3252);
-            await q.step('maze exit', () => { const d = exit(); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 99999) <= 2937, 8, 4);
+            if (room() === 'exit') await q.step('maze exit', () => { const d = exit(); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 99999) <= 2937, 8, 4);
             await keyDoor('maze door out', ITEM.melzarKey, MAZE_DOOR.x, MAZE_DOOR.z, { x: MAZE_DOOR.x - 1, z: MAZE_DOOR.z }, () => (q.pos()?.worldX ?? 0) >= MAZE_DOOR.x);
         }
         await ms(9);
