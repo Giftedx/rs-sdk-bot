@@ -63,6 +63,7 @@ import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { loadIronmanActivities, TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
 import { mmBankMeals, GRAND_TREE_BANK, MM_GLIDER_TOLL, MM_MEAL_COINS, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts, tutabCoins, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
+import { lostTool } from '../../packages/workers/src/gather/start-tools';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
@@ -2531,7 +2532,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
     let questFloor = () => 0;
     let fightTries = 0;
-    let nailTries = 0;
+    let nailTries = 0, toolTries = 0;
     /** Takes a login that ended with its step out of the sessions that the end of the row settles: its result is that of the step. */
     const dropEndedLogin = async (): Promise<void> => {
         if (!activeSession || !activeEnded) return;
@@ -2609,6 +2610,19 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             emit(`PLAN_ROW_NAILS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
             for (const supply of nails) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
             return runStep(text, step, farms, attempt);
+        }
+        // A death took a tool of the start kit. When no source has a new one, the step's own failure stands.
+        const tool = stepResultOk(step, result) || toolTries >= FIGHT_TRIES ? undefined : lostTool(result);
+        if (tool) {
+            toolTries++;
+            const fetch = `scripts/route/start-tool.ts ${tool}`;
+            emit(`PLAN_ROW_TOOL_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: toolTries, tool })}`);
+            const got = await runStep(fetch).then(() => true, error => {
+                if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+                emit(`PLAN_ROW_TOOL_FAILED ${JSON.stringify({ stage: stage.id, tool, error: error.message.slice(0, 200) })}`);
+                return false;
+            });
+            if (got) return runStep(text, step, farms, attempt);
         }
         const login = activeEnded ? null : activeSession;
         const retry = stepResultOk(step, result) ? null : fightAgain(text, result, !!(login && hpFloorOf(login)?.escaping()), fightTries);

@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { START_TOOLS, replaceTool, toolSources, type StartTool } from '../src/gather/start-tools';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { START_TOOLS, lostTool, replaceTool, toolSources, type StartTool } from '../src/gather/start-tools';
 
 const FALADOR = { x: 2965, z: 3378, level: 0 }, LUMBRIDGE = { x: 3222, z: 3222, level: 0 };
 
@@ -57,4 +59,42 @@ test('a held or worn tool of any tier needs no new one', async () => {
 test('each tool of the start kit has a second source', () => {
     for (const tool of Object.keys(START_TOOLS) as StartTool[])
         for (const at of [FALADOR, LUMBRIDGE]) expect(toolSources(tool, at, 30).length).toBeGreaterThan(1);
+});
+
+/** The stops of the row scripts for want of a tool of the start kit. The row runner gets the tool and plays the step again. */
+const STOPS: [file: string, text: string, tool: StartTool][] = [
+    ['scripts/route/steel-nails.ts', 'no pickaxe in the bank', 'pickaxe'],
+    ['scripts/route/bronze-wire.ts', 'no pickaxe in the bank', 'pickaxe'],
+    ['scripts/route/morytania-prep.ts', 'no pickaxe in the bank', 'pickaxe'],
+    ['scripts/route/rune-axe.ts', 'no pickaxe in pack, worn, or bank', 'pickaxe'],
+    ['scripts/route/crest-prep.ts', 'missing pickaxe in bank', 'pickaxe'],
+    ['scripts/generated/quest-mdaughter.ts', 'no pickaxe for the Ancient Rock', 'pickaxe'],
+    ['scripts/generated/quest-favour.ts', 'no pickaxe for the steel bars', 'pickaxe'],
+    ['packages/workers/src/gather/mining.ts', 'no usable pickaxe in pack, worn, or bank', 'pickaxe'],
+    ['packages/workers/src/gather/mining.ts', 'no eligible owned native pickaxe', 'pickaxe'],
+    ['scripts/route/fm-unlock.ts', 'no axe in the pack or the bank', 'axe'],
+    ['scripts/route/arrows-own.ts', 'no woodcutting axe in pack, worn, or bank', 'axe'],
+    ['scripts/generated/quest-zanaris.ts', 'no bronze axe', 'axe'],
+    ['packages/workers/src/gather/woodcutting.ts', 'No owned woodcutting axe in Edgeville bank', 'axe'],
+    ['scripts/route/morytania-prep.ts', 'no hammer in bank', 'hammer'],
+    ['scripts/route/rune-axe.ts', 'no hammer in pack or bank', 'hammer'],
+    ['packages/workers/src/bank-artisan/smithing.ts', 'no hammer in pack, worn or bank', 'hammer'],
+    ['packages/workers/src/bank-artisan/firemaking.ts', 'site requires an owned tinderbox', 'tinderbox'],
+    ['packages/workers/src/gather/knife-reset.ts', 'needs knife and normal logs', 'knife'],
+    ['packages/workers/src/gather/fishing.ts', 'knife fishing needs a knife and logs', 'knife'],
+    ['packages/workers/src/quest/legends-prep.ts', 'no slash weapon or knife in bank or worn', 'knife'],
+    ['scripts/generated/quest-magearena.ts', 'web: no knife', 'knife'],
+    ['scripts/generated/quest-ahoy.ts', 'no bucket for the slime', 'bucket'],
+];
+
+test('the row runner reads the missing tool in each stop of a row script', () => {
+    for (const [file, text, tool] of STOPS) {
+        expect([file, readFileSync(join(import.meta.dir, '../../..', file), 'utf8').includes(text)]).toEqual([file, true]);
+        expect([text, lostTool(`RESULT fail x Error: ${text}`)]).toEqual([text, tool]);
+    }
+});
+
+test('a stop with another cause names no tool', () => {
+    for (const text of ['RESULT ok smith-unlock', 'RESULT fail pickaxe withdraw refused', 'RESULT fail no hammer in stock at Varrock', 'RESULT fail no rune axe on the shelf',
+        'RESULT fail no knife reset for fishing fly', 'RESULT fail no new pickaxe: spawn 3009,3342: spawn taken', 'RESULT fail the pack has no rune pickaxe']) expect([text, lostTool(text)]).toEqual([text, undefined]);
 });
