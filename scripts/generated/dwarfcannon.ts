@@ -136,7 +136,7 @@ export const needsWorldRoute = (
 
 // The %mcannon stage that the journal shows (mcannon_journal.rs2), and whether the step of that stage is done: the six
 // railings fixed at 1, the remains held at 2. Stages 6 and 7 share one line and read as 6. Benches:
-// extra:dwarfcannon-resume-2, extra:dwarfcannon-resume-5 and extra:dwarfcannon-resume-7.
+// extra:dwarfcannon-resume-1 (from Lumbridge), extra:dwarfcannon-resume-2, extra:dwarfcannon-resume-5, extra:dwarfcannon-resume-7 and extra:dwarfcannon-resume-7-fixed.
 export type DwarfCannonJournal = { stage: number; done: boolean };
 export function dwarfcannonJournal(body: string): DwarfCannonJournal | undefined {
     const text = journalText(body);
@@ -459,6 +459,9 @@ try {
     const OK_RAIL = /replace the railing with no problems|already fixed this railing/i;
     const FAIL_RAIL = /fail and cut yourself/i;
     const SEARCH = /you search the railing/i;
+    // A run that goes on after a death stands far away, and a click on a railing out of view does nothing. The server asks
+    // for no railing in the pack (railings.rs2 mcannon_fix_broken_railing).
+    if (FROM === 1 && !stepDone && !near(LAWGOF.x, LAWGOF.z, 25)) await walk('to the railings', [{ x: LAWGOF.x, z: LAWGOF.z + 1, tol: 3 }]);
     for (const r of FROM < 2 && !(FROM === 1 && stepDone) ? RAILINGS : []) {
         const ok0 = msgCount(OK_RAIL);
         const fixed = () => msgCount(OK_RAIL) > ok0;
@@ -568,6 +571,8 @@ try {
     }
     const doorShut = () => !!findLoc(l => l.id === LOC.shedDoor.id && l.x === LOC.shedDoor.x && l.z === LOC.shedDoor.z);
     await step('shed door', () => opLoc(LOC.shedDoor, opIndex(findLoc(l => l.id === LOC.shedDoor.id), /open/i)), () => !doorShut(), 10, 4);
+    // With the four parts fixed in an earlier run, the first inspect ends the repair, and each later one says "strange".
+    const working = () => sawText(/seems to be in working order/i) || msgCount(/strange dwarf contraption/i) > 0;
     const inspected0 = msgCount(/you inspect the multi cannon/i);
     const inspected = () => sawText(/better fix it with the toolkit/i) || (FROM >= 6 && msgCount(/you inspect the multi cannon/i) > inspected0);
     await step('inspect 1', async () => {
@@ -581,21 +586,21 @@ try {
     const INSPECT = /you see that there are some damaged|can't quite find the problem|you inspect the multi cannon/i;
     const inspect = async (): Promise<void> => {
         const n0 = msgCount(INSPECT);
-        for (let k = 0; k < 10 && msgCount(INSPECT) <= n0 && !died; k++) {
+        for (let k = 0; k < 10 && msgCount(INSPECT) <= n0 && !died && !working(); k++) {
             await opLoc(LOC.cannon);
-            await waitUntil(s, () => msgCount(INSPECT) > n0 || died, { timeoutTicks: 2 });
+            await waitUntil(s, () => msgCount(INSPECT) > n0 || died || working(), { timeoutTicks: 2 });
         }
     };
     const fixedMsg = /manage to fix it|already fixed this part/i;
     for (const part of PARTS) {
         const fixed0 = msgCount(fixedMsg);
-        for (let i = 0; i < 30 && msgCount(fixedMsg) <= fixed0; i++) {
+        for (let i = 0; i < 30 && msgCount(fixedMsg) <= fixed0 && !working(); i++) {
             await guard(`repair ${part}`);
             const noFind0 = msgCount(/can't quite find the problem/i);
             const hard0 = msgCount(/too hard you fail/i);
             await inspect();
             const menu = () => dialogOpen() && (s.sdk.getDialog()?.options ?? []).some((o: any) => new RegExp(`^${part}$`, 'i').test(o.text));
-            await waitUntil(s, () => died || menu() || msgCount(/can't quite find the problem/i) > noFind0, { timeoutTicks: 15 });
+            await waitUntil(s, () => died || menu() || working() || msgCount(/can't quite find the problem/i) > noFind0, { timeoutTicks: 15 });
             if (msgCount(/can't quite find the problem/i) > noFind0) { inspectFails++; continue; }
             if (!menu()) continue;
             const opt = (s.sdk.getDialog()?.options ?? []).find((o: any) => new RegExp(`^${part}$`, 'i').test(o.text));
@@ -603,9 +608,9 @@ try {
             await waitUntil(s, () => died || msgCount(fixedMsg) > fixed0 || msgCount(/too hard you fail/i) > hard0, { timeoutTicks: 8 });
             if (msgCount(/too hard you fail/i) > hard0) repairFails++;
         }
+        if (working()) break;
         if (msgCount(fixedMsg) <= fixed0) await fail(`repair ${part}`);
     }
-    const working = () => sawText(/seems to be in working order/i);
     await step('inspect done', async () => {
         await inspect();
         await waitUntil(s, () => working() || died, { timeoutTicks: 6 });

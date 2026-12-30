@@ -2072,6 +2072,8 @@ function lateStockSteps(quests: readonly { steps: readonly RowStep[]; stock: Lat
         { text: `${guildRunes(`ALCH=1 NEED_ALL=1 LAW_SPARE=${LATE_SPARE_LAWS} KEEP_COINS=${coins} `, laws, runes)} CARRY=${LUMBRIDGE_CAST}`, ...once, needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: laws - LATE_SPARE_LAWS },
     ];
 }
+/** The pickaxe, the knife and the log of the 3-tick swing, and the runes of six steel bars and an adamant bar. */
+const GNOME_KIT = 'QUEST_SWEEP_NEXT_KIT=1275|1271|1273|1269|1267|1265:1,946:1,1511:1,561:7,554:28';
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -2113,6 +2115,22 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'smith-15-unlock': spec => stepSetting(spec, 'smith-unlock.ts', 'UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1 UNLOCK_BUCKET=1 PACK_KEEP=563:6,556:18,554:2,555:5'),
         'knights-sword': spec => stepSetting(stepSetting(spec, ' sweep squire ', PASSING_STOPS[0]!), 'steel-nails.ts', `${NAIL_CASTS} BRONZE_WIRE=4 PACK_KEEP=2132:1,2134:1,2136:1,2138:1,1985:1,1059:1,329|333|1891|1893:4,995:100`),
         'dragon-slayer': spec => stepSetting(spec, 'steel-nails.ts', NAIL_CASTS),
+    },
+    // The nails and the adamant axe come from the mine under the Grand Tree, where that quest ends, and from the anvil of
+    // Varrock on the way to the willows. The Mining Guild trip after The Knight's Sword goes, and the bank stop for the next
+    // rows stays. A stop without the runes of the bars makes the guild trip as before. It changes the nail step of `early-lundail`.
+    'gnome-mine': {
+        'knights-sword': spec => ({ ...spec, steps: spec.steps.map(s => {
+            if (!s.text.includes('steel-nails.ts')) return s;
+            const keep = / (PACK_KEEP=\S+)/.exec(s.text)?.[1];
+            if (!keep) throw new Error('order cut: gnome-mine needs the kit of early-lundail');
+            return { text: `scripts/route/gnome-mine.ts kit -- NAILS=12 BRONZE_WIRE=4 ${keep}` };
+        }) }),
+        'grand-tree': spec => {
+            const row = stepSetting(spec, ' sweep grandtree ', GNOME_KIT);
+            return { ...row, steps: [...row.steps, { text: 'scripts/route/gnome-mine.ts mine -- NAILS=12' }] };
+        },
+        'wc-3t-draynor': spec => ({ ...spec, steps: [{ text: 'scripts/route/gnome-mine.ts smith -- NAILS=12 BRONZE_WIRE=4', skipIfOwnedIds: [1355, 1357, 1359], skipIfOwnedMin: 1 }, ...spec.steps] }),
     },
     // The laws come from Tutab, whose shop the zoo walk of Monkey Madness passes: live Haggisnt found 19 of 250 laws at Lundail
     // and walked the legs of six quests. The Runecraft row takes its laws from the same purchase.

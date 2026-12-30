@@ -15,6 +15,7 @@ import {
     type WorkerAccountView,
     type WorkerWorldView,
 } from '../contracts';
+import { namesDeath } from '../../../core/src/bot';
 import { levelForXp, xpForLevel } from './catalog';
 import { BREW_STOCK_IDS, brewShortfall } from './herblore-recipes';
 import type { JewelleryOrder, ProgressiveProduction } from './crafting';
@@ -941,7 +942,7 @@ export function toArtisanWorkerOutcome(
         return { kind: 'target_met', ...base };
     }
     const text = (outcome.failure ?? outcome.summary ?? '').toLowerCase();
-    if (/\bdied\b|life-lost|life lost/.test(text)) {
+    if (namesDeath(text) || /life-lost|life lost/.test(text)) {
         return { kind: 'death', ...base, faultSignature: `${activityId}:death` };
     }
     if (opts.stopped || /\b(stop|stopped|interrupt|interrupted|session ended|ended)\b/.test(text)) {

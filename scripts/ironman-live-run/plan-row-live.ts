@@ -15,12 +15,12 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { inspect } from 'node:util';
-import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
+import { executionContext, throwIfExecutionAborted } from '../../vendor/rs-sdk/sdk/execution-context';
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
     RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
-    BORROWED_FROM, borrowedFrom, deathRecordOf, deathRecoveryOf, isStopOverdue, setRelogHook, settle, settleTargets, type OpenBotOptions,
+    BORROWED_FROM, borrowedFrom, deathRecordOf, deathRecoveryOf, forceOut, isForcedOut, isStopOverdue, setRelogHook, settle, settleTargets, type OpenBotOptions,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { hostedOpenOptions, openingsEnd } from '../../packages/core/src/host';
@@ -75,7 +75,8 @@ import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
-import { deathReport, endStepDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type RowDeathRecord, type RowDeaths } from './row-death';
+import { deathBefore, deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type RowDeathRecord, type RowDeaths } from './row-death';
+import { ROW_DEATH_ENV } from './repeat-failure';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
@@ -101,7 +102,7 @@ import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { alchBowReserve } from '../../packages/workers/src/market/lundail-shelf';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
-import { XP_99 } from './stage-receipt';
+import { isServerStall, XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
 
@@ -529,6 +530,13 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
+/**
+ * The end of the row when `result` says that the connection went quiet, or null. The login is as quiet for the next step, so
+ * no retry rule of the row plays on in it. The runner logs the account out and starts the row again (stage-receipt.ts
+ * STALL_RERUNS). The message starts with no PLAN_ROW_STEP_FAILED, so no optional step takes it for its own failure.
+ */
+export const stalledRow = (stage: string, text: string, result: string): Error | null =>
+    isServerStall(1, result) ? new Error(`PLAN_ROW_STALLED ${stage}: PLAN_ROW_STEP_FAILED ${stage}: ${text}: ${result.slice(0, 200)}`) : null;
 /** How often a step plays again for a shelf that nobody could buy from in between. */
 export const SHELF_REPLAYS = 3;
 /** The failure of a result without the readings that finish() adds. */
@@ -543,7 +551,7 @@ export function shelfWait(account: string, step: RowStep | null, result: string,
     if (stepResultOk(step, result) || parseWaitOffline(result) !== null || afterFailure(step, Infinity) === 'on') return null;
     const why = whyOf(result);
     // "coins 10273" is a reading of the purse beside the empty shelf and not the cause.
-    if (/\bdied\b(?!=false)/.test(result) || /\b995:\d|\bcoins?\b(?! \d)/i.test(why)) return null;
+    if (isDeath(result) || /\b995:\d|\bcoins?\b(?! \d)/i.test(why)) return null;
     const shelf = emptyShelfOf(account, why, since), every = shelf && restockTicksAt(shelf.shop, shelf.id, shopSlug);
     if (!shelf || !every) return null;
     const key = `${account.toLowerCase()}:${shelf.shop}:${shelf.id}`, wait = shelfWaitText(`${looks}:${key}`, { missing: shelf.missing - (shelf.left ?? 0), every }, looks);
@@ -607,7 +615,7 @@ export async function playPastWaits(o: {
     return result;
 }
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
-export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && /\bdied\b(?!=false)/.test(result);
+export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && isDeath(result);
 /** How often the walk to the meals at a bank plays again after a flee: each login goes on from where the flee ended. */
 const MEAL_FLEES = 3;
 export const mealFlee = (text: string, result: string, attempt: number): boolean =>
@@ -1289,12 +1297,15 @@ export function fledFromJungleDemon(result: string): boolean {
  */
 export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null; feed?: boolean; wait?: number } | null {
     const walk = text.startsWith('scripts/aio-logistics.ts walk-to');
-    if (tries >= FIGHT_TRIES || !(walk || text.startsWith('scripts/aio-quester.ts')) || /\bdied\b(?!=false)/.test(result)) return null;
+    if (tries >= FIGHT_TRIES || !(walk || text.startsWith('scripts/aio-quester.ts')) || isDeath(result)) return null;
     const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b|\bretreat during\b/.test(result);
     if (sweepQuestName(text) === 'hauntedmine') {
         return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
     }
     if (!walk && fledFromJungleDemon(result)) return { prep: null, feed: false, wait: NEZIKCHENED_STAY };
+    // A quest fight counts its own meals, and a death can leave fewer than it asks for.
+    const quest = sweepQuestName(text), meals = quest ? Number(new RegExp(`\\b${quest} food short: (\\d+) meals for the fight\\b`).exec(result)?.[1] ?? 0) : 0;
+    if (!fled && meals) return { prep: `scripts/route/stall-cakes.ts ${meals}`, feed: false };
     return fled ? { prep: null, ...(walk ? { feed: false } : {}) } : null;
 }
 /**
@@ -1303,7 +1314,7 @@ export function fightAgain(text: string, result: string, escaping: boolean, trie
  */
 export function deathSupplySteps(step: RowStep | null, result: string, steps: readonly RowStep[]): RowStep[] {
     const quest = step?.quest, slug = step && resumableQuestOf(step.text);
-    if (!quest || !slug || !/\bdied\b(?!=false)/.test(result)) return [];
+    if (!quest || !slug || !isDeath(result)) return [];
     const at = steps.findIndex(s => s.quest === quest && resumableQuestOf(s.text) === slug);
     return at < 0 ? [] : steps.slice(0, at).filter(s => s.quest === quest && !resumableQuestOf(s.text));
 }
@@ -1465,6 +1476,8 @@ export function stopFilesFor(account: string): string[] {
 
 export async function settleForOfflineWait(ctx: Pick<RunnerContext, 'settle'>, session: Session, stage: string): Promise<void> {
     if (!await ctx.settle([session], true, `wait-offline logout (${stage})`)) {
+        // The controller holds an overdue stop until a repair mark. The other name lets a new release start the row again.
+        if (isForcedOut(session)) throw new Error(`PLAN_ROW_STOP_OVERDUE ${stage}: stop overdue: forced logout=${await forceOut(session, 'wait-offline')}`);
         throw new Error(`PLAN_ROW_WAIT_LOGOUT_UNCONFIRMED ${stage}`);
     }
 }
@@ -1476,7 +1489,7 @@ const DEATH_SEEN_TICKS = 10;
  * items and then stops the session, so a step that starts on this login ends with `worker finished: died`.
  */
 export async function endDeadLogin(s: Session, result: string, logout: () => Promise<void>, recovery = deathRecoveryOf): Promise<boolean> {
-    if (!recovery(s) && !s.sdk.getState()?.player?.isDead && !/\bdied\b(?!=false)/.test(result)) return false;
+    if (!recovery(s) && !s.sdk.getState()?.player?.isDead && !isDeath(result)) return false;
     // A logout before the watch sees the death would skip the item recovery.
     await waitUntil(s, () => !!recovery(s), { timeoutTicks: DEATH_SEEN_TICKS }).catch(() => false);
     await logout();
@@ -1601,6 +1614,17 @@ export async function rowLogin(live: Session | null, open: () => Promise<Session
     const next = await open();
     hold(next);
     return next;
+}
+
+/**
+ * Closes the dialogue that the last step left open, before a step gets the login. A stop in between ends the opening: a wait
+ * that starts in a stopped step never ends (ticks.ts), and the step would hold the login for the whole stop limit.
+ */
+export async function closeLentDialog(real: Session): Promise<void> {
+    if (!real.sdk?.getDialog?.()?.isOpen) return;
+    await real.bot?.dismissBlockingUI?.().catch(() => undefined);
+    throwIfExecutionAborted();
+    await waitUntil(real, () => !real.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
 }
 
 /** Sends the stops of a session from openRoutedSession to `callbacks` until the returned release runs. */
@@ -2129,6 +2153,10 @@ function installStepHost(): Map<string, StepHostInstance> {
     return registry;
 }
 
+/** How long a step that stops on a quiet connection waits for its openings. The login stays online in that time, and no
+ *  opening gets an answer, so the stop limit of 10 minutes (bot/settle.ts) is too long. The logout comes next. */
+const STALL_OPENING_MS = 20_000;
+
 export async function runStepInProcess(opts: {
     account: string;
     step: Step;
@@ -2139,6 +2167,8 @@ export async function runStepInProcess(opts: {
     out?: (line: string) => void;
     cancel?: AbortSignal;
     root?: string;
+    /** See STALL_OPENING_MS. */
+    stallOpeningMs?: number;
 }): Promise<{ code: number; result: string; output: string }> {
     const root = opts.root ?? ROOT;
     const registry = installStepHost();
@@ -2269,7 +2299,7 @@ export async function runStepInProcess(opts: {
             const pending = [...inst.openings];
             inst.execution.stop(new Error(`worker finished: ${detail}`));
             const final = await inst.execution.cleanup(async () => {
-                await openingsEnd(pending);
+                await openingsEnd(pending, isServerStall(1, String(detail)) ? opts.stallOpeningMs ?? STALL_OPENING_MS : undefined);
                 const targets = settleTargets([...sessions, ...inst.sessions]);
                 const log = (line: string) => inst.log(line);
                 // A stop from the physical session owns its escape and confirmed logout.
@@ -2477,7 +2507,7 @@ let endRuniteFeed: (() => void) | null = null;
 
 export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Promise<PlanRowRunResult> {
     try {
-        return await playRowEntry((deaths, again) => runRow(ctx, again ? { ...opts, session: null } : opts, deaths));
+        return await playRowEntry((deaths, again) => runRow(ctx, again ? { ...opts, session: null } : opts, deaths), deathBefore(process.env[ROW_DEATH_ENV]));
     } finally { endRuniteFeed?.(); endRuniteFeed = null; }
 }
 
@@ -2630,10 +2660,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                     log: emit,
                 });
                 await releaseSpentBait(real);
-                if (real.sdk?.getDialog?.()?.isOpen) {
-                    await real.bot?.dismissBlockingUI?.().catch(() => undefined);
-                    await waitUntil(real, () => !real.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
-                }
+                await closeLentDialog(real);
                 return handle.session;
             };
             const res = await runStepInProcess({
@@ -2827,6 +2854,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 throw new RowDeathAgain(stage.id, text);
             }
         }
+        const stalled = stepResultOk(step, result) ? null : stalledRow(stage.id, text, result);
+        if (stalled) throw stalled;
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
         const farm = stepResultOk(step, result) ? null : coinFarmAgain(farms, text, result, observedView(), questFloor());

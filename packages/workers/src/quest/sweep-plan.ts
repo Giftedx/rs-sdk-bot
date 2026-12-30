@@ -1,5 +1,6 @@
 // Pure planning helpers, tables, item catalogs, routing geometry, and bank/shop/skill-training calculators for quest sweep.
 import { PASS_ORBS } from './upass-bow';
+import type { PackKeepItem } from '../../../core/src/bank-fast';
 import { isMeal, mealIds } from '../../../core/src/meals';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -314,8 +315,8 @@ export function fireMeleeWeapon(
 // The magic shortbow with iron arrows for the seven kills of Underground Pass (quest-upass.ts fights with the bow when the
 // pack holds a stack of iron arrows), when it does more damage in a tick than the best owned melee weapon. Its bridge shot
 // takes the same bow, so the shop shortbow stays out. Seven hosted rows used 116 to 137 arrows with the bridge shot (PASS_USED). The
-// quest keeps the bow while the pack holds 50 arrows (quest-upass.ts RANGED_ARROWS): that reserve also covers Regicide, 5 at the most.
-const PASS_BOW = 861, PASS_ARROW = 884, PASS_SHOTS = 220, PASS_USED = 140, PASS_RESERVE = 50;
+// quest keeps the bow while the pack holds 10 arrows (quest-upass.ts RANGED_ARROWS): that reserve also covers Regicide, 5 at the most.
+const PASS_BOW = 861, PASS_ARROW = 884, PASS_SHOTS = 220, PASS_USED = 140, PASS_RESERVE = 10;
 // The demons (upass.npc): Defence 77, no bonus against melee or arrows.
 const passDamage = (level: number, attack: number, strength: number, rate: number): number => {
     const eff = level + 8, roll = eff * (attack + 64), def = (77 + 9) * 64;
@@ -3023,13 +3024,13 @@ export const catalogItem = (id: number) => loadItemsById().get(id);
 // The Mining level each pickaxe needs (skill_mining configs): bronze, iron, steel, mithril, adamant, rune.
 export const PICKAXE_LEVEL: Record<number, number> = { 1265: 1, 1267: 1, 1269: 6, 1273: 21, 1271: 31, 1275: 41 };
 export const AXE_LEVEL: Record<number, number> = { 1351: 1, 1349: 1, 1353: 6, 1361: 11, 1355: 21, 1357: 31, 1359: 41 };
-function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>): Map<number, number> {
+/** The preset's tool gives way to the best owned one that the level uses, and with none owned to the cheapest (`bronze`): a quest buys no dearer variant. */
+function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>, bronze: number): Map<number, number> {
     const out = new Map(base);
     const wanted = [...out.keys()].find((id) => levels[id] !== undefined);
     if (wanted === undefined || countItems(owned, wanted) > 0) return out;
     const usable = owned.map((i) => i.id).filter((id) => (levels[id] ?? Infinity) <= skillLevel);
-    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0];
-    if (best === undefined) return out;
+    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0] ?? bronze;
     out.delete(wanted);
     out.set(best, 1);
     return out;
@@ -3037,13 +3038,13 @@ function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[]
 // A preset pickaxe is only a tool: any pickaxe mines a quest's ore (The Knight's Sword's blurite needs Mining 10, not a
 // rune pickaxe). The account's best owned pickaxe that its Mining level uses takes the preset's place, so the sweep
 // buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
-// pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
+// pickaxe in the bank). With no usable pickaxe owned, a bronze one takes the place.
 export const withOwnedPickaxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> =>
-    withOwnedTool(base, owned, mining, PICKAXE_LEVEL);
+    withOwnedTool(base, owned, mining, PICKAXE_LEVEL, 1265);
 // Lost City drops only the bronze axe after Shamus. A substitute stays in
 // the pack and the monk refuses passage. Source a bronze axe when short.
 export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number, quest?: string): Map<number, number> =>
-    quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
+    quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL, 1351);
 
 // The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
 // the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run
@@ -3051,9 +3052,10 @@ export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly 
 // stays, and so does the preset's weapon when the account owns no melee weapon. A preset tool stays too: Lost City's
 // bronze axe chops Shamus's tree (quest-zanaris.ts). A quest in QUEST_WEAPON_CHOICES takes only a listed weapon: Holy
 // Grail drops its weapons at the Entrana dock. The guard protects a rune scimitar (1333) from that drop.
-// Leave it banked when an adamant or mithril scimitar or Excalibur can take its place.
+// Leave it banked when an adamant or mithril scimitar or Excalibur can take its place. Horror from the Deep puts its
+// bronze dagger into the strange wall, so no other weapon takes that place.
 const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon|sickle)\b/i;
-export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1331, 1329, 35], routequest: [] };
+export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1331, 1329, 35], routequest: [], horror: [] };
 export function withOwnedWeapon(
     base: ReadonlyMap<number, number>,
     owned: readonly Item[],
@@ -3675,6 +3677,31 @@ export const POTION_STEP_COINS = 600;
 const NEXT_START_RUNES: Readonly<Record<string, { next: string; magic: number; items: readonly Item[] }>> = {
     tbwt: { next: 'misc', magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
 };
+
+/**
+ * QUEST_SWEEP_NEXT_KIT=<item id>[|<item id>...]:<count>,...: what the step after this quest takes from the bank stop of the
+ * quest. A rune count comes on top of the runes of the quest. The kit comes whole or not at all: the next step then does
+ * without it, and the quest keeps its slots. `held` names the tools of the kit that the pack holds: the deposits of the stop
+ * must leave them, and `free` has no slot for them unless `keeps` names them.
+ */
+export function nextStepKit(kit: readonly PackKeepItem[], pack: readonly Item[], bank: readonly Item[], taken: readonly Item[], free: number,
+    keeps: (id: number) => boolean = () => false): { items: Item[]; held: number[] } {
+    const out: Item[] = [], held: number[] = [], none = { items: [], held: [] };
+    for (const want of kit) {
+        const ids = [want.id, ...(want.alts ?? [])];
+        const own = STACKS.has(want.id) ? undefined : ids.find(id => countItems(pack, id) + countItems(taken, id) >= want.amount);
+        if (own !== undefined) {
+            if (countItems(pack, own) > 0) held.push(own);
+            continue;
+        }
+        const id = ids.find(i => countItems(bank, i) - countItems(taken, i) >= want.amount);
+        if (id === undefined) return none;
+        out.push({ id, count: want.amount });
+    }
+    const slots = out.reduce((n, i) => n + (STACKS.has(i.id) ? Number(countItems(pack, i.id) + countItems(taken, i.id) === 0) : i.count), 0)
+        + held.reduce((n, id) => n + (keeps(id) ? 0 : countItems(pack, id)), 0);
+    return slots <= free ? { items: out, held } : none;
+}
 
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
 export function prestageBankHubItems(
