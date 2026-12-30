@@ -318,7 +318,7 @@ try {
                 const me = { x: x(), z: z() }, far = Math.max(Math.abs(main.x - me.x), Math.abs(main.z - me.z)), wait = castReady - q.T();
                 if (Math.abs(main.x - me.x) + Math.abs(main.z - me.z) <= 1) beside++;
                 const clear = far >= (wait > -4 ? 4 : 2) && far <= 9;
-                if (process.env.KITE_LOG) console.log(`KITE t=${q.T()} me=${me.x},${me.z} foe=${main.x},${main.z} far=${far} wait=${wait} pray=${prayerLeft()} hp=${q.hp()}`);
+                if (process.argv.includes('KITE_LOG=1')) console.log(`KITE t=${q.T()} me=${me.x},${me.z} foe=${main.x},${main.z} far=${far} wait=${wait} pray=${prayerLeft()} hp=${q.hp()}`);
                 if (ready(f.spells ?? []) && (wait > 0 || !(clear || q.T() - lastCast > 40))) {
                     const to = kiteMove(me, main, f.room, Math.max(1, wait), q.st()?.player?.runEnergy ?? 0);
                     if (to.x !== me.x || to.z !== me.z) await q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: to.running, reason: 'SDK' });
