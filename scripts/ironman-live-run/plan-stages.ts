@@ -1945,8 +1945,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
 };
 
+const GHOSTS_AHOY = 'Ghosts Ahoy';
 /** The first talks of Ghosts Ahoy draw the colours of the flag. */
-const AHOY_TALKS_STEP: RowStep = { text: 'scripts/generated/quest-ahoy.ts AHOY_PART=talks', quest: 'Ghosts Ahoy', skipIfStarted: 'Ghosts Ahoy', extra: true };
+const AHOY_TALKS_STEP: RowStep = { text: 'scripts/generated/quest-ahoy.ts AHOY_PART=talks', quest: GHOSTS_AHOY, skipIfStarted: GHOSTS_AHOY, extra: true };
 /** The steps of each late quest (ironman-schedule.ts LATE_QUESTS). They end the row lateQuestRow in the order of the cuts. */
 export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep[]; evidence: string }>> = {
     'roving-elves': {
@@ -1956,7 +1957,7 @@ export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep
     // The amulet of ghostspeak is on after Creature of Fenkenstrain, and the tokens of ecto-bones pay the tolls. The first talks draw
     // the colours of the flag, so the sweep after them fetches only the dyes that it takes. It ends outside Port Phasmatys.
     'ghosts-ahoy': {
-        steps: [AHOY_TALKS_STEP, strictSweep('ahoy', 'Ghosts Ahoy')],
+        steps: [AHOY_TALKS_STEP, strictSweep('ahoy', GHOSTS_AHOY)],
         evidence: 'Ghosts Ahoy: extra:ahoy-gather from the castle of Fenkenstrain with the goods of a late account, extra:ahoy-full with the kit in the bank, extra:ahoy-far from Varrock, extra:ahoy-weak and extra:ahoy-wreck-weak with half of the hitpoints, and extra:ahoy-wreck, extra:ahoy-island and extra:ahoy-petition from a stop inside it',
     },
     // Ghosts Ahoy ends with a Camelot Teleport beside the bank of Seers' Village, where this sweep starts.
