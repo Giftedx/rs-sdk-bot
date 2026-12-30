@@ -1110,6 +1110,12 @@ describe('tbwt resume', () => {
         const bard = '@str@I now have the Bard\'s vote at the council.|';
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter))).toBe(5);
         expect(vikingJournalStage(vikingJournal('four', navigator, merchant, hunter, reveller))).toBe(6);
+        // The Hunter's vote comes on the way back of the trade chain: the chain goes on, then the lyre.
+        const merchantOpen = '@dbl@The @dre@Merchant@dbl@ will vote for me if I can pass his trial.|';
+        const wool = '@dbl@Next I need to get some @dre@Golden Wool@dbl@ from a local troll|', lyre = '@dbl@Now I have an enchanted @dre@Lyre@dbl@ I should go play it|';
+        expect(vikingJournalStage(vikingJournal('two', navigator, hunter, merchantOpen, wool))).toBe(2);
+        expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, wool))).toBe(3);
+        expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter, wool, lyre))).toBe(5);
         expect(vikingJournalStage(vikingJournal('five', navigator, merchant, hunter, reveller, bard))).toBe(7);
         expect(vikingJournalStage(vikingJournal('three', navigator, merchant, draugenOpen, reveller))).toBeUndefined();
         expect([5, 6, 7].map(st => resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', st))).toMatchObject([
