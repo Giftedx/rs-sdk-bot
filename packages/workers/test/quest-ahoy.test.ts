@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
-    AHOY, AHOY_ITEM as I, ahoyJournalStage, ahoyKit, ahoyMove, ahoyNeeds, ahoyResumeInPlace, ahoyState, dyeKit, dyesLeft, FLAG_DYE, freeTile, inPhasmatys, runeDraw, runeDrawPlan, tokenLoad, tokensReserved, tokensWanted,
+    AHOY, AHOY_ITEM as I, ahoyJournalStage, ahoyKit, ahoyMove, ahoyNeeds, ahoyResumeInPlace, ahoyState, dyeKit, dyesLeft, FLAG_DYE, freeTile, gameCoins, inPhasmatys, runeDraw, runeDrawPlan, tokenLoad, tokensReserved, tokensWanted,
     worshipsWanted, type AhoyState,
 } from '../src/quest/ahoy';
 
@@ -137,6 +137,11 @@ describe('Ghosts Ahoy', () => {
         expect(nettles).not.toContainEqual(at);
         expect(Math.max(Math.abs(at.x - 3529), Math.abs(at.z - 3491))).toBe(1);
         expect(freeTile({ x: 1, z: 1 }, [])).toEqual({ x: 1, z: 1 });
+    });
+
+    test('the kit pays six games for each win that the bow still needs', () => {
+        expect([at({}), at({ bow: 5 }), at({ bow: 8 })].map(s => ahoyKit(s, none).find(n => n.id === I.coins)?.count ?? 0)).toEqual([at({}), at({ bow: 5 }), at({ bow: 8 })].map(gameCoins));
+        expect(gameCoins(at({}))).toBe(600);
     });
 
     test('the need of the sweep: the kit of the state, the finds, and no amulet that the account owns', () => {
