@@ -259,6 +259,11 @@ test('the runes of the Desert Treasure fights wait for an empty shelf, and other
     expect(chaos).toBe(222);
     expect(fightRunesShort(bolts, [line(562, chaos - 30, 14)], chaos)).toEqual({ missing: 134, every: 100 });
     expect(fightRunesShort(bolts, [line(562, chaos - 30, chaos - 74)], chaos)).toBeNull();
+    // After the coin farm it still waits, and that one farm pays the runes that the shelf lacked: 96 at 90 coins, 73 on the shelf.
+    expect(fightRunesShort(guildRunesOrder({ NEED_ALL: 'paid', RUNES_HELD: '562:280' }), [line(562, 158, 22)], 218)).toEqual({ missing: 93, every: 100 });
+    const lack = [{ id: 562, short: 169, got: 73 }];
+    expect(guildMissingCoins(lack, () => 0, 1_562, 1_500)).toBeNull();
+    expect(guildMissingCoins(lack, () => 0, 1_562, 1_500, 0, 0, id => id === 562)).toBe(1_500 + 96 * guildRunesCost([{ id: 562, short: 1 }], undefined, { 562: 1 }));
     expect(fightRunesShort(guildRunesOrder({ NEED_ALL: '1', LAWS: '28', RUNES_HELD: '554:2,556:85' }), [line(556, 85, 0)], 0)).toBeNull();
     expect(fightRunesShort(guildRunesOrder({ RUNES_HELD: '562:280' }), [line(562, 250, 0)], 280)).toBeNull();
 });
