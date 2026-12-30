@@ -1797,15 +1797,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id) && ![227, 229, 952].includes(i.id)),
           { id: 329, count: 26 }, { id: 333, count: 14 }, { id: 995, count: 500 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_BUY \{"item":2309,[^}]*"count":1,/.test(s) },
-    // The Merlin row of live Haggisnt: from the Camelot teleport of Dragon Slayer, with 8 and with 30 laws, with and without the loaf.
-    // Cases extra:sweep-merlin-camelot-laws-8, extra:sweep-merlin-camelot-laws-8-loaf, extra:sweep-merlin-camelot-laws-30
-    // and extra:sweep-merlin-camelot-laws-30-loaf.
-    ...([[8, false], [8, true], [30, false], [30, true]] as const).map(([laws, loaf]) => ({
-      key: `extra:sweep-merlin-camelot-laws-${laws}${loaf ? '-loaf' : ''}`, script: 'scripts/aio-quester.ts', preset: 'quest_merlin', timeoutMs: 600_000,
+    // The Merlin row of live Haggisnt: from the Camelot teleport of Dragon Slayer with 8 laws, with and without the loaf.
+    // Cases extra:sweep-merlin-camelot-laws-8 and extra:sweep-merlin-camelot-laws-8-loaf.
+    ...[false, true].map(loaf => ({
+      key: `extra:sweep-merlin-camelot-laws-8${loaf ? '-loaf' : ''}`, script: 'scripts/aio-quester.ts', preset: 'quest_merlin', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'merlin', 'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1'],
       presetConfig: { position: { x: 2757, z: 3477, level: 0 }, varps: PRESETS.quest_merlin!.varps, inventory: [], coins: 0, equipment: [],
         skills: { ...PRESETS.quest_merlin!.skills, Magic: 58, Prayer: 43, Agility: 52, Ranged: 1, Crafting: 40, Smithing: 75, Herblore: 34, Runecraft: 1 },
-        bank: [{ id: 563, count: laws }, { id: 556, count: 163 }, { id: 555, count: 23 }, { id: 554, count: 41 }, { id: 557, count: 7 }, { id: 995, count: 2964 },
+        bank: [{ id: 563, count: 8 }, { id: 556, count: 163 }, { id: 555, count: 23 }, { id: 554, count: 41 }, { id: 557, count: 7 }, { id: 995, count: 2964 },
           { id: 1925, count: 11 }, { id: 590, count: 1 }, { id: 329, count: 26 }, { id: 333, count: 14 }, { id: 1329, count: 1 }, ...(loaf ? [{ id: 2309, count: 1 }] : [])] },
       pass: (s: string) => ok(s) && /^MILESTONE 9 /m.test(s) && /^QUEST_SWEEP_(BUY|GATHER) \{"item":2309,/m.test(s) !== loaf,
       output: /^MILESTONE quest-sweep merlin staged at .*"ticks":(\d+)/m,

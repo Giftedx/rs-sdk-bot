@@ -3405,6 +3405,8 @@ export const LATER_VIALS: readonly { id: number; count: number }[] = [{ id: 227,
  *
  * `merlinWaits`: Merlin's Crystal is not started. The same shelf holds 10 breads, and that quest gives one to the beggar.
  * An account with fish for the Shilo falls buys no bread there, and its Merlin sweep then takes one from a cellar below Ardougne.
+ * Bench: extra:jungle-shilo-loaf buys it, and extra:sweep-merlin-camelot-laws-8-loaf plays the quest with it
+ * (extra:sweep-merlin-camelot-laws-8 without it).
  */
 export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number; merlinWaits?: boolean }): { buys: Buy[]; extraCoins: number } {
     const stop = o.wanted && o.quest === 'junglepotion' ? o.buys.find((b) => KARAMJA_VIAL_NPCS.includes(b.npcId)) : undefined;
