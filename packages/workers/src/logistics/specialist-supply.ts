@@ -346,6 +346,18 @@ export const RANGED_PVP_GLORY_KIT: readonly KitSpecItem[] = [
     { id: 2444, name: 'Ranging potion(4)', count: 2, stackable: false },
 ] as const;
 
+/** Ranged in duels with normal shots at tanks with Defence 1: arrow strength counts there, and armour does not. */
+export const RANGED_DUEL_KIT: readonly KitSpecItem[] = [
+    { id: 841, name: 'Shortbow', count: 1, stackable: false },
+    { id: 884, name: 'Iron arrow', count: 500, stackable: true },
+    { id: 857, name: 'Yew shortbow', count: 1, stackable: false },
+    { id: 861, name: 'Magic shortbow', count: 1, stackable: false },
+    { id: 892, name: 'Rune arrow', count: 1500, stackable: true },
+    { id: 1731, name: 'Amulet of power', count: 1, stackable: false },
+    { id: 2552, name: 'Ring of dueling(8)', count: 1, stackable: false },
+    { id: 2444, name: 'Ranging potion(4)', count: 4, stackable: false },
+] as const;
+
 export const RANGED_SPECIALIST_TRADE1: readonly KitSpecItem[] = [
     { id: 536, name: 'Dragon bones', count: 11, stackable: false },
     { id: 6, name: 'Cannon base', count: 1, stackable: false },
@@ -697,6 +709,7 @@ export const SPECIALIST_KITS = {
     'ranged-live': RANGED_SPECIALIST_LIVE_KIT,
     'ranged-pvp': RANGED_PVP_SPECIALIST_KIT,
     'ranged-pvp-glory': RANGED_PVP_GLORY_KIT,
+    'ranged-duel': RANGED_DUEL_KIT,
     fletching: FLETCHING_SPECIALIST_KIT,
     'fletching-live': FLETCHING_SPECIALIST_LIVE_KIT,
     fishing: FISHING_SPECIALIST_KIT,

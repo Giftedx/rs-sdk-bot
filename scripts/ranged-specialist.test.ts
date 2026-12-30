@@ -494,3 +494,11 @@ test('OPT-021: chooseDesiredWeapon switches knives to MSB at 50+ only when MSB a
     const noArrows = withArrows.slice(0, 2);
     expect(chooseDesiredWeapon(50, noArrows, [{ id: ITEM_IDS.runeKnife, slot: 3 }], 'knives')).toBeUndefined();
 });
+
+test('the Ranged duel run changes the bow by level and drinks once for each duel', async () => {
+    const { duelBowGear, duelDoseDue } = await import('./ranged-specialist');
+    expect([1, 39, 40, 49, 50, 99].map(level => duelBowGear(level)[0])).toEqual([841, 841, 857, 857, 861, 861]);
+    expect(duelDoseDue(99, 99)).toBe(true);
+    expect(duelDoseDue(99, 112)).toBe(false);
+    expect(duelDoseDue(99, 105)).toBe(true);
+});
