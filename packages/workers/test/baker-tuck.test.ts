@@ -204,6 +204,20 @@ test('each steal calls onSteal, and a guard in sight holds the click', async () 
     }
 });
 
+test('a visit with maxWatched ends after a guard kept the stall shut that long, and a short look does not end it', async () => {
+    const long = market({ guardUntil: 40 }), short = market({ guardUntil: 6 });
+    try {
+        const shut = await stealAtBakerTuck(long.session, { done: () => long.inv.length >= 2, deadline: long.tick() + 60, maxWatched: 10 });
+        expect(shut).toMatchObject({ stolen: 0, why: 'guard' });
+        expect(shut.ticks).toBeLessThanOrEqual(12);
+        expect(long.clicks).toEqual([]);
+        expect(await stealAtBakerTuck(short.session, { done: () => short.inv.length >= 2, deadline: short.tick() + 60, maxWatched: 10 })).toMatchObject({ stolen: 2, why: 'done' });
+    } finally {
+        long.dispose();
+        short.dispose();
+    }
+});
+
 test('a click in flight when a wait times out still counts its steal', async () => {
     // A stall that never goes bare: a click every other tick, so some wait ends in the tick that sends a click.
     const m = market({ bare: 0 });
