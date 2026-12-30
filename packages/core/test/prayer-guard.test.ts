@@ -2208,6 +2208,27 @@ test('guard records a protectable hit once with its event tick, observed tile an
     expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken).toBe(1);
 });
 
+test('a hit that the guard let through on purpose is spared, and each other hit of the same attacker is protectable', () => {
+    // Cow 81 hits 5 of the 99 Hitpoints at most: under a tenth. With a max hit of 10 the guard prays, so a hit is a miss.
+    const reasonOf = (maxHit: number, attacksFrom: number) => {
+        const lines: string[] = [], { w, s, advance } = world();
+        w.hp = 99;
+        const guard = startPrayerGuard(s, { log: line => lines.push(line), npcThreats: new Map([[81, { maxHit }]]) as any });
+        for (let i = 1; i <= 6; i++) {
+            w.npcs = [{ ...cow(i < attacksFrom ? -1 : 32768 + 7), name: 'Cow', distance: 1 }];
+            if (i === 6) w.events = [{ tick: s.tick() + 1, type: 'damage_taken', targetType: 'player', targetIndex: -1, damage: 3, sourceIndex: -1 }];
+            advance(1);
+        }
+        advance(2);
+        guard.stop();
+        const hit = lines.find(line => line.startsWith('PRAYER_DAMAGE '));
+        return [hit && JSON.parse(hit.slice('PRAYER_DAMAGE '.length)).reason, JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken];
+    };
+    expect(reasonOf(5, 1)).toEqual(['spared', 0]);
+    expect(reasonOf(5, 6)).toEqual(['protectable', 3]);
+    expect(reasonOf(10, 6)).toEqual(['protectable', 3]);
+});
+
 test('the damage line of a deadly hit shows the tick of the hit, not the respawn', () => {
     const lines: string[] = [];
     const { w, s, advance } = world({ points: 47, prayers: [PROTECT.melee] });

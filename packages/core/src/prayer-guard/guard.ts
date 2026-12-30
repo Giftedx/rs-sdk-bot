@@ -3,6 +3,7 @@ import {
     backFirst,
     believedPrayers,
     chooseWantedPrayers,
+    sparesPoints,
     isOffencePrayer,
     intendToggle,
     MAX_FLICKED,
@@ -114,6 +115,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Scoped protection requests (hold.ts protectSessionPrayer): the guard keeps the prayer as its own.
     const forcedProtects: { index: number; steady: boolean; ask: (() => boolean) | null; startedOff: boolean }[] = [];
     const heldPrayers = new Set<number>();
+    let spared: { at: number; npc: number } | undefined;
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
     let pending: Pending = { kind: 'none' };
@@ -634,9 +636,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                             : !((prayers.prayerLevel ?? 1) >= reqLevel) ? 'level'
                             : /^unknown\//i.test(key) ? 'unknown-source' : /^elvarg\/14$/i.test(key) ? 'elvarg-melee'
                             : worn === needed ? 'worn' : believed === needed ? 'intent'
-                            : protectsNow ? 'other-threat' : inFlightFromProtected ? 'in-flight' : unseen ? 'unseen' : 'protectable';
+                            : protectsNow ? 'other-threat' : inFlightFromProtected ? 'in-flight' : unseen ? 'unseen'
+                            // The guard let this hit of this attacker through on the tick that could still stop it.
+                            : by !== undefined && spared && spared.npc === by.index && spared.at === e.tick - 1 ? 'spared' : 'protectable';
                         if (reason === 'protectable') protectableTaken += e.damage;
-                        if (o.log && (traceDamage || reason === 'protectable')) {
+                        if (o.log && (traceDamage || reason === 'protectable' || reason === 'spared')) {
                             // The splat has no attacker. Facing and a nearby NPC targeting us are separate observations.
                             o.log(`PRAYER_DAMAGE ${JSON.stringify({
                                 tick: e.tick, observedAt: now, tile: fatal?.tile ?? [p.worldX, p.worldZ, p.level], damage: e.damage,
@@ -791,6 +795,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const effectiveOpts = forced !== undefined ? { ...o, protect: () => forced } : o;
             if (scope?.steady) threatNow = true;
             wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending, forced !== undefined, reserve !== null);
+            if (sparesPoints(st, prayers, effectiveThreat, forced !== undefined)) spared = { at: now, npc: threat.npc.index };
         }
         betweenHits = false;
         chased = null;

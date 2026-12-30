@@ -172,17 +172,24 @@ export function worthPoints(incoming: number, hp: number, points: number, base: 
     return attacks && incoming > 1 && incoming * WORTH_PART >= hp && (named || points > base * RESERVE);
 }
 
+function worthOf(st: any, prayers: any, { npc, incoming, attacks = true }: ThreatAssessment, forced: boolean): boolean {
+    const hp = st?.player?.hp;
+    // Without the max hit the combat level decides. A hit with no attacker in view counts with its damage.
+    return incoming === undefined || typeof hp !== 'number' ? forced || !npc || !weakNpc(npc, st)
+        : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks, forced);
+}
+
+/** True when the guard sees the attacker and lets the hit through, because it is not worth the points (worthPoints). */
+export const sparesPoints = (st: any, prayers: any, threat: ThreatAssessment, forced = false): boolean =>
+    threat.threatNow && !threat.rival && !!threat.npc && threat.attacks !== false && !worthOf(st, prayers, threat, forced);
+
 // `forced`: a script names this protection (hold.ts protectSessionPrayer), so an attacker is worth it at any strength. The
 // Monkey Madness sigil step asks for Protect from Magic beside Garkor, where Dugopul (combat level 0) can be the
 // nearest hunter.
 export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending, forced = false, both = false): number[] {
     const wanted: number[] = [];
     let hasProtect = false;
-    const { npc, rival, incoming, attacks = true } = threat;
-    const hp = st?.player?.hp;
-    // Without the max hit the combat level decides. A hit with no attacker in view counts with its damage.
-    const worth = incoming === undefined || typeof hp !== 'number' ? forced || !npc || !weakNpc(npc, st)
-        : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks, forced);
+    const { rival } = threat, worth = worthOf(st, prayers, threat, forced);
     if (threat.threatNow && (rival || worth)) {
         const choice = !threat.npc && threat.rival
             ? PROTECT_FROM[o.players?.style?.(threat.rival.player) ?? (threat.rival.player.distance <= 1 ? 'melee' : 'magic')]
