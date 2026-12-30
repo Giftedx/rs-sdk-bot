@@ -635,7 +635,7 @@ test('Totem customs crossing requires the paid fare and observed mainland landin
  }) as typeof import('../../core/src/walk').walkRoute;
  await totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route);
  expect(coins).toBe(30);expect(position.x).toBeLessThan(2745);
- coins=29;await expect(totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route)).rejects.toThrow('missing 995:30');
+ coins=29;await expect(totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route)).rejects.toThrow('has 29 coins: missing 995:30');
  coins=60;land=false;await expect(totemBoat(q,'npc:customs_officer:ardougne@2772,3231',route)).rejects.toThrow('arrival/fare unobserved');
 });
 

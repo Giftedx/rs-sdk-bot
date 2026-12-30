@@ -354,7 +354,8 @@ export async function gatherQuestItems(
             const from = { x: p.worldX, z: p.worldZ, level };
             const to = { x, z, level };
             const remaining = 60 - travel.reduce((n, d) => n + d.coins, 0);
-            const actor = { ...accountOf(s), coins: key === 'hetty' ? Math.min(cnt(995), remaining) : 0 };
+            // No teleport is allowed below. With its runes in the pack the plan would hold one, and the ground has a way too.
+            const actor = { ...withoutTeleports(accountOf(s)), coins: key === 'hetty' ? Math.min(cnt(995), remaining) : 0 };
             let plan = await planTripOffThread(from, to, actor, undefined, undefined, 0, { recordTimeout: true });
             check();
             // The direct route can use a spirit tree. From Ardougne even a route to Taverley can
@@ -364,10 +365,9 @@ export async function gatherQuestItems(
                 const stops = [{ x: 2894, z: 3430, level }, to];
                 if (from.z < 3400) stops.unshift({ x: 2724, z: 3493, level });
                 const legs: Leg[] = [];
-                const ground = withoutTeleports(actor);
                 let at = from, cost = 0;
                 for (const stop of stops) {
-                    const part = await planTripOffThread(at, stop, ground);
+                    const part = await planTripOffThread(at, stop, actor);
                     check();
                     if (!part || part.bank) break;
                     legs.push(...part.legs);

@@ -4,10 +4,12 @@
 // 2400 ticks. An account below Thieving 5 buys them. A steal locks the Baker's shop for 1,500 logged-in ticks, so no
 // buy follows a steal.
 // With `hurt` it steals only what the account lacks for the next fight (hurtCakes), and nothing for a healthy one.
-// Usage: bun scripts/route/stall-cakes.ts <account> [cakes=6] [hurt]   Env: CAP (default 1200 ticks).
+// Usage: bun scripts/route/stall-cakes.ts <account> [cakes=6] [hurt]   Env: CAP (default 1200 ticks), BANK_PACK=1 (bank the pack first, for more cakes than it has slots).
 import { getWorld, openBot, settle } from '../../packages/core/src/bot';
+import { depositPack } from '../../packages/core/src/deposit';
 import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { leaveCombat } from '../../packages/core/src/combat-end';
+import { eatBeforeWalk } from '../../packages/core/src/walk';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import type { Session } from '../../packages/core/src/inprocess';
 import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
@@ -19,6 +21,7 @@ import { ENTRY_HP, mealHp } from '../../packages/workers/src/quest/entry-check';
 export const CAKE = 1891;
 const CAKES = [1891, 1893, 1895];
 const STALL_THIEVING = 5;
+const BANK = { x: 2618, z: 3332, level: 0 };
 const cakes = (s: Session) => countWhere(s.sdk.getInventory(), i => CAKES.includes(i.id));
 
 const CAKE_HP = 12, SMALL_LACK_HP = 20, SPIDER_POISON_HP = 45;
@@ -43,9 +46,8 @@ async function questCakes(s: Session, want: number) {
     const order = () => cakeOrder(s.sdk.getInventory(), want);
     const { count, withdraw } = order();
     if (withdraw) {
-        const bank = {x:2618,z:3332,level:0};
-        await walk(s, bank, 'Ardougne north bank');
-        if (!(await ensureBankOpen(s, {targetBank:bank,boundsRadius:4})).ok) throw Error('cake bank unavailable');
+        await walk(s, BANK, 'Ardougne north bank');
+        if (!(await ensureBankOpen(s, {targetBank:BANK,boundsRadius:4})).ok) throw Error('cake bank unavailable');
         const coins = s.sdk.getState()?.bank?.items.find(i => i.id === 995);
         if (!coins || coins.count < withdraw ||
             !(await withdrawBatchFast(s, [{ id: 995, amount: withdraw }], undefined, { requireObservation: true })).ok ||
@@ -62,7 +64,19 @@ async function questCakes(s: Session, want: number) {
     return { cakes: countById(s.sdk.getInventory(), CAKE), bought: count, ticks: s.tick() - start };
 }
 
-export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { steal: stealAtBakerTuck, leave: leaveCombat }) {
+/** Banks everything but the cakes when the pack has no slot for each cake that is short. */
+export async function bankForCakes(s: Session, want: number): Promise<boolean> {
+    const short = Math.max(0, want - cakes(s));
+    if (s.sdk.getInventory().length + short <= 28) return false;
+    await walk(s, BANK, 'Ardougne north bank');
+    if (!(await ensureBankOpen(s, { targetBank: BANK, boundsRadius: 4 })).ok) throw Error('cake bank unavailable');
+    await depositPack(s, i => CAKES.includes(i.id));
+    await s.bot.closeBank();
+    if (s.sdk.getInventory().length + short > 28) throw Error('insufficient pack space for quest cakes');
+    return true;
+}
+
+export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { steal: stealAtBakerTuck, leave: leaveCombat, eat: eatBeforeWalk }) {
     if (cakes(s) >= want) return { cakes: cakes(s), stolen: 0, refused: 0, ticks: 0 };
     const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
     if (cakeSource(thieving) === 'buy') {
@@ -70,6 +84,7 @@ export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { stea
         throw Error(`Thieving ${thieving} is below ${STALL_THIEVING} for the baker's stall`);
     }
     const floor = Math.ceil((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) / 2);
+    const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const start = s.tick(), deadline = start + cap;
     let stolen = 0, refused = 0, fights = 0;
     for (;;) {
@@ -77,7 +92,10 @@ export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { stea
             done: () => cakes(s) >= want,
             deadline,
             keep: id => CAKES.includes(id),
-            hpLow: () => (s.sdk.getSkill('Hitpoints')?.level ?? 0) <= floor,
+            // The knight farm in front of this step can end at half the Hitpoints. The thief eats what he steals, so only
+            // an empty pack at a quarter stops him.
+            hpLow: () => hp() <= floor && (cakes(s) > 0 || hp() <= floor / 2),
+            eat: () => deps.eat(s, floor),
             walkTo: t => walk(s, t, "baker's stall tucked tile"),
         });
         stolen += r.stolen;
@@ -102,6 +120,7 @@ if (import.meta.main) {
     try {
         const hp = s.sdk.getSkill('Hitpoints'), poisoned = sessionPoisoned(s.sdk, s.tick());
         const want = mode === 'hurt' ? Math.min(Number(count), hurtCakes({ hp: hp?.level ?? 10, maxHp: hp?.baseLevel ?? 10, poisoned, rows: [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])] })) : Number(count);
+        if (process.env.BANK_PACK === '1') await bankForCakes(s, want);
         const receipt = { ...(await stallCakes(s, want, Number(process.env.CAP ?? 1200))), ...(mode === 'hurt' ? { hp: hp?.level, poisoned } : {}) };
         const ok = await settle([s], true, `stall-cakes ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} stall-cakes ${JSON.stringify(receipt)}`);

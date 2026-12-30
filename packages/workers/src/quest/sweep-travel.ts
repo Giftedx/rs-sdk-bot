@@ -2766,6 +2766,12 @@ export function hauntedMineLightStairs(x: number): { stand: { x: number; z: numb
         : { stand: { x: 2758, z: 4454, tol: 2 }, loc: { x: 2755, z: 4452 } };
 }
 
+/** The dark level behind the dark stairs, where a player without a glowing fungus lands (hauntedmine_darkstairs.rs2): the nearest stairs back. */
+export function hauntedMineDarkLevelStairs(x: number, z: number): { x: number; z: number } | undefined {
+    if (x < 2688 || x > 2751 || z < 4544 || z > 4607) return undefined;
+    return [{ x: 2731, z: 4561 }, { x: 2709, z: 4591 }].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+}
+
 /**
  * The way from a tile of the boss room to its door at 2799,4453. East of the crane the room has no way to the west stairs,
  * so a stop at 2788,4454 left the walk to them at 2775,4459. Undefined outside that part. North of the cart track the way
@@ -2791,6 +2797,13 @@ export async function exitMorytaniaPocketsToSurface(s: Session): Promise<{ ok: b
             const w = await morytaniaWalk(s, [{ x: 2772, z: 4449, tol: 1 }]);
             if (!w.ok) return w;
             const d = await morytaniaLocStep(s, 'haunted mine reward door out', [4964, 4963], 2772, 4450, /^open$/i, () => (pos()?.worldZ ?? 0) >= 4450);
+            if (!d.ok) return d;
+        }
+        const dark = hauntedMineDarkLevelStairs(pos()?.worldX ?? 0, pos()?.worldZ ?? 0);
+        if (dark) {
+            const w = await morytaniaWalk(s, [{ ...dark, tol: 2 }]);
+            if (!w.ok) return w;
+            const d = await morytaniaLocStep(s, 'haunted mine dark stairs out', [4972], dark.x, dark.z, /./, () => (pos()?.worldZ ?? 9999) <= 4470);
             if (!d.ok) return d;
         }
         const toDoor = hauntedMineBossDoorPath(pos()?.worldX ?? 0, pos()?.worldZ ?? 0);

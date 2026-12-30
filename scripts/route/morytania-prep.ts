@@ -34,7 +34,7 @@ import { exitMorytaniaPocketsToSurface, inGrottoIsland, inHauntedMineGrid, inMor
 import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { fightMeals, mealPlan, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
-import { treusReserve } from '../../packages/workers/src/quest/treus';
+import { treusCovered, treusReserve, treusTopUp } from '../../packages/workers/src/quest/treus';
 import { ORE_AREAS } from '../../packages/workers/src/gather/mining';
 import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
@@ -104,6 +104,8 @@ const TARGET_DECENT_MEALS = 40;
  * no meal in 20 to 24 whole-route plays each. A trip to Catherby for 40 meals took 883 ticks.
  */
 const SPARE_MEALS = 2;
+/** Sharks beyond the Treus shortfall, once the account fishes for it anyway. A shark takes about 34 ticks, a lost fight about 2,000. */
+const TREUS_SPARE_SHARKS = 1;
 const EDGEVILLE_MIN_PLAIN_FOOD = 5;
 const AIR_RUNE = 556;
 const WATER_RUNE = 555;
@@ -1216,9 +1218,8 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget
 }
 
 const SHARK = 385;
-// The most that one Treus fight takes. Two hosted fights took 131 and 134 while the ghost lost 81 of its 100 hitpoints
-// (cut sweep 51837585403, seed 9), so about 165 to its end.
-export const TREUS_WORST_DAMAGE = 165;
+/** Owned food that the sweep adds in the free slots when the meals are short: meat pizza, meat pie. */
+const TREUS_SPARE_FOOD = [2293, 2327];
 
 /**
  * The sharks to fish so that the Haunted Mine pack survives the worst measured Treus fight without the script's
@@ -1234,8 +1235,8 @@ export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: 
     const covered = (extra: number) => {
         if (owned + extra < counted) return false;
         const bank = mealIds().map(id => ({ id, count: countOf(id) + (id === SHARK ? extra : 0) }));
-        const effective = treusReserve(hitpoints, mealPlan(food, [], bank), true).effective;
-        return !treusReserve(effective - TREUS_WORST_DAMAGE, [], false).leave;
+        const taken = mealPlan(food, [], bank);
+        return treusCovered(hitpoints, [...taken, ...treusTopUp(hitpoints, taken, TREUS_SPARE_FOOD.map(id => ({ id, count: countOf(id) - countById(taken, id) })), slots)]);
     };
     for (let extra = 0; extra < slots; extra++) if (covered(extra)) return extra;
     return slots;
@@ -1365,7 +1366,7 @@ export function planMorytaniaPrep(
     const treusShort = !hauntedDone && canSupplySharks ? treusSharkShortfall(countOf, hitpoints) : 0;
     // The sweep does not start Priest in Peril with fewer meals than this (fightMealsShort).
     const priestMeals = done?.has('priest in peril') ? 0 : fightMeals('priestperil', hitpoints);
-    const bossSharks = treusShort > 0 ? treusShort + priestMeals : 0;
+    const bossSharks = treusShort > 0 ? treusShort + TREUS_SPARE_SHARKS + priestMeals : 0;
     const ordinaryShort = (!hauntedDone || !morttonDone || !myrequeDone)
         && decentMeals < (canSupplySharks ? Math.max(SPARE_MEALS, priestMeals) : TARGET_DECENT_MEALS)
         && highMeals < TARGET_SHARKS;
