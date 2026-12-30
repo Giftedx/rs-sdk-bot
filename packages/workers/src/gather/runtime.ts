@@ -98,6 +98,12 @@ export async function defaultWalkTargetPersist(
         const p = s.sdk.getState()?.player;
         const distance = p && p.level === to.level ? Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) : Infinity;
         console.log(`WALK_RETRY try=${n} reason=${last.reason ?? '-'} detail=${last.detail ?? '-'} distance=${distance}`);
+        // A login or a finished quest can leave the player on ground that only the quest's own way out opens.
+        if (n === 1 && p && /\bno route to \d/.test(last.detail ?? '')) {
+            const left = await (await import('../quest/sweep-travel')).leaveQuestGround(s), now = s.sdk.getState()?.player;
+            if (!left.ok) return { ok: false, reason: last.reason, detail: `${last.detail}; ${left.detail}` };
+            if (now && (now.worldX !== p.worldX || now.worldZ !== p.worldZ || now.level !== p.level)) continue;
+        }
         if (distance >= best) break;
         best = distance;
     }

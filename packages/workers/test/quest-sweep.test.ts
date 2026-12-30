@@ -4273,6 +4273,40 @@ test('the south end of the post-quest lighthouse basement needs the iron ladder'
     } finally { timer(); }
 });
 
+test('a gather walk with no route out of the lighthouse takes the way out of the quest first', async () => {
+    const { defaultWalkTargetPersist } = await import('../src/gather/runtime');
+    const market = { x: 2654, z: 3283, level: 0 };
+    // The rocks east of the lighthouse, the house, and the basement where the finished quest ends.
+    for (const start of [{ worldX: 2556, worldZ: 3616, level: 0 }, { worldX: 2509, worldZ: 3640, level: 0 }, { worldX: 2515, worldZ: 9996, level: 1 }]) {
+        const player = { ...start }, callbacks = new Set<() => void>();
+        let tick = 0, walks = 0;
+        const s = {
+            tick: () => tick, ended: new Promise(() => {}),
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            sdk: { getState: () => ({ player: { ...player }, nearbyLocs: [], nearbyNpcs: [], nearbyPlayers: [], inventory: [],
+                skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }] }) },
+            direct: async (action: any) => {
+                if (action.type === 'walkTo') Object.assign(player, { worldX: action.x, worldZ: action.z });
+                if (action.type === 'interactLoc') {
+                    if (action.locId === 4412) Object.assign(player, { worldX: 2509, worldZ: 3637, level: 0 });
+                    if (action.locId === 4577) player.worldZ = 3635;
+                    if (action.locId === 4615) player.worldX = 2599;
+                }
+                return { success: true };
+            },
+        } as any;
+        const walk = async () => {
+            walks++;
+            return player.worldX >= 2598 && player.level === 0 ? { ok: true } : { ok: false, reason: 'precondition', detail: 'no route to 2654,3283,0' };
+        };
+        const timer = startTickPump(() => { tick++; for (const cb of callbacks) cb(); });
+        try {
+            expect([start.worldX, await defaultWalkTargetPersist(s, market, 4, undefined, walk)]).toEqual([start.worldX, { ok: true }]);
+            expect(walks).toBe(2);
+        } finally { timer(); }
+    }
+});
+
 test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHouse without re-triggering inHouse', async () => {
     const { leaveLighthouse } = await import('../src/quest/sweep-travel');
     let tick = 0;

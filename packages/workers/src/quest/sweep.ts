@@ -33,7 +33,6 @@ import { QUEST_NAMES } from './chain';
 import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl';
 import { ahoyNeeds } from './ahoy';
 import { mdaughterNeeds } from './mdaughter';
-import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
 import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
@@ -250,17 +249,12 @@ import {
     heckelIO,
     inputSlots,
     leaveFishingContest,
-    leaveFortress,
-    leaveHazeelCave,
+    leaveQuestGround,
     leaveKeepLeFaye,
-    leaveKoscheiArena,
-    leaveLighthouse,
     leaveMorytania,
     onMorytaniaSurface,
     leaveStronghold,
-    leaveTrollStronghold,
     lightAtBank,
-    leaveWestArdougne,
     lowShelfTake,
     manorIO,
     planStageTeleportRunes,
@@ -2106,22 +2100,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             return p ? { x: p.worldX, z: p.worldZ, level: p.level } : { x: 0, z: 0, level: -1 };
         };
         const world = await getWorld();
-        const fortress = await leaveFortress(s);
-        if (!fortress.ok) return fail(fortress.detail!);
-        const cave = await leaveHazeelCave(s);
-        if (!cave.ok) return fail(cave.detail!);
-        const westArdougne = await leaveWestArdougne(s);
-        if (!westArdougne.ok) return fail(westArdougne.detail!);
-        const lighthouse = await leaveLighthouse(s);
-        if (!lighthouse.ok) return fail(lighthouse.detail!);
-        const koscheiArena = await leaveKoscheiArena(s);
-        if (!koscheiArena.ok) return fail(koscheiArena.detail!);
+        const ground = await leaveQuestGround(s);
+        if (!ground.ok) return fail(ground.detail!);
         const rellekkaHp = await recoverLowHpInRellekka(s);
         if (!rellekkaHp.ok) return fail(rellekkaHp.detail!);
-        const trollStronghold = await leaveTrollStronghold(s);
-        if (!trollStronghold.ok) return fail(trollStronghold.detail!);
-        const fenkCavern = await leaveExperimentCavern(s);
-        if (!fenkCavern.ok) return fail(fenkCavern.detail!);
         const pack = (): Item[] => (st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count }));
         const heldMissing = (): number[] => held.filter((id) => countItems(pack(), id) === 0 && !s.sdk.getEquipment().some((e) => e.id === id));
         const priestPerilComplete = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.priestperil)?.state === 'complete';

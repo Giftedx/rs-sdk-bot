@@ -335,6 +335,13 @@ export function watchtowerPrepCoinCost(owned: Readonly<Record<number, number>>):
 }
 
 /**
+ * Whether a ground tile is in the closed pocket between the battlement and the chasm of Gu'Tanoth. The terrace of the
+ * sixth skavid cave (2529 to 2549, 3012 to 3013) is in the same box, and no way on foot joins the two.
+ */
+export const inWatchtowerJumpPocket = (x: number, z: number): boolean =>
+    x >= 2508 && x <= 2535 && z >= 3005 && z <= 3027 && !(x >= 2529 && z <= 3013);
+
+/**
  * Next Enclave patrol waypoint for finding an undissolved Ogre shaman (all 6 spawns in m40_147.jm2, including the
  * northern 2599,9461 shaman that sits outside the 15-tile viewport from 2592,9439). Skips waypoints within 4 tiles.
  */

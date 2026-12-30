@@ -29,6 +29,7 @@ import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-contex
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
 import { elenaPlace } from './closed-rooms';
+import { leaveExperimentCavern } from './fenk';
 import { FORTRESS_WEST_DOORS, fortressRoom, fortressWay } from './fortress';
 import { inFishingContest } from './resume';
 import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
@@ -1229,6 +1230,18 @@ export async function recoverLowHpInRellekka(s: Session): Promise<{ ok: boolean;
         ok: false,
         detail: `rellekka low-hp heal hp=${hpNow}/${RELLEKKA_EXIT_MIN_HP} ${waitOfflineText(RELLEKKA_TANKARD_RESPAWN_TICKS)}`,
     };
+}
+
+/**
+ * Leaves the ground that only a quest's own way out opens: the fortress, the caves, West Ardougne, the lighthouse, the
+ * arena, the stronghold and the cavern. Each step does nothing for a player who stands elsewhere.
+ */
+export async function leaveQuestGround(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    for (const leave of [leaveFortress, leaveHazeelCave, leaveWestArdougne, leaveLighthouse, leaveKoscheiArena, leaveTrollStronghold, leaveExperimentCavern]) {
+        const left = await leave(s);
+        if (!left.ok) return { ok: false, detail: left.detail ?? `${leave.name} failed` };
+    }
+    return { ok: true };
 }
 
 export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; detail?: string }> {

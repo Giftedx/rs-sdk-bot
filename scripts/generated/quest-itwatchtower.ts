@@ -15,7 +15,7 @@
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest, readQuestJournalStage, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { itwatchtowerBrewed, itwatchtowerDirectFrom, itwatchtowerHeld, itwatchtowerJournalStage, itwatchtowerOgreTasks, type WatchtowerOgreTasks } from '../../packages/workers/src/quest/resume';
-import { nextWatchtowerShamanWaypoint } from '../../packages/workers/src/quest/watchtower-prep';
+import { inWatchtowerJumpPocket, nextWatchtowerShamanWaypoint } from '../../packages/workers/src/quest/watchtower-prep';
 import {
     buyFromNpcShop,
     closeBankChecked,
@@ -144,7 +144,7 @@ try {
     const inCaves = () => inBox(2490, 9400, 2545, 9480);
     const wCity = () => inBox(2490, 3005, 2507, 3061) || inBox(2490, 3013, 2525, 3045);
     const ePocket = () => inBox(2520, 3005, 2560, 3027);
-    const jumpPocket = () => inBox(2508, 3005, 2535, 3027);
+    const jumpPocket = () => q.lvl() === 0 && inWatchtowerJumpPocket(x(), z());
     const ledgeBox = () => inBox(2526, 3028, 2550, 3040);
 
     const npcOf = (id: number): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
