@@ -220,6 +220,10 @@ cannot bring it. Both houses have a shut door (`loc_1530` at 2965,3206 and 2956,
 the doors shut, the attack click is rejected (`opRejectedCount`) and the first trial stood 96 ticks. The script
 opens both doors by tile. The `retries=1` is the dash to the rat house door.
 
+The goods run may cast the Lumbridge Teleport when the pack holds its runes and `WALK_RESERVE_COUNTS` leaves a law rune. From
+Barbarian Village it takes 388, 378 and 379 ticks (`extra:hetty-village-cast`), and 415, 411 and 416 on foot
+(`extra:hetty-village-walk`; run 52692675409, seeds 7, 8, 9). A cast must save more than 20 ticks, about the cost of a new law rune.
+
 ### Rune Mysteries
 
 `RESULT ok qp=1 xp=magic=1900 ... ticks=449 ... walkTicks=253 retries=0 died=false` (runs: 449, 432, 441 ticks),
