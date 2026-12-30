@@ -7,7 +7,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { openBot, serverFromEnv, settle } from '../../packages/core/src/bot';
-import { transportParts } from '../../packages/core/src/inprocess/transport';
 import { takeLiveAccountPlace } from '../../packages/core/src/live-account-cap';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { ownSplats, POISON_HITMARK } from '../../packages/core/src/own-hitsplats';
@@ -61,7 +60,7 @@ async function poison(): Promise<boolean> {
 
 /** Holds back what the socket receives. The result gives the client all of it at once, as a line that comes back does. */
 function mute(client: unknown): () => void {
-    const socket = transportParts(client).socket as { onmessage?: ((e: unknown) => void) | null } | undefined, read = socket?.onmessage;
+    const socket = (client as { conn?: { stream?: { socket?: { onmessage?: ((e: unknown) => void) | null } } } }).conn?.stream?.socket, read = socket?.onmessage;
     if (!socket || !read) throw Error('no socket to hold back');
     const held: unknown[] = [];
     socket.onmessage = e => { held.push(e); };
