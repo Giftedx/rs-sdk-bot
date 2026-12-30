@@ -235,6 +235,25 @@ export function waterfallConserved(initial: ReadonlyMap<number, number>, final: 
     return [...initial].every(([id,n]) => (final.get(id) ?? 0) >= n - ([556,557,555].includes(id) ? 6 : id === foodId ? eaten : 0));
 }
 
+/** Wears the amulet of Glarial and searches the chest again: it looks for an amulet in the pack only (quest_waterfall.rs2
+ *  glarials_chest_open). The statue takes one, and the other opens the falls for the fire giants of the Slayer row, which else
+ *  goes back to the tomb: its first fire giant task took 228 ticks more on the way than a later one. True with both. */
+export async function takeSpareAmulet(s: Session, search: () => Promise<unknown>, stop: () => boolean): Promise<boolean> {
+    const held = () => s.sdk.getInventory().find(i => i.id === ITEM.amulet);
+    const first = held();
+    if (!first || s.sdk.getEquipment().some(i => i.id === ITEM.amulet)) return false;
+    if (!(await s.bot.equipItem(first)).success || stop()) return false;
+    await search();
+    await waitUntil(s, () => !!held() || stop(), { timeoutTicks: 6 });
+    return !!held();
+}
+
+/** The statue takes the amulet from the pack. */
+export async function packAmulet(s: Session): Promise<void> {
+    const worn = s.sdk.getEquipment().find(i => i.id === ITEM.amulet);
+    if (worn && !s.sdk.getInventory().some(i => i.id === ITEM.amulet)) await s.bot.unequipItem(worn);
+}
+
 // Walking into view cannot open a chest or climb a ladder. Resolve it on arrival
 // so the interaction goes out before waiting for its effect.
 export async function waterfallApproach<T>(find: () => T | undefined, walk: () => Promise<unknown>): Promise<T | undefined> {
@@ -1040,6 +1059,10 @@ try {
         milestone(4);
         // The chest can be open or shut (another player); open it if shut, then search the open one in the same try.
         const chestLoc = (id: number) => findLoc(l => l.id === id && l.x === LOC.chest.x && l.z === LOC.chest.z);
+        const searchChest = async () => {
+            const open = chestLoc(LOC.chestOpen);
+            if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, opIndex(open, /search/i));
+        };
         await step('chest', async () => {
             const visible = await waterfallApproach(() => chestLoc(LOC.chestOpen) ?? chestLoc(LOC.chestClosed),
                 () => fast([{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 1 }]));
@@ -1049,9 +1072,10 @@ try {
                 await opLoc({ id: shut.id, x: shut.x, z: shut.z }, opIndex(shut, /open/i));
                 await waitUntil(s, () => !!chestLoc(LOC.chestOpen) || died, { timeoutTicks: 25 });
             }
-            const open = chestLoc(LOC.chestOpen);
-            if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, opIndex(open, /search/i));
+            await searchChest();
         }, () => has(ITEM.amulet), 10, 5);
+        const spareFrom = T(), spare = await takeSpareAmulet(s, searchChest, () => died);
+        console.log(`WARN second amulet ${spare ? 'taken' : 'not taken'} in ${T() - spareFrom} ticks`);
         await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
@@ -1227,7 +1251,10 @@ try {
     if (PILLAR_RUNES.some(id => placed.get(id)! < PILLARS.length)) await fail(`pillar runes placed: ${RUNES.map(id => placed.get(id)).join('/')} of ${PILLARS.length}`);
 
     // 8. Amulet on Glarial's statue raises the floor (teleport to 2603,9914) and sets 8.
-    if (from !== 8) await step('statue', () => useOnLoc(ITEM.amulet, LOC.statue), raised, 15, inRoom ? 1 : 3);
+    if (from !== 8) {
+        await packAmulet(s);
+        await step('statue', () => useOnLoc(ITEM.amulet, LOC.statue), raised, 15, inRoom ? 1 : 3);
+    }
     milestone(8);
 
     // 10. Urn on the chalice (never op1: that floods the cavern). The reward queue sets 10 and grants the XP.
