@@ -812,7 +812,15 @@ try {
             const next = planRun(field, { x: at.worldX, z: at.worldZ }, safeTiles(field, hunters, SPIDER_NEST, SPIDER_RANGE, canStep, now))?.[1];
             if (!next) break;
             planned++;
-            if (next.x !== at.worldX || next.z !== at.worldZ) await s.direct({ type: 'walkTo', x: next.x, z: next.z, running: true, reason: 'SDK' });
+            if (next.x !== at.worldX || next.z !== at.worldZ) {
+                const walked: any = await s.direct({ type: 'walkTo', x: next.x, z: next.z, running: true, reason: 'SDK' });
+                if (walked?.success === false) {
+                    // The planned steps ignore doors, and the client refuses a click past a closed one: the Large door at 2582,9876.
+                    const door = ((st()?.nearbyLocs ?? []) as any[]).find(l => /^large door$/i.test(l.name) && l.distance <= 2 && l.optionsWithIndex?.some((o: any) => /^open$/i.test(o.text)));
+                    if (!door) break;
+                    await s.direct({ type: 'interactLoc', x: door.x, z: door.z, locId: door.id, optionIndex: door.optionsWithIndex.find((o: any) => /^open$/i.test(o.text)).opIndex, reason: 'SDK' });
+                }
+            }
             await waitTicks(s, 1);
         }
         console.log(`FALLS_RUN ${JSON.stringify({ label, ticks: s.tick() - from, planned, rat, points: [pointsFrom, prayerPoints()] })}`);

@@ -355,6 +355,10 @@ test('the way from the crate to the double door turns back where the points fall
     expect(run.indexOf('if (stop?.()) break;')).toBeLessThan(run.indexOf("type: 'walkTo'"));
     expect(run).toContain('if (!near(x, z, 0) && !stop?.()) await dash(label, [[x, z]], stop);');
     expect(src).toContain("await hallRun('double door', ...approachDoor, reserveLow);");
+    // The client refuses a click past the closed Large door at 2582,9876 (hosted run 52723246902: 35 ticks at 2581,9876).
+    const refused = run.slice(run.indexOf('if (walked?.success === false) {'));
+    expect(refused.indexOf('if (!door) break;')).toBeGreaterThan(0);
+    expect(refused.indexOf('if (!door) break;')).toBeLessThan(refused.indexOf("type: 'interactLoc'"));
 });
 
 test('talkToAlmera retries transient dialog misses and reapproaches when Almera is unreachable', async () => {
