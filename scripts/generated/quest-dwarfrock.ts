@@ -112,10 +112,14 @@ try {
         const problem = await prayBefore(q.s, await getWorld(), 'dwarfrock', new Map([[563, 99]]), { x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, level: 0 });
         if (problem) console.log(`DWARFROCK_PRAY ${JSON.stringify({ problem })}`);
     };
-    /** City Teleport. Without its runes the way out is the ferry south: no router leaves the north bank, and from the south bank it finds the cave mouth. */
+    /** City Teleport. Without its runes the way out is the ferry south, which no router knows. From there and from the
+     *  hills of Rellekka the way to Falador passes Seers' Village: the direct one goes over Death Plateau, where the house behind the stile can be shut. */
     const cityOr = async (label: string, comp: string, to: Spot) => {
         await k.teleportNear(label, comp, to);
+        const { x, z } = at(), hills = river() !== 'out' || (x < 2880 && z > 3500 && z < 3800);
+        if (q.near(to.x, to.z, 100) || (to === FALADOR && !hills)) return;
         if (river() === 'north') await ferry('south');
+        await go(`${label} on foot`, { ...SEERS_BANK, tol: 6 });
     };
     const toCamelot = async () => { await cityOr('to Camelot', 'magic:camelot_teleport', CAMELOT); await supplies(); await pray(); };
     /** An account that arrives hurt, without food or prayer points, goes to the bank and the altar before the flight. */
