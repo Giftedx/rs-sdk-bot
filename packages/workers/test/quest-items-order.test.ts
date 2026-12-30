@@ -257,6 +257,7 @@ test('Hetty walks past the teleport that the runes of the pack put into a plan',
 });
 
 test('Hetty casts a teleport that the pack pays when it saves more than the runes cost',async()=>{
+ const kept:any[]=[];
  const run=async(saves:number,reserve?:string)=>{
   const state:any={inventory:[{id:563,count:2},{id:556,count:9},{id:557,count:3}],player:{level:0,worldX:3151,worldZ:3411,hp:99}};
   let magic=1000;
@@ -264,12 +265,12 @@ test('Hetty casts a teleport that the pack pays when it saves more than the rune
   const account=spyOn(sessionOwner,'accountOf').mockReturnValue({skills:{hitpoints:99,magic:99},varps:{},questStages:{},items:['lawrune','airrune','earthrune'],counts:{lawrune:2,airrune:9,earthrune:3},unlocks:[]} as any);
   const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async(_from,to,a)=>(a.counts?.lawrune
    ?{cost:197-saves,legs:[{kind:'travel',travel:{id:'spell',kind:'spell',coins:0},to}]}:{cost:197,legs:[{kind:'walk',to}]}) as any);
-  const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls)=>{
-   const leg=ls[0]!;state.player={...state.player,worldX:leg.to.x,worldZ:leg.to.z};
+  const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls,o)=>{
+   const leg=ls[0]!;kept.push(o?.reserveCounts);state.player={...state.player,worldX:leg.to.x,worldZ:leg.to.z};
    if(leg.kind==='travel'){state.inventory=[{id:563,count:1},{id:556,count:6},{id:557,count:2}];magic+=410;}
    return {ok:true,ticks:1} as any;
   });
-  const debits:any[]=[];
+  const debits:any[]=[];kept.length=0;
   if(reserve)process.env.WALK_RESERVE_COUNTS=reserve;
   try{await expect(gatherQuestItems(s,'hetty',null,6000,{onCast:d=>debits.push(d)})).rejects.toThrow('bank refused');}
   finally{delete process.env.WALK_RESERVE_COUNTS;account.mockRestore();plan.mockRestore();route.mockRestore();}
@@ -279,6 +280,9 @@ test('Hetty casts a teleport that the pack pays when it saves more than the rune
  // A law rune is worth about 20 ticks, and the laws of a later row stay.
  expect(await run(19)).toEqual([]);
  expect(await run(144,'lawrune:2')).toEqual([]);
+ // The cast knows the reserve too, so a staff in the pack replaces the kept air runes.
+ expect(await run(144,'airrune:3')).toHaveLength(1);
+ expect(kept).toEqual([{airrune:3}]);
 });
 
 test('Hetty from Seers replans the glider route before moving and checks the replacement legs',async()=>{

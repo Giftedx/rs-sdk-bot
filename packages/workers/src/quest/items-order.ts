@@ -374,6 +374,7 @@ export async function gatherQuestItems(
             let plan = await planTripOffThread(from, to, actor, undefined, undefined, 0, { recordTimeout: true });
             check();
             let cast = false;
+            const laterRunes = envReserveCounts() ?? {};
             // The direct route can use a spirit tree. From Ardougne even a route to Taverley can
             // take a glider, so cross Seers first. Validate the combined trip before moving.
             if (key === 'hetty' && level === 0 && from.x < 2850 && from.z >= 3300 && x === 3092 && z === 3243
@@ -395,7 +396,7 @@ export async function gatherQuestItems(
             check();
             if (options.onCast && key === 'hetty' && TELEPORT_RUNES.some((id) => cnt(id) > 0) && cnt(563) > 0) {
                 // The laws that a later row needs stay in the pack.
-                const mage = { ...withoutReserveCounts(withoutJewelry(accountOf(s)), envReserveCounts() ?? {}), coins: 0 };
+                const mage = { ...withoutReserveCounts(withoutJewelry(accountOf(s)), laterRunes), coins: 0 };
                 const quick = await planTripOffThread(from, to, mage);
                 check();
                 if (quick && !quick.bank && casts(quick.legs) && hettyRouteAllowed(quick.legs, true)
@@ -418,7 +419,7 @@ export async function gatherQuestItems(
                 const held = new Map(TELEPORT_RUNES.map((id) => [id, cnt(id)])), magicXp = s.sdk.getSkillXp?.('Magic') ?? 0;
                 if (fare && coins < fare) throw Error('Hetty leg unfunded');
                 // Never retry a charged crossing. Observe its actual debit before continuing.
-                const result = await walkRoute(s, [leg], { maxRetriesPerLeg: fare ? 1 : 3, legTimeoutTicks: Math.min(100, deadline - s.tick()), signal: abort.signal });
+                const result = await walkRoute(s, [leg], { maxRetriesPerLeg: fare ? 1 : 3, legTimeoutTicks: Math.min(100, deadline - s.tick()), signal: abort.signal, ...(spell ? { reserveCounts: laterRunes } : {}) });
                 if (fare) {
                     await observe(() => cnt(995) === coins - fare, 'travel debit');
                     const debit = { id: (leg as Extract<Leg, { kind: 'travel' }>).travel.id, coins: fare, packBefore: coins, packAfter: cnt(995) };
