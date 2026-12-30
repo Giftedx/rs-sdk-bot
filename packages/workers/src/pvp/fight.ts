@@ -57,7 +57,7 @@ const PRAYER_REQ: Record<number, number> = {
     0: 1, 1: 4, 2: 7, 3: 10, 4: 13, 5: 16, 8: 25, 9: 28, 10: 31, 11: 34, 12: 37, 13: 40, 14: 43,
 };
 
-export type FightResult = { outcome: 'kill' | 'died' | 'escaped' | 'lost' | 'timeout' | 'danger' | 'session ended'; danger?: string; ticks: number; dealt: number; taken: number; eaten: number; attacks: Record<Style, number>; freezes: number; specs: number; flicks?: number; prayerLeft?: number; targetAt?: { x: number; z: number };
+export type FightResult = { outcome: 'kill' | 'died' | 'escaped' | 'lost' | 'timeout' | 'danger' | 'session ended'; danger?: string; ticks: number; dealt: number; taken: number; eaten: number; attacks: Record<Style, number>; freezes: number; specs: number; flicks?: number; prayerLeft?: number; rolls?: { n: number; met: number }; targetAt?: { x: number; z: number };
     // The file of the kill receipt (packages/core/src/kill-receipt.ts), on a kill with a written receipt.
     receipt?: string;
     // True if ownSkull became unexpectedly active while neverSkull was enforced.
