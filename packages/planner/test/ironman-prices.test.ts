@@ -127,7 +127,7 @@ test('a newer price needs its cut, and the high seed costs more than the mean', 
     const newer = prices.newer.map(n => ({ ...n, ...(n.cut ? { cut: 'river-fish' } : {}) }));
     const rows = (n: typeof newer) => pricedIronmanRows(next, cuts, {}, { ...prices, newer: n }).find(row => row.id === 'slayer-99')!.train!.xpPerTick.realistic;
     expect(rows(newer)).toBeCloseTo(998_458 / 74_641, 6);
-    expect(rows([])).not.toBeCloseTo(998_458 / 74_641, 1);
+    expect(rows(newer.filter(n => n.row !== 'slayer-99'))).not.toBeCloseTo(998_458 / 74_641, 1);
     expect(rate(cuts, { slayerXpPerTick: 12.5 })).toBe(12.5);
     const waterfall = (luck: 'mean' | 'high') => pricedIronmanRows(next, cuts, { luck }).find(row => row.id === 'waterfall')!.ticks!.realistic;
     expect(waterfall('high')).toBeGreaterThan(waterfall('mean'));
