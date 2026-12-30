@@ -1653,6 +1653,16 @@ test('native multi-row loot, item-free XP success and exact failure damage are d
     expect(pocketEffect(p, b, a, 'none', 1)).toBe('invalid');
 });
 
+test('a natural Hitpoint in the tick of the pick changes no result', () => {
+    // A man hits 1: the point came back at once, and the account stood at 10 of 10 with the failure message.
+    const man = pocketProfs.find(p => p.name === 'man')!, b = { items: { 995: 5 }, xp: 0, hp: 10 };
+    expect(man.damage).toBe(1);
+    expect(pocketEffect(man, b, { ...b }, 'failure', 25)).toBe('failure');
+    expect(pocketEffect(man, { ...b, hp: 8 }, { ...b, hp: 9 }, 'none', 25)).toBe('none');
+    expect(pocketEffect(man, { ...b, hp: 8 }, { items: { 995: 8 }, xp: man.xp * 25, hp: 9 }, 'success', 25)).toBe('success');
+    expect(pocketEffect(man, b, { ...b, hp: 8 }, 'failure', 25)).toBe('invalid');
+});
+
 test('a half-XP pickpocket at 25x matches the whole XP the client shows', () => {
     // pickpocket_rogue experience 365: 36.5 XP, 912.5 at 25x; the client shows a gain of 912 or 913.
     const p = pocketProfs.find(p => p.name === 'rogue')!;

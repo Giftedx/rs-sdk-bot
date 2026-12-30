@@ -1,3 +1,4 @@
+import { healthAt, healthFell } from '../src/hp-floor';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1127,4 +1128,9 @@ test('eats that a knockout drops never start an escape once the server carries t
     expect(jailed.eaten).toBeGreaterThan(0);
     // The same dropped eats with no jump still start the escape.
     expect(run(false).floor.escaping()).toBe(true);
+});
+
+test('a job that ends on a hit goes on when a natural Hitpoint comes back', () => {
+    expect([healthFell(9, 10), healthFell(10, 10), healthFell(11, 10), healthFell(undefined, 10)]).toEqual([true, false, false, true]);
+    expect([healthAt(9, 9), healthAt(10, 9), healthAt(11, 9), healthAt(8, 9)]).toEqual([true, true, false, false]);
 });

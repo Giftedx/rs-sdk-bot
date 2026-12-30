@@ -1,4 +1,5 @@
 // Consolidated fishing module: Catherby sharks/lobsters/swordfish, staged native methods, Barbarian Village, and Lumbridge fly/cook.
+import { healthFell } from '../../../core/src/hp-floor';
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { tickSplit } from '../../../core/src/tick-split';
 import { tileKnownBlocked } from '../../../core/src/world';
@@ -2635,7 +2636,7 @@ export async function runVillageFishing(
             p.lifeId !== life ||
             (p.respawnCount ?? 0) !== respawns ||
             p.level !== 0 ||
-            (original.sdk.getSkill('Hitpoints')?.level ?? 0) !== hp ||
+            healthFell(original.sdk.getSkill('Hitpoints')?.level, hp) ||
             gear() !== initialGear ||
             otherXp() !== initialOtherXp ||
             original.tick() - start >= o.cap

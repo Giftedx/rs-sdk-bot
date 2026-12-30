@@ -1,5 +1,6 @@
 // Unified smithing worker combining smelt-batch, smelt-bars, smith-batch, and cannonballs.
 // Usage: BAR_TYPE: iron | bronze | steel | gold | mithril | silver | adamantite | runite
+import { healthFell } from '../../../core/src/hp-floor';
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
@@ -404,7 +405,7 @@ export async function deriveNearestSmeltRoute(
             now.level !== from.level ||
             !Number.isFinite(hp) ||
             hp! < 7 ||
-            s.sdk.getSkill('Hitpoints')?.level !== hp ||
+            healthFell(s.sdk.getSkill('Hitpoints')?.level, hp) ||
             !Number.isFinite(age) ||
             age < 0 ||
             age > 5000 ||
@@ -774,7 +775,7 @@ export async function runSmeltBatch(
             packSame(inv(), expected) &&
             sameWear(wear(), before.gear) &&
             JSON.stringify((state()?.skills ?? []).map(k => [k.name, k.experience])) === before.xp &&
-            s.sdk.getSkill('Hitpoints')?.level === before.hp
+            !healthFell(s.sdk.getSkill('Hitpoints')?.level, before.hp)
         );
     };
     const shiloDoor = () => state()?.nearbyLocs.find(l => l.id === 2266 && l.x === 2856 && l.z === 2963 && l.level === 0 && l.optionsWithIndex.some(o => o.opIndex === 1 && /^open$/i.test(o.text)));
