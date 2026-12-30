@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { PathDeps, PathResult } from '../../core/src/walk';
 import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl';
 
@@ -167,6 +169,16 @@ test('Mortton knows the nonsense talk and counts only the kills that the server 
     expect(MORTTON_SHADE_COUNTED.test("That's one Ghast, 2 more to kill.")).toBe(false);
     expect([5, 10, 15, 20, 25, 35, 40, 45].map(stage => morttonShadesToKill(stage, 0))).toEqual([5, 5, 5, 4, 3, 1, 0, 0]);
     expect(morttonShadesToKill(15, 2)).toBe(3);
+});
+
+test('Ulsquire wants to see a shade remains at 45, so an account without one kills a shade first', async () => {
+    const { morttonRemainsShort } = await import('../src/quest/sweep-plan');
+    expect(morttonRemainsShort(45, 0)).toBe(true);
+    expect([1, 3].map(held => morttonRemainsShort(45, held))).toEqual([false, false]);
+    expect([15, 40, 47, 50, 75].map(stage => morttonRemainsShort(stage, 0))).toEqual([false, false, false, false, false]);
+    // Without a remains his talk ends before the temple (ulsquire_shauncy.rs2).
+    const talk = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/scripts/quests/quest_mortton/scripts/ulsquire_shauncy.rs2'), 'utf8');
+    expect(talk).toMatch(/%morttonquest = \^mortton_shades_to_razmire\) \{[\s\S]{0,200}if\(inv_total\(inv, shade_bones1\) < 1\) \{[\s\S]{0,600}return;/);
 });
 
 test('Mortton takes a near Loar Shadow before the shades that another player woke at the temple', async () => {
