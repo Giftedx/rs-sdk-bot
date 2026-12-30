@@ -25,6 +25,7 @@ import { isShopItemDrained, shelfClock } from '../../../core/src/shop-memory';
 import { readShopSeenFor, type ShopSeen } from '../../../core/src/shop-seen';
 import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
 import { inShiloVillage } from '../../../core/src/trip';
+import { withWalkHold } from '../../../core/src/walk-leg';
 import { combatToken, RESOURCE_SITES, siteToken, type ResourceSite } from '../../../core/src/site-census';
 import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
@@ -68,6 +69,7 @@ import {
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
     LEGENDS_RUNE_WALL,
+    LEGENDS_WALL_HOLD,
     legendsRubySoldOut,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
@@ -2778,7 +2780,8 @@ const gemSoldOut = (q: QuestPrepHandle) => {
 /** A run that starts again before the golden bowl (quest-legends.ts LEG_B_BOWL) and owns no ruby buys the missing gems in
  *  East Ardougne when its coins pay for the ruby, then goes back to the Shilo cart. Other players empty the Shilo rocks:
  *  live FastHaggis mined 29 gems in 3,100 ticks there, and none was a ruby. */
-export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
+export const buyGemsBeforeBowl = (q: QuestPrepHandle): Promise<void> => withWalkHold(LEGENDS_WALL_HOLD, () => gemsBeforeBowl(q));
+async function gemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
     const ruby = LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!.cutId;
     const onKaramja = () => x(q) >= 2740 && z(q) < 3240;
     // The way to Ardougne can leave only the two laws of the rune wall, so the ways to the shop and to Shilo keep them.
@@ -2791,9 +2794,8 @@ export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
     console.log(`LEGENDS_GEM_SHOP ${JSON.stringify({ coins: bank[LEGENDS_ITEMS.coins] ?? 0, cost: shop.totalCost, buy: shop.specs.map((s) => s.id) })}`);
     const buy = shop.specs.some((s) => s.id === ruby);
     if (!buy && onKaramja()) return;
-    // A walk past a bank takes its runes for a teleport. It leaves those that the pack keeps, so the runes of the wall go along.
     // The fares to Shilo leave with the coins of the shop, as in soloSwapB.
-    await withdrawIdsChecked(q, [...[...LEGENDS_RUNE_WALL].map(([id, n]) => ({ id, amount: Math.min(n, bank[id] ?? 0) })).filter(w => w.amount > 0), { id: LEGENDS_ITEMS.coins, amount: Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, (buy ? shop.totalCost : 0) + 400) }]);
+    await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, (buy ? shop.totalCost : 0) + 400) }]);
     if (buy) {
         if (inShiloVillage({ x: x(q), z: z(q), level: q.lvl() })) await fromBank(q, () => exitShiloVillage(q));
         await fromBank(q, () => q.travel('to ardougne gem merchant', { ...ARDOUGNE_GEM_MERCHANT, tol: 2 }));
@@ -2805,7 +2807,9 @@ export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
 // `wallLaws`: a run that resumes at the rune wall (quest-legends.ts segBWallResume) needs that many laws in the bank. With
 // fewer, it buys them at Lundail (acquireCosmicRunes) or takes them at the ice dungeon, then comes back to the Shilo bank.
 // `wallRunes`: the wall needs the soul, mind and earth rune too, so a missing one is bought first (legendsTrialGoodsLost).
-export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number; wallRunes?: boolean } = {}): Promise<void> {
+export const soloSwapB = (q: QuestPrepHandle, opts: { wallLaws?: number; wallRunes?: boolean } = {}): Promise<void> =>
+    withWalkHold(LEGENDS_WALL_HOLD, () => swapB(q, opts));
+async function swapB(q: QuestPrepHandle, opts: { wallLaws?: number; wallRunes?: boolean }): Promise<void> {
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg B', SHILO_BANK);
     await depositAllExcept(q, new Set([LEGENDS_ITEMS.comp, LEGENDS_ITEMS.bull, LEGENDS_ITEMS.axe, LEGENDS_ITEMS.machete]));
