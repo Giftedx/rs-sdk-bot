@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { PRIEST_ESSENCE, essenceTrip, freshDialogTexts, parseDrezelNeed, pickGoldKeyDropSlot } from './quest-priestperil';
+import { PRIEST_ESSENCE, essenceTrip, freshDialogTexts, KEY_SWAPPED, ironKeyInBank, killTempleGuardian, parseDrezelNeed, pickGoldKeyDropSlot } from './quest-priestperil';
 
 test("Drezel's count line gives the essence still owed; the lowest count seen is the newest", () => {
     expect(parseDrezelNeed(['How many more essences do I need to bring you?', 'I need 1 more'])).toBe(1);
@@ -37,4 +37,49 @@ test('freshDialogTexts ignores stale Drezel essence counts from earlier trips', 
     expect(parseDrezelNeed(freshDialogTexts(null, recent, 100))).toBe(1);
     expect(parseDrezelNeed(freshDialogTexts(null, [{ observationId: 100, text: ['I need 28 more'] }], 100))).toBeUndefined();
     expect(parseDrezelNeed(freshDialogTexts({ isOpen: true, text: 'I need 3 more' }, recent, 205))).toBe(3);
+});
+
+test('the iron key comes from the bank when the bank is seen to hold it or a monument refuses a second one', () => {
+    expect(ironKeyInBank([{ id: 2945, count: 1 }], false)).toBe(true);
+    expect(ironKeyInBank(undefined, KEY_SWAPPED.test('You have already swapped the golden key for the iron key.'))).toBe(true);
+    expect(ironKeyInBank(undefined, KEY_SWAPPED.test('Nothing interesting happens.'))).toBe(false);
+    expect(ironKeyInBank([{ id: 1436, count: 27 }], false)).toBe(false);
+});
+
+// A world with one guardian. `kills` names who gets each kill; it is back after a respawn.
+function guardian(kills: ('rival' | 'us')[], present = true) {
+    const log: string[] = [];
+    let stage = 2, up = present;
+    return {
+        log,
+        world: {
+            appears: async () => { if (!up) log.push('respawn'); up = true; return true; },
+            fight: async () => {
+                const by = kills.shift()!;
+                log.push(by); up = false;
+                if (by === 'us') stage = 3;
+                return by === 'rival' || kills.length > 0;
+            },
+            stage: async () => { log.push('journal'); return stage; },
+        },
+    };
+}
+
+test('a guardian that another player killed is fought again, and a kill with nobody near needs no journal', async () => {
+    const lost = guardian(['rival', 'us']);
+    expect(await killTempleGuardian(lost.world)).toBe(true);
+    expect(lost.log).toEqual(['rival', 'journal', 'respawn', 'us']);
+
+    const alone = guardian(['us']);
+    expect(await killTempleGuardian(alone.world)).toBe(true);
+    expect(alone.log).toEqual(['us']);
+
+    const dead = guardian(['us'], false);
+    expect(await killTempleGuardian(dead.world)).toBe(true);
+    expect(dead.log).toEqual(['respawn', 'us']);
+});
+
+test('the guardian ends as a failure when no kill counts', async () => {
+    const never = guardian(Array(9).fill('rival'));
+    expect(await killTempleGuardian(never.world)).toBe(false);
 });

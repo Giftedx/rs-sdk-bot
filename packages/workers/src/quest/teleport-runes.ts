@@ -97,6 +97,18 @@ export function hasNoTeleportCargo(count: (id: number) => number): boolean {
     return NO_TELEPORT_CARGO_IDS.some(id => count(id) > 0);
 }
 
+/** The bank rows of one cast, for a quest that starts at a bank with an empty pack. Empty when the level or a rune above `reserve` lacks. */
+export function bankCastKit(comp: string, magic: number, bank: readonly { id: number; count: number }[], reserve: ReadonlyMap<number, number> = new Map()): { id: number; amount: number }[] {
+    const owned = (id: number) => bank.reduce((n, i) => n + (i.id === id ? i.count : 0), 0);
+    const runes = Object.entries(spellRunes(comp) ?? {}).map(([id, amount]) => ({ id: Number(id), amount }));
+    if (!runes.length || magic < (spellLevel(comp) ?? 99)) return [];
+    return runes.every(r => owned(r.id) - (reserve.get(r.id) ?? 0) >= r.amount) ? runes : [];
+}
+
+/** The count of each item above the counts that a later step keeps (quest-lib keepForQuest). */
+export const countAboveKeep = (count: (id: number) => number, keep?: ReadonlyMap<number, number>) => (id: number): number =>
+    Math.max(0, count(id) - (keep?.get(id) ?? 0));
+
 export function castable(
     comp: string,
     count: (id: number) => number,

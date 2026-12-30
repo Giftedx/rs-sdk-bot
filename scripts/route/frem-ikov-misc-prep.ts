@@ -3,20 +3,23 @@
 // `exit` only leaves the lighthouse, where Horror from the Deep ends: no walk of another worker starts there.
 // Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov|exit> [CAP=<ticks>]
 import { accountOf, finish, getWorld, openBot, sessionDied, settle } from '../../packages/core/src/bot';
+import { isMeal, mealIds } from '../../packages/core/src/meals';
 import { bankOpenNow, bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
+import { isGameText } from '../../packages/core/src/game-messages';
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { cheapestSite, siteCrowd, type RosterRow, type SiteBox } from '../../packages/core/src/site-census';
-import { defaultEatAt } from '../../packages/core/src/sustain';
+import { defaultEatAt, foodTotalHeal } from '../../packages/core/src/sustain';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath, withoutSpells } from '../../packages/core/src/walk';
 import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
+import { classifyDruidRefusal, COMBAT_WINDOW_TICKS, druidRefusalStep, messageCursor, type DruidRefusalStep } from '../../packages/workers/src/bank-artisan/druid-loop-steps';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { AL_KHARID_FURNACE, AMULET_MOULD, amuletSpec, BALL_OF_WOOL, buyFromDommik, DOMMIK_SHOP, FAMILY_CREST_EARTH_RESERVE, GOLD_BAR, GOLD_ORE, makeAmuletAtFurnace, mineGoldOre, openShopNpc, planAmulet, SHEARS, smeltGoldOre, spinOneWool, WOOL, type AmuletWalk } from '../../packages/workers/src/bank-artisan/amulet-trip';
 import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
@@ -31,8 +34,10 @@ import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knif
 import { lastUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { nearestBanks, TBWT_SPEARS } from '../../packages/workers/src/quest/sweep-plan';
 import { WATCHTOWER_PREP_ITEMS } from '../../packages/workers/src/quest/watchtower-prep';
+import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
 import { countById } from '../../packages/core/src/inventory-count';
+import { shelfStop } from '../../packages/core/src/shop-seen';
 import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 };
@@ -191,7 +196,16 @@ const RUNE_AXE = 1359;
 const FAST_MELEE_WEAPONS = [4587, 1305, 1333, 1331, 1289, ADAMANT_SWORD] as const;
 const HOBGOBLIN_UNARMED = 122;
 const HOBGOBLIN_ARMED = 123;
-const HOBGOBLIN_FOOD_IDS = [385, 373, 379, 329, 333] as const;
+/**
+ * The meals of one hunt. The hobgoblins take 67 to 114 Hitpoints before the twentieth root (hosted runs 52671045118 and 52673951464),
+ * and the bank does not heal: with one meal the hunt went back to Falador up to six times, about 150 ticks each. Four meals, 20 roots and
+ * the three runes of the teleport leave one slot for an item of a later quest.
+ */
+export const HUNT_MEALS = 4;
+/** The slot of a meal that heals in full, for a tick in which the game refuses the attack anyway. */
+export function mealWhileWaiting(o: { hp: number; maxHp: number; items: readonly { id: number; slot: number }[] }): number | undefined {
+    return o.items.find(i => isMeal(i.id) && o.maxHp - o.hp >= (foodTotalHeal(i.id) ?? Infinity))?.slot;
+}
 const AXES = [RUNE_AXE, 1357, 1355, 1361, 1353, 1349, 1351] as const;
 const PICKAXES = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 const UNSTRUNG_DROPS = new Set([58, 60, 62, 64]);
@@ -356,7 +370,7 @@ async function makeMagicShortbow(s: Session, deadlineTick: number): Promise<bool
 async function buyFromShopNpc(s: Session, npcRe: RegExp, itemId: number, count: number, what: string) {
     await openShopNpc(s, npcRe, what);
     const item = s.sdk.getState()?.shop?.shopItems?.find((i: any) => i.id === itemId && i.count > 0);
-    if (!item) throw Error(`${what} out of stock`);
+    if (!item) throw Error(shelfStop(s.name, itemId, count, `${what} out of stock`));
     const before = held(s, itemId);
     const r = await s.bot.buyFromShop(item, count);
     if (!r.success) throw Error(`${what} buy refused: ${r.message}`);
@@ -379,7 +393,7 @@ export async function prepSharks(s: Session, deadlineTick: number) {
         await depositPack(s, () => false);
         const curHp = s.sdk.getSkill('Hitpoints')?.level ?? 99;
         if (curHp < 75) {
-            const foodIds = [...HOBGOBLIN_FOOD_IDS, 1891] as const;
+            const foodIds = mealIds();
             const toTake = Math.min(10, Math.max(1, Math.ceil((85 - curHp) / 7)));
             const reqs: Array<{ id: number; amount: number }> = [];
             let left = toTake;
@@ -428,7 +442,7 @@ export async function prepSharks(s: Session, deadlineTick: number) {
         if (hasHarpoon && held(s, HARPOON) === 0) await withdrawOneOf(s, [HARPOON], 'harpoon');
         else if (!hasHarpoon && !needCoins() && held(s, COINS) < 50) {
             const coinRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === COINS);
-            if (!coinRow || coinRow.count < 50 - held(s, COINS)) throw Error('missing coins for harpoon');
+            if (!coinRow || coinRow.count < 50 - held(s, COINS)) throw Error(coinsMissing('The harpoon', held(s, COINS) + bankedCoins, 50));
             if (!(await s.bot.withdrawItem(coinRow, 50 - held(s, COINS))).success) throw Error('coins withdraw refused');
             await waitUntil(s, () => held(s, COINS) >= 50, { timeoutTicks: 4 });
         }
@@ -785,6 +799,9 @@ async function fletchAllLogs(s: Session, logId: number, slot: 'a' | 'b', deadlin
 /** The price of the last candle on the shelf of the Candle Shop (catherby.inv candleshop: 10 candles at 130%, 3% for each one sold). */
 export const CANDLE_PRICE = lastUnitPrice(3, { sell: 1300, delta: 30 }, 10);
 
+/** The failure for too few coins, in the words that the row repairs with a coin farm (plan-row-live.ts coinRepairStep). */
+export const candleLack = (coins: number): string => coinsMissing('The candle for the Temple of Ikov', coins, CANDLE_PRICE);
+
 /** The coins to take from the bank for the candle: 20, or all of a smaller purse that still pays for it. Undefined: too few coins. */
 export function candleCoins(heldCoins: number, bankCoins: number): number | undefined {
     if (heldCoins + bankCoins < CANDLE_PRICE) return undefined;
@@ -800,7 +817,7 @@ async function ensureLitCandle(s: Session): Promise<number> {
     }
     await depositPack(s, i => i.id === COINS || i.id === TINDERBOX);
     const take = candleCoins(held(s, COINS), banked(s, COINS));
-    if (take === undefined) throw Error(`missing coins for ikov candle: ${held(s, COINS) + banked(s, COINS)} of ${CANDLE_PRICE}`);
+    if (take === undefined) throw Error(candleLack(held(s, COINS) + banked(s, COINS)));
     if (take > 0) {
         const want = held(s, COINS) + take;
         const coinRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === COINS);
@@ -862,6 +879,30 @@ const RANGED_XP_PER_DAMAGE = 4 * 25;
 export function firedArrowsKill(o: { hitpoints: number | undefined; rangedXpGained: number }): boolean {
     return o.hitpoints !== undefined && o.hitpoints > 0 && o.rangedXpGained >= o.hitpoints * RANGED_XP_PER_DAMAGE;
 }
+/**
+ * The step after an attack that the game refused, or null when no refusal came after `cursor`. In a single-combat area an NPC that
+ * hit the player blocks an attack on another one for 8 ticks, also after its death. The fight then never starts.
+ */
+export function huntRefusalStep(o: {
+    messages: readonly { type?: number; text?: string; sender?: string; observationId?: number; tick?: number }[];
+    cursor: number; attackerIndex?: number; stateTick: number; lastDamageTick: number;
+}): DruidRefusalStep | null {
+    for (const m of o.messages) {
+        const refusal = (m.observationId ?? m.tick ?? -1) > o.cursor && isGameText(m as any) ? classifyDruidRefusal(m.text) : null;
+        if (refusal) return druidRefusalStep(refusal, o);
+    }
+    return null;
+}
+/**
+ * Whether the hunt still stands after a refused attack. The death of the NPC that fought the player ends the 8 ticks at once
+ * (npc_death.rs2 sets %lastcombat to null), so the wait ends when `fallen` is gone or at 0 Hitpoints.
+ */
+export function waitsForAttack(o: { now: number; until: number; fallen?: number; npcs: readonly { index: number; hp?: number | null }[] }): boolean {
+    if (o.now >= o.until) return false;
+    if (o.fallen === undefined) return true;
+    const npc = o.npcs.find(n => n.index === o.fallen);
+    return npc !== undefined && npc.hp !== 0;
+}
 /** A hunt takes all its arrows: 20 roots cost about 800, and each return to the bank for more costs about 200 ticks. */
 export const HUNT_ARROW_CARRY = 2_000;
 /** Longest walk to a drop. The way between the two rooms of the ice dungeon is about 26 tiles round the wall. */
@@ -898,6 +939,8 @@ type IkovCombatJob = {
     bankTile: { x: number; z: number; level: number };
     spotTile: { x: number; z: number; level: number };
     label: string;
+    /** Meals to take on a trip, 1 without a value. */
+    meals?: number;
     bankLabel: string;
     isTargetNpc: (n: any) => boolean;
     inBounds?: (n: any) => boolean;
@@ -940,7 +983,7 @@ export const hunterBuysSword = (o: { style: 'melee' | 'ranged'; ownsFastMelee: b
 async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
     let inPlace = job.inPlace === true;
     if (!inPlace) await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
-    let kills = 0, trips = 0, missedLoot = 0, turnedBack = 0;
+    let kills = 0, trips = 0, missedLoot = 0, turnedBack = 0, refusals = 0;
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     const startTick = s.tick();
     while (!job.goalMet() && s.tick() < deadlineTick) {
@@ -968,13 +1011,13 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 const wield = await equipBatchFastOrBot(s as any, [weaponPin], { timeoutTicks: 6 });
                 if (!wield.ok) console.log(`EQUIP_REFUSED ${JSON.stringify({ id: weaponPin, label: job.label })}`);
             }
-            // PRAYER_GUARD keeps damage near zero here; 1 food item leaves 27 slots for drops.
+            const meals = job.meals ?? 1;
             let foodPicked = 0;
-            for (const fid of HOBGOBLIN_FOOD_IDS) {
-                if (foodPicked >= 1) break;
+            for (const fid of mealIds()) {
+                if (foodPicked >= meals) break;
                 const row = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === fid && i.count > 0);
                 if (!row) continue;
-                const take = Math.min(1 - foodPicked, row.count);
+                const take = Math.min(meals - foodPicked, row.count);
                 if ((await s.bot.withdrawItem(row, take)).success) foodPicked += take;
             }
             if (job.returnTeleport && magicLevel(s) >= job.returnTeleport.minMagic) {
@@ -988,7 +1031,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         const born = p0 ? { lifeId: p0.lifeId, respawnCount: p0.respawnCount } : undefined;
         const died = () => (born ? sessionDied(born, s.sdk.getState()?.player) : s.sdk.getState()?.player?.isDead === true);
         const freeFoodSlot = async (): Promise<boolean> => {
-            const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
+            const food = inv(s).find(i => isMeal(i.id));
             if (!food) return false;
             await s.direct({ type: 'dropItem', slot: food.slot, reason: 'SDK' });
             await waitTicks(s, 1);
@@ -1038,6 +1081,9 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         const guard = ownKillLootGuardOf(s);
         const failedLootUntil = new Map<string, number>();
         const failedNpcUntil = new Map<number, number>();
+        let attackAgainAt = 0;
+        /** The last target that the fired arrows killed: it can still stand for some ticks. */
+        let fallen: number | undefined, fallenAt = 0;
         let tripKills = 0;
         let lastSpecAt = -99;
         const wantedDrop = (g: { id: number; x: number; z: number; distance: number; reachable?: boolean }, st: unknown, now: number) =>
@@ -1062,7 +1108,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
             const maxHp = s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
             if (hp <= defaultEatAt(maxHp)) {
-                const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
+                const food = inv(s).find(i => isMeal(i.id));
                 if (!food) break;
                 await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
                 await waitTicks(s, 2);
@@ -1112,6 +1158,12 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 continue;
             }
 
+            if (waitsForAttack({ now, until: attackAgainAt, fallen, npcs: st?.nearbyNpcs ?? [] })) {
+                const slot = mealWhileWaiting({ hp, maxHp, items: inv(s) });
+                if (slot !== undefined) await s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' });
+                await waitTicks(s, 1);
+                continue;
+            }
             const selfSlot = resolveSelfSlot(st, s.client);
             const monster = (st?.nearbyNpcs ?? [])
                 .filter(
@@ -1146,6 +1198,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             // Read before the attack: its wait can already hold the first shot.
             const rangedXp = () => s.sdk.getSkill('Ranged')?.experience ?? 0;
             const rangedXpBefore = rangedXp();
+            const refusalCursor = messageCursor(st?.gameMessages ?? []);
             const targetHp = loadoutStyle === 'ranged' ? monster.hp ?? job.npcHitpoints?.(monster.id) : undefined;
             const atk = await attackNpcNonBlocking(s as any, monster, {
                 xp: () => totalCombatXp(s),
@@ -1190,9 +1243,27 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     lastNpcX = npc.x;
                     lastNpcZ = npc.z;
                 }
+                const refused = huntRefusalStep({
+                    messages: cst?.gameMessages ?? [], cursor: refusalCursor, stateTick: cst?.tick ?? 0,
+                    // The target that the fired arrows killed still faces the player until it falls: it is no new fight.
+                    attackerIndex: cst?.nearbyNpcs?.find(n => n.index !== monster.index && n.hp !== 0 && (failedNpcUntil.get(n.index) ?? 0) <= s.tick() && isNpcTargetingMe(cst, n, selfSlot))?.index,
+                    lastDamageTick: cst?.player?.combat?.lastDamageTick ?? -1,
+                });
+                if (refused) {
+                    refusals++;
+                    if (refused.kind === 'block') failedNpcUntil.set(monster.index, s.tick() + refused.ticks);
+                    else if (refused.kind === 'wait') {
+                        attackAgainAt = s.tick() + refused.ticks;
+                        // An older kill is not the fight that the game still counts.
+                        if (s.tick() - fallenAt > COMBAT_WINDOW_TICKS) fallen = undefined;
+                    }
+                    break;
+                }
                 if (npc && npc.hp !== 0 && firedArrowsKill({ hitpoints: targetHp, rangedXpGained: rangedXp() - rangedXpBefore })) {
                     kills++;
                     tripKills++;
+                    fallen = monster.index;
+                    fallenAt = s.tick();
                     failedNpcUntil.set(monster.index, s.tick() + 8);
                     break;
                 }
@@ -1232,7 +1303,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 }
                 const curHp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
                 if (curHp <= defaultEatAt(maxHp)) {
-                    const food = inv(s).find(i => HOBGOBLIN_FOOD_IDS.includes(i.id as any));
+                    const food = inv(s).find(i => isMeal(i.id));
                     if (!food) break;
                     await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
                 }
@@ -1250,7 +1321,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         if (tripKills === 0 && !job.goalMet()) break;
     }
     if (!job.leaveBankOpen && s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
-    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot} turnedBack=${turnedBack} noTarget=${JSON.stringify(noTarget)}`);
+    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot} turnedBack=${turnedBack} refusals=${refusals} noTarget=${JSON.stringify(noTarget)}`);
     return kills;
 }
 
@@ -1283,22 +1354,32 @@ async function maybeBuyAdamantSword(s: Session, canTeleportFromCurrentBank = fal
 export const HOBGOBLIN_TBWT_SPEARS: readonly number[] = [1239, 1241];
 
 /**
- * Pre-loot 1 item of a later quest while killing Hobgoblins for Temple of Ikov's 20 limpwurt roots: the iron or steel
- * spear of Tai Bwo Wannai Trio, and the unidentified guam of Watch Tower. The quest is open and none is owned. Only loots
+ * Pre-loot the items of later quests while killing Hobgoblins for Temple of Ikov's 20 limpwurt roots: the iron or steel
+ * spear of Tai Bwo Wannai Trio, the unidentified guam of Watch Tower, and one unidentified ranarr for each open quest of
+ * RANARR_QUESTS. The quest is open and fewer than `want` (1) are owned. Only loots
  * while free pack slots strictly exceed remaining required drop slots, so the item never forces an extra bank trip.
  */
 export function shouldPrelootForQuest(o: {
     questComplete: boolean;
     owned: number;
+    want?: number;
     freeSlots: number;
     remainingRequiredSlots: number;
 }): boolean {
-    return !o.questComplete && o.owned === 0 && o.freeSlots > Math.max(0, o.remainingRequiredSlots);
+    return !o.questComplete && o.owned < (o.want ?? 1) && o.freeSlots > Math.max(0, o.remainingRequiredSlots);
 }
 
 /** hobgoblin.rs2 drops 1 of its herbs in 7 of 128 kills, and 32 of 128 herbs are guam: 130 kills give one in 83 of 100
  *  hunts. Without it watchtower-prep picks the lock of the Chaos Druid tower for one, about 400 ticks. */
 const GUAMS = [WATCHTOWER_PREP_ITEMS.grimyGuam, WATCHTOWER_PREP_ITEMS.guam];
+
+/** The quests that each hunt druids for one ranarr: 27 kills for the troll potion and 28 for the prayer potion of the
+ *  caves on average. 11 of 128 herbs are ranarr (shared_droptables.rs2), so 116 hobgoblins drop one in 42 of 100 hunts. */
+const RANARR_QUESTS = ["Eadgar's Ruse", "Legends' Quest"] as const;
+const UNIDENTIFIED_RANARR = 207;
+const RANARRS = [UNIDENTIFIED_RANARR, 257];
+/** The ranarrs that the open quests of `complete` still take. */
+export const questRanarrs = (complete: (quest: string) => boolean): number => RANARR_QUESTS.filter(q => !complete(q)).length;
 
 async function gatherIkovHobgoblins(
     s: Session, deadlineTick: number, crowd: Promise<Record<HobgoblinSite, number> | null>, forced?: HobgoblinSite, inPlace = false,
@@ -1316,6 +1397,7 @@ async function gatherIkovHobgoblins(
     let bankedLaws = inPlace ? 2 : 0;
     let bankedSpears = inPlace ? 1 : 0;
     let bankedGuams = inPlace ? 1 : 0;
+    let bankedRanarrs = 0;
     const questComplete = (name: string) => questFlags(s.client)?.some(f => f.name === name && f.state === 'complete') === true;
     const totalLimps = () => bankedLimps + held(s, LIMPWURT);
     const totalLaws = () => bankedLaws + held(s, LAW_RUNE);
@@ -1331,6 +1413,7 @@ async function gatherIkovHobgoblins(
             spotTile: HOBGOBLIN_SITES[site].spot,
             inPlace,
             label: 'ikov-hobgoblins',
+            meals: HUNT_MEALS,
             bankLabel: 'Falador west bank',
             isTargetNpc: n => n.id === HOBGOBLIN_UNARMED || n.id === HOBGOBLIN_ARMED,
             inBounds: n => hobgoblinInBounds(site, n),
@@ -1347,6 +1430,10 @@ async function gatherIkovHobgoblins(
                 || (
                     id === WATCHTOWER_PREP_ITEMS.grimyGuam
                     && shouldPrelootForQuest({ questComplete: questComplete('Watch Tower'), owned: bankedGuams + countById(inv(s), GUAMS), ...spareSlots() })
+                )
+                || (
+                    id === UNIDENTIFIED_RANARR
+                    && shouldPrelootForQuest({ questComplete: false, owned: bankedRanarrs + countById(inv(s), RANARRS), want: questRanarrs(questComplete), ...spareSlots() })
                 ),
             nearFinalDrop: () => totalLimps() >= 19,
             goalMet: () => {
@@ -1355,6 +1442,7 @@ async function gatherIkovHobgoblins(
                     bankedLaws = banked(s, LAW_RUNE);
                     bankedSpears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
                     bankedGuams = countById(s.sdk.getState()?.bank?.items ?? [], GUAMS);
+                    bankedRanarrs = countById(s.sdk.getState()?.bank?.items ?? [], RANARRS);
                 }
                 return totalLimps() >= 20 && totalLaws() >= 2;
             },
@@ -1377,9 +1465,10 @@ async function gatherIkovHobgoblins(
     const laws = banked(s, LAW_RUNE);
     const spears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
     const guams = countById(s.sdk.getState()?.bank?.items ?? [], GUAMS);
+    const ranarrs = countById(s.sdk.getState()?.bank?.items ?? [], RANARRS);
     const bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     await s.bot.closeBank();
-    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears} guams=${guams}`);
+    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears} guams=${guams} ranarrs=${ranarrs}`);
     return { limps, laws, bowReady };
 }
 

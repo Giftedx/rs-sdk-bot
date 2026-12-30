@@ -29,3 +29,16 @@ export function writeOpObjU(client: OpObjUClient | undefined, m: OpObjU): boolea
         return true;
     });
 }
+
+export type OpLocClient = OpObjUClient;
+
+/** The first option of a loc from the tile that the player stands on (OPLOC1: x, z, loc). The client's own click walks first, to a
+ *  tile that it takes from its map, and that tile can be wrong for a loc that the client does not list. */
+export function writeOpLoc1(client: OpLocClient | undefined, loc: { x: number; z: number; id: number }): boolean {
+    const out = client?.out;
+    if (typeof client?.writeOpcode !== 'function' || typeof out?.p2 !== 'function') return false;
+    client.writeOpcode(ClientProt.OPLOC1);
+    for (const v of [loc.x, loc.z, loc.id]) out.p2(v);
+    client.flush?.();
+    return true;
+}

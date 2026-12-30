@@ -24,6 +24,7 @@ import {
 } from './burst';
 import { CONTENT_DIR, isItemStackable, packMap, xpForLevel } from './catalog';
 import { cookingRecipes, registerDefaultInventoryBankRunner, type CookRecipe } from './cooking';
+import { GLASS_MENU } from './glass-menu';
 import { inventoryRecipeExp, inventoryRecipes, type InventoryRecipe } from './recipes';
 import { nearestBank, productionStopRequested, watchProductionLife } from './runtime';
 import { walkCloseBank } from './magic';
@@ -211,6 +212,15 @@ export function menuBatchOption(
             return { component: `leather_crafting:com_${base - 1}`, count: Math.min(5, want) };
         }
         return { component: menu, count: 1 };
+    }
+    const glass = Object.values(GLASS_MENU).find(b => menu === `glass_crafting:${b[0]}`);
+    if (glass) {
+        if (want <= 1) return { component: menu, count: 1 };
+        const component = (i: number) => `glass_crafting:${glass[i]}`;
+        if (want === 10 || (exactHeld && want > 5 && want < 10)) return { component: component(2), count: want };
+        if (want === 5 || (exactHeld && want < 5)) return { component: component(1), count: want };
+        if (allowMakeX) return { component: component(3), count: want, makeX: true };
+        return want >= 10 ? { component: component(2), count: 10 } : want >= 5 ? { component: component(1), count: 5 } : { component: menu, count: 1 };
     }
     const multiMatch = /^(skill_multi[2345]):make1_([a-e])$/.exec(menu);
     if (multiMatch) {
@@ -523,8 +533,8 @@ export async function runInventoryBank(
         let attempts = 0;
         let failure = '';
         let spent = false;
-        // A skill_multi menu starts in one tick (use, click and count together); PRODUCTION_FAST_MENU=0 keeps the waits.
-        let fastMenu = /^skill_multi[2345]:/.test(r.menu ?? '') && process.env.PRODUCTION_FAST_MENU !== '0';
+        // A skill_multi or glass menu starts in one tick (use, click and count together); PRODUCTION_FAST_MENU=0 keeps the waits.
+        let fastMenu = /^(skill_multi[2345]|glass_crafting):/.test(r.menu ?? '') && process.env.PRODUCTION_FAST_MENU !== '0';
         const capForTargetLevel = (curXp: number): number => {
             if (xpTarget === undefined || !r.xp) return USER_EVENT_CAP;
             const xpRemaining = Math.max(0, xpTarget - curXp);

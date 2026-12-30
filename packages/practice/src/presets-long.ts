@@ -320,6 +320,43 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
         inventory: items([[995, 5000], [563, 90], [556, 400], [554, 40], [557, 50], [555, 50], 2353, 2353, 2353, 2353, 2349, 2351, 1931, 1931, 1755, 2347, 1265, 1923, 199, 201, 205]),
     },
 
+    // At the North Bank of East Ardougne. Regicide (328 = 15) and Waterfall Quest (65 = 10) done.
+    // Pack: Glarial's pebble, the key of the falls, a rope, a spade, the runes of four Ardougne teleports and 14 sharks.
+    quest_roving: {
+        position: { x: 2616, z: 3332, level: 0 }, skills: ALL_99, equipment: [], varps: { ...DONE, 65: 10, 165: 30, 328: 15 },
+        inventory: items([294, 298, 954, 952, [563, 8], [555, 8], ...Array.from({ length: 14 }, () => 385)]),
+    },
+
+    // Beside Ali Morrisane, north of Al Kharid (spawn 3304,3211). No quest is needed.
+    // Pack: coins, the runes of three Lumbridge Teleports, leather gloves for the cactus and 6 sharks.
+    quest_feud: {
+        position: { x: 3304, z: 3209, level: 0 }, skills: ALL_99, equipment: UP_WORN, varps: DONE,
+        inventory: items([[995, 2000], [563, 3], [556, 9], [557, 3], 1059, 385, 385, 385, 385, 385, 385]),
+    },
+
+    // Beside Ali Morrisane as well. No quest is needed.
+    // Pack: coins, the runes of two Lumbridge and two Varrock Teleports, a pestle and mortar, a vial and a pickaxe.
+    quest_golem: {
+        position: { x: 3304, z: 3209, level: 0 }, skills: ALL_99, equipment: UP_WORN, varps: DONE,
+        inventory: items([[995, 2000], [563, 4], [556, 12], [557, 2], [554, 2], 233, 229, 1265]),
+    },
+
+    // South of the Shantay Pass. Complete: Temple of Ikov, The Tourist Trap, Priest in Peril, Death Plateau, Eadgar's Ruse (the Trollheim Teleport) and Troll
+    // Stronghold beside those of DONE. Bank: the goods of Eblis and Malak, the runes of the blasts, prayer potions and sharks.
+    quest_treasure: {
+        position: { x: 3308, z: 3120, level: 0 }, skills: ALL_99, equipment: UP_WORN, varps: { ...DONE, 26: 80, 197: 30, 302: 61, 314: 80, 315: 8, 317: 50, 318: 63, 335: 110 },
+        inventory: items([[995, 1500], [556, 200], [563, 20], [554, 100], [555, 100], [557, 40]]),
+        bank: items([[995, 5000], [1513, 12], [2353, 6], [1775, 6], 526, 592, 973, 565, [560, 220], [562, 40], [556, 900], [554, 400], [555, 400], [557, 100], [563, 40],
+            1506, 590, 1511, 1383, 1387, [385, 60], [2434, 6], [1823, 4], [1854, 6], 1523, 2448, 3107, 2323, 2355, 1550, 2007, 233]),
+    },
+
+    // Beside the bank of Seers' Village. Fishing Contest and Dwarf Cannon are complete.
+    // Pack: coins for a pickaxe, the runes of eight city teleports, an ammo mould, a hammer, a pickaxe and food.
+    quest_dwarfrock: {
+        position: { x: 2726, z: 3491, level: 0 }, skills: ALL_99, equipment: UP_WORN, varps: DONE,
+        inventory: items([[995, 5000], [563, 8], [556, 40], [555, 4], 4, 2347, 1265, 385, 385, 385, 385, 385, 385]),
+    },
+
     // Beside Mosol Rei, east of the Shilo Village gates (spawn 2883,2951, maps/m45_46.jm2).
     quest_zombiequeen: zq({ x: 2884, z: 2951 }),
     // Debug (ZQ_FROM=10): beside the mound with the quest started (%zombiequeen 1).

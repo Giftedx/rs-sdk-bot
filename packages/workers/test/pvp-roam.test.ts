@@ -351,6 +351,10 @@ test('multiPileThreat flags 2+ attackable strangers near us only in multi-combat
     expect(multiPileThreat(me, foes, new Set(), single)).toBeNull();
     expect(multiPileThreat(me, foes, new Set(), multi)).toContain('multi pile: 2 attackable enemies');
     expect(multiPileThreat(me, foes, new Set(['pkera']), multi)).toBeNull(); // ally excluded
+    // An army of three stands against two enemies; a member out of reach does not count.
+    const army = new Set(['own1', 'own2']), own = (distance: number) => ['Own1', 'Own2'].map(name => ({ name, combatLevel: 100, distance }));
+    expect(multiPileThreat(me, [...foes, ...own(3)], army, multi, 2, army)).toBeNull();
+    expect(multiPileThreat(me, [...foes, ...own(9)], army, multi, 2, army)).toContain('multi pile: 2');
     expect(multiPileThreat(me, [foes[0]!, { name: 'Far', combatLevel: 100, distance: 9 }], new Set(), multi)).toBeNull();
     expect(multiPileThreat({ x: 3094, z: 3555, combat: 100 }, [{ name: 'PkerA', combatLevel: 100, distance: 3 }, { name: 'LowScout', combatLevel: 60, distance: 3 }], new Set(), multi)).toBeNull(); // wildy 5: cb 60 cannot attack 100
 });

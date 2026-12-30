@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { RIVER_FIRE_LOAD, planRiverFire, riverCooksLeft, riverFireLog, riverFireLogs, shiloResultLine, shiloTickSplit, shiloWalkRedirect, shiloWalkSteps } from '../src/gather/fishing';
+import { RIVER_FIRE_LOAD, planRiverFire, riverCooksLeft, riverFireLog, riverFireLogs, riverFirePack, shiloResultLine, shiloTickSplit, shiloWalkRedirect, shiloWalkSteps } from '../src/gather/fishing';
 import { xpForLevel } from '../../core/src/xp-curve';
 
 describe('Shilo fishing RESULT', () => {
@@ -61,6 +61,16 @@ describe('cooking on a fire beside the Shilo river', () => {
         expect(riverFireLogs(23, 151)).toBe(2);
         expect(riverFireLogs(500, 1)).toBe(1);
         expect(riverFireLogs(0, 151)).toBe(0);
+    });
+
+    test('a run that goes on at the river cooks on the log and the tinderbox of its pack, with no bank seen', () => {
+        const pack = [{ id: 590, count: 1 }, { id: 1519, count: 1 }, { id: 1511, count: 1 }, { id: 335, count: 1 }];
+        expect(riverFirePack(pack, 99, 50)).toBe(1519);
+        // The log of the knife reset is no fire log, salmon needs Cooking 25, and without a log the bank gives the next ones.
+        expect(riverFirePack(pack.filter(i => i.id !== 1519), 99, 50)).toBeUndefined();
+        expect(riverFirePack(pack.filter(i => i.id !== 590), 99, 50)).toBeUndefined();
+        expect(riverFirePack(pack, 99, 24)).toBeUndefined();
+        expect(riverFirePack(pack, 42, 50)).toBeUndefined();
     });
 
     test('the fire goes on a tile whose push lands the player beside the spot', () => {

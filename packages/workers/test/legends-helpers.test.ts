@@ -2,6 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+    LEGENDS_LEAVE_PART,
+    legendsGateWing,
+    legendsLeavesFinal,
     legendsJournalEntry,
     legendsJournalStage,
     LEGENDS_FIRE_SUMMON_RE,
@@ -9,6 +12,9 @@ import {
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
     LEGENDS_CAVES_MIN_PRAYER,
+    legendsBoostReserve,
+    legendsDaggerThrown,
+    legendsHoldPrayer,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
     quietBullroarerSpot,
@@ -46,6 +52,7 @@ import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLe
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
+import { FLEE_HP } from '../../core/src/hp-floor';
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
 import { acquireUnpoweredOrb, soloOrbForCaves, exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
@@ -369,11 +376,46 @@ describe('Nezikchened summons', () => {
     };
     test('scripted losses use base Prayer even when partly depleted, and partial bottles count by dose', () => {
         const count = (id: number) => Number(id === 141 || id === 143);
-        expect(legendsSummonPrayer('fire', 83, 0, count)).toMatchObject({ drain: 74, doses: 3, needed: 3, covered: true });
+        expect(legendsSummonPrayer('fire', 83, 0, count)).toMatchObject({ drain: 74, doses: 3, needed: 0, covered: true, after: true });
         expect(legendsSummonPrayer('water', 83, 18, count).drain).toBe(18);
-        expect(legendsSummonPrayer('final', 83, 61, count)).toMatchObject({ drain: 62, needed: 1 });
-        expect(legendsSummonPrayer('fire', 83, 42, id => Number(id === 143)).covered).toBe(false);
+        // One dose stays for the points after the drain; the heroes before the final drain need 70 points.
+        expect(legendsSummonPrayer('final', 83, 71, count)).toMatchObject({ drain: 62, needed: 0, after: true });
+        expect(legendsSummonPrayer('final', 83, 20, count)).toMatchObject({ needed: 2, covered: true, after: true });
+        expect(legendsSummonPrayer('final', 83, 20, id => Number(id === 143)).covered).toBe(false);
+        // Full points do not replace the dose after the drain (hosted runs 52638297594 and 52638404001).
+        expect(legendsSummonPrayer('final', 83, 83, () => 0)).toMatchObject({ needed: 0, covered: false });
+        expect(legendsSummonPrayer('final', 83, 83, id => Number(id === 143))).toMatchObject({ needed: 0, covered: true, after: true });
+        expect(legendsSummonPrayer('fire', 83, 42, id => Number(id === 143))).toMatchObject({ needed: 0, covered: true, after: true });
+        expect(legendsSummonPrayer('fire', 83, 42, () => 0)).toMatchObject({ covered: false, after: false });
         expect(legendsSummonPrayer('fire', 43, 43, count)).toMatchObject({ drain: 38, needed: 0 });
+    });
+    test('the prayer is on before a hero dies and through the summon, where the server drops its button', () => {
+        expect(legendsHoldPrayer({ healthPercent: 90 }, false)).toBe(false);
+        expect(legendsHoldPrayer({ healthPercent: null }, false)).toBe(false);
+        expect(legendsHoldPrayer({ healthPercent: 20 }, false)).toBe(true);
+        expect(legendsHoldPrayer(undefined, false)).toBe(true);
+        expect(legendsHoldPrayer({ healthPercent: 100 }, true)).toBe(true);
+        // The quest ends with Nezikchened, so no prayer has to stay on for a summon after him.
+        expect(legendsHoldPrayer({ healthPercent: 20 }, false, true)).toBe(false);
+        expect(legendsHoldPrayer({ healthPercent: 20 }, true, true)).toBe(true);
+        const thrown = { tick: 4865, text: 'The demon takes out a dark dagger and throws it at you.' };
+        expect(legendsDaggerThrown({ tick: 4865, gameMessages: [thrown, { tick: 4865, text: 'But you neatly manage to dodge the attack.' }] })).toBe(true);
+        expect(legendsDaggerThrown({ tick: 4867, gameMessages: [thrown] })).toBe(false);
+        expect(legendsDaggerThrown({ tick: 4865, gameMessages: [{ tick: 4865, text: 'You hit Viyeldi squarely with the dagger.' }] })).toBe(false);
+    });
+    test('the boost of a Legends fight leaves the points of the later fights that have no refill before them', () => {
+        // The caves: 85 points at the first hero. The water summon needs 22 after the last one, and its fight 20 more.
+        expect(legendsBoostReserve('hero 936', 'san', 100)).toBe(74);
+        expect(legendsBoostReserve('hero 938', 'ranalph', 0)).toBeGreaterThanOrEqual(42);
+        expect(legendsBoostReserve('nezikchened water', 'nez', 0)).toBe(Infinity);
+        // The final fight: each hero keeps the protection of the next ones, and the summon after them drains the rest.
+        expect(legendsBoostReserve('final', 'san', 0)).toBe(legendsBoostReserve('final', 'irvig', 100));
+        expect(legendsBoostReserve('final', 'irvig', 0)).toBe(legendsBoostReserve('final', 'ranalph', 100));
+        expect(legendsBoostReserve('final', 'nez', 50)).toBe(9);
+        // No boost makes a fight drink a dose (below 6 points) that a later drain needs.
+        for (const [fight, foe] of [['nezikchened', 'nez'], ['final', 'ranalph']]) expect(legendsBoostReserve(fight!, foe, 0)).toBeGreaterThanOrEqual(8);
+        // No known foe in view: no boost.
+        expect(legendsBoostReserve('final', undefined, 100)).toBe(Infinity);
     });
     test('needsLegendsCavesAltarRecharge catches MoreHaggis s7/s8 36-pt dry caves entry and counts partial doses', () => {
         const zero = () => 0;
@@ -402,46 +444,43 @@ describe('Nezikchened summons', () => {
     });
     test('each summon verifies the minimum sips, leaves positive Prayer after the drain and skips redundant drinks', async () => {
         for (const [fight, points, doses, used, drain] of [
-            ['fire', 42, 3, 2, 74], ['water', 18, 2, 1, 18], ['final', 61, 1, 1, 62], ['final', 83, 1, 0, 62],
+            ['fire', 42, 3, 0, 74], ['fire', 79, 0, 0, 74], ['water', 18, 2, 1, 18], ['final', 20, 3, 2, 62], ['final', 71, 1, 0, 62],
         ] as const) {
             const a = actor(points, doses);
             await prepareLegendsSummon(a.q, fight);
             expect(a.sent).toEqual(Array(used).fill(6));
-            expect(a.points() - drain).toBeGreaterThan(0);
+            // The points after the drain, with the dose that is left for them.
+            expect(Math.max(0, a.points() - drain) + a.remaining() * 27).toBeGreaterThan(0);
             expect(a.remaining()).toBe(doses - used);
         }
     });
-    test('seed 8 spaces both doses and the wall click by the potion input delay, counting receipt time once', async () => {
+    test('two sips and the summon are spaced by the potion input delay, counting receipt time once', async () => {
         for (const receipt of [1, 2, 3, 4]) {
-            const a = actor(49, 3, 'both', receipt);
+            const a = actor(20, 3, 'both', receipt);
             const spacing = Math.max(3, receipt);
-            await enterLegendsOctagram(a.q, async () => {
-                expect(a.inputs).toEqual([0, spacing]);
-                expect(a.q.s.tick()).toBe(2 * spacing);
-                expect(a.remaining()).toBe(1);
-                expect(a.points()).toBe(83);
-            });
+            await prepareLegendsSummon(a.q, 'final');
+            expect(a.inputs).toEqual([0, spacing]);
+            expect(a.q.s.tick()).toBe(2 * spacing);
+            expect(a.remaining()).toBe(1);
         }
     });
-    test('fire wall gets the dose before teleport and the book on the first unblocked input cycle', async () => {
+    test('the fire wall takes no dose before its drain, and the book waits for the first unblocked input cycle', async () => {
         const a = actor(54, 1);
         await enterLegendsOctagram(a.q, async () => {
-            expect(a.points()).toBe(81);
-            expect(a.remaining()).toBe(0);
-            expect(a.q.s.tick()).toBe(3);
+            expect(a.remaining()).toBe(1);
+            expect(a.q.s.tick()).toBe(0);
         });
-        expect(a.q.s.tick() + 1).toBe(6);
-        expect(a.sent).toEqual([6]);
-        const rejected = actor(54, 1, 'inventory');
+        expect(a.q.s.tick() + 1).toBe(3);
+        expect(a.sent).toEqual([]);
         let crossed = false;
-        await expect(enterLegendsOctagram(rejected.q, async () => { crossed = true; })).rejects.toThrow('unconfirmed prayer dose');
+        await expect(enterLegendsOctagram(actor(54, 0).q, async () => { crossed = true; })).rejects.toThrow('insufficient Prayer');
         expect(crossed).toBe(false);
     });
     test('a missing or unverified dose cannot start a summon or trigger a duplicate input', async () => {
         await expect(prepareLegendsSummon(actor(62, 0).q, 'final')).rejects.toThrow('insufficient Prayer');
         for (const effect of ['points', 'inventory'] as const) {
-            const a = actor(42, 2, effect);
-            await expect(prepareLegendsSummon(a.q, 'fire')).rejects.toThrow('unconfirmed prayer dose');
+            const a = actor(18, 2, effect);
+            await expect(prepareLegendsSummon(a.q, 'final')).rejects.toThrow('unconfirmed prayer dose');
             expect(a.sent).toEqual([6]);
         }
     });
@@ -2019,4 +2058,29 @@ test('a guard behind the fence is passed over for one that the player can reach'
     expect(legendsGuardToAsk([inside, outside])).toBe(outside);
     expect(legendsGuardToAsk([inside])).toBeUndefined();
     expect(legendsGuardToAsk([outside, { id: 398, distance: 2 }])?.id).toBe(398);
+});
+
+// Hosted route run 52677289004 seed 13: the Death wings took 84 Hitpoints, the bank held no fish, and the last fight began at 34 of 99.
+describe('the way to the last fight', () => {
+    test('a wing that hunts nobody and stands apart is left alone', () => {
+        const self = 32769;
+        const wing = (index: number, distance: number, targetIndex = -1, z = 9310) => ({ index, distance, targetIndex, z });
+        expect(legendsGateWing([wing(15, 5), wing(16, 5)], self, 19)).toBeUndefined();
+        expect(legendsGateWing([wing(15, 5), wing(19, 3, self)], self, -1)?.index).toBe(19);
+        expect(legendsGateWing([wing(15, 1), wing(19, 1, self)], self, 19)?.index).toBe(19);
+        expect(legendsGateWing([wing(20, 2, self, 9316)], self, -1)).toBeUndefined();
+    });
+    test('the last kit takes the pizzas, pies and cut cakes that a bank without fish holds', () => {
+        const bank = { 749: 1, 995: 5000, 563: 48, 556: 28, 2293: 1, 2327: 1, 1893: 6, 2323: 3 };
+        const kit = shiloSwapLoadout('E', bank, true);
+        for (const [id, amount] of [[2293, 1], [2327, 1], [1893, 6], [2323, 3]] as const) expect(kit).toContainEqual({ id, amount });
+        expect(shiloSwapLoadout('E', { ...bank, 385: 28 }, true).some(row => row.id === 1893)).toBe(false);
+    });
+    test('the last fight is left before the flee line, only without a meal and with a teleport', () => {
+        expect(legendsLeavesFinal(44, 99, 0, true)).toBe(true);
+        expect(legendsLeavesFinal(50, 99, 0, true)).toBe(false);
+        expect(legendsLeavesFinal(44, 99, 1, true)).toBe(false);
+        expect(legendsLeavesFinal(44, 99, 0, false)).toBe(false);
+        expect(99 * LEGENDS_LEAVE_PART).toBeGreaterThan(99 * FLEE_HP + 10);
+    });
 });

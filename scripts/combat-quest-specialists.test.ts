@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { validateSupplies } from '../packages/core/src/launch-evidence';
 import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
@@ -23,6 +24,7 @@ import {
     pickCourtyardMagicTarget,
     rankKeepRelogTanks,
     rubRingOfDueling,
+    companionStops,
     runSpecialistWaterfall,
     specialistWaterfallSteps,
     walkCastleWarsNorth,
@@ -90,7 +92,7 @@ describe('Combat-quest specialists: targets, kits, and saves', () => {
         for (const goal of [{ x: 2522, z: 3494, tol: 1 }, { x: 2557, z: 3444, tol: 2 }]) {
             for (const start of starts) {
                 let at = start, elapsed = 0, calls = 0;
-                const session = { tick: () => elapsed } as Parameters<typeof walkCastleWarsNorth>[0];
+                const session = { tick: () => elapsed, sdk: { getState: () => ({ player: { worldX: at.x, worldZ: at.z, level: 0 } }) } } as unknown as Parameters<typeof walkCastleWarsNorth>[0];
                 const extra = () => {};
                 const tiles: typeof starts = [];
                 await walkCastleWarsNorth(session, goal, 300, () => false, 'waterfall', extra,
@@ -149,10 +151,17 @@ describe('Combat-quest specialists: targets, kits, and saves', () => {
         }
     });
 
+    test('a walk that starts north of Castle Wars does not go back to the bridge', async () => {
+        const session = { tick: () => 0, sdk: { getState: () => ({ player: { worldX: 2500, worldZ: 3300, level: 0 } }) } } as unknown as Parameters<typeof walkCastleWarsNorth>[0];
+        const walks: unknown[] = [];
+        await walkCastleWarsNorth(session, { x: 2522, z: 3494 }, 340, () => false, 'back', () => {}, async (_, points) => { walks.push(points); });
+        expect(walks).toEqual([[{ x: 2522, z: 3494 }]]);
+    });
+
     test('Castle Wars bridge failure, stop or exhausted budget prevents the onward click', async () => {
         for (const reason of ['refused', 'stopped', 'budget exhausted']) {
             let calls = 0;
-            const session = { tick: () => reason === 'budget exhausted' ? calls * 30 : 0 } as Parameters<typeof walkCastleWarsNorth>[0];
+            const session = { tick: () => reason === 'budget exhausted' ? calls * 30 : 0, sdk: { getState: () => null } } as unknown as Parameters<typeof walkCastleWarsNorth>[0];
             await expect(walkCastleWarsNorth(session, { x: 2522, z: 3494 }, 30, () => reason === 'stopped' && calls > 0,
                 'waterfall', () => {}, async () => {
                     calls++;
@@ -312,6 +321,19 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             expect(bench?.presetConfig).toEqual({});
         }
         expect(SPECIALIST_COMBAT_QUESTS_CASES.map(c => c.key)).toEqual([
+            'extra:specialist-setup',
+            'extra:specialist-three-boards',
+            'extra:specialist-three-boards-def40',
+            'extra:specialist-duel-boards',
+            'extra:specialist-duel-boards-def99',
+            'extra:specialist-launch-duel',
+            'extra:specialist-launch-duel-cut-tank',
+            'extra:specialist-launch-duel-cut-specialist',
+            'extra:specialist-launch-duel-stop',
+            'extra:tomb-visits',
+            'extra:specialist-swings-def1',
+            'extra:specialist-swings-def40',
+            'extra:specialist-swings-killer',
             'fighter:specialist-hp',
             'fighter:specialist-strength',
             'fighter:specialist-defence',
@@ -495,6 +517,15 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(() => planTankFoodWithdrawals([{ id: 385, count: 10 }], 27)).toThrow(/missing bank tank food stock/);
     });
 
+    test('a tank ends its role on a stop that its session asked for, such as a lost lease', () => {
+        const o = { ticks: 10, cap: 4_000, requested: false, stopFiles: [resolve(import.meta.dir, 'no-such-stop-file')] };
+        expect(companionStops(o)).toBe(false);
+        expect(companionStops({ ...o, requested: true })).toBe(true);
+        expect(companionStops({ ...o, ticks: 4_000 })).toBe(true);
+        expect(companionStops({ ...o, stopFiles: [import.meta.path] })).toBe(true);
+        expect(readFileSync(resolve(import.meta.dir, 'companion-tank.ts'), 'utf8')).toContain('stopRequested: () => stopped');
+    });
+
     test('rubRingOfDueling clears stale non-ring dialogs cleanly without hanging on the same tick', async () => {
         let t = 53;
         let dialogOpen: any = { isOpen: true, isWaiting: false, options: [{ index: 0, text: 'Click here to continue' }] };
@@ -587,7 +618,9 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(meleePvpCoreKit(1319)).toEqual(MELEE_PVP_CORE_KIT);
         expect(MELEE_PVP_SCIM_KIT.find(i => i.id === SCIMITAR_MELEE_WEAPON_ID)?.name).toBe('Rune scimitar');
         expect(MELEE_PVP_SCIM_KIT.some(i => i.id === 1319)).toBe(false);
-        expect(kitSlotTotal(MELEE_PVP_SCIM_KIT)).toBe(21);
+        // Three sharks: at 10 Hitpoints the session floor ends the route when the last food is gone.
+        expect(MELEE_PVP_SCIM_KIT.find(i => i.id === 385)?.count).toBe(3);
+        expect(kitSlotTotal(MELEE_PVP_SCIM_KIT)).toBe(23);
 
         expect(meleeStyleComponent('attack', 1319, 83)).toBeNull();
         expect(meleeStyleComponent('attack', 1333, 83)).toBeNull();
@@ -603,6 +636,164 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             expect(plan.combined).toEqual(MELEE_PVP_SCIM_KIT);
         }
         expect(resolveSupplierKitPlan('hp-pvp-scim')).toEqual(resolveSupplierKitPlan('hitpoints-pvp-scim'));
+    });
+
+    test('a scimitar swings normally and a Rune 2h relogs, unless SWING_MODE says otherwise', async () => {
+        const { normalSwingStyle, resolveNextBoards, resolveSwingMode } = await import('./combat-quest-specialists');
+        const { componentId } = await import('../packages/core/src/logout');
+        expect(resolveSwingMode(1333, '')).toBe('normal');
+        expect(resolveSwingMode(1319, '')).toBe('relog');
+        expect(resolveSwingMode(1319, 'normal')).toBe('normal');
+        expect(() => resolveSwingMode(1333, 'fast')).toThrow('invalid SWING_MODE');
+        expect(resolveNextBoards('strength', '')).toEqual([]);
+        expect(resolveNextBoards('strength', 'defence, hitpoints')).toEqual(['defence', 'hitpoints']);
+        expect(() => resolveNextBoards('strength', 'defence,strength')).toThrow('twice');
+        expect(() => resolveNextBoards('strength', 'magic')).toThrow('unknown board');
+        // The style of the board before stays on in one session, so Hitpoints and Attack name the accurate style.
+        expect(normalSwingStyle('strength', 1333, 83)).toBe(componentId('combat_hacksword:hack1'));
+        expect(normalSwingStyle('defence', 1333, 99)).toBe(componentId('combat_hacksword:hack3'));
+        expect(normalSwingStyle('hitpoints', 1333, 99)).toBe(componentId('combat_hacksword:hack0'));
+        expect(normalSwingStyle('attack', 1333, 83)).toBe(componentId('combat_hacksword:hack0'));
+    });
+
+    test('a duel starts with an empty stake and No Movement set once', async () => {
+        const { duelWindowClicks, inDuelLobby, inDuelPit, resolveSwingPlace } = await import('./combat-quest-specialists');
+        const ui = { options: 1, rule: 2, accept: 3, confirm: 4, confirmAccept: 5, keepOpen: [7] };
+        const first = duelWindowClicks(1, true, false, ui);
+        expect(first).toEqual({ clicks: [2, 3], close: false, ruleSet: true });
+        // A second click on the rule clears it, so only the accept repeats.
+        expect(duelWindowClicks(1, true, first.ruleSet, ui).clicks).toEqual([3]);
+        expect(duelWindowClicks(1, false, false, ui).clicks).toEqual([3]);
+        expect(duelWindowClicks(4, true, true, ui)).toEqual({ clicks: [5], close: false, ruleSet: true });
+        expect(duelWindowClicks(9, true, true, ui)).toEqual({ clicks: [], close: true, ruleSet: false });
+        expect(duelWindowClicks(7, true, true, ui).close).toBe(false);
+        expect(duelWindowClicks(-1, true, true, ui)).toEqual({ clicks: [], close: false, ruleSet: false });
+        expect([inDuelPit({ worldX: 3345, worldZ: 3250 }), inDuelLobby({ worldX: 3345, worldZ: 3250 })]).toEqual([true, false]);
+        expect([inDuelPit({ worldX: 3376, worldZ: 3269 }), inDuelLobby({ worldX: 3376, worldZ: 3269 })]).toEqual([false, true]);
+        expect(inDuelLobby({ worldX: 3315, worldZ: 3235 })).toBe(false);
+        expect([resolveSwingPlace(''), resolveSwingPlace('duel')]).toEqual(['keep', 'duel']);
+        expect(() => resolveSwingPlace('arena')).toThrow('SWING_PLACE');
+    });
+
+    test('the specialist challenges a tank that asked, and never a stranger', async () => {
+        const { pickDuelTank, strengthDoses } = await import('./combat-quest-specialists');
+        const view = [{ name: 'Stranger' }, { name: 'Tank A' }, { name: 'Tank B' }];
+        const tanks = ['tank a', 'tank b'];
+        expect(pickDuelTank(view, tanks, new Set(['stranger', 'tank b']), null)?.name).toBe('Tank B');
+        expect(pickDuelTank(view, tanks, new Set(), 'tank a')?.name).toBe('Tank B');
+        expect(pickDuelTank(view, tanks, new Set(['tank a']), 'tank a')?.name).toBe('Tank A');
+        expect(pickDuelTank([{ name: 'Stranger' }], tanks, new Set(['stranger']), null)).toBeUndefined();
+        expect(strengthDoses([{ id: 2440 }, { id: 161 }, { id: 2436 }])).toBe(5);
+    });
+
+    test('planSwingUpkeep keeps both prayers and both super potions up with one drink a tick', async () => {
+        const { INCREDIBLE_REFLEXES_INDEX, KEEP_POTION_KIT, ULTIMATE_STRENGTH_INDEX, planSwingUpkeep, superBoost } = await import('./combat-quest-specialists');
+        expect(superBoost(83)).toBe(17);
+        expect(superBoost(99)).toBe(19);
+        expect(kitSlotTotal(KEEP_POTION_KIT)).toBe(22);
+        const both = new Set([ULTIMATE_STRENGTH_INDEX, INCREDIBLE_REFLEXES_INDEX]);
+        const inventory = [{ id: 2434, slot: 0 }, { id: 143, slot: 1 }, { id: 2440, slot: 2 }, { id: 2436, slot: 3 }, { id: 229, slot: 4 }];
+        const full = { prayerPoints: 43, prayerBase: 43, strength: { level: 100, baseLevel: 83 }, attack: { level: 100, baseLevel: 83 }, active: both, inventory };
+        expect(planSwingUpkeep(full)).toEqual({ drinkSlot: null, prayers: [], dropSlot: 4 });
+        expect(planSwingUpkeep({ ...full, active: new Set() }).prayers).toEqual([ULTIMATE_STRENGTH_INDEX, INCREDIBLE_REFLEXES_INDEX]);
+        expect(planSwingUpkeep({ ...full, active: new Set(), prayerPoints: 0 })).toEqual({ drinkSlot: 1, prayers: [], dropSlot: null });
+        expect(planSwingUpkeep({ ...full, strength: { level: 99, baseLevel: 83 } }).drinkSlot).toBeNull();
+        expect(planSwingUpkeep({ ...full, oneDosePerDuel: true, strength: { level: 92, baseLevel: 83 } }).drinkSlot).toBeNull();
+        expect(planSwingUpkeep({ ...full, oneDosePerDuel: true, strength: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(2);
+        expect(planSwingUpkeep({ ...full, strength: { level: 98, baseLevel: 83 }, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(2);
+        expect(planSwingUpkeep({ ...full, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(3);
+        expect(planSwingUpkeep({ ...full, inventory: [], strength: { level: 83, baseLevel: 83 } })).toEqual({ drinkSlot: null, prayers: [], dropSlot: null });
+    });
+
+    test('the prayer sustainer does not switch Protect from Melee off again before the state shows it on', async () => {
+        const { PROTECT_MELEE_INDEX, createPfmSustainer } = await import('./combat-quest-specialists');
+        let tick = 10;
+        const active: boolean[] = [];
+        const sent: string[] = [];
+        const sync = createPfmSustainer({
+            tick: () => tick,
+            direct: async (a: { type: string }) => { sent.push(`${tick}:${a.type}`); },
+            sdk: { getState: () => ({ prayers: { prayerPoints: 43, activePrayers: active } }), getInventory: () => [] },
+        } as never);
+        sync(true);
+        sync(true);
+        tick = 11;
+        sync(true);
+        expect(sent).toEqual(['10:togglePrayer']);
+        active[PROTECT_MELEE_INDEX] = true;
+        sync(true);
+        sync(false);
+        expect(sent).toEqual(['10:togglePrayer', '11:togglePrayer']);
+        active[PROTECT_MELEE_INDEX] = false;
+        tick = 20;
+        sync(true);
+        tick = 23;
+        sync(true);
+        expect(sent.slice(2)).toEqual(['20:togglePrayer', '23:togglePrayer']);
+    });
+
+    test('handoverDrops makes the room that the next potion kit needs', async () => {
+        const { handoverDrops, leavesForStranger } = await import('./combat-quest-specialists');
+        const inv = [2434, 2436, 145, 143, 385, 2440, 2552, 159].map((id, slot) => ({ id, slot }));
+        expect(handoverDrops(inv, 20)).toEqual([]);
+        expect(handoverDrops(inv, 22)).toEqual([6, 2]);
+        expect(handoverDrops(inv, 25)).toEqual([6, 2, 7, 3, 1]);
+        expect(handoverDrops(inv, 28)).toEqual([6, 2, 7, 3, 1, 5, 0, 4]);
+        expect([{ hp: 48, food: 2 }, { hp: 48, food: 1 }, { hp: 30, food: 3 }].map(leavesForStranger)).toEqual([false, true, true]);
+    });
+
+    test('a tank for normal swings leaves when its food is gone or when another tank takes the swings', async () => {
+        const { stickyTank, tankWantsRebank } = await import('./combat-quest-specialists');
+        const t = { food: 12, otherTanks: 2, idleTicks: 0, holdsKit: false };
+        expect(tankWantsRebank(t)).toBe(false);
+        expect(tankWantsRebank({ ...t, food: 3 })).toBe(true);
+        expect(tankWantsRebank({ ...t, food: 3, otherTanks: 0 })).toBe(false);
+        expect(tankWantsRebank({ ...t, food: 1, otherTanks: 0 })).toBe(true);
+        expect(tankWantsRebank({ ...t, idleTicks: 30 })).toBe(true);
+        expect(tankWantsRebank({ ...t, idleTicks: 30, food: 27 })).toBe(false);
+        expect(tankWantsRebank({ ...t, food: 3, holdsKit: true })).toBe(false);
+        expect(tankWantsRebank({ ...t, food: 1, holdsKit: true })).toBe(true);
+        expect(stickyTank([{ name: 'A' }, { name: 'B' }], 'b')?.name).toBe('B');
+        expect(stickyTank([{ name: 'A' }, { name: 'B' }], 'c')?.name).toBe('A');
+        expect(stickyTank([], 'b')).toBeUndefined();
+    });
+
+    test('keepStrangers names only players that are not ours and can attack at the Keep', async () => {
+        const { facing, keepStrangers, lostSwingTicks } = await import('./combat-quest-specialists');
+        const at = { x: 3156, z: 3926 };
+        const players = [
+            { name: 'Tank1', combatLevel: 101, ...at },
+            { name: 'Killer', combatLevel: 87, ...at },
+            { name: 'TooHigh', combatLevel: 126, ...at },
+            { name: 'Ardougne', combatLevel: 87, x: 2561, z: 3311 },
+            { name: 'FarOff', combatLevel: 87, x: 3190, z: 3926 },
+        ];
+        expect(keepStrangers(players, ['tank1'], 62).map(p => p.name)).toEqual(['Killer']);
+        expect(keepStrangers([{ name: 'Haggisnt', combatLevel: 87, ...at }], [], 62)).toEqual([]);
+        const strangers = [{ index: 5 }, { index: 6 }];
+        const client = { players: { 5: { faceEntity: 32768 + 9 }, 6: { faceEntity: 32768 + 7 } } };
+        expect(facing(strangers, client, 7)).toEqual([{ index: 6 }]);
+        expect(facing(strangers, undefined, 7)).toEqual([]);
+        expect([4, 8, 12, 5, 11, 0].map(gap => lostSwingTicks(gap, 4))).toEqual([0, 0, 0, 1, 3, 0]);
+    });
+
+    test('no Iron Man account joins the Keep crew', async () => {
+        const { assertNoIronmanAtKeep } = await import('./combat-quest-specialists');
+        const { PROTECTED_IRONMAN_ACCOUNTS } = await import('../packages/core/src/ironman-accounts');
+        expect(() => assertNoIronmanAtKeep(['tank1', 'tank2'])).not.toThrow();
+        for (const name of PROTECTED_IRONMAN_ACCOUNTS) expect(() => assertNoIronmanAtKeep(['tank1', name])).toThrow('Iron Man account');
+    });
+
+    test('the three-board case passes only when each board beats its live first place by 2%', () => {
+        const c = SPECIALIST_COMBAT_QUESTS_CASES.find(x => x.key === 'extra:specialist-three-boards')!;
+        const line = (a: number, b: number, h: number) => `RESULT ok strength=99@${a} defence=99@${b} hitpoints=99@${h} ticks=${h}\n`;
+        expect(c.pass!(line(4866, 7814, 16722))).toBe(true);
+        expect(c.pass!(line(4867, 7814, 16722))).toBe(false);
+        expect(c.pass!(line(4000, 7815, 16722))).toBe(false);
+        expect(c.pass!('RESULT ok strength=99@4000 ticks=4000\n')).toBe(false);
+        const swings = SPECIALIST_COMBAT_QUESTS_CASES.find(x => x.key === 'extra:specialist-swings-def1')!;
+        expect(swings.pass!('RESULT ok rate=280 restRate=1\n')).toBe(true);
+        expect(swings.pass!('RESULT ok rate=279 restRate=900\n')).toBe(false);
     });
 
     test('rankKeepRelogTanks filters Wildy 51 bracket and prefers highest pvp_xp_multiplier tier', async () => {
@@ -682,5 +873,153 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
                 else process.env[k] = saved[k];
             }
         }
+    });
+});
+
+describe('duels with a separate holder', () => {
+    test('the specialist logs in only when the holder stands at the hand-over place with a pack', async () => {
+        const { awaitHolderBeforeLogin, holderReady } = await import('./combat-quest-specialists');
+        const row = { at: 1_000, result: null, pos: { x: 3223, z: 3221, level: 0 }, inventory: [{ id: 1333 }] };
+        expect(holderReady(row, 2_000)).toBe(true);
+        expect(holderReady(row, 60_000)).toBe(false);
+        expect(holderReady({ ...row, pos: { x: 3185, z: 3440, level: 0 } }, 2_000)).toBe(false);
+        expect(holderReady({ ...row, inventory: [] }, 2_000)).toBe(false);
+        expect(holderReady({ ...row, result: 'fail' }, 2_000)).toBe(false);
+        expect(holderReady(null, 2_000)).toBe(false);
+
+        const root = mkdtempSync(join(tmpdir(), 'holder-wait-'));
+        const kept = process.env.PRACTICE_SUPPLIER;
+        delete process.env.PRACTICE_SUPPLIER;
+        try {
+            const dir = join(root, '.practice/sim/status');
+            mkdirSync(dir, { recursive: true });
+            const o = { root, bot: 'spec', supplierName: 'hold', stop: () => false, server: '127.0.0.1:1', waitMs: 30, pollMs: 5 };
+            await expect(awaitHolderBeforeLogin(o)).rejects.toThrow('did not log in');
+            writeFileSync(join(dir, 'hold.json'), JSON.stringify({ ...row, at: Date.now() }));
+            await awaitHolderBeforeLogin(o);
+            // After its first login the specialist does not wait again.
+            rmSync(join(dir, 'hold.json'));
+            writeFileSync(join(dir, 'spec.json'), '{}');
+            await awaitHolderBeforeLogin(o);
+        } finally {
+            if (kept !== undefined) process.env.PRACTICE_SUPPLIER = kept;
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test('the second tank trades the potions when the supplier is no tank', async () => {
+        const { potionCarrier } = await import('./combat-quest-specialists');
+        expect(potionCarrier('Holder', ['TankA', 'TankB'])).toBe('TankB');
+        expect(potionCarrier('tanka', ['TankA', 'TankB', 'TankC'])).toBe('tanka');
+        expect(potionCarrier('Holder', ['TankA'])).toBe('TankA');
+    });
+
+    test('a stop waits for the end of the duel, but not for ever', async () => {
+        const { stopAfterDuel } = await import('./combat-quest-specialists');
+        let tick = 100;
+        let pit = true;
+        let asked = false;
+        const stop = stopAfterDuel(() => tick, () => pit, () => asked);
+        expect(stop()).toBe(false);
+        asked = true;
+        expect(stop()).toBe(false);
+        tick = 399;
+        expect(stop()).toBe(false);
+        pit = false;
+        expect(stop()).toBe(true);
+        // A duel that does not end holds the stop for 300 ticks only.
+        pit = true;
+        tick = 100;
+        const long = stopAfterDuel(() => tick, () => pit, () => asked);
+        expect(long()).toBe(false);
+        tick = 399;
+        expect(long()).toBe(false);
+        tick = 400;
+        expect(long()).toBe(true);
+    });
+
+    test('a route goes on at the step that the lost connection interrupted', async () => {
+        const { newRouteMemo, routeSteps } = await import('./combat-quest-specialists');
+        const memo = newRouteMemo();
+        const ran: string[] = [];
+        let alive = true, amount = 6;
+        const pass = async (name: string) => {
+            const { behind, beforeNext, keep, once } = routeSteps(memo, () => alive);
+            await once('walk', async () => { ran.push(`${name} walk`); });
+            await beforeNext(async () => { ran.push(`${name} pray on`); });
+            const kept = keep('runes', () => amount);
+            await once('drop', async () => { ran.push(`${name} drop ${kept}`); });
+            await beforeNext(async () => { ran.push(`${name} pray off`); });
+            if (!behind()) ran.push(`${name} check`);
+            await once('tomb', async () => { ran.push(`${name} tomb`); if (name === 'a') alive = false; });
+            await once('chest', async () => { ran.push(`${name} chest`); });
+        };
+        await expect(pass('a')).rejects.toThrow('session ended in route step tomb');
+        alive = true;
+        amount = 0;
+        await pass('b');
+        // Pass b sets only the last prayer of the steps that it skips.
+        expect(ran).toEqual(['a walk', 'a pray on', 'a drop 6', 'a pray off', 'a check', 'a tomb', 'b pray off', 'b check', 'b tomb', 'b chest']);
+        expect([...memo.done]).toEqual(['walk', 'drop', 'tomb', 'chest']);
+    });
+
+    test('a session goes on with the swings only after the Waterfall route', async () => {
+        const { resumesAtSwings } = await import('./combat-quest-specialists');
+        expect(resumesAtSwings({ attack: 83, prayer: 43, items: [{ id: 1333 }] }, 1333)).toBe(true);
+        expect(resumesAtSwings({ attack: 83, prayer: 43, items: [] }, 1333)).toBe(false);
+        expect(resumesAtSwings({ attack: 1, prayer: 43, items: [{ id: 1333 }] }, 1333)).toBe(false);
+    });
+});
+
+describe('companion tank launcher', () => {
+    test('a run plays on after a lost connection, at most five times', async () => {
+        const { playAcrossLostConnections, CUT_RETURNS } = await import('./combat-quest-specialists');
+        const { MAX_SPECIALIST_RETURNS } = await import('../packages/core/src/specialist-launch');
+        expect(CUT_RETURNS).toBe(MAX_SPECIALIST_RETURNS);
+        const never = new Promise<{ ok: boolean; detail: string }>(() => {});
+        let lose: (() => void)[] = [];
+        const lost = () => new Promise<void>(r => lose.push(r));
+        const done = await playAcrossLostConnections({
+            session: 1, lost, stopped: () => false, relog: async s => s + 1,
+            play: async s => { if (s === 1) { lose.at(-1)!(); return never; } return { ok: true, detail: 'done' }; },
+        });
+        expect(done).toEqual({ session: 2, ok: true, detail: 'done' });
+        lose = [];
+        const ended = await playAcrossLostConnections({ session: 0, lost, stopped: () => false, relog: async s => s + 1, play: async () => { lose.at(-1)!(); return never; } });
+        expect([ended.session, ended.ok]).toEqual([CUT_RETURNS, false]);
+        const stopped = await playAcrossLostConnections({ session: 0, lost, stopped: () => true, relog: async s => s + 1, play: async () => { lose.at(-1)!(); throw Error('gone'); } });
+        expect([stopped.session, stopped.ok]).toEqual([0, false]);
+        const refused = await playAcrossLostConnections({ session: 0, lost, stopped: () => false, relog: async () => { throw Error('gate'); }, play: async () => { lose.at(-1)!(); return never; } });
+        expect(refused).toEqual({ session: 0, ok: false, detail: 'connection lost, no new login: Error: gate' });
+    });
+
+    test('the pass of a lost session learns that its session is gone', async () => {
+        const { playAcrossLostConnections } = await import('./combat-quest-specialists');
+        let lose = () => {};
+        const passes: (() => boolean)[] = [];
+        await playAcrossLostConnections({
+            session: 1, lost: () => new Promise<void>(r => { lose = r; }), stopped: () => false, relog: async s => s + 1,
+            play: async (s, lost) => { passes.push(lost); if (s === 1) { lose(); return new Promise(() => {}); } return { ok: true, detail: '' }; },
+        });
+        expect(passes.map(lost => lost())).toEqual([true, false]);
+    });
+
+    test('a return waits for the server, and ends at the limit or at a stop', async () => {
+        const { awaitServerAnswer } = await import('./combat-quest-specialists');
+        const asked: string[] = [];
+        await awaitServerAnswer('localhost:8888', { pauseMs: 1, ask: async url => { asked.push(url); if (asked.length === 1) throw Error('refused'); return asked.length > 2; } });
+        expect(asked).toEqual(Array(3).fill('http://localhost:8888/crc'));
+        await expect(awaitServerAnswer('localhost:8888', { pauseMs: 1, limitMs: 5, ask: async () => false })).rejects.toThrow('no answer after the connection was lost');
+        await expect(awaitServerAnswer('localhost:8888', { pauseMs: 1, stopped: () => true, ask: async () => false })).rejects.toThrow('stopped while');
+    });
+
+    test('it takes the swing mode, the place and the potion kit from the environment', async () => {
+        const { tankSwingOptions } = await import('./companion-tank');
+        const { DUEL_POTION_KIT, KEEP_POTION_KIT, swingKitsNeeded } = await import('./combat-quest-specialists');
+        expect(tankSwingOptions({})).toEqual({ swingMode: 'relog', place: 'keep' });
+        expect(tankSwingOptions({ SWING_MODE: 'normal', TANK_KIT: '1' })).toEqual({ swingMode: 'normal', place: 'keep', keepKit: KEEP_POTION_KIT });
+        expect(tankSwingOptions({ SWING_MODE: 'normal', SWING_PLACE: 'duel', TANK_KIT: '1' }).keepKit).toEqual(DUEL_POTION_KIT);
+        expect(() => tankSwingOptions({ SWING_PLACE: 'duel' })).toThrow('SWING_MODE=normal');
+        expect([swingKitsNeeded(['strength', 'defence', 'hitpoints'], 'keep'), swingKitsNeeded(['strength', 'defence', 'hitpoints'], 'duel')]).toEqual([5, 3]);
     });
 });

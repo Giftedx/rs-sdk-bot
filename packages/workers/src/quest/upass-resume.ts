@@ -1,7 +1,8 @@
-// Where an Underground Pass run goes on after a stop inside the pass. The journal shows the bridge line for every
-// %upass value from 2 to 9 (upass_journal.rs2), so the journal stage is 2 for most of the quest. The tile and the
-// quest items that the account holds name the block of scripts/generated/quest-upass.ts that can go on from there.
+// Where an Underground Pass run goes on after a stop. The journal names %upass (resume.ts upassJournalStage), and the
+// tile and the quest items that the account holds name the block of scripts/generated/quest-upass.ts that goes on there.
 // Server truth: vendor/rs-sdk/server/content/scripts/quests/quest_upass/scripts/*.rs2.
+import { BRIDGE_BOWS } from './upass-bow';
+import type { PassBridge } from './upass-ledge';
 
 // The blocks of quest-upass.ts, in order. The quest sweep starts the script at an index of this list.
 export const UPASS_STAGES = [
@@ -9,6 +10,13 @@ export const UPASS_STAGES = [
     'temple', 'altar', 'out', 'lathas',
 ] as const;
 export type UpassStage = (typeof UPASS_STAGES)[number];
+// A second crossing of the pass at that %upass value: the obstacles again, and no work that is done (the orbs, the unicorn,
+// the well of the paladins, Nilhoof). It starts at the tile inside the pass, or at the city. 7 is 7 and 8.
+export const UPASS_AGAIN = ['again 2', 'again 3', 'again 4', 'again 5', 'again 6', 'again 7'] as const;
+export const UPASS_ENTRIES = [...UPASS_STAGES, ...UPASS_AGAIN] as const;
+export type UpassEntry = (typeof UPASS_ENTRIES)[number];
+/** The %upass value of a second crossing, or undefined for a block. */
+export const againStage = (entry: UpassEntry): number | undefined => entry.startsWith('again ') ? Number(entry.slice(6)) : undefined;
 
 export const UPASS_ITEM = { doll: 1492, staff: 1409, zamrobetop: 1035, zamrobebottom: 1033, gauntlets: 1495, dove: 1496, horn: 1487, spade: 952, rope: 954 } as const;
 
@@ -136,9 +144,23 @@ export function passStep(t: Tile): PassStep | undefined {
     return inBoxes(t, PALADINS) ? 'skull' : undefined;
 }
 
+// The parts of the main cavern across the broken bridges south of the hub, each named by the bridge that ends there
+// (upass-ledge.ts PASS_BRIDGES). Boxes as above: each tile of a part is in one of its boxes, and no tile of another part.
+const ISLANDS: Partial<Record<PassBridge, readonly Box[]>> = {
+    witch: [[2147, 2152, 4567, 4584], [2150, 2152, 4562, 4565], [2150, 2150, 4566, 4566], [2151, 2160, 4553, 4564], [2153, 2160, 4568, 4572], [2153, 2155, 4581, 4584], [2158, 2170, 4563, 4567]],
+    cat: [[2119, 2145, 4592, 4604], [2130, 2133, 4591, 4591], [2139, 2146, 4565, 4591]],
+    'west 1': [[2123, 2127, 4585, 4591]],
+    'west 2': [[2120, 2126, 4559, 4581]],
+    demons: [[2129, 2141, 4552, 4579], [2142, 2142, 4556, 4561]],
+};
+export const passIsland = (t: Tile): PassBridge | undefined => (Object.keys(ISLANDS) as PassBridge[]).find(name => inBoxes(t, ISLANDS[name]!, 1));
+// The witch's room behind her door (2158,4566).
+export const inUpassWitchCell = (t: Tile): boolean => inBox(t, 1, 2151, 2157, 4565, 4567);
+
 /**
  * The block of quest-upass.ts that goes on where the account stands, from the tile and the items that it holds
- * (pack and worn), or undefined when no block can go on there. Only journal stage 2 (%upass 2-9) reads the tile.
+ * (pack and worn), or undefined when no block can go on there. `stage` is a journal stage from 2 to 9. Only upassEntry
+ * compares the block with the stage.
  * - Iban's staff: Iban is dead (%upass 9, the altar adds the staff). In the upper cave Koftik leads the bot out; from
  *   any other tile the bot walks to King Lathas.
  * - The doll (%upass 7 or 8): the area names the block. The script searches the doll and skips the parts done. The
@@ -154,7 +176,7 @@ export function passStep(t: Tile): PassStep | undefined {
  *   extra:sweep-upass-resume-cages and extra:sweep-upass-resume-unicorn.
  */
 export function upassInPlace(stage: number, here: Tile, held: (id: number) => number): UpassStage | undefined {
-    if (stage !== 2) return undefined;
+    if (stage < 2 || stage > 9) return undefined;
     if (held(UPASS_ITEM.staff) > 0) return inUpassUpper(here) ? 'out' : 'lathas';
     if (held(UPASS_ITEM.doll) > 0) {
         if (inUpassTemple(here) && held(UPASS_ITEM.zamrobetop) > 0 && held(UPASS_ITEM.zamrobebottom) > 0) return 'altar';
@@ -173,6 +195,33 @@ export function upassInPlace(stage: number, here: Tile, held: (id: number) => nu
     // The rope swings the bot over (upass_obstacles.rs2:94-131).
     if (inUpassSwing(here)) return here.x <= 2463 && held(UPASS_ITEM.rope) === 0 ? undefined : 'swing';
     return undefined;
+}
+
+// The journal stages at which the work of a block is still to do. At any other stage the tile is on a second crossing.
+const BLOCK_STAGES: Partial<Record<UpassStage, readonly number[]>> = {
+    swing: [2], grid: [2], orbs: [2], area2: [3], paladins: [4], main: [5, 6], demons: [7], dove: [7], temple: [7, 8], altar: [7, 8],
+    out: [9], lathas: [9],
+};
+// The items of the obstacles that are ahead: a bow, an iron arrow and the tinderbox for the guide rope, the rope for the swing
+// and the spade for the mud.
+const passKit = (from: PassStep, held: (id: number) => number): boolean =>
+    (!passTakes(from, 'bridge') || (held(884) > 0 && held(590) > 0 && BRIDGE_BOWS.some(([id]) => held(id) > 0)))
+    && (!passTakes(from, 'swing') || held(UPASS_ITEM.rope) > 0) && (!passTakes(from, 'cell') || held(UPASS_ITEM.spade) > 0);
+
+/**
+ * The index in UPASS_ENTRIES where a stop at journal stage 2 to 9 goes on with no bank pass, or undefined: the account is
+ * outside the pass, or it lacks an item for an obstacle ahead. Benches: extra:sweep-upass-again-city-4,
+ * extra:sweep-upass-again-city-7, extra:sweep-upass-again-cat and extra:sweep-upass-again-demons.
+ */
+export function upassEntry(stage: number, here: Tile, held: (id: number) => number): number | undefined {
+    if (stage < 2 || stage > 9) return undefined;
+    const block = upassInPlace(stage, here, held), step = passStep(here);
+    const fits = block !== undefined && BLOCK_STAGES[block]?.includes(stage)
+        && (block !== 'paladins' || step === 'skull' || step === 'unicorn') && (block !== 'dove' || step === 'temple 1');
+    if (fits) return UPASS_ENTRIES.indexOf(block);
+    if (stage === 9 && inUpassUpper(here)) return UPASS_ENTRIES.indexOf('out');
+    if (stage === 9 || step === undefined || step === 'voyage' || step === 'exit' || step.startsWith('temple')) return undefined;
+    return passKit(step, held) ? UPASS_ENTRIES.indexOf(`again ${stage === 8 ? 7 : stage}` as UpassEntry) : undefined;
 }
 
 export type DollPart = 'blood' | 'dove' | 'ashes' | 'shadow';

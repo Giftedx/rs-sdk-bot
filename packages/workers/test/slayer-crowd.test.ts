@@ -133,8 +133,9 @@ test('a target that another player holds before our first hit is dropped at once
 });
 
 /** A goblin camp where another player fights the only goblin, or where nobody else stands. */
-async function heldCamp(others: number, target = 2): Promise<{ error: string; ticks: number }> {
+async function heldCamp(others: number, target = 2, chase = false): Promise<{ error: string; ticks: number; attacked: number[] }> {
     let tick = 0;
+    const attacked: number[] = [];
     const pages = [
         { text: '', options: [{ index: 4, text: 'How am I doing so far?' }] },
         { options: [{ index: 0, text: 'Continue' }] },
@@ -142,16 +143,19 @@ async function heldCamp(others: number, target = 2): Promise<{ error: string; ti
     ];
     const nearbyPlayers = Array.from({ length: others }, (_, i) => ({ index: 700 + i, name: 'Other' + i, x: 2955, z: 3501, combatLevel: 60 }));
     const goblin = { index: 17, id: SLAYER_CAMPS.goblins.ids[0]!, name: 'Goblin', x: 2955, z: 3500, distance: 1, hp: 5, maxHp: 12, inCombat: true, targetIndex: 32768 + 700, reachable: true, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+    // The first goblin stays out of reach of a player who moves on each tick, as dwarf 511 did (hosted run 52697452811, seed 14).
+    const free = { ...goblin, inCombat: false, targetIndex: -1, hp: null };
+    const runaway = [{ ...free, z: 3512, distance: 12 }, { ...free, index: 18, x: 2966, z: 3488, distance: 13 }];
     const session = {
         name: 'test',
         tick: () => tick,
         onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
-        direct: async () => ({ success: true }),
+        direct: async (a: { type: string; npcIndex?: number }) => { if (a.type === 'interactNpc') attacked.push(a.npcIndex!); return { success: true }; },
         sdk: {
             getState: () => ({
-                player: { combatLevel: 100, hp: 99, worldX: 2954, worldZ: 3500, level: 0 },
+                player: { combatLevel: 100, hp: 99, worldX: chase ? 2953 + tick % 2 : 2954, worldZ: 3500, level: 0 },
                 recentDialogs: tick >= 2 ? [{ observationId: 22, text: ["You're currently assigned to kill goblins; only 15 more to go."] }] : [],
-                nearbyNpcs: others ? [{ ...goblin }] : [], nearbyPlayers, prayers: { prayerPoints: 99 },
+                nearbyNpcs: chase ? runaway : others ? [{ ...goblin }] : [], nearbyPlayers, prayers: { prayerPoints: 99 },
             }),
             getSkill: (name: string) => name === 'Slayer' ? { baseLevel: 1, experience: 0 } : { baseLevel: 99, experience: 1_000_000 },
             getEquipment: () => [{ slot: 3, id: 1333, name: 'Rune scimitar' }],
@@ -166,13 +170,13 @@ async function heldCamp(others: number, target = 2): Promise<{ error: string; ti
     const guard = startPrayerGuard({ sdk: session.sdk, tick: session.tick, onTick: () => () => {}, direct: async () => {} });
     try {
         await runSlayerTraining(session, target, 600, () => false);
-        return { error: '', ticks: tick };
+        return { error: '', ticks: tick, attacked };
     } catch (e) {
-        return { error: String(e), ticks: tick };
+        return { error: String(e), ticks: tick, attacked };
     } finally { guard.stop(); }
 }
 
-test('a held camp ends with a logged-out wait, and an empty camp keeps the stall fault', async () => {
+test('a held camp and an empty camp of Turael end with a logged-out wait', async () => {
     const held = await heldCamp(3);
     expect(held.error).toBe('Error: contested goblins left=15 wait_offline=1500');
     expect(held.ticks).toBeLessThan(110);
@@ -180,5 +184,13 @@ test('a held camp ends with a logged-out wait, and an empty camp keeps the stall
     expect((await heldCamp(3, 99)).error).toBe('Error: contested goblins left=15 wait_offline=1500');
     expect(resumesAtCamp({ worldX: 2868, worldZ: 9833, level: 0 })).toBe(true);
     expect(resumesAtCamp({ worldX: 3185, worldZ: 3436, level: 0 })).toBe(false);
-    expect((await heldCamp(0)).error).toMatch(/^Error: no Slayer credit after \d+ ticks on goblins$/);
+    const empty = (await heldCamp(0)).error;
+    expect(empty).toMatch(/^Error: no Slayer credit after \d+ ticks on goblins left=15 wait_offline=200$/);
+    expect(shouldWaitOffline(empty, 0)).toBe(200);
+});
+
+test('a target that stays out of reach is left for another one', async () => {
+    const { attacked } = await heldCamp(0, 2, true);
+    expect(attacked[0]).toBe(17);
+    expect(attacked).toContain(18);
 });

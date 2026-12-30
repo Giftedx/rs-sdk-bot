@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isLocalServer } from '../../../core/src/localserver';
+import { componentId } from '../../../core/src/logout';
+import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { unwrapGuarded } from '../../../core/src/worker-execution';
 
 // upass_grid.rs2 picks one of five bands, then two more within one band of the
@@ -183,4 +185,54 @@ export async function crossSpikeGrid(q: GridSession, climbOut: () => Promise<voi
     const r3 = band(path[2]!);
     if (await tread([[2466, r3], [2466, 9673]], true)) await q.fail('grid exit fell');
     return path;
+}
+
+export interface JournalWalk {
+    pos(): { worldX: number; worldZ: number } | undefined;
+    waitTicks(ticks: number): Promise<unknown>;
+    /** Clicks the lever at 2466,9672: the click walks the bot there. */
+    pull(): Promise<unknown>;
+    journalOpen(): boolean;
+    openJournal(): Promise<unknown>;
+    closeJournal(): Promise<unknown>;
+}
+/**
+ * Walks straight over the spike grid to the lever with the quest journal open, and pulls it.
+ * upass_grid.rs2 [timer,upass_grid_traps] is a normal timer, and Player.ts processTimers runs one only with no window
+ * open. The walk of a click on a loc goes on under a window that opens in a later tick than the click (MoveClickHandler.ts,
+ * Player.ts updateMovement), and the lever runs when the window closes. Method: rs2b0t, defs/upass/stall.ts (MIT).
+ * False: the bot is in the pit or did not get past the portcullis, and crossSpikeGrid or the lever goes on from there.
+ */
+export async function crossGridUnderJournal(q: JournalWalk): Promise<boolean> {
+    const x = () => q.pos()?.worldX ?? 0, fell = () => (q.pos()?.worldZ ?? 0) < 9600, past = () => x() <= 2464 && !fell();
+    const from = JSON.stringify(q.pos());
+    await q.pull();
+    for (let i = 0; i < 5 && JSON.stringify(q.pos()) === from; i++) await q.waitTicks(1);
+    if (JSON.stringify(q.pos()) === from) return false;
+    let sent = -9;
+    for (let t = 0; t < 40 && !past() && !fell(); t++) {
+        // West of x 2467 no tile is a trap. A window takes two ticks to show or to go.
+        const want = x() > 2466;
+        if (q.journalOpen() !== want && t - sent >= 2) { sent = t; await (want ? q.openJournal() : q.closeJournal()); }
+        await q.waitTicks(1);
+    }
+    if (q.journalOpen()) await q.closeJournal();
+    console.log(`GRID journal ${past() ? 'crossed' : 'lost'} at ${x()},${q.pos()?.worldZ}`);
+    return past();
+}
+
+type JournalQuest = { pos: JournalWalk['pos']; waitTicks: JournalWalk['waitTicks']; s: { client?: unknown; sdk: Parameters<typeof holdSessionPrayer>[0]; direct(action: any): Promise<unknown> } };
+/** crossGridUnderJournal in a quest script. A prayer click closes the window, so the prayer guard holds for the walk. */
+export async function questGridUnderJournal(q: JournalQuest, pull: () => Promise<unknown>): Promise<boolean> {
+    const hold = holdSessionPrayer(q.s.sdk);
+    try {
+        return await crossGridUnderJournal({
+            pos: q.pos, waitTicks: q.waitTicks, pull,
+            journalOpen: () => ((q.s.client as { mainModalId?: number } | undefined)?.mainModalId ?? -1) !== -1,
+            openJournal: () => q.s.direct({ type: 'clickComponent', componentId: componentId('questlist:upass'), reason: 'SDK' }),
+            closeJournal: () => q.s.direct({ type: 'closeModal', reason: 'SDK' }),
+        });
+    } finally {
+        hold.release();
+    }
 }

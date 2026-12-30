@@ -1,3 +1,4 @@
+import { healthFell } from '../../../core/src/hp-floor';
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { unwrapGuarded } from '../../../core/src/worker-execution';
@@ -382,7 +383,7 @@ export async function runPotionCare(
             || s.sdk.getStateAge() > 5000
             || (continuation
                 ? !continuation.observation()
-                : (s.sdk.getSkill('Hitpoints')?.level ?? 0) !== hp
+                : healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)
                     || JSON.stringify(s.sdk.getEquipment()) !== gear
                     || JSON.stringify(s.sdk.getState()?.skills.map(i => i.experience)) !== xp)
         );
@@ -985,7 +986,7 @@ export function createCombatPotions(
                     if (player.combat.targetType !== 'none' && (player.combat.targetType !== 'npc' || player.combat.targetIndex !== target.index)) return false;
                     const n = current.nearbyNpcs.find(n => n.index === target.index);
                     if (n && (n.id !== target.id || (n.targetIndex !== uid && n.targetIndex !== -1))) return false;
-                } else if (player.combat.targetType !== 'none' || s.sdk.getSkill('Hitpoints')?.level !== hp) {
+                } else if (player.combat.targetType !== 'none' || healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)) {
                     return false;
                 }
                 if (
@@ -1498,14 +1499,14 @@ export function createCombatAlch(s: CombatSession, p: PreparedCombatAlch) {
                     stop: () =>
                         !!unsafe()
                         || s.tick() - start >= p.cap
-                        || s.sdk.getSkill('Hitpoints')?.level !== hp
+                        || healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)
                         || s.sdk.getState()?.player?.worldX !== position.x
                         || s.sdk.getState()?.player?.worldZ !== position.z,
                 });
                 if (
                     !result.ok
                     || unsafe()
-                    || s.sdk.getSkill('Hitpoints')?.level !== hp
+                    || healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)
                     || gear !== JSON.stringify(s.sdk.getEquipment())
                     || other !== JSON.stringify(s.sdk.getState()!.skills.filter(k => k.name !== 'Magic').map(k => [k.name, k.experience]))
                     || (s.sdk.getSkillXp('Magic') ?? 0) - xp !== 65 * p.xpMultiplier
@@ -1538,7 +1539,7 @@ export function createCombatAlch(s: CombatSession, p: PreparedCombatAlch) {
                             unsafe()
                             || s.tick() - start >= p.cap
                             || gear !== JSON.stringify(s.sdk.getEquipment())
-                            || s.sdk.getSkill('Hitpoints')?.level !== hp
+                            || healthFell(s.sdk.getSkill('Hitpoints')?.level, hp)
                             || JSON.stringify(combatAlchCounts(s.sdk.getInventory())) !== settledPack
                         ) {
                             throw Error('combat alchemy cooldown stopped');
@@ -2408,6 +2409,10 @@ export function wildDragonEscapeAction(state: BotWorldState) {
     const teleport = hasVarrockTeleport(magic, state.inventory, state.equipment);
     return planWildernessEscape({ x: p.worldX, z: p.worldZ }, { glory: hasPackGlory || (hasWornGlory && state.inventory.length < 28), teleport });
 }
+
+/** The Wilderness level where the teleport of the account works: a glory 30, Varrock Teleport 20, none 0. */
+export const wildDragonEscapeReach = (state: BotWorldState): number =>
+    [30, 20].find(level => ['glory', 'teleport'].includes(wildDragonEscapeAction({ ...state, player: state.player && { ...state.player, worldZ: 3519 + 8 * level } }).kind)) ?? 0;
 
 export function wildDragonEscapeKeep(item: { id: number }, escapeLawReserve = 0): boolean {
     if ((DRAGON_FOOD_IDS as readonly number[]).includes(item.id)) return true;

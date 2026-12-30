@@ -31,6 +31,7 @@ import {
     receiveSupplyKit,
     readServerHost,
     rubRingOfDueling,
+    awaitHolderBeforeLogin,
     runMeleePvpSpecialist,
     setPrayerState,
     skillInfo,
@@ -259,6 +260,12 @@ async function main(): Promise<void> {
         const retired = new WeakSet<Session>();
         let pvpEnded = false;
         let pvpStopRequested = false;
+        try {
+            await awaitHolderBeforeLogin({ root, bot, supplierName, stop: () => existsSync(join(root, '.practice', `stop-${bot}`)) });
+        } catch (e) {
+            await finish([], false, String(e));
+            return;
+        }
         const pvpSess = await openBot(bot, {
             onStop: async (sess, detail) => {
                 if (retired.has(sess)) return;
