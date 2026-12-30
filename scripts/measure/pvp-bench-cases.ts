@@ -409,12 +409,12 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: kitFixture('tribrid-snare', x, z) }],
     }))),
     // A maxed player teleports to Ghorrock while the laps of the magic-alch-lundail row run, and runs to the fence of the course. The
-    // step names the obstacle that the account finished just before: after the stones come the log and the ground of the skeletons.
-    ...(['pipe', 'ropeswing', 'stones', 'log', 'rocks'] as const).map((step): BenchCase => ({
+    // step names the place of the account at his login: `log` is the click on the log, and `skeletons` their ground after it.
+    ...([['pipe', 'PROGRESS .*step=pipe'], ['ropeswing', 'PROGRESS .*step=ropeswing'], ['stones', 'PROGRESS .*step=stones'], ['log', 'ACTION .*"at":"3001,3945,'], ['skeletons', 'PROGRESS .*step=log'], ['rocks', 'PROGRESS .*step=rocks']] as const).map(([step, line]): BenchCase => ({
       key: `extra:lundail-laps-landing-${step}`, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge', offlineWait: true, timeoutMs: 900_000,
       engineEnv: { WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' },
       scriptArgs: ['{bot:b}', 'scripts/route/lundail-laws.ts', '107', 'RUNES_HELD=554:70,555:16,556:100,557:15', 'LAPS_TO_AGILITY=99', 'LATE_QUESTS="The Fremennik Trials"', 'IRONMAN_ELIGIBLE=1', 'PRACTICE_FEED=1',
-        'TARGET_PROFILE=champion', 'TARGET_SIGHT=15', 'TARGET_TRIES=3', `TARGET_LANDS=AGILITY_PROGRESS .*step=${step}\\b`, 'TARGET_TO=2984,3933'],
+        'TARGET_PROFILE=champion', 'TARGET_SIGHT=15', 'TARGET_TRIES=3', `TARGET_LANDS=AGILITY_${line}`, 'TARGET_TO=2984,3933'],
       pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":107,/.test(s) && /^HUNTED_LANDING /m.test(s) && /^HUNTED \{"kills":0,/m.test(s), output: /^HUNTED .*"ticks":(\d+)/m,
       presetConfig: { position: { x: 3092, z: 3245, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 91, Thieving: 99, Agility: 82 },

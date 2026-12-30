@@ -7,7 +7,7 @@
 // A mode that is a script (scripts/route/lundail-laws.ts) is a worker that the targets hunt (TARGET_PROFILE, TARGET_SIGHT).
 // It runs by the rules of a plan row: a wait it asks for passes logged out, and the hunters go. After another failure it runs
 // again, TARGET_TRIES=<n> times in all. TARGET_LANDS=<regex>: the targets log in when a line of the worker matches, as a
-// player who teleports in, and run to TARGET_TO=<x,z>. HUNTED_LANDING gives the ticks from the landing to the end of that try.
+// player who teleports in, and run to TARGET_TO=<x,z>. HUNTED_LANDING gives the ticks from the landing to the logout of the worker, and to the first sight of him.
 // HUNTED counts the kills, the failed tries, the waits and the logged-in ticks with 6 for each relog.
 import { resolve } from 'node:path';
 import { finish, openBot, settle } from '../../packages/core/src/bot';
@@ -44,11 +44,12 @@ let done = false, kills = 0;
 // hits back and leaves by its glory when the profile says so. With no TARGET_PROFILE a target stands and hits back by
 // auto-retaliate. Each target prints `TARGET <name> <outcome>` when its fight ends.
 const targetProfile = process.env.TARGET_PROFILE;
+/** The tick in which a target first had another player in sight. */
+const sawAt = new Map<typeof targets[number], number>();
 const defend = targetProfile ? await (async () => {
     const { fightPlayer } = await import('../../packages/workers/src/pvp/fight');
     const { kitFrom } = await import('../../packages/workers/src/pvp/wild-rules');
     const { sparOptions } = await import('../../packages/workers/src/pvp/pk-spar');
-    const sawAt = new Map<typeof targets[number], number>();
     return async (t: typeof targets[number]) => {
         const st = t.sdk.getState();
         const hit = (st?.combatEvents ?? []).find(e => isOwnDamage(e) && e.sourceType === 'other_player');
@@ -75,8 +76,10 @@ const runOn = async (t: typeof targets[number]) => {
     let left = 20, x = p.worldX, z = p.worldZ;
     for (const w of findLongPath(0, x, z, toX, toZ)) {
         const step = Math.max(Math.abs(w.x - x), Math.abs(w.z - z));
-        if (step > left) break;
-        left -= step; x = w.x; z = w.z;
+        // The corners of the way are straight or diagonal lines apart, so a part of a line ends on the way too.
+        const n = Math.min(step, left);
+        x += Math.sign(w.x - x) * n; z += Math.sign(w.z - z) * n; left -= n;
+        if (!left) break;
     }
     await t.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
 };
@@ -88,7 +91,7 @@ const root = resolve(import.meta.dir, '..', '..');
 if (mode.endsWith('.ts')) {
     const step = parseStep([mode, ...rest].join(' ')), port = Number(process.env.BENCH_SNAPSHOT_PORT), tries = Number(process.env.TARGET_TRIES ?? 1);
     let failed = 0, waits = 0, ticks = 0, result = '', previous: string | undefined;
-    let landing: Promise<void> | undefined, landed: number[] = [];
+    let landing: Promise<void> | undefined, landed: number[] = [], runnerOut: number[] = [];
     const land = async () => {
         targets.push(...await logIn());
         landed = targets.map(t => t.tick());
@@ -101,6 +104,7 @@ if (mode.endsWith('.ts')) {
         const [reported] = await Promise.all([streamChildOutput(p.stdout, text => {
             process.stdout.write(text);
             if (landsAt && !landing && landsAt.test(text)) landing = land();
+            if (landed.length && !runnerOut.length && /LOGOUT logged-out/.test(text)) runnerOut = targets.map(t => t.tick());
         }, true), (async () => { for await (const chunk of p.stderr) process.stderr.write(chunk); })()]);
         return childResult(await p.exited, reported, undefined);
     };
@@ -110,7 +114,7 @@ if (mode.endsWith('.ts')) {
         await landing;
         if (landed.length && !before) console.log(`HUNTED_LANDING ${JSON.stringify(targets.map((t, i) => {
             const p = t.sdk.getState()?.player;
-            return { ticks: t.tick() - landed[i]!, at: [p?.worldX, p?.worldZ] };
+            return { ticks: (runnerOut[i] ?? t.tick()) - landed[i]!, at: [p?.worldX, p?.worldZ], sawAt: sawAt.has(t) ? sawAt.get(t)! - landed[i]! : null };
         }))}`);
         ticks += Number(/\bticks=(\d+)/.exec(result)?.[1] ?? 0);
         const wait = shouldWaitOffline(result, waits, previous);
