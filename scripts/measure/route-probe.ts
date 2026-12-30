@@ -1,7 +1,7 @@
 // Validate Ironman stage probe arguments before dispatch and checkpoint download.
 // The launcher and runner share the allowed settings without loading the route table or engine.
 
-export const PROBE_SETS = /^(?:IRONMAN_ELIGIBLE=1|ROUTE_PLAN_DELAY_MS=\d{1,5}|SIM_DROP_EVERY=\d{2,5}|SIM_LIVE_SHELVES=(?:(?:1|first[1-9]:\d{1,3}|\w+:\d+[=:]\d+)(?:,(?:first[1-9]:\d{1,3}|\w+:\d+[=:]\d+))*)|SIM_LIVE_CROWD=1|SIM_LATE_CLICKS=(?:[01]|0\.\d{1,4})|SIM_LIVE_DOORS=(?:1|hard)|PRACTICE_HUNTER_AT=\d{1,5})$/;
+export const PROBE_SETS = /^(?:IRONMAN_ELIGIBLE=1|ROUTE_PLAN_DELAY_MS=\d{1,5}|SIM_DROP_EVERY=\d{2,5}|SIM_LIVE_SHELVES=(?:(?:1|first[1-9]:\d{1,3}|\w+:\d+[=:]\d+)(?:,(?:first[1-9]:\d{1,3}|\w+:\d+[=:]\d+))*)|SIM_LIVE_CROWD=1|SIM_LATE_CLICKS=(?:[01]|0\.\d{1,4})|SIM_LIVE_DOORS=(?:1|hard)|PROOF_LAWS=\d{1,3}|PRACTICE_HUNTER_AT=\d{1,5})$/;
 export const probeSetsOk = (sets: readonly string[]) => sets.every(s => PROBE_SETS.test(s));
 
 // The syntax parser also handles historical runs with other settings.
