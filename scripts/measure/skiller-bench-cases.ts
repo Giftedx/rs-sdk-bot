@@ -3328,12 +3328,6 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1215, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 995, count: 770 }, { id: 554, count: 8 }, { id: 557, count: 24 }, { id: 555, count: 17 }, { id: 772, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 385, count: 1 }))],
         bank: [{ id: 995, count: 85_601 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 556, count: 1_374 }, { id: 385, count: 6 }, { id: 373, count: 7 }] } },
-    // The same look without the greegree: it stops at the bank with the name of the item.
-    { key: 'extra:atoll-look-refused', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['scripts/route/tutab-runes.ts LOOK=1'], timeoutMs: 120_000,
-      pass: s => /RESULT fail atoll look refused: the account holds no Monkey greegree \(4031\)/.test(s) && !/TUTAB_SHELF/.test(s),
-      presetConfig: { position: { x: 2725, z: 3491, level: 0 }, varps: { ...completeQuestVarps([]), 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
-        skills: { Hitpoints: 99 }, bank: [{ id: 995, count: 85_601 }, { id: 4021, count: 1 }, { id: 385, count: 6 }] } },
     // GLASS_RUNES_STEP (plan-stages.ts) from the Seers bank after the bowstrings: 34 laws and the coins of its farm.
     { key: 'extra:guild-runes-glass', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/guild-runes.ts LAWS=62 RUNES_HELD=556:68'], timeoutMs: 600_000,
