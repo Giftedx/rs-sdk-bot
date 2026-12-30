@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 import { backTileWatched, ballReturned, ballShouldAttack, planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
-import { canUseMeleeProtectFlick, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
-import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 
 test('the completion message from Doric cannot finish the boy’s handoff', () => {
     expect(ballReturned(true, 'started', true)).toBe(false);
@@ -120,24 +118,8 @@ test('the back door click waits while the witch can be on 2904 when the player s
     expect(backTileWatched(2913, 1, 0)).toBe(false);
 });
 
-test('Witchs House melee flick helpers keep <=4 toggles/tick, require Prayer >= 43, and preserve PFM', () => {
-    const offence = demonOffencePrayers(47);
-    expect(offence).toEqual([10, 11]);
-    expect(canUseMeleeProtectFlick(42, offence, 42)).toBe(false);
-    expect(canUseMeleeProtectFlick(47, offence, 4)).toBe(false);
-    expect(canUseMeleeProtectFlick(47, offence, 5)).toBe(true);
-    const flick = meleeProtectPrayerOps({
-        protectOn: true,
-        activeOffence: offence,
-        offence,
-        points: 47,
-        needFlick: meleeFlickDue(3, 10, 13),
-    });
-    expect(flick.flicked).toBe(true);
-    expect(flick.toggles.length).toBeLessThanOrEqual(4);
-    expect(flick.toggles[flick.toggles.length - 1]).toBe(14);
-    expect(ballShouldAttack(false, true, true, false, false)).toBe(true);
-    expect(ballShouldAttack(true, true, false, true, true)).toBe(false);
-    expect(ballShouldAttack(false, false, true, false, true)).toBe(false);
-    expect(ballShouldAttack(false, false, false, true, false)).toBe(true);
+test('ballShouldAttack attacks a new target, and a target that it is not fighting on the periodic tick', () => {
+    expect(ballShouldAttack(true, false, true, true)).toBe(false);
+    expect(ballShouldAttack(false, true, false, true)).toBe(false);
+    expect(ballShouldAttack(false, false, true, false)).toBe(true);
 });

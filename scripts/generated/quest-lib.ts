@@ -1179,7 +1179,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return finishRetreat(how);
     };
     // Before a fight the quest script starts: a fight under half the base hitpoints with no food fails the run here,
-    // before the first blow, not at the retreat floor in the fight.
+    // before the first blow, not at the retreat floor in the fight. The staff of a teleport on the way goes back too.
     const fightReady = async (label: string): Promise<void> => {
         await guard(label);
         const refusal = fightRefusal(hp(), maxHp(), foodLeft());
@@ -1187,6 +1187,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         // bot retreats first.
         if (refusal && (pos()?.combat?.inCombat || (lastHitAt >= 0 && T() - lastHitAt <= COMBAT_LOGOUT_TICKS))) await retreat(`${label} (no fight at ${refusal})`);
         if (refusal) await fail(`${label}: no fight at ${refusal}`);
+        await wieldWeaponBack();
     };
     const guard = async (label: string): Promise<void> => {
         if(opts.stop?.())await fail(`stopped during ${label}`);
@@ -2004,8 +2005,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return name;
     };
     const prayerGuardOn = (): boolean => process.env.PRAYER_GUARD !== '0';
-    const protectPrayer = (prayerIndex: number): { release(): void } =>
-        prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex) : { release() {} };
+    const protectPrayer = (prayerIndex: number, mode?: 'steady'): { release(): void } =>
+        prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex, mode) : { release() {} };
     const holdPrayer = (): { release(): void } =>
         prayerGuardOn() ? holdSessionPrayer(s.sdk) : { release() {} };
     const waitContact = (ticks: number, ok: () => boolean = () => false): Promise<boolean> => {

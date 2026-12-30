@@ -27,7 +27,7 @@ import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
 export { BUCKET, gatherPlan, LOC_SOURCES, MILK, SEA, type Gather, type Pt };
 
-type Item = { id: number; count: number };
+export type Item = { id: number; count: number };
 export type Walked = { ok: boolean; reason?: string; detail?: string; ticks?: number };
 
 /** The potato, the cabbage and the doogle leaves: no ogre asks for them (passing-stops.ts CHOMPY_SEASONINGS). */
@@ -392,9 +392,29 @@ export function withTbwtMonkeyKit(base: ReadonlyMap<number, number>, stock: read
 export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
     [{ id: ikovBowFor(owned, ranged) ?? 861, required: true }];
 
+// Quests with a melee fight that wield the account's best one-handed weapon (fireMeleeWeapon). In Dragon Slayer the
+// anti-dragon shield takes the other hand. Witch's House and The Tourist Trap wield it in place of the one scimitar that
+// their WORN_KIT names.
+// In The Fremennik Trials the weapon is for the Draugen (armedStage).
+export const ARMED_QUESTS: ReadonlySet<string> = new Set(['dragon', 'ball', 'desertrescue', 'viking']);
+/** False for a resumed stage after the fight: Thorvald's ladder refuses a weapon, and Peer has banked it. */
+export const armedStage = (quest: string, stage = 0): boolean => ARMED_QUESTS.has(quest) && (quest !== 'viking' || stage <= 4);
+
 export function questWornKit(quest: string, melee: boolean, weapon?: number): WornKit {
+    if (ARMED_QUESTS.has(quest)) return [...(WORN_KIT[quest] ?? []).filter((i) => i.required), ...(weapon ? [{ id: weapon, required: true }] : [])];
     if (!melee || !FIRE_QUESTS.has(quest)) return WORN_KIT[quest] ?? [];
     return weapon ? [{ id: weapon, required: true }] : [];
+}
+
+// Quests with a melee fight that start with the tool or the staff of an earlier quest in the hand.
+export const TOOL_HANDED_QUESTS: ReadonlySet<string> = new Set([
+    'chompybird', 'druidspirit', 'fenk', 'hazeelcult', 'mortton', 'priestperil', 'routequest', 'vampire',
+]);
+/** The best weapon in place of that tool. The worn items of the other slots stay in the kit. */
+export function toolHandedKit(quest: string, weapon?: number): WornKit {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const kit = (WORN_KIT[quest] ?? []).filter((i) => i.required || gearById!.get(i.id)?.slot !== 'righthand');
+    return [...kit, ...(weapon ? [{ id: weapon, required: true }] : [])];
 }
 
 export const PRINCE_SAFE_ATTACK_LEVEL = 60;
@@ -1335,8 +1355,9 @@ export function bareWornDeposits(quest: string, removedWornIds: Iterable<number>
     return out;
 }
 
-/** Quest items of a later quest that `quest` banks: the Wolfbane of Nature Spirit takes the slot of a temple set. */
-const QUEST_BANKS: Record<string, readonly number[]> = { mortton: [2952] };
+/** Quest items that `quest` banks: the Wolfbane of Nature Spirit takes the slot of a temple set, and the karambwanji that
+ *  Lubufu has not taken fill the pack (resume.ts tbwtHeld keeps a few for the paste). */
+const QUEST_BANKS: Record<string, readonly number[]> = { mortton: [2952], tbwt: [3150] };
 export function keepsItem(quest: string, id: number, tradeable: (id: number) => boolean | undefined, spend = 0): boolean {
     if (QUEST_BANKS[quest]?.includes(id)) return false;
     return (id === COINS && spend > 0) || (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;
@@ -1987,22 +2008,41 @@ export const PRAYER_QUESTS: Record<string, number> = {
     // Witch's House: quest-ball.ts fails at its Protect from Melee step with no points ("You need to recharge your prayer
     // at an altar", hosted run 47489620475 seed 7, 0 points); seeds 8 and 9 used 1 of 42.
     ball: 10,
+    // Protect from Melee stays on in the two fights of The Feud: up to 134 and 118 ticks, a point for each 5.
+    feud: 60,
 };
+/** True when the quest passes an altar before its first fight: The Fremennik Trials pray in Seers' Village (quest-viking.ts east2). */
+export const praysOnTheWay = (quest: string, stage = 0): boolean => quest === 'viking' && stage < 3;
 export const prayerShort = (points: number, level: number, wanted: number) => points < Math.min(level, wanted);
-// The prayer points that the sweep restores at the Seers' Village altar before a quest: PRAYER_QUESTS, or for a fight
+/**
+ * With the prayer guard: the most points that a quest used from its start to its first altar, or to its end. Protect
+ * costs 1 point for each 5 ticks, and a flick saves nothing. The sweep wants a quarter more, at least 5 (prayerWanted).
+ * Merlin's Crystal holds the points of Holy Grail too, because both start at Camelot. The Grand Tree and Monkey Madness
+ * restore points on their way (quest-grandtree.ts demonChurch, quest-mm.ts churchStop).
+ */
+export const GUARDED_USED: Readonly<Record<string, number>> = {
+    ball: 24, chompybird: 10, crest: 10, desertrescue: 10, dragon: 47, druidspirit: 43, elemental: 3, grail: 21, grandtree: 4, hero: 23,
+    horror: 32, ikov: 29, itwatchtower: 19, legends: 29, merlin: 26, regicide: 29, routequest: 15, scorpion: 10, troll: 45, upass: 7,
+    vampire: 3, zombiequeen: 37, arena: 35, tree: 34, feud: 50, roving: 94,
+};
+/** The points before the last trip to the demon of The Grand Tree: 9 for the cutscene, up to 26 for the demon, and 12 for
+ *  the archers of Monkey Madness, which follows. */
+export const GRANDTREE_DEMON_POINTS = 47;
+// The prayer points that the sweep restores at an altar before a quest: GUARDED_USED, PRAYER_QUESTS, or for a fight
 // quest whose Prayer level covers its fights (prayerCovers on the base level) the points that the fights use with the
 // margin. The sweep then stages no prayer potion, and the brain preflight (packages/workers/src/quest/bank-needs.ts),
 // which sees only the base level, asks for none. A melee fire quest (fireQuestMelee) uses PRAYER_USED_MELEE, the same
 // budget that removed its potions.
-export const prayerWanted = (quest: string, level: number, melee = false, guard = false): number | undefined => {
-    if (guard && quest === 'grail' && level >= 43) return 10;
-    // Elvarg can leave only six points. The Shilo crossing, Taverley jailer,
-    // earth elemental and wolves each need points for Protect from Melee.
-    if (guard && level >= 43 && ['zombiequeen', 'scorpion', 'elemental', 'chompybird'].includes(quest)) return PRAYER_MARGIN;
+export const prayerWanted = (quest: string, level: number, melee = false, guard = false, stage = 0): number | undefined => {
+    if (guard && level >= 43) {
+        if (quest === 'grandtree' && stage >= 100 && stage < 140) return GRANDTREE_DEMON_POINTS;
+        const used = GUARDED_USED[quest];
+        if (used !== undefined) return used + Math.max(5, Math.ceil(used / 4));
+    }
     if (PRAYER_QUESTS[quest] !== undefined) return PRAYER_QUESTS[quest];
     if (!prayerCovers(quest, level, melee, guard)) return undefined;
-    if (guard && quest === 'zanaris') return 75;
-    if (guard && quest === 'tbwt') return 43;
+    // The cave monk of Lost City takes 95% of the points, so a fuller bar gives nothing: ZANARIS_PRAYER_MIN is enough.
+    if (guard && (quest === 'zanaris' || quest === 'tbwt')) return 43;
     return ((melee ? PRAYER_USED_MELEE[quest] : undefined) ?? PRAYER_USED[quest])! + PRAYER_MARGIN;
 };
 
@@ -3338,7 +3378,8 @@ export function wydinFlour(next: string | undefined, pack: readonly Item[], bank
 }
 
 // Jiminua and Obli: both hold vials of water and empty vials in stock on all 113 live opens but one.
-const KARAMJA_VIAL_NPCS: readonly number[] = [560, 516];
+const JIMINUA_NPC = 560, ANTIPOISON_3 = 175;
+const KARAMJA_VIAL_NPCS: readonly number[] = [JIMINUA_NPC, 516];
 /**
  * What later quests of the Ironman route take from a shelf that is empty near them: a vial of water for Heroes' Quest,
  * Watchtower and Legends' Quest, and an empty vial for the Digsite Quest.
@@ -3366,6 +3407,16 @@ export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonl
         slots -= count;
         extraCoins += price;
         out.push({ id: v.id, count, name: it.name, npcId: stop!.npcId, npc: stop!.npc, tile: stop!.tile, atLeast: 0 });
+    }
+    // One dose against the Poison Spiders of Scorpion Catcher (scorpion-poison.ts): a spider takes up to 87 Hitpoints, which
+    // is about nine salmon and 27 ticks of eating. No way round them exists, because Scorpion A stands among them. A trip
+    // for the dose alone costs both Karamja fares, but here the account already stands at the shop.
+    const dose = stop && slots > 0 && !ANTIPOISONS.some((id) => countItems(o.pack, id) + countItems(o.bank, id) > 0) ? catalogItem(ANTIPOISON_3) : undefined;
+    // Jiminua asks half more than the value (karamja.npc shop_sell_multiplier 1500).
+    const dosePrice = Math.ceil(1.6 * (dose?.cost ?? 0));
+    if (dose && stop!.npcId === JIMINUA_NPC && dosePrice <= o.coins - extraCoins && !o.buys.some((b) => b.id === ANTIPOISON_3)) {
+        extraCoins += dosePrice;
+        out.push({ id: ANTIPOISON_3, count: 1, name: dose.name, npcId: stop!.npcId, npc: stop!.npc, tile: stop!.tile, atLeast: 0 });
     }
     return { buys: out, extraCoins };
 }
