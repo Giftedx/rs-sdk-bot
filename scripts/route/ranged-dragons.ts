@@ -1,6 +1,7 @@
 // Multi-trip strict Blue Dragon ranged training to target Ranged 99 (Falador west bank <-> Taverley safespot).
 // Usage: bun scripts/route/ranged-dragons.ts <account> [targetLevel=99] [KEEP_BONES=<n> AFTER_BONES=babies]
 // AFTER_BONES=babies: with KEEP_BONES bones in hand the same trip goes on at the three baby dragons, to the end of the XP.
+import { countById } from '../../packages/core/src/inventory-count';
 import type { Session } from '../../packages/core/src/inprocess';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
@@ -9,6 +10,11 @@ import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-comb
 import { runIkovGatherCombat } from './frem-ikov-misc-prep';
 
 const BABY = { npc: 52, hitpoints: 50, bones: 534 } as const;
+/** Ranged XP of a kill, and the iron arrows that it takes: 462 to 480 for 44 to 46 kills (extra:soft-target-baby-dragon). */
+const BABY_XP = 5_000, BABY_ARROWS = 11;
+/** The least pile that the hunt picks up: none while the arrows in hand cover the XP to go. A pickup into a full pack also costs a wear. */
+export const babyArrowPile = (o: { carried: number; xpShort: number }): number =>
+    o.carried >= Math.ceil(Math.max(0, o.xpShort) / BABY_XP + 1) * BABY_ARROWS ? 0 : 4;
 /** The room of three south of the camp, away from the grown dragons. The way leads round the wall by its north door. */
 const BABY_WAY = [{ x: 2895, z: 9792 }, { x: 2893, z: 9777 }, { x: 2896, z: 9766 }] as const;
 const inBabyRoom = (n: { x: number; z: number }) => n.x >= 2885 && n.x <= 2908 && n.z >= 9757 && n.z <= 9778;
@@ -19,6 +25,8 @@ export const huntBabyDragons: HuntAfterBones = async (combat, o) => {
     if (!way.ok) throw Error(`the way to the baby dragons failed: ${way.detail}`);
     console.log(`BABY_DRAGONS_WAY ${JSON.stringify({ ticks: s.tick() - from })}`);
     const spot = { ...BABY_WAY.at(-1)!, level: 0 };
+    const pile = babyArrowPile({ carried: o.arrows.reduce((n, id) => n + countById(s.sdk.getInventory(), id) + countById(s.sdk.getEquipment(), id), 0), xpShort: o.xpShort() });
+    const bones = !process.argv.includes('BABY_BONES=0');
     let kills = 0;
     for (const arrow of o.arrows) {
         if (over()) break;
@@ -32,7 +40,8 @@ export const huntBabyDragons: HuntAfterBones = async (combat, o) => {
             bankTile: spot, spotTile: spot, label: 'baby-dragons', bankLabel: 'baby dragons',
             isTargetNpc: n => n.id === BABY.npc, inBounds: inBabyRoom, npcHitpoints: id => id === BABY.npc ? BABY.hitpoints : undefined,
             idleRecenterRadius: 4,
-            wantLootId: id => id === BABY.bones, bury: BABY.bones,
+            arrowPile: pile,
+            wantLootId: id => bones && id === BABY.bones, bury: BABY.bones,
             nearFinalDrop: () => false,
             goalMet: () => over() || (rangedAmmoLeft(s.sdk.getEquipment()) < 1 && !carried()),
         }, s.tick() + 10_000);

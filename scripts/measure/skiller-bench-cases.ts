@@ -2671,10 +2671,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     }),
     // Near the mean start of a whole run: 339,836 Ranged XP to go, the armour and the arrows of the Ranging Guild visit in the bank. The camp
     // alone against the camp that leaves for the baby dragons with its 11 bones. -now: the shares of the world feed for both places.
-    ...(['', '-now'] as const).flatMap(now => (['', '-babies'] as const).map((after): BenchCase => ({
+    ...(['', '-now'] as const).flatMap(now => (['', '-babies', '-babies-no-bones'] as const).map((after): BenchCase => ({
       key: `extra:ranged-dragons-whole${after}${now}`, script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
       ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: '55 45_153=0.62,52 45_153=0.13,52 45_152=0.13' } } : {}),
-      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', 'KEEP_BONES=11', ...(after ? ['AFTER_BONES=babies'] : [])],
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', 'KEEP_BONES=11', ...(after ? ['AFTER_BONES=babies'] : []), ...(after.includes('no-bones') ? ['BABY_BONES=0'] : [])],
       pass: (s: string) => ok(s) && /ranged-dragons ranged=93->99 .*bones=11 /.test(s) && (!after || /^RANGED_DRAGONS_HUNT \{"kills":[1-9]/m.test(s)), output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 99, Prayer: 57, Magic: 99, Thieving: 99, Herblore: 34 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 515 }, { id: 886, count: 170 }, { id: 888, count: 90 }, { id: 1590, count: 1 }, { id: 995, count: 2000 },

@@ -222,7 +222,7 @@ export type RangedDragonsOptions = {
 };
 
 /** A hunt inside the camp's trip. It starts at the safespot, takes the arrows of `arrows` in their order, and returns its kills. */
-export type HuntAfterBones = (s: CombatSession, o: { stop: () => boolean; done: () => boolean; arrows: readonly number[] }) => Promise<number>;
+export type HuntAfterBones = (s: CombatSession, o: { stop: () => boolean; done: () => boolean; xpShort: () => number; arrows: readonly number[] }) => Promise<number>;
 
 export type BlueDragonTripSummary = {
     trip: number;
@@ -2654,7 +2654,7 @@ export async function runRangedDragons(
                 });
                 if (huntAfterBones && bonesInHand() && campRes.ok && !campRes.rests && !goalMet() && !tripStop() && !stop()) {
                     campRes = await withHunt(s, campRes, arrowChain.map(a => a.id), arrows => huntAfterBones(s, {
-                        stop: () => tripStop() || stop(), done: () => currentXp() >= targetXp, arrows,
+                        stop: () => tripStop() || stop(), done: () => currentXp() >= targetXp, xpShort: () => targetXp - currentXp(), arrows,
                     }));
                 }
                 return campRes;
