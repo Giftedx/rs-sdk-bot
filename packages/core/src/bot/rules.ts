@@ -79,11 +79,11 @@ interface LifeTile { worldX: number; worldZ: number; level?: number; isDead?: bo
  * life. The jump to the respawn tile and the death message of that tick remain. `messages` is read only after such a jump.
  */
 export function unseenDeath(from: { x: number; z: number; level: number } | undefined, now: LifeTile | null | undefined, tick: number,
-    messages: () => readonly { type: number; text: string; tick: number }[] | undefined): boolean {
+    messages: () => readonly { type: number; text: string; sender?: string; tick: number }[] | undefined): boolean {
     if (!from || !now || now.isDead) return false;
     const away = (x: number, z: number) => Math.max(Math.abs(x - 3221), Math.abs(z - 3218));
     if ((now.level ?? 0) !== 0 || away(now.worldX, now.worldZ) > 3 || (from.level === 0 && away(from.x, from.z) <= 10)) return false;
-    return !!messages()?.some(m => m.type === 0 && tick - m.tick <= 2 && /^oh dear,? you are dead/i.test(m.text));
+    return !!messages()?.some(m => m.type === 0 && !m.sender && !(m.tick > tick) && tick - m.tick <= 1 && /^oh dear,? you are dead/i.test(m.text));
 }
 
 /** True when a death goes to .practice/alerts.jsonl: a live death that `planned` does not name. */
@@ -93,8 +93,10 @@ export const deathNeedsAlert = (localServer: boolean, at: { x: number; z: number
 // One tick of the death check of openBot. With `keep` (opts.continueAfterDeath) the caller handles its own death: the first tick of a
 // death asks for one DEATH line, the new life becomes the baseline once the account is alive in it, and `died` is false, so
 // every other stop reason stays live. Without it a death is a stop (the default).
-export function deathStep(born: LifeFields, now: LifeFields, keep: boolean, seen: boolean): { died: boolean; born: LifeFields; seen: boolean; announce: boolean } {
+// `unseen` is the sign of unseenDeath. It counts only when the life shows no death, so both signs give one death.
+export function deathStep(born: LifeFields, now: LifeFields, keep: boolean, seen: boolean, unseen = false): { died: boolean; born: LifeFields; seen: boolean; announce: boolean } {
     const dead = sessionDied(born, now);
+    if (!dead && unseen) return { died: !keep, born, seen: false, announce: keep };
     if (!dead || !keep) return { died: dead, born, seen: false, announce: false };
     const alive = !!now && now.isDead !== true;
     return { died: false, born: alive ? now : born, seen: !alive, announce: !seen };

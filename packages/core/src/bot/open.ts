@@ -407,11 +407,11 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         }
         let died = false;
         let announce = false;
-        const unseen = unseenDeath(lastAlive?.at, pNow, st?.tick ?? 0, () => st?.gameMessages);
+        const unseen = !sessionDied(born, lastLife) && unseenDeath(lastAlive?.at, pNow, st?.tick ?? 0, () => st?.gameMessages);
         // The recovery waits for a new life of the state, and none comes.
         if (unseen && lastAlive) lastAlive.lifeId = undefined;
         if (unseen || sessionDied(born, lastLife)) {
-            const step = unseen ? { died: !continueAfterDeath, born, seen: false, announce: continueAfterDeath } : deathStep(born, lastLife, continueAfterDeath, deathSeen);
+            const step = deathStep(born, lastLife, continueAfterDeath, deathSeen, unseen);
             died = step.died;
             born = step.born;
             deathSeen = step.seen;

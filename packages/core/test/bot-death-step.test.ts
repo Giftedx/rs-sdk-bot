@@ -25,6 +25,24 @@ test('a respawn is a death when the Hitpoints never read 0', () => {
     expect(unseenDeath(undefined, home, 9135, said(9135))).toBe(false);
 });
 
+test('the death message of another player is no death', () => {
+    const altar = { x: 2892, z: 4814, level: 0 }, home = { worldX: 3222, worldZ: 3218, level: 0, isDead: false }, text = 'Oh dear you are dead!';
+    expect(unseenDeath(altar, home, 50, () => [{ type: 0, text, sender: '', tick: 50 }])).toBe(true);
+    for (const type of [0, 1, 2, 3, 6, 7]) expect(unseenDeath(altar, home, 50, () => [{ type, text, sender: 'Someone', tick: 50 }])).toBe(false);
+    // A real message, but the jump comes later: a home teleport after a respawn elsewhere.
+    expect(unseenDeath(altar, home, 53, () => [{ type: 0, text, sender: '', tick: 50 }])).toBe(false);
+});
+
+test('0 Hitpoints and the death message together are one death', () => {
+    const born = alive(1), hit = deathStep(born, dead(1), true, false), respawn = deathStep(hit.born, alive(2, 1), true, hit.seen, true);
+    expect([hit.announce, respawn.announce]).toEqual([true, false]);
+    expect(respawn.born).toEqual(alive(2, 1));
+    expect(deathStep(respawn.born, alive(2, 1), true, respawn.seen)).toMatchObject({ died: false, announce: false });
+    // Only the message: one announcement, or one stop.
+    expect(deathStep(born, alive(1), true, false, true)).toEqual({ died: false, born, seen: false, announce: true });
+    expect(deathStep(born, alive(1), false, false, true).died).toBe(true);
+});
+
 test('with continueAfterDeath a death asks for one DEATH line, moves the baseline to the new life and is not a stop', () => {
     const born = alive(1);
     // Dead: announced once, no stop, the baseline stays until the account is alive in the new life.
