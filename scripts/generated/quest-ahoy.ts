@@ -494,7 +494,13 @@ try {
         // A pack that left its kit in Canifis for the bones takes it from the bank of the town.
         if (!TALKS && stage() === AHOY.findCrone && inTown() && ahoyKit(state(), held).length) await supplies();
     }
-    if (TALKS) await q.end(stage() >= AHOY.findCrone, 'Ghosts Ahoy talks');
+    if (TALKS) {
+        // The kit is for sale in Varrock. The sweep cannot pass the barriers of the town, so without the runes the walk out ends here.
+        await shut();
+        if (inTown() && q.canCast('magic:varrock_teleport')) await q.teleport('Varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+        else if (inTown()) await leaveTown();
+        await q.end(stage() >= AHOY.findCrone, 'Ghosts Ahoy talks');
+    }
     await q.waitUntil(() => journal() === 'complete', 6);
     await q.end(stage() === AHOY.complete && journal() === 'complete', 'Ghosts Ahoy');
 } catch (e) { await q.fail(String(e)); } finally {
