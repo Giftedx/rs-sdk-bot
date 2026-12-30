@@ -350,7 +350,9 @@ export function prayableHits(log: string, group: string, maxHitOf?: (id: number)
   for (const line of lines) {
     row = rowOf(line) ?? row;
     const fall = /^HIT \d+->(\d+) t=(\d+) /.exec(line);
-    if (fall) states.set(`${row} ${fall[2]}`, Number(fall[1]));
+    // The ticks start again in each session of a row, so the lowest value of a tick counts.
+    const key = `${row} ${fall?.[2]}`;
+    if (fall) states.set(key, Math.min(states.get(key) ?? Infinity, Number(fall[1])));
   }
   row = group;
   for (const line of lines) {
