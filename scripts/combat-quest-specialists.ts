@@ -1808,7 +1808,7 @@ export async function runWildyPvpSwings(
         if (duel) {
             if (!inDuelPit(p)) {
                 current = null;
-                const tank = await enterDuel(s, { tankNames: opts.tankNames, last: lastTank, potions: resolveSwingPotions(), takeKit, stop: opts.shouldStop });
+                const tank = await enterDuel(s, { tankNames: opts.tankNames, last: lastTank, potions: !bow && resolveSwingPotions(), takeKit, stop: opts.shouldStop });
                 entry = s.tick() - now;
                 pitAt = s.tick();
                 r.entryTicks += entry;
