@@ -74,7 +74,7 @@ export interface RowStep {
     skipIfOwnedMin?: number;
     /** With skipIfOwnedMin: the quest fails with fewer, so a run that ends short is played again while it adds some, and then ends the
      *  row before its next steps. Not for a step that a low shelf can end short, as a rune visit. */
-    needsAll?: true;
+    needsAll?: true | undefined;
     /** With skipIfOwnedMin: each output is spent with one of this item, so the step is also skipped when the account owns
      *  outputs for all but `spare` of the partner it holds. */
     skipIfOwnedCovers?: { id: number; spare: number };
