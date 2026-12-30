@@ -1,3 +1,4 @@
+import { caughtBeforeStart } from '../src/quest/resume';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,6 +9,7 @@ import {
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
     trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
 } from '../src/quest/resume';
+import { questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -37,6 +39,20 @@ function scriptStages(slug: string, name = 'STAGES'): string[] {
     if (!m) throw Error(`quest-${slug}.ts has no ${name}`);
     return [...m[1]!.matchAll(/'([^']*)'/g)].map((x) => x[1]!);
 }
+
+test('the bank pass before the start keeps a parrot that is caught already', () => {
+    const o = { journal: 'not started', wanted: () => false, tradeable: () => false };
+    expect(questLeftover('eadgar', 3266, { ...o, held: [3266] })).toBe(false);
+    expect(questLeftover('eadgar', 3266, { ...o, held: [] })).toBe(true);
+});
+
+test('a parrot that was caught before Eadgar\'s Ruse starts stays with the account', () => {
+    // The server makes no alco-chunks while the pack or the bank holds the parrot (eadgar_zoo_keeper_aviary.rs2:49-53).
+    const owns = (id: number) => (id === 3266 ? 1 : 0);
+    expect(caughtBeforeStart('eadgar', owns)).toEqual({ held: [3266], spent: [2116, 2015], start: { x: 2899, z: 3429, level: 0 } });
+    expect(caughtBeforeStart('eadgar', () => 0)).toBeUndefined();
+    expect(caughtBeforeStart('troll', owns)).toBeUndefined();
+});
 
 describe('regicide resume', () => {
     const F = 'quest_regicide/scripts/regicide_journal.rs2';

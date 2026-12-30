@@ -1207,6 +1207,13 @@ export function eadgarSpent(stage: number, held?: (id: number) => number): reado
     if (stage < 50 && held?.(EA.parrot) === 0) return [];
     return stage >= 10 ? [EA.chunks, EA.vodka] : [];
 }
+/**
+ * Eadgar's Ruse catches the parrot before Sanfew starts the quest, so the journal of a run that stopped between the two
+ * reads "not started". The server gives no second one while the pack or the bank holds it.
+ */
+export function caughtBeforeStart(quest: string, owned: (id: number) => number): { held: readonly number[]; spent: readonly number[]; start: { x: number; z: number; level: number } } | undefined {
+    return quest === 'eadgar' && owned(EA.parrot) > 0 ? { held: [EA.parrot], spent: [EA.chunks, EA.vodka], start: { x: 2899, z: 3429, level: 0 } } : undefined;
+}
 export function eadgarHeld(stage: number): readonly number[] {
     if (stage >= 10 && stage <= 50) return [EA.parrot, EA.ground];
     if (stage >= 60 && stage <= 71) return [EA.ground, EA.robe];
