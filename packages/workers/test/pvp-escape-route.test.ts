@@ -73,6 +73,8 @@ test('escapeDoor: the run opens the closed temple door on its path, and leaves a
     const door = route.tiles!.find(t => t.x === 2958)!;
     expect(escapeDoor(at, route, [loc(2958, 3830, 'Open'), loc(door.x, door.z, 'Open')], tries)).toEqual({ x: door.x, z: door.z, id: 1, op: 1 });
     expect(escapeDoor(at, route, [loc(door.x, door.z, 'Close')], tries)).toBeNull();
+    // Beside the closed door, on the inside.
+    expect(escapeDoor({ x: 2957, z: 3820 }, route, [loc(door.x, door.z, 'Open')], new Map())).toMatchObject({ x: door.x, z: door.z });
     for (let i = 0; i < 7; i++) escapeDoor(at, route, [loc(door.x, door.z, 'Open')], tries);
     expect(escapeDoor(at, route, [loc(door.x, door.z, 'Open')], tries)).toBeNull();
 });

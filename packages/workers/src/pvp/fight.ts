@@ -941,11 +941,12 @@ export function escapeTile(at: { x: number; z: number }, goalZ: number, route: E
     }
     return near.i === tiles.length - 1 ? null : tiles[Math.min(near.i + 20, tiles.length - 1)]!;
 }
-/** The closed door or gate on the next 20 tiles of the path: a walk click stops at it, so the run opens it. A door is asked at most 8 times. */
+/** The closed door or gate on the next 20 tiles of the path: the client refuses a walk click behind it, so the run opens it. The search starts
+ *  4 tiles back: beside a closed door the nearest path tile can lie behind the wall. A door is asked at most 8 times. */
 export function escapeDoor(at: { x: number; z: number }, route: EscapeRoute, locs: readonly { id: number; x: number; z: number; optionsWithIndex: readonly { text: string; opIndex: number }[] }[], tries: Map<string, number>): { x: number; z: number; id: number; op: number } | null {
     const tiles = route.tiles ?? [], near = tiles.reduce((best, t, i) => { const d = cheb(at, t); return d <= best.d ? { d, i } : best; }, { d: 4, i: -1 }).i;
     if (near < 0) return null;
-    for (const t of tiles.slice(near, near + 21)) for (const l of locs) {
+    for (const t of tiles.slice(Math.max(0, near - 4), near + 21)) for (const l of locs) {
         const op = l.x === t.x && l.z === t.z ? l.optionsWithIndex.find(o => /^open$/i.test(o.text)) : undefined, key = `${l.x},${l.z}`;
         if (!op || (tries.get(key) ?? 0) >= 8) continue;
         tries.set(key, (tries.get(key) ?? 0) + 1);
