@@ -7,15 +7,12 @@ import { missionSignature } from '../packages/core/src/session-admission';
 import { assertSpecialistLogin, specialistContext, specialistTokenPath } from '../packages/core/src/specialist-launch';
 import { capabilityRevision, workerEntries } from '../packages/core/src/worker-release';
 import { START_BUDGET_GB } from '../packages/fleet/src/swarm';
+import { assertLaunchMemory, assertSwingTanks, companionJobs, supplierKitFor } from '../scripts/specialist-companions';
 import {
-    assertLaunchMemory,
-    assertSwingTanks,
     assertMatchesMasterWorkerRelease,
-    companionJobs,
     parseSpecialistLaunchArgs,
     resolveSpecialistHiscoresRel,
     runSpecialistLaunch,
-    supplierKitFor,
     validateHiscoreSnapshot,
     type SpawnSyncFn,
 } from './specialist-launch';

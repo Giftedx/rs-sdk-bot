@@ -638,7 +638,7 @@ const LAUNCH_EVENT_DUEL = 4;
  * the rehearsal receipt, the hiscores, the ticket and the start by the swarm. The board times come from the save.
  */
 async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string, tanks: readonly string[]): Promise<void> {
-    const { planLaunchCompanions } = await import('../../tools/specialist-launch');
+    const { planLaunchCompanions } = await import('../specialist-companions');
     rmSync(playerSavePath(bot), { force: true });
     const now = Date.now();
     const root = resolve(ROOT, `.practice/aio-bench/launch-${bot}`);
