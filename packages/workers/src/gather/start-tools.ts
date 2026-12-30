@@ -32,8 +32,8 @@ export const isStartTool = (name: string | undefined): name is StartTool => name
 /** The tool that a failed step names as missing, or undefined for a stop with another cause. */
 export const lostTool = (result: string): StartTool | undefined => {
     if (/^RESULT ok\b/.test(result)) return undefined;
-    // The bank trips of a quest (generated-quest.ts) name the item by its id, and the quest sweep names all that it lacks: "missing 1893:2,590:1".
-    const short = [...result.matchAll(/\b(?:bank withdraw short on item |no item )(\d+)\b/g)].map(m => Number(m[1]));
+    // The bank trips of a quest, the fishing trips and the quest preps name the item by its id, and the quest sweep names all that it lacks: "missing 1893:2,590:1".
+    const short = [...result.matchAll(/\b(?:short on item |no item |missing owned stock |next acquisition: item )(\d+)\b/g)].map(m => Number(m[1]));
     for (const m of result.matchAll(/\bmissing ((?:\d+:\d+,? ?)+)/g)) short.push(...m[1]!.split(',').map(row => parseInt(row)));
     // A step with a choice of tools names them all: "no item of 1275/1271/1265 in the pack, the worn items or the bank".
     const choice = /\bno item of ([\d/]+) in the pack\b/.exec(result)?.[1]!.split('/').map(Number) ?? [];

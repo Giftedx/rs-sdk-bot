@@ -196,13 +196,14 @@ export function watchQuestOverflow(s: OverflowSession, policy: OverflowPolicy) {
                 pack: pack.map(i => `${i.id}${i.name ? ` ${i.name}` : ''} x${i.count ?? 1}`) })}`);
             return null;
         }
+        const free = freeSlotsOf(st);
         // An eat inside the last meal's 3 ticks does nothing (%eat_delay): it goes again after the wait.
         for (let send = 0; send < 3; send++) {
             const r = await s.direct(plan.kind === 'eat'
                 ? { type: 'useInventoryItem', slot: plan.slot, optionIndex: plan.opIndex, reason: 'SDK' }
                 : { type: 'dropItem', slot: plan.slot, reason: 'SDK' });
             if (r?.success === false) break;
-            if (await waitFor(() => freeSlotsOf(s.sdk.getState()) > 0, 3)) return `${plan.kind} ${plan.id}`;
+            if (await waitFor(() => freeSlotsOf(s.sdk.getState()) > free, 3)) return `${plan.kind} ${plan.id}`;
         }
         log(`QUEST_OVERFLOW_STUCK ${JSON.stringify({ label: about.label, id: about.id, why: `${plan.kind} ${plan.id} freed no slot` })}`);
         return null;
@@ -237,8 +238,11 @@ export function watchQuestOverflow(s: OverflowSession, policy: OverflowPolicy) {
         arm: (windowTicks = OVERFLOW_WINDOW_TICKS) => piles.arm(s.tick(), windowTicks),
         /** The overflow piles in view now. */
         pending: () => piles.pending(s.sdk.getState()?.groundItems ?? []),
-        /** Frees a slot before an op that gives an item. True when the pack has room. */
-        makeRoom: async (label: string): Promise<boolean> => freeSlotsOf(s.sdk.getState()) > 0 || await freeSlot({ label }, new Set()) !== null,
+        /** Frees slots before an op that gives items. True when the pack has room for `slots` of them. */
+        makeRoom: async (label: string, slots = 1): Promise<boolean> => {
+            while (freeSlotsOf(s.sdk.getState()) < slots) if (await freeSlot({ label }, new Set()) === null) return false;
+            return true;
+        },
         /** Leaves the overflow of these items on the floor. */
         release: (ids: ReadonlySet<number>) => piles.release(ids),
         recover,

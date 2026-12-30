@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, cutWords, deathLosses, deathText, dropResult, dropTable, leftOutLines, leftOutOf, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, cutWords, deathLosses, deathMark, deathText, dropResult, dropTable, leftOutLines, leftOutOf, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -130,6 +130,13 @@ describe('a finished cut', () => {
         expect(r).toMatchObject({ ok: false, step: 'the check of the saves', line: 'preset not loaded: START 3244 3244 0, preset 3247 3245 0' });
     });
 
+    test('a row that ended ok after a death names the death: the bench fails each row with one', () => {
+        const log = 'DEATH at=2723,9119,0 wild=0 hp=6/75 by=Skeleton#1471\nRESULT ok live scripts/ironman-live-run/plan-row-live.ts complete\n';
+        const audit = 'AUDIT_STAGE {"seed":7,"i":18,"id":"monkey-madness","ok":false,"ticks":null,"result":"RESULT ok live scripts/ironman-live-run/plan-row-live.ts complete"}';
+        expect(readCut(cut, 7, audit, log, 9_000)).toMatchObject({ ok: false, step: 'a death, after which the row finished', line: 'DEATH at=2723,9119,0 wild=0 hp=6/75 by=Skeleton#1471' });
+        expect(readCut(cut, 7, audit, log.replace(/^DEATH.*\n/, ''), 9_000).step).toBe('a check of the bench');
+    });
+
     test('a row that ends before its cut is cut again at the same share of its real length', () => {
         const drop: Cut = { row: 'fire-talisman', at: 50, tick: 1_105, tasks: 0, uncut: 2_210 };
         expect(recut(drop, 'x\nRESULT fail row cut: the first entry ended with code 0 at tick 292, before its cut at 1105\n')).toEqual({ ...drop, tick: 146, uncut: 292 });
@@ -197,9 +204,15 @@ test('a lost connection at a dangerous tick reads its own drop, and a death come
 });
 
 describe('a death at a cut', () => {
+    test('a row that passed with no death is no proof', () => {
+        const death = { at: 1, tile: [1, 2, 0], entries: 1, lost: [] };
+        expect([deathMark({ ok: true, death }), deathMark({ ok: true, death: null }), deathMark({ ok: false, death })]).toEqual(['ok    ', 'NO DEATH', 'FAILED']);
+    });
     const args = { rows: ['waterfall', 'qp-fenkenstrain@40'], at: [30, 70], run: '123', shards: 8, crash: false, sets: ['IRONMAN_ELIGIBLE=1'] };
     test('both ends of the dispatch read the same mode', () => {
         expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true }))).toEqual({ ...args, die: true });
+        for (const how of ['again:60', 'player', 'stuck']) expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true, how }))).toEqual({ ...args, die: true, how });
+        expect(() => parseSweepArgs(sweepRouteArgs({ ...args, how: 'player' }))).toThrow('--probe-cuts');
         expect(parseSweepArgs(sweepRouteArgs({ ...args, at: [0], without: [2963, 1458] }))).toEqual({ ...args, at: [0], without: [2963, 1458] });
         expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true, die: true }))).toThrow('--probe-cuts');
     });

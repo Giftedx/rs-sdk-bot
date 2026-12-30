@@ -30,6 +30,9 @@ describe('a death in a step of a row', () => {
         };
         expect(wait(3226, 3745)).toEqual(['bone-yard', true, true, true]);
         expect(wait(2998, 3933)).toEqual(['wild-course', true, true, true]);
+        // The banker at Lundail's lever faced the account before a player killed it.
+        expect(wait(3092, 3957, 'Gundai#902')).toEqual(['wild-course', true, true, false]);
+        expect(wait(3222, 3218, 'Man#1')).toBeNull();
         expect(wait(3222, 3218)).toBe('killed by player:Red Baron, and no census watches that place');
         expect(killedByPlayer(at(2998, 3933, 'unknown'))).toBe(true);
         expect(killedByPlayer(at(3006, 3944, 'Skeleton#92'))).toBe(false);

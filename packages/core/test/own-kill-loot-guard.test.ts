@@ -712,6 +712,12 @@ describe('OwnKillLootGuard on an Iron Man stage (server rule: another player\'s 
         const second = createOwnKillLootGuard({ ironman: true });
         second.observe(room, 100);
         expect(second.canLoot(room, whistle, 100)).toBe(true);
+        // Legends' Quest, hosted cut sweep at 35% on seed 8: a full pack sent the book back, and the rocks then showed a second one.
+        const book = { id: 730, x: 2766, z: 9296, reachable: true, distance: 2 };
+        const gems = { player: { ...me, worldX: 2764, worldZ: 9296, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: [book, book] };
+        const third = createOwnKillLootGuard({ ironman: true });
+        third.observe(gems, 200);
+        expect(third.canLoot(gems, book, 200)).toBe(true);
     });
 
     test('a drop sent straight to the SDK counts as the account\'s own', () => {

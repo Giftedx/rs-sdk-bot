@@ -92,13 +92,13 @@ const timeoutFor = (row: string) => (planRowInfo(row)?.train?.level === 99 ? 2_4
  */
 export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: string; to?: string; cut?: RowCut; drops?: string };
 /** `live`: the failed tries of this live account in place of one cut (cut-row.ts --cut-live). */
-export type RowCut = { tick: number; tasks: number; crash?: true; live?: string; /** The account dies at `tick` (cut-row.ts --cut-die). */ die?: true };
+export type RowCut = { tick: number; tasks: number; crash?: true; live?: string; /** The account dies at `tick` (cut-row.ts --cut-die). */ die?: true; /** cut-row.ts --die-how */ how?: string };
 
 /** The cut of route-chain.ts --cut-tick, --cut-crash and --cut-tasks, which its bench child reads from the environment. */
 export function rowCutOf(env: Readonly<Record<string, string | undefined>>): RowCut | undefined {
     if (env.PRACTICE_CUT_LIVE) return { tick: 0, tasks: 0, live: env.PRACTICE_CUT_LIVE };
     if (!env.PRACTICE_CUT_TICK) return undefined;
-    const cut: RowCut = { tick: Number(env.PRACTICE_CUT_TICK), tasks: Number(env.PRACTICE_CUT_TASKS || 0), ...(env.PRACTICE_CUT_CRASH === '1' ? { crash: true } : {}), ...(env.PRACTICE_CUT_DIE === '1' ? { die: true } : {}) };
+    const cut: RowCut = { tick: Number(env.PRACTICE_CUT_TICK), tasks: Number(env.PRACTICE_CUT_TASKS || 0), ...(env.PRACTICE_CUT_CRASH === '1' ? { crash: true } : {}), ...(env.PRACTICE_CUT_DIE ? { die: true } : {}), ...(env.PRACTICE_CUT_DIE && env.PRACTICE_CUT_DIE !== '1' ? { how: env.PRACTICE_CUT_DIE } : {}) };
     if (!Number.isSafeInteger(cut.tick) || cut.tick < 1 || !Number.isSafeInteger(cut.tasks) || cut.tasks < 0) throw new Error('Invalid practice cut');
     return cut;
 }
@@ -108,7 +108,7 @@ function cutSegment(seg: PlanRouteSegment, cut: RowCut): PlanRouteSegment {
     return {
         ...rest,
         script: 'scripts/measure/cut-row.ts',
-        args: cut.live ? ['--cut-live', cut.live, ...seg.args] : ['--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...(cut.die ? ['--cut-die'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []), ...seg.args],
+        args: cut.live ? ['--cut-live', cut.live, ...seg.args] : ['--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...(cut.die ? ['--cut-die'] : []), ...(cut.how ? ['--die-how', cut.how] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []), ...seg.args],
         // The death is the cut itself, so its line is no fault of the row.
         pass: s => cutPassed(s, cut.tasks, cut.die ? seg.finished ?? seg.pass : seg.pass, !!cut.live || !!cut.die),
         // A second entry that ends after its Slayer tasks leaves the row open.

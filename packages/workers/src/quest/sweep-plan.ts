@@ -313,8 +313,8 @@ export function fireMeleeWeapon(
 // The magic shortbow with iron arrows for the seven kills of Underground Pass (quest-upass.ts fights with the bow when the
 // pack holds a stack of iron arrows), when it does more damage in a tick than the best owned melee weapon. Its bridge shot
 // takes the same bow, so the shop shortbow stays out. Seven hosted rows used 116 to 137 arrows with the bridge shot (PASS_USED). The
-// quest keeps the bow while the pack holds 50 arrows (quest-upass.ts RANGED_ARROWS): that reserve also covers Regicide, 5 at the most.
-const PASS_BOW = 861, PASS_ARROW = 884, PASS_SHOTS = 220, PASS_USED = 140, PASS_RESERVE = 50;
+// quest keeps the bow while the pack holds 10 arrows (quest-upass.ts RANGED_ARROWS): that reserve also covers Regicide, 5 at the most.
+const PASS_BOW = 861, PASS_ARROW = 884, PASS_SHOTS = 220, PASS_USED = 140, PASS_RESERVE = 10;
 // The demons (upass.npc): Defence 77, no bonus against melee or arrows.
 const passDamage = (level: number, attack: number, strength: number, rate: number): number => {
     const eff = level + 8, roll = eff * (attack + 64), def = (77 + 9) * 64;

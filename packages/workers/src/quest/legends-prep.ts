@@ -2668,11 +2668,12 @@ export async function legendsFieldKitAgain(q: QuestPrepHandle, opts: { trialsDon
  * Fetches the trials' supplies that a death took (legendsTrialGoodsLost), by the trips of the first prep. False with nothing
  * lost. Else true, with all goods in the bank and the account off Karamja.
  */
-async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promise<boolean> {
+async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C' | 'TREE'): Promise<boolean> {
     let bank = bankCounts(q.s);
     // The boulders need a pickaxe. The row runner reads these words (gather/start-tools.ts), gets one, and plays the quest again.
-    if (!PICK_TIERS.some(id => q.has(id) || (bank[id] ?? 0) > 0 || q.s.sdk.getEquipment().some(e => e.id === id))) await q.fail('no pickaxe in the pack or the bank for the boulders');
-    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0), q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1);
+    const worn = (id: number) => q.s.sdk.getEquipment().some(e => e.id === id);
+    if (!PICK_TIERS.some(id => q.has(id) || (bank[id] ?? 0) > 0 || worn(id))) await q.fail('no pickaxe in the pack or the bank for the boulders');
+    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0) + (worn(id) ? 1 : 0), q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1);
     if (!lost) return false;
     console.log(`LEGENDS_TRIAL_GOODS ${JSON.stringify({ seg, ...lost })}`);
     // The pack is empty before the gear comes off, so each worn piece has a slot.
@@ -2686,6 +2687,10 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promi
         bank = bankCounts(q.s);
     };
     await rebank('legends trial goods bank');
+    if (lost.axe) {
+        await acquireRuneAxe(q, bank);
+        await rebank('post second axe bank');
+    }
     if (lost.bars > 0) {
         await acquireGoldBars(q, bank, lost.bars);
         await rebank('post second gold bank');
@@ -2890,22 +2895,65 @@ export async function prepareLegendsSummon(q: QuestPrepHandle, fight: LegendsSum
     if (!plan.after && points() <= plan.drain) return q.fail(`insufficient Prayer for ${fight} summon: ${points()} <= ${plan.drain}`);
 }
 
-export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
+/** The kit of the first demon. False without the Book of binding: the gem room gives another one, for the kit of the trials (soloSwapB) from the same bank. */
+export async function soloSwapBFight(q: QuestPrepHandle): Promise<boolean> {
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg B fight', SHILO_BANK);
     await depositAllExcept(q, new Set([]));
     bank = bankCounts(q.s);
-    if ((bank[LEGENDS_ITEMS.book] ?? 0) < 1 || !(bank[LEGENDS_ITEMS.bowlPure] || bank[LEGENDS_ITEMS.bowlBless])) {
-        await q.fail('LEG_B2 needs the Book of binding and the blessed golden bowl in the bank');
+    if ((bank[LEGENDS_ITEMS.book] ?? 0) < 1) {
+        await closeBankChecked(q);
+        return false;
     }
+    bank = await goldForBowl(q, bank, 'shilo bank seg B fight');
     const altarTrip = !summonPrayer(q, 'fire', id => bank[id] ?? 0).covered;
     await withdrawIdsChecked(q, shiloSwapLoadout('B_FIGHT', bank, altarTrip));
     await closeBankChecked(q);
-    if (!q.has(LEGENDS_ITEMS.book) || !(q.has(LEGENDS_ITEMS.bowlPure) || q.has(LEGENDS_ITEMS.bowlBless))) {
+    if (!q.has(LEGENDS_ITEMS.book) || ![LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bar].some(id => q.has(id))) {
         await q.fail(`LEG_B2 swap left the book or the bowl behind: pack ${q.inv().map((it) => it.id).join(',')}`);
     }
-    if (altarTrip) return rechargeAtAltar(q, { reserveSegELaw: true });
+    if (altarTrip) await rechargeAtAltar(q, { reserveSegELaw: true });
+    else await exitShiloVillage(q);
+    return true;
+}
+
+/** Without a blessed bowl in the open Shilo bank: the bars and the hammer of another one. The bank is open again after it. */
+async function goldForBowl(q: QuestPrepHandle, bank: Record<number, number>, label: string): Promise<Record<number, number>> {
+    if (await legendsTrialGoodsAgain(q, 'TREE')) bank = await backToShilo(q, label);
+    if ([LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.bowlBless].some(id => (bank[id] ?? 0) > 0)) return bank;
+    return shiloTools(q, bank, label, obliShiloBuySpecs({ needPapyrus: 0, needCharcoal: 0, needHammer: (bank[LEGENDS_ITEMS.hammer] ?? 0) === 0, needChisel: false, needRope: false, needVialWater: false }));
+}
+
+/** Tools from Obli's store in Shilo Village, from an open bank. The bank is open again after it. */
+async function shiloTools(q: QuestPrepHandle, bank: Record<number, number>, label: string, specs: ReturnType<typeof obliShiloBuySpecs>): Promise<Record<number, number>> {
+    if (specs.length === 0 || (bank[LEGENDS_ITEMS.coins] ?? 0) < 50) return bank;
+    await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins]!) }]);
+    await fromBank(q, () => q.walk('to obli shilo tools', [{ ...OBLI_SHILO_STORE, tol: 1 }]));
+    await buyFromNpcShop(q, /^obli$/i, specs);
+    await openBankChecked(q, `${label} post tools`, SHILO_BANK);
+    await depositAllExcept(q, new Set([]));
+    return bankCounts(q.s);
+}
+
+/** What the Yommi tree needs after a death, from the Shilo bank: the axe, the seeds and the bowl or its gold. A banked totem comes instead. */
+export async function soloSwapTree(q: QuestPrepHandle): Promise<void> {
+    await enterShiloVillage(q);
+    let bank = await openBankChecked(q, 'shilo bank tree', SHILO_BANK);
+    await depositAllExcept(q, new Set([]));
+    bank = bankCounts(q.s);
+    const totem = (bank[LEGENDS_ITEMS.totem] ?? 0) > 0;
+    if (!totem) bank = await goldForBowl(q, bank, 'shilo bank tree');
+    await withdrawIdsChecked(q, shiloSwapLoadout(totem ? 'E' : 'TREE', bank));
+    await closeBankChecked(q);
     await exitShiloVillage(q);
+}
+
+/** Stage 45 after a death: the gilded totem and the map for Radimus from the bank, with the kit of the way to a lost one. */
+export async function legendsHandInGoods(q: QuestPrepHandle): Promise<void> {
+    await openBankChecked(q, 'legends hand-in bank');
+    await depositAllExcept(q, new Set([]));
+    await withdrawIdsChecked(q, shiloSwapLoadout('A', bankCounts(q.s), true));
+    await closeBankChecked(q);
 }
 
 /** Makes a second orb when the bank has none, and buys the runes of its charge when they are short, from an open bank. The bank is open again after it. */
@@ -2955,14 +3003,7 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
         needRope: (bank[LEGENDS_ITEMS.rope] ?? 0) === 0,
         needVialWater: (bank[LEGENDS_ITEMS.bravery] ?? 0) === 0 && (bank[LEGENDS_ITEMS.vialWater] ?? 0) === 0,
     });
-    if (missingCTools.length > 0 && (bank[LEGENDS_ITEMS.coins] ?? 0) >= 50) {
-        await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins]!) }]);
-        await fromBank(q, () => q.walk('to obli seg C tools', [{ ...OBLI_SHILO_STORE, tol: 1 }]));
-        await buyFromNpcShop(q, /^obli$/i, missingCTools);
-        bank = await openBankChecked(q, 'shilo bank post seg C tools', SHILO_BANK);
-        await depositAllExcept(q, new Set([]));
-        bank = bankCounts(q.s);
-    }
+    bank = await shiloTools(q, bank, 'shilo bank seg C', missingCTools);
     await withdrawIdsChecked(q, shiloSwapLoadout('C', bank, false, q.s.sdk.getSkill?.('Magic')?.baseLevel));
     await closeBankChecked(q);
     if (!(await rechargeForLegendsCaves(q))) await exitShiloVillage(q);
