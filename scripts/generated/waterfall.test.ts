@@ -330,7 +330,7 @@ test('a stage 5 resume needs the ledge kit in the pack or worn', () => {
 test('the crossing restores prayer at the altar at both door checks, and a stage 5 resume enters by the ledge', () => {
     const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
     expect(src).not.toContain('insufficient prayer before the giant room');
-    const loop = src.slice(src.indexOf("await dash('double door'"), src.indexOf('crossing = !inRoom;', src.indexOf("await dash('double door'")));
+    const loop = src.slice(src.indexOf("await hallRun('double door'"), src.indexOf('crossing = !inRoom;', src.indexOf("await hallRun('double door'")));
     expect(loop.match(/restoreAndReturn\(\)/g)?.length).toBe(2);
     expect(loop.indexOf("'open double door'")).toBeLessThan(loop.lastIndexOf('restoreAndReturn()'));
     const entry = src.slice(src.indexOf('if (fromLedge) {'), src.indexOf('if (!resume) {'));
@@ -348,7 +348,13 @@ test('the way from the crate to the double door turns back where the points fall
     const dash = src.slice(src.indexOf('const dash = async'), src.indexOf('const walkMazeLeg'));
     expect(dash.indexOf('if (stop?.()) return;')).toBeGreaterThan(0);
     expect(dash.indexOf('if (stop?.()) return;')).toBeLessThan(dash.indexOf("type: 'walkTo'"));
-    expect(src).toContain("await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);");
+    const run = src.slice(src.indexOf('const hallRun = async'), src.indexOf('// Walk maze corridors with look=4'));
+    // The check comes before each click of the run, and the plain dash does not go on after a stop.
+    expect(run.indexOf('if (stop?.()) break;')).toBeGreaterThan(0);
+    expect(run.indexOf('if (stop?.()) break;')).toBeLessThan(run.indexOf("type: 'interactNpc'"));
+    expect(run.indexOf('if (stop?.()) break;')).toBeLessThan(run.indexOf("type: 'walkTo'"));
+    expect(run).toContain('if (!near(x, z, 0) && !stop?.()) await dash(label, [[x, z]], stop);');
+    expect(src).toContain("await hallRun('double door', ...approachDoor, reserveLow);");
 });
 
 test('talkToAlmera retries transient dialog misses and reapproaches when Almera is unreachable', async () => {
