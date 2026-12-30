@@ -2091,7 +2091,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       } },
     // The wall runes come from the Magic Guild, one of each, and the druids for the ranarr come right after it. The fire runes
     // travel in the pack, so it holds the runes of a Fire Strike there. Without a lockpick in the bank the way from the guild
-    // to the druids passes no bank. The case ends at the guild gate, where the pack must hold the mind rune.
+    // to the druids passes no bank. The case ends at the guild gate, where the pack or the bank must hold the mind rune.
     { key: 'extra:legends-wall-runes-bought', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1'], timeoutMs: 900_000,
       pass: s => ok(s) && / gate=true .* mind=1\b/.test(s),
