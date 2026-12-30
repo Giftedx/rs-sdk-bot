@@ -107,8 +107,9 @@ try {
         return ok();
     };
     // The Undead Ones (level 61) underground attack on sight, and a hit during a mesbox drops the click that resumes it.
-    // A fight takes 40 to 90 ticks and the pages of a plan 2, so `act` sends a cut action again at once and calls this only
-    // after PAGE_CUTS_MAX cuts. It kills any within 5 tiles that has a target.
+    // It kills any within 5 tiles that has a target. A fight takes 40 to 90 ticks. A plan answers its first page in the next
+    // tick, and the engine reads that input before the queue of the hit, so an action with a plan needs no fight first.
+    // The gallows script waits p_delay(2) before its page: a hit in that wait runs at its end and closes the page unseen.
     const clearUndead = async (label: string) => {
         for (let k = 0; k < 6; k++) {
             const n = (q.st()?.nearbyNpcs ?? []).filter((m: any) => /^undead one$/i.test(m.name) && m.reachable !== false && m.distance <= 5 && (m.targetIndex ?? -1) >= 0).sort((a: any, b: any) => a.distance - b.distance)[0];
@@ -122,13 +123,14 @@ try {
     };
     // Sends an action, then answers its dialog with pats until ok(); retried.
     const PAGE_CUTS_MAX = 4;
+    const DELAYED_PAGE_ACT = new Set(['gallows']);
     const NO_UNDEAD_ACT = new Set(['sacks', 'ivory beads', 'dead beads', 'bone key', 'gate', 'rocks down', 'rocks up', 'gate out', 'exit', 'remains on dolmen']);
     const act = async (label: string, send: () => unknown, pats: RegExp[], ok: () => boolean, ticks = 25, tries = 5, onChoice?: () => void, started?: () => boolean) => {
         for (let i = 0, cuts = 0; i < tries && !ok(); i++) {
             await q.guard(label);
-            if (z() > 9000 && cuts >= PAGE_CUTS_MAX && !NO_UNDEAD_ACT.has(label)) await clearUndead(label);
-            if (i > 0) q.stats.retries++;
             const plan = i === 0 ? q.planFor(label) : undefined;
+            if (z() > 9000 && !NO_UNDEAD_ACT.has(label) && (!plan?.length || cuts >= PAGE_CUTS_MAX || DELAYED_PAGE_ACT.has(label))) await clearUndead(label);
+            if (i > 0) q.stats.retries++;
             const watch = z() > 9000 ? pageCutWatch({ tick: () => q.T(), open: () => q.dialogOpen(), at: () => `${x()},${z()}` }) : undefined;
             let cut = false;
             const settled = () => ok() || (cut ||= !!watch?.());
