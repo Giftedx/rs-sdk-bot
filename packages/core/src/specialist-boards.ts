@@ -25,6 +25,7 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     // Its board is the last one of its run. It takes Strength first (FIRST_BOARDS).
     haggismelee: {name:'Hitpoints', category:4},
     haggisdef: {name:'Defence', category:2},
+    haggisrange: {name:'Ranged', category:5},
 };
 
 // Specialist accounts that have logged in: the owner recycles them into the fleet. They keep their board row (the

@@ -59,7 +59,7 @@ import { takeSpareAmulet, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND
 import type { BenchCase } from './bench-case-types';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
-import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV } from '../../packages/planner/src/specialists';
+import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_RANGED_ENV } from '../../packages/planner/src/specialists';
 
 const SELF = 'scripts/measure/specialist-combat-quests-cases.ts';
 
@@ -214,7 +214,7 @@ export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec
     'defence-scim': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333' }, swingMode: 'normal' },
     'ranged-pvp': { script: 'scripts/ranged-specialist.ts', board: 'ranged', kit: RANGED_PVP_SPECIALIST_KIT, env: { VARIANT: 'pvp' } },
     'ranged-pvp-glory': { script: 'scripts/ranged-specialist.ts', board: 'ranged', kit: RANGED_PVP_GLORY_KIT, env: { VARIANT: 'pvp-glory' } },
-    'ranged-duel': { script: 'scripts/ranged-specialist.ts', board: 'ranged', kit: RANGED_DUEL_KIT, env: { VARIANT: 'duel', SWING_POTIONS: '0' }, swingMode: 'normal', place: 'duel' },
+    'ranged-duel': { script: 'scripts/ranged-specialist.ts', board: 'ranged', kit: RANGED_DUEL_KIT, env: DUEL_RANGED_ENV, swingMode: 'normal', place: 'duel' },
 };
 
 const keepPvpCase = (key: string, mode: CombatBenchMode, statRe: RegExp, targetTicks: number): BenchCase => ({

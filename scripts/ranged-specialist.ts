@@ -33,14 +33,18 @@ import {
 } from '../packages/workers/src/combat';
 import { runDwarfCannon } from './generated/dwarfcannon';
 import {
+    duelStage,
     formatSwingReport,
     goToDuelLobby,
+    inDuelPit,
     KEEP_SPECIALIST_POST,
     pullArdougneLeverToWildy,
+    runMeleeSpecialistMain,
     runWildyPvpRelogLoop,
     runWildyPvpSwings,
     setAutoRetaliate,
     walkWaypoints as walkKeepWaypoints,
+    type DuelPlay,
 } from './combat-quest-specialists';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
 
@@ -1309,6 +1313,46 @@ function prepareDuelShot(s: Session, quiet: boolean): boolean {
     return sent;
 }
 
+/** Ranged from level 1 to 99 in duels with normal shots. A session that comes back after a lost connection still has its bow. */
+const playRangedDuels: DuelPlay = async (s, o) => {
+    const elapsed = () => s.tick() - o.t0;
+    const milestone = (step: string, extra = '') => console.log(`MILESTONE ${step} tick=${elapsed()}${extra ? ' ' + extra : ''}`);
+    const bows: readonly number[] = [ITEM_IDS.msb, ITEM_IDS.yewShortbow, 841];
+    if ([...s.sdk.getInventory(), ...s.sdk.getEquipment()].some(i => bows.includes(i.id))) {
+        milestone('return', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ} pit=${inDuelPit(posOf(s))}`);
+    } else {
+        milestone('start', 'variant=duel');
+        await leaveRuneStarter(s, o.stop);
+        if (onStarterIsland(posOf(s)) || posOf(s)?.level !== 0) throw Error('still on Tutorial Island after leaveRuneStarter');
+        const keep = new Set<number>(RANGED_DUEL_KIT.map(k => k.id));
+        await dropItemsMatching(s, i => !keep.has(i.id), o.stop, 'tutorial junk', 28 - kitSlotTotal(RANGED_DUEL_KIT));
+        milestone('tutorial');
+        await receiveSupplyKit(s, o.supplierName, RANGED_DUEL_KIT, o.stop, LUMBRIDGE_HANDOFF);
+        milestone('kit', `slots=${s.sdk.getInventory().length}`);
+    }
+    if (!inDuelPit(posOf(s))) {
+        prepareDuelShot(s, true);
+        const amulet = (s.sdk.getInventory() as InvItem[]).find(i => i.id === 1731);
+        if (amulet?.slot !== undefined) void s.direct({ type: 'useInventoryItem', slot: amulet.slot, optionIndex: 2, reason: 'SDK' });
+        await waitTicks(s, 1);
+        await goToDuelLobby(s, o.stop);
+    }
+    const setup = elapsed();
+    milestone('duel_arena', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ}`);
+    const stage = {
+        board: 'ranged', attackRate: 3, styleIndex: 1, prepare: prepareDuelShot, tankNames: o.tankNames, supplierName: o.supplierName,
+        place: 'duel', shouldStop: duelStage(s, o.stop),
+    } as const;
+    const r = await runWildyPvpSwings(s, { ...stage, targetLevel: 99 });
+    const done = elapsed(), stat = skillInfo(s, 'Ranged');
+    const arrows = [...s.sdk.getInventory(), ...s.sdk.getEquipment()].filter(i => i.id === ITEM_IDS.runeArrow).reduce((n, i) => n + (i.count ?? 1), 0);
+    const detail = `ranged=${stat.baseLevel}@${done} rangedXp=${stat.experience} variant=duel ticks=${done} setup=${setup} dosesLeft=${totalDoses(s.sdk.getInventory() as InvItem[], ITEM_IDS.rangingPot)} runeArrowsLeft=${arrows} ${formatSwingReport(r)}`;
+    milestone('board_ranged', detail);
+    if (stat.baseLevel < 99) throw Error(`Ranged stopped at ${detail}`);
+    await runWildyPvpSwings(s, { ...stage, targetLevel: 100, until: () => !inDuelPit(posOf(s)) });
+    return { session: s, message: detail };
+};
+
 async function runRangedPvpSpecialist(opts: RangedSpecialistOptions, root: string, CAP: number): Promise<void> {
     const serverHost = readServerHost(root, opts.bot);
     const retired = new WeakSet<Session>();
@@ -1354,8 +1398,7 @@ async function runRangedPvpSpecialist(opts: RangedSpecialistOptions, root: strin
         if (tankNames.length === 0) throw Error('missing TANKS / PRACTICE_TANKS for Ranged PvP mode');
 
         const useGlory = opts.variant === 'pvp-glory' || process.env.RANGED_GLORY === '1';
-        const duel = opts.variant === 'duel';
-        const kit = duel ? RANGED_DUEL_KIT : useGlory ? RANGED_PVP_GLORY_KIT : RANGED_PVP_SPECIALIST_KIT;
+        const kit = useGlory ? RANGED_PVP_GLORY_KIT : RANGED_PVP_SPECIALIST_KIT;
         const neckId = useGlory ? 1712 : 1478;
 
         milestone('start', `variant=pvp${useGlory ? ' glory=1' : ''}`);
@@ -1369,27 +1412,6 @@ async function runRangedPvpSpecialist(opts: RangedSpecialistOptions, root: strin
 
         await receiveSupplyKit(s, supplierName, kit, stop, LUMBRIDGE_HANDOFF);
         milestone('kit', `slots=${s.sdk.getInventory().length}`);
-
-        if (duel) {
-            prepareDuelShot(s, true);
-            const amulet = (s.sdk.getInventory() as InvItem[]).find(i => i.id === 1731);
-            if (amulet?.slot !== undefined) void s.direct({ type: 'useInventoryItem', slot: amulet.slot, optionIndex: 2, reason: 'SDK' });
-            await waitTicks(s, 1);
-            await goToDuelLobby(s, stop);
-            const setup = elapsed();
-            milestone('duel_arena', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ}`);
-            const r = await runWildyPvpSwings(s, {
-                board: 'ranged', attackRate: 3, styleIndex: 1, prepare: prepareDuelShot,
-                targetLevel: 99, tankNames, supplierName, place: 'duel', shouldStop: stop,
-            });
-            const done = elapsed(), stat = skillInfo(s, 'Ranged');
-            const doses = totalDoses(s.sdk.getInventory() as InvItem[], ITEM_IDS.rangingPot);
-            const arrows = [...s.sdk.getInventory(), ...s.sdk.getEquipment()].filter(i => i.id === ITEM_IDS.runeArrow).reduce((n, i) => n + (i.count ?? 1), 0);
-            const detail = `ranged=${stat.baseLevel}@${done} rangedXp=${stat.experience} variant=duel ticks=${done} setup=${setup} dosesLeft=${doses} runeArrowsLeft=${arrows} ${formatSwingReport(r)}`;
-            milestone('complete', detail);
-            await finish([s], stat.baseLevel >= 99, detail);
-            return;
-        }
 
         const startGearIds = [837, 881, neckId, ITEM_IDS.leatherBody] as const;
         const startGearItems = startGearIds
@@ -1513,7 +1535,11 @@ export async function runRangedSpecialist(opts: RangedSpecialistOptions): Promis
               ? 'live'
               : 'knives';
     const root = resolve(import.meta.dir, '..');
-    if (variant === 'pvp' || variant === 'pvp-glory' || variant === 'duel') {
+    if (variant === 'duel') {
+        await runMeleeSpecialistMain({ board: 'ranged', defaultCap: CAP, play: playRangedDuels });
+        return;
+    }
+    if (variant === 'pvp' || variant === 'pvp-glory') {
         await runRangedPvpSpecialist(opts, root, CAP);
         return;
     }

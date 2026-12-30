@@ -1690,6 +1690,11 @@ export interface SwingReport {
     lowHp: number;
 }
 
+/** The stop of a duel stage, and the swings after its last level until the last duel ends: nobody can log out in a pit. */
+export function duelStage(s: Session, stop: StopFn): StopFn {
+    return stopAfterDuel(() => s.tick(), () => inDuelPit(posOf(s)), () => stop() || stopAsked(s));
+}
+
 /** Trains one skill on the owned tanks, at the Keep or in duels, with normal swings, in the session that it gets. No relog. */
 export async function runWildyPvpSwings(
     s: Session,
@@ -2880,7 +2885,7 @@ export async function runMeleePvpSpecialist(
         const ownedNames = [...tradePartners(readServerHost(resolve(import.meta.dir, '..'), opts.botName ?? s.name))];
         // The stop of openBot waits too, until this function ends (stop-hold.ts).
         const hold = place === 'duel' ? holdSessionStop(s.sdk, { calm: true }) : null;
-        const stop = place === 'duel' ? stopAfterDuel(() => s.tick(), () => inDuelPit(posOf(s)), () => opts.stop() || stopAsked(s)) : opts.stop;
+        const stop = place === 'duel' ? duelStage(s, opts.stop) : opts.stop;
         try {
             const done: string[] = [];
             const reports: string[] = [];
@@ -3387,7 +3392,10 @@ export async function runMagicDefenceSpecialist(
  * At the Duel Arena (SWING_PLACE=duel) a lost connection does not end the run: the same process logs in again, and the
  * gate of the launch decides (packages/core/src/specialist-launch.ts).
  */
-export async function runMeleeSpecialistMain(o: { board: 'strength' | 'defence' | 'hitpoints'; defaultCap: number }): Promise<void> {
+/** Plays the route of one session: the first one, or one that came back after a lost connection. */
+export type DuelPlay = (s: Session, o: { supplierName: string; tankNames: readonly string[]; t0: number; stop: StopFn }) => Promise<{ session: Session; message: string }>;
+
+export async function runMeleeSpecialistMain(o: { defaultCap: number } & ({ board: 'strength' | 'defence' | 'hitpoints' } | { board: 'ranged'; play: DuelPlay })): Promise<void> {
     const bot = process.argv[2] ?? '';
     const capArg = process.argv.slice(3).find(a => /^\d+$/.test(a));
     const CAP = Number(capArg ?? process.env.CAP ?? o.defaultCap);
@@ -3451,14 +3459,15 @@ export async function runMeleeSpecialistMain(o: { board: 'strength' | 'defence' 
         play: async (sess, lost) => {
             const from = t0 - spent;
             try {
-                const done = await runMeleePvpSpecialist(sess, {
+                const stop = () => stopRequested || ended || lost() || (!retired.has(sess) && sess.tick() - from >= CAP) || stopFile();
+                const done = o.board === 'ranged' ? await o.play(sess, { supplierName, tankNames, t0: from, stop }) : await runMeleePvpSpecialist(sess, {
                     botName: bot,
                     board: o.board,
                     supplierName,
                     tankNames,
                     cap: CAP,
                     t0: from,
-                    stop: () => stopRequested || ended || lost() || (!retired.has(sess) && sess.tick() - from >= CAP) || stopFile(),
+                    stop,
                     memo,
                     onRetireSession: x => retired.add(x),
                 });
