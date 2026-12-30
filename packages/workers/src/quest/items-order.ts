@@ -1,5 +1,6 @@
 // Acquires and banks quest prerequisite items for supported orders (cook, hetty).
 import { isFleetAccountName } from '../../../core/src/account-name';
+import { shelfStop } from '../../../core/src/shop-seen';
 import { existsSync } from 'node:fs';
 import { accountOf, getWorld, openBot, settle } from '../../../core/src/bot';
 import { BANK_BATCH_MAX, depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
@@ -716,7 +717,7 @@ export async function gatherQuestItems(
                 try {
                     const shelf = s.sdk.getState()?.shop.shopItems.find((i) => i.id === id);
                     if (!shelf || shelf.count < 1 || !Number.isSafeInteger(shelf.buyPrice) || shelf.buyPrice < 1 || shelf.buyPrice > limit || cnt(995) < shelf.buyPrice) {
-                        throw Error(`Hetty price/stock refused ${id}`);
+                        throw Error(shelfStop(s.name, id, 1, `Hetty price/stock refused ${id}`));
                     }
                     const coins = cnt(995);
                     const held = cnt(id);
