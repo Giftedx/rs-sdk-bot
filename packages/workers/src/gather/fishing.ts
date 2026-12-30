@@ -1,6 +1,5 @@
 // Consolidated fishing module: Catherby sharks/lobsters/swordfish, staged native methods, Barbarian Village, and Lumbridge fly/cook.
 import { healthFell } from '../../../core/src/hp-floor';
-import { eatBeforeWalk } from '../../../core/src/walk/harm';
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { tickSplit } from '../../../core/src/tick-split';
 import { tileKnownBlocked } from '../../../core/src/world';
@@ -34,7 +33,7 @@ import { ensureSessionBankOpen } from '../shared/bank-staging';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { clearWaits, nextWait, offlineRespawnAsk, waitOfflineText } from '../../../core/src/wait-offline';
 import { xpForLevel } from '../../../core/src/xp-curve';
-import { type PathDeps, type PathPoint, type PathTile, expandPath, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
+import { type PathDeps, type PathPoint, type PathTile, eatBeforeWalk, expandPath, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { type BotWorldState, type NearbyLoc, type NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import {

@@ -606,7 +606,7 @@ test('a late safety stop overrides completed bank receipts, including the final 
 });
 
 // --- Staged fishing (formerly microbot-b-fishing.test.ts) ---
-const item = (id: number, count = 1, slot = 0) => ({ id, count, slot, name: 'native fixture item', optionsWithIndex: [] });
+const item = (id: number, count = 1, slot = 0) => ({ id, count, slot, name: 'native fixture item', optionsWithIndex: [] as { text: string; opIndex: number }[] });
 const fishState = (method: 'fly' | 'karambwan', inventory: ReturnType<typeof item>[], xp = 0) =>
     ({
         player: { worldX: 2899, worldZ: 3118, level: 0, lifeId: 1 },
