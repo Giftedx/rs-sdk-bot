@@ -433,9 +433,13 @@ describe('talk-plans.json integrity', () => {
         const expectedLengths: Record<string, number> = {
             'brundt start': 19,
             'manni start': 13,
+            'manni start in chain': 14,
             'sigli start': 23,
+            'sigli start in chain': 24,
             'swensen start': 15,
+            'swensen start in chain': 16,
             'thorvald start': 23,
+            'thorvald start in chain': 24,
             'olaf start': 11,
             'lalli 1': 11,
             'askeladden rock': 14,
@@ -469,6 +473,7 @@ describe('talk-plans.json integrity', () => {
             'lalli fleece': 6,
             'salesman keg': 36,
             'sigli vote': 2,
+            'sigli vote in chain': 3,
             'peer start': 34,
             'brundt end': 4,
         };
