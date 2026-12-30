@@ -9,9 +9,10 @@
 import { openQuest } from './quest-lib';
 import {
     FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUEST_ITEMS, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
-    favourKit, favourUnpaid, fightLost, fightNeeds, LIGHT_GEM_COINS, lightGemGoal, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
+    coverNeeded, favourKit, favourUnpaid, fightLost, fightNeeds, handItem, LIGHT_GEM_COINS, lightGemGoal, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, WATER_STAFFS, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, coinsMissing, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { druidCrowdWatch, liveDruidSiteCensus } from '../../packages/workers/src/bank-artisan/druid-site-census';
 import { LEGENDS_DRUID_SITES, type LegendsDruidSite } from '../../packages/workers/src/quest/legends-helpers';
 import { acquireHerbsAtArdyDruidTower, acquireHerbsAtBestPlace } from '../../packages/workers/src/quest/watchtower-prep';
@@ -147,13 +148,17 @@ try {
     };
     const clearAttackers = async (go = () => true) => {
         let target = -1, blow = 0;
-        for (let k = 0; k < 120 && go(); k++) {
-            const n = attacker();
-            if (!n) return;
-            await q.guard('attacker');
-            if (n.index !== target || (!q.engaged(n) && q.s.tick() - blow > 3)) { target = n.index; blow = q.s.tick(); await q.attack(n); }
-            await q.waitTicks(1);
-        }
+        let cover: { release(): void } | undefined;
+        try {
+            for (let k = 0; k < 120 && go(); k++) {
+                const n = attacker();
+                if (!n) return;
+                await q.guard('attacker');
+                if (!cover && coverNeeded(n.combatLevel, points())) cover = q.protectPrayer(PFM);
+                if (n.index !== target || (!q.engaged(n) && q.s.tick() - blow > 3)) { target = n.index; blow = q.s.tick(); await q.attack(n); }
+                await q.waitTicks(1);
+            }
+        } finally { cover?.release(); }
     };
     const talk = async (label: string, re: RegExp, at: Spot, pats: RegExp[], ok: () => boolean, max = 60, hold = false) => {
         const n = q.npc(re);
@@ -189,9 +194,14 @@ try {
             ...(steelWork() ? [ITEM.coal, ITEM.ironOre, ITEM.knife, ITEM.logs] : []), ...(keys.includes('meals') ? q.food : [])]);
         const weapon = worn().find((i: any) => i.slot === 3)?.id;
         if (weapon !== undefined && !PICKS.has(weapon)) mainHand = weapon;
+        // The staff of water takes about 100 ticks for the Big Wolf beside the glider and 80 for a gang member.
+        const best = fireMeleeWeapon([...q.inv(), ...Object.entries(bank).map(([id, count]) => ({ id: Number(id), count }))].filter((i: any) => !PICKS.has(i.id)), skillLevel, { oneHanded: true });
+        const next = handItem({ hand: weapon, best, staff: WATER_STAFFS.find(id => held(id) || bank![id]), water: held(555) + (bank[555] ?? 0) });
+        if (next !== undefined) mainHand = next;
         if (mainHand !== undefined) keep.add(mainHand);
         await depositAllExcept(p, keep);
         const take = bankTakes(keys);
+        if (next !== undefined && !held(next)) take.push({ id: next, amount: 1 });
         if (keys.includes('meals')) {
             // Three slots stay free for the parts of the weather vane.
             const free = 25 - q.inv().length - take.filter(t => !RUNES.includes(t.id) || !held(t.id)).reduce((n, t) => n + (RUNES.includes(t.id) || t.id === ITEM.coins ? 1 : t.amount), 0);
@@ -201,6 +211,14 @@ try {
         for (const t of take) bank[t.id] = (bank[t.id] ?? 0) - t.amount;
         console.log(`FAVOUR_BANK ${JSON.stringify({ label, stage: fav(), took: take, short: short().map(n => n.key) })}`);
         await closeBankChecked(p);
+        if (next !== undefined) {
+            await wear(next);
+            if (weapon !== undefined && held(weapon)) {
+                await openBankChecked(p, label, at);
+                await depositAllExcept(p, new Set(q.inv().map((i: any) => i.id).filter((id: number) => id !== weapon)));
+                await closeBankChecked(p);
+            }
+        }
         q.planLowHp(false);
     };
     const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
