@@ -2878,10 +2878,20 @@ FAVOUR_CASES.push(
     lateRow(`extra:slayer-row-lamps-${arm}`, 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 0, equipment: [{ id: 1383, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 300, 417: used * 2 ** 29 },
       inventory: [[1275, 1], [1446, 1], [556, 44], [563, laws], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
     [...LATE_GEAR.map(([id]) => [id, 1] as const), [1231, 1], [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/)),
-  ...([['scimitar', 4587, 1478], ['strength', 1231, 1725], ['power', 1231, 1731]] as const).map(([arm, weapon, neck]) =>
+  ...([['scimitar', 4587, 1478], ['strength', 1231, 1725], ['power', 1231, 1731], ['scimitar-strength', 4587, 1725], ['scimitar-power', 4587, 1731]] as const).map(([arm, weapon, neck]) =>
     lateRow(`extra:slayer-row-lamps-runecraft-${arm}`, 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 0, equipment: [{ id: 1383, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 300, 365: 9, 417: 2 * 2 ** 29 },
       inventory: [[1275, 1], [1446, 1], [556, 44], [563, 163], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
     [...LATE_GEAR.map(([id]) => [id === 1478 ? neck : id, 1] as const), [weapon, 1], [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/)),
+  // The row buys its weapon: the dagger of Jakut, or the scimitar of Daga with the longer farm and the trip. The crowded arm
+  // asks for a pace that no farm has, so it must end with the dagger.
+  ...([['dagger', 'BenchDagger', ''], ['scimitar', 'BenchScimitar', ''], ['crowded', 'BenchScimitar', ' SCIMITAR_MIN_PACE=99']] as const).map(([arm, account, pace]): BenchCase => ({
+    ...lateRow(`extra:slayer-row-buys-${arm}`, 'slayer-99', 99, { position: { x: 2524, z: 4834, level: 0 }, coins: 0, equipment: [{ id: 1383, count: 1, slot: 3 }], varps: { ...lateVarps(), 416: 300, 417: 2 * 2 ** 29 },
+      inventory: [[1275, 1], [1446, 1], [556, 44], [563, 163], [559, 72]].map(([id, count]) => ({ id: id!, count: count! })) },
+    [...LATE_GEAR.map(([id]) => [id, 1] as const), [561, 1], [555, 12], [329, 8], [995, 6_981]], /RESULT ok Slayer .*"level":99/, /Slayer .*"ticks":(\d+)/),
+    script: 'scripts/chain.ts', output: undefined,
+    scriptArgs: [`scripts/ironman-live-run/run-module.ts IRONMAN_PLAN_ACCOUNT=${account}${pace} --script scripts/ironman-live-run/plan-row-live.ts --row slayer-99`],
+    pass: (s: string) => /^\s*\|?\s*PLAN_ROW_DONE /m.test(s) && !/^\s*\|?\s*RESULT fail/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s)
+      && (/TUTAB_LAWS .*"scimitar":1/.test(s) === (arm === 'scimitar')) })),
 );
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
