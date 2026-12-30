@@ -1622,7 +1622,8 @@ test("Merlin's Crystal: the wax comes off a Catherby beehive after its repellent
  const {spawnsByDistance}=await import('../../core/src/spawn-index');
  // Bread is food for every other quest; Merlin's Crystal gives it to the beggar, so it is a need and not a meal.
  const need=needs(presetFor('merlin'),false,'merlin');
- expect([...need.keys()].sort()).toEqual([30,530,590,995,2309].sort());
+ // No step of the quest pays coins, so the preset's 500 are no need (sweep-needs.ts QUEST_UNPAID_COINS).
+ expect([...need.keys()].sort()).toEqual([30,530,590,2309].sort());
  expect(needs(presetFor('merlin'),true,'merlin').has(2309)).toBe(false);expect(needs(presetFor('merlin')).has(2309)).toBe(false);
  expect(needs(presetFor('hazeelcult'),true,'hazeelcult').get(385)).toBe(4);
  expect(USE_SOURCES[30]?.uses).toEqual([28,1925]);expect(KILL_SOURCES[530]).toMatchObject({npcs:[78],chance:1});
