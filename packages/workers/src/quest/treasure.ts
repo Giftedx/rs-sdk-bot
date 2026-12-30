@@ -150,35 +150,47 @@ export const DAMIS_SPAWN = { x: 2740, z: 5089 } as const;
 export const DAMIS_HALL = { x0: 2734, x1: 2747, z0: 5074, z1: 5094 } as const;
 type Tile = { x: number; z: number };
 const gap = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
-const step = (a: Tile, b: Tile, n = 1): Tile => {
-    let { x, z } = a;
-    for (let i = 0; i < n; i++) { x += Math.sign(b.x - x); z += Math.sign(b.z - z); }
-    return { x, z };
-};
-const follow = (a: Tile, b: Tile) => gap(a, b) <= 1 ? a : step(a, b);
-/** A walk of `ticks` to `to` with a foe that follows one tile a tick: where both stand then, and the least and the last gap. */
-const chased = (me: Tile, foe: Tile, to: Tile, speed: number, ticks: number) => {
-    let least = 99;
-    for (let i = 0; i < ticks; i++) { foe = follow(foe, me); least = Math.min(least, gap(me, foe)); me = step(me, to, speed); }
-    const last = gap(me, foe);
-    return { me, foe, lead: Math.min(last, 7) + 3 * Math.min(least, 2) };
-};
+const beside = (a: Tile, b: Tile) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z) <= 1;
+/** A step of a foe over open floor: straight at the player, and round to his side from a corner. */
+const follow = (a: Tile, b: Tile): Tile => gap(a, b) > 1 ? { x: a.x + Math.sign(b.x - a.x), z: a.z + Math.sign(b.z - a.z) } : beside(a, b) ? a : { x: b.x, z: a.z };
+const DIRS = [[0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1]] as const;
+/** The worth of a cast, a tick beside the foe, a tile of lead at the end and a running tick; the ticks ahead and the lines kept. */
+const KITE = { cast: 6, beside: 6, lead: 0.25, run: 0.05, horizon: 12, beam: 40 };
+export type KiteStep = { cast: true } | { cast: false; x: number; z: number; running: boolean };
 /**
- * The next tile of a caster whom a slower melee foe follows over open floor. It holds the widest lead for the next spell, `ticks`
- * from now, and for the one after it, and it runs only where a walk loses the lead: a walk gives the energy back.
+ * The next order of a caster whom a slower melee foe follows over open floor: a spell from where he stands, or a walk. It plays
+ * the coming ticks and keeps the lines with the most spells and the fewest ticks beside the foe. `wait` is the ticks to the next spell.
  */
-export function kiteMove(me: Tile, foe: Tile, room: { x0: number; x1: number; z0: number; z1: number }, ticks: number, energy: number): { x: number; z: number; running: boolean } {
-    const tiles: Tile[] = [];
-    for (let x = room.x0; x <= room.x1; x++) for (let z = room.z0; z <= room.z1; z++) if ((x + z) % 2 === 0) tiles.push({ x, z });
-    const cost = energy < 40 ? 1.2 : 0.6, speeds = energy >= 3 ? [1, 2] : [1];
-    const first = tiles.flatMap(to => speeds.map(speed => ({ to, speed, r: chased(me, foe, to, speed, Math.max(1, ticks)) })))
-        .map(o => ({ ...o, score: o.r.lead - (o.speed === 2 ? cost : 0) })).sort((a, b) => b.score - a.score).slice(0, 16);
-    const later = (r: ReturnType<typeof chased>) => {
-        const at = follow(follow(r.foe, r.me), r.me);
-        return Math.max(...tiles.map(to => chased(r.me, at, to, speeds.at(-1)!, 4).lead));
-    };
-    const best = first.map(o => ({ ...o, total: o.score + later(o.r) })).sort((a, b) => b.total - a.total)[0]!;
-    return { ...best.to, running: best.speed === 2 };
+export function kiteStep(me: Tile, foe: Tile, room: { x0: number; x1: number; z0: number; z1: number }, wait: number, energy: number): KiteStep {
+    interface Line { me: Tile; foe: Tile; wait: number; score: number; steps: KiteStep[] }
+    const speeds = energy >= 3 ? [1, 2] : [1], run = energy < 50 ? 2 * KITE.run : KITE.run;
+    let lines: Line[] = [{ me, foe, wait, score: 0, steps: [] }];
+    for (let t = 0; t < KITE.horizon; t++) {
+        const next = new Map<string, Line>();
+        for (const l of lines) {
+            const at = follow(l.foe, l.me), far = gap(l.me, at);
+            const add = (to: Tile, ready: number, gain: number, step: KiteStep) => {
+                const score = l.score + gain - (beside(l.me, at) || beside(to, at) ? KITE.beside : 0), key = `${to.x},${to.z},${at.x},${at.z},${ready}`;
+                if (score > (next.get(key)?.score ?? -Infinity)) next.set(key, { me: to, foe: at, wait: ready, score, steps: l.steps.length < 3 ? [...l.steps, step] : l.steps });
+            };
+            if (l.wait <= 0 && far >= 1 && far <= 9) add(l.me, 4, KITE.cast, { cast: true });
+            add(l.me, l.wait - 1, 0, { cast: false, ...l.me, running: false });
+            for (const [dx, dz] of DIRS) for (const speed of speeds) {
+                const to = { x: l.me.x + dx * speed, z: l.me.z + dz * speed };
+                if (to.x < room.x0 || to.x > room.x1 || to.z < room.z0 || to.z > room.z1) continue;
+                add(to, l.wait - 1, speed === 2 ? -run : 0, { cast: false, ...to, running: speed === 2 });
+            }
+        }
+        const worth = (l: Line) => l.score + KITE.lead * Math.min(gap(l.me, l.foe), 6);
+        lines = [...next.values()].sort((a, b) => worth(b) - worth(a)).slice(0, KITE.beam);
+    }
+    // The walk goes on in its line, so that a tick without a new order is not a stand.
+    const [first, ...rest] = lines[0]!.steps as [KiteStep, ...KiteStep[]];
+    if (first.cast) return first;
+    const dx = Math.sign(first.x - me.x), dz = Math.sign(first.z - me.z);
+    let end = first;
+    for (const s of rest) { if (s.cast || Math.sign(s.x - end.x) !== dx || Math.sign(s.z - end.z) !== dz || s.running !== end.running) break; end = s; }
+    return end;
 }
 /** Entering this zone with the ring on calls him (dt_damis.rs2). */
 export const inDamisZone = (x: number, z: number): boolean => x >= 2736 && x <= 2743 && z >= 5088 && z <= 5095;

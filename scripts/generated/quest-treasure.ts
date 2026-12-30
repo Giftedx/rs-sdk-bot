@@ -6,7 +6,7 @@
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis) or start.
 import { openQuest } from './quest-lib';
 import {
-    BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteMove, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
+    BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
     FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
@@ -245,7 +245,7 @@ try {
         await q.waitTicks(2);
         return false;
     };
-    const cast = async (n: any, spell: GuardianSpell): Promise<boolean> => {
+    const cast = async (n: any, spell: GuardianSpell, patience = 2): Promise<boolean> => {
         if (q.T() < castReady) return false;
         if (besideFareed(n) && !(emptyHanded && held(ITEM.waterRune) >= 3) && !await awayFromFareed(n)) return false;
         // Only against him: every later spell wants its staff again.
@@ -253,7 +253,7 @@ try {
         if (!emptyHanded && !await q.wieldCastStaff(spell.runes)) return false;
         const runes = held(spell.key), sent = q.T();
         await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell.comp), reason: 'SDK' });
-        await q.waitUntil(() => held(spell.key) < runes, 2);
+        await q.waitUntil(() => held(spell.key) < runes, patience);
         if (held(spell.key) >= runes) return false;
         castReady = sent + 5;
         return true;
@@ -313,19 +313,23 @@ try {
             if (q.T() - lastCast > 25 && n) { lastCast = q.T(); note('STALL', { foe: f.label, me: [x(), z()], n: [n.name, n.x, n.z, n.hp, n.distance], attackers: attackers().map(a => `${a.name}@${a.x},${a.z}`) }); }
             if (q.dialogOpen()) { await shut(); continue; }
             if (!n && f.seek && !at(f.seek, 1) && q.T() % 4 === 0) await q.s.direct({ type: 'walkTo', x: f.seek.x, z: f.seek.z, running: true, reason: 'SDK' });
-            if (!n || (n.hp === 0 && !(n === main && f.risen?.()))) { await q.waitTicks(1); continue; }
-            if (f.room && main) {
-                const me = { x: x(), z: z() }, far = Math.max(Math.abs(main.x - me.x), Math.abs(main.z - me.z)), wait = castReady - q.T();
+            const bolt = f.room && main ? ready(f.spells ?? []) : undefined;
+            if (f.room && main && bolt) {
+                const me = { x: x(), z: z() };
                 if (Math.abs(main.x - me.x) + Math.abs(main.z - me.z) <= 1) beside++;
-                const clear = far >= (wait > -4 ? 4 : 2) && far <= 9;
-                if (process.argv.includes('KITE_LOG=1')) console.log(`KITE t=${q.T()} me=${me.x},${me.z} foe=${main.x},${main.z} far=${far} wait=${wait} pray=${prayerLeft()} hp=${q.hp()}`);
-                if (ready(f.spells ?? []) && (wait > 0 || !(clear || q.T() - lastCast > 40))) {
-                    const to = kiteMove(me, main, f.room, Math.max(1, wait), q.st()?.player?.runEnergy ?? 0);
-                    if (to.x !== me.x || to.z !== me.z) await q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: to.running, reason: 'SDK' });
-                    await q.waitTicks(1);
+                // While he falls and stands up again no spell reaches him, and the caster runs on.
+                const wait = main.hp !== 0 || f.risen?.() ? Math.max(0, castReady - q.T()) : 3;
+                const next = kiteStep(me, main, f.room, wait, q.st()?.player?.runEnergy ?? 0);
+                if (process.argv.includes('KITE_LOG=1')) console.log(`KITE t=${q.T()} me=${me.x},${me.z} foe=${main.x},${main.z} wait=${wait} pray=${prayerLeft()} hp=${q.hp()} ${next.cast ? 'cast' : `${next.x},${next.z}`}`);
+                if (next.cast) {
+                    if (await cast(main, bolt, 1)) { casts++; lastCast = q.T(); } else castReady = Math.max(castReady, q.T() + 2);
                     continue;
                 }
+                if (next.x !== me.x || next.z !== me.z) await q.s.direct({ type: 'walkTo', x: next.x, z: next.z, running: next.running, reason: 'SDK' });
+                await q.waitTicks(1);
+                continue;
             }
+            if (!n || n.hp === 0) { await q.waitTicks(1); continue; }
             const spell = ready(f.spells ?? []);
             if (spell) { if (await cast(n, spell)) { casts++; lastCast = q.T(); } else await q.waitTicks(1); continue; }
             lastCast = q.T();

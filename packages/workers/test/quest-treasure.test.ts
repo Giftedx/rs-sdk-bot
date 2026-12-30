@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DAMIS_HALL, TREASURE, TREASURE_ITEM as I, blastCasts, kiteMove, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
+import { DAMIS_HALL, TREASURE, TREASURE_ITEM as I, blastCasts, kiteStep, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const hunt = (o: Partial<TreasureState> = {}): TreasureState => ({ ...readTreasure(TREASURE.hunting, 0, 0), ...o });
@@ -81,26 +81,30 @@ describe('Desert Treasure state', () => {
         expect(spellFor(spells, 34, all)).toBeUndefined();
     });
 
-    test('the caster keeps Damis off his side over open floor for a whole fight, and the run energy lasts', () => {
-        const step = (a: { x: number; z: number }, b: { x: number; z: number }, n: number) => {
-            let { x, z } = a;
-            for (let i = 0; i < n; i++) { x += Math.sign(b.x - x); z += Math.sign(b.z - z); }
-            return { x, z };
-        };
-        const gap = () => Math.max(Math.abs(me.x - foe.x), Math.abs(me.z - foe.z));
-        let me = { x: 2737, z: 5089 }, foe = { x: 2740, z: 5089 }, energy = 100, casts = 0, beside = 0, ready = 2, tick = 0;
-        for (; tick < 400 && casts < 45; tick++) {
-            if (gap() > 1) foe = step(foe, me, 1);
+    test('the caster keeps Damis off his side for a whole fight, and never leaves the open floor', () => {
+        let me = { x: 2737, z: 5089 }, foe = { x: 2740, z: 5089 }, casts = 0, beside = 0, ready = 1, tick = 0, energy = 100;
+        for (; tick < 300 && casts < 43; tick++) {
+            const order = kiteStep(me, foe, DAMIS_HALL, ready - tick, energy);
+            const dx = Math.abs(me.x - foe.x), dz = Math.abs(me.z - foe.z);
+            if (Math.max(dx, dz) > 1) foe = { x: foe.x + Math.sign(me.x - foe.x), z: foe.z + Math.sign(me.z - foe.z) };
+            else if (dx + dz > 1) foe = { x: me.x, z: foe.z };
+            if (order.cast) { casts++; ready = tick + 5; }
+            else {
+                expect(order.x >= DAMIS_HALL.x0 && order.x <= DAMIS_HALL.x1 && order.z >= DAMIS_HALL.z0 && order.z <= DAMIS_HALL.z1).toBe(true);
+                for (let i = 0; i < (order.running ? 2 : 1); i++) me = { x: me.x + Math.sign(order.x - me.x), z: me.z + Math.sign(order.z - me.z) };
+                energy += order.running ? -0.67 : 0.24;
+            }
             if (Math.abs(me.x - foe.x) + Math.abs(me.z - foe.z) <= 1) beside++;
-            if (tick >= ready && gap() >= 2 && gap() <= 9) { casts++; ready = tick + 5; energy += 0.24; continue; }
-            const to = kiteMove(me, foe, DAMIS_HALL, Math.max(1, ready - tick), energy);
-            expect(to.x >= DAMIS_HALL.x0 && to.x <= DAMIS_HALL.x1 && to.z >= DAMIS_HALL.z0 && to.z <= DAMIS_HALL.z1).toBe(true);
-            energy += to.running ? -0.67 : 0.24;
-            me = step(me, to, to.running ? 2 : 1);
         }
-        expect(casts).toBe(45);
-        expect(tick).toBeLessThan(260);
-        expect(beside).toBeLessThan(15);
-        expect(energy).toBeGreaterThan(0);
+        expect(casts).toBe(43);
+        expect(tick).toBeLessThan(230);
+        expect(beside).toBeLessThan(4);
+        expect(energy).toBeGreaterThan(20);
+    });
+
+    test('without run energy the caster still casts, and no order asks for a run', () => {
+        const order = kiteStep({ x: 2737, z: 5089 }, { x: 2740, z: 5089 }, DAMIS_HALL, 3, 0);
+        expect(order.cast || !order.running).toBe(true);
+        expect(kiteStep({ x: 2737, z: 5080 }, { x: 2737, z: 5087 }, DAMIS_HALL, 0, 0).cast).toBe(true);
     });
 });
