@@ -17,6 +17,7 @@ import { shopFailure } from '../route/errand-kit';
 import { SUPER_STRENGTH_IDS } from '../../packages/workers/src/combat/slayer-training';
 import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { gatherItems } from '../../packages/core/src/gather';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { offlineClock, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { getWorld, relogAllowed, relogSession } from '../../packages/core/src/bot';
@@ -138,6 +139,13 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             await buyFromNpcShop(p, /^(aemad|kortan)$/i, [{ id: ITEM.rope, pattern: /^rope$/i, wantTotal: 1 }]);
             if (!held(ITEM.rope)) await q.fail(held(ITEM.coins) < 60 ? shopFailure('no rope at Aemad', held(ITEM.coins), 60) : `no rope at Aemad ${waitOfflineText(100)}`);
         };
+        /** A spade lies 42 tiles from this bank (m40_52.jm2, 2574,3331). Bench extra:roving-lost-spade. */
+        const takeSpade = async () => {
+            if (held(ITEM.spade) || !kit().some(n => n.id === ITEM.spade)) return;
+            const why = await gatherItems(q.s, await getWorld(), [{ id: ITEM.spade, count: 1, how: 'spawn' }]);
+            console.log(`ROVING_SPADE_AGAIN ${JSON.stringify({ held: held(ITEM.spade), why })}`);
+            if (!held(ITEM.spade)) await q.fail(`no spade: ${why}`);
+        };
         const bankStop = async () => {
             await shut();
             if (place() === 'tomb') await leaveTomb();
@@ -156,7 +164,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             const extra = stage < ROVING.seedPlanted ? [ITEM.key, ITEM.amulet, ITEM.oldSeed, ITEM.seed].filter(id => !held(id) && stock(id)).map(id => ({ id, amount: 1 })) : [];
             const take = [...extra, ...rovingShort(kit(), held).map(n => ({ id: n.id, amount: n.count }))];
             // After Islwyn's word Golrie has another pebble (roving_golrie.rs2).
-            const missing = take.filter(t => stock(t.id) < t.amount && t.id !== ITEM.rope && t.id !== ITEM.pebble);
+            const missing = take.filter(t => stock(t.id) < t.amount && t.id !== ITEM.rope && t.id !== ITEM.spade && t.id !== ITEM.pebble);
             if (missing.length) await q.fail(`Roving Elves needs ${missing.map(t => `${t.amount} of item ${t.id} (bank ${stock(t.id)})`).join(', ')}`);
             const noRope = take.some(t => t.id === ITEM.rope && !stock(t.id));
             if (noRope && held(ITEM.coins) < 60) take.push({ id: ITEM.coins, amount: Math.min(stock(ITEM.coins), 60) });
@@ -179,6 +187,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                 await q.s.bot.equipItem(q.inv().find((i: any) => i.id === ITEM.climbingBoots) as any);
                 await q.waitUntil(() => !held(ITEM.climbingBoots), 3);
             }
+            await takeSpade();
             await buyRope();
             if (lacks().length) await q.fail(`Roving Elves kit short ${JSON.stringify(lacks())}`);
             // Two altars stand near this bank, and each way through Isafdar and both fights use Protect from Melee.

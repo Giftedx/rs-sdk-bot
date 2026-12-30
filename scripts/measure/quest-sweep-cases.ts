@@ -3433,6 +3433,10 @@ ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-wolves',
     inventory: rovingKitPack(3, 295, 298, 954, 952, 4205, ...Array.from({ length: 7 }, () => 1891)), bank: ROVING_BANK } });
 ROVING_CASES.push({ ...ROVING_CASES[2]!, key: 'extra:roving-lost-pebble',
   presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2660, z: 3301, level: 0 }, inventory: rovingKitPack(3, 954, 952, 329, 329, 329, 329, 329, 329, 329, 329), bank: ROVING_BANK.filter(i => i.id !== 294) } });
+// A death took the spade: another one lies 42 tiles from the bank of the quest.
+ROVING_CASES.push({ ...ROVING_CASES[1]!, key: 'extra:roving-lost-spade', scriptArgs: ['IRONMAN_ELIGIBLE=1'], pass: s => ROVING_CASES[1]!.pass!(s) && /^ROVING_SPADE_AGAIN .*"held":1/m.test(s),
+  presetConfig: { ...ROVING_CASES[1]!.presetConfig!, position: { x: 2439, z: 3378, level: 0 }, inventory: rovingKitPack(3, 298, 329, 329, 329, 329, 329, 329, 329, 329),
+    bank: ROVING_BANK.filter(i => i.id !== 952) } });
 
 // Ghosts Ahoy with the goods of a late strict solo account: the whole quest from Fenkenstrain's castle, the first
 // talks and then the kit from the shops and fields with the 40 ectotokens of eight worships waiting (the state after the cut ecto-bones), then a start in the hull
