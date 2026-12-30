@@ -34,7 +34,7 @@ export type KitSpec = {
     foodItem?: string;
     // Switch weapons for each style the build fights with, by name.
     switches: Partial<Record<Style, string[]>>;
-    options?: Pick<FightOptions, 'rotation' | 'damageSpell' | 'charge' | 'castArmour' | 'freezeWear' | 'comboFood' | 'comboAt' | 'zeroDrainFlick' | 'offensiveFlick' | 'fakieSwitch' | 'stepUnderFrozen' | 'burstOnStun'>;
+    options?: Pick<FightOptions, 'rotation' | 'damageSpell' | 'charge' | 'castArmour' | 'freezeWear' | 'comboFood' | 'comboAt' | 'zeroDrainFlick' | 'offensiveFlick' | 'fakieSwitch' | 'stepUnderFrozen' | 'burstOnStun' | 'spec'>;
     // Base levels of the build (default: 99 in the seven combat skills) and the varps it needs besides Lost City,
     // Dragon Slayer and full special energy.
     skills?: Record<string, number>;

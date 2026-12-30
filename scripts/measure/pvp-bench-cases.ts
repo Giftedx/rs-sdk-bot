@@ -844,6 +844,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...Array.from({ length: Math.ceil(BUILD_PAIRS.length / BUILD_CASE_PAIRS) }, (_, n) => sparMatrix(`extra:spar-builds-${n + 1}`, BUILD_PAIRS.slice(n * BUILD_CASE_PAIRS, (n + 1) * BUILD_CASE_PAIRS), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 })),
     sparMatrix('extra:spar-head-tank-dragon-x14', Array.from({ length: 14 }, (_, i) => (i % 2 ? ['dragon', 'tank-range'] : ['tank-range', 'dragon']) as [string, string]), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 }),
     ...Array.from({ length: Math.ceil(BUILD_PAIRS_2.length / BUILD_CASE_PAIRS) }, (_, n) => sparMatrix(`extra:spar-builds2-${n + 1}`, BUILD_PAIRS_2.slice(n * BUILD_CASE_PAIRS, (n + 1) * BUILD_CASE_PAIRS), ['SPAR_PROCS=8', 'SPAR_CAP=600'], { x: 3125, z: 3790 })),
+    // One late weapon against the dagger and magic shortbow on the same armour: melee by scimitar and whip, ranged by
+    // Karil's crossbow and the crystal bow (packages/core/src/pk-kits/kits-tribrid.ts, the late kits).
+    ...['late-scimitar', 'late-whip', 'late-whip-dagger', 'late-karil', 'late-crystal'].map(kit => sparMatrix(`extra:spar-gear-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['tribrid-dragon-sara-sharks', kit] : [kit, 'tribrid-dragon-sara-sharks']) as [string, string]))),
     sparCase('extra:spar-gap', sparFixture(3088), sparFixture(3100)),
     sparCase('extra:spar-trees', sparFixture(3099, 3536), sparFixture(3105, 3536)),
     sparCase('extra:spar-escape', sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape']),

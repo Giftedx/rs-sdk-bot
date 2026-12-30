@@ -106,6 +106,11 @@ export type FightOptions = {
     flickEvery?: number;
     // Hold a decoy weapon of a different style during cooldown ticks, then 1-tick switch to the real weapon on the attack tick.
     fakieSwitch?: boolean | Style;
+    // Show the decoy of fakieSwitch only in the last tick before the attack, so an opponent that follows the weapon it
+    // sees prays wrong at the hit and has the real weapon in view for the rest of the cooldown.
+    fakieLast?: boolean;
+    // Keep Protect from Melee against an opponent next to us that shows a staff: the staff can be a decoy for a melee hit.
+    contactMelee?: boolean;
     // true: eat a carried karambwan on each tick where it costs no attack (see the loop). Default off.
     freeFood?: boolean;
     // true: pair standard food with a cooked karambwan in the same tick at or below KO burst threshold (comboAt / koComboAt).

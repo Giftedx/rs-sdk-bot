@@ -339,6 +339,9 @@ export function defaultSpec(kit: Kit, names = getObjNames()): SpecConfig | undef
         if (n === 'dragon_mace') return { kit: kit.melee!, bar: 'combat_spiked:specbar', cost: 250, below: 0.6, style: 'melee' };
         // The halberd is a weapon_polearm (polearms.obj): its tab is combat_polearm.
         if (n === 'dragon_halberd') return { kit: kit.melee!, bar: 'combat_polearm:specbar', cost: 300, below: 0.6, style: 'melee' };
+        // The dragon scimitar's special takes the target's protect prayers off for 8 ticks (pvp_dragon_scimitar.rs2).
+        if (n === 'dragon_scimitar') return { kit: kit.melee!, bar: 'combat_hacksword:specbar', cost: specEnergy(id, names), below: 0.6, style: 'melee' };
+        if (n === 'abyssal_whip') return { kit: kit.melee!, bar: 'combat_whip:specbar', cost: specEnergy(id, names), below: 0.6, style: 'melee' };
         if (n === 'rune_claws') return { kit: kit.melee!, bar: 'combat_claw:specbar', cost: 250, below: 0.6, style: 'melee' };
         // The dragon spear's special does no damage: it holds the target 5 ticks with no input (pvp_dragon_spear.rs2
         // p_delay(4)), so it cannot eat or change its prayer: it goes out when the target is low enough to want food.
@@ -606,8 +609,9 @@ export function packGain(before: readonly { id: number; count: number }[], after
 // Attack delays in ticks: dragon dagger/scimitar/claws 4, longsword/mace 5, magic shortbow 4 (3 on rapid, 4 on spec per pvp_special_attack.rs2:35), spells 5.
 const TURN: Record<Style, number> = { magic: 5, ranged: 4, melee: 4 };
 // A thrown weapon attacks each 3 ticks, each 2 on Rapid (knives.obj, darts.obj attackrate 3); a shortbow each 4, each 3 on Rapid.
+// A crystal bow attacks each 5 ticks (attackrate in the gear data).
 export const rangedWeaponDelay = (ids: readonly number[] | undefined, rapid: boolean, names = getObjNames()) =>
-    ((ids ?? []).some(id => /_(knife|dart)(_p)?$/.test(names.get(id) ?? '')) ? 3 : TURN.ranged) - (rapid ? 1 : 0);
+    ((ids ?? []).some(id => /_(knife|dart)(_p)?$/.test(names.get(id) ?? '')) ? 3 : (ids ?? []).some(id => /crystal_bow/.test(names.get(id) ?? '')) ? 5 : TURN.ranged) - (rapid ? 1 : 0);
 export const meleeWeaponDelay = (ids: readonly number[] | undefined, names = getObjNames()) => {
     let maxDelay = 4;
     for (const id of ids ?? []) {
@@ -1519,7 +1523,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const offTargetFacer = o.crowdPrayer && !o.facedPrayer && directFacers.length === 1 && directFacers[0]!.index !== target?.index
             ? weaponStyle(observePlayer(s.client, directFacers[0]!.index)?.worn[3]) : null;
         const threatStyle = o.threatPrayer?.() ?? null;
-        let wantedOverhead = o.overheadPrayer === false ? null : crowdStyle ? PROTECT_FROM[crowdStyle] : hitter ? PROTECT_FROM[weaponStyle(hitter.worn[3])] : threatStyle ? PROTECT_FROM[threatStyle] : offTargetFacer ? PROTECT_FROM[offTargetFacer] : predicted ? PROTECT_FROM[predicted] : seen ? PROTECT_FROM[weaponStyle(seen.worn[3])] : target && adjacent(at, target) ? PRAYER.melee : PRAYER.magic;
+        const staffAtContact = o.contactMelee === true && !!seen && !!target && adjacent(at, target) && weaponStyle(seen.worn[3]) === 'magic';
+        let wantedOverhead = o.overheadPrayer === false ? null : crowdStyle ? PROTECT_FROM[crowdStyle] : hitter ? PROTECT_FROM[weaponStyle(hitter.worn[3])] : threatStyle ? PROTECT_FROM[threatStyle] : offTargetFacer ? PROTECT_FROM[offTargetFacer] : staffAtContact ? PRAYER.melee : predicted ? PROTECT_FROM[predicted] : seen ? PROTECT_FROM[weaponStyle(seen.worn[3])] : target && adjacent(at, target) ? PRAYER.melee : PRAYER.magic;
         if (o.prayerLag?.length) {
             if (lagHas === undefined) lagWant = lagHas = wantedOverhead;
             else if (wantedOverhead !== lagWant) { lagWant = wantedOverhead; lagAt = now + pickWeighted(o.prayerLag, rand); }
@@ -1910,7 +1915,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             // 1-tick fakie switch: hold a decoy weapon style during cooldown (accounting for upcoming melee/ranged specs), then swap back on the attack tick.
             const drankThisTick = potionReady === now + 3;
             const fakieRealStyle = specPlan.triggerNoVolley ? specPlan.specStyle : freezeWindowDue ? 'magic' : upcomingTurn?.style;
-            if (o.fakieSwitch && fakieRealStyle && hasAttacked && !drankThisTick && now > lastAttackAt && now < nextAttack - 1 && !walkingToMelee && !castingFreeze && lastFakieAt < lastAttackAt && budget >= 1) {
+            if (o.fakieSwitch && fakieRealStyle && hasAttacked && !drankThisTick && now > lastAttackAt && (o.fakieLast ? now === nextAttack - 1 : now < nextAttack - 1) && !walkingToMelee && !castingFreeze && lastFakieAt < lastAttackAt && budget >= 1) {
                 const decoy = pickFakieWeapon({
                     kit: o.kit, realStyle: fakieRealStyle, preferred: o.fakieSwitch,
                     inventory: inv, equipment: state.equipment, names,

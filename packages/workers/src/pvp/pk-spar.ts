@@ -128,7 +128,7 @@ export function sparOptions(name: string, extraJson: string | undefined, kit: Ki
 }
 
 // `opening` is the ticks until the first damage on either side; `startGap` is the tiles between the two at the start.
-export type SparResult = { winner: 'a' | 'b' | 'draw'; end: 'kill' | 'escape' | 'cap'; score: number; ticks: number; opening?: number | null; startGap?: number; a: FightResult; b: FightResult };
+export type SparResult = { winner: 'a' | 'b' | 'draw'; end: 'kill' | 'escape' | 'cap'; score: number; ticks: number; opening?: number | null; startGap?: number; lead40?: number; a: FightResult; b: FightResult };
 // The score of side A. A kill is 200 plus the damage margin, a death -200 plus the margin; the margin stays inside
 // +-99, so a kill always scores above a draw and a draw above a death. An escape scores 100 for the side that got
 // away and -100 for the other: between a draw and a kill. A draw scores the margin alone: a fight that reached the
@@ -170,6 +170,10 @@ export async function spar(a: Session, b: Session, optionsA: FightOptions, optio
     const pa = self(a), pb = self(b), start = a.tick(), hp0 = [pa?.hp, pb?.hp];
     const startGap = pa && pb ? Math.max(Math.abs(pa.worldX - pb.worldX), Math.abs(pa.worldZ - pb.worldZ)) : undefined;
     let opening: number | null = null;
+    // What each side still has to lose 40 ticks into the fight: its Hitpoints and 20 for each shark (notdiogenes,
+    // REFINEMENTS.md "Reserve lead", MIT). `lead40` is side A less side B.
+    const reserve = (s: Session) => (self(s)?.hp ?? 0) + 20 * (s.sdk.getState()?.inventory ?? []).filter(i => /^shark$/i.test(i.name)).length;
+    let lead40: number | undefined;
     // SPAR_TRACE=1 prints one line for each tick: where each side stands, its HP, its run energy, the style of its weapon
     // and its overhead prayer.
     const shows = (s: Session) => { const st = s.sdk.getState(), on = st?.prayers.activePrayers ?? [];
@@ -182,6 +186,7 @@ export async function spar(a: Session, b: Session, optionsA: FightOptions, optio
     // from the client, and it sees about half of them.
     const lost = [0, 0], lastHp = [hp0[0] ?? 0, hp0[1] ?? 0];
     const unwatch = a.onTick(() => { [a, b].forEach((s, i) => { const hp = self(s)?.hp; if (hp === undefined) return; if (hp < lastHp[i]!) lost[i]! += lastHp[i]! - hp; lastHp[i] = hp; });
+        if (lead40 === undefined && a.tick() - start >= 40) lead40 = reserve(a) - reserve(b);
         if (opening === null && [a, b].some((s, i) => (self(s)?.hp ?? Infinity) < (hp0[i] ?? 0))) opening = a.tick() - start; });
     const rolls: [Rolls, Rolls] = [{ n: 0, met: 0 }, { n: 0, met: 0 }];
     // Each side's attacks are counted on the other side's client, which shows the attacker and its own prayers of one tick.
@@ -198,7 +203,7 @@ export async function spar(a: Session, b: Session, optionsA: FightOptions, optio
     unwatch(); for (const stop of uncount) stop(); trace?.();
     ra.rolls = rolls[0]; rb.rolls = rolls[1];
     ra.taken = lost[0]!; rb.taken = lost[1]!;
-    return { ...sparScore(ra, rb), opening, ...(startGap === undefined ? {} : { startGap }) };
+    return { ...sparScore(ra, rb), opening, ...(lead40 === undefined ? {} : { lead40 }), ...(startGap === undefined ? {} : { startGap }) };
 }
 
 // The pairs that get a teardown: the fight ended at the tick cap, so both accounts are alive.
@@ -276,7 +281,7 @@ export function batchSummary(results: readonly SparResult[]) {
 export const netRate = (r: SparResult) => Number((((r.b.taken - r.a.taken) * 100) / Math.max(1, r.ticks)).toFixed(1));
 // A spar seen from the other side: for a pair that fought with the two profiles on swapped sides.
 export function flipped(r: SparResult): SparResult {
-    return { ...r, winner: r.winner === 'a' ? 'b' : r.winner === 'b' ? 'a' : 'draw', score: r.score === 0 ? 0 : -r.score, a: r.b, b: r.a };
+    return { ...r, winner: r.winner === 'a' ? 'b' : r.winner === 'b' ? 'a' : 'draw', score: r.score === 0 ? 0 : -r.score, ...(r.lead40 === undefined ? {} : { lead40: r.lead40 === 0 ? 0 : -r.lead40 }), a: r.b, b: r.a };
 }
 
 export async function runPkSparCli(

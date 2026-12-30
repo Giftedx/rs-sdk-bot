@@ -1,6 +1,6 @@
 // Army tribrid, snare, dragon, and Wave B/C BiS matrix kit definitions.
 import { SPELLS } from '../pk-types';
-import { BOOSTS, FREEZE, PRAYER_POTS, RUNE, WAVE, type KitSpec } from './model';
+import { BOOSTS, FREEZE, itemId, PRAYER_POTS, RUNE, WAVE, type KitSpec } from './model';
 
 const FULL_BOOSTS = [...BOOSTS, '4dose2defense', '4dose2antipoison'];
 const KARAM5 = Array.from({ length: 5 }, () => 'tbwt_cooked_karambwan');
@@ -19,6 +19,14 @@ const godKit = (god: 'saradomin' | 'guthix', spell: number, varp: number): KitSp
     switches: { magic: [`${god}_staff`], ranged: ['magic_shortbow'], melee: ['dragon_dagger_p', 'dragon_sq_shield'] },
     options: { rotation: ['magic', 'ranged', 'melee'], damageSpell: spell, charge: true, castArmour: 'strip', comboFood: true },
     varps: { ...BIS_VARPS, 267: 8, [varp]: 99 },
+});
+
+// The late gear on the armour of tribrid-dragon-sara-sharks, one weapon changed in each kit, so a spar against that kit
+// prices the weapon alone.
+const LATE = { ...RUNE, hat: 'dragon_med_helm', torso: 'dragon_chainbody', legs: 'dragon_platelegs', cape: 'saradomin_cape', weapon: 'dragon_dagger_p', shield: 'dragon_sq_shield', ammo: ['rune_arrow', 300] as [string, number] } as const;
+const late = (melee: string, ranged: string, more: Partial<KitSpec> = {}): KitSpec => ({
+    worn: { ...LATE, weapon: melee }, carried: [ranged, ...FREEZE, ...PRAYER_POTS], food: 21,
+    switches: { ranged: [ranged], melee: [melee, 'dragon_sq_shield'] }, options: { rotation: ['ranged', 'melee'] }, ...more,
 });
 
 export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
@@ -137,6 +145,14 @@ export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
         carried: ['magic_shortbow', ...FREEZE, ...PRAYER_POTS, ...BOOSTS], food: 18,
         switches: { ranged: ['magic_shortbow'], melee: ['dragon_dagger_p', 'dragon_sq_shield'] }, options: { rotation: ['ranged', 'melee'] } },
     // The Saradomin-cape kit with 3 sharks in place of the three boost potions.
+    // Monkey Madness is done (varp 365).
+    'late-scimitar': late('dragon_scimitar', 'magic_shortbow', { varps: { 365: 9 } }),
+    'late-whip': late('abyssal_whip', 'magic_shortbow'),
+    // The whip for the turns and the dagger for the special, for one shark less.
+    'late-whip-dagger': late('abyssal_whip', 'magic_shortbow', { carried: ['magic_shortbow', 'dragon_dagger_p', ...FREEZE, ...PRAYER_POTS], food: 20,
+        options: { rotation: ['ranged', 'melee'], spec: { kit: [itemId('dragon_dagger_p'), itemId('dragon_sq_shield')], bar: 'combat_stabsword:specbar', cost: 250, below: 0.65, style: 'melee' } } }),
+    'late-karil': late('dragon_dagger_p', 'barrows_karil_weapon', { worn: { ...LATE, ammo: ['barrows_karil_ammo', 300] } }),
+    'late-crystal': late('dragon_dagger_p', 'roving_crystal_bow_1000'),
     'tribrid-dragon-sara-sharks': { worn: { ...RUNE, hat: 'dragon_med_helm', torso: 'dragon_chainbody', legs: 'dragon_platelegs', cape: 'saradomin_cape', weapon: 'dragon_dagger_p', shield: 'dragon_sq_shield', ammo: ['rune_arrow', 300] },
         carried: ['magic_shortbow', ...FREEZE, ...PRAYER_POTS], food: 21,
         switches: { ranged: ['magic_shortbow'], melee: ['dragon_dagger_p', 'dragon_sq_shield'] }, options: { rotation: ['ranged', 'melee'] } },
