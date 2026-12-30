@@ -16,7 +16,7 @@ const row = ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', '
 describe('parseCutArgs', () => {
     test('splits the cut from the run-module arguments', () => {
         expect(parseCutArgs(['aiob_7', '--cut-tick', '120', '--cut-tasks', '2', ...row], bench))
-            .toEqual({ account: 'aiob_7', tick: 120, crash: false, tasks: 2, gap: CUT_GAP_TICKS, first: false, module: row });
+            .toEqual({ account: 'aiob_7', tick: 120, crash: false, die: false, tasks: 2, gap: CUT_GAP_TICKS, first: false, module: row });
         expect(parseCutArgs(['aiob_7', '--first-entry', '--cut-tick', '120', '--cut-gap', '500', ...row], bench))
             .toMatchObject({ first: true, gap: 500, module: row });
         expect(parseCutArgs(['aiob_7', '--first-entry', '--cut-tick', '120', '--cut-crash', ...row], bench)).toMatchObject({ first: true, crash: true, module: row });
@@ -139,6 +139,22 @@ describe('the cut segments of the plan route', () => {
         expect(rowCutOf({ PRACTICE_CUT_TICK: '300', PRACTICE_CUT_TASKS: '2', PRACTICE_CUT_CRASH: '' })).toEqual({ tick: 300, tasks: 2 });
         expect(rowCutOf({ PRACTICE_CUT_TICK: '300', PRACTICE_CUT_CRASH: '1' })).toEqual({ tick: 300, tasks: 0, crash: true });
         expect(() => rowCutOf({ PRACTICE_CUT_TICK: '-1' })).toThrow('Invalid practice cut');
+    });
+});
+
+describe('a death in a row', () => {
+    const env = { SIM_LOCKSTEP: '1', BENCH_START_SAVE: 'x.sav', BENCH_SNAPSHOT_PORT: '8892' };
+    test('a death needs a lockstep bench account and a tick', () => {
+        expect(parseCutArgs(['aiob_7', '--cut-tick', '90', '--cut-die', '--row', 'waterfall'], env)).toMatchObject({ tick: 90, die: true, crash: false, module: ['--row', 'waterfall'] });
+        expect(() => parseCutArgs(['NextSafe', '--cut-tick', '90', '--cut-die', '--row', 'waterfall'], env)).toThrow('local lockstep bench account');
+        expect(() => parseCutArgs(['aiob_7', '--cut-tick', '90', '--cut-die', '--row', 'waterfall'], { ...env, SIM_LOCKSTEP: '0' })).toThrow('local lockstep bench account');
+        expect(() => parseCutArgs(['aiob_7', '--cut-tick', '90', '--cut-die', '--cut-crash', '--row', 'waterfall'], env)).toThrow('--cut-die');
+    });
+
+    test('the environment hands the death to the row player', () => {
+        const cut = rowCutOf({ PRACTICE_CUT_TICK: '90', PRACTICE_CUT_DIE: '1' });
+        expect(cut).toEqual({ tick: 90, tasks: 0, die: true });
+        expect(planRouteSegments({ perRow: true, staged: true, cut })[0]!.args.slice(0, 3)).toEqual(['--cut-tick', '90', '--cut-die']);
     });
 });
 

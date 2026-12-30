@@ -154,7 +154,8 @@ test('travelAllowed requires a single staff covering all missing runes and prese
 test('travelLeg equips covering staff when reserveCounts reserves spell runes and refuses without clicking if equip fails', async () => {
     const travelList = loadTravel('');
     const camelot = travelList.find(t => t.id.startsWith('spell:camelot_teleport'))!;
-    const runWithStaffEquip = async (allowEquip: boolean) => {
+    const runWithStaffEquip = async (allowEquip: boolean, abortOnLanding = false) => {
+        const stop = new AbortController();
         const actions: any[] = [];
         const listeners = new Set<() => void>();
         let pos = { worldX: 2947, worldZ: 3368, level: 0 };
@@ -170,7 +171,7 @@ test('travelLeg equips covering staff when reserveCounts reserves spell runes an
             direct: async (a: any) => {
                 actions.push(a);
                 if (a.type === 'useInventoryItem' && allowEquip) {
-                    if (a.slot === 2) {
+                    if (a.slot === 2 && inv.some(i => i.id === 1381)) {
                         inv = inv.filter(i => i.slot !== 2).concat([{ id: 1333, slot: 2, count: 1, optionsWithIndex: [{ text: 'Wield', opIndex: 2 }] }]);
                         worn = [{ id: 1381, slot: 3, count: 1 }];
                     } else if (a.slot === 2 && inv.some(i => i.id === 1333)) {
@@ -179,6 +180,7 @@ test('travelLeg equips covering staff when reserveCounts reserves spell runes an
                 }
                 if (a.type === 'clickComponent') {
                     pos = { worldX: camelot.to.x, worldZ: camelot.to.z, level: camelot.to.level };
+                    if (abortOnLanding) stop.abort();
                 }
                 return { success: true };
             },
@@ -199,9 +201,9 @@ test('travelLeg equips covering staff when reserveCounts reserves spell runes an
             const res = await travelLeg(
                 walker,
                 { kind: 'travel', travel: camelot, at: pos as any, to: camelot.to },
-                { reserveCounts: { airrune: 9, lawrune: 3 } },
+                { reserveCounts: { airrune: 9, lawrune: 3 }, signal: stop.signal },
             );
-            return { res, actions };
+            return { res, actions, worn: worn.map(i => i.id) };
         } finally {
             clearInterval(timer);
         }
@@ -211,6 +213,10 @@ test('travelLeg equips covering staff when reserveCounts reserves spell runes an
     expect(okRun.res.ok).toBe(true);
     expect(okRun.actions.some(a => a.type === 'useInventoryItem' && a.slot === 2)).toBe(true);
     expect(okRun.actions.some(a => a.type === 'clickComponent')).toBe(true);
+
+    expect(okRun.worn).toEqual([1333]);
+    // A caller that stops its walk on the landing tick gets its weapon back as well.
+    expect((await runWithStaffEquip(true, true)).worn).toEqual([1333]);
 
     const failRun = await runWithStaffEquip(false);
     expect(failRun.res.ok).toBe(false);

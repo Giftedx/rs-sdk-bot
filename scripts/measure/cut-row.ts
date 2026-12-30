@@ -19,6 +19,10 @@
 //                the live runs), each with the gap of a live one. The arguments can name several rows in one login
 //                (--session-end), as in a whole route: route-chain.ts --set PRACTICE_DROPS=<seed>[:<ticks>]. The next entry
 //                starts with the row that the drop stopped. A row that fails is entered once more. ROUTE_DROP names each
+//        bun scripts/measure/cut-row.ts <bench account> --cut-tick <n> --cut-die <run-module arguments>
+//   --cut-die    the account dies at the cut tick: one lethal hit, and the server's own death script takes the goods
+//                (POST /die/<account> of save-endpoint.ts). The row goes on as it does live, and an entry that fails is
+//                entered again, up to DIE_AGAIN times. ROW_DIED has the place, the goods held there and the goods owned at the end
 // ROW_TRIES names the stops that were played and how each attack ended.
 // The lines of the first entry have the prefix `CUT1| `, so the stage receipt check reads the second entry alone. Two
 // kinds keep their form for the bench: START, which it compares with the tile of the start save, and LEDGER, which it
@@ -32,11 +36,13 @@ import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import type { AttackRun } from '../../packages/practice/src/live-attack';
 import { shelfRandom } from '../../packages/practice/src/live-shelves';
 import { abortFlagPath } from '../ironman-live-run/live-flags';
-import type { LiveStages, LiveStop, LiveTries } from './live-goods';
+import { ownedOfSave, type LiveStages, type LiveStop, type LiveTries } from './live-goods';
 
 const root = resolve(import.meta.dir, '..', '..');
 const RUN_MODULE = 'scripts/ironman-live-run/run-module.ts';
 const FIRST = '--first-entry';
+/** The controller enters a failed row again. */
+const DIE_AGAIN = 2;
 
 /** The median live gap between a stop and the next entry is 0.8 minutes: 120 ticks of 400 ms. */
 export const CUT_GAP_TICKS = 120;
@@ -53,7 +59,7 @@ export const CRASH_STAND_MAX_TICKS = 1_200;
  */
 const CRASH_STATUS_MS = 25;
 
-export interface CutArgs { account: string; tick: number; crash: boolean; tasks: number; gap: number; first: boolean; live?: { account: string; percent: number }; drops?: DropRule; module: string[] }
+export interface CutArgs { account: string; tick: number; crash: boolean; die: boolean; tasks: number; gap: number; first: boolean; live?: { account: string; percent: number }; drops?: DropRule; module: string[] }
 
 /** Reads the arguments, and refuses every run that is not a lockstep bench of one bench account. */
 export function parseCutArgs(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = process.env): CutArgs {
@@ -61,7 +67,7 @@ export function parseCutArgs(argv: readonly string[], env: Readonly<Record<strin
     const account = args.shift() ?? '';
     const take = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
     const has = (flag: string) => { const i = args.indexOf(flag); if (i >= 0) args.splice(i, 1); return i >= 0; };
-    const first = has(FIRST), crash = has('--cut-crash');
+    const first = has(FIRST), crash = has('--cut-crash'), die = has('--cut-die');
     const tick = Number(take('--cut-tick')), tasks = Number(take('--cut-tasks') ?? 0), gap = Number(take('--cut-gap') ?? CUT_GAP_TICKS);
     const live = /^(\w{1,12})(?:@(\d{1,3}))?$/.exec(take('--cut-live') ?? '');
     const text = take('--drops'), drops = text === undefined ? undefined : dropRule(text);
@@ -71,7 +77,8 @@ export function parseCutArgs(argv: readonly string[], env: Readonly<Record<strin
     if (!live && (!drops || first) && (!Number.isSafeInteger(tick) || tick < 1)) throw Error('A row cut needs --cut-tick <logged-in tick of the row>');
     if (!Number.isSafeInteger(tasks) || tasks < 0 || !Number.isSafeInteger(gap) || gap < 1 || gap > 3000) throw Error('Invalid --cut-tasks or --cut-gap');
     if (!args.includes('--row')) throw Error('A row cut needs the --row argument of run-module.ts');
-    return { account, tick, crash, tasks, gap, first, ...(live ? { live: { account: live[1]!, percent: Number(live[2] ?? 100) } } : {}), ...(drops ? { drops } : {}), module: args };
+    if (die && (live || crash || tasks)) throw Error('--cut-die takes --cut-tick alone');
+    return { account, tick, crash, die, tasks, gap, first, ...(live ? { live: { account: live[1]!, percent: Number(live[2] ?? 100) } } : {}), ...(drops ? { drops } : {}), module: args };
 }
 
 /** Lost connections of a practice route: the seed of their ticks and the mean logged-in ticks between two of them, or the drops by name. */
@@ -367,7 +374,10 @@ export function nextStop(stops: readonly LiveStop[], played: number, percent: nu
     return { stop: { tick: Math.round(s.at * percent / 100) - played, crash: s.how === 'drop', gap: s.gap }, index: index + 1 };
 }
 
-/** Plays the row with the failed tries of the live account. */
+/** The death of --cut-die. `had`: the goods in the pack and worn at that tick. `now`: all goods at the end of the last entry. */
+export interface RowDeath { at: number; tile: number[]; had: [id: number, count: number][]; now: [id: number, count: number][] }
+
+/** Plays the row with the failed tries of the live account, or with one death (--cut-die). */
 async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; save: string; startPlaytime: number; run: RunEntry }): Promise<number> {
     const { parsePracticeSave, saveClock } = await import('../../packages/core/src/player-save');
     const { practiceOfflineWait } = await import('../../packages/core/src/wait-offline');
@@ -375,11 +385,11 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     const { LIVE_TICK_MS } = await import('../../packages/core/src/websocket-proxy');
     const { captureSave, onlineState, playerSavePath } = await import('../../packages/practice/src/save-library');
     const { liveStagesOf } = await import('./live-goods');
-    const port = Number(process.env.BENCH_SNAPSHOT_PORT), { account, percent } = cut.live!;
-    const row = cut.module[cut.module.indexOf('--row') + 1]!, live = liveStagesOf(account)[row]?.tries;
+    const port = Number(process.env.BENCH_SNAPSHOT_PORT), { account, percent } = cut.live ?? { account: '', percent: 100 };
+    const row = cut.module[cut.module.indexOf('--row') + 1]!, live = cut.live ? liveStagesOf(account)[row]?.tries : undefined;
     // CUT_ALONE=<ticks> looks for the most dangerous ticks of the row. CUT_DROP=<tick>+<ticks> cuts the connection at one.
     const alone = Number(process.env.CUT_ALONE ?? 0), drop = /^(\d+)\+(\d+)$/.exec(process.env.CUT_DROP ?? '');
-    const tries = drop ? withDrop(live, Math.round(Number(drop[1]) * 100 / percent), Number(drop[2])) : live ?? (alone ? { stops: [], attacks: [] } : undefined);
+    const tries = drop ? withDrop(live, Math.round(Number(drop[1]) * 100 / percent), Number(drop[2])) : live ?? (alone || cut.die ? { stops: [], attacks: [] } : undefined);
     if (!tries) throw Error(`${account} has no failed try in ${row}`);
     const hp: number[] = [], near: number[] = [];
     const attack = async (body?: unknown) => {
@@ -388,12 +398,18 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         return await out.json() as AttackRun[];
     };
     if (tries.attacks.length) await attack({ clock: at.startPlaytime, attacks: tries.attacks.map(a => ({ ...a, at: Math.round(a.at * percent / 100) })) });
+    const dying = async (clock?: number) => {
+        const out = await fetch(`http://127.0.0.1:${port}/die/${cut.account}`, { ...(clock === undefined ? {} : { method: 'POST', body: JSON.stringify({ clock }) }), signal: AbortSignal.timeout(10_000) });
+        if (!out.ok) throw Error(`the practice world took no death: ${out.status} ${await out.text()}`);
+        return await out.json() as { at: number; tile: number[]; save: string } | null;
+    };
+    if (cut.die) await dying(at.startPlaytime + cut.tick);
     const ledgers: string[] = [], stops: { at: number; ticks: number; how: string; stood?: number; hp?: number | null; low?: number | null; from?: number[] | null }[] = [];
     // `away`: the ticks that the character stood with no client. The live records do not have them, and no attack comes in them.
     let start = process.env.BENCH_START_SAVE!, played = 0, answered = 0, away = 0;
     const tell = (runs: AttackRun[]) => console.log('ROW_TRIES ' + JSON.stringify({ stops, of: tries.stops.length, attacks: runs, armed: tries.attacks.length }));
     // Live enters a failed row again. CUT_AGAIN=<n> does it up to n times, each from the end state of the entry before.
-    let left = Number(process.env.CUT_AGAIN ?? 0);
+    let left = cut.die ? DIE_AGAIN : Number(process.env.CUT_AGAIN ?? 0);
     // Each stop and each attack ends at most one entry.
     for (let entry = 0, most = tries.stops.length + tries.attacks.length + left; entry <= most; entry++) {
         const { stop } = nextStop(tries.stops, played - away, percent), lines: string[] = [], done = ledgers.length;
@@ -413,6 +429,13 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         for (const line of lines) console.log(again ? firstEntryLine(line) : line);
         if (!again) {
             tell(runs);
+            const death = cut.die ? await dying() : null;
+            if (death) {
+                // The logout of the last entry writes the save.
+                if ((await onlineState(cut.account, port)).online) console.log('ROW_DIED_ONLINE');
+                const now = [...ownedOfSave(readFileSync(playerSavePath(cut.account)))];
+                console.log('ROW_DIED ' + JSON.stringify({ at: death.at - at.startPlaytime, tile: death.tile, had: [...ownedOfSave(Buffer.from(death.save, 'base64'), true)], now } satisfies RowDeath));
+            }
             if (alone) {
                 const full = Array.from(hp, (h, i) => h ?? hp[i - 1] ?? 0), most = full.length > LONG_ROW_TICKS ? 2 : 3, hits = dangerTicks(full, alone, most);
                 console.log('ROW_DANGER ' + JSON.stringify([...hits, ...threatTicks(full, Array.from(near, n => n ?? 0), hits, most)]));
@@ -530,7 +553,7 @@ async function main(): Promise<number> {
         return Promise.all([proc.exited, eachLine(proc.stdout, take), eachLine(proc.stderr, take)]).then(([code]) => code);
     };
     if (cut.drops) return dropEntries(cut, { handoff, save, startPlaytime, run });
-    if (cut.live) return liveEntries(cut, { flag, handoff, save, startPlaytime, run });
+    if (cut.live || cut.die) return liveEntries(cut, { flag, handoff, save, startPlaytime, run });
     const ledgers: string[] = [];
     const firstCode = await run([import.meta.path, cut.account, FIRST, '--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...cut.module],
         cut.crash ? { STATUS_HEARTBEAT_MS: String(CRASH_STATUS_MS) } : {},

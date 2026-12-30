@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { coinRepairStep, ironBarStep, lostNailSteps } from '../../../scripts/ironman-live-run/plan-row-live';
-import { FAVOUR_RUNECRAFT_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
+import { coinRepairStep, ironBarStep, lostNailSteps, lostTalismanSteps } from '../../../scripts/ironman-live-run/plan-row-live';
+import { BODY_TALISMAN_STEP, FAVOUR_RUNECRAFT_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
 import { stageSupply } from '../../../scripts/ironman-live-run/stage-supply';
+import { loadIronmanNextCuts, loadIronmanNextOrder } from '../../planner/src/ironman-schedule';
 import { questSweepNeeds } from '../src/quest/bank-needs';
 import { coinsMissing } from '../src/quest/prep-utils';
 
@@ -54,6 +55,12 @@ test('a quest that uses an iron bar gets one first when the account has none', (
     expect(mend).toMatch(/^scripts\/route\/smith-unlock\.ts PACK_KEEP=/);
     for (const part of [4430, 4432, 4433]) expect(mend).toContain(`${part}:1`);
     expect(ironBarStep(FAVOUR_RUNECRAFT_STEP, view(1, ['one small favour']), 'RESULT fail step mend the pillar')).toBeNull();
+    // cut-sweep --die knights-sword@35: the two bars lay on the ground, and each start ended the same way.
+    const squire = 'scripts/aio-quester.ts sweep squire QUEST_SWEEP_STRICT_SOURCES=1', lost = 'RESULT fail quest-sweep squire missing 2351:2 (unsold; others in shops)';
+    expect(ironBarStep(squire, view(0, ["the knight's sword"]), lost)).toBe(make);
+    expect(ironBarStep(squire, view(1, ["the knight's sword"]), 'RESULT fail quest-sweep squire missing 2351:1')).toBe(make);
+    expect(ironBarStep(squire, view(2), lost)).toBeNull();
+    expect(ironBarStep(squire, view(0))).toBeNull();
     // Desert Treasure has a bar step of its own, and an unread bank proves nothing.
     expect(ironBarStep('scripts/aio-quester.ts sweep treasure', view(0))).toBeNull();
     expect(ironBarStep(steps['Death Plateau']!, { ...view(0), bankObserved: false })).toBeNull();
@@ -78,4 +85,15 @@ test("Merlin's Crystal pays nobody, so a small purse starts no knight farm", () 
     const owned = new Map([[30, 1], [530, 1], [590, 1], [2309, 1], [563, 32], [556, 107], [555, 21], [554, 37]]);
     const supply = stageSupply(['merlin'], { Magic: 737_627 }, id => owned.get(id) ?? 0, 266, () => false, { x: 2757, z: 3478, level: 0 });
     expect(supply.coins.floor).toBeLessThanOrEqual(60);
+});
+
+test('a Runecraft loop with no body talisman gets one from the guards', () => {
+    const spec = planRowSpec('rc-fire-yanille', loadIronmanNextOrder()!, loadIronmanNextCuts());
+    if (!spec || !('steps' in spec)) throw Error('no steps');
+    const [guild, loop] = spec.steps, no = (what: string) => `RESULT fail rc-body-loop {"trips":0,"failure":"Error: the bank has no ${what}  xp= at=3011,3355,0"}`;
+    for (const lost of ['talisman 1446', 'talisman 1446, rune 556', 'pickaxe, talisman 1446']) expect(lostTalismanSteps(loop!.text, no(lost))).toEqual([BODY_TALISMAN_STEP]);
+    // The other goods, a death and another step have ways of their own.
+    for (const lost of ['rune 556', 'talisman 1438']) expect(lostTalismanSteps(loop!.text, no(lost))).toEqual([]);
+    expect(lostTalismanSteps(loop!.text, 'RESULT fail rc-body-loop {"failure":"stopped at mine: died"}')).toEqual([]);
+    expect(lostTalismanSteps(guild!.text, no('talisman 1446'))).toEqual([]);
 });

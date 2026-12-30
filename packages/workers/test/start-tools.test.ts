@@ -99,6 +99,15 @@ test('the row runner reads the missing tool in each stop of a row script', () =>
     }
 });
 
+test('a bank trip that is short of a tool names it by its id', () => {
+    expect(lostTool('RESULT fail bank withdraw short on item 1265  xp= at=2945,3368,0 ticks=663')).toBe('pickaxe');
+    expect(lostTool('RESULT fail bank withdraw short on item 590  xp= at=2945,3368,0 ticks=529')).toBe('tinderbox');
+    expect(lostTool('RESULT fail bank withdraw short on item 12650')).toBeUndefined();
+    expect(lostTool('RESULT fail Error: no item of 1275/1271/1273/1269/1267/1265 in the pack, the worn items or the bank')).toBe('pickaxe');
+    expect(lostTool('RESULT fail Error: no item of 1333/1329 in the pack, the worn items or the bank')).toBeUndefined();
+    expect(lostTool('RESULT fail bank withdraw short on item 1580')).toBeUndefined();
+});
+
 test('a stop with another cause names no tool', () => {
     for (const text of ['RESULT ok smith-unlock', 'RESULT fail pickaxe withdraw refused', 'RESULT fail no hammer in stock at Varrock', 'RESULT fail no rune axe on the shelf',
         'RESULT fail no knife reset for fishing fly', 'RESULT fail no new pickaxe: spawn 3009,3342: spawn taken', 'RESULT fail the pack has no rune pickaxe']) expect([text, lostTool(text)]).toEqual([text, undefined]);

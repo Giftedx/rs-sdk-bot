@@ -773,7 +773,10 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
+        const bowl = (bank[bowlId] ?? 0) > 0;
         addIfAvail(out, bank, bowlId, 1);
+        // A death can take the bowl: the account makes another one on the way.
+        if (!bowl) out.push(...shiloSwapLoadout('B_BOWL', { ...bank, [LEGENDS_ITEMS.bar]: Math.min(4, bank[LEGENDS_ITEMS.bar] ?? 0) }));
         addIfAvail(out, bank, LEGENDS_ITEMS.seedsGerm, 3);
         addIfAvail(out, bank, LEGENDS_ITEMS.lockpick, 1);
         addIfAvail(out, bank, pickId, 1);
@@ -795,7 +798,7 @@ export function shiloSwapLoadout(
         for (const id of pieces) addIfAvail(out, bank, id, 1);
         // Leave the last potion at Shilo for the final summon.
         if (LEGENDS_PRAYER_POTS.reduce((n, id) => n + (bank[id] ?? 0), 0) > 1) addPrayerPot(out, bank, 1);
-        addFood(out, bank, 8 - pieces.length);
+        addFood(out, bank, Math.max(1, 8 - pieces.length - (bowl ? 0 : 5)));
         return out;
     }
     // Seg B fight (LEG_B2=1): carry the altar fare only if the bank cannot cover the fire summon.
@@ -867,6 +870,23 @@ const LEGENDS_KIT_NEEDS: Readonly<Record<'A' | 'B' | 'C', ReadonlyArray<number |
 /** The pack holds the segment's kit: a run that stopped after the bank trip goes on without a second one. */
 export const legendsKitHeld = (seg: 'A' | 'B' | 'C', has: (id: number) => boolean): boolean =>
     LEGENDS_KIT_NEEDS[seg].every(need => typeof need === 'number' ? has(need) : need.some(id => has(id)));
+
+/**
+ * What a death took of the trials' supplies: the lockpick of the lock gate, the bars of a new golden bowl, the orb of the
+ * magic gate, and the runes that the rune wall takes in segment B. Null with none of them lost. The kit of segment B has no
+ * orb, so a lost orb alone waits for segment C.
+ */
+export function legendsTrialGoodsLost(seg: 'B' | 'C', count: (id: number) => number): { lockpick: boolean; bars: number; orb: boolean; soul: number; mind: number } | null {
+    const bowl = [LEGENDS_ITEMS.bowl, LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowlPure].some(id => count(id) > 0);
+    const lost = {
+        lockpick: count(LEGENDS_ITEMS.lockpick) === 0,
+        bars: bowl ? 0 : Math.max(0, 2 - count(LEGENDS_ITEMS.bar)),
+        orb: count(LEGENDS_ITEMS.orb) === 0,
+        soul: seg === 'B' && count(LEGENDS_ITEMS.soul) === 0 ? 1 : 0,
+        mind: seg === 'B' && count(LEGENDS_ITEMS.mind) === 0 ? 1 : 0,
+    };
+    return lost.lockpick || lost.bars > 0 || (seg === 'C' && lost.orb) ? lost : null;
+}
 
 /** The guild's part of the quest is done: Radimus gave the notes (the finished map replaces them), and the cupboard the machete. */
 export function legendsGuildDone(has: (id: number) => boolean): boolean {

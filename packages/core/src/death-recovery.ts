@@ -7,7 +7,7 @@
 // a hunting NPC stronger than the bot stands near the tile (lootRisk in loot.ts). `DEATH_RECOVERY <result> ...`.
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { lootRisk, unitValue, type LootTables } from './loot';
+import { isOwnKillLootBlockedResult, lootRisk, unitValue, type LootTables } from './loot';
 import { clientHasNpcMatch } from './own-hitsplats';
 import { wildernessLevel } from './prayer-guard';
 import { targetsMe } from './randomevents';
@@ -16,6 +16,8 @@ import { countWhere } from './inventory-count';
 import { combatEventCursor } from './combat-event-cursor';
 
 export type Tile = { x: number; z: number; level: number };
+/** The last tick alive of a session that ended in a death: the tile, what the account held, and the source of the most damage. */
+export interface DeathRecord { readonly tick: number; readonly at: { readonly x: number; readonly z: number; readonly level: number }; readonly by: string; readonly combat: number; readonly held: ReadonlyMap<number, number> }
 export type DeathSnapshot = { tick: number; at: Tile; lifeId?: number; pack: { id: number; count: number }[]; worn: number[] };
 
 // Ticks the death drop stays on the ground, and the ticks kept back for the pickups at the end.
@@ -27,6 +29,8 @@ export const RESPAWN_TICKS = 20, PICKUP_TICKS = 8, PICKUP_TRIES = 3;
 // A death tile this near (same level) gets one plain walk first: on the bench goTo stood 37 ticks before it moved
 // for an 11-tile walk (extra:death-recovery, respawn=6 walk=49). The planned walk runs only when the plain one fails.
 export const NEAR_WALK = 20;
+// The drop lands where the server stopped the player, a few steps past the last state with Hitpoints (death.rs2 player_death).
+export const DROP_DRIFT = 8;
 const WEAR = /^(wield|wear)$/i;
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 
@@ -41,13 +45,22 @@ export function snapshot(st: any): DeathSnapshot | null {
     };
 }
 
+/** The rune essence mine. Only a wizard's teleport goes in, to one of 22 tiles (essence_mine.rs2:25), so no walk plan ends there. */
+const inEssenceMine = (t: { x: number; z: number }): boolean => t.x >= 2880 && t.x <= 2943 && t.z >= 4800 && t.z <= 4863;
+/** Aubury's shop in Varrock, the nearest of those wizards to the respawn: 239 tiles. */
+const AUBURY = { x: 3253, z: 3401, level: 0 };
+
+/** True when a run in a straight line from `at` cannot reach the death tile, or the way into its mine, in `left` ticks. */
+export const outOfReach = (d: Tile, at: { x: number; z: number }, left: number): boolean =>
+    left <= 0 || cheb(at, inEssenceMine(d) && !inEssenceMine(at) ? AUBURY : d) > left * RUN_TILES_PER_TICK;
+
 // Null when the bot can go back, else the reason it cannot.
 export function deathPlan(d: DeathSnapshot, now: number, at: { x: number; z: number; level: number }): string | null {
     if (wildernessLevel(d.at.x, d.at.z) > 0) return 'wilderness';
     if (d.pack.length === 0 && d.worn.length === 0) return 'nothing';
     const left = d.tick + DROP_TICKS - PICKUP_MARGIN - now;
     // The flat distance is a lower bound on the walk on any level: a death tile upstairs is no nearer.
-    if (left <= 0 || cheb(at, d.at) > left * RUN_TILES_PER_TICK) return 'too-far';
+    if (outOfReach(d.at, at, left)) return 'too-far';
     return null;
 }
 
@@ -55,8 +68,8 @@ export interface RecoverySession extends TickSource {
     direct(a: any): Promise<unknown>;
 }
 export interface RecoveryOptions {
-    // Walks to the tile and resolves when the walk ends; the signal aborts it at the despawn.
-    walk(to: Tile, signal: AbortSignal): Promise<{ ok: boolean; reason?: string }>;
+    // Walks to the tile in at most `ticks` and resolves when the walk ends. The signal aborts it when it can no longer arrive.
+    walk(to: Tile, signal: AbortSignal, ticks: number): Promise<{ ok: boolean; reason?: string; detail?: string }>;
     tables: LootTables;
     danger: ReadonlyMap<number, number>;
     friends: ReadonlySet<string>;
@@ -80,6 +93,21 @@ async function wearBack(s: RecoverySession, worn: readonly number[]): Promise<nu
     return n;
 }
 
+/** From the respawn through Aubury's teleport into the essence mine. */
+async function enterEssenceMine(s: RecoverySession, o: RecoveryOptions, signal: AbortSignal, ticks: number): Promise<{ ok: boolean; reason?: string; detail?: string }> {
+    const inside = (st: any) => !!st?.player && inEssenceMine({ x: st.player.worldX, z: st.player.worldZ });
+    if (inside(s.sdk.getState())) return { ok: true };
+    const walked = await o.walk(AUBURY, signal, ticks);
+    if (!walked.ok) return walked;
+    for (let i = 0; i < 3 && !signal.aborted; i++) {
+        const npc = (s.sdk.getState()?.nearbyNpcs ?? []).find((n: any) => /^aubury$/i.test(n.name ?? ''));
+        const op = npc?.optionsWithIndex?.find((x: any) => /teleport/i.test(x.text ?? ''));
+        if (npc && op) await s.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: op.opIndex, reason: 'death-recovery' });
+        if (await waitUntil(s, inside, { timeoutTicks: 12, signal })) return { ok: true };
+    }
+    return { ok: false, reason: 'no-mine-teleport' };
+}
+
 // Runs the recovery and returns its result line (also logged).
 export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: RecoveryOptions): Promise<string> {
     const begin = s.tick();
@@ -95,24 +123,54 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
     if (why) return done(`skip-${why}`);
     const deadline = d.tick + DROP_TICKS - PICKUP_MARGIN;
     const stop = new AbortController();
-    const off = s.onTick(() => { if (s.tick() >= deadline) stop.abort(new Error('death drop despawns')); });
-    let walked: { ok: boolean; reason?: string } = { ok: false };
+    // A walk that stands or takes a long way round ends as soon as the straight line is too long for the ticks left.
+    const off = s.onTick(() => {
+        const q = s.sdk.getState()?.player, left = deadline - s.tick();
+        if (left <= 0 || q && outOfReach(d.at, { x: q.worldX, z: q.worldZ }, left)) stop.abort(new Error('the goods despawn first'));
+    });
+    let walked: { ok: boolean; reason?: string; detail?: string } = { ok: false };
     const near = (q: any) => !!q?.player && q.player.level === d.at.level && cheb({ x: q.player.worldX, z: q.player.worldZ }, d.at) <= 1;
     try {
-        if (p.level === d.at.level && cheb({ x: p.worldX, z: p.worldZ }, d.at) <= NEAR_WALK) {
+        const plainWalk = async (): Promise<void> => {
+            const from = s.sdk.getState()?.player;
+            if (!from || from.level !== d.at.level || cheb({ x: from.worldX, z: from.worldZ }, d.at) > NEAR_WALK) return;
             await s.direct({ type: 'walkTo', x: d.at.x, z: d.at.z, running: true, reason: 'death-recovery' });
             if (await waitUntil(s, near, { timeoutTicks: NEAR_WALK, signal: stop.signal })) walked = { ok: true };
+        };
+        await plainWalk();
+        const entered = walked.ok || stop.signal.aborted || !inEssenceMine(d.at) ? null : await enterEssenceMine(s, o, stop.signal, deadline - s.tick());
+        if (entered && !entered.ok) walked = entered;
+        else if (!walked.ok && !stop.signal.aborted) {
+            walked = await o.walk(d.at, stop.signal, deadline - s.tick());
+            // The planned walk can end two tiles from its goal.
+            if (!near(s.sdk.getState()) && !stop.signal.aborted) await plainWalk();
         }
-        if (!walked.ok && !stop.signal.aborted) walked = await o.walk(d.at, stop.signal);
     } finally { off(); walk = s.tick() - begin; }
     const q = s.sdk.getState()?.player;
-    if (!q || q.level !== d.at.level || cheb({ x: q.worldX, z: q.worldZ }, d.at) > 1) return done('skip-walk', ` reason=${walked.reason ?? 'not-there'}`);
-    // Our own items on the tile, the most valuable first.
+    if (!q || q.level !== d.at.level || cheb({ x: q.worldX, z: q.worldZ }, d.at) > 1) return done('skip-walk', ` now=${q ? `${q.worldX},${q.worldZ},${q.level}` : '?'} reason=${walked.reason ?? 'not-there'}${walked.detail ? ` detail=${walked.detail.slice(0, 160)}` : ''}`);
+    // The pile nearest the death tile that holds most kinds of our own items, the most valuable item first.
     const ours = new Set([...d.pack.map(i => i.id), ...d.worn]);
-    const piles = ((s.sdk.getState()?.groundItems ?? []) as any[]).filter(g => g.x === d.at.x && g.z === d.at.z && ours.has(g.id))
+    const byTile = new Map<string, any[]>();
+    // The zone of the pile can come a tick after the last step.
+    await until(s, st => (st.groundItems ?? []).some((g: any) => ours.has(g.id) && cheb(g, d.at) <= DROP_DRIFT), 3);
+    for (const g of (s.sdk.getState()?.groundItems ?? []) as any[]) {
+        if (!ours.has(g.id) || cheb(g, d.at) > DROP_DRIFT) continue;
+        const key = `${g.x},${g.z}`;
+        byTile.set(key, [...byTile.get(key) ?? [], g]);
+    }
+    const piles = ([...byTile.values()].sort((a, b) => b.length - a.length || cheb(a[0], d.at) - cheb(b[0], d.at))[0] ?? [])
         .sort((a, b) => unitValue(b.id, o.tables) * b.count - unitValue(a.id, o.tables) * a.count);
+    if (!piles.length) {
+        // Nothing to pick up is a failure of the walk: the line says what lies there.
+        const seen = (s.sdk.getState()?.groundItems ?? []) as any[];
+        const own = seen.filter(g => ours.has(g.id)).sort((a, b) => cheb(a, d.at) - cheb(b, d.at))[0];
+        return done('empty', ` lost=${d.pack.length} worn=${d.worn.length} seen=${seen.length} nearest=${own ? `${own.id}@${own.x},${own.z}` : 'none'} left=${deadline - s.tick()}`);
+    }
     let picked = 0;
+    // The own-loot guard refuses a tile that holds two piles of one item, and its answer stays the same: the next item goes first.
+    const refused = new Set<number>();
     for (const g of piles) {
+        if (refused.has(g.id)) continue;
         const st = s.sdk.getState();
         const risk = lootRisk(st, { ...g, distance: 0 }, o.danger, o.friends);
         // A fight that the walk brought on is no reason to leave the gear; a stronger hunter or a stranger is.
@@ -121,12 +179,13 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
         const before = countOf(s.sdk.getState(), g.id);
         for (let k = 0; k < PICKUP_TRIES; k++) {
             if (!(s.sdk.getState()?.groundItems ?? []).some((x: any) => x.id === g.id && x.x === g.x && x.z === g.z)) break;
-            await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'death-recovery' });
+            const res = await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'death-recovery' });
+            if (isOwnKillLootBlockedResult(res)) { refused.add(g.id); break; }
             if (await until(s, q2 => countOf(q2, g.id) > before, PICKUP_TICKS)) { picked++; break; }
         }
     }
     const worn = await wearBack(s, d.worn);
-    return done(picked === piles.length ? 'ok' : 'partial', ` picked=${picked} of=${piles.length} worn=${worn}`);
+    return done(picked === piles.length ? 'ok' : 'partial', ` picked=${picked} of=${piles.length} worn=${worn}${refused.size ? ` refused=${[...refused].join('/')}` : ''}`);
 }
 
 // The flee guard (randomevents.ts `flee`) starts at this share of the maximum Hitpoints or at FLEE_HITS estimated hits
@@ -250,6 +309,13 @@ export function appendDeathAlert(root: string, alert: DeathAlert): boolean {
         appendFileSync(join(prac, 'alerts.jsonl'), JSON.stringify(alert) + '\n');
         return true;
     } catch { return false; }
+}
+
+/** The death of a session for its runner (bot/monitors.ts deathRecordOf). `cause` is damageLog().cause(). */
+export function deathRecord(d: DeathSnapshot, cause: string, combat: number): DeathRecord {
+    const held = new Map<number, number>();
+    for (const { id, count } of [...d.pack, ...d.worn.map(id => ({ id, count: 1 }))]) held.set(id, (held.get(id) ?? 0) + count);
+    return { tick: d.tick, at: { ...d.at }, by: /^by=(.*?) taken=/.exec(cause)?.[1] ?? 'unknown', combat, held };
 }
 
 export const deathLine = (d: DeathSnapshot | null, hp: string, cause: string, script: string) =>
