@@ -18,6 +18,7 @@ import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
 import { advancePracticeShops, practiceShopSnapshot, restorePracticeShops, writePracticeShops } from '../../packages/core/src/shop-memory';
 import { stopWaits } from '../../packages/core/src/stop-hold';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
+import { readStatusFile } from '../../packages/core/src/practice-paths';
 import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
 import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, STAGED_HELPER, stagedHelperEnv, stageGameplay, stageProfile, planStages, assertStageGuards } from './plan-stages';
@@ -112,7 +113,7 @@ export function heldItems(session: Session, statusRoot?: string): Record<string,
     if (named) add(named);
     else {
         try {
-            const row = JSON.parse(readFileSync(statusFileFor(session.name, statusRoot), 'utf8')) as { name?: string; bank?: unknown };
+            const row = readStatusFile(statusFileFor(session.name, statusRoot)) as { name?: string; bank?: unknown };
             if (row.name?.toLowerCase() === session.name.toLowerCase()) add(row.bank);
         } catch { /* no bank observation: the bank adds nothing */ }
     }
@@ -494,7 +495,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills, quests: quests.completed, items })}`);
         } else if (offline) {
             let raw: unknown = null;
-            try { raw = JSON.parse(readFileSync(statusFileFor(account, opts.statusRoot), 'utf8')); } catch { /* no status: the receipt fails */ }
+            try { raw = readStatusFile(statusFileFor(account, opts.statusRoot)); } catch { /* no status: the receipt fails */ }
             state = stageStateFromStatus(raw, account);
             if (state) emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, from: 'status', qp: state.qp, completedQuests: state.completedQuests, skills: state.skills, quests: state.quests, items: state.items })}`);
         }

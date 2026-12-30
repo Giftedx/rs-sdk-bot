@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { serverFromEnv } from './bot';
-import { resolveBotEnvPath, statusDirForServer } from './practice-paths';
+import { readStatusFile, resolveBotEnvPath, statusDirForServer } from './practice-paths';
 import { questFlags, type QuestFlag } from './quest-status';
 import { waitUntil, type TickSource } from './ticks';
 
@@ -48,6 +48,6 @@ export async function waitForCompleteQuests(s: TickSource & { client?: unknown }
     const server = accountServer(account);
     if (server === undefined) return null;
     let row: unknown;
-    try { row = JSON.parse(readFileSync(join(statusDirForServer(server), `${account}.json`), 'utf8')); } catch { return null; }
+    try { row = readStatusFile(join(statusDirForServer(server), `${account}.json`)); } catch { return null; }
     return completeQuestsFrom(live, row, account, server);
 }
