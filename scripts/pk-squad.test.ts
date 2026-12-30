@@ -6,7 +6,7 @@ import { maxDeathsOf } from '../packages/workers/src/pvp/hunt-kits';
 import { activeCentroid, bankNear, configureBenchSession, HELD_FOCUS, createSquadCohesion, createSquadFocus, isKillLine, leaveWilderness, marchPlan, needsSingleWayMove, openSquad, outTripDue, pickSquadFocus, rescue, rescueDropped, shouldBreakSingleWayChase, shouldFollowReplan, shouldSwitchFocus, SINGLE_WAY_CHASE_LEASH, squadDied, squadEscapeSpell, squadFallbackPlan, squadMetrics, squadPaused, squadStartFood, squadStopHandlers, squadTarget, squadCarried, squadUse, squadWorkSession, stopSquadSession, VARROCK_WEST_BANK, VOLLEY_TICKS, volleyOf, watchSquadTicks, windupFloor } from '../packages/workers/src/pvp/squad';
 import { escapeCastable, isMulti, nextTick } from '../packages/workers/src/pvp/fight';
 import { benchCases } from './measure/aio-bench-cases';
-import { hold, SQUAD_OPTS, squadEnd, squadFightOverrides } from '../packages/workers/src/pvp/squad';
+import { hold, MemberDrops, SQUAD_OPTS, squadEnd, squadFightOverrides } from '../packages/workers/src/pvp/squad';
 import { sparOptions } from '../packages/workers/src/pvp/pk-spar';
 import { newWatch, readLine } from './squad-watch';
 import { classify } from '../packages/practice/src/supervise-host';
@@ -2159,4 +2159,21 @@ test('the hold loop takes no first hit on a gang account (pk-names.ts) with NEVE
             expect(fought).toEqual(view.length > 1 ? ['Rivalone'] : []);
         } finally { for (const mock of mocks) mock.mockRestore(); }
     }
+});
+
+test('the nearest member with no fight fetches the items of a dead member, once, when they turn public', () => {
+    let now = 1000;
+    const drops = new MemberDrops(() => now), near = { x: 3105, z: 3640 }, far = { x: 3112, z: 3640 };
+    const ask = () => [drops.claim('far', far), drops.claim('near', near)].map(d => d?.name);
+    drops.died('dead', { x: 3100, z: 3640 });
+    // 5 tiles away: a start at tick 95 arrives when the items show. The far member could start at 88 and leaves it.
+    for (; now < 1095; now++) expect(ask()).toEqual([undefined, undefined]);
+    expect(ask()).toEqual([undefined, 'dead']);
+    expect(ask()).toEqual([undefined, undefined]); // taken
+    drops.died('late', { x: 3100, z: 3640 });
+    now = 1095 + 191;
+    expect(ask()).toEqual([undefined, undefined]); // too near to the end of the drop
+    drops.died('away', { x: 3200, z: 3640 });
+    now += 120;
+    expect(ask()).toEqual([undefined, undefined]); // out of reach
 });

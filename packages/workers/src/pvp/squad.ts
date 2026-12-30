@@ -940,6 +940,37 @@ async function rescueRun(
     return !stopped() && end && wildernessLevel(end.worldZ) === 0 ? s : null;
 }
 
+// The items of a dead member lie on its tile for 200 ticks (lootdrop.constant), and for the first 100 only its killer sees
+// them (Obj.REVEAL). So the nearest member with no fight goes there for the second half. One member takes each death.
+// The idea is `looterNext` of Rs-harness kq.ts (Apache-2.0); this code is ours.
+export type MemberDrop = { name: string; x: number; z: number; tick: number; taken?: string };
+export const DROP_PUBLIC_TICKS = 100, DROP_GONE_TICKS = 200, DROP_REACH = 20;
+export class MemberDrops {
+    private drops: MemberDrop[] = [];
+    private ready = new Map<string, { x: number; z: number; tick: number }>();
+    constructor(readonly clock: () => number) {}
+    died(name: string, at: { x: number; z: number } | null | undefined): void {
+        this.ready.delete(name);
+        if (at) this.drops.push({ name, x: at.x, z: at.z, tick: this.clock() });
+    }
+    // Call on each tick with no fight. It returns a death to walk to, early enough to stand there when the items show.
+    claim(name: string, me: { x: number; z: number }): MemberDrop | undefined {
+        const now = this.clock();
+        this.ready.set(name, { x: me.x, z: me.z, tick: now });
+        this.drops = this.drops.filter(d => now - d.tick < DROP_GONE_TICKS - 10);
+        const far = (p: { x: number; z: number }, d: MemberDrop) => Math.max(Math.abs(p.x - d.x), Math.abs(p.z - d.z));
+        for (const d of this.drops) {
+            const mine = far(me, d);
+            if (d.taken || mine > DROP_REACH || now - d.tick < DROP_PUBLIC_TICKS - mine) continue;
+            const nearer = [...this.ready].some(([n, r]) => n !== name && now - r.tick <= 2 && (far(r, d) < mine || (far(r, d) === mine && n < name)));
+            if (nearer) continue;
+            d.taken = name;
+            return d;
+        }
+        return undefined;
+    }
+}
+
 // A rescue login belongs to final logout even when its retreat fails or throws.
 export async function rescueDropped(names: Iterable<string>, sessions: Session[], open: (name: string, onStop: (s: Session, reason: string) => Promise<void>) => Promise<Session>, log: (line: string) => void,
     retreat: typeof rescue = rescue, paused: (name: string) => boolean = squadPaused): Promise<string[]> {
@@ -1608,6 +1639,8 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     // `onDeath` is called for each death of the account, at its tile (the death ledger of packages/core/src/pvp-deaths.ts).
     // `run`: the deaths of all the members in the run. The death that brings `deaths` to `limit` is not recovered (PVP_DEATH_LIMITS.perRun).
     maxDeaths?: number; onDeath?: (near: { x: number; z: number } | null) => void; run?: { deaths: number; limit: number };
+    // The deaths of the squad's members, shared, so that another member picks up what the dead one lost.
+    drops?: MemberDrops;
     // The threat radar of the squad (scripts/pk-threat.ts): a protect prayer for the style of a threat, and a retreat when it outclasses the squad.
     threats?: ThreatWatch;
     // Dagger mode (SQUAD_DAGGER=1, squad-dagger.ts), shared by the squad. Unset: none of its rules.
@@ -1732,6 +1765,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     const recover = async (): Promise<boolean> => {
         stats.deaths++;
         skullGuard.resetOnOwnDeath();
+        o.drops?.died(s.name, lastTile);
         try { o.onDeath?.(lastTile); } catch (error) { o.log(`[${s.name}] SQUAD death ledger write failed: ${String(error)}`); }
         if (o.run && ++o.run.deaths >= o.run.limit) { o.log(`[${s.name}] SQUAD death ${o.run.deaths} of the run reaches the run limit of ${o.run.limit}`); return false; }
         if (stats.deaths > (o.maxDeaths ?? 0)) { o.log(`[${s.name}] SQUAD death ${stats.deaths}: over the limit of ${o.maxDeaths ?? 0}`); return false; }
@@ -2274,6 +2308,17 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
                         for (const i of off) void s.sdk.sendTogglePrayer(i);
                         holdPrayAt = holdNow;
                     }
+                }
+                const left = o.pickup ? o.drops?.claim(s.name, { x: p.worldX, z: p.worldZ }) : undefined;
+                if (left) {
+                    const before = s.tick(), stop = () => o.stopped() || fallbackDue() || radarMove() || (me()?.hp ?? 99) <= 65
+                        || (s.sdk.getState()?.nearbyPlayers ?? []).some(q => allTargets.has(q.name.toLowerCase()));
+                    await locs.withLocs(() => walkPath(walker, [{ x: left.x, z: left.z, tol: 1 }], { maxTicks: 40, idleMs: 9000, stop }));
+                    const got = stop() ? {} : await pickUp(s, wanted, { radius: 3, maxTicks: 60, wait: Math.max(0, DROP_PUBLIC_TICKS + 3 - (o.drops!.clock() - left.tick)), stop });
+                    for (const [id, n] of Object.entries(got)) stats.picked[id] = (stats.picked[id] ?? 0) + n;
+                    o.log(`[${s.name}] SQUAD picks up what ${left.name} lost: ${JSON.stringify(got)}`);
+                    if (s.tick() === before && !await nextTick(s)) break;
+                    continue;
                 }
                 // Back to the post between fights.
                 // At least a tick each pass: a walk to a step that cannot be reached fails at once.
@@ -2928,6 +2973,7 @@ export async function runPkSquadCli(
         clock: () => squad[0]!.tick(),
         ...(volleyBelow !== undefined ? { below: volleyBelow } : {}),
     } : undefined;
+    const memberDrops = new MemberDrops(() => squad[0]!.tick());
     const waitForRally = async (member: Session, holdStopped: () => boolean) => {
         if (rallyWaitStart < 0) rallyWaitStart = member.tick();
         while (!tryReleaseRally(member.tick()) && !holdStopped() && !stopped() && !dropped.has(member.name)) {
@@ -2989,7 +3035,7 @@ export async function runPkSquadCli(
             ...(spearLock ? { stunShareFor, burstOnStun: true, ...(stunSpec && !defaultSpec(kit)?.stun ? { stunSpec } : {}) } : {}),
             ...(squadVolley ? { volley: squadVolley, onClearTarget: (t: string) => { volleys.delete(t.toLowerCase()); } } : {}),
             allies: ours.filter(n => n !== s.name).map(n => n.toLowerCase()), pickup, pull: get('PULL', '1') === '1', tripping, order: squadOrder, aim, trips: Number(get('TRIPS', '10')), maxDeaths: maxDeathsOf(get('SQUAD_MAX_DEATHS', '1'), 1), run: runDeaths,
-            locs: squadLocs.get(s),
+            locs: squadLocs.get(s), drops: memberDrops,
             onDeath: near => { recordPvpDeath({ account: s.name, server: squadServer, at: Date.now(), script: 'scripts/pk-squad.ts', near }); }, deadline,
             stopped: () => stopped() || dropped.has(s.name) || isStopFilePresent(s.name), exitStopped: () => halted !== undefined || dropped.has(s.name) || isStopFilePresent(s.name, ['.practice/stop-pk-squad']), killsLeft: () => !maxKills || kills < maxKills, log: l => { if (isKillLine(l)) { kills++; const victim = killLineVictim(l); if (victim) escort?.kill(victim, s.tick()); } log(l); },
         }).finally(() => { finished.add(s.name); });
