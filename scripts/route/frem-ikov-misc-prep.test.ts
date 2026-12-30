@@ -6,7 +6,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, questRanarrs, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -314,6 +314,15 @@ test('a hobgoblin hunt takes 1 spear and 1 guam for later quests without forcing
     // Never loot once one is owned or the quest is complete.
     expect(shouldPrelootForQuest({ questComplete: false, owned: 1, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
     expect(shouldPrelootForQuest({ questComplete: true, owned: 0, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
+});
+
+test("the hobgoblin hunt keeps a ranarr for Eadgar's Ruse and one for Legends' Quest, and never in a slot of a root", () => {
+    const want = questRanarrs(() => false), take = (owned: number, freeSlots: number, n = want) => shouldPrelootForQuest({ questComplete: false, owned, want: n, freeSlots, remainingRequiredSlots: 20 });
+    expect(want).toBe(2);
+    expect([take(0, 24), take(1, 24), take(2, 24)]).toEqual([true, true, false]);
+    expect(take(0, 20)).toBe(false);
+    expect(questRanarrs(q => q === "Eadgar's Ruse")).toBe(1);
+    expect(take(0, 24, questRanarrs(() => true))).toBe(false);
 });
 
 test('castTeleportTo waits for bankShut after leaveBank instead of sending same-tick IfButton while modal=5', async () => {

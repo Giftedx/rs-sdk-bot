@@ -64,7 +64,7 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => Object.fromEntries(order.slice(63).map(row => [row, rowDigest(row)])))).toEqual(HAGGIS_NEW_ROWS);
     });
 
-    // Haggisnt plays these rows on the live server. The cuts karamja-visit and sarim-shops change qp-mid-late alone.
+    // Haggisnt plays these rows on the live server. The cut karamja-visit changes qp-mid-late alone.
     const HAGGISNT_ROWS: Record<string, string> = {
         'curse-kit': '8712394ef72b',
         'dwarf-cannon': 'a10e1366d367',
@@ -74,7 +74,7 @@ describe('the cuts of an account order', () => {
         'qp-early-late': 'b59b807a247f',
         'qp-fenkenstrain': '6874c1ff7906',
         'qp-free-late': 'decccc8ccc32',
-        'qp-mid-late': 'c2aa1107d7bb',
+        'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
         'sheep-shearer': '63bef9c34794',
         'slayer-99': '1b2ae9623866',
