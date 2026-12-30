@@ -241,6 +241,13 @@ describe('a death that the row sees only at the next login', () => {
         const monster = { ...deathAtLogin(course, seen(3219, 3218, 1, kept))!, by: 'Skeleton#92' };
         expect([1, 2, 6, 7, 8, 99].map(respawnHp => killedByPlayer({ ...monster, respawnHp }))).toEqual([true, true, true, true, false, false]);
     });
+    test('a monster killed the character that stood alone in the Wilderness when the respawn gave all Hitpoints', () => {
+        // Beside Chronozon, where no census counts players.
+        const alone = (hp: number) => deathAtLogin(seen(3087, 9935, 99, [[329, 26], [1329, 1], [1580, 1]]), seen(3221, 3218, hp, kept))!;
+        expect(afterDeath({ first: null, record: alone(99), partner: false })).toEqual({ again: true, wait: null });
+        for (const hp of [1, 6]) expect(afterDeath({ first: null, record: alone(hp), partner: false }).again).toBe(false);
+        expect(afterDeath({ first: null, record: { ...alone(99), respawnHp: undefined }, partner: false }).again).toBe(false);
+    });
     test('few Hitpoints that no death took are no death', () => {
         const small = (now: number, carried: [number, number][], x = 3222, z = 3218): LastSeen => ({ ...seen(x, z, now, carried), hp: { now, max: 10 }, combat: 3 });
         const runes: [number, number][] = [[556, 3], [557, 1], [563, 1]];
