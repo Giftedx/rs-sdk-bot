@@ -2789,7 +2789,8 @@ FAVOUR_CASES.push({
       351: 10 + (15 << 12) + (511 << 16), 416: 0, 417: 0 } },
 });
 
-// Ghosts Ahoy with the goods of a late strict solo account: the whole quest from Fenkenstrain's castle, then a start in the hull
+// Ghosts Ahoy with the goods of a late strict solo account: the whole quest from Fenkenstrain's castle, the same with no kit in the
+// bank and the 40 ectotokens of eight worships waiting (the state after the cut ecto-bones), then a start in the hull
 // of the wreck, on Dragontooth Island and among the villagers with the petition. Varp 408 holds the stage in bits 28 to 31
 // (quest_ghostsahoy.varbit), and varp 409 the flag of the wreck: orange, red and green.
 const AHOY_WRECK_FLAG = (4 << 10) | (1 << 13) | (6 << 16);
@@ -2797,6 +2798,7 @@ const AHOY_GATHER = (4 << 28) | (3 << 17) | (1 << 24);
 const AHOY_KIT = PRESETS.quest_ahoy!.inventory!.map(i => i.id);
 const AHOY_CASES: BenchCase[] = ([
   ['extra:ahoy-full', 0, 0, [3549, 3552, 0], [], []],
+  ['extra:ahoy-gather', 40, 0, [3549, 3552, 0], [], []],
   ['extra:ahoy-wreck', AHOY_GATHER, AHOY_WRECK_FLAG, [3617, 3543, 0], [4253, 950, 1733, 1734, 946, 1763, 1763, 1765, 1765, 1767, 952, 845, 1925], [[4278, 40], [995, 400]]],
   ['extra:ahoy-island', AHOY_GATHER | (2 << 24) | (4 << 19) | (1 << 10), AHOY_WRECK_FLAG, [3791, 3560, 0], [4277, 952, 845, 4283, 4285], [[4278, 12], [995, 200]]],
   ['extra:ahoy-petition', AHOY_GATHER | (2 << 24) | (8 << 19) | (4 << 10), AHOY_WRECK_FLAG, [3660, 3499, 0], [4248, 4249, 4283, 4285], [[4278, 4]]],
@@ -2806,8 +2808,8 @@ const AHOY_CASES: BenchCase[] = ([
   presetConfig: { ...PRESETS.quest_ahoy!, position: { x, z, level }, coins: 0, skills: { ...FAVOUR_LIVE.skills, Slayer: 75 },
     varps: { ...PRESETS.quest_ahoy!.varps, 408: one, 409: two },
     equipment: [...FAVOUR_LIVE.equipment.filter(i => i.slot !== 2), { id: 552, count: 1, slot: 2 }],
-    inventory: [...FAVOUR_LIVE.runes.filter(i => !one || i.id === 563 || i.id === 556), ...pack.map(id => ({ id, count: 1 })), ...stacks.map(([id, count]) => ({ id, count }))].filter(i => !one || i.id !== 995 || i.count < 1_000),
-    bank: [...FAVOUR_LIVE.bank, { id: 526, count: 9 }, ...(one ? [] : AHOY_KIT.map(id => ({ id, count: 1 }))), { id: 995, count: 20_000 }]
+    inventory: [...FAVOUR_LIVE.runes.filter(i => !one || one === 40 || i.id === 563 || i.id === 556), ...pack.map(id => ({ id, count: 1 })), ...stacks.map(([id, count]) => ({ id, count }))].filter(i => !one || one === 40 || i.id !== 995 || i.count < 1_000),
+    bank: [...FAVOUR_LIVE.bank, ...(one === 40 ? [] : [{ id: 526, count: 9 }]), ...(one ? [] : AHOY_KIT.map(id => ({ id, count: 1 }))), { id: 995, count: 20_000 }]
       .reduce<{ id: number; count: number }[]>((all, i) => { const row = all.find(r => r.id === i.id); if (row) row.count += i.count; else all.push({ ...i }); return all; }, []) },
 } as BenchCase));
 
