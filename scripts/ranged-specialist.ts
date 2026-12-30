@@ -1,6 +1,7 @@
 // Continuous fresh-clock Ranged 1->99 specialist route from Tutorial Island through Prayer 43, Dwarf Cannon, and Poison Spiders.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { countById } from '../packages/core/src/inventory-count';
 import { accountOf, closeWithin, finish, getWorld, logoutSession, openBot, serverFromEnv } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { isLocalServer } from '../packages/core/src/localserver';
@@ -1345,7 +1346,7 @@ const playRangedDuels: DuelPlay = async (s, o) => {
     } as const;
     const r = await runWildyPvpSwings(s, { ...stage, targetLevel: 99 });
     const done = elapsed(), stat = skillInfo(s, 'Ranged');
-    const arrows = [...s.sdk.getInventory(), ...s.sdk.getEquipment()].filter(i => i.id === ITEM_IDS.runeArrow).reduce((n, i) => n + (i.count ?? 1), 0);
+    const arrows = countById([...s.sdk.getInventory(), ...s.sdk.getEquipment()], ITEM_IDS.runeArrow);
     const detail = `ranged=${stat.baseLevel}@${done} rangedXp=${stat.experience} variant=duel ticks=${done} setup=${setup} dosesLeft=${totalDoses(s.sdk.getInventory() as InvItem[], ITEM_IDS.rangingPot)} runeArrowsLeft=${arrows} ${formatSwingReport(r)}`;
     milestone('board_ranged', detail);
     if (stat.baseLevel < 99) throw Error(`Ranged stopped at ${detail}`);
