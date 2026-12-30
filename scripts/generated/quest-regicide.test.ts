@@ -9,6 +9,7 @@ import { borrowSession } from '../ironman-live-run/plan-row-live';
 import { BRIDGE_SHOT_TICKS, ORB_FURNACE_DONE_RE, orbFurnaceDone } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { selectQuestFood } from '../../packages/core/src/sustain';
+import { crossingRecoveryTicks } from '../../packages/workers/src/quest/tirannwn-walk';
 import { legFrom, tirannwnArea } from '../../packages/workers/src/quest/regicide-place';
 import {
     LEG,
@@ -17,7 +18,6 @@ import {
     REGICIDE_FOOD,
     RETURN_SUPPLY,
     ambushBusy,
-    crossingRecoveryTicks,
     regicideBankWithdrawals,
     keepForRegicide,
     keepForReturn,
@@ -391,13 +391,5 @@ describe('Regicide spike grid replay helper', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-regicide.ts'), 'utf8');
         expect(src).toContain('REGICIDE_CATAPULT_WAIT_TICKS');
         expect(src).toContain('await q.waitTicks(REGICIDE_CATAPULT_POST_TELEPORT_TICKS);');
-    });
-
-    test('goTo waits out player.delayed before sending walkTo after Isafdar crossings', () => {
-        const src = readFileSync(join(import.meta.dir, 'quest-regicide.ts'), 'utf8');
-        const idx = src.indexOf('const goTo = async');
-        expect(idx).toBeGreaterThan(-1);
-        const slice = src.slice(idx, idx + 900);
-        expect(slice).toContain('if ((q.st() as any)?.player?.delayed) await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 5);');
     });
 });

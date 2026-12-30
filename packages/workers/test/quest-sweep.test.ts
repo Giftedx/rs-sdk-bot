@@ -155,6 +155,7 @@ test('Nature Spirit does without the wolfbane dagger 2952; another quest still n
  expect(QUEST_KEEP.tbwt).toEqual([3125, 3127]);
  expect(keepsItem('druidspirit',2952,()=>true)).toBe(true);
  expect(keepsItem('priest',2952,()=>true)).toBe(false);
+ expect(keepsItem('tbwt',3150,()=>false)).toBe(false);
  // Another quest with 2952 in its preset still needs it, and its list is unchanged.
  const other={...preset,inventory:[...(preset.inventory??[])]};
  expect(needs(other,false,'priest').get(2952)).toBe(1);
@@ -2948,7 +2949,7 @@ import {
 import { parseWaitOffline } from '../../core/src/wait-offline';
 test('an account short of prayer points prays at the Seers altar before the Camelot quests, and Holy Grail goes bare',()=>{
  // Practice: with no points Merlin's Crystal ended `step protect from melee on` in Keep Le Faye.
- expect(Object.keys(PRAYER_QUESTS).sort()).toEqual(['ball','dragon','eadgar','grail','hauntedmine','horror','ikov','magearena','merlin','troll','trolllove','viking']);
+ expect(Object.keys(PRAYER_QUESTS).sort()).toEqual(['ball','dragon','eadgar','feud','grail','hauntedmine','horror','ikov','magearena','merlin','troll','trolllove','viking']);
  expect(prayerShort(0,77,PRAYER_QUESTS.merlin!)).toBe(true);
  expect(prayerShort(PRAYER_QUESTS.merlin!-1,77,PRAYER_QUESTS.merlin!)).toBe(true);
  expect(prayerShort(PRAYER_QUESTS.merlin!,77,PRAYER_QUESTS.merlin!)).toBe(false);
@@ -3089,8 +3090,17 @@ test('rune swaps only for the fire-spell quests', async () => {
  expect(FIRE_QUESTS.has('magearena')).toBe(false);
 });
 
+test('a quest that starts with a tool or a staff in the hand wields the best weapon',async()=>{
+ const {TOOL_HANDED_QUESTS,toolHandedKit}=await import('../src/quest/sweep-plan');
+ for(const quest of TOOL_HANDED_QUESTS) expect(toolHandedKit(quest,1329).some(i=>i.id===1329&&i.required)).toBe(true);
+ // A worn item in another slot stays in the kit.
+ expect(toolHandedKit('chompybird',1329)).toEqual([{id:2866,required:false},{id:1329,required:true}]);
+ // Entrana refuses a weapon, and Holy Grail and Demon Slayer bring their own.
+ expect(['zanaris','grail','demon'].filter(q=>TOOL_HANDED_QUESTS.has(q))).toEqual([]);
+});
 test('a melee fire quest packs no cast runes and wears the best melee weapon owned in place of the staff', async () => {
  const {fireQuestPack,fireQuestMelee,questWornKit,fireMeleeWeapon,wornKitPlan}=await import('../src/quest/sweep');
+ const {armedStage,praysOnTheWay}=await import('../src/quest/sweep-plan');
  // The strict Ironman state at Tree Gnome Village: Attack 88, Strength 83 (Waterfall), Magic 44 (Imp Catcher).
  const strict=(k:string)=>({Attack:88,Strength:83,Magic:44} as Record<string,number>)[k]??1;
  const haggis=(k:string)=>({Attack:94,Magic:99} as Record<string,number>)[k]??1;
@@ -3117,6 +3127,11 @@ test('a melee fire quest packs no cast runes and wears the best melee weapon own
  expect(questWornKit('ball',false,1357)).toEqual([{id:1059,required:true},{id:1357,required:true}]);
  expect(questWornKit('ball',false)).toEqual([{id:1059,required:true}]);
  expect(questWornKit('desertrescue',false,1329).map(i=>i.id)).toEqual([1833,1835,1837,1329]);
+ // The Fremennik Trials wield it for the Draugen (stage 4). Thorvald's ladder refuses a weapon in the stages after it.
+ expect(questWornKit('viking',false,1329)).toEqual([{id:1329,required:true}]);
+ expect([armedStage('viking'),armedStage('viking',4),armedStage('viking',8),armedStage('dragon',9),armedStage('grail')]).toEqual([true,true,false,true,false]);
+ // The Fremennik Trials pray in Seers' Village, before the first fight. A resume after that village prays first.
+ expect([praysOnTheWay('viking'),praysOnTheWay('viking',2),praysOnTheWay('viking',4),praysOnTheWay('grail')]).toEqual([true,true,false,false]);
  // The banked sword is withdrawn to be worn; no staff of fire is asked for.
  const plan=wornKitPlan('tree',fireQuestPack('tree',base,strict),[],[{id:1277,count:1}],[],questWornKit('tree',true,1277));
  expect(plan.need.get(1277)).toBe(1);

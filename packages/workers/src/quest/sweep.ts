@@ -55,7 +55,7 @@ import {
     displacedWornForEarlyWeapon,
     bareAfterGathers,
     COINS,
-    ARMED_QUESTS,
+    armedStage,
     fireMeleeWeapon,
     fireQuestMelee,
     fireQuestPack,
@@ -127,6 +127,8 @@ import {
     shopKnownEmpty,
     START_SHOP_REACH,
     startShopReach,
+    toolHandedKit,
+    TOOL_HANDED_QUESTS,
     zombiequeenLightNeeds,
     noTollBank,
     sweepCarry,
@@ -156,6 +158,7 @@ import {
     plan,
     missingAfterGather,
     prayerCovers,
+    praysOnTheWay,
     presetFor,
     prestageBankHubItems,
     prestageSharedHubItems,
@@ -1777,7 +1780,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return;
                 }
                 const p = st()?.player;
-                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id) } : undefined;
+                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id), varp: (id: number) => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[id] } : undefined;
                 let start = resumeStart(r, questName, stage, at);
                 if (quest === 'fishingcompo' && !(start.kind === 'resume' && start.inPlace)) {
                     const contest = await leaveFishingContest(s);
@@ -1841,8 +1844,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const melee = fireQuestMelee(quest, baseLevel);
         const fireKit = (bank: readonly { id: number; count: number }[]) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
+            if (TOOL_HANDED_QUESTS.has(quest)) return toolHandedKit(quest, fireMeleeWeapon(owned, baseLevel, { oneHanded: true }));
             if (quest === 'ikov') return ikovWornKit(owned, baseLevel('Ranged'));
-            const armed = ARMED_QUESTS.has(quest);
+            const armed = armedStage(quest, resumed?.stage);
             return questWornKit(quest, melee, melee || armed ? fireMeleeWeapon(owned, baseLevel, { oneHanded: armed }) : undefined);
         };
         if (melee) console.log(`QUEST_SWEEP_FIRE_MELEE ${JSON.stringify({ quest, strength: baseLevel('Strength'), magic: baseLevel('Magic'), kit: fireKit([]) })}`);
@@ -3353,6 +3357,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         // The bank pass leaves the bank with no wait (leaveBank). With no walk since, the bank still reads open and an
         // equip would be dropped: bankShut waits for the closed state then, and costs nothing after a walk.
         await bankShut(s);
+        // An account with its kit and its meals makes no bank trip, and the bank pass can plan with a closed bank. The
+        // hitpoints to eat to need no bank.
+        if (entryEatTo === null) {
+            entryEatTo = entry(null, 0).eatTo;
+            if (entryEatTo !== null) console.log(`QUEST_SWEEP_FEED ${JSON.stringify({ quest, hp: st()?.player?.hp, eatTo: entryEatTo, bank: false })}`);
+        }
         const worn = await wearQuestKit(s, wornKit.wear);
         if (worn) return fail(worn);
         for (const id of bareAfterGathers(quest, gatherWeapon, s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), wornKit.wear)) {
@@ -3381,7 +3391,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!exit.ok) return fail(exit.detail!);
         const reachReserve = stagingReserve(need, food);
         // On the shared crossing, restore Shilo's protection before leaving the mainland.
-        const unprayed = await prayBefore(s, world, jungle ? 'zombiequeen' : quest, reachReserve, start, resumed?.stage);
+        const unprayed = praysOnTheWay(quest, resumed?.stage) ? null : await prayBefore(s, world, jungle ? 'zombiequeen' : quest, reachReserve, start, resumed?.stage);
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();
