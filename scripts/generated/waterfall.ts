@@ -175,12 +175,24 @@ export function fallsWayOut(state: any, food: boolean): boolean {
     return !food && !!p && p.worldX >= 2550 && p.worldX <= 2610 && p.worldZ >= 9855 && p.worldZ <= 9925;
 }
 
+const TOMB_GUARDIAN = 1681;
 /**
- * The squares of the falls' hall that a walk keeps out of. A shadow spider hunts within 1 tile (all.npc shadow_spider
- * huntrange) and can step before the next tick, and each of its attacks takes half the prayer points.
+ * The squares that a walk in the tomb and in the falls keeps out of when there is a way round. Prayer stops neither monster:
+ * each attack of a shadow spider takes half the prayer points (shadow_spider.rs2), and an attack of the guardian (npc 1681)
+ * hits through Protect from Melee when its first roll fails (roving_tomb.rs2), for up to 14 of 10 Hitpoints. The guardian
+ * hunts within 2 tiles of its south-west tile, the spider within 1, and the spider can step before the next tick.
  */
-export function spiderSquares(npcs: readonly { name?: string; x: number; z: number }[], r = 2): { x: number; z: number; r: number }[] {
-    return npcs.filter(n => /^shadow spider$/i.test(n.name ?? '')).map(n => ({ x: n.x, z: n.z, r }));
+export function waterfallSquares(npcs: readonly { id?: number; name?: string; x: number; z: number }[]): { x: number; z: number; r: number }[] {
+    return npcs.filter(n => n.id === TOMB_GUARDIAN || /^shadow spider$/i.test(n.name ?? '')).map(n => ({ x: n.x, z: n.z, r: 2 }));
+}
+
+/**
+ * Whether to wait at the coffin for the next attack of a skeleton or zombie. In single-way combat the guardian attacks nobody
+ * whom another monster attacked in the last 8 ticks (npc_combat.rs2 npc_check_notcombat), and the way out of its reach takes
+ * about 8. The prayer stops the other monsters. No wait with none of them beside the player, and at most `max` ticks.
+ */
+export function coffinWait(tick: number, since: number, lastHit: number, beside: boolean, max = 3): boolean {
+    return beside && tick - since < max && tick - lastHit > 1;
 }
 
 const WF_BANK = { x: 2654, z: 3283 };
@@ -717,11 +729,17 @@ try {
             );
         },
     };
+    // Round the monsters of waterfallSquares, and straight on when there is no way round: a wait beside them costs more. The
+    // danger check refuses a walk at low Hitpoints. Here the prayer holds, and no way out is safer.
+    const roundWalker: typeof walker = {
+        ...walker,
+        hunters: () => waterfallSquares(st()?.nearbyNpcs ?? []),
+        danger: () => ({ verdict: 'clear', start: false, summary: { zone: '', damage: 1, need: 0, needHeal: 0 } }),
+    };
     let walkTicks = 0;
     const fast = async (pts: PathPoint[], look?: number, reclickAt?: number): Promise<number> => {
         const at = pos();
-        // The danger check refuses a walk at low Hitpoints. In the tomb the prayer holds, and no way out is safer.
-        const deps = at && inGlarialsTomb(at.worldX, at.worldZ) ? { ...walker, danger: mazeWalker.danger! } : walker;
+        const deps = at && inGlarialsTomb(at.worldX, at.worldZ) ? roundWalker : walker;
         const r = await walkPath(deps, pts, {
             ...(look !== undefined ? { look } : {}),
             ...(reclickAt !== undefined ? { reclickAt } : {}),
@@ -773,8 +791,7 @@ try {
     // The hall of the falls, with Protect from Melee on: round the shadow spiders, else straight. `stop` ends the walk early.
     const hallWalk = async (label: string, pts: [number, number][], stop: () => boolean = () => false): Promise<void> => {
         const [x, z] = pts[pts.length - 1]!;
-        const r = await walkPath({ ...mazeWalker, plan: walker.plan, planAsync: walker.planAsync, hunters: () => spiderSquares(st()?.nearbyNpcs ?? []) },
-            [{ x, z, tol: 0 }], { stop: () => died || T() > CAP || !!opts.stop?.() || stop() });
+        const r = await walkPath(roundWalker, [{ x, z, tol: 0 }], { stop: () => died || T() > CAP || !!opts.stop?.() || stop() });
         walkTicks += r.ticks;
         if (!near(x, z, 1) && !stop()) await dash(label, pts);
     };
@@ -1137,8 +1154,13 @@ try {
         }, () => has(ITEM.amulet), 10, 5);
         const spareFrom = T(), spare = await takeSpareAmulet(s, searchChest, () => died);
         console.log(`WARN second amulet ${spare ? 'taken' : 'not taken'} in ${T() - spareFrom} ticks`);
-        await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
+        // The coffin fills z 9811 and 9812. The guardian of its room starts at 2542,9819 and reaches no player south of z 9813.
+        await walk('coffin', [[LOC.coffin.x + 1, LOC.coffin.z + 1, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
+        const urnAt = s.tick();
+        const lastBlow = () => Math.max(-99, ...(st()?.combatEvents ?? []).filter((e: any) => e.type === 'damage_taken' && e.targetType === 'player').map((e: any) => e.tick));
+        const beside = () => (st()?.nearbyNpcs ?? []).some((n: any) => n.id !== TOMB_GUARDIAN && n.targetIndex >= 32768 && n.distance <= 2);
+        while (tombCover && !died && coffinWait(s.tick(), urnAt, lastBlow(), beside())) await waitTicks(s, 1);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
         tombCover?.release();
         console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: T() - tombFrom, points: prayerPoints(), hp: hp() })}`);
