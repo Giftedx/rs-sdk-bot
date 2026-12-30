@@ -2708,6 +2708,36 @@ export function hauntedMineBossDoorPath(x: number, z: number): Array<{ x: number
 }
 
 /**
+ * Recharge prayer at the altar in the Nature Grotto and come back to the south side of its bridge. The start is on the
+ * surface of Mort Myre, the quest Nature Spirit is complete, and the altar gives 2 points above the base level.
+ */
+export async function rechargeAtNatureGrotto(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const pos = () => s.sdk.getState()?.player;
+    const agility = () => s.sdk.getSkill('Agility')?.experience ?? 0;
+    const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0;
+    const across = () => !!pos() && inGrottoIsland(pos()!);
+    // A failed jump leaves the account in the water south of the bridge, 2 to 7 hitpoints lower.
+    for (let i = 0; i < 4 && !across(); i++) {
+        const w = await morytaniaWalk(s, [{ x: 3440, z: 3327, tol: 1 }]);
+        if (!w.ok) return w;
+        const startAgilityXp = agility();
+        let landedTick: number | undefined;
+        await morytaniaLocStep(s, 'grotto bridge north', [3522], 3440, 3329, /jump/i, () => {
+            if (across() && landedTick === undefined) landedTick = s.tick();
+            return (!across() && agility() > startAgilityXp)
+                || druidBridgeJumpSettled({ across: across(), agilityXp: agility(), startAgilityXp, tick: s.tick(), landedTick });
+        }, 1);
+    }
+    if (!across()) return { ok: false, detail: 'Nature Grotto: the bridge jump failed 4 times' };
+    const door = await morytaniaLocStep(s, 'grotto door', [3516], 3440, 3337, /enter|open/i, () => !!pos() && inNatureGrotto(pos()!), 3);
+    if (!door.ok) return door;
+    const base = s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
+    const altar = await morytaniaLocStep(s, 'grotto altar', [3521], 3441, 9740, /pray/i, () => points() >= base, 3);
+    const out = await exitMorytaniaPocketsToSurface(s);
+    return altar.ok ? out : altar;
+}
+
+/**
  * Exit scripted Morytania pockets (Haunted Mine, Nature Grotto level 0/1, Grotto Island) to the Morytania surface.
  * No-op when already on the Morytania surface, in the Paterdomus cellar, or outside Morytania.
  */

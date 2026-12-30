@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BARROWS_KIT, combatKitTotals, validateCombatKit } from '../src/combat/trip-kit';
 import { classifyRawWorkerExit } from '../../brain/src/outcome-classifier';
-import { barrowsResultText, doseDue, mustLeave, prayerReserve, tunnelFits, BROTHERS, BROTHER_DATA, BROTHER_ORDER, DOORS, EDGES, decodeRun, doorTiles, nextBrother, puzzleAnswer, tunnelNode, tunnelRoute, type Edge, type Room } from '../src/combat/barrows';
+import { afterRun, barrowsResultText, doseDue, mustLeave, prayerReserve, tunnelFits, BROTHERS, BROTHER_DATA, BROTHER_ORDER, DOORS, EDGES, decodeRun, doorTiles, nextBrother, puzzleAnswer, tunnelNode, tunnelRoute, type Edge, type Room } from '../src/combat/barrows';
 
 const CONTENT = resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content');
 const read = (p: string) => readFileSync(resolve(CONTENT, p), 'utf8');
@@ -141,6 +141,15 @@ test('the bench run with Karil in the tunnel is one that the server can deal', (
     expect(run).toMatchObject({ tunnel: 'karil', ladder: 'a', collapsing: false, puzzleSolved: false });
     expect([...run.locked].sort()).toEqual(['b', 'c', 'd', 'i', 'j', 'l']);
     expect(tunnelRoute('a', 'chest', run.locked)).not.toBeNull();
+});
+
+test('after a run the floor of the session has its own rule again', () => {
+    expect(afterRun(-1, () => 5)).toBeUndefined();
+    let tick = 1000;
+    const rule = afterRun(1000, () => tick)!;
+    expect(rule()).toBe(true);
+    tick = 1091;
+    expect(rule()).toBe(false);
 });
 
 test('the controller reads a trip without food as a missing supply, and a chest as one unit', () => {

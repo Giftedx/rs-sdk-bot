@@ -785,7 +785,8 @@ export function combatPreflight(acct: WorkerAccountView, cfg: CombatConfig, worl
     }
 
     // The gate of Mort Myre opens once Nature Spirit is started.
-    const swampMode = cfg.mode === 'shade' || cfg.mode === 'barrows';
+    // A Barrows trip recharges prayer in the Nature Grotto, which opens at the end of Nature Spirit.
+    const swampMode = cfg.mode === 'shade';
     for (const quest of site.requiredQuests ?? []) {
         const state = acct.quests[quest] ?? 'not_started';
         const allowed = swampMode && quest === 'Nature Spirit' ? state === 'started' || state === 'complete' : state === 'complete';

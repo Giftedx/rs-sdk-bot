@@ -4,6 +4,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { FIRE_STAVES } from '../quest/fire-spells';
+import { rechargeAtNatureGrotto } from '../quest/sweep-travel';
 import { openBankFast } from '../../../core/src/bank-fast';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { objPack, objPackIds } from '../../../core/src/obj-pack';
@@ -170,6 +171,10 @@ export const BARROWS_KIT: CombatKit[] = [
 /** From the bank of Canifis through the gate of Mort Myre and the swamp to the hills. The gate opens after Priest in
  *  Peril, once Nature Spirit is started (quest_druidspirit.rs2). */
 const ROTTEN_FOOD = 2959;
+/** The point of BARROWS_WAY beside the Nature Grotto. */
+const GROTTO_STOP = 2;
+/** Below this part of the prayer level a Barrows trip visits the altar. */
+const ALTAR_BELOW = 0.9;
 const BARROWS_WAY = [[3512, 3480], [3444, 3457], [3425, 3335], [3432, 3292], [3507, 3291], [3565, 3300]] as const;
 
 export function validateCombatKit(kit: readonly CombatKit[]) {
@@ -536,6 +541,8 @@ export async function combatTrip(
         }
         mark('entered ' + id);
     };
+    const prayer = () => state()?.prayers.prayerPoints ?? 0;
+    const needsAltar = () => prayer() < (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) * ALTAR_BELOW;
     const setRetaliate = async (value: boolean) => {
         if (state()?.autoRetaliateEnabled === value) return;
         await s.direct({ type: 'clickComponent', componentId: value ? 150 : 151, reason: 'finite combat trip ownership' });
@@ -714,7 +721,16 @@ export async function combatTrip(
                 });
                 await pray(false);
             } else if (kind === 'barrows') {
-                for (const [x, z] of BARROWS_WAY.slice(1)) await walk(x, z);
+                for (const [i, [x, z]] of BARROWS_WAY.entries()) {
+                    if (!i) continue;
+                    await walk(x, z);
+                    // Beside the Nature Grotto: the brothers of the crypts take all the points of an altar.
+                    if (i === GROTTO_STOP && needsAltar() && !over()) {
+                        const altar = await rechargeAtNatureGrotto(sess);
+                        mark(`altar ${prayer()}`);
+                        if (!altar.ok) throw Error('combat route ' + altar.detail);
+                    }
+                }
             } else {
                 if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
                     await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'kbd-trip' });

@@ -202,6 +202,10 @@ const LEAVE_TICKS = 15;
 const HURT_TICKS = 16;
 const WALK_HOME_TICKS = 90;
 
+/** The rule for the floor of the session after a run: its own, or none until the bank when the run left without food. */
+export const afterRun = (leftAt: number, tick: () => number): (() => boolean) | undefined =>
+    leftAt < 0 ? undefined : () => tick() - leftAt <= WALK_HOME_TICKS;
+
 /** Whether the run has to leave. `floor` is the line of the session's floor, 0 when nothing hit the account lately. */
 export const mustLeave = (hp: number, base: number, food: number, floor = 0): boolean => food === 0 && hp > 0 && (hp < base * LEAVE_HP || hp <= floor);
 /** The prayer points that one fight with Karil takes. He does the most damage of the six, so the others do not get them. */
@@ -627,6 +631,8 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
     } finally {
         off();
         eatHold.release();
+        // The floor gets its own rule back. A run that left without food keeps it away until the bank.
+        floor?.configure({ plannedLowHp: afterRun(leftAt, () => s.tick()) });
         if (alive()) {
             await setPrayer(null);
             if (initialRetaliate) await s.direct({ type: 'clickComponent', componentId: 150, reason: 'restore auto-retaliate' });
