@@ -22,6 +22,8 @@ import {
     MIND,
     QUIET_STOP,
     SPLASH_SITES,
+    LoweredTargets,
+    siteSpells,
     SPLASH_SPELLS,
     SPLASH_TILE,
     TELEPORTS,
@@ -566,23 +568,48 @@ test('the coop site casts from the starter pack: the best spell the pack pays fo
     expect(splashSite('coop')).toMatchObject({ bank: false, size: 1, hpFloor: 5 });
     expect(splashSite('coop').target({ id: 41, name: 'Chicken' })).toBe(true);
     expect(splashSite('coop').target({ id: 81, name: 'Cow' })).toBe(false);
+    // The Lundail trip leaves the runes in the pack: no bank, and each cow takes the three lowering spells in turn.
+    expect(splashSite('ardougne-pack')).toMatchObject({ tile: splashSite().tile, bank: false, debuffs: true });
+    const pack = [{ id: BODY, count: 9 }, { id: WATER, count: 30 }, { id: EARTH, count: 30 }];
+    expect(siteSpells(splashSite('ardougne-pack'), 19, pack).map(x => x.component)).toEqual(['magic:curse', 'magic:weaken', 'magic:confuse']);
+    expect(siteSpells(splashSite('ardougne-pack'), 1, starter).map(x => x.component)).toEqual(['magic:wind_strike']);
+    expect(siteSpells(splashSite('ardougne-pack'), 19, [])).toEqual([]);
+    expect(siteSpells(splashSite('coop'), 19, pack).map(x => x.component)).toEqual(['magic:curse']);
     expect(() => splashSite('varrock')).toThrow('SPLASH_SITE');
 });
 
-test('pickSplashTarget falls back to Weaken and Confuse when Curse is on cooldown for all cows in reach', () => {
-    const runes = [{ id: BODY, count: 10 }, { id: WATER, count: 30 }, { id: EARTH, count: 30 }];
-    const spells = splashDebuffSpells(65, runes);
+test('pickSplashTarget lowers a fresh cow before it tries one that a spell probably still holds', () => {
+    const spells = splashDebuffSpells(65, [{ id: BODY, count: 10 }, { id: WATER, count: 30 }, { id: EARTH, count: 30 }]);
+    const [curse, weaken, confuse] = spells;
     expect(spells.map(s => s.component)).toEqual(['magic:curse', 'magic:weaken', 'magic:confuse']);
-    const cows = [{ index: 1, distance: 3 }, { index: 2, distance: 5 }];
-    const rest = new Map<string, number>();
-    expect(pickSplashTarget(cows, spells, rest, 100)).toEqual({ target: cows[0]!, spell: spells[0]! });
-    rest.set('1:magic:curse', 120);
-    expect(pickSplashTarget(cows, spells, rest, 100)).toEqual({ target: cows[1]!, spell: spells[0]! });
-    rest.set('2:magic:curse', 120);
-    expect(pickSplashTarget(cows, spells, rest, 100)).toEqual({ target: cows[0]!, spell: spells[1]! });
-    rest.set('1:magic:weaken', 120);
-    rest.set('2:magic:weaken', 120);
-    expect(pickSplashTarget(cows, spells, rest, 100)).toEqual({ target: cows[0]!, spell: spells[2]! });
+    const cows = [{ index: 1, distance: 3 }, { index: 2, distance: 5 }], held = new LoweredTargets();
+    const pick = (tick: number) => pickSplashTarget(cows, spells, held, tick);
+    expect(pick(100)).toEqual({ target: cows[0]!, spell: curse! });
+    held.lowered(1, 'magic:curse', 100);
+    expect(pick(105)).toEqual({ target: cows[1]!, spell: curse! });
+    held.lowered(2, 'magic:curse', 105);
+    // A Curse 25 ticks after the last one works one time in four. A Weaken on a cow that has none always works.
+    expect(pick(125)).toEqual({ target: cows[0]!, spell: weaken! });
+    held.lowered(1, 'magic:weaken', 125);
+    held.lowered(2, 'magic:weaken', 126);
+    expect(pick(128)).toEqual({ target: cows[0]!, spell: confuse! });
+    held.missed(1, 128);
+    expect(pick(129)).toEqual({ target: cows[1]!, spell: confuse! });
+});
+
+test('a cow gets all its stats back at one tick, so a cast or a refusal tells about the other spells too', () => {
+    const held = new LoweredTargets();
+    held.lowered(1, 'magic:curse', 100);
+    held.lowered(1, 'magic:weaken', 110);
+    expect(held.ready(1, 'magic:curse', 150)).toBe(0.5);
+    held.refused(1, 'magic:curse', 150);
+    expect(held.ready(1, 'magic:curse', 150)).toBe(0);
+    expect(held.ready(1, 'magic:weaken', 150)).toBe(0);
+    expect(held.ready(1, 'magic:curse', 175)).toBe(0.5);
+    expect(held.ready(1, 'magic:curse', 200)).toBe(1);
+    held.lowered(1, 'magic:curse', 180);
+    expect(held.ready(1, 'magic:weaken', 180)).toBe(1);
+    expect(held.ready(1, 'magic:curse', 180)).toBe(0);
 });
 
 test('the coop tile is open floor that sees most of the coop within reach', () => {
