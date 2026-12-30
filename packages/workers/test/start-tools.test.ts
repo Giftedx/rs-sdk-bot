@@ -87,6 +87,7 @@ const STOPS: [file: string, text: string, tool: StartTool][] = [
     ['packages/workers/src/gather/knife-reset.ts', 'needs knife and normal logs', 'knife'],
     ['packages/workers/src/gather/fishing.ts', 'knife fishing needs a knife and logs', 'knife'],
     ['packages/workers/src/quest/legends-prep.ts', 'no slash weapon or knife in bank or worn', 'knife'],
+    ['scripts/route/lundail-laws.ts', 'no slash weapon or knife in the bank or worn', 'knife'],
     ['scripts/generated/quest-magearena.ts', 'web: no knife', 'knife'],
     ['scripts/generated/quest-ahoy.ts', 'no bucket for the slime', 'bucket'],
 ];

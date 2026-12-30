@@ -187,6 +187,20 @@ export function lundailTopUpRoom(leave: number): boolean {
     return LUNDAIL_SHELF[NATURE]!.base - leave >= LUNDAIL_TOPUP_MIN;
 }
 
+const KNIFE = 946;
+/** True when a knife is all that the trip lacks: each list above is empty with nothing that cuts the webs, so a row would end well with no rune. */
+export function lundailBladeMissing(
+    stock: Readonly<Record<number, number>>,
+    want: number,
+    held: Readonly<Record<number, number>>,
+    natures: { magicXp: number; topUp?: { total: number; leave: number }; toLevel?: number },
+): boolean {
+    if (canSlashLundail(stock)) return false;
+    const armed = { ...stock, [KNIFE]: 1 };
+    return lundailRawLawShort(armed, want) > 0 || lundailHeldShort(armed, held).length > 0
+        || (natures.topUp ? lundailSuperheatShort(armed, natures.topUp.total, natures.topUp.leave) : lundailNaturesShort(armed, natures.magicXp, natures.toLevel)).length > 0;
+}
+
 /** NATURES_TOTAL and NATURES_LEAVE, or undefined when the step is not a Superheat top-up. */
 export function parseSuperheatTopUp(env: Readonly<Record<string, string | undefined>>): { total: number; leave: number } | undefined {
     if (env.NATURES_TOTAL === undefined && env.NATURES_LEAVE === undefined) return undefined;
@@ -356,6 +370,10 @@ if (import.meta.main) {
         const rawLawShort = lundailRawLawShort(stock, parsed.want);
         const flags = process.env.MAGIC_PENDING_XP === 'quests' ? questFlags(q.s.client) : null;
         const magicXp = (q.s.sdk.getSkillXp('Magic') ?? 0) + (flags ? pendingQuestMagicXp(questDone(), late) : 0);
+        // The row runner reads the knife in this text, gets one and plays the step again (gather/start-tools.ts).
+        if (!inCellar && !resumed && process.env.LOOK !== '1' && lundailBladeMissing(stock, parsed.want, held, { magicXp, topUp, toLevel: naturesTo })) {
+            await q.fail('no slash weapon or knife in the bank or worn');
+        }
         // A Superheat top-up names its whole buy: no preset runes of later rows.
         let runes = topUp
             ? [...lundailHeldShort(stock, held), ...lundailSuperheatShort(stock, topUp.total, topUp.leave)]

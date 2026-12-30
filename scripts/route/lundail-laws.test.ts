@@ -6,7 +6,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { appendShopSeen } from '../../packages/core/src/shop-seen';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { onlySlashInPack, LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { onlySlashInPack, lundailBladeMissing, LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -754,4 +754,16 @@ test('a look at the shelf walks in, opens the shop, buys nothing and walks out',
     expect(seen).toEqual([{ id: 561, count: 5 }]);
     expect(open).toBe(false);
     expect(world.at).toMatchObject(ARDOUGNE_LEVER);
+});
+
+test('a trip with something to buy and nothing that cuts the webs names the missing knife', () => {
+    const blade = (bank: Record<number, number>, want = 0, held: Record<number, number> = {}, natures: { topUp?: { total: number; leave: number }; toLevel?: number } = {}) =>
+        lundailBladeMissing(bank, want, held, { magicXp: 0, ...natures });
+    expect(blade({ 995: 5000 }, 38)).toBe(true);
+    expect(blade({ 995: 5000, 563: 38 }, 38, { 564: 4 })).toBe(true);
+    expect(blade({ 995: 5000 }, 0, {}, { topUp: { total: 684, leave: 250 } })).toBe(true);
+    // Nothing to buy, or a knife or a blade: the row plays on as it is.
+    expect(blade({ 995: 5000, 563: 38 }, 38)).toBe(false);
+    expect(blade({ 995: 5000, 946: 1 }, 38)).toBe(false);
+    expect(blade({ 995: 5000, 1205: 1 }, 38)).toBe(false);
 });
