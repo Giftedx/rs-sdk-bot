@@ -1069,8 +1069,8 @@ export function hauntedMineCastRunes(
 export const HAUNTED_EXIT_KEEP_LAWS = 8;
 /** Trout, salmon, tuna, lobster, bass, swordfish, shark: the smallest heal first. */
 const HAUNTED_MEALS_BY_HEAL: readonly number[] = [333, 329, 361, 379, 365, 373, 385];
-/** The meals that the exit teleport's Law rune may displace, and the meals that must stay. */
-const HAUNTED_EXIT_MAX_MEAL_CUT = 2;
+/** The meals that the exit teleport's Law rune may displace, and the meals that must stay. A Treus fight takes up to 6. */
+const HAUNTED_EXIT_MAX_MEAL_CUT = 5;
 export const HAUNTED_EXIT_MIN_MEALS = 14;
 
 /**
