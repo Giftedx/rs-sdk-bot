@@ -37,6 +37,11 @@ is not measured.
 quests' shops. **Conditions:** `scripts/route/strict-start.ts` (tutorial skip). **Evidence:** the start save's bank and
 the R&J sweep's `WALK_FARE_FLOAT took 995x21`. **Gap:** none.
 
+**Claim:** when Demon Slayer still kills for its bones with a weapon from the bank, the 25 bones, the weapon, the coins and the
+law and fire rune need 29 slots. The sweep then leaves the runes in the bank (`demonRunesForBones` in `sweep-plan.ts`), and
+the runner takes them at the Draynor bank. **Evidence:** seed 11 of 52652066903 stops with `input capacity short: free 22,
+required 23`. **Cases:** `extra:sweep-demon-no-bones`, `extra:sweep-demon-20-bones`.
+
 **Claim:** Demon Slayer at combat 3 needs a ranged answer to the dark wizards. Eleven dark wizards (levels 7 and 20,
 huntrange 3 and 5) stand within about 5 tiles of Delrith; at combat 3 they attack, and single-way combat then refuses
 Delrith ("I'm already under attack!"). Bare-handed chickens leave Strength 1 (melee max hit 1). The script buys Fire
