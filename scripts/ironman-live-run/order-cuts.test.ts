@@ -7,11 +7,11 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, coinRepairStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, alchLundailStep, coinRepairStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
+    LATE_BATCH_LAWS, LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
 
@@ -72,8 +72,8 @@ describe('the cuts of an account order', () => {
         'fishing-contest': 'c575b53ce24e',
         'magic-66-curse': 'a68e1c3f0328',
         'magic-curse-99': '08c6c801628e',
-        'qp-early-late': 'b59b807a247f',
-        'qp-fenkenstrain': '88f74156c0c8',
+        'qp-early-late': '92b556b03e92',
+        'qp-fenkenstrain': 'caf3d65dfad9',
         'qp-free-late': 'decccc8ccc32',
         'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
@@ -704,6 +704,33 @@ describe('the cuts of an account order', () => {
             expect(run({ coins: 8_000, ownedCounts: new Map([[563, 19]]) })).toBe(6);
             expect(run({ coins: 1_598, startedQuests: new Set(['the feud']) })).toBe(4);
             expect(run({ coins: 1_598, completeQuests: new Set(['the feud']) })).toBe(3);
+        });
+    });
+
+    test('the law batch opens the last quests, and makes no trip with the laws in stock or inside the row', () => {
+        asAccount('Haggisnt', () => {
+            const order = planOrder(), cuts = planCuts(), steps = (names: readonly string[]) => (planRowSpec('qp-early-late', order, [...names]) as { steps: RowStep[] }).steps;
+            const [batch, ...rest] = steps(cuts);
+            expect(rest).toEqual(steps(cuts.filter(cut => cut !== 'law-batch')));
+            expect(parseStep(batch!.text).args).toEqual([`LAW_STOCK=${LATE_BATCH_LAWS}`, 'CAP=6000']);
+            const rc = { Runecraft: xpForLevel(99) };
+            const runs = (over: Partial<AccountView>, skills = rc) => stepDecision(batch!, { ...view(skills), ...over } as AccountView).run;
+            expect(runs({ ownedCounts: new Map([[563, LATE_BATCH_LAWS - 1]]) })).toBe(true);
+            expect(runs({ ownedCounts: new Map([[563, LATE_BATCH_LAWS]]) })).toBe(false);
+            expect(runs({ startedQuests: new Set(['hazeel cult']) })).toBe(false);
+            expect(runs({ completeQuests: new Set(['hazeel cult']) })).toBe(false);
+            expect(runs({}, { Runecraft: xpForLevel(53) })).toBe(false);
+        });
+    });
+
+    test('the farm at the start of the row leaves the quests behind its own farm out', () => {
+        asAccount('Haggisnt', () => {
+            const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, { steps } = planRowSpec(row, order, planCuts()) as { steps: RowStep[] };
+            const farm = steps.findIndex(step => step.fundsRest), poor = { ...view({ Magic: xpForLevel(99) }), coins: 1_378 } as AccountView;
+            expect(farm).toBeGreaterThan(0);
+            expect(stepsToFund(steps, poor)).toEqual(steps.slice(0, farm));
+            // With the farm done the coins of the quests behind it count again.
+            expect(stepsToFund(steps, { ...poor, coins: 9_500 })).toEqual(steps);
         });
     });
 

@@ -95,6 +95,8 @@ export interface RowStep {
     legendsPick?: 'Prayer' | 'Herblore';
     /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
     needsLevel?: { skill: string; level: number };
+    /** A coin farm that pays for each later quest of the row, so the farm at the start of the row leaves those quests out. */
+    fundsRest?: true;
     /** The row is complete without this step: its needsLevel is no gate of the planner row. */
     extra?: true;
     /** The step supplies only rows that train this skill to this level: it is skipped when the account is there. */
@@ -729,6 +731,13 @@ const FLETCH_40_STEP: RowStep = {
 /** One batch at the Law altar for the teleports of the tasks left (plan-row-live.ts slayerLawStep fills in the count).
  *  The script reads its settings as arguments, so they stand behind `--`. */
 export const SLAYER_LAW_STEP = 'scripts/route/rc-body-loop.ts -- LAW_STOCK=0 CAP=6000';
+/** The laws that the batch in front of the last quests fills up to. */
+export const LATE_BATCH_LAWS = 52;
+/** The batch in front of the last quests: a start inside the row makes only the laws that are short, and none after the first quest. */
+const LATE_LAW_STEP: RowStep = {
+    text: `scripts/route/rc-body-loop.ts -- LAW_STOCK=${LATE_BATCH_LAWS} CAP=6000`, quest: 'Hazeel Cult', skipIfStarted: 'Hazeel Cult', extra: true,
+    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LATE_BATCH_LAWS, needsLevel: { skill: 'Runecraft', level: 54 },
+};
 /** One Small Favour with both reward lamps on Slayer (scripts/generated/quest-favour.ts). LAMP_SKILL names the skill, and its level must be 30 or more. */
 export const FAVOUR_STEP_TEXT = 'scripts/generated/quest-favour.ts LAMP_SKILL=slayer';
 
@@ -1836,7 +1845,7 @@ function lateStockSteps(quests: readonly { steps: readonly RowStep[]; stock: Lat
     const cakes = Math.ceil(((heals[0] ?? 0) + (heals[1] ?? 0)) / CAKE_HEAL);
     const once = { quest: first, skipIfStarted: first, extra: true } as const;
     return [
-        { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${coins + LATE_RUNE_COINS - 1_500} TICKS=2000`, ...once, skipIfCoins: coins + LATE_RUNE_COINS },
+        { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${coins + LATE_RUNE_COINS - 1_500} TICKS=2000`, ...once, skipIfCoins: coins + LATE_RUNE_COINS, fundsRest: true },
         ...(cakes ? [{ text: `scripts/route/stall-cakes.ts ${cakes} BANK_PACK=1`, ...once, skipIfOwnedIds: [CAKE_ID, ...DRAGON_STALL_SKIP_FISH], skipIfOwnedMin: cakes }] : []),
         // With the cut `lundail-stock` Lundail first, by the lever beside the knights: 28 laws cost 1,563 coins on his full shelf of 250, the median of 88 live looks.
         // The Guild had no law on 54 of 134 looks, and below about 700 laws it asks 240 coins each. It sells what Lundail lacks.
@@ -1893,6 +1902,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     // The bank stop of Tribal Totem makes room for the Karamja visit of the next quest, and the prayer comes from the church
     // on the way to the ship: the potion then needs no trip to Ardougne and back.
+    // The last quests cast about one law in 100 ticks, and the Magic Guild shelf holds none of them while other players buy there.
+    'law-batch': { 'qp-early-late': spec => ({ ...spec, steps: [LATE_LAW_STEP, ...spec.steps] }) },
     'karamja-visit': { 'qp-mid-late': spec => stepSetting(spec, ' sweep totem', 'QUEST_KARAMJA_VISIT=1') },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
