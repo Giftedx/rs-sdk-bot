@@ -5,9 +5,13 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import type { Session } from '../../packages/core/src/inprocess';
+import { sha } from '../../packages/core/src/launch-evidence';
 import { killTree } from '../../packages/core/src/proc';
+import { missionSignature } from '../../packages/core/src/session-mission';
+import { specialistTokenPath } from '../../packages/core/src/specialist-launch';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { waitTicks } from '../../packages/core/src/ticks';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RehearsalReport } from '../../packages/practice/src/rehearse';
 import { readPracticeSave, saveMetaOf } from '../../packages/core/src/player-save';
 import { playerSavePath, SKILLS } from '../../packages/practice/src/save-library';
@@ -633,9 +637,44 @@ async function cutConnections(pid: number): Promise<number> {
 /** The duel at which a variant cuts a session or asks for the stop. */
 const LAUNCH_EVENT_DUEL = 4;
 
+/** The steps of the Waterfall route in which the specialist loses its connection: two for each seed. */
+export const ROUTE_CUTS: readonly string[] = [
+    'kit', 'castle wars to almera', 'almera', 'hudon', 'read book', 'talk golrie', 'castle wars to tomb', 'tomb coffin', 'pick up tomb drops',
+    'barrel', 'walk hadley to golrie cellar', 'golrie crate', 'drop banned items', 'ledge door', 'giant room', 'pillar 2562,9912 556', 'chalice', 'return barrel',
+];
+export const routeCutsOf = (seed: number): [string, string] => {
+    const half = ROUTE_CUTS.length / 2, i = seed % half;
+    return [ROUTE_CUTS[i]!, ROUTE_CUTS[i + half]!];
+};
+
+/**
+ * Writes the files that the login gate of a launch reads (packages/core/src/specialist-launch.ts), in the folder of the
+ * case, and starts the controller process that the gate looks for. Returns the environment of the specialist. The gate is
+ * the one of a live launch. Its evidence is not: the case wrote it, and the board comes from PRACTICE_GATE_BOARD.
+ */
+function openPracticeGate(root: string, bot: string, runId: string, env: Readonly<Record<string, string>>): { env: Record<string, string>; controller: ReturnType<typeof Bun.spawn> } {
+    const file = (path: string, data: unknown) => {
+        const bytes = JSON.stringify(data);
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), bytes);
+        return { path, sha256: sha(bytes) };
+    };
+    const at = Date.now(), account = bot.toLowerCase(), source = sha(runId);
+    const job = { account: bot, script: 'scripts/strength-specialist.ts', enabled: true, env: { ...env, FLEET_RUN_ID: runId } };
+    const mission = sha(missionSignature(job));
+    const controller = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1e6)', runId], { stdout: 'ignore', stderr: 'ignore', windowsHide: true });
+    file('swarm.json', { maxBots: 1, jobs: [job] });
+    file(`.practice/live/fleet-runs/${runId}/owner.json`, { runId, pid: controller.pid, mission, source });
+    const bindings = [file(`.practice/specialist-launch/${account}.json`, { requirements: [] }), file('.practice/specialist-launch/hiscores.json', { takenAt: at })];
+    file(specialistTokenPath(bot), { version: 2, account, runId, source, mission, at, expiresAt: at + 600_000, runUntil: at + 3_600_000, bindings });
+    return { controller, env: { FLEET_RUN_ID: runId, WORKER_RELEASE: source, SWARM_MISSION_HASH: mission, PRACTICE_GATE_ROOT: root, PRACTICE_GATE_BOARD: 'Strength', ROUTE_STEP_LOG: '1' } };
+}
+
 /**
  * Plays the jobs that tools/specialist-launch.ts plans, each with its script, arguments and environment. Not covered:
- * the rehearsal receipt, the hiscores, the ticket and the start by the swarm. The board times come from the save.
+ * the rehearsal receipt, the hiscores and the start by the swarm. The board times come from the save. `cut-specialist`
+ * takes the specialist through the login gate and cuts its connection five times: twice in the route, in the first duel,
+ * in the middle and in the last duel.
  */
 async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string, tanks: readonly string[]): Promise<void> {
     const { planLaunchCompanions } = await import('../specialist-companions');
@@ -660,9 +699,9 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
     const { STALL_TICKS: _stall, ...inherited } = process.env;
     const procs = new Map<string, ReturnType<typeof Bun.spawn>>();
     const pumps: Promise<void>[] = [];
-    const start = (account: string, script: string, args: readonly string[], env: Readonly<Record<string, string>>, prefix: string, onLine?: (line: string) => void) => {
+    const start = (account: string, script: string, args: readonly string[], env: Readonly<Record<string, string>>, prefix: string, onLine?: (line: string) => void, gate: Readonly<Record<string, string>> = {}) => {
         const proc = Bun.spawn(['bun', resolve(ROOT, script), account, ...args], {
-            cwd: ROOT, env: { ...inherited, ...env, FLEET_RUN_ID: '', DEMO_OK: '', COORDINATOR_RUN_ID: '' }, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+            cwd: ROOT, env: { ...inherited, ...env, FLEET_RUN_ID: '', DEMO_OK: '', COORDINATOR_RUN_ID: '', ...gate }, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
         });
         procs.set(account, proc);
         pumps.push(pumpPrefixed(proc.stdout as ReadableStream<Uint8Array>, prefix, process.stdout, onLine), pumpPrefixed(proc.stderr as ReadableStream<Uint8Array>, `${prefix}ERR `, process.stderr));
@@ -670,8 +709,28 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
     };
     const stopFile = resolve(ROOT, `.practice/stop-${bot}`);
     let event = '';
-    let cut!: () => void;
-    const wasCut = new Promise<void>(res => { cut = res; });
+    const seed = Number(process.env.SIM_SEED ?? process.env.BENCH_SEED ?? 7);
+    const routeCuts: string[] = variant === 'cut-specialist' ? [...routeCutsOf(seed)] : [];
+    const cuts: string[] = [];
+    let duels = 0, returns = 0, hpXp = 0, hpGain = 0;
+    const cutSpecialist = (where: string) => {
+        cuts.push(where);
+        event = `cuts=${cuts.length}`;
+        console.log(`LAUNCH_EVENT cut-specialist ${where}`);
+        void cutConnections(procs.get(bot)!.pid).then(n => console.log(`LAUNCH_CUT sockets=${n}`));
+    };
+    // The last duel is the one whose Hitpoints XP, at 1.1 times the gain of the duel before it, reaches level 99.
+    const specialistCuts = (line: string, duel: RegExpExecArray | null) => {
+        const step = /^ROUTE_STEP tick=\S+ (.+)$/.exec(line)?.[1];
+        if (step && routeCuts.includes(step)) { routeCuts.splice(routeCuts.indexOf(step), 1); cutSpecialist(`route:${step}`); }
+        if (!duel || duel[1] === '0') return;
+        duels++;
+        const xp = Number(/ hpXp=(\d+)/.exec(line)?.[1] ?? 0);
+        hpGain = xp - hpXp;
+        hpXp = xp;
+        const last = xp + 1.1 * hpGain >= xpForLevel(99);
+        if (duels === 1 || duels === 25 || (last && !cuts.some(c => c.startsWith('last')))) cutSpecialist(`${duels === 1 ? 'first' : last ? 'last' : 'middle'}:duel${duels}`);
+    };
     let stopWait = -1;
     let loggedOut = false;
     let started = false;
@@ -682,6 +741,8 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
         const waited = /DUEL_STOP_WAIT ticks=(\d+)/.exec(line);
         if (waited) stopWait = Number(waited[1]);
         if (/^LOGOUT logged-out/.test(line)) loggedOut = true;
+        if (/^SPECIALIST_RETURN /.test(line)) returns++;
+        if (variant === 'cut-specialist') { specialistCuts(line, duel); return; }
         if (!duel || event || Number(duel[1]) < LAUNCH_EVENT_DUEL || variant === 'route') return;
         const potionTank = tanks[POTION_TANK]!;
         // The worst tank to lose is the one with the potions, in the middle of its duel.
@@ -689,19 +750,15 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
         event = `${variant}@duel${duel[1]}`;
         console.log(`LAUNCH_EVENT ${event}`);
         if (variant === 'cut-tank') void cutConnections(procs.get(potionTank)!.pid).then(n => console.log(`LAUNCH_CUT sockets=${n}`));
-        else if (variant === 'cut-specialist') void killTree(procs.get(bot)!.pid).then(cut);
         else writeFileSync(stopFile, 'bench stop in a duel\n');
     };
     const specEnv = { ...LAUNCH_ENV, SUPPLIER: holder, TANKS: tanks.join(',') };
-    const specialist = () => start(bot, 'scripts/strength-specialist.ts', [], specEnv, 'SPEC ', onLine);
+    const gate = variant === 'cut-specialist' ? openPracticeGate(root, bot, `bench-${bot.toLowerCase()}`, specEnv) : null;
+    const specialist = () => start(bot, 'scripts/strength-specialist.ts', [], specEnv, 'SPEC ', onLine, gate?.env);
     try {
         rmSync(stopFile, { force: true });
         for (const j of jobs) start(j.account, j.script, j.args, j.env, `${j.account.slice(-1).toUpperCase()} `);
-        let code = await specialist().exited;
-        if (variant === 'cut-specialist' && event) {
-            await wasCut;
-            code = await specialist().exited;
-        }
+        const code = await specialist().exited;
         await Bun.sleep(1_000);
         const save = readPracticeSave(playerSavePath(bot));
         const meta = saveMetaOf(save);
@@ -709,12 +766,13 @@ async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string
         // The tanks leave by themselves when the specialist is gone (DUEL_ABSENT_LIMIT).
         if (variant === 'route') await Promise.race([Promise.all(tanks.map(t => procs.get(t)!.exited)), Bun.sleep(60_000)]);
         const left = tanks.filter(t => procs.get(t)!.exitCode === 0).length;
-        const good = variant === 'stop' ? loggedOut && stopWait >= 0 : code === 0;
+        const good = variant === 'stop' ? loggedOut && stopWait >= 0 : code === 0 && (variant !== 'cut-specialist' || (cuts.length === 5 && returns === 5));
         // The bench wants one confirmed logout of the case's own account.
         if (loggedOut) console.log('LOGOUT logged-out');
         console.log(`RESULT ${good ? 'ok' : 'fail'} ${['Strength', 'Defence', 'Hitpoints'].map(board).join(' ')} ticks=${meta?.levelPlaytime?.[SKILLS.indexOf('Hitpoints')] ?? 0} event=${event || 'none'}${stopWait >= 0 ? ` stopWait=${stopWait}` : ''} code=${code} loggedOut=${loggedOut} tanksLeft=${left}`);
         process.exitCode = good ? 0 : 1;
     } finally {
+        if (gate) await killTree(gate.controller.pid).catch(() => {});
         for (const p of procs.values()) if (p.exitCode === null) await killTree(p.pid).catch(() => {});
         await Promise.allSettled(pumps);
         rmSync(stopFile, { force: true });

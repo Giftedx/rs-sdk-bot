@@ -1,7 +1,7 @@
 // Shared specialist combat-quest kits, navigation, supplier/tank companion helpers, and PvP training loops.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { accountOf, awaitBotReady, botWork, closeWithin, finish, getWorld, logoutSession, openBot, serverFromEnv } from '../packages/core/src/bot';
+import { accountOf, awaitBotReady, botWork, closeWithin, finish, getWorld, logoutSession, openBot, relogSession, serverFromEnv } from '../packages/core/src/bot';
 import { openBankOrChest } from '../packages/core/src/bank-trip';
 import { protectedFromMelee } from '../packages/core/src/danger';
 import { withDoorPolicy } from '../packages/core/src/door-policy';
@@ -21,6 +21,7 @@ import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { tradePartners } from '../packages/core/src/tradeguard';
 import { WATERFALL_ISLAND_TRAVEL } from '../packages/core/src/travel';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
+import { gameDialAddress } from '../packages/core/src/websocket-proxy';
 import { escortGate } from '../packages/workers/src/pvp/escort';
 import { weaveCooldownTick } from '../packages/workers/src/combat';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
@@ -362,6 +363,8 @@ export async function walkCastleWarsNorth(
     const opts = { ignoreMeleeHunters: true, ignoreLiveHunters: true, skipGuardWalk: true };
     // Inventory actions (especially burying bones) interrupt the door interaction.
     // Give walkPath exclusive control until the crossing, then overlap on the long leg.
+    // A session that comes back north of the castle has the bridge behind it.
+    if ((posOf(s)?.worldZ ?? 0) >= 3110) return walk(s, [goal], maxTicks, stop, label, { ...opts, onTickExtra });
     const trace: string[] = [];
     try {
         await walk(s, [{ x: 2453, z: 3090, tol: 0 }], maxTicks, stop, label + ' bridge', {
@@ -1739,7 +1742,7 @@ export async function runWildyPvpSwings(
         lastHp = hp;
         r.lowHp = Math.min(r.lowHp, hp);
         if (stat.experience > lastXp) {
-            if (duel && lastXpTick === null) console.log(`DUEL_START n=${r.duels} tank=${current} entry=${entry} firstHit=${now - pitAt}`);
+            if (duel && lastXpTick === null) console.log(`DUEL_START n=${r.duels} tank=${current} entry=${entry} firstHit=${now - pitAt} hpXp=${skillInfo(s, 'Hitpoints').experience}`);
             if (lastXpTick !== null && current !== null) r.lostTicks += lostSwingTicks(now - lastXpTick, attackRate);
             lastXpTick = now;
             lastXp = stat.experience;
@@ -2180,7 +2183,111 @@ export function createPfmSustainer(s: Session): (want: boolean) => void {
     };
 }
 
+/** What a run knows about its route when its session ends: the steps behind it and the values that later steps compare with. */
+export interface RouteMemo { readonly done: Set<string>; readonly kept: Map<string, unknown> }
+export const newRouteMemo = (): RouteMemo => ({ done: new Set(), kept: new Map() });
+
+/**
+ * The steps of one pass over a route. A pass in a new session skips the steps that `memo` holds and starts at the step that
+ * the lost connection interrupted: the server finished or dropped that step, and each step checks its own result first.
+ * `alive` is false after the end of the session, so a step that fails open on a dead session is not recorded.
+ */
+export function routeSteps(memo: RouteMemo, alive: () => boolean = () => true, onStep?: (label: string) => void) {
+    let seen = 0;
+    let resumed: (() => Promise<void>) | null = null;
+    /** True while the next step is one that the memo holds. */
+    const behind = () => seen < memo.done.size;
+    return {
+        behind,
+        /** Runs `act` now, or before the first step that is not behind the account. */
+        beforeNext: async (act: () => Promise<void>): Promise<void> => {
+            resumed = behind() ? act : null;
+            if (!resumed) await act();
+        },
+        once: async (label: string, act: () => Promise<unknown>): Promise<void> => {
+            if (memo.done.has(label)) { seen++; return; }
+            const first = resumed;
+            resumed = null;
+            await first?.();
+            onStep?.(label);
+            await act();
+            if (!alive()) throw Error(`session ended in route step ${label}`);
+            memo.done.add(label);
+            seen++;
+        },
+        keep: <T>(label: string, read: () => T): T => {
+            if (!memo.kept.has(label)) memo.kept.set(label, read());
+            return memo.kept.get(label) as T;
+        },
+    };
+}
+
+/** How long a run waits for the server after a lost connection. The tanks leave DUEL_ABSENT_LIMIT ticks (400 s) after the specialist. */
+export const SERVER_ANSWER_MS = 5 * 60_000;
+/**
+ * Waits until the game server answers. A login that dials a server that is down leaves a failed attempt, and after one
+ * the fleet claim and the specialist gate refuse every further login. So this wait comes before the login.
+ */
+export async function awaitServerAnswer(server: string, o: {
+    stopped?: () => boolean; limitMs?: number; pauseMs?: number;
+    ask?: (url: string) => Promise<boolean>;
+} = {}): Promise<void> {
+    const url = `${isLocalServer(server) ? `http://${server}` : gameDialAddress(`https://${server}`)}/crc`;
+    const ask = o.ask ?? (async (u: string) => (await fetch(u, { signal: AbortSignal.timeout(5_000) })).ok);
+    const from = Date.now();
+    while (!await ask(url).catch(() => false)) {
+        if (o.stopped?.()) throw Error('stopped while the server gave no answer');
+        if (Date.now() - from >= (o.limitMs ?? SERVER_ANSWER_MS)) throw Error('the server gave no answer after the connection was lost');
+        await Bun.sleep(o.pauseMs ?? 2_000);
+    }
+}
+
+/** The new logins of one run after a lost connection. The specialist gate has the same limit (MAX_SPECIALIST_RETURNS). */
+export const CUT_RETURNS = 5;
+
+/** Plays until the work ends. A lost connection starts `play` again in a new session, at most `limit` times. */
+export async function playAcrossLostConnections<S>(o: {
+    session: S;
+    /** Resolves when the connection of the current session is lost. */
+    lost: () => Promise<void>;
+    /** `lost` tells an old pass that its session is gone, so that it ends. */
+    play: (s: S, lost: () => boolean) => Promise<{ ok: boolean; detail: string }>;
+    relog: (s: S) => Promise<S>;
+    stopped: () => boolean;
+    onReturn?: (n: number) => void;
+    limit?: number;
+}): Promise<{ session: S; ok: boolean; detail: string }> {
+    let session = o.session;
+    for (let returns = 0; ; returns++) {
+        let gone = false;
+        const lost = o.lost().then(() => { gone = true; });
+        const res = await Promise.race([
+            o.play(session, () => gone).catch(e => ({ ok: false, detail: String(e) })),
+            lost.then(() => null),
+        ]);
+        // The work can fail a moment before the end of its session is known.
+        if (res && !res.ok && !gone) await Promise.race([lost, Bun.sleep(1_000)]);
+        if (!gone && res) return { session, ...res };
+        if (o.stopped() || returns >= (o.limit ?? CUT_RETURNS)) return { session, ok: false, detail: `connection lost after ${returns} new logins` };
+        try {
+            session = await o.relog(session);
+        } catch (e) {
+            return { session, ok: false, detail: `connection lost, no new login: ${String(e)}` };
+        }
+        o.onReturn?.(returns + 1);
+    }
+}
+
+/** The new login after a lost connection. It waits for the server before the fleet claim and again before the dial. */
+export async function returnAfterCut(s: Session, server: string, stopped: () => boolean): Promise<Session> {
+    const answer = () => awaitServerAnswer(server, { stopped });
+    await answer();
+    return relogSession(s, { beforeLogin: answer });
+}
+
 export interface SpecialistWaterfallOptions {
+    /** The route steps of the run. The default starts at the first step and remembers nothing. */
+    steps?: ReturnType<typeof routeSteps>;
     onEnergy?: () => void;
     /** Optional hook run right after obtaining Glarial's pebble and climbing out of Golrie's cellar. */
     afterGolrie?: () => Promise<void>;
@@ -2299,7 +2406,11 @@ export async function runSpecialistWaterfall(
         }
         return donePred();
     };
-    const { stepAct, rideBarrel } = specialistWaterfallSteps(s, stop, opts);
+    const { behind, beforeNext, once, keep } = opts.steps ?? routeSteps(newRouteMemo());
+    const raw = specialistWaterfallSteps(s, stop, opts);
+    const stepAct: typeof raw.stepAct = (label, ...step) => once(label, () => raw.stepAct(label, ...step));
+    const rideBarrel = (label: string) => once(label, () => raw.rideBarrel(label));
+    const pray = (on: boolean) => beforeNext(() => setPrayerState(s, PROTECT_MELEE_INDEX, on, stop));
     const opLoc = async (loc: { id: number; x: number; z: number }, re?: RegExp) => {
         const live = findLoc(l => l.id === loc.id && l.x === loc.x && l.z === loc.z) ?? findLoc(l => l.id === loc.id);
         const target = live ?? loc;
@@ -2311,7 +2422,7 @@ export async function runSpecialistWaterfall(
         const live = findLoc(l => l.id === loc.id && l.x === loc.x && l.z === loc.z) ?? loc;
         return s.sdk.sendUseItemOnLoc(item.slot, live.x, live.z, live.id);
     };
-    const walkFast = (pts: Point[], maxTicks: number, label: string, extra?: () => void) =>
+    const walkTo = (pts: Point[], maxTicks: number, label: string, extra?: () => void) =>
         walkWaypoints(s, pts, maxTicks, stop, label, {
             ignoreMeleeHunters: true,
             ignoreLiveHunters: true,
@@ -2321,6 +2432,7 @@ export async function runSpecialistWaterfall(
                 extra?.();
             },
         });
+    const walkFast: typeof walkTo = (pts, maxTicks, label, extra) => once(`walk ${label}`, () => walkTo(pts, maxTicks, label, extra));
     const climb = (label: string, x: number, z: number, dir: RegExp, donePred: () => boolean) =>
         stepAct(label, async () => {
             const l = findLoc(k => Math.max(Math.abs(k.x - x), Math.abs(k.z - z)) <= 3 && (k.optionsWithIndex ?? []).some((o: any) => dir.test(o.text ?? '')));
@@ -2338,49 +2450,52 @@ export async function runSpecialistWaterfall(
     };
 
     // 1. Almera -> Raft -> Hudon -> Rock -> Tree -> Barrel -> Hadley bookcase.
-    let almeraErr = 'Dialog did not open';
-    for (let attempt = 0; attempt < 5 && !s.sdk.getDialog()?.isOpen && !stop(); attempt++) {
-        opts.onEnergy?.();
-        if (attempt > 0 || !inBox(2520, 3493, 2524, 3497)) {
-            await walkFast([{ x: 2522, z: 3494, tol: 1 }], 25, 'to almera');
+    await once('almera', async () => {
+        let almeraErr = 'Dialog did not open';
+        for (let attempt = 0; attempt < 5 && !s.sdk.getDialog()?.isOpen && !stop(); attempt++) {
+            opts.onEnergy?.();
+            if (attempt > 0 || !inBox(2520, 3493, 2524, 3497)) {
+                await walkTo([{ x: 2522, z: 3494, tol: 1 }], 25, 'to almera');
+            }
+            const a = s.sdk.findNearbyNpc(/^almera$/i);
+            if (a) {
+                await s.direct({ type: 'interactNpc', npcIndex: a.index, optionIndex: 1, reason: 'SDK' });
+                if (await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen || stop(), { timeoutTicks: 8 })) break;
+            }
+            const talkAlmera = await s.bot.talkTo(/^almera$/i);
+            if (talkAlmera.success || s.sdk.getDialog()?.isOpen) break;
+            almeraErr = talkAlmera.message ?? almeraErr;
+            await waitTicks(s, 1);
         }
-        const a = s.sdk.findNearbyNpc(/^almera$/i);
-        if (a) {
-            await s.direct({ type: 'interactNpc', npcIndex: a.index, optionIndex: 1, reason: 'SDK' });
-            if (await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen || stop(), { timeoutTicks: 8 })) break;
-        }
-        const talkAlmera = await s.bot.talkTo(/^almera$/i);
-        if (talkAlmera.success || s.sdk.getDialog()?.isOpen) break;
-        almeraErr = talkAlmera.message ?? almeraErr;
-        await waitTicks(s, 1);
-    }
-    if (!s.sdk.getDialog()?.isOpen) throw Error(`talk Almera failed: ${almeraErr}`);
-    const almeraDone = await converse([/how can i help/i], () => sawDialog(/small raft out back|you are kind/i) && !s.sdk.getDialog()?.isOpen, 40);
-    if (!almeraDone) throw Error('Almera dialogue incomplete');
+        if (!s.sdk.getDialog()?.isOpen) throw Error(`talk Almera failed: ${almeraErr}`);
+        const almeraDone = await converse([/how can i help/i], () => sawDialog(/small raft out back|you are kind|have you seen my boy/i) && !s.sdk.getDialog()?.isOpen, 40);
+        if (!almeraDone) throw Error('Almera dialogue incomplete');
+    });
     const phAlm = markPhase();
 
     const onIsland = () => inBox(2510, 3476, 2514, 3481);
     const crossToLedge = async (withHudon: boolean) => {
-        await walkFast([{ x: 2511, z: 3494, tol: 1 }], withHudon ? 40 : 120, 'to raft');
-        await stepAct('board raft', () => opLoc(LOC.raft), onIsland, 10, 14);
-        if (withHudon) {
+        const trip = withHudon ? '' : ' again';
+        await walkFast([{ x: 2511, z: 3494, tol: 1 }], withHudon ? 40 : 120, `to raft${trip}`);
+        await stepAct(`board raft${trip}`, () => opLoc(LOC.raft), onIsland, 10, 14);
+        if (withHudon) await once('hudon', async () => {
             const hudonProof = /fine alone|so you're still here|find that treasure soon/i;
             let ok = await converse([], () => sawDialog(hudonProof) && !s.sdk.getDialog()?.isOpen, 24);
             for (let i = 0; i < 2 && !ok && !stop(); i++) {
-                await walkFast([{ x: 2512, z: 3481, tol: 0 }], 15, 'to hudon');
+                await walkTo([{ x: 2512, z: 3481, tol: 0 }], 15, 'to hudon');
                 const h = s.sdk.findNearbyNpc(/^hudon$/i);
                 if (h) await s.direct({ type: 'interactNpc', npcIndex: h.index, optionIndex: 1, reason: 'SDK' });
                 await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen || stop(), { timeoutTicks: 6 });
                 ok = await converse([], () => sawDialog(hudonProof) && !s.sdk.getDialog()?.isOpen, 24);
             }
             if (!ok) throw Error('Hudon dialogue incomplete');
-        }
-        await walkFast([{ x: 2512, z: 3477, tol: 0 }], 20, 'to rock bank');
-        await stepAct('rope rock', async () => {
+        });
+        await walkFast([{ x: 2512, z: 3477, tol: 0 }], 20, `to rock bank${trip}`);
+        await stepAct(`rope rock${trip}`, async () => {
             const roped = findLoc(l => l.id === 1997 && l.x === LOC.rock.x && l.z === LOC.rock.z);
             if (!roped) await useOnLoc(ITEM.rope, LOC.rock);
         }, () => near(LOC.rock.x + 1, LOC.rock.z, 0), 12, 3);
-        await stepAct('rope tree', () => useOnLoc(ITEM.rope, LOC.tree), () => inBox(2510, 3462, 2513, 3464), 10, 3);
+        await stepAct(`rope tree${trip}`, () => useOnLoc(ITEM.rope, LOC.tree), () => inBox(2510, 3462, 2513, 3464), 10, 3);
     };
 
     await crossToLedge(true);
@@ -2415,7 +2530,7 @@ export async function runSpecialistWaterfall(
     await stepAct('golrie crate', () => { syncWaterfallPfm(true); return opLoc(LOC.golrieCrate); }, () => has(ITEM.golrieKey), 25, 4);
     await walkFast([{ x: 2515, z: 9574, tol: 0 }], 90, 'to golrie gate', () => syncWaterfallPfm(true));
     await stepAct('golrie gate', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.golrieKey, LOC.golrieGate); }, () => inBox(2502, 9576, 2523, 9593), 10, 6);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+    await pray(false);
 
     let golrieShut = 0;
     const gotPebble = () => {
@@ -2435,51 +2550,51 @@ export async function runSpecialistWaterfall(
 
     if (opts.afterGolrie) {
         await stepAct('golrie gate exit', () => opLoc(LOC.golrieGate), () => !inBox(2502, 9576, 2523, 9593), 10, 6);
-        await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
+        await pray(true);
         await walkFast([{ x: 2533, z: 9556, tol: 1 }], 40, 'to golrie cellar ladder', () => syncWaterfallPfm(true));
         await climb('cellar up', 2533, 9555, /climb-up/i, () => (posOf(s)?.worldZ ?? 0) < 4000);
-        await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+        await pray(false);
         await opts.afterGolrie();
     }
     const phGol = markPhase();
 
     if (opts.skipCwTeleportToTomb) {
         await walkFast([{ x: 2557, z: 3444, tol: 2 }], 300, 'to glarial tomb', tombPfm);
-        await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+        await pray(false);
     } else {
         // Teleport out of Golrie's room straight to Castle Wars, toggling PFM during walk via skipGuardWalk.
-        await rubRingOfDueling(s, /castle wars/i, CASTLE_WARS_LAND, stop);
-        await walkCastleWarsNorth(s, { x: 2557, z: 3444, tol: 2 }, 300, stop, 'cw to tomb', () => {
+        await once('ring to castle wars again', () => rubRingOfDueling(s, /castle wars/i, CASTLE_WARS_LAND, stop));
+        await once('castle wars to tomb', () => walkCastleWarsNorth(s, { x: 2557, z: 3444, tol: 2 }, 300, stop, 'cw to tomb', () => {
             opts.onEnergy?.();
             tombPfm();
-        });
-        await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+        }));
+        await pray(false);
     }
     const phCw = markPhase();
 
     // 3. Tomb: drop only banned weapons/runes (keep Ring, Amulet, and all potions).
     const tombDropIds = Array.from(new Set([...RUNES, ITEM.scim, ...(opts.extraTombDropIds ?? [])]));
-    for (const eq of s.sdk.getEquipment()) {
-        if (tombDropIds.includes(eq.id)) {
-            await s.bot.unequipItem(eq);
-            await waitUntil(s, () => !s.sdk.getEquipment().some(e => e.id === eq.id) || stop(), { timeoutTicks: 5 });
+    await once('take off banned items', async () => {
+        for (const eq of s.sdk.getEquipment()) {
+            if (tombDropIds.includes(eq.id)) {
+                await s.bot.unequipItem(eq);
+                await waitUntil(s, () => !s.sdk.getEquipment().some(e => e.id === eq.id) || stop(), { timeoutTicks: 5 });
+            }
         }
-    }
-    const targetDropCount = new Map<number, number>();
-    for (const id of tombDropIds) {
-        const have = cnt(id);
-        if (have > 0) targetDropCount.set(id, have);
-    }
+    });
+    const targetDropCount = keep('tomb drops', () => new Map(tombDropIds.map(id => [id, cnt(id)] as const).filter(([, have]) => have > 0)));
     const activeDropIds = [...targetDropCount.keys()];
-    for (let i = 0; i < 8 && activeDropIds.some(has) && !stop(); i++) {
-        const batch = inv().filter(x => activeDropIds.includes(x.id)).slice(0, 4);
-        await Promise.all(batch.map(r => s.direct({ type: 'dropItem', slot: r.slot, reason: 'SDK' })));
-        await waitUntil(s, () => batch.every(b => inv().every(x => x.slot !== b.slot || x.id !== b.id)) || stop(), { timeoutTicks: 2 });
-    }
-    if (activeDropIds.some(has)) throw Error(`failed dropping banned Tomb items: ${activeDropIds.filter(has).join(',')}`);
+    await once('drop banned items', async () => {
+        for (let i = 0; i < 8 && activeDropIds.some(has) && !stop(); i++) {
+            const batch = inv().filter(x => activeDropIds.includes(x.id)).slice(0, 4);
+            await Promise.all(batch.map(r => s.direct({ type: 'dropItem', slot: r.slot, reason: 'SDK' })));
+            await waitUntil(s, () => batch.every(b => inv().every(x => x.slot !== b.slot || x.id !== b.id)) || stop(), { timeoutTicks: 2 });
+        }
+        if (activeDropIds.some(has)) throw Error(`failed dropping banned Tomb items: ${activeDropIds.filter(has).join(',')}`);
+    });
 
     const inTomb = () => inBox(2520, 9795, 2560, 9850);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
+    await pray(true);
     await stepAct('enter tomb', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.pebble, LOC.tombstone); }, inTomb, 10, 11);
     await walkFast([{ x: 2532, z: 9844, tol: 2 }], 30, 'to tomb chest', () => syncWaterfallPfm(true));
     await stepAct('tomb chest', async () => {
@@ -2496,31 +2611,33 @@ export async function runSpecialistWaterfall(
     await stepAct('tomb coffin', () => { syncWaterfallPfm(true); return opLoc(LOC.coffin); }, () => has(ITEM.urn), 12, 4);
     await walkFast([{ x: 2555, z: 9844, tol: 1 }], 45, 'to tomb ladder', () => syncWaterfallPfm(true));
     await climb('tomb up', 2556, 9844, /climb-up/i, () => (posOf(s)?.worldZ ?? 0) < 4000);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+    await pray(false);
     const phTomb = markPhase();
 
-    let lastPickupSentAt = -10;
-    let lastPickupId = -1;
-    for (let i = 0; i < 24 && activeDropIds.some(id => cnt(id) < (targetDropCount.get(id) ?? 1)) && !stop(); i++) {
-        opts.onEnergy?.();
-        const missing = activeDropIds.filter(r => cnt(r) < (targetDropCount.get(r) ?? 1));
-        const nextId = missing.find(r => r !== lastPickupId || s.tick() - lastPickupSentAt >= 2) ?? missing[0]!;
-        const g = (s.sdk.getState()?.groundItems ?? []).filter((x: any) => x.id === nextId).sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
-        if (g) {
-            lastPickupSentAt = s.tick();
-            lastPickupId = nextId;
-            await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: nextId, reason: 'SDK' });
+    await once('pick up tomb drops', async () => {
+        let lastPickupSentAt = -10;
+        let lastPickupId = -1;
+        for (let i = 0; i < 24 && activeDropIds.some(id => cnt(id) < (targetDropCount.get(id) ?? 1)) && !stop(); i++) {
+            opts.onEnergy?.();
+            const missing = activeDropIds.filter(r => cnt(r) < (targetDropCount.get(r) ?? 1));
+            const nextId = missing.find(r => r !== lastPickupId || s.tick() - lastPickupSentAt >= 2) ?? missing[0]!;
+            const g = (s.sdk.getState()?.groundItems ?? []).filter((x: any) => x.id === nextId).sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+            if (g) {
+                lastPickupSentAt = s.tick();
+                lastPickupId = nextId;
+                await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: nextId, reason: 'SDK' });
+            }
+            await waitTicks(s, 1);
         }
-        await waitTicks(s, 1);
-    }
-    if (activeDropIds.some(id => cnt(id) < (targetDropCount.get(id) ?? 1))) {
-        throw Error(`failed recovering Tomb drops: ${activeDropIds.map(id => `${id}:${cnt(id)}/${targetDropCount.get(id)}`).join(' ')}`);
-    }
+        if (activeDropIds.some(id => cnt(id) < (targetDropCount.get(id) ?? 1))) {
+            throw Error(`failed recovering Tomb drops: ${activeDropIds.map(id => `${id}:${cnt(id)}/${targetDropCount.get(id)}`).join(' ')}`);
+        }
+    });
 
     // 4. Waterfall Dungeon -> Baxtorian key -> Puzzle room -> Pillars -> Statue -> Chalice -> Exit.
     await crossToLedge(false);
     const inFalls = () => inBox(2555, 9860, 2615, 9925);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
+    await pray(true);
     await stepAct('ledge door', () => opLoc(LOC.ledgeDoor), inFalls, 10, 4);
     const phPick = markPhase();
 
@@ -2535,37 +2652,39 @@ export async function runSpecialistWaterfall(
     };
     await stepAct('open double door', openDoubleDoor, () => !doorShut(), 6, 4);
 
-    await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
+    await pray(true);
     const pastGiantDoor = () => inBox(2562, 9894, 2572, 9901);
-    let keySent = -99;
-    for (let i = 0; i < 45 && !pastGiantDoor() && !stop(); i++) {
-        opts.onEnergy?.();
-        syncWaterfallPfm(true);
-        if (doorShut()) {
-            await openDoubleDoor();
-        } else if (s.tick() - keySent >= 3) {
-            keySent = s.tick();
-            await useOnLoc(ITEM.baxKey, LOC.giantDoor);
+    await once('giant room', async () => {
+        let keySent = -99;
+        for (let i = 0; i < 45 && !pastGiantDoor() && !stop(); i++) {
+            opts.onEnergy?.();
+            syncWaterfallPfm(true);
+            if (doorShut()) {
+                await openDoubleDoor();
+            } else if (s.tick() - keySent >= 3) {
+                keySent = s.tick();
+                await useOnLoc(ITEM.baxKey, LOC.giantDoor);
+            }
+            await waitTicks(s, 1);
         }
-        await waitTicks(s, 1);
-    }
-    if (!pastGiantDoor()) throw Error('failed crossing giant room');
+        if (!pastGiantDoor()) throw Error('failed crossing giant room');
+    });
 
     await stepAct('puzzle door', () => useOnLoc(ITEM.baxKey, LOC.puzzleDoor), () => inBox(2561, 9902, 2570, 9917), 10, 4);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+    await pray(false);
 
     // Apply all 18 runes on the exact 2-tick p_delay(0) rhythm without extra waitTicks waste.
-    const runesBeforePillars = new Map(RUNES.map(id => [id, cnt(id)]));
+    const runesBeforePillars = keep('runes before pillars', () => new Map(RUNES.map(id => [id, cnt(id)])));
     for (const [px, pz] of PILLARS) {
         for (const id of RUNES) {
             const before = cnt(id);
-            const sentAt = s.tick();
+            const sentAt = behind() ? -99 : s.tick();
             await stepAct(`pillar ${px},${pz} ${id}`, () => useOnLoc(id, { id: LOC.pillar, x: px, z: pz }),
                 () => cnt(id) < before || sawMsg(/remember putting that type/i), 5, 3);
             while (s.tick() < sentAt + 2 && !stop()) await waitTicks(s, 1);
         }
     }
-    if (RUNES.some(id => cnt(id) > (runesBeforePillars.get(id) ?? 0) - 6)) {
+    if (!behind() && RUNES.some(id => cnt(id) > (runesBeforePillars.get(id) ?? 0) - 6)) {
         throw Error(`pillar runes not consumed as expected: ${RUNES.map(id => `${id}:${cnt(id)}/${runesBeforePillars.get(id)}`).join(' ')}`);
     }
 
@@ -2573,20 +2692,20 @@ export async function runSpecialistWaterfall(
 
     // Ensure 5 free slots before claiming reward from chalice.
     const freeDropIds = [229, ITEM.book, ITEM.pebble];
-    for (let i = 0; i < 4 && inv().length > 23 && !stop(); i++) {
+    for (let i = 0; i < 4 && !behind() && inv().length > 23 && !stop(); i++) {
         const dropBatch = inv().filter(x => freeDropIds.includes(x.id)).slice(0, 5);
         if (dropBatch.length === 0) break;
         await Promise.all(dropBatch.map(x => s.direct({ type: 'dropItem', slot: x.slot, reason: 'SDK' })));
         await waitTicks(s, 1);
     }
-    if (inv().length > 23) throw Error(`needs 5 free slots for Chalice reward, has ${28 - inv().length}`);
+    if (!behind() && inv().length > 23) throw Error(`needs 5 free slots for Chalice reward, has ${28 - inv().length}`);
 
-    const atkBeforeChalice = skillInfo(s, 'Attack').experience;
+    const atkBeforeChalice = keep('attack before chalice', () => skillInfo(s, 'Attack').experience);
     await stepAct('chalice', () => useOnLoc(ITEM.urn, LOC.chalice), () => skillInfo(s, 'Attack').experience - atkBeforeChalice >= 300_000, 10, 6);
     const phFalls = markPhase();
 
     // Exit raised room & falls to 2527,3413 with PFM back on across the giant rooms.
-    await setPrayerState(s, PROTECT_MELEE_INDEX, true, stop);
+    await pray(true);
     await walkFast([{ x: 2604, z: 9901, tol: 1 }], 25, 'raised room exit', () => syncWaterfallPfm(true));
     await stepAct('raised door', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }); }, () => inBox(2562, 9894, 2572, 9901), 10, 6);
     await stepAct('south giant door', () => { syncWaterfallPfm(true); return useOnLoc(ITEM.baxKey, LOC.giantDoor); }, () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 10, 4);
@@ -2594,7 +2713,7 @@ export async function runSpecialistWaterfall(
     await stepAct('return double door', openDoubleDoor, () => !doorShut(), 6, 3);
     await walkFast([{ x: 2564, z: 9880, tol: 1 }, { x: 2584, z: 9876, tol: 2 }, { x: 2575, z: 9863, tol: 1 }], 60, 'return ledge exit', () => syncWaterfallPfm(true));
     await stepAct('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511, 3463, 3), 10, 4);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, stop);
+    await pray(false);
     await rideBarrel('return barrel');
     const phExit = markPhase();
 
@@ -2629,6 +2748,8 @@ export async function runMeleePvpSpecialist(
         /** Ends at the Keep post, before the first swing, to measure the setup alone (SETUP_ONLY=1). */
         setupOnly?: boolean;
         onRetireSession?: (sess: Session) => void;
+        /** The steps that an earlier session of this run has done, for the return after a lost connection. */
+        memo?: RouteMemo;
         runWaterfallFn?: (o: { session: Session; stop: StopFn; cap: number; food: { id: number; heal: number; count: number; eatAt: number; crossAt: number }; mighty: boolean; exitFalls: boolean; keepAlive: boolean; protectMelee?: boolean; tombHoldIds?: readonly number[]; looseRailing?: boolean; superEnergy?: boolean }) => Promise<unknown>;
     },
 ): Promise<{ session: Session; message: string }> {
@@ -2697,28 +2818,35 @@ export async function runMeleePvpSpecialist(
     // A session that comes back after a lost connection has the route behind it: go on with the boards.
     if (place === 'duel' && resumesAtSwings({ attack: skillInfo(s, 'Attack').baseLevel, prayer: skillInfo(s, 'Prayer').baseLevel, items: [...s.sdk.getInventory(), ...s.sdk.getEquipment()] }, weaponId)) {
         milestone('resume', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ} pit=${inDuelPit(posOf(s))}`);
-        if (!inDuelPit(posOf(s))) await goToDuelLobby(s, opts.stop);
+        if (!inDuelPit(posOf(s))) {
+            await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
+            await goToDuelLobby(s, opts.stop);
+        }
         await setAutoRetaliate(s, false);
         await equipItemById(s, weaponId, opts.stop, meleeWeaponName(weaponId));
         return runBoards(`resumed=${elapsed()}`);
     }
 
-    milestone('start');
+    let gone = false;
+    void s.ended?.then(() => { gone = true; });
+    const steps = routeSteps(opts.memo ?? newRouteMemo(), () => !gone,
+        process.env.ROUTE_STEP_LOG === '1' ? label => console.log(`ROUTE_STEP tick=${elapsed()} ${label}`) : undefined);
+    milestone(steps.behind() ? 'return' : 'start', steps.behind() ? `after=${[...opts.memo!.done].at(-1)?.replaceAll(' ', '_')} at=${posOf(s)?.worldX},${posOf(s)?.worldZ}` : '');
     // Drop tutorial runes & tail items first, leaving 7 unstackable tools dropped mid-walk.
-    await startAndExitTutorial(s, new Set(), opts.stop, 28 - kitSlotTotal(kit));
+    await steps.once('tutorial', () => startAndExitTutorial(s, new Set(), opts.stop, 28 - kitSlotTotal(kit)));
     const tTut = elapsed();
     milestone('tutorial');
 
-    await receiveSupplyKit(s, opts.supplierName, kit, opts.stop, {
+    await steps.once('kit', () => receiveSupplyKit(s, opts.supplierName, kit, opts.stop, {
         altSlots: new Map([[3016, { allowedIds: SUPER_ENERGY_IDS, satisfied: () => true }]]),
-    });
+    }));
     const tKit = elapsed();
     milestone('kit', `slots=${s.sdk.getInventory().length}`);
 
-    await equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power');
-    await rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, opts.stop);
+    await steps.once('amulet', () => equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power'));
+    await steps.once('ring to castle wars', () => rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, opts.stop));
     let lastBoneBuryTick = -10;
-    await walkCastleWarsNorth(
+    await steps.once('castle wars to almera', () => walkCastleWarsNorth(
         s,
         { x: 2522, z: 3494, tol: 1 },
         340,
@@ -2738,13 +2866,13 @@ export async function runMeleePvpSpecialist(
                 syncCwPfm(true);
             }
         },
-    );
+    ));
     if (countById(s.sdk.getInventory(), 536) > 0 || skillInfo(s, 'Prayer').baseLevel < 43) {
         await buryBonesTo43(s, opts.stop);
     }
     const tPray = elapsed();
     milestone('prayer43', `prayer=${skillInfo(s, 'Prayer').baseLevel}`);
-    await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
+    await steps.beforeNext(() => setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop));
     const tAlmera = elapsed();
     milestone('almera');
 
@@ -2765,6 +2893,7 @@ export async function runMeleePvpSpecialist(
         });
     } else {
         wfPhases = (await runSpecialistWaterfall(s, opts.stop, {
+            steps,
             onEnergy: ensureRunAndEnergy,
             ...(weaponId === DEFAULT_MELEE_WEAPON_ID ? {} : { extraTombDropIds: [weaponId] }),
         })).phases;
@@ -3150,4 +3279,96 @@ export async function runMagicDefenceSpecialist(
     milestone('complete', `defence=${def.baseLevel} xp=${def.experience} targetTicks=${target.targetTicks}`);
     if (def.baseLevel < 99) throw Error(`Defence finished at ${def.baseLevel} (< 99), xp=${def.experience}`);
     return `defence=${def.baseLevel} xp=${def.experience} ticks=${elapsed()} liveTarget=${target.targetTicks}`;
+}
+
+/**
+ * The run of the Strength and the Defence specialist: the Waterfall Quest, then the swings of `board` and of NEXT_BOARDS.
+ * At the Duel Arena (SWING_PLACE=duel) a lost connection does not end the run: the same process logs in again, and the
+ * gate of the launch decides (packages/core/src/specialist-launch.ts).
+ */
+export async function runMeleeSpecialistMain(o: { board: 'strength' | 'defence'; defaultCap: number }): Promise<void> {
+    const bot = process.argv[2] ?? '';
+    const capArg = process.argv.slice(3).find(a => /^\d+$/.test(a));
+    const CAP = Number(capArg ?? process.env.CAP ?? o.defaultCap);
+    if (!bot) throw Error(`usage: ${o.board}-specialist.ts <bot> [cap]`);
+    if (!Number.isSafeInteger(CAP) || CAP < 500 || CAP > 20000) throw Error(`invalid CAP: ${CAP}`);
+    const suppliersRaw = (process.env.PRACTICE_SUPPLIER ?? process.env.SUPPLIER ?? '').trim();
+    const supplierName = suppliersRaw.split(',').map(x => x.trim()).filter(Boolean)[0] ?? '';
+    if (!supplierName) throw Error('missing SUPPLIER (or PRACTICE_SUPPLIER) environment variable');
+    const tanksRaw = (process.env.PRACTICE_TANKS ?? process.env.TANKS ?? suppliersRaw).trim();
+    const tankNames = [...new Set(tanksRaw.split(',').map(x => x.trim()).filter(Boolean))];
+
+    const root = resolve(import.meta.dir, '..');
+    const serverHost = readServerHost(root, bot);
+    const stopFile = () => existsSync(join(root, '.practice', `stop-${bot}`)) || (!isLocalServer(serverHost) && existsSync(join(root, '.practice', 'stop-swarm')));
+    configureSpecialistGuardEnv();
+    const returns = resolveSwingPlace() === 'duel';
+    const retired = new WeakSet<Session>();
+    let ended = false;
+    let stopRequested = false;
+    let onLost = (): void => {};
+    try {
+        await awaitHolderBeforeLogin({ root, bot, supplierName, stop: () => existsSync(join(root, '.practice', `stop-${bot}`)) });
+    } catch (e) {
+        await finish([], false, String(e));
+        return;
+    }
+    const s = await openBot(bot, {
+        onStop: async (sess, detail) => {
+            if (retired.has(sess)) return;
+            stopRequested = true;
+            await finish([sess], false, detail);
+        },
+        onSessionEnd: async (sess, detail) => {
+            if (retired.has(sess)) return;
+            if (returns && detail !== 'died') { onLost(); return; }
+            ended = true;
+            await finish([sess], false, detail);
+        },
+    });
+    if (!serverHost) {
+        await finish([s], false, `missing SERVER in bot.env for ${bot}`);
+        return;
+    }
+
+    const memo = newRouteMemo();
+    // The ticks of the sessions before the current one. A new session counts its ticks from its login.
+    let spent = 0;
+    let current = s;
+    let t0 = s.tick();
+    const res = await playAcrossLostConnections({
+        session: s,
+        lost: () => new Promise<void>(r => { onLost = r; }),
+        stopped: () => stopRequested || stopFile(),
+        onReturn: n => console.log(`SPECIALIST_RELOG n=${n} route=${memo.done.size} ticks=${spent}`),
+        relog: async old => {
+            spent += old.tick() - t0;
+            current = await returnAfterCut(old, serverHost, () => stopRequested || stopFile());
+            t0 = current.tick();
+            return current;
+        },
+        play: async (sess, lost) => {
+            const from = t0 - spent;
+            try {
+                const done = await runMeleePvpSpecialist(sess, {
+                    botName: bot,
+                    board: o.board,
+                    supplierName,
+                    tankNames,
+                    cap: CAP,
+                    t0: from,
+                    stop: () => stopRequested || ended || lost() || (!retired.has(sess) && sess.tick() - from >= CAP) || stopFile(),
+                    memo,
+                    onRetireSession: x => retired.add(x),
+                });
+                current = done.session;
+                return { ok: true, detail: done.message };
+            } catch (e) {
+                // The relog loop closed its session: log the account out through a new one.
+                if (retired.has(sess)) current = await openBot(bot, { log: () => {} }).catch(() => sess);
+                return { ok: false, detail: String(e) };
+            }
+        },
+    });
+    await finish(retired.has(current) ? [] : [current], res.ok, res.detail);
 }

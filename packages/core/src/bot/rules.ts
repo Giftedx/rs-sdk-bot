@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { connectInProcess, Session } from '../inprocess';
 import { isLocalServer } from '../localserver';
 import { countWhere } from '../inventory-count';
+import type { SessionAttempt } from '../session-lifecycle';
 import { LEASE_LOST, STOP_FILE } from '../stop-hold';
 
 // Ticks without xp, an item change, a new dialog (the same dialog words count for DIALOG_TICKS ticks) or a walk of
@@ -102,13 +103,16 @@ export function stopStep(o: Parameters<typeof stopReasonOf>[0] & { held: (reason
 }
 
 export function watchUnexpectedEnd(
-    s: Pick<Session, 'ended'>,
+    s: Pick<Session, 'ended'> & { lifecycle?: Pick<SessionAttempt, 'record'> },
     isSettling: () => boolean,
     stopRequested: () => boolean,
     onEnd: (detail: string) => Promise<unknown>,
 ): void {
     void s.ended.then(end => {
-        if (!isSettling() && !stopRequested()) void onEnd(`session ended: ${end.reason}`).catch(e => console.error('Session end cleanup failed', e));
+        if (isSettling() || stopRequested()) return;
+        // The one record of a cut (session-lifecycle.ts cutReason). The status row and the specialist gate read it.
+        if (end.reason !== 'logged-out') s.lifecycle?.record('cut', end.reason);
+        void onEnd(`session ended: ${end.reason}`).catch(e => console.error('Session end cleanup failed', e));
     });
 }
 

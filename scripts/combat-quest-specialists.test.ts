@@ -91,7 +91,7 @@ describe('Combat-quest specialists: targets, kits, and saves', () => {
         for (const goal of [{ x: 2522, z: 3494, tol: 1 }, { x: 2557, z: 3444, tol: 2 }]) {
             for (const start of starts) {
                 let at = start, elapsed = 0, calls = 0;
-                const session = { tick: () => elapsed } as Parameters<typeof walkCastleWarsNorth>[0];
+                const session = { tick: () => elapsed, sdk: { getState: () => ({ player: { worldX: at.x, worldZ: at.z, level: 0 } }) } } as unknown as Parameters<typeof walkCastleWarsNorth>[0];
                 const extra = () => {};
                 const tiles: typeof starts = [];
                 await walkCastleWarsNorth(session, goal, 300, () => false, 'waterfall', extra,
@@ -150,10 +150,17 @@ describe('Combat-quest specialists: targets, kits, and saves', () => {
         }
     });
 
+    test('a walk that starts north of Castle Wars does not go back to the bridge', async () => {
+        const session = { tick: () => 0, sdk: { getState: () => ({ player: { worldX: 2500, worldZ: 3300, level: 0 } }) } } as unknown as Parameters<typeof walkCastleWarsNorth>[0];
+        const walks: unknown[] = [];
+        await walkCastleWarsNorth(session, { x: 2522, z: 3494 }, 340, () => false, 'back', () => {}, async (_, points) => { walks.push(points); });
+        expect(walks).toEqual([[{ x: 2522, z: 3494 }]]);
+    });
+
     test('Castle Wars bridge failure, stop or exhausted budget prevents the onward click', async () => {
         for (const reason of ['refused', 'stopped', 'budget exhausted']) {
             let calls = 0;
-            const session = { tick: () => reason === 'budget exhausted' ? calls * 30 : 0 } as Parameters<typeof walkCastleWarsNorth>[0];
+            const session = { tick: () => reason === 'budget exhausted' ? calls * 30 : 0, sdk: { getState: () => null } } as unknown as Parameters<typeof walkCastleWarsNorth>[0];
             await expect(walkCastleWarsNorth(session, { x: 2522, z: 3494 }, 30, () => reason === 'stopped' && calls > 0,
                 'waterfall', () => {}, async () => {
                     calls++;
@@ -920,6 +927,31 @@ describe('duels with a separate holder', () => {
         expect(long()).toBe(true);
     });
 
+    test('a route goes on at the step that the lost connection interrupted', async () => {
+        const { newRouteMemo, routeSteps } = await import('./combat-quest-specialists');
+        const memo = newRouteMemo();
+        const ran: string[] = [];
+        let alive = true, amount = 6;
+        const pass = async (name: string) => {
+            const { behind, beforeNext, keep, once } = routeSteps(memo, () => alive);
+            await once('walk', async () => { ran.push(`${name} walk`); });
+            await beforeNext(async () => { ran.push(`${name} pray on`); });
+            const kept = keep('runes', () => amount);
+            await once('drop', async () => { ran.push(`${name} drop ${kept}`); });
+            await beforeNext(async () => { ran.push(`${name} pray off`); });
+            if (!behind()) ran.push(`${name} check`);
+            await once('tomb', async () => { ran.push(`${name} tomb`); if (name === 'a') alive = false; });
+            await once('chest', async () => { ran.push(`${name} chest`); });
+        };
+        await expect(pass('a')).rejects.toThrow('session ended in route step tomb');
+        alive = true;
+        amount = 0;
+        await pass('b');
+        // Pass b sets only the last prayer of the steps that it skips.
+        expect(ran).toEqual(['a walk', 'a pray on', 'a drop 6', 'a pray off', 'a check', 'a tomb', 'b pray off', 'b check', 'b tomb', 'b chest']);
+        expect([...memo.done]).toEqual(['walk', 'drop', 'tomb', 'chest']);
+    });
+
     test('a session goes on with the swings only after the Waterfall route', async () => {
         const { resumesAtSwings } = await import('./combat-quest-specialists');
         expect(resumesAtSwings({ attack: 83, prayer: 43, items: [{ id: 1333 }] }, 1333)).toBe(true);
@@ -929,8 +961,10 @@ describe('duels with a separate holder', () => {
 });
 
 describe('companion tank launcher', () => {
-    test('a tank plays on after a lost connection, at most five times', async () => {
-        const { playAcrossLostConnections, TANK_RELOGS } = await import('./companion-tank');
+    test('a run plays on after a lost connection, at most five times', async () => {
+        const { playAcrossLostConnections, CUT_RETURNS } = await import('./combat-quest-specialists');
+        const { MAX_SPECIALIST_RETURNS } = await import('../packages/core/src/specialist-launch');
+        expect(CUT_RETURNS).toBe(MAX_SPECIALIST_RETURNS);
         const never = new Promise<{ ok: boolean; detail: string }>(() => {});
         let lose: (() => void)[] = [];
         const lost = () => new Promise<void>(r => lose.push(r));
@@ -941,9 +975,31 @@ describe('companion tank launcher', () => {
         expect(done).toEqual({ session: 2, ok: true, detail: 'done' });
         lose = [];
         const ended = await playAcrossLostConnections({ session: 0, lost, stopped: () => false, relog: async s => s + 1, play: async () => { lose.at(-1)!(); return never; } });
-        expect([ended.session, ended.ok]).toEqual([TANK_RELOGS, false]);
+        expect([ended.session, ended.ok]).toEqual([CUT_RETURNS, false]);
         const stopped = await playAcrossLostConnections({ session: 0, lost, stopped: () => true, relog: async s => s + 1, play: async () => { lose.at(-1)!(); throw Error('gone'); } });
         expect([stopped.session, stopped.ok]).toEqual([0, false]);
+        const refused = await playAcrossLostConnections({ session: 0, lost, stopped: () => false, relog: async () => { throw Error('gate'); }, play: async () => { lose.at(-1)!(); return never; } });
+        expect(refused).toEqual({ session: 0, ok: false, detail: 'connection lost, no new login: Error: gate' });
+    });
+
+    test('the pass of a lost session learns that its session is gone', async () => {
+        const { playAcrossLostConnections } = await import('./combat-quest-specialists');
+        let lose = () => {};
+        const passes: (() => boolean)[] = [];
+        await playAcrossLostConnections({
+            session: 1, lost: () => new Promise<void>(r => { lose = r; }), stopped: () => false, relog: async s => s + 1,
+            play: async (s, lost) => { passes.push(lost); if (s === 1) { lose(); return new Promise(() => {}); } return { ok: true, detail: '' }; },
+        });
+        expect(passes.map(lost => lost())).toEqual([true, false]);
+    });
+
+    test('a return waits for the server, and ends at the limit or at a stop', async () => {
+        const { awaitServerAnswer } = await import('./combat-quest-specialists');
+        const asked: string[] = [];
+        await awaitServerAnswer('localhost:8888', { pauseMs: 1, ask: async url => { asked.push(url); if (asked.length === 1) throw Error('refused'); return asked.length > 2; } });
+        expect(asked).toEqual(Array(3).fill('http://localhost:8888/crc'));
+        await expect(awaitServerAnswer('localhost:8888', { pauseMs: 1, limitMs: 5, ask: async () => false })).rejects.toThrow('no answer after the connection was lost');
+        await expect(awaitServerAnswer('localhost:8888', { pauseMs: 1, stopped: () => true, ask: async () => false })).rejects.toThrow('stopped while');
     });
 
     test('it takes the swing mode, the place and the potion kit from the environment', async () => {
