@@ -4,10 +4,9 @@
 // The snake, the basket and the camel dung have no stage of their own, so the town trips before the hag collect them.
 import { initPathfinding } from '../../vendor/rs-sdk/sdk/pathfinding';
 import { hasLineOfSight } from '../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
-import { rechargePrayerNearest } from '../../packages/core/src/altar';
-import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
 import { getWorld } from '../../packages/core/src/bot';
 import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/sustain';
+import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { fightNeeds, mealTakes } from '../../packages/workers/src/quest/favour';
 import { fightRefusal, openQuest } from './quest-lib';
 import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
@@ -17,7 +16,6 @@ import { buyFromNpcShop } from '../../packages/workers/src/quest/prep-utils';
 import { componentId } from '../../packages/core/src/logout';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
-const LUMBRIDGE_CHURCH = PRAYER_ALTARS.find(a => a.name === 'Lumbridge Church Altar')!;
 /** The pack slots for meals. The goods of the quest need the others. */
 const MEAL_SLOTS = 6;
 const ALI: Spot = { x: 3304, z: 3209 };
@@ -67,12 +65,12 @@ try {
     const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
     const maxHp = () => q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const strength = () => ({ points: q.st()?.prayers?.prayerPoints ?? 0, level: q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1, hp: q.hp(), maxHp: maxHp(), heal: totalAvailableHeal(q.inv() as { id: number; count: number }[], q.food) });
-    /** The altar beside the Lumbridge landing. The sweep fills the points before the quest, so this is for a start in the middle. */
+    /** The shared altar stop of the quests, from Lumbridge on the way to Ali Morrisane. */
     const pray = async () => {
-        if (!fightNeeds(strength()).pray || !q.near(LUMBRIDGE.x, LUMBRIDGE.z, 60)) return;
+        if (!q.near(LUMBRIDGE.x, LUMBRIDGE.z, 60)) return;
         await shut();
-        const done = await rechargePrayerNearest(q.s, await getWorld(), { altars: [LUMBRIDGE_CHURCH], legTimeoutTicks: 150 });
-        console.log(`FEUD_PRAY ${JSON.stringify({ ok: done.ok, before: done.before, after: done.after, ticks: done.ticks, detail: done.detail })}`);
+        const problem = await prayBefore(q.s, await getWorld(), 'feud', undefined, { ...ALI, level: 0 });
+        if (problem) console.log(`FEUD_PRAY ${JSON.stringify({ problem })}`);
     };
 
     // On the way south: the disguise and a bucket from Ali Morrisane, coins and gloves from the chest of Shantay, one pass.
@@ -82,6 +80,7 @@ try {
         if (inDesert() || (stage() > 0 && !n.disguise && !n.pass)) return;
         if (stage() === 0 || n.disguise) {
             await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
+            await pray();
             await go('Ali Morrisane', { ...ALI, tol: 3 });
             const pats = stage() === 0
                 ? [/^If you are, then why are you still selling/i, /^I'd like to help you but/i, /^I'll find you your help/i, /^Okay\.$/i]
@@ -265,7 +264,9 @@ try {
         const refusal = strength().points < 10 ? fightRefusal(q.hp(), maxHp(), !!q.meal()) : undefined;
         if (refusal) await q.fail(`too weak for ${foe.source}: ${refusal}`);
         await holdBlade();
-        const guard = q.protectPrayer(PROTECT_FROM_MELEE);
+        // A prayer pulse misses half of the blows of the Tough Guy, so the prayer stays on.
+        const protect = q.protectPrayer as (prayer: number, mode?: 'steady') => { release(): void };
+        const guard = protect(PROTECT_FROM_MELEE, 'steady');
         try {
             while (stage() < after) {
                 const n = npcs(foe)[0];

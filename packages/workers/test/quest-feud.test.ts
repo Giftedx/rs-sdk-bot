@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { prayerWanted } from '../src/quest/sweep-plan';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_VARP, feudNeeds, feudState, feudStep, feudWords, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudState, urchinToHire, feudWeak } from '../src/quest/feud';
@@ -102,4 +103,8 @@ test('the two fights wait for prayer points or for the hitpoints that they cost 
     expect(feudWeak({ ...me, points: 0, hp: 47, heal: 54 })).toBe(false);
     expect(feudWeak({ ...me, hp: 47 })).toBe(true);
     expect(feudWeak({ ...me, hp: 60 })).toBe(false);
+});
+
+test('the sweep fills the prayer points for the two fights', () => {
+    expect(prayerWanted('feud', 99, false, true)).toBeGreaterThanOrEqual(50);
 });
