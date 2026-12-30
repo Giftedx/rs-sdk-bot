@@ -1,8 +1,46 @@
 // Multi-trip strict Blue Dragon ranged training to target Ranged 99 (Falador west bank <-> Taverley safespot).
-// Usage: bun scripts/route/ranged-dragons.ts <account> [targetLevel=99]
-import { runRangedDragonsCli } from '../../packages/workers/src/combat/ranged-dragons';
+// Usage: bun scripts/route/ranged-dragons.ts <account> [targetLevel=99] [KEEP_BONES=<n> AFTER_BONES=babies]
+// AFTER_BONES=babies: with KEEP_BONES bones in hand the same trip goes on at the three baby dragons, to the end of the XP.
+import type { Session } from '../../packages/core/src/inprocess';
+import { sessionWalker, walkPath } from '../../packages/core/src/walk';
+import { rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
+import { ensureRangedRapidStyle, MAGIC_SHORTBOW_ID, runRangedDragonsCli, type HuntAfterBones } from '../../packages/workers/src/combat/ranged-dragons';
+import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
+import { runIkovGatherCombat } from './frem-ikov-misc-prep';
+
+const BABY = { npc: 52, hitpoints: 50, bones: 534 } as const;
+/** The room of three south of the camp, away from the grown dragons. The way leads round the wall by its north door. */
+const BABY_WAY = [{ x: 2895, z: 9792 }, { x: 2893, z: 9777 }, { x: 2896, z: 9766 }] as const;
+const inBabyRoom = (n: { x: number; z: number }) => n.x >= 2885 && n.x <= 2908 && n.z >= 9757 && n.z <= 9778;
+
+export const huntBabyDragons: HuntAfterBones = async (combat, o) => {
+    const s = combat as Session, from = s.tick(), over = () => o.stop() || o.done() || !!s.sdk.getState()?.player?.isDead;
+    const way = await walkPath(await sessionWalker(s), BABY_WAY.map(p => ({ ...p, tol: 2 })), { stop: over });
+    if (!way.ok) throw Error(`the way to the baby dragons failed: ${way.detail}`);
+    console.log(`BABY_DRAGONS_WAY ${JSON.stringify({ ticks: s.tick() - from })}`);
+    const spot = { ...BABY_WAY.at(-1)!, level: 0 };
+    let kills = 0;
+    for (const arrow of o.arrows) {
+        if (over()) break;
+        const carried = () => s.sdk.getInventory().some(i => i.id === arrow), worn = () => s.sdk.getEquipment().some(e => e.slot === 13 && e.id === arrow);
+        if (!carried() && !worn()) continue;
+        const wear = [...(s.sdk.getEquipment().some(e => e.id === MAGIC_SHORTBOW_ID) ? [] : [MAGIC_SHORTBOW_ID]), ...(carried() ? [arrow] : [])];
+        if (wear.length) await equipBatchFastOrBot(s as any, wear, { timeoutTicks: 6, stackIds: new Set([arrow]) });
+        if (!await ensureRangedRapidStyle(combat, over)) throw Error('Rapid is not set at the baby dragons');
+        kills += await runIkovGatherCombat(s, {
+            inPlace: true, inPlaceStyle: 'ranged', stayAtEnd: true,
+            bankTile: spot, spotTile: spot, label: 'baby-dragons', bankLabel: 'baby dragons',
+            isTargetNpc: n => n.id === BABY.npc, inBounds: inBabyRoom, npcHitpoints: id => id === BABY.npc ? BABY.hitpoints : undefined,
+            idleRecenterRadius: 4,
+            wantLootId: id => id === BABY.bones, bury: BABY.bones,
+            nearFinalDrop: () => false,
+            goalMet: () => over() || (rangedAmmoLeft(s.sdk.getEquipment()) < 1 && !carried()),
+        }, s.tick() + 10_000);
+    }
+    return kills;
+};
 
 if (import.meta.main) {
     // A hosted bot has its own arguments in this file only (core/src/host.ts), not in the worker module.
-    await runRangedDragonsCli(process.argv.slice(2));
+    await runRangedDragonsCli(process.argv.slice(2), process.env, huntBabyDragons);
 }

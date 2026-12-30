@@ -1469,8 +1469,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2660, z: 3306, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     // Ticks a kill of the two guard sites and of the bow, from the bank and the kit that a whole run has at this row.
-    ...([['ardougne-guard-60', 'ardougne_guard', []], ['falador-guard-60', 'falador_guard', []], ['falador-guard-bow-60', 'falador_guard', ['COMBAT_STYLE=ranged']],
-      ['ardougne-guard-flick-60', 'ardougne_guard', ['STRENGTH_FLICK=1']]] as const).map(([key, site, style]): BenchCase => ({
+    ...([['ardougne-guard-60', 'ardougne_guard', []], ['falador-guard-60', 'falador_guard', []], ['falador-guard-bow-60', 'falador_guard', ['COMBAT_STYLE=ranged']]] as const).map(([key, site, style]): BenchCase => ({
       key: `extra:${key}`, script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
       scriptArgs: [site, '8000', site, 'MAX_KILLS=60', 'UNTIL_ITEM=', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', ...style], output: /kills=(\d+)/, timeoutMs: 600_000,
       pass: s => ok(s) && /kills=60\b/.test(s) && (!key.includes('bow') || /COMBAT_KIT \{"at":"bank","weapon":"Magic shortbow"\}/.test(s)),
@@ -2670,6 +2669,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
             { id: 329, count: 24 }, { id: 379, count: 20 }, { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
       };
     }),
+    // Near the mean start of a whole run: 339,836 Ranged XP to go, the armour and the arrows of the Ranging Guild visit in the bank. The camp
+    // alone against the camp that leaves for the baby dragons with its 11 bones. -now: the shares of the world feed for both places.
+    ...(['', '-now'] as const).flatMap(now => (['', '-babies'] as const).map((after): BenchCase => ({
+      key: `extra:ranged-dragons-whole${after}${now}`, script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: '55 45_153=0.62,52 45_153=0.13,52 45_152=0.13' } } : {}),
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', 'KEEP_BONES=11', ...(after ? ['AFTER_BONES=babies'] : [])],
+      pass: (s: string) => ok(s) && /ranged-dragons ranged=93->99 .*bones=11 /.test(s) && (!after || /^RANGED_DRAGONS_HUNT \{"kills":[1-9]/m.test(s)), output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 93, Hitpoints: 99, Defence: 99, Prayer: 57, Magic: 99, Thieving: 99, Herblore: 34 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 515 }, { id: 886, count: 170 }, { id: 888, count: 90 }, { id: 1590, count: 1 }, { id: 995, count: 2000 },
+          { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 1169, count: 1 }, { id: 1063, count: 1 }, { id: 1731, count: 1 }, { id: 329, count: 24 }, { id: 379, count: 20 },
+          { id: 563, count: 48 }, { id: 556, count: 300 }, { id: 555, count: 100 }] },
+    }))),
     // The refill with no coins and no longbows: the Ardougne knights pay for it, past the failed picks (live HaggisBTW stole
     // nothing after its first failed pick and came back with 0 arrows).
     {

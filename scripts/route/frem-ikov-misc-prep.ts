@@ -962,6 +962,8 @@ export type IkovCombatJob = {
     /** Full hitpoints of a target: a bow hunt leaves a target that its fired arrows kill. */
     npcHitpoints?: (id: number) => number | undefined;
     wantLootId: (id: number) => boolean;
+    /** Bones that the hunt buries: in the wait after a kill, and the rest at its end. */
+    bury?: number;
     /** The least arrows of an own pile that a bow hunt picks up again, HUNT_ARROW_PILE without a value, 0 for none. */
     arrowPile?: number;
     expectsDropOnKill?: boolean;
@@ -1046,7 +1048,15 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
         const p0 = s.sdk.getState()?.player;
         const born = p0 ? { lifeId: p0.lifeId, respawnCount: p0.respawnCount } : undefined;
         const died = () => (born ? sessionDied(born, s.sdk.getState()?.player) : s.sdk.getState()?.player?.isDead === true);
+        const buryOne = async (): Promise<boolean> => {
+            const bone = job.bury === undefined ? undefined : inv(s).find(i => i.id === job.bury);
+            if (!bone) return false;
+            const before = held(s, bone.id);
+            await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' });
+            return await waitUntil(s, () => died() || held(s, bone.id) < before, { timeoutTicks: 4 });
+        };
         const freeFoodSlot = async (): Promise<boolean> => {
+            if (await buryOne()) return inv(s).length < 28;
             const food = inv(s).find(i => isMeal(i.id));
             if (!food) return false;
             await s.direct({ type: 'dropItem', slot: food.slot, reason: 'SDK' });
@@ -1186,6 +1196,7 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
             if (waitsForAttack({ now, until: attackAgainAt, fallen, npcs: st?.nearbyNpcs ?? [] })) {
                 const slot = mealWhileWaiting({ hp, maxHp, items: inv(s) });
                 if (slot !== undefined) await s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' });
+                else if (await buryOne()) continue;
                 await waitTicks(s, 1);
                 continue;
             }
@@ -1336,6 +1347,7 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
             }
         }
 
+        while (!died() && s.tick() < deadlineTick && await buryOne()) { /* one bone a turn */ }
         if (job.stayAtEnd) break;
         await enterAndExit(false);
         await ensureBankOpen(s as any, { targetBank: job.bankTile, boundsRadius: 5 });

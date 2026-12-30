@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { addRecord, crowdOf, crowdSums } from '../../../tools/live-crowd';
-import { CROWD_FILE, crowdKey, crowdOn, crowdTicks, LOCKS, stockTicks, takeChance, type Crowd, type CrowdNpc } from '../src/live-crowd';
+import { CROWD_FILE, crowdKey, crowdOn, crowdTicks, LOCKS, stockTicks, takeChance, withShares, type Crowd, type CrowdNpc } from '../src/live-crowd';
 import { shelfRandom } from '../src/live-shelves';
 import { engineCommand } from '../src/stack';
 
@@ -141,4 +141,19 @@ test('a rock is empty for the live share of the time, and only near an account',
     // 1 chance in 100 for each full tick and 25 empty ticks: 20% of the time.
     expect(gone / now).toBeWithin(0.17, 0.23);
     expect(away).toBe(0);
+});
+
+test('a feed watch replaces the share of a place, and an unknown place is refused', () => {
+    const file = JSON.parse(readFileSync(CROWD_FILE, 'utf8')) as Crowd;
+    const now = withShares(file, '55 45_153=0.62,52 45_152=0.13');
+    expect(now.crowd.npcs['55 45_153']).toEqual({ ...file.npcs['55 45_153']!, share: 0.62 });
+    expect([...now.squares]).toEqual(['45_153', '45_152']);
+    expect(withShares(file, undefined).crowd.npcs).toEqual(file.npcs);
+    for (const bad of ['55 45_153=1.2', '99999 45_153=0.5', '55=0.5']) expect(() => withShares(file, bad)).toThrow();
+});
+
+test('a bench case turns the crowd on by its engine settings', () => {
+    const cmd = (engineEnv?: Record<string, string>) => engineCommand({ instance: 'x', lockstep: {}, ...(engineEnv ? { engineEnv } : {}) } as Parameters<typeof engineCommand>[0], 1).cmd.join(' ');
+    expect(cmd()).not.toContain('live-crowd');
+    expect(cmd({ SIM_LIVE_CROWD: '1' })).toContain('live-crowd');
 });
