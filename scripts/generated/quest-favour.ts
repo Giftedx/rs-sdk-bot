@@ -524,9 +524,12 @@ try {
             if (fav() === FAVOUR.vaneSearched) await q.step('hit the vane', () => q.useOnLoc(ITEM.hammer, vaneLoc()), () => fav() >= FAVOUR.vaneLoosened, 8);
             // The search gives nothing to a pack with less than three free slots (favour_vane.rs2). A pack with no meal to spare goes to the bank.
             // Measurement only: a pack that is full of things that are not food.
-            const full = process.env.VANE_FULL;
-            if (full) {
+            // The jugs in the bank name the play: 777 ignores the false answer, 778 goes to the bank.
+            let full = '';
+            {
                 await openBankChecked(p, 'fill the pack');
+                const jugs = ((q.st()?.bank?.items ?? []) as any[]).find(i => i.id === 1935)?.count ?? 0;
+                full = jugs >= 778 ? 'bank' : jugs === 777 ? 'old' : '';
                 await depositAllExcept(p, new Set(q.inv().map((i: any) => i.id).filter((id: number) => !q.food.includes(id))));
                 const have = new Set(q.inv().map((i: any) => i.id)), open = 28 - q.inv().length;
                 const junk = ((q.st()?.bank?.items ?? []) as any[]).filter(i => i.count > 0 && !have.has(i.id) && !q.food.includes(i.id) && !QUEST_IDS.has(i.id) && foodTotalHeal(i.id) === undefined).slice(0, open);
