@@ -31,6 +31,10 @@ const RASOOL: Spot = { x: 2535, z: 3431 };
 const TROLL_CHILD: Spot = { x: 2836, z: 3739, tol: 2 };
 const MALAK: Spot = { x: 3497, z: 3477 };
 const RUANTUN: Spot = { x: 3112, z: 9688 };
+// The way down to him: the trapdoor in the north of Draynor, open for a while after the first click (vampire_trapdoor.rs2).
+const SEWER_TRAP = { x: 3084, z: 3272 };
+// Eblis' house has one way in, a curtain that the walker does not open.
+const CURTAIN = { x: 3182, z: 2984 };
 const HIGH_PRIEST: Spot = { x: 2851, z: 3348 };
 const DRAYNOR_BANK = { x: 3093, z: 3243, level: 0 };
 const VARROCK_EAST_BANK = { x: 3253, z: 3421, level: 0 };
@@ -77,7 +81,7 @@ const SWEETS = [ITEM.applePie, 2335, ITEM.cake, 1893, 1895, ITEM.chocolateCake, 
 const MASKS = [ITEM.gasMask, ITEM.faceMask];
 
 const only = (process.argv.find(a => a.startsWith('ONLY='))?.slice(5) ?? '').toLowerCase();
-const ONLY_LEGS: Readonly<Record<string, readonly Leg[]>> = { start: ['start'], smoke: ['smoke'], ice: ['ice'], blood: ['blood'], shadow: ['rasool', 'chest', 'ring', 'damis'] };
+const ONLY_LEGS: Readonly<Record<string, readonly Leg[]>> = { start: ['start'], smoke: ['smoke', 'place'], ice: ['ice'], blood: ['blood'], shadow: ['rasool', 'chest', 'ring', 'damis', 'place'] };
 if (only && !ONLY_LEGS[only]) throw Error(`ONLY=${only} is not one of ${Object.keys(ONLY_LEGS).join(', ')}`);
 // quest-lib finds the recorded talk plans by this name. Inside the row runner the process has another script name.
 const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
@@ -136,11 +140,25 @@ try {
             await q.converse([/that poster doesn't scare me/i], () => z() <= 3115, 25);
         }, () => z() <= 3115, 6, 4);
     };
+    const within = async (label: string, to: Spot) => { if (!at(to, to.tol ?? 0)) await q.walk(label, [{ x: to.x, z: to.z, tol: to.tol ?? 0 }]); };
+    const inHouse = () => q.lvl() === 0 && x() >= 3183 && x() <= 3188 && z() >= 2979 && z() <= 2988;
+    const curtain = async (inward: boolean) => {
+        if (inHouse() === inward) return;
+        await within('curtain', { x: inward ? 3181 : 3183, z: 2984, tol: inward ? 1 : 0 });
+        await q.openDoor('curtain', CURTAIN.x, CURTAIN.z);
+        await within('curtain passed', { x: inward ? 3184 : 3181, z: inward ? 2983 : 2984 });
+    };
     const go = async (label: string, to: Spot) => {
         await shut();
+        if (inHouse()) await curtain(false);
         if (at(to, to.tol ?? 2)) return;
         if (inKharidDesert({ x: to.x, z: to.z, level: to.level ?? 0 }) && !south() && z() < 6400) await crossSouth();
         await q.travel(label, { x: to.x, z: to.z, level: to.level ?? 0, tol: to.tol ?? 2 });
+    };
+    const goEblis = async () => {
+        if (inHouse()) return;
+        await go('Bandit Camp', { x: 3180, z: 2984, tol: 1 });
+        await curtain(true);
     };
     const attackable = (n: any) => n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text));
     const attacker = () => {
@@ -288,11 +306,12 @@ try {
         }
         if (s.stage === TREASURE.bandits) return talk('bandit beer', NPC.bartender, BARTENDER, [/^Buy a drink/i, /^Buy a beer/i], () => state().stage >= TREASURE.drink);
         if (s.stage === TREASURE.drink) return talk('bandit rumours', NPC.bartender, BARTENDER, [/^I heard about four diamonds/i], () => state().stage >= TREASURE.heard);
+        if (s.stage === TREASURE.heard) await goEblis();
         if (s.stage === TREASURE.heard) return talk('Eblis', NPC.eblis, EBLIS, [/four diamonds of Azzanadra/i, /^Yes, I will go get those/i, /^Yes$/i], () => state().stage >= TREASURE.ingredients);
         if (s.stage === TREASURE.ingredients) {
             const left = () => ingredientsLeft(state());
             if (left().some(n => held(n.id) + held(n.cert) < n.count)) await load('ingredients', [...ingredients(true), ...desertKit(), ...smokeKit()], 7, SHANTAY_BANK);
-            await go('Eblis ingredients', { ...EBLIS, tol: 3 });
+            await goEblis();
             for (const n of left()) {
                 await q.step(`give ${itemName(n.id) ?? n.id}`, async () => {
                     await shut();
@@ -310,7 +329,6 @@ try {
     const smokeKit = (): Take[] => state().fareedDead ? [{ ids: MASKS, count: 1, must: true }]
         : [{ ids: MASKS, count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }, { ids: PRAYER_POTIONS, count: 1 }, ...spells(ITEM.staffWater)];
     const inSmoke = () => z() >= 9344 && z() < 9408 && x() >= 3200 && x() < 3328;
-    const within = async (label: string, to: Spot) => { if (!at(to, to.tol ?? 0)) await q.walk(label, [{ x: to.x, z: to.z, tol: to.tol ?? 0 }]); };
     const smoke = async () => {
         if (!inSmoke()) {
             await load('smoke kit', [...smokeKit(), ...desertKit()], 7, SHANTAY_BANK);
@@ -476,7 +494,7 @@ try {
             }, () => x() >= 2839, 6, 6);
         }
         if (state().trolls < 5) {
-            const troll = () => attacker() ?? npcs(NPC.iceTroll).find(n => n.hp !== 0 && n.reachable !== false);
+            const troll = () => attacker() ?? npcs(NPC.iceTroll).find(n => n.hp !== 0 && n.reachable !== false && attackable(n));
             if (!troll()) await within('ice trolls', { x: 2852, z: 3731, tol: 2 });
             for (let k = 0; k < 9 && state().trolls < 5; k++) {
                 const dead = state().trolls;
@@ -567,7 +585,14 @@ try {
         const step = potStep(id => held(id));
         if (step === 'bar') return load('silver bar', [{ ids: [...POT_IDS].reverse(), count: 1 }, { ids: [ITEM.silverBar], count: 1, must: !POT_IDS.some(id => owned(id) > 0) }, { ids: [ITEM.spice], count: 1 }, { ids: [ITEM.pestle], count: 1 }], 4);
         if (step === 'make') {
-            await go('Ruantun', { ...RUANTUN, tol: 3 });
+            if (z() < 6400) {
+                await go('Draynor trapdoor', { x: 3084, z: 3273, tol: 1 });
+                await q.step('Draynor trapdoor', () => {
+                    const l = q.findLoc((l: any) => (l.id === 6434 || l.id === 6435) && l.x === SEWER_TRAP.x && l.z === SEWER_TRAP.z);
+                    return l ? q.opLoc(l, 1) : q.waitTicks(1);
+                }, () => z() > 6400, 6, 6);
+            }
+            await within('Ruantun', { ...RUANTUN, tol: 2 });
             return q.step('silver pot', async () => { const n = q.npc(NPC.ruantun); if (n) await q.useOnNpc(ITEM.silverBar, n); await pages(() => pot() !== undefined, 20); }, () => pot() !== undefined, 4, 5);
         }
         if (step === 'bless') {

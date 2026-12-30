@@ -16,6 +16,7 @@ import {
  killSettled,
  ownItems, spareSlots,
  converseDialogue,
+ plainWalkAllowed,
  createDialogueBurster,
  createQuestEngagement,
  fightForDrop,
@@ -2860,4 +2861,12 @@ for (const burst of [false, true]) test(`no step takes the box of a kitten for t
  } finally {
   clearInterval(timer);
  }
+});
+
+test('a travel without a route never walks from the surface toward an underground tile', () => {
+ // From 3112,3289 toward the cellar at 3112,9688 the plain walk went to 3178,3966, deep in the Wilderness.
+ expect(plainWalkAllowed({z:3289},{z:9688})).toBe(false);
+ expect(plainWalkAllowed({z:9688},{z:3289})).toBe(false);
+ expect(plainWalkAllowed({z:3289},{z:3400})).toBe(true);
+ expect(plainWalkAllowed({z:9688},{z:9650})).toBe(true);
 });

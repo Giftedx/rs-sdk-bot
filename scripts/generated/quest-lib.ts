@@ -315,6 +315,12 @@ export type ConverseIO = {
     // True on the state of a continue click on a script's last page: the page reads closed (TALK_EARLY, last-page.ts).
     closedEarly?(): boolean;
 };
+/**
+ * Whether a walk without a route may go on toward `to`. Underground tiles lie 6400 north of the surface, so a plain walk
+ * from the surface toward one goes north into the Wilderness.
+ */
+export const plainWalkAllowed = (from: { z: number }, to: { z: number }): boolean => (from.z < 6400) === (to.z < 6400);
+
 // One dialog page per tick: the first option matching a pattern, else "continue". Stops when ok() holds.
 export async function converseDialogue(
     io: ConverseIO,
@@ -1613,7 +1619,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         }
         const here = pos();
         const needsCrossing = here && here.worldZ < 6400 && target.z < 6400 && crossesSea({ x: here.worldX, z: here.worldZ }, target);
-        if (!opts.reserve && lvl() === target.level && target.level === 0 && !needsCrossing) {
+        if (!opts.reserve && lvl() === target.level && target.level === 0 && !needsCrossing && here && plainWalkAllowed({ z: here.worldZ }, target)) {
             await walk(label, [{ x: target.x, z: target.z, tol }]);
             return;
         }
