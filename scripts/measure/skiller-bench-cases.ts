@@ -3315,7 +3315,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       ...(shelf === undefined ? {} : { engineEnv: { SIM_LIVE_SHELVES: `mm_scimitar_shop2:4587=${shelf}` } }),
       pass: s => ok(s) && pass.test(s), output: /TUTAB_LAWS .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, varps: { 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
-        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 90 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 90 },
         bank: [{ id: 995, count: 126_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 333, count: 20 }] } })),
     // The look at both shelves for the plan of the next account: it buys nothing. The start is a finished account in the Heroes' Guild
     // mine with no law rune, so it walks there and goes home by boat and glider.
