@@ -129,6 +129,8 @@ export const GRAND_TREE_CASTS = 2;
  * Quests that cast one teleport more than once, with the casts that save ticks: Gertrude's Cat to the boys and back,
  * Romeo & Juliet out of Juliet's room twice and from the church, Fishing Contest to the wood and to the dwarf. The script
  * keeps the set of its last cast (quest-lib keepForQuest), so a pack with one set casts on the longest leg.
+ * Practice, with 30 laws and with one: extra:sweep-rj-laws-30, extra:sweep-rj-laws-1, extra:sweep-fluffs-laws-30,
+ * extra:sweep-fluffs-laws-1, extra:sweep-fishingcompo-laws-30, extra:sweep-fishingcompo-laws-1.
  */
 export const REPEAT_CASTS: Readonly<Record<string, { comp: string; casts: number }>> = {
     fluffs: { comp: 'magic:varrock_teleport', casts: 2 },

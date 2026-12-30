@@ -232,7 +232,8 @@ const mainToMeeting = async (q: Q) => {
     if (q.cheb(at.x, at.z) > 2) await q.walk('main to the helper', [{ x: at.x, z: at.z, tol: 1 }]);
 };
 // The row banks the whole pack at the Varrock west bank first (plan-stages.ts qp-free-early). One set of runes for Varrock
-// Teleport comes back out there: it takes the main from the Black Arm cupboard to the square before the museum.
+// Teleport comes back out there: it takes the main from the Black Arm cupboard to the square before the museum. Practice:
+// extra:arrav-ironman-row.
 const packCupboardCast = async (q: Q): Promise<void> => {
     if (q.canCast('magic:varrock_teleport') || q.cheb(3185, 3436) > 8) return;
     const held = envReserveCounts();
