@@ -2930,7 +2930,7 @@ AHOY_CASES.push({ ...ahoyCase('extra:ahoy-far'), key: 'extra:ahoy-no-bones',
     bank: [...ahoyCase('extra:ahoy-far').presetConfig!.bank!.filter(i => !ECTO_GOODS.includes(i.id)), { id: 1925, count: 6 }, { id: 1931, count: 4 }, { id: 995, count: 1_600 }] } });
 
 /** Without strict sources: the spawns of a rope and an axe cost about 240 ticks more than the shelf of Aemad. */
-const SHOP_SWEEP_ENV = STRICT_SWEEP_CASE_ENV.filter(e => e !== 'QUEST_SWEEP_STRICT_SOURCES=1');
+const SHOP_SWEEP_ENV = SOLO_SWEEP_ENV.filter(e => e !== 'QUEST_SWEEP_STRICT_SOURCES=1');
 // Mountain Daughter with the goods of a late strict solo account: the whole quest from the Camelot Teleport with the kit in the bank and
 // without it, then a start beside the tent of the Ancient Rock with half of it in the pack, on the north shore of the pool with the
 // cave ahead, and on the island with a grave and three rocks. Varp 423 holds the state (quest_mdaughter.varbit).
@@ -2954,7 +2954,7 @@ const mdaughterCase = (key: string) => MDAUGHTER_CASES.find(c => c.key === key)!
 MDAUGHTER_CASES.push(noStrength(mdaughterCase('extra:mdaughter-full'), 'extra:mdaughter-weak'), noStrength(mdaughterCase('extra:mdaughter-cave'), 'extra:mdaughter-cave-weak'), {
   // The end of Ghosts Ahoy among the villagers and then this quest, as the late quests of an order follow each other.
   ...ahoyCase('extra:ahoy-petition'), key: 'extra:mdaughter-after-ahoy', script: 'scripts/chain.ts',
-  scriptArgs: [`scripts/aio-quester.ts sweep ahoy ${STRICT_SWEEP_CASE_ENV.join(' ')}`, `scripts/aio-quester.ts sweep mdaughter ${SHOP_SWEEP_ENV.join(' ')}`],
+  scriptArgs: [`scripts/aio-quester.ts sweep ahoy ${SOLO_SWEEP_ENV.join(' ')}`, `scripts/aio-quester.ts sweep mdaughter ${SHOP_SWEEP_ENV.join(' ')}`],
   pass: (s: string) => ok(s) && /^CHAIN .* RESULT ok Ghosts Ahoy  /m.test(s) && /^CHAIN .* RESULT ok Mountain Daughter  /m.test(s),
 });
 
