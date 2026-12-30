@@ -3,6 +3,7 @@
 // B3 alignment & nearest alt locs, B4 OBSTACLE_SETTLE + pit/ledge recovery, B5 Brimhaven ping-pong + entry food batching.
 import { describe, expect, test } from 'bun:test';
 import type { Session } from '../../../core/src/inprocess';
+import { ENDED_WAIT_MS } from '../../../core/src/ticks';
 import {
     COURSES,
     OBSTACLE_SETTLE,
@@ -12,13 +13,13 @@ import {
     bySkeletons,
     courseStarted,
     gnomeStarted,
-    leaveSkeletons,
     nextWildernessProgress,
     freeStepTarget,
     resolveStepTarget,
     stepApproachTile,
     wildernessStarted,
 } from './courses';
+import { leaveSkeletons } from './course-exit';
 import { buyEntryFood, entryFoodBatch } from './entry';
 import { runAgility, weaveWhileRunning, type AgilityWeaveState } from './runner';
 
@@ -1143,6 +1144,23 @@ describe('the ground of the skeletons on the Wilderness course', () => {
         try { expect(await leaveSkeletons(c.s)).toBe(true); } finally { c.end(); }
         expect(c.at()).toEqual([2994, 3933]);
         expect(c.inputs.filter(a => a.type === 'interactLoc').every(a => a.locId === 2328 && a.z === 3936)).toBe(true);
+    });
+
+    test('ends with its session: the clock and the state then stand still', async () => {
+        const c = course(2994, 3940);
+        let end!: () => void;
+        c.s.ended = new Promise(done => { end = () => done({ reason: 'disconnected' }); });
+        try {
+            const left = leaveSkeletons(c.s);
+            await Bun.sleep(5);
+            c.end();
+            end();
+            expect(await Promise.race([left, Bun.sleep(3 * ENDED_WAIT_MS).then(() => 'hangs')])).toBe(false);
+            // A session that ended before the call sends a click at most.
+            const sent = c.inputs.length;
+            expect(await Promise.race([leaveSkeletons(c.s), Bun.sleep(3 * ENDED_WAIT_MS).then(() => 'hangs')])).toBe(false);
+            expect(c.inputs.length - sent).toBeLessThanOrEqual(1);
+        } finally { c.end(); }
     });
 
     test('does nothing off the course, and says so when the rocks do not take the account', async () => {

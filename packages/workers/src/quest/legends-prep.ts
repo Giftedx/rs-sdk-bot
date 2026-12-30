@@ -40,7 +40,8 @@ import {
     lundailShelfCost,
 } from '../market/lundail-shelf';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
-import { bySkeletons, COURSES, leaveSkeletons, onCourse } from '../agility/courses';
+import { leaveSkeletons } from '../agility/course-exit';
+import { bySkeletons, COURSES, onCourse } from '../agility/courses';
 import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYanilleDungeon } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
