@@ -216,8 +216,15 @@ export type RangedDragonsOptions = {
     practiceCrowd?: number;
     /** Dragon bones that the camp does not bury, for a later row that worships them (the Ectofuntus). They add no trip. */
     keepBones?: number;
+    /** Where the rest of the Ranged XP comes from once the camp has its bones and its hide: the baby dragons of the same dungeon. */
+    afterBones?: 'babies';
     stop?: () => boolean;
 };
+
+/** A hunt inside the camp's trip. It starts at the safespot, takes the arrows of `arrows` in their order, and returns its kills. */
+export type HuntAfterBones = (s: CombatSession, o: { stop: () => boolean; done: () => boolean; xpShort: () => number; arrows: readonly number[] }) => Promise<HuntResult>;
+/** `dropped`: the meals that the hunt dropped for room. The trip counts the eaten ones itself. */
+export type HuntResult = { kills: number; dropped: Readonly<Record<number, number>> };
 
 export type BlueDragonTripSummary = {
     trip: number;
@@ -1015,6 +1022,8 @@ export function parseRangedDragonsOptions(
     const practiceCrowd = Number(env.CROWD ?? 0);
     // KEEP_BONES=N: bury the bones above N, and take no trip for them.
     const keepBones = Number(env.KEEP_BONES ?? 0);
+    // AFTER_BONES=babies: a grown dragon takes 10.8 ticks for 1,000 Ranged XP and a baby 6.6 (research/combat-measure.md).
+    const afterBones = env.AFTER_BONES || undefined;
     if (
         !Number.isSafeInteger(targetLevel) || targetLevel < 50 || targetLevel > 99
         || !Number.isSafeInteger(cap) || cap < 500
@@ -1030,6 +1039,7 @@ export function parseRangedDragonsOptions(
         || !Number.isSafeInteger(dragonBonesMin) || dragonBonesMin < 0
         || !Number.isSafeInteger(practiceCrowd) || practiceCrowd < 0
         || !Number.isSafeInteger(keepBones) || keepBones < 0
+        || (afterBones !== undefined && (afterBones !== 'babies' || keepBones < 1))
     ) {
         throw Error('invalid ranged-dragons options (target 50..99, tripCap 500..10000, falador|varrock, walk|teleport)');
     }
@@ -1053,6 +1063,7 @@ export function parseRangedDragonsOptions(
         ...(dragonBonesMin > 0 ? { dragonBonesMin } : {}),
         ...(practiceCrowd > 0 ? { practiceCrowd } : {}),
         ...(keepBones > 0 ? { keepBones } : {}),
+        ...(afterBones === 'babies' ? { afterBones } : {}),
     };
 }
 
@@ -1456,6 +1467,9 @@ export function campYieldedToPlayer(res: { foreign: boolean; injured: boolean; w
     return !res.injured && !res.witness && (res.foreign || res.failure.includes('isolated camp required'));
 }
 
+/** The misses in a row after an attempt. A trip of 30 dragons beside other players has more than five misses, and a paid attempt between
+ *  them shows that the camp works. An attempt that left the dragon to another player does not count. */
+export const campMissesInRow = (misses: number, o: { paid: boolean; yielded: boolean }): number => (o.paid ? 0 : o.yielded ? misses : misses + 1);
 export function campAttemptPaidXp(res: { injured: boolean; rangedXp: number }): boolean {
     return !res.injured && res.rangedXp > 0;
 }
@@ -1867,12 +1881,14 @@ export async function campBlueDragonKills(
                 const lootRecovered = !res.injured && !res.foreign && res.witness && res.rangedXp >= BLUE_DRAGON.hp * 4 && gainedBones > 0;
                 if (lootRecovered && ++lootRecoveries <= 8 && !o.stop() && p && !p.isDead) {
                     kills += 1;
+                    misses = 0;
                     continue;
                 }
                 const yielded = campYieldedToPlayer(res) && !!p && !p.isDead && !o.stop();
                 // A kill that paid Ranged XP served the stage even when another player's hits or a blocked drop left it
                 // uncredited: only an attempt with no XP is a miss. The trip cap bounds the loop.
-                if (res.injured || !p || p.isDead || o.stop() || (!yielded && !campAttemptPaidXp(res) && ++misses > 4)) {
+                misses = campMissesInRow(misses, { paid: campAttemptPaidXp(res), yielded });
+                if (res.injured || !p || p.isDead || o.stop() || misses > 4) {
                     if (!o.stop()) failure = res.failure || 'camp kill not credited';
                     break;
                 }
@@ -1883,6 +1899,7 @@ export async function campBlueDragonKills(
                 continue;
             }
             kills += 1;
+            misses = 0;
         }
         // Finish burying any excess dragon bones remaining in the pack while safely on the safespot so the Prayer
         // finish stage skips banking/burying them later, while keeping Watch Tower's reserved bone.
@@ -1978,10 +1995,43 @@ export function campResumeArrow(
     return { ...spec, count: totalCount };
 }
 
+/** The camp has the bones that a later row takes, and the hide of its own row. */
+export const campHasItsBones = (o: { bones: number; keep: number; hides: number; hidesNeeded: number }): boolean =>
+    o.bones >= o.keep && o.hides >= o.hidesNeeded;
+
+/** What a hunt used of each arrow and took as loot. The trip counts the bites of its food itself (tripMeals). */
+export function huntCounts(before: ReadonlyMap<number, number>, after: ReadonlyMap<number, number>, chain: readonly number[]): { used: Record<number, number>; drops: Record<number, number> } {
+    const used: Record<number, number> = {}, drops: Record<number, number> = {};
+    for (const id of new Set([...before.keys(), ...after.keys()])) {
+        const gain = (after.get(id) ?? 0) - (before.get(id) ?? 0);
+        if (!gain || BLUE_DRAGON_FOOD_ID_SET.has(id)) continue;
+        if (chain.includes(id)) used[id] = -gain;
+        else drops[id] = gain;
+    }
+    return { used, drops };
+}
+
+/** Adds a hunt to the counts of the camp: the trip checks each arrow and each drop against them. */
+async function withHunt(
+    s: CombatSession, camp: Awaited<ReturnType<typeof campBlueDragonKills>>, chain: readonly number[], hunt: (arrows: readonly number[]) => Promise<HuntResult>,
+): Promise<Awaited<ReturnType<typeof campBlueDragonKills>>> {
+    const before = snapshotCarried(s), xp0 = s.sdk.getSkillXp('Ranged') ?? 0, from = s.tick();
+    const { kills, dropped } = await hunt(chain);
+    const counts = huntCounts(before, snapshotCarried(s), chain), used: Record<number, number> = { ...(camp.ammoUsedById ?? { [camp.ammo]: camp.ammoUsed }) }, drops = { ...camp.drops };
+    for (const [id, n] of Object.entries(dropped)) drops[Number(id)] = (drops[Number(id)] ?? 0) - n;
+    for (const [id, n] of Object.entries(counts.used)) used[Number(id)] = (used[Number(id)] ?? 0) + n;
+    for (const [id, n] of Object.entries(counts.drops)) drops[Number(id)] = (drops[Number(id)] ?? 0) + n;
+    const xpGain = (s.sdk.getSkillXp('Ranged') ?? xp0) - xp0;
+    console.log('RANGED_DRAGONS_HUNT ' + JSON.stringify({ kills, xpGain, ticks: s.tick() - from, camp: { kills: camp.kills, xpGain: camp.xpGain } }));
+    return { ...camp, kills: camp.kills + kills, xpGain: camp.xpGain + xpGain, drops, ammoUsedById: used, ammoUsed: Object.values(used).reduce((n, v) => n + v, 0) };
+}
+
 export async function runRangedDragons(
     s: CombatSession,
     opts: RangedDragonsOptions,
+    huntAfterBones?: HuntAfterBones,
 ): Promise<RangedDragonsResult> {
+    if (opts.afterBones && !huntAfterBones) throw Error('AFTER_BONES needs the hunt of scripts/route/ranged-dragons.ts');
     const start = s.tick();
     const startLevel = levelForXp(s.sdk.getSkillXp('Ranged') ?? 0);
     const targetXp = xpForLevel(opts.targetLevel);
@@ -2641,10 +2691,15 @@ export async function runRangedDragons(
                 // Bones picked up on this trip count toward the Prayer goal before they are banked.
                 const packBones0 = heldCount(s, DRAGON_BONES_ID);
                 const goalMet = () => currentXp() >= targetXp && !bonesShort(heldCount(s, DRAGON_BONES_ID) - packBones0);
+                const hides0 = heldCount(s, BLUE_DRAGONHIDE_ID);
+                const bonesInHand = () => !!opts.afterBones && campHasItsBones({
+                    bones: (stock[DRAGON_BONES_ID] ?? 0) + heldCount(s, DRAGON_BONES_ID) - packBones0, keep: keepBankedBones,
+                    hides: heldCount(s, BLUE_DRAGONHIDE_ID) - hides0, hidesNeeded: hidesNeeded ?? 0,
+                });
                 campRes = await campBlueDragonKills(s, {
                     kills: tripKillsCap,
                     perKillCap: Math.min(2500, Math.max(400, opts.tripCap - 350)),
-                    stop: () => tripStop() || stop() || goalMet(),
+                    stop: () => tripStop() || stop() || goalMet() || bonesInHand(),
                     hardStop: () => tripStop() || stop(),
                     ...(bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides ? {} : { targetXp }),
                     ...(hidesNeeded !== undefined ? { hidesNeeded } : {}),
@@ -2660,6 +2715,11 @@ export async function runRangedDragons(
                     ...(arrowChain.length > 1 ? { arrowChain: arrowChain.map(a => a.id) } : {}),
                     crowdRest,
                 });
+                if (huntAfterBones && bonesInHand() && campRes.ok && !campRes.rests && !goalMet() && !tripStop() && !stop()) {
+                    campRes = await withHunt(s, campRes, arrowChain.map(a => a.id), arrows => huntAfterBones(s, {
+                        stop: () => tripStop() || stop(), done: () => currentXp() >= targetXp, xpShort: () => targetXp - currentXp(), arrows,
+                    }));
+                }
                 return campRes;
             },
             {
@@ -2750,6 +2810,7 @@ export async function runRangedDragons(
 export async function runRangedDragonsCli(
     argv: readonly string[] = process.argv.slice(2),
     env: Record<string, string | undefined> = process.env,
+    huntAfterBones?: HuntAfterBones,
 ): Promise<void> {
     const [account, ...rest] = argv;
     if (!account) throw Error('Usage: bun scripts/route/ranged-dragons.ts <account> [targetLevel=99]');
@@ -2760,7 +2821,7 @@ export async function runRangedDragonsCli(
     process.once('SIGTERM', onSig);
     const s = await openBot(account);
     try {
-        const result = await runRangedDragons(s, { ...opts, stop: () => stopped });
+        const result = await runRangedDragons(s, { ...opts, stop: () => stopped }, huntAfterBones);
         console.log('RANGED_DRAGONS_RESULT ' + JSON.stringify(result));
         await finish(
             [s],

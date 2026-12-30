@@ -2090,6 +2090,16 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         },
     },
     'hunt-arrows': { 'arrows-own': spec => stepReplace(spec, `arrows-own.ts ${ARROWS_OWN_GOAL} `, `arrows-own.ts ${HUNT_PICKUP_ARROWS} `) },
+    // Ranged 99 at the baby dragons beside the camp, once it has its bones: Toban's alone, or those of ecto-bones, which stands before this cut.
+    'camp-babies': {
+        'ranged-dragons': spec => {
+            if (spec.steps.some(s => s.text.includes('PRAYER_99_BONES'))) throw new Error('order cut: camp-babies needs camp-99 or ecto-bones before it');
+            const kept = spec.steps.some(s => s.text.startsWith('scripts/route/ranged-dragons.ts') && s.text.includes(' KEEP_BONES='));
+            const cut = stepSetting(spec, 'scripts/route/ranged-dragons.ts', `${kept ? '' : 'KEEP_BONES=1 '}AFTER_BONES=babies`);
+            // A trip that ends hurt and without food teleports to Falador and fails on the walk to the bank: the step starts there, with a meal.
+            return { ...cut, steps: cut.steps.map(s => (s.text.startsWith('scripts/route/ranged-dragons.ts') ? { ...s, tries: 2, mustPass: true } : s)) };
+        },
+    },
     // The bone yard gives the Prayer XP. After a stop in its root hunt, the prep would count the Ranged XP of that hunt and
     // take up to 35 big bones from the giants of Edgeville.
     'bone-yard': { 'qp-frem-ikov-misc': spec => stepSetting(spec, 'frem-ikov-misc-prep.ts ikov', 'IKOV_BIG_BONES=0') },

@@ -41,6 +41,8 @@ import {
     canBlueTripTeleport,
     campOccupied,
     campAttemptPaidXp,
+    campMissesInRow,
+    huntCounts,
     campYieldedToPlayer,
     tripFailureContinues,
     combineStock,
@@ -51,7 +53,7 @@ import {
     needsCampArrowWalk,
     ensureRangedRapidStyle,
     findRecoverableDragonLoot,
-    parseRangedDragonsOptions,
+    campHasItsBones, parseRangedDragonsOptions,
     selectBlueArrow,
     selectBlueArrowChain,
     selectCampArrowPiles,
@@ -225,10 +227,18 @@ describe('ranged-dragons helpers', () => {
         expect(selectCampArrowPiles([{ id: 884, x: 2905, z: 9806, count: 3 }], safe, 884)).toEqual([]);
     });
 
+    test('huntCounts: a bitten cake is food, not loot, and the arrows and bones count', () => {
+        const before = new Map([[1891, 3], [884, 400], [536, 11]]), after = new Map([[1891, 1], [1893, 1], [1895, 1], [884, 350], [536, 11], [534, 2]]);
+        expect(huntCounts(before, after, [884])).toEqual({ used: { 884: 50 }, drops: { 534: 2 } });
+    });
     test('campAttemptPaidXp: an uncredited kill that paid Ranged XP is not a miss', () => {
         expect(campAttemptPaidXp({ injured: false, rangedXp: 10500 })).toBe(true);
         expect(campAttemptPaidXp({ injured: false, rangedXp: 0 })).toBe(false);
         expect(campAttemptPaidXp({ injured: true, rangedXp: 10500 })).toBe(false);
+        // Five misses in a row end the camp. A paid attempt starts the count again, and a dragon left to its player adds none.
+        const attempts = [...'mmmmpmyymmm'].map(c => ({ paid: c === 'p', yielded: c === 'y' }));
+        expect(attempts.reduce<number>(campMissesInRow, 0)).toBe(4);
+        expect(campMissesInRow(4, { paid: false, yielded: false })).toBe(5);
     });
 
     test('tripFailureContinues: a banked trip with XP starts the next trip', () => {
@@ -311,6 +321,12 @@ describe('ranged-dragons helpers', () => {
         const keep = parseRangedDragonsOptions(['99', 'KEEP_BONES=9'], {});
         expect([keep.keepBones, keep.dragonBonesMin, shouldBuryExcessDragonBones(keep)]).toEqual([9, undefined, true]);
         expect(() => parseRangedDragonsOptions(['KEEP_BONES=-1'], {})).toThrow();
+        // The camp hands over to the baby dragons at its bones, so the hunt needs a number of bones.
+        expect(parseRangedDragonsOptions(['99', 'KEEP_BONES=11', 'AFTER_BONES=babies'], {}).afterBones).toBe('babies');
+        expect(keep.afterBones).toBeUndefined();
+        for (const args of [['AFTER_BONES=babies'], ['KEEP_BONES=11', 'AFTER_BONES=giants']]) expect(() => parseRangedDragonsOptions(args, {})).toThrow();
+        const inHand = (bones: number, hides: number) => campHasItsBones({ bones, keep: 11, hides, hidesNeeded: 1 });
+        expect([inHand(10, 1), inHand(11, 0), inHand(11, 1)]).toEqual([false, false, true]);
         expect(() => parseRangedDragonsOptions(['40'], {})).toThrow();
         expect(() => parseRangedDragonsOptions(['99'], { TRIP_CAP: '15000' })).toThrow();
     });
