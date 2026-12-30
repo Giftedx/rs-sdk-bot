@@ -1151,7 +1151,8 @@
       "slayer-scimitar",
       "karamja-visit",
       "toad-legs-pass",
-      "knight-food"
+      "knight-food",
+      "edge-gap"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1238,7 +1239,8 @@
       "horror-meals",
       "slayer-scimitar",
       "toad-legs-pass",
-      "knight-food"
+      "knight-food",
+      "edge-gap"
     ],
     "NextQuests": [
       "camp-99",
@@ -1270,7 +1272,8 @@
       "horror-meals",
       "slayer-scimitar",
       "toad-legs-pass",
-      "knight-food"
+      "knight-food",
+      "edge-gap"
     ]
   },
   "next": [
