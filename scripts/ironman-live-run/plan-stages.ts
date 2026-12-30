@@ -72,6 +72,9 @@ export interface RowStep {
     /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
      *  (bank, pack and gear counts of the last status; default 1). */
     skipIfOwnedMin?: number;
+    /** With skipIfOwnedMin: the quest fails with fewer, so a run that ends short is played again while it adds some, and then ends the
+     *  row before its next steps. Not for a step that a low shelf can end short, as a rune visit. */
+    needsAll?: true;
     /** With skipIfOwnedMin: each output is spent with one of this item, so the step is also skipped when the account owns
      *  outputs for all but `spare` of the partner it holds. */
     skipIfOwnedCovers?: { id: number; spare: number };
@@ -1985,7 +1988,7 @@ const ROVING_RUNES_STEP: RowStep = {
 };
 /** The goods that Eblis and Malak ask for in Desert Treasure, which no shop sells. Charcoal, spice, garlic and the spiked boots lie beside
  *  the way of the script. A started quest skips these steps: its goods are then in the bank, in the pack or with Eblis. */
-const TREASURE_QUEST = 'Desert Treasure';
+export const TREASURE_QUEST = 'Desert Treasure';
 /** The coins that stay for the passes, the axe, the cake and the spice. */
 const TREASURE_COINS = 1_500;
 /** The goods steps and the quest cast up to 30 (extra:treasure-row), and the way out of a lost fight is a teleport. */
@@ -2001,13 +2004,13 @@ export const TREASURE_GOODS: readonly RowStep[] = [
     { text: `scripts/route/rc-body-loop.ts -- LAW_STOCK=${TREASURE_LAWS} CAP=6000`, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: TREASURE_MIN_LAWS, needsLevel: { skill: 'Runecraft', level: 54 } },
     // The grove step chops with what the bank holds, and the slayer sale can leave no axe there.
     { text: 'scripts/aio-market.ts shop-buy bob 600 ITEMS=^Steel.axe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 BANK_PACK=1 BANK_AT=0 FLOAT=400 COIN_RESERVE=0 MAX_SPEND=400', skipIfOwnedIds: [1359, 1357, 1355, 1361, 1353, MAGIC_LOGS] },
-    { text: 'scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', skipIfOwnedIds: [MAGIC_LOGS], skipIfOwnedMin: 12 },
+    { text: 'scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', skipIfOwnedIds: [MAGIC_LOGS], skipIfOwnedMin: 12, needsAll: true },
     { text: 'scripts/route/morytania-prep.ts meals 20', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 14 },
-    { text: 'scripts/route/steel-nails.ts 12 -- BARS_ONLY=1', skipIfOwnedIds: [2353], skipIfOwnedMin: 6 },
+    { text: 'scripts/route/steel-nails.ts 12 -- BARS_ONLY=1', skipIfOwnedIds: [2353], skipIfOwnedMin: 6, needsAll: true },
     // Dunstan puts an iron bar on the climbing boots, and no shop sells one.
     { text: 'scripts/route/smith-unlock.ts', skipIfOwnedIds: [2351, 3107] },
     // Six glass and no product: with a target level the worker ends at once on an account that has the level.
-    { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 MAX_MAKE=0 CAP=4000 KEEP_MOLTEN_GLASS=6', skipIfOwnedIds: [1775], skipIfOwnedMin: 6 },
+    { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 MAX_MAKE=0 CAP=4000 KEEP_MOLTEN_GLASS=6', skipIfOwnedIds: [1775], skipIfOwnedMin: 6, needsAll: true },
     { text: 'scripts/route/morytania-prep.ts silver-bar', skipIfOwnedIds: [2355] },
 ].map((step): RowStep => ({ ...step, quest: TREASURE_QUEST, skipIfStarted: TREASURE_QUEST }));
 /** What a late quest takes from the stock: law runes, coins, other runes and the hitpoints of meals that its fights can take. */
