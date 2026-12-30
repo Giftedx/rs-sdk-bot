@@ -18,6 +18,7 @@ import { childResult, streamChildOutput } from '../../packages/core/src/run-chil
 import { practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { tickWaits } from '../../packages/core/src/tick-stream';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
+import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { nextTick } from '../../packages/workers/src/pvp/fight';
 import { findLongPath } from '../../vendor/rs-sdk/sdk/pathfinding';
 
@@ -70,25 +71,17 @@ const defend = targetProfile ? await (async () => {
         return r.outcome === 'died' || r.outcome === 'escaped';
     };
 })() : null;
-/** One run of a target to TARGET_TO: a click 20 tiles on along the way each second tick, as a player clicks ahead. */
-const lastTile = new Map<typeof targets[number], string>();
+/** The way of a target to TARGET_TO, which opens the gates on it. It ends when another player is in sight: `defend` takes over. */
+const onWay = new Set<typeof targets[number]>();
 const runOn = async (t: typeof targets[number]) => {
     const p = t.sdk.getState()?.player;
-    if (!p || !toX || !toZ || t.tick() % 2 || (p.worldX === toX && p.worldZ === toZ)) return;
-    // A closed gate stops him: he opens it.
-    const tile = `${p.worldX},${p.worldZ}`, stopped = lastTile.get(t) === tile;
-    lastTile.set(t, tile);
-    const gate = stopped ? t.sdk.getState()?.nearbyLocs?.find(l => /gate|door/i.test(l.name) && l.distance <= 2 && l.optionsWithIndex?.some(o => /^open$/i.test(o.text))) : undefined;
-    if (gate) return void await t.sdk.sendInteractLoc(gate.x, gate.z, gate.id, gate.optionsWithIndex.find(o => /^open$/i.test(o.text))!.opIndex);
-    let left = 20, x = p.worldX, z = p.worldZ;
-    for (const w of findLongPath(0, x, z, toX, toZ)) {
-        const step = Math.max(Math.abs(w.x - x), Math.abs(w.z - z));
-        // The corners of the way are straight or diagonal lines apart, so a part of a line ends on the way too.
-        const n = Math.min(step, left);
-        x += Math.sign(w.x - x) * n; z += Math.sign(w.z - z) * n; left -= n;
-        if (!left) break;
-    }
-    await t.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
+    if (!p || !toX || !toZ || onWay.has(t) || Math.max(Math.abs(p.worldX - toX), Math.abs(p.worldZ - toZ)) <= 1) return;
+    onWay.add(t);
+    const way = findLongPath(0, p.worldX, p.worldZ, toX, toZ).map(w => ({ x: w.x, z: w.z, tol: 2 }));
+    void walkPath(await sessionWalker(t), way, { maxTicks: 200, stop: () => done || sawAt.has(t) })
+        .then(r => console.log(`TARGET_WAY ${t.name} ${JSON.stringify({ tick: t.tick(), at: [t.sdk.getState()?.player?.worldX, t.sdk.getState()?.player?.worldZ], ...r })}`))
+        .catch(e => console.log(`TARGET_WAY ${t.name} ${e}`))
+        .finally(() => onWay.delete(t));
 };
 const standBy = (t: typeof targets[number]) => (async () => {
     while (!done && await nextTick(t)) { if (defend && await defend(t)) break; if (landsAt) await runOn(t); }
