@@ -36,7 +36,7 @@ import {
 import { isGameText } from '../game-messages';
 import { clientHasNpcMatch, npcsInView, splatReader } from '../own-hitsplats';
 import { isInputDelayed, opHeldActionInputDelay, postDelayActionInTick, postDelayActionPending, recordOpHeldInputDelay } from '../sustain';
-import { boostReserve, markGuardAttackSent, markPulseCover, registerSessionPrayer, unregisterSessionPrayer } from './hold';
+import { boostReserve, markGuardAttackSent, markPulseCover, type ProtectMode, registerSessionPrayer, unregisterSessionPrayer } from './hold';
 import { HARD_HIT, LOST_COVER_TICKS, protectPulse, swingPulse } from './pulse';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findAttackerNpc, findDamageSourceNpc, incomingMaxHit, npcDead, pulseAttackers, protectsActiveThreat, QuietHunters } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
@@ -112,7 +112,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let holders = 0;
     let flicksPaused = false;
     // Scoped protection requests (hold.ts protectSessionPrayer): the guard keeps the prayer as its own.
-    const forcedProtects: { index: number; steady: boolean; startedOff: boolean }[] = [];
+    const forcedProtects: { index: number; steady: boolean; ask: (() => boolean) | null; startedOff: boolean }[] = [];
     const heldPrayers = new Set<number>();
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
@@ -752,6 +752,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // The prayers the guard wants on in this tick.
         let wanted: number[] = [];
         const reserve = boostReserve(s.sdk);
+        const top = forcedProtects.at(-1);
+        if (top?.ask) { top.steady = top.ask(); if (top.steady) { expect = null; resume = []; } }
         threatNow = false;
         activeThreat = false;
         let incoming: number | undefined, rivalNear = false, chaser: any = null;
@@ -1089,11 +1091,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             heldPrayers.clear();
         } };
     };
-    const protectGuard = (prayerIndex: number, mode?: 'steady') => {
+    const protectGuard = (prayerIndex: number, mode?: ProtectMode) => {
         // The script asks the guard, so its earlier buttons do not count.
         takeBack();
         const active = s.sdk.getState()?.prayers?.activePrayers;
-        const scope = { index: prayerIndex, steady: mode === 'steady', startedOff: !!active && !active[prayerIndex] };
+        const scope = { index: prayerIndex, steady: mode === 'steady', ask: typeof mode === 'function' ? mode : null, startedOff: !!active && !active[prayerIndex] };
         forcedProtects.push(scope);
         if (scope.steady) { expect = null; resume = []; }
         threatNow = true;

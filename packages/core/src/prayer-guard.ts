@@ -39,5 +39,6 @@ export {
     holdSessionPrayer,
     markGuardAttackSent,
     protectSessionPrayer,
+    type ProtectMode,
     pulseCoversMelee,
 } from './prayer-guard/hold';

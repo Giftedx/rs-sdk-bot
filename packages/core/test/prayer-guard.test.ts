@@ -1542,6 +1542,31 @@ test('non-lockstep live default uses every=3 so 1 tick of network jitter never l
     }
 });
 
+test('a scope with a question keeps the protection on for the tick after a yes, and flicks in the others', () => {
+    const run = (ask: () => boolean) => {
+        const { w, s, client, advance } = world({ points: 20 });
+        w.hp = 40; w.npcs = [{ ...cow(-1), index: 3 }];
+        const guard = startPrayerGuard(s, { offence: true, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+        const yes = new Set<number>(), off: number[] = [];
+        const cover = protectSessionPrayer(s.sdk, PROTECT.melee, () => { if (!ask()) return false; yes.add(s.tick()); return true; });
+        advance(2);
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+        w.npcs = [{ ...cow(32768 + 7), index: 3 }];
+        w.duel = duel();
+        advance(16);
+        yes.clear(); Object.assign(w.duel, duel());
+        s.onTick(() => { if (yes.has(s.tick() - 1) && !w.active[PROTECT.melee]) off.push(s.tick()); });
+        advance(100);
+        cover.release(); guard.stop();
+        return { asked: yes.size, off: off.length, on: w.duel.protectedTicks };
+    };
+    expect(run(() => false).on).toBeLessThan(60);
+    let n = 0;
+    const every = run(() => ++n % 5 === 0);
+    expect(every).toMatchObject({ asked: 20, off: 0 });
+    expect(every.on).toBeLessThan(90);
+});
+
 test('a steady entry keeps protection on without flicks, repairs a drop and hands back to the fight', () => {
     const { w, s, advance } = world({ level: 47 });
     const guard = startPrayerGuard(s);

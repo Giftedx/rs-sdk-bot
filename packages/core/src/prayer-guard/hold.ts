@@ -6,7 +6,9 @@ import { unwrapGuarded } from '../worker-execution';
 // A prayer button toggles its prayer (content skill_prayer/scripts/prayers/*.rs2). Two senders that each turn on a
 // prayer that their view shows off send two toggles, and the prayer goes off again.
 type PrayerHold = () => { release(): void };
-type PrayerProtect = (prayerIndex: number, mode?: 'steady') => { release(): void };
+/** `steady` keeps the prayer on. A question is asked at the start of each guard tick, before the guard turns the prayer off. */
+export type ProtectMode = 'steady' | (() => boolean);
+type PrayerProtect = (prayerIndex: number, mode?: ProtectMode) => { release(): void };
 const sessionPrayers = new WeakMap<object, PrayerHold>();
 const sessionProtects = new WeakMap<object, PrayerProtect>();
 export const registerSessionPrayer = (sdk: object, hold: PrayerHold, protect?: PrayerProtect): void => {
@@ -53,5 +55,5 @@ export const boostReserve = (sdk: object): number | null => boostReserves.get(un
 /** `protect`: the points that the protection of the whole fight took at worst. `after`: the points for the way to the next refill. */
 export const fightReserve = (protect: number, after: number, healthPercent: number | null | undefined): number =>
     after + Math.ceil(protect * (healthPercent ?? 100) / 100);
-export const protectSessionPrayer = (sdk: object, prayerIndex: number, mode?: 'steady'): { release(): void } =>
+export const protectSessionPrayer = (sdk: object, prayerIndex: number, mode?: ProtectMode): { release(): void } =>
     sessionProtects.get(unwrapGuarded(sdk))?.(prayerIndex, mode) ?? { release() {} };

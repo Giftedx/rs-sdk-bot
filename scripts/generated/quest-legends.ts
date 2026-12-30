@@ -12,7 +12,7 @@
 //  D 20->45  Viyeldi stabbed, Nezikchened again, sacred water, out, yommi tree, totem, heroes, final Nezikchened, gilded totem.
 //  E 45->end Camelot teleport, Radimus, the training, quest complete.
 import { openQuest } from './quest-lib';
-import { boostSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { boostSessionPrayer, type ProtectMode } from '../../packages/core/src/prayer-guard';
 import { mealCount, mealForRoom, mealHeal, mealIds } from '../../packages/core/src/meals';
 import { inferWeaponSpeedTicks } from '../../packages/core/src/weapon-speed';
 import { settle } from '../../packages/core/src/bot';
@@ -258,8 +258,8 @@ try {
             await q.waitTicks(1);
         }
     };
-    const coverPfm = (mode?: 'steady') => q.prayerGuardOn() && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 ? q.protectPrayer(PFM, mode) : null;
-    const withPfm = async <T>(fn: () => Promise<T>, mode?: 'steady'): Promise<T> => {
+    const coverPfm = (mode?: ProtectMode) => q.prayerGuardOn() && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 ? q.protectPrayer(PFM, mode) : null;
+    const withPfm = async <T>(fn: () => Promise<T>, mode?: ProtectMode): Promise<T> => {
         const h = coverPfm(mode);
         try { return await fn(); } finally { h?.release(); }
     };
@@ -279,7 +279,7 @@ try {
                 return legendsBoostReserve(label, foe && FIGHT_NAMES[foe.id], foe?.healthPercent);
             }) : null;
             try {
-            let last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1, daggerAt = -100;
+            let last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1;
             let lastAttacked = -1, refuseMark = mark();
             const refusedUntil = new Map<number, number>();
             const npcFirstSeen = new Map<string, number>();
@@ -289,7 +289,6 @@ try {
                 if (texts.length > refuseMark) {
                     const fresh = texts.slice(refuseMark);
                     refuseMark = texts.length;
-                    if (legendsDaggerThrown(fresh)) daggerAt = tick();
                     if (lastAttacked >= 0) {
                         for (const line of fresh) {
                             const cd = classifyLegendsFightRefusal(line);
@@ -312,8 +311,10 @@ try {
                 }
                 const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick(), refusedUntil);
                 if (n && n.index !== target) { target = n.index; last = -100; }
-                if (tick() - daggerAt < 2 || (o.summonMark !== undefined && legendsHoldPrayer(n, n?.id === NPC.nez && nezFaithAt < 0, n?.id === NPC.nez))) held ??= coverPfm('steady');
-                else { held?.release(); held = null; }
+                if (o.summonMark !== undefined) {
+                    if (legendsHoldPrayer(n, n?.id === NPC.nez && nezFaithAt < 0, n?.id === NPC.nez)) held ??= coverPfm('steady');
+                    else { held?.release(); held = null; }
+                }
                 if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
                 const npcKey = `${n.id}:${n.index}`;
                 const firstSeenTick = npcFirstSeen.get(npcKey) ?? tick();
@@ -353,7 +354,7 @@ try {
             }
             await pfm(false);
             if (!done()) await q.fail(`${label}: fight not done`);
-    });
+    }, () => legendsDaggerThrown(q.st()));
 
     // ---- Jungle ----
     const jungleAt = (cx: number, cz: number) => q.findLoc((l: any) => JUNGLE.includes(l.id) && l.x === cx && l.z === cz);

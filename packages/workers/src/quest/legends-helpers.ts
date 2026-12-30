@@ -96,9 +96,10 @@ export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undef
 
 /**
  * nezikchened.rs2: a thrown dagger returns before the attack delay is set, so the demon strikes again on the next tick, on a
- * hit and on a dodge. The flicked protection is off on that tick, so the fight holds it from this line on.
+ * hit and on a dodge. The flicked protection is off on that tick, so the guard asks this and holds it.
  */
-export const legendsDaggerThrown = (lines: readonly string[]): boolean => lines.some(line => /takes out a dark dagger/i.test(line));
+export const legendsDaggerThrown = (st: { tick?: number; gameMessages?: readonly { tick: number; text: string }[] } | null | undefined): boolean =>
+    (st?.gameMessages ?? []).some(m => (st?.tick ?? 0) - m.tick <= 1 && /takes out a dark dagger/i.test(m.text));
 
 // The points that the protection took at worst, and those for the way to the next refill (3 hosted seeds). The caves have no
 // altar: after the three heroes comes the summon of the water, with a drain of 18, then its fight and a way out past the death
