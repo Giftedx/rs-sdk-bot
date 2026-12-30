@@ -447,19 +447,69 @@ Ranged it adds is not needed at that point.
 - **Claim.** From 2717,9801 the dragon can only breathe fire from a distance. **Conditions.** `king_dragon` (npc 50) is
   5 tiles wide. By the collision map it has 244 south-west tiles in the lair, and only three tiles that a player can
   reach are never beside it: 2714,9830, 2717,9801 and 2716,9801 (`packages/workers/test/combat-boss.test.ts`). With
-  an antifire dose and Protect from Magic the far fire hits 5 at most.
-- **Claim.** A trip gives several kills (`runKbdCamp` in `packages/workers/src/combat/boss-minigame.ts`). **Evidence
-  (practice, seed 7, Ranged 99, magic shortbow, mithril arrows).** Three kills in one stay: 1,361 ticks, 165 arrows,
-  3 sharks. A trip from the Varrock west bank and back (`extra:kbd-trip`): 4 kills in 2,469 ticks, 246 arrows, 2 prayer
-  potions, 1 antifire potion, 2 sharks, no death. One kill with a sword (`extra:kbd-melee`, seeds 7, 8 and 9): 574, 823
-  and 566 ticks in the lair and 4 to 6 sharks.
-- **Claim.** Thrown knives cost more than the bow. **Evidence (seed 7, three kills).** With the anti-dragon shield and no
-  prayer: 208 rune knives in 1,349 ticks (`extra:kbd-camp-rune-knives`), or 314 adamant knives in 1,680 ticks
-  (`extra:kbd-camp-adamant-knives`). The bow: 143 adamant arrows in 1,318 ticks (`extra:kbd-camp-bow-adamant`), or 165
-  mithril arrows in 1,361 ticks (`boss:kbd`).
-- **Estimate.** The dragon med helm needs about 120 kills (`king_black_dragon.rs2` and the shared rare table), so about
-  74,000 ticks at 617 ticks a kill.
-- **Gap.** One seed for the bow. No helm dropped. No player enters the lair in the bench, and no live trip has run.
+  an antifire dose and Protect from Magic the far fire hits 5 at most. With the dose alone it hits 50 at most.
+- **Claim.** A trip from the Varrock west bank and back gives 6 kills at 601 ticks a kill (`runKbdCamp` in
+  `packages/workers/src/combat/boss-minigame.ts`, bench `extra:kbd-trip`). **Evidence (practice, seeds 7 to 16, one
+  trip each, maxed account, magic shortbow, iron arrows; hosted run 52667144567).** Trip ticks: 3,320, 3,856, 3,809,
+  3,717, 3,324, 3,292, 3,509, 3,904, 3,519, 3,797. No death in 60 kills, and the lowest hitpoints are 55. A kill costs
+  70 arrows, 1.1 sharks, 1 antifire dose, 0.43 prayer doses and 0.05 antipoison doses. `boss:kbd` starts in the lair
+  and passes on the same seeds with 3 kills.
+- **Claim.** The next dragon attacks at its respawn only when the account waits at 2717,9802. **Conditions.** An NPC
+  hunts a player that has it in view, and the view is 15 tiles. The spawn 2716,9817 is 16 tiles from 2717,9801. The
+  dragon comes back 150 ticks after its death. The camp goes back to 2717,9801 when the dragon comes near.
+- **Claim.** The prayer needs to be on only for the breath. **Conditions.** Two far breaths are 16 to 19 ticks apart.
+  The camp turns Protect from Magic on for that window (`packages/core/src/prayer-guard/pulse.ts`), so one prayer
+  potion lasts for a trip. Seed 10 had one breath without the prayer in its 6 kills. The other nine seeds had none.
+- **Claim.** Mithril arrows are not faster than iron arrows in a trip. **Evidence.** `extra:kbd-trip-mithril`: 633 and
+  729 ticks a kill in two trips of 5 kills, on an earlier version of the camp.
+- **Claim.** A sword and thrown knives cost more than the bow. **Evidence (practice).** One kill with a sword
+  (`extra:kbd-melee`, seeds 7, 8 and 9): 574, 823 and 566 ticks in the lair and 4 to 6 sharks. Seed 7, three kills, with
+  the anti-dragon shield and no prayer: 208 rune knives in 1,349 ticks (`extra:kbd-camp-rune-knives`), or 314 adamant
+  knives in 1,680 ticks (`extra:kbd-camp-adamant-knives`). The bow with adamant arrows: 143 arrows in 1,318 ticks
+  (`extra:kbd-camp-bow-adamant`).
+- **Estimate: the price of one dragon med helm.** The chance is 1 in 120.5 kills (`king_black_dragon.rs2` and the shared
+  rare table), so the mean is 72,400 ticks. Half of the attempts need more than 83 kills, and one in ten needs more
+  than 276. The mean attempt uses 8,400 iron arrows, of which the dragon drops 6,500, 30 antifire(4), 13 prayer(4) and
+  130 sharks. These cost about 1.0M coins at asks and last trades. The other drops sell for about 1.0M at the present
+  bids after tax, so the coins are even. A helm has no ask, and its last trade was 8.0M. That is 669,000 ticks of the
+  best knight thieves (11.95 coins a tick, `research/goldfarm.md`).
+- **Gap.** One helm dropped in the 90 kills of the hosted run, so the drop chance comes from the code. No other player
+  enters the lair in the bench, and no live trip has run. The account is maxed.
+
+## Barrows chests with a bow and Fire Bolt
+
+- **Claim.** A chest with all six brothers takes 1,592 ticks from the bank of Canifis and back (`runBarrows` in
+  `packages/workers/src/combat/barrows.ts`, bench `extra:barrows-trip`). **Evidence (practice, seeds 7 to 16, one chest
+  each, maxed account, magic shortbow, black dragonhide, rune kiteshield; hosted run 52667144567).** Trip ticks: 1,646,
+  1,567, 1,512, 1,567, 1,585, 1,767, 1,625, 1,642, 1,526, 1,481. The reward potential was 864 to 919. No death, and the
+  lowest hitpoints are 31. A trip uses 11 sharks (7 to 21), 85 chaos runes, 256 air runes and 93 iron arrows, and no potion.
+- **Claim.** The chest itself takes 1,003 ticks from the hills. **Evidence (`boss:barrows`, the same seeds).** 924,
+  1,096, 876, 976, 1,156, 928, 873, 1,107, 1,058, 1,035 ticks. No death, 7.4 sharks a chest (1 to 13), lowest
+  hitpoints 28. Seeds 9 and 16 opened the chest with five brothers after 40 doors.
+- **Claim.** The prayer points go to Dharok and Karil. **Conditions.** The crypts drain 8 points and 1 for each
+  brother killed, every 30 ticks. Dharok comes first. When Karil comes from his own crypt he is second. When Karil is
+  the one in the tunnel, no points are left for him, and he takes 96 hitpoints or more.
+- **Claim.** One pack holds the food for one chest. **Evidence.** Each of the ten trips ended with fewer than 14 sharks
+  after its first chest.
+- **Estimate: coins a tick.** By the roll table in `barrows_chest.rs2` at the measured potentials, a chest holds 75 death,
+  287 mind, 123 chaos and 38 blood runes and 1,130 coins. The ten trips held 138 death, 214 mind, 79 chaos and 56 blood
+  runes, so they were lucky. The table takes the expected chest, sells into the present bids by their depth, and takes
+  off the 5% tax and the supplies at asks. Death runes have bids for 360,000 at 800, but the bids for blood, mind and
+  chaos runes end after 692, 13,760 and 1,000.
+
+  | Lot of death runes | Chests | Ticks | Net coins a tick |
+  |---|---|---|---|
+  | 1,000 | 13 | 21,000 | 38 |
+  | 10,000 | 134 | 213,000 | 28 |
+  | 100,000 | 1,341 | 2,135,000 | 27 |
+
+  The best knight thieves make 11.95 coins a tick. Three lots from a shop to a bid made 430 to 537, and those bids are
+  gone.
+- **Claim.** Barrows armour does not pay for the trips. **Conditions.** A chest gives 0.069 pieces, and a piece has asks
+  but no bids.
+- **Gap.** Two chests in one trip, and an account below level 99. A death costs the kit, and 20 chests cannot show a
+  rate below about 1 in 7. No live chest has run. A potential above 1,011 adds a dragon med helm at 1 in 1,012 for each
+  roll, which no bench has measured.
 
 ## Ranged on the troopers
 

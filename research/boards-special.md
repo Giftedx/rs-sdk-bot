@@ -41,7 +41,7 @@ The largest `cost` per worn slot. Dragon halberd (250,000) is two-handed (`wearp
 
 | Slot | Item | Cost | Source (cheapest) | Wear requirement |
 |---|---|---|---|---|
-| hat | Dragon med helm | 100,000 | KBD drop (`areas/area_wilderness/scripts/king_black_dragon.rs2:31`), rare drop table (`drop tables/scripts/shared_droptables.rs2:103`); GE ask 13.9M | Defence 60 |
+| hat | Dragon med helm | 100,000 | KBD drop (`areas/area_wilderness/scripts/king_black_dragon.rs2:31`), rare drop table (`drop tables/scripts/shared_droptables.rs2:103`); about 72,400 ticks a helm for a helper (`research/combat-measure.md`); no GE ask | Defence 60 |
 | back | Cape of legends | 450 | Legends' Guild shop, 675 coins (`areas/area_ardougne_east/configs/legends_guild/legends_guild.inv:28`, sell x1.5) | Legends' Quest |
 | front | Dragon necklace | 18,375 | Craft: dragonstone + gold bar, Crafting 72; uncut dragonstone has 0 GE sellers | none found |
 | righthand | Dragon battleaxe | 200,000 | Heroes' Guild shop, 200,000 coins, stock 2 (`areas/areas_heroes_guild/configs/heroes_guild.inv:7`, sell x1.0 at `heroes_guild.npc:65-66`) | Heroes' Quest, Attack 60 (`levelrequire/scripts/tier60.rs2:6`) |
