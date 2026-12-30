@@ -1949,6 +1949,10 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['80-low', 80, 90, [3897]],
         ['80-flowers', 80, 52, [], [{ id: 3898, count: 1 }, { id: 995, count: 2700 }]],
         ['90-weed', 90, 90, []],
+        // A death took the item that the last peace talk gave: both anthems at 50 and 60, the treaty at 70.
+        ['50-lost', 50, 96, []],
+        ['60-lost', 60, 96, []],
+        ['70-lost', 70, 96, []],
         // Stops inside the courting (varp 363: flowers bit 25, first answer 16; kiss 28, first answer of set 3 bit 22).
         ['court-1', 10, 96, [], [{ id: 841, count: 1 }, { id: 1635, count: 1 }], 12, (1 << 25) | (1 << 16)],
         ['court-3', 10, 96, [], [{ id: 1635, count: 1 }], 32, (1 << 28) | (1 << 22)],
@@ -3067,6 +3071,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_mortton!.inventory!, ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && !/^QUEST_SWEEP_DEPOSIT .*"id":(3408|3410|3412|3414|3396),/m.test(s) } as BenchCase)),
+    // A death took each serum, and the account owns no part of one more: the sweep burns logs to ashes, an Afflicted drops
+    // the herb, and the empty vial lies in the diary's house.
+    ...([['15-dry', 15], ['55-dry', 55]] as const).map(([name, stage]) => ({ key: `extra:sweep-mortton-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_mortton!, varps: { ...PRESETS.quest_mortton!.varps, 339: stage, 340: 1 << 8 },
+        inventory: PRESETS.quest_mortton!.inventory!.filter(i => ![253, 227, 592, 3410].includes(i.id)), bank: [{ id: 1511, count: 2 }] },
+      pass: (s: string) => ok(s) && /^MORTTON_BREW doses=0->3 /m.test(s) } as BenchCase)),
     // A death took the herbs of the table, which gives them once (%morttonmulti 340, bit 8): an Afflicted drops another one.
     { key: 'extra:sweep-mortton-bare-table', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
