@@ -152,10 +152,10 @@ export interface CutResult extends Cut {
 }
 /** An item with its count at the end of the uncut row and at this end. `held`: it was in the pack or worn at the death. */
 export type Loss = [id: number, uncut: number, now: number, held: boolean];
-/** What the death took: the items of the uncut end that are gone or under half their count here. */
-export function deathLosses(uncut: ReadonlyMap<number, number>, death: RowDeath): Loss[] {
+/** What the death took: the items of the uncut end that are gone or under half their count here. With no uncut end, the goods at the death stand in for it. */
+export function deathLosses(uncut: ReadonlyMap<number, number> | null, death: RowDeath): Loss[] {
     const had = new Map(death.had), now = new Map(death.now);
-    return [...uncut].flatMap(([id, n]): Loss[] => (now.get(id) ?? 0) * 2 < n ? [[id, n, now.get(id) ?? 0, had.has(id)]] : []);
+    return [...uncut ?? had].flatMap(([id, n]): Loss[] => (now.get(id) ?? 0) * 2 < n ? [[id, n, now.get(id) ?? 0, had.has(id)]] : []);
 }
 
 /** `hp` and `position`: at the lost connection. `low`: the lowest while the character stood alone, 0 for a death. */
@@ -258,6 +258,9 @@ export function dropResult(d: Danger, r: CutResult, log: string): DropResult {
     return { ...d, again, hp: last?.hp ?? d.hp, stood: last?.stood ?? 0, low: last?.low ?? null, position: last?.from ?? null, ok: r.ok, ticks: r.ticks, line: r.line, ...(r.trouble ? { trouble: r.trouble } : {}), ...(r.death ? { death: r.death } : {}) };
 }
 
+/** A cut that failed, or a row of --next that failed after its lost connection. */
+export const sweepFailed = (r: { ok: boolean; drops?: { next?: { ok: boolean }[] }[] }): boolean => !r.ok || !!r.drops?.some(d => d.next?.some(n => !n.ok));
+
 /** The `count` rows of the order that follow `row`. */
 export const rowsAfter = (order: readonly string[], row: string, count: number): string[] => order.slice(order.indexOf(row) + 1).slice(0, count);
 
@@ -291,7 +294,11 @@ export const uncutTicks = (report: RehearsalTicks, practice: PracticeRowTicks): 
 
 
 const goodsLost = (save: string, ids: readonly number[]) => { const owned = ownedOfSave(readFileSync(save)); return ids.some(id => owned.has(id)); };
-const lossOf = (death: RowDeath, uncutEnd: string) => ({ at: death.at, tile: death.tile, ...(death.second ? { second: death.second } : {}), lost: deathLosses(ownedOfSave(readFileSync(uncutEnd)), death) });
+/** The goods at the end of the uncut row. A rehearsal that stopped in the row has its start save and no end save: null. */
+export const uncutGoods = (row: string, endOf: () => string): Map<number, number> | null => {
+    try { return ownedOfSave(readFileSync(endOf())); } catch (e) { console.log(`CUT_NO_END ${row}: ${e instanceof Error ? e.message : e}`); return null; }
+};
+const lossOf = (death: RowDeath, uncut: ReadonlyMap<number, number> | null) => ({ at: death.at, tile: death.tile, ...(death.second ? { second: death.second } : {}), lost: deathLosses(uncut, death) });
 
 /** The hosted half: plays the cuts of one shard, one engine at a time, from the start saves of the rehearsal in `dir`. */
 async function runShard(args: SweepArgs, shard: number, seed: number, dir: string): Promise<number> {
@@ -353,8 +360,8 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         await Bun.write(join(logs, name + '.probe.log'), out + err);
         const text = log && existsSync(log) ? readFileSync(log, 'utf8') : null, result = readCut(cut, seed, out + err, text, Date.now() - t0);
         const died = text && /^ROW_DIED (\{.*\})\r?$/m.exec(text);
-        if (args.die) result.death = died ? { ...lossOf(JSON.parse(died[1]!) as RowDeath, start!.rowEnd(dir, seed, cut.row)), entries: 1 + [...text!.matchAll(/^ROW_AGAIN /gm)].length } : null;
-        if (ends && died) result.death = { ...lossOf(JSON.parse(died[1]!) as RowDeath, ends.rowEnd(dir, seed, cut.row)), entries: 1 + [...text!.matchAll(/^ROW_AGAIN /gm)].length };
+        if (args.die) result.death = died ? { ...lossOf(JSON.parse(died[1]!) as RowDeath, uncutGoods(cut.row, () => start!.rowEnd(dir, seed, cut.row))), entries: 1 + [...text!.matchAll(/^ROW_AGAIN /gm)].length } : null;
+        if (ends && died) result.death = { ...lossOf(JSON.parse(died[1]!) as RowDeath, uncutGoods(cut.row, () => ends.rowEnd(dir, seed, cut.row))), entries: 1 + [...text!.matchAll(/^ROW_AGAIN /gm)].length };
         const escaped = args.die && !died && text ? /^ROW_ESCAPED \{"escapes":([1-9]\d*)\}/m.exec(text) : null;
         if (escaped) result.escapes = Number(escaped[1]);
         let next: NextRow[] | undefined;
@@ -378,7 +385,7 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
                 result.drops.push({ ...dropResult(d, played.result, played.log), ...(played.next ? { next: played.next } : {}) });
             }
         }
-        if (!result.ok) failed++;
+        if (sweepFailed(result)) failed++;
         console.log('CUT_RESULT ' + JSON.stringify(result));
     }
     console.log(`CUT_SHARD ${JSON.stringify({ seed, shard, of: args.shards, cuts: cuts.length, failed })}`);
@@ -492,7 +499,7 @@ async function main(): Promise<number> {
     }
     if (results.every(r => r.live || r.tick === 0 && r.rng === undefined)) console.log(liveScore(results));
     const minutes = mine.reduce((n, j) => n + (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 60_000, 0);
-    const failed = results.filter(r => !r.ok).length;
+    const failed = results.filter(sweepFailed).length;
     console.log(`CUT_SWEEP ${JSON.stringify({ run, cuts: results.length, failed, jobs: mine.length, hostedMinutes: Math.round(minutes * 10) / 10 })}`);
     return failed ? 1 : 0;
 }

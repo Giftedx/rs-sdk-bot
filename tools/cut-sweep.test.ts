@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, cutWords, deathLosses, deathMark, deathText, dropResult, dropTable, leftOutLines, leftOutOf, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, rowsAfter, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, cutWords, deathLosses, deathMark, deathText, dropResult, dropTable, leftOutLines, leftOutOf, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, rowsAfter, readCut, sweepFailed, uncutGoods, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -222,6 +222,17 @@ describe('a death at a cut', () => {
         expect(() => parseSweepArgs(sweepRouteArgs({ ...args, how: 'player' }))).toThrow('--probe-cuts');
         expect(parseSweepArgs(sweepRouteArgs({ ...args, at: [0], without: [2963, 1458] }))).toEqual({ ...args, at: [0], without: [2963, 1458] });
         expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true, die: true }))).toThrow('--probe-cuts');
+    });
+
+    test('a row of --next that fails makes the play fail', () => {
+        const good = { next: [{ ok: true }] }, bad = { next: [{ ok: true }, { ok: false }] };
+        expect([{ ok: true }, { ok: false }, { ok: true, drops: [good, {}] }, { ok: true, drops: [{}, bad] }].map(sweepFailed)).toEqual([false, true, false, true]);
+    });
+
+    test('a rehearsal that stopped in the row gives a death its own goods and no error', () => {
+        const uncut = uncutGoods('slayer-99', () => { throw Error('Probe needs a matching traced session'); });
+        expect(uncut).toBe(null);
+        expect(deathLosses(uncut, { at: 90, tile: [1, 2, 0], had: [[2963, 1], [379, 10]], now: [[995, 400], [379, 6]] })).toEqual([[2963, 1, 0, true]]);
     });
 
     test('a loss is an item of the uncut end that is gone or under half its count', () => {
