@@ -389,6 +389,17 @@ export function pulseAttackers(st: any, p: any, self: unknown, o: ThreatOptions)
     return out.length && !(other && isMulti(p.level ?? 0, p.worldX, p.worldZ)) ? out : null;
 }
 
+/**
+ * The NPCs that swing at the player in this tick: the player is their target and they show an animation. A melee hit lands
+ * in the tick of its animation. Undefined for an unknown player slot.
+ */
+export function swungNpcs(st: any, self: unknown): number[] | undefined {
+    if (!Number.isSafeInteger(self) || (self as number) < 0) return undefined;
+    const me = 32768 + (self as number), out: number[] = [];
+    for (const n of st?.nearbyNpcs ?? []) if (n.targetIndex === me && (n.animId ?? -1) >= 0) out.push(n.index);
+    return out;
+}
+
 /** The sum of the max hits of the NPCs that can hit the player in the next tick, `npc` first. Undefined when `npc` has no known max hit. */
 export function incomingMaxHit(st: any, self: unknown, npc: any, o: ThreatOptions): number | undefined {
     const first = o.npcThreats?.get(npc?.id)?.maxHit;

@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
+import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerPulseView, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
     const here = { worldX: 2920, worldZ: 3027, level: 0 };
@@ -1558,6 +1558,13 @@ test('a camp that shoots or casts holds its protection', () => {
     expect(slayerPulses(14, ALL_SLAYER_CAMPS['hellhounds']!.ids)).toBe(true);
     expect(slayerPulses(12, ALL_SLAYER_CAMPS['infernal mages']!.ids)).toBe(false);
     expect(slayerPulses(13, ALL_SLAYER_CAMPS['dagannoth']!.ids)).toBe(false);
+});
+
+test('the pulse view of a Slayer fight names the NPCs that swing in this tick', () => {
+    const npc = (index: number, animId: number) => ({ index, id: 49, hp: null, distance: 1, targetIndex: 32768 + 9, animId });
+    const state = { tick: 50, player: { index: 9, isDead: false }, nearbyNpcs: [npc(1, 158), npc(2, -1)], combatEvents: [],
+        prayers: { activePrayers: Array(18).fill(false), prayerPoints: 40, prayerLevel: 70 } };
+    expect(slayerPulseView(state as unknown as Parameters<typeof slayerPulseView>[0], undefined, 14, false)).toMatchObject({ attackers: [{ index: 1 }, { index: 2 }], swung: [1] });
 });
 
 test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 tick without delaying normal hits', async () => {

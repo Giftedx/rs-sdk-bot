@@ -16,7 +16,7 @@ import { wornWeaponStyle } from '../../../core/src/opponent';
 import { accountServer } from '../../../core/src/quest-complete';
 import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site-census';
 import { stopFilePaths } from '../../../core/src/practice-paths';
-import { createProtectPulse, hasSessionPrayerGuard, holdSessionPrayer, prayerLevelOf, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
+import { createProtectPulse, hasSessionPrayerGuard, holdSessionPrayer, prayerLevelOf, PROTECT, protectSessionPrayer, swungNpcs } from '../../../core/src/prayer-guard';
 import { splatReader } from '../../../core/src/own-hitsplats';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { npcThreat } from '../../../knowledge/src/npc-threat';
@@ -2738,6 +2738,7 @@ export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, c
     return {
         ...(fought ? { victim: { index: fought.index, id: fought.id } } : {}),
         attackers: state.nearbyNpcs.filter(n => n.hp !== 0 && isNpcTargetingMe(state, n, self)).map(n => ({ index: n.index, id: n.id })),
+        swung: swungNpcs(state, self),
         hits: poisonOnly ? [] : (state.combatEvents ?? []).filter(e => e.type === 'damage_taken' && e.targetType === 'player').map(e => ({ tick: e.tick, damage: e.damage })),
         protectOn: !!prayers.activePrayers[prayer],
         points: prayers.prayerPoints ?? 0,
