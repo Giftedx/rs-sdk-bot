@@ -257,6 +257,11 @@ try {
         tea: async () => {
             if (!q.has(I.tea) && !q.has(I.nettleWater)) {
                 if (!q.has(I.nettles)) {
+                    // The nettles, the key and the cup of the crone take slots. The leftovers of the dyes go to the bank beside the nettles.
+                    if (q.inv().length > 26) {
+                        await reachStart(q.s, await getWorld(), CANIFIS_BANK);
+                        await bankStop('Canifis bank', CANIFIS_BANK);
+                    }
                     const at = [...NETTLES].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;
                     await go('to the nettles', at);
                     await wear(I.gloves);
@@ -494,7 +499,13 @@ try {
         // A pack that left its kit in Canifis for the bones takes it from the bank of the town.
         if (!TALKS && stage() === AHOY.findCrone && inTown() && ahoyKit(state(), held).length) await supplies();
     }
-    if (TALKS) await q.end(stage() >= AHOY.findCrone, 'Ghosts Ahoy talks');
+    if (TALKS) {
+        // The kit is for sale in Varrock. The sweep cannot pass the barriers of the town, so without the runes the walk out ends here.
+        await shut();
+        if (inTown() && q.canCast('magic:varrock_teleport')) await q.teleport('Varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+        else if (inTown()) await leaveTown();
+        await q.end(stage() >= AHOY.findCrone, 'Ghosts Ahoy talks');
+    }
     await q.waitUntil(() => journal() === 'complete', 6);
     await q.end(stage() === AHOY.complete && journal() === 'complete', 'Ghosts Ahoy');
 } catch (e) { await q.fail(String(e)); } finally {
