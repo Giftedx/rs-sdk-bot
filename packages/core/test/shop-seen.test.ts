@@ -289,6 +289,24 @@ describe('the looks of a practice chain', () => {
         expect(seen()).toHaveLength(1);
     });
 
+    test('the looks of a save older than a week stay for the login that plays it on, and count as used again', () => {
+        const worlds = join(shopSeenDir('localhost:8888', base), 'worlds'), week = Date.now() / 1_000 - 8 * 86_400;
+        startPracticeShops(START);
+        look(100);
+        const save = practiceShopSnapshot(), named = join(worlds, save.worlds![0]!.id), other = join(worlds, 'other');
+        mkdirSync(other);
+        for (const dir of [named, other]) utimesSync(dir, week, week);
+        startPracticeShops(save);
+        look(99);
+        expect([existsSync(named), existsSync(other)]).toEqual([true, false]);
+        expect(seen().map(r => r.items[0]!.count)).toEqual([100, 99]);
+        // The first look of another chain takes no folder that this login has used.
+        startPracticeShops(START);
+        look(1);
+        startPracticeShops(save);
+        expect(seen().map(r => r.items[0]!.count)).toEqual([100]);
+    });
+
     test('a save with a wrong identity stops the replay', () => {
         expect(() => startPracticeShops({ ...START, worlds: [{ id: '../../live/shop-seen', until: 1 }] })).toThrow('world');
     });
