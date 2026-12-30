@@ -2372,9 +2372,10 @@ export function resumableQuestOf(text: string): string | undefined {
 /** Cut quest-again: a quest that stops (a death, low hitpoints) runs once more and goes on from the journal stage
  *  (resumableQuestOf). A row with a partner keeps one try, because the partner is staged for one meeting. A Lundail trip has
  *  three tries: a death there costs the coins of the trip, and without the trip the later rows buy at the Guild and train
- *  Magic by Curse. */
+ *  Magic by Curse. The Mort'ton supply plays twice: its druids can drop no tarromin in the 1,800 ticks of one try. */
 const questsAgain = (spec: StepRow): StepRow => spec.needsAlt ? spec : {
-    ...spec, steps: spec.steps.map(s => s.text.startsWith('scripts/route/lundail-laws.ts ') ? { ...s, tries: 3 } : resumableQuestOf(s.text) ? { ...s, tries: 2, mustPass: true } : s),
+    ...spec, steps: spec.steps.map(s => s.text.startsWith('scripts/route/lundail-laws.ts ') ? { ...s, tries: 3 }
+        : resumableQuestOf(s.text) || /^scripts\/route\/morytania-prep\.ts(?: mortton)?$/.test(s.text) ? { ...s, tries: 2, mustPass: true } : s),
 };
 const lastRows = new Map<string, string | undefined>();
 /** lateQuestRow of `order` with the moves of its `cuts`. */

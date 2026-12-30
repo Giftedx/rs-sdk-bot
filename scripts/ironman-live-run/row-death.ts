@@ -15,12 +15,20 @@ export const isDeath = (result: string): boolean => /\bdied\b(?!=false)/.test(re
 export const stepDied = (result: string, login: { record?: DeathRecord; before?: DeathRecord; dead?: boolean }): boolean =>
     isDeath(result) || !!login.dead || (!!login.record && login.record !== login.before);
 
+/** What a row knows of a death. The death of a step in a child process has no goods, and combat level 0. */
+export type RowDeathRecord = Omit<DeathRecord, 'held'> & { readonly held?: DeathRecord['held'] };
+/** The record of a step in a child process, from the line that retry-safe-stop.ts hands on. */
+export function recordOfLine(line: string): RowDeathRecord | undefined {
+    const m = /^RETRY_SAFE_STOP_DEATH at=(\d+),(\d+),(\d) .*?\bby=(.*?) taken=/.exec(line);
+    return m ? { tick: 0, at: { x: +m[1]!, z: +m[2]!, level: +m[3]! }, by: m[4]!, combat: 0 } : undefined;
+}
+
 /** The first death of a row entry, from its step to the report of the next try. */
 export interface RowDeath {
     readonly step: string;
-    readonly record: DeathRecord | undefined;
-    /** What the death took, and what the account owned after it, by item id. */
-    readonly lost: ReadonlyMap<number, number>;
+    readonly record: RowDeathRecord | undefined;
+    /** What the death took (null when nobody saw it), and what the account owned after it, by item id. */
+    readonly lost: ReadonlyMap<number, number> | null;
     readonly owned: ReadonlyMap<number, number>;
     /** The login that died, and each later login of the row. */
     readonly logins: { tick(): number }[];
@@ -29,8 +37,8 @@ export interface RowDeath {
 export type DeathEnd = 'passed' | 'failed' | 'died';
 /** The deaths of one row entry. `report` prints the line of the first one, once. */
 export interface RowDeaths { first: RowDeath | null; report?: (end: DeathEnd, why?: string) => void }
-/** The logged-in ticks since the death. */
-const ticksSince = (d: RowDeath): number => d.logins.reduce((n, s) => n + s.tick(), 0) - (d.record?.tick ?? 0);
+/** The logged-in ticks since the death, or null when the row had no login of its own. */
+const ticksSince = (d: RowDeath): number | null => !d.logins.length ? null : d.logins.reduce((n, s) => n + s.tick(), 0) - (d.record?.tick ?? 0);
 
 /** Sends the row back to its first step. The message starts with no PLAN_ROW_STEP_FAILED, so no optional step takes it for its own failure. */
 export class RowDeathAgain extends Error {
@@ -53,7 +61,9 @@ export async function playRowEntry<T>(play: (deaths: RowDeaths, again: boolean) 
 
 const WILD_SITES = (Object.keys(RESOURCE_SITES) as ResourceSite[]).filter(site => (RESOURCE_SITES[site] as SiteBox).wildLevel !== undefined);
 /** The census that holds a login after a player killed the account at this tile, or null where no census counts players. */
-export function hunterWait(record: DeathRecord): string | null {
+export function hunterWait(record: RowDeathRecord): string | null {
+    // The census needs the combat level.
+    if (!record.combat) return null;
     const { x, z } = record.at, killer = record.by.replace(/^player:/, '');
     // The bone yard first: its box is the nearer one where the two overlap.
     const site = [...WILD_SITES].sort((a, b) => Number(b === 'bone-yard') - Number(a === 'bone-yard')).find(key => {
@@ -64,12 +74,12 @@ export function hunterWait(record: DeathRecord): string | null {
 }
 
 /** A player killed the account, or something without a name in the Wilderness. */
-export const killedByPlayer = (record: DeathRecord | undefined): boolean =>
+export const killedByPlayer = (record: RowDeathRecord | undefined): boolean =>
     !!record && (record.by.startsWith('player:') || (record.by === 'unknown' && inWilderness(record.at.x, record.at.z)));
 
 /** `again` with the logged-out wait that comes first (null for none), or why the row ends. */
 export type DeathVerdict = { again: true; wait: string | null } | { again: false; why: string };
-export function afterDeath(o: { first: RowDeath | null; record: DeathRecord | undefined; partner: boolean }): DeathVerdict {
+export function afterDeath(o: { first: RowDeath | null; record: RowDeathRecord | undefined; partner: boolean }): DeathVerdict {
     if (o.first) return { again: false, why: `the second death of this entry, after ${o.first.step.slice(0, 60)}` };
     if (o.partner) return { again: false, why: 'the partner is staged for one meeting' };
     if (!killedByPlayer(o.record)) return { again: true, wait: null };
@@ -85,11 +95,11 @@ export function goodsLost(had: ReadonlyMap<number, number>, now: ReadonlyMap<num
 /** The one line of a death, when its next try ends: the step, the tile, the attacker, the goods lost and got again, the ticks.
  *  It starts as the line of the login does (core/src/death-recovery.ts deathLine), so one pattern finds both. */
 export function deathReport(stage: string, death: RowDeath, end: DeathEnd, owned: ReadonlyMap<number, number>, why?: string): string {
-    const again = [...death.lost].map(([id, n]) => [id, Math.min(n, (owned.get(id) ?? 0) - (death.owned.get(id) ?? 0))] as const).filter(([, n]) => n > 0);
+    const again = [...death.lost ?? []].map(([id, n]) => [id, Math.min(n, (owned.get(id) ?? 0) - (death.owned.get(id) ?? 0))] as const).filter(([, n]) => n > 0);
     const at = death.record?.at;
     return `DEATH row ${JSON.stringify({
         stage, step: death.step.slice(0, 120), at: at ? `${at.x},${at.z},${at.level}` : null, by: death.record?.by ?? null,
-        lost: Object.fromEntries(death.lost), again: Object.fromEntries(again), ticks: ticksSince(death), end, ...(why ? { why: why.slice(0, 200) } : {}),
+        lost: death.lost && Object.fromEntries(death.lost), again: Object.fromEntries(again), ticks: ticksSince(death), end, ...(why ? { why: why.slice(0, 200) } : {}),
     })}`;
 }
 
@@ -105,7 +115,7 @@ export interface StepDeath {
     /** Waits for the item recovery of the login and logs it out. */
     logOut(): Promise<void>;
     /** The record of the login. The watch of the login writes it, so it is read after the logout. */
-    record(): DeathRecord | undefined;
+    record(): RowDeathRecord | undefined;
     /** What the account owns after the logout, and what it carries. */
     goods(): { owned: ReadonlyMap<number, number>; carried: ReadonlyMap<number, number> };
     /** Waits logged out for the census of a Wilderness site. False when it did not find the place free. */
@@ -116,7 +126,7 @@ export interface StepDeath {
 export async function endStepDeath(o: StepDeath): Promise<void> {
     await o.logOut();
     const record = o.record(), first = o.deaths.first, { owned, carried } = o.goods();
-    const death: RowDeath = { step: o.step, record, lost: goodsLost(record?.held ?? new Map(), carried), owned, logins: o.login ? [o.login] : [], reported: false };
+    const death: RowDeath = { step: o.step, record, lost: record?.held ? goodsLost(record.held, carried) : null, owned, logins: o.login ? [o.login] : [], reported: false };
     const end = (why: string): Error => {
         if (o.deaths.first === death) o.deaths.report?.('died', why);
         else {
