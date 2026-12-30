@@ -1886,6 +1886,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 60 }, { id: 556, count: 400 }, { id: 555, count: 60 }, { id: 557, count: 60 }],
         bank: [{ id: 175, count: 4 }, { id: 329, count: 100 }] },
     })),
+    // About 105 fire giants from Lumbridge with several altar trips. -ardougne has read the scroll of Plague City and takes the
+    // church of Ardougne; -camelot has not, and takes Lumbridge and Camelot. The ticks of the pair are the price of the way.
+    ...([['ardougne', 30], ['camelot', 29]] as const).map(([name, scroll]): BenchCase => ({
+      key: 'extra:slayer-giants-by-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['68', 'CAP=20000'], timeoutMs: 480_000,
+      pass: (s: string) => ok(s) && /^SLAYER_ALTAR_WAY /m.test(s) && /^SLAYER_ALTAR_WAY .*"ardougne":true/m.test(s) === (name === 'ardougne'),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Prayer: 80, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 65: 10, 165: scroll, 394: 200, 395: 16 }, equipment: [{ id: 4587, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 426, count: 1, slot: 4 }, { id: 428, count: 1, slot: 7 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 60 }, { id: 556, count: 400 }, { id: 555, count: 60 }, { id: 557, count: 60 }],
+        bank: [{ id: 329, count: 100 }] },
+    })),
     // Four hellhounds with no fish in the pack or the bank, and the coins in the bank: six meals from Alfonse come first.
     { key: 'extra:slayer-buys-meals', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['22', 'CAP=3500'], timeoutMs: 120_000,

@@ -541,6 +541,17 @@ export const trollheimRunes = (pack: Stock, bank: Stock, magic: number): boolean
 /** Runes and level for a Camelot Teleport, which lands 32 tiles from the Seers bank. */
 export const canCastCamelot = (inv: Stock, magic: number): boolean => magic >= 45 && countById(inv, 563) >= 1 && countById(inv, 556) >= 5;
 
+/** Runes and level for an Ardougne Teleport. The spell also needs the scroll of Plague City (ardougneScrollRead). */
+export const canCastArdougne = (inv: Stock, magic: number): boolean => magic >= 51 && countById(inv, 563) >= 2 && countById(inv, 555) >= 2;
+/** %elenaquest 30: the scroll of Plague City is read (quest_elena.constant). */
+const ardougneScrollRead = (s: Session): boolean => !!s.client && (accountOf(s).questStages?.elenaquest ?? 0) >= 30;
+/** Laws that stay for the ways home and to the next master. */
+const ARDOUGNE_WAY_LAWS = 8;
+/** The first way to the raft goes over Ardougne: 253 tiles from its landing against 328 from Camelot, for one law more. */
+export const raftOverArdougne = (at: { worldX: number; worldZ: number } | undefined, inv: Stock, magic: number): boolean => !!at
+    && Math.max(Math.abs(at.worldX - WF_RAFT_STAND.x), Math.abs(at.worldZ - WF_RAFT_STAND.z)) > 250
+    && canCastArdougne(inv, magic) && countById(inv, 563) >= ARDOUGNE_WAY_LAWS;
+
 export function shouldBuyAdamantSword(weaponId: number | undefined, remainingXp: number, totalCoins: number, ownedIds: ReadonlySet<number>): boolean {
     if (remainingXp < 150_000 || totalCoins < 20_000) return false;
     if (weaponId !== undefined && STRONG_MELEE_WEAPONS.has(weaponId)) return false;
@@ -974,6 +985,8 @@ const EDGE_POINTS: readonly Point[] = [SLAYER_CAMPS.zombies, SLAYER_CAMPS.skelet
 const ICE_SURFACE = { x: 3008, z: 3150, level: 0 }, ICE_CAVE = { x: 3008, z: 9550, level: 0 };
 const VOLCANO_SURFACE = { x: 2856, z: 3168, level: 0 }, VOLCANO_CAVE = { x: 2856, z: 9569, level: 0 };
 const LUMBRIDGE_CHURCH = { x: 3243, z: 3207, level: 0 };
+/** The church of East Ardougne, 57 tiles from the landing of the Ardougne Teleport and 254 from the raft of the Waterfall. */
+const ARDOUGNE_CHURCH = { x: 2617, z: 3308, level: 0 }, ARDOUGNE_LANDING = { x: 2661, z: 3301, level: 0 };
 const SEERS_BANK = { x: 2724, z: 3493, level: 0 };
 const WF_RAFT_STAND = { x: 2511, z: 3494, level: 0 }, WF_RAFT = { id: 1987, x: 2509, z: 3493 };
 const WF_ROCK = { id: 1996, x: 2512, z: 3468 }, WF_TREE = { id: 2020, x: 2512, z: 3465 };
@@ -1280,6 +1293,7 @@ async function enterWaterfall(s: Session, walk: Walk, stop: () => boolean) {
     };
     if (!inWaterfallDungeon(p())) {
         if (!onWaterfallLedge(p()) && !onWaterfallIsland(p())) {
+            if (ardougneScrollRead(s) && raftOverArdougne(p(), s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) await walk(ARDOUGNE_LANDING, 6);
             await walkToRaft(walk, (to, radius) => walkLocal(s, to, radius, stop, 30));
             await clickLoc(WF_RAFT, () => onWaterfallIsland(p()), 'raft');
             // quest_waterfall.rs2 runs two p_delay(2) calls after p_teleport(2512,3481).
@@ -1765,21 +1779,24 @@ export async function rechargeSlayerPrayer(
         leave?: typeof leaveCamp;
         exitMorytania?: typeof leaveMorytania;
         recharge?: typeof rechargeCombatAltarIfLow;
+        ardougne?: typeof ardougneScrollRead;
     } = {},
 ): Promise<boolean> {
     // On foot the way out of the hellhound chambers passes the poison spiders, and the dose of the task covers the way in
     // alone. Each other dungeon and upper floor has a walk to its exit that the Lumbridge Teleport saves.
     const from = s.sdk.getState()?.player, magic = s.sdk.getSkill('Magic')?.level ?? 1;
     const runes = Object.fromEntries([563, 556, 554, 555, 557].map(id => [id, countById(s.sdk.getInventory(), id)]));
-    const teleport = inHellhoundChambers(from)
+    // The church of Ardougne lies on the way back to the raft. The two laws are those of Lumbridge and Camelot.
+    const ardougne = inWaterfallDungeon(from) && canCastArdougne(s.sdk.getInventory(), magic) && (deps.ardougne ?? ardougneScrollRead)(s);
+    const teleport = ardougne || (inHellhoundChambers(from)
         ? canTeleportOutOfMorytania(s.sdk.getInventory(), magic)
-        : !!from && (from.worldZ >= 6400 || from.level !== 0) && canCastLumbridge(s.sdk.getInventory(), magic);
-    console.log('SLAYER_ALTAR_WAY ' + JSON.stringify({ at: from && [from.worldX, from.worldZ, from.level], teleport, runes }));
+        : !!from && (from.worldZ >= 6400 || from.level !== 0) && canCastLumbridge(s.sdk.getInventory(), magic));
+    console.log('SLAYER_ALTAR_WAY ' + JSON.stringify({ at: from && [from.worldX, from.worldZ, from.level], teleport, ...(ardougne ? { ardougne } : {}), runes }));
     if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
     // The altar search serves the ground of the surface only: Chaeldar gives her task in Zanaris, and the store of the
     // Magic Guild, where the row buys its runes, is on floor 1.
     const at = s.sdk.getState()?.player;
-    if (!stop() && at && (teleport || inZanarisRealm(at) || (at.level !== 0 && at.worldZ < 6400))) await walk(LUMBRIDGE_CHURCH, 3);
+    if (!stop() && at && (teleport || inZanarisRealm(at) || (at.level !== 0 && at.worldZ < 6400))) await walk(ardougne ? ARDOUGNE_CHURCH : LUMBRIDGE_CHURCH, 3);
     const p = s.sdk.getState()?.player;
     if (!stop() && p && inMorytania(p) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) {
         const exit = await (deps.exitMorytania ?? leaveMorytania)(s);
