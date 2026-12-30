@@ -209,6 +209,20 @@ export function gardenEntryHp(maxHp: number): number {
     return Math.max(14 + 12 + 2 + 1, Math.min(maxHp, 14 + 3 * 12 + 2 + 1));
 }
 
+/** The Hitpoints for the garden way. With no meal left the account gets no more, and each tick of waiting beside the guards costs
+ *  some, so it goes with enough for the guard, one archer and the poison. */
+export function gardenCrossingHp(reserve: number, meals: number): number {
+    return meals > 0 ? reserve : Math.min(reserve, gardenEntryHp(0));
+}
+
+/** The nearest pest within `r` tiles that has a way to the player. One behind a rock cannot hit, and an attack on it is refused. */
+export function nearestPest<T extends { name: string; x: number; z: number; reachable?: boolean }>(
+    npcs: readonly T[], re: RegExp, at: { worldX: number; worldZ: number }, r: number,
+): T | undefined {
+    const far = (n: T) => Math.max(Math.abs(n.x - at.worldX), Math.abs(n.z - at.worldZ));
+    return npcs.filter(n => re.test(n.name) && !/monkey guard/i.test(n.name) && n.reachable !== false && far(n) <= r).sort((a, b) => far(a) - far(b))[0];
+}
+
 export function gardenCrossingReady(hp: number, minimum: number, points: number, protectedNow: boolean): boolean {
     return hp >= minimum && points > 0 && protectedNow;
 }
