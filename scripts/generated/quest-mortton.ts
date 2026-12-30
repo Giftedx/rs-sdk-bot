@@ -242,7 +242,7 @@ try {
     const herbFromAfflicted = async () => {
         const herb = 203, had = q.cnt(herb), t0 = q.T();
         let dead = 0;
-        while (q.cnt(herb) <= had && q.T() - t0 < 2500) {
+        while (q.cnt(herb) <= had && q.T() - t0 < 6000) {
             await q.guard('afflicted');
             const lies = () => (q.st()?.groundItems ?? []).find((g: any) => g.id === herb && g.distance <= 8 && !badLoot.has(`${g.x},${g.z}`) && canSessionLootGroundItem(q.s, g));
             const ground = lies();

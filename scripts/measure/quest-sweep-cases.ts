@@ -27,6 +27,9 @@ export const STRICT_SWEEP_CASE_ENV = [
     `QUEST_SWEEP_EMPTY_SHOPS=${[558, ...Array.from({ length: 7 }, (_, i) => 560 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
+// %chompybird_kills (varp 294) once the ogres have asked for onion, equa leaves and tomato, with the arrows made
+// (quest_chompybird.constant:16-27).
+const CHOMPY_ASKED = 1 | (1 << 1) | (1 << 2) | (1 << 4);
 // STAGE_STATE of live MoreHaggis plan-30-wc-36-unlock.
 const LIVE_GRAIL_SKILLS = { ...PRESETS.quest_grail!.skills, Attack: 99, Strength: 99, Defence: 91, Hitpoints: 99, Ranged: 1, Prayer: 47, Magic: 63, Agility: 82, Crafting: 66, Herblore: 60, Runecraft: 1 };
 // STAGE_STATE of live HaggisNew plan-12-knights-sword, with the Woodcutting of plan-14-wc-3t-draynor.
@@ -1117,7 +1120,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['60-lost', 60, [], [2871, 2883], 1000],
     ] as const).map(([name, stage, spent, bank, coins]) => ({ key: `extra:sweep-chompybird-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_chompybird', timeoutMs: 900_000, scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV],
-      presetConfig: { ...PRESETS.quest_chompybird!, varps: { ...PRESETS.quest_chompybird!.varps, 293: stage },
+      presetConfig: { ...PRESETS.quest_chompybird!, varps: { ...PRESETS.quest_chompybird!.varps, 293: stage, ...(coins ? { 294: CHOMPY_ASKED } : {}) },
         inventory: (PRESETS.quest_chompybird!.inventory ?? []).filter(i => !(spent as readonly number[]).includes(i.id)),
         bank: [...(bank as readonly number[]).map(id => ({ id, count: 1 })), ...(coins ? [{ id: 995, count: coins }] : [])] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage === 45 ? 40 : stage},`, 'm').test(s) } as BenchCase)),
@@ -2592,7 +2595,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: s => ok(s) && s.includes('NOTE blackarm journal stage=11') && s.includes('exit=logout')
         && !/MILESTONE (start|katrine|grubor|misc key|grip keys) /.test(s) },
     // A death at %heroquest 11 before Grip's keys: the main comes by ship and goes in by Garv's door for the second time.
-    { key: 'extra:hero-resume-mansion-died', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], timeoutMs: 900_000,
+    { key: 'extra:hero-resume-mansion-died', notSolo: 'the partner stands in the side room of the mansion', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], timeoutMs: 900_000,
       companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
       presetConfig: { ...PRESETS.quest_hero!, position: { x: 2662, z: 3284, level: 0 }, coins: 400, varps: { ...PRESETS.quest_hero!.varps, 188: 11 },
         equipment: [[1165, 0], [1125, 4], [1077, 7], [1580, 9]].map(([id, slot]) => ({ id: id!, count: 1, slot: slot! })),

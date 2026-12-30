@@ -228,8 +228,11 @@ try {
             q.milestone(20);
         }
         // The menu for a lost sled also holds the wax question, which stands first and leads away from the sled (death_smithy.rs2:98-103).
-        if (lostSled) await q.talk('dunstan sled again', /^dunstan$/i, [/lost my sled/i, /make me another sled/i], () => q.has(ITEM.sled), DUNSTAN, 80);
-        else await q.talk('dunstan 2', /^dunstan$/i, [/where can i get wax from/i, /see you/i], () => q.has(ITEM.sled), DUNSTAN, 80);
+        // The same menu comes back after the sled: the talk stops at the sled, and the goodbye stands behind the wax question.
+        if (lostSled) {
+            await q.talk('dunstan sled again', /^dunstan$/i, [/lost my sled/i, /make me another sled/i], () => q.has(ITEM.sled), DUNSTAN, 80, true);
+            if (q.dialogOpen()) await q.converse([/where can i get wax from/i, /see you/i], () => !q.dialogOpen(), 30);
+        } else await q.talk('dunstan 2', /^dunstan$/i, [/where can i get wax from/i, /see you/i], () => q.has(ITEM.sled), DUNSTAN, 80);
         await closeDlg();
         q.milestone(22);
     }
