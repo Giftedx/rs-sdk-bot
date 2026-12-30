@@ -2236,7 +2236,7 @@ test('a hit that the guard let through on purpose is spared, and each other hit 
 
 test('the first hit of a hunter that had not chosen the player is a first-hit, and still counts as protectable damage', () => {
     // Hunter 82 hits 12 of the 99 Hitpoints at most: worth points when it attacks, and not deadly while it only hunts.
-    const lines: string[] = [], { w, s, advance } = world({ points: 20 });
+    const lines: string[] = [], { w, s, advance } = world();
     w.hp = 99;
     w.combat = 30;
     const guard = startPrayerGuard(s, { log: line => lines.push(line), hunters, npcThreats: new Map([[82, { maxHit: 12 }]]) as any });
