@@ -557,7 +557,8 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
     const e=p.entries[i]!;
     const debit=e.before-count(state,e.selected.item.id),next=e.selected.definition.next;
     const transformed=next===undefined||count(state,next)===e.nextBefore+1;
-    if(debit!==0||(next!==undefined&&count(state,next)!==e.nextBefore))anyChange=true;
+    // A withdrawal of the same food in these ticks hides the debit. It proves no eat, so the click counts as lost.
+    if(debit>0||(next!==undefined&&count(state,next)!==e.nextBefore))anyChange=true;
     if(!(e.accepted&&debit===1&&transformed)){
      allDone=false;
      if(next!==undefined&&!transformed)transformFail=true;

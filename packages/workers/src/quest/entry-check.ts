@@ -1,4 +1,5 @@
 // The hitpoints, food and poison that the sweep checks before a quest. The prayer points are in sweep-plan.ts (prayerWanted).
+// Practice: extra:sweep-chompybird-hurt.
 import { ANTIPOISON_IDS } from '../../../core/src/sustain';
 import { countById } from '../../../core/src/inventory-count';
 import { STAGING_FOODS, stagingFoodPlan } from '../combat/trip-kit';

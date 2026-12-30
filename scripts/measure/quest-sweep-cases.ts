@@ -835,6 +835,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[995, 1700], [563, 100], [556, 120], [555, 5], [554, 30], [557, 5], [558, 60], [329, 170], [841, 1], [882, 39], [1351, 1], [946, 1], [1982, 1], [314, 200]]
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: ok },
+    // Big Chompy Bird Hunting after the Poison Spiders of Scorpion Catcher: 55 of 99 Hitpoints and four salmon. The bank pass
+    // draws meals and the account eats on its way (packages/workers/src/quest/entry-check.ts).
+    { key: 'extra:sweep-chompybird-hurt', script: 'scripts/aio-quester.ts', preset: 'quest_chompybird', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
+      presetConfig: { ...PRESETS.quest_chompybird!, position: { x: 2701, z: 3404, level: 3 }, current: { Hitpoints: 55, Prayer: 32 },
+        inventory: [[995, 150], [2128, 1], [1957, 1], [329, 4]].map(([id, count]) => ({ id: id!, count: count! })),
+        bank: [[995, 1700], [563, 100], [556, 120], [555, 5], [554, 30], [557, 5], [558, 60], [329, 36], [841, 1], [882, 39], [1351, 1], [946, 1], [1982, 1], [314, 200]]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^QUEST_SWEEP_FEED .*"hp":5\d,.*"eatTo":75/m.test(s) },
     // The same account stopped in the tour at Varrock, before the Seer (journal stage 1): the card signed by the Rising Sun
     // (%barcrawl 77 = 1 plus bit 11) and the cage with scorpion C (462). It goes on in place and still needs the Seer.
     { key: 'extra:sweep-scorpion-resume-tour', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
@@ -1683,7 +1692,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[563, 14], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 10_500]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => ok(s) && (mode === 'plain' ? !/^MM_LAW_PLAN /m.test(s) : /^MM_LAW_PLAN .*"buy":95\b/m.test(s) && new RegExp(`^MM_TRAVEL_RUNES .* bought=${mode === 'empty' ? 0 : 95} `, 'm').test(s)),
       output: mode === 'plain' ? undefined : /^MM_TRAVEL_RUNES .* ticks=(\d+)/m }) as BenchCase),
-    // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has the 65 laws of route run 52378149396, 'none' has
+    // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has the 65 laws, 'none' has
     // the bank of live Haggisnt, who came there with 1.
     ...([['laws', 65], ['none', 1]] as const).map(([mode, laws]) => ({
       key: `extra:merlin-grail-${mode}`, script: 'scripts/chain.ts', preset: 'quest_merlin', timeoutMs: 900_000,

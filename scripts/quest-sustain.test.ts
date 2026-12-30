@@ -220,3 +220,17 @@ test('a poison from one quest is still known to the next sustain of the session,
  expect(sessionPoisoned(g.s.sdk,g.s.tick())).toBe(false);
  next.stop();
 });
+
+test('a withdrawal of the same food hides no failure: the click is lost, and the eater goes on', async () => {
+ const at=(count:number,hp:number)=>snapshot(hp,20,[item(379,0,count)]);
+ const g=game(at(2,8));
+ const e=startQuestSustain(g.s,{food:[379],eatAt:15,dropRetries:2});
+ await g.step();
+ expect(g.sent).toHaveLength(1);
+ // The bank interface takes no eat click, and the same ticks bring four more of the food.
+ g.set(at(6,8));
+ for(let i=0;i<8;i++)await g.step();
+ expect(e.failure()).toBeNull();
+ expect(g.sent.length).toBeGreaterThan(1);
+ e.stop();
+});
