@@ -15,6 +15,8 @@ import { noteShort, shopSlug } from './shop-seen';
 export const SHOP_CLICKS_PER_TICK = 5;
 /** Ticks after the first item of a batch in which the rest of the batch must come. */
 export const SHOP_BATCH_TICKS = 2;
+/** Ticks without an item, at a shelf that no longer holds the count of the clicks, after which another player had the items. */
+export const SHOP_LOST_TICKS = 3;
 
 /** The Buy 10, 5 and 1 clicks of one tick that buy the most of `want`. */
 export function tickPackets(want: number, perTick = SHOP_CLICKS_PER_TICK): number[] {
@@ -144,11 +146,13 @@ export function installShopBuyBatch(s: Pick<SessionCore, 'sdk' | 'bot' | 'tick'>
             }
             if (sent === 0) break;
             let since = 0;
+            const sentAt = s.tick();
+            const onShelf = () => s.sdk.getState()?.shop?.shopItems.find(i => i.id === line.id)?.count ?? 0;
             try {
                 await s.sdk.waitForCondition(() => {
                     const got = held() - start;
                     if (got > 0 && !since) since = s.tick();
-                    return got >= sent || since > 0 && s.tick() - since >= SHOP_BATCH_TICKS;
+                    return got >= sent || (since > 0 ? s.tick() - since >= SHOP_BATCH_TICKS : s.tick() - sentAt >= SHOP_LOST_TICKS && onShelf() < sent);
                 }, 5000);
             } catch { /* nothing came, or the session ended: the count below decides */ }
             const got = held() - start;

@@ -83,6 +83,7 @@ export const QUEST_PREREQUISITES: Readonly<Record<string, readonly string[]>> = 
     hero: ['zanaris', 'dragon', 'merlin', 'arrav'],
     misc: ['hero', 'viking'],
     legends: ['hero', 'upass', 'waterfall', 'zombiequeen', 'crest'],
+    treasure: ['dig', 'desertrescue', 'ikov', 'priestperil', 'waterfall', 'troll'],
 };
 
 export function assessQuestReadiness(

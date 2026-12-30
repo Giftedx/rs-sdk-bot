@@ -80,7 +80,7 @@ import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
-import { arenaLocked, arenaLockedNow, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
+import { arenaLocked, arenaLockedNow, leavesFallsAfterQuest, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -571,6 +571,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     // A step that needs coins is an extra trip, and nobody knows the coins or the quests here.
     if (!view) return { run: step.needsCoins === undefined, why: 'no status row' };
     const doneQuest = [step.quest, step.skipIfQuest].find(q => q && view.completeQuests.has(q.toLowerCase()));
+    if (doneQuest && leavesFallsAfterQuest(sweepQuestName(step.text) ?? '', true, view.pos)) return { run: true, why: `${doneQuest} complete, and the account stands inside the falls` };
     if (doneQuest) return { run: false, why: `${doneQuest} complete` };
     const open = step.needsQuests?.filter(q => !view.completeQuests.has(q.toLowerCase())) ?? [];
     if (open.length) return { run: false, why: `needs ${open.join(', ')}` };
@@ -1007,6 +1008,13 @@ export function stepsToFund(steps: readonly RowStep[], view: AccountView | null)
 /** The coins that the steps still to play pay beside the quest sweeps (RowStep.coins). */
 export function openStepCoins(steps: readonly RowStep[], view: AccountView | null): number {
     return steps.reduce((sum, s) => sum + (s.coins && stepDecision(s, view).run ? s.coins : 0), 0);
+}
+
+/** The coins that `step` needs of its own (RowStep.ownCoins). For the rune store it is the price of the runes still short and the coins that it keeps. */
+export function stepOwnCoins(step: RowStep, view: AccountView | null): number {
+    if (!step.ownCoins || !view?.bankObserved || !step.text.includes('route/guild-runes.ts')) return step.ownCoins ?? 0;
+    const env = parseStep(step.text).env;
+    return Math.min(step.ownCoins, Number(env.KEEP_COINS ?? 0) + guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(env)), view.guildLaws));
 }
 
 /**
@@ -2952,6 +2960,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 continue;
             }
             if (farmDeferred && (late || i >= farmBefore)) await deferredFarm();
+            const own = stepOwnCoins(step, stepView), ownFarm = coinFarmStep(own, stepView);
+            if (ownFarm && 'error' in ownFarm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${ownFarm.error}`);
+            if (ownFarm) {
+                emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: own, supply: 0, short: ownFarm.short, step: ownFarm.text, for: step.quest })}`);
+                await runStep(ownFarm.text);
+            }
             // Ground errands of later rows whose source is near this step's place (errand-stack.ts). A failed errand
             // leaves the gather to the later row.
             errands ??= hostErrands(stage.id, stepView);

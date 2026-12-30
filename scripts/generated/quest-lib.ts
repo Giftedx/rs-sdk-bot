@@ -34,6 +34,8 @@ import { readOpponents, wornWeaponStyle, type CombatStyle } from '../../packages
 import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting, type ThreatClass } from '../../packages/core/src/pvp-threat';
 import { objPack } from '../../packages/core/src/obj-pack';
 import { guardGatedSession } from '../../packages/core/src/loot';
+import { hasIronmanLossGate } from '../../packages/core/src/ironman-loss-gate';
+import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironman-shop-guard';
 import { countById } from '../../packages/core/src/inventory-count';
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
@@ -316,6 +318,12 @@ export type ConverseIO = {
     // True on the state of a continue click on a script's last page: the page reads closed (TALK_EARLY, last-page.ts).
     closedEarly?(): boolean;
 };
+/**
+ * Whether a walk without a route may go on toward `to`. Underground tiles lie 6400 north of the surface, so a plain walk
+ * from the surface toward one goes north into the Wilderness.
+ */
+export const plainWalkAllowed = (from: { z: number }, to: { z: number }): boolean => (from.z < 6400) === (to.z < 6400);
+
 // One dialog page per tick: the first option matching a pattern, else "continue". Stops when ok() holds.
 export async function converseDialogue(
     io: ConverseIO,
@@ -791,7 +799,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     holdSessionEater(s.sdk);
     // A gated Iron Man session outside the stage runner (a partner pre-stage) takes no pile without the loot guard: the
     // mmtha0205 plan-19 pre-stage killed Jonny the Beard three times and never saw his intelligence report.
-    if (guardGatedSession(s)) console.log(`OWN_KILL_LOOT_GUARD ${JSON.stringify({ account: s.name, attached: 'openQuest' })}`);
+    // The loss gate lets no shop buy out without the shop guard.
+    if (guardGatedSession(s)) {
+        if (hasIronmanLossGate(s.client)) attachIronmanShopGuard(s, { account: s.name });
+        console.log(`OWN_KILL_LOOT_GUARD ${JSON.stringify({ account: s.name, attached: 'openQuest' })}`);
+    }
     // quest-sweep's handoff waits for this before another bot in the same process may hand over its session.
     if (s === offered) handoff.QUEST_SESSION_TAKEN?.();
     const ready = () => {
@@ -1660,7 +1672,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         }
         const here = pos();
         const needsCrossing = here && here.worldZ < 6400 && target.z < 6400 && crossesSea({ x: here.worldX, z: here.worldZ }, target);
-        if (!opts.reserve && lvl() === target.level && target.level === 0 && !needsCrossing) {
+        if (!opts.reserve && lvl() === target.level && target.level === 0 && !needsCrossing && here && plainWalkAllowed({ z: here.worldZ }, target)) {
             await walk(label, [{ x: target.x, z: target.z, tol }]);
             return;
         }

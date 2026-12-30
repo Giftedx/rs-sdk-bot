@@ -6,7 +6,7 @@
 // Route notes (bun research/route-danger.ts): the gnome cellar (hobgoblins), Glarial's tomb (skeletons,
 // zombies, moss giants) and the falls (shadow spiders, skeletons, fire giants max hit about 7) have aggressive NPCs
 // with hunt range 1-2. The bot never fights; it eats a lobster at 7 HP or less.
-import { WATERFALL_PUZZLE_ROOM, WATERFALL_RAISED_ROOM, waterfallWayOn } from '../../packages/workers/src/quest/resume';
+import { WATERFALL_COMPLETE, WATERFALL_PUZZLE_ROOM, WATERFALL_RAISED_ROOM, waterfallWayOn } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { holdSessionEater } from '../../packages/core/src/sustain';
@@ -168,11 +168,15 @@ export function tombGoesOn(state: any, food: boolean): boolean {
 
 /**
  * On the way out of the falls at 0 prayer points the flee guard counts each spider at its full hit, and its stop ended a
- * row at 10 of 10 Hitpoints, one tick before the ledge exit. The way out is the escape, so nothing cuts it off.
+ * row at 10 of 10 Hitpoints, one tick before the ledge exit. The way out is the escape, so nothing cuts it off. The walk
+ * from the barrel to the altar passes four Moss giants, and the last point can run out beside them (hosted run 52697460848
+ * seed 13, tick 1214). The box goes on past them for the 16 ticks that the HP floor acts after a hit.
  */
 export function fallsWayOut(state: any, food: boolean): boolean {
     const p = state?.player;
-    return !food && !!p && p.worldX >= 2550 && p.worldX <= 2610 && p.worldZ >= 9855 && p.worldZ <= 9925;
+    if (food || !p) return false;
+    const { worldX: x, worldZ: z } = p;
+    return (x >= 2550 && x <= 2610 && z >= 9855 && z <= 9925) || (x >= 2535 && x <= 2600 && z >= 3350 && z <= 3420);
 }
 /**
  * The guards leave the falls to this script when the pack has nothing left that the HP floor eats. With 10 Hitpoints the
@@ -821,7 +825,10 @@ try {
     // A hit and a death in the tomb in the row itself: extra:waterfall-tomb-hit, extra:waterfall-tomb-death.
     const wayOn = waterfallWayOn(from, p0 && { x: p0.worldX, z: p0.worldZ }, id => cnt(id) + s.sdk.getEquipment().filter((i: any) => i.id === id).length);
     const fromLedge = !inFalls() && wayOn === 'ledge';
-    const inRoom = wayOn === 'puzzle' || wayOn === 'raised';
+    // The quest is complete and an earlier run stopped on its way out: only the exit is left.
+    const onlyExit = from === WATERFALL_COMPLETE;
+    if (onlyExit && !inFalls()) await fail('Waterfall is complete and the account is outside the falls');
+    const inRoom = onlyExit || wayOn === 'puzzle' || wayOn === 'raised';
     const PILLAR_RUNES = from === 8 ? [] : RUNES;
     const resume = inFalls() || fromLedge;
     const onIsland = () => inBox(2510, 3476, 2514, 3481);
@@ -1195,10 +1202,8 @@ try {
     // direct client path across the hall and leave before opening the door if low.
     const leaveHall = async () => {
         goOnInFalls(s);
-        try {
-            await dash('return to ledge exit', [[2575,9863]]);
-            await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
-        } finally { hpFloorOf(s)?.configure({ plannedLowHp: undefined }); }
+        await dash('return to ledge exit', [[2575,9863]]);
+        await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
         giantCover?.release();
         giantCover = undefined;
         await step('return barrel', () => opLoc(LOC.barrel), () => near(2527,3413,4), 15, 4);
@@ -1219,6 +1224,35 @@ try {
         coverHall();
         await dash('return with key', [approachDoor]);
     };
+    // quest_waterfall.rs2:392 returns the raised chamber to the original room; door 2000:287 exits to the ledge, and
+    // barrel:291 washes safely to 2527,3413. A giant hits up to 11 of 10 Hitpoints, no point comes back in the room, and a
+    // stop here hands the next row an account behind the giants. So the way out never stops for the prayer points:
+    // with few left the prayer waits for the open door, and with none the account runs.
+    const exitFalls = async (): Promise<void> => {
+        goOnInFalls(s);
+        if (inBox(...WATERFALL_RAISED_ROOM)) await step('raised room key exit', () => useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }), () => inBox(2562,9894,2572,9901), 20, 4);
+        console.log(`MILESTONE return-crossing ${T()} ${prayerHp()}`);
+        const cover = (): void => { if (prayerMax() >= 43 && prayerPoints() > 0 && process.env.PRAYER_GUARD !== '0') giantCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady'); };
+        if (canPfm()) {
+            cover();
+            if (giantCover && !await waitUntil(s, pfmOn, { timeoutTicks: 4 })) await fail('unconfirmed melee protection before the return crossing');
+        }
+        if (pastGiantDoor()) await step('south key door return', () => useOnLoc(ITEM.baxKey, LOC.giantDoor), () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 12, 4);
+        cover();
+        if (pos()?.worldZ > DOUBLE_DOOR.z) {
+            await dash('return through giant room', pos()!.worldZ >= 9891 ? [[2568,9891],[2565,9883]] : [[2565,9883]]);
+            await step('return double door', async () => { const d = findLoc(l => [1516,1519].includes(l.id) && l.z === 9881); if (d) await opLoc(d, opIndex(d,/^open$/i)); }, () => !doorShut(), 8, 4);
+            await dash('return to hall', [[2564,9880]]);
+        }
+        await leaveHall();
+    };
+    if (onlyExit) {
+        await exitFalls();
+        off();
+        if (opts.keepAlive) return { attackXp: 0, strengthXp: 0, ticks: T() };
+        await finish([s], !died, `left the falls after the quest ${detail()}`);
+        return { attackXp: 0, strengthXp: 0, ticks: T() };
+    }
     if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor]);
     while (!inRoom) {
         if (reserveLow()) {
@@ -1343,17 +1377,7 @@ try {
     console.log(`INFO walkPath ticks=${walkTicks}`);
     let preserved = true, rewardsBanked = false;
     if (shouldExit && !died) {
-        // quest_waterfall.rs2:392 returns the raised chamber to the original room;
-        // door2000:287 exits to the ledge, barrel:291 washes safely to2527,3413.
-        await step('raised room key exit', () => useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }), () => inBox(2562,9894,2572,9901), 20, 4);
-        console.log(`MILESTONE return-crossing ${T()} ${prayerHp()}`);
-        if (usePfm && process.env.PRAYER_GUARD !== '0') giantCover = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
-        if (giantCover && (!canPfm() || !await waitUntil(s, pfmOn, { timeoutTicks: 4 }))) await fail('unconfirmed melee protection before the return crossing');
-        await step('south key door return', () => useOnLoc(ITEM.baxKey, LOC.giantDoor), () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 12, 4);
-        await dash('return through giant room', [[2568,9891],[2565,9883]]);
-        await step('return double door', async () => { const d = findLoc(l => [1516,1519].includes(l.id) && l.z === 9881); if (d) await opLoc(d, opIndex(d,/^open$/i)); }, () => !doorShut(), 8, 4);
-        await dash('return to hall', [[2564,9880]]);
-        await leaveHall();
+        await exitFalls();
         if (MIGHTY) {
             await walk('Waterfall reward return to bank', [[WF_BANK.x,WF_BANK.z,2]]);
             await bankWaterfallPack(s);
