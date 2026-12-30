@@ -541,8 +541,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     teamCase('extra:team-5v3-army-coins-x3', 'late-whip-dagger-rune-boots', 'late-whip-dagger', 3, { x: 3150, z: 3560 }, 5, ['SPAR_A=champion', 'SPAR_B=champion'], 3),
     teamCase('extra:team-3v5-army-coins-x3', 'late-whip-dagger', 'late-whip-dagger-rune-boots', 3, { x: 3150, z: 3560 }, 3, ['SPAR_A=champion', 'SPAR_B=champion'], 5),
     // The five against three that leave a larger team (finding 101): shared holds, Tele Block by one or three members first, and both.
-    ...([['none', 0, false], ['holds', 0, true], ['block1', 1, false], ['block3', 3, false], ['both1', 1, true], ['both3', 3, true]] as const).flatMap(([arm, blockers, holds]) => {
-      const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${i < blockers ? '-block' : ''}`).join('+'), three = 'late-whip-dagger', profiles = ['SPAR_A=champion', 'SPAR_B=champion'];
+    ...([['none', 0, false], ['holds', 0, true], ['block1', 1, false], ['block3', 3, false], ['both1', 1, true], ['both3', 3, true], ['block5', 5, false], ['block3f14', 3, false], ['block5f14', 5, false]] as const).flatMap(([arm, blockers, holds]) => {
+      const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${i < blockers ? arm.endsWith('f14') ? '-block-f14' : '-block' : ''}`).join('+'), three = 'late-whip-dagger', profiles = ['SPAR_A=champion', 'SPAR_B=champion'];
       const plan = (side: 'A' | 'B') => [`SPAR_${side}_BLOCKERS=${blockers}`, ...(holds ? [`SPAR_${side}_HOLDS=1`] : [])];
       return [teamCase(`extra:team-5v3-stop-${arm}-x3`, five, three, 3, { x: 3150, z: 3560 }, 5, [...profiles, ...plan('A')], 3), teamCase(`extra:team-3v5-stop-${arm}-x3`, three, five, 3, { x: 3150, z: 3560 }, 3, [...profiles, ...plan('B')], 5)];
     }),
