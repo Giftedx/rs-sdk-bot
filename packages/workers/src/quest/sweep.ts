@@ -193,6 +193,7 @@ import {
     withPassBow,
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
+    myrequeSickleNeeds,
     squirePieNeeds,
     demonBankBoneNeeds,
     demonRunesForBones,
@@ -1941,6 +1942,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], [], resumed?.stage);
         if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
         if (quest === 'squire') base = squirePieNeeds(base, st()?.inventory ?? [], null);
+        if (quest === 'routequest') base = myrequeSickleNeeds(base, st()?.inventory ?? [], []);
         if (quest === 'ahoy') base = ahoyNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...(st()?.inventory ?? []), ...s.sdk.getEquipment()]);
         if (quest === 'mdaughter') base = mdaughterNeeds(base, (s.client as { var?: number[] } | undefined)?.var, st()?.inventory ?? [], s.sdk.getEquipment().map(i => i.id));
         if (quest === 'zombiequeen' || jungle) base = zombiequeenLightNeeds(base, st()?.inventory ?? [], []);
@@ -2426,6 +2428,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
+            if (quest === 'routequest') base = myrequeSickleNeeds(base, pack(), rows());
             if (quest === 'ahoy') base = ahoyNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...pack(), ...rows(), ...s.sdk.getEquipment()]);
             if (quest === 'mdaughter') base = mdaughterNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...pack(), ...rows()], s.sdk.getEquipment().map(i => i.id));
             if (quest === 'demon') base = princeKitNeeds(demonBankBoneNeeds(base, pack(), rows(), baseLevel('Magic'), spendableLaws), pack(), rows(), upcomingQuests);

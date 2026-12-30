@@ -48,6 +48,7 @@ const NAILS_RECIPE = smithRecipe(STEEL_NAILS);
 const SILVER_ORE = 442;
 const SILVER_BAR = 2355;
 const SILVER_SICKLE = 2961;
+const BLESSED_SICKLE = 2963;
 const SICKLE_MOULD = 2976;
 const TARGET_NAILS = 30;
 const TARGET_AIR_RUNES = 260;
@@ -1340,7 +1341,8 @@ export function planMorytaniaPrep(
     const hauntedDone = done?.has('haunted mine') ?? false;
 
     const coins = countOf(COINS);
-    const haveSickle = natureDone || countOf(SILVER_SICKLE) > 0;
+    // A death can take the blessed sickle. The grotto blesses a second silver one (quest_druidspirit.rs2:367-386).
+    const haveSickle = natureDone && myrequeDone || countOf(SILVER_SICKLE) > 0 || natureDone && countOf(BLESSED_SICKLE) > 0;
     const needSickleMould = !haveSickle && countOf(SICKLE_MOULD) === 0;
     const sickleHaveBar = countOf(SILVER_BAR) > 0;
     const sickleHaveOre = countOf(SILVER_ORE) > 0;

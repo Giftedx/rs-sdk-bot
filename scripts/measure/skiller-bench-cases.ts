@@ -4184,6 +4184,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         : new RegExp(`^MORYTANIA_PREP_CHECK \\{"bank":\\{"x":${mode === 'stay' ? '3512,"z":3480' : '2613,"z":3092'},"level":0\\},"work":\\[\\],`, 'm').test(s)
           && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"stayed":true,/m.test(s)),
     })),
+    // The same bank before In Search of the Myreque after a death took the blessed sickle: the prep makes a silver one.
+    {
+      key: 'extra:morytania-prep-lost-sickle',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/morytania-prep.ts',
+      preset: 'fresh_lumbridge' as const,
+      scriptArgs: ['fenk', 'IRONMAN_LIVE_STAGE=1'],
+      timeoutMs: 600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: (() => {
+        const st = IRONKILT_MORYTANIA_RESUME(), kit = [[1295, 1], [1281, 2], [1207, 1], [1424, 1], [1339, 1], [1539, 30], [995, 6_000]] as const;
+        return { ...st, varps: completeQuestVarps(['hauntedmine', 'routequest']),
+          bank: [...st.bank.filter(i => ![2961, 2963, 2976].includes(i.id) && !kit.some(([id]) => id === i.id)), ...kit.map(([id, count]) => ({ id, count }))] };
+      })(),
+      pass: (s: string) => ok(s) && /^MORYTANIA_PREP_CHECK .*"work":\["sickle"/m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":true,/m.test(s),
+    },
     // FastHaggis' restart in Shades of Mort'ton: at Catherby, the serums made, 5 sharks, no tarromin and no ashes. The prep
     // fishes the missing sharks there and goes nowhere else.
     {

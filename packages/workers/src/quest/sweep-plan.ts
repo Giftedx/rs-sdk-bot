@@ -869,6 +869,16 @@ export function squirePieNeeds(base: ReadonlyMap<number, number>, pack: readonly
     return need;
 }
 
+/** In Search of the Myreque with a silver sickle in place of a lost blessed one: the quest blesses it in the grotto. */
+export function myrequeSickleNeeds(base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[]): Map<number, number> {
+    const need = new Map(base), owned = (id: number) => countItems(pack, id) + countItems(bank, id) > 0;
+    if (need.has(2963) && !owned(2963) && owned(2961)) {
+        need.delete(2963);
+        need.set(2961, 1);
+    }
+    return need;
+}
+
 // Family Crest needs 2 regular antipoisons (one given to Johnathon, one drunk at Chronozon); superantipoison is refused.
 // Johnathon has his from journal stage 10.
 export function crestAntipoisonNeeds(
