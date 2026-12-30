@@ -463,6 +463,10 @@ describe('the cuts of an account order', () => {
         expect(parseStep(loop!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=192', 'LAMP_XP=500000']);
         expect(quest).toMatchObject({ text: 'scripts/generated/quest-favour.ts LAMP_SKILL=runecraft', needsQuests: ['Rune Mysteries Quest', 'Druidic Ritual', 'Shilo Village'] });
         expect(rest).toEqual(spec('rc-fire-yanille', []).steps[1]!);
+        // The Guild visit left 7 coins (hosted run 52670623080, seed 14), and the smithy and the bed take 120. The farm of the row pays them.
+        const ready = { ...view({ Runecraft: 0 }), completeQuests: new Set(quest!.needsQuests!.map(q => q.toLowerCase())) } as AccountView;
+        expect(openStepCoins(spec('rc-fire-yanille', cuts).steps, ready)).toBe(300);
+        expect(openStepCoins(spec('rc-fire-yanille', []).steps, ready)).toBe(0);
         expect(parseStep(spec('herb-34-unlock', cuts).steps[0]!.text).env).toMatchObject({ HERB_RESERVE: '249:2,251:1,255:1' });
         expect(NEXT.indexOf('herb-34-unlock')).toBeLessThan(NEXT.indexOf('rc-fire-yanille'));
         // Its quests are done before the row, so the last step runs only after a quest that gave no lamp.

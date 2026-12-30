@@ -162,6 +162,14 @@ export function mealTakes(heal: number, free: number, foods: readonly { id: numb
     return out;
 }
 
+/** The coins to start with: Tindel 100, Yohnus 20 (yohnus.rs2), the ship to Brimhaven 30, and the fares of the way back. */
+export const FAVOUR_COINS = 300;
+/** The quest cannot end with fewer: the two fees and the ship. */
+export const FAVOUR_COINS_LEAST = 150;
+/** Why a new quest does not start, in the words that the farm repair of a plan row reads (plan-row-live.ts coinRepairStep). */
+export const favourUnpaid = (stage: number, coins: number): string | null =>
+    stage === 0 && coins < FAVOUR_COINS_LEAST ? `One Small Favour has ${coins} coins: missing 995:${FAVOUR_COINS}` : null;
+
 /** The quests that Yanni Salika asks for (favour_yanni.rs2) and the levels of the journal. */
 export const FAVOUR_QUESTS: readonly string[] = ['Rune Mysteries Quest', 'Druidic Ritual', 'Shilo Village'];
 export const FAVOUR_LEVELS: Readonly<Record<string, number>> = { Crafting: 25, Herblore: 18, Agility: 36, Smithing: 30 };
