@@ -36,7 +36,7 @@ import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { writePracticeShops } from '../../packages/core/src/shop-memory';
 import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
-import { decodeGoods, goodsOfSave, withGoods, writeSeenGoods } from './live-goods';
+import { decodeGoods, goodsOfSave, questsOfSave, withGoods, writeSeenGoods } from './live-goods';
 import { probeSetsOk } from './route-probe';
 export { PROBE_SETS, probeSetsOk } from './route-probe';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
@@ -365,8 +365,9 @@ function goodsStart(save: string, seed: number, id: string): string {
   const dir = join(OUT_ROOT, 'probes', `seed-${seed}`), copy = join(dir, `goods-${id}.sav`);
   mkdirSync(dir, { recursive: true });
   const goods = decodeGoods(process.env.ROUTE_GOODS ?? '', id);
-  writeFileSync(copy, withGoods(readFileSync(save), goods));
-  writeSeenGoods(copy, goods);
+  const raw = readFileSync(save);
+  writeFileSync(copy, withGoods(raw, goods));
+  writeSeenGoods(copy, { quests: questsOfSave(raw), ...goods });
   // The empty shops belong to the exact save (shop-memory.ts). A saved run without them starts with full shops.
   const shops = save + '.shops.json';
   writePracticeShops(copy, existsSync(shops) ? JSON.parse(readFileSync(shops, 'utf8')).remaining : {});
@@ -392,7 +393,7 @@ export function seenStart(save: string, seed: number, out = join(OUT_ROOT, 'prob
   const copy = join(out, 'seen-' + basename(save));
   mkdirSync(out, { recursive: true });
   writeFileSync(copy, raw);
-  writeSeenGoods(copy, goods);
+  writeSeenGoods(copy, { ...goods, quests: questsOfSave(raw) });
   if (existsSync(shops)) writeFileSync(copy + '.shops.json', readFileSync(shops));
   return copy;
 }

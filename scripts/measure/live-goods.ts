@@ -3,8 +3,10 @@
 // food that the account owns. The quests, the place and the settings of the save stay.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { questFinals, questFolder } from '../../packages/core/src/guild-facts';
 import { parsePracticeSave } from '../../packages/core/src/player-save';
+import { questDefinitions } from '../../packages/core/src/quest-status';
 import type { Attack } from '../../packages/practice/src/live-attack';
 
 /** Slot, item and count. */
@@ -35,6 +37,31 @@ export function goodsOfSave(raw: Uint8Array): LiveGoods | null {
   const save = parsePracticeSave(raw);
   const [pack, worn, bank] = CONTAINERS.map(([, id]) => (save.inventories[id] ?? []).map((i): Item => [i.slot, i.id, i.count]));
   return bank!.length ? checkGoods({ skills: save.skills.map(s => [s.level, s.xp]), pack: pack!, worn: worn!, bank: bank! }) : null;
+}
+
+let questFields: { name: string; complete: number; varp: number; from: number; size: number }[] | undefined;
+/** Where the server keeps the state of each quest: a varp of its own (pack/varp.pack), or some bits of one (*.varbit). */
+function questFieldsOf() {
+  if (questFields) return questFields;
+  const content = resolve(import.meta.dir, '../../vendor/rs-sdk/server/content');
+  const varps = new Map(readFileSync(join(content, 'pack/varp.pack'), 'utf8').split(/\r?\n/).map(l => l.split('=')).map(([id, name]) => [name!, Number(id)]));
+  const bits = new Map<string, { varp: string; from: number; size: number }>();
+  for (const file of new Bun.Glob('scripts/quests/**/*.varbit').scanSync(content))
+    for (const m of readFileSync(join(content, file), 'utf8').matchAll(/^\[(\w+)\]\s+basevar=(\w+)\s+startbit=(\d+)\s+endbit=(\d+)/gm))
+      bits.set(m[1]!, { varp: m[2]!, from: Number(m[3]), size: Number(m[4]) - Number(m[3]) + 1 });
+  const finals = questFinals();
+  return questFields = questDefinitions().flatMap(({ key, name }) => {
+    const final = finals.get(questFolder(key));
+    if (!final) return [];
+    const at = bits.get(final.varp) ?? { varp: final.varp, from: 0, size: 32 }, varp = varps.get(at.varp);
+    return varp === undefined ? [] : [{ name, complete: final.complete, varp, from: at.from, size: at.size }];
+  });
+}
+
+/** The names of the complete quests in a save, as the quest list shows them. Some quests go on after their completion value. */
+export function questsOfSave(raw: Uint8Array): string[] {
+  const { vars } = parsePracticeSave(raw);
+  return questFieldsOf().filter(q => Math.floor(((vars[q.varp] ?? 0) >>> q.from) % 2 ** q.size) >= q.complete).map(q => q.name);
 }
 
 function checkGoods(goods: LiveGoods): LiveGoods {
