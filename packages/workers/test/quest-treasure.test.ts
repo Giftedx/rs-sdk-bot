@@ -75,11 +75,11 @@ describe('Desert Treasure state', () => {
         expect(runesFor(hunt({ fareedDead: true, shadow: 5, trolls: 5 })).death).toBeLessThan(runesFor(hunt({ fareedDead: true, shadow: 5, trolls: 0 })).death);
         // Without death runes the bolts do the same damage. A short stock goes to Damis first, then to Kamil.
         const kept = deathsKept(hunt(), 'trolls');
-        expect(boltsFor(hunt(), kept)).toEqual({ fareed: 0, kamil: 0, damis: 0 });
-        expect(boltsFor(hunt(), 80)).toEqual({ fareed: 40, kamil: 0, damis: 0 });
-        expect(boltsFor(hunt(), 0)).toEqual({ fareed: 40, kamil: 34, damis: 74 });
+        expect(boltsFor(hunt(), kept)).toEqual({ fareed: 0, kamil: 0, damis: 0, trolls: 100 });
+        expect(boltsFor(hunt(), 80)).toEqual({ fareed: 40, kamil: 0, damis: 0, trolls: 100 });
+        expect(boltsFor(hunt(), 0)).toEqual({ fareed: 40, kamil: 34, damis: 74, trolls: 100 });
         expect([deathsKept(hunt(), 'damis'), deathsKept(hunt(), 'kamil'), deathsKept(hunt(), 'fareed'), kept]).toEqual([0, 55, 80, 108]);
-        expect([runesLast(hunt(), 0, 180), runesLast(hunt(), kept, 0), runesLast(hunt(), 40, 30)]).toEqual([true, true, false]);
+        expect([runesLast(hunt(), 0, 280), runesLast(hunt(), 170, 30), runesLast(hunt(), 91, 30)]).toEqual([true, true, false]);
         // The cold drains Magic: the bolt goes on below 59, and nothing below 35.
         const spells = [FIRE_BLAST, FIRE_BOLT], all = () => 5;
         expect(spellFor(spells, 59, all)).toBe(FIRE_BLAST);

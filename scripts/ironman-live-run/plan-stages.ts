@@ -1834,13 +1834,13 @@ const TREASURE_QUEST = 'Desert Treasure';
 const TREASURE_COINS = 1_500;
 /** The goods steps and the quest cast up to 30 (extra:treasure-row), and the way out of a lost fight is a teleport. */
 const TREASURE_LAWS = 32, TREASURE_MIN_LAWS = 26;
-/** The blasts that last for the three guardians with the 30 chaos runes of the cold, and the bolts for all when the store has no death rune (treasure.ts boltsFor). */
-const TREASURE_BLASTS = 88, TREASURE_BOLTS = 180;
+/** The blasts that last for the guardians and the trolls, and the bolts for all of them when the store has no death rune (treasure.ts boltsFor). */
+const TREASURE_BLASTS = 170, TREASURE_BOLTS = 280;
 export const TREASURE_GOODS: readonly RowStep[] = [
     // Fire Blast and Water Blast for the guardians (treasure.ts runesFor), Fire Bolt for the cold and the blood rune for Eblis.
-    { text: guildRunes(`ALCH=1 NEED_ALL=1 LAW_SPARE=${TREASURE_LAWS} KEEP_COINS=${TREASURE_COINS} `, TREASURE_LAWS, { 554: 60, 555: 100, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: 170, ownCoins: 18_700 },
+    { text: guildRunes(`ALCH=1 NEED_ALL=1 LAW_SPARE=${TREASURE_LAWS} KEEP_COINS=${TREASURE_COINS} `, TREASURE_LAWS, { 554: 60, 555: 100, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: TREASURE_BLASTS, ownCoins: 18_700 },
     // The shelf of death runes was empty on more than half of the live looks (live-shelves.json), and the one of chaos runes on less than a third.
-    { text: guildRunes(`ALCH=1 NEED_ALL=1 KEEP_COINS=${TREASURE_COINS} `, 0, { 562: TREASURE_BOLTS }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: TREASURE_BLASTS, ownCoins: 24_000 },
+    { text: guildRunes(`ALCH=1 NEED_ALL=1 KEEP_COINS=${TREASURE_COINS} `, 0, { 562: TREASURE_BOLTS }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: TREASURE_BLASTS, ownCoins: 14_000 },
     // Other players empty the law shelf of the store. The way out of the ice and of a lost fight is a teleport, so the laws that it lacks come from the altar.
     { text: `scripts/route/rc-body-loop.ts -- LAW_STOCK=${TREASURE_LAWS} CAP=6000`, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: TREASURE_MIN_LAWS, needsLevel: { skill: 'Runecraft', level: 54 } },
     // The grove step chops with what the bank holds, and the slayer sale can leave no axe there.

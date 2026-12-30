@@ -448,6 +448,8 @@ try {
         for (let round = 0; magicNow() < top && round < 6; round++) {
             await rapid(true);
             // A long rest fishes and cooks the meals that a lost fight ate. A short one stands still.
+            // The cold takes Fishing as it takes Magic, and lobsters want 40.
+            for (const t1 = q.T(); magicNow() < 40 && q.T() - t1 < 800;) await q.waitTicks(10);
             if (round > 0 || top - magicNow() > 15) await stockSlayerMeals(q.s, mealsOwned(q.s) + 14);
             else for (const t1 = q.T(); magicNow() < top && q.T() - t1 < 800;) await q.waitTicks(10);
         }
@@ -459,10 +461,9 @@ try {
         return [{ ids: [ITEM.deathRune], count: need.death }, { ids: [ITEM.airRune], count: Math.max(need.air, 60) }, { ids: [staff], count: 1, must: true }];
     };
     const chaosFor = () => boltsFor(state(), owned(ITEM.deathRune));
-    const bolts = (g: 'fareed' | 'kamil' | 'damis', spare = 0): Take[] => { const count = chaosFor()[g] + spare; return count ? [{ ids: [FIRE_BOLT.key], count }] : []; };
+    const bolts = (g: Guardian, spare = 0): Take[] => { const count = chaosFor()[g] + spare; return count ? [{ ids: [FIRE_BOLT.key], count }] : []; };
     /** The blast while the later fights keep their death runes, else the bolt. */
     const thrifty = (g: Guardian, blast: GuardianSpell, bolt: GuardianSpell) => owned(ITEM.deathRune) > deathsKept(state(), g) ? [blast, bolt] : [bolt, blast];
-    const trollSpells = () => owned(ITEM.deathRune) > deathsKept(state(), 'trolls') ? [FIRE_BLAST, FIRE_BOLT] : held(FIRE_BOLT.key) > chaosFor().kamil + FIRE_BOLT_CHAOS ? [FIRE_BOLT] : [];
     const desertKit = (): Take[] => [{ ids: [ITEM.coins], count: 700 }, { ids: WATERSKINS, count: 2 }, { ids: [ITEM.shantayPass], count: 1 }];
 
     // ---- Goods beside the way, for an account whose bank does not hold them.
@@ -534,7 +535,7 @@ try {
     };
     const bootGoods = (): Take[] => [{ ids: [CLIMBING_BOOTS], count: 1, must: true }, { ids: [IRON_BAR], count: 1, must: true }];
     const iceKit = (): Take[] => [...(owned(ITEM.spikedBoots) ? [{ ids: [ITEM.spikedBoots], count: 1, must: true }] : bootGoods()), { ids: RESTORES, count: 1 },
-        ...(state().ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), ...bolts('kamil', FIRE_BOLT_CHAOS), { ids: PRAYER_DOSES, count: 2 }];
+        ...(state().ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), ...bolts('kamil', FIRE_BOLT_CHAOS + chaosFor().trolls), { ids: PRAYER_DOSES, count: 2 }];
     const shadowKit = (): Take[] => [...spells(ITEM.staffFire), ...bolts('damis'), { ids: PRAYER_DOSES, count: 2 }];
     // Rasool stands in a pocket of the hills with no bank within 150 ticks. The bank of Seers lies beside the Camelot Teleport on the
     // way to him, so he is visited with the kit of the fight that comes after: the ice is a Trollheim Teleport away, Damis a ladder.
@@ -559,7 +560,7 @@ try {
         if (s.stage === TREASURE.notStarted) {
             await market();
             await load('desert start', desertKit(), 4, SHANTAY_BANK);
-            // A guardian without a spell is a fight that nobody measured. Before the first talk a stop costs nothing, and the goods steps run again.
+            // The dagger killed no ice troll in 120 ticks, and nobody measured it on Damis. Before the first talk a stop costs nothing, and the goods steps run again.
             if (!runesLast(state(), owned(ITEM.deathRune), owned(FIRE_BOLT.key))) await q.fail(`the runes do not last: ${owned(ITEM.deathRune)} death, ${owned(FIRE_BOLT.key)} chaos`);
             return talk('archaeologist', NPC.archaeologist, ARCHAEOLOGIST, [/^Do you have any quests/i, /^Yes, I'll help you/i], () => state().stage >= TREASURE.etchings);
         }
@@ -814,8 +815,8 @@ try {
                 if (!n) {
                     if (!at(TROLL_FIELD, 1)) await q.s.direct({ type: 'walkTo', x: TROLL_FIELD.x, z: TROLL_FIELD.z, running: true, reason: 'SDK' });
                     await q.waitTicks(2);
-                } else if (ready(trollSpells())) {
-                    if (await cast(n, ready(trollSpells())!)) casts++; else await q.waitTicks(1);
+                } else if (ready(thrifty('trolls', FIRE_BLAST, FIRE_BOLT))) {
+                    if (await cast(n, ready(thrifty('trolls', FIRE_BLAST, FIRE_BOLT))!)) casts++; else await q.waitTicks(1);
                 } else {
                     const dead = state().trolls;
                     await fight({ label: 'ice troll', foe: pick, over: () => state().trolls > dead, guard: () => PROTECT.melee, ticks: 120 });

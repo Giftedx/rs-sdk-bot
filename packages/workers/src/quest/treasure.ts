@@ -152,11 +152,11 @@ export function runesFor(s: TreasureState): { death: number; air: number } {
     return { death, air: 4 * death };
 }
 
-/** Other players empty the shelf of death runes. A bolt then takes the place of a blast: the longest fight keeps the blasts, and the trolls get the dagger. */
-const BLAST_ORDER = ['damis', 'kamil', 'fareed'] as const;
+/** Other players empty the shelf of death runes. A bolt then takes the place of a blast: the longest fight keeps the blasts, and the trolls get what is left. */
+const BLAST_ORDER = ['damis', 'kamil', 'fareed', 'trolls'] as const;
 /** The chaos runes for the bolts of each guardian that `deaths` death runes leave without blasts. */
-export function boltsFor(s: TreasureState, deaths: number): Record<'fareed' | 'kamil' | 'damis', number> {
-    const blasts = blastsFor(s), out = { fareed: 0, kamil: 0, damis: 0 };
+export function boltsFor(s: TreasureState, deaths: number): Record<Guardian, number> {
+    const blasts = blastsFor(s), out = { fareed: 0, kamil: 0, damis: 0, trolls: 0 };
     for (const g of BLAST_ORDER) {
         const got = Math.min(deaths, blasts[g]), blast = g === 'fareed' ? WATER_BLAST : FIRE_BLAST, bolt = g === 'fareed' ? WATER_BOLT : FIRE_BOLT;
         deaths -= got;
@@ -166,10 +166,10 @@ export function boltsFor(s: TreasureState, deaths: number): Record<'fareed' | 'k
 }
 /** The death runes that stay for the guardians in front of `g` in BLAST_ORDER. */
 export function deathsKept(s: TreasureState, g: Guardian): number {
-    const blasts = blastsFor(s), at = BLAST_ORDER.indexOf(g as never);
-    return BLAST_ORDER.slice(0, at < 0 ? undefined : at).reduce((n, k) => n + blasts[k], 0);
+    const blasts = blastsFor(s);
+    return BLAST_ORDER.slice(0, BLAST_ORDER.indexOf(g)).reduce((n, k) => n + blasts[k], 0);
 }
-/** Do the runes last for the three guardians? The casts hold a third for bad luck, so a fifth less still does. */
+/** Do the runes last for the guardians and the trolls? The casts hold a third for bad luck, so a fifth less still does. */
 export function runesLast(s: TreasureState, deaths: number, chaos: number): boolean {
     return chaos >= 0.8 * Object.values(boltsFor(s, deaths)).reduce((a, b) => a + b, 0);
 }

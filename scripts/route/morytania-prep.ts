@@ -1065,8 +1065,9 @@ export function selectFallbackMealMethod(
 }
 
 async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget?: number): Promise<boolean> {
-    const fishingLevel = s.sdk.getSkill('Fishing')?.baseLevel ?? 1;
-    const cookingLevel = s.sdk.getSkill('Cooking')?.baseLevel ?? 1;
+    // The levels of now: the cold of the ice in Desert Treasure takes them, and catchSharks refuses a drained angler.
+    const fishingLevel = s.sdk.getSkill('Fishing')?.level ?? 1;
+    const cookingLevel = s.sdk.getSkill('Cooking')?.level ?? 1;
     if (!s.sdk.getState()?.bank?.isOpen) {
         const bankTrip = await walkFar(s, await getWorld(), CATHERBY_BANK);
         if (!bankTrip.ok) throw Error(`Catherby bank meals walk: ${bankTrip.detail ?? bankTrip.reason}`);
