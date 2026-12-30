@@ -10,6 +10,7 @@ import {
     FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { lightFire, takeAshes } from '../../packages/workers/src/gather/foraging';
 import { questSail } from '../../packages/workers/src/quest/helpers';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { isMorytaniaTile, reachStart } from '../../packages/workers/src/quest/sweep-travel';
@@ -29,7 +30,10 @@ const BARTENDER: Spot = { x: 3159, z: 2980 };
 // to who has a sample jar, the spice stall of East Ardougne gives spice each time, and Dunstan spikes climbing boots for an iron bar.
 const JAR_CUPBOARD = { x: 3354, z: 3332, stand: { x: 3355, z: 3333, tol: 1 } };
 const SPECIMEN_TRAY: Fixed = { id: 2375, x: 3353, z: 3386 };
-const SPICE_STALL: Fixed = { id: 2564, x: 2658, z: 3297 };
+const SPICE_STALL = { id: 2564, spots: [{ x: 2658, z: 3297 }] };
+const BAKER_STALL = { id: 2561, spots: [{ x: 2667, z: 3310 }, { x: 2655, z: 3311 }] };
+const MASK_CUPBOARD = { x: 2574, z: 3334 };
+const LOGS = 1511;
 const SMITHY_DOOR = { x: 2921, z: 3571 };
 const DUNSTAN: Spot = { x: 2919, z: 3574 };
 const STRENGTH_AMULET = 1725;
@@ -196,10 +200,11 @@ try {
     const refusals = () => q.msgCount(/already under attack/i);
     let aimed = -1, refusedAt = refusals();
     const resting = new Map<number, number>();
-    const aim = (first: any): any => {
+    // Only what stands beside the player can have hit him, and a blow at anything further would take him off his tile.
+    const aim = (first: any, reach = 2): any => {
         if (refusals() > refusedAt) { refusedAt = refusals(); if (aimed >= 0) resting.set(aimed, q.T() + 8); }
         const free = (n: any) => (resting.get(n.index) ?? -1) <= q.T();
-        const n = first && free(first) ? first : attackers().find(free) ?? first;
+        const n = first && free(first) ? first : attackers().find(a => a.distance <= reach && free(a)) ?? first;
         aimed = n?.index ?? -1;
         return n;
     };
@@ -259,7 +264,7 @@ try {
         try { while (!f.over() && q.T() - t0 < (f.ticks ?? 500)) {
             await q.guard(f.label);
             await coldBail();
-            const main = f.foe(), n = aim(main);
+            const main = f.foe(), n = aim(main, f.stand ? 1 : 2);
             gone = main ? 0 : gone + 1;
             if (gone > (f.seek ? 60 : 25)) break;
             if (f.guard) protect(f.guard(n));
@@ -359,7 +364,8 @@ try {
 
     // ---- Goods beside the way, for an account whose bank does not hold them.
     const charcoal = async () => {
-        if (state().stage > TREASURE.ingredients || !ingredientsLeft(state()).some(n => n.id === ITEM.charcoal) || owned(ITEM.charcoal)) return;
+        const short = () => state().stage <= TREASURE.ingredients && ingredientsLeft(state()).some(n => (n.id === ITEM.charcoal || n.id === ITEM.bones) && !owned(n.id));
+        if (!short()) return;
         const t0 = q.T();
         if (!held(JAR)) {
             await go('jar cupboard', JAR_CUPBOARD.stand);
@@ -372,24 +378,52 @@ try {
         }
         await go('specimen tray', { x: 3353, z: 3385, tol: 2 });
         let searches = 0;
-        const junk = [526, 1203, 687, 690, 691, 674, 678];
-        for (; !held(ITEM.charcoal) && searches < 80; searches++) {
+        const junk = [1203, 687, 690, 691, 674, 678];
+        for (; short() && searches < 80; searches++) {
             await q.guard('specimen tray');
             await shut();
             for (const id of junk) if (28 - q.inv().length < 2 && held(id)) await q.s.direct({ type: 'dropItem', slot: q.slot(id)!, reason: 'SDK' });
+            if (28 - q.inv().length < 2 && held(ITEM.bones) > 1) await q.s.direct({ type: 'dropItem', slot: q.slot(ITEM.bones)!, reason: 'SDK' });
             await q.opLoc(SPECIMEN_TRAY, 2);
             await q.waitTicks(4);
         }
         note('CHARCOAL', { searches, got: held(ITEM.charcoal), ticks: q.T() - t0 });
     };
-    const spice = async () => {
-        if (state().blood >= BLOOD.dessousDead || owned(ITEM.spice) || POT_IDS.some(id => owned(id) > 0 && potStep(i => i === id ? 1 : 0) === 'pour')) return;
-        await go('spice stall', { x: 2658, z: 3299, tol: 3 });
-        await q.step('spice', async () => {
+    const steal = async (label: string, stall: { id: number; spots: readonly Spot[] }, got: () => boolean) => {
+        await go(label, { ...stall.spots[0]!, tol: 3 });
+        await q.step(label, async () => {
             await clearAttackers();
-            const l = q.findLoc((k: any) => k.id === SPICE_STALL.id && k.x === SPICE_STALL.x && k.z === SPICE_STALL.z);
+            const l = q.findLoc((k: any) => k.id === stall.id && stall.spots.some(p => k.x === p.x && k.z === p.z));
             return l ? q.opLoc(l, q.opIndex(l, /steal/i)) : q.waitTicks(3);
-        }, () => held(ITEM.spice) > 0, 6, 40);
+        }, got, 6, 40);
+    };
+    const wantsSpice = () => state().blood < BLOOD.dessousDead && !owned(ITEM.spice) && !POT_IDS.some(id => owned(id) > 0 && potStep(i => i === id ? 1 : 0) === 'pour');
+    const spice = async () => { if (wantsSpice()) await steal('spice stall', SPICE_STALL, () => held(ITEM.spice) > 0); };
+    // East Ardougne has four of the small goods. A fire at the market burns out while the account fetches the gas mask that the
+    // cupboard of Alrena gives again to who has none (quest_elena cupboard.rs2), and a stolen cake is the treat of the troll child.
+    const market = async () => {
+        const mask = !state().fareedDead && !MASKS.some(id => owned(id) > 0), sweet = state().ice < ICE.treat && !SWEETS.some(id => owned(id) > 0);
+        const ash = state().stage <= TREASURE.ingredients && ingredientsLeft(state()).some(n => n.id === ITEM.ashes) && !owned(ITEM.ashes);
+        if (!mask && !sweet && !ash) return;
+        const t0 = q.T();
+        if (ash) await load('logs for the ashes', [{ ids: [LOGS], count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }], 4);
+        await go('market of Ardougne', { x: 2662, z: 3305, tol: 2 });
+        const fire = ash ? await lightFire(q.s, () => false) : undefined;
+        if (ash && !fire) await q.fail('no fire for the ashes');
+        if (sweet) await steal('baker stall', BAKER_STALL, () => SWEETS.some(id => held(id) > 0));
+        await spice();
+        if (mask) {
+            await go('house of Alrena', { x: 2574, z: 3333, tol: 0 });
+            await q.step('gas mask', async () => {
+                await shut();
+                const c = q.findLoc((l: any) => l.x === MASK_CUPBOARD.x && l.z === MASK_CUPBOARD.z && /cupboard/i.test(l.name ?? ''));
+                if (c) await q.opLoc(c, q.opIndex(c, /search|open/i));
+                await q.waitUntil(() => held(ITEM.gasMask) > 0 || q.dialogOpen(), 4);
+            }, () => held(ITEM.gasMask) > 0, 2, 10);
+            await shut();
+        }
+        if (fire && !await takeAshes(q.s, fire, () => false)) await q.fail('no ashes');
+        note('MARKET', { mask, sweet, ash, ticks: q.T() - t0 });
     };
     const spikes = async () => {
         if (owned(ITEM.spikedBoots)) return;
@@ -406,6 +440,7 @@ try {
     const start = async () => {
         const s = state();
         if (s.stage === TREASURE.notStarted) {
+            await market();
             await load('desert start', desertKit(), 4, SHANTAY_BANK);
             return talk('archaeologist', NPC.archaeologist, ARCHAEOLOGIST, [/^Do you have any quests/i, /^Yes, I'll help you/i], () => state().stage >= TREASURE.etchings);
         }
@@ -414,7 +449,7 @@ try {
             return state().stage >= TREASURE.translation ? charcoal() : undefined;
         }
         if (s.stage < TREASURE.bandits) {
-            if (!south()) await charcoal();
+            if (!south()) { await market(); await charcoal(); }
             if (!south()) await load('desert kit', [...ingredients(true), ...desertKit(), ...smokeKit()], 7, SHANTAY_BANK);
             return talk('archaeologist book', NPC.archaeologist, ARCHAEOLOGIST, [/^Don't read book/i, /^Help him/i], () => state().stage >= TREASURE.bandits);
         }
@@ -446,6 +481,7 @@ try {
     const inSmoke = () => z() >= 9344 && z() < 9408 && x() >= 3200 && x() < 3328;
     const smoke = async () => {
         if (!inSmoke()) {
+            await market();
             await load('smoke kit', [...smokeKit(), ...desertKit()], 7, SHANTAY_BANK);
             await go('smoky well', { x: 3310, z: 2960, tol: 2 });
             await wear(held(ITEM.gasMask) ? ITEM.gasMask : ITEM.faceMask);
