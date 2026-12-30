@@ -41,7 +41,7 @@ import { writePracticeShops, type PracticeShops } from '../../packages/core/src/
 import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
 import { liveStopLine, liveStops, type LiveStop } from './live-entries';
-import { decodeGoods, goodsOfSave, questsOfSave, withGoods, writeSeenGoods } from './live-goods';
+import { decodeGoods, goodsOfSave, goodsWithout, questsOfSave, withGoods, writeSeenGoods } from './live-goods';
 import { probeSetsOk } from './route-probe';
 export { PROBE_SETS, probeSetsOk } from './route-probe';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
@@ -1296,7 +1296,7 @@ if (import.meta.main) {
   const startSave = value('--start-save');
   if (startSave && (!probeFrom || probeTo)) throw Error('--start-save needs --probe <stage>');
   const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), cutCrash = has('--cut-crash'), cutDie = has('--cut-die'), dieHow = value('--die-how'), cutLive = value('--cut-live'), goods = value('--goods');
-  const deadline = !probe ? undefined : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS, !!(cutTick || goods || startSave || process.env.ROUTE_RNG_SEED));
+  const deadline = !probe ? undefined : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS, !!(cutTick || goods || startSave || process.env.ROUTE_RNG_SEED || argv.some(a => a.startsWith('PROOF_LAWS=')) || sets.some(s => s.startsWith('PROOF_LAWS='))));
   if (requestedProbe) {
     // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
     // ROUTE_PLAN_DELAY_MS=<n> (live route-service plan latency, route-plan.ts planDelayMs).
@@ -1360,7 +1360,20 @@ if (import.meta.main) {
     console.log(`ROUTE_CHAIN_SEEDS ${JSON.stringify({ route: route.name, seeds: list, ticks, failed: reports.map(r => r?.failed ?? null), median: okTicks.length ? okTicks[Math.floor((okTicks.length - 1) / 2)] : null })}`);
     process.exit(ticks.every(t => t !== null) ? 0 : 1);
   }
-  const probeSave = (save: string) => goods ? goodsStart(save, seed, goods) : seenStart(probeTo ? spanStart(save, seed) : save, seed);
+  // Proof only: PROOF_LAWS=<n> starts the span with exactly n law runes, all in the bank.
+  const proofLaws = sets.find(s => s.startsWith('PROOF_LAWS='))?.slice(11);
+  const lawStart = (save: string): string => {
+    if (proofLaws === undefined) return save;
+    const raw = readFileSync(save), own = goodsOfSave(raw), before = [...own.pack, ...own.worn, ...own.bank].filter(i => i[1] === 563).reduce((n, i) => n + i[2], 0);
+    const less = goodsWithout(own, new Set([563])) ?? own, copy = join(OUT_ROOT, 'probes', `seed-${seed}`, `laws-${proofLaws}.sav`);
+    const bank = Number(proofLaws) ? [...less.bank, [less.bank.length, 563, Number(proofLaws)] as (typeof less.bank)[number]] : less.bank;
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(copy, withGoods(raw, { ...less, bank }));
+    if (existsSync(save + '.shops.json')) writeFileSync(copy + '.shops.json', readFileSync(save + '.shops.json'));
+    console.log(`PROOF_LAWS ${JSON.stringify({ before, now: goodsOfSave(readFileSync(copy)).bank.find(i => i[1] === 563)?.[2] ?? 0 })}`);
+    return copy;
+  };
+  const probeSave = (save: string) => goods ? goodsStart(save, seed, goods) : seenStart(probeTo ? spanStart(lawStart(save), seed) : lawStart(save), seed);
   const opts: ChainOpts = probe
     ? { from: probeFrom, to: probeTo ?? probeFrom, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, secondStart: !!startSave, probeFile: probeSave(startSave ?? probeStart(hydrateFrom!, seed, probeFrom!)) }
     : { from, to, cache: !noCache, verify, trace, sets, hydrateFrom, parallelCheckpoints };
