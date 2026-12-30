@@ -79,7 +79,7 @@ import { boardGapStep } from './board-gap';
 import { deathAtLogin, afterStepDeath, deathBefore, deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type LastSeen, type RowDeathRecord, type RowDeaths } from './row-death';
 import { ROW_DEATH_ENV } from './repeat-failure';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, CURSE_KIT_THREAD, CURSE_TALISMAN_STEPS, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
+import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, BOW_STRING_STEP, CURSE_KIT_THREAD, CUT_MAGIC_BOW_STEP, MAGIC_LOG_STEP, CURSE_TALISMAN_STEPS, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
 import { resumableQuestOf, MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
@@ -1343,6 +1343,14 @@ export function deathSupplySteps(step: RowStep | null, result: string, steps: re
     const at = steps.findIndex(s => s.quest === quest && resumableQuestOf(s.text) === slug);
     return at < 0 ? [] : steps.slice(0, at).filter(s => s.quest === quest && !resumableQuestOf(s.text));
 }
+/**
+ * The steps that give the dragon camp a Magic shortbow again after deaths took the bow and the last string, or none
+ * (ranged-dragons.ts ensureMagicShortbowOwned). Each makes only what is missing. The rows cut a new bow themselves, but the
+ * strings come from the flax row alone. No level leaves a step out: the Watch Tower needs the bow at Ranged 99.
+ */
+export const lostBowSteps = (text: string, result: string): RowStep[] =>
+    text.startsWith('scripts/route/ranged-dragons.ts ') && /\bmissing magic_shortbow \(861\) or unstrung_magic_shortbow \+ bow_string\b/.test(result)
+        ? [...[MAGIC_LOG_STEP, CUT_MAGIC_BOW_STEP].map(({ text, skipIfOwnedIds }) => ({ text, skipIfOwnedIds })), BOW_STRING_STEP] : [];
 const STEEL_NAIL_SCRIPT = 'scripts/route/steel-nails.ts';
 const IRON_BAR = 2351;
 /**
@@ -2980,7 +2988,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             await runStep(farm, null, COIN_FARMS);
             return runStep(repeatedText(text), step, farms + 1, attempt);
         }
-        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : [...lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostTalismanSteps(text, result)];
+        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : [...lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []), ...lostTalismanSteps(text, result), ...lostBowSteps(text, result)];
         if (nails.length) {
             nailTries++;
             emit(`PLAN_ROW_GOODS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);

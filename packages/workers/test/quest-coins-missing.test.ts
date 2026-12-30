@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { coinRepairStep, ironBarStep, lostNailSteps, lostTalismanSteps } from '../../../scripts/ironman-live-run/plan-row-live';
+import { coinRepairStep, ironBarStep, lostBowSteps, lostNailSteps, lostTalismanSteps, stepDecision } from '../../../scripts/ironman-live-run/plan-row-live';
 import { BODY_TALISMAN_STEP, FAVOUR_RUNECRAFT_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
 import { stageSupply } from '../../../scripts/ironman-live-run/stage-supply';
 import { loadIronmanNextCuts, loadIronmanNextOrder } from '../../planner/src/ironman-schedule';
 import { questSweepNeeds } from '../src/quest/bank-needs';
+import { XP_99 } from '../../../scripts/ironman-live-run/stage-receipt';
 import { coinsMissing } from '../src/quest/prep-utils';
 
 const DIR = join(import.meta.dir, '../../../scripts/generated');
@@ -115,4 +116,25 @@ test('a Curse row that lost its talisman kills for that one', () => {
         expect(lostTalismanSteps(text, 'RESULT fail Error: own-curse splash stopped: died')).toEqual([]);
     }
     expect(lostTalismanSteps('scripts/aio-skiller.ts runecraft bank 99', lost('water talisman1444'))).toEqual([]);
+});
+
+test('a dragon step that lost its bow and the last bow string makes both again', () => {
+    const order = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts();
+    const lost = 'RESULT fail script threw: Error: ranged-dragons prerequisite: missing magic_shortbow (861) or unstrung_magic_shortbow + bow_string';
+    for (const row of ['ranged-dragons', 'watchtower']) {
+        const spec = planRowSpec(row, order, cuts);
+        if (!spec || !('steps' in spec)) throw Error('no steps');
+        const dragons = spec.steps.find(s => s.text.startsWith('scripts/route/ranged-dragons.ts '))!;
+        const steps = lostBowSteps(dragons.text, lost);
+        expect(steps.map(s => s.text.split(' ').slice(0, 3).join(' '))).toEqual([
+            'scripts/aio-skiller.ts woodcutting yews', 'scripts/aio-skiller.ts crafting inventory', 'scripts/aio-skiller.ts crafting bowstrings',
+        ]);
+        // Each item is made only when it is missing. Ranged is 99 at the Watch Tower, so no level leaves a step out.
+        const run = (owned: [number, number][]) => steps.map(s => stepDecision(s, { skills: { Ranged: XP_99 }, coins: 0, completeQuests: new Set(), bankObserved: true, ownedIds: new Set(owned.map(o => o[0])), ownedCounts: new Map(owned) }).run);
+        expect(run([])).toEqual([true, true, true]);
+        expect(run([[72, 1]])).toEqual([false, false, true]);
+        expect(run([[1777, 2], [1513, 1]])).toEqual([false, true, false]);
+        expect(lostBowSteps(dragons.text, 'RESULT fail ranged-dragons out of usable arrows (<3)')).toEqual([]);
+        expect(lostBowSteps(spec.steps.at(-1)!.text === dragons.text ? spec.steps[0]!.text : spec.steps.at(-1)!.text, lost)).toEqual([]);
+    }
 });

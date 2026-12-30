@@ -746,7 +746,9 @@ const ALCH_GUILD_NO_HORROR: RowStep = { ...ALCH_GUILD_STEP, text: guildRunes('AL
 // copy skips on the owned log. WOOD_GROVE=seers-magic: rival accounts camp the three trees, so the step waits logged
 // out while all three are stumps (gather/woodcutting.ts magicGroveWait). Bench: extra:wc-magic-log-1-grove.
 export const MAGIC_LOG_STEP: RowStep = { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] };
-const CUT_MAGIC_BOW_STEP: RowStep = { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] };
+/** One bow string from the flax of Seers, for a dragon camp that lost its bow and has no string left (lostBowSteps). */
+export const BOW_STRING_STEP: RowStep = { text: 'scripts/aio-skiller.ts crafting bowstrings 2000 PICK_FLAX=1 PRODUCT_TARGET=1 RAW_RESERVE=0 DEPOSIT_CLUTTER=1', skipIfOwnedIds: [MAGIC_SHORTBOW, 1777] };
+export const CUT_MAGIC_BOW_STEP: RowStep = { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] };
 export const SNAPE_GRASS_STEP: RowStep = {
     text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`,
     skipIfOwnedIds: [SNAPE_GRASS],
