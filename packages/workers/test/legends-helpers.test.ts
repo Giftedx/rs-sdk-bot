@@ -403,6 +403,8 @@ describe('Nezikchened summons', () => {
         expect(legendsBoostReserve('final', 'san', 0)).toBe(legendsBoostReserve('final', 'irvig', 100));
         expect(legendsBoostReserve('final', 'irvig', 0)).toBe(legendsBoostReserve('final', 'ranalph', 100));
         expect(legendsBoostReserve('final', 'nez', 50)).toBe(9);
+        // No boost makes a fight drink a dose (below 6 points) that a later drain needs.
+        for (const [fight, foe] of [['nezikchened', 'nez'], ['nezikchened water', 'nez'], ['final', 'ranalph']]) expect(legendsBoostReserve(fight!, foe, 0)).toBeGreaterThanOrEqual(8);
         // No known foe in view: no boost.
         expect(legendsBoostReserve('final', undefined, 100)).toBe(Infinity);
     });
