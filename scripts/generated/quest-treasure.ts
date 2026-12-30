@@ -967,6 +967,8 @@ try {
         }
         if (step === 'pour') {
             // Everything that the fight needs is in the Canifis bank, on the way to the grave.
+            // A second spice comes from Ardougne, and the bank step has no way over the Salve.
+            if (!isMorytaniaTile({ x: x(), z: z() })) await go('Canifis bank', { ...CANIFIS_BANK, tol: 4 });
             const later = runesFor(state()), casts = blastCasts(200, FIRE_BLAST.maxHit);
             await load('Dessous kit', [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }, { ids: [ITEM.staffFire], count: 1 },
                 { ids: [ITEM.deathRune], count: later.death + casts }, { ids: [ITEM.airRune], count: later.air + 4 * casts }, { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }], 16, CANIFIS_BANK);
