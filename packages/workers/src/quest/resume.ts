@@ -50,7 +50,7 @@ export type QuestResume = {
     // The script's FROM value when the script can go on where the account stands at entry, from the tile and the items
     // it holds (pack and worn). The sweep then hands over before its bank pass: that pass climbs down and walks to a
     // bank, and a quest area such as the Underground Pass has no way back in. Undefined: the bank pass and `from`.
-    readonly inPlace?: (stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number, prayer?: number) => number | undefined;
+    readonly inPlace?: (stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number, vitals?: QuestVitals) => number | undefined;
     // The quest's first talk, which the sweep takes before its buys and gathers when the prep leaves the start
     // (packages/workers/src/quest/sweep-plan.ts openerFirst). The script then goes on from `stage` at `start(stage)`.
     readonly opener?: QuestOpener;
@@ -1196,12 +1196,14 @@ const TROLL_GENERAL_PRAYER = 45;
  * From the rocks above Death Plateau to the arena the script goes on where the account stands. The way back to a bank takes
  * the same rocks, and the client finds no path from the pass down to the troll rocks (2864,3621 to 2856,3613).
  */
-export function trollInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number, prayer?: number): number | undefined {
+export function trollInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number, vitals?: QuestVitals): number | undefined {
     // The top floor of the stronghold, before the prison door has taken the key of a Troll General (stage 30). A general hits
-    // up to 38, so an account with too few prayer points for the fight goes to a bank and an altar first (sweep-travel.ts
-    // leaveTrollStronghold). Benches extra:sweep-troll-general-again, extra:sweep-troll-general-tele, extra:sweep-troll-general-foot.
+    // up to 38, so an account with too few prayer points, or under half its hitpoints with no shark, goes to a bank and an altar
+    // first (sweep-travel.ts leaveTrollStronghold). Benches extra:sweep-troll-general-again, extra:sweep-troll-general-tele, extra:sweep-troll-general-foot,
+    // extra:sweep-troll-general-hurt.
     const top = here.level === 2 && here.x >= 2815 && here.x <= 2875 && here.z >= 10040 && here.z <= 10120;
-    if (top && stage === 20 && (held(3135) > 0 || (prayer ?? 0) >= TROLL_GENERAL_PRAYER)) return TROLL_STAGES.indexOf('inside');
+    const fit = !!vitals && vitals.prayer >= TROLL_GENERAL_PRAYER && (held(385) > 0 || vitals.hp * 2 >= vitals.maxHp);
+    if (top && stage === 20 && (held(3135) > 0 || fit)) return TROLL_STAGES.indexOf('inside');
     const pass = here.level === 0 && here.x >= 2850 && here.x <= 2925 && here.z >= 3596 && here.z <= 3628;
     return pass && stage >= 10 && stage <= 40 && held(3105) > 0 ? trollFrom(stage) : undefined;
 }
@@ -3087,13 +3089,14 @@ export type QuestResumeStart =
     }
     | { readonly kind: 'refuse'; readonly reason: string };
 
-export type QuestResumeAt = { readonly here: { x: number; z: number; level: number }; readonly held: (id: number) => number; readonly varp?: ReadVarp; readonly prayer?: number };
+export type QuestVitals = { readonly prayer: number; readonly hp: number; readonly maxHp: number };
+export type QuestResumeAt = { readonly here: { x: number; z: number; level: number }; readonly held: (id: number) => number; readonly varp?: ReadVarp; readonly vitals?: QuestVitals };
 
 // What the sweep does with the journal stage that it read: the script's FROM value and the items to leave out or fetch,
 // or a named refusal. With `at` (the entry tile and the items held), a quest with inPlace can go on where it stands.
 export function resumeStart(resume: QuestResume, name: string, stage: number, at?: QuestResumeAt): QuestResumeStart {
     if (stage >= resume.complete) return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} is complete` };
-    const here = at && resume.inPlace?.(stage, at.here, at.held, at.prayer);
+    const here = at && resume.inPlace?.(stage, at.here, at.held, at.vitals);
     if (here !== undefined) return { kind: 'resume', from: here, spent: [], held: [], extra: [], inPlace: true };
     const from = resumeFrom(resume, stage, at?.here);
     if (from === undefined) {
