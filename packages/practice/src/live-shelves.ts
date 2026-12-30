@@ -24,7 +24,7 @@ export interface LiveShelf { readonly every: number; readonly seen: readonly num
 /** For each shop (.inv name) and item id. */
 export type Shelves = Readonly<Record<string, Readonly<Record<string, LiveShelf>>>>;
 
-/** Shelves that a bench case holds at a count: `<inv>:<item id>=<count>`, with commas between them. No other shelf changes. */
+/** Shelves that a bench case or a probe (scripts/measure/route-probe.ts PROBE_SETS) holds at a count: `<inv>:<item id>=<count>`, with commas between them. No other shelf changes. */
 const FIXED_SHELF = /^(\w+):(\d+)=(\d+)$/;
 export function fixedShelves(value: string): Shelves | null {
     if (value === '1') return null;

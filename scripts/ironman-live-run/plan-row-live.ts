@@ -2057,7 +2057,7 @@ export async function withOfflineTrip(
         const trip = request.trip;
         const routeFailure = /^RESULT fail .*(?:route-service timeout|ranged-train funded travel unavailable|route: no funded HP-safe route|quest corridor exhausted bounded retries|openBank failed: No banker NPC or bank booth found nearby|quest-sweep \S+ (?:gathered 0 of |nearest prayer altar recharge failed: no reachable safe prayer altar))/.test(result);
         if (!trip || request.unsafe || !routeFailure ||
-            /died=true|died":true|wait_offline=|stopped|aborted/.test(result) || preparations >= 5) return result;
+            /died=true|died":true|wait_(?:offline|restock)=|stopped|aborted/.test(result) || preparations >= 5) return result;
         const xp = trainingXp?.(), previous = tried.get(trip.key);
         if (tried.has(trip.key) && !(previous !== undefined && xp !== undefined && xp > previous)) return result;
         if (!await logout(trip)) return result;
@@ -2564,12 +2564,13 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins, undefined, curView.pos) : null;
         if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
         if (prepay && supply) supply.coins.floor += cost;
-        if (supply) supply.coins.floor += openStepCoins(spec.steps, curView);
-        const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);
-        return { cost, itemOnlySatisfied, supply, farm };
+        const stepCoins = openStepCoins(spec.steps, curView);
+        if (supply) supply.coins.floor += stepCoins;
+        const farm = itemOnlySatisfied ? null : rowCoinFarm(supply ? cost : cost + stepCoins, supply?.coins.floor ?? 0, curView, row);
+        return { cost, itemOnlySatisfied, supply, farm, floor: supply?.coins.floor ?? stepCoins };
     };
-    questFloor = () => price(observedView()).supply?.coins.floor ?? 0;
-    let quote: ReturnType<typeof price> = idle ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null } : price(curView);
+    questFloor = () => price(observedView()).floor;
+    let quote: ReturnType<typeof price> = idle ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null, floor: 0 } : price(curView);
     if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
         let fundingView: AccountView | null | void = undefined;
         const inspected = await recoverTrip(async () => {

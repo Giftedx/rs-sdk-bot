@@ -9,7 +9,7 @@
 import { openQuest } from './quest-lib';
 import {
     FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
-    favourKit, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
+    favourKit, favourUnpaid, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { druidCrowdWatch, liveDruidSiteCensus } from '../../packages/workers/src/bank-artisan/druid-site-census';
@@ -330,6 +330,8 @@ try {
             if (fav() === 0) await pigeons(2, 40);
             await bankStop('favour kit', keys, fav() === 0 ? ARDY_NORTH_BANK : undefined);
         }
+        const unpaid = bank ? favourUnpaid(fav(), held(ITEM.coins) + (bank[ITEM.coins] ?? 0)) : null;
+        if (unpaid) await q.fail(unpaid);
         await cleanHerbs();
         await towerHerbs();
         await bowl();

@@ -1833,6 +1833,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'quest-again': {},
     // The rune visits before the last quests look at each rune of the teleports, not at the laws alone (plan-stages.ts withCasts).
     'late-casts': {},
+    // The alch row waits logged out for the natures that Lundail lacks (plan-stages.ts NATURE_WAIT_TICKS).
+    'nature-wait': {},
     // Ten meals from the river step of the troll row.
     'troll-meals': {},
     // plan-stages.ts looks for cakes when Scorpion Catcher ends hurt or poisoned (stall-cakes.ts hurtCakes).
