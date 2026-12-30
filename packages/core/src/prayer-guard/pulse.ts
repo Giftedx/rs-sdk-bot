@@ -27,6 +27,8 @@ export const PULSE_MAX_LEAD = 2;
 /** After this many buttons in a row that work in the next tick, the prayer goes on one tick later again. The server also drops
  *  the buttons of a delayed player (a summon, a door), which looks like a late button until the delay ends. */
 const PULSE_PROMPT_BUTTONS = 4;
+/** This many attacks at a longer time than the learned one, and not longer than the param, correct a learned attack rate. */
+const PULSE_SLOWER_ATTACKS = 3;
 /** A button that the view does not show after this many ticks did not arrive. */
 const PULSE_ECHO_TICKS = 2;
 
@@ -87,7 +89,7 @@ export function protectPulse(o: PulseOptions) {
     const next = new Map<number, number>(), since = new Map<number, number>(), last = new Map<number, number>();
     const rates = new Map<number, number>();
     const stats: PulseStats = { attacks: 0, missed: 0, damage: 0, toggles: 0, onTicks: 0, ticks: 0, lead: 0 };
-    let seen = -Infinity, misses = 0, asked = false, prompt = 0, askedAt: number | undefined;
+    let seen = -Infinity, misses = 0, asked = false, prompt = 0, slower = 0, askedAt: number | undefined;
     const rateOf = (id: number) => rates.get(id) ?? Math.max(1, o.rate(id));
     // A hit does not name its NPC. With more than one attacker it belongs to the one that is due, then to one without a
     // phase, then to the one that is overdue the longest. A wrong choice swaps two phases, and the prayer is on for both.
@@ -122,8 +124,12 @@ export function protectPulse(o: PulseOptions) {
             const by = owner(h.tick, attackers);
             if (!by) continue;
             const before = last.get(by.index);
-            // The script of an NPC can attack sooner than its param.
-            if (single && before !== undefined && h.tick - before >= 2 && h.tick - before < rateOf(by.id)) rates.set(by.id, h.tick - before);
+            // The script of an NPC can attack sooner than its param. A hit of another NPC looks the same, but then the next
+            // attacks come at the longer time again.
+            const gap = before === undefined ? 0 : h.tick - before, rate = rateOf(by.id);
+            if (single && gap >= 2 && gap < rate) { rates.set(by.id, gap); slower = 0; }
+            else if (single && gap > rate && gap <= o.rate(by.id)) { if (++slower >= PULSE_SLOWER_ATTACKS) { rates.set(by.id, gap); slower = 0; } }
+            else if (gap === rate) slower = 0;
             if (h.tick === now && !v.protectOn && next.has(by.index)) {
                 stats.missed++;
                 // Late only when the last tick asked for the prayer. An attack at another tick than expected has a new
