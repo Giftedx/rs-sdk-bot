@@ -19,13 +19,6 @@ type Rule = {
 
 const RULES: Rule[] = [
     {
-        from: 'MaxBittker/rs-sdk#142', file: 'areas/area_lostcity/configs/lostcity.npc',
-        now: 'param=owned_shop,cheapringshop\nparam=shop_sell_multiplier,500\n',
-        then: 'param=owned_shop,cheapringshop\nparam=shop_sell_multiplier,1000\n',
-        ours: ['packages/workers/src/bank-artisan/smithing.ts', 'IRKSOL_RUBY_RING_BOUND'],
-        act: 'Irksol sells ruby rings at the double price: price the forging rings again',
-    },
-    {
         from: 'MaxBittker/rs-sdk#144', file: 'skill_slayer/scripts/slayer_task.rs2',
         now: '    if (.finduid(%npc_aggressive_player) = true & uid ! .uid) {\n        ~slayer_credit_kill($key, divide($xp, 2));\n',
         then: '    if (.finduid(%npc_aggressive_player) = true & uid ! .uid) {\n        if (.%slayer_target = $key & .%slayer_count > 0) {\n            ~slayer_credit_kill($key, divide($xp, 2));\n',
