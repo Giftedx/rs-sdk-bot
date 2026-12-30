@@ -21,12 +21,13 @@
 //                  two more entries. The goods that it lost stand beside the end of the uncut row
 //                  --how again:<ticks> kills it a second time, --how player lets another player kill it at its first tick in
 //                  the Wilderness from the cut on (--set SIM_LIVE_CROWD=1), --how stuck lets the item recovery never end,
-//                  --how gone takes the dropped goods off the ground at once
+//                  --how gone takes the dropped goods off the ground at once. --next 3 plays the three rows after the row
+//                  too, one after another from the end of the play with the death, and a row that fails there makes the play red
 //        bun tools/cut-sweep.ts [rows...] --hydrate-run <id> --without 2963,1458    each whole row that starts with one of
 //                  these items, without them: what a later row does after such a loss. A row that has none is not played
 //        bun tools/cut-sweep.ts --run <id>                        the results of a sweep that was started before
 //   rows           plan rows of the account's order; none is every row, or every row from --from on. <row>@<percent> is
-//                  one cut of that row, whatever --at holds. <row>@30,53 is two cuts
+//                  one cut of that row, whatever --at holds. <row>@30,53 is two cuts. A number from 100 on is a tick
 //   --hydrate-run  a traced rehearsal of the same order (route-chain.ts --no-cache --trace): it holds the start save and
 //                  the uncut ticks of each row
 //   --at           the cuts as a percentage of the uncut ticks of the row
@@ -78,13 +79,17 @@ export function cutWords(words: readonly string[]): string[] {
     });
 }
 
-/** The cuts of `rows` (`<row>` or `<row>@<percent>`), none for a row under MIN_ROW_TICKS. */
+/** The cuts of `rows` (`<row>`, `<row>@<percent>` or `<row>@<tick>`), none for a row under MIN_ROW_TICKS. */
 export function cutPlan(rows: readonly string[], uncutOf: (row: string) => number | undefined, at: readonly number[]): Cut[] {
     return rows.flatMap((word): Cut[] => {
         const row = rowOf(word), own = word.split('@')[1], uncut = uncutOf(row), long = LONG_ROWS[row];
         if (uncut === undefined) return [{ row, at: 0, tick: null, tasks: 0, uncut: null }];
         // 0 percent is the whole row, also for a long one.
-        const cuts = (own ? [Number(own)] : at.includes(0) ? at : long?.at ?? at).map(pct => ({ row, at: pct, tick: Math.round(uncut * pct / 100), tasks: pct ? long?.tasks ?? 0 : 0, uncut }));
+        const cuts = (own ? [Number(own)] : at.includes(0) ? at : long?.at ?? at).map(place => {
+            // A number from 100 on is a tick. Its share is what recut() scales when the row ends early.
+            const at = place < 100 ? place : Math.round(10_000 * place / uncut) / 100;
+            return { row, at, tick: place < 100 ? Math.round(uncut * place / 100) : place, tasks: place ? long?.tasks ?? 0 : 0, uncut };
+        });
         return uncut < MIN_ROW_TICKS ? [] : cuts;
     });
 }
@@ -116,8 +121,8 @@ export const LIVE_SETS = ['IRONMAN_ELIGIBLE=1', 'SIM_LIVE_SHELVES=1', 'SIM_LIVE_
 export const sweepRouteArgs = (a: SweepArgs): string =>
     `--probe-cuts ${a.rows.join(',')} --at ${a.at.join(',')} --hydrate-run ${a.run} --shards ${a.shards}${a.crash ? ' --crash' : ''}${a.live ? ` --live ${a.live}` : ''}${a.alone ? ` --alone ${a.alone}` : ''}${a.next ? ` --next ${a.next}` : ''}${a.random ? ` --random ${a.random.join('-')}` : ''}${a.die ? ' --die' : ''}${a.how ? ` --how ${a.how}` : ''}${a.without?.length ? ` --without ${a.without.join(',')}` : ''}${a.sets.map(s => ` --set ${s}`).join('')}`;
 export function parseSweepArgs(text: string): SweepArgs {
-    const m = /^--probe-cuts ([a-z0-9-]+(?:@\d{1,6})?(?:,[a-z0-9-]+(?:@\d{1,6})?)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)(?: --crash| --live [A-Za-z0-9_]{1,12}(?: --alone [1-9]\d{0,2}(?: --next [1-9]\d?)?)?| --alone [1-9]\d{0,2}(?: --next [1-9]\d?)?| --random \d{1,4}-\d{1,4}| --die(?: --how (?:player|gone|stuck|again:[1-9]\d{0,5}))?| --without \d{1,5}(?:,\d{1,5})*)?((?: --set (?:(?:IRONMAN_ELIGIBLE|SIM_LIVE_SHELVES|SIM_LIVE_CROWD)=1|SIM_LIVE_DOORS=(?:1|hard)|SIM_LATE_CLICKS=(?:1|0\.\d{1,4})))*)$/.exec(text.trim());
-    if (!m || m[1]!.split(',').some(word => /^\d+$/.test(word))) throw Error('expected --probe-cuts <row,row@percent> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16 [--crash | [--live <account>] [--alone <ticks> [--next <rows>]] | --random <first>-<last> | --die [--how again:<ticks>|player|stuck] | --without <ids>]');
+    const m = /^--probe-cuts ([a-z0-9-]+(?:@\d{1,6})?(?:,[a-z0-9-]+(?:@\d{1,6})?)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)(?: --crash| --live [A-Za-z0-9_]{1,12}(?: --alone [1-9]\d{0,2}(?: --next [1-9]\d?)?)?| --alone [1-9]\d{0,2}(?: --next [1-9]\d?)?| --random \d{1,4}-\d{1,4}|(?: --next [1-9]\d?)? --die(?: --how (?:player|gone|stuck|again:[1-9]\d{0,5}))?| --without \d{1,5}(?:,\d{1,5})*)?((?: --set (?:(?:IRONMAN_ELIGIBLE|SIM_LIVE_SHELVES|SIM_LIVE_CROWD)=1|SIM_LIVE_DOORS=(?:1|hard)|SIM_LATE_CLICKS=(?:1|0\.\d{1,4})))*)$/.exec(text.trim());
+    if (!m || m[1]!.split(',').some(word => /^\d+$/.test(word))) throw Error('expected --probe-cuts <row,row@percent> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16 [--crash | [--live <account>] [--alone <ticks> [--next <rows>]] | --random <first>-<last> | [--next <rows>] --die [--how again:<ticks>|player|stuck|gone] | --without <ids>]');
     const alone = Number(/ --alone (\d+)/.exec(text)?.[1] ?? 0);
     const next = Number(/ --next (\d+)/.exec(text)?.[1] ?? 0);
     const live = / --live (\w+)/.exec(text)?.[1];
@@ -143,6 +148,8 @@ export interface CutResult extends Cut {
     /** The most dangerous ticks of the row, and the row again with a lost connection at each. */
     dangers?: Danger[];
     drops?: DropResult[];
+    /** --die with --next: the rows after the row of the death. */
+    next?: NextRow[];
     /** The deaths in the row, its second tries and its lowest Hitpoints: a row can pass after them. */
     trouble?: string;
     /** --die: the death, and the goods that the end of the uncut row has and this end has not. Null: the row ended before the death. */
@@ -258,8 +265,11 @@ export function dropResult(d: Danger, r: CutResult, log: string): DropResult {
     return { ...d, again, hp: last?.hp ?? d.hp, stood: last?.stood ?? 0, low: last?.low ?? null, position: last?.from ?? null, ok: r.ok, ticks: r.ticks, line: r.line, ...(r.trouble ? { trouble: r.trouble } : {}), ...(r.death ? { death: r.death } : {}) };
 }
 
-/** A cut that failed, or a row of --next that failed after its lost connection. */
-export const sweepFailed = (r: { ok: boolean; drops?: { next?: { ok: boolean }[] }[] }): boolean => !r.ok || !!r.drops?.some(d => d.next?.some(n => !n.ok));
+/** A cut that failed, or a row of --next that failed after its death or its lost connection. */
+export const sweepFailed = (r: { ok: boolean; next?: { ok: boolean }[]; drops?: { next?: { ok: boolean }[] }[] }): boolean => !r.ok || [r, ...(r.drops ?? [])].some(p => p.next?.some(n => !n.ok));
+/** One line for each row of --next, under the line of its play. */
+export const nextText = (next: readonly NextRow[] | undefined): string =>
+    (next ?? []).map(n => `\n         then ${n.row} ${n.ok ? 'fine' : 'STUCK'} ${n.ticks ?? '-'} (${n.uncut ?? '-'})${n.ok ? '' : ` ${clip(n.line ?? '?', 220)}`}`).join('');
 
 /** The `count` rows of the order that follow `row`. */
 export const rowsAfter = (order: readonly string[], row: string, count: number): string[] => order.slice(order.indexOf(row) + 1).slice(0, count);
@@ -267,7 +277,7 @@ export const rowsAfter = (order: readonly string[], row: string, count: number):
 /** One line for each lost connection, the deadly ones first. */
 export function dropTable(results: readonly CutResult[]): string {
     const rows = results.flatMap(r => (r.drops ?? []).map(d => ({ row: r.row, seed: r.seed, uncut: r.ticks, ...d }))).sort((a, b) => (a.low ?? 999) - (b.low ?? 999));
-    return rows.map(d => `${d.low === 0 ? 'DEATH' : d.low === null ? '?    ' : 'lives'}  ${d.row.padEnd(26)} s${d.seed}  tick ${d.at}  hp ${d.hp} low ${d.low ?? '-'}  ${d.near ? `beside levels ${d.near}` : `lost ${d.loss} uncut`}  alone ${d.stood}  at ${d.position?.join(',') ?? '-'}  ${!d.ok ? 'STUCK' : d.again.length ? `slow, entry ${d.again.length + 2}` : 'fine'} ${d.ticks ?? '-'} (${d.uncut ?? '-'})${d.again.map(a => `\n         failed after ${a.ticks} at ${a.position.join(',')} hp ${a.hp ?? '-'}: ${clip(a.line ?? '?', 220)}`).join('')}${d.ok ? '' : `\n         ${clip(d.line ?? '?', 220)}`}${d.trouble ? `\n         ${d.trouble}` : ''}${d.death ? `\n         ${deathText(d.death)}` : ''}${(d.next ?? []).map(n => `\n         then ${n.row} ${n.ok ? 'fine' : 'STUCK'} ${n.ticks ?? '-'} (${n.uncut ?? '-'})${n.ok ? '' : ` ${clip(n.line ?? '?', 220)}`}`).join('')}`).join('\n');
+    return rows.map(d => `${d.low === 0 ? 'DEATH' : d.low === null ? '?    ' : 'lives'}  ${d.row.padEnd(26)} s${d.seed}  tick ${d.at}  hp ${d.hp} low ${d.low ?? '-'}  ${d.near ? `beside levels ${d.near}` : `lost ${d.loss} uncut`}  alone ${d.stood}  at ${d.position?.join(',') ?? '-'}  ${!d.ok ? 'STUCK' : d.again.length ? `slow, entry ${d.again.length + 2}` : 'fine'} ${d.ticks ?? '-'} (${d.uncut ?? '-'})${d.again.map(a => `\n         failed after ${a.ticks} at ${a.position.join(',')} hp ${a.hp ?? '-'}: ${clip(a.line ?? '?', 220)}`).join('')}${d.ok ? '' : `\n         ${clip(d.line ?? '?', 220)}`}${d.trouble ? `\n         ${d.trouble}` : ''}${d.death ? `\n         ${deathText(d.death)}` : ''}${nextText(d.next)}`).join('\n');
 }
 
 export const cutResults = (log: string): CutResult[] =>
@@ -365,15 +375,17 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         const escaped = args.die && !died && text ? /^ROW_ESCAPED \{"escapes":([1-9]\d*)\}/m.exec(text) : null;
         if (escaped) result.escapes = Number(escaped[1]);
         let next: NextRow[] | undefined;
-        if (drop && args.next && stage && probe) next = await playNext(cut.row, join(resolve(root, probe[1]!), `${stage[1]!.padStart(2, '0')}-${cut.row}.sav`), name);
+        // A play with no death would only repeat the uncut rows.
+        if ((drop || args.die && died) && args.next && stage && probe) next = await playNext(cut.row, join(resolve(root, probe[1]!), `${stage[1]!.padStart(2, '0')}-${cut.row}.sav`), name);
         // The trace of a passed cut is large and has no reader.
         if (result.ok && probe) rmSync(resolve(root, probe[1]!), { recursive: true, force: true });
         return { result, log: text ?? '', next };
     };
     for (const cut of cuts) {
-        let { result, log } = await play(cut);
+        let { result, log, next } = await play(cut);
         const again = recut(cut, log) ?? rescaled(cut, result);
-        if (again) ({ result } = await play(again));
+        if (again) ({ result, next } = await play(again));
+        if (next) result.next = next;
         if (args.crash && !result.ok && cut.tick !== null) {
             const { ok, ticks, step, line } = (await play(again ?? cut, false)).result;
             result.planned = { ok, ticks, step, line };
@@ -495,7 +507,7 @@ async function main(): Promise<number> {
     if (results.some(r => r.drops)) console.log(dropTable(results));
     if (results.some(r => r.death !== undefined)) {
         const { itemName } = await import('../packages/core/src/trip');
-        for (const r of results) if (r.death !== undefined) console.log(`${deathMark(r)} ${r.row}@${r.at} s${r.seed}: ${r.death ? deathText(r.death, id => `${itemName(id) ?? 'item'} ${id}`) : r.escapes ? `the account escaped its killer ${r.escapes} times` : 'no death: the row ended first'}`);
+        for (const r of results) if (r.death !== undefined) console.log(`${deathMark(r)} ${r.row}@${r.at} s${r.seed}: ${r.death ? deathText(r.death, id => `${itemName(id) ?? 'item'} ${id}`) : r.escapes ? `the account escaped its killer ${r.escapes} times` : 'no death: the row ended first'}${nextText(r.next)}`);
     }
     if (results.every(r => r.live || r.tick === 0 && r.rng === undefined)) console.log(liveScore(results));
     const minutes = mine.reduce((n, j) => n + (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 60_000, 0);
