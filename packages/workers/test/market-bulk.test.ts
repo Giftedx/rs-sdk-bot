@@ -18,6 +18,7 @@ import {
     geTripAudit,
     lotValue,
     PROFILES,
+    packShelf,
     profileShelf,
     restingPrice,
     shelfCosts,
@@ -284,6 +285,9 @@ test('a shelf gets dearer as it empties, and the plan stops at the last unit tha
     expect(costs[plan.units]! - costs[plan.units - 1]!).toBeLessThanOrEqual(140);
     expect(costs[plan.units + 1]! - costs[plan.units]!).toBeGreaterThan(140);
     expect(plan.profit).toBe(Math.floor(plan.units * 190 - costs[plan.units]!));
+    // One pack holds all death runes (560), and 27 vials of water (227).
+    expect(packShelf(560, costs)).toHaveLength(1001);
+    expect(packShelf(227, costs)).toHaveLength(28);
     expect(bidPlan({ quote, unitCost: 30, shelf: costs, coins: 100, reserve: 0, maxUnits: 5000, minNet: 50 }).units).toBe(3);
     expect(bidPlan({ quote, unitCost: 30, shelf: [0], coins: 1e9, reserve: 0, maxUnits: 5000, minNet: 50 }).refusal).toBe('the shelf is empty');
 });

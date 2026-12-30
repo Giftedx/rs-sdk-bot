@@ -1446,6 +1446,12 @@ export function restingPrice(o: { days: readonly MarketDay[]; stock: number; las
 
 export { tickPackets };
 
+/** A lot is one pack: of an item that does not stack, 27 units fit beside the coins. */
+export function packShelf(id: number, shelf: readonly number[] | undefined): readonly number[] | undefined {
+    const item = (loadItems() as readonly { id: number; stackable?: boolean }[]).find(i => i.id === id);
+    return item?.stackable === false ? shelf?.slice(0, 28) : shelf;
+}
+
 function shownShelf(conf: ShopProfile, q: Quote, count: number): number[] | undefined {
     const item = (loadItems() as readonly { id: number; debugname: string; cost?: number }[]).find(i => i.id === q.id);
     const rules = shopRules(conf.npc, conf.npcSpot), rule = item && rules.find(r => r.stock.has(item.debugname));
@@ -1606,9 +1612,9 @@ export async function runShopToBid(
             console.log('LOT_STOP no item clears MIN_NET');
             break;
         }
-        const value = lotValue(PROFILES[key]!.items, qList, maxUnits, q => shelf(key, q));
+        const value = lotValue(PROFILES[key]!.items, qList, maxUnits, q => packShelf(q.id, shelf(key, q)));
         if (value < minLot) {
-            console.log(`LOT_SKIP ${key}: at most ${value} coins at the base price, under MIN_LOT ${minLot}`);
+            console.log(`LOT_SKIP ${key}: at most ${value} coins, under MIN_LOT ${minLot}`);
             empty++;
             if (empty >= profiles.length) {
                 console.log('LOT_STOP every shop sold nothing');
