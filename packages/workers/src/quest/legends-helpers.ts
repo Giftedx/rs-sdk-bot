@@ -873,19 +873,21 @@ export const legendsKitHeld = (seg: 'A' | 'B' | 'C', has: (id: number) => boolea
 
 /**
  * What a death took of the trials' supplies: the lockpick of the lock gate, the bars of a new golden bowl, the orb of the
- * magic gate, and the runes that the rune wall takes in segment B. Null with none of them lost. The kit of segment B has no
- * orb, so a lost orb alone waits for segment C.
+ * magic gate and the runes of its charge, and the runes that the rune wall takes in segment B. Null with none of them lost.
+ * The kit of segment B has no orb, so a lost orb alone waits for segment C, and so does the charge: the trips of segment B
+ * can still spend its water runes.
  */
-export function legendsTrialGoodsLost(seg: 'B' | 'C', count: (id: number) => number): { lockpick: boolean; bars: number; orb: boolean; soul: number; mind: number } | null {
+export function legendsTrialGoodsLost(seg: 'B' | 'C', count: (id: number) => number, magicLevel = 56): { lockpick: boolean; bars: number; orb: boolean; charge: boolean; soul: number; mind: number } | null {
     const bowl = [LEGENDS_ITEMS.bowl, LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowlPure].some(id => count(id) > 0);
     const lost = {
         lockpick: count(LEGENDS_ITEMS.lockpick) === 0,
         bars: bowl ? 0 : Math.max(0, 2 - count(LEGENDS_ITEMS.bar)),
         orb: count(LEGENDS_ITEMS.orb) === 0,
+        charge: seg === 'C' && !legendsOrbSpell(count, magicLevel),
         soul: seg === 'B' && count(LEGENDS_ITEMS.soul) === 0 ? 1 : 0,
         mind: seg === 'B' && count(LEGENDS_ITEMS.mind) === 0 ? 1 : 0,
     };
-    return lost.lockpick || lost.bars > 0 || (seg === 'C' && lost.orb) ? lost : null;
+    return lost.lockpick || lost.bars > 0 || (seg === 'C' && (lost.orb || lost.charge)) ? lost : null;
 }
 
 /** The guild's part of the quest is done: Radimus gave the notes (the finished map replaces them), and the cupboard the machete. */

@@ -2618,7 +2618,7 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promi
     let bank = bankCounts(q.s);
     // The boulders need a pickaxe. The row runner reads these words (gather/start-tools.ts), gets one, and plays the quest again.
     if (!PICK_TIERS.some(id => q.has(id) || (bank[id] ?? 0) > 0 || q.s.sdk.getEquipment().some(e => e.id === id))) await q.fail('no pickaxe in the pack or the bank for the boulders');
-    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0));
+    const lost = legendsTrialGoodsLost(seg, id => q.cnt(id) + (bank[id] ?? 0), q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1);
     if (!lost) return false;
     console.log(`LEGENDS_TRIAL_GOODS ${JSON.stringify({ seg, ...lost })}`);
     // The pack is empty before the gear comes off, so each worn piece has a slot.
@@ -2649,7 +2649,7 @@ async function legendsTrialGoodsAgain(q: QuestPrepHandle, seg: 'B' | 'C'): Promi
         await acquireLockpickAndMagicGuild(q, lost.soul, 0, lost.mind, 0, 0, 0, true, slash === LUNDAIL_KNIFE ? LUNDAIL_KNIFE : undefined);
         bank = await openBankChecked(q, 'post second lockpick bank');
     }
-    if (lost.orb) {
+    if (lost.orb || lost.charge) {
         await depositAllExcept(q, new Set());
         await orbAgain(q, bankCounts(q.s));
     }
@@ -2853,11 +2853,11 @@ export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
     await exitShiloVillage(q);
 }
 
-/** Makes a second orb, with the runes of its charge, from an open bank. The bank is open again after it. */
+/** Makes a second orb when the bank has none, and buys the runes of its charge when they are short, from an open bank. The bank is open again after it. */
 async function orbAgain(q: QuestPrepHandle, bank: Record<number, number>): Promise<Record<number, number>> {
     const spell = legendsOrbSpell(id => bank[id] ?? 0, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1)?.spell;
     console.log(`LEGENDS_ORB_AGAIN ${JSON.stringify({ spell: spell ?? null, cosmic: bank[LEGENDS_ITEMS.cosmic] ?? 0, glass: bank[LEGENDS_ITEMS.moltenGlass] ?? 0 })}`);
-    await acquireUnpoweredOrb(q, bank);
+    if (!bank[LEGENDS_ITEMS.orb]) await acquireUnpoweredOrb(q, bank);
     bank = await openBankChecked(q, 'legends gear bank');
     if (!spell) {
         await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(1000, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
