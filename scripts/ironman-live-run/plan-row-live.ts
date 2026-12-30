@@ -690,8 +690,9 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
         if (short <= EARLY_MEN_COIN_MAX) {
             const picks = Math.ceil(short / MAN_COINS_PER_PICK);
             const attempts = Math.max(20, picks * 5);
-            const cap = Math.max(400, 300 + picks * 40);
-            return { text: `scripts/aio-skiller.ts thieving pickpocket-at-site man ${picks} ${attempts} ${cap} MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3`, short };
+            // One pick in three fails and takes a Hitpoint. An early account has 10 and no food, so it rests between them.
+            const cap = Math.max(400, 300 + picks * 40) + Math.max(0, Math.ceil(picks / 2) - 5) * 100;
+            return { text: `scripts/aio-skiller.ts thieving pickpocket-at-site man ${picks} ${attempts} ${cap} MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1`, short };
         }
         return { error: `row needs ${short} more coins and Thieving is below 99` };
     }

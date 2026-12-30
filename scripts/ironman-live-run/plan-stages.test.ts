@@ -1546,11 +1546,11 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         expect(coinFarmStep(5, view({ coins: 2 }))).toEqual({
             short: 3,
-            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 1 20 400 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3',
+            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 1 20 400 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1',
         });
         expect(coinFarmStep(92, view({ coins: 2 }))).toEqual({
             short: 90,
-            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 30 150 1500 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3',
+            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 30 150 2500 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1',
         });
         expect(coinFarmStep(93, view({ coins: 2 }))).toEqual({ error: 'row needs 91 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
