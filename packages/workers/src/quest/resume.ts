@@ -2434,6 +2434,13 @@ export function elementalSpent(stage: number): readonly number[] {
         ...(elementalFlag(stage, ELEMENTAL_BAR) ? [1275, 453] : []),
     ];
 }
+/**
+ * The leather and the needle for the bellows. Each box gives its item once (quest_elemental_workshop.rs2
+ * elemental_workshop_box_2 and box_4, bits 14 and 15, which no journal line shows) and the script opens both right after the
+ * stairs. So a bot that starts outside a workshop it was in, with neither item, lost them: the tanner and a shop have more.
+ */
+export const elementalExtra = (stage: number, count: (id: number) => number = () => 1): readonly { id: number; count: number }[] =>
+    stage >= ELEMENTAL_INSIDE && !elementalFlag(stage, ELEMENTAL_BELLOWS) ? [1741, 1733].filter(id => count(id) === 0).map(id => ({ id, count: 1 })) : [];
 // The book (the workbench needs it) and the key (the odd wall needs it) from the bank; inside, the ore, the bar and a
 // full lava bowl too. A lost book or key comes again from the bookcase and the knife (both check the inventory only).
 export function elementalHeld(stage: number): readonly number[] {
@@ -2927,7 +2934,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld, inPlace: biohazardInPlace },
     upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, held: upassHeld, inPlace: upassEntry },
     // quest-cog.ts reads the struck cog lines itself (cogJournalPlaced) and skips each cog that is on its spindle.
-    elemental: { key: 'elemental_workshop', title: /Elemental Workshop/i, stage: elementalJournalStage, complete: ELEMENTAL_COMPLETE, spent: elementalSpent, held: elementalHeld, inPlace: elementalInPlace },
+    elemental: { key: 'elemental_workshop', title: /Elemental Workshop/i, stage: elementalJournalStage, complete: ELEMENTAL_COMPLETE, spent: elementalSpent, held: elementalHeld, extra: elementalExtra, inPlace: elementalInPlace },
     cog: { key: 'cog', title: /Clock Tower/i, stage: cogJournalStage, complete: 8, inPlace: cogResumeInPlace },
 };
 

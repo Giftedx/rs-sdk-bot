@@ -3194,6 +3194,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: (PRESETS.quest_elemental!.inventory ?? []).filter(i => !(spent as readonly number[]).includes(i.id)),
         bank: [2886, 2887, ...bank].map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+    // Elemental Workshop after a death inside that took the kit: the box of the leather and the box of the needle are empty
+    // (bits 1, 2, 13, 14, 15). A cow, the tanner and a crafting shop give them again.
+    { key: 'extra:sweep-elemental-lost-leather', script: 'scripts/aio-quester.ts', preset: 'quest_elemental', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'elemental', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_elemental!, position: { x: 3222, z: 3218, level: 0 }, varps: { ...PRESETS.quest_elemental!.varps, 299: 57_350 },
+        inventory: (PRESETS.quest_elemental!.inventory ?? []).filter(i => ![1741, 1733].includes(i.id)), bank: [{ id: 995, count: 500 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_NPC \{"item":1741,.*"held":1/m.test(s) },
     // The Tourist Trap sweep from the Shantay Pass with no hammer (IronHaggis stage 13): the nearest hammer spawns
     // (2989,3061 and 2963,3058) have no route, and the gather takes the hammer at 2975,3368,1. The live stage ran with
     // QUEST_SWEEP_STRICT_SOURCES=1 and 645 coins.

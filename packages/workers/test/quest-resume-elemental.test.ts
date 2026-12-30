@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { elementalJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
+import { optionalFinds, QUEST_FINDS } from '../src/quest/sweep-plan';
+import { bankedStage, ELEMENTAL_BELLOWS, ELEMENTAL_INSIDE, ELEMENTAL_WATER, elementalJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const SCRIPTS = 'vendor/rs-sdk/server/content/scripts';
@@ -97,4 +98,28 @@ describe('Elemental Workshop resume', () => {
         const script = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-elemental.ts'), 'utf8');
         expect(script).toContain('elementalInPlace(ELEMENTAL_INSIDE');
     });
+});
+
+// Death play 52781591218 seed 7, row qp-mid-skilling: the death beside the elementals took the leather and the needle, and
+// the box said "It's empty." at each new entry.
+test('a workshop that was entered asks for the leather and the needle that a death took, until the bellows are fixed', () => {
+    const { extra } = QUEST_RESUME.elemental!, none = () => 0, ask = [{ id: 1741, count: 1 }, { id: 1733, count: 1 }];
+    expect(extra!(ELEMENTAL_INSIDE, none)).toEqual(ask);
+    expect(extra!(ELEMENTAL_INSIDE + ELEMENTAL_WATER, none)).toEqual(ask);
+    expect(extra!(ELEMENTAL_INSIDE, id => Number(id === 1733))).toEqual([ask[0]!]);
+    expect(extra!(ELEMENTAL_INSIDE, () => 1)).toEqual([]);
+    expect(extra!(ELEMENTAL_INSIDE + ELEMENTAL_BELLOWS, none)).toEqual([]);
+    for (const stage of [0, 1, 2]) expect(extra!(stage, none)).toEqual([]);
+    // Banked ones are withdrawn and not fetched.
+    const banked = bankedStage(QUEST_RESUME.elemental!, ELEMENTAL_INSIDE, none, [{ id: 1741, count: 1 }, { id: 1733, count: 2 }]);
+    expect(banked.extra).toEqual([]);
+    expect(banked.held).toEqual(expect.arrayContaining([1741, 1733]));
+});
+
+// Run 52784829338: the kit of the quest holds one leather, the lost one made it two, and the find rule made both optional.
+test('a find that the stage asks for stays a need of the bank pass', () => {
+    const base = new Map([[1741, 2], [1733, 1], [2347, 1]]), food = new Map<number, number>();
+    optionalFinds(base, food, QUEST_FINDS.elemental!, [{ id: 1741, count: 1 }]);
+    expect([...base]).toEqual([[1741, 1], [2347, 1]]);
+    expect([...food]).toEqual([[1733, 1]]);
 });
