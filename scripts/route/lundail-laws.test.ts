@@ -8,7 +8,7 @@ import { appendShopSeen } from '../../packages/core/src/shop-seen';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { onlySlashInPack, lundailCoinsShort, lundailBladeMissing, LUNDAIL_TOPUP_MIN, lundailLawsBought, lundailRuneReport, lundailNatureShelfShort, parseLawsMin, parseNatureWait, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, lundailTripPays, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
+import { shopBuyAmount, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
     acquireCosmicRunes,
     ARDY_LEVER_TELEPORT_TICKS,
@@ -38,7 +38,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
-import { lundailExitLaws, lundailExitWaters, lundailHeldWait, lundailLawLook, lundailLawWait, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
+import { lundailExitLaws, lundailExitWaters, lundailHeldWait, lundailLawLines, lundailLawLook, lundailLawWait, lundailThinWait, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -754,6 +754,27 @@ test('a law shelf below LAWS_MIN gets logged-out looks before the purchase, unti
     expect(look('Camped', { shelf: 30 })).toBe(0);
 });
 
+test('a thin law shelf gets one logged-out wait before the purchase, and the laws that Tutab sells cheaper stay on it', () => {
+    const wait = (key: string, shelf: number, laws = 22, maxTicks: number | undefined = 36_000) => lundailThinWait(key, { laws, shelf, maxTicks });
+    // Shelves of whole routes: 132, 85 and 63 laws. The runner sleeps the whole wait in one piece.
+    expect(wait('Half', 132)).toBe(118 * 300);
+    expect(wait('Half', 132)).toBe(0);
+    expect(wait('Thin', 85)).toBe(36_000);
+    expect(wait('Thinner', 63)).toBe(36_000);
+    expect(shouldWaitOffline('RESULT fail thin shelf=laws (wait_restock=36000)', 0)).toBe(36_000);
+    // Too few laws for the trip: the wait pays also when 125 laws are not much cheaper.
+    expect(wait('Empty', 5)).toBe(36_000);
+    // Near full the coins do not pay for the relog.
+    expect(wait('Full', 250)).toBe(0);
+    expect(wait('Near', 220)).toBe(0);
+    expect(wait('Now', 63, 22, 0)).toBe(0);
+    // 38 laws from a full shelf, 28 from 240, and the 22 of the floor from a thin one.
+    const bought = (shelf: number) => lundailLawLines(38, 22).reduce((had, l) => had + shopBuyAmount(l.units - had, shelf - had, l.leave), 0);
+    expect([250, 240, 230, 132].map(bought)).toEqual([38, 28, 22, 22]);
+    expect(lundailLawLines(38)).toEqual([{ units: 38 }]);
+    expect(lundailLawLines(5, 22)).toEqual([{ units: 5 }]);
+});
+
 test('a trip that emptied the nature shelf waits logged out for the natures of the Smithing rows, and a trip that got them does not', () => {
     const wait = (key: string, short: number, found: number | undefined, bought: number, maxTicks: number | undefined = 12_600, coins = 5_000) => lundailHeldWait(key, { short, found, bought, coins, maxTicks });
     // Hosted run 52737741183 seed 49 found 2 of 21.
@@ -798,7 +819,7 @@ test('a thin nature shelf gets one hour offline at a time, until the natures are
     expect(look('d', 173, 0, 0)).toBe(0);
     // The runner takes this wait whole and lets it repeat, where another wait ends at 3,000 ticks and 5 reruns.
     expect(shouldWaitOffline(`RESULT fail natures short (${waitRestockText(9_000)})`, 7)).toBe(9_000);
-    expect(shouldWaitOffline(`RESULT fail natures short (${waitRestockText(90_000)})`, 0)).toBe(9_000);
+    expect(shouldWaitOffline(`RESULT fail natures short (${waitRestockText(90_000)})`, 0)).toBe(36_000);
     expect(shouldWaitOffline('RESULT fail x wait_offline=9000', 0)).toBe(3_000);
     expect(shouldWaitOffline('RESULT fail x wait_offline=9000', 5)).toBeNull();
     expect(parseNatureWait('54000')).toBe(54_000);
