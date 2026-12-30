@@ -1824,7 +1824,10 @@ Steps (proof run 1 MILESTONE ticks):
 The 20 roots of a strict account come from hobgoblins (`scripts/route/frem-ikov-misc-prep.ts ikov`):
 - An unarmed hobgoblin (29 hitpoints) drops a root in 22 of 128 kills, an armed one (49 hitpoints) in 21 of 128: about
   116 kills. Cockatrices (21 of 128) need a mirror shield and Slayer, hill giants give 11 of 128, and no shop sells roots.
-- With the bow, 20 roots cost about 800 iron arrows, so the hunt carries all arrows (`HUNT_ARROW_CARRY`).
+- The hunt carries all arrows (`HUNT_ARROW_CARRY`). It shoots about 6 iron arrows a kill and takes its piles of 4 or more
+  again (`HUNT_ARROW_PILE`), so it spends about 3. The game holds the next attack back after a kill, so the pickup costs no
+  Ranged XP: 1,500 ticks spend 180 arrows at 122 XP a tick, against 369 at 124 without it (`extra:soft-target-hobgoblin-pick`
+  and `extra:soft-target-hobgoblin`, seeds 7, 8 and 9, 52727865003).
 - In the ice dungeon a wall parts the two rooms. The walk to a root in the other room takes up to 14 ticks and can pass
   out of its view (15 tiles).
 - The engine takes 5 clicks a tick (`ClientGameProtCategory.USER_EVENT`). A prayer flick, an attack and a pickup in one
