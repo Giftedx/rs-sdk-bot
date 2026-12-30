@@ -1,4 +1,5 @@
-import { hurtStartStops } from '../src/gather/mining';
+import { hurtStartStops, watchOreDamage } from '../src/gather/mining';
+import { POISON_HITMARK } from '../../core/src/own-hitsplats';
 import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,7 @@ import { personSteps } from '../../../scripts/ironman-live-run/plan-stages';
 import { loadProvision, saveProvision } from '../../../scripts/ironman-live-run/provision-receipt';
 
 const MM = 'plan-18-monkey-madness', ORE = 'scripts/aio-skiller.ts mining ore 3000 1 MAX_TRIPS=1 NO_ORE_TICKS=400 HURT_START=1 ORE_PROFILE=gold ORE_SITE=gold-alkharid';
-const BAR = 'scripts/aio-skiller.ts smithing smelt 2000 gold MAX_MAKE=1 ORDER_MODE=exact', SETTING = `${MM}:1|444:1 ${ORE}|2357:1 ${BAR}`;
+const BAR = 'scripts/aio-skiller.ts smithing smelt 2000 gold MAX_MAKE=1 ORE_RESERVE=0 ORDER_MODE=exact', SETTING = `${MM}:1|444:1 ${ORE}|2357:1 ${BAR}`;
 
 /** The rows of the order that the next account plays. */
 const inOrder = <T>(run: () => T): T => {
@@ -124,4 +125,33 @@ test('only HURT_START=1 lets the ore step of a person start hurt, with half of t
     expect(hurtStartStops({ ...hurt, hp: 22, allowed: true })).toBe(true);
     expect(hurtStartStops({ ...hurt, ore: 1, allowed: true })).toBe(true);
     expect(hurtStartStops({ ...hurt, hp: 45, allowed: false })).toBe(false);
+});
+
+test('the check reads the decoded step that a wrapper starts, not its escapes', () => {
+    const wrapped = (inner: string) => `${MM}:1|2357:1 scripts/route/retry-safe-stop.ts "${inner}"`;
+    expect(() => read(wrapped(`${BAR} EAT\\u005fGUARD=0`))).toThrow('no step of this order sets EAT_GUARD');
+    expect(() => read(wrapped(`${BAR} -- EAT\\u005fGUARD=0`))).toThrow('no step of this order sets EAT_GUARD');
+    expect(() => read(wrapped('scripts\\u002ffleet-order.ts x'))).toThrow('no row of this order plays scripts/fleet-order.ts');
+    expect(() => read(wrapped(`scripts/route/retry-safe-stop.ts \\"${BAR} EAT\\\\u005fGUARD=0\\"`))).toThrow('no step of this order sets EAT_GUARD');
+    expect(() => read(`${MM}:1|2357:1 ${BAR} 'EAT_GUARD=0'`)).toThrow('no step of this order sets EAT_GUARD');
+    expect(() => read(`${MM}:1|2357:1 ${BAR} "x`)).toThrow('unterminated');
+    expect(read(wrapped(BAR))!.steps).toHaveLength(1);
+});
+
+test('with HURT_START=1 poison does not end the ore step above half of the Hitpoints, and a hit does', () => {
+    const play = (type: number, hpAfter: number, poisonOk: boolean) => {
+        let hp = 41, tick: () => void = () => {};
+        const seen: number[] = [], localPlayer = { damageTypes: [0, 0, 0, 0], damageCycles: [0, 0, 0, 0] };
+        const s = { tick: () => 32, onTick: (f: () => void) => { tick = f; return () => {}; }, client: { localPlayer, getClientCycle: () => 100 },
+            sdk: { getSkill: () => ({ level: hp, baseLevel: 65 }), getState: () => ({}) } };
+        watchOreDamage(s as never, e => { seen.push(e.hpAfter); }, poisonOk);
+        tick();
+        hp = hpAfter; localPlayer.damageTypes[0] = type; localPlayer.damageCycles[0] = 170;
+        tick();
+        return seen;
+    };
+    expect(play(POISON_HITMARK, 40, true)).toEqual([]);
+    expect(play(POISON_HITMARK, 40, false)).toEqual([40]);
+    expect(play(POISON_HITMARK, 32, true)).toEqual([32]);
+    expect(play(1, 40, true)).toEqual([40]);
 });
