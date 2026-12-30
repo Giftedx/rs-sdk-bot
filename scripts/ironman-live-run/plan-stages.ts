@@ -1801,11 +1801,11 @@ const paysForQuests = (spec: StepRow): StepRow => ({
  * to 21 laws. With Horror from the Deep and Scorpion Catcher in the last rows it is 30 to 35, and with Big Chompy Bird Hunting
  * too 40 or 41 (hosted runs 51797493774, 51795654211 and 51795641525). 12 of 19 runs had none in the last row, and each
  * missing law took about 90 ticks. A visit of its own takes about 310 ticks, so `least`, the change of the count that skips
- * the visit, is smaller than `laws`.
+ * the visit, is smaller than `laws`. An order with these rows before Herblore 99 (`next`) has no visit here. Its quests cast
+ * from the stock of the alchemy trip: 75 laws at `qp-early-late`, 7 more than RUNE_HOLDS counts (hosted run 52648302330).
  */
 const lateLaws = (laws: number, least = 0) => (spec: StepRow): StepRow => {
     const visit = (s: RowStep) => s.text.startsWith('scripts/route/guild-runes.ts ');
-    if (!spec.steps.some(visit)) throw new Error('order cut: no Magic Guild visit before the last quests');
     return { ...spec, steps: spec.steps.map(s => (visit(s)
         ? { ...s, text: s.text.replace(/ LAWS=(\d+) /, (_, n) => ` LAWS=${Number(n) + laws} `), skipIfOwnedMin: s.skipIfOwnedMin! + least } : s)) };
 };

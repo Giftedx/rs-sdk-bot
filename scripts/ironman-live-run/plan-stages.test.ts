@@ -321,7 +321,7 @@ describe('the optimized-order stage plan', () => {
             shilo.splice(shilo.indexOf('smith-15-unlock'), 0, 'imp-catcher');
             shilo.splice(shilo.indexOf('fish-3t-shilo'), 0, 'shilo-village');
             shilo.splice(shilo.indexOf('qp-early-late'), 0, 'lundail-runes');
-            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: shilo, measurements });
+            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: shilo, measurements, cuts: ['chompy-late', 'pirate-early'] });
             expect(planRowInfo(planStageForRow('fish-3t-shilo')!.id)!.spec).toBe(PLAN_ROWS['fish-3t-shilo']!);
             process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: [...order, 'slayer-99'], measurements });
             expect(() => planStages()).toThrow('every activity exactly once');
