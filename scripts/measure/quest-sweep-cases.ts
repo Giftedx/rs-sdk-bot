@@ -1889,6 +1889,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_eadgar!.varps, 335: 50, 336: 1 | (1 << 11) },
         bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 2116 && i.id !== 2015), { id: 995, count: (PRESETS.quest_eadgar!.coins ?? 0) + 500 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":50[,}]/m.test(s) && /^MILESTONE resume 50 [\s\S]*^MILESTONE 60 [\s\S]*^MILESTONE 70 /m.test(s) })),
+    // A death took the fake man before Burntmeat had it (stage 87): Eadgar gives another one.
+    { key: 'extra:sweep-eadgar-lost-fake-man', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_eadgar!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_eadgar_fakeman!.varps },
+        bank: [...(PRESETS.quest_eadgar_fakeman!.inventory ?? []).filter(i => i.id !== 3268), { id: 995, count: (PRESETS.quest_eadgar!.coins ?? 0) + 500 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":87[,}]/m.test(s) && /^MILESTONE resume 87 [\s\S]*^MILESTONE 90 /m.test(s) },
     // A death took the whole stock of Eadgar's Ruse. The bank holds what the shops do not, and the grain and the chickens
     // come last, when the potion, the chunks and the worn boots have left their slots.
     { key: 'extra:sweep-eadgar-no-stock', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 1_200_000,

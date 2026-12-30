@@ -71,3 +71,13 @@ export function storeroomLanding(from: Tile, path: Tile[], guards: Iterable<Guar
         front = next;
     }
 }
+
+/**
+ * The item that Mad Eadgar gives again after a death: the parrot from the time that he saw it until it is under the rack
+ * (%eadgar_quest 50, quest_eadgar.rs2 eadgar_lost_parrot), and the fake man until Burntmeat takes it (87,
+ * eadgar_given_fake_man_yet). Undefined when nothing is lost or another person gives it.
+ */
+export function eadgarGivesAgain(stage: number, held: (id: number) => number): number | undefined {
+    const item = stage === 50 ? 3266 : stage === 87 ? 3268 : undefined;
+    return item !== undefined && held(item) === 0 ? item : undefined;
+}
