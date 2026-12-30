@@ -1317,22 +1317,32 @@ async function maybeBuyAdamantSword(s: Session, canTeleportFromCurrentBank = fal
 export const HOBGOBLIN_TBWT_SPEARS: readonly number[] = [1239, 1241];
 
 /**
- * Pre-loot 1 item of a later quest while killing Hobgoblins for Temple of Ikov's 20 limpwurt roots: the iron or steel
- * spear of Tai Bwo Wannai Trio, and the unidentified guam of Watch Tower. The quest is open and none is owned. Only loots
+ * Pre-loot the items of later quests while killing Hobgoblins for Temple of Ikov's 20 limpwurt roots: the iron or steel
+ * spear of Tai Bwo Wannai Trio, the unidentified guam of Watch Tower, and one unidentified ranarr for each open quest of
+ * RANARR_QUESTS. The quest is open and fewer than `want` (1) are owned. Only loots
  * while free pack slots strictly exceed remaining required drop slots, so the item never forces an extra bank trip.
  */
 export function shouldPrelootForQuest(o: {
     questComplete: boolean;
     owned: number;
+    want?: number;
     freeSlots: number;
     remainingRequiredSlots: number;
 }): boolean {
-    return !o.questComplete && o.owned === 0 && o.freeSlots > Math.max(0, o.remainingRequiredSlots);
+    return !o.questComplete && o.owned < (o.want ?? 1) && o.freeSlots > Math.max(0, o.remainingRequiredSlots);
 }
 
 /** hobgoblin.rs2 drops 1 of its herbs in 7 of 128 kills, and 32 of 128 herbs are guam: 130 kills give one in 83 of 100
  *  hunts. Without it watchtower-prep picks the lock of the Chaos Druid tower for one, about 400 ticks. */
 const GUAMS = [WATCHTOWER_PREP_ITEMS.grimyGuam, WATCHTOWER_PREP_ITEMS.guam];
+
+/** The quests that each hunt druids for one ranarr: 27 kills for the troll potion and 28 for the prayer potion of the
+ *  caves on average. 11 of 128 herbs are ranarr (shared_droptables.rs2), so 116 hobgoblins drop one in 42 of 100 hunts. */
+const RANARR_QUESTS = ["Eadgar's Ruse", "Legends' Quest"] as const;
+const UNIDENTIFIED_RANARR = 207;
+const RANARRS = [UNIDENTIFIED_RANARR, 257];
+/** The ranarrs that the open quests of `complete` still take. */
+export const questRanarrs = (complete: (quest: string) => boolean): number => RANARR_QUESTS.filter(q => !complete(q)).length;
 
 async function gatherIkovHobgoblins(
     s: Session, deadlineTick: number, crowd: Promise<Record<HobgoblinSite, number> | null>, forced?: HobgoblinSite, inPlace = false,
@@ -1350,6 +1360,7 @@ async function gatherIkovHobgoblins(
     let bankedLaws = inPlace ? 2 : 0;
     let bankedSpears = inPlace ? 1 : 0;
     let bankedGuams = inPlace ? 1 : 0;
+    let bankedRanarrs = 0;
     const questComplete = (name: string) => questFlags(s.client)?.some(f => f.name === name && f.state === 'complete') === true;
     const totalLimps = () => bankedLimps + held(s, LIMPWURT);
     const totalLaws = () => bankedLaws + held(s, LAW_RUNE);
@@ -1381,6 +1392,10 @@ async function gatherIkovHobgoblins(
                 || (
                     id === WATCHTOWER_PREP_ITEMS.grimyGuam
                     && shouldPrelootForQuest({ questComplete: questComplete('Watch Tower'), owned: bankedGuams + countById(inv(s), GUAMS), ...spareSlots() })
+                )
+                || (
+                    id === UNIDENTIFIED_RANARR
+                    && shouldPrelootForQuest({ questComplete: false, owned: bankedRanarrs + countById(inv(s), RANARRS), want: questRanarrs(questComplete), ...spareSlots() })
                 ),
             nearFinalDrop: () => totalLimps() >= 19,
             goalMet: () => {
@@ -1389,6 +1404,7 @@ async function gatherIkovHobgoblins(
                     bankedLaws = banked(s, LAW_RUNE);
                     bankedSpears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
                     bankedGuams = countById(s.sdk.getState()?.bank?.items ?? [], GUAMS);
+                    bankedRanarrs = countById(s.sdk.getState()?.bank?.items ?? [], RANARRS);
                 }
                 return totalLimps() >= 20 && totalLaws() >= 2;
             },
@@ -1411,9 +1427,10 @@ async function gatherIkovHobgoblins(
     const laws = banked(s, LAW_RUNE);
     const spears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
     const guams = countById(s.sdk.getState()?.bank?.items ?? [], GUAMS);
+    const ranarrs = countById(s.sdk.getState()?.bank?.items ?? [], RANARRS);
     const bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     await s.bot.closeBank();
-    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears} guams=${guams}`);
+    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears} guams=${guams} ranarrs=${ranarrs}`);
     return { limps, laws, bowReady };
 }
 
