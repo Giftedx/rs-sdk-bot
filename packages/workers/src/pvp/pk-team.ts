@@ -493,8 +493,8 @@ export async function team(a: readonly Session[], b: readonly Session[], options
             holdCancelledFor = null;
             const began = s.tick(), blocking = blocker && !isBlocked(pick.f);
             if (blocking) claims.set(member, pick.f);
-            // A blocker goes to the next enemy without a block when its own block holds.
-            const blockDone = () => blocking && isBlocked(pick.f) && liveAll.some(x => x.f !== pick.f && !isOut(x.f) && !isBlocked(x.f) && ![...claims].some(([m, f]) => m !== member && f === x.f));
+            // Once its block holds, a blocker takes the next enemy without one, or joins the others on the lowest health bar.
+            const blockDone = () => blocking && isBlocked(pick.f);
             const r = await fightPlayer(s, pick.f.name, {
                 ...options,
                 ...(plan.holds ? { freezeShare: freezes.get(pick.f)! } : {}),
