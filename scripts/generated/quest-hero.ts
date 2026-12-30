@@ -34,15 +34,7 @@ import {
 } from '../../packages/workers/src/quest/hero-resume';
 import { bettyAsks } from '../../packages/workers/src/quest/passing-stops';
 import { DRUID_FOOD_MIN, DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
-import {
-    canUseMeleeProtectFlick,
-    holdSessionPrayer,
-    MELEE_PROTECT_PRAYER,
-    meleeFlickDue,
-    meleeProtectPrayerOps,
-} from '../../packages/core/src/prayer-guard';
 import { PACK_SLOTS } from '../../packages/workers/src/logistics/stage-kit';
-import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -521,113 +513,66 @@ const selfSlotOf = (q: Q): number | undefined => {
     const pIdx = (q.st()?.player as { index?: unknown } | undefined)?.index;
     return typeof pIdx === 'number' && Number.isInteger(pIdx) && pIdx >= 0 ? pIdx : undefined;
 };
-async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: { ticks: number; anchor?: Tile; adds?: number[]; every?: number; away?: Tile; pick?: (n: any) => boolean; keepPfm?: boolean }): Promise<void> {
+async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: { ticks: number; anchor?: Tile; adds?: number[]; every?: number; away?: Tile; pick?: (n: any) => boolean }): Promise<void> {
     const every = o.every ?? 5;
     const melee = !blastRunes(q);
     if (melee) {
         console.log(`NOTE ${label}: no Fire Blast runes, melee`);
         await q.strengthStyle(label);
     }
-    const prayLevel = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-    const offence = melee ? demonOffencePrayers(prayLevel) : [];
-    const prayPts = () => q.st()?.prayers?.prayerPoints ?? 0;
-    let flickHold: { release(): void } | undefined;
-    let pfmWasOn = false;
-    let lastFlick = q.T() - 3;
-    let lastHitTick: number | undefined;
     let lastTarget = -1;
-    const releaseFlick = () => {
-        if (!flickHold) return;
-        const active = q.st()?.prayers?.activePrayers;
-        for (const idx of offence) {
-            if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
-        }
-        if ((!q.prayerGuardOn() || (!o.keepPfm && !pfmWasOn)) && active?.[MELEE_PROTECT_PRAYER]) {
-            void q.s.direct({ type: 'togglePrayer', prayerIndex: MELEE_PROTECT_PRAYER, reason: 'SDK' });
-        }
-        flickHold.release();
-        flickHold = undefined;
-    };
     let last = -100, busy = q.msgCount(/already under attack/i), add = -1, xp0 = combatXp(q), xpAt = q.T();
     // A melee kill takes longer than a Fire Blast: three baby blue dragons outlasted 120 ticks (hosted run 47464421133).
     const ticks = melee ? o.ticks * 3 : o.ticks;
-    try {
-        for (let t = 0; t < ticks && !done(); t++) {
-            await q.guard(label);
-            await keepPrayer(q);
-            const c = q.msgCount(/already under attack/i);
-            const slot = selfSlotOf(q);
-            const selfTarget = slot !== undefined ? 32768 + slot : undefined;
-            if (o.adds) {
-                const liveAdds = npcsOf(q, o.adds);
-                const hittingMe = selfTarget !== undefined
-                    ? liveAdds.find(k => k.inCombat && k.targetIndex === selfTarget && k.hp !== 0)
-                    : undefined;
-                if (hittingMe) {
-                    add = hittingMe.index;
-                } else if (c !== busy) {
-                    busy = c;
-                    add = liveAdds.filter(n => n.distance <= 8)[0]?.index ?? -1;
-                }
+    for (let t = 0; t < ticks && !done(); t++) {
+        await q.guard(label);
+        await keepPrayer(q);
+        const c = q.msgCount(/already under attack/i);
+        const slot = selfSlotOf(q);
+        const selfTarget = slot !== undefined ? 32768 + slot : undefined;
+        if (o.adds) {
+            const liveAdds = npcsOf(q, o.adds);
+            const hittingMe = selfTarget !== undefined
+                ? liveAdds.find(k => k.inCombat && k.targetIndex === selfTarget && k.hp !== 0)
+                : undefined;
+            if (hittingMe) {
+                add = hittingMe.index;
+            } else if (c !== busy) {
+                busy = c;
+                add = liveAdds.filter(n => n.distance <= 8)[0]?.index ?? -1;
             }
-            let n = add >= 0 ? npcsOf(q, o.adds ?? []).find(k => k.index === add) : undefined;
-            if (!n) {
-                add = -1;
-                n = heroCastTarget(q, npcsOf(q, ids).filter(k => !o.pick || o.pick(k)));
-            }
-            if (combatXp(q) !== xp0) { xp0 = combatXp(q); xpAt = q.T(); lastHitTick = q.T(); }
-            if (!n) {
-                releaseFlick();
-                lastTarget = -1;
-                if (o.anchor && !q.near(o.anchor.x, o.anchor.z, 5) && t % 10 === 0) await q.walk(`${label} anchor`, [{ ...o.anchor, tol: 3 }]);
-                xpAt = q.T();
-                await q.waitTicks(1);
-                continue;
-            }
-            if (o.away && o.anchor && q.T() - xpAt >= 40) {
-                releaseFlick();
-                lastTarget = -1;
-                console.log(`NOTE ${label}: no cast landed in 40 ticks at ${x(q)},${z(q)}, target ${n.index} ${n.x},${n.z}: out of view and back`);
-                await q.walk(`${label} away`, [{ ...o.away, tol: 2 }]);
-                await q.walk(`${label} back`, [{ ...o.anchor, tol: 3 }]);
-                xpAt = q.T(); last = -100;
-                continue;
-            }
-            if (melee) {
-                let toggled = false;
-                if (flickHold || canUseMeleeProtectFlick(prayLevel, offence, prayPts())) {
-                    if (!flickHold) {
-                        pfmWasOn = !!q.st()?.prayers?.activePrayers?.[MELEE_PROTECT_PRAYER];
-                        flickHold = holdSessionPrayer(q.s.sdk);
-                        lastFlick = q.T() - 3;
-                    }
-                    const active = q.st()?.prayers?.activePrayers;
-                    const activeOffence = offence.filter(p => !!active?.[p]);
-                    const ops = meleeProtectPrayerOps({
-                        protectOn: !!active?.[MELEE_PROTECT_PRAYER],
-                        activeOffence,
-                        offence,
-                        points: prayPts(),
-                        needFlick: !q.dialogOpen() && meleeFlickDue(q.T() - lastFlick, lastHitTick, q.T(), 4),
-                    });
-                    if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[MELEE_PROTECT_PRAYER])) {
-                        for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
-                        if (ops.flicked) lastFlick = q.T();
-                        toggled = true;
-                    }
-                }
-                const switched = n.index !== lastTarget;
-                lastTarget = n.index;
-                if (!q.dialogOpen() && (toggled || switched || (!q.fighting(n) && q.T() - last >= 2))) {
-                    last = q.T();
-                    const atkOp = (n.optionsWithIndex ?? []).find((op: any) => /attack/i.test(op.text))?.opIndex ?? 2;
-                    void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: atkOp, reason: 'SDK' });
-                }
-            } else if (q.T() - last >= every) { last = q.T(); await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: BLAST, reason: 'SDK' }); }
-            await q.waitTicks(1);
         }
-    } finally {
-        releaseFlick();
+        let n = add >= 0 ? npcsOf(q, o.adds ?? []).find(k => k.index === add) : undefined;
+        if (!n) {
+            add = -1;
+            n = heroCastTarget(q, npcsOf(q, ids).filter(k => !o.pick || o.pick(k)));
+        }
+        if (combatXp(q) !== xp0) { xp0 = combatXp(q); xpAt = q.T(); }
+        if (!n) {
+            lastTarget = -1;
+            if (o.anchor && !q.near(o.anchor.x, o.anchor.z, 5) && t % 10 === 0) await q.walk(`${label} anchor`, [{ ...o.anchor, tol: 3 }]);
+            xpAt = q.T();
+            await q.waitTicks(1);
+            continue;
+        }
+        if (o.away && o.anchor && q.T() - xpAt >= 40) {
+            lastTarget = -1;
+            console.log(`NOTE ${label}: no cast landed in 40 ticks at ${x(q)},${z(q)}, target ${n.index} ${n.x},${n.z}: out of view and back`);
+            await q.walk(`${label} away`, [{ ...o.away, tol: 2 }]);
+            await q.walk(`${label} back`, [{ ...o.anchor, tol: 3 }]);
+            xpAt = q.T(); last = -100;
+            continue;
+        }
+        if (melee) {
+            const switched = n.index !== lastTarget;
+            lastTarget = n.index;
+            if (!q.dialogOpen() && (switched || (!q.fighting(n) && q.T() - last >= 2))) {
+                last = q.T();
+                const atkOp = (n.optionsWithIndex ?? []).find((op: any) => /attack/i.test(op.text))?.opIndex ?? 2;
+                void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: atkOp, reason: 'SDK' });
+            }
+        } else if (q.T() - last >= every) { last = q.T(); await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: BLAST, reason: 'SDK' }); }
+        await q.waitTicks(1);
     }
     if (!done()) await q.fail(`${label}: not done`);
 }
@@ -662,7 +607,7 @@ async function iceQueen(q: Q): Promise<void> {
     const iceWep = heroIceWeaponId(id => q.cnt(id), atkLevel);
     if (iceWep !== undefined && !worn(q, iceWep)) await wear(q, iceWep);
     const got = () => !!ground(q, ITEM.gloves) || q.has(ITEM.gloves);
-    await cast(q, 'ice queen', [NPC.queen], got, { ticks: 1100, anchor: AT.queen, adds: ICE_ADDS, every: 5, away: { x: 2860, z: 9921 }, keepPfm: true });
+    await cast(q, 'ice queen', [NPC.queen], got, { ticks: 1100, anchor: AT.queen, adds: ICE_ADDS, every: 5, away: { x: 2860, z: 9921 } });
     if (!q.has(ITEM.gloves)) await pickup(q, 'ice gloves', ITEM.gloves);
     await pfm(q, false);
     await wear(q, ITEM.gloves);
@@ -791,7 +736,7 @@ async function eel(q: Q): Promise<void> {
         await pfm(q, true);
         if (!q.has(ITEM.dusty)) {
             await q.walk('to jailer', [{ ...AT.jailer, tol: 3 }]);
-            await cast(q, 'jailer', [NPC.jailer], () => !!ground(q, ITEM.jailKey) || q.has(ITEM.jailKey), { ticks: 200, anchor: AT.jailer, keepPfm: true });
+            await cast(q, 'jailer', [NPC.jailer], () => !!ground(q, ITEM.jailKey) || q.has(ITEM.jailKey), { ticks: 200, anchor: AT.jailer });
             if (!q.has(ITEM.jailKey)) await pickup(q, 'jail key', ITEM.jailKey);
             const inCell = () => z(q) < LOC.jail.z;
             await q.walk('cell door', [{ x: LOC.jail.x, z: LOC.jail.z, tol: 1 }]);
@@ -815,7 +760,7 @@ async function eel(q: Q): Promise<void> {
             const blocker = npcsOf(q, [NPC.baby]).find(n => nearLava(n) && n.distance <= 3);
             if (blocker) {
                 const targetIdx = blocker.index;
-                await cast(q, 'baby blue dragon', [NPC.baby], () => !npcsOf(q, [NPC.baby]).some(n => n.index === targetIdx && nearLava(n)), { ticks: 120, anchor: AT.lava, pick: n => n.index === targetIdx || nearLava(n), keepPfm: true });
+                await cast(q, 'baby blue dragon', [NPC.baby], () => !npcsOf(q, [NPC.baby]).some(n => n.index === targetIdx && nearLava(n)), { ticks: 120, anchor: AT.lava, pick: n => n.index === targetIdx || nearLava(n) });
                 await q.walk('lava back', [{ ...AT.lava, tol: 1 }]);
                 last = -100;
                 continue;

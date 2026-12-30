@@ -204,32 +204,40 @@ export async function leaveExperimentCavern(s: Session): Promise<{ ok: boolean; 
     });
 }
 
+/** A door in the wall between two tiles: `wall` is the coordinate of that wall on `axis`. */
+export type WallDoor = { x: number; z: number; axis: 'x' | 'z'; wall: number };
 type Castle = {
-    openDoor(label: string, x: number, z: number): Promise<void>;
-    /** `door` is the one on the way to the stairs. The server shuts it 500 ticks after it opened (clickPastDoor). */
-    climb(loc: { id: number; x: number; z: number }, level: number, door?: { x: number; z: number }): Promise<void>;
+    /** `past` is the door on the way there. The server shuts it 500 ticks after it opened (clickPastDoor). */
+    openDoor(label: string, x: number, z: number, past?: WallDoor): Promise<void>;
+    climb(loc: { id: number; x: number; z: number }, level: number, past?: WallDoor): Promise<void>;
 };
+/** Whether the wall of a door parts the two places. */
+export const parted = (door: WallDoor, a: { x: number; z: number }, b: { x: number; z: number }): boolean =>
+    (a[door.axis] > door.wall) !== (b[door.axis] > door.wall);
 
 // m55_55.jm2: the ground-floor stairwells open onto the garden hall. Upstairs they face the bookcases.
 export async function castleStairs(io: Castle, up: boolean, east: boolean, library = true) {
     const wing = east ? 'east' : 'west', x = east ? 3559 : 3537;
-    const landingDoor = { x: east ? 3558 : 3539, z: 3554 }, stairsDoor = { x: east ? 3557 : 3540, z: 3555 };
-    const passage = () => io.openDoor('garden passage', 3548, 3551);
-    const hall = () => io.openDoor(`${wing} hall`, east ? 3552 : 3545, 3555);
-    const stairs = () => io.openDoor(`${wing} stairwell`, stairsDoor.x, stairsDoor.z);
+    const landingDoor: WallDoor = { x: east ? 3558 : 3539, z: 3554, axis: 'x', wall: east ? 3557.5 : 3539.5 };
+    const stairsDoor: WallDoor = { x: east ? 3557 : 3540, z: 3555, axis: 'x', wall: east ? 3557.5 : 3539.5 };
+    const hallDoor: WallDoor = { x: east ? 3552 : 3545, z: 3555, axis: 'x', wall: east ? 3552.5 : 3544.5 };
+    const passageDoor: WallDoor = { x: 3548, z: 3551, axis: 'z', wall: 3551.5 };
+    const passage = (past?: WallDoor) => io.openDoor('garden passage', passageDoor.x, passageDoor.z, past);
+    const hall = (past: WallDoor) => io.openDoor(`${wing} hall`, hallDoor.x, hallDoor.z, past);
+    const stairs = (past?: WallDoor) => io.openDoor(`${wing} stairwell`, stairsDoor.x, stairsDoor.z, past);
     const landing = () => io.openDoor(`${wing} landing`, landingDoor.x, landingDoor.z);
     if (up) {
         await passage();
-        await hall();
-        await stairs();
+        await hall(passageDoor);
+        await stairs(hallDoor);
         await io.climb({ id: 5206, x, z: 3551 }, 1, stairsDoor);
         if (library) await landing();
     } else {
         if (library) await landing();
         await io.climb({ id: 5207, x, z: 3552 }, 0, library ? landingDoor : undefined);
         await stairs();
-        await hall();
-        await passage();
+        await hall(stairsDoor);
+        await passage(hallDoor);
     }
 }
 
@@ -242,10 +250,6 @@ export async function crossLibraries(io: Pick<Castle, 'openDoor'> & {
     await io.dash('south gallery', 3555, 3549, 2);
     await io.openDoor('east landing', 3558, 3554);
 }
-
-/** True when the bot at `botX` and the stairs at `stairsX` are on two sides of a door in a wall from north to south. */
-export const doorBetween = (botX: number, doorX: number, stairsX: number): boolean =>
-    botX !== doorX && Math.sign(botX - doorX) === Math.sign(doorX - stairsX);
 
 /**
  * Clicks a target behind a door that the server shuts again. The door shut between the bot and Dr Fenkenstrain on the
