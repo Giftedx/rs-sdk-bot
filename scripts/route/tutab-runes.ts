@@ -2,11 +2,12 @@
 // that has finished Monkey Madness. It is the source left when Lundail and the Magic Guild store are empty: the shop opens
 // only for a player with that quest's greegree and M'speak amulet. scripts/generated/quest-mm.ts holds the way there.
 // Usage: bun scripts/route/tutab-runes.ts <account> LAWS=<bank count> [RUNES_HELD=<rune id>:<bank count>,...] [KEEP_COINS=<count>]
-//   Runes that Tutab does not sell are left out. Practice: extra:tutab-runes.
+//   Runes that Tutab does not sell are left out. SCIMITAR=1 also buys a dragon scimitar from Daga beside him.
+//   Practice: extra:tutab-runes and extra:atoll-scimitar.
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { bankCounts, depositAllExcept, openBankChecked, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
-import { MM_BANK_FOODS, TUTAB_RUNES } from '../../packages/workers/src/quest/mm-helpers';
+import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS, MM_BANK_FOODS, TUTAB_RUNES } from '../../packages/workers/src/quest/mm-helpers';
 import { guildRunesOrder, guildRunesShort, type GuildRunesOrder } from '../../packages/workers/src/market/spare-alch';
 import { openQuest } from '../generated/quest-lib';
 import { runQuestMM } from '../generated/quest-mm';
@@ -20,6 +21,10 @@ export function tutabOrder(own: (id: number) => number, o: Pick<GuildRunesOrder,
     if (own(LAW) >= o.laws) return [];
     return guildRunesShort(id => own(id) - (HOME_RUNES[id] ?? 0), o).filter(l => l.id in TUTAB_RUNES).map(l => ({ id: l.id, count: l.short }));
 }
+
+/** The scimitar for an account that owns none and has the coins of a full shelf that it may spend. */
+export const scimitarOrder = (own: (id: number) => number, coins: number): { id: number; count: number }[] =>
+    own(DRAGON_SCIMITAR) > 0 || coins < DRAGON_SCIMITAR_COINS ? [] : [{ id: DRAGON_SCIMITAR, count: 1 }];
 
 if (import.meta.main) {
     const name = process.argv[2];
@@ -40,7 +45,9 @@ if (import.meta.main) {
             await openBankChecked(handle, 'tutab kit');
             await depositAllExcept(handle, new Set());
             const bank = bankCounts(q.s), own = (id: number) => bank[id] ?? 0;
-            const lines = tutabOrder(own, order), worn = (id: number) => (q.st()?.equipment ?? []).some((e: { id?: number }) => e?.id === id);
+            const worn = (id: number) => (q.st()?.equipment ?? []).some((e: { id?: number }) => e?.id === id);
+            const scimitar = process.env.SCIMITAR === '1' && !worn(DRAGON_SCIMITAR) ? scimitarOrder(own, own(COINS) - (order.keepCoins ?? 0)) : [];
+            const lines = [...scimitar, ...tutabOrder(own, order)];
             const kit = [GREEGREE, AMULET].filter(id => !worn(id));
             const coins = own(COINS) - (order.keepCoins ?? 0);
             if (!lines.length || coins < TUTAB_RUNES[LAW]! || kit.some(id => own(id) < 1)) {
@@ -55,10 +62,10 @@ if (import.meta.main) {
                 await runQuestMM({ session: q.s, keepAlive: true, shop: lines });
                 await openBankChecked(handle, 'tutab runes');
                 await depositAllExcept(handle, new Set());
-                const laws = countById(q.st()?.bank?.items ?? [], LAW);
+                const laws = countById(q.st()?.bank?.items ?? [], LAW), blade = countById(q.st()?.bank?.items ?? [], DRAGON_SCIMITAR);
                 await q.s.bot.closeBank();
-                console.log(`TUTAB_LAWS ${JSON.stringify({ want: order.laws, laws, before: own(LAW), ticks: q.T() - start })}`);
-                await q.end(true, `tutab-runes laws=${laws}`);
+                console.log(`TUTAB_LAWS ${JSON.stringify({ want: order.laws, laws, before: own(LAW), scimitar: blade, ticks: q.T() - start })}`);
+                await q.end(true, `tutab-runes laws=${laws} scimitar=${blade}`);
             }
         }
     } catch (e) { await q.fail(`tutab-runes ${String(e).slice(0, 200)}`); }

@@ -292,6 +292,8 @@ export function tutabTravelBudget(meals: number, coins: number): number {
     return coins >= meals + 15_000 + 2_000 ? 2_000 : 0;
 }
 
+/** Daga's shelf on Ape Atoll (mm_scimitar_shop2, after Monkey Madness): four dragon scimitars at 100,000 coins, 2,000 more for each one short. */
+export const DRAGON_SCIMITAR = 4587, DRAGON_SCIMITAR_COINS = 100_000;
 /** The base cost of each rune that Tutab sells (mm_magic_shop: fire, water, air, earth, law). */
 export const TUTAB_RUNES: Readonly<Record<number, number>> = { 554: 4, 555: 4, 556: 4, 557: 4, 563: 40 };
 /** The most units that the shelf and the coins allow. Each unit sold adds 1% of the base cost to the price, rounded up here. */

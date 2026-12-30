@@ -1747,7 +1747,23 @@ export const TUTAB_LAWS_MM_COINS = 5_624;
 const COOK_LATE_SARDINE_TICKS = 41, COOK_LATE_SARDINE_COINS = 180;
 /** extra:mortton-ectofuntus-before against -none (hosted run 52622729978): 461, 453 and 458 ticks more at seeds 7, 8 and 9. */
 const ECTO_TICKS = 460, ECTO_PRAYER_XP = 8 * (7_200 - 1_800);
+/** The Slayer row with a dragon scimitar and no dagger against the dagger: 64,007 and 74,460 ticks at one mix of monsters
+ *  (extra:slayer-row-lamps-runecraft and -scimitar, hosted runs 52645672342, 52652468642 and 52657721232). The trip to Daga takes
+ *  364 and 415 ticks from East Ardougne to the Camelot bank (extra:atoll-scimitar and extra:slayer-row-buys-scimitar, run 52661987857). */
+const SCIMITAR_PACE = 74_460 / 64_007, SCIMITAR_TRIP_TICKS = 390;
+/** The 100,000 coins of the scimitar less the 30,500 of the dagger. */
+export const SCIMITAR_EXTRA_COINS = 69_500;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
+    // A dragon scimitar from Ape Atoll for the Slayer row in place of the dragon dagger: 69,500 coins more.
+    'slayer-scimitar': {
+        rows: {
+            'slayer-99': row => {
+                const { xpPerTick, ...train } = row.train!, { floor, realistic, ...rest } = xpPerTick;
+                return { ...row, setupTicks: { floor: SCIMITAR_TRIP_TICKS, realistic: SCIMITAR_TRIP_TICKS, evidence: 'MEASURED', source: 'hosted run 52661987857: 364 and 415 ticks' }, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + SCIMITAR_EXTRA_COINS },
+                    train: { ...train, xpPerTick: { ...rest, floor: floor * SCIMITAR_PACE, realistic: realistic * SCIMITAR_PACE } } };
+            },
+        },
+    },
     // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
     'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },
     // The Wilderness bone yard gives the Prayer XP that the shorter camp leaves, and Legends' Quest keeps its Herblore pick.

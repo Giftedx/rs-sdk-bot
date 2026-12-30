@@ -89,6 +89,7 @@ import {
     restockTripFits,
     type PatrolGuardState,
     templeGuardToClear,
+    DRAGON_SCIMITAR,
     tutabTravelBudget,
     tutabLawPlan,
     tutabLawOrder,
@@ -164,7 +165,8 @@ export interface QuestMMOptions {
     keepAlive?: boolean;
     daeroOption?: 1 | 2;
     onBattleOrders?: (s: Session) => Promise<void>;
-    /** Goes to Tutab's rune shop on the atoll after the quest and its training, buys these runes and casts Camelot Teleport. */
+    /** Goes to Tutab's rune shop and Daga's scimitar shop on the atoll after the quest and its training, buys these items and casts
+     *  Camelot Teleport. */
     shop?: readonly { id: number; count: number }[];
 }
 
@@ -2713,22 +2715,27 @@ try {
         if (!greegree()) await wearGreegree('shop greegree');
         if (q.has(ITEM.amulet)) await wear('amulet', ITEM.amulet);
         if (place() !== 'village') await throughGate('shop gate');
-        await walk('to Tutab', [{ x: 2757, z: 2770, tol: 3 }]);
         const before = q.cnt(995), bought: { id: number; count: number; got: number }[] = [];
-        for (let i = 0; i < 3 && !q.st()?.shop?.isOpen; i++) await q.s.bot.openShop(/^tutab$/i);
-        if (!q.st()?.shop?.isOpen) await q.fail('Tutab: no shop');
-        try {
-            for (const { id, count } of opts.shop) {
-                const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
-                const had = q.cnt(id), amount = shelf ? tutabAffordable(id, count, shelf.count, shelf.buyPrice, q.cnt(995)) : 0;
-                console.log(`TUTAB_SHELF ${JSON.stringify({ id, shelf: shelf?.count ?? 0, price: shelf?.buyPrice ?? 0, want: count, buy: amount, coins: q.cnt(995) })}`);
-                if (amount > 0) {
-                    await q.s.bot.buyFromShop(shelf!, amount);
-                    await q.waitUntil(() => q.cnt(id) >= had + amount, 8);
+        const buyFrom = async (seller: string, at: { x: number; z: number; tol: number }, lines: readonly { id: number; count: number }[]) => {
+            if (!lines.length) return;
+            await walk(`to ${seller}`, [at]);
+            for (let i = 0; i < 3 && !q.st()?.shop?.isOpen; i++) await q.s.bot.openShop(new RegExp(`^${seller}$`, 'i'));
+            if (!q.st()?.shop?.isOpen) await q.fail(`${seller}: no shop`);
+            try {
+                for (const { id, count } of lines) {
+                    const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
+                    const had = q.cnt(id), amount = shelf ? tutabAffordable(id, count, shelf.count, shelf.buyPrice, q.cnt(995)) : 0;
+                    console.log(`TUTAB_SHELF ${JSON.stringify({ id, shelf: shelf?.count ?? 0, price: shelf?.buyPrice ?? 0, want: count, buy: amount, coins: q.cnt(995) })}`);
+                    for (let i = 0; amount > 0 && i < 2 && q.cnt(id) < had + amount; i++) {
+                        await q.s.bot.buyFromShop(shelf!, had + amount - q.cnt(id));
+                        await q.waitUntil(() => q.cnt(id) >= had + amount, 8);
+                    }
+                    bought.push({ id, count, got: q.cnt(id) - had });
                 }
-                bought.push({ id, count, got: q.cnt(id) - had });
-            }
-        } finally { await q.s.bot.closeShop(); }
+            } finally { await q.s.bot.closeShop(); }
+        };
+        await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, opts.shop.filter(l => l.id !== DRAGON_SCIMITAR));
+        await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, opts.shop.filter(l => l.id === DRAGON_SCIMITAR));
         console.log(`TUTAB_RUNES ${JSON.stringify({ bought, spent: before - q.cnt(995), ticks: q.T() })}`);
         q.milestone('shop bought');
         if (q.cnt(563) > 0 && q.cnt(556) >= 5) {

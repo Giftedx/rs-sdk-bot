@@ -1139,7 +1139,8 @@
       "roving-elves",
       "quest-again",
       "late-casts",
-      "troll-meals"
+      "troll-meals",
+      "slayer-scimitar"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1207,7 +1208,8 @@
       "tutab-laws",
       "quest-again",
       "late-casts",
-      "troll-meals"
+      "troll-meals",
+      "slayer-scimitar"
     ],
     "NextQuests": [
       "camp-99",
@@ -1234,7 +1236,8 @@
       "favour-at-batch",
       "quest-again",
       "late-casts",
-      "troll-meals"
+      "troll-meals",
+      "slayer-scimitar"
     ]
   },
   "next": [
