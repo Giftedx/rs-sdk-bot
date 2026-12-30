@@ -87,7 +87,7 @@ export function scoredPoint(logs: ReadonlyMap<number, string>, seeds: readonly n
 /**
  * The prices of the order search from a new whole route: the ticks of each row on each seed that ran all of it from the
  * start, and the cuts of its order. A run that stopped early has fewer rows than `expected`, the order of the account, and is refused. The live
- * ticks keep what the live run took above its own route: a long row the share, and a short row the ticks. A single row that a run before this route measured is no longer newer, unless it is the price of a cut
+ * ticks keep what the live run took above its own route: a long row the share, and a short row the ticks. A row that was faster live keeps the share too, because the ticks can leave a shorter route with none. A single row that a run before this route measured is no longer newer, unless it is the price of a cut
  * that the route did not have. `also` is another whole route on the same code: the rows that both orders play first have the
  * same work, so its seeds count for them too.
  */
@@ -111,7 +111,8 @@ export function routePrices(before: IronmanPrices, run: string, cuts: readonly s
     const live = Object.fromEntries(Object.entries(before.live).map(([row, ticks]) => {
         const was = before.rows[row], is = now[row];
         if (!was || !is) return [row, ticks];
-        return [row, Math.max(1, Math.round(mean(was) >= LONG_ROW ? mean(is) * ticks / mean(was) : mean(is) + ticks - mean(was)))];
+        const share = mean(was) >= LONG_ROW || ticks < mean(was);
+        return [row, Math.max(1, Math.round(share ? mean(is) * ticks / mean(was) : mean(is) + ticks - mean(was)))];
     }));
     const scored = logs && scoredPoint(logs, whole.map(([seed]) => seed));
     return {

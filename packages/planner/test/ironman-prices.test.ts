@@ -119,6 +119,9 @@ test('a new whole route replaces the prices and the single rows that are older',
     const cut = { row: 'a', cut: 'river-fish', run: '5', saves: 9, source: 'x' };
     const more = routePrices({ ...old, rows: { a: [70, 72], b: [20_000] }, live: { a: 91, b: 22_000 }, newer: [cut] }, '10', ['camp-99'], new Map([[7, chain(7)]]), ['a', 'b']);
     expect([more.newer, more.live]).toEqual([[cut], { a: 91, b: 79 }]);
+    // A trip of 832 ticks took 288 live. On a route where it takes 71 ticks, the 544 ticks less would leave none.
+    const faster = routePrices({ ...old, rows: { a: [832], b: [80] }, live: { a: 288, b: 80 } }, '10', ['camp-99'], new Map([[7, chain(7)]]), ['a', 'b']);
+    expect(faster.live).toEqual({ a: 25, b: 72 });
     // Another route adds its seeds to the rows in front of the first place where the orders differ.
     const other = new Map([[8, [...chain(8).slice(0, 2), { ...chain(8)[2]!, row: 'c' }]], [9, chain(9)]]);
     expect(routePrices(old, '10', [], new Map([[7, chain(7)]]), ['a', 'b'], { run: '9', rows: other })).toMatchObject({ also: '9', rows: { a: [71, 81, 91], b: [72, 92] } });
