@@ -1926,7 +1926,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'roving-elves': {
         'fishing-contest': spec => ({
             ...spec, steps: [...spec.steps, ROVING_RUNES_STEP, quester('roving', 'Roving Elves')],
-            evidence: `${spec.evidence}; Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-no-laws walks out of Tirannwn without a law rune`,
+            evidence: `${spec.evidence}; Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-no-laws walks out of Tirannwn without a law rune, and extra:roving-lost-pebble goes to Golrie`,
         }),
     },
 };

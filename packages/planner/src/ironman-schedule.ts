@@ -1678,8 +1678,8 @@ const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
-/** Roving Elves from the castle of Ardougne, or from Varrock, to its reward: ROVING_NUM. */
-const ROVING_TICKS = 1_320, ROVING_XP = 250_000;
+/** Roving Elves from Varrock to its reward and out: 1,732, 1,758 and 1,706 ticks (extra:roving-full, hosted run 52644050771, seeds 7, 8, 9). */
+const ROVING_TICKS = 1_732, ROVING_XP = 250_000;
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };

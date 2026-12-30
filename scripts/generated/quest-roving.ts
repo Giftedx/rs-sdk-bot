@@ -26,6 +26,7 @@ const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 };
 const AEMAD = { x: 2613, z: 3294 };
 const ARDY_LANDING = { x: 2661, z: 3305 };
 const GATE = { id: 3945, x: 2384, z: 3334 };                    // Arandar: it moves the player two tiles, both ways
+const GOLRIE_LADDER = { x: 2533, z: 3155 }, GOLRIE_CELLAR = { x: 2597, z: 4436 };
 const TOMBSTONE = { id: 1992, x: 2558, z: 3444 };
 const TOMB_STAND = { x: 2557, z: 3444 };
 const TOMB_CHEST = { shut: 1994, open: 1995, x: 2530, z: 9844 };
@@ -109,7 +110,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         const tombAhead = () => stage < ROVING.fetchSeed || (stage === ROVING.fetchSeed && !held(ITEM.oldSeed)) || (stage < ROVING.seedPlanted && !held(ITEM.amulet));
         const kitIds = () => new Set<number>([...kit().map(n => n.id), ...RUNES, ITEM.pebble, ITEM.amulet, ITEM.key, ITEM.oldSeed, ITEM.seed, ITEM.coins, ITEM.climbingBoots, ...SUPER_STRENGTH_IDS, ...q.food]);
         const clean = () => !tombAhead() || (q.inv().every((i: any) => kitIds().has(i.id)) && worn().every(tombWorn));
-        const ready = () => !rovingShort(kit(), held).length && (banked || !runes().length) && clean() && (!tombAhead() || packHeal() >= FIGHT_HEAL / 2) && q.inv().length <= 26;
+        const lacks = () => rovingShort(kit(), held).filter(n => n.id !== ITEM.pebble || !banked);
+        const ready = () => !lacks().length && (banked || !runes().length) && clean() && (!tombAhead() || packHeal() >= FIGHT_HEAL / 2) && q.inv().length <= 26;
         const takeOff = async () => {
             for (const i of worn().filter(i => !tombWorn(i))) await q.s.sdk.sendUseEquipmentItem(i.slot, 1);
             await q.waitUntil(() => worn().every(tombWorn), 4);
@@ -137,7 +139,8 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             // The seeds, the amulet and the key can lie in the bank after an earlier run.
             const extra = stage < ROVING.seedPlanted ? [ITEM.key, ITEM.amulet, ITEM.oldSeed, ITEM.seed].filter(id => !held(id) && stock(id)).map(id => ({ id, amount: 1 })) : [];
             const take = [...extra, ...rovingShort(kit(), held).map(n => ({ id: n.id, amount: n.count }))];
-            const missing = take.filter(t => stock(t.id) < t.amount && t.id !== ITEM.rope);
+            // After Islwyn's word Golrie has another pebble (roving_golrie.rs2).
+            const missing = take.filter(t => stock(t.id) < t.amount && t.id !== ITEM.rope && t.id !== ITEM.pebble);
             if (missing.length) await q.fail(`Roving Elves needs ${missing.map(t => `${t.amount} of item ${t.id} (bank ${stock(t.id)})`).join(', ')}`);
             const noRope = take.some(t => t.id === ITEM.rope && !stock(t.id));
             if (noRope && held(ITEM.coins) < 60) take.push({ id: ITEM.coins, amount: Math.min(stock(ITEM.coins), 60) });
@@ -160,7 +163,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                 await q.waitUntil(() => !held(ITEM.climbingBoots), 3);
             }
             await buyRope();
-            if (rovingShort(kit(), held).length) await q.fail(`Roving Elves kit short ${JSON.stringify(rovingShort(kit(), held))}`);
+            if (lacks().length) await q.fail(`Roving Elves kit short ${JSON.stringify(lacks())}`);
         };
         const outside = async () => {
             if (!ready()) return bankStop();
@@ -181,7 +184,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             if (way === undefined) await q.fail(`${label}: no way on foot from ${x()},${z()}, and no runes for Ardougne Teleport`);
             const t0 = q.T();
             await walkLeg('to the gate', way!);
-            await doorTo('Arandar gate', GATE, () => z() > GATE.z + 1);
+            await doorTo('Arandar gate', GATE, () => z() > GATE.z);
             console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, way })}`);
         };
         const toCamp = async () => {
@@ -236,11 +239,21 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             if (!ok()) await q.fail(`${label}: no answer`);
         };
 
+        const golriePebble = async () => {
+            await q.travel('to Golrie', { x: GOLRIE_LADDER.x, z: GOLRIE_LADDER.z + 1, tol: 1 });
+            await q.climb('down to Golrie', () => q.locAt(GOLRIE_LADDER.x, GOLRIE_LADDER.z), /climb-down/i, () => z() > 4000);
+            await q.talk('Golrie', /^golrie$/i, [/^Yes please/i, /^Goodbye Golrie/i], () => held(ITEM.pebble) > 0, GOLRIE_CELLAR, 40, true);
+            await shut();
+            if (!held(ITEM.pebble)) await q.fail('Golrie gave no pebble');
+            await q.climb('up from Golrie', () => q.findLoc((l: any) => /ladder/i.test(l.name) && l.distance <= 12), /climb-up/i, () => z() < 4000);
+        };
+
         const tomb = async () => {
             if (place() !== 'tomb') {
                 await outside();
                 // The bank held the seed and the amulet of an earlier run.
                 if ((stage !== ROVING.fetchSeed || held(ITEM.oldSeed)) && held(ITEM.amulet)) return;
+                if (!held(ITEM.pebble)) await golriePebble();
                 await q.travel('to the tombstone', { ...TOMB_STAND, tol: 1 });
                 await q.waitUntil(() => !q.st()?.player?.isMoving, 3);
                 const count = new Map(RUNES.map(id => [id, held(id)]));
