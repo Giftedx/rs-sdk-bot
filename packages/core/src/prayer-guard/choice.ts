@@ -179,9 +179,14 @@ function worthOf(st: any, prayers: any, { npc, incoming, attacks = true }: Threa
         : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks, forced);
 }
 
-/** True when the guard sees the attacker and lets the hit through, because it is not worth the points (worthPoints). */
-export const sparesPoints = (st: any, prayers: any, threat: ThreatAssessment, forced = false): boolean =>
-    threat.threatNow && !threat.rival && !!threat.npc && threat.attacks !== false && !worthOf(st, prayers, threat, forced);
+/**
+ * The hit that the guard lets through because it is not worth the points (worthPoints): `spared` from an NPC that attacks
+ * the player, `first-hit` from a hunter that has not chosen the player yet. Null when the guard makes no such choice.
+ */
+export function letsThrough(st: any, prayers: any, threat: ThreatAssessment, forced = false): 'spared' | 'first-hit' | null {
+    if (!threat.threatNow || threat.rival || !threat.npc || worthOf(st, prayers, threat, forced)) return null;
+    return threat.attacks === false ? 'first-hit' : 'spared';
+}
 
 // `forced`: a script names this protection (hold.ts protectSessionPrayer), so an attacker is worth it at any strength. The
 // Monkey Madness sigil step asks for Protect from Magic beside Garkor, where Dugopul (combat level 0) can be the
