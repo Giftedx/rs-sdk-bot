@@ -80,7 +80,8 @@ test('an acknowledgement to a cut connection does not end the process',async()=>
  try{
   shim.start();
   c.fire();
-  await new Promise<void>(resolve=>setImmediate(()=>setImmediate(resolve)));
+  void sdk.waitForCondition(s=>s.tick>=3,30_000).catch(()=>{});
+  await new Promise<void>(resolve=>setImmediate(resolve));
   expect(flushes).toBe(1);
  }finally{shim.stop('fixture-ended');}
 });
