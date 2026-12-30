@@ -2148,6 +2148,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           { id: 563, count: 6 }, { id: 556, count: 24 }, { id: 554, count: 40 }, { id: 555, count: 30 }, { id: 557, count: 1 }],
         bank: [{ id: 329, count: 30 }, { id: 563, count: 84 }] },
     },
+    // A hellhound task from Chaeldar with one law in the pack and 92 in the bank: the bank comes before the camp, and no altar trip is on foot.
+    {
+      key: 'extra:slayer-hellhounds-one-law', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['73', 'CAP=24000'], timeoutMs: 240_000, bankSeen: true,
+      pass: s => ok(s) && /SLAYER_RELOAD \{"why":"hellhounds","act":"bank"/.test(s) && /MILESTONE slayer task=hellhounds credited=65 /.test(s) && !/"altar":"Taverley Druids/.test(s),
+      output: /SLAYER_TASK_TICKS \{"task":"hellhounds","ticks":(\d+)/,
+      presetConfig: { position: { x: 2446, z: 4430, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Thieving: 99, Slayer: 62 },
+        varps: { 43: 1, 147: 6, 394: 65, 395: 31 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 5_210 }, { id: 175, count: 1 }, { id: 175, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 })),
+          { id: 563, count: 1 }, { id: 556, count: 49 }, { id: 554, count: 22 }, { id: 555, count: 30 }, { id: 557, count: 30 }],
+        bank: [{ id: 329, count: 30 }, { id: 563, count: 92 }, { id: 556, count: 230 }] },
+    },
     // Turael does not replace his own cave crawlers, and 100 coins buy no antipoison.
     {
       key: 'extra:slayer-crawlers-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
