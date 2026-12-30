@@ -499,6 +499,16 @@ describe('the cuts of an account order', () => {
         }
         expect(loadIronmanNextCuts()).toContain('quest-again');
     });
+    test('quest-again gives each Lundail trip three tries, and then the row goes on without it', () => {
+        const rows = NEXT.filter(row => { const spec = planRowSpec(row, NEXT, ['quest-again']); return spec && 'steps' in spec && spec.steps.some(s => s.text.startsWith('scripts/route/lundail-laws.ts ')); });
+        expect(rows).toContain('lundail-runes');
+        expect(rows).toContain('magic-alch-lundail');
+        for (const row of rows) {
+            const trip = (own: string[]) => (planRowSpec(row, NEXT, own) as { steps: RowStep[] }).steps.find(s => s.text.startsWith('scripts/route/lundail-laws.ts '))!;
+            expect([1, 2, 3].map(n => afterFailure(trip(['quest-again']), n))).toEqual(['again', 'again', 'on']);
+            expect(afterFailure(trip([]), 1)).toBe('stop');
+        }
+    });
     test('favour-runecraft ends the Runecraft loop where the two lamps of One Small Favour give the rest', () => {
         const cuts = ['favour-runecraft'], spec = (row: string, own: string[]) => planRowSpec(row, NEXT, own) as { steps: RowStep[] };
         const [guild, loop, quest, rest] = spec('rc-fire-yanille', cuts).steps;
