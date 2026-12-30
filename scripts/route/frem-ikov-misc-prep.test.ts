@@ -6,7 +6,9 @@ import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, HUNT_MEALS, mealWhileWaiting, waitsForAttack, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, questRanarrs, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { CANDLE_COINS } from '../../packages/workers/src/market/iron-arrow-supply';
+import { coinRepairStep } from '../ironman-live-run/plan-row-live';
+import { CANDLE_PRICE, candleCoins, candleLack, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, HUNT_MEALS, mealWhileWaiting, waitsForAttack, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, questRanarrs, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -25,6 +27,14 @@ test('a purse of 17 coins pays for the ikov candle, which costs 4 at most', () =
     expect(candleCoins(20, 0)).toBe(0);
     expect(candleCoins(4, 0)).toBe(0);
     expect(candleCoins(1, 2)).toBeUndefined();
+    // The arrow purchase of the row before keeps this price.
+    expect(CANDLE_COINS).toBe(CANDLE_PRICE);
+});
+
+test('a purse that does not pay for the ikov candle gets a coin farm, and the step plays again', () => {
+    const view = { skills: { Thieving: 13_034_431 }, completeQuests: new Set<string>(), coins: 3 };
+    const farm = coinRepairStep('scripts/route/frem-ikov-misc-prep.ts ikov', `RESULT fail frem-ikov-misc-prep Error: ${candleLack(3)}`, view);
+    expect(farm).toContain('thieving knights TARGET_COINS=');
 });
 
 test('the peninsula hobgoblin bounds hold every spawn, and the spot sees every spawn', () => {
