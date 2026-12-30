@@ -161,7 +161,9 @@ export const BARROWS_KIT: CombatKit[] = [
     kitItem('airrune', 600),
     kitItem('lawrune'),
     kitItem('firerune'),
-    kitItem('shark', 21),
+    // For Karil in the tunnel (doseDue in barrows.ts).
+    kitItem('4doseprayerrestore'),
+    kitItem('shark', 20),
 ];
 
 /** From the bank of Canifis through the gate of Mort Myre and the swamp to the hills. The gate opens after Priest in

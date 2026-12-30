@@ -596,7 +596,8 @@ function requiredModeSupplies(acct: WorkerAccountView, mode: CombatMode): Supply
                 { itemId: 1201, itemName: 'Rune kiteshield', required: 1 },
                 { itemId: 562, itemName: 'Chaos rune', required: 200 },
                 { itemId: 556, itemName: 'Air rune', required: 600 },
-                { itemId: 385, itemName: 'Shark', required: 21 },
+                { itemId: 2434, itemName: 'Prayer potion(4)', required: 1 },
+                { itemId: 385, itemName: 'Shark', required: 20 },
             ];
         case 'blue-dragon': {
             const { DRAGONFIRE_SHIELD_ID } = loadSurvivabilityMod();

@@ -177,7 +177,9 @@ const cryptOf = (p: Tile): Brother =>
 
 export const BARROWS_FOOD = [385, 373, 379] as const;
 const SPADE = 952;
-const RUNES = [562, 556, 554, 558, 560, 565] as const;
+/** Prayer potion (4), (3), (2) and (1), then the empty vial. */
+const PRAYER_DOSES = [2434, 139, 141, 143] as const;
+const SUPPLIES = [562, 556, 554, 558, 560, 565, ...PRAYER_DOSES, 229] as const;
 /** One of these in the pack pays the fire runes of the casts. It takes the place of the bow, which needs both hands. */
 const FIRE_STAVES = [1387, 1393, 1401] as const;
 const WIELD = /^(wield|wear|equip)$/i;
@@ -195,6 +197,24 @@ const KARIL_PRAYER = 48;
  *  crypts drain all points before that (barrows_prayer_drain in barrows.rs2), so nothing is kept. */
 export function prayerReserve(b: Brother, run: Pick<BarrowsRun, 'killed' | 'tunnel'>): number {
     return b === 'karil' || run.killed.has('karil') || run.tunnel === 'karil' ? 0 : KARIL_PRAYER;
+}
+/** Karil as the brother of the tunnel comes when the crypts have drained all points. Without the prayer he took up to 343
+ *  hitpoints, 17 sharks. With it a fight takes this many points: 5 for each 25 ticks of the prayer, and 13 each 30 ticks. */
+const KARIL_TUNNEL_POINTS = 90;
+const KARIL_FOOD = { prayed: 4, unprayed: 17 } as const;
+/** A dose is due below this: one drain of the tunnels takes 13 and turns the prayer off at 0. */
+const DOSE_BELOW = 18;
+
+/** Whether a prayer dose is due in the fight with `b`. The potion is for Karil in the tunnel only: from the others the
+ *  same hitpoints cost less in sharks. */
+export function doseDue(b: Brother, run: Pick<BarrowsRun, 'tunnel'>, points: number): boolean {
+    return b === 'karil' && run.tunnel === 'karil' && points < DOSE_BELOW;
+}
+
+/** Whether the pack covers Karil in the tunnel. If not, the chest opens without him. */
+export function tunnelFits(run: Pick<BarrowsRun, 'killed' | 'tunnel'>, have: { points: number; doses: number; perDose: number; food: number }): boolean {
+    if (run.tunnel !== 'karil' || run.killed.has('karil')) return true;
+    return have.food >= (have.points + have.doses * have.perDose >= KARIL_TUNNEL_POINTS ? KARIL_FOOD.prayed : KARIL_FOOD.unprayed);
 }
 const CAST_TICKS = 5;
 
@@ -246,7 +266,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         ended = true;
     });
     const start = s.tick();
-    const runes0 = RUNES.map(id => countById(inv(), id));
+    const runes0 = SUPPLIES.map(id => countById(inv(), id));
     const alive = () => {
         const p = me();
         return !ended && !!p && !p.isDead && p.lifeId === p0.lifeId && hp() > 0;
@@ -287,6 +307,17 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         ateAt = s.tick();
         foods++;
         await s.sdk.sendUseItem(row.slot, 1);
+        return true;
+    };
+    const potion = () => inv().filter(i => (PRAYER_DOSES as readonly number[]).includes(i.id)).sort((a, b) => b.id === 2434 ? -1 : a.id === 2434 ? 1 : b.id - a.id)[0];
+    const doses = () => inv().reduce((n, i) => { const at = PRAYER_DOSES.indexOf(i.id as never); return at < 0 ? n : n + PRAYER_DOSES.length - at; }, 0);
+    const drink = async () => {
+        const row = potion();
+        if (!row || s.tick() - ateAt < 3) return false;
+        const before = points();
+        ateAt = s.tick();
+        await s.sdk.sendUseItem(row.slot, row.optionsWithIndex.find(v => /^drink$/i.test(v.text))?.opIndex ?? 1);
+        await waitUntil(s, () => points() > before || !alive(), { timeoutTicks: 4 });
         return true;
     };
     const targetsMe = (n: NearbyNpc) => Number.isInteger(own) && n.targetIndex === 32768 + own!;
@@ -349,8 +380,9 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
                 passed.set(first.index, s.tick());
                 break;
             }
+            const drank = !!brother && doseDue(brother, run(), points()) && hp() > data!.eatAt && await drink();
             await setPrayer(data && mayPray(brother!) ? data.protect : null);
-            const ate = await eatBelow(data ? (praying(data.protect) ? 45 : data.eatAt) : 45);
+            const ate = drank || await eatBelow(data ? (praying(data.protect) ? 45 : data.eatAt) : 45);
             if (xp() > lastXp) {
                 lastXp = xp();
                 gained = s.tick();
@@ -507,7 +539,8 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             return;
         }
         await eatBelow(55);
-        const ready = (r.killed.size === 6 && r.potential >= wantPotential) || opens >= maxOpens;
+        const perDose = Math.floor((s.sdk.getSkill('Prayer')?.baseLevel ?? 1) / 4) + 7;
+        const ready = !tunnelFits(r, { points: points(), doses: doses(), perDose, food: foodCount() }) || (r.killed.size === 6 && r.potential >= wantPotential) || opens >= maxOpens;
         const way = tunnelRoute(at, 'chest', r.locked);
         if (!way) throw Error('barrows: no open way to the chest');
         if (way.length === 0) {
@@ -575,7 +608,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
     for (const c of chests) for (const [id, n] of Object.entries(c.loot)) loot[Number(id)] = (loot[Number(id)] ?? 0) + n;
     // What the casts and the ghasts of the swamp took; the runes of the chests are in the loot.
     const supplies: Record<number, number> = {};
-    RUNES.forEach((id, i) => {
+    SUPPLIES.forEach((id, i) => {
         const used = countById(inv(), id) - (loot[id] ?? 0) - runes0[i]!;
         if (used) supplies[id] = used;
     });

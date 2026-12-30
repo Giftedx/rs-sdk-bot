@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BARROWS_KIT, combatKitTotals, validateCombatKit } from '../src/combat/trip-kit';
-import { prayerReserve, BROTHERS, BROTHER_DATA, BROTHER_ORDER, DOORS, EDGES, decodeRun, doorTiles, nextBrother, puzzleAnswer, tunnelNode, tunnelRoute, type Edge, type Room } from '../src/combat/barrows';
+import { doseDue, prayerReserve, tunnelFits, BROTHERS, BROTHER_DATA, BROTHER_ORDER, DOORS, EDGES, decodeRun, doorTiles, nextBrother, puzzleAnswer, tunnelNode, tunnelRoute, type Edge, type Room } from '../src/combat/barrows';
 
 const CONTENT = resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content');
 const read = (p: string) => readFileSync(resolve(CONTENT, p), 'utf8');
@@ -89,7 +89,7 @@ test('the brothers have the ids, the hills and the crypts of the server', () => 
 
 test('the trip kit has the tools of both fights and fits the pack', () => {
     const totals = combatKitTotals(BARROWS_KIT);
-    for (const id of [952, 1387, 1201, 563, 554]) expect(totals[id]).toBe(1);
+    for (const id of [952, 1387, 1201, 563, 554, 2434]) expect(totals[id]).toBe(1);
     expect(totals[562]).toBeGreaterThanOrEqual(100);
     // One slot for each stack and each shark: the worn items are not in the pack.
     const slots = BARROWS_KIT.filter(i => i.slot === undefined).reduce((n, i) => n + (i.id === 385 ? i.count : 1), 0);
@@ -105,4 +105,30 @@ test('the prayer stays for Karil only while he is still to come out of his own c
     expect(prayerReserve('verac', { killed: new Set(['karil'] as const), tunnel: 'ahrim' })).toBe(0);
     // Seed 7: 44 points went to the drain of the crypts while Verac took 60 hitpoints.
     expect(prayerReserve('verac', { killed: none, tunnel: 'karil' })).toBe(0);
+});
+
+test('the potion is for Karil in the tunnel, and only when the points run out', () => {
+    expect(doseDue('karil', { tunnel: 'karil' }, 0)).toBe(true);
+    expect(doseDue('karil', { tunnel: 'karil' }, 40)).toBe(false);
+    expect(doseDue('karil', { tunnel: 'ahrim' }, 0)).toBe(false);
+    expect(doseDue('dharok', { tunnel: 'dharok' }, 0)).toBe(false);
+});
+
+test('the chest opens without Karil when the pack does not cover him', () => {
+    const run = { killed: new Set<never>(), tunnel: 'karil' as const };
+    const full = { points: 0, doses: 4, perDose: 31, food: 8 };
+    expect(tunnelFits(run, full)).toBe(true);
+    expect(tunnelFits(run, { ...full, food: 3 })).toBe(false);
+    // Seed 14 without a potion: Karil took 343 hitpoints.
+    expect(tunnelFits(run, { ...full, doses: 0, food: 16 })).toBe(false);
+    expect(tunnelFits(run, { ...full, doses: 0, food: 17 })).toBe(true);
+    expect(tunnelFits({ ...run, tunnel: 'verac' }, { ...full, doses: 0, food: 0 })).toBe(true);
+    expect(tunnelFits({ ...run, killed: new Set(['karil'] as const) }, { ...full, doses: 0, food: 0 })).toBe(true);
+});
+
+test('the bench run with Karil in the tunnel is one that the server can deal', () => {
+    const run = decodeRun(2_897_992, 0);
+    expect(run).toMatchObject({ tunnel: 'karil', ladder: 'a', collapsing: false, puzzleSolved: false });
+    expect([...run.locked].sort()).toEqual(['b', 'c', 'd', 'i', 'j', 'l']);
+    expect(tunnelRoute('a', 'chest', run.locked)).not.toBeNull();
 });
