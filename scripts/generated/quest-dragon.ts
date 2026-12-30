@@ -25,7 +25,7 @@ import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
-import { mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
+import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
@@ -149,7 +149,7 @@ try {
     const kill = async (label: string, id: number, drop?: number, ticks = 200, boss = false): Promise<void> => {
         if (drop && q.has(drop)) return;
         const dropped = () => !!drop && !!ground(drop);
-        if (!npcId(id) && !dropped()) await q.waitUntil(() => !!npcId(id) || dropped(), 20);
+        if (!npcId(id) && !dropped()) await q.waitUntil(() => !!npcId(id) || dropped(), MAZE_RESPAWN_TICKS);
         const n0 = npcId(id);
         if (!n0 && !dropped()) await q.fail(`${label}: no npc ${id}`);
         let moves = 0;

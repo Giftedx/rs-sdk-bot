@@ -31,5 +31,8 @@ export function mazeRoom(p: { x: number; z: number; level: number } | undefined)
     return rooms.find(([, boxes]) => boxes.some(([x0, x1, z0, z1]) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1))?.[0];
 }
 
+/** Ticks until a dead NPC of the maze stands again: at most the server's default of 100 (NpcType.ts), and a look more. */
+export const MAZE_RESPAWN_TICKS = 110;
+
 /** True while `room` is still to play from `here`. An account outside the maze plays each room. */
 export const mazeAhead = (room: MazeRoom, here: MazeRoom | undefined): boolean => !here || ROOMS.indexOf(here) <= ROOMS.indexOf(room);

@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { mazeAhead, mazeRoom, type MazeRoom } from '../src/quest/melzar-maze';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../src/quest/melzar-maze';
 
 // The tile on each side of the key doors and ladders of quest-dragon.ts, in its order.
 const TILES: [MazeRoom | undefined, number, number, number][] = [
@@ -22,4 +24,12 @@ test('a run goes on with the rooms from its own on', () => {
     expect(mazeAhead('demon', 'demon')).toBe(true);
     expect(mazeAhead('chest', 'demon')).toBe(true);
     expect(mazeAhead('rat', undefined)).toBe(true);
+});
+
+test('the wait for a maze NPC is longer than its respawn', () => {
+    const file = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/scripts/quests/quest_dragon/configs/quest_dragon.npc'), 'utf8');
+    for (const name of ['dragonslayer_giantrat', 'dragonslayer_ghost', 'dragonslayer_skeleton', 'dragonslayer_zombie', 'dragonslayer_demon', 'melzar_the_mad']) {
+        const block = file.split(`[${name}]`)[1]!.split(/^\[/m)[0]!;
+        expect(MAZE_RESPAWN_TICKS).toBeGreaterThan(Number(/^respawnrate=(\d+)/m.exec(block)?.[1] ?? 100));
+    }
 });
