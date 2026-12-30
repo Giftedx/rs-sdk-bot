@@ -631,13 +631,14 @@ export async function leaveFishingContest(
     for (let tries = 0; tries < 3 && inside(); tries++) {
         await approach({ ...gate, level: 0 });
         await s.direct({ type: 'interactLoc', ...gate, locId: 47, optionIndex: 1, reason: 'SDK' });
-        for (let t = 0; t < 30 && inside(); t++) {
+        // The last chat page can stay open after the teleport, and an open page blocks the journal read of the caller.
+        for (let t = 0; t < 30 && (inside() || s.sdk.getDialog()?.isOpen); t++) {
             const d: any = s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) {
                 if ((d.options ?? []).some((o: any) => quit.test(o.text))) await s.sdk.clickDialogByText(quit);
                 else await s.sdk.sendClickDialog(0);
             }
-            if (inside()) await waitTicks(s, 1);
+            if (inside() || s.sdk.getDialog()?.isOpen) await waitTicks(s, 1);
         }
     }
     const ok = !inside();

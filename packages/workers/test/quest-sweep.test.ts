@@ -5234,3 +5234,22 @@ test('a run inside the fishing contest without its kit leaves by the gate and ca
     expect(clicked).toEqual(['/compete again another day/i']);
     expect(await leaveFishingContest(s, approach)).toEqual({ ok: true, moved: false });
 });
+
+test('the exit from the fishing contest closes the last chat page, because an open page blocks the journal read', async () => {
+    const { leaveFishingContest } = await import('../src/quest/sweep');
+    let player = { worldX: 2642, worldZ: 3442, level: 0 }, tick = 0, open = false;
+    const s: any = {
+        tick: () => tick,
+        waitTicks: async (n: number) => { tick += n; },
+        onTick: (cb: () => void) => { const t = setInterval(() => { tick++; cb(); }, 1); return () => clearInterval(t); },
+        direct: async () => { open = true; player = { worldX: 2643, worldZ: 3442, level: 0 }; return { success: true }; },
+        sdk: {
+            getState: () => ({ player, tick }),
+            getDialog: () => ({ isOpen: open, isWaiting: false, options: [] }),
+            sendClickDialog: async () => { open = false; },
+            clickDialogByText: async () => undefined,
+        },
+    };
+    expect(await leaveFishingContest(s, async () => ({ ok: true }))).toEqual({ ok: true, moved: true });
+    expect(open).toBe(false);
+});
