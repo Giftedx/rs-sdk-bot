@@ -44,6 +44,9 @@ export {
 };
 
 const SHOP_TOOL_LIMIT_RE = /axe|pickaxe|tinderbox|hammer|chisel|mould|knife|pestle|harpoon|lobster pot/i;
+/** The most that a mixed order buys of one item: 2 of a tool and 3 leather gloves or boots, also when STOCK_TARGET is larger. */
+const shopItemLimit = (name: string, stockTarget: number): number =>
+    Math.min(stockTarget, SHOP_TOOL_LIMIT_RE.test(name) ? 2 : /^leather (?:gloves|boots)$/i.test(name) ? 3 : stockTarget);
 /** A stackable shop item by name or target pattern. "Rune" counts only as the last word: a rune pickaxe does not stack. */
 export const SHOP_STACKABLE_RE = /arrow|\brunes?\b(?![.\s]?\w)|feather|thread|fishing bait/i;
 
@@ -261,7 +264,7 @@ export function planShopPurchases(
             const invItem = inventory[ii]!;
             if (target.re.test(invItem.name)) held += invItem.count;
         }
-        const limit = SHOP_TOOL_LIMIT_RE.test(item.name) ? Math.min(2, stockTarget) : stockTarget;
+        const limit = shopItemLimit(item.name, stockTarget);
         const desired = Math.max(0, Math.min(item.count, target.buyPerTick, limit - held - (bank.get(item.name.toLowerCase()) ?? 0)));
         if (desired > 0) {
             choices.push({
@@ -321,7 +324,7 @@ export function shopTargetsMet(
             }
         }
         if (!firstName) return false;
-        const goal = SHOP_TOOL_LIMIT_RE.test(firstName) ? Math.min(2, stockTarget) : stockTarget;
+        const goal = shopItemLimit(firstName, stockTarget);
         if (total < goal) return false;
     }
     return true;

@@ -90,6 +90,17 @@ test('finite artisan tool targets retain one owned tool and buy only the missing
     expect(planShopPurchases(targets,shop,[],new Map([['ring mould',1],['chisel',1]]),20,1,2)).toEqual([]);
     expect(shopTargetsMet(targets,[],new Map([['ring mould',1],['chisel',1]]),500)).toBe(false);
 });
+test('a thread order of eight buys three pairs of leather gloves and boots at most', () => {
+    const kit = [target('Thread', 10), target('Leather gloves', 1), target('Leather boots', 1)];
+    const shop = [item('Thread'), item('Leather gloves', 10), item('Leather boots', 10)];
+    // One pair a tick: the worker plans again until the target is met.
+    const owned = new Map<string, number>();
+    for (let tick = 0; tick < 10; tick++) for (const b of planShopPurchases(kit, shop, [], owned, 100, 8, 24)) {
+        owned.set(b.name.toLowerCase(), (owned.get(b.name.toLowerCase()) ?? 0) + b.amount);
+    }
+    expect(Object.fromEntries(owned)).toEqual({ thread: 8, 'leather gloves': 3, 'leather boots': 3 });
+    expect(shopTargetsMet(kit, [], owned, 8)).toBe(true);
+});
 test('full tools do not divide the remaining vial slots', () => {
     const plan = planShopPurchases([target('Vial of water', 25), target('Iron axe', 1), target('Tinderbox', 1)],
         [item('Vial of water'), item('Iron axe'), item('Tinderbox')], [{ name: 'Coins', count: 1000 }],
