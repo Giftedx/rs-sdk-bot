@@ -2556,7 +2556,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             await runStep(farm, null, true);
             return runStep(repeatedText(text), step, true, attempt);
         }
-        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : lostNailSteps(text, result, info.spec.steps);
+        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []);
         if (nails.length) {
             nailTries++;
             emit(`PLAN_ROW_NAILS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
