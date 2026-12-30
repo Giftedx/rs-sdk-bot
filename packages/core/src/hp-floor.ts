@@ -259,6 +259,8 @@ export interface HpFloor {
     holdsQuestFood(): boolean;
     /** True while the last loss of Hitpoints came from poison and not from a hit. */
     poisonHit(): boolean;
+    /** The last tick with a hit of an attacker, -Infinity for none. Undefined after the floor stopped. */
+    attackerHitAt(): number | undefined;
     stop(): void;
 }
 
@@ -331,6 +333,9 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     // chain 50382762132 seed 7 stopped Scorpion Catcher in the Edgeville monastery on a 4-damage poison tick, with a
     // 27-damage blue dragon hit still in the window (floor 54) and no food.
     let lastPoisonTick = -Infinity;
+    let readsSplats = false;
+    // The last tick with a splat that is not poison, a blocked hit too: each hit starts the logout window again.
+    let lastHitTick: number = s.sdk.getState()?.player?.combat?.lastDamageTick ?? -Infinity;
     const splats = splatReader();
     let foodCount = 0, consumedAt = -Infinity;
     let pendingEat: { id: number; before: number; at: number } | null = null;
@@ -584,7 +589,12 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         meScratch.level = p.level ?? 0;
         const me = meScratch;
 
-        const poisonOnly = splats.fresh(s.client)?.poisonOnly === true;
+        const seenSplats = splats.fresh(s.client), fell = lastHp === undefined ? 0 : lastHp - h.hp;
+        readsSplats = !!seenSplats;
+        // Poison is no hit of an attacker. A boost that ends takes 1 point with no splat, and that is no hit either.
+        const attackerHit = !!seenSplats?.splats.length || fell > 1 || (fell === 1 && h.hp < h.max);
+        const poisonOnly = seenSplats?.poisonOnly === true;
+        if (attackerHit && !poisonOnly) lastHitTick = now;
         if (lastHp !== undefined && h.hp < lastHp) {
             if (poisonOnly) { lastPoisonTick = now; noteSessionPoison(s.sdk, now); }
             else { drops.push({ tick: now, damage: lastHp - h.hp }); lastDropTick = now; }
@@ -892,6 +902,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
         holdsQuestFood: () => !stopped && Boolean(cfg.questFood?.()),
         poisonHit: () => lastPoisonTick > lastDropTick,
+        attackerHitAt: () => stopped || !readsSplats ? undefined : lastHitTick,
         stop,
     };
     activeFloors.add(handle);

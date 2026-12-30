@@ -1942,7 +1942,7 @@ export async function campBlueDragonKills(
     };
 }
 
-/** Most arrow refills between two trips of the camp. */
+/** Most arrow refills between two trips of the camp (bench: extra:ranged-dragons-last-kills). */
 export const MAX_EMERGENCY_ARROW_RESTOCKS = 6;
 /** The first trip of a resumed run shoots what it carries. Each later trip can wait for a refill. */
 export const campMayRestock = (o: { resumed: boolean; trips: number; restocks: number }): boolean =>
@@ -2703,6 +2703,7 @@ export async function runRangedDragons(
             failure: trip.failure,
         };
         tripSummaries.push(summary);
+        emergencyArrowRestocks = 0; // MAX_EMERGENCY_ARROW_RESTOCKS counts the refills between two trips.
         console.log('RANGED_DRAGONS_TRIP ' + JSON.stringify(summary));
         if (campRes?.rests && !trip.failure) {
             console.log('RANGED_DRAGONS_CROWD_REST ' + JSON.stringify({ others: crowd, xpShort: targetXp - currentXp() }));

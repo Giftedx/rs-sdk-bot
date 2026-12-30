@@ -80,6 +80,9 @@ export function teaHerbsLeft(cup: number): number[] | undefined {
 }
 export const TEA_CUPS: readonly number[] = [4478, 4480, 4482, 4470, 4472, 4474, 4476, 4464, 4466, 4468, I.cupHot];
 
+/** The items that only the quest gives: a bank stop in the middle of the quest leaves them in the pack. */
+export const FAVOUR_QUEST_ITEMS: readonly number[] = [...Object.values(I).filter(id => id >= I.axeBlunt), ...TEA_CUPS];
+
 export interface KitNeed { key: string; ids: readonly number[]; count: number }
 /**
  * The items that the rest of the quest uses and that a bank or a trip outside the quest gives. An `ids` list names forms

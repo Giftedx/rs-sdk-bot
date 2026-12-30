@@ -8,7 +8,9 @@ import { defaultEatAt, holdSessionEater, questFoodDefinitions, selectQuestFood, 
 import { waitTicks, waitUntil, type TickSource } from './ticks';
 import { applyKnownDoorBlocks, sessionWalker, walkPath } from './walk';
 
+import { hpFloorOf } from './hp-floor';
 import { LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
+import { splatReader } from './own-hitsplats';
 import { rivalPlayer } from './prayer-guard';
 import { inWilderness, RETALIATE_OFF, RETALIATE_ON } from './retaliate';
 
@@ -18,9 +20,9 @@ export { LOGOUT_QUIET_TICKS, logoutQuiet };
 // Before logout: the retreat walk ends the player's own attack, then the wait runs until no hit lands for the
 // logout window. `between` runs before each tick of the wait (scripts/magic-order.ts eats there). The result is
 // observed, never assumed.
-export async function awaitLogoutQuiet(s: TickSource, o: { lastHit: () => number; retreat: () => Promise<void>; between: () => Promise<unknown>; timeoutTicks: number; targeted?: () => boolean; stop?: () => boolean }) {
+export async function awaitLogoutQuiet(s: TickSource, o: { lastHit: () => number; retreat: () => Promise<void>; between: () => Promise<unknown>; timeoutTicks: number; targeted?: () => boolean; inCombat?: () => boolean; stop?: () => boolean }) {
     let ended = false; void s.ended?.then(() => { ended = true; });
-    const start = s.tick(), quiet = () => logoutQuiet(s.tick(), o.lastHit(), !!s.sdk.getState()?.player?.combat?.inCombat || !!o.targeted?.());
+    const start = s.tick(), quiet = () => logoutQuiet(s.tick(), o.lastHit(), (o.inCombat ? o.inCombat() : !!s.sdk.getState()?.player?.combat?.inCombat) || !!o.targeted?.());
     if (quiet()) return { quiet: true, retreated: false, ticks: 0 };
     await o.retreat();
     while (!ended && !quiet() && !o.stop?.() && s.tick() - start < o.timeoutTicks) { await o.between(); await waitTicks(s, 1); }
@@ -118,6 +120,8 @@ export type LeaveDeps = EatPolicy & {
     data?: Parameters<typeof combatSquares>[3];
     // A second monster can be following the account before its first hit reaches player.combat.
     targeted?: () => boolean;
+    /** The last tick with a hit of an attacker. The default is the hitpoint floor of the session. */
+    attackerHitAt?: () => number | undefined;
     log?: (line: string) => void;
     walkTicks?: number; quietTicks?: number; moves?: number;
 };
@@ -171,16 +175,25 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
     const rivalGround = () => { const at = me(); return !!at && at.level === 0 && inWilderness(at); };
     const rival = () => rivalGround() ? rivalPlayer(st(), st()!.player, self(), {}) : null;
     const hunted = () => { const by = rival(); if (by && (by.attacks || by.player.distance <= HUNT_REACH)) huntedAt = s.tick(); return s.tick() - huntedAt <= HUNT_TICKS; };
-    // The last hit: the state's own tick of the last damage, and each fall of the hitpoints that this step sees.
-    let lastHit = st()?.player?.combat?.lastDamageTick ?? -Infinity, hp = st()?.skills?.find((k: { name: string }) => k.name === 'Hitpoints')?.level ?? 0;
+    // The last hit: the state's own tick of the last damage, and each fall of the hitpoints that this step sees. Only a
+    // hit of an attacker closes the logout window (logout.rs2 combat_preventlogout). Poison (poison.rs2) and a boost that
+    // ends do not. The state has no hit type, so the splats of the client tell poison from a hit (own-hitsplats.ts).
+    const hitpoints = () => st()?.skills?.find((k: { name: string }) => k.name === 'Hitpoints') as { level: number; baseLevel?: number } | undefined;
+    const splats = splatReader(), attackerHitAt = (deps.attackerHitAt ?? hpFloorOf(s)?.attackerHitAt)?.();
+    splats.fresh(s.client);
+    let damageAt: number = st()?.player?.combat?.lastDamageTick ?? -Infinity, lastHit = attackerHitAt ?? damageAt, hp = hitpoints()?.level ?? 0;
     const off = s.onTick(() => {
-        const now = st()?.skills?.find((k: { name: string }) => k.name === 'Hitpoints')?.level ?? hp;
-        if (now < hp) lastHit = s.tick();
+        const now = hitpoints()?.level ?? hp, poison = splats.fresh(s.client)?.poisonOnly === true;
+        const seen = st()?.player?.combat?.lastDamageTick, damaged = typeof seen === 'number' && seen > damageAt;
+        if (damaged) damageAt = seen;
+        const boostEnds = !damaged && hp - now === 1 && hp > (hitpoints()?.baseLevel ?? Infinity);
+        if (!poison && now < hp && !boostEnds) lastHit = s.tick();
+        if (!poison && damaged) lastHit = Math.max(lastHit, seen);
         hp = now;
-        const seen = st()?.player?.combat?.lastDamageTick;
-        if (typeof seen === 'number' && seen > lastHit) lastHit = seen;
     });
-    const quiet = () => logoutQuiet(s.tick(), lastHit, !!st()?.player?.combat?.inCombat || !!deps.targeted?.());
+    // The client's combat flag stays on for 400 cycles after any damage, poison too.
+    const inCombat = () => { const c = st()?.player?.combat; return !!c?.inCombat && !(c.targetType === 'none' && damageAt > lastHit); };
+    const quiet = () => logoutQuiet(s.tick(), lastHit, inCombat() || !!deps.targeted?.());
     try {
         if (quiet() || !me()) return { underAttack: false, left: false, quiet: quiet(), ticks: 0, moves: 0, tiles: 0, eats: 0 };
         const from = me()!, retaliated = st()?.autoRetaliateEnabled;
@@ -242,7 +255,7 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
                 if (cheb(at, target) > 0 && !await walk(target)) { failed.push(target); detail = 'walk to the safe tile did not arrive'; continue; }
                 left = true; detail = undefined;
                 // The eater of the step runs on each tick, so the wait has nothing more to do between two ticks.
-                const waited = await awaitLogoutQuiet(s, { lastHit: () => lastHit, targeted: deps.targeted, retreat: async () => {}, between: async () => {}, stop: chased, timeoutTicks: deps.quietTicks ?? 60 });
+                const waited = await awaitLogoutQuiet(s, { lastHit: () => lastHit, inCombat, targeted: deps.targeted, retreat: async () => {}, between: async () => {}, stop: chased, timeoutTicks: deps.quietTicks ?? 60 });
                 if (waited.quiet) break;
                 // Mark the tile that failed to quiet as tried so the next move picks a different tile instead of
                 // repeating another quiet window in place.

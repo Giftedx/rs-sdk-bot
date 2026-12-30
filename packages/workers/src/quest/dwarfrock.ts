@@ -101,6 +101,17 @@ export function pickaxeToBuy(held: Counts, coins: number): number | undefined {
     return now === undefined || PICKAXES[now]!.rate - PICKAXES[buy]!.rate >= 2 ? buy : undefined;
 }
 
+/** Trips to the vein while gold is `short`. False when three trips in a row give no ore: without a pickaxe a trip ends at once. */
+export async function goldTrips(short: () => boolean, ore: () => number, trip: () => Promise<void>): Promise<boolean> {
+    for (let empty = 0; short();) {
+        const n = ore();
+        await trip();
+        empty = ore() > n ? 0 : empty + 1;
+        if (empty >= 3) return false;
+    }
+    return true;
+}
+
 // ---- inside the rock
 
 export const inRock = (t: { x: number; z: number }): boolean => t.x >= 2304 && t.x <= 2431 && t.z >= 4928 && t.z <= 4991;
