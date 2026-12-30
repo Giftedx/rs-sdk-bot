@@ -1553,6 +1553,14 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-hunt-resume-rum', script: 'scripts/aio-quester.ts', preset: 'quest_hunt', timeoutMs: 600_000, scriptArgs: ['sweep', 'hunt', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_hunt!, varps: { ...PRESETS.quest_hunt!.varps, 71: 1 }, inventory: [...PRESETS.quest_hunt!.inventory!.filter(i => i.id !== 1963), { id: 431, count: 1 }] },
       pass: (s: string) => ok(s) && /^NOTE pirate's treasure resumed at chest: rum false, key true/m.test(s) } as BenchCase,
+    // A death took the chest key: Frank gives a new one and opens his menu.
+    { key: 'extra:sweep-hunt-resume-key', script: 'scripts/aio-quester.ts', preset: 'quest_hunt', timeoutMs: 600_000, scriptArgs: ['sweep', 'hunt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_hunt!, varps: { ...PRESETS.quest_hunt!.varps, 71: 2 }, inventory: PRESETS.quest_hunt!.inventory!.filter(i => i.id !== 1963) },
+      pass: (s: string) => ok(s) && /^NOTE pirate's treasure resumed at chest: rum false, key true/m.test(s) } as BenchCase,
+    // A death took the message after it was read: Frank opens his menu at once, and the dig is next.
+    { key: 'extra:sweep-hunt-resume-read', script: 'scripts/aio-quester.ts', preset: 'quest_hunt', timeoutMs: 600_000, scriptArgs: ['sweep', 'hunt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_hunt!, varps: { ...PRESETS.quest_hunt!.varps, 71: 3 }, inventory: PRESETS.quest_hunt!.inventory!.filter(i => i.id !== 1963) },
+      pass: (s: string) => ok(s) && /^NOTE pirate's treasure resumed at dig: rum false, key false, message false/m.test(s) } as BenchCase,
     { key: 'extra:sweep-druid-resume-s2',script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...PRESETS.quest_druid!.inventory!.filter(i => i.id !== 379), { id: 379, count: 10 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
