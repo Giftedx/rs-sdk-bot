@@ -218,7 +218,7 @@ try {
             await buyAtFidelio(p);
         } else await closeBankChecked(p);
         // The bank gives these. What it does not hold, the sweep gathers before the quest (sweep.ts ahoyNeeds).
-        const missing = together ? kitLeft(held).filter(k => bank(k.id) + q.cnt(k.id) < k.count && k.key !== 'coins') : [];
+        const missing = together && !TALKS ? ahoyKit(state(), held).filter(k => bank(k.id) + q.cnt(k.id) < k.count && k.key !== 'coins') : [];
         if (missing.length) await q.fail(`missing ${missing.map(k => `${k.key} ${k.id}x${k.count - held(k.id)}`).join(', ')}`);
     };
     const bonesHeld = () => ECTO_BONES.reduce((n, b) => n + q.cnt(b.bone) + q.cnt(b.meal), 0);
