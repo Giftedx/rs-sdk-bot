@@ -55,6 +55,7 @@ import {
     type LegendsAltarTeleport,
     type LegendsDruidSite,
     type ObliShiloNeed,
+    LEGENDS_FINAL_HEAL,
     LEGENDS_FOOD_PRIORITY,
     LEGENDS_GEM_PAIRS,
     LEGENDS_ITEMS,
@@ -2805,23 +2806,34 @@ export async function rechargeForLegendsCaves(q: QuestPrepHandle): Promise<boole
     return true;
 }
 
-export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
+/** Before the last fight: the kit and every meal of a bank, and the altar when the potions do not pay for the summon. */
+export async function soloRestockE(q: QuestPrepHandle, walkOut: () => Promise<void> = async () => {}): Promise<void> {
     const foodHave = LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0);
     const carried = summonPrayer(q, 'final');
-    if (foodHave >= 10 && carried.doses && carried.covered) return;
-    await enterShiloVillage(q);
-    let bank = await openBankChecked(q, 'shilo bank seg E', SHILO_BANK);
+    const line = (q.s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? 99) + LEGENDS_FINAL_HEAL;
+    const short = () => q.hp() + q.inv().reduce((n, i) => n + (foodTotalHeal(i.id) ?? 0) * i.count, 0) < line;
+    if (foodHave >= 10 && carried.doses && carried.covered && !short()) return;
+    // The altar is on the mainland. A trip to it casts the teleport in the jungle and uses the bank beside the altar.
+    const known = bankCounts(q.s);
+    const direct = !summonPrayer(q, 'final', id => q.cnt(id) + (known[id] ?? 0)).covered
+        && await leaveKaramjaForAltar(q, { reserveSegELaw: true }) !== null;
+    if (!direct) {
+        await walkOut();
+        await enterShiloVillage(q);
+    }
+    let bank = await openBankChecked(q, 'legends bank seg E', direct ? undefined : SHILO_BANK);
     await depositAllExcept(q, new Set([]));
     bank = bankCounts(q.s);
     const altarTrip = !summonPrayer(q, 'final', id => bank[id] ?? 0).covered;
-    await withdrawIdsChecked(q, shiloSwapLoadout('E', bank, altarTrip));
+    await withdrawIdsChecked(q, shiloSwapLoadout('E', bank, altarTrip || direct));
     await closeBankChecked(q);
     await equipFirstOwned(q, prepMeleeTier(q, bank, { slash: true }));
-    if (!summonPrayer(q, 'final').covered) {
-        await rechargeAtAltar(q, { reserveSegELaw: true });
-        return;
+    if (!direct && !short() && summonPrayer(q, 'final').covered) return exitShiloVillage(q);
+    if (short()) {
+        await leaveKaramjaForAltar(q, { reserveSegELaw: true });
+        await stealMeals(q, line);
     }
-    await exitShiloVillage(q);
+    await rechargeAtAltar(q, { reserveSegELaw: true });
 }
 
 async function talkChoiceUntil(
