@@ -686,8 +686,9 @@ const IKOV_LIT_CANDLE = 33, IKOV_KNIFE = 946, IKOV_LIMPWURT = 225, IKOV_ICE_ARRO
 // Quest items that the script needs from a stage on: the pendant of Lucien for the door of fear north
 // (ikov_dungeon.rs2:15-23) at 10-60, the ice arrows for the Fire Warrior at 20-30, the pendant of Armadyl to attack
 // Lucien at 70 (quest_ikov.rs2:26).
-export function ikovHeld(stage: number): readonly number[] {
-    if (stage >= 70) return [PENDANT_ARMADYL];
+// Without the pendant of Armadyl the way to the guardian takes the pendant of Lucien again.
+export function ikovHeld(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 70) return count && count(PENDANT_ARMADYL) === 0 ? [PENDANT_ARMADYL, PENDANT_LUCIEN] : [PENDANT_ARMADYL];
     if (stage === 20 || stage === 30) return [PENDANT_LUCIEN, IKOV_ICE_ARROW];
     if (stage >= 10) return [PENDANT_LUCIEN];
     return [];
