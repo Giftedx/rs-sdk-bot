@@ -3971,6 +3971,23 @@ test('an empty purse leaves no owned teleport rune of the Grand Tree in the bank
     expect(food.has(556)).toBe(false);
 });
 
+test('the casts of the Grand Tree leave the runes of the next kit whole', async () => {
+    const { stageQuestTeleRunes, nextStepKit, withNextKitHolds } = await import('../src/quest/sweep-plan');
+    const kit = [{ id: 946, amount: 1 }, { id: 561, amount: 7 }, { id: 554, amount: 28 }];
+    const play = (fires: number, natures = 7) => {
+        const bank = [{ id: 946, count: 1 }, { id: 561, count: natures }, { id: 554, count: fires }, { id: 563, count: 27 }, { id: 556, count: 186 }];
+        const base = new Map<number, number>();
+        stageQuestTeleRunes('grandtree', 59, 27, 1600, base, new Map(), { pack: [], bank, reserve: withNextKitHolds(kit, [], bank), melee: true });
+        return { fires: base.get(554) ?? 0, kit: nextStepKit(kit, [], bank, [...base].map(([id, count]) => ({ id, count })), 20).items };
+    };
+    const whole = [{ id: 946, count: 1 }, { id: 561, count: 7 }, { id: 554, count: 28 }];
+    expect(play(28)).toEqual({ fires: 0, kit: whole });
+    expect(play(29)).toEqual({ fires: 1, kit: whole });
+    expect(play(44)).toEqual({ fires: 2, kit: whole });
+    // A bank that lacks another part of the kit holds nothing back for it.
+    expect(play(29, 6)).toEqual({ fires: 2, kit: [] });
+});
+
 test('an empty purse leaves no owned earth rune of Holy Grail in the bank, and a missing one is not staged', async () => {
     const { stageQuestTeleRunes } = await import('../src/quest/sweep');
     const kit: [number, number][] = [[563, 9], [556, 37], [555, 4]];

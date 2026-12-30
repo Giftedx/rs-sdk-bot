@@ -3703,6 +3703,15 @@ export function nextStepKit(kit: readonly PackKeepItem[], pack: readonly Item[],
     return slots <= free ? { items: out, held } : none;
 }
 
+/** `reserve` with the runes of the kit on top, while the bank and the pack hold the whole kit. The teleports of the quest are
+ *  counted before the kit is taken, so without this hold one cast could take a rune that the kit cannot do without. */
+export function withNextKitHolds(kit: readonly PackKeepItem[], pack: readonly Item[], bank: readonly Item[],
+    reserve: ReadonlyMap<number, number> = new Map()): Map<number, number> {
+    const holds = new Map(reserve);
+    for (const { id, count } of nextStepKit(kit, pack, bank, [], 28).items) if (STACKS.has(id)) holds.set(id, (holds.get(id) ?? 0) + count);
+    return holds;
+}
+
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
 export function prestageBankHubItems(
     currentQuest: string,

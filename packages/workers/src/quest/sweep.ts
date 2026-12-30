@@ -169,6 +169,7 @@ import {
     praysOnTheWay,
     presetFor,
     nextStepKit,
+    withNextKitHolds,
     prestageBankHubItems,
     prestageSharedHubItems,
     prestageRouteBuys,
@@ -2447,7 +2448,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food,
                 quest === 'fenk' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }
                     // Without WALK_RESERVE_COUNTS: the casts come before a later row's hold (sweep-plan.ts GRAND_TREE_CASTS).
-                    : quest === 'grandtree' ? { pack: pack(), bank: rows(), melee, reserve: fenkRuneHolds(baseLevel('Magic'), { QUEST_CHAIN_NEXT: process.env.QUEST_CHAIN_NEXT }) }
+                    : quest === 'grandtree' ? { pack: pack(), bank: rows(), melee, reserve: withNextKitHolds(parsePackKeep(process.env.QUEST_SWEEP_NEXT_KIT), pack(), rows(),
+                        fenkRuneHolds(baseLevel('Magic'), { QUEST_CHAIN_NEXT: process.env.QUEST_CHAIN_NEXT })) }
                     : REPEAT_CASTS[quest] || quest === 'grail' ? { pack: pack(), bank: rows(), reserve: new Map() }
                     : quest === 'scorpion' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')),
                         gliders: questFlags(s.client)?.find((f) => f.name === 'The Grand Tree')?.state === 'complete' } : undefined);
@@ -2913,11 +2915,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             const fenkReserve = quest === 'fenk' ? fenkRuneHolds(baseLevel('Magic')) : undefined;
-            const bankForTele = fenkReserve
-                ? rows().map(r => ({ id: r.id, count: Math.max(0, r.count - (fenkReserve.get(r.id) ?? 0)) }))
-                : reserveLaws > 0
-                    ? rows().map((r) => (r.id === 563 ? { id: 563, count: Math.max(0, r.count - reserveLaws) } : r))
-                    : rows();
+            const teleHolds = withNextKitHolds(parsePackKeep(process.env.QUEST_SWEEP_NEXT_KIT), pack(), rows(),
+                fenkReserve ?? new Map(reserveLaws > 0 ? [[563, reserveLaws]] : []));
+            const bankForTele = teleHolds.size ? rows().map(r => ({ id: r.id, count: Math.max(0, r.count - (teleHolds.get(r.id) ?? 0)) })) : rows();
             const transportsForStops = world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports());
             const teleStart = here();
             const teleDest = preset.position as Tile;
