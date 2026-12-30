@@ -9,7 +9,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type TS from 'typescript';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { parsePracticeSave, SAVE_FINGERPRINT_VERSION, saveClock, saveFingerprint, waitPracticeSave } from '../../packages/core/src/player-save';
+import { parsePracticeSave, type PracticeSave, SAVE_FINGERPRINT_VERSION, saveClock, saveFingerprint, waitPracticeSave } from '../../packages/core/src/player-save';
 import { simBenchDir, simBotsDir, simStatusDir } from '../../packages/core/src/practice-paths';
 import { killTree } from '../../packages/core/src/proc';
 import { writePracticeShops } from '../../packages/core/src/shop-memory';
@@ -501,6 +501,16 @@ function pinLoopbackToIpv4(envPath: string, enginePort = 8888) {
   if (next !== text) writeFileSync(envPath, next);
 }
 
+const WORLD_EDITION = 1004;
+/**
+ * The start tile that a save must show at its login. The first login on a new map moves an account whose tile is blocked there, once
+ * (world_edition.rs2 world_edition_login), so a save from before that login has no fixed start tile. The playtime of its end save
+ * (keepEndSave) still proves that the server loaded it.
+ */
+export function startPreset(save?: Pick<PracticeSave, 'position' | 'vars'>): SaveConfig {
+  return save?.vars[WORLD_EDITION] ? { position: save.position } : {};
+}
+
 export async function runBenchCase(
   c: BenchCase,
   bot: string,
@@ -535,7 +545,7 @@ export async function runBenchCase(
   const startState = start && start.length >= 2 ? parsePracticeSave(start) : undefined;
   const startPlaytime = start ? startState ? saveClock(start).playtime : 0 : PRESET_PLAYTIME;
   const presetName = start ? `start:${c.key}` : c.presetConfig ? `bench:${c.key}` : c.preset;
-  if (start) opts.presets[presetName] = (startState ? { position: startState.position } : {}) as SaveConfig;
+  if (start) opts.presets[presetName] = startPreset(startState);
   else if (c.presetConfig) opts.presets[presetName] = c.presetConfig;
   let saved: { playtime: number; fingerprint: string; settled: boolean } | undefined;
   const r = await proveInProcess(
