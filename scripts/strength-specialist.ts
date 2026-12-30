@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { finish, openBot } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { isLocalServer } from '../packages/core/src/localserver';
-import { configureSpecialistGuardEnv, readServerHost, runMeleePvpSpecialist, type StopFn } from './combat-quest-specialists';
+import { awaitHolderBeforeLogin, configureSpecialistGuardEnv, readServerHost, runMeleePvpSpecialist, type StopFn } from './combat-quest-specialists';
 
 async function main(): Promise<void> {
     const bot = process.argv[2] ?? '';
@@ -24,6 +24,12 @@ async function main(): Promise<void> {
     const retired = new WeakSet<Session>();
     let ended = false;
     let stopRequested = false;
+    try {
+        await awaitHolderBeforeLogin({ root, bot, supplierName, stop: () => existsSync(join(root, '.practice', `stop-${bot}`)) });
+    } catch (e) {
+        await finish([], false, String(e));
+        return;
+    }
     const s = await openBot(bot, {
         onStop: async (sess, detail) => {
             if (retired.has(sess)) return;

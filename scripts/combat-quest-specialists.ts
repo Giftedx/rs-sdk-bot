@@ -12,7 +12,7 @@ import { formatLedger, ledgerScriptId, startLedger } from '../packages/core/src/
 import { isProtectedIronmanName } from '../packages/core/src/ironman-accounts';
 import { isLocalServer } from '../packages/core/src/localserver';
 import { componentId } from '../packages/core/src/logout';
-import { simBotsDir } from '../packages/core/src/practice-paths';
+import { simBotsDir, statusDirForServer } from '../packages/core/src/practice-paths';
 import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
 import { startStatus } from '../packages/core/src/status';
 import { holdSessionStop, stopAsked, STOP_HOLD_TICKS } from '../packages/core/src/stop-hold';
@@ -240,6 +240,39 @@ export function readServerHost(root: string, bot: string): string {
         if (existsSync(p)) return serverFromEnv(readFileSync(p, 'utf8'));
     }
     return '';
+}
+
+/** A holder walks about 240 ticks from a Varrock bank. The first-login window of the launch ticket is 10 minutes. */
+export const HOLDER_WAIT_MS = 8 * 60_000;
+const HOLDER_ROW_FRESH_MS = 20_000;
+
+/** True when the status row shows the holder in the game at the hand-over place with a pack. */
+export function holderReady(row: unknown, now: number): boolean {
+    const r = row as { at?: unknown; result?: unknown; pos?: { x: number; z: number; level: number } | null; inventory?: unknown[] } | null;
+    return !!r && typeof r.at === 'number' && now - r.at <= HOLDER_ROW_FRESH_MS && !r.result && !!r.pos && r.pos.level === 0
+        && d8(r.pos, LUMBRIDGE_HANDOFF) <= 3 && (r.inventory?.length ?? 0) > 0;
+}
+
+/**
+ * Waits before the first login until the holder stands at the hand-over place, because the board clock runs from that
+ * login. An account with a status row had its first login, so it does not wait. Throws when the holder does not come.
+ */
+export async function awaitHolderBeforeLogin(o: {
+    root: string; bot: string; supplierName: string; stop: () => boolean; waitMs?: number; pollMs?: number; server?: string;
+}): Promise<void> {
+    // The practice coordinators start the specialist after the holder is ready.
+    if (process.env.PRACTICE_SUPPLIER) return;
+    const dir = statusDirForServer(o.server ?? readServerHost(o.root, o.bot), o.root);
+    if (existsSync(join(dir, `${o.bot}.json`))) return;
+    const file = join(dir, `${o.supplierName}.json`);
+    const read = (): unknown => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
+    const from = Date.now();
+    while (!holderReady(read(), Date.now())) {
+        if (o.stop()) throw Error('stopped before the first login');
+        if (Date.now() - from >= (o.waitMs ?? HOLDER_WAIT_MS)) throw Error(`holder ${o.supplierName} is not at the hand-over place, so the specialist did not log in`);
+        await Bun.sleep(o.pollMs ?? 500);
+    }
+    console.log(`HOLDER_SEEN name=${o.supplierName} waitMs=${Date.now() - from}`);
 }
 
 export function posOf(s: Session) {

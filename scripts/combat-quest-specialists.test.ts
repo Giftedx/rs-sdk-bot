@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { validateSupplies } from '../packages/core/src/launch-evidence';
 import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
@@ -858,6 +859,36 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
 });
 
 describe('duels with a separate holder', () => {
+    test('the specialist logs in only when the holder stands at the hand-over place with a pack', async () => {
+        const { awaitHolderBeforeLogin, holderReady } = await import('./combat-quest-specialists');
+        const row = { at: 1_000, result: null, pos: { x: 3223, z: 3221, level: 0 }, inventory: [{ id: 1333 }] };
+        expect(holderReady(row, 2_000)).toBe(true);
+        expect(holderReady(row, 60_000)).toBe(false);
+        expect(holderReady({ ...row, pos: { x: 3185, z: 3440, level: 0 } }, 2_000)).toBe(false);
+        expect(holderReady({ ...row, inventory: [] }, 2_000)).toBe(false);
+        expect(holderReady({ ...row, result: 'fail' }, 2_000)).toBe(false);
+        expect(holderReady(null, 2_000)).toBe(false);
+
+        const root = mkdtempSync(join(tmpdir(), 'holder-wait-'));
+        const kept = process.env.PRACTICE_SUPPLIER;
+        delete process.env.PRACTICE_SUPPLIER;
+        try {
+            const dir = join(root, '.practice/sim/status');
+            mkdirSync(dir, { recursive: true });
+            const o = { root, bot: 'spec', supplierName: 'hold', stop: () => false, server: '127.0.0.1:1', waitMs: 30, pollMs: 5 };
+            await expect(awaitHolderBeforeLogin(o)).rejects.toThrow('did not log in');
+            writeFileSync(join(dir, 'hold.json'), JSON.stringify({ ...row, at: Date.now() }));
+            await awaitHolderBeforeLogin(o);
+            // After its first login the specialist does not wait again.
+            rmSync(join(dir, 'hold.json'));
+            writeFileSync(join(dir, 'spec.json'), '{}');
+            await awaitHolderBeforeLogin(o);
+        } finally {
+            if (kept !== undefined) process.env.PRACTICE_SUPPLIER = kept;
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     test('the second tank trades the potions when the supplier is no tank', async () => {
         const { potionCarrier } = await import('./combat-quest-specialists');
         expect(potionCarrier('Holder', ['TankA', 'TankB'])).toBe('TankB');
