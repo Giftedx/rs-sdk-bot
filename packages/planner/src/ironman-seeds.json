@@ -1134,6 +1134,7 @@
       "small-reserve",
       "tutab-laws",
       "ecto-bones",
+      "camp-babies",
       "favour-runecraft",
       "late-stock",
       "lundail-stock",
@@ -1254,7 +1255,8 @@
       "late-supplies",
       "hunt-arrows",
       "ecto-bones",
-      "law-batch"
+      "law-batch",
+      "camp-babies"
     ],
     "NextQuests": [
       "camp-99",
@@ -1290,7 +1292,8 @@
       "monk-robes",
       "knight-food",
       "steel-scimitar",
-      "hunt-arrows"
+      "hunt-arrows",
+      "camp-babies"
     ]
   },
   "next": [
