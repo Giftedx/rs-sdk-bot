@@ -58,7 +58,11 @@ const RISING_SUN_BARMAID = { npc: 736, name: 'Barmaid', tile: { x: 2957, z: 3370
 // its pack, bank and worn items hold none (area_lumbridge/scripts/father_urhney.rs2:5-6, m50_49 0 35 17: 458). A death
 // loses the worn amulet, and Nature Spirit, Creature of Fenkenstrain and Ghosts Ahoy need it.
 const URHNEY = { npc: 458, name: 'Father Urhney', tile: { x: 3235, z: 3153, level: 0 } };
+// The Lady of the Lake gives Excalibur back for 500 coins after Merlin's Crystal, when the account holds none
+// (area_taverly/scripts/lady_of_the_lake.rs2:4-35, m45_53 0 44 13: 250). Holy Grail starts with it.
+const LADY_OF_THE_LAKE = { npc: 250, name: 'The Lady of the Lake', tile: { x: 2924, z: 3405, level: 0 } };
 export const NPC_SOURCES: Record<number, NpcSource> = {
+    35: { ...LADY_OF_THE_LAKE, needs: [], coins: 500, yields: 1, choices: [/seek the sword excalibur/i] },
     552: { ...URHNEY, needs: [], coins: 0, yields: 1, choices: [/lost the amulet/i] },
     954: { ...NED, needs: [], coins: 15, yields: 1, choices: [/yes, i would like some rope/i, /okay, please sell me some rope/i] },
     1793: { ...WYSON, needs: [], coins: 20, yields: 2, choices: [/looking for woad leaves/i, /how about 20 coins/i] },

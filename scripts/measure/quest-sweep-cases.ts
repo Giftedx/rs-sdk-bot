@@ -1642,6 +1642,11 @@ export function buildQuestSweepCases(): BenchCase[] {
           ...add.map(a => typeof a === 'number' ? { id: a, count: 1 } : { id: a[0], count: a[1] })] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME \\{"quest":"druidspirit","stage":${read},`, 'm').test(s)
         && new RegExp(`^NS_FROM ${read}$`, 'm').test(s) && steps(s) } as BenchCase)),
+    // Holy Grail from its start with no Excalibur in the pack or the bank: the Lady of the Lake gives it back for 500 coins.
+    { key: 'extra:sweep-grail-no-excalibur', script: 'scripts/aio-quester.ts', preset: 'quest_grail', scriptArgs: ['sweep', 'grail'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_grail!, inventory: [], coins: 0,
+        bank: [...(PRESETS.quest_grail!.inventory ?? []).filter(i => i.id !== 35), { id: 995, count: 5_000 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_NPC \{"item":35,"npc":"The Lady of the Lake","held":1,/m.test(s) && /^MILESTONE 9 /m.test(s) },
     // A death took the ghostspeak amulet: Father Urhney gives another one (gather/sources.ts NPC_SOURCES), from a Catherby bank
     // with the goods of the quest. `fresh` starts the quest, and `resume` goes on from the first talk with Filliman (10).
     ...([['fresh', {}], ['resume', { 307: 10 }]] as const).map(([tag, varps]) => ({
