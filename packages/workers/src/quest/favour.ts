@@ -34,6 +34,12 @@ const I = FAVOUR_ITEM;
 
 export type Counts = (id: number) => number;
 
+/**
+ * Whether an attacker on the way needs Protect from Melee: the Big Wolf (level 73, 74 Hitpoints) stands beside the glider on
+ * White Wolf Mountain and hits until it is dead, and the kit of the first errands has no meal.
+ */
+export const coverNeeded = (level: number | undefined, points: number): boolean => (level ?? 0) >= 60 && points > 0;
+
 const bit = (word: number, n: number): boolean => ((word >>> n) & 1) === 1;
 
 export interface LandingLight { index: number; x: number; z: number; uncut: number; cut: number; searched: boolean }

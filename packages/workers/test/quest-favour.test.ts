@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { coverNeeded, FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
 import { converseDialogue } from '../../../scripts/generated/quest-lib';
@@ -14,6 +14,13 @@ describe('One Small Favour state', () => {
         expect(favourUnpaid(0, 49)).toContain('missing 995:300');
         expect(favourUnpaid(0, 50)).toBeNull();
         expect(favourUnpaid(FAVOUR.apothecary, 7)).toBeNull();
+    });
+
+    test('a Big Wolf at the glider needs the melee prayer, and a weak attacker or an empty prayer does not', () => {
+        expect(coverNeeded(73, 24)).toBe(true);
+        expect(coverNeeded(73, 0)).toBe(false);
+        expect(coverNeeded(13, 24)).toBe(false);
+        expect(coverNeeded(undefined, 24)).toBe(false);
     });
 
     test('the kit of a fresh start, and what each state no longer needs', () => {
