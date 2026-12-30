@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
+import { deathReport, type DeathEnd } from '../ironman-live-run/row-death';
 import { minEndPlaytime } from './bench-exec';
 import { argsFrom, dropAfter, dropPlan, dropRule, dropsPassed, earlierEntryLine, liveDropRate, rowAfter, CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, endedByDeath, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
@@ -14,9 +15,10 @@ const bench = { SIM_LOCKSTEP: '1', BENCH_START_SAVE: 'start.sav', BENCH_SNAPSHOT
 const row = ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'rune-axe'];
 
 test('a row that ended with a death is not entered again, except after a planned killer or a planned second death', () => {
-    const died = ['DEATH row {}', 'RESULT fail Error: died in plan-55-family-crest, killed by unknown, and no census watches that place: PLAN_ROW_STEP_FAILED plan-55-family-crest: x: RESULT fail'];
+    const line = (end: DeathEnd) => deathReport('plan-55-family-crest', { step: 'x', record: undefined, lost: null, owned: new Map(), logins: [], reported: false }, end, new Map());
+    const died = ['RESULT fail script threw: Error: died before this login, seen at login', line('died'), 'LOGOUT logged-out'];
     expect([undefined, { kind: 'gone' }, { kind: 'stuck' }, { kind: 'player' }, { kind: 'again', ticks: 60 }].map(how => endedByDeath(died, how as Parameters<typeof endedByDeath>[1]))).toEqual([true, true, true, false, false]);
-    expect(endedByDeath(['RESULT fail Error: PLAN_ROW_STEP_FAILED plan-55-family-crest: x: RESULT fail script threw: Error: died before this login'])).toBe(false);
+    expect([line('passed'), line('failed')].map(l => endedByDeath([l]))).toEqual([false, false]);
 });
 
 describe('parseCutArgs', () => {

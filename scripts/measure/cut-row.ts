@@ -24,7 +24,7 @@
 //        bun scripts/measure/cut-row.ts <bench account> --cut-tick <n> --cut-die <run-module arguments>
 //   --cut-die    the account dies at the cut tick: one lethal hit, and the server's own death script takes the goods
 //                (POST /die/<account> of save-endpoint.ts). The row goes on as it does live, and an entry that fails is
-//                entered again, up to DIE_AGAIN times, but not one that ended with "died in". ROW_DIED has the place, the goods held there and the goods owned at the end
+//                entered again, up to DIE_AGAIN times, but not one that a death ended. ROW_DIED has the place, the goods held there and the goods owned at the end
 //   --die-how    again:<n>: a second death n ticks after the first one, which ends the entry. player: another player kills the
 //                account, at its first tick in the Wilderness from the cut tick on (SIM_LIVE_CROWD=1). stuck: the item recovery of
 //                the first entry never ends, so the stop limit logs the account out
@@ -55,7 +55,7 @@ const DIE_AGAIN = 2;
  * entry by design, and those plays show what the row does after the mark.
  */
 export const endedByDeath = (lines: readonly string[], how?: DieHow): boolean =>
-    how?.kind !== 'again' && how?.kind !== 'player' && lines.some(l => /^RESULT fail Error: died in plan-/.test(l));
+    how?.kind !== 'again' && how?.kind !== 'player' && lines.some(l => /^DEATH row \{.*"end":"died"/.test(l));
 
 /** The median live gap between a stop and the next entry is 0.8 minutes: 120 ticks of 400 ms. */
 export const CUT_GAP_TICKS = 120;
