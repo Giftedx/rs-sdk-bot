@@ -283,9 +283,19 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         const own = args.without ? goodsOfSave(readFileSync(start!.probeStart(dir, seed, cut.row))) : null, less = own && goodsWithout(own, new Set(args.without));
         // A play with nothing removed would pass and prove nothing.
         if (own && !less) return { result: readCut(cut, seed, `the start save holds none of --without ${args.without!.join(',')}`, null, 0), log: '' };
-        const goods = less ? encodeGoods(less) : stages && encodeGoods(stages[cut.row]!.goods);
+        // Measurement only: the row starts with its own goods and the herbs of tools/tea-arm.json for this save and random seed.
+        const more = (JSON.parse(readFileSync(join(root, 'tools/tea-arm.json'), 'utf8')) as Record<string, Record<string, number>>)[`${args.run}:${seed}:${cut.rng}`];
+        if (!more) throw Error(`no herbs for ${args.run}:${seed}:${cut.rng}`);
+        const save = goodsOfSave(readFileSync((await import('../scripts/measure/route-chain')).probeStart(dir, seed, cut.row)));
+        for (const [id, n] of Object.entries(more)) {
+            const at = save.bank.findIndex(i => i[1] === Number(id));
+            if (at >= 0) save.bank[at] = [save.bank[at]![0], Number(id), save.bank[at]![2] + n];
+            else save.bank.push([Math.max(-1, ...save.bank.map(i => i[0])) + 1, Number(id), n]);
+        }
+        console.log(`TEA_ARM ${JSON.stringify({ seed, rng: cut.rng, more, herbs: save.bank.filter(i => [199, 201, 205, 249, 251, 255].includes(i[1])).map(i => [i[1], i[2]]) })}`);
+        const goods = encodeGoods(save);
         const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, ...(goods ? ['--goods', goodsId(goods), ...(cut.live ? ['--cut-live', cut.live] : [])] : cut.tick ? ['--cut-tick', String(cut.tick)] : []), ...(crash ? ['--cut-crash'] : []), ...(args.die ? ['--cut-die'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
-            '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1', ...(cut.rng === undefined ? {} : { ROUTE_RNG_SEED: String(cut.rng) }), ...(goods ? { ROUTE_GOODS: goods } : {}), ...(drop ? { CUT_DROP: `${drop.at}+${args.alone}`, CUT_AGAIN: String(AGAIN) } : args.alone ? { CUT_ALONE: String(args.alone) } : {}) } });
+            '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1', ...(cut.rng === undefined ? {} : { ROUTE_RNG_SEED: String(200 + (cut.rng - 200) % 6) }), ...(goods ? { ROUTE_GOODS: goods } : {}), ...(drop ? { CUT_DROP: `${drop.at}+${args.alone}`, CUT_AGAIN: String(AGAIN) } : args.alone ? { CUT_ALONE: String(args.alone) } : {}) } });
         const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
         await proc.exited;
         const stage = /^AUDIT_STAGE \{.*?"i":(\d+)/m.exec(out), probe = /^AUDIT_RESULT .*"dir":"([^"]+)"/m.exec(out);
