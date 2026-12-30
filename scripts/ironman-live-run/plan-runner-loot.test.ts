@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
+import { executionContext, executionWait } from '../../vendor/rs-sdk/sdk/execution-context';
 import { assertStageGuards, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePlanAccount } from './plan-stages';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
@@ -23,7 +23,7 @@ import {
     prestageStageEnv, prestageVerdict, stageAlt,
 } from './owner-hold';
 import {
-    adoptStopRoute,
+    closeLentDialog, adoptStopRoute,
     borrowSession,
     openRoutedSession,
     parseStatusView,
@@ -803,6 +803,35 @@ describe('Track 2B: runStepInProcess', () => {
             void realOpts!.onStop!(fake.session, 'stop file');
             const outcome = await Promise.race([second.then(r => r.code), Bun.sleep(3000).then(() => 'still running')]);
             expect(outcome).not.toBe('still running');
+        } finally {
+            rmSync(tmpRoot, { recursive: true, force: true });
+        }
+    });
+
+    test('a stop ends the step whose login still closes an old dialogue', async () => {
+        const tmpRoot = mkdtempSync(join(tmpdir(), 'track2b-stop-opening-'));
+        try {
+            writeFileSync(join(tmpRoot, 'step.ts'), [
+                `import { openBot } from ${JSON.stringify(join(ROOT, 'packages', 'core', 'src', 'bot.ts'))};`,
+                "await openBot('IrnBru');",
+            ].join('\n'));
+            const fake = makeFakeSession({ questJournalReady: true });
+            let closing!: () => void;
+            const closes = new Promise<void>(r => { closing = r; });
+            // The connection is quiet: the dialogue stays open, and the click waits for a state that does not come.
+            fake.session.sdk.getDialog = (() => ({ isOpen: true, options: [], isWaiting: false })) as never;
+            fake.session.bot = { dismissBlockingUI: () => executionWait<void>(() => { closing(); return () => {}; }) } as never;
+            let realOpts: OpenBotOptions | undefined;
+            const open = (async (_name: string, o?: OpenBotOptions) => {
+                const real = await openRoutedSession(async ro => { realOpts = ro; return fake.session; }, o);
+                adoptStopRoute(real, o);
+                await closeLentDialog(real);
+                return borrowSession(real).session;
+            }) as never;
+            const step = runStepInProcess({ account: 'IrnBru', step: { script: 'step.ts', args: [], env: {} }, open, out: () => {}, root: tmpRoot });
+            await closes;
+            void realOpts!.onStop!(fake.session, 'tick stream stalled');
+            expect(await Promise.race([step.then(() => 'ended'), Bun.sleep(3000).then(() => 'still running')])).toBe('ended');
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }

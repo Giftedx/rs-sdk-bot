@@ -15,7 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { inspect } from 'node:util';
-import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
+import { executionContext, throwIfExecutionAborted } from '../../vendor/rs-sdk/sdk/execution-context';
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
@@ -102,7 +102,7 @@ import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { alchBowReserve } from '../../packages/workers/src/market/lundail-shelf';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
-import { XP_99 } from './stage-receipt';
+import { isServerStall, XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
 
@@ -530,6 +530,13 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
+/**
+ * The end of the row when `result` says that the connection went quiet, or null. The login is as quiet for the next step, so
+ * no retry rule of the row plays on in it. The runner logs the account out and starts the row again (stage-receipt.ts
+ * STALL_RERUNS). The message starts with no PLAN_ROW_STEP_FAILED, so no optional step takes it for its own failure.
+ */
+export const stalledRow = (stage: string, text: string, result: string): Error | null =>
+    isServerStall(1, result) ? new Error(`PLAN_ROW_STALLED ${stage}: PLAN_ROW_STEP_FAILED ${stage}: ${text}: ${result.slice(0, 200)}`) : null;
 /** How often a step plays again for a shelf that nobody could buy from in between. */
 export const SHELF_REPLAYS = 3;
 /** The failure of a result without the readings that finish() adds. */
@@ -1609,6 +1616,17 @@ export async function rowLogin(live: Session | null, open: () => Promise<Session
     return next;
 }
 
+/**
+ * Closes the dialogue that the last step left open, before a step gets the login. A stop in between ends the opening: a wait
+ * that starts in a stopped step never ends (ticks.ts), and the step would hold the login for the whole stop limit.
+ */
+export async function closeLentDialog(real: Session): Promise<void> {
+    if (!real.sdk?.getDialog?.()?.isOpen) return;
+    await real.bot?.dismissBlockingUI?.().catch(() => undefined);
+    throwIfExecutionAborted();
+    await waitUntil(real, () => !real.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
+}
+
 /** Sends the stops of a session from openRoutedSession to `callbacks` until the returned release runs. */
 export function adoptStopRoute(s: Session, callbacks: StopCallbacks = {}): () => void {
     const route = stopRoutes.get(s);
@@ -2636,10 +2654,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                     log: emit,
                 });
                 await releaseSpentBait(real);
-                if (real.sdk?.getDialog?.()?.isOpen) {
-                    await real.bot?.dismissBlockingUI?.().catch(() => undefined);
-                    await waitUntil(real, () => !real.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
-                }
+                await closeLentDialog(real);
                 return handle.session;
             };
             const res = await runStepInProcess({
@@ -2833,6 +2848,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 throw new RowDeathAgain(stage.id, text);
             }
         }
+        const stalled = stepResultOk(step, result) ? null : stalledRow(stage.id, text, result);
+        if (stalled) throw stalled;
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
         const farm = stepResultOk(step, result) ? null : coinFarmAgain(farms, text, result, observedView(), questFloor());
