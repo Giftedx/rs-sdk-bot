@@ -1,4 +1,4 @@
-import { resolveQuestFood, totalAvailableHeal } from '../../../core/src/sustain';
+import { foodTotalHeal, resolveQuestFood, totalAvailableHeal } from '../../../core/src/sustain';
 import { journalText } from '../../../core/src/quest-journal';
 
 export const MINE_FOOD = [385, 379, 373, 361, 329, 333, 315];
@@ -124,6 +124,30 @@ export function treusReserve(hp: number, pack: readonly {id: number; count: numb
     // Every meal the quest eater takes counts: MINE_FOOD first, then the bass and cakes the sweep stages (sweep-plan MEALS).
     const effective = hp + totalAvailableHeal(pack, resolveQuestFood(MINE_FOOD));
     return { effective, leave: effective < (starting ? 155 : TREUS_EXIT_RESERVE) };
+}
+
+// The most that one Treus fight takes. Two hosted fights took 131 and 134 while the ghost lost 81 of its 100 hitpoints
+// (cut sweep 51837585403, seed 9), so about 165 to its end.
+export const TREUS_WORST_DAMAGE = 165;
+/** Whether these meals carry the worst fight and still leave the exit reserve. */
+export const treusCovered = (hp: number, pack: readonly { id: number; count: number }[]): boolean =>
+    !treusReserve(treusReserve(hp, pack, true).effective - TREUS_WORST_DAMAGE, [], false).leave;
+
+/**
+ * The owned food to add to a pack that does not carry the worst fight, the best healing first. A meal count alone lets a
+ * pack of trout and salmon in. Pies and pizzas count here, because the script eats each food (resolveQuestFood).
+ */
+export function treusTopUp(hp: number, pack: readonly { id: number; count: number }[], bank: readonly { id: number; count: number }[], slots: number): { id: number; count: number }[] {
+    const out: { id: number; count: number }[] = [];
+    const foods = bank.filter(i => i.count > 0 && foodTotalHeal(i.id) !== undefined).sort((a, b) => foodTotalHeal(b.id)! - foodTotalHeal(a.id)!);
+    for (const food of foods) {
+        for (let n = 0; n < food.count && slots > 0 && !treusCovered(hp, [...pack, ...out]); n++, slots--) {
+            const row = out.find(i => i.id === food.id);
+            if (row) row.count++;
+            else out.push({ id: food.id, count: 1 });
+        }
+    }
+    return out;
 }
 
 // hauntedmine_boss_ghost.rs2 suspends the timer by the east door and removes
