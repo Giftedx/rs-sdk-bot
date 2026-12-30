@@ -30,7 +30,6 @@ import {
     findAttackerNpc,
     levelUpDialog,
     npcDead,
-    protectSessionPrayer,
 } from '../../packages/core/src/prayer-guard';
 import { arenaContactTick, arenaFoe, arenaReleaseTicks } from '../../packages/workers/src/quest/helpers';
 import { arenaPlace } from '../../packages/workers/src/quest/resume';
@@ -72,7 +71,6 @@ g.QUEST_SCRIPT_ID = 'quest-arena';
 const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.cap ?? 2500, eatAt: 6, food: [ITEM.food], burst: opts.burst ?? true });
 let offDone: (() => void) | undefined;
 let cover: { release(): void } | undefined;
-let entryCover: { release(): void } | undefined;
 try {
     const FROM = q.stageFrom('ARENA_FROM');
     console.log(`ARENA_FROM ${FROM}`);
@@ -84,9 +82,12 @@ try {
     const points = (): number => prayers()?.prayerPoints ?? 0;
     const pfmOn = (): boolean => points() > 0 && prayers()?.activePrayers?.[PFM] === true;
     const guardEntry = async () => {
-        if (q.prayerGuardOn()) entryCover ??= protectSessionPrayer(q.s.sdk, PFM, 'steady');
         await keepPrayer();
         if (points() <= PRAYER_REFILL) await q.fail('insufficient prayer for the arena cutscene');
+        // The guard turns the prayer on when a fighter comes. The ogre fights Justin and hits the player 3 ticks after the
+        // player's own attack. The scorpion hits 3 ticks after it appears, for up to 5. A prayer that is on through both
+        // cutscenes costs 19 of 47 points, and the bouncer needs up to 18.
+        if (q.prayerGuardOn()) return;
         if (!await q.waitUntil(pfmOn, 4)) await q.fail('melee protection unconfirmed before arena entry');
     };
     let potions = 0, casts = 0, blows = 0;
@@ -181,7 +182,6 @@ try {
         let waiting = retrigger === 'now' ? ARENA_RETRIGGER_TICKS - 1 : 0;
         for (let t = 0; t < maxTicks && !done(); t++) {
             await q.guard(label);
-            if (entryCover && combatXp() > xp0) { entryCover.release(); entryCover = undefined; }
             await keepPrayer();
             if (!pfmOn() && points() > 0) await setPfm(true);
             const ua = lastMsg(/already under attack/i);
@@ -495,7 +495,7 @@ try {
     return { ok: questDone, detail };
 
 } catch (e) { if (opts.session) { await q.dispose(); throw e; } await q.fail(String(e)); return { ok: false, detail: String(e) }; }
-finally { entryCover?.release(); cover?.release(); offDone?.(); if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }
+finally { cover?.release(); offDone?.(); if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }
 }
 
 if (import.meta.main || !!(globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION) await runQuestArena();
