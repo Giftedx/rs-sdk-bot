@@ -183,8 +183,8 @@ export const cutResults = (log: string): CutResult[] =>
     [...log.matchAll(/(?:^|\s)CUT_RESULT (\{.*\})\s*$/gm)].map(m => JSON.parse(m[1]!) as CutResult);
 
 /** The rows that the live account played, whole. `uncut` holds the live ticks, so `extra` is practice minus live. */
-export const liveCuts = (rows: readonly string[], stages: Readonly<Record<string, { ticks: number; tries?: unknown }>>, account = '', all = false): Cut[] =>
-    rows.flatMap(row => stages[row] ? [{ row, at: 0, tick: 0, tasks: 0, uncut: stages[row]!.ticks, ...((stages[row]!.tries || all) && account ? { live: account } : {}) }] : []);
+export const liveCuts = (rows: readonly string[], stages: Readonly<Record<string, { ticks: number; open?: boolean; tries?: unknown }>>, account = '', all = false): Cut[] =>
+    rows.flatMap(row => stages[row] ? [{ row, at: 0, tick: 0, tasks: 0, uncut: stages[row]!.open ? null : stages[row]!.ticks, ...((stages[row]!.tries || all) && account ? { live: account } : {}) }] : []);
 
 /** One line that says how near the rows come to live. */
 export function liveScore(results: readonly CutResult[]): string {

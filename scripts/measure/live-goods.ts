@@ -71,7 +71,7 @@ export interface LiveStop { at: number; how: 'stop' | 'drop'; gap: number }
 /** The failed tries of a stage. An entry that another player killed has an attack here and no stop. */
 export interface LiveTries { stops: LiveStop[]; attacks: Attack[] }
 /** One stage of a live run: the account at its start, and the logged-in ticks that it took. */
-export interface LiveStage { ticks: number; goods: LiveGoods; tries?: LiveTries }
+export interface LiveStage { ticks: number; /** The live row has not ended, so `ticks` are only a part of it. */ open?: boolean; goods: LiveGoods; tries?: LiveTries }
 export type LiveStages = Record<string, Record<string, LiveStage>>;
 /** tools/live-stages.ts writes this file from the live tick records. */
 export const LIVE_STAGES_FILE = resolve(import.meta.dir, 'live-stages.json.gz');

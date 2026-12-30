@@ -142,6 +142,7 @@ describe('a live row', () => {
         expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toThrow('--probe-cuts');
     });
     test('has no cut, and its ticks stand beside the live ticks', () => {
+        expect(liveCuts(['a'], { a: { ticks: 58_239, open: true } })[0]!.uncut).toBeNull();
         const [cut, ...rest] = liveCuts(['dig-site', 'not-played'], { 'dig-site': { ticks: 1_000 } });
         expect([cut, rest]).toEqual([{ row: 'dig-site', at: 0, tick: 0, tasks: 0, uncut: 1_000 }, []]);
         const played = (ticks: number, ok = true) => ({ ...readCut(cut!, 7, `AUDIT_STAGE ${JSON.stringify({ ok, ticks })}`, null, 1) });
