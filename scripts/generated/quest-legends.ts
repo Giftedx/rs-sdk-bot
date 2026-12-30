@@ -1346,7 +1346,7 @@ try {
         // 4 tiles (Chebyshev) from 2728,3346 as arrived (quest-lib travel), and segA talks to the guard from there.
         await segA();
         const atGate = Math.max(Math.abs(x() - 2728), Math.abs(z() - 3346)) <= 4 && z() < 3349;
-        await q.end(SOLO && atGate, `prep=done at=${x()},${z()} gate=${atGate} laws=${q.cnt(ITEM.law)}`);
+        await q.end(SOLO && atGate, `prep=done at=${x()},${z()} gate=${atGate} laws=${q.cnt(ITEM.law)} mind=${q.cnt(ITEM.mind)}`);
     } else {
         // Without LEG_FROM, a started quest reads its journal, and the segment of that stage goes on from there.
         if (process.env.LEG_FROM === undefined) {
