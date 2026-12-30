@@ -23,7 +23,7 @@ test('Family Crest stages the moulds the account owns and leaves the others to D
     expect(base.has(1592)).toBe(false);
 });
 
-test('Biohazard stages +20 coins instead of pre-quest priest gowns (bought at Fancy dress shop near Guidor)', () => {
+test('Biohazard stages 20 coins for the priest gowns of the Fancy dress shop and 20 for the toll gate of Al Kharid', () => {
     const preset = presetFor('biohazard');
     expect((preset.inventory ?? []).some(i => i.id === 426)).toBe(true);
     expect((preset.inventory ?? []).some(i => i.id === 428)).toBe(true);
@@ -31,7 +31,9 @@ test('Biohazard stages +20 coins instead of pre-quest priest gowns (bought at Fa
     const food = needs(preset, true, 'biohazard');
     expect(base.has(426)).toBe(false);
     expect(base.has(428)).toBe(false);
-    expect(base.get(COINS)).toBe((preset.coins ?? 0) + 20);
+    // The preset holds the two ship fares. From the Al Kharid bank the glider to Ardougne is behind the toll gate (10 coins a
+    // crossing), and with 20 coins less the account stood at the shop with 4 coins for the second gown at 6.
+    expect(base.get(COINS)).toBe((preset.coins ?? 0) + 40);
     expect(food.get(563)).toBe(4);
     expect(food.get(555)).toBe(4);
     expect(biohazardMissingGowns(() => false, () => false)).toEqual([426, 428]);

@@ -155,6 +155,17 @@ describe('a death in a row', () => {
         const cut = rowCutOf({ PRACTICE_CUT_TICK: '90', PRACTICE_CUT_DIE: '1' });
         expect(cut).toEqual({ tick: 90, tasks: 0, die: true });
         expect(planRouteSegments({ perRow: true, staged: true, cut })[0]!.args.slice(0, 3)).toEqual(['--cut-tick', '90', '--cut-die']);
+        const again = rowCutOf({ PRACTICE_CUT_TICK: '90', PRACTICE_CUT_DIE: 'again:60' });
+        expect(planRouteSegments({ perRow: true, staged: true, cut: again })[0]!.args.slice(0, 5)).toEqual(['--cut-tick', '90', '--cut-die', '--die-how', 'again:60']);
+    });
+
+    test('--die-how names a second death, a killer or a recovery that never ends', () => {
+        const how = (...words: string[]) => parseCutArgs(['aiob_7', '--cut-tick', '90', ...words, '--row', 'waterfall'], env);
+        expect(how('--cut-die', '--die-how', 'again:60').how).toEqual({ kind: 'again', ticks: 60 });
+        expect(how('--cut-die', '--die-how', 'player').how).toEqual({ kind: 'player' });
+        expect(how('--cut-die').how).toBeUndefined();
+        expect(() => how('--cut-die', '--die-how', 'again')).toThrow('--die-how takes');
+        expect(() => how('--die-how', 'stuck')).toThrow('needs --cut-die');
     });
 });
 

@@ -248,6 +248,9 @@ try {
         // Game messages are a capped list, so a message counts as new by its observation id, not by a count.
         const lastMsg = (re: RegExp): number => Math.max(-1, ...(q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && re.test(m.text)).map((m: any) => m.observationId ?? m.tick));
         const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+        // The server keeps his lost hitpoints and the blasts of a try that ended in a death (%crest_spells_levers_gauntlets), so
+        // a blast of the next try can kill him. The loot guard takes his piece for 90 ticks after the kill (own-kill.ts).
+        const pieceOnGround = () => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.johnPiece);
         // Single-way combat: a poison spider (3088-3090,9943-9945) that attacks first blocks every cast on Chronozon
         // ("I'm already under attack!"). Kill the attacker with the scimitar, then go on.
         let blocked = lastMsg(/already under attack/i);
@@ -264,7 +267,7 @@ try {
             if (foe()) await q.wieldWeaponBack();
             for (let t = 0; t < 120; t++) {
                 const n = foe();
-                if (!n || n.distance > 6 || q.T() - progress >= 16) break;
+                if (!n || n.distance > 6 || q.T() - progress >= 16 || pieceOnGround()) break;
                 await q.guard(`fight ${n.name}`);
                 if (q.xp('Hitpoints') !== xp) { xp = q.xp('Hitpoints'); progress = q.T(); }
                 if (t % 4 === 0 && !q.engaged(n)) await attack(n);
@@ -297,10 +300,10 @@ try {
             ready = sent + 5;
             return true;
         };
-        for (let b = 0; b < BLASTS.length; b++) {
+        for (let b = 0; b < BLASTS.length && !pieceOnGround(); b++) {
             let ok = false;
             const w0 = lastMsg(/chronozon weakens/i);
-            for (let t = 0; t < 80 && !ok; t++) {
+            for (let t = 0; t < 80 && !ok && !pieceOnGround(); t++) {
                 await q.guard(`blast ${b}`);
                 const n = chz();
                 if (!n) { await q.waitTicks(1); continue; }
@@ -312,13 +315,12 @@ try {
                 if (landed && !ok) console.log(`WARN blast ${b} no weaken at ${q.T()}`);
                 if (!ok) await clearAttackers();
             }
-            if (!ok) await q.fail(`blast ${b}`);
+            if (!ok && !pieceOnGround()) await q.fail(`blast ${b}`);
         }
         q.milestone('blasts');
         // Kill: fire blasts while the runes last (Fire Blast is the strongest hit here), then the scimitar.
         // "Chronozon regenerates" means a bit is missing.
         const regen0 = lastMsg(/chronozon regenerates/i);
-        const pieceOnGround = () => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.johnPiece);
         for (let t = 0; t < 300 && !pieceOnGround() && !q.has(ITEM.johnPiece); t++) {
             await q.guard('kill chronozon');
             const n = chz();

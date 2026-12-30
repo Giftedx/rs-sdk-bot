@@ -1251,6 +1251,12 @@ export async function leaveQuestGround(s: Session): Promise<{ ok: boolean; detai
     return { ok: true };
 }
 
+/** Mad Eadgar's cave, and the mountain between its mouth and the top door of the Troll Stronghold. */
+export const inEadgarCave = (p: { worldX: number; worldZ: number; level: number }): boolean =>
+    p.level === 2 && p.worldX >= 2880 && p.worldX <= 2910 && p.worldZ >= 10060 && p.worldZ <= 10100;
+export const byEadgarCave = (p: { worldX: number; worldZ: number; level: number }): boolean =>
+    p.level === 0 && p.worldX >= 2836 && p.worldX <= 2910 && p.worldZ >= 3661 && p.worldZ <= 3700;
+
 export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; detail?: string }> {
     const st = () => s.sdk.getState();
     const pos = () => st()?.player;
@@ -1259,7 +1265,7 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
     const onPlateau = (p: { worldX: number; worldZ: number; level: number }) =>
         p.level === 0 && p.worldX >= 2820 && p.worldX <= 2885 && p.worldZ >= 3596 && p.worldZ <= 3660;
     const p0 = pos();
-    if (!p0 || (!inCave(p0) && !onPlateau(p0))) return { ok: true };
+    if (!p0 || (!inCave(p0) && !onPlateau(p0) && !inEadgarCave(p0) && !byEadgarCave(p0))) return { ok: true };
     const walker = await sessionWalker(s);
     const corridor = async (pts: { x: number; z: number; level?: number; tol?: number }[], ticks = 120): Promise<{ ok: boolean; detail?: string }> => {
         const r = await walkPath(walker, pts, { maxTicks: ticks });
@@ -1275,6 +1281,28 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
         }
         return done() ? { ok: true } : { ok: false, detail: `Troll Stronghold exit step failed: ${label}` };
     };
+    // Mad Eadgar's cave opens on the mountain, and the way down is through the stronghold (quest-eadgar.ts eadgarToL1).
+    if (inEadgarCave(pos()!)) {
+        const w = await corridor([{ x: 2893, z: 10073, level: 2, tol: 1 }]);
+        if (!w.ok) return { ok: false, detail: `Eadgar's cave exit approach: ${w.detail}` };
+        const out = await useLoc("Eadgar's cave exit", 3760, 2892, 10072, () => (pos()?.worldZ ?? 9999) < 4000);
+        if (!out.ok) return out;
+    }
+    // With the runes of a Falador Teleport the walker casts from the mountain. It knows no way down from there on foot.
+    const count = (id: number) => countItems(st()?.inventory ?? [], id);
+    const casts = (accountOf(s).skills.magic ?? 1) >= 37 && count(563) >= 1 && count(556) >= 3 && count(555) >= 1;
+    if (byEadgarCave(pos()!) && !casts) {
+        if ((pos()?.worldX ?? 0) >= 2880) {
+            const w = await corridor([{ x: 2887, z: 3662, level: 0, tol: 0 }]);
+            if (!w.ok) return { ok: false, detail: `Eadgar's rock approach: ${w.detail}` };
+            const rock = await useLoc("Eadgar's rock down", 3804, 2887, 3661, () => (pos()?.worldZ ?? 9999) < 3661);
+            if (!rock.ok) return rock;
+        }
+        const w = await corridor([{ x: 2841, z: 3689, level: 0, tol: 1 }], 200);
+        if (!w.ok) return { ok: false, detail: `Troll Stronghold door approach: ${w.detail}` };
+        const door = await useLoc('stronghold door', 3771, 2839, 3689, () => (pos()?.worldZ ?? 0) > 10000 && pos()?.level === 2);
+        if (!door.ok) return door;
+    }
     if (pos()?.level === 2 && inCave(pos()!)) {
         const w = await corridor([{ x: 2840, z: 10108, level: 2, tol: 1 }]);
         if (!w.ok) return { ok: false, detail: `Troll Stronghold l2 stairs approach: ${w.detail}` };
@@ -2114,6 +2142,15 @@ async function walkFarLegs(
     // shoreline. Route the crossing once, before committing to a ground hop.
     if (curPos.level === 0 && to.level === 0 && curPos.z < UNDERGROUND && to.z < UNDERGROUND &&
         crossesSea(curPos, to)) return router(to);
+    // The way east goes through the temple too, for example to Rufus in Canifis for a raw shark (bench extra:sweep-viking-lost-olaf).
+    const perilDone = questFlags(s.client)?.find((f) => f.name === 'Priest in Peril')?.state === 'complete';
+    if (!routerOverride && templeWayEast({ worldX: curPos.x, worldZ: curPos.z, level: curPos.level }, to, perilDone)) {
+        const routed = await router(to);
+        if (routed.ok || stopped() || routed.reason !== 'precondition' || !/no route/i.test(routed.detail ?? '')) return routed;
+        const entered = await enterMorytania(s, world, to, reserve);
+        if (stopped()) return STOPPED;
+        return entered.ok ? { ok: true } : { ok: false, reason: 'transition', detail: entered.detail ?? 'enterMorytania failed' };
+    }
     // Walking west from Morytania on foot hits the River Salve. Route once with bank stock
     // (Canifis bank teleport or Paterdomus east trapdoor); fall back to scripted leaveMorytania
     // for sub-pockets (Haunted Mine, Nature Grotto, Grotto Island) without a direct graph exit.
@@ -2484,7 +2521,7 @@ export async function reachStart(
         await crossBasaltRocks(s, world, start, reserve);
         return;
     }
-    if (quest === 'trolllove' && (!p || p.worldZ < 9000)) {
+    if (quest === 'trolllove' && start.z > 9000 && (!p || p.worldZ < 9000)) {
         const deps = await walker();
         const st = () => s.sdk.getState() as any;
         const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;
@@ -2688,6 +2725,9 @@ export const onMorytaniaSurface = (p: { worldX: number; worldZ: number; level: n
 export const isMorytaniaTile = (t: Tile) =>
     inMorytaniaSurface({ worldX: t.x, worldZ: t.z, level: t.level }) ||
     inPaterdomusCellar({ worldX: t.x, worldZ: t.z, level: t.level });
+/** Whether a walk to `to` crosses the Salve eastward, where the walker has no link and enterMorytania leads. */
+export const templeWayEast = (p: { worldX: number; worldZ: number; level: number }, to: Tile, priestPerilDone: boolean): boolean =>
+    priestPerilDone && !inMorytania(p) && inMorytaniaSurface({ worldX: to.x, worldZ: to.z, level: to.level });
 export const CANIFIS_BANK: Tile = { x: 3512, z: 3480, level: 0 };
 /** The trapdoor west of Paterdomus, where enterMorytania leaves the walker's map. */
 const PATERDOMUS_WEST: Tile = { x: 3405, z: 3506, level: 0 };
@@ -3345,8 +3385,10 @@ export function laterBuyCoins(
 // more (travelDistance); with `toKaramja` the Karamja crossing counts only its tiles: the route tables sail it from Port
 // Sarim for 30 coins and no quest (Seaman Lorris, Taverley to Jiminua 517 ticks).
 export const sellerInRange = (from: Tile, seller: Tile, dest?: Tile, toKaramja = false): boolean => {
+    // Rimmington lies on the mainland, inside the box that landmass counts as Karamja.
+    const land = (t: Tile) => t.x >= 2905 && t.z >= 3195 && landmass(t) === 'karamja' ? 'mainland' : landmass(t);
     const far = (a: Tile, b: Tile) =>
-        travelDistance(a, b) - (toKaramja && crossesSea(a, b) && landmass(a) !== 'isles' && landmass(b) !== 'isles' ? SEA : 0);
+        travelDistance(a, b) - (crossesSea(a, b) && (land(a) === land(b) || (toKaramja && land(a) !== 'isles' && land(b) !== 'isles')) ? SEA : 0);
     return far(from, seller) <= FAR_SELLER || (!!dest && far(seller, dest) <= FAR_SELLER);
 };
 

@@ -22,6 +22,7 @@ import { journalText, readQuestJournalStage } from '../../packages/core/src/ques
 import { questFlags } from '../../packages/core/src/quest-status';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { vikingSeerHouse } from '../../packages/workers/src/quest/resume';
+import { vikingLost } from '../../packages/workers/src/quest/resume';
 import { vikingNeedsBeer } from '../../packages/workers/src/quest/sweep-needs';
 import { SEERS_ALTAR } from '../../packages/workers/src/quest/sweep-plan';
 
@@ -478,6 +479,8 @@ try {
     // talisman (viking_sigil.rs2:192-237). Sigli takes it.
     const draugenTrial = async (reserve: number) => {
         if (q.has(ITEM.talisman)) return;
+        // Sigli gives another uncharged talisman when the pack and the bank hold none (viking_sigil.rs2, sigli_started).
+        if (!q.has(ITEM.talismanUn)) await talk('sigli talisman again', 'sigli', [BECOME], got(ITEM.talismanUn));
         // The Draugen fight gives its XP to the style the account has set. The style that trains only Strength keeps
         // the Attack and Defence of a build account, and it stays set for Koschei.
         await closeDlg();
@@ -590,6 +593,13 @@ try {
         q.milestone('swensen');
     };
 
+    const lyre = () => q.has(ITEM.lyreUnstrung) || q.has(ITEM.lyreStrung) || q.has(ITEM.lyreEnchanted);
+    const cutBranch = async () => {
+        if (q.has(ITEM.branch)) return;
+        await q.walk('to tree', [{ x: LOC.tree.x, z: LOC.tree.z - 1, tol: 2 }]);
+        await op('tree', LOC.tree, /cut/i, got(ITEM.branch), 12);
+    };
+
     if (from('start')) {
         // 1. Brundt: "Do you have any quests?", "Yes, I am interested.", "I want to become a Fremennik!" (%viking 1).
         if (!started) {
@@ -601,11 +611,7 @@ try {
         // 5. Olaf's trial: "Yes" (viking_olaf.rs2:52-61). The tree and Lalli need it.
         if (trials.olaf < 1) await talk('olaf start', 'olaf', [YES], () => q.sawText(/i'll have your vote in no time/i));
         // 6. The musical tree (axe, Woodcutting 40): a branch; carve into unstrung lyre while walking to Lalli.
-        const lyre = () => q.has(ITEM.lyreUnstrung) || q.has(ITEM.lyreStrung) || q.has(ITEM.lyreEnchanted);
-        if (!lyre() && !q.has(ITEM.branch)) {
-            await q.walk('to tree', [{ x: LOC.tree.x, z: LOC.tree.z - 1, tol: 2 }]);
-            await op('tree', LOC.tree, /cut/i, got(ITEM.branch), 12);
-        }
+        if (!lyre()) await cutBranch();
         // `craft_unstrung_lyre` runs `p_delay(0)` (viking_olaf.rs2:181): wait for the carved lyre before walking to Lalli
         // so `q.walk` does not send a same-tick `MoveClick` while `delayed=true`.
         if (!lyre()) {
@@ -672,12 +678,23 @@ try {
         await talk('sigmund vote', 'sigmund', [], () => !q.has(ITEM.flower));
         q.milestone('sigmund');
     }
-    if (from('east2')) {
+    // A death can take the goods of this block from a run that is past it: they are made again before their trial
+    // (bench '^extra:sweep-viking-lost-').
+    const lost = vikingLost(STAGES.indexOf(FROM), id => q.cnt(id));
+    if (from('east2') || lost.lyre || lost.keg || lost.cracker) {
+        const drink = from('manni');
+        if (!from('east2')) console.log(`VIKING_EAST_AGAIN ${JSON.stringify({ from: FROM, ...lost })}`);
         // 11. Lalli's cauldron: the rock, cabbage, potato and onion (olaf 5, viking_troll.rs2:96-125); Lalli: the fleece.
         // A resumed run skips each step whose item it holds: fleece, then wool, then the strung lyre.
         const strung = () => q.has(ITEM.lyreStrung) || q.has(ITEM.lyreEnchanted);
         const wool = () => q.has(ITEM.wool) || strung();
         const fleece = () => q.has(ITEM.fleece) || wool();
+        // Askeladden gives another rock when the account holds none (viking_askelapen.rs2). The stew keeps what is in it.
+        if (!fleece() && !q.has(ITEM.rock)) await talk('askeladden rock again', 'askel', [BECOME], got(ITEM.rock));
+        if (!lyre()) {
+            await cutBranch();
+            await useItem('lyre again', ITEM.knife, ITEM.branch, got(ITEM.lyreUnstrung));
+        }
         if (!fleece()) {
             await q.walk('to cauldron', [{ x: LOC.cauldron.x - 1, z: LOC.cauldron.z, tol: 2 }]);
             // The cauldron takes each held ingredient again (viking_troll.rs2:110-136); the rock is gone once it is in.
@@ -691,12 +708,12 @@ try {
             magicLevel: q.st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1,
             laws: q.cnt(VIKING_LAW_RUNE),
             airs: q.cnt(VIKING_AIR_RUNE),
-            hasKegLow: q.has(ITEM.kegLow),
+            hasKegLow: !drink || q.has(ITEM.kegLow),
         })) {
             await q.teleport('camelot teleport', 'magic:camelot_teleport', VIKING_CAMELOT_DEST.x, VIKING_CAMELOT_DEST.z, { noWalkFallback: true });
         }
         // The poison salesman's low-alcohol keg ("Talk about the Fremennik Trials", "Yes").
-        if (!q.has(ITEM.kegLow)) await talk('salesman keg', 'salesman', [/fremennik trials/i, YES], got(ITEM.kegLow), 200);
+        if (drink && !q.has(ITEM.kegLow)) await talk('salesman keg', 'salesman', [/fremennik trials/i, YES], got(ITEM.kegLow), 200);
         // 13. The spinning wheel: golden wool; on the lyre: the strung lyre (Fletching 25).
         // The wheel is upstairs (level 1) in the house east of the bank: door 2716,3472, ladder 2715,3470.
         if (!wool()) {
@@ -720,20 +737,21 @@ try {
         }
         // 14a. Buy 1 Beer (2 gp, unlimited stock, area_seers/scripts/bartender.rs2:4-44) from the Forester's Arms
         // bartender (2690,3493), directly along the walk from Seers' wheel house (2716,3472) to Council Workman (2655,3592).
-        if (vikingNeedsBeer(id => q.has(id))) {
+        const cracker = () => !drink || q.has(ITEM.cracker) || q.has(ITEM.crackerLit);
+        if (!cracker() && vikingNeedsBeer(id => q.has(id))) {
             if (!strung()) {
                 await q.s.direct({ type: 'walkTo', x: NPC.foresters.at.x, z: NPC.foresters.at.z, running: true, reason: 'SDK' });
                 await q.useOnItem(ITEM.wool, ITEM.lyreUnstrung);
             }
             await talk('foresters beer', 'foresters', [/beer please/i], got(ITEM.beer), 30);
         }
-        if (!q.has(ITEM.cracker) || !strung()) {
+        if (!cracker() || !strung()) {
             await q.s.direct({ type: 'walkTo', x: NPC.workman.at.x, z: NPC.workman.at.z + 1, running: true, reason: 'SDK' });
             if (!strung()) await q.useOnItem(ITEM.wool, ITEM.lyreUnstrung);
             await q.walk('to workman', [{ x: NPC.workman.at.x, z: NPC.workman.at.z + 1, tol: 3 }]);
             if (!strung()) await useItem('string lyre', ITEM.wool, ITEM.lyreUnstrung, got(ITEM.lyreStrung));
         }
-        if (!q.has(ITEM.cracker)) {
+        if (!cracker()) {
             await q.step('workman', async () => {
                 const n = q.npc(NPC.workman.re);
                 if (!n) return q.walk('to workman', [{ x: NPC.workman.at.x, z: NPC.workman.at.z + 1, tol: 3 }]);
@@ -757,7 +775,7 @@ try {
     if (from('manni')) {
         // 17. Light firecracker while walking to the longhall pipe (viking_reveller.rs2:240-290).
         await q.s.direct({ type: 'walkTo', x: LOC.pipe.x + 1, z: LOC.pipe.z, running: true, reason: 'SDK' });
-        await q.useOnItem(ITEM.tinderbox, ITEM.cracker);
+        if (!q.has(ITEM.crackerLit)) await q.useOnItem(ITEM.tinderbox, ITEM.cracker);
         await q.walk('to pipe', [{ x: LOC.pipe.x + 1, z: LOC.pipe.z, tol: 1 }]);
         if (!q.has(ITEM.crackerLit)) await useItem('light cracker', ITEM.tinderbox, ITEM.cracker, got(ITEM.crackerLit));
         await op('pipe', LOC.pipe, /put/i, () => !q.has(ITEM.crackerLit), 12);

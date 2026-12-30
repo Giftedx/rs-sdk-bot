@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
-    REPEAT_FAILURE_LIMIT, RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, normalizeFailure, repeatFailureBlock, repeatFailureResult,
+    REPEAT_FAILURE_LIMIT, RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, nextStallCount, normalizeFailure, repeatFailureBlock, repeatFailureResult,
     stageFailureText,
 } from './repeat-failure';
+import type { StageState } from './stage-receipt';
 
 const STAGE = 'plan-54-qp-troll-chain';
 // The two IronHaggis plan-54 attempts (logs/plan-54-qp-troll-chain.log): one cause, different counts.
@@ -187,4 +188,46 @@ test('a release change never starts a repeat failure again, and a mark starts it
     expect(repeatFailureBlock(legends, third, ['--resume', RETRY_REPEAT_FLAG, `${legends}:2`])).toBeNull();
     // A mark of another stage, or a stage whose name starts the same, is not this stage's mark.
     expect(repeatFailureBlock(legends, second, [RETRY_REPEAT_FLAG, 'plan-61-legends'])).not.toBeNull();
+});
+
+test('a stop file is no fault, so two stops in one step do not block the stage', () => {
+    const step = 'PLAN_ROW_STEP_FAILED plan-47-x: scripts/route/frem-ikov-misc-prep.ts ikov: RESULT fail ';
+    for (const stop of [`${step}stop file`, `${step}stop file  at=3093,3493,0 ticks=40`, `${step}script threw: Error: live admission paused by stop file`, 'RESULT fail stop file']) {
+        const text = stageFailureText(stop, ''), first = nextFailureStreak(undefined, text, 'r', 't1');
+        expect([stop, isRepeatFailure(nextFailureStreak(first, text, 'r', 't2'))]).toEqual([stop, false]);
+    }
+    const other = 'quest-sweep ikov Error: the clerk took no stop file';
+    expect(isRepeatFailure(nextFailureStreak(nextFailureStreak(undefined, other, 'r', 't1'), other, 'r', 't2'))).toBe(true);
+    // A stop between two equal failures does not hide them.
+    const door = nextFailureStreak(undefined, 'door shut', 'r', 't1');
+    const stopped = nextFailureStreak(door, stageFailureText(`${step}stop file`, ''), 'r', 't2');
+    expect(isRepeatFailure(nextFailureStreak(stopped, 'door shut', 'r', 't3'))).toBe(true);
+});
+
+describe('a row that meets more than one silence of the server', () => {
+    const stall = '[run-module] Stage failed: PLAN_ROW_STALLED plan-73-slayer-99: tick stream stalled: no new game tick for 12000ms';
+    const play = (logs: string[], allowed = 2, ofServer = true, states: (StageState | null)[] = []): boolean[] => {
+        let count: ReturnType<typeof nextStallCount> | undefined;
+        return logs.map((log, i) => (count = nextStallCount(count, { allowed, ofServer }, log, states[i])).again);
+    };
+    test('a silence after XP is the first one again', () => {
+        const worked = `LEDGER ticks=20000 xpGain=1340161 idle=1\n${stall}`;
+        expect(play([worked, worked, worked, worked, worked])).toEqual([true, true, true, true, true]);
+    });
+    test('three silences with no work between them hold the row', () => {
+        expect(play([stall, stall, stall])).toEqual([true, true, false]);
+        // A prep step that each login plays again is no work.
+        const prep = `PLAN_ROW_STEP {"step":"bank-all","result":"RESULT ok"}\n${stall}`;
+        expect(play([prep, prep, prep])).toEqual([true, true, false]);
+        const other = prep.replace('bank-all', 'shop');
+        expect(play([prep, other, prep, other])).toEqual([true, true, true, false]);
+        // An item that is lost and bought again.
+        const state = (items: Record<string, number>) => ({ qp: 10, completedQuests: 2, skills: {}, items }) as unknown as StageState;
+        expect(play([stall, stall, stall], 2, true, [state({}), state({ rope: 1 }), state({ rope: 2 })])).toEqual([true, true, false]);
+    });
+    test('a stand gets no new count, whatever its fight gained', () => {
+        const stand = 'LEDGER ticks=900 xpGain=50\nRESULT fail stand: 100 ticks at 3200,3200,0';
+        expect(play([stand, stand, stand], 2, false)).toEqual([true, true, false]);
+        expect(play([stand, stand], 1, false)).toEqual([true, false]);
+    });
 });

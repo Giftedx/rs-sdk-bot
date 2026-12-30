@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, TEA_CUPS, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, SPARE_PART_COINS, TEA_CUPS, bankedGoods, coinSource, coinTake, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
 import { converseDialogue } from '../../../scripts/generated/quest-lib';
@@ -23,7 +23,52 @@ describe('One Small Favour state', () => {
         expect(kit(FAVOUR.lightsFixed).chisel).toBeUndefined();
         expect(kit(FAVOUR.vaneFixed)).toEqual({ pot: 1, cages: 5 });
         expect(kit(FAVOUR.horvikCages)).toEqual({ cages: 5 });
-        expect(kit(FAVOUR.backSeth)).toEqual({});
+        // New salts ask for another airtight pot (favour_apothecary.rs2).
+        expect(kit(FAVOUR.backHorvik)).toEqual({ pot: 1, cages: 5 });
+        expect(kit(FAVOUR.backHorvik, 0, pack(I.salts))).toEqual({ cages: 5 });
+        // Horvik converts one pigeon cage for each chicken cage that a death took (favour_horvik.rs2).
+        expect(kit(FAVOUR.backSeth)).toEqual({ cages: 5 });
+        expect(kit(FAVOUR.backSeth, 0, pack(I.chickenCage, I.chickenCage))).toEqual({ cages: 3 });
+        expect(kit(FAVOUR.backSeth, 0, pack(...Array(5).fill(I.chickenCage)))).toEqual({});
+        expect(kit(FAVOUR.backJohanhus)).toEqual({});
+    });
+
+    test('a lost item is paid from the pack, a bank with enough coins, or the knights of Ardougne', () => {
+        const from = (held: number, price: number, bank: number | undefined, knights = true) => coinSource({ held, price, bank, knights });
+        expect(from(150, 100, undefined)).toBeNull();
+        // The gate of Al Kharid took 10 of the 200 coins for the mahogany.
+        expect(from(200, 200, undefined)).toBe('knights');
+        expect(from(0, 100, 5000)).toBe('bank');
+        expect(from(60, 100, 90)).toBe('bank');
+        // A death took the 1,414 coins and the scroll: Cromperty gives another one only for 100 coins (favour_cromperty.rs2).
+        expect(from(0, 100, undefined)).toBe('knights');
+        expect(from(0, 100, 99)).toBe('knights');
+        expect(from(0, 100, undefined, false)).toBe('bank');
+        expect(from(0, 100, 99, false)).toBe('missing');
+    });
+
+    test('a bank that can pay a price fills the pack to that price in one stop', () => {
+        expect(SPARE_PART_COINS).toEqual([335, 670, 1000]);
+        for (const price of [100, 200, 500, ...SPARE_PART_COINS]) {
+            for (const held of [0, 1, price - 1]) for (const bank of [price - held, 1000, 1500, 80_000]) {
+                if (coinSource({ held, price, bank, knights: true }) !== 'bank') continue;
+                expect(held + coinTake(held, bank)).toBeGreaterThanOrEqual(price);
+            }
+        }
+        expect(coinSource({ held: 0, price: 1000, bank: 1050, knights: true })).toBe('bank');
+        expect(coinTake(0, 1050)).toBe(1050);
+        expect(coinTake(1500, 9000)).toBe(0);
+    });
+
+    test('an item of the quest in the bank comes back for the stages that use it', () => {
+        const goods = (stage: number, ...bank: number[]) => bankedGoods(stage, pack(...bank));
+        expect(goods(FAVOUR.slagilith, I.scroll, I.tincture)).toEqual([{ id: I.scroll, amount: 1 }, { id: I.tincture, amount: 1 }]);
+        expect(goods(FAVOUR.backPhantuwti, I.scroll)).toEqual([]);
+        expect(goods(FAVOUR.backSeth, I.chickenCage, I.chickenCage, I.airtightPot)).toEqual([{ id: I.chickenCage, amount: 2 }]);
+        expect(goods(FAVOUR.vaneParts, I.pillarBroken, I.ornamentFixed)).toHaveLength(2);
+        expect(goods(FAVOUR.complete, I.lamp)).toEqual([{ id: I.lamp, amount: 1 }]);
+        // A row without a loss has none of them in the bank and makes no stop.
+        for (const stage of Object.values(FAVOUR)) expect(goods(stage, I.coins, I.hammer, I.pot, I.steel, I.pigeonCage, ...TEA_CUPS)).toEqual([]);
     });
 
     test('a started tea asks only for its missing herbs, and a made part asks for no bar', () => {

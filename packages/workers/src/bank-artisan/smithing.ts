@@ -2496,7 +2496,8 @@ export async function runSmithBatch(
             travel = false;
             travelTicks = s.tick() - start;
         }
-        if (!near(SMITH_BANK.x, SMITH_BANK.z)) throw Error('smith bank arrival unobserved');
+        // The stage route takes a start up to 5 tiles from the bank as an arrival (catalog.ts nearCorridorBank).
+        if (!near(SMITH_BANK.x, SMITH_BANK.z, 5)) throw Error('smith bank arrival unobserved');
         arrival = true;
         while (made < o.maximum && !over()) {
             await reachAndOpenVarrockWestBank(false);

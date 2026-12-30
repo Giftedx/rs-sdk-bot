@@ -12,7 +12,7 @@ export type Item = { id: number; count: number; spare?: number };
 export type Tile = { x: number; z: number; level: number };
 // `weapon`: the melee weapon that a melee kill (no `kit`) wields from the pack before its fights.
 export type Gather = { id: number; count: number; how: 'spawn' | 'milk' | 'loc' | 'kill' | 'pick' | 'npc' | 'combine' | 'identify' | 'use' | 'mine' | 'chop' | 'burn'; kit?: 'ranged' | 'magic'; spare?: number; weapon?: number };
-export type NpcSource = { npc: number; name: string; tile: Tile; needs: Item[]; coins: number; yields: number; choices: RegExp[] };
+export type NpcSource = { npc: number; name: string; tile: Tile; needs: Item[]; coins: number; yields: number; choices: RegExp[]; /** The button of the panel that the last choice opens. */ button?: string };
 
 export const count = (rows: readonly Item[], id: number) => countById(rows, id);
 
@@ -66,7 +66,11 @@ const LADY_OF_THE_LAKE = { npc: 250, name: 'The Lady of the Lake', tile: { x: 29
 // Dunstan in Burthorpe gives another law talisman after Death Plateau and Troll Stronghold, when the account holds none
 // (quests/quest_death/scripts/death_smithy.rs2:80-91,108-112, m45_55 0 39 54: 1082). Bench: extra:rc-row-no-talisman.
 const DUNSTAN = { npc: 1082, name: 'Dunstan', tile: { x: 2919, z: 3574, level: 0 } };
+// The tanner of Al Kharid makes soft leather of a cowhide for one coin (area_alkharid/scripts/tanner.rs2; no shop sells
+// leather). With a hide in the pack he asks, and "Yes please." opens his panel. Case extra:sweep-elemental-lost-leather.
+const TANNER = { npc: 804, name: 'the tanner', tile: { x: 3274, z: 3191, level: 0 } };
 export const NPC_SOURCES: Record<number, NpcSource> = {
+    1741: { ...TANNER, needs: [{ id: 1739, count: 1 }], coins: 1, yields: 1, choices: [/^yes please/i], button: 'tanner:com_96' },
     1458: { ...DUNSTAN, needs: [], coins: 0, yields: 1, choices: [/another law talisman/i] },
     35: { ...LADY_OF_THE_LAKE, needs: [], coins: 500, yields: 1, choices: [/seek the sword excalibur/i] },
     552: { ...URHNEY, needs: [], coins: 0, yields: 1, choices: [/lost the amulet/i] },
@@ -267,6 +271,7 @@ export const denseSpawns = (tiles: readonly Tile[], min = SERIES_CLUSTER): Tile[
 // strike's hit chance (castsPerKill).
 export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; chanceBy?: Readonly<Record<number, number>>; each?: number; arrows?: number; minAttempts?: number; magic?: number; magicDefence?: number; series?: { killTicks: number; killTicksBy?: Readonly<Record<number, number>>; respawnTicks: number } }> = {
     2132: { npcs: [...COWS], name: 'cow', combat: 2, hp: 8, chance: 1, magicDefence: -21 },
+    1739: { npcs: [...COWS], name: 'cow', combat: 2, hp: 8, chance: 1, magicDefence: -21 },
     2138: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1, magicDefence: -42 },
     // Bones: every chicken drops its death_drop (npc_combat.param default bones; chicken.rs2 obj_add death_drop). Demon
     // Slayer's 25 for Traiborn; the one bone spawn east of Varrock would take 25 respawns.

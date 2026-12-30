@@ -25,7 +25,7 @@ import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { dragonLost, dragonNeedsKey } from '../../packages/workers/src/quest/resume';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
-import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
+import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, dragonSpareItems, elvargEntryShort, onCrandor, dragonWalkMeals, sailingShort, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { MAZE_RESPAWN_TICKS, mazeAhead, mazeRoom, type MazeRoom } from '../../packages/workers/src/quest/melzar-maze';
 import { hasPlainFood } from '../../packages/core/src/eat-guard';
@@ -437,9 +437,9 @@ try {
         // The SDK loc list does not show it, so the click names the loc by id and tile.
         await q.step(label, () => q.opLoc({ id: 2593, x: 3047, z: 3205 }, 1), () => q.lvl() >= 1, 6, 4);
     };
-    const CRANDOR = { x: 2851, z: 3235 };                     // ^crandor_tele_coord 0_44_50_35_35 (quest_dragon.constant)
     const LAIR = { x: 2855, z: 9637 };                        // Elvarg's zone 0_44_150_31_28..47_46 (quest_dragon.rs2:27)
-    const resail = FROM === 15 && !q.near(CRANDOR.x, CRANDOR.z, 40) && !q.near(LAIR.x, LAIR.z, 40);
+    const at15 = q.pos();
+    const resail = FROM === 15 && !(at15 && onCrandor({ x: at15.worldX, z: at15.worldZ })) && !q.near(LAIR.x, LAIR.z, 40);
     const doKlarenseAndShip = async (): Promise<void> => {
         if (FROM < 11) {
             await q.walk('to klarense', [{ x: KLARENSE.x, z: KLARENSE.z, tol: 2 }]);
@@ -607,8 +607,7 @@ try {
             if (alreadyInLair) await stepOutElvargGate();
             await q.fail('Elvarg shield not worn');
         }
-        const minEntryEffective = alreadyInLair ? 120 : 210;
-        if (process.env.IRONMAN_LIVE_STAGE === '1' && (effective < minEntryEffective || prayerPoints() <= 0)) {
+        if (process.env.IRONMAN_LIVE_STAGE === '1' && elvargEntryShort({ inLair: alreadyInLair, effective, prayer: prayerPoints() })) {
             if (alreadyInLair) await stepOutElvargGate();
             await q.fail(`Elvarg entry short: effective hp=${effective} prayer=${prayerPoints()}`);
         }
