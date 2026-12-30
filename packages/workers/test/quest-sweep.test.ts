@@ -275,9 +275,10 @@ test('Scorpion C preserves unknown reachability for SDK observations without tha
 });
 
 test('only a started Black Knight journal selects the Amik return',()=>{
- expect(returnToAmik('blackknight','started')).toBe(true);
- for(const state of ['not started','unknown','complete'])expect(returnToAmik('blackknight',state)).toBe(false);
- expect(returnToAmik('priest','started')).toBe(false);
+ expect(returnToAmik('blackknight','started',3)).toBe(true);
+ for(const stage of [1,2,undefined])expect(returnToAmik('blackknight','started',stage)).toBe(false);
+ for(const state of ['not started','unknown','complete'])expect(returnToAmik('blackknight',state,3)).toBe(false);
+ expect(returnToAmik('priest','started',3)).toBe(false);
 });
 
 test('Amik return observes travel, both stairs and completion, or quotes his refusal',async()=>{
