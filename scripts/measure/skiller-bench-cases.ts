@@ -1437,7 +1437,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // A pack with bread alone, below the eat level: the Hitpoints floor eats it, so the fight starts and ends at the last kill.
     { key: 'extra:fighter-guard-on-bread', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['ardougne_guard', '2000', 'ardougne_guard', 'MAX_KILLS=6', 'UNTIL_ITEM='], output: /kills=(\d+)/, timeoutMs: 600_000,
-      presetConfig: { position: { x: 2654, z: 3306, level: 0 }, skills: { Attack: 98, Strength: 83, Hitpoints: 38 }, current: { Hitpoints: 19 },
+      presetConfig: { position: { x: 2654, z: 3306, level: 0 }, skills: { Attack: 98, Strength: 83, Defence: 70, Hitpoints: 60 }, current: { Hitpoints: 28 },
         equipment: [{ id: 74, count: 1, slot: 0 }, { id: 1277, count: 1, slot: 3 }, { id: 75, count: 1, slot: 4 }],
         inventory: [{ id: 995, count: 500 }, ...Array.from({ length: 12 }, () => ({ id: 2309, count: 1 }))] },
       pass: s => /RESULT ok/.test(s) && /kills=6\b/.test(s) },
