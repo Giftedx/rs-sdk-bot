@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
+import { packReady } from '../../../scripts/route/rc-body-loop';
 import { lawTalismanSource, airBatchEssence, airTalismanSpent, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, runTeleportLoop, tripRunes } from '../src/runecraft/teleport-loop';
 
 const goal = xpForLevel(99);
@@ -162,4 +163,22 @@ test('a law batch without its talisman asks Dunstan for another after Troll Stro
     expect(lawTalismanSource(0, true)).toBe('dunstan');
     // Before the quest Dunstan has none to give (death_smithy.rs2:108), so the batch still stops with its reason.
     expect(lawTalismanSource(0, false)).toBe('none');
+});
+
+describe('a start of the loop in the essence mine', () => {
+    const at = (pack: [number, number][], worn: number[] = [], [x, z] = [2890, 4847]) => packReady({ sdk: {
+        getState: () => ({ player: { worldX: x, worldZ: z, level: 0 } }),
+        getInventory: () => pack.map(([id, count], slot) => ({ id, count, slot })), getEquipment: () => worn.map(id => ({ id })),
+        getSkill: () => ({ baseLevel: 70, level: 70 }),
+    } } as any);
+    const RUNES: [number, number][] = [[563, 27], [556, 300], [1446, 1]];
+    test('a death in a batch from the bank leaves a pickaxe and essence, and the run goes to the bank', () => {
+        expect(at([[1275, 1], [1436, 1], [1436, 1]])).toBe(false);
+        expect(at([...RUNES, [1436, 1]], [1383])).toBe(false);
+        expect(at([[1275, 1], [563, 2], [556, 300], [1446, 1]], [1383])).toBe(false);
+    });
+    test('a trip of the loop goes on in the mine, also with other items in the pack', () => {
+        expect(at([...RUNES, [1275, 1], [882, 25]], [1383])).toBe(true);
+        expect(at([...RUNES, [555, 9]], [1275])).toBe(true);
+    });
 });
