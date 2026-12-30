@@ -558,6 +558,9 @@ try {
             await topUp(80);
             await pfm(true);
             await kill('doomion', /^doomion$/i, ITEM.amuletD, { x: 2134, z: 4563 });
+            // Doomion is back 60 ticks after his death (upass.npc respawnrate) and hunts within 3 tiles of 2134,4565. A bow
+            // shoots Holthion from there, so the bot goes to Holthion first.
+            await q.walk('to holthion', [{ x: 2133, z: 4556, tol: 1 }]);
             await kill('holthion', /^holthion$/i, ITEM.amuletH, { x: 2133, z: 4556 });
             await pfm(false);
             q.milestone('amulets');
