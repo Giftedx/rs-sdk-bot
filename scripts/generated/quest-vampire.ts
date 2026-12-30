@@ -118,11 +118,13 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         // first hit (count_draynor.rs2:6-17); at 0 HP the stake and hammer finish him (:57-80).
         const done = () => state() === 'complete';
         const pPray = (q.s.sdk.getSkill('Prayer')?.level ?? 0) >= 43 && ((q.st() as any)?.prayers?.prayerPoints ?? 0) > 0;
-        const pm = pPray ? q.protectPrayer(14) : { release() {} };
+        let pm = pPray ? q.protectPrayer(14, 'steady') : { release() {} };
         try {
             if (pPray) await q.waitUntil(() => !!(q.st() as any)?.prayers?.activePrayers?.[14], 4);
             await q.step('coffin', () => { const c = q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z); return c ? q.opLoc(c, 1) : q.opLoc(COFFIN, 1); }, () => !!q.npc(/^count draynor$/i), 10, 4);
             q.milestone('count');
+            // The Count is the threat from here on, so the guard takes the prayer for his attacks only.
+            if (pPray) { pm.release(); pm = q.protectPrayer(14); }
             await fightCount(q, done);
         } finally {
             pm.release();
