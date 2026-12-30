@@ -463,7 +463,9 @@ if (import.meta.main) {
   let account = value('--account');
   const liveGoods = has('--live-goods');
   if (liveGoods && (!account || !args.includes('--probe'))) throw Error('--live-goods needs --account <name> and --args "--probe <present row>..<last row> --hydrate-run <run id>"');
-  const goods = liveGoods && !runArg ? encodeGoods(goodsOf(JSON.parse(readFileSync(join(mainCheckout(resolve(import.meta.dir, '..')), '.practice/live/status', `${account}.json`), 'utf8')))) : '';
+  // Proof only: --goods-file <file> takes goods that encodeGoods wrote.
+  const goodsFile = value('--goods-file');
+  const goods = goodsFile ? readFileSync(goodsFile, 'utf8').trim() : liveGoods && !runArg ? encodeGoods(goodsOf(JSON.parse(readFileSync(join(mainCheckout(resolve(import.meta.dir, '..')), '.practice/live/status', `${account}.json`), 'utf8')))) : '';
   const effectiveArgs = [args.trim(), fastSim && !/\bSIM_NPC_NEAR=/.test(args) ? '--set SIM_NPC_NEAR=96' : '', goods && `--goods ${goodsId(goods)}`].filter(Boolean).join(' ');
   const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const route = argv.shift() ?? 'ironman-plan-stages';
