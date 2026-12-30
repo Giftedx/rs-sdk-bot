@@ -1360,6 +1360,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 },
         bank: [{ id: 995, count: 687 }, { id: 1601, count: 5 }, { id: 329, count: 109 }, { id: 333, count: 155 }] },
       pass: (s: string) => ok(s) && /KNIGHT_DIAMONDS_SOLD \{"sold":2,"coins":3140,/.test(s) },
+    // The short farm before Dragon Slayer on the way past the gem stall: two sapphires for Legends' Quest and the games necklace.
+    { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_COINS=860', 'TICKS=1144', 'SELL_DIAMONDS=1'], { output: /ticks=(\d+)/ }), key: 'extra:knight-coins-sapphires',
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 }, bank: [{ id: 995, count: 1441 }, { id: 1601, count: 1 }, { id: 329, count: 60 }] },
+      pass: (s: string) => ok(s) && /KNIGHT_SAPPHIRES \{"want":2,"got":2,/.test(s) },
     // The thieve-knights plan row as live MoreHaggis stopped in it: Thieving 68, 21 of 50 Hitpoints, no food, 950 coins,
     // at 2657,3309, and a bakery shop that sells nothing (SHOP=0 with DEMO_OK=1 turns the shop off, as the empty shelf
     // of the live world did). The farm steals cakes at the stall to Thieving 99 and never waits offline for the bakery.
@@ -2799,6 +2803,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 884, count: 1000 }, { id: 1329, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 329, count: 20 },
           { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
     },
+    // The Ranged XP a tick of the same bow hunt at five soft targets, with the kit of the root hunt and without bank or
+    // walk: what a target would give in place of the blue dragon camp up to Ranged 99. `pick` takes arrow piles again, and
+    // `pick-few` starts with 60 arrows, so it lives on the piles.
+    ...([['hobgoblin', 2911, 3281, 0, 1000], ['hobgoblin', 2911, 3281, 4, 1000], ['hobgoblin', 2911, 3281, 4, 60], ['terrorbird', 2380, 3436, 0, 1000],
+      ['ghoul', 3416, 3511, 0, 1000], ['moss-giant', 2555, 3405, 0, 1000], ['hill-giant', 3113, 9831, 0, 1000]] as const).map(([site, x, z, pick, arrows]): BenchCase => ({
+      key: `extra:soft-target-${site}${pick ? '-pick' : ''}${arrows < 1000 ? '-few' : ''}`, script: 'scripts/measure/soft-target.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [site, 'TICKS=1500', `PICK=${pick}`], pass: (s: string) => ok(s) && /soft-target [a-z-]+ kills=[1-9]/.test(s) && (arrows === 1000 || /HUNT_ARROWS_WORN \{"ok":true/.test(s)),
+      timeoutMs: 600_000, output: /xpPerTick=([\d.]+)/,
+      presetConfig: { position: { x, z, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 92, Magic: 90, Prayer: 81, Agility: 85 },
+        equipment: [{ id: 74, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 861, count: 1, slot: 3 }, { id: 884, count: arrows, slot: 13 }],
+        inventory: [{ id: 385, count: 4 }] },
+    })),
     // The same gather from the Seers bank, where the step opens on a first run: the Magic shortbow from the banked magic
     // log and bow string (Fletching 99 after plan-43 fletch-willow), then the peninsula hobgoblins.
     {

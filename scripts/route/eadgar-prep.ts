@@ -5,19 +5,39 @@
 // goes straight to Burthorpe. With both items banked, Troll Stronghold ends with an Ardougne Teleport (quest-troll.ts), and
 // Eadgar's Ruse stages beside the zoo in place of a trip Seers -> Grand Tree -> Ardougne (bench extra:troll-chain-row).
 // Usage: bun scripts/route/eadgar-prep.ts <account>
-import { getWorld } from '../../packages/core/src/bot';
+import { getWorld, relogAllowed } from '../../packages/core/src/bot';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { closeBankChecked, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { sweepReserveLaws } from '../../packages/workers/src/quest/sweep';
 import { buyFromShops, sellerBuy } from '../../packages/workers/src/quest/sweep-travel';
 import { countById } from '../../packages/core/src/inventory-count';
+import { clearShopItemDrained } from '../../packages/core/src/shop-memory';
 import { openQuest } from '../generated/quest-lib';
+import { relogAfter } from './stall-cakes';
 
 export const VODKA = 2015, PINEAPPLE = 2114;
 const COINS = 995, BREAD = 2309, BLURBERRY_SPECIAL = 2028, LAW = 563, AIR = 556, WATER = 555, TROUT = 333, IRON_BAR = 2351;
 const HECKEL = { x: 2493, z: 3488, level: 1 }, GRAND_TREE_BANK = { x: 2449, z: 3481, level: 1 };
 /** Bread, the special and Heckel's two items cost under 150 coins at full shelves; the rest covers dear shelves. */
 export const TRIP_COINS = 500;
+
+/** The Baker of East Ardougne gets one loaf each 100 ticks (ardougne_east.inv [bakery] stock1=bread,10,100). */
+const BAKER = 571, LOAF_TICKS = 100, WAIT_SLACK_TICKS = 10, BREAD_WAITS = 3;
+
+/**
+ * Buys `want` loaves at the Baker. A short shelf fills while the account is logged out: a wait costs a relog, about 9 ticks,
+ * and the next shop, Chadwell in West Ardougne, costs about 175. `wait` gives false when the account cannot log out.
+ */
+export async function bakerBread(io: { held: () => number; buy: (count: number) => Promise<unknown>; wait: (ticks: number) => Promise<boolean> }, want: number): Promise<{ short: number; waits: number }> {
+    const target = io.held() + want;
+    const short = () => Math.max(0, target - io.held());
+    let waits = 0;
+    for (;;) {
+        await io.buy(short());
+        if (!short() || waits >= BREAD_WAITS || !(await io.wait(short() * LOAF_TICKS + WAIT_SLACK_TICKS))) return { short: short(), waits };
+        waits++;
+    }
+}
 
 /** What the trip buys, from what the account owns. No trip once Death Plateau is under way, or with too few coins. */
 export function eadgarPrepBuys(own: (id: number) => number, death: string | undefined): { id: number; count: number }[] {
@@ -39,9 +59,9 @@ export function deathKit(pack: (id: number) => number, stored: (id: number) => n
 }
 
 export async function runEadgarPrep(account: string): Promise<void> {
-    const q = await openQuest({ name: account, cap: 1500, eatAt: 40 });
+    let q = await openQuest({ name: account, cap: 1500, eatAt: 40 });
     try {
-        const h = prepHandle(q);
+        let h = prepHandle(q);
         const flag = () => questFlags((q.s as { client?: unknown }).client)?.find((f) => f.name === 'Death Plateau')?.state;
         await q.waitUntil(() => !!flag() && flag() !== 'unknown', 20);
         const banked = await openBankChecked(h, 'eadgar kit coins');
@@ -59,7 +79,31 @@ export async function runEadgarPrep(account: string): Promise<void> {
             ]);
             await closeBankChecked(h);
             const world = await getWorld();
+            const loaves = buys.find((b) => b.id === BREAD)?.count ?? 0;
+            const baker = loaves ? sellerBuy(BREAD, loaves, { x: q.pos()!.worldX, z: q.pos()!.worldZ, level: q.lvl() }) : null;
+            const stop = baker && [baker, ...(baker.alts ?? [])].find((c) => c.npcId === BAKER);
+            if (baker && stop) {
+                const bread = await bakerBread({
+                    held: () => q.cnt(BREAD),
+                    buy: (count) => buyFromShops(q.s, world, [{ id: BREAD, name: baker.name, count, atLeast: 0, npc: stop.npc, npcId: stop.npcId, tile: stop.tile }], false, undefined, undefined, HECKEL),
+                    wait: async (ticks) => {
+                        if (!(await relogAllowed(q.s))) return false;
+                        const old = q.s, next = await relogAfter(old, ticks);
+                        if (next === old) return false;
+                        await q.dispose();
+                        q = await openQuest({ session: next, ownsSession: true, cap: 1500, eatAt: 40 });
+                        h = prepHandle(q);
+                        clearShopItemDrained(BAKER, BREAD);
+                        return true;
+                    },
+                }, loaves);
+                console.log(`EADGAR_PREP_BREAD ${JSON.stringify({ want: loaves, ...bread })}`);
+            }
             for (const b of buys) {
+                if (b.id === BREAD) {
+                    b.count = Math.max(0, loaves - q.cnt(BREAD));
+                    if (!b.count) continue;
+                }
                 const at = b.id === BREAD ? { x: q.pos()!.worldX, z: q.pos()!.worldZ, level: q.lvl() } : HECKEL;
                 const buy = sellerBuy(b.id, b.count, at);
                 // The sweeps buy what this trip did not get.

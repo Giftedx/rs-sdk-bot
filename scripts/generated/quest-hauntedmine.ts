@@ -18,7 +18,8 @@
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { mealIds } from '../../packages/core/src/meals';
 import { componentId } from '../../packages/core/src/logout';
-import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, onTreusFloor, runMineLane, takeTreusRewardKey, treusDefeated, treusNorthLeg, treusOwnGhost, treusReserve, treusSteadyPrayer, treusTrackCross, treusTrackFree, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineEndRoom, mineLandingTicks, onTreusFloor, runMineLane, takeTreusRewardKey, treusDefeated, treusNorthLeg, treusOwnGhost, treusReserve, treusSteadyPrayer, treusTrackCross, treusTrackFree, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { hauntedMineBossDoorPath } from '../../packages/workers/src/quest/sweep-travel';
 import { HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 type L = { id: number; x: number; z: number };
@@ -170,14 +171,17 @@ try {
     const FROM = process.env.HM_FROM ?? '';
     const STAGE = q.stageFrom('HM_STAGE');
     // A stop in the fight leaves the account on the boss level, and it goes on there (resume.ts hauntedmineInPlace).
-    const ON_FLOOR = (STAGE === 7 || STAGE === 8) && onTreusFloor({ x: x(), z: z(), level: q.pos()?.level });
-    if (ON_FLOOR) console.log(`HM_IN_PLACE ${JSON.stringify({ stage: STAGE, x: x(), z: z() })}`);
+    const HERE = { x: x(), z: z(), level: q.pos()?.level };
+    const ON_FLOOR = (STAGE === 7 || STAGE === 8) && onTreusFloor(HERE);
+    // After the fight a stop goes on from its room (resume.ts hauntedmineInPlace): the key and its two stairs, or the crystals.
+    const ROOM = STAGE >= 9 ? mineEndRoom(HERE) : undefined;
+    if (ON_FLOOR || ROOM) console.log(`HM_IN_PLACE ${JSON.stringify({ stage: STAGE, x: x(), z: z(), room: ROOM })}`);
     // The staff gives the fire runes of each cast, and the hand-over in place has no kit pass.
     if (ON_FLOOR && !(q.st()?.equipment ?? []).some((e: any) => e.id === 1387)) {
         const staff = q.inv().find((i: any) => i.id === 1387);
         if (staff) await q.s.bot.equipItem(staff);
     }
-    if (!ON_FLOOR) {
+    if (!ON_FLOOR && !ROOM) {
     if (FROM !== 'lift') {
     if (STAGE < 1) {
         // 1. The Zealot: Saradomin, challenges, "What quest is that then?" (1, zealot.rs2:18-26,86-90,185-200); "Is there
@@ -324,6 +328,14 @@ try {
     if (STAGE < 5) q.milestone(5);
     }
 
+    /** From any tile of the boss side out of its door and down the light stairs to the flooded level. */
+    const leaveBossSide = async () => {
+        if (x() < 2799) {
+            await q.walk('center to boss door', hauntedMineBossDoorPath(x(), z()) ?? [{ x: 2798, z: 4453, tol: 1 }]);
+            await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
+        }
+        await go('light stairs', LOC.lightE!, () => sq() === '42_69', { x: 2811, z: 4453 });
+    };
     if (STAGE < 9) {
 
         // 7. The east dark stairs with the fungus (7) to the boss level (hauntedmine_darkstairs.rs2:34-47).
@@ -657,22 +669,25 @@ try {
         await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
         await go('light stairs', LOC.lightE!, () => sq() === '42_69', { x: 2811, z: 4453 });
         offPray();
-    } else if (!q.has(ITEM.rewardKey)) {
+    } else if (ROOM === 'boss' && q.has(ITEM.rewardKey)) {
+        await leaveBossSide();
+    } else if (!q.has(ITEM.rewardKey) && ROOM !== 'crystals') {
         // From 9 the boss key gives the reward key again (hauntedmine_boss_ghost.rs2:18-31).
-        await go('dark stairs east', LOC.darkE!, () => sq() === '43_69', { x: 2745, z: 4437 });
-        await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
-        await q.walk('to key', [{ x: 2788, z: 4454, tol: 0 }]);
+        if (ROOM !== 'boss') await go('dark stairs east', LOC.darkE!, () => sq() === '43_69', { x: 2745, z: 4437 });
+        if (x() >= 2799) await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
+        // The path to the door goes round the cart track, and its last tile is the door.
+        await q.walk('to key', [...hauntedMineBossDoorPath(x(), z())?.slice(0, -1) ?? [], { x: 2788, z: 4454, tol: 0 }]);
         await makeRewardSpace();
         await q.step('reward key', () => { const k = q.npc(/^innocent looking key$/i); return k ? q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }) : q.waitTicks(1); },
             () => q.has(ITEM.rewardKey), 20, 4);
         await shut();
-        await q.walk('center to boss door', [{ x: 2791, z: 4454, tol: 1 }]);
-        await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
-        await go('light stairs', LOC.lightE!, () => sq() === '42_69', { x: 2811, z: 4453 });
+        await leaveBossSide();
     }
-    await go('dark stairs west', LOC.darkW!, () => sq() === '43_69', { x: 2693, z: 4438 });
-    await q.walk('to reward door', [{ x: 2772, z: 4451, tol: 0 }]);
-    await q.climb('reward door', () => at(LOC.rewardR!), /open/i, () => z() < 4450, 5);
+    if (ROOM !== 'reward-side' && ROOM !== 'crystals') await go('dark stairs west', LOC.darkW!, () => sq() === '43_69', { x: 2693, z: 4438 });
+    if (ROOM !== 'crystals') {
+        await q.walk('to reward door', [{ x: 2772, z: 4451, tol: 0 }]);
+        await q.climb('reward door', () => at(LOC.rewardR!), /open/i, () => z() < 4450, 5);
+    }
     if (STAGE < 10) q.milestone(10);
     await makeRewardSpace();
     const crystal = () => q.findLoc(l => l.id === 4928);

@@ -311,9 +311,10 @@ export function guildOrderFrom<T extends Pick<GuildRunesOrder, 'laws'>>(o: T, at
 }
 
 /** The runes short of the order, laws first: a missing law costs the most ticks (craft-flax: 20 a law). The Runecraft loop
- *  makes its own laws and cannot start without the staff and the air runes, so its order puts the laws last. */
+ *  makes its own laws and cannot start without the staff and the air runes, so its order puts the laws last. The one blood rune of Desert
+ *  Treasure comes before the piles: a price that climbs takes the last coins there. */
 export function guildRunesShort(own: (id: number) => number, o: Pick<GuildRunesOrder, 'laws' | 'held'>): { id: number; short: number }[] {
-    const held = Object.entries(o.held).map(([id, n]) => [Number(id), n] as const).sort((a, b) => Number(b[0] in GUILD_STAFF) - Number(a[0] in GUILD_STAFF));
+    const held = Object.entries(o.held).map(([id, n]) => [Number(id), n] as const).sort((a, b) => Number(b[0] in GUILD_STAFF) - Number(a[0] in GUILD_STAFF) || Number(b[0] === BLOOD_RUNE) - Number(a[0] === BLOOD_RUNE));
     const law = [LAW_RUNE, o.laws] as const;
     return (held[0] && held[0][0] in GUILD_STAFF ? [...held, law] : [law, ...held])
         .map(([id, n]) => ({ id, short: n - own(id) })).filter(l => l.short > 0);

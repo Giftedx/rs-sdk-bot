@@ -31,12 +31,13 @@ import {
     smithBatchTimeoutTicks,
 } from '../../packages/workers/src/bank-artisan/smithing';
 import { exitMorytaniaPocketsToSurface, inGrottoIsland, inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
-import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
+import { makeFromMenu, unitsWithin } from '../../packages/workers/src/quest/prep-utils';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { fightMeals, mealPlan, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { treusCovered, treusReserve, treusTopUp } from '../../packages/workers/src/quest/treus';
 import { ORE_AREAS } from '../../packages/workers/src/gather/mining';
 import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
+import { auburyRunePrice } from './hero-prep';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
 import { COAL, DORIC_ANVIL, DORIC_ANVIL_STAND, steelMineTarget, STEEL_BAR, STEEL_NAILS } from './steel-nails';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -63,6 +64,8 @@ const STEEL_MACE = 1424;
 /** Flynn's price for the last steel mace on his shelf (lastUnitPrice); a full shelf asks 225. */
 const STEEL_MACE_COINS = 231;
 const STEEL_WARHAMMER = 1339;
+/** Skulgrimen's price for the last steel warhammer on his shelf (lastUnitPrice); a full shelf asks 832. */
+const STEEL_WARHAMMER_COINS = 870;
 const WARHAMMER_RECIPE = smithRecipe(STEEL_WARHAMMER);
 const VIAL_WATER = 227;
 const VIAL_EMPTY = 229;
@@ -1298,6 +1301,29 @@ export interface MorytaniaPrepPlan {
 /** The quests whose completion planMorytaniaPrep reads, lower-cased. */
 export const MORYTANIA_PREP_QUESTS = ['nature spirit', 'shades of mortton', 'in search of the myreque', 'haunted mine'] as const;
 
+type VarrockNeeds = Pick<MorytaniaPrepPlan, 'needFireStaff' | 'needChisel' | 'needTinder' | 'needLongsword' | 'needSwords' | 'needDagger'>;
+
+/** The goods of the Varrock round beside the runes, with the coins of one unit. */
+export const varrockGoods = (p: VarrockNeeds): { id: number; count: number; coins: number }[] => [
+    { id: STAFF_OF_FIRE, count: Number(p.needFireStaff), coins: 1500 },
+    { id: CHISEL, count: Number(p.needChisel), coins: 5 },
+    { id: TINDERBOX, count: p.needTinder, coins: 5 },
+    { id: STEEL_LONGSWORD, count: Number(p.needLongsword), coins: 500 },
+    { id: STEEL_SWORD, count: p.needSwords, coins: 330 },
+    { id: STEEL_DAGGER, count: Number(p.needDagger), coins: 130 },
+].filter(g => g.count > 0);
+
+/** The goods of the round that the pack still lacks. */
+export const varrockShort = (goods: readonly { id: number; count: number }[], held: (id: number) => number): { id: number; count: number }[] =>
+    goods.map(g => ({ id: g.id, count: g.count - held(g.id) })).filter(g => g.count > 0);
+
+/** The air runes that a shelf of `shelf` sells for `coins`, after the coins of the goods that the round still lacks. */
+export function varrockAirs(p: VarrockNeeds & Pick<MorytaniaPrepPlan, 'needAir'>, coins: number, shelf: number, held: (id: number) => number): number {
+    const goods = varrockGoods(p), price = new Map(goods.map(g => [g.id, g.coins]));
+    const keep = varrockShort(goods, held).reduce((n, g) => n + g.count * price.get(g.id)!, 0);
+    return unitsWithin(coins - keep, p.needAir, shelf, auburyRunePrice);
+}
+
 /** Computes Varrock/Falador shopping, coin reserve, log chop, and fallback shark requirements from bank counts. */
 export function planMorytaniaPrep(
     countOf: (id: number) => number,
@@ -1345,12 +1371,13 @@ export function planMorytaniaPrep(
         + (needWarhammer && !smithWarhammer ? 1000 : 0)
         + (needMace ? 250 : 0)
         + (needSickleMould ? 50 : 0);
-    const fixedVarrockCost = (needFireStaff ? 1500 : 0) + (needChisel ? 5 : 0) + needTinder * 5
-        + (needLongsword ? 500 : 0) + needSwords * 330 + (needDagger ? 130 : 0) + needAir * 6;
+    const fixedVarrockCost = needAir * 6
+        + varrockGoods({ needFireStaff, needChisel, needTinder, needLongsword, needSwords, needDagger }).reduce((n, g) => n + g.count * g.coins, 0);
     const spareForDeath = Math.max(0, coins - postVarrockReserve - fixedVarrockCost);
     const rawDeathQty = Math.min(needDeath, Math.floor(spareForDeath / 200));
     const deathBuyQty = haveDeath + rawDeathQty >= MIN_DEATH_RESERVE ? rawDeathQty : 0;
-    const varrockWithdrawCoins = Math.min(coins, fixedVarrockCost + deathBuyQty * 200 + 300);
+    // An air rune costs 24 coins on a shelf that lacks 500 of its 2,000, so the round carries every coin above the reserve for them.
+    const varrockWithdrawCoins = Math.min(coins, Math.max(fixedVarrockCost + deathBuyQty * 200 + 300, needAir > 0 ? coins - postVarrockReserve : 0));
     const roadCoins = (needSickleMould ? 50 : 0) + (needMace ? 300 : 0) + vialCoinsNeeded(needVials);
 
     const bankLogs = countOf(NORMAL_LOG);
@@ -1560,6 +1587,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
 
     const anyVarrockShops = deathBuyQty > 0 || needAir > 0 || needChisel || needTinder > 0
         || needLongsword || needSwords > 0 || needDagger || needFireStaff;
+    let short: { id: number; count: number }[] = [];
     if (anyVarrockShops) {
         if (varrockWithdrawCoins > 0) {
             const cRow = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
@@ -1575,7 +1603,9 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
                 await walk(s, AUBURY_SHOP, 'Aubury rune shop');
                 if (await openNearestShop(s, /^aubury$/i, 12)) {
                     if (deathBuyQty > 0) await buyExact(s, /^death rune$/i, DEATH_RUNE, deathBuyQty);
-                    if (needAir > 0) await buyExact(s, /^air rune$/i, AIR_RUNE, needAir);
+                    const shelf = s.sdk.getState()?.shop?.shopItems.find(i => i.id === AIR_RUNE)?.count ?? 0;
+                    const airs = varrockAirs(plan, held(s, COINS), shelf, id => held(s, id));
+                    if (airs > 0) await buyExact(s, /^air rune$/i, AIR_RUNE, airs);
                     await s.bot.closeShop();
                 }
             } else if (stop === 'general' && (needChisel || needTinder > 0)) {
@@ -1603,6 +1633,8 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
             await bankShut(s);
         }
 
+        short = varrockShort([...varrockGoods(plan), { id: AIR_RUNE, count: needAir }], id => held(s, id));
+        if (short.length) console.log(`MORYTANIA_PREP_SHORT ${JSON.stringify({ short, coins: held(s, COINS) })}`);
         // Return to Varrock East Bank, deposit bought sweep items, and prepare the Al Kharid -> Falador loop.
         await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit buys');
         if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
@@ -1701,13 +1733,13 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     if (needFallbackSharks) tarrominReady = await ensureFallbackMeals(s, tarrominReady, plan.fallbackMealTarget);
     console.log(`MORYTANIA_PREP_MEALS ${JSON.stringify({ fished: needFallbackSharks, target: plan.fallbackMealTarget ?? null })}`);
     await ensureTarromin(s, tarrominReady);
-    return { craftedSickle: !haveSickle, nails, ticks: s.tick() - start };
+    return { craftedSickle: !haveSickle, nails, ...(short.length ? { short } : {}), ticks: s.tick() - start };
 }
 
 /** Prep goods whose shop stands beside the end of a quest of an earlier row: Skulgrimen beside the Rellekka dock (Throne of
  *  Miscellania), Dommik beside the end of Prince Ali Rescue. The prep makes or buys what is still missing. */
 export const PASSING_BUYS = {
-    warhammer: { npc: /^skulgrimen$/i, at: { x: 2663, z: 3694, level: 0 }, item: /^steel warhammer$/i, id: STEEL_WARHAMMER, coins: 1_000 },
+    warhammer: { npc: /^skulgrimen$/i, at: { x: 2663, z: 3694, level: 0 }, item: /^steel warhammer$/i, id: STEEL_WARHAMMER, coins: STEEL_WARHAMMER_COINS },
     mould: { npc: /^dommik$/i, at: { x: 3322, z: 3194, level: 0 }, item: /^sickle mould$/i, id: SICKLE_MOULD, coins: 20 },
 } as const;
 export type PassingBuy = keyof typeof PASSING_BUYS;

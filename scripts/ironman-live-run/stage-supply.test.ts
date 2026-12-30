@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 import { FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, rowEndFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
-import { stageSupply, supplyCoinShort } from './stage-supply';
+import { LOW_SHELF_PRICE, stageSupply, supplyCoinShort } from './stage-supply';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
 import { SHILO_STAGE } from '../../packages/workers/src/quest/resume';
 import { partnerStep, releaseBeforeStep, resolveInProcessStep, withOfflineTrip } from './plan-row-live';
@@ -305,6 +307,44 @@ test('regicide counts its 5 law runes; a held stock leaves no shortfall and adds
     expect(held.items.find(i => i.id === LAW)!.short).toBe(0);
     // The 5 law runes are worth 40 each: holding them takes 200 coins off the floor.
     expect(none.coins.floor - held.coins.floor).toBe(200);
+});
+
+test('the farm before Horror from the Deep leaves the coins of The Fremennik Trials', () => {
+    // The runes and coins of seeds 48 and 49 of run 52723361446 at the start of qp-mid-late. `paid`: the most coins that
+    // one of five plays spent between the farm and The Fremennik Trials (the bank after the farm, less the coins left).
+    const quests = ['scorpion', 'horror', 'viking', 'chompybird', 'totem', 'tbwt', 'misc'], maxed = { ...SKILLS, Magic: 13034431 };
+    const viking = questSweepNeeds('viking', () => 99).coins;
+    expect(viking).toBe(5302);
+    for (const [held, paid, runes] of [
+        [6095, 9795 - 2576, { 554: 31, 555: 10, 556: 118 }],
+        [5035, 9535 - 2755, { 554: 19, 555: 30, 556: 218, 557: 7 }],
+    ] as const) {
+        const stock = new Map(Object.entries(runes).map(([id, n]) => [Number(id), n]));
+        const price = (row: string[]) => stageSupply(row, maxed, id => stock.get(id) ?? 0, held, () => false).coins.floor;
+        const rest = price(quests.slice(2));
+        expect(rest).toBeGreaterThanOrEqual(viking);
+        expect(price(quests)).toBeGreaterThanOrEqual(paid + rest);
+    }
+});
+
+const HORROR_RUNES = { 554: 120, 555: 100, 556: 200, 557: 100 }, MAGIC_99 = xpForLevel(99), MAGIC_65 = xpForLevel(65);
+const horrorFloor = (runes: Record<number, number>, magic = MAGIC_99) =>
+    stageSupply(['horror'], { ...SKILLS, Magic: magic }, id => runes[id] ?? 0, 0, () => false).coins.floor;
+
+test('an account that owns the cast runes of Horror from the Deep buys none', () => {
+    expect(horrorFloor({ ...HORROR_RUNES, 562: 50 })).toBe(horrorFloor({ ...HORROR_RUNES, 565: 40 }));
+});
+
+test('the floor of Horror from the Deep prices the mind runes, also when the sweep can order chaos runes', () => {
+    for (const magic of [MAGIC_65, MAGIC_99])
+        expect(horrorFloor(HORROR_RUNES, magic) - horrorFloor({ ...HORROR_RUNES, 562: 50 }, magic)).toBe(80 * 3 * LOW_SHELF_PRICE);
+});
+
+test('an owned elemental staff takes its runes off the floor of Horror from the Deep', () => {
+    // The staff of air (1381) casts for the air runes. The strange wall still takes one.
+    const staff = { ...HORROR_RUNES, 1381: 1, 562: 50 };
+    expect(horrorFloor({ ...staff, 556: 1 })).toBe(horrorFloor(staff));
+    expect(horrorFloor({ ...staff, 556: 0 }) - horrorFloor(staff)).toBe(4 * LOW_SHELF_PRICE);
 });
 
 test('the coin floor counts the preset coins; Mort\'ton buys no vial of water', () => {

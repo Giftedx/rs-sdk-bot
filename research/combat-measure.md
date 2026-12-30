@@ -357,6 +357,13 @@ Ranged it adds is not needed at that point.
   **Conditions.** Ranged 92, 155 iron arrows, 70 longbows and 403 coins. **Evidence.** `extra:ranged-dragons-poor`, seeds 7 to 9:
   4,105, 4,258 and 4,131 ticks (hosted run 52624145250), and 4,504, 4,597 and 4,396 with a refill trip (52620686383).
   **Gap.** The practice shelf is full.
+- **Claim.** A camp loses 8.8 arrows for each 10,500 Ranged XP on average, 14.7 in one camp of ten and 21.0 in the worst. The
+  visit buys for 20, and the steel and mithril arrows count, because the camp shoots them first. With them in the count, no
+  camp becomes short, and 33 of 63 keep 2,850 coins on average. **Conditions.** 97 camps of hosted whole routes, Ranged 89 to
+  94 to 99, 6 of them with the live crowd. **Evidence.** `RESULT ok ranged-dragons` (`ammoUsed`, `xpGain`) and `RANGED_DRAGONS_ARMOUR` in the
+  logs; the 63 have a save before the row. **Gap.** The coins are the plan of the visit, not a paired run.
+- **Claim.** Better arrows pay for themselves: a camp takes 109.6 ticks for each 10,500 XP with iron only (14 camps), 104.4 with
+  steel (19) and 103.5 with steel and mithril (41). **Evidence.** The same logs, one-trip camps without a crowd.
 - **Claim.** A run that rests logged out from a crowd resumes on the safespot and finishes the camp. **Conditions.** Three other
   players at the camp until the rest. **Evidence.** `extra:ranged-dragons-poor-crowd`, seeds 7 to 9: 4,117, 4,282 and 4,013 ticks
   for both logins (hosted run 52624145250). **Gap.** Practice only.
@@ -1621,3 +1628,34 @@ spawns feed one player and not two. The rooms are 32 tiles apart (`CAMP_ROOMS` i
 **Evidence.** Live FastHaggis and HaggisAgain together in the west room: 13 and 14 % of 300 ticks stood still, and HaggisAgain
 took 80 ticks a kill (8 kills in 636 ticks). `extra:slayer-fire-giants-east`: 10 kills in 546 ticks with the walk in, 1 % waste.
 **Gap.** No live task with two players in the east room measured.
+
+## Ranged 92 to 99: soft targets against the blue dragon camp
+
+**Claim.** The blue dragon camp stays in the Iron Man route. A softer target gives more Ranged XP a tick, but the bones of the
+camp pay for that. **Conditions.** Magic shortbow, iron arrows, Ranged 92 at the start, no other player, 1,500 ticks at the
+spot without walk and bank. XP in the unit of the level table (100 for each hitpoint).
+
+| Target | XP a tick, seeds 7, 8 and 9 | Mean |
+|---|---|---:|
+| Ghouls west of Canifis | 129.2, 117.3, 130.7 | 125.7 |
+| Hobgoblins of the Crafting Guild peninsula | 120.1, 123.7, 127.5 | 123.8 |
+| Terrorbirds of the Gnome Stronghold | 121.3, 125.5, 120.1 | 122.3 |
+| Moss giants west of the Fishing Guild | 117.0, 127.7, 112.0 | 118.9 |
+| Hill giants of the Edgeville dungeon | 122.7, 109.7, 123.0 | 118.5 |
+
+The seeds of one target lie up to 16 apart, so the table does not rank them. The hobgoblins need no extra walk after the root
+hunt of Temple of Ikov. The camp takes 3,851 ticks for 359,000 XP (mean of 70 practice routes, with its armour visit and
+walk), and hobgoblins would take about 2,920. But the camp also buries about 26 dragon bones and keeps 11, about 90,000
+Prayer XP with the Ectofuntus. At least 14 dragons pay that when the Ectofuntus takes 13 bones. The rest at hobgoblins then saves about 300
+ticks of Ranged and adds about 200 at the Ectofuntus (ESTIMATE).
+**Evidence.** `extra:soft-target-*`, hosted run 52727865003. **Gap.** No route played with 14 dragons. The rate beside other
+players is not measured.
+
+## Bronze dragon tasks: the skip stays
+
+**Claim.** In the Slayer row a bronze dragon task goes to Turael. **Conditions.** 10 to 20 kills a task, 122 hitpoints,
+Defence 112, stab defence 50, dragon dagger, levels 99. **Evidence (ESTIMATE).** From the measured kills of elves, fire giants
+and black demons a kill takes 90 to 140 ticks, 106 in the middle. With an assumed way of 500 ticks, 15 kills give 18,300 XP
+in about 2,090 ticks. A skip with the task of Turael (7,956 XP in 971 ticks) and the missing XP at `SLAYER_ROW_PACE` takes
+1,743. At 20 kills and 90 ticks a kill the two are even. Iron and steel dragons have more Defence and give less XP a tick.
+**Gap.** No bronze dragon was killed on practice, and the way to the Brimhaven dungeon is not measured.

@@ -44,7 +44,8 @@ import {
     type OpenBotOptions,
 } from './rules';
 import { finish } from './settle';
-import { currentHostedScope } from './host-scope';
+import { accountOnline, currentHostedScope } from './host-scope';
+import { endLoginHold, holdForLogin } from '../login-hold';
 import { RELOG_GATE, RELOG_REOPEN, setRelogHook } from './relog';
 import { appendShopSeen, noteShelf, shopSeenWatcher } from '../shop-seen';
 import { trackLoginTriggers } from '../login-triggers';
@@ -133,10 +134,12 @@ export function accountOf(s: Session): Account {
 // the hosted script, a standalone worker uses its own process arguments.
 export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<Session> {
     if (executionContext.getStore()?.signal.aborted) return new Promise(() => {});
+    // Before the first await: in an await, another account of this process can play one more tick.
+    holdForLogin(name, () => accountOnline(name));
     // An in-process runner in a bot host routes this account's logins through the host's own openBot, so the host
     // tracks the session and logs it out when the runner ends. The hook is lifted for the call it makes back here.
     const hook = openHooks.get(name.toLowerCase());
-    if (hook) { openHooks.delete(name.toLowerCase()); try { return await hook(name, opts); } finally { openHooks.set(name.toLowerCase(), hook); } }
+    if (hook) { openHooks.delete(name.toLowerCase()); try { return await hook(name, opts); } finally { openHooks.set(name.toLowerCase(), hook); endLoginHold(name); } }
     // A helper module's openBot() inside a bot host goes through its hosted bot (host-scope.ts), which tracks and
     // logs out the session. The host's own call passes a log, so it reaches the login below.
     if (opts.log === undefined) { const hosted = currentHostedScope(); if (hosted) return hosted.openBot(name, opts); }
