@@ -1,6 +1,7 @@
 // World walking, ferry fallbacks, bank/knight relocation, Edgeville walking, and Draynor staging.
 import type { Outcome } from '../../../core/src/act';
 import { bankShut, depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, isInstantBankAmount, leaveBank, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositFast, openBankFast, withdrawFast } from '../../../core/src/bank-fast';
 import { accountOf, getWorld } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
@@ -558,12 +559,15 @@ async function leaveAtBank(s: Session, { id, keep, bank }: LeaveAtBank): Promise
     let detail = '';
     const walked = await walkTarget(s, bank, false);
     if (!walked.ok) detail = 'bank not reached';
-    else if (!(await s.bot.openBank()).success || !await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 })) detail = 'bank not open';
+    else if (!(await openBankFast(s)).ok) detail = 'bank not open';
     else {
-        const item = s.sdk.getInventory().find(i => i.id === id)!;
-        const sent = await s.bot.depositItem(item, before - keep);
-        if (!sent.success || !await waitUntil(s, () => held() <= keep, { timeoutTicks: 6 })) detail = 'deposit not seen';
-        await s.bot.closeBank();
+        // All, then the kept part back: both are menu options, and an exact amount opens the amount prompt.
+        if (!(await depositFast(s, id)).success) detail = 'deposit not seen';
+        else if (keep) {
+            const row = s.sdk.getState()?.bank?.items.find(i => i.id === id);
+            if (!row || !(await withdrawFast(s, row, keep)).success) detail = 'kept part not seen';
+        }
+        await leaveBank(s);
     }
     console.log(`WALK_LEAVE ${JSON.stringify({ id, before, held: held(), ticks: s.tick() - from, ...(detail ? { detail } : {}) })}`);
 }
