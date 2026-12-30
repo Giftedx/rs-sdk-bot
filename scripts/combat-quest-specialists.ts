@@ -13,6 +13,7 @@ import { isProtectedIronmanName } from '../packages/core/src/ironman-accounts';
 import { isLocalServer } from '../packages/core/src/localserver';
 import { componentId } from '../packages/core/src/logout';
 import { simBotsDir, statusDirForServer } from '../packages/core/src/practice-paths';
+import { hasSessionPrayerGuard } from '../packages/core/src/prayer-guard';
 import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
 import { startStatus } from '../packages/core/src/status';
 import { holdSessionStop, stopAsked, STOP_HOLD_TICKS } from '../packages/core/src/stop-hold';
@@ -1797,7 +1798,8 @@ export async function runWildyPvpSwings(
             inventory: s.sdk.getInventory(),
             oneDosePerDuel: duel,
         });
-        for (const prayerIndex of upkeep.prayers) void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
+        // A run with the prayer guard on leaves the swing prayers to the guard.
+        if (!hasSessionPrayerGuard(s.sdk)) for (const prayerIndex of upkeep.prayers) void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
         // An inventory action ends the attack. Right after a swing the next one is still 3 ticks away, so it costs nothing.
         const phase = lastXpTick === null ? 0 : (now - lastXpTick) % attackRate;
         const drinks = upkeep.drinkSlot !== null && phase <= 1 && now - lastDrink >= DRINK_GAP_TICKS;
