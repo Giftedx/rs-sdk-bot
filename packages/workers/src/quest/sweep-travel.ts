@@ -2612,8 +2612,43 @@ export function inDimintheisEstate(t: { x: number; z: number; level: number }): 
     return t.level === 0 && t.x >= VARROCK_EAST_GATE.x && t.x <= 3285 && t.z >= 3394 && t.z <= 3407;
 }
 
+export type HauntedMineArea = 'lift' | 'cartEnd' | 'fungus' | 'north' | 'southLane' | 'upper' | 'southLevel' | 'area1' | 'area2' | 'ledge' | 'landing';
+/**
+ * The part of the Haunted Mine that holds a tile. No part joins another on foot (the map in quest-hauntedmine.ts), and
+ * three parts share the square of the lift. Undefined on the flooded, boss and dark levels and outside the mine.
+ */
+export function hauntedMineArea({ x, z, level = 0 }: { x: number; z: number; level?: number }): HauntedMineArea | undefined {
+    const inside = (x0: number, x1: number, z0: number, z1: number) => x >= x0 && x <= x1 && z >= z0 && z <= z1;
+    if (level !== 0) return undefined;
+    if (inside(2752, 2815, 4480, 4543)) {
+        if (x < 2785 && z >= 4533) return 'cartEnd';
+        return x < 2790 || (x < 2798 && z <= 4522) ? 'fungus' : 'lift';
+    }
+    if (inside(2688, 2751, 4480, 4543)) return z <= 4518 && (x >= 2725 || z <= 4491 || (x >= 2711 && x <= 2720 && z <= 4495)) ? 'southLane' : 'north';
+    if (inside(2752, 2815, 4544, 4607)) return x >= 2778 && z <= 4576 ? 'southLevel' : 'upper';
+    if (inside(3400, 3439, 9606, 9655)) return z <= 9626 ? 'area2' : 'area1';
+    if (inside(3422, 3435, 3221, 3246)) return 'ledge';
+    return inside(3441, 3444, 3231, 3237) ? 'landing' : undefined;
+}
+/**
+ * The scripted step out of each part that has one way back. The parts of the lift side have their own steps, and the
+ * upper level has two ways out (exitMorytaniaPocketsToSurface).
+ */
+export const HAUNTED_MINE_WAY_OUT: Partial<Record<HauntedMineArea, { stand: { x: number; z: number; tol: number }; loc: { id: number; x: number; z: number }; to?: HauntedMineArea }>> = {
+    cartEnd: { stand: { x: 2774, z: 4539, tol: 1 }, loc: { id: 4968, x: 2774, z: 4540 }, to: 'north' },
+    fungus: { stand: { x: 2789, z: 4487, tol: 1 }, loc: { id: 4968, x: 2789, z: 4486 }, to: 'southLane' },
+    southLane: { stand: { x: 2734, z: 4504, tol: 1 }, loc: { id: 4970, x: 2734, z: 4503 }, to: 'southLevel' },
+    southLevel: { stand: { x: 2782, z: 4570, tol: 1 }, loc: { id: 4966, x: 2782, z: 4569 }, to: 'area2' },
+    area2: { stand: { x: 3409, z: 9623, tol: 1 }, loc: { id: 4922, x: 3408, z: 9623 }, to: 'ledge' },
+    ledge: { stand: { x: 3430, z: 3232, tol: 1 }, loc: { id: 4914, x: 3430, z: 3233 }, to: 'area1' },
+    area1: { stand: { x: 3436, z: 9637, tol: 1 }, loc: { id: 4920, x: 3437, z: 9637 }, to: 'landing' },
+    landing: { stand: { x: 3444, z: 3236, tol: 0 }, loc: { id: 4918, x: 3445, z: 3236 } },
+};
+const mineAreaOf = (p: { worldX: number; worldZ: number; level: number } | null | undefined) =>
+    p ? hauntedMineArea({ x: p.worldX, z: p.worldZ, level: p.level }) : undefined;
+/** Whether the player is in the Haunted Mine, its entrance caves or behind the cart, where only a scripted step leads out. */
 export const inHauntedMineGrid = (p: { worldX: number; worldZ: number; level: number }) =>
-    p.level === 0 && p.worldX >= 2680 && p.worldX <= 2830 && p.worldZ >= 4410 && p.worldZ <= 4620;
+    p.level === 0 && p.worldX >= 2680 && p.worldX <= 2830 && p.worldZ >= 4410 && p.worldZ <= 4620 || mineAreaOf(p) !== undefined;
 const inNatureGrotto = (p: { worldX: number; worldZ: number; level: number }) =>
     (p.level === 0 || p.level === 1) && p.worldX >= 3430 && p.worldX <= 3455 && p.worldZ >= 9725 && p.worldZ <= 9755;
 export const inGrottoIsland = (p: { worldX: number; worldZ: number; level: number }) =>
@@ -2621,7 +2656,7 @@ export const inGrottoIsland = (p: { worldX: number; worldZ: number; level: numbe
 const inPaterdomusCellar = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 3398 && p.worldX <= 3445 && p.worldZ >= 9880 && p.worldZ <= 9920;
 const inMorytaniaSurface = (p: { worldX: number; worldZ: number; level: number }) =>
-    isMorytaniaSurfaceTile({ x: p.worldX, z: p.worldZ, level: p.level });
+    isMorytaniaSurfaceTile({ x: p.worldX, z: p.worldZ, level: p.level }) && mineAreaOf(p) === undefined;
 /** Whether the player is east of the Salve (the surface, the Paterdomus cellar, the grotto or the Haunted Mine), where the
  * walker has no link west: the Paterdomus trapdoors are scripted steps (enterMorytania, leaveMorytania). */
 export const inMorytania = (p: { worldX: number; worldZ: number; level: number }) =>
@@ -2826,6 +2861,58 @@ export function hauntedMineBossDoorPath(x: number, z: number): Array<{ x: number
     return [...north, [2791, 4454], [2798, 4453]].map(([px, pz], i) => ({ x: px!, z: pz!, tol: i < north.length ? 0 : 1 }));
 }
 
+/** Follows the haunted cart of a one-tile lane: its row, and the direction of its last step. */
+function watchMineCart(s: Session, lane: number, from: number, to: number) {
+    const cart = { z: 0, dir: 0, seen: -1 };
+    const stop = s.onTick(() => {
+        for (const n of (s.sdk.getState()?.nearbyNpcs ?? []) as any[]) {
+            if (!/^mine cart$/i.test(n.name)) continue;
+            const nx = n.tileX ?? n.x, nz = n.tileZ ?? n.z;
+            if (nx !== lane || nz < from || nz > to) continue;
+            if (cart.seen >= 0 && nz !== cart.z) cart.dir = Math.sign(nz - cart.z);
+            cart.z = nz; cart.seen = s.tick();
+        }
+    });
+    return { cart, fresh: () => cart.seen === s.tick(), stop };
+}
+
+async function runInMine(s: Session, wx: number, wz: number, ticks: number): Promise<boolean> {
+    const pos = () => s.sdk.getState()?.player;
+    await s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
+    for (let i = 0; i < ticks; i++) {
+        const q = pos();
+        if (q && q.worldX === wx && q.worldZ === wz) return true;
+        await waitTicks(s, 1);
+        if (i % 4 === 3) await s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
+    }
+    const q = pos();
+    return !!q && q.worldX === wx && q.worldZ === wz;
+}
+
+/** The lane of cart 1 from the ladder of the fungus area to the north, by its side step (quest-hauntedmine.ts lane1). */
+async function mineLaneNorth(s: Session): Promise<{ ok: boolean; detail?: string }> {
+    const pos = () => s.sdk.getState()?.player;
+    const past = () => (pos()?.worldX ?? 0) >= 2728 && (pos()?.worldZ ?? 0) >= 4503;
+    const { cart, fresh, stop } = watchMineCart(s, 2727, 4489, 4511);
+    try {
+        for (let a = 0; a < 5 && !past(); a++) {
+            const w = await morytaniaWalk(s, [{ x: 2726, z: 4488, tol: 0 }]);
+            if (!w.ok) return w;
+            if (!await waitUntil(s, () => fresh() && cart.dir === 1 && cart.z >= 4497, { timeoutTicks: 80 })) continue;
+            if (await runInMine(s, 2728, 4503, 12)) break;
+            console.log(`MORYTANIA_LANE1_RETRY try=${a} at=${pos()?.worldX},${pos()?.worldZ} cart=${cart.z}/${cart.dir}`);
+        }
+        if (!past()) return { ok: false, detail: `Morytania Haunted Mine lane 1 north failed at ${pos()?.worldX},${pos()?.worldZ}` };
+        if ((pos()?.worldX ?? 0) === 2728 && (pos()?.worldZ ?? 0) === 4503) {
+            await waitUntil(s, () => fresh() && cart.dir === -1 && cart.z <= 4501, { timeoutTicks: 80 });
+            await runInMine(s, 2729, 4510, 10);
+        }
+        return { ok: true };
+    } finally {
+        stop();
+    }
+}
+
 /**
  * Exit scripted Morytania pockets (Haunted Mine, Nature Grotto level 0/1, Grotto Island) to the Morytania surface.
  * No-op when already on the Morytania surface, in the Paterdomus cellar, or outside Morytania.
@@ -2869,52 +2956,48 @@ export async function exitMorytaniaPocketsToSurface(s: Session): Promise<{ ok: b
             const s2 = await morytaniaLocStep(s, 'haunted mine lift_flooded', [4942], 2726, 4456, /./, () => (pos()?.worldX ?? 0) >= 2785 && (pos()?.worldZ ?? 0) >= 4480);
             if (!s2.ok) return s2;
         }
-        if ((pos()?.worldX ?? 0) >= 2785 && (pos()?.worldZ ?? 0) >= 4480 && (pos()?.worldZ ?? 9999) <= 4545) {
+        // One step at a time along the parts that have one way back.
+        const wayBack = async (parts: readonly HauntedMineArea[]): Promise<{ ok: boolean; detail?: string }> => {
+            for (const part of parts) {
+                if (mineAreaOf(pos()) !== part) continue;
+                if (part === 'southLane') {
+                    const lane = await mineLaneNorth(s);
+                    if (!lane.ok) return lane;
+                }
+                const { stand, loc, to } = HAUNTED_MINE_WAY_OUT[part]!;
+                const w = await morytaniaWalk(s, [stand]);
+                if (!w.ok) return w;
+                const step = await morytaniaLocStep(s, `haunted mine ${part} out`, [loc.id], loc.x, loc.z, /./, () => !!pos() && mineAreaOf(pos()) === to);
+                if (!step.ok) return step;
+            }
+            return { ok: true };
+        };
+        const ended = await wayBack(['cartEnd']);
+        if (!ended.ok) return ended;
+        if (mineAreaOf(pos()) === 'lift') {
             const w = await morytaniaWalk(s, [{ x: 2796, z: 4530, tol: 2 }]);
             if (!w.ok) return w;
-            const s3 = await morytaniaLocStep(s, 'haunted mine wB', [4968], 2796, 4529, /./, () => (pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 0) >= 4510);
+            const s3 = await morytaniaLocStep(s, 'haunted mine wB', [4968], 2796, 4529, /./, () => mineAreaOf(pos()) === 'north');
             if (!s3.ok) return s3;
         }
-        if ((pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 0) >= 4510) {
+        if (mineAreaOf(pos()) === 'north') {
             if ((pos()?.worldZ ?? 0) <= 4531) {
-                const runTo = async (wx: number, wz: number, ticks: number) => {
-                    await s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
-                    for (let i = 0; i < ticks; i++) {
-                        const q = pos();
-                        if (q && q.worldX === wx && q.worldZ === wz) return true;
-                        await waitTicks(s, 1);
-                        if (i % 4 === 3) await s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
-                    }
-                    const q = pos();
-                    return !!q && q.worldX === wx && q.worldZ === wz;
-                };
-                let cartZ = 0, cartDir = 0, cartSeen = -1;
-                const offCart = s.onTick(() => {
-                    for (const n of (st()?.nearbyNpcs ?? []) as any[]) {
-                        if (!/^mine cart$/i.test(n.name)) continue;
-                        const nx = n.tileX ?? n.x, nz = n.tileZ ?? n.z;
-                        if (nx !== 2739 || nz < 4526 || nz > 4533) continue;
-                        if (cartSeen >= 0 && nz !== cartZ) cartDir = Math.sign(nz - cartZ);
-                        cartZ = nz; cartSeen = s.tick();
-                    }
-                });
+                const { cart, fresh, stop } = watchMineCart(s, 2739, 4526, 4533);
                 let crossed = false;
                 try {
                     for (let a = 0; a < 5 && !crossed; a++) {
                         if ((pos()?.worldZ ?? 0) < 4532) {
                             const w0 = await morytaniaWalk(s, [{ x: 2737, z: 4526, tol: 1 }]);
                             if (!w0.ok) return w0;
-                            const okSide = await runTo(2738, 4529, 8);
-                            if (!okSide) continue;
-                            const okWait = await waitUntil(s, () => cartSeen === s.tick() && cartDir === -1 && cartZ === 4529, { timeoutTicks: 80 });
-                            if (!okWait) continue;
-                            await runTo(2740, 4531, 8);
+                            if (!await runInMine(s, 2738, 4529, 8)) continue;
+                            if (!await waitUntil(s, () => fresh() && cart.dir === -1 && cart.z === 4529, { timeoutTicks: 80 })) continue;
+                            await runInMine(s, 2740, 4531, 8);
                         }
-                        crossed = (await runTo(2740, 4532, 8)) || (pos()?.worldZ ?? 0) >= 4532;
-                        if (!crossed) console.log(`MORYTANIA_LANE4_RETRY try=${a} at=${pos()?.worldX},${pos()?.worldZ} cart=${cartZ}/${cartDir}`);
+                        crossed = (await runInMine(s, 2740, 4532, 8)) || (pos()?.worldZ ?? 0) >= 4532;
+                        if (!crossed) console.log(`MORYTANIA_LANE4_RETRY try=${a} at=${pos()?.worldX},${pos()?.worldZ} cart=${cart.z}/${cart.dir}`);
                     }
                 } finally {
-                    offCart();
+                    stop();
                 }
                 if (!crossed) return { ok: false, detail: `Morytania Haunted Mine lane4 north failed at ${pos()?.worldX},${pos()?.worldZ}` };
             }
@@ -2926,19 +3009,14 @@ export async function exitMorytaniaPocketsToSurface(s: Session): Promise<{ ok: b
         // The large doors at 2794,4594 on the way to the main exit open from the east only to a holder of the reward key
         // (4077, hauntedmine_crystals.rs2:7-18). Without it the way out is the way in: the ladder to area 1, the crawl
         // hole and the cart on the path. The crawl turns a glowing fungus to dust (hauntedmine_fungus.rs2:38-46).
-        if (pos() && inHauntedMineGrid(pos()!) && !(st()?.inventory ?? []).some((i: { id: number }) => i.id === 4077)) {
+        if (mineAreaOf(pos()) === 'upper' && !(st()?.inventory ?? []).some((i: { id: number }) => i.id === 4077)) {
             const w = await morytaniaWalk(s, [{ x: 2774, z: 4577, tol: 1 }]);
             if (!w.ok) return w;
             const l1 = await morytaniaLocStep(s, 'haunted mine ladder to area 1', [4966], 2773, 4577, /./, () => (pos()?.worldZ ?? 0) > 9000);
             if (!l1.ok) return l1;
-            const wc = await morytaniaWalk(s, [{ x: 3436, z: 9637, tol: 1 }]);
-            if (!wc.ok) return wc;
-            const c1 = await morytaniaLocStep(s, 'haunted mine crawl hole out', [4920], 3437, 9637, /./, () => (pos()?.worldZ ?? 9999) < 4000);
-            if (!c1.ok) return c1;
-            const wj = await morytaniaWalk(s, [{ x: 3444, z: 3236, tol: 0 }]);
-            if (!wj.ok) return wj;
-            return morytaniaLocStep(s, 'haunted mine cart jump out', [4918], 3445, 3236, /./, () => (pos()?.worldX ?? 0) >= 3446);
         }
+        const out = await wayBack(['fungus', 'southLane', 'southLevel', 'area2', 'ledge', 'area1', 'landing']);
+        if (!out.ok) return out;
         if (pos() && inHauntedMineGrid(pos()!)) {
             const w = await morytaniaWalk(s, [{ x: 2792, z: 4592, tol: 2 }]);
             if (!w.ok) return w;
