@@ -32,6 +32,15 @@ test('each stage has its step', () => {
         'keys', 'keys', 'keys', 'safe', 'thug', 'hag snake', 'hag dung', 'hag again', 'report', 'leader', 'villager', 'villager thanks', 'finish', 'done']);
 });
 
+test('the talk for a lost receipt never sends the clicks that bought the camels', () => {
+    const script = readFileSync(resolve(import.meta.dir, '../../../scripts/generated/quest-feud.ts'), 'utf8');
+    const plans = JSON.parse(readFileSync(resolve(import.meta.dir, '../../../scripts/generated/talk-plans.json'), 'utf8'))['quest-feud'];
+    const label = (step: string) => new RegExp(`^ +'?${step}'?: \\(\\) => talk\\('([^']+)', NPC\\.camel`, 'm').exec(script)?.[1];
+    expect(plans[label('camels')!]).toContain(2497);
+    expect(label('lost receipt')).toBeDefined();
+    expect(plans[label('lost receipt')!]).toBeUndefined();
+});
+
 test('the bits and the pack pick the step inside a stage', () => {
     expect(feudStep(at(2, { asked: 2 }), holds())).toBe('ask bandit');
     expect(feudStep(at(4), holds(I.receipt, I.receipt))).toBe('receipt bandit');

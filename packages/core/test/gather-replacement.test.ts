@@ -46,3 +46,21 @@ test('a lost law talisman comes again from Dunstan, for free', () => {
     expect(options.filter((o) => choices[0]!.test(o))).toEqual(['Can I have another law talisman?']);
     expect(readFileSync(new URL('pack/npc.pack', content), 'utf8')).toContain(`\n${npc}=death_smithy\n`);
 });
+
+test('soft leather, which no shop sells, comes from a cow and the tanner of Al Kharid', () => {
+    const LEATHER = 1741, HIDE = 1739;
+    const plan = gatherPlan([{ id: LEATHER, count: 1 }], { x: 3222, z: 3218, level: 0 }, () => [], () => Infinity);
+    expect(plan.gathers).toEqual([{ id: HIDE, count: 1, how: 'kill' }, { id: LEATHER, count: 1, how: 'npc' }]);
+    expect(plan.still).toEqual([]);
+    expect(plan.coins).toBe(1);
+    const tanner = readFileSync(new URL('scripts/areas/area_alkharid/scripts/tanner.rs2', content), 'utf8');
+    const { choices, npc, button } = NPC_SOURCES[LEATHER]!;
+    const options = [...tanner.split('\n').find((l) => l.includes('~p_choice2_header("Yes please."'))!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+    expect(options.filter((o) => choices[0]!.test(o))).toEqual(['Yes please.']);
+    expect(tanner).toContain(`[if_button,${button}] @tan_soft_leather(1);`);
+    expect(tanner).toContain('Soft leather: 1 gp"');
+    expect(readFileSync(new URL('scripts/drop tables/scripts/cow.rs2', content), 'utf8')).toMatch(/^obj_add\(npc_coord, cow_hide, 1/m);
+    const pack = (file: string) => readFileSync(new URL(`pack/${file}.pack`, content), 'utf8');
+    expect(pack('npc')).toContain(`\n${npc}=tanner\n`);
+    expect(pack('obj')).toContain(`\n${HIDE}=cow_hide\n`);
+});

@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { coinRepairStep, ironBarStep, lostNailSteps, lostTalismanSteps } from '../../../scripts/ironman-live-run/plan-row-live';
-import { BODY_TALISMAN_STEP, FAVOUR_RUNECRAFT_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
+import { coinRepairStep, ironBarStep, lostBowSteps, lostNailSteps, lostTalismanSteps, lostWeaponSteps, stepDecision } from '../../../scripts/ironman-live-run/plan-row-live';
+import { BODY_TALISMAN_STEP, FAVOUR_RUNECRAFT_STEP, FIRE_MELEE_WEAPON_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
 import { stageSupply } from '../../../scripts/ironman-live-run/stage-supply';
 import { loadIronmanNextCuts, loadIronmanNextOrder } from '../../planner/src/ironman-schedule';
 import { questSweepNeeds } from '../src/quest/bank-needs';
+import { XP_99 } from '../../../scripts/ironman-live-run/stage-receipt';
 import { coinsMissing } from '../src/quest/prep-utils';
 
 const DIR = join(import.meta.dir, '../../../scripts/generated');
@@ -96,4 +97,63 @@ test('a Runecraft loop with no body talisman gets one from the guards', () => {
     for (const lost of ['rune 556', 'talisman 1438']) expect(lostTalismanSteps(loop!.text, no(lost))).toEqual([]);
     expect(lostTalismanSteps(loop!.text, 'RESULT fail rc-body-loop {"failure":"stopped at mine: died"}')).toEqual([]);
     expect(lostTalismanSteps(guild!.text, no('talisman 1446'))).toEqual([]);
+});
+
+test('a Curse row that lost its talisman kills for that one', () => {
+    const order = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts();
+    const lost = (name: string) => `RESULT fail Error: Error: next acquisition: ${name} required for requested altar xp= at=3184,3436,0`;
+    for (const row of ['magic-66-curse', 'magic-curse-99']) {
+        const spec = planRowSpec(row, order, cuts);
+        if (!spec || !('steps' in spec)) throw Error('no steps');
+        const text = spec.steps[0]!.text;
+        expect(lostTalismanSteps(text, lost('water talisman1444')).map(s => s.text)).toEqual([expect.stringContaining('aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"')]);
+        const body = lostTalismanSteps(text, lost('body talisman1446'));
+        expect(body.map(s => s.text)).toEqual([BODY_TALISMAN_STEP.text]);
+        // Runecraft is 99 at this row: the skip rule of the Runecraft row would leave the talisman out.
+        expect(body[0]!.skipAtLevel?.skill).toBe('Magic');
+        // No wizard or guard has these, and a death has a way of its own.
+        for (const other of ['mind talisman1448', 'cosmic talisman1454']) expect(lostTalismanSteps(text, lost(other))).toEqual([]);
+        expect(lostTalismanSteps(text, 'RESULT fail Error: own-curse splash stopped: died')).toEqual([]);
+    }
+    expect(lostTalismanSteps('scripts/aio-skiller.ts runecraft bank 99', lost('water talisman1444'))).toEqual([]);
+});
+
+test('a dragon step that lost its bow and the last bow string makes both again', () => {
+    const order = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts();
+    const lost = 'RESULT fail script threw: Error: ranged-dragons prerequisite: missing magic_shortbow (861) or unstrung_magic_shortbow + bow_string';
+    for (const row of ['ranged-dragons', 'watchtower']) {
+        const spec = planRowSpec(row, order, cuts);
+        if (!spec || !('steps' in spec)) throw Error('no steps');
+        const dragons = spec.steps.find(s => s.text.startsWith('scripts/route/ranged-dragons.ts '))!;
+        const steps = lostBowSteps(dragons.text, lost);
+        expect(steps.map(s => s.text.split(' ').slice(0, 3).join(' '))).toEqual([
+            'scripts/aio-skiller.ts woodcutting yews', 'scripts/aio-skiller.ts crafting inventory', 'scripts/aio-skiller.ts crafting bowstrings',
+        ]);
+        // Each item is made only when it is missing. Ranged is 99 at the Watch Tower, so no level leaves a step out.
+        const run = (owned: [number, number][]) => steps.map(s => stepDecision(s, { skills: { Ranged: XP_99 }, coins: 0, completeQuests: new Set(), bankObserved: true, ownedIds: new Set(owned.map(o => o[0])), ownedCounts: new Map(owned) }).run);
+        expect(run([])).toEqual([true, true, true]);
+        expect(run([[72, 1]])).toEqual([false, false, true]);
+        expect(run([[1777, 2], [1513, 1]])).toEqual([false, true, false]);
+        expect(lostBowSteps(dragons.text, 'RESULT fail ranged-dragons out of usable arrows (<3)')).toEqual([]);
+        expect(lostBowSteps(spec.steps.at(-1)!.text === dragons.text ? spec.steps[0]!.text : spec.steps.at(-1)!.text, lost)).toEqual([]);
+    }
+});
+
+test('a Holy Grail sweep that lost every weapon it takes buys the scimitar of Zeke', () => {
+    const spec = planRowSpec('holy-grail', loadIronmanNextOrder()!, loadIronmanNextCuts());
+    if (!spec || !('steps' in spec)) throw Error('no steps');
+    const sweep = spec.steps.find(s => / sweep grail\b/.test(s.text))!.text;
+    for (const lost of ['1333:1', '954:1,1333:1']) {
+        const steps = lostWeaponSteps(sweep, `RESULT fail quest-sweep grail missing ${lost} xp= at=2757,3478,0`);
+        expect(steps.map(s => s.text)).toEqual([FIRE_MELEE_WEAPON_STEP.text]);
+        const run = (id: number) => stepDecision(steps[0]!, { skills: {}, coins: 5_000, completeQuests: new Set(), bankObserved: true, ownedIds: new Set([id]), ownedCounts: new Map([[id, 1]]) }).run;
+        // The sweep takes no dragon scimitar, dragon longsword or rune dagger, so these leave the purchase in.
+        expect([1329, 1331, 1333, 35].map(run)).toEqual([false, false, false, false]);
+        expect([4587, 1305, 1213].map(run)).toEqual([true, true, true]);
+    }
+    expect(lostWeaponSteps(sweep, 'RESULT fail quest-sweep grail missing 995:60')).toEqual([]);
+    expect(lostWeaponSteps('scripts/aio-quester.ts sweep merlin', 'RESULT fail quest-sweep merlin missing 1333:1')).toEqual([]);
+    // An empty purse has a way of its own: the purchase says so, and the row farms the coins that it can spend.
+    const view = { skills: { Thieving: XP_99 }, coins: 0, completeQuests: new Set<string>(), bankObserved: true, ownedIds: new Set<number>(), ownedCounts: new Map<number, number>() };
+    expect(coinRepairStep(FIRE_MELEE_WEAPON_STEP.text, 'RESULT fail boughtTotal=0 spentTotal=0 stop=coin-reserve', view)).toContain('2000');
 });

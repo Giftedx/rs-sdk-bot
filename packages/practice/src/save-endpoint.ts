@@ -309,11 +309,14 @@ export function resetPracticeWorld(world: SaveWorld, extras?: ResetPracticeWorld
     extras?.runBootTick?.(world);
 }
 
+/** RESTOCK_WAIT_MAX_TICKS of packages/core/src/wait-offline.ts, which the engine process does not load. */
+const OFFLINE_MAX_TICKS = 36_000;
+
 // Deterministic lockstep parks the world when nobody is connected. A real
 // logged-out wait advances shops, NPCs and ground spawns without player time.
 export function advanceWhileOffline(world: SaveWorld, ticks: number, lockstep: boolean): Response {
     if (!lockstep || !world.cycle) return json({error: 'requires parked lockstep'}, 409);
-    if (!Number.isInteger(ticks) || ticks < 1 || ticks > 9000) return json({error: 'invalid wait'}, 400);
+    if (!Number.isInteger(ticks) || ticks < 1 || ticks > OFFLINE_MAX_TICKS) return json({error: 'invalid wait'}, 400);
     const start = world.currentTick;
     for (let i = 0; i < ticks; i++) {
         if (!isWorldIdle(world)) return json({error: 'world busy'}, 409);

@@ -1,5 +1,6 @@
 // Pure planning helpers, tables, item catalogs, routing geometry, and bank/shop/skill-training calculators for quest sweep.
 import { PASS_ORBS } from './upass-bow';
+import type { PackKeepItem } from '../../../core/src/bank-fast';
 import { isMeal, mealIds } from '../../../core/src/meals';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -159,7 +160,9 @@ export function stageQuestTeleRunes(
     stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean; melee?: boolean },
 ): void {
     const repeat = REPEAT_CASTS[quest];
-    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && !repeat && coinsOwned < 500)) return;
+    // The coins pay for missing runes in a shop. Fenkenstrain, the Grand Tree, Holy Grail and the repeat casts take owned runes only.
+    const ownedOnly = quest === 'fenk' || quest === 'grandtree' || quest === 'grail' || !!repeat;
+    if ((quest !== 'grandtree' && spendableLaws <= 0) || (!ownedOnly && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
         for (const [id, n] of entries) {
             base.set(id, (base.get(id) ?? 0) + n);
@@ -572,9 +575,10 @@ export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], b
 }
 
 // A kill gather can equip a weapon the script needs worn. Credit only that exact kit item.
-export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number, earlyWeapon?: number) {
+export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number, earlyWeapon?: number, wornEarly: readonly number[] = []) {
     // A bank pass with no free slot wears a weapon of the kit at once (sweep.ts earlyWeapon), so it is not in the pack.
-    const equipped = worn.filter(i => (i.id === killWeapon || i.id === earlyWeapon) && kit.some(k => k.id === i.id));
+    // So is a kit item put on before the bulk gathers (`wornEarly`).
+    const equipped = worn.filter(i => (i.id === killWeapon || i.id === earlyWeapon || wornEarly.includes(i.id)) && kit.some(k => k.id === i.id));
     return plan(need, [...pack, ...equipped], []).missing;
 }
 
@@ -907,6 +911,17 @@ export function crestAntipoisonNeeds(
 // Shades of Mort'ton's vials of water (227) are a find too: live vial shelves read 0 on most visits, and quest-mortton.ts
 // fills empty vials from the spawns in Herbi Flax's house at the Mort'ton sink. A banked vial is still withdrawn.
 export const QUEST_FINDS: Record<string, readonly number[]> = { dig: [1609, 973], mm: [3183], druidspirit: [2952], mortton: [3410, 227, 253], routequest: [2958], seaslug: [596], elemental: [1733, 1741], chompybird: [2862, 2859, 2866], tbwt: [3142, 3125, 3162, 3159, 1712, 561, 1239] };
+/** The finds go from the needs to the optional items. One that a resumed stage asks for (`asked`, QuestResume.extra) is gone from its place: it stays a need of that count. */
+export function optionalFinds(base: Map<number, number>, food: Map<number, number>, finds: readonly number[], asked: readonly { readonly id: number; readonly count: number }[]): void {
+    for (const id of finds) {
+        const gone = asked.find((i) => i.id === id);
+        if (gone) base.set(id, gone.count);
+        else if (base.has(id)) {
+            food.set(id, (food.get(id) ?? 0) + base.get(id)!);
+            base.delete(id);
+        }
+    }
+}
 // The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
 // 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
 // Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
@@ -1011,6 +1026,19 @@ export function dragonShipFirst(at: { x: number; z: number } | null, sails: bool
     if (!lumbridgeTeleport) return true;
     return !!at && Math.abs(at.x - 2935) <= 40 && Math.abs(at.z - 3250) <= 40;
 }
+
+/**
+ * A surface tile of Crandor: x 2814 to 2864, z 3232 to 3310 (a flood fill of the map files from the crash tile). Karamja ends at z 3206.
+ * The way from the crash to the hole goes round the north, 68 tiles from the crash.
+ */
+export const onCrandor = (at: { x: number; z: number }): boolean => at.x >= 2814 && at.x <= 2864 && at.z >= 3225 && at.z <= 3310;
+
+/**
+ * Elvarg's fight starts with 210 effective Hitpoints and some prayer. A character that a lost connection left in the lair
+ * needs 120 and no prayer: with the shield she hits at most 10, one attack in 4 ticks, and the way back costs a new ship.
+ */
+export const elvargEntryShort = (o: { inLair: boolean; effective: number; prayer: number }): boolean =>
+    o.inLair ? o.effective < 120 : o.effective < 210 || o.prayer <= 0;
 
 // Elvarg's AP -> OP roll requires lineofwalk(npc_coord, coord) from the SW corner.
 // The skull at 2848,9634 blocks that ray to 2849,9634 despite valid melee contact.
@@ -1369,6 +1397,24 @@ export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[]
             !(g.how === 'combine' && (COMBINE_SOURCES[g.id] ?? []).some((u) => planned.has(u))) &&
             !(g.how === 'identify' && IDENTIFY_SOURCES[g.id] && planned.has(IDENTIFY_SOURCES[g.id]!.from)),
     );
+}
+/**
+ * The count of a withdrawal that also takes `more` for a later quest or a stop on the way: never more than the bank holds.
+ * After a death took the purse, the quest alone can take every coin that is left.
+ */
+export const withdrawMore = (count: number, more: number, banked: number): number => Math.max(count, Math.min(count + more, banked));
+/** A gather of this many items that do not stack is a bulk gather. */
+const BULK_GATHER = 3;
+/**
+ * The gathers to do after all others when the inputs do not fit the pack: until then the small inputs become one potion, a
+ * bowl of chunks or worn boots, and leave their slots. Eadgar's Ruse with nothing in the bank needs 28 slots beside the
+ * runes and the weapon. An item that another gather uses up is not one of them.
+ * Bench extra:sweep-eadgar-no-stock.
+ */
+export function bulkGathersLast(gathers: readonly Gather[], stackable: (id: number) => boolean): Gather[] {
+    const used = new Set(gathers.flatMap((g) => [...(COMBINE_SOURCES[g.id] ?? []), ...(USE_SOURCES[g.id]?.uses ?? []), ...(NPC_SOURCES[g.id]?.needs ?? []).map((n) => n.id)]));
+    const bulk = gathers.filter((g) => (g.how === 'pick' || g.how === 'kill') && g.count >= BULK_GATHER && !stackable(g.id) && !used.has(g.id));
+    return bulk.length < gathers.length ? bulk : [];
 }
 // The shop plan visits the first seller of each item no source covers. Such a shop sells its other items with no detour,
 // so they cost nothing to reach. Prince Ali Rescue buys its bronze bar from Shantay, and its two buckets of water come
@@ -3469,20 +3515,24 @@ export const morttonExtraCoins = (pack: number, withdrawn: number, bank: number)
 
 /** The doses in the four vials of Serum 207. */
 export const morttonDoses = (held: (id: number) => number): number => held(3414) + 2 * held(3412) + 3 * held(3410) + 4 * held(3408);
-/** The doses that the quest still takes from a stage: one for the store until the temple stands, one for Ulsquire's last talk. */
-export const morttonDosesNeeded = (stage: number): number => (stage >= 60 ? 1 : 2);
+/** The doses that the quest still takes from a stage: one for the store until the temple stands or for new olive oil (`oilLost`), one for Ulsquire's last talk. */
+export const morttonDosesNeeded = (stage: number, oilLost = false): number => (stage < 60 || (stage < 80 && oilLost) ? 2 : 1);
 /** What one more brew takes from the bank when a resumed quest holds too few doses: a tarromin (clean, else unidentified),
  * the ashes and a vial (of water, else empty). Nothing when the account does not own all three. */
-export function morttonBrewKit(stage: number, pack: (id: number) => number, bank: (id: number) => number): Item[] {
-    if (stage < 10 || stage >= 85 || morttonDoses(pack) + morttonDoses(bank) >= morttonDosesNeeded(stage)) return [];
+export function morttonBrewKit(stage: number, pack: (id: number) => number, bank: (id: number) => number, oilLost = false): Item[] {
+    if (stage < 10 || stage >= 85 || morttonDoses(pack) + morttonDoses(bank) >= morttonDosesNeeded(stage, oilLost)) return [];
     const kit = [[253, 203], [592], [227, 229]].map((ids) => ids.find((id) => pack(id) > 0) ?? ids.find((id) => bank(id) > 0));
     return kit.some((id) => id === undefined) ? [] : kit.map((id) => ({ id: id!, count: 1 }));
 }
 
 /** The temple sets (a plank, a brick, 5 pastes in one stack) that the pack holds after a store trip, at most 8: the free
  * slots and the slots of the pieces that it holds now. Each more trip can cost the last dose of serum. */
-export const morttonSets = (free: number, planks: number, bricks: number, paste: number): number =>
-    Math.max(1, Math.min(8, Math.floor((free + planks + bricks + (paste > 0 ? 1 : 0) - 1) / 2)));
+export const morttonSets = (free: number, planks: number, bricks: number, paste: number): number => {
+    // Planks beyond the sets keep their slots, for example those of the next quest.
+    const slots = free - (paste > 0 ? 0 : 1);
+    for (let sets = 8; sets > 1; sets--) if (Math.max(0, sets - planks) + Math.max(0, sets - bricks) <= slots) return sets;
+    return 1;
+};
 
 export function morttonNpcOption(name: string, requested: 1 | 3 | 4, cured: boolean) {
     if (!cured) return null;
@@ -3674,6 +3724,40 @@ export const POTION_STEP_COINS = 600;
 const NEXT_START_RUNES: Readonly<Record<string, { next: string; magic: number; items: readonly Item[] }>> = {
     tbwt: { next: 'misc', magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
 };
+
+/**
+ * QUEST_SWEEP_NEXT_KIT=<item id>[|<item id>...]:<count>,...: what the step after this quest takes from the bank stop of the
+ * quest. A rune count comes on top of the runes of the quest. The kit comes whole or not at all: the next step then does
+ * without it, and the quest keeps its slots. `held` names the tools of the kit that the pack holds: the deposits of the stop
+ * must leave them, and `free` has no slot for them unless `keeps` names them.
+ */
+export function nextStepKit(kit: readonly PackKeepItem[], pack: readonly Item[], bank: readonly Item[], taken: readonly Item[], free: number,
+    keeps: (id: number) => boolean = () => false): { items: Item[]; held: number[] } {
+    const out: Item[] = [], held: number[] = [], none = { items: [], held: [] };
+    for (const want of kit) {
+        const ids = [want.id, ...(want.alts ?? [])];
+        const own = STACKS.has(want.id) ? undefined : ids.find(id => countItems(pack, id) + countItems(taken, id) >= want.amount);
+        if (own !== undefined) {
+            if (countItems(pack, own) > 0) held.push(own);
+            continue;
+        }
+        const id = ids.find(i => countItems(bank, i) - countItems(taken, i) >= want.amount);
+        if (id === undefined) return none;
+        out.push({ id, count: want.amount });
+    }
+    const slots = out.reduce((n, i) => n + (STACKS.has(i.id) ? Number(countItems(pack, i.id) + countItems(taken, i.id) === 0) : i.count), 0)
+        + held.reduce((n, id) => n + (keeps(id) ? 0 : countItems(pack, id)), 0);
+    return slots <= free ? { items: out, held } : none;
+}
+
+/** `reserve` with the runes of the kit on top, while the bank and the pack hold the whole kit. The teleports of the quest are
+ *  counted before the kit is taken, so without this hold one cast could take a rune that the kit cannot do without. */
+export function withNextKitHolds(kit: readonly PackKeepItem[], pack: readonly Item[], bank: readonly Item[],
+    reserve: ReadonlyMap<number, number> = new Map()): Map<number, number> {
+    const holds = new Map(reserve);
+    for (const { id, count } of nextStepKit(kit, pack, bank, [], 28).items) if (STACKS.has(id)) holds.set(id, (holds.get(id) ?? 0) + count);
+    return holds;
+}
 
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
 export function prestageBankHubItems(

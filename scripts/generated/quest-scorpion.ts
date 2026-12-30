@@ -147,7 +147,27 @@ try {
     const catchScorp = (k: 'a' | 'b' | 'c', at: { x: number; z: number }) => catchScorpion(q, k, at);
     const ladderAt = (at: { x: number; z: number }, re: RegExp) => () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - at.x), Math.abs(l.z - at.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => re.test(o.text)));
 
-    if (FROM < 2) {
+    const inTower = () => q.cheb(THORMAC.x, THORMAC.z) <= 8;
+    // Up the Sorcerer's Tower from the tile below its first ladder, or from an upper floor.
+    const upTower = async (): Promise<void> => {
+        for (let lv = q.lvl(); lv <= 2; lv++) {
+            const at = TOWER[lv]!;
+            if (lv > 0) await q.walk(`tower ${lv}`, [{ x: at.x, z: at.z, tol: 1 }]);
+            await q.climb(`tower up ${lv}`, ladderAt(at, /climb-up/i), /climb-up/i, () => q.lvl() === lv + 1);
+        }
+    };
+
+    // Thormac gives an empty cage again when the pack and the bank hold none (thormac.rs2 thormac_lost_cage).
+    // Bench extra:sweep-scorpion-lost-cage.
+    const lostCage = FROM >= 1 && !CAGES.some(id => q.has(id));
+    if (lostCage) {
+        console.log(`SCORPION_CAGE_AGAIN ${JSON.stringify({ from: FROM, at: q.T() })}`);
+        if (!(q.lvl() > 0 && inTower())) await q.walk('to tower for a cage', [{ x: TOWER[0]!.x, z: TOWER[0]!.z - 1, tol: 1 }]);
+        await upTower();
+        await q.talk('thormac lost cage', /^thormac$/i, [/i've lost my cage/i], () => q.has(CAGE.empty), THORMAC, 40);
+        await q.converse([], () => !q.dialogOpen(), 10);
+    }
+    if (FROM < 2 || lostCage) {
         if (FROM < 1) {
             // 1. Thormac: "What do you need assistance with?", "What's in it for me?", "Ok, I will do it then." (the cage
             // comes with the start; the "how would I catch them" branch adds a 4-tick delay, thormac.rs2:29-38).
@@ -155,7 +175,7 @@ try {
             q.milestone(1);
         }
         // Down the tower. A stage-1 resume (SC_FROM=1) starts at the Seers, on the ground.
-        for (let lv = q.lvl(); lv >= 1 && q.cheb(THORMAC.x, THORMAC.z) <= 8; lv--) {
+        for (let lv = q.lvl(); lv >= 1 && inTower(); lv--) {
             const at = TOWER[lv - 1]!;
             await q.climb(`tower down ${lv}`, ladderAt(at, /climb-down/i), /climb-down/i, () => q.lvl() === lv - 1);
         }
@@ -410,11 +430,11 @@ try {
 
     // Camelot Teleport, up the tower, Thormac.
     // A resumed run can stand on an upper floor of the tower.
-    const inTower = q.lvl() > 0 && q.cheb(THORMAC.x, THORMAC.z) <= 8;
-    if (!inTower && (!q.nearer(CAMELOT, TOWER[0]!) || q.canCast('magic:camelot_teleport'))) {
+    const upstairs = q.lvl() > 0 && inTower();
+    if (!upstairs && (!q.nearer(CAMELOT, TOWER[0]!) || q.canCast('magic:camelot_teleport'))) {
         if (q.nearer(CAMELOT, TOWER[0]!)) await q.teleport('camelot teleport', 'magic:camelot_teleport', CAMELOT.x, CAMELOT.z);
         await q.walk('to tower', [{ x: TOWER[0]!.x, z: TOWER[0]!.z - 1, tol: 1 }]);
-    } else if (!inTower) {
+    } else if (!upstairs) {
         // Upstairs in the monastery after scorpion C, or at the Taverley ladder when the tour caught C.
         const fromMonastery = q.lvl() === 1;
         if (fromMonastery) {
@@ -428,11 +448,7 @@ try {
             { x: TOWER[0]!.x, z: TOWER[0]!.z - 1, tol: 1 },
         ]);
     }
-    for (let lv = q.lvl(); lv <= 2; lv++) {
-        const at = TOWER[lv]!;
-        if (lv > 0) await q.walk(`tower ${lv}`, [{ x: at.x, z: at.z, tol: 1 }]);
-        await q.climb(`tower up ${lv}`, ladderAt(at, /climb-up/i), /climb-up/i, () => q.lvl() === lv + 1);
-    }
+    await upTower();
     await q.talk('thormac 2', /^thormac$/i, [], () => questDone, THORMAC, 40);
     await q.waitUntil(() => questDone, 10);
     q.milestone('complete');

@@ -86,6 +86,22 @@ export function attemptProgress(
     return { progressed: evidence.length > 0, evidence, ...(steps.length ? { steps } : {}) };
 }
 
+/** The reruns of one row after a fault of the server (stage-receipt.ts stallRerunsOf). */
+export interface StallCount { reruns: number; again: boolean; state?: StageState; steps?: string[] }
+
+/**
+ * The count after one more fault of a row that may run again `allowed` times. An attempt that made progress before a fault
+ * `ofServer` (a silence or a lost connection) starts the count anew: a row of 60,000 ticks meets more than two of them, and none
+ * needs a person. A stand gets no new count, because the script can stand at the same place after the same fight each time.
+ * Progress is XP, a quest, or a step that no attempt since the first fault finished. An item is none: it can be lost and bought again.
+ */
+export function nextStallCount(prev: StallCount | undefined, o: { allowed: number; ofServer: boolean }, log: string, state?: StageState | null): StallCount {
+    const bare = state ? { ...state, items: undefined } : prev?.state;
+    const now = attemptProgress(log, bare, prev?.state, prev?.steps);
+    const reruns = o.ofServer && now.progressed ? 0 : prev?.reruns ?? 0;
+    return { reruns: reruns + 1, again: reruns < o.allowed, state: bare, steps: [...new Set([...prev?.steps ?? [], ...now.steps ?? []])] };
+}
+
 /** The failure text with volatile numbers (counts, ticks, tiles) replaced, so one cause gives one signature. */
 export function normalizeFailure(text: string): string {
     return text
@@ -176,4 +192,18 @@ export function repeatFailureBlock(
     const mark = retryRepeatMark(args, stageId);
     if (mark && mark !== streak!.spentMark) return null;
     return repeatFailureResult(stageId, streak!);
+}
+
+/** The step of the first death of a row whose last entry ended for a cause outside the row, by stage. */
+export type RowDeathNotes = Record<string, string>;
+/** The runner hands a row its note, so the next death ends the row (row-death.ts deathBefore). */
+export const ROW_DEATH_ENV = 'IRONMAN_ROW_DEATH';
+/** Notes the first death in the output of a row entry, from its report line (row-death.ts deathReport). With none, the older note stays. */
+export function noteRowDeath(notes: RowDeathNotes, stage: string, text: string): void {
+    for (const [, json] of text.matchAll(/^DEATH row (\{.*\})\s*$/gm)) {
+        try {
+            const line = JSON.parse(json!) as { stage?: string; step?: string };
+            if (line.stage === stage && line.step) { notes[stage] = line.step; return; }
+        } catch { /* a cut line names no step */ }
+    }
 }

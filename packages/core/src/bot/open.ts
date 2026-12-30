@@ -474,7 +474,14 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
                 tables: (cachedSharedLootTables ??= sharedLootTables()), danger: (dangerTable ?? (cachedDanger ??= randomEventsMod!.loadDanger())), friends: new Set(loadOwners().keys()), log: line => log(`${line} bot=${name}`),
             }))).catch(e => { log(`DEATH_RECOVERY error ${String(e)} bot=${name}`); return 'error'; });
             deathRecoveries.set(s, run);
-            void run.then(() => { if (!isForcedOut(s)) stop(reason); });
+            void run.then(() => {
+                const record = deathRecords.get(s), now = s.sdk.getState()?.player;
+                if (record && now && !now.isDead && now.maxHp > 0) {
+                    record.respawnHp = now.hp;
+                    log(`DEATH_RESPAWN hp=${now.hp}/${now.maxHp} bot=${name}`);
+                }
+                if (!isForcedOut(s)) stop(reason);
+            });
         }
     });
     // A tick stream that stops arriving without a disconnect (tick-stall.ts) ends the session on the clock.
@@ -508,9 +515,11 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     trackLoginTriggers(s);
     // No more game ticks arrive after disconnect. End a script waiting on them
     // through its own session owner, while planned logout/stop keeps its result.
-    watchUnexpectedEnd(s, () => settling.has(s), () => stopping, detail =>
-        opts.onSessionEnd ? opts.onSessionEnd(s, sessionDied(born, lastLife) ? 'died' : detail)
-            : finish([s], false, sessionDied(born, lastLife) ? 'died' : detail));
+    watchUnexpectedEnd(s, () => settling.has(s), () => stopping, lost => {
+        const died = sessionDied(born, lastLife), detail = died ? 'died' : lost;
+        if (died) s.lifecycle?.record('died'); // session-lifecycle.ts droppedSessionAt: no login window after a death.
+        return opts.onSessionEnd ? opts.onSessionEnd(s, detail) : finish([s], false, detail);
+    });
     if (process.env.SIM_LOCKSTEP !== '1') {
         ensureLiveGcTimer();
     }

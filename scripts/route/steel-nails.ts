@@ -317,7 +317,7 @@ export async function smithNails(s: Session, bars: number): Promise<number> {
     return held(s, STEEL_NAILS) - start;
 }
 
-/** The items spent at `stage`. The pack tells how far a stage with several parts is: with the lighthouse key and no plank, both halves of the bridge stand. */
+/** The items spent at `stage`. The pack tells how far a stage with several parts is: with the lighthouse key and one plank, one half of the bridge stands. */
 export const spentAt = (s: Session, r: Pick<QuestResume, 'spent'>, stage: number): readonly number[] => r.spent?.(stage, id => held(s, id)) ?? [];
 
 /** The items a started quest has spent at its journal stage; undefined when the quest is not started. */
@@ -392,17 +392,18 @@ export async function smithAxe(s: Session, tier: AxeTier = 'mithril'): Promise<v
 /**
  * Mines iron in the north chamber until Mining `to`, and drops the ore above `keep` with the gems. False when the rocks
  * give too little: the caller then makes the mithril axe. `late` keeps only the last ores before the level: a pack with
- * the coal has few free slots.
+ * the coal has few free slots. `laterXp`: the Mining XP that the trip gets after this pass.
  */
 export async function trainMiningOnIron(s: Session, to: number, keep: number,
-    dig: typeof mine = mine, capTicks = MINING_LEVEL_CAP_TICKS, late = false): Promise<boolean> {
+    dig: typeof mine = mine, capTicks = MINING_LEVEL_CAP_TICKS, late = false, laterXp = 0): Promise<boolean> {
     const start = s.tick();
     const skill = () => s.sdk.getSkill('Mining');
-    const oresLeft = () => Math.max(0, Math.ceil((xpForLevel(to) - (skill()?.experience ?? 0)) / IRON_ORE_XP));
+    const oresLeft = () => Math.max(0, Math.ceil((xpForLevel(to) - laterXp - (skill()?.experience ?? 0)) / IRON_ORE_XP));
     const drop = () => dropSpareOre(s, late ? Math.max(0, keep - oresLeft()) : keep);
     let stale = 0, ores = 0;
     if (late && oresLeft() > 0) await drop();
-    while ((skill()?.baseLevel ?? 0) < to && stale < 2 && s.tick() - start < capTicks) {
+    const trained = () => (skill()?.baseLevel ?? 0) >= to || (laterXp > 0 && oresLeft() === 0);
+    while (!trained() && stale < 2 && s.tick() - start < capTicks) {
         const xp = skill()?.experience ?? 0;
         const left = oresLeft();
         const count = Math.max(1, Math.min(left, 28 - s.sdk.getInventory().length));
@@ -413,7 +414,7 @@ export async function trainMiningOnIron(s: Session, to: number, keep: number,
         if (error) console.log(`STEEL_NAILS_TRAIN ${JSON.stringify({ error, stale })}`);
         await drop();
     }
-    const done = (skill()?.baseLevel ?? 0) >= to;
+    const done = trained();
     console.log(`STEEL_NAILS_TRAIN ${JSON.stringify({ done, mining: skill()?.baseLevel, ores, ticks: s.tick() - start })}`);
     return done;
 }
@@ -440,9 +441,9 @@ const adamantiteUp = (locs: readonly { id: number; x: number; z: number }[], t: 
  * Practice case: extra:steel-nails-12-adamant-axe-bare-rocks.
  */
 export async function takeAdamantite(s: Session, want: { need: number; coal: number; late?: boolean }, dig: typeof mine = mine,
-    respawn = adamantiteRespawn(s)): Promise<boolean> {
+    respawn = adamantiteRespawn(s), tiles = CHAMBER_ADAMANTITE): Promise<boolean> {
     const rocks = respawnSpotter<readonly { id: number; x: number; z: number }[]>({
-        tiles: CHAMBER_ADAMANTITE, isUp: adamantiteUp, tickMs: 1, maxRespawnTicks: ADAMANTITE_RESPAWN_TICKS, continuityTicks: 10, trackUnknown: true,
+        tiles, isUp: adamantiteUp, tickMs: 1, maxRespawnTicks: ADAMANTITE_RESPAWN_TICKS, continuityTicks: 10, trackUnknown: true,
     });
     const look = () => { rocks.observe(s.sdk.getState()?.nearbyLocs ?? [], s.tick()); return rocks.snapshot(s.tick()); };
     const gather = (id: number, count: number) => dig(s, [{ id, count, how: 'mine' }], NORTH_CHAMBER)

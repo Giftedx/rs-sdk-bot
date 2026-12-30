@@ -3,6 +3,7 @@ import {Database} from 'bun:sqlite';
 import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
+import {RESTOCK_WAIT_MAX_TICKS} from '../../core/src/wait-offline';
 import {createSaveData} from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import {advanceWhileAlone, advanceWhileOffline, frameReceiptsEnabled, handleSaveRequest, observePracticeFrames, observeQuestPoints, observeWorldPhases, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
 
@@ -181,7 +182,7 @@ test('offline wait starts after pending logout clears and advances only once', a
 test('only the idle lockstep world can advance a logged-out respawn', () => {
     const world: SaveWorld = { currentTick: 71, cycle() { this.currentTick++; }, getPlayerByUsername: () => undefined };
     expect(advanceWhileOffline(world, 102, false).ok).toBe(false);
-    expect(advanceWhileOffline(world, 9001, true).ok).toBe(false);
+    expect(advanceWhileOffline(world, RESTOCK_WAIT_MAX_TICKS + 1, true).ok).toBe(false);
     world.players = [{}];
     expect(advanceWhileOffline(world, 102, true).ok).toBe(false);
     world.players = [];
@@ -191,6 +192,8 @@ test('only the idle lockstep world can advance a logged-out respawn', () => {
     world.loginRequests.size = 0;
     expect(advanceWhileOffline(world, 102, true).ok).toBe(true);
     expect(world.currentTick).toBe(173);
+    // The longest wait that the runner takes whole.
+    expect(advanceWhileOffline(world, RESTOCK_WAIT_MAX_TICKS, true).ok).toBe(true);
 });
 
 test('a character with a dead client keeps the parked world running until the engine takes it out', async () => {

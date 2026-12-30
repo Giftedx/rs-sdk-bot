@@ -201,12 +201,12 @@ export async function smelt(s: Session, bar: string, ore: number, wantBars: numb
 }
 
 /** `within`: the gather stays in this area and ends short rather than walk to a mine elsewhere. */
-export async function mine(s: Session, gathers: Gather[], within?: { x: number; z: number; tiles: number }) {
+export async function mine(s: Session, gathers: Gather[], within?: { x: number; z: number; tiles: number; /** Ends each walk to a rock. */ signal?: AbortSignal }) {
     const world = await getWorld();
     const err = await gatherItems(s, world, gathers, within && (async to =>
         Math.max(Math.abs(to.x - within.x), Math.abs(to.z - within.z)) > within.tiles
             ? { ok: false, reason: 'outside', detail: 'outside the mine of this trip' }
-            : goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100 })));
+            : goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100, ...(within.signal && { signal: within.signal }) })));
     if (err) throw Error(`mining: ${err}`);
 }
 

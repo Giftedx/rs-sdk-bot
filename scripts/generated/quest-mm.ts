@@ -92,6 +92,8 @@ import {
     mmWayOut,
     WAYMOTTIN,
     mmReturnAltar,
+    mmResumeAltar,
+    mmInHall,
     type MMReturnTo,
     MM_CHILD_LENDS,
     mmJournal,
@@ -116,6 +118,7 @@ import {
     waitsForScimitar,
     tutabTravelBudget,
     tutabLawPlan,
+    tutabResumePlan,
     tutabLawOrder,
     atollRestock,
     atollPrayer,
@@ -352,6 +355,8 @@ try {
         }
     }
     const FROM = opts.shop ? 999 : start;
+    // A try that starts here passes no milestone 120, and the row must know that the shop is behind (plan-row-live.ts deathLawFarm).
+    if (journal && FROM >= 120 && !opts.shop) q.milestone('past tutab');
     const STOP = Number(process.env.MM_STOP ?? 999);
     const ms = async (k: number | string): Promise<void> => { q.milestone(k); if (typeof k === 'number' && k >= STOP) await q.end(true, `stopped at ${k}`); };
     const near3 = (l: any, p: { x: number; z: number }, r: number) => Math.max(Math.abs(l.x - p.x), Math.abs(l.z - p.z)) <= r;
@@ -658,6 +663,14 @@ try {
             ? 0
             : Math.min(MM_VARROCK_CASTS, mmLumbridgeCasts(id => q.cnt(id))) * MM_GLIDER_TOLL;
     let travelCoins = leg.travelCoins, travelLaws = leg.travelLaws;
+    const resumeLaws = (have: (id: number) => number, toll: number): void => {
+        const plan = tutabResumePlan({ from: FROM, want: Number(process.env.MM_LAWS ?? 0), owned: have(563), casts: mmCastsLeft(FROM), coins: have(995) - toll, meals: meals() });
+        travelLaws = plan.laws;
+        travelCoins = plan.coins;
+        if (plan.laws) console.log(`MM_LAW_PLAN ${JSON.stringify({ from: FROM, owned: have(563), coins: have(995), buy: plan.laws, cost: plan.coins })}`);
+    };
+    // A new process has no order of the bank pass. A leg that relogged brings its own.
+    if (leg.from === undefined) resumeLaws(id => q.cnt(id), tollReserve());
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
         const reserve = travelCoins + tollReserve();
@@ -842,7 +855,10 @@ try {
         const magicLevel = q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
         const haveCasts = Math.max(mmVarrockCasts(held), magicLevel >= 31 ? mmLumbridgeCasts(held) : 0);
         const castsShort = haveCasts < wantCasts;
-        if (!needs.length && !castsShort && meals() >= Math.min(food, 2)) return;
+        // `food` is the stop before a second demon fight: Tutab is behind it. A leg that relogged has its order.
+        const planLaws = !food && leg.from === undefined;
+        const lawsShort = planLaws && FROM < 120 && !travelLaws && Number(process.env.MM_LAWS ?? 0) > held(563);
+        if (!needs.length && !castsShort && !lawsShort && meals() >= Math.min(food, 2)) return;
         await walk('to the resume bank', [{ ...bank, tol: 3 }]);
         const o = await q.s.bot.openBank();
         if (!o.success) { console.log(`WARN resume bank: ${o.message}`); return; }
@@ -859,7 +875,8 @@ try {
         const batch = [...needs, ...MM_QUEST_ITEMS.filter(id => !held(id))].filter(id => banked(id) > 0).map(id => ({ id, amount: 1 }))
             .concat(mmTeleportRunes(held, banked, wantCasts, preferLumbridge), atollBankMeals(food - meals(), banked));
         const coinsNeed = (!food && meals() < 8 ? MEAL_COINS : 0) + gliderToll;
-        const coins = Math.min(banked(995), Math.max(0, coinsNeed - q.cnt(995)));
+        if (planLaws) resumeLaws(totalHave, gliderToll);
+        const coins = Math.min(banked(995), Math.max(0, coinsNeed + (planLaws ? travelCoins : 0) - q.cnt(995)));
         if (coins > 0) batch.push({ id: 995, amount: coins });
         if (batch.length) await withdrawBatchFast(q.s, batch, (pred, ticks) => q.waitUntil(pred, ticks), { timeoutTicks: 10 });
         await q.s.bot.closeBank();
@@ -869,7 +886,13 @@ try {
     /** From the mainland to the stronghold spirit tree (2461,3443), with the bank pass on the way. */
     const toStronghold = async (label: string): Promise<void> => {
         if (place() !== 'mainland') return;
+        const church = async (): Promise<void> => {
+            const p = q.pos(), altar = p && mmResumeAltar(q.st()?.prayers?.prayerPoints ?? 0, FROM, { x: p.worldX, z: p.worldZ });
+            if (altar && label === 'resume' && !ITEM.prayerPot.some(id => q.has(id))) await prayAtChurch(q, altar, Infinity, walk);
+        };
+        await church();
         if (Math.min(away(VARROCK_TREE), away(VILLAGE_TREE)) > 150 && q.cnt(563) > 0 && q.canCast('magic:varrock_teleport')) await varrockTele(label);
+        await church();
         if (away(VARROCK_TREE) < away(VILLAGE_TREE)) await resumeBank(VARROCK_WEST);
         await toVillageTree();
         await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
@@ -1831,7 +1854,8 @@ try {
         // The tunnel to Waymottin takes nearly all of 47 prayer points, and the walk back out without them failed in 4 of 6 plays
         // (hosted run 52763642419). So a pack with no teleport does not go in.
         if (mmSigilLost(FROM, id => q.cnt(id) + wornCnt(id), place()) && !wayOut()) await q.fail('resume: no runes for the Varrock or Lumbridge Teleport out of the dungeon of Waymottin');
-        await hangarToAtoll();
+        // Before Zooknock's second spell the garden and the tunnel are ahead, as on the return trip of a whole quest.
+        await hangarToAtoll(FROM < 110);
     };
     /** A human gets into the village only through the jail. */
     const enterVillage = async (label: string, reentry: number): Promise<void> => {
@@ -2272,24 +2296,30 @@ try {
             want = 'auto';
             await locOp('dungeon up', { x: 2763, z: 9103 }, /ladder/i, /climb/i, [], () => z() < 6400, 10);
         }
-        // A resume can stand in the village; every other way here ends at the landing.
-        if (!journal || place() !== 'village') await knockout('jail2', 100);
-        want = 'auto';
-        // A resume on the roof is past the ladder.
-        const roof = onRoof();
-        const templeInPfm = !roof && q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
-        try {
-            if (!roof) await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
-        } finally {
-            templeInPfm?.release();
+        // A resume can stand beside the trapdoor. The guards there hold a walk out, so it goes straight down.
+        const atTrapdoor = !!journal && place() === 'temple';
+        if (!atTrapdoor) {
+            // A resume can stand in the village; every other way here ends at the landing.
+            if (!journal || place() !== 'village') await knockout('jail2', 100);
+            want = 'auto';
+            // A resume on the roof is past the ladder.
+            const roof = onRoof();
+            const templeInPfm = !roof && q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
+            try {
+                if (!roof) await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
+            } finally {
+                templeInPfm?.release();
+            }
+            // The temple and the fire room: the religious guards (level 167) and the zombie guards hit 10-12 through a late
+            // toggle, so Protect from Melee stays on and the bot eats up to 30 first.
+            await topUp(30);
+            want = PFM;
+            if (!roof) await locOp('temple ladder', { x: 2794, z: 2773 }, /ladder/i, /climb/i, [], () => level() === 1, 10);
+            await walk('temple roof', [{ x: 2806, z: 2785, tol: 0 }]);
+            await locOp('temple drop', { x: 2805, z: 2785 }, /ladder/i, /climb/i, [], () => level() === 0, 10);
         }
-        // The temple and the fire room: the religious guards (level 167) and the zombie guards hit 10-12 through a late
-        // toggle, so Protect from Melee stays on and the bot eats up to 30 first.
-        await topUp(30);
         want = PFM;
-        if (!roof) await locOp('temple ladder', { x: 2794, z: 2773 }, /ladder/i, /climb/i, [], () => level() === 1, 10);
-        await walk('temple roof', [{ x: 2806, z: 2785, tol: 0 }]);
-        await locOp('temple drop', { x: 2805, z: 2785 }, /ladder/i, /climb/i, [], () => level() === 0, 10);
+        if (atTrapdoor) await topUp(30);
         await locOp('trapdoor open', { x: 2807, z: 2785 }, /trapdoor/i, /open/i, [], () => !!q.findLoc(l => l.x === 2807 && l.z === 2785 && /climb/i.test((l.optionsWithIndex ?? []).map((o: any) => o.text).join())), 6);
         await locOp('trapdoor down', { x: 2807, z: 2785 }, /trapdoor/i, /climb/i, [], () => z() > 9152, 10);
        }
@@ -2797,7 +2827,7 @@ try {
     const elder2 = (): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^elder guard$/i.test(n.name))
         .sort((a: any, b: any) => (Math.abs(a.x - ELDER.x) + Math.abs(a.z - ELDER.z)) - (Math.abs(b.x - ELDER.x) + Math.abs(b.z - ELDER.z)))[0];
     // Awowogei's hall: 2800-2804,2759-2765; its door (2802,2759) opens south onto the elder guards.
-    const inThrone = (): boolean => q.near(2802, 2762, 3) && z() >= 2759;
+    const inThrone = (): boolean => { const p = q.pos(); return !!p && mmInHall({ x: p.worldX, z: p.worldZ }); };
     const throne = async (label: string, ok: () => boolean, stopOpen = false): Promise<void> => {
         await locOp(label, { x: 2802, z: 2765 }, /awowogei/i, /talk/i, [], ok, 80, 4, false, stopOpen);
     };

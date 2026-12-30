@@ -79,6 +79,13 @@ export function sessionDied(initial: any, now: any): boolean {
 }
 
 interface LifeTile { worldX: number; worldZ: number; level?: number; isDead?: boolean }
+/** The tiles from `t` to the respawn tile of a death, or Infinity on another level. */
+export const tilesFromRespawn = (t: { x: number; z: number; level: number }): number =>
+    t.level === 0 ? Math.max(Math.abs(t.x - 3221), Math.abs(t.z - 3218)) : Infinity;
+/** True when `now` is at the respawn tile of a death and `from` was not near it. A teleport to Lumbridge does this too. */
+export function atRespawn(from: { x: number; z: number; level: number }, now: { x: number; z: number; level: number }): boolean {
+    return tilesFromRespawn(now) <= 3 && tilesFromRespawn(from) > 10;
+}
 /**
  * True on the tick of a respawn whose death the Hitpoints never showed. The server gives 1 Hitpoint back on a clock of its own,
  * also between the lethal hit and the respawn. Then the client reads 1 in place of 0, and the state has no death and no new
@@ -87,8 +94,7 @@ interface LifeTile { worldX: number; worldZ: number; level?: number; isDead?: bo
 export function unseenDeath(from: { x: number; z: number; level: number } | undefined, now: LifeTile | null | undefined, tick: number,
     messages: () => readonly { type: number; text: string; sender?: string; tick: number }[] | undefined): boolean {
     if (!from || !now || now.isDead) return false;
-    const away = (x: number, z: number) => Math.max(Math.abs(x - 3221), Math.abs(z - 3218));
-    if ((now.level ?? 0) !== 0 || away(now.worldX, now.worldZ) > 3 || (from.level === 0 && away(from.x, from.z) <= 10)) return false;
+    if (!atRespawn(from, { x: now.worldX, z: now.worldZ, level: now.level ?? 0 })) return false;
     return !!messages()?.some(m => m.type === 0 && !m.sender && !(m.tick > tick) && tick - m.tick <= 1 && /^oh dear,? you are dead/i.test(m.text));
 }
 
