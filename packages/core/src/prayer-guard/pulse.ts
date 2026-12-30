@@ -40,6 +40,8 @@ export interface PulseView {
     victim?: PulseAttacker;
     /** An attack on the player landed in this tick, with its damage (0 for a block). Poison is no attack. */
     hits: readonly { tick: number; damage: number }[];
+    /** The NPCs, in reach or not, that have the player as their target and show an animation in this tick. */
+    swung?: readonly number[];
     protectOn: boolean;
     points: number;
     dialogOpen: boolean;
@@ -114,8 +116,6 @@ export function protectPulse(o: PulseOptions) {
         const { victim } = v;
         const attackers = victim && !v.attackers.some(a => a.index === victim.index) ? [...v.attackers, victim] : v.attackers;
         const gone = [...since.keys()].filter(index => !attackers.some(a => a.index === index));
-        // The player outruns an NPC in the tick of its attack. That hit names no time for an NPC that comes in the same tick.
-        let parting = gone.filter(index => !next.has(index) || next.get(index) === now).length;
         // The phases of several attackers can be swapped, so the ones that stay start again without a phase.
         if (gone.length && since.size > 1) { since.clear(); next.clear(); last.clear(); }
         for (const index of gone) { since.delete(index); next.delete(index); last.delete(index); }
@@ -125,9 +125,9 @@ export function protectPulse(o: PulseOptions) {
             if (h.tick <= seen) continue;
             stats.attacks++;
             stats.damage += h.damage;
-            const by = owner(h.tick, attackers);
+            // The player can outrun an NPC in the tick of its attack. That hit names no time for the NPCs that are in reach.
+            const by = owner(h.tick, h.tick === now && v.swung?.length ? attackers.filter(a => v.swung!.includes(a.index)) : attackers);
             if (!by) continue;
-            if (parting > 0 && since.get(by.index) === now) { parting--; continue; }
             const before = last.get(by.index);
             // The script of an NPC can attack sooner than its param. A hit of another NPC looks the same, but then the next
             // attacks come at the longer time again.

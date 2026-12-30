@@ -128,12 +128,16 @@ describe('the protection pulse', () => {
         // White Wolf Mountain, run 52701789325 seed 22: the first wolf misses and falls behind in tick 1327, and the second
         // one, beside the player since that tick, hits in tick 1328.
         const p = protectPulse({ rate: () => 4 });
-        const view = (attackers: number[], hits: number[], protectOn: boolean): PulseView =>
-            ({ attackers: attackers.map(index => ({ index, id: 97 })), hits: hits.map(tick => ({ tick, damage: 0 })), protectOn, points: 45, dialogOpen: false });
-        expect(p.want(1326, view([2282], [], true))).toBe(true);
-        expect(p.want(1327, view([2281], [1327], true))).toBe(true);
+        const view = (attackers: number[], swung: number[], hits: number[], protectOn: boolean): PulseView =>
+            ({ attackers: attackers.map(index => ({ index, id: 97 })), swung, hits: hits.map(tick => ({ tick, damage: 0 })), protectOn, points: 45, dialogOpen: false });
+        expect(p.want(1326, view([2282], [], [], true))).toBe(true);
+        expect(p.want(1327, view([2281], [2282], [1327], true))).toBe(true);
         // The attack of the second wolf sets its time: off for the ticks between two attacks.
-        expect([1328, 1329, 1330, 1331].map(t => p.want(t, view([2281], t === 1328 ? [1328] : [], true)))).toEqual([false, false, false, true]);
+        expect([1328, 1329, 1330, 1331].map(t => p.want(t, view([2281], t === 1328 ? [2281] : [], t === 1328 ? [1328] : [], true)))).toEqual([false, false, false, true]);
+        // Run 52704730748 play 5: in multi-combat `attackers` is empty in tick 37, so the pulse does not know the Big Wolf 2271.
+        const q = protectPulse({ rate: () => 4 });
+        expect(q.want(37, view([], [], [], true))).toBe(false);
+        expect(q.want(38, view([2272], [2271], [38], true))).toBe(true);
     });
 
     test('a victim that hits back in the tick in which it targets the player is blocked', () => {

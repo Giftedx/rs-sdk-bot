@@ -805,7 +805,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             ? pulseAttackers(st, p, selfSlot, { ...threatOpts, step }) : null;
         careful = typeof p.hp !== 'number' || p.hp <= (incoming ?? p.hp)
             || !!attackers?.some(a => (o.npcThreats?.get(a.id)?.maxHit ?? 0) >= HARD_HIT);
-        const pulseOn = pulse.want(now, { attackers: attackers ?? [], hits: fresh, protectOn: active.includes(p14), points: prayers.prayerPoints, dialogOpen: false, held: locked });
+        const swung: number[] = [];
+        if (fresh.length && attackers) for (const n of st.nearbyNpcs ?? []) if (n.targetIndex === 32768 + (selfSlot as number) && (n.animId ?? -1) >= 0) swung.push(n.index);
+        const pulseOn = pulse.want(now, { attackers: attackers ?? [], swung, hits: fresh, protectOn: active.includes(p14), points: prayers.prayerPoints, dialogOpen: false, held: locked });
         if (attackers && !pulseOn) {
             betweenHits = true;
             wanted = wanted.filter(i => i !== p14);
