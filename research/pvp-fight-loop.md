@@ -173,7 +173,15 @@ Read in the server scripts; each is a knob of the fight loop or a build of `pack
 - The dragon mace special is 150% damage at 125% accuracy against crush defence; the dragon longsword 125% damage.
   Not measured: gap.
 - A freeze ends when its caster is more than 10 tiles from the target (`pvp_magic.rs2` walktrigger).
-- There is no Smite: the prayer list ends at Protect from Melee. The content has no Teleblock and no revenants.
+- There is no Smite: the prayer list ends at Protect from Melee. The content has no revenants.
+- **Tele Block** (Magic 85; a law, a chaos and a death rune) works on a player in the Wilderness
+  (`pvp/spells/scripts/tele_block.rs2`). For 500 ticks the server refuses each teleport of the victim: spells, jewellery
+  and levers. Then the victim is immune for 100 ticks. Protect from Magic does not shorten it, and it ends when the
+  victim leaves the Wilderness. The cast sends the victim no message: the first refused teleport is the sign ("A magical
+  force has stopped you from teleporting."). Each escape loop then walks out south (finding 92).
+- **Ancient Magicks** (`pvp/spells/scripts/ancient_magicks.rs2`) need Desert Treasure. Ice Barrage holds its target, and
+  Protect from Magic does not halve that time, as it does for Bind, Snare and Entangle. Gap: no script plays the quest
+  and no build or loop casts them.
 - The stat-drain spells (Curse, Weaken, Confuse, Vulnerability, Enfeeble, Stun) work on players: each has an
   `applayert` handler (`pvp_magic.rs2:27-35`), and `pvp_debuff_allowed` (`pvp_magic.rs2:107`) refuses a cast only on a
   stat that is already lowered. No build or loop casts them.
@@ -562,7 +570,12 @@ A pure has Defence 1 and Hitpoints 10. The kits are `pure-iban`, `pure-rock` and
   Hitpoints 40. Four Hitpoints levels add 1 combat level. The cannon gives no Hitpoints XP (`cannon_fire.rs2:119`).
 - **Weapons in the content pack.** Dragon dagger, longsword, mace, battleaxe, spear and halberd, magic shortbow and
   Iban's staff exist. The abyssal whip (abyssal demon, 1 in 512, Slayer 85) and the granite maul
-  (gargoyle) are Slayer drops only. There is no dragon scimitar, crystal bow or Ancient Magicks.
+  (gargoyle) are Slayer drops only. The dragon scimitar (slash +67, strength +66, 4 ticks, Attack 60) is for sale after
+  Monkey Madness (`quest_mm/scripts/mm_shopkeepers.rs2`). Its special costs 55% energy. When its roll succeeds, the
+  target's protect prayers go off and stay blocked for 8 ticks (`pvp_dragon_scimitar.rs2`, `dragon_scimitar_sever_time`).
+  The crystal bow (ranged +100, range 10, 5 ticks, Ranged 70, Agility 50) needs Roving Elves and is not tradeable. Karil's
+  crossbow (ranged +84, range 8, 4 ticks, Ranged 70) and the other Barrows sets come from the chest
+  (`game_barrows/scripts/barrows_chest.rs2`), and a set piece breaks when its owner dies (`barrows_gear_drop.rs2`).
 
 | Kit | Levels | Combat | Attack | Attacks combat 3 from Wilderness level |
 |---|---|---|---|---|
@@ -611,8 +624,8 @@ count of the engine's tick phases:
   Quest needs Heroes' Quest and Dragon Slayer, so no such build carries the dragon square shield or the dragon mace.
   The Fremennik Trials give Attack, Strength and Defence 60, so a build with a Fremennik helm has those three levels
   ("Quest routes of the builds").
-- **What it lacks.** No obsidian maul, granite maul, rune defender, Barrows armour, Void armour, Initiate armour,
-  metal gloves, rune crossbow, mystic robes, Ancient Magicks, Vengeance, Smite or Piety. So the obsidian mauler, the
+- **What it lacks.** No obsidian maul, rune defender, Void armour, Initiate armour, metal gloves, rune crossbow,
+  Vengeance, Smite or Piety. It has the granite maul, the mystic robes, the Barrows sets and Ancient Magicks. So the obsidian mauler, the
   Initiate pure, the Void pure, the 13 Defence pure and the Piety build have no kit.
 - **Free levels.** With Attack 60 and Strength 99 the melee term of the combat level is 159. Ranged 99 and Magic 99
   give 148, so they add no combat level; they add Hitpoints.
@@ -1112,7 +1125,8 @@ gear that its level cap exists for -> `scripts/pk-kits.test.ts`, the bench cases
 - **Builds with no kit, and the reason.** Attack 50 (granite maul), Attack 70 (whip) and Attack 75 (godsword): the
   maul and the whip are Slayer drops only and the godsword is not in this content, so the levels add combat for nothing. The obsidian mauler and the free-to-play
   Strength pure: no weapon with a high strength bonus at Attack 1. Defence 13, 20 and 25 (gloves, Initiate, infinity
-  robes) and Defence 42 (Void): the gear is not in this content. Defence 70 and 75 (Barrows, Piety): the same. A
+  robes) and Defence 42 (Void): the gear is not in this content. Defence 75 (Piety): the same. Defence 70 (Barrows
+  armour): the sets exist, and no build has them. A
   pure with the dragon mace: the mace needs Heroes' Quest, which gives Defence XP (`levelrequire/scripts/tier60.rs2:4`).
   Defence 50 with a Fremennik helm: The Fremennik Trials give Defence 60. The Defence pure and the skillers do not
   attack.
@@ -1932,7 +1946,7 @@ The market that the planner recorded asks more than the old fixed limits for the
 
 The antipoison test matches `Antipoison(1-4)` and `Superantipoison(1-4)`. Item 2448 is `Superantipoison(4)`, the item that the
 restock buys, and the old test did not match it, so each run bought one more. The prayer potion count sums the potions of
-each bank row. This revision has no dragon scimitar: the melee list names the dragon dagger, longsword and mace.
+each bank row. The melee list names the dragon dagger, longsword and mace, and not the dragon scimitar.
 
 Gap: practice and unit proof only. No live restock ran after this change. The market file needs a refresh within 30 minutes
 before a pilot run (`bun scripts/market-cache.ts`), which the fleet agent does while it runs.
@@ -2099,7 +2113,7 @@ Source: the review that read the PvP scripts, each claim read in `vendor/rs-sdk/
 - The attackable gap is the shallower player's Wilderness level, (z - 3520) / 8 + 1 on the surface (`wilderness_levels.rs2:4-16`, `pvp_combat.rs2:32-48`).
 - The killer gets one of eleven messages naming the loser (`pvp_combat.rs2:203-222`); the SDK emits no kill event for a player.
 - Head icon bits (`player/configs/headicon.constant`): 0 skull, 3 Protect from Melee, 4 Protect from Missiles, 5 Protect from Magic.
-- A glory rubbed from the inventory teleports up to Wilderness level 30 (`amulet_of_glory.rs2`); the content has no Teleblock, Vengeance or Ancient Magicks.
+- A glory rubbed from the inventory teleports up to Wilderness level 30 (`amulet_of_glory.rs2`), but not under Tele Block. The content has no Vengeance.
 - Dragon weapons need Lost City complete (`%zanaris` 6, `levelrequire.rs2:156`).
 - `PlayerState.x` and `z` are scene-local; `worldX` and `worldZ` are tiles.
 
@@ -3115,3 +3129,11 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     evidence `climb-style-knives.log`, `climb-knives-lr31.log`. No kit carries a crossbow: the crossbow takes 6 ticks
     for +6 ranged attack at 5 tiles (`[crossbow]` in the content), against the magic shortbow's 4 (3 on rapid), +69
     and 7 tiles. Gap: the spread of a pure mirror (SD 66 to 134 for each 100 ticks) hides an effect under 20.
+92. **Under Tele Block the walk south saves the account that the glory cannot.** Claim: when the server refuses a teleport,
+    the account drops the glory and the escape spell and walks out of the Wilderness. Conditions:
+    `extra:spar-escape-teleblock-x8`, Wilderness level 30, runner with a glory, 3 sharks and its way out at 60 HP or less,
+    hunter with 15 sharks and `teleBlock: true` (the cast goes first until the graphic of the hold shows). Seeds 7, 8 and 9,
+    8 pairs each: with the rule 23 of 24 runners get out, and without it 24 of 24 die while they rub the glory again.
+    The rule is in the fight loop, the hunt, the roam, the army and the squad rescue (`teleportRefused` in
+    `packages/core/src/game-messages.ts`). Evidence: hosted runs 52644318607 and 52644334188. Gap: the hunter casts no
+    freeze (the `base` profile), and only the fight loop has a bench case.
