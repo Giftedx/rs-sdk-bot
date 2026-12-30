@@ -8,6 +8,7 @@ import { killTree, safeKill } from '../../core/src/proc';
 import { isReady, type Service } from './ready';
 import { DROP_EVERY_ENV, dropEvery, ENGINE_DROP_ENV } from './drop-actions';
 import { CROWD_ENV, crowdOn, ENGINE_CROWD_ENV } from './live-crowd';
+import { ENGINE_LATE_ENV, LATE_ENV, lateShare } from './late-clicks';
 import { ENGINE_SHELVES_ENV, SHELVES_ENV, shelvesOn } from './live-shelves';
 
 export interface Stack {
@@ -58,6 +59,7 @@ export function engineCommand(
     drops: string | undefined = process.env[DROP_EVERY_ENV],
     shelves: string | undefined = process.env[SHELVES_ENV],
     crowd: string | undefined = process.env[CROWD_ENV],
+    late: string | undefined = process.env[LATE_ENV],
 ): { cmd: string[]; env: Record<string, string> } {
     const env: Record<string, string> = {
         NODE_TICKRATE: String(opts.tickMs ?? PROOF_TICK_MS),
@@ -99,6 +101,11 @@ export function engineCommand(
         timers.push('--preload', LIVE_CROWD);
         env[ENGINE_CROWD_ENV] = '1';
     }
+    // SIM_LATE_CLICKS=1: some ticks of clicks reach the server one tick late, as on the live line (late-clicks.ts).
+    if (opts.lockstep && lateShare(late)) {
+        timers.push('--preload', LATE_CLICKS);
+        env[ENGINE_LATE_ENV] = String(lateShare(late));
+    }
     const pre = opts.enginePreload;
     if (!pre) return { cmd: ['bun', ...timers, MARKERS.engine], env };
     if (!isAbsolute(pre.module) || !existsSync(pre.module)) throw new Error(`engine preload not found: ${pre.module}`);
@@ -109,6 +116,7 @@ const FINE_TIMERS = resolve(import.meta.dir, '..', '..', 'core', 'src', 'timer-r
 const DROP_ACTIONS = resolve(import.meta.dir, 'drop-actions.ts');
 const LIVE_SHELVES = resolve(import.meta.dir, 'live-shelves.ts');
 const LIVE_CROWD = resolve(import.meta.dir, 'live-crowd.ts');
+const LATE_CLICKS = resolve(import.meta.dir, 'late-clicks.ts');
 
 const DEFAULT_PORTS = { engine: 8888, gateway: 7780 };
 
