@@ -6,7 +6,7 @@ import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { assertStageGuards, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePlanAccount } from './plan-stages';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
-import { openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
+import { forceOut, openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import type { LogoutProof } from '../../packages/core/src/session-lifecycle';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
@@ -14,6 +14,8 @@ import { logout } from '../../packages/core/src/logout';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
 import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, raiseLivePriority, runnerFailureResult, stageOverrunLine, stageTickCounter } from './live-runner';
+import { failedStageVerdict } from '../../packages/core/src/ironman-accounts';
+import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import { abortFlagPath } from './live-flags';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
@@ -554,6 +556,16 @@ test('offline respawn waits require a successful logout', async () => {
     await expect(settleForOfflineWait({ settle: async () => false }, session, 'spawn')).rejects.toThrow('LOGOUT_UNCONFIRMED');
     await expect(settleForOfflineWait({ settle: async () => { throw Error('logout error'); } }, session, 'spawn')).rejects.toThrow('logout error');
     await settleForOfflineWait({ settle: async sessions => sessions?.[0] === session }, session, 'spawn');
+});
+
+test('a forced logout before an offline wait ends the row with the name that the controller holds', async () => {
+    const { session } = makeFakeSession();
+    const out = await forceOut(session, 'died', () => {}, 1);
+    const end = await settleForOfflineWait({ settle: async () => false }, session, 'plan-66-dwarf-cannon').then(() => '', (e: Error) => e.message);
+    expect(end).toBe(`PLAN_ROW_STOP_OVERDUE plan-66-dwarf-cannon: stop overdue: forced logout=${out}`);
+    const repair = classifyLiveEnd({ reason: 'failed', result: `RESULT fail ${end}` });
+    expect(failedStageVerdict(repair, [], [])?.act).toBe('hold');
+    expect(failedStageVerdict(repair, ['--retry-repeat', 'plan-66-dwarf-cannon'], [])?.act).toBe('resume');
 });
 
 // An empty step host still switches unrelated local sessions to asynchronous status writes.

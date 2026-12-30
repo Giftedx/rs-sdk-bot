@@ -1295,7 +1295,7 @@ if (import.meta.main) {
   const [probeFrom, probeTo] = probe?.split('..') ?? [];
   const startSave = value('--start-save');
   if (startSave && (!probeFrom || probeTo)) throw Error('--start-save needs --probe <stage>');
-  const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), cutCrash = has('--cut-crash'), cutDie = has('--cut-die'), cutLive = value('--cut-live'), goods = value('--goods');
+  const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), cutCrash = has('--cut-crash'), cutDie = has('--cut-die'), dieHow = value('--die-how'), cutLive = value('--cut-live'), goods = value('--goods');
   const deadline = !probe ? undefined : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS, !!(cutTick || goods || startSave || process.env.ROUTE_RNG_SEED));
   if (requestedProbe) {
     // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
@@ -1310,7 +1310,7 @@ if (import.meta.main) {
       process.env.PRACTICE_CUT_TICK = cutTick;
       process.env.PRACTICE_CUT_TASKS = cutTasks ?? '';
       process.env.PRACTICE_CUT_CRASH = cutCrash ? '1' : '';
-      process.env.PRACTICE_CUT_DIE = cutDie ? '1' : '';
+      process.env.PRACTICE_CUT_DIE = cutDie ? dieHow ?? '1' : '';
     } else if (cutCrash || cutDie) throw Error('--cut-crash and --cut-die need --cut-tick <n>');
     if (cutLive) {
       if (probeTo || cutTick || !/^\w{1,12}(?:@\d{1,3})?$/.test(cutLive)) throw Error('Live tries need one stage and no --cut-tick: --probe <stage> --cut-live <live account>[@<percent>]');
