@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import { minEndPlaytime } from './bench-exec';
-import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, firstEntryLine, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
+import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 
@@ -173,6 +173,13 @@ test('the most dangerous tick is the one with the fewest Hitpoints left after th
     expect(found).toHaveLength(2);
     expect(found[1]).toEqual({ at: 22, hp: 40, loss: 10 });
     expect(dangerTicks([10, 10, 10], 25, 3)).toEqual([]);
+});
+
+test('a tick beside strong monsters is a danger although the bot took no hit there', () => {
+    const hp = Array.from({ length: 300 }, () => 10), near = hp.map(() => 0);
+    near.fill(86, 40, 44).fill(172, 42, 43).fill(20, 200, 210);
+    expect(threatTicks(hp, near, [], 3)).toEqual([{ at: 43, hp: 10, loss: 0, near: 172 }, { at: 201, hp: 10, loss: 0, near: 20 }]);
+    expect(threatTicks(hp, near, [{ at: 60, hp: 9, loss: 3 }], 3).map(d => d.at)).toEqual([201]);
 });
 
 test('a lost connection at a tick keeps the live tries before it and drops the later ones', () => {
