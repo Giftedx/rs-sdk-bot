@@ -974,7 +974,6 @@
       "thieve-knights",
       "sea-slug",
       "lundail-runes",
-      "imp-catcher",
       "fish-3t-shilo",
       "smith-15-unlock",
       "knights-sword",
@@ -1021,6 +1020,7 @@
       "family-crest",
       "cooks-assistant",
       "qp-morytania-chain",
+      "witchs-potion",
       "legends-quest",
       "pray-finish",
       "herb-druids",
@@ -1028,11 +1028,11 @@
       "body-talisman",
       "rc-fire-yanille",
       "slayer-99",
+      "imp-catcher",
       "qp-free-late",
       "dwarf-cannon",
       "qp-mid-late",
       "qp-early-late",
-      "witchs-potion",
       "fishing-contest",
       "sheep-shearer",
       "vampire-slayer",
@@ -1283,7 +1283,8 @@
       "cook-late",
       "goblin-late",
       "favour-runecraft",
-      "tutab-laws"
+      "tutab-laws",
+      "curse-start"
     ],
     "NextCurse": [
       "camp-99",
