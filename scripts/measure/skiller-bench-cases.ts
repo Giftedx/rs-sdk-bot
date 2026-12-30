@@ -1360,6 +1360,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 },
         bank: [{ id: 995, count: 687 }, { id: 1601, count: 5 }, { id: 329, count: 109 }, { id: 333, count: 155 }] },
       pass: (s: string) => ok(s) && /KNIGHT_DIAMONDS_SOLD \{"sold":2,"coins":3140,/.test(s) },
+    // The short farm before Dragon Slayer on the way past the gem stall: two sapphires for Legends' Quest and the games necklace.
+    { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_COINS=860', 'TICKS=1144', 'SELL_DIAMONDS=1'], { output: /ticks=(\d+)/ }), key: 'extra:knight-coins-sapphires',
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 }, bank: [{ id: 995, count: 1441 }, { id: 1601, count: 1 }, { id: 329, count: 27 }] },
+      pass: (s: string) => ok(s) && /KNIGHT_SAPPHIRES \{"want":2,"got":2,/.test(s) },
     // The thieve-knights plan row as live MoreHaggis stopped in it: Thieving 68, 21 of 50 Hitpoints, no food, 950 coins,
     // at 2657,3309, and a bakery shop that sells nothing (SHOP=0 with DEMO_OK=1 turns the shop off, as the empty shelf
     // of the live world did). The farm steals cakes at the stall to Thieving 99 and never waits offline for the bakery.

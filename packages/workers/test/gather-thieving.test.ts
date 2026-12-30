@@ -13,6 +13,7 @@ import { isNoProgressFailure } from '../../practice/src/supervise';
 import { classify } from '../../practice/src/supervise-host';
 import { watchProductionLife } from '../../core/src/production-life';
 import { runBankProfile } from '../../../scripts/microbot-bank-jobs';
+import { stallSapphires } from '../src/gather/thieving';
 import { monitoredPlayer } from '../src/pvp/monitor';
 import { BotActions } from '../../../vendor/rs-sdk/sdk/actions';
 import type { BotWorldState } from '../../../vendor/rs-sdk/sdk/types';
@@ -3630,4 +3631,10 @@ test('MIN_PACE ends a coin farm that a crowd keeps slow after its first 1,000 ti
     expect(slow.coins).toBeLessThan(12_000);
     expect(fast).toMatchObject({ ok: true, coins: 12_000 });
     expect(fast.ticks).toBeGreaterThan(1_000);
+});
+
+test('the open gem stall gives the sapphires of the later rows, until Slayer 99', () => {
+    expect(stallSapphires({ slayer: 1, owned: 0, shelf: 2 })).toBe(2);
+    expect(stallSapphires({ slayer: 60, owned: 1, shelf: 2 })).toBe(1);
+    expect([stallSapphires({ slayer: 1, owned: 0, shelf: 0 }), stallSapphires({ slayer: 1, owned: 3, shelf: 2 }), stallSapphires({ slayer: 99, owned: 0, shelf: 2 })]).toEqual([0, 0, 0]);
 });
