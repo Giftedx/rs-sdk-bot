@@ -1467,8 +1467,8 @@ was faster than ours); QP at end 145; Quest Points WIN at 102,075 / 130,441 -> 1
 0-5; Orbon's suit for 100 coins (`doctor_orbon.rs2:135-162`), both pieces worn 5-14; the walk to the pen gate (103
 tiles round Orbon's house) 14-71; the cattle prod from the pen floor (2604,3357), out, the prod wielded 71-94; the 4
 sheep 94-603; the 4 bones into the furnace 603-627; Halgrive queues the completion (`:68-75`) 627-684.
-The suit puts the worn armour into the pack. A full pack has then no slot for the bones, so the run eats or drops food
-before each pickup (`extra:sweep-sheepherder-full-pack`).
+The suit puts the worn armour into the pack. A full pack has then no slot for the cattle prod or the bones, so the run eats
+or drops food before each pickup (`extra:sweep-sheepherder-full-pack`, `extra:sweep-sheepherder-full-pack-prod`).
 Each sheep: a dash to its spawn, prods to the gate zone (2592-2594,3360-3363), one more prod there and it jumps the
 gate (`diseased_sheep.rs2:81-101`); in through the gate, the feed on it (it dies and drops its bones, `:139-164`), the
 bones picked up, out. Herd ticks per sheep at seeds 7-12: 95-131 (sheep 1), 61-95 (2), 91-111 (4), 118-153 (3), for

@@ -92,6 +92,8 @@ try {
                 await q.walk('to pen gate', [{ x: 2593, z: 3361, tol: 0 }]);
                 q.milestone('gate');
                 await gateIn();
+                // The worn suit leaves the armour in the pack: with no free slot the prod stays on the ground.
+                await q.overflow.makeRoom('cattle prod');
                 await pickup('cattle prod', ITEM.prod);
                 q.milestone('picked');
                 await gateOut();
