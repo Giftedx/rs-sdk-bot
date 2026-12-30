@@ -1748,7 +1748,7 @@ test('leaveGoldRooms takes the door that the levers open and leaves the main cav
     expect(outside.ticks()).toBe(0);
 });
 
-test('a thin shelf of Jiminua asks for a logged-out wait, and too few coins name the coins', async () => {
+test('a thin shelf of Jiminua names the antipoison, and too few coins name the coins', async () => {
     // Whole route 52685315548 seed 11: the shelf held 1 antipoison, the quest needs 2, and the row ended.
     const buy = async (shelf: number, coins: number) => {
         const id = CREST_PREP_ITEMS.antipoison3;
@@ -1757,7 +1757,7 @@ test('a thin shelf of Jiminua asks for a logged-out wait, and too few coins name
         const q = {
             st, inv: () => [], cnt: (i: number) => (i === id ? held : i === CREST_PREP_ITEMS.coins ? coins : 0), guard: async () => undefined,
             waitTicks: async () => undefined, waitUntil: async (done: () => boolean) => done(), fail: async (why: string) => { throw Error(why); },
-            s: { client: {}, bot: {
+            s: { client: {}, name: 'thinshelf', bot: {
                 openShop: async () => { open = true; return { success: true }; }, closeShop: async () => { open = false; return { success: true }; },
                 buyFromShop: async (_: RegExp, n: number) => { const got = coins < 432 ? 0 : Math.min(n, left); held += got; left -= got; return { success: got > 0 }; },
             } },
@@ -1765,8 +1765,6 @@ test('a thin shelf of Jiminua asks for a logged-out wait, and too few coins name
         return buyAntipoison(q, 2).then(() => 'bought', (e: Error) => e.message);
     };
     expect(await buy(10, 2000)).toBe('bought');
-    const wait = await buy(1, 2000);
-    expect(wait).toBe('crest-prep Jiminua sold 1 antipoison too few wait_offline=150');
-    expect(parseWaitOffline(wait)).toBe(150);
+    expect(await buy(1, 2000)).toBe('crest-prep Jiminua sold 1 antipoison too few');
     expect(await buy(10, 200)).toContain('missing 995:966');
 });
