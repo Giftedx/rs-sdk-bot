@@ -654,14 +654,21 @@ const LUNDAIL_RESTOCK_TICKS = 300;
 /** The logged-out wait in the cellar for the laws below `min`, or 0. No Wilderness zone holds the cellar, so no player attacks there. */
 export const lundailLawWait = (owned: number, min: number | undefined): number =>
     Math.min(OFFLINE_WAIT_MAX_TICKS, Math.max(0, (min ?? 0) - owned) * LUNDAIL_RESTOCK_TICKS);
+/** The accounts whose nature wait ended in this row (lundailHeldWait). */
+const heldWaitEnded = new Set<string>();
 /**
  * The logged-out wait after a purchase that emptied the nature shelf with `short` natures still to buy, or 0 to go on. One nature decides
- * whether a Superheat row casts or walks to the furnace, so each one pays for the look. No wait when the coins ended before the shelf, or
- * when another player buys the restock.
+ * whether a Superheat row casts or walks to the furnace, so each one pays for the look. No wait when the `coins` of the account ended
+ * before the shelf, or when another player buys the restock. A wait that ended does not start again in the row: the players of the
+ * Wilderness course can send the trip back into the cellar.
  */
-export function lundailHeldWait(name: string, o: { short: number; found: number | undefined; bought: number; maxTicks: number | undefined }): number {
-    if (!o.maxTicks || o.short < 1 || o.found === undefined || o.bought < o.found) return 0;
-    return restockWait(`${name}:lundail-held`, { missing: o.short, found: o.found, left: 0, every: LUNDAIL_RESTOCK_TICKS, maxTicks: o.maxTicks, least: 1 });
+export function lundailHeldWait(name: string, o: { short: number; found: number | undefined; bought: number; coins: number; maxTicks: number | undefined }): number {
+    if (!o.maxTicks || o.short < 1 || o.found === undefined || heldWaitEnded.has(name)) return 0;
+    // A purchase below the count of the look is an empty purse, or a player who bought in between.
+    if (o.bought < o.found && o.coins < mostShopPrice(LUNDAIL_SHELF[NATURE_RUNE]!.cost)) return 0;
+    const ticks = restockWait(`${name}:lundail-held`, { missing: o.short, found: o.found, left: 0, every: LUNDAIL_RESTOCK_TICKS, maxTicks: o.maxTicks, least: 1 });
+    if (!ticks) heldWaitEnded.add(name);
+    return ticks;
 }
 /** The laws that pay for one look: the next law shops of the row take about 700 ticks for 91 laws, and a look takes 43. */
 const LAW_LOOK_LEAST = 8;
@@ -1295,7 +1302,7 @@ export async function acquireCosmicRunes(
             const natures = q.cnt(NATURE_RUNE);
             await buyRunes(extraShort);
             const want = extraShort.find((e) => e.id === NATURE_RUNE)?.short ?? 0, bought = q.cnt(NATURE_RUNE) - natures, found = shelfSeen.get(NATURE_RUNE);
-            const held = lundailHeldWait(q.s.name, { short: want - bought, found, bought, maxTicks: opts.heldWait });
+            const held = lundailHeldWait(q.s.name, { short: want - bought, found, bought, coins: q.cnt(LEGENDS_ITEMS.coins) + (bank[LEGENDS_ITEMS.coins] ?? 0) - coinTake, maxTicks: opts.heldWait });
             // The laws come back in the same wait.
             if (held) await q.fail(`Lundail's nature shelf is drained: found ${found}, ${want - bought} missing ${shelfText('natures')} (${waitRestockText(Math.max(held, here ? 0 : lundailLawWait(ownedLaws(), opts.minLaws)))})`);
         }
