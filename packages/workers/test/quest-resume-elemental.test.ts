@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { optionalFinds, QUEST_FINDS } from '../src/quest/sweep-plan';
 import { bankedStage, ELEMENTAL_BELLOWS, ELEMENTAL_INSIDE, ELEMENTAL_WATER, elementalJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -113,4 +114,12 @@ test('a workshop that was entered asks for the leather and the needle that a dea
     const banked = bankedStage(QUEST_RESUME.elemental!, ELEMENTAL_INSIDE, none, [{ id: 1741, count: 1 }, { id: 1733, count: 2 }]);
     expect(banked.extra).toEqual([]);
     expect(banked.held).toEqual(expect.arrayContaining([1741, 1733]));
+});
+
+// Run 52784829338: the kit of the quest holds one leather, the lost one made it two, and the find rule made both optional.
+test('a find that the stage asks for stays a need of the bank pass', () => {
+    const base = new Map([[1741, 2], [1733, 1], [2347, 1]]), food = new Map<number, number>();
+    optionalFinds(base, food, QUEST_FINDS.elemental!, [{ id: 1741, count: 1 }]);
+    expect([...base]).toEqual([[1741, 1], [2347, 1]]);
+    expect([...food]).toEqual([[1733, 1]]);
 });

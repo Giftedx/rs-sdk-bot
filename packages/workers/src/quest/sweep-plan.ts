@@ -911,6 +911,17 @@ export function crestAntipoisonNeeds(
 // Shades of Mort'ton's vials of water (227) are a find too: live vial shelves read 0 on most visits, and quest-mortton.ts
 // fills empty vials from the spawns in Herbi Flax's house at the Mort'ton sink. A banked vial is still withdrawn.
 export const QUEST_FINDS: Record<string, readonly number[]> = { dig: [1609, 973], mm: [3183], druidspirit: [2952], mortton: [3410, 227, 253], routequest: [2958], seaslug: [596], elemental: [1733, 1741], chompybird: [2862, 2859, 2866], tbwt: [3142, 3125, 3162, 3159, 1712, 561, 1239] };
+/** The finds go from the needs to the optional items. One that a resumed stage asks for (`asked`, QuestResume.extra) is gone from its place: it stays a need of that count. */
+export function optionalFinds(base: Map<number, number>, food: Map<number, number>, finds: readonly number[], asked: readonly { readonly id: number; readonly count: number }[]): void {
+    for (const id of finds) {
+        const gone = asked.find((i) => i.id === id);
+        if (gone) base.set(id, gone.count);
+        else if (base.has(id)) {
+            food.set(id, (food.get(id) ?? 0) + base.get(id)!);
+            base.delete(id);
+        }
+    }
+}
 // The prayer points that the fire quests' fights use in melee (fireMelee) under Protect from Melee, the most of seeds
 // 7, 8, 9 at Prayer 47 (hosted runs 47445321395 and 47445870270, extra:ironman-*-melee): Tree Gnome Village 47 to 42,
 // Fight Arena 47 to 35, The Grand Tree 47 to 42. No run drank a prayer potion.
