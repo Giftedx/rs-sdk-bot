@@ -179,9 +179,13 @@ const SPADE = 952;
 /** One of these in the pack pays the fire runes of the casts. It takes the place of the bow, which needs both hands. */
 const FIRE_STAVES = [1387, 1393, 1401] as const;
 const WIELD = /^(wield|wear|equip)$/i;
-/** Ticks without experience after which a fight with a tunnel monster is not the open one. The tunnels are single-way
- *  combat: while one monster fights the player, no attack on another starts. */
+/** Ticks without experience after which the player leaves a tunnel monster: it stands behind a door, or another monster
+ *  has the player in single-way combat. */
 const STALL_TICKS = 12;
+/** How long the player then does not go back to it. */
+const PASS_TICKS = 60;
+/** The prayer points that one fight with Karil takes. He does the most damage of the six, so the others do not get them. */
+const KARIL_PRAYER = 48;
 const CAST_TICKS = 5;
 
 export interface BarrowsOptions {
@@ -261,6 +265,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         }
         if (want !== null && points() > 0 && !praying(want)) await s.sdk.sendTogglePrayer(want);
     };
+    const mayPray = (b: Brother) => points() > (b === 'karil' || run().killed.has('karil') ? 0 : KARIL_PRAYER);
     const food = () => inv().find(i => (BARROWS_FOOD as readonly number[]).includes(i.id));
     const foodCount = () => inv().filter(i => (BARROWS_FOOD as readonly number[]).includes(i.id)).length;
     let ateAt = -99;
@@ -311,7 +316,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         const began = s.tick();
         const lost0 = hpLost;
         const foods0 = foods;
-        const prayed = !!data && points() > 0;
+        const prayed = !!brother && mayPray(brother);
         const xp = () => (st()?.skills ?? []).reduce((n, k) => n + k.experience, 0);
         let lastXp = xp();
         let acted = -99;
@@ -327,11 +332,11 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
                 continue;
             }
             if (lowHp()) break;
-            if (!data && s.tick() - Math.max(began, gained) >= STALL_TICKS && attackers(MONSTERS).some(n => n.index !== first.index)) {
+            if (!data && s.tick() - Math.max(began, gained) >= STALL_TICKS) {
                 passed.set(first.index, s.tick());
                 break;
             }
-            await setPrayer(data ? data.protect : null);
+            await setPrayer(data && mayPray(brother!) ? data.protect : null);
             const ate = await eatBelow(data ? (praying(data.protect) ? 45 : data.eatAt) : 45);
             if (xp() > lastXp) {
                 lastXp = xp();
@@ -408,7 +413,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             const box = locNamed(/sarcophagus/i, /search/i);
             if (!box) throw Error('barrows: no sarcophagus in the crypt');
             // His first hit comes with him.
-            if (!enter) await setPrayer(BROTHER_DATA[b].protect);
+            if (!enter && mayPray(b)) await setPrayer(BROTHER_DATA[b].protect);
             await useLoc(box, /search/i);
             await waitUntil(s, () => attackers(BROTHER_NPCS).length > 0 || !!st()?.dialog?.isOpen || !alive(), { timeoutTicks: 14 });
             if (!enter) return;
@@ -483,7 +488,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             await waitUntil(s, () => me()?.level === 3 || !alive(), { timeoutTicks: 14 });
             return;
         }
-        const monster = attackers(MONSTERS).sort((a, b) => (passed.get(a.index) ?? 0) - (passed.get(b.index) ?? 0))[0];
+        const monster = attackers(MONSTERS).find(n => s.tick() - (passed.get(n.index) ?? -PASS_TICKS) >= PASS_TICKS);
         if (monster && r.potential < wantPotential) {
             await fight(monster);
             return;
