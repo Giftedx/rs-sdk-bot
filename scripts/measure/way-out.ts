@@ -22,7 +22,7 @@ import { pointBotAt } from '../../packages/practice/src/rehearse/env';
 if (process.env.GITHUB_ACTIONS !== 'true') throw Error('launch-rehearsal.ts edits its checkout: run it on a clean hosted runner');
 const root = resolve(import.meta.dir, '..', '..'), arg = (flag: string, other: string) => { const i = process.argv.indexOf(flag); return i < 0 ? other : process.argv[i + 1]!; };
 /** One start of the job: its args after the names, its settings, and what the harness does before it (`shelf`: the empty shelf, `die`: seconds from the start of the row to the death, `stop`: seconds from the death to the stop file). */
-interface Start { args: readonly string[]; env?: Record<string, string>; shelf?: number; refill?: boolean; die?: number; stop?: number; kick?: number; stopAfter?: readonly [line: string, seconds: number] }
+interface Start { args: readonly string[]; env?: Record<string, string>; shelf?: number; refill?: boolean; poison?: boolean; die?: number; stop?: number; kick?: number; stopAfter?: readonly [line: string, seconds: number] }
 interface Part { minutes: number; row: string; save: string; without?: readonly number[]; starts: readonly Start[] }
 const MM = 'plan-18-monkey-madness', GRAIL = 'plan-32-holy-grail', RESUME = ['--resume'], mark = (stage: string, n: number) => ['--retry-repeat', `${stage}:${n}`];
 const SWORDS = [1329, 1331, 1333, 35];
@@ -32,6 +32,7 @@ const PARTS: Record<string, Part> = {
     1: { minutes: 170, row: MM, save: 'row-18', without: [2357, 444], starts: [{ args: RESUME }, { args: [...RESUME, ...mark(MM, 1)], env: { PLAN_ROW_FIRST: `${MM}:1|${ORE} EAT_GUARD=0|${BAR}` } },
         { args: [...RESUME, ...mark(MM, 2)], env: FIRST, stopAfter: ['PLAN_ROW_FIRST .*mining ore.*"run":true', 60] }, { args: [...RESUME, ...mark(MM, 3)], env: FIRST, stopAfter: ['PLAN_ROW_FIRST_DONE', 420] }, { args: [...RESUME, ...mark(MM, 4)], env: FIRST }] },
     6: { minutes: 120, row: MM, save: 'row-18', without: [2357, 444], starts: [{ args: RESUME }, { args: [...RESUME, ...mark(MM, 1)], env: FIRST }] },
+    7: { minutes: 120, row: MM, save: 'row-18', without: [2357, 444], starts: [{ args: RESUME }, { args: [...RESUME, ...mark(MM, 1)], env: FIRST, poison: true }] },
     2: { minutes: 170, row: GRAIL, save: 'row-32', without: SWORDS, starts: [{ args: RESUME, shelf: 1329 }, { args: [...RESUME, ...mark(GRAIL, 1)], refill: true }] },
     3: { minutes: 100, row: GRAIL, save: 'row-32', starts: [{ args: RESUME, die: 150, stop: 60 }, { args: [...RESUME, ...mark(GRAIL, 1)] }] },
     5: { minutes: 100, row: GRAIL, save: 'row-32', starts: [{ args: RESUME, die: 150, kick: 120 }, { args: [...RESUME, ...mark(GRAIL, 1)] }] },
@@ -96,6 +97,7 @@ try {
         if ('error' in parsed) throw Error(parsed.error);
         if (s.shelf) writeFileSync(shelf, String(s.shelf));
         if (s.refill) rmSync(shelf, { force: true });
+        if (s.poison) { writeFileSync(join(out, 'poison'), low); say('act', 'poison at the login'); }
         if (n) { const had = stops.some(f => existsSync(f)); if (had) verdict('with the stop file', job, true); for (const f of stops) rmSync(f, { force: true }); verdict('with the args of the ended run', jobOf(part.starts[n - 1]!)); }
         if (!verdict(`with ${job.args!.slice(7).join(' ')}${s.env ? ' and its setting' : ''}`, job)) red = 'the controller does not start the job';
         const holder = `swarm:${crypto.randomUUID()}`, entries = workerEntries(job.script, job.args ?? [], root), cmd = supervisorCommand(parsed, parsed.accounts);
