@@ -140,8 +140,11 @@ describe('Ghosts Ahoy', () => {
     });
 
     test('the kit pays six games for each win that the bow still needs', () => {
-        expect([at({}), at({ bow: 5 }), at({ bow: 8 })].map(s => ahoyKit(s, none).find(n => n.id === I.coins)?.count ?? 0)).toEqual([at({}), at({ bow: 5 }), at({ bow: 8 })].map(gameCoins));
+        expect([at({}), at({ bow: 5 }), at({ bow: 8 })].map(s => ahoyKit(s, none).find(n => n.id === I.coins)?.count ?? 0)).toEqual([600, 150, 0]);
         expect(gameCoins(at({}))).toBe(600);
+        // A pack with the coins of 16 games starts no trip.
+        expect([399, 400, 450].map(n => ahoyKit(at({}), pack([I.coins, n])).find(k => k.id === I.coins)?.count)).toEqual([600, undefined, undefined]);
+        expect([0, 450, 5_000].map(n => ahoyNeeds(new Map(), undefined, [{ id: I.coins, count: n }]).get(I.coins))).toEqual([400, 450, 600]);
     });
 
     test('the need of the sweep: the kit of the state, the finds, and no amulet that the account owns', () => {

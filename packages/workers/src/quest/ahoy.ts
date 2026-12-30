@@ -140,6 +140,8 @@ export function tokenLoad(s: AhoyState, held: Counts, buckets: number, spare: bo
 
 /** Four wins at 25 coins a game. Half of the games are won (runeDrawPlan), so 24 games give four wins all but once in 7,000 times. */
 export const GAME_COINS = 25, KIT_GAMES = 6;
+/** The part of the coins that pays 16 of the 24 games. */
+const SURE_PART = 2 / 3;
 /** The coins for the games that the bow still needs. */
 export const gameCoins = (s: AhoyState): number => Math.max(0, BOW.owes100 - Math.max(BOW.firstGame, s.bow)) * KIT_GAMES * GAME_COINS;
 
@@ -171,8 +173,9 @@ export function ahoyKit(s: AhoyState, held: Counts): KitNeed[] {
     if (!bookDone(s, held)) add('spade', I.spade);
     if (!manualDone(s, held) && !held(I.bowSigned)) {
         add('bow', I.bow);
-        const coins = gameCoins(s);
-        if (coins) add('coins', I.coins, coins);
+        // Coins for 16 games are enough 99 times of 100, so they start no trip to a bank. A bank stop takes the full purse.
+        const full = gameCoins(s);
+        if (held(I.coins) < full * SURE_PART) add('coins', I.coins, full);
     }
     // The bedsheet wants a bucket of slime. The empty bucket of the milk fetches it from the pool below the temple.
     if (!robesDone(s, held) && signaturesLeft(s) > 0 && !held(I.sheetGreen) && !held(I.slime) && !held(I.milk) && !out.some(n => n.key === 'milk')) add('bucket', I.bucket);
@@ -191,7 +194,7 @@ export function ahoyNeeds(base: ReadonlyMap<number, number>, vars: ArrayLike<num
     const held: Counts = id => finds.includes(id) ? count(id) : 0;
     const s = ahoyState(vars?.[AHOY_VARP] ?? 0, vars?.[AHOY_FLAG_VARP] ?? 0);
     // The worn kit of the sweep puts an owned amulet on.
-    for (const n of ahoyKit(s, held)) if (n.key !== 'amulet' || !count(I.amulet)) need.set(n.id, n.count);
+    for (const n of ahoyKit(s, held)) if (n.key !== 'amulet' || !count(I.amulet)) need.set(n.id, n.key === 'coins' ? Math.min(n.count, Math.max(n.count * SURE_PART, count(I.coins))) : n.count);
     if (s.stage < AHOY.complete) for (const id of finds) if (count(id) > 0) need.set(id, 1);
     return need;
 }
