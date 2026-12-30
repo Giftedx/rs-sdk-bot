@@ -1436,17 +1436,18 @@ export function buildQuestSweepCases(): BenchCase[] {
           && /^ {2}\| QUEST_SWEEP_HAUNTED_EXIT_TELE .*"cutMeal":/m.test(s) === (mode !== 'walk') } as BenchCase)),
     // Haunted Mine from a started journal (resume.ts hauntedmineJournalStage), %hauntedmine is varp 382 and its bits
     // varp 383 (10 heard about the key, 22 the lift powered once). At 5 with nothing: no pickpocket and no valve, the
-    // cart puzzle for a fungus. At 6 with a fungus kept: no cart puzzle. At 9 with no reward key: the boss key gives
+    // cart puzzle for a fungus. At 6 with a fungus kept: no cart puzzle. At 9 with no reward key: the cart puzzle, then the boss key gives
     // another. At 10 with the reward key banked. Before the reader, the sweep refused any started Haunted Mine.
     ...([['5-lift', 5, [], []], ['6-fungus', 6, [4075], []], ['9-key', 9, [], []], ['10-door', 10, [], [4077]]] as const).map(([mode, stage, pack, banked]) => ({
       key: `extra:sweep-hauntedmine-resume-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', scriptArgs: ['sweep', 'hauntedmine'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_hauntedmine!, varps: { ...PRESETS.quest_hauntedmine!.varps, 382: stage, 383: (1 << 10) | (1 << 22) },
         inventory: [...(PRESETS.quest_hauntedmine!.inventory ?? []), ...pack.map(id => ({ id, count: 1 }))], bank: banked.map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && /^MILESTONE 11 /m.test(s)
-        && !/^MILESTONE key /m.test(s) && (stage === 5) === /^MILESTONE cart sent /m.test(s) && (stage >= 9) === !/^MILESTONE 9 /m.test(s) } as BenchCase)),
+        && !/^MILESTONE key /m.test(s) && (stage !== 6) === /^MILESTONE cart sent /m.test(s) && (stage >= 9) === !/^MILESTONE 9 /m.test(s) } as BenchCase)),
     // Live HaggisBTW outside the boss door after the lost fight: a walk out of the mine for food, back in and the fight.
     // extra:sweep-hauntedmine-resume-8-room: a stop of the fight inside the boss room, which has no way to the west stairs.
-    ...([['8-boss', 2808, 4453], ['8-room', 2788, 4454]] as const).map(([mode, x, z]): BenchCase => ({
+    // extra:sweep-hauntedmine-resume-8-dark: a stop on the dark level, where the dark stairs lead without a fungus.
+    ...([['8-boss', 2808, 4453], ['8-room', 2788, 4454], ['8-dark', 2730, 4563]] as const).map(([mode, x, z]): BenchCase => ({
       key: `extra:sweep-hauntedmine-resume-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'hauntedmine', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x, z, level: 0 }, coins: 0,
