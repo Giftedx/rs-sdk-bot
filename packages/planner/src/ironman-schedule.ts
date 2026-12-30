@@ -33,7 +33,10 @@ const expanded = { skills: publicSkills, boards: publicBoards, maxQp: publicHisc
 
 // A snapshot changes rank projections only. The rows decide which clocks actually run.
 export function ironmanTarget(byId: ReadonlyMap<string, IronmanActivity>) {
-    return byId.has(publicTraining.slayer) ? expanded : historical;
+    const target = byId.has(publicTraining.slayer) ? expanded : historical;
+    let extra = 0;
+    for (const row of byId.values()) extra += row.extraQp ?? 0;
+    return extra ? { ...target, maxQp: target.maxQp + extra } : target;
 }
 
 // Travel between two places: the world planner's walked tiles between the place hubs (ironman-travel.json, written by
@@ -133,6 +136,8 @@ export interface IronmanActivity {
     /** Where the step leaves the account, when that is not `place`: the next step's travel starts here. */
     endPlace?: string;
     qp?: number;
+    /** The part of `qp` from quests that no planner row has (LATE_QUESTS). The target of the Quest Points board grows by it. */
+    extraQp?: number;
     requires?: string[];
     minLevel?: Partial<Record<Skill, number>>;
     minQp?: number;
@@ -687,7 +692,7 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
     if (ids.has(publicTraining.slayer) !== ids.has('qp-fenkenstrain')) throw new Error('Public Ironman requires both Slayer and Creature of Fenkenstrain');
     if (ids.has(publicTraining.slayer)) {
         const train = byId.get(publicTraining.slayer)!.train;
-        if (train?.skill !== publicSkillFor(publicTraining.slayer) || train.toLevel !== 99 || byId.get('qp-fenkenstrain')!.qp !== 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
+        if (train?.skill !== publicSkillFor(publicTraining.slayer) || train.toLevel !== 99 || (byId.get('qp-fenkenstrain')!.qp ?? 0) < 2) throw new Error('Expected Slayer 99 and two Fenkenstrain quest points');
     }
     if (totalQp !== maxQp) {
         throw new Error(`Ironman quest QP sum ${totalQp} does not equal ${maxQp}`);
@@ -1700,7 +1705,7 @@ const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
 /** A quest that no planner row has, played at the end of this row. */
 const addQuest = (qp: number, ticks: number, xp: Partial<Record<Skill, number>>) => (row: IronmanActivity): IronmanActivity =>
-    work(ticks)((Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), { ...row, qp: (row.qp ?? 0) + qp }));
+    work(ticks)((Object.entries(xp) as [Skill, number][]).reduce<IronmanActivity>((r, [skill, n]) => moreXp(skill, n)(r), { ...row, qp: (row.qp ?? 0) + qp, extraQp: (row.extraQp ?? 0) + qp }));
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
 const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
@@ -1912,8 +1917,12 @@ export function withQuestMoves(order: readonly string[], activities: readonly Ir
             ...(here.some(m => m.xp) ? { xp } : {}),
         });
     });
-    movedLists.add(out);
-    return out;
+    return asMoved(out);
+}
+/** Marks rows made from a result of withQuestMoves, so that a later call does not move their quests again. */
+export function asMoved<T extends readonly IronmanActivity[]>(rows: T): T {
+    movedLists.add(rows);
+    return rows;
 }
 
 /** Validate prerequisites/levels/QP and simulate an explicit activity execution order. */
