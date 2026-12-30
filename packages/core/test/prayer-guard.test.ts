@@ -2210,8 +2210,8 @@ test('guard records a protectable hit once with its event tick, observed tile an
 
 test('a hit that the guard let through on purpose is spared, and each other hit of the same attacker is protectable', () => {
     // Cow 81 hits 5 of the 99 Hitpoints at most: under a tenth. With a max hit of 10 the guard prays, so a hit is a miss.
-    const reasonOf = (maxHit: number, attacksFrom: number) => {
-        const lines: string[] = [], { w, s, advance } = world();
+    const reasonOf = (maxHit: number, attacksFrom: number, points = 50) => {
+        const lines: string[] = [], { w, s, advance } = world({ points });
         w.hp = 99;
         const guard = startPrayerGuard(s, { log: line => lines.push(line), npcThreats: new Map([[81, { maxHit }]]) as any });
         for (let i = 1; i <= 6; i++) {
@@ -2221,12 +2221,15 @@ test('a hit that the guard let through on purpose is spared, and each other hit 
         }
         advance(2);
         guard.stop();
-        const hit = lines.find(line => line.startsWith('PRAYER_DAMAGE '));
-        return [hit && JSON.parse(hit.slice('PRAYER_DAMAGE '.length)).reason, JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken];
+        const hit = JSON.parse(lines.find(line => line.startsWith('PRAYER_DAMAGE '))!.slice('PRAYER_DAMAGE '.length));
+        const total = JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length));
+        if (hit.reason === 'spared') expect(hit.before).toMatchObject({ at: hit.tick - 1, hp: 99, worn: -1, needed: null, manual: false, saw: { index: 3, incoming: maxHit } });
+        return [hit.reason, total.protectableTaken, total.sparedTaken];
     };
-    expect(reasonOf(5, 1)).toEqual(['spared', 0]);
-    expect(reasonOf(5, 6)).toEqual(['protectable', 3]);
-    expect(reasonOf(10, 6)).toEqual(['protectable', 3]);
+    expect(reasonOf(5, 1)).toEqual(['spared', 0, 3]);
+    expect(reasonOf(5, 6)).toEqual(['protectable', 3, 0]);
+    expect(reasonOf(10, 6)).toEqual(['protectable', 3, 0]);
+    expect(reasonOf(12, 1, 12)).toEqual(['few-points', 3, 0]);
 });
 
 test('the first hit of a hunter that had not chosen the player is a first-hit, and still counts as protectable damage', () => {

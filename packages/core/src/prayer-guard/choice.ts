@@ -180,12 +180,15 @@ function worthOf(st: any, prayers: any, { npc, incoming, attacks = true }: Threa
 }
 
 /**
- * The hit that the guard lets through because it is not worth the points (worthPoints): `spared` from an NPC that attacks
- * the player, `first-hit` from a hunter that has not chosen the player yet. Null when the guard makes no such choice.
+ * The hit that the guard lets through because it is not worth the points (worthPoints). `spared`: under a tenth of the
+ * Hitpoints. `first-hit`: a hunter that has not chosen the player yet. `few-points`: each other one, such as a hit on the
+ * last quarter of the points. Null when the guard makes no such choice, or does not know the hit.
  */
-export function letsThrough(st: any, prayers: any, threat: ThreatAssessment, forced = false): 'spared' | 'first-hit' | null {
-    if (!threat.threatNow || threat.rival || !threat.npc || worthOf(st, prayers, threat, forced)) return null;
-    return threat.attacks === false ? 'first-hit' : 'spared';
+export function letsThrough(st: any, prayers: any, threat: ThreatAssessment, forced = false): 'spared' | 'first-hit' | 'few-points' | null {
+    const { incoming } = threat;
+    if (!threat.threatNow || threat.rival || !threat.npc || incoming === undefined || worthOf(st, prayers, threat, forced)) return null;
+    if (incoming * WORTH_PART < st?.player?.hp) return 'spared';
+    return threat.attacks === false ? 'first-hit' : 'few-points';
 }
 
 // `forced`: a script names this protection (hold.ts protectSessionPrayer), so an attacker is worth it at any strength. The

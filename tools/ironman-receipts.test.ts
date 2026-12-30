@@ -19,8 +19,32 @@ import { auditFrames } from './ironman-frames';
 import {
   boardClocks, checkBenchIdentity, checkPracticeManifest, checkPublicRoute, checkQualificationSkills,
   checkReceiptPartners, hostedSdkBytes, proofSettings, questTarget, resolvePlanRoute, resolveQualificationMode, scoreBoards,
-  sdkCheckoutReader, takeAccountArg, takeWorkflowShaArg, traceLength, verifyPractice, type Target, checkLatePoints
+  sdkCheckoutReader, takeAccountArg, takeWorkflowShaArg, traceLength, verifyPractice, type Target, checkLatePoints, sparedDamage
 } from './ironman-receipts';
+
+test('a spared hit counts only when its record proves that it was under a tenth of the Hitpoints with the prayer off', () => {
+  const good = {
+    tick: 100, damage: 7, reason: 'spared', candidate: { id: 95, index: 5 },
+    before: { at: 99, hp: 80, worn: -1, needed: null, manual: false, saw: { index: 5, id: 95, attacks: true, incoming: 7 } },
+  };
+  const log = (hit: unknown) => `PLAN_ROW_START {"stage":"plan-08-slayer","row":"slayer"}\nPRAYER_DAMAGE ${JSON.stringify(hit)} bot=Main\n`;
+  const audit = (hit: unknown) => sparedDamage(log(hit), 'segment', () => 7);
+  expect(audit(good)).toEqual({ byRow: { slayer: 7 }, byActor: { main: 7 } });
+  const b = good.before;
+  for (const [fake, why] of [
+    [{ ...good, before: null }, /no record/],
+    [{ ...good, before: { ...b, at: 98 } }, /tick before/],
+    [{ ...good, before: { ...b, hp: undefined } }, /no Hitpoints/],
+    [{ ...good, before: { ...b, hp: 70 } }, /could take 7 of 70/],
+    [{ ...good, before: { ...b, saw: { ...b.saw, incoming: 6 } } }, /highest hit under 7/],
+    [{ ...good, before: { ...b, saw: { ...b.saw, index: 6 } } }, /another NPC/],
+    [{ ...good, before: { ...b, needed: 14 } }, /prayer off by the rule/],
+    [{ ...good, before: { ...b, worn: 13 } }, /prayer off by the rule/],
+    [{ ...good, before: { ...b, manual: true } }, /guard was off/],
+    [{ ...good, damage: 8 }, /more than 7/],
+  ] as const) expect(() => audit(fake)).toThrow(why);
+  expect(audit({ ...good, reason: 'first-hit' }).byRow).toEqual({});
+});
 
 test('the public proof includes start and every scheduled activity in order', () => {
   const prior = process.env.IRONMAN_PUBLIC_PLAN;
@@ -950,6 +974,7 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
     // Require a clean report for every actor login. Other damage stays visible.
     mutateFile(seg0Log, t => t.replace('"protectableTaken":0', '"protectableTaken":1'), /protectableTaken/);
     mutateFile(seg0Log, t => t.replace(',"protectableTaken":0', ''), /protectableTaken/);
+    mutateFile(seg0Log, t => t.replace('"protectableTaken":0', '"protectableTaken":0,"sparedTaken":2'), /spared damage without a checked hit/);
     mutateFile(seg0Log, t => t.replace(/^PRAYER_GUARD .+\n/m, ''), /prayer guard count/);
     mutateFile(seg2Log, t => t.replace(/^(PRAYER_GUARD .+ bot=aiobf)p$/m, '$1q'), /prayer guard count/);
     mutateFile(seg2Log, t => t + t.match(/^PRAYER_GUARD .+\n/m)![0], /prayer guard count/);
