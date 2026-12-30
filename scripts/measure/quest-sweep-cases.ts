@@ -1683,7 +1683,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[563, 14], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 10_500]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => ok(s) && (mode === 'plain' ? !/^MM_LAW_PLAN /m.test(s) : /^MM_LAW_PLAN .*"buy":95\b/m.test(s) && new RegExp(`^MM_TRAVEL_RUNES .* bought=${mode === 'empty' ? 0 : 95} `, 'm').test(s)),
       output: mode === 'plain' ? undefined : /^MM_TRAVEL_RUNES .* ticks=(\d+)/m }) as BenchCase),
-    // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has the 65 laws of route run 52378149396, 'none' has
+    // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has the 65 laws, 'none' has
     // the bank of live Haggisnt, who came there with 1.
     ...([['laws', 65], ['none', 1]] as const).map(([mode, laws]) => ({
       key: `extra:merlin-grail-${mode}`, script: 'scripts/chain.ts', preset: 'quest_merlin', timeoutMs: 900_000,

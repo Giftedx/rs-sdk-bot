@@ -3140,7 +3140,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (!viewRows) {
                 const left = rows().map((r) => ({ id: r.id, count: r.count - countItems(p.withdraw, r.id) }));
                 const check = entry(left, 28 - pack().length - inputSlots(s, inputRows()));
-                if (check.eatTo !== null || check.take.length) console.log(`QUEST_SWEEP_ENTRY ${JSON.stringify({ quest, hp: st()?.player?.hp, poisoned: sessionPoisoned(s.sdk, s.tick()), eatTo: check.eatTo, take: check.take })}`);
+                if (check.eatTo !== null || check.take.length) console.log(`QUEST_SWEEP_FEED ${JSON.stringify({ quest, hp: st()?.player?.hp, poisoned: sessionPoisoned(s.sdk, s.tick()), eatTo: check.eatTo, take: check.take })}`);
                 p.withdraw.push(...check.take);
                 entryEatTo = check.eatTo;
             }
