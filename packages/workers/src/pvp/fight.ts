@@ -780,7 +780,8 @@ function countCarried(carried: readonly { id: number; count: number }[], id: num
 // Freeze duration in ticks (magic_combat_spells.dbrow freeze_time; halved against Protect from Magic in pvp_magic.rs2:156-158).
 export const freezeDuration = (spell: number, protectFromMagic: boolean) => {
     const base = FREEZE_TICKS[spell] ?? 16;
-    return protectFromMagic ? Math.floor(base / 2) : base;
+    // Protect from Magic does not shorten an ice spell (ancient_magicks.rs2 pvp_ancient_freeze).
+    return protectFromMagic && spell !== SPELLS.iceBlitz && spell !== SPELLS.iceBarrage ? Math.floor(base / 2) : base;
 };
 // Whether the escape teleport (a spell component id, sdk/spells.ts) can be cast from the pack, the worn staff and the
 // Magic level (packages/workers/src/quest/teleport-runes.ts). Live, a squad account with no law runes clicked Camelot Teleport four times

@@ -633,14 +633,12 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     cloneSquad('extra:clone-4v3-walkin-x1', 'live-walker-iron-rune-chain-bare', 4, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']),
     ...([3, 4, 5, 6] as const).flatMap(n => ([['chainbind', 'live-walker-iron-rune-chain-bind'], ['chainbare', 'live-walker-iron-rune-chain-bare'], ['rune', 'live-walker-iron-snare-rune-nopot'], ['dhide', 'tribrid-snare-dhide']] as const)
       .map(([tag, kit]) => cloneSquad(`extra:clone-squad-${n}-${tag}-x1`, kit, n, ['MAX_MINUTES=8', 'SQUAD_GANG_HUNT=1', 'SQUAD_GANG_SPLIT=1']))),
-    // One member starts beside a lone enemy with 4 Hitpoints, no food, no runes and no prayer. Its death leaves a kit for the others,
-    // who kill the enemy (no food, no prayer). The enemy re-kits and comes back, so the squad stays for the pickup.
-    (() => {
-      const c = squadCase('extra:squad-5-member-drop-x1', 'live-walker-iron-rune-chain-bind', 'ganker-dds', 5, ['SQUAD_GANG=1', 'SQUAD_GANG_REPEAT=1', 'PICKUP=1', 'MAX_MINUTES=5']);
-      const bare = (kit: string, x: number, hp: number): SaveConfig => { const k = kitFixture(kit, x, 3640); return { ...k, inventory: k.inventory!.filter(i => ![385, 556, 555, 557, 561, 563].includes(i.id)), current: { Hitpoints: hp, Prayer: 0 } }; };
-      const companions = c.companions!.slice(0, 5).map((comp, i) => (i === 3 ? { ...comp, presetConfig: bare('live-walker-iron-rune-chain-bind', 3077, 4) } : i === 4 ? { ...comp, presetConfig: { ...bare('ganker-dds', 3078, 99), bank: GANG_BANK } } : comp));
-      return { ...c, companions, scriptArgs: c.scriptArgs!.filter(a => !['SQUAD_GANG=3', '{bot:g}', '{bot:h}'].includes(a)), pass: s => /SQUAD picks up what \S+ lost: \{"/.test(s) };
-    })(),
+    // A dead member's kit lies 8 tiles from one member and 14 from the other. The near one fetches it.
+    { key: 'extra:squad-member-drop-x1', engineEnv: sparEngine, script: 'scripts/measure/pk-member-drop-proof.ts', preset: 'fresh_lumbridge', scriptArgs: ['{bot:b}', '{bot:c}'],
+      presetConfig: { ...kitFixture('late-whip', 3069, 3640), inventory: [{ id: 385, count: 1 }] },
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { ...kitFixture('late-whip', 3063, 3640), inventory: [{ id: 385, count: 1 }] } },
+        { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: { ...kitFixture('late-whip', 3077, 3640), inventory: [{ id: 1231, count: 1 }, { id: 861, count: 1 }, { id: 4087, count: 1 }] } }],
+      pass: s => /^MEMBER_DROP \{"ok":true,/m.test(s), timeoutMs: 90_000 },
     escortCase('extra:escort-keep-5-x1', 5, 764),
     ...([4, 6, 8, 10, 12, 16] as const).map(n => cloneTribridSquad(`extra:clone-tribrid-${n}-x1`, 'tribrid-snare', n, ['TRIPS=2', 'FOLLOW=1', 'MARCH=1', 'PULL=1', 'RESCUE=1', 'PICKUP=1', 'SQUAD_FREEZE_SHARE=1', 'SQUAD_THREAT=1', 'SQUAD_THREAT_PROTECT=0.4'])),
     cloneTribridThreatCase('extra:clone-tribrid-threat-ranger-x1', 'tribrid-snare', 4, 'ranger', 1),
