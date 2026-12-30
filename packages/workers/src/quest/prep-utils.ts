@@ -404,6 +404,13 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
     }
 }
 
+/** The shut door or gate closest to a target with no route, within 10 tiles of it, that the player can walk to. */
+export function shutDoorNear<L extends { name?: string; x: number; z: number; reachable?: boolean; optionsWithIndex?: { text: string }[] }>(locs: readonly L[], target: { x: number; z: number }): L | undefined {
+    const far = (l: L) => Math.max(Math.abs(l.x - target.x), Math.abs(l.z - target.z));
+    return locs.filter(l => /door|gate/i.test(l.name ?? '') && l.reachable !== false && far(l) <= 10 && (l.optionsWithIndex ?? []).some(o => /^open$/i.test(o.text)))
+        .sort((a, b) => far(a) - far(b))[0];
+}
+
 async function openNpcShop(q: QuestPrepHandle, npcPattern: RegExp): Promise<void> {
     for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
         await q.guard('open shop');
@@ -413,6 +420,15 @@ async function openNpcShop(q: QuestPrepHandle, npcPattern: RegExp): Promise<void
         }
         const keeper = findNearestNpc(q, (n: any) => npcPattern.test(n.name ?? ''));
         if (!keeper) { await q.waitTicks(2); continue; }
+        // A keeper can stand behind the shut door of a back room. A click with no route sends nothing, so the door opens first.
+        const door = keeper.reachable === false ? shutDoorNear(q.st()?.nearbyLocs ?? [], keeper) : undefined;
+        if (door) {
+            const shut = () => findNearestNpc(q, (n: any) => npcPattern.test(n.name ?? ''))?.reachable === false;
+            console.log(`SHOP_DOOR ${JSON.stringify({ shop: String(npcPattern), x: door.x, z: door.z })}`);
+            await q.opLoc(door, q.opIndex(door, /^open$/i));
+            await q.waitUntil(() => !shut() || q.dialogOpen(), 10);
+            if (shut()) continue;
+        }
         const tradeOp = q.opIndex(keeper, /^trade$/i);
         if (tradeOp > 0) await q.s.direct({ type: 'interactNpc', npcIndex: keeper.index, optionIndex: tradeOp, reason: 'open shop' });
         else await q.talkTo(keeper);
