@@ -8,6 +8,15 @@
 // no delay (an empty stock line keeps its slot: Inventory.ts remove keeps a stockobj at count 0).
 import { waitUntil, type TickSource } from './ticks';
 
+/** The most ticks that a live purchase needs to reach the pack after the shop closes. */
+export const PURCHASE_ARRIVE_TICKS = 4;
+// On the live server the pack can show a purchase 4 ticks after the buy, one tick after the shop closes. A count before
+// that reads an empty shelf, and a farm waits 1,000 ticks logged out with the bread in the pack.
+export const purchaseArrived = async (s: Parameters<typeof waitUntil>[0], got: () => number, ordered: number): Promise<number> => {
+    if (got() < ordered) await waitUntil(s, () => got() >= ordered, { timeoutTicks: PURCHASE_ARRIVE_TICKS });
+    return got();
+};
+
 export type ShelfWaitEnd = 'held' | 'stock' | 'closed' | 'timeout';
 
 export interface ShelfWaitSession extends TickSource {
