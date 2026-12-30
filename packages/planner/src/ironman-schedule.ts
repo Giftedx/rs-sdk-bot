@@ -1830,6 +1830,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'monk-robes': {},
     // One trip to the Law altar in front of the last quests, for an account that reaches them with few law runes.
     'law-batch': {},
+    // The runner closes Magic with a few teleports before a row, when the row that trains it is far away (board-gap.ts).
+    'edge-gap': {},
     // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests. With the kit the
     // Superheat row takes 700 ticks more at ten open boards, and the two quests take 1,240 less (hosted runs 51777681705 and
     // 51772684753, new order). So the cut pays with up to five boards open at those quests.
