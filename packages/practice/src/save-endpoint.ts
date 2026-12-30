@@ -114,7 +114,7 @@ export function observePracticeFrames(proto: FrameReader, repo: FrameRepository,
 }
 
 export interface QuestPointChange { before: number; qp: number; playtime: number; playtimeMs: number; relogs?: number }
-/** The last change of the quest points in a login, with the changes before it in their order. */
+/** The last change of the quest points in a login, with the changes before it in their order, also those of earlier logins. */
 export interface QuestClock extends QuestPointChange { earlier?: QuestPointChange[] }
 interface QuestPlayer {
     username?: string;
@@ -128,6 +128,9 @@ interface QuestPlayer {
 // Player.save has level clocks but no quest clock. Observe the actual QP write, independent
 // of client delivery or a later hiscore save. New logins and warm resets get new players.
 const questClocks = new WeakMap<object, QuestClock>();
+// A relog makes a new player, and a warm reset takes the same name back to an older save. So the history of a name
+// goes on only where the next change starts at the points of the last one and not before its clock.
+const questHistory = new Map<string, QuestClock>();
 export function observeQuestPoints(proto: QuestPlayer, resolveId: () => number, changed?: (player: QuestPlayer, stamp: QuestPointChange) => void) {
     const setVar = proto.setVar;
     let qpId = -1; // Config names load after the engine preload.
@@ -145,9 +148,12 @@ export function observeQuestPoints(proto: QuestPlayer, resolveId: () => number, 
                 playtimeMs: this.playtimeMs,
                 ...(typeof this.relogs === 'number' ? { relogs: this.relogs } : {}),
             };
-            const last = questClocks.get(this);
+            const known = this.username === undefined ? questClocks.get(this) : questHistory.get(this.username);
+            const last = known && known.qp === before && known.playtime <= stamp.playtime ? known : undefined;
             const { earlier = [], ...previous } = last ?? stamp as QuestClock;
-            questClocks.set(this, last ? { ...stamp, earlier: [...earlier, previous] } : stamp);
+            const clock = last ? { ...stamp, earlier: [...earlier, previous] } : stamp;
+            questClocks.set(this, clock);
+            if (this.username !== undefined) questHistory.set(this.username, clock);
             changed?.(this, stamp);
         }
     };

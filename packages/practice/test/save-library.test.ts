@@ -131,6 +131,30 @@ test('practice snapshots carry the QP transition clock and relogs only for the p
         { before: 145, qp: 147, playtime: 14, playtimeMs: 5600, relogs: 5 },
     ] });
     expect(changes.at(-1)).toEqual([player, { before: 147, qp: 150, playtime: 18, playtimeMs: 7200, relogs: 5 }]);
+    // The next login of the same name goes on with the history, and a reset to an older save starts a new one.
+    const login = (username: string, qp: number, playtime: number) => {
+        const next: InstanceType<typeof Player> & { username?: string } = new Player();
+        next.username = username;
+        next.vars[101] = qp;
+        next.playtime = playtime;
+        return next;
+    };
+    const steps = (p: InstanceType<typeof Player>): number[] => {
+        const clock = JSON.parse(get(p).headers.get('x-quest-clock')!) as { qp: number; earlier?: { qp: number }[] };
+        return [...clock.earlier ?? [], clock].map(c => c.qp);
+    };
+    const one = login('ironrun', 145, 20);
+    one.setVar(101, 147);
+    const two = login('ironrun', 147, 30);
+    expect(get(two).headers.get('x-quest-clock')).toBeNull();
+    two.setVar(101, 148);
+    expect(steps(two)).toEqual([147, 148]);
+    const older = login('ironrun', 148, 10);
+    older.setVar(101, 150);
+    expect(steps(older)).toEqual([150]);
+    const other = login('ironrun', 145, 40);
+    other.setVar(101, 147);
+    expect(steps(other)).toEqual([147]);
     const legacyPlayer = new Player();
     legacyPlayer.relogs = undefined;
     legacyPlayer.vars[101] = 144;
