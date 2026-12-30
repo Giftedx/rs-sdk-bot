@@ -73,7 +73,7 @@ export const PROFILES: Readonly<Record<string, Profile>> = {
     // protect prayer, as they hunt a target that does not hit back.
     // The method against the dagger gang, for the kit gang-hunter: the champion with its armour kept on for a bow shot
     // (the gang attacks with stab only, and the platebody is the largest part of the stab defence), no Protect Item
-    // and a prayer flick each 2 ticks (the prayers then cost no points in a fight of 900 ticks), no run after a gang
+    // and a prayer flick each 2 ticks (it saves no points: prayer.rs2:33), no run after a gang
     // account (the gang comes to its target), and the way out once the food is gone at 60 HP or less: a glory, or
     // Camelot Teleport (5 air runes and 1 law rune, two pack slots) where the account has no glory.
     // The gang prays against the weapon it sees, so bow and dagger in strict turns land each hit off its prayer; the

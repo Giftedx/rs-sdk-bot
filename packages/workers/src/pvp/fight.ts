@@ -179,7 +179,7 @@ const keepPrayerPriority = (p: number, overhead: number | null) =>
         : p === PRAYER.item ? 1
         : 0;
 
-// Plan prayer toggles during cooldown ticks under rev 289's 5-tick prayer_drain timer (prayer.rs2:30-43).
+// Plan prayer toggles during cooldown ticks. A flick saves no point: prayer_drain fires in each tick (prayer.rs2:33).
 export function planPrayerTick(input: PrayerPlanInput): PrayerPlanResult {
     const {
         now, nextAttack, lastAttackAt, walkingToMelee, prayerBase, overhead,
