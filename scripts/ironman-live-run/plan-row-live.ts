@@ -57,6 +57,7 @@ import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-prox
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { clearShelfWaits, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { isFleeStop } from '../../packages/practice/src/supervise';
 import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
 import { restockTicksAt } from '../../packages/core/src/shop-index';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
@@ -598,6 +599,10 @@ export async function playPastWaits(o: {
 }
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
 export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && /\bdied\b(?!=false)/.test(result);
+/** How often the walk to the meals at a bank plays again after a flee: each login goes on from where the flee ended. */
+const MEAL_FLEES = 3;
+export const mealFlee = (text: string, result: string, attempt: number): boolean =>
+    /^scripts\/eat-to-full\.ts\b.*\bBANK=1\b/.test(text) && isFleeStop(result) && attempt <= MEAL_FLEES;
 
 /** Slayer XP that one law serves in a whole row, the laws of the quests after the row, and the least laws short that a batch pays for. */
 export const SLAYER_BATCH_LAW_XP = 7_300, AFTER_SLAYER_LAWS = 26, SLAYER_LAW_BATCH_MIN = 20;
@@ -1226,10 +1231,11 @@ export function startedSweepIndex(steps: readonly RowStep[], view: AccountView |
 
 /**
  * Logs a login out after its hitpoint floor escaped and tells if it did. From the escape to the logout the floor refuses
- * each move of a script (packages/core/src/hp-floor.ts), so a step that starts on this login ends with `Stuck at`.
+ * each move of a script (packages/core/src/hp-floor.ts), so a step that starts on this login ends with `Stuck at`. A flee
+ * that the step names latched the stop of its login (bot/open.ts): no guard works on that login any more.
  */
-export async function endFledLogin(s: Session, logout: () => Promise<void>, floor = hpFloorOf): Promise<boolean> {
-    if (!floor(s)?.escaping()) return false;
+export async function endFledLogin(s: Session, logout: () => Promise<void>, floor = hpFloorOf, result = ''): Promise<boolean> {
+    if (!floor(s)?.escaping() && !isFleeStop(result)) return false;
     await logout();
     return true;
 }
@@ -2739,7 +2745,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             fightTries++;
             emit(`PLAN_ROW_FIGHT_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: fightTries, ...retry })}`);
             if (login) {
-                if (await endFledLogin(login, () => settleForOfflineWait(ctx, login, stage.id))) activeSession = null;
+                if (await endFledLogin(login, () => settleForOfflineWait(ctx, login, stage.id), hpFloorOf, result)) activeSession = null;
             } else await dropEndedLogin();
             if (retry.prep) await runStep(retry.prep);
             const meals = retry.feed === false ? healStep(view()) : null;
@@ -2747,19 +2753,19 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             if (retry.feed !== false) await feedForFight();
             return runStep(text, step, farms, attempt);
         }
-        const next = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : afterFailure(step, attempt);
+        const next = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : mealFlee(text, result, attempt) ? 'again' : afterFailure(step, attempt);
         if (next === 'again' || next === 'on') {
             emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
             // The next try, or the next step, needs a new login after a death.
-            const dead = activeEnded ? null : activeSession;
+            const dead = activeEnded ? null : activeSession, logout = () => settleForOfflineWait(ctx, dead!, stage.id);
             if (!dead) await dropEndedLogin();
-            else if (await endDeadLogin(dead, result, () => settleForOfflineWait(ctx, dead, stage.id))) {
+            else if (await endDeadLogin(dead, result, logout) || await endFledLogin(dead, logout, hpFloorOf, result)) {
                 activeSession = null;
                 activeEnded = false;
             }
             if (next === 'on') return;
             // After a flee, the quest guard would retreat again at its first check.
-            const meals = healStep(view());
+            const meals = mealFlee(text, result, attempt) ? null : healStep(view());
             if (meals) await runStep(meals);
             return runStep(text, step, farms, attempt + 1);
         }

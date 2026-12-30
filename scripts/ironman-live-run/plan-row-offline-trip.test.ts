@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { healStep, mealDeath, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
+import { healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
 import { noteShelf } from '../../packages/core/src/shop-seen';
 import { parseWaitOffline, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
@@ -125,6 +125,11 @@ describe('healStep', () => {
         expect(mealDeath('scripts/eat-to-full.ts AT=8 BANK=1', 'RESULT fail died')).toBe(true);
         expect(mealDeath('scripts/eat-to-full.ts AT=8 BANK=1', 'RESULT fail no meal died=false')).toBe(false);
         expect(mealDeath('scripts/aio-quester.ts sweep arena', 'RESULT fail died')).toBe(false);
+        // A flee on the way to the bank ends the login a few tiles on: the walk to the meals goes on from there.
+        const fled = 'RESULT fail fled at low hitpoints: flee_guard id=95 at=2659,3580 ticks=5', walk = 'scripts/eat-to-full.ts AT=50 BANK=1';
+        expect([1, 2, 3, 4].map(attempt => mealFlee(walk, fled, attempt))).toEqual([true, true, true, false]);
+        expect(mealFlee(walk, 'RESULT fail no route', 1)).toBe(false);
+        expect(mealFlee('scripts/aio-quester.ts sweep viking', fled, 1)).toBe(false);
     });
 
     test('no meal above a quarter of the hitpoints, and none with no reading', () => {
