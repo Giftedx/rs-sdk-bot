@@ -523,7 +523,21 @@ try {
             if (fav() === FAVOUR.vane) await q.step('search the vane', () => q.opLoc(vaneLoc(), 5), () => fav() >= FAVOUR.vaneSearched, 8);
             if (fav() === FAVOUR.vaneSearched) await q.step('hit the vane', () => q.useOnLoc(ITEM.hammer, vaneLoc()), () => fav() >= FAVOUR.vaneLoosened, 8);
             // The search gives nothing to a pack with less than three free slots (favour_vane.rs2). A pack with no meal to spare goes to the bank.
-            if (!await q.overflow.makeRoom('vane parts', 3)) {
+            // Measurement only: a pack that is full of things that are not food.
+            const full = process.env.VANE_FULL;
+            if (full) {
+                await openBankChecked(p, 'fill the pack');
+                await depositAllExcept(p, new Set(q.inv().map((i: any) => i.id).filter((id: number) => !q.food.includes(id))));
+                const have = new Set(q.inv().map((i: any) => i.id)), open = 28 - q.inv().length;
+                const junk = ((q.st()?.bank?.items ?? []) as any[]).filter(i => i.count > 0 && !have.has(i.id) && !q.food.includes(i.id) && !QUEST_IDS.has(i.id) && foodTotalHeal(i.id) === undefined).slice(0, open);
+                await withdrawIdsChecked(p, junk.map(i => ({ id: i.id, amount: 1 })));
+                await closeBankChecked(p);
+                await go('weather vane', { x: 2702, z: 3475, level: 3, tol: 1 });
+            }
+            console.log(`VANE_PACK ${JSON.stringify({ full, free: 28 - q.inv().length, pack: q.inv().map((i: any) => `${i.id} ${i.name} x${i.count}`) })}`);
+            const room = await q.overflow.makeRoom('vane parts', 3);
+            console.log(`VANE_ROOM ${JSON.stringify({ room, free: 28 - q.inv().length })}`);
+            if (!room && full !== 'old') {
                 await bankStop('favour vane room', []);
                 if (28 - q.inv().length < 3) await q.fail(`${28 - q.inv().length} free slots for the three vane parts`);
                 await go('weather vane', { x: 2702, z: 3475, level: 3, tol: 1 });
