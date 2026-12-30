@@ -705,6 +705,24 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         }
     });
 
+    test('a run without potions challenges the next tank at once, and a run with potions waits for the kit', async () => {
+        const { DUEL_KIT_WAIT, waitsForDuelKit } = await import('./combat-quest-specialists');
+        expect(waitsForDuelKit({ potions: false, waited: 0, doses: 0 })).toBe(false);
+        expect(waitsForDuelKit({ potions: true, waited: 0, doses: 1 })).toBe(true);
+        expect(waitsForDuelKit({ potions: true, waited: 0, doses: 2 })).toBe(false);
+        expect(waitsForDuelKit({ potions: true, waited: DUEL_KIT_WAIT, doses: 0 })).toBe(false);
+    });
+
+    test('a waiting tank is in view of each tile where a duel can end', async () => {
+        const { DUEL_MEET, DUEL_TANK_SPOT, inDuelLobby } = await import('./combat-quest-specialists');
+        const { findLongPath } = await import('../vendor/rs-sdk/sdk/pathfinding');
+        for (const x of [3355, 3379]) for (const z of [3267, 3279]) {
+            expect(Math.max(Math.abs(x - DUEL_TANK_SPOT.x), Math.abs(z - DUEL_TANK_SPOT.z))).toBeLessThan(15);
+        }
+        expect(inDuelLobby({ worldX: DUEL_TANK_SPOT.x, worldZ: DUEL_TANK_SPOT.z })).toBe(true);
+        expect(findLongPath(0, DUEL_MEET.x, DUEL_MEET.z, DUEL_TANK_SPOT.x, DUEL_TANK_SPOT.z).at(-1)).toMatchObject({ x: DUEL_TANK_SPOT.x, z: DUEL_TANK_SPOT.z });
+    });
+
     test('the specialist challenges a tank that asked, and never a stranger', async () => {
         const { pickDuelTank, strengthDoses } = await import('./combat-quest-specialists');
         const view = [{ name: 'Stranger' }, { name: 'Tank A' }, { name: 'Tank B' }];

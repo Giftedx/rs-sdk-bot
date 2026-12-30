@@ -1379,8 +1379,11 @@ export const DUEL_MEET = { x: 3376, z: 3269, level: 0 } as const;
 export const DUEL_RING_WALK = [
     { x: 3324, z: 3250, tol: 2 }, { x: 3328, z: 3265, tol: 2 }, { x: 3350, z: 3265, tol: 2 }, { x: DUEL_MEET.x, z: DUEL_MEET.z, tol: 0 },
 ] as const;
-/** The tanks wait on another tile: two players on one tile cannot challenge each other. */
-export const DUEL_TANK_SPOT = { x: 3378, z: 3268, level: 0 } as const;
+/**
+ * The tanks wait in the middle of the zone where a duel ends (x 3355..3379, z 3267..3279 in duel_arena_finish.rs2). Each
+ * tile of the zone is in view from here, so the specialist can challenge the next tank in the tick that it lands.
+ */
+export const DUEL_TANK_SPOT = { x: 3367, z: 3270, level: 0 } as const;
 
 // duelarena.dbrow: the six pits, then the zone in which players can challenge.
 const DUEL_PITS: readonly (readonly [number, number, number, number])[] = [
@@ -1468,6 +1471,10 @@ export const DUEL_ENTRY_LIMIT = 300;
 /** How long the specialist waits in the lobby for new potions when it has at most one dose of super strength. */
 export const DUEL_KIT_WAIT = 40;
 
+/** True while the specialist holds back a duel for the potions of the tank. A run without potions never waits. */
+export const waitsForDuelKit = (i: { potions: boolean; waited: number; doses: number }): boolean =>
+    i.potions && i.waited < DUEL_KIT_WAIT && i.doses <= 1;
+
 export const strengthDoses = (inventory: readonly { id: number }[]): number =>
     inventory.reduce((n, i) => { const at = (SUPER_STRENGTH_IDS as readonly number[]).indexOf(i.id); return at < 0 ? n : n + 4 - at; }, 0);
 
@@ -1478,7 +1485,7 @@ function walkToDuelMeet(s: Session, to: { x: number; z: number }): void {
 }
 
 /** Starts a duel without a stake against one of the tanks. Gives the name of the tank when both stand in the pit. */
-async function enterDuel(s: Session, o: { tankNames: readonly string[]; last: string | null; takeKit: () => Promise<boolean>; stop: StopFn }): Promise<string | null> {
+async function enterDuel(s: Session, o: { tankNames: readonly string[]; last: string | null; potions: boolean; takeKit: () => Promise<boolean>; stop: StopFn }): Promise<string | null> {
     const began = s.tick();
     const w = { ruleSet: false };
     let opponent: string | null = null;
@@ -1492,7 +1499,7 @@ async function enterDuel(s: Session, o: { tankNames: readonly string[]; last: st
             if (!stepDuelWindow(s, w, true)) {
                 if (activeContinueDialog(s)) void s.sdk.sendClickDialog(0);
                 if (await o.takeKit()) continue;
-                const waitsForKit = s.tick() - began < DUEL_KIT_WAIT && strengthDoses(s.sdk.getInventory()) <= 1;
+                const waitsForKit = waitsForDuelKit({ potions: o.potions, waited: s.tick() - began, doses: strengthDoses(s.sdk.getInventory()) });
                 const tank = waitsForKit ? undefined : pickDuelTank(s.sdk.getState()?.nearbyPlayers ?? [], o.tankNames, duelAsked(s), o.last);
                 if (tank && tank.x === p.worldX && tank.z === p.worldZ && s.tick() - lastAsk >= 2) {
                     lastAsk = s.tick();
@@ -1791,7 +1798,7 @@ export async function runWildyPvpSwings(
         if (duel) {
             if (!inDuelPit(p)) {
                 current = null;
-                const tank = await enterDuel(s, { tankNames: opts.tankNames, last: lastTank, takeKit, stop: opts.shouldStop });
+                const tank = await enterDuel(s, { tankNames: opts.tankNames, last: lastTank, potions: resolveSwingPotions(), takeKit, stop: opts.shouldStop });
                 entry = s.tick() - now;
                 pitAt = s.tick();
                 r.entryTicks += entry;
@@ -1835,7 +1842,8 @@ export async function runWildyPvpSwings(
         // An inventory action ends the attack. Right after a swing the next one is still 3 ticks away, so it costs nothing.
         const phase = lastXpTick === null ? 0 : (now - lastXpTick) % attackRate;
         const drinks = upkeep.drinkSlot !== null && phase <= 1 && now - lastDrink >= DRINK_GAP_TICKS;
-        const drops = upkeep.dropSlot !== null && phase <= 1;
+        // The server refuses each drop in a pit.
+        const drops = !duel && upkeep.dropSlot !== null && phase <= 1;
         if (drinks) {
             r.doses++;
             lastDrink = now;
