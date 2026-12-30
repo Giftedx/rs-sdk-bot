@@ -612,6 +612,13 @@ export function slayerLawStep(step: RowStep, view: AccountView | null): RowStep 
     return { ...step, text: step.text.replace('LAW_STOCK=0', `LAW_STOCK=${stock}`) };
 }
 
+/** The kit step with the runes that the account lacks of `runesNeeded`: Betty stands beside Gerrant. With enough it makes no detour. */
+export function kitRunesStep(step: RowStep, view: AccountView | null): RowStep {
+    if (!step.runesNeeded || !view?.bankObserved || !view.ownedCounts) return step;
+    const short = Object.entries(step.runesNeeded).map(([id, n]) => [id, n - (view.ownedCounts!.get(Number(id)) ?? 0)] as const).filter(([, n]) => n > 0);
+    return short.length ? { ...step, text: `${step.text} FISH_KIT_RUNES=${short.map(([id, n]) => `${id}:${n}`).join(',')}` } : step;
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.skipReason) return { run: false, why: step.skipReason };
@@ -2732,7 +2739,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const decideStep = (i: number) => {
         const stepView = checkWool && i === 0 ? curView : uncleanEnd || prayerBank || stockBank || rowSteps[i]!.trains || rowSteps[i]!.skipAtLevel || rowSteps[i]!.skipIfStringsCover || rowSteps[i]!.needsLevel || rowSteps[i]!.skipIfOwnedIds?.length || rowSteps[i]!.needsOwnedId !== undefined || rowSteps[i]!.skipIfOwnedCovers || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' || row === 'fletch-banked-willows' || row === 'rc-fire-yanille' ? observedView() : view();
         const step = row === 'rc-fire-yanille' ? runecraftGuildStep(rowSteps[i]!, stepView)
-            : superheatNatureStep(row, prayerBuryStep(slayerLawStep(rowSteps[i]!, stepView), stepView), stepView);
+            : superheatNatureStep(row, prayerBuryStep(slayerLawStep(kitRunesStep(rowSteps[i]!, stepView), stepView), stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
         if (skipQuests.length && activeSession && !activeEnded) {
