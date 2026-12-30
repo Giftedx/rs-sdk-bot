@@ -81,9 +81,10 @@ const STRENGTH_PRAYERS = [{ prayer: 1, percent: 105, drain: 3 }, { prayer: 4, pe
 const WEAPON_STRENGTH: ReadonlyMap<number, number> = new Map([[1215, 40], [1231, 40], [5698, 40], [1287, 24], [1289, 39], [1333, 44], [1305, 71], [4587, 66], [4151, 82]]);
 const WORN_STRENGTH: ReadonlyMap<number, number> = new Map([[1725, 10], [1712, 6], [1710, 6], [1708, 6], [1706, 6], [1704, 6], [1731, 6],
     [775, 2], [776, 2], [777, 2], [778, 2], [1495, 2], [3105, 2], [3107, 2], [3751, 3]]);
-/** An altar trip in the middle of a task, in ticks: 12 rows from Slayer 1 (hosted run 52645672342). Fire giants (186) and
- *  hellhounds (248) cost more than the prayer gives. A camp with no trip in these rows is left out. */
-const BOOST_ALTAR_TICKS: Readonly<Record<string, number>> = { trolls: 30, cockatrice: 49, pyrefiends: 70, 'lesser demons': 80, 'blue dragons': 82, 'cave crawlers': 94 };
+/** An altar trip in the middle of a task, in ticks: 12 rows from Slayer 1 (hosted run 52645672342). Only the camps where the boost
+ *  of each swing pays for the trips. Lesser demons, pyrefiends and cockatrices lost 102, 177 and 149 ticks a task with it, because
+ *  the trip takes about 200 (hosted runs 52649372300 and 52649382785, 3 pairs each). */
+const BOOST_ALTAR_TICKS: Readonly<Record<string, number>> = { trolls: 30, 'blue dragons': 82 };
 /** What the laws of one trip are worth (ESTIMATE). */
 const BOOST_TRIP_LAW_TICKS = 40;
 /** The value of a point that no trip fills again: what Superhuman Strength gives for it. */

@@ -2082,7 +2082,7 @@ test('the Strength prayer follows the worn kit, and a cheap altar pays for more 
     const rich = { task: 'trolls', laws: 120, remainingXp: 600_000, canCast: true };
     expect(slayerBoostTrips(rich)).toBe(30);
     expect(slayerBoostTrips({ ...rich, task: 'hellhounds' })).toBeUndefined();
-    expect(slayerBoostTrips({ ...rich, task: 'fire giants' })).toBeUndefined();
+    expect(slayerBoostTrips({ ...rich, task: 'pyrefiends' })).toBeUndefined();
     expect(slayerBoostTrips({ ...rich, laws: 80 })).toBeUndefined();
     expect(slayerBoostTrips({ ...rich, canCast: false })).toBeUndefined();
 });
