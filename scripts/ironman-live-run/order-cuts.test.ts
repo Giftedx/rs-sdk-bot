@@ -398,6 +398,10 @@ describe('the cuts of an account order', () => {
         expect(parseStep(shop('qp-free-early', []).text).env).toMatchObject({ STOCK_TARGET: '3', MAX_ITEMS: '9' });
         expect(parseStep(shop('qp-free-early', ['late-supplies']).text).env).toMatchObject({ STOCK_TARGET: '8', MAX_ITEMS: '24', MAX_SPEND: '100' });
         expect(stepDecision(shop('qp-fenkenstrain', ['late-supplies']), view({}, [[1734, 7]], 0)).run).toBe(false);
+        // The visit is skipped only with the whole target in stock: with less, the later visit would still come.
+        const visits = (more: string[]) => [2, 3, 7, 8].filter(n => stepDecision(shop('qp-free-early', more), view({}, [[1734, n]], 0)).run);
+        expect(visits([])).toEqual([2]);
+        expect(visits(['late-supplies'])).toEqual([2, 3, 7]);
     });
 
     test('chompy-late needs no Ranged 30 before the dragon camp', () => {

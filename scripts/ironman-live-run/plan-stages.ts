@@ -2153,7 +2153,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // Horror from the Deep and In Search of the Myreque come after Herblore 99, and the steps before them make the steel there.
     // The thread of Creature of Fenkenstrain in the shop visit of qp-free-early. A visit of its own took 69 to 71 ticks.
     'late-supplies': {
-        'qp-free-early': spec => stepReplace(spec, threadAndDigKitOrder(CURSE_KIT_THREAD + 1).text, threadAndDigKitOrder(ALL_THREAD).text),
+        'qp-free-early': spec => {
+            // The whole step changes: its skip limit is the same number as the target in its text.
+            const today = threadAndDigKitOrder(CURSE_KIT_THREAD + 1).text;
+            if (!spec.steps.some(s => s.text === today)) throw Error('late-supplies: qp-free-early has no thread visit');
+            return { ...spec, steps: spec.steps.map(s => (s.text === today ? { ...s, ...threadAndDigKitOrder(ALL_THREAD) } : s)) };
+        },
     },
     'no-steel-kit': {
         'smith-superheat-shop-99': spec => stepReplace(spec, ` STEEL_KIT=${LATER_STEEL_KIT}`, ''),
