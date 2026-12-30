@@ -108,6 +108,8 @@ import {
     fares,
     fightMeals,
     dragonCakeDeposit,
+    karamjaVisit,
+    lakeDeposits,
     dropSpareMeals,
     fightMealsShort,
     fluffsKittenGiven,
@@ -1168,6 +1170,17 @@ export function morytaniaExitRunes(opts: {
     return out;
 }
 
+/** The reachable coin spawns give one coin each, and a round of them costs a boat trip. */
+const COIN_SPAWN_MAX = 10;
+/**
+ * The failure of a quest whose coins would come from ground spawns, null when few are missing. It names all the coins that
+ * the quest needs, so the plan row farms them and plays the step again (plan-row-live.ts coinRepairStep).
+ */
+export function coinSpawnShort(gathers: readonly { id: number; count: number; how: string }[], held: number, shopCoins: number): string | null {
+    const short = gathers.find((g) => g.id === COINS && g.how === 'spawn')?.count ?? 0;
+    return short > COIN_SPAWN_MAX ? `missing ${COINS}:${held + short + shopCoins} for the quest (pack and bank ${held})` : null;
+}
+
 // The coins a chaos rune buy of `count` needs: three times the value (15) and 100 more, the budget shopPlan takes for
 // stock that has run down. The Magic Guild sold 40 chaos for 758 coins live (plan-45 `"coinsBefore":5368,"coins":4610`).
 export const horrorChaosCoins = (count: number): number => 3 * 15 * count + 100;
@@ -1694,6 +1707,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         return finish([s], false, `quest-sweep ${quest} ${why}`);
     };
     let handed = false;
+    /** The bank stop of Tribal Totem prepared the Karamja visit of the next quest (sweep-plan.ts karamjaVisit). */
+    let lakeVisit = false;
     // Quest items of a resumed stage that the script needs (packages/workers/src/quest/resume.ts QuestResume.held).
     let held: readonly number[] = [];
     // The kit items that a resumed stage spent (QuestResume.spent): the later packs below do not add them back.
@@ -2637,6 +2652,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const consumable = new Set(tools.missing.filter((t) => STACKS.has(t.id)).map((t) => t.id));
             for (const b of shop.buys) if (consumable.has(b.id)) b.atLeast = Math.max(pMissingById.get(b.id) ?? 0, Math.ceil(b.count * 0.9));
             if (gather.gathers.length) console.log(`QUEST_SWEEP_GATHER_PLAN ${JSON.stringify(gather)}`);
+            const poor = coinSpawnShort(gather.gathers, countItems(pack(), COINS) + countItems(rows(), COINS), shop.coins);
+            if (poor) {
+                if (viewRows) {
+                    dropView('coins short');
+                    continue bankPass;
+                }
+                await s.bot.closeBank();
+                return fail(poor);
+            }
             if (shop.unsold.length) {
                 if (viewRows) {
                     dropView('unsold');
@@ -2958,6 +2982,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());
             if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
+            lakeVisit = karamjaVisit(quest, upcomingQuests, [...pack(), ...rows()]);
+            if (lakeVisit) {
+                for (const d of lakeDeposits(pack(), (id) => keep(id) || p.withdraw.some((w) => w.id === id))) if (!planDeposits.some((x) => x.id === d.id)) planDeposits.push(d);
+            }
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
                 planDeposits.push({ id: 560, count: -1 });
             }
@@ -3378,7 +3406,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!exit.ok) return fail(exit.detail!);
         const reachReserve = stagingReserve(need, food);
         // On the shared crossing, restore Shilo's protection before leaving the mainland.
-        const unprayed = praysOnTheWay(quest, resumed?.stage) ? null : await prayBefore(s, world, jungle ? 'zombiequeen' : quest, reachReserve, start, resumed?.stage);
+        // Tai Bwo Wannai Trio starts on Karamja after Tribal Totem, and no altar stands there: the church is on the way to the ship.
+        const unprayed = praysOnTheWay(quest, resumed?.stage) ? null
+            : await prayBefore(s, world, jungle ? 'zombiequeen' : lakeVisit ? 'tbwt' : quest, reachReserve, start, lakeVisit ? undefined : resumed?.stage);
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();

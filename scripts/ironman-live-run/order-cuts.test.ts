@@ -61,6 +61,29 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => Object.fromEntries(order.slice(63).map(row => [row, rowDigest(row)])))).toEqual(HAGGIS_NEW_ROWS);
     });
 
+    // Haggisnt plays these rows on the live server. The cut karamja-visit changes qp-mid-late alone.
+    const HAGGISNT_ROWS: Record<string, string> = {
+        'curse-kit': '8712394ef72b',
+        'dwarf-cannon': 'a10e1366d367',
+        'fishing-contest': 'c575b53ce24e',
+        'magic-66-curse': 'a68e1c3f0328',
+        'magic-curse-99': '08c6c801628e',
+        'qp-early-late': 'b59b807a247f',
+        'qp-fenkenstrain': '6874c1ff7906',
+        'qp-free-late': 'decccc8ccc32',
+        'qp-mid-late': '3eaa459d9d66',
+        'ranged-30-unlock': 'a7fefa8c62a0',
+        'sheep-shearer': '63bef9c34794',
+        'slayer-99': '1b2ae9623866',
+        'vampire-slayer': '88c390aed93a',
+        'water-talisman': 'eb296e93de5c',
+        'witchs-potion': '738d456c2aed',
+    };
+    test('the rows of Haggisnt from Slayer on stay as the live run reads them', () => {
+        const order = loadIronmanAccountOrder('Haggisnt')!;
+        expect(asAccount('Haggisnt', () => Object.fromEntries(order.slice(order.indexOf('slayer-99')).map(row => [row, rowDigest(row)])))).toEqual(HAGGISNT_ROWS);
+    });
+
     test('an account that names no cut plays the rows of the tables; the next account alone names cuts', () => {
         expect(loadIronmanAccountCuts(undefined)).toEqual([]);
         expect(loadIronmanAccountCuts('NoSuchAcct')).toEqual([]);
@@ -262,6 +285,12 @@ describe('the cuts of an account order', () => {
         // The trainer skips itself at Ranged 99.
         const spec = planRowSpec('ranged-30-unlock', NEXT, cuts)!;
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
+    });
+
+    test('karamja-visit sets the bank stop of Tribal Totem, and an order without it keeps the row', () => {
+        const totem = (cuts: string[]) => texts('qp-mid-late', cuts).find(t => t.includes(' sweep totem'))!;
+        expect(parseStep(totem(['karamja-visit'])).env).toMatchObject({ QUEST_KARAMJA_VISIT: '1' });
+        expect(totem([])).not.toContain('QUEST_KARAMJA_VISIT');
     });
 
     test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {
