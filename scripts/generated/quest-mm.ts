@@ -355,6 +355,8 @@ try {
         }
     }
     const FROM = opts.shop ? 999 : start;
+    // A try that starts here passes no milestone 120, and the row must know that the shop is behind (plan-row-live.ts deathLawFarm).
+    if (journal && FROM >= 120 && !opts.shop) q.milestone('past tutab');
     const STOP = Number(process.env.MM_STOP ?? 999);
     const ms = async (k: number | string): Promise<void> => { q.milestone(k); if (typeof k === 'number' && k >= STOP) await q.end(true, `stopped at ${k}`); };
     const near3 = (l: any, p: { x: number; z: number }, r: number) => Math.max(Math.abs(l.x - p.x), Math.abs(l.z - p.z)) <= r;
