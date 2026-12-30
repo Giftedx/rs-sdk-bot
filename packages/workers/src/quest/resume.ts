@@ -5,12 +5,12 @@
 // A quest in QUEST_RESUME reads its stage from the journal text and starts the script at that stage (q.stageFrom in
 // scripts/generated/quest-lib.ts). A quest in SELF_RESUME reads the started journal in its own script or sweep branch.
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
+import { mazeRoom } from './melzar-maze';
 import { journalText } from '../../../core/src/quest-journal';
 import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
 import { regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
-import { mazeRoom } from './melzar-maze';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { BARCRAWL_CARD, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlCostFrom, barcrawlDoneByCage, castRunes } from './barcrawl';
 

@@ -20,6 +20,7 @@
 // (dragon_journal.rs2:103-125 count inv only). At FROM 15 off Crandor it sails again first.
 import { openQuest } from './quest-lib';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot/own-kill';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, DRAGON_GNOME_MEALS, elvargApproach, elvargBlocked } from '../../packages/workers/src/quest/sweep-plan';
@@ -139,7 +140,8 @@ try {
     };
     const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
     const npcId = (id: number): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
-    const ground = (id: number): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === id);
+    // The loot guard refuses a key that dropped before a lost connection: its NPC then gives a new one.
+    const ground = (id: number): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && canSessionLootGroundItem(q.s, g));
     const pickUp = async (label: string, id: number): Promise<void> => {
         await q.step(label, () => { const g = ground(id); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(id), 10, 3);
     };
