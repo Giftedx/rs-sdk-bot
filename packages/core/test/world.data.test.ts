@@ -70,6 +70,21 @@ test('the jungle east of the Tai Bwo Wannai river has a route out across the riv
     expect(logs(back)).toEqual(['loc:zq_logbalance@2907,3049,0>2910,3049']);
 }, 120_000);
 
+test('an account that cannot pay the cart walks out of Shilo Village by its gates', async () => {
+    const w = createWorld({ pathLength: await rsPathLength() });
+    const inside = { x: 2836, z: 2984, level: 0 }, luthas = { x: 2939, z: 3154, level: 0 }, ardougne = { x: 2654, z: 3283, level: 0 };
+    const at = (to: typeof inside, coins: number, zombiequeen = 15) => w.route(inside, to, { ...maxed, coins, varps: { junglepotion: 12, zombiequeen } });
+    const locs = (r: ReturnType<typeof at>) => r.ok ? r.legs.flatMap(l => l.kind === 'travel' ? [l.travel.run.how === 'loc' ? l.travel.run.loc : l.travel.name] : []) : [];
+    const gates = ['zqwoodengateclosed_l', 'zqshilogateclosedr', 'shilo_brokencart'];
+    // One Small Favour ends here, and a death had taken the purse: Luthas pays the ship.
+    expect(locs(at(luthas, 0))).toEqual(gates);
+    // The coins of one ship and not of the cart.
+    expect(locs(at(ardougne, 100)).slice(0, 3)).toEqual(gates);
+    // The cart of Vigroy stays the way of an account that can pay it, and the wooden gate stays shut during the quest.
+    expect(locs(at(ardougne, 1000))[0]).toBe('Vigroy to Brimhaven');
+    expect(at(luthas, 0, 14).ok).toBe(false);
+}, 120_000);
+
 test('the room between the Paterdomus gates has a route out from priestperil stage 5 only', async () => {
     const w = createWorld({ pathLength: await rsPathLength() });
     const at = (stage: number | undefined) => w.route({ x: 3428, z: 9891, level: 0 }, { x: 3185, z: 3436, level: 0 }, { ...maxed, questStages: stage === undefined ? {} : { priestperil: stage } });

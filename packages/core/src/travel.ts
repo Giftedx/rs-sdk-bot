@@ -172,6 +172,18 @@ export const PATERDOMUS_TRAPDOOR_TRAVEL: readonly Travel[] = [
     paterdomusTrapdoor(ground(3423, 3485)),
 ];
 
+// The two gates on the way out of Shilo Village (quest_zombiequeen.rs2:31-60, 103-135). Each one teleports the player to the
+// tile behind it, and the cart that blocks the road after them is in shortcuts.json. The cart of Vigroy takes up to 200 coins
+// and each ship 30, so an account with less has no other way out. Mosol Rei brings an account in (npc-travel.json).
+const shiloGate = (loc: string, id: number, from: Tile, at: Tile, to: Tile, needs: Travel['needs']): Travel => ({
+    id: `loc:${loc}@${at.x},${at.z},${at.level}>${to.x},${to.z}`, kind: 'passage', name: `${loc} op1`,
+    from, to, coins: 0, needs, runes: [], run: { how: 'loc', loc, op: 1, option: null, id, at }, cost: 6,
+});
+export const SHILO_GATES_TRAVEL: readonly Travel[] = [
+    shiloGate('zqwoodengateclosed_l', 2261, ground(2866, 2953), ground(2867, 2953), ground(2868, 2953), [{ varp: 'zombiequeen', op: '>=', value: 15 }]),
+    shiloGate('zqshilogateclosedr', 2260, ground(2874, 2953), ground(2875, 2953), ground(2875, 2953), []),
+];
+
 // World-graph walk legs are priced in tiles (0.5 running ticks/tile), so multi-tick NPC/spirit-tree/glider hubs must
 // be priced in walk-tile equivalents (~2x real ticks) rather than raw ticks. Otherwise short overland walks (e.g.
 // Edgeville -> Paterdomus, 357 tiles = ~179t running) detour through GE Spirit Tree -> Stronghold -> Grand Tree
@@ -514,7 +526,7 @@ export const fareCrossingAt = (level: number, at: { x: number; z: number }, list
 
 // The stamps cover the data files only: bump TRAVEL_CACHE_VERSION when a builder above changes its output.
 const TRAVEL_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'travel-v8.json');
-const TRAVEL_CACHE_VERSION = 6;
+const TRAVEL_CACHE_VERSION = 7;
 type TravelCache = { v: number; stamps: [string, string][]; staffs: { rune: string; staffs: string[] }[]; travel: Travel[] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
@@ -557,7 +569,7 @@ export function loadTravel(cacheFile = TRAVEL_CACHE_FILE): Travel[] {
     const cuts = JSON.parse(readFileSync(cutsFile, 'utf8')) as { edges: ShortcutRecord[] };
     const doors = JSON.parse(readFileSync(doorsFile, 'utf8')) as { x: number; z: number; level: number; kind: string }[];
     const shutDoors = new Set(doors.filter(d => d.kind !== 'open').map(d => `${d.x},${d.z},${d.level}`));
-    const built = [...npcTravel(npc.records), ...teleportTravel(tele.teleports, shutDoors), ...pocketExitTravel(tele.teleports), ...shortcutTravel(cuts.edges), ...SECRET_DOOR_TRAVEL, ...MAGIC_GUILD_PORTAL_TRAVEL, ...PATERDOMUS_TRAPDOOR_TRAVEL];
+    const built = [...npcTravel(npc.records), ...teleportTravel(tele.teleports, shutDoors), ...pocketExitTravel(tele.teleports), ...shortcutTravel(cuts.edges), ...SECRET_DOOR_TRAVEL, ...MAGIC_GUILD_PORTAL_TRAVEL, ...PATERDOMUS_TRAPDOOR_TRAVEL, ...SHILO_GATES_TRAVEL];
     if (cacheFile) {
         const stamps: [string, string][] = [['npc', npcStamp], ['tele', teleStamp], ['cuts', cutsStamp], ['doors', doorsStamp]];
         const seenMap = new Set<string>();
