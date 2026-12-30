@@ -1,8 +1,7 @@
 // The tools of the start kit that a death can take (strict-start.ts prints the kit), and the way to a new one: the nearest
 // ground spawn or shop, on the account's own coins. A row that finds no such tool in the pack and the bank calls replaceTool.
 import { accountOf, getWorld } from '../../../core/src/bot';
-import { gatherItems } from '../../../core/src/gather';
-import { openTiles } from '../../../core/src/gather/sources';
+import { gatherItems, openTiles } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
 import { offMap, sellersByDistance } from '../../../core/src/shop-index';

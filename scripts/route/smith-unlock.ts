@@ -441,7 +441,7 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
         // With none in the bank, replaceTool gets one beside the mine.
         const coins = row ? undefined : s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
         if (row && !(await s.bot.withdrawItem(row, 1)).success) throw Error('pickaxe withdraw refused');
-        if (coins) await s.bot.withdrawItem(coins, Math.min(TOOL_COINS, coins.count));
+        if (coins) await withdrawFast(s, coins, Math.min(TOOL_COINS, coins.count));
     }
     if (held(s, KNIFE) === 0) {
         const knifeRow = s.sdk.getState()?.bank?.items.find(i => i.id === KNIFE);
