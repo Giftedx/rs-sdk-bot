@@ -1700,6 +1700,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:cure-poison-bank', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['cure-poison'],
       presetConfig: { position: { x: 3185, z: 3438, level: 0 }, inventory: [], bank: [{ id: 175, count: 2 }] },
       pass: s => ok(s) && /cure-poison drank Antipoison\(3\) from the bank/.test(s) && s.includes('LOGOUT logged-out') },
+    // The login slot of a second login while the first one plays, and the logout after a poison splat with no attacker near.
+    { key: 'extra:login-slot-takeover', script: 'scripts/measure/login-logout-check.ts', preset: 'fresh_lumbridge', scriptArgs: ['slot'], timeoutMs: 120_000,
+      pass: s => ok(s) && /LOGIN_SLOT_CHECK .*"afterLogout":null/.test(s) },
+    { key: 'extra:logout-after-poison', script: 'scripts/measure/login-logout-check.ts', preset: 'fresh_lumbridge', scriptArgs: ['poison'], timeoutMs: 120_000,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Hitpoints: 60 }, varps: { 102: 27 } },
+      output: /POISON_LOGOUT_CHECK .*"ticks":(\d+)/, pass: s => ok(s) && Number(/POISON_LOGOUT_CHECK .*"ticks":(\d+)/.exec(s)?.[1] ?? 99) <= 8 },
     { key: 'logistics:restore-prayer', script: 'scripts/measure/restore-prayer-entry.ts', preset: 'fresh_lumbridge', scriptArgs: [],
       presetConfig: { position: { x: 3241, z: 3205, level: 0 }, skills: { Hitpoints: 60, Prayer: 43 } },
       pass: s => ok(s) && /"drained":true/.test(s) && /pray-at-altar prayer 43 at the Lumbridge church/.test(s) && s.includes('LOGOUT logged-out') },
