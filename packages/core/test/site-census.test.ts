@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { RosterRow } from '../src/roster-feed';
-import { censusExclude, gateRerunLogin, gateSiteOf, hunterComes, hunterTooNear, lundailWayOf, KILLER_FEED_ERRORS, KILLER_GATE_MAX_MS, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, siteBox, siteToken, waitSiteClear, watchSite } from '../src/site-census';
+import { censusExclude, gateRerunLogin, gateSiteOf, hunterComes, hunterTooNear, lundailWayOf, KILLER_FEED_ERRORS, KILLER_GATE_MAX_MS, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, siteBox, siteToken, throughLever, waitSiteClear, watchSite } from '../src/site-census';
 import { LIVE_SERVER } from '../src/websocket-proxy';
 
 const row = (name: string, x: number, z: number, level = 0): RosterRow => [1, name, x, z, level, 126];
@@ -127,6 +127,23 @@ test('the login of a trip that stopped on the Lundail way waits for the hunters 
     expect((await gate(' lundail-way', [[3125, 3890]]))[0]).toBe('timeout');
     // A trip with laps does not name the way, and each player of the box holds it.
     expect((await gate('', [[3125, 3835]]))[0]).toBe('timeout');
+});
+
+test('a known killer near a lever of the way counts as one behind its end in the Wilderness', async () => {
+    // 20 tiles from the lever and 7 ticks for the pull: 34 tiles from the lever's end at 3154,3924.
+    expect(throughLever('Ligma', { x: 2581, z: 3311 })).toEqual({ x: 3188, z: 3924 });
+    expect(throughLever('Ligma', { x: 2581, z: 3311, vx: -2, vz: 0 })).toEqual({ x: 3188, z: 3924, vx: -2, vz: 0 });
+    // In the cellar, 2 tiles from the lever: 16 tiles behind the hut at 3090,3956.
+    expect(throughLever('Goondelf', { x: 2537, z: 4712 })).toEqual({ x: 3074, z: 3956 });
+    // A player who only banks there, and a killer far from the lever, keep their tiles.
+    expect(throughLever('Banker', { x: 2581, z: 3311 })).toEqual({ x: 2581, z: 3311 });
+    expect(throughLever('Goondelf', { x: 3072, z: 3519 })).toEqual({ x: 3072, z: 3519 });
+    const end = async (name: string, word: string, x = 2600, z = 3311) => (await gateRerunLogin({
+        result: `RESULT fail lundail: Goondelf near the Wilderness course wait_offline=75 contested ${siteToken('wild-course')} combat=80${word}`, account: 'Own', server: LIVE_SERVER,
+        owned: () => [], sides: () => [], read: async () => [row(name, x, z)], ...clock(),
+    }))!.end;
+    expect([await end('Sugma', ' lundail-way'), await end('Banker', ' lundail-way'), await end('Sugma', '')]).toEqual(['timeout', 'clear', 'clear']);
+    expect(await end('Goondelf', ' lundail-way', 2539, 4716)).toBe('timeout');
 });
 
 test('a feed failure ends the gate at once', async () => {

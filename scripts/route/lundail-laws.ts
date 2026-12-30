@@ -37,7 +37,7 @@ import { canSlashLundail, acquireCosmicRunes, cellarTeleportKnown, inLundailCell
 import { pendingQuestAgilityXp, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { accountServer } from '../../packages/core/src/quest-complete';
-import { censusExclude, LUNDAIL_WAY_WORD, playersIn, playersInView, siteBox, type Mover, type RosterRow } from '../../packages/core/src/site-census';
+import { censusExclude, LUNDAIL_WAY_WORD, playersIn, playersInView, siteBox, throughLever, type Mover, type RosterRow } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { inWilderness } from '../../packages/core/src/danger';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -320,17 +320,21 @@ if (import.meta.main) {
     let q: Awaited<ReturnType<typeof openQuest>> | undefined;
     const me = () => q?.st()?.player as { worldX: number; worldZ: number; level: number; combatLevel: number; combat?: { inCombat?: boolean } } | undefined;
     /** The players near the way who can attack the account: the feed sees them all, the game only the nearest 15 tiles. */
-    const hunters = (): RosterRow[] => {
+    const hunters = (tile: (name: string, h: Mover) => Mover = (_name, h) => h): RosterRow[] => {
         const rows: RosterRow[] = [...playersInView(q?.st() as any), ...(radar.fresh() ? [...radar.tracks.values()].map((t): RosterRow => [0, t.name, t.x, t.z, 0, t.combatLevel]) : [])];
         const box = siteBox('wild-course', me()?.combatLevel), seen = new Set<string>();
-        return rows.filter((r) => !seen.has(r[1]) && seen.add(r[1]) && playersIn([r], box, exclude).length > 0);
+        return rows.map(([slot, name, x, z, level, combat]): RosterRow => {
+            const at = tile(name, { x, z });
+            return [slot, name, at.x, at.z, level, combat];
+        }).filter((r) => !seen.has(r[1]) && seen.add(r[1]) && playersIn([r], box, exclude).length > 0);
     };
-    /** Each hunter with his heading, and the age of his tile in ticks. One in view is on his tile now. */
+    /** Each hunter with his heading, and the age of his tile in ticks. One in view is on his tile now. The lever of Ardougne
+     *  brings a hunter to the way, but not to the course, so the laps do not count him there. */
     const movers = () => {
         const view = new Set(playersInView(q?.st() as any).map((r) => r[1])), age = Math.ceil((Date.now() - radar.at) / LIVE_TICK_MS);
-        return hunters().map(([, name, x, z]): Mover & { name: string; age: number } => {
-            const t = radar.tracks.get(name.toLowerCase());
-            return { name, x, z, ...(t && radar.fresh() ? { vx: t.vx, vz: t.vz } : {}), age: view.has(name) ? 0 : age };
+        return hunters(throughLever).map(([, name, x, z]): Mover & { name: string; age: number } => {
+            const t = radar.tracks.get(name.toLowerCase()), run = t && radar.fresh() ? throughLever(name, { x: t.x, z: t.z, vx: t.vx, vz: t.vz }) : undefined;
+            return { name, x, z, ...(run ? { vx: run.vx, vz: run.vz } : {}), age: view.has(name) ? 0 : age };
         });
     };
     /** The error that names the hunters who close the way for `may`, with a line of their tiles, headings and ages. */
