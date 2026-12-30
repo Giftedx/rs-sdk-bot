@@ -79,31 +79,32 @@ describe('Runecraft teleport loop', () => {
     });
 });
 
+const play = async (laws: number, maxTrips?: number, goalXp?: number, from?: { xp: number; airs: number }) => {
+    let tick = 0, essence = 24, xp = from?.xp ?? 0;
+    const casts: string[] = [], drops: number[] = [];
+    const session = {
+        name: 'loop-test', ended: new Promise(() => {}), tick: () => tick,
+        onTick(callback: () => void) {
+            let active = true;
+            const step = () => { if (active) { tick++; callback(); queueMicrotask(step); } };
+            queueMicrotask(step);
+            return () => { active = false; };
+        },
+        sdk: {
+            getState: () => ({ player: { worldX: 2843, worldZ: 4832, level: 0 } }),
+            getInventory: () => [{ id: 563, count: laws, slot: 0 }, { id: 556, count: from?.airs ?? 640, slot: 1 }, ...Array.from({ length: essence }, (_, i) => ({ id: 1436, count: 1, slot: 2 + i })), ...(from ? [{ id: 1438, count: 1, slot: 27 }] : [])],
+            getEquipment: () => [{ id: 1383 }],
+            getSkill: () => (xp >= xpForLevel(20) ? { baseLevel: 20, level: 20 } : { baseLevel: 1, level: 1 }), getSkillXp: () => xp,
+            findNearbyLoc: () => ({ id: 2478, x: 2843, z: 4833, optionsWithIndex: [{ text: 'Craft-rune', opIndex: 1 }] }),
+            sendInteractLoc: async () => { xp += essence * 125; essence = 0; return { success: true }; },
+            sendDropItem: async (slot: number) => { drops.push(slot); return { success: true }; },
+        },
+        direct: async (a: { type: string }) => { casts.push(a.type); return { success: true }; },
+    } as any;
+    return { result: await runTeleportLoop(session, 99, { cap: 500, maxTrips, goalXp }), casts, drops };
+};
+
 test('a trip that spends the last laws ends with no teleport runes and casts nothing', async () => {
-    const play = async (laws: number, maxTrips?: number, goalXp?: number) => {
-        let tick = 0, essence = 24, xp = 0;
-        const casts: string[] = [];
-        const session = {
-            name: 'loop-test', ended: new Promise(() => {}), tick: () => tick,
-            onTick(callback: () => void) {
-                let active = true;
-                const step = () => { if (active) { tick++; callback(); queueMicrotask(step); } };
-                queueMicrotask(step);
-                return () => { active = false; };
-            },
-            sdk: {
-                getState: () => ({ player: { worldX: 2843, worldZ: 4832, level: 0 } }),
-                getInventory: () => [{ id: 563, count: laws, slot: 0 }, { id: 556, count: 640, slot: 1 }, ...Array.from({ length: essence }, (_, i) => ({ id: 1436, count: 1, slot: 2 + i }))],
-                getEquipment: () => [{ id: 1383 }],
-                getSkill: () => ({ baseLevel: 1, level: 1 }), getSkillXp: () => xp,
-                findNearbyLoc: () => ({ id: 2478, x: 2843, z: 4833, optionsWithIndex: [{ text: 'Craft-rune', opIndex: 1 }] }),
-                sendInteractLoc: async () => { xp += essence * 125; essence = 0; return { success: true }; },
-                sendDropItem: async () => ({ success: true }),
-            },
-            direct: async (a: { type: string }) => { casts.push(a.type); return { success: true }; },
-        } as any;
-        return { result: await runTeleportLoop(session, 99, { cap: 500, maxTrips, goalXp }), casts };
-    };
     for (const laws of [0, 2]) {
         const { result, casts } = await play(laws);
         expect(result).toMatchObject({ ok: false, trips: 1, xp: 3_000, failure: 'no teleport runes' });
@@ -115,6 +116,13 @@ test('a trip that spends the last laws ends with no teleport runes and casts not
     expect((await play(2, 1)).casts.length).toBeGreaterThan(0);
     // An XP goal below the level ends the loop at the altar, with laws for more trips in the pack.
     expect(await play(9, undefined, 3_000)).toMatchObject({ result: { ok: true, trips: 1, xp: 3_000 }, casts: [] });
+});
+
+test('the air talisman stays for an air batch when lamps shorten the loop, because the lamps can fail', async () => {
+    const early = goal - 500_000, from = xpForLevel(20) - 100;
+    // 380 air runes cover the trips up to the lamps, but not those up to 99.
+    expect((await play(9, undefined, early, { xp: from, airs: 380 })).drops).not.toContain(27);
+    expect((await play(9, undefined, early, { xp: from, airs: 700 })).drops).toContain(27);
 });
 
 test('a cast that the server drops goes out again after 5 ticks, and a paid one goes out once', async () => {

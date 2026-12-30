@@ -27,7 +27,8 @@ const LAW_RUNE = 563, AIR_RUNE = 556, LAW_TALISMAN = 1458;
 /** Falador Teleport, from the essence bank to the bank of the Law altar route. */
 const FALADOR_RUNES = [{ id: LAW_RUNE, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }];
 
-/** With the staff of water in hand the pickaxe mines from the pack. Without it the hand holds the pickaxe. */
+/** With the staff of water in hand the pickaxe mines from the pack. Without it the hand holds the pickaxe.
+ *  Case extra:rc-body-loop-mining-40. */
 const pickLevels = (s: Session, staff: boolean) => ({ mining: s.sdk.getSkill('Mining')?.baseLevel ?? 1, ...(staff ? {} : { attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 }) });
 
 /** The pack of a run that stopped between two banks: a worn pickaxe or staff of water, the talisman and the runes of a trip, and no other item. */
