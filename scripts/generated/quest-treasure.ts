@@ -377,6 +377,13 @@ try {
     // ---- Bank stops.
     interface Take { ids: readonly number[]; count: number; note?: number; must?: boolean }
     let refills = 0;
+    // The trip banks the whole pack, so what the script knew of the bank before it is wrong.
+    const mealTrip = async (count: number) => {
+        const got = await stockSlayerMeals(q.s, count);
+        bank = await openBankChecked(p, 'after the meals');
+        await closeBankChecked(p);
+        return got;
+    };
     const load = async (label: string, takes: readonly Take[], meals: number, where?: { x: number; z: number; level: number }): Promise<void> => {
         const mealsHeld = () => q.inv().filter((i: any) => q.food.includes(i.id) && !SWEETS.includes(i.id)).length;
         const short = (t: Take) => Math.max(0, t.count - heldOf(t.ids) - (t.note ? held(t.note) : 0) - (t.ids.some(wears) ? 1 : 0));
@@ -388,7 +395,7 @@ try {
         // Bad luck at the chest of Laheeb can eat the whole stock, and no part with a fight or a trap starts without a meal.
         if (meals >= 7 && mealsHeld() + q.food.filter(f => !SWEETS.includes(f)).reduce((n, id) => n + stock(id), 0) < 4 && ++refills <= 4) {
             await closeBankChecked(p);
-            note('MEALS', await stockSlayerMeals(q.s, 14));
+            note('MEALS', await mealTrip(14));
             return load(label, takes, meals, where);
         }
         // A step before the quest can leave the weapon in the bank: the glass trip to Entrana does.
@@ -464,7 +471,7 @@ try {
             // A long rest fishes and cooks the meals that a lost fight ate. A short one stands still.
             // The cold takes Fishing as it takes Magic, and lobsters want 40.
             for (const t1 = q.T(); magicNow() < 40 && q.T() - t1 < 800;) await q.waitTicks(10);
-            if (round > 0 || top - magicNow() > 15) await stockSlayerMeals(q.s, mealsOwned(q.s) + 14);
+            if (round > 0 || top - magicNow() > 15) await mealTrip(mealsOwned(q.s) + 14);
             else for (const t1 = q.T(); magicNow() < top && q.T() - t1 < 800;) await q.waitTicks(10);
         }
         await rapid(false);
