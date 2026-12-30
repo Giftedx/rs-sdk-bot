@@ -15,6 +15,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { withDoorPolicy } from '../../packages/core/src/door-policy';
 import { messageTally } from '../../packages/core/src/message-tally';
+import { tombShield } from '../../packages/workers/src/quest/tomb-shield';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -150,6 +151,11 @@ export function waterfallEntryNeedsAltar(points: number): boolean {
     return prayerAfterSpiders(points, 2) < WATERFALL_CROSS_PRAYER;
 }
 
+/** The tile that a run to the chest ends on. */
+export const TOMB_CHEST_STAND = { x: 2531, z: 9844 };
+export const TOMB_LADDER_STAND = { x: 2556, z: 9843 };
+/** Beside the coffin on the side of the way in: 7 tiles from the start of its guardian, who lets a player go beyond 6. */
+export const TOMB_COFFIN_STAND = { x: 2543, z: 9812 };
 const inGlarialsTomb = (x: number, z: number): boolean => x >= 2520 && x <= 2560 && z >= 9795 && z <= 9850;
 /**
  * A level 84 giant of the tomb lands about 1 attack in 28 through Protect from Melee (roving_tomb.rs2 ai_opplayer2 rolls
@@ -1125,6 +1131,8 @@ try {
             const open = chestLoc(LOC.chestOpen);
             if (open) await opLoc({ id: open.id, x: open.x, z: open.z }, opIndex(open, /search/i));
         };
+        const shield = await tombShield(s, () => died || T() > CAP || !!opts.stop?.());
+        await shield.walk(TOMB_CHEST_STAND);
         await step('chest', async () => {
             const visible = await waterfallApproach(() => chestLoc(LOC.chestOpen) ?? chestLoc(LOC.chestClosed),
                 () => fast([{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 1 }]));
@@ -1138,11 +1146,13 @@ try {
         }, () => has(ITEM.amulet), 10, 5);
         const spareFrom = T(), spare = await takeSpareAmulet(s, searchChest, () => died);
         console.log(`WARN second amulet ${spare ? 'taken' : 'not taken'} in ${T() - spareFrom} ticks`);
-        await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
+        await shield.walk(TOMB_COFFIN_STAND);
+        await walk('coffin', [[TOMB_COFFIN_STAND.x, TOMB_COFFIN_STAND.z, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
+        await shield.walk(TOMB_LADDER_STAND);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
         tombCover?.release();
-        console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: T() - tombFrom, points: prayerPoints(), hp: hp() })}`);
+        console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: T() - tombFrom, points: prayerPoints(), hp: hp(), waited: shield.waited() })}`);
         // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
             await guard('pick runes');

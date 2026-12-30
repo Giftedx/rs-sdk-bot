@@ -1,6 +1,8 @@
 import { openQuest } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { hettyPotionWaits } from '../../packages/workers/src/quest/resume';
 
 const HETTY = { x: 2968, z: 3206 };
 const RATS = { x: 2957, z: 3203 };
@@ -38,7 +40,12 @@ export async function executeHetty(q:Awaited<ReturnType<typeof openQuest>>){
  if(!await q.waitUntil(()=>flag()!=='unknown'&&Array.isArray(q.st()?.inventory),20))throw Error('Hetty entry unobserved');
  if(flag()==='complete')throw Error('quest already complete');
  const before=[1957,221,2146,300].map(id=>q.cnt(id));
- if(before.slice(0,3).some(n=>n<1))throw Error('Hetty ingredients missing');
+ // A run that stopped after the hand-in has no ingredients left: it goes on at the cauldron.
+ // Bench: bun run bench extra:hetty-cauldron
+ const short=before.slice(0,3).some(n=>n<1);
+ const waits=short&&flag()==='started'&&await readQuestJournalStage(q,'hetty',/Witch's Potion/i,hettyPotionWaits);
+ if(waits)console.log('HETTY_RESUME {"stage":2}');
+ if(short&&!waits)throw Error('Hetty ingredients missing');
     const hetty = /^hetty$/i;
 
     // 1. "I am in search of a quest.", "Yes help me become one with my darker side." sets 1 (hetty.rs2:40-83).
@@ -48,7 +55,7 @@ export async function executeHetty(q:Awaited<ReturnType<typeof openQuest>>){
     // 2. One rat in the house next door; its tail drops on its tile. Both houses have a shut door (loc_1530): Hetty's in
     // her west wall at 2965,3206, the rat house's in its north wall at 2956,3205 (maps/m46_50.jm2). Shut, the attack
     // click cannot route (opRejected, 96 idle ticks in a trial).
-    if(!q.has(TAIL)){
+    if(!waits&&!q.has(TAIL)){
     await q.openDoor('hetty door', 2965, 3206);
     await q.openDoor('rat door', 2956, 3205);
     const tailOnGround = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === TAIL);
@@ -93,18 +100,18 @@ export async function executeHetty(q:Awaited<ReturnType<typeof openQuest>>){
     }
 
     // 3. The hand-in sets 2 (hetty.rs2:13-26).
-    await q.openDoor('rat door out', 2956, 3205);
+    if(!waits)await q.openDoor('rat door out', 2956, 3205);
     await q.openDoor('hetty door in', 2965, 3206);
     const tailBeforeHandin=q.cnt(TAIL);
-    await q.talk('hetty 2', hetty, [], () => q.cnt(TAIL)===tailBeforeHandin-1, HETTY, 60, true, HETTY_2_PLAN);
+    if(!waits)await q.talk('hetty 2', hetty, [], () => q.cnt(TAIL)===tailBeforeHandin-1, HETTY, 60, true, HETTY_2_PLAN);
     q.milestone(2);
 
     // 4. Drink from the cauldron (quest_hetty.rs2:1-4): mesbox opens before queue(hetty_quest_complete).
     await q.step('cauldron', () => q.opLoc(CAULDRON, 1), () => flag()==='complete' || Boolean(q.sawText?.(/drink from the cauldron, it tastes horrible/i)), 10, 4);
     if(!await q.converse([], () => flag()==='complete' && !q.dialogOpen(), 15))throw Error('Hetty final dialogue still open');
     q.milestone(3);
-    if(!await q.waitUntil(()=>flag()==='complete'&&[1957,221,2146].every((id,i)=>q.cnt(id)===before[i]!-1)&&q.cnt(TAIL)===Math.max(0,before[3]!-1),15))throw Error('Hetty completion or ingredient deltas unobserved');
-    return {ok:true as const,detail:'Hetty complete; four ingredient debits observed'};
+    if(!await q.waitUntil(()=>flag()==='complete'&&(waits||[1957,221,2146].every((id,i)=>q.cnt(id)===before[i]!-1)&&q.cnt(TAIL)===Math.max(0,before[3]!-1)),15))throw Error('Hetty completion or ingredient deltas unobserved');
+    return {ok:true as const,detail:waits?'Hetty complete from the cauldron':'Hetty complete; four ingredient debits observed'};
 }
 if(import.meta.main||(globalThis as {QUEST_SESSION?:Session}).QUEST_SESSION){
  const q=await openQuest({cap:Number(process.env.CAP??600),food:[],eatAt:0,lumbridgeOk:true,burst:true});

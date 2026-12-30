@@ -1,7 +1,7 @@
 // The hitpoints, food and poison that the sweep checks before a quest. The prayer points are in sweep-plan.ts (prayerWanted).
 // Practice: extra:sweep-chompybird-hurt, extra:sweep-chompybird-stocked, extra:sweep-chompybird-poisoned.
 import { ANTIPOISON_IDS, foodStages, foodTotalHeal } from '../../../core/src/sustain';
-import { mealHeal, mealIds } from '../../../core/src/meals';
+import { isMeal, mealHeal, mealIds } from '../../../core/src/meals';
 import { countById } from '../../../core/src/inventory-count';
 import { STAGING_FOODS, stagingFoodPlan } from '../combat/trip-kit';
 import { eatAtFor, NO_FIGHT_QUESTS, type Item } from './sweep-plan';
@@ -46,6 +46,13 @@ export function eatFirst(o: { quest: string; hp: number; maxHp: number; slots: n
     const room = o.slots > 0 && o.hp + o.slots * SALMON_HP >= Math.ceil(o.maxHp * ENTRY_HP);
     return room || NO_FIGHT_QUESTS.has(o.quest) || o.hp >= Math.ceil(o.maxHp * o.below) ? null : Math.ceil(o.maxHp * NO_SLOT_HP);
 }
+
+/**
+ * What the bank holds beside the withdrawal, without the foods that the quest hands in. The eater leaves such a food
+ * (reservedEdible), and a deposit keeps it, so three trout for a meal took the slots of the runes for Death Plateau.
+ */
+export const spareRows = (bank: readonly Item[], withdraw: readonly Item[], need: ReadonlyMap<number, number>): Item[] =>
+    bank.filter((r) => !(isMeal(r.id) && need.has(r.id))).map(({ id, count }) => ({ id, count: count - countById(withdraw, id) }));
 
 /** The meals of the bank for that eat, in the order of entryMeals. */
 export const firstMeals = (bank: readonly Item[], hp: number, goal: number, free: number): Item[] =>

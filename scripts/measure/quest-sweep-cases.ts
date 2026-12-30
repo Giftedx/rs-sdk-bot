@@ -563,6 +563,10 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...KITCHEN_PACK.filter(i => i.id !== 1277 && i.id !== 1171), ...LOGS_OF(logs)], bank: [{ id: 995, count: 25 }] },
       pass: (s: string) => /ok=1 failed=0/.test(s) && /FM_UNLOCK_KIT \{"ok":true,.*"logs":6,"coins":25,/.test(s)
         && (mode === 'burn') === !/FM_UNLOCK_CHOP /.test(s) } as BenchCase)),
+    // A run that stopped after the start talk (stage 10 and stage 1) goes on at the hand-in
+    ...([['doric', { 31: 10 }, /^DORIC_RESUME \{"stage":10\}/m], ['imp', { 160: 1 }, /^IMP_RESUME \{"stage":1\}/m]] as const).map(([quest, varps, resumed]) => ({
+      key: `extra:sweep-${quest}-started`, script: 'scripts/aio-quester.ts', preset: `quest_${quest}`, timeoutMs: 300_000, scriptArgs: ['sweep', quest],
+      presetConfig: { ...PRESETS[`quest_${quest}`]!, varps: { ...PRESETS[`quest_${quest}`]!.varps, ...varps } }, pass: (s: string) => ok(s) && resumed.test(s) } as BenchCase)),
     // Doric's Quest from the Draynor bank with the whole pack of the live row: 'live' banks four tools and takes the log and the
     // coins out, 'carry' starts with the pack that fm-30-unlock sorted and opens no bank.
     ...(['live', 'carry'] as const).map(mode => ({ key: `extra:sweep-doric-row-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_doric', timeoutMs: 600_000,
@@ -778,6 +782,10 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3151, z: 3411, level: 0 },
         inventory: [{ id: 995, count: 60 }, { id: 556, count: 9 }, { id: 557, count: 3 }, ...(laws ? [{ id: 563, count: laws }] : [])], bank: [{ id: 995, count: 10_000 }] },
       pass: (s: string) => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s) && /^QUEST_HETTY_CAST /m.test(s) === laws > 0 })),
+    // Witch's Potion after a stop between the hand-in and the cauldron (stage 2), with no ingredient left
+    { key: 'extra:hetty-cauldron', script: 'scripts/aio-quester.ts', preset: 'quest_hetty', timeoutMs: 300_000, scriptArgs: ['cook-job', 'hetty', 'CAP=6000'],
+      presetConfig: { ...PRESETS.quest_hetty!, position: { x: 3092, z: 3243, level: 0 }, varps: { ...PRESETS.quest_hetty!.varps, 67: 2 }, inventory: [{ id: 995, count: 20 }] },
+      pass: s => ok(s) && /^HETTY_RESUME \{"stage":2\}/m.test(s) && !/^QUEST_HETTY_ENTRY /m.test(s) },
     // Direct worker checkpoints exercise later interactions without repeating the bank sweep.
     // Bits 0..7 are the four parts, needle and five threads, 8 the coffin and 21/22 the locks.
     ...([
@@ -1453,10 +1461,6 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:druid-direct-s2-cauldron', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2889, z: 9830, level: 0 }, varps: { ...PRESETS.quest_druid!.varps, 80: 2 } },
       pass: (s: string) => ok(s) && /^DRUID_FROM 2$/m.test(s) && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
-    { key: 'extra:sweep-imp-started-refused', script: 'scripts/measure/quest-refusal-probe.ts', preset: 'quest_imp',
-      scriptArgs: ['imp', 'journal is started and quest-imp.ts has no resume stage'], timeoutMs: 120_000,
-      presetConfig: { ...PRESETS.quest_imp!, varps: { ...PRESETS.quest_imp!.varps, 160: 1 } },
-      pass: (s: string) => ok(s) && /^QUEST_SWEEP_ENTRY .*"journal":"started".*"entry":"refuse"/m.test(s) && !/^QUEST_SWEEP_BANK /m.test(s) },
     { key: 'extra:sweep-merlin-resume-s4', script: 'scripts/aio-quester.ts', preset: 'quest_merlin', scriptArgs: ['sweep', 'merlin'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_merlin!, position: { x: 2809, z: 3439, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_merlin!.varps, 14: 4, 15: 0b10 },
         bank: [...(PRESETS.quest_merlin!.inventory ?? []), { id: 995, count: PRESETS.quest_merlin!.coins ?? 0 }] },
@@ -3442,8 +3446,18 @@ const TREASURE_CASES: BenchCase[] = [
   treasureCase('extra:treasure-bolts', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), {
     inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),
     bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[562, 280], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
+  // Live Haggisnt inside the quest: what his pack and bank held when the script asked for the twelve magic logs, with the logs added. The
+  // steps in front of the quest do not run again, so the laws, the coins and the meals are all that is left for the rest.
+  { ...treasureCase('extra:treasure-live-rest', [4, 0, 0], [3308, 3120, 0], [], treasureEnd(15), { equipment: [],
+    inventory: treasureItems([[1823, 1], [1825, 1], [563, 12], [557, 20], [995, 700], [555, 75], [554, 59], [1231, 1], [2354, 6], [1776, 6], [592, 1], [565, 1], [4655, 1], [1506, 1],
+      [526, 1], [590, 1], [973, 1], [560, 183], [556, 752], [1383, 1], [385, 4]]),
+    bank: treasureItems([[995, 8772], [1513, 12], [563, 14], [560, 2], [556, 126], [555, 23], [557, 48], [562, 36], [559, 367], [592, 2], [590, 1], [385, 16], [2293, 1], [2327, 3], [2323, 3], [1897, 1],
+      [177, 2], [179, 2], [1387, 1], [1329, 1], [1725, 1], [1523, 1], [2355, 1], [1550, 1], [233, 1], [3105, 1], [2351, 2], [669, 2], [1848, 4], [1357, 1], [1169, 1], [1133, 1], [1097, 1], [1540, 1], [1590, 2]]) }),
+    engineEnv: { SIM_LIVE_SHELVES: '1', SIM_LIVE_CROWD: '1' } },
   // The same goods with the diamonds of smoke and ice placed: blood, the chest, the ring, Damis and the pyramid are left.
   treasureCase('extra:treasure-resume-11', [TREASURE_HUNT | (1 << 15) | (1 << 17), TREASURE_GIVEN, 3 | (1 << 9) | (5 << 19) | (2 << 24)], [2725, 3491, 0], [], treasureEnd(15), {
     inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),
     bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[560, 185], [562, 30], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
 ];
+// The whole row again on the shelves and with the other players of the live server.
+TREASURE_CASES.push({ ...TREASURE_CASES.find(c => c.key === 'extra:treasure-row')!, key: 'extra:treasure-row-live', engineEnv: { SIM_LIVE_SHELVES: '1', SIM_LIVE_CROWD: '1' } });
