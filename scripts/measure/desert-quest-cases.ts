@@ -19,7 +19,8 @@ export const LATE_IRONMAN = {
   pack: one(4155, 772, 177, 1590, 3859, 329, 329, 329, 329, 329, 329),
   bank: [...one(233, 1265, 2347, 1755, 1843, 1848, 1511, 952, 590, 1923, 2351, 1329, 1387, 1383), { id: 1925, count: 6 }, { id: 229, count: 6 }, { id: 1823, count: 2 },
     { id: 1059, count: 3 }, { id: 1061, count: 3 }, { id: 946, count: 2 }, { id: 1931, count: 3 }, { id: 2349, count: 5 }, { id: 329, count: 6 }, { id: 560, count: 18 }],
-  varps: () => completeQuestVarps(OPEN_QUESTS),
+  // Varp 300 is the special energy, full on an account that has not fought for some minutes.
+  varps: () => ({ ...completeQuestVarps(OPEN_QUESTS), 300: 1000 }),
 };
 const lateCase = (key: string, script: string, scriptArgs: string[], [x, z, level]: readonly [number, number, number], varps: Record<number, number>, pack: { id: number; count: number }[], pass: (s: string) => boolean): BenchCase => ({
   key, script, scriptArgs, pass, preset: 'fresh_lumbridge', timeoutMs: 1_200_000, bankSeen: true,

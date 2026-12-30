@@ -240,10 +240,11 @@ try {
         // The special of a dragon dagger hits twice for a quarter of the energy.
         let lastSpecial = -9;
         const special = async () => {
-            const vars = (q.s.client as any)?.var, weapon = q.s.sdk.getEquipment().find((e: any) => e.slot === WEAPON)?.id;
-            const bar = shouldFireSlayerSpec(weapon, Number(vars?.[300] ?? 0) / 10, vars?.[301] === 1, undefined, q.T(), lastSpecial);
+            const weapon = q.s.sdk.getEquipment().find((e: any) => e.slot === WEAPON)?.id;
+            const bar = shouldFireSlayerSpec(weapon, q.st()?.specialEnergy, q.st()?.specialActive, undefined, q.T(), lastSpecial);
             if (!bar) return;
             lastSpecial = q.T();
+            console.log(`FEUD_SPECIAL ${JSON.stringify({ t: q.T(), energy: q.st()?.specialEnergy })}`);
             await q.s.direct({ type: 'clickComponent', componentId: componentId(bar), reason: 'SDK' });
         };
         const guard = q.protectPrayer(PROTECT_FROM_MELEE);
