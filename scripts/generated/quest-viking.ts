@@ -858,7 +858,10 @@ try {
             await q.s.direct({ type: 'useInventoryItem', slot: f.item.slot, optionIndex: f.opIndex, reason: 'SDK' });
             await q.waitTicks(3);
         }
-        if (!inside) await talk('peer start', 'peer', [BECOME, YES], () => (q.inv().length === 0) && !(q.st()?.equipment ?? []).some((e: any) => e?.id > 0));
+        const bare = () => q.inv().length === 0 && !(q.st()?.equipment ?? []).some((e: any) => e?.id > 0);
+        // An empty pack does not tell whether Peer set the riddle: without it his door sends the bot away.
+        const cameBare = bare();
+        if (!inside) await talk('peer start', 'peer', [BECOME, YES], () => bare() && (!cameBare || q.sawText(/the task is done/i)));
         q.milestone('banked');
         // 20. The door: "Read the riddle"; the lock set from A A A A; "You have solved the riddle!". Once solved, the door
         // opens at once.
