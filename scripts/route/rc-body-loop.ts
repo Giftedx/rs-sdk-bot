@@ -36,17 +36,20 @@ const FALADOR_RUNES = [{ id: LAW_RUNE, amount: 1 }, { id: 556, amount: 3 }, { id
  *  Case extra:rc-body-loop-mining-40. */
 const pickLevels = (s: Session, staff: boolean) => ({ mining: s.sdk.getSkill('Mining')?.baseLevel ?? 1, ...(staff ? {} : { attack: s.sdk.getSkill('Attack')?.baseLevel ?? 1 }) });
 
-/** The pack of a run that stopped between two banks: a worn pickaxe or staff of water, the talisman and the runes of a trip, and no other item. */
-function packReady(s: Session): boolean {
+/** The pack of a run that stopped between two banks: a worn pickaxe or staff of water, the talisman and the runes of a trip, and no other item.
+ *  In the essence mine the other items may stay, and the pickaxe may be in the pack. A batch from the bank mines there with no
+ *  runes, so a run that stopped in one leaves the mine for the bank. */
+export function packReady(s: Session): boolean {
     const p = s.sdk.getState()?.player, inv = s.sdk.getInventory(), level = s.sdk.getSkill('Runecraft')?.baseLevel ?? 1;
     const count = (id: number) => countById(inv, id);
     // Inside the altar with no essence the trip is over, and the next one needs its runes.
-    if (inEssenceMine(p) || (insideRuneAltar(loopAltar(level), p) && count(ESSENCE) > 0)) return true;
-    const staff = wearsWaterStaff(s), runes = tripRunes(staff);
+    if (insideRuneAltar(loopAltar(level), p) && count(ESSENCE) > 0) return true;
+    const staff = wearsWaterStaff(s), paid = count(loopAltar(level).talisman) > 0 && Object.entries(tripRunes(staff)).every(([id, n]) => count(Number(id)) >= n);
+    if (inEssenceMine(p)) return paid && (inv.length >= 28 || usablePickaxe(id => countById(inv, id) + countById(s.sdk.getEquipment(), id), pickLevels(s, true)) !== undefined);
     const kit = new Set([...Object.keys(LOOP_TRIP_RUNES).map(Number), ...(staff ? PICKAXES : []), loopAltar(1).talisman, loopAltar(20).talisman, loopAltar(20).rune, ESSENCE]);
     const held = staff ? inv : s.sdk.getEquipment();
     return usablePickaxe(id => countById(held, id), pickLevels(s, staff)) !== undefined
-        && inv.every(i => kit.has(i.id)) && count(loopAltar(level).talisman) > 0 && Object.entries(runes).every(([id, n]) => count(Number(id)) >= n);
+        && inv.every(i => kit.has(i.id)) && paid;
 }
 
 /** Banks the pack and takes the kit. `law` or `air` when those runes are short: a batch from the bank comes first. */
@@ -167,11 +170,14 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
                 if (await batch()) break;
                 continue;
             }
+            const at = s.tick();
             result = await runTeleportLoop(s, level, { cap: left(), goalXp, maxTrips: maxTrips === undefined ? (topUp ? 1 : undefined) : maxTrips - total.trips });
             total.trips += result.trips; total.essence += result.essence; total.xp += result.xp;
             if (topUp && result.ok && (s.sdk.getSkillXp('Runecraft') ?? 0) < goalXp) continue;
             // packReady is false now, so the next round banks and makes the laws or the levels, or names the runes that are missing.
             if (result.failure !== 'no teleport runes' || total.batches >= 5) break;
+            // A round with no tick comes again with the same pack and gives the client no turn: the process hangs.
+            if (s.tick() === at) throw Error(`a round of the loop took no tick: ${result.failure}`);
         }
     } catch (e) {
         failure = String(e).slice(0, 300);
