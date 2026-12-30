@@ -475,6 +475,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:wc-magic-log-1-grove', timeoutMs: 600_000, output: /logs?=(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1355, count: 1 }], bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }] },
     }),
+    // The 12 logs of Desert Treasure with 1 log left in the pack by a short trip: 11 cuts, and all 12 go to the bank.
+    skiller('woodcutting', 'yews', 'fresh_lumbridge', ['3000', '12', 'TREE=magic', 'WOOD_GROVE=seers-magic', 'WC_BURY=0', 'MAX_TRIPS=1'], {
+      key: 'extra:wc-magic-logs-12-rest', timeoutMs: 600_000, output: /banked=(\d+)/,
+      presetConfig: { position: { x: 2692, z: 3426, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1359, count: 1 }, { id: 1513, count: 1 }], bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }] },
+      pass: s => ok(s) && /RESULT ok .*\bbanked=12 held=0\b/.test(s),
+    }),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
       key: 'extra:fletch-magic-shortbow-cut', timeoutMs: 300_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1513, count: 1 }] },
