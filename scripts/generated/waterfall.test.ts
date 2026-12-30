@@ -298,7 +298,7 @@ test('the chest gives a second amulet once the first is worn, and the statue get
     const { takeSpareAmulet, packAmulet } = await import('./waterfall');
     const world = (gives: boolean) => {
         let tick = 0; const pack = [{ id: 295, slot: 0, count: 1 }], worn: { id: number; slot: number; count: number }[] = [];
-        const s = { tick: () => tick, waitForTick: async () => { tick++; }, sdk: { getState: () => ({ tick, inventory: pack }), getInventory: () => pack, getEquipment: () => worn }, bot: {
+        const s = { tick: () => tick, onTick: (cb: () => void) => { const t = setInterval(() => { tick++; cb(); }, 1); return () => clearInterval(t); }, sdk: { getState: () => ({ tick, inventory: pack }), getInventory: () => pack, getEquipment: () => worn }, bot: {
             equipItem: async () => { worn.push(...pack.splice(0, 1)); return { success: true }; },
             unequipItem: async () => { pack.push(...worn.splice(0, 1)); return { success: true }; } } } as never;
         // quest_waterfall.rs2: the chest looks at the pack only.
