@@ -328,6 +328,8 @@ const standing = (world: SaveWorld) => (world.players ?? []).filter(Boolean) as 
 /** ClientSocket.state is 1 from the login to the close. A dead client leaves a NullClientSocket with state 0. */
 const hasClient = (world: SaveWorld) => standing(world).some(p => p.client?.state === 1);
 const HITPOINTS = 3;
+/** More than the Hitpoints of any account, also after a meal in the same tick: the engine cuts a hit at the Hitpoints left. */
+const LETHAL = 255;
 
 // A crashed client leaves its character in the world, and a lockstep world parks with no client. This runs the ticks
 // that the character stands there alone: up to `ticks`, or until the engine takes the last player out. `low` is the
@@ -343,6 +345,27 @@ export function advanceWhileAlone(world: SaveWorld, ticks: number, lockstep: boo
         for (const p of standing(world)) low[p.username] = Math.min(low[p.username] ?? Infinity, p.levels[HITPOINTS]!);
     }
     return json({start, tick: world.currentTick, standing: standing(world).map(p => p.username), low});
+}
+
+interface MortalPlayer { username: string; playtime: number; x: number; z: number; level: number; levels: ArrayLike<number>; save(checkpoint?: boolean): Uint8Array }
+/** `save` is the account in the tick before the lethal hit. */
+export interface PracticeDeath { clock: number; at: number; tile: [x: number, z: number, level: number]; save: Uint8Array }
+const deaths = new Map<string, { clock: number; asked?: PracticeDeath }>();
+/** Kills the account once, at the first tick with this played time (cut-row.ts --cut-die). A new time replaces the old one. */
+export function armDeath(account: string, clock: number): void {
+    if (!NAME.test(account) || !Number.isSafeInteger(clock) || clock < 0) throw Error('invalid death');
+    deaths.set(account.toLowerCase(), { clock });
+}
+/** The death of the account that was armed and came. */
+export const practiceDeath = (account: string): PracticeDeath | undefined => deaths.get(account.toLowerCase())?.asked;
+/** One call before each world tick. `strike` is one lethal hit of the server's own damage script, so its death script takes the goods. */
+export function deathTick(players: readonly MortalPlayer[], strike: (p: MortalPlayer) => void): void {
+    for (const p of players) {
+        const armed = deaths.get(p.username.toLowerCase());
+        if (!armed || armed.asked || p.playtime < armed.clock || p.levels[HITPOINTS]! <= 0) continue;
+        armed.asked = { clock: armed.clock, at: p.playtime, tile: [p.x, p.z, p.level], save: p.save(false).slice() };
+        strike(p);
+    }
 }
 
 const parkedLockstep = () => process.env.SIM_LOCKSTEP === '1' && process.env.SIM_DET === '1';
@@ -361,6 +384,10 @@ export function handleSaveRequest(world: SaveWorld, req: Request, resetWorld?: (
     if (req.method !== 'GET') return json({error: 'method'}, 405);
     // The attacks of a live stage that began in this world (live-attack.ts).
     if (parts.length === 2 && parts[0] === 'attack') return json(attackRuns(decodeURIComponent(parts[1]!)));
+    if (parts.length === 2 && parts[0] === 'die') {
+        const death = practiceDeath(decodeURIComponent(parts[1]!));
+        return death ? json({ ...death, save: Buffer.from(death.save).toString('base64') }) : json(null);
+    }
     if (parts.length === 1 && parts[0] === 'tick') return json({tick: world.currentTick});
     const [route, raw] = parts;
     if (parts.length !== 2 || (route !== 'online' && route !== 'save')) return json({error: 'not found'}, 404);
@@ -387,6 +414,12 @@ export async function serveSaveRequest(world: SaveWorld, req: Request, resetWorl
         const { clock, attacks } = await req.json() as { clock: number; attacks: Attack[] };
         try { armAttacks(decodeURIComponent(path.slice('/attack/'.length)), clock, attacks); } catch (e) { return json({error: String(e)}, 400); }
         return json({armed: attacks.length});
+    }
+    if (req.method === 'POST' && path.startsWith('/die/')) {
+        if (!parkedLockstep()) return json({error: 'requires parked lockstep'}, 409);
+        const { clock } = await req.json() as { clock: number };
+        try { armDeath(decodeURIComponent(path.slice('/die/'.length)), clock); } catch (e) { return json({error: String(e)}, 400); }
+        return json({armed: clock});
     }
     const ready = req.method !== 'POST' ? null : path.startsWith('/offline/') ? () => isWorldIdle(world) : path.startsWith('/alone/') ? () => !hasClient(world) : null;
     if (ready) {
@@ -429,6 +462,17 @@ async function installFromEngine(engineRoot: string, port: number) {
         const Player = (await load('src/engine/entity/Player.ts')).default;
         const VarPlayerType = (await load('src/cache/config/VarPlayerType.ts')).default;
         const runner = process.env.SIM_QUEST_PLAYER;
+        const scripts = (await load('src/engine/script/ScriptProvider.ts')).default as { getByName(name: string): unknown };
+        const { PlayerQueueType } = await load('src/engine/entity/PlayerQueueRequest.ts') as { PlayerQueueType: { STRONG: number } };
+        const cycle = World.cycle!;
+        World.cycle = function () {
+            if (deaths.size) deathTick(standing(World) as unknown as MortalPlayer[], p => {
+                const hit = scripts.getByName('[queue,damage_player]');
+                if (!hit) throw Error('the engine has no queue script damage_player');
+                (p as unknown as { enqueueScript(script: unknown, type: number, delay: number, args: number[]): void }).enqueueScript(hit, PlayerQueueType.STRONG, 0, [LETHAL]);
+            });
+            cycle.call(this);
+        };
         observeQuestPoints(Player.prototype, () => VarPlayerType.getId('qp'), runner && stat ? (p, stamp) => {
             if (p.username === runner) appendFileSync(stat, 'qp ' + runner + ' ' + JSON.stringify(stamp) + '\n');
         } : undefined);
@@ -458,6 +502,7 @@ async function installFromEngine(engineRoot: string, port: number) {
             routefinderMod.default.collisionFlags = new CollisionEngine();
         },
         resetSharedState: target => {
+            deaths.clear();
             resetFrames?.();
             resetPhases?.();
             if (target.invs) {

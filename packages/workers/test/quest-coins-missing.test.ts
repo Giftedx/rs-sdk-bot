@@ -52,6 +52,12 @@ test('a quest that uses an iron bar gets one first when the account has none', (
     expect(mend).toMatch(/^scripts\/route\/smith-unlock\.ts PACK_KEEP=/);
     for (const part of [4430, 4432, 4433]) expect(mend).toContain(`${part}:1`);
     expect(ironBarStep(FAVOUR_RUNECRAFT_STEP, view(1, ['one small favour']), 'RESULT fail step mend the pillar')).toBeNull();
+    // cut-sweep --die knights-sword@35: the two bars lay on the ground, and each start ended the same way.
+    const squire = 'scripts/aio-quester.ts sweep squire QUEST_SWEEP_STRICT_SOURCES=1', lost = 'RESULT fail quest-sweep squire missing 2351:2 (unsold; others in shops)';
+    expect(ironBarStep(squire, view(0, ["the knight's sword"]), lost)).toBe(make);
+    expect(ironBarStep(squire, view(1, ["the knight's sword"]), 'RESULT fail quest-sweep squire missing 2351:1')).toBe(make);
+    expect(ironBarStep(squire, view(2), lost)).toBeNull();
+    expect(ironBarStep(squire, view(0))).toBeNull();
     // Desert Treasure has a bar step of its own, and an unread bank proves nothing.
     expect(ironBarStep('scripts/aio-quester.ts sweep treasure', view(0))).toBeNull();
     expect(ironBarStep(steps['Death Plateau']!, { ...view(0), bankObserved: false })).toBeNull();

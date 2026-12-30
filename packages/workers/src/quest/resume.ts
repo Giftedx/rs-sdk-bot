@@ -745,10 +745,17 @@ const DS_PLANK = 960, DS_NAILS = 1539, DS_HAMMER = 2347;
 export function dragonHeld(stage: number): readonly number[] {
     if (stage === 20) return [MELZAR_KEY];
     if (stage >= 21 && stage <= 23) return [MELZAR_KEY, DS_PART3, DS_PART1, ANTIDRAGON_SHIELD];
-    if (stage === 30) return [DS_PART1, DS_PART3, ANTIDRAGON_SHIELD];
-    if (stage === 70) return [DS_PART1, DS_PART2, DS_PART3, DS_MAP, ANTIDRAGON_SHIELD];
+    if (stage === 30) return [DS_PART1, DS_PART3, DS_MAP, DS_PART2, MELZAR_KEY, ANTIDRAGON_SHIELD];
+    if (stage === 70) return [DS_PART1, DS_PART2, DS_PART3, DS_MAP, MELZAR_KEY, ANTIDRAGON_SHIELD];
     if (stage === 80 || stage === 90) return [ANTIDRAGON_SHIELD];
     return [];
+}
+
+/** The pieces and the shield that the quest still takes at milestone `from` and that the pack does not hold. */
+export function dragonLost(from: number, held: (id: number) => boolean): number[] {
+    if (from < 5 || from > 14) return [];
+    const pieces = from >= 14 || held(DS_MAP) ? [] : [DS_PART1, DS_PART3];
+    return [...pieces, ANTIDRAGON_SHIELD].filter(id => !held(id));
 }
 
 // The magic door takes its four items (magic_door.rs2:10-16) and opens freely after (:24-26). Each plank takes 4 nails

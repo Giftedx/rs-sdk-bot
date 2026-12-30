@@ -149,7 +149,15 @@ export function createActionGate(opts: GateOptions): ActionGate {
         return (i?.optionsWithIndex ?? []).some((o: any) => o.opIndex === a.optionIndex && SUSTAIN.test(o.text ?? ''));
     };
 
+    /** The held actions of each type in one exclusive work: a script that goes on under the work, or work that lost its scope. */
+    let heldTypes = new Map<string, number>();
+    const noteHeld = (a: any) => { if (exclusiveDepth) heldTypes.set(String(a?.type), (heldTypes.get(String(a?.type)) ?? 0) + 1); };
+
+    // A tick listener runs outside the scope that registered it. The far walk sends each click from one, so without this
+    // bind the exclusive work holds back its own steps and the account stands still.
+    const rawOnTick = s.onTick;
     if (gateOn) {
+        s.onTick = cb => rawOnTick.call(s, trusted.getStore() ? AsyncLocalStorage.bind(cb) : cb);
         s.direct = (a: BotAction) => {
             if (passes(a)) { noteType(a); noteToolDrop(a); return rawDirect(a); }
             noteType(a);
@@ -158,6 +166,7 @@ export function createActionGate(opts: GateOptions): ActionGate {
             const no = keptRefusal(a);
             if (no) return new Promise(r => later(r, fail(no, 'loot_kept')));
             if (!holding()) { noteToolDrop(a); return rawDirect(a); }
+            noteHeld(a);
             return new Promise(r => held.push({
                 at: s.tick(),
                 run: () => {
@@ -177,6 +186,7 @@ export function createActionGate(opts: GateOptions): ActionGate {
                 const no = keptRefusal(msg.action);
                 if (no) { later(() => answer(msg, fail(no, 'loot_kept')), {}); return; }
                 if (holding()) {
+                    noteHeld(msg.action);
                     held.push({
                         at: s.tick(),
                         run: () => {
@@ -227,10 +237,16 @@ export function createActionGate(opts: GateOptions): ActionGate {
             exclusiveDepth++;
             try { return await trusted.run(true, work); }
             // The script's actions from before the work are stale after it: they fail rather than run.
-            finally { if (--exclusiveDepth === 0) for (const h of held.splice(0)) h.fail(); }
+            finally {
+                if (--exclusiveDepth === 0) {
+                    if (heldTypes.size) log(`EVENT exclusive held ${[...heldTypes].map(([t, n]) => `${t}=${n}`).join(' ')}`);
+                    heldTypes = new Map();
+                    for (const h of held.splice(0)) h.fail();
+                }
+            }
         },
         stop() {
-            if (gateOn) { s.direct = rawDirect; if (rawSend) sdkAny.send = rawSend; }
+            if (gateOn) { s.onTick = rawOnTick; s.direct = rawDirect; if (rawSend) sdkAny.send = rawSend; }
             for (const h of held.splice(0)) h.fail();
         },
     };

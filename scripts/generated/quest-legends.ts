@@ -504,17 +504,8 @@ try {
     };
     const questFlag = () => questFlags((q.s as any).client)?.find(f => /^legends'? quest$/i.test(f.name))?.state ?? 'unknown';
     const questStarted = () => questFlag() === 'started';
-    // ---- A: guild, map, Gujuo ----
-    const segA = async () => {
-        if (inCave()) await escapeCave();
-        if (AT) await toOpenGround();
-        if (SOLO && !process.env.LEG_SKIP_PREP && !(AT && legendsKitHeld('A', owns))) {
-            await beltNorth('out A');
-            await (await loadPrep()).prepSoloSegA(q as any);
-        }
-        // The router keeps the cave wall runes until the wall takes them (the solo prep sets the same keep at its kit).
-        q.keepForQuest(LEGENDS_RUNE_WALL);
-        if (PREP_ONLY) return;
+    // The notes and the machete from the guild, the way to Shilo, and the map of the jungle.
+    const mapTheJungle = async () => {
         if (!legendsGuildDone(q.has)) {
             if (AT && q.cheb(2728, 3350) > 30) await q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 });
             // legends_guard.rs2:98-107 runs ~forcemove(2729,3348) + p_delay(0) + p_teleport(2728,3350) (5 ticks after if_close).
@@ -524,7 +515,7 @@ try {
                 () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = legendsGuardToAsk(npcsOf(NPC.guards)); return n ? talkTo(n) : undefined; }, 6, 6));
             q.milestone('gate');
             await walk('study', { x: 2725, z: 3369 }, 1);
-            await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
+            if (!q.has(ITEM.map) && !q.has(ITEM.comp)) await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/, /^Terrible, I lost my map of the Kharazi Jungle\.$/, /^Yes, I'll pay for it\.$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
             q.milestone('notes');
             for (let k = 0; k < 8 && !q.has(ITEM.machete); k++) {
                 await q.guard('cupboard');
@@ -591,6 +582,19 @@ try {
         if (!q.has(ITEM.comp)) await q.fail('map not complete');
         q.milestone('map');
         await takeBullroarer();
+    };
+    // ---- A: guild, map, Gujuo ----
+    const segA = async () => {
+        if (inCave()) await escapeCave();
+        if (AT) await toOpenGround();
+        if (SOLO && !process.env.LEG_SKIP_PREP && !(AT && legendsKitHeld('A', owns))) {
+            await beltNorth('out A');
+            await (await loadPrep()).prepSoloSegA(q as any);
+        }
+        // The router keeps the cave wall runes until the wall takes them (the solo prep sets the same keep at its kit).
+        q.keepForQuest(LEGENDS_RUNE_WALL);
+        if (PREP_ONLY) return;
+        await mapTheJungle();
         await beltSouth('in 2819', 2819);
         const m = mark();
         await gujuo('gujuo rescue', [/^I was hoping to attract the attention of a native\.$/, /^I want to develop friendly relations with your people\.$/,
@@ -688,38 +692,8 @@ try {
         await topUp(0.8, 0);
         q.milestone('B');
     };
-    const segB = async () => {
-        if (SOLO && process.env.LEG_B2 === '1') { await segBFight(); return; }
-        if (SOLO && AT === 10) { await segBFilled(); return; }
-        // LEG_B_BOWL=1 (with LEG_FROM=B): a run stopped after Gujuo told it about the bowl (stage 8) goes to the B kit.
-        const askWater = !(SOLO && process.env.LEG_B_BOWL === '1');
-        const kitHeld = AT > 0 && !askWater && legendsKitHeld('B', owns);
-        if (!askWater && !kitHeld) {
-            await escapeCave();
-            await beltNorth('out B');
-            if (AT) await toOpenGround();
-            await (await loadPrep()).buyGemsBeforeBowl(q as any);
-        }
-        q.keepForQuest(LEGENDS_RUNE_WALL);
-        if (askWater && AT < 7) {
-            await enterCave('cave 1');
-            await walk('fire wall', { x: 2787, z: 9326 }, 0);
-            await opUntil('ungadulu', LOC.fireWall, 2, () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Where do I get pure water from\?$/.test(o.text)) && !(q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Who are you\?$/.test(o.text)), [/^Who are you\?$/], 90, 6);
-            await q.s.direct({ type: 'closeModal', reason: 'SDK' });
-            await q.waitTicks(1);
-            q.milestone('ungadulu');
-        }
-        if (askWater) {
-            if (inCave()) await leaveCave();
-            await beltSouth('in for Gujuo');
-            const m = mark();
-            await gujuo('gujuo water', [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
-            q.milestone('water asked');
-            await beltNorth('out B');
-        }
-        if (!SOLO) await meet('B');
-        // A run that starts again at the bowl can have spent the laws of the rune wall: it buys them before the cave.
-        else if (!kitHeld) await (await loadPrep()).soloSwapB(q as any, askWater ? {} : { wallLaws: 2 });
+    /** A golden bowl from the anvil beside the jungle, when the account holds none. */
+    const makeBowl = async () => {
         if (!q.has(ITEM.bowl) && !q.has(ITEM.bowlBless) && !q.has(ITEM.bowlPure)) {
             await walk('anvil', { x: 2790, z: 3100 }, 1);
             for (let k = 0; k < 4 && !q.has(ITEM.bowl); k++) {
@@ -738,8 +712,9 @@ try {
             await shut();
             await dropIds([ITEM.hammer, ITEM.bar]);
         }
-        q.milestone('bowl');
-        await beltSouth('in B');
+    };
+    /** Gujuo's blessing. He blesses a second bowl at each later stage too (gujuo.rs2 gujuo_start). */
+    const blessBowl = async () => {
         const unblessed = !q.has(ITEM.bowlBless);
         if (unblessed) await walk('bless spot', GUJUO_SPOT, 1);
         const burnPrayer = async () => {
@@ -777,6 +752,43 @@ try {
             await gujuo('bless', [/^Yes, I'd like (you )?to bless my gold bowl\.$/, /^Ok thanks for your help\.$/, /^Ok, thanks\.\.\. Goodbye\.$/], () => (q.has(ITEM.bowlBless) && !open()) || (prayer() < 42 && !open()), 300);
         }
         if (!q.has(ITEM.bowlBless)) await q.fail('bowl not blessed');
+    };
+    const segB = async () => {
+        if (SOLO && process.env.LEG_B2 === '1') { await segBFight(); return; }
+        if (SOLO && AT === 10) { await segBFilled(); return; }
+        // LEG_B_BOWL=1 (with LEG_FROM=B): a run stopped after Gujuo told it about the bowl (stage 8) goes to the B kit.
+        const askWater = !(SOLO && process.env.LEG_B_BOWL === '1');
+        const kitHeld = AT > 0 && !askWater && legendsKitHeld('B', owns);
+        if (!askWater && !kitHeld) {
+            await escapeCave();
+            await beltNorth('out B');
+            if (AT) await toOpenGround();
+            await (await loadPrep()).buyGemsBeforeBowl(q as any);
+        }
+        q.keepForQuest(LEGENDS_RUNE_WALL);
+        if (askWater && AT < 7) {
+            await enterCave('cave 1');
+            await walk('fire wall', { x: 2787, z: 9326 }, 0);
+            await opUntil('ungadulu', LOC.fireWall, 2, () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Where do I get pure water from\?$/.test(o.text)) && !(q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Who are you\?$/.test(o.text)), [/^Who are you\?$/], 90, 6);
+            await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+            await q.waitTicks(1);
+            q.milestone('ungadulu');
+        }
+        if (askWater) {
+            if (inCave()) await leaveCave();
+            await beltSouth('in for Gujuo');
+            const m = mark();
+            await gujuo('gujuo water', [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
+            q.milestone('water asked');
+            await beltNorth('out B');
+        }
+        if (!SOLO) await meet('B');
+        // A run that starts again at the bowl can have spent the laws of the rune wall: it buys them before the cave.
+        else if (!kitHeld) await (await loadPrep()).soloSwapB(q as any, askWater ? {} : { wallLaws: 2 });
+        await makeBowl();
+        q.milestone('bowl');
+        await beltSouth('in B');
+        await blessBowl();
         q.milestone('blessed');
         await pureWater();
         q.milestone('pure water');
@@ -949,7 +961,9 @@ try {
         await beltNorth('wall resume out');
         await (await loadPrep()).soloSwapB(q as any, { wallLaws: 2 });
         q.keepForQuest(LEGENDS_RUNE_WALL);
+        await makeBowl();
         await beltSouth('wall resume in');
+        if (!bowlHeld()) await blessBowl();
         // The belt empties the bowl both ways (jungle_tree.rs2), so it fills at the pool as in segment B.
         if (!q.has(ITEM.bowlPure)) await pureWater();
         await segBCave('back');
@@ -1046,6 +1060,12 @@ try {
                 const prep = await loadPrep();
                 if (AT >= 15) await prep.soloOrbForCaves(q as any);
                 await prep.soloSwapC(q as any);
+                if (!bowlHeld()) {
+                    await makeBowl();
+                    await beltSouth('in to bless');
+                    await blessBowl();
+                    await beltNorth('out blessed');
+                }
             }
         }
         if (!kitHeld || [ITEM.vialWater, ITEM.weedSol, ITEM.ardrigalSol, ITEM.bravery].some(q.has)) await drinkBravery(kitHeld);
@@ -1407,6 +1427,8 @@ try {
                 console.log(`LEG_JOURNAL ${JSON.stringify({ stage, from: entry.from, env: entry.env ?? null, at: { x: x(), z: z(), level: q.lvl() }, cave: caveStep() })}`);
             }
         }
+        // The guild takes the map in stage 45, and an account in the jungle or in the caves holds what it needs there.
+        if (SOLO && AT >= 5 && AT < 45 && !inCave() && !inLowerCaves() && !inJungle() && await (await loadPrep()).legendsFieldKitAgain(q as any, { trialsDone: AT >= 12 })) await mapTheJungle();
         for (let i = FROM; i <= TO; i++) await segs[i]!();
         await q.end(TO < 4 || questDone, `qp=4 from=${ORDER[FROM]} to=${ORDER[TO]} questDone=${questDone} relogs=${relogs} played=${played + q.T()}`);
     }

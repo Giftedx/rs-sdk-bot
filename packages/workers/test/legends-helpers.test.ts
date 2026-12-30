@@ -50,7 +50,7 @@ import {
 } from '../src/quest/legends-helpers';
 import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
-import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
+import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsTrialGoodsLost, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
 import { FLEE_HP } from '../../core/src/hp-floor';
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
@@ -528,13 +528,26 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
     });
 
     test('the kit of the caves takes the crystals out of the bank, for a hero gives each one once', () => {
-        const bank = { [LEGENDS_ITEMS.crystalA]: 1, [LEGENDS_ITEMS.crystalB]: 1, [LEGENDS_ITEMS.shark]: 20 };
+        const bank = { [LEGENDS_ITEMS.crystalA]: 1, [LEGENDS_ITEMS.crystalB]: 1, [LEGENDS_ITEMS.shark]: 20, [LEGENDS_ITEMS.bowlBless]: 1 };
         expect(shiloSwapLoadout('C', { [LEGENDS_ITEMS.daggerDone]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.daggerDone, amount: 1 });
         const kit = shiloSwapLoadout('C', bank);
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.crystalA, amount: 1 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.crystalB, amount: 1 });
         // The pieces take the place of food, so the kit needs no more slots.
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 6 });
+    });
+
+    test('a death that took the lockpick, the bowl or the wall runes names them, and the kit then has the parts of a bowl', () => {
+        const count = (o: Record<number, number>) => (id: number) => o[id] ?? 0;
+        const all = { [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bowlBless]: 1 };
+        expect(legendsTrialGoodsLost('C', count(all))).toBeNull();
+        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1, [LEGENDS_ITEMS.bar]: 2 }))).toBeNull();
+        expect(legendsTrialGoodsLost('B', count({ [LEGENDS_ITEMS.lockpick]: 1 }))).toEqual({ lockpick: false, bars: 2, soul: 1, mind: 1 });
+        expect(legendsTrialGoodsLost('C', count({ [LEGENDS_ITEMS.bowlBless]: 1 }))).toEqual({ lockpick: true, bars: 0, soul: 0, mind: 0 });
+        const kit = shiloSwapLoadout('C', { [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 9, [LEGENDS_ITEMS.shark]: 20 });
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.bar, amount: 4 });
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.hammer, amount: 1 });
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 3 });
     });
 
     test('the Shilo fight restock keeps an evaporated blessed bowl for the refill at the pool', () => {
@@ -1594,8 +1607,8 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
             { id: LEGENDS_ITEMS.earth, name: 'Earth rune', count: 99 },
             scimitar,
         ], []);
-        // The glass menu is a chat box (chat.rs2 skill_multi3): its buttons are options of the dialog, not a modal window.
-        const orbButton = componentId('skill_multi3:make1_c');
+        // The glass menu is a chat box (glass.rs2 craft_glass_interface): its buttons are options of the dialog, not a modal window.
+        const orbButton = componentId('glass_crafting:com_11');
         let menu = false;
         q.useOnItem = async () => { menu = true; };
         q.s.sdk.getDialog = () => ({ isOpen: menu, options: menu ? [{ text: 'Orb', componentId: orbButton }] : [] });

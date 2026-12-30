@@ -123,6 +123,15 @@ test('recovery: a far tile uses the planned walk', async () => {
     expect(await result).toMatch(/^DEATH_RECOVERY ok .* picked=4 of=4 worn=3$/);
 });
 
+test('recovery: a runner drops its goods past the last tile with Hitpoints', async () => {
+    const w = world();
+    for (const g of w.st.groundItems) { g.x += 2; g.z -= 1; }
+    w.st.groundItems.push({ id: ORE, count: 1, x: at.x, z: at.z, distance: 0 });
+    const result = recoverDeath(w.s, death(0), { walk: async () => ({ ok: true }), tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l) });
+    for (let i = 0; i < 60 && !w.lines.length; i++) await w.run(1);
+    expect(await result).toMatch(/^DEATH_RECOVERY ok .* picked=4 of=4 worn=3$/);
+});
+
 test('recovery: a stronger hunter at the tile stops it before any pickup', async () => {
     const w = world();
     w.st.player.combatLevel = 3;
@@ -166,6 +175,40 @@ test('exclusive: the work passes, eating passes, every other script action waits
     expect(await script).toMatchObject({ success: false });
     expect(w.busy()).toBe(false);
     w.stop();
+});
+
+test('exclusive: a walk that clicks on each tick stays part of the work', async () => {
+    let t = 0;
+    const listeners = new Set<() => void>(), sent: any[] = [], lines: string[] = [];
+    const s: any = {
+        name: 'x', bot: {}, tick: () => t, sdk: { getState: () => ({ player: { worldX: 1, worldZ: 1, level: 0 }, inventory: [], groundItems: [], nearbyNpcs: [], tick: t }), send: () => {}, handleMessage: () => {} },
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (a: any) => { sent.push(`${a.type} ${a.x}`); return { success: true }; }, ended: new Promise(() => {}),
+    };
+    const step = async () => { t++; for (const l of [...listeners]) l(); await Promise.resolve(); await Promise.resolve(); };
+    const script = () => void s.direct({ type: 'walkTo', x: 9, z: 9 });
+    const offScript = s.onTick(script), w = watchRandomEvents(s, { pf: null, ifReader: null, danger: null, events: false, log: l => lines.push(l) });
+    const work = w.exclusive(() => new Promise<void>(done => {
+        const off = s.onTick(() => { if (t > 3) { off(); done(); } else void s.direct({ type: 'walkTo', x: t, z: 2 }); });
+    }));
+    for (let i = 0; i < 4; i++) await step();
+    await work;
+    expect(sent).toEqual(['walkTo 1', 'walkTo 2', 'walkTo 3']);
+    expect(lines).toContain('EVENT exclusive held walkTo=4');
+    offScript();
+    w.stop();
+});
+
+test('recovery: a walk that can no longer arrive before the despawn ends at once', async () => {
+    const at = { x: 3322, z: 3220, level: 0 }, w = world({ walks: false });
+    let ticks = 0;
+    const result = recoverDeath(w.s, { ...death(0), at }, {
+        walk: (_to, signal, left) => { ticks = left; return new Promise(r => signal.addEventListener('abort', () => r({ ok: false, reason: 'aborted' }))); },
+        tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l),
+    });
+    await w.run(200);
+    expect(ticks).toBeGreaterThan(150);
+    expect(Number(/ ticks=(\d+) /.exec(await result)![1])).toBeLessThan(150);
 });
 
 test('death cause: the source that did the most damage in the last 20 ticks, each event once', () => {
