@@ -609,6 +609,16 @@ test('RUNES_IF_FUNDED lines come only when the alch coins pay for the runes they
     expect(lundailFundedRunes(lines, [], 0)).toEqual([]);
 });
 
+test('the look after a wait carries the coins for a shelf that holds only the missing runes', () => {
+    // 19 natures came back to the empty shelf: each costs near the price cap of 120, and a full shelf sells them from 20.
+    const lines = [{ id: 561, short: 19 }], price = lundailShelfCost(561, 19, 19);
+    expect(lundailCoinTake(14_869, lines)).toBeLessThan(price);
+    expect(lundailCoinTake(14_869, lines, true)).toBeGreaterThanOrEqual(price);
+    expect(lundailCoinTake(14_869, lines, true)).toBeLessThan(2 * price);
+    expect(lundailCoinTake(1_000, lines, true)).toBe(1_000);
+    expect(lundailCoinTake(14_869, [], true)).toBe(0);
+});
+
 test('a rich bank carries the coins for a law shelf that other runs bought down, at most a third of them', () => {
     const lines = [{ id: 563, short: 29 }];
     // 29 laws from a shelf at 120 of 250: the full-shelf take buys fewer than half of them.

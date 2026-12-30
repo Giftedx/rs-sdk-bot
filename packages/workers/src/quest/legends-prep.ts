@@ -683,10 +683,12 @@ export const LUNDAIL_COIN_MARGIN = 1.5, LUNDAIL_COIN_SPARE = 100;
  * LUNDAIL_COIN_SPARE (lundailCoinNeed), at most the bank's stack (withdrawBatchFast then withdraws it all). Pack coins stay in the pack and
  * add to it. The trip crosses Wilderness level 56, where a death drops the coins: the old take of 1,500 plus 100 a rune
  * withdrew HaggisIron's whole 8,950-coin bank for a teleport float of about 2,000 coins.
+ * `thin`: the shelf holds little more than the missing runes, so each line has the coins of the price cap.
  */
-export function lundailCoinTake(bankCoins: number, lines: readonly { id: number; short: number }[]): number {
+export function lundailCoinTake(bankCoins: number, lines: readonly { id: number; short: number }[], thin = false): number {
     const need = lundailCoinNeed(lines);
     if (need <= 0) return 0;
+    if (thin) return Math.min(bankCoins, lines.reduce((n, l) => n + Math.max(0, l.short) * mostShopPrice(LUNDAIL_SHELF[l.id]?.cost ?? 0), 0));
     // Five runs share the law shelf. Live HaggisBTW asked for 86 laws, found 95 on the shelf and had coins for 53. A rich
     // bank carries up to a third of its coins for laws at the price cap; what the buy leaves goes back to the bank.
     const laws = lines.reduce((n, l) => n + (l.id === LEGENDS_ITEMS.law ? Math.max(0, l.short) : 0), 0);
@@ -1133,7 +1135,7 @@ export async function acquireCosmicRunes(
             ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, short: Math.max(needCosmic, 4) }] : []),
             ...(needLaw + exitLaws > 0 ? [{ id: LEGENDS_ITEMS.law, short: needLaw + travelLaws + exitLaws }] : []),
             ...extraShort,
-        ]));
+        ], here && !!opts.heldWait));
     await withdrawIdsChecked(q, [
         { id: LEGENDS_ITEMS.coins, amount: coinTake },
         ...(slash!.worn ? [] : [{ id: slashId, amount: 1 }]),
