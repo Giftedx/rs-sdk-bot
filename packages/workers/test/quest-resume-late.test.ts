@@ -7,7 +7,7 @@ import {
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, vikingDrinksNext, vikingExtra, vikingHeld, vikingLost, vikingSpent,
+    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, vikingDrinksNext, vikingExtra, vikingHeld, vikingLost, vikingSpent, vikingStart,
 } from '../src/quest/resume';
 import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
@@ -524,7 +524,10 @@ test('a Fremennik Trials resume keeps the goods for what a death took', () => {
     expect(vikingSpent(5, has(3690, 3711))).toEqual(all);
     expect(vikingSpent(6, has(3690))).toEqual(all);
     expect(vikingSpent(6, has())).toEqual([]);
-    expect(vikingSpent(7, has())).toEqual(all);
+    // Peer's door is the start of 7, and he banks the pack: the tools stay in the bank. No walk leads to the stage of the longhall.
+    expect(vikingSpent(7, has())).toEqual([...all, 590, 1359, 946]);
+    expect(vikingHeld(7)).toEqual([]);
+    expect(vikingStart(7)).toEqual({ x: 2634, z: 3668, level: 0 });
     expect(vikingLost(5, has(3690, 3712, 3714))).toEqual({ lyre: false, keg: false, cracker: false });
     // The Reveller's keg of beer comes after the cracker is in the pipe, and it can hold the low-alcohol beer already.
     expect(vikingLost(5, has(3690, 3711, 3712))).toEqual({ lyre: false, keg: false, cracker: false });

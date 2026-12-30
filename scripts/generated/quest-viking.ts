@@ -849,6 +849,8 @@ try {
             if (room() === 'up') await op('seer trapdoor back', LOC.trapdoorWest, /climb/i, () => lv() === 0, 10);
             await op('seer door back', LOC.door1, /open/i, () => room() === undefined, 10);
             await closeDlg();
+            // The herring that the range cooked is no trial item: the door leaves it, and the lock lets nobody in with one.
+            for (const i of q.inv()) await q.step('drop trial rest', () => q.s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' }), () => !q.has(i.id), 3, 3);
         }
         for (let i = 0; i < 4 && !inside && q.hp() < eatBelow; i++) {
             const f = q.meal();

@@ -3184,6 +3184,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_viking_manni!, varps: { ...PRESETS.quest_viking_manni!.varps, 348: PRESETS.quest_viking_manni!.varps![348]! | bits },
         inventory: (PRESETS.quest_viking_manni!.inventory ?? []).filter(i => ![3690, 3712, 3713].includes(i.id)), bank: [{ id: 995, count: 12_000 }, ...banked.map(id => ({ id, count: 1 }))] },
       pass: (s: string) => ok(s) && s.includes(`VIKING_CONTEST_FIRST {"won":${won},`) && s.includes('VIKING_EAST_AGAIN ') === !won } as BenchCase)),
+    // Stops around Peer's house (%viking_bits 18: 1 the riddle set, 2 solved): before his door, and upstairs with the herring
+    // that the range cooked beside the red goop.
+    ...([
+      ['door', { x: 2635, z: 3668, level: 0 }, 0, [590, 946, 1359]], ['herring', { x: 2630, z: 3664, level: 2 }, 2, [347, 3746]],
+    ] as const).map(([at, position, peer, pack]) => ({
+      key: `extra:sweep-viking-peer-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
+      presetConfig: { ...PRESETS.quest_viking_peer!, position, varps: { ...PRESETS.quest_viking_peer!.varps, 348: PRESETS.quest_viking_peer!.varps![348]! | (peer << 18) },
+        inventory: pack.map(id => ({ id, count: 1 })), bank: [{ id: 995, count: 12_000 }, { id: 3689, count: 1 }] },
+      pass: (s: string) => ok(s) && !/^QUEST_SWEEP_SHOP_PLAN .*"buys":\[\{/m.test(s) } as BenchCase)),
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
     // Elemental Workshop from a started journal (resume.ts elementalJournalStage), %elemental_workshop_bits is varp 299

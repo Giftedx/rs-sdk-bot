@@ -2189,17 +2189,18 @@ export const VIKING_ALL_PRESET_ITEMS = [995, 1917, 590, 1359, 946, 1965, 1942, 1
 // The preset items that the stages before the Draugen use up: coins, beer, cabbage, potato, onion and raw shark.
 const VIKING_EAST_SPENT = [995, 1917, 1965, 1942, 1957, 383] as const;
 // The quest items of each middle stage (packages/practice/src/presets-long.ts quest_viking_<stage>): hunters'
-// talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713 (lit 3714), the Reveller's keg of beer 3711, lyre 3689.
+// talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713 (lit 3714), the Reveller's keg of beer 3711. From 7 on Peer banks the whole pack.
 // Before the Draugen: every quest item of the stages before it, which the sweep fetches from the bank when banked
 // (both talismans, lyre parts, rock, fleece, wool, keg, cracker and the trade chain items 3698-3710).
 const VIKING_EARLY_HELD = [3697, 3696, 3688, 3689, 3690, 3692, 3693, 3694, 3695, 3712, 3713, 3698, 3699, 3700, 3701, 3702, 3703, 3704, 3705, 3706, 3707, 3708, 3709, 3710] as const;
 const VIKING_HELD: Readonly<Record<number, readonly number[]>> = {
     0: VIKING_EARLY_HELD, 1: VIKING_EARLY_HELD, 2: VIKING_EARLY_HELD, 3: VIKING_EARLY_HELD,
-    4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713, 3711, 3714], 6: [3690], 7: [3689],
+    4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713, 3711, 3714], 6: [3690],
 };
-// The preset start tile of each middle stage.
+// The start tile of each middle stage: the preset's, and at 7 Peer's door. The preset stands behind the stage door of the
+// longhall, where no walk leads.
 const VIKING_START: Readonly<Record<number, { x: number; z: number; level: number }>> = {
-    4: { x: 2626, z: 3600, level: 0 }, 5: { x: 2660, z: 3655, level: 0 }, 6: { x: 2664, z: 3674, level: 0 }, 7: { x: 2660, z: 3683, level: 0 },
+    4: { x: 2626, z: 3600, level: 0 }, 5: { x: 2660, z: 3655, level: 0 }, 6: { x: 2664, z: 3674, level: 0 }, 7: { x: 2634, z: 3668, level: 0 },
 };
 
 export function vikingFrom(stage: number): number | undefined {
@@ -2225,6 +2226,8 @@ export const vikingExtra = (stage: number, count: (id: number) => number = () =>
 export function vikingSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 8) return VIKING_ALL_PRESET_ITEMS;
     if (stage < 4) return [];
+    // Peer banks the pack: the tools of the trials before him stay in the bank.
+    if (stage === 7) return [...VIKING_EAST_SPENT, 590, 1359, 946];
     const lost = count && vikingLost(stage, count);
     if (lost?.lyre) return [];
     return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 1917) : VIKING_EAST_SPENT;
