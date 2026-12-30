@@ -182,6 +182,7 @@ import {
     keepsFightMeal,
     fullFightWithdrawal,
     withExitRunes,
+    withPassBow,
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
     squirePieNeeds,
@@ -2384,7 +2385,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
             base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'), quest);
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
-            if (quest === 'upass') base = withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged'));
+            if (quest === 'upass') base = withPassBow(withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged')), ownedAll, baseLevel);
             if (quest === 'regicide') base = withSpareBridgeArrows(base, ownedAll, baseLevel('Ranged'), resumed?.stage);
             if (quest === 'crest') base = withOwnedCrestMoulds(base, ownedAll);
             if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {

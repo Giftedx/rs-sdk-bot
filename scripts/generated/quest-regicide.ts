@@ -33,7 +33,7 @@ import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } fro
 import { crossPassBridge, inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND, PASS_TUNNELS, passBridgeOps } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
-import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
+import { crossSpikeGrid, passGrid, questGridUnderJournal } from '../../packages/workers/src/quest/upass-grid';
 import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE, shootBridge } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { inUpassCellRoom, passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
@@ -418,12 +418,14 @@ try {
         };
         if (takes('grid')) {
             // The last column of the grid (x 2466) is the way to the lever.
-            if (z() < 9600 || x() > 2466) {
+            const pull = () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1);
+            const crossed = !savedGridPath && z() > 9600 && x() > 2466 && await questGridUnderJournal(q, pull);
+            if (!crossed && (z() < 9600 || x() > 2466)) {
                 const path = await crossSpikeGrid(q, climbOut, savedGridPath);
                 savedGridPath = [...path];
                 grid?.save(path);
             }
-            await q.step(`lever ${n}`, () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1), () => at(2464, 9677), 15, 3);
+            await q.step(`lever ${n}`, () => crossed ? q.waitTicks(1) : pull(), () => at(2464, 9677), 15, 3);
             q.milestone(`grid${n}`);
             await q.waitTicks(1);
         }

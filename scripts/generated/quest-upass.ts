@@ -25,7 +25,7 @@ import {
     shootBridge,
 } from '../../packages/workers/src/quest/upass-bow';
 import { templeFood, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
-import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
+import { crossSpikeGrid, passGrid, questGridUnderJournal } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { dollParts, inUpassCellRoom, inUpassLower, inUpassUnicorn, UPASS_AREA2_STEPS, UPASS_DOVE_WAIT_TICKS, UPASS_STAGES as STAGES, upassArea2Step, upassDoveReady, type DollPart, type UpassArea2Step, type UpassStage } from '../../packages/workers/src/quest/upass-resume';
 
@@ -52,6 +52,7 @@ const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
 // After a stop inside the pass the sweep names the block from the tile and the items held (upass-resume.ts
 // upassInPlace): each block that can start that way skips the work that the account has done.
 
+const HOME_SPELL = 'magic:ardougne_teleport';
 const FOOD_IDS = [385, 379, 373, 365, 361, 329, 333, 2327, 2293];
 const q = await openQuest({ cap: 9000, eatAt: 40, food: FOOD_IDS, burst: true, inputLocked: ibanCollapse });
 const FROM = q.stageName('UP_FROM', STAGES);
@@ -94,9 +95,9 @@ try {
         await q.walk('to tunnel 2', [{ x: 2375, z: 9610, tol: 1 }]);
         await q.step('tunnel 2', () => q.opLoc(q.findLoc((l: any) => (l.id === 3218 || l.id === 3219) && l.z === 9611 && l.x < 2380) ?? { id: 3219, x: 2375, z: 9611 }, 1), () => z() > 9660, 12, 3);
     };
-    const cross = async (label: string, lx: number, lz: number, id: number, op: RegExp, done: () => boolean, ticks = 15) => {
+    const cross = async (label: string, lx: number, lz: number, id: number, op: RegExp, done: () => boolean, ticks = 15, settle = 1) => {
         await q.step(label, () => { const l = q.locAt(lx, lz) ?? q.findLoc((k: any) => k.id === id && Math.abs(k.x - lx) <= 1 && Math.abs(k.z - lz) <= 1) ?? { id, x: lx, z: lz }; return q.opLoc(l, q.opIndex(l, op)); }, done, ticks, 4);
-        await q.waitTicks(1);
+        if (settle) await q.waitTicks(settle);
     };
     // Items the quest no longer needs are dropped so the pack has room at the temple (5 worn items come off there).
     const drop = async (label: string, ids: number[]) => {
@@ -134,6 +135,14 @@ try {
             await q.s.direct({ type: 'useInventoryItem', slot: f.item.slot, optionIndex: f.opIndex, reason: 'SDK' });
             await q.waitTicks(3);
         }
+    };
+    // One meal with no wait. consume.rs2 refuses the next fish until the third tick.
+    let nextBite = 0;
+    const bite = async (hpTo: number) => {
+        const f = q.hp() < hpTo && q.T() >= nextBite ? q.meal() : undefined;
+        if (!f) return;
+        nextBite = q.T() + 3;
+        await q.s.direct({ type: 'useInventoryItem', slot: f.item.slot, optionIndex: f.opIndex, reason: 'SDK' });
     };
     // A dose of a prayer potion from the pack when the points are under SIP_AT: an account with Prayer 43 has 43 points,
     // and the prayer guard holds Protect from Melee with a window open, so the points of one fight run out (practice:
@@ -206,9 +215,13 @@ try {
     // this side, "Cross" jumps to the far side (upass_obstacles.rs2:353-406).
     // A fall leads to the dwarves' cave and back (upass-ledge.ts crossPassBridge).
     const bridges = passBridgeOps(q, cross, msgSince);
+    // The message of a crossing comes with its last delay (upass_obstacles.rs2 upass_cross_bridge), so the next walk goes
+    // out at once. A meal before and after costs no tick: the walk after it goes out in the same tick.
     const bridge = async (name: PassBridge, opts: { back?: boolean; stayDown?: boolean } = {}) => {
+        await bite(80);
         await crossPassBridge(name, bridges, opts);
-        await q.waitTicks(2);
+        if (q.lvl() === 0) await q.waitTicks(3);
+        else await bite(80);
     };
 
     // A resumed run reads the parts of the doll that are done: "Search" names each one (quest_upass.rs2
@@ -341,17 +354,18 @@ try {
     if (from('grid')) {
         // 6. The spike grid (zone 2467-2476, 9673-9682): 3 column pairs, each safe on one 2-row band; the path is
         // random per player and not sent to the client, so the bot finds it by trial: a wrong band drops it into the
-        // pit (15 damage) and the hand holds put it back at 2477,9677 (upass_grid.rs2:62-106).
+        // pit (15 damage) and the hand holds put it back at 2477,9677 (upass_grid.rs2:62-106). The walk with the journal
+        // open needs no path (upass-grid.ts); the search is for a walk that lost its window.
         const climbOut = async () => {
             await q.waitTicks(2);
             await q.step('hand holds', () => q.opLoc(q.findLoc((l: any) => l.id === HOLDS.id) ?? HOLDS, 1), () => z() > 9600, 10, 4);
             await q.waitTicks(1);
         };
-        const path = await crossSpikeGrid(q, climbOut);
-        passGrid(q.s)?.save(path);
+        const pull = () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1);
+        if (!(z() > 9600 && await questGridUnderJournal(q, pull)) && (z() < 9600 || x() > 2466)) passGrid(q.s)?.save(await crossSpikeGrid(q, climbOut));
         q.milestone('grid');
         // The lever lifts the portcullis and moves the bot to 2464,9677 (upass_bridge.rs2:81-123).
-        await q.step('lever', () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1), () => x() <= 2464, 15, 3);
+        if (x() > 2464) await q.step('lever', pull, () => x() <= 2464, 15, 3);
         q.milestone('portcullis');
     }
     if (from('orbs')) {
@@ -376,7 +390,13 @@ try {
         await crossPassTraps(q.walk, 'orb3');
         await pickup('orb 3', ITEM.orb3, 2385, 9685);
         await q.walk('to log trap', [{ x: 2383, z: 9669, tol: 1 }]);
-        await q.step('orb 1', () => q.dialogOpen() ? q.converse([/yes, i'll give it a go/i], () => q.has(ITEM.orb1), 4) : q.opLoc(q.locAt(2382, 9668, /flat rock/i) ?? { id: 3339, x: 2382, z: 9668 }, 1), () => q.has(ITEM.orb1), 12, 5);
+        await q.step('orb 1', async () => {
+            if (!q.dialogOpen()) {
+                await q.opLoc(q.locAt(2382, 9668, /flat rock/i) ?? { id: 3339, x: 2382, z: 9668 }, 1);
+                await q.waitUntil(() => q.dialogOpen(), 6);
+            }
+            await q.converse([/yes, i'll give it a go/i], () => q.has(ITEM.orb1), 6);
+        }, () => q.has(ITEM.orb1), 6, 6);
         q.milestone('orbs');
         await crossPassTraps(q.walk, 'east');
         await q.walk('to furnace', [{ x: 2454, z: 9683, tol: 2 }]);
@@ -714,10 +734,14 @@ try {
     if (from('out')) {
         // 16. Koftik (caveguide5, 2443,9607) leads the bot back to the entrance (koftik.rs2:131-145); the exit
         // (2496,9713) to West Ardougne; King Lathas queues the completion (king_lathas.rs2:81-87). A resume that
-        // Koftik has led out already (z > 9700) talks to no one.
-        await q.talk('koftik out', /^koftik$/i, [], () => z() > 9700, { x: 2443, z: 9607 }, 60);
-        await q.walk('to exit', [{ x: 2495, z: 9714, tol: 1 }]);
-        await cross('exit', 2496, 9713, 3214, /.*/, () => z() < 4000, 12);
+        // Koftik has led out already (z > 9700) talks to no one. The Ardougne Teleport skips all of it: King Lathas reads
+        // only the stage that Iban's death sets.
+        if (q.canCast(HOME_SPELL)) await q.teleport('ardougne teleport', HOME_SPELL, 2661, 3301, { noWalkFallback: true });
+        if (z() > 4000) {
+            await q.talk('koftik out', /^koftik$/i, [], () => z() > 9700, { x: 2443, z: 9607 }, 60);
+            await q.walk('to exit', [{ x: 2495, z: 9714, tol: 1 }]);
+            await cross('exit', 2496, 9713, 3214, /.*/, () => z() < 4000, 12);
+        }
     }
     if (from('lathas')) {
         // A resume with Iban's staff outside the pass walks from where it stands: the city doors only from the west,
