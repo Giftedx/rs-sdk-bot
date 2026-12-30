@@ -259,6 +259,49 @@ function chooseEmergencyProtectionPrayer(st: any, selfSlot?: number): number | n
     return desired;
 }
 
+/** Casts the first town teleport that the account has the level and the runes for. True when nothing is left to escape from. */
+export async function castAway(s: Session): Promise<boolean> {
+    for (const tele of EMERGENCY_TELES) {
+        const curSt = s.sdk.getState();
+        const pos0 = curSt?.player;
+        if (!curSt || !pos0 || pos0.isDead) return true;
+        const plan = resolveEmergencyTeleCast(curSt, tele);
+        if (!plan.canCast) continue;
+        try {
+            if (plan.staffToEquip) {
+                const op = (plan.staffToEquip.optionsWithIndex ?? []).find((o: any) => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
+                await s.direct({
+                    type: 'useInventoryItem',
+                    slot: plan.staffToEquip.slot,
+                    optionIndex: op,
+                    reason: 'SDK safeEscapeCombat equip staff',
+                });
+                const equipped = await waitUntil(
+                    s,
+                    stNow => wornItemIds(stNow).has(plan.staffToEquip.id),
+                    { timeoutTicks: 3 },
+                );
+                if (!equipped) continue;
+            }
+            await s.direct({ type: 'clickComponent', componentId: componentId(tele.comp), reason: 'SDK safeEscapeCombat tele' });
+            const jumped = await waitUntil(
+                s,
+                () => {
+                    const stNow = s.sdk.getState();
+                    const np = stNow?.player;
+                    if (!np || np.isDead) return true;
+                    return np.level !== pos0.level || Math.max(Math.abs(np.worldX - pos0.worldX), Math.abs(np.worldZ - pos0.worldZ)) > 20;
+                },
+                { timeoutTicks: 6 },
+            );
+            if (jumped) return true;
+        } catch {
+            // Try next castable teleport
+        }
+    }
+    return false;
+}
+
 /**
  * Escapes active combat safely before session teardown or failure logout. An account that was hit and has no attacker near
  * any more stays where it is: the logout presses until the 16 ticks after the hit are over (logout.rs2), and a new attacker
@@ -339,44 +382,7 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
     }
 
     if (!inDeepWildy) {
-        for (const tele of EMERGENCY_TELES) {
-            const curSt = s.sdk.getState();
-            const pos0 = curSt?.player;
-            if (!curSt || !pos0 || pos0.isDead) return;
-            const plan = resolveEmergencyTeleCast(curSt, tele);
-            if (!plan.canCast) continue;
-            try {
-                if (plan.staffToEquip) {
-                    const op = (plan.staffToEquip.optionsWithIndex ?? []).find((o: any) => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
-                    await s.direct({
-                        type: 'useInventoryItem',
-                        slot: plan.staffToEquip.slot,
-                        optionIndex: op,
-                        reason: 'SDK safeEscapeCombat equip staff',
-                    });
-                    const equipped = await waitUntil(
-                        s,
-                        stNow => wornItemIds(stNow).has(plan.staffToEquip.id),
-                        { timeoutTicks: 3 },
-                    );
-                    if (!equipped) continue;
-                }
-                await s.direct({ type: 'clickComponent', componentId: componentId(tele.comp), reason: 'SDK safeEscapeCombat tele' });
-                const jumped = await waitUntil(
-                    s,
-                    () => {
-                        const stNow = s.sdk.getState();
-                        const np = stNow?.player;
-                        if (!np || np.isDead) return true;
-                        return np.level !== pos0.level || Math.max(Math.abs(np.worldX - pos0.worldX), Math.abs(np.worldZ - pos0.worldZ)) > 20;
-                    },
-                    { timeoutTicks: 6 },
-                );
-                if (jumped) return;
-            } catch {
-                // Try next castable teleport
-            }
-        }
+        if (await castAway(s)) return;
     }
 
     const stRing = s.sdk.getState();

@@ -73,7 +73,12 @@ if (import.meta.main) {
             const hp = s.sdk.getSkill('Hitpoints'), want = Math.min(at ?? 99, hp?.baseLevel ?? 10);
             if (bankMeals([{ id: mealIds()[0]!, count: 28 }], s.sdk.getInventory(), hp?.level ?? want, want + carry).length) {
                 const { inspectFundingBank } = await import('./ironman-live-run/plan-row-live');
-                await inspectFundingBank(s);
+                const { castAway } = await import('./ironman-live-run/session-safety');
+                // A lost fight can end where no way leads to a bank, as in the Kharazi Jungle.
+                await inspectFundingBank(s).catch(async e => {
+                    if (!/no route/.test(String(e)) || !(await castAway(s))) throw e;
+                    await inspectFundingBank(s);
+                });
                 const take = bankMeals(s.bankObservation?.()?.items ?? [], s.sdk.getInventory(), hp?.level ?? want, want + carry);
                 if (take.length) await withdrawBatchFast(s, take, (pred, ticks) => waitUntil(s, pred, { timeoutTicks: ticks }), { timeoutTicks: 10 });
                 await s.direct({ type: 'closeModal', reason: 'SDK close bank' });

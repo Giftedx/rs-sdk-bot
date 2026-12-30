@@ -76,7 +76,7 @@ export async function bankForCakes(s: Session, want: number): Promise<boolean> {
     return true;
 }
 
-export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { steal: stealAtBakerTuck, leave: leaveCombat, eat: eatBeforeWalk }) {
+export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { steal: stealAtBakerTuck, leave: leaveCombat, eat: eatBeforeWalk, buy: questCakes }) {
     if (cakes(s) >= want) return { cakes: cakes(s), stolen: 0, refused: 0, ticks: 0 };
     const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
     if (cakeSource(thieving) === 'buy') {
@@ -87,6 +87,11 @@ export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { stea
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const start = s.tick(), deadline = start + cap;
     let stolen = 0, refused = 0, fights = 0;
+    // Under a quarter of the Hitpoints with no cake the thief stops at once. Bought cakes lift him over that line first.
+    if (hp() <= floor / 2 && !cakes(s)) {
+        await deps.buy(s, Math.ceil((Math.floor(floor / 2) + 1 - hp()) / CAKE_HP));
+        await deps.eat(s, floor);
+    }
     for (;;) {
         const r = await deps.steal(s, {
             done: () => cakes(s) >= want,
