@@ -18,6 +18,22 @@ export function unsavedSeeds(run: string, seeds: string, artifacts: readonly { n
   if (missing.length) return `run ${run} holds no save of seed ${missing.join(', ')}. It holds ${held.size ? `seed ${[...held].sort((a, b) => Number(a) - Number(b)).join(', ')}` : 'no save at all'}.`;
 }
 
+/** report.json of a saved run. `account` names its order: null is the shared order, and an older report has no name. */
+export interface SavedRun { account?: string | null; of: number; rows: readonly { id: string }[] }
+/** The order that a probe asks for: its rows, and the first row of each login. */
+export interface PlanLogins { stages: readonly string[]; logins: readonly string[] }
+
+/** Why the saved run cannot start these rows: a probe needs the logins of the same order (probeStart in route-chain.ts). */
+export function wrongOrder(run: string, saved: SavedRun, plan: PlanLogins, rows: readonly string[], account?: string): string | undefined {
+  const loginOf = (row: string) => plan.logins.findLastIndex(id => plan.stages.indexOf(id) <= plan.stages.indexOf(row));
+  const wrong = saved.of !== plan.logins.length
+    || rows.some(row => plan.stages.includes(row) && saved.rows[loginOf(row)]?.id !== plan.logins[loginOf(row)]);
+  if (!wrong) return;
+  const order = (name?: string | null) => (name ? `the order of ${name}` : 'the shared order');
+  return `run ${run} played ${saved.account === undefined ? 'an order that it does not name' : order(saved.account)} with ${saved.of} logins (${saved.rows.map(r => r.id).join(', ')}), and ${
+    order(account)} has ${plan.logins.length} (${plan.logins.join(', ')}). Give --account the account of the saved run.`;
+}
+
 export function parseHostedProbe(args: string) {
   const probe = parseProbeArgs(args);
   if (!probeSetsOk(probe.sets))

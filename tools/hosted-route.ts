@@ -4,18 +4,19 @@
 // Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
 //          [--account <name> [--live-goods]] [--fast-sim] [--run <id>] [--no-wait]
 //   --args "--probe <stage> --hydrate-run <id>" replays one stage. Use <first>..<last> for consecutive stages in one login.
-//   --account plays the plan order of that live account (ironman-seeds.json), not the shared order. A probe needs the
-//           account of the run that it hydrates from, and only the seeds that this run played.
+//   --account plays the plan order of that live account (ironman-seeds.json), not the shared order. A probe takes the
+//           account of the run that it hydrates from, and only the seeds that this run played. Exit code 2 when the
+//           logins of that run are not the logins of the order: nothing was started.
 //   --live-goods starts the probe with the bank, the pack, the worn items and the XP that the live account has now. With
 //           --probe <present row>..<last row> it plays the rest of the run in minutes, hours before the account gets there.
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { encodeGoods, goodsId, goodsOf } from '../scripts/measure/live-goods';
-import { parseHostedProbe, parseProbeArgs, unsavedSeeds } from '../scripts/measure/route-probe';
+import { parseHostedProbe, parseProbeArgs, unsavedSeeds, wrongOrder, type PlanLogins, type SavedRun } from '../scripts/measure/route-probe';
 export { parseProbeArgs } from '../scripts/measure/route-probe';
 
 type Segment = { seed: number; i: number; id: string; ok: boolean; cached: boolean; ticks: number | null; ledger: { move: number; idle: number; dialog: number; anim: number } | null; result: string | null };
@@ -200,12 +201,31 @@ export const gitCommit = (rev: string) => {
 };
 
 // The route table the runners use: route-cases.ts at the --ref commit, read with git show (no GitHub API call).
-async function routesAt(ref: string): Promise<{ sha: string; routes: Readonly<Record<string, { segments: readonly { id: string }[] }>> } | string> {
+type RouteCases = Pick<typeof import('../scripts/measure/route-cases'), 'ROUTES' | 'chainRoute'>;
+/** The rows and the logins of the plan order, as probeStart in route-chain.ts reads them. */
+export function planLogins(cases: RouteCases): PlanLogins {
+  const ids = (env: Record<string, string>) => cases.chainRoute(cases.ROUTES['ironman-plan-stages']!, {}, env).segments.map(s => s.id);
+  return { stages: ids({ IRONMAN_AUDIT_SAVES: '1' }), logins: ids({ IRONMAN_SESSION_CHAIN: '1' }) };
+}
+
+/** report.json of a saved run, or null when the run has no small artifact with it. */
+export function savedRun(repo: string, run: string, seed: string, artifacts: readonly { name: string; expired: boolean }[]): SavedRun | null {
+  const name = artifacts.find(a => !a.expired && a.name.startsWith(`probe-inputs-ironman-plan-stages-s${seed}-`))?.name;
+  if (!name) return null;
+  const dir = join(resolve(import.meta.dir, '..'), '.practice', 'saved-run', `${run}-s${seed}`);
+  const report = () => existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: 'utf8' }).find(f => /(?:^|[\\/])report\.json$/.test(f)) : undefined;
+  if (!report()) gh(['run', 'download', run, '--repo', repo, '--name', name, '--dir', dir]);
+  const file = report();
+  return file ? JSON.parse(readFileSync(join(dir, file), 'utf8')) as SavedRun : null;
+}
+
+async function routesAt(ref: string): Promise<{ sha: string; routes: Readonly<Record<string, { segments: readonly { id: string }[] }>>; logins?: PlanLogins } | string> {
   const sha = refCommit(ref, gitCommit);
   if (!sha) return `${ref} is not known in this checkout (git fetch makes it known)`;
   try {
     const { materializeAt } = await import('./route-table-at');
-    return { sha, routes: (await import(materializeAt(sha, 'scripts/measure/route-cases.ts'))).ROUTES };
+    const at = await import(materializeAt(sha, 'scripts/measure/route-cases.ts'));
+    return { sha, routes: at.ROUTES, logins: planLogins(at) };
   } catch (e) {
     return `the route table at ${sha.slice(0, 10)} did not load: ${String(e).slice(0, 200)}`;
   }
@@ -357,7 +377,8 @@ if (import.meta.main) {
   const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
   const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
   const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
-  const parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim'), account = value('--account');
+  const parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim');
+  let account = value('--account');
   const liveGoods = has('--live-goods');
   if (liveGoods && (!account || !args.includes('--probe'))) throw Error('--live-goods needs --account <name> and --args "--probe <present row>..<last row> --hydrate-run <run id>"');
   const goods = liveGoods && !runArg ? encodeGoods(goodsOf(JSON.parse(readFileSync(join(mainCheckout(resolve(import.meta.dir, '..')), '.practice/live/status', `${account}.json`), 'utf8')))) : '';
@@ -370,13 +391,24 @@ if (import.meta.main) {
     if (argv.length) throw Error('unexpected arguments: ' + argv.join(' '));
     if (account !== undefined && (route !== 'ironman-plan-stages' || !/^[A-Za-z0-9]{1,12}$/.test(account)))
       throw Error('--account needs the name of a live account and the route ironman-plan-stages');
+    let saved: { run: string; report: SavedRun } | undefined;
     if (effectiveArgs.includes('--probe')) {
       if (parallelCheckpoints || fastSim || route !== 'ironman-plan-stages') throw Error('a stage probe requires the Ironman route alone');
-      const saved = parseHostedProbe(effectiveArgs).run;
-      const unsaved = unsavedSeeds(saved, seeds, JSON.parse(gh(['api', `repos/${repo}/actions/runs/${saved}/artifacts?per_page=100`])).artifacts);
+      const from = parseHostedProbe(effectiveArgs).run;
+      const { artifacts } = JSON.parse(gh(['api', `repos/${repo}/actions/runs/${from}/artifacts?per_page=100`]));
+      const unsaved = unsavedSeeds(from, seeds, artifacts);
       if (unsaved) {
         console.error(`hosted-route: ${unsaved}`);
         process.exit(2);
+      }
+      const report = savedRun(repo, from, seeds.split(',')[0]!, artifacts);
+      if (!report) console.error(`hosted-route: order check skipped: run ${from} has no small artifact with its report`);
+      else {
+        saved = { run: from, report };
+        if (account === undefined && report.account) {
+          account = report.account;
+          console.log(`hosted-route: --account ${account}, from run ${from}`);
+        }
       }
     }
     // The route table builds the order of this account when it loads (plan-stages.ts).
@@ -384,7 +416,8 @@ if (import.meta.main) {
     const table = await routesAt(ref);
     if (typeof table === 'string') console.error(`hosted-route: route check skipped: ${table}`);
     else {
-      const refused = routeArgsError(route, args, table.routes);
+      const refused = routeArgsError(route, args, table.routes)
+        ?? (saved && table.logins && wrongOrder(saved.run, saved.report, table.logins, [parseHostedProbe(effectiveArgs).id.split('..')[0]!], account));
       if (refused) {
         console.error(`hosted-route: ${refused} (route table at ${ref} ${table.sha.slice(0, 10)})`);
         process.exit(2);

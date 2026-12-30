@@ -1119,7 +1119,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
     return { summary, rows };
   }
   const total = rows.reduce((n, r) => n + (r.ticks ?? 0), 0);
-  const summary = { route: route.name, seed, ok: done, segments: rows.length, of: route.segments.length, ticks: done ? total : null, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null };
+  const summary = { route: route.name, seed, account: process.env.IRONMAN_PLAN_ACCOUNT ?? null, ok: done, segments: rows.length, of: route.segments.length, ticks: done ? total : null, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null };
   writeFileSync(join(dir, 'report.json'), JSON.stringify({ ...summary, rows }, null, 1));
   if (!opts.from && !opts.to) {
     const meta = tools.manifestMeta();
