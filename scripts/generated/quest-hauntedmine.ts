@@ -17,7 +17,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, takeTreusRewardKey, treusDefeated, treusNorthLeg, treusReserve, treusTrackCross, treusTrackFree, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, takeTreusRewardKey, treusDefeated, treusNorthLeg, treusReserve, treusSteadyPrayer, treusTrackCross, treusTrackFree, treusWaypoints } from '../../packages/workers/src/quest/treus';
 import { HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 type L = { id: number; x: number; z: number };
@@ -451,6 +451,12 @@ try {
             await q.waitTicks(1);
         };
         const ghostPfm = q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
+        let steadyPfm: { release(): void } | null = null;
+        const restPfm = () => { steadyPfm?.release(); steadyPfm = null; };
+        const offSteady = ghostPfm ? q.s.onTick(() => {
+            if (!treusSteadyPrayer({ x: x(), z: z() }, HOME, q.st()?.prayers?.prayerPoints ?? 0)) restPfm();
+            else steadyPfm ??= q.protectPrayer(PFMISS, 'steady');
+        }) : () => {};
         const rounds = 6;
         try {
             for (let round = 0; round < rounds && !q.has(ITEM.rewardKey); round++) {
@@ -612,6 +618,8 @@ try {
             });
             }
         } finally {
+            offSteady();
+            restPfm();
             ghostPfm?.release();
         }
         if (!q.has(ITEM.rewardKey)) await q.fail('reward key');

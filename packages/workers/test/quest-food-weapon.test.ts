@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { TREUS_LONG_DAMAGE, treusCovered, treusNorthLeg, treusReserve, treusTopUp, treusTrackFree } from '../src/quest/treus';
+import { TREUS_LONG_DAMAGE, treusCovered, treusNorthLeg, treusReserve, treusSteadyPrayer, treusTopUp, treusTrackFree } from '../src/quest/treus';
 import { equipFirstOwned, type QuestPrepHandle } from '../src/quest/prep-utils';
 
 describe('quest food and weapon lists', () => {
@@ -52,4 +52,12 @@ describe('quest food and weapon lists', () => {
         }
         expect(lines.some(l => l.startsWith('EQUIP_REFUSED {"id":1329'))).toBe(true);
     });
+});
+
+test('Protect from Missiles rests only on the tile that no Treus attack reaches', () => {
+    const home = { x: 2782, z: 4456 };
+    expect(treusSteadyPrayer({ x: 2786, z: 4454 }, home, 40)).toBe(true);
+    expect(treusSteadyPrayer(home, home, 40)).toBe(false);
+    expect(treusSteadyPrayer({ x: 2786, z: 4454 }, home, 0)).toBe(false);
+    expect(treusSteadyPrayer({ x: 2800, z: 4453 }, home, 40)).toBe(false);
 });
