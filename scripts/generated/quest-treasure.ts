@@ -3,13 +3,13 @@
 // Reward: 3 QP, 500,172 Magic XP after the server rate of 25 (dt_azzanadra.rs2 stat_advance 200069), and Ancient Magicks.
 // The three words of the quest (varps 440 to 442) are transmitted, so a new login goes on where the last one stopped.
 // packages/workers/src/quest/treasure.ts reads them and names the next leg.
-// Bench: extra:treasure-live-rest plays it from the bank of a live account, extra:treasure-row-live the row with its goods, and
-// extra:treasure-dessous-bolts the vampire with bolts and lobsters.
+// Bench: extra:treasure-live-rest plays it from the bank of a live account, extra:treasure-row-live the row with its goods, extra:treasure-dessous-bolts
+// the vampire with bolts and lobsters, and extra:treasure-damis-runes the last guardian after the runes ran out.
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis), chest or start.
 import { openQuest } from './quest-lib';
 import {
     BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, SPELLBOOK_VARP, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST, WATER_BOLT, banked, boltsFor, deathsKept, runesLast,
-    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type Guardian, type GuardianSpell, type Leg,
+    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, damisHp, firePower, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type Guardian, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { lightFire, takeAshes } from '../../packages/workers/src/gather/foraging';
@@ -23,6 +23,7 @@ import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
 import { getWorld } from '../../packages/core/src/bot';
 import { sessionPoisoned } from '../../packages/core/src/sustain';
+import { runGuildRunes } from '../../packages/workers/src/market/spare-alch';
 import { declarePlannedWait } from '../../packages/core/src/status';
 import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
 import { componentId } from '../../packages/core/src/logout';
@@ -112,8 +113,8 @@ const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM
 const CHEST_TICKS = 4_500;
 /** The coins that each kit holds. A Shantay pass costs 5. */
 const PURSE = 100;
-/** A spice costs 230 from its shelf of one, and a Shantay pass 5. */
-const SPICE_COINS = 240;
+/** A spice costs 230 from its shelf of one, and the way to it takes a fare. */
+const SPICE_PRICE = 230, SPICE_COINS = 400;
 /** The bolts take a few more air runes than the blasts in their place, and each way home takes 5. */
 const HOME_AIRS = 20;
 const PROTECT = { magic: 12, melee: 14 } as const;
@@ -560,7 +561,10 @@ try {
     const spice = async () => {
         if (!wantsSpice()) return;
         // The purse of a kit pays the passes, and a meal trip banks the rest of the coins.
-        if (held(ITEM.coins) < SPICE_COINS) await load('spice coins', [{ ids: [ITEM.coins], count: SPICE_COINS, must: true }], 4);
+        if (held(ITEM.coins) < SPICE_COINS) {
+            await load('spice coins', [{ ids: [ITEM.coins], count: SPICE_COINS }], 4);
+            if (held(ITEM.coins) < SPICE_PRICE) await q.fail(`${held(ITEM.coins)} coins for a spice of ${SPICE_PRICE}`);
+        }
         await buy('spice seller', { x: 2658, z: 3299 }, /^spice seller$/i, ITEM.spice, /^spice$/i);
     };
     // The Baker has no cake on two of three live looks (live-shelves.json bakery). The troll child takes a chocolate slice too, and the stall gives a cake
@@ -817,8 +821,23 @@ try {
         return talk('Rasool ring', NPC.rasool, RASOOL, [/lost that ring/i], () => held(ITEM.ring) > 0);
     };
     const inShadow = () => z() >= 5056 && z() < 5120 && x() >= 2624 && x() < 2752;
+    // Lost fights with Dessous and the cold can take the runes of the last guardian, and no step of the row buys them inside the quest.
+    const runesForDamis = async () => {
+        const enough = () => firePower(owned(ITEM.deathRune), owned(FIRE_BOLT.key), owned(ITEM.airRune)) >= 1.15 * damisHp(state());
+        if (enough()) return;
+        // The Magic Guild asks for the level of now (magic_guild.rs2).
+        if (magicNow() >= 66) {
+            const casts = blastCasts(damisHp(state()), FIRE_BLAST.maxHit);
+            const r = await runGuildRunes(q.s, { alch: false, laws: 0, held: { 556: 4 * casts + HOME_AIRS, 560: casts, 562: blastCasts(damisHp(state()), FIRE_BOLT.maxHit) }, keepCoins: PURSE });
+            note('RUNES', { bought: r.bought, coins: r.coins, ticks: r.ticks });
+            bank = await openBankChecked(p, 'after the runes');
+            await closeBankChecked(p);
+        }
+        if (!enough()) await q.fail(`the runes do not last for Damis: ${owned(ITEM.deathRune)} death, ${owned(FIRE_BOLT.key)} chaos, ${owned(ITEM.airRune)} air`);
+    };
     const damis = async () => {
         if (!inShadow()) {
+            await runesForDamis();
             await load('shadow kit', shadowKit(), 10);
             // The skeletons and hounds of his hall join in, and only Protect from Melee stops them all.
             if (state().shadow < SHADOW.complete) await pray(true);
@@ -1041,7 +1060,7 @@ try {
             if (!isMorytaniaTile({ x: x(), z: z(), level: q.lvl() })) await go('Canifis bank', { ...CANIFIS_BANK, tol: 4 });
             const later = runesFor(state()), casts = blastCasts(200, FIRE_BLAST.maxHit);
             const kit: Take[] = [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }, { ids: [ITEM.staffFire], count: 1 },
-                { ids: [ITEM.deathRune], count: later.death + casts }, { ids: [ITEM.airRune], count: later.air + 4 * casts }, { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }];
+                { ids: [ITEM.deathRune], count: later.death + casts }, { ids: [ITEM.airRune], count: later.air + 4 * casts }, { ids: [FIRE_BOLT.key], count: blastCasts(200, FIRE_BOLT.maxHit) }];
             await load('Dessous kit', kit, 16, CANIFIS_BANK);
             // Bolts and sixteen lobsters win only from full hitpoints: each meal in the fight also costs a cast. The bank gives the eaten ones again.
             if (q.hp() < (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 10) {
@@ -1060,7 +1079,7 @@ try {
             if (magicNow() >= FIRE_BOLT.level) await q.wieldCastStaff(FIRE_BLAST.runes);
             // The bats take 10 hitpoints in ten ticks and never more under the prayer, so the last meal lasts longer here.
             bailHp = 40;
-            try { await fight({ label: 'Dessous', foe: dessous, get spells() { return held(ITEM.deathRune) > later.death ? [FIRE_BLAST, FIRE_BOLT] : [FIRE_BOLT]; }, over: () => state().blood >= BLOOD.dessousDead, guard: () => PROTECT.melee }); } finally { bailHp = 60; }
+            try { await fight({ label: 'Dessous', foe: dessous, get spells() { return held(ITEM.deathRune) > later.death || !held(FIRE_BOLT.key) ? [FIRE_BLAST, FIRE_BOLT] : [FIRE_BOLT]; }, over: () => state().blood >= BLOOD.dessousDead, guard: () => PROTECT.melee }); } finally { bailHp = 60; }
             protect(undefined);
             if (state().blood < BLOOD.dessousDead) await q.fail('Dessous stands');
             await pages(() => true, 15);
