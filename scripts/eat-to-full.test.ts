@@ -37,3 +37,10 @@ test('the bank gives the meals that the pack lacks', () => {
     // Each meal that the bank gives is one that the eater knows.
     expect(nextMeal(bankMeals([{ id: 365, count: 9 }], [], 1, 50), 49)).toBe(365);
 });
+
+test('the gnome meals of Monkey Madness in the pack need no bank', () => {
+    // The dungeon of Ape Atoll at 18 of 75 hitpoints with 10 gnome meals: the row asked for a bank with no route to it.
+    const pack = Array.from({ length: 10 }, (_, i) => ({ id: i < 5 ? 2229 : 2235 }));
+    expect(bankMeals([{ id: 333, count: 28 }], pack, 18, 38)).toEqual([]);
+    expect(nextMeal(pack, 20)).toBe(2235);
+});

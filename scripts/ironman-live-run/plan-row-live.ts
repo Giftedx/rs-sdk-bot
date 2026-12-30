@@ -135,6 +135,8 @@ export const KNIGHT_COINS_PER_TICK = 11.95;
 export const KNIGHT_TRIP_MIN_COINS = 500;
 /** Small pre-99 coin shortfalls picked from Man/Woman NPCs without waiting for Thieving 99. */
 export const EARLY_MEN_COIN_MAX = 90;
+/** The same for a step that has stopped for want of coins: without the farm the row ends. */
+export const REPAIR_MEN_COIN_MAX = 160;
 export const MAN_COINS_PER_PICK = 3;
 const COINS = 'coins';
 
@@ -682,16 +684,17 @@ export function diamondsForCoins(short: number, view: AccountView): number {
  * Only farm a known shortfall with Thieving 99. Travel, banking and stuns count against the tick cap,
  * so leave room for them and stop on actual coins earned.
  */
-export function coinFarmStep(cost: number, view: AccountView | null): { text: string; short: number } | { error: string } | null {
+export function coinFarmStep(cost: number, view: AccountView | null, menMax = EARLY_MEN_COIN_MAX): { text: string; short: number } | { error: string } | null {
     if (cost <= 0 || !view) return null;
     const short = cost - view.coins;
     if (short <= 0) return null;
     if ((view.skills.Thieving ?? 0) < XP_99) {
-        if (short <= EARLY_MEN_COIN_MAX) {
+        if (short <= menMax) {
             const picks = Math.ceil(short / MAN_COINS_PER_PICK);
             const attempts = Math.max(20, picks * 5);
-            const cap = Math.max(400, 300 + picks * 40);
-            return { text: `scripts/aio-skiller.ts thieving pickpocket-at-site man ${picks} ${attempts} ${cap} MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3`, short };
+            // One pick in three fails and takes a Hitpoint. An early account has 10 and no food, so it rests between them.
+            const cap = Math.max(400, 300 + picks * 40) + Math.max(0, Math.ceil(picks / 2) - 5) * 100;
+            return { text: `scripts/aio-skiller.ts thieving pickpocket-at-site man ${picks} ${attempts} ${cap} MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1`, short };
         }
         return { error: `row needs ${short} more coins and Thieving is below 99` };
     }
@@ -723,7 +726,7 @@ export function coinRepairStep(text: string, result: string, view: AccountView |
     if (!missing && !withdraw && !unpaid && !slayerUnpaid) return null;
     const env = parseStep(text).env;
     const need = slayerUnpaid ? SLAYER_REPAIR_COINS : missing ? Number(missing) : withdraw ? (view?.coins ?? 0) + Number(withdraw) : Number(env.MAX_SPEND ?? 0) + Number(env.COIN_RESERVE ?? 0);
-    const farm = coinFarmStep(missing || withdraw ? Math.max(need, rowFloor) : need, view);
+    const farm = coinFarmStep(missing || withdraw ? Math.max(need, rowFloor) : need, view, REPAIR_MEN_COIN_MAX);
     return farm && !('error' in farm) ? farm.text : null;
 }
 

@@ -10,16 +10,22 @@ import { waitUntil } from '../packages/core/src/ticks';
 import { objIdByDebugName, questFoodDefinitions } from '../packages/core/src/sustain';
 import { withdrawBatchFast } from '../packages/core/src/bank-trip';
 import { stagingFoodPlan } from '../packages/workers/src/combat/trip-kit';
+import { DRAGON_GNOME_MEALS } from '../packages/workers/src/quest/sweep-plan';
 
 // Cooked fish meals by hitpoints healed, the least first. The heal of each comes from the content
 // (consume_normal.dbrow, read by core/sustain.ts questFoodDefinitions).
 export const MEALS_BY_HEAL: readonly { id: number; heal: number }[] = ['trout', 'salmon', 'tuna', 'lobster', 'bass', 'swordfish', 'shark']
     .map(n => objIdByDebugName(n)!).map(id => ({ id, heal: questFoodDefinitions().get(id)!.heal })).sort((a, b) => a.heal - b.heal);
 
+/** The meals that a pack can hold: the fish, and the gnome meals of a quest such as Monkey Madness. No bank trip takes a
+ *  gnome meal. An account in the dungeon of Ape Atoll has no way to a bank, but its pack is full of them. */
+const PACK_MEALS: readonly { id: number; heal: number }[] = [...MEALS_BY_HEAL,
+    ...DRAGON_GNOME_MEALS.flatMap(id => { const heal = questFoodDefinitions().get(id)?.heal; return heal ? [{ id, heal }] : []; })].sort((a, b) => a.heal - b.heal);
+
 // The next meal to eat: the cheapest one in the pack whose heal does not waste more than half of itself, else the
 // cheapest at all (the last bite to full).
 export function nextMeal(pack: readonly { id: number }[], missing: number): number | undefined {
-    const held = MEALS_BY_HEAL.filter(m => pack.some(i => i.id === m.id));
+    const held = PACK_MEALS.filter(m => pack.some(i => i.id === m.id));
     return (held.find(m => m.heal <= missing * 2) ?? held[0])?.id;
 }
 
@@ -34,7 +40,7 @@ export function parseAt(args: readonly string[], env: string | undefined): numbe
 
 /** The meals to take at a bank for `want` hitpoints, beyond the meals of the pack. */
 export function bankMeals(bank: readonly { id: number; count: number }[], pack: readonly { id: number }[], hp: number, want: number): { id: number; amount: number }[] {
-    const held = pack.reduce((sum, i) => sum + (MEALS_BY_HEAL.find(m => m.id === i.id)?.heal ?? 0), 0);
+    const held = pack.reduce((sum, i) => sum + (PACK_MEALS.find(m => m.id === i.id)?.heal ?? 0), 0);
     return stagingFoodPlan(bank, hp + held, want, 28 - pack.length).map(({ id, n }) => ({ id, amount: n }));
 }
 

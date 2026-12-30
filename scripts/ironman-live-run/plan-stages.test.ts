@@ -1546,11 +1546,11 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         expect(coinFarmStep(5, view({ coins: 2 }))).toEqual({
             short: 3,
-            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 1 20 400 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3',
+            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 1 20 400 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1',
         });
         expect(coinFarmStep(92, view({ coins: 2 }))).toEqual({
             short: 90,
-            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 30 150 1500 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3',
+            text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 30 150 2500 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1',
         });
         expect(coinFarmStep(93, view({ coins: 2 }))).toEqual({ error: 'row needs 91 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
@@ -2253,6 +2253,11 @@ test('a step that found no coins gets a farm step for them, and any other failur
     const buy = 'scripts/aio-market.ts ITEMS=^Air.rune$ MAX_SPEND=700 COIN_RESERVE=50 -- shop-buy betty 600';
     expect(coinRepairStep(buy, 'RESULT fail boughtTotal=0 coinsLeft=0 stop=coin-reserve targetMet=0', view(0))).toContain('thieving knights TARGET_COINS=750 ');
     expect(coinRepairStep(buy, 'RESULT fail boughtTotal=0 stop=coin-reserve', view(750))).toBeNull();
+    // An early account that a death left without its runes: the row ended 154 coins short with no farm.
+    const early = { coins: 10, skills: {}, completeQuests: new Set<string>() } as unknown as AccountView;
+    const lack = 'RESULT fail quest-sweep waterfall bought 0 of 6 Water rune from 1 sellers: out of coins (10 left), missing 995:';
+    expect(coinRepairStep('scripts/aio-quester.ts sweep waterfall', `${lack}154`, early)).toContain('pickpocket-at-site man 48 ');
+    expect(coinRepairStep('scripts/aio-quester.ts sweep waterfall', `${lack}400`, early)).toBeNull();
     expect(coinRepairStep('scripts/generated/quest-favour.ts LAMP_SKILL=runecraft', 'RESULT fail One Small Favour has 7 coins: missing 995:300', view(7))).toContain('thieving knights TARGET_COINS=');
     expect(coinRepairStep('scripts/aio-quester.ts sweep crest', 'RESULT fail quest-sweep crest missing 995:1900 to buy 560 (pack 0, bank 23, planned 23, shop 1900)', view(23)))
         .toContain('thieving knights TARGET_COINS=1877 ');

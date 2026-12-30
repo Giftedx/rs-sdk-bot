@@ -22,6 +22,7 @@ import { selectQuestFood } from '../../packages/core/src/sustain';
 import {
     bridgeStagingWaypoints,
     dungeonStops,
+    dungeonStopsFrom,
     sigilEntryHp,
     GARDEN_BEND,
     templeEdgeStall,
@@ -72,6 +73,7 @@ import {
     TEMPLE_POCKET_TICKS,
     TEMPLE_REROLL_STILL,
     mmPlace,
+    onTempleRoof,
     mmStatueFirst,
     MM_TUNNEL_POINTS,
     mmFillPoints,
@@ -79,6 +81,7 @@ import {
     type MMReturnTo,
     MM_CHILD_LENDS,
     mmJournal,
+    zooknockHasIt,
     mmResumeFrom,
     mmCastsLeft,
     mmResumeKit,
@@ -1802,6 +1805,11 @@ try {
         await ms(80);
     }
     const inCellar = (): boolean => z() > 9152 && z() < 9216 && level() === 0;
+    const onRoof = (): boolean => { const p = q.pos(); return !!p && onTempleRoof({ x: p.worldX, z: p.worldZ, level: p.level }); };
+    const roofWay = async (): Promise<void> => {
+        await walk('temple roof back', [{ x: 2794, z: 2774, tol: 1 }]);
+        await locOp('temple down', { x: 2794, z: 2773 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10);
+    };
 
     // 90. Garkor (2805,2762): his story sends you to Zooknock (%mm_garkor 2, mm_garkor.rs2:95-126). The dentures from the
     // crate (2767,2769) from its east tile: the sleeping guard calls guards on a human in 2762-2767,2767-2772
@@ -1835,7 +1843,7 @@ try {
         await locOp('warehouse door', { x: 2764, z: 2764 }, /door/i, /open/i, [], () => z() >= 2764, 6, 4, false);
         await walkStop('to denture crate', inWh.slice(1), inCell);
         if (inCell()) throw new Jailed('to denture crate');
-        await locOp('dentures', { x: 2767, z: 2769 }, /crate/i, /search/i, [/^yes$/i], () => q.has(ITEM.dentures) && !q.dialogOpen(), 30, 10);
+        if (!q.has(ITEM.encBar)) await locOp('dentures', { x: 2767, z: 2769 }, /crate/i, /search/i, [/^yes$/i], () => q.has(ITEM.dentures) && !q.dialogOpen(), 30, 10);
         // The hole crate from its south tile: the warehouse spider (2 HP, respawnrate 4, huntrange 1) spawns at 2770,2766,
         // beside the north and east tiles, and each of its hits closes the crate's choice. Skip landing mesbox (stopOpen=true).
         // The sleeping guard can call the guards on this walk too: a knockout to the cell is a jail, not a walk failure.
@@ -1892,9 +1900,18 @@ try {
     }
     // The village to the landing: the bridge ladder (2803,2734) up to level 2, the end of the bridge (2803,2727) drops
     // to 2803,2724 (quest_mm.rs2:1022-1043); then the dungeon ladder (2763,2703) down to 2763,9103.
+    const walkSteps = (a: { x: number; z: number }, b: { x: number; z: number }): number | null => {
+        if (a.x === b.x && a.z === b.z) return 0;
+        const path = pfAtoll.findLongPath(0, a.x, a.z, b.x, b.z, 2000) as { x: number; z: number }[], end = path.at(-1);
+        if (!end || end.x !== b.x || end.z !== b.z) return null;
+        return path.reduce((n, t, i) => n + Math.max(Math.abs(t.x - (path[i - 1] ?? a).x), Math.abs(t.z - (path[i - 1] ?? a).z)), 0);
+    };
     const dungeonWalk = async (label: string, direction: 'inward' | 'outward') => {
         // The walker can skip intermediate points in a batched walk.
-        for (const stop of dungeonStops(direction)) await walk(label, [stop]);
+        const p = q.pos();
+        const stops = p ? dungeonStopsFrom(direction, { x: p.worldX, z: p.worldZ }, (a, b) => walkSteps(a, b)) : dungeonStops(direction);
+        if (stops.length < dungeonStops(direction).length) console.log(`NOTE ${label} goes on at stop ${stops[0]!.x},${stops[0]!.z} from ${p!.worldX},${p!.worldZ}`);
+        for (const stop of stops) await walk(label, [stop]);
     };
     const toDungeon = async (label: string, tries = 0, reentry?: number): Promise<void> => {
         if (inCell()) await knockout(`${label} jail`, reentry);
@@ -1994,13 +2011,21 @@ try {
         phases?: readonly (readonly PlanToken[])[],
         postWait = 0,
     ): Promise<void> => {
-        for (let i = 0; i < 4 && q.has(id); i++) {
+        // He has this one from an earlier visit and keeps it: the pack keeps the spare.
+        let spare = false;
+        for (let i = 0; i < 4 && q.has(id) && !spare; i++) {
             await q.guard(label);
             await clearPests(label, 1);
             const n = q.npc(/^zooknock$/i);
             if (!n) { await walk(`${label} approach`, [{ x: ZOOKNOCK.x, z: ZOOKNOCK.z - 2, tol: 2 }]); continue; }
             await q.useOnNpc(id, n);
-            await q.waitUntil(() => !q.has(id), 15);
+            await q.waitUntil(() => !q.has(id) || (spare = q.dialogOpen() && zooknockHasIt(q.s.sdk.getDialog())), 15);
+        }
+        if (spare) {
+            console.log(`NOTE ${label}: Zooknock has it already`);
+            // Second bones: he asks whether to use them instead (mm_zooknock.rs2:104).
+            await q.converse([/^no$/i], () => !q.dialogOpen(), 10);
+            return;
         }
         if (q.has(id)) await q.fail(`${label}: not taken`);
         if (ok()) return;
@@ -2026,7 +2051,8 @@ try {
     // mission (%mm_zooknock 5, mm_zooknock.rs2:304-316, needs %mm_garkor 2). Then the dentures, the gold bar and the mould
     // (opnpcu, :48-96): the enchanted bar and the mould back (:163-201); the monkey bones go now too (the talisman
     // half is open from :315).
-    if (FROM < 100) {
+    // With the enchanted bar in the pack only the mould was missing.
+    if (FROM < 100 && !q.has(ITEM.encBar)) {
         want = 'auto';
         await toDungeon('zooknock1', 0, 90);
         q.milestone('dungeon1');
@@ -2163,9 +2189,11 @@ try {
         // A resume can stand in the village; every other way here ends at the landing.
         if (!journal || place() !== 'village') await knockout('jail2', 100);
         want = 'auto';
-        const templeInPfm = q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
+        // A resume on the roof is past the ladder.
+        const roof = onRoof();
+        const templeInPfm = !roof && q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
         try {
-            await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
+            if (!roof) await walkAtoll('to temple ladder', [{ x: 2794, z: 2772, tol: 0 }]);
         } finally {
             templeInPfm?.release();
         }
@@ -2173,7 +2201,7 @@ try {
         // toggle, so Protect from Melee stays on and the bot eats up to 30 first.
         await topUp(30);
         want = PFM;
-        await locOp('temple ladder', { x: 2794, z: 2773 }, /ladder/i, /climb/i, [], () => level() === 1, 10);
+        if (!roof) await locOp('temple ladder', { x: 2794, z: 2773 }, /ladder/i, /climb/i, [], () => level() === 1, 10);
         await walk('temple roof', [{ x: 2806, z: 2785, tol: 0 }]);
         await locOp('temple drop', { x: 2805, z: 2785 }, /ladder/i, /climb/i, [], () => level() === 0, 10);
         await locOp('trapdoor open', { x: 2807, z: 2785 }, /trapdoor/i, /open/i, [], () => !!q.findLoc(l => l.x === 2807 && l.z === 2785 && /climb/i.test((l.optionsWithIndex ?? []).map((o: any) => o.text).join())), 6);
@@ -2213,10 +2241,6 @@ try {
         // The first tick between the guards is free: it belongs to the prayer and the first step, not to a meal.
         templeStepping = true;
         await ropeUp();
-        const roofWay = async (): Promise<void> => {
-            await walk('temple roof back', [{ x: 2794, z: 2774, tol: 1 }]);
-            await locOp('temple down', { x: 2794, z: 2773 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10);
-        };
         const floorOut = (): boolean => level() === 0 && !q.near(2806, 2785, 3);
         // Only the trapdoor guards block a player (templeBlockingGuards): practice seed 9 stepped onto 2803,2788 under a
         // temple guard at 2802,2788 after 600 ticks of escape plans that counted it.
@@ -2352,6 +2376,8 @@ try {
     // Nor does an elder guard or Awowogei answer in words (mm_elder_guard.rs2:16-18).
     if (FROM < 120 && q.has(ITEM.amulet)) await wear('amulet', ITEM.amulet);
     if (FROM < 110 && !q.has(ITEM.talisman) && !journal?.talismanGiven) {
+        // The walks through the village plan on the ground. A resume on the roof found no way down and lost its food there.
+        if (onRoof()) { want = PFM; await roofWay(); }
         want = 'auto';
         await enterVillage('jail child', 107);
         const toOutside = async (): Promise<void> => {
