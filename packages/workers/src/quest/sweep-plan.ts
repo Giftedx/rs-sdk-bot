@@ -3414,12 +3414,15 @@ export const LATER_VIALS: readonly { id: number; count: number }[] = [{ id: 227,
  * showed 0 vials of water on 74 of 85 live opens, and that prep then fetched one through Taverley and Karamja: 759, 1,156
  * and 1,129 ticks live (FastHaggis, HaggisAgain, HaggisBTW) against 243 with the vial. `atLeast: 0` keeps an empty shelf
  * from failing the sweep. The row sets QUEST_LATER_VIALS=1 (plan-stages.ts shilo-village).
+ *
+ * `merlinWaits`: Merlin's Crystal is not started. The same shelf holds 10 breads, and that quest gives one to the beggar.
+ * An account with fish for the Shilo falls buys no bread there, and its Merlin sweep then walks to the Ardougne baker.
  */
-export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number }): { buys: Buy[]; extraCoins: number } {
+export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number; merlinWaits?: boolean }): { buys: Buy[]; extraCoins: number } {
     const stop = o.wanted && o.quest === 'junglepotion' ? o.buys.find((b) => KARAMJA_VIAL_NPCS.includes(b.npcId)) : undefined;
     const out: Buy[] = [];
     let slots = o.freeSlots, extraCoins = 0;
-    for (const v of stop ? LATER_VIALS : []) {
+    for (const v of stop ? [...LATER_VIALS, ...(o.merlinWaits ? [{ id: BREAD, count: 1 }] : [])] : []) {
         const it = catalogItem(v.id);
         const count = Math.min(slots, v.count - countItems(o.pack, v.id) - countItems(o.bank, v.id));
         if (!it || count <= 0 || o.buys.some((b) => b.id === v.id)) continue;
