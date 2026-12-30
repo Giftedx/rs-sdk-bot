@@ -184,6 +184,11 @@ export const LEGENDS_SUPER_STRENGTH = [161, 159, 157, 2440];
 export const LEGENDS_RUNE_WALL: ReadonlyMap<number, number> = new Map([
     [LEGENDS_ITEMS.soul, 1], [LEGENDS_ITEMS.mind, 1], [LEGENDS_ITEMS.earth, 1], [LEGENDS_ITEMS.law, 2],
 ]);
+/** The same runes by item name, for the walks that pass a bank while they lie in it (walk-leg.ts withWalkHold). */
+export const LEGENDS_WALL_HOLD = { soulrune: 1, mindrune: 1, earthrune: 1, lawrune: 2 } as const;
+/** The soul, mind and earth rune that the wall still needs and the account does not own. */
+export const legendsWallRunesShort = (count: (id: number) => number): string[] =>
+    ([['Soul', LEGENDS_ITEMS.soul], ['Mind', LEGENDS_ITEMS.mind], ['Earth', LEGENDS_ITEMS.earth]] as const).filter(([, id]) => count(id) === 0).map(([name]) => name);
 // Two laws open the wall. The gate, altar visits and final Camelot trip share four more.
 export const LEGENDS_LAWS = 6;
 // The Ardougne Teleport out of the Yanille dungeon after the lockpick (legends-prep.ts needExitTele).
@@ -908,8 +913,9 @@ export const legendsKitHeld = (seg: 'A' | 'B' | 'C', has: (id: number) => boolea
  * lost. The Yommi tree asks for the axe and the bowl alone (yommitree_adult takes no lower axe).
  * The kit of segment B has no orb, so a lost orb alone waits for segment C, and so does the charge: the trips of segment B
  * can still spend its water runes.
+ * `wallRunes`: the rune wall still needs its runes, so a missing one alone is a loss. Without it the wall can hold them already.
  */
-export function legendsTrialGoodsLost(seg: 'B' | 'C' | 'TREE', count: (id: number) => number, magicLevel = 56): { lockpick: boolean; bars: number; axe: boolean; orb: boolean; charge: boolean; soul: number; mind: number } | null {
+export function legendsTrialGoodsLost(seg: 'B' | 'C' | 'TREE', count: (id: number) => number, magicLevel = 56, wallRunes = false): { lockpick: boolean; bars: number; axe: boolean; orb: boolean; charge: boolean; soul: number; mind: number; earth: number } | null {
     const bowl = [LEGENDS_ITEMS.bowl, LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowlPure].some(id => count(id) > 0);
     const lost = {
         lockpick: seg !== 'TREE' && count(LEGENDS_ITEMS.lockpick) === 0,
@@ -919,8 +925,9 @@ export function legendsTrialGoodsLost(seg: 'B' | 'C' | 'TREE', count: (id: numbe
         charge: seg === 'C' && !legendsOrbSpell(count, magicLevel),
         soul: seg === 'B' && count(LEGENDS_ITEMS.soul) === 0 ? 1 : 0,
         mind: seg === 'B' && count(LEGENDS_ITEMS.mind) === 0 ? 1 : 0,
+        earth: seg === 'B' && count(LEGENDS_ITEMS.earth) === 0 ? 1 : 0,
     };
-    return lost.lockpick || lost.bars > 0 || lost.axe || (seg === 'C' && (lost.orb || lost.charge)) ? lost : null;
+    return (wallRunes && lost.soul + lost.mind + lost.earth > 0) || lost.lockpick || lost.bars > 0 || lost.axe || (seg === 'C' && (lost.orb || lost.charge)) ? lost : null;
 }
 
 /** The guild's part of the quest is done: Radimus gave the notes (the finished map replaces them), and the cupboard the machete. */
