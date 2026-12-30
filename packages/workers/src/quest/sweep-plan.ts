@@ -1353,6 +1353,11 @@ export function displacedWornForEarlyWeapon(
     return worn.filter(e => e.slot === 3 || (e.slot === 5 && gear.covers.includes('lefthand')));
 }
 
+// Can the bank take this worn item when it costs a slot? Only an input or a kept item of the quest stays. An untradeable
+// weapon of another quest (Excalibur) goes too: with it in the hand, the 25 bones of Demon Slayer found 27 free slots of 28.
+export const canBankDisplacedGear = (quest: string, id: number, need: ReadonlyMap<number, number>): boolean =>
+    !need.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id);
+
 // The bank pass can count a free weapon slot only when no worn item returns to the pack.
 export function canWearGatherWeaponEarly(id: number, worn: readonly { slot: number }[]): boolean {
     gearById ??= new Map(loadGear().map((g) => [g.id, g]));

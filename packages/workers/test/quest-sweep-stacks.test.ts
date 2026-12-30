@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { spareStacks, keepsItem, canWearGatherWeaponEarly, displacedWornForEarlyWeapon } from '../src/quest/sweep-plan';
+import { QUEST_KEEP, spareStacks, keepsItem, canWearGatherWeaponEarly, canBankDisplacedGear, displacedWornForEarlyWeapon } from '../src/quest/sweep-plan';
 
 // Route chain 50066689913 seeds 7 and 9: the Demon Slayer bank pass held 60 coins, 2 fire runes from the Varrock
 // teleport and 7 prestaged bones (07-smith-iron-furnace.sav), and needed 17 bones, 1 kill bone, law and air runes.
@@ -32,6 +32,14 @@ test('displacedWornForEarlyWeapon identifies leftover worn weapon/shield to bank
     ]);
     // Non-weapon returns null.
     expect(displacedWornForEarlyWeapon(995, [])).toBeNull();
+});
+
+test('the bank takes Excalibur for the slot of the bones, but no input of the quest', () => {
+    const EXCALIBUR = 35, SILVERLIGHT = 2402;
+    expect(keepsItem('demon', EXCALIBUR, () => false)).toBe(true);
+    expect(canBankDisplacedGear('demon', EXCALIBUR, new Map([[BONES, 25]]))).toBe(true);
+    expect(canBankDisplacedGear('demon', EXCALIBUR, new Map([[EXCALIBUR, 1]]))).toBe(false);
+    expect(canBankDisplacedGear('demon', SILVERLIGHT, new Map())).toBe(!(QUEST_KEEP.demon ?? []).includes(SILVERLIGHT));
 });
 
 test('a stack that the quest does not keep goes to the bank when the inputs do not fit', () => {
