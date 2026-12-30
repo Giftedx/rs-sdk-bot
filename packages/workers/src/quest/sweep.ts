@@ -3079,7 +3079,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     capacity = null;
                 } else if (
                     displaced !== null
-                    && displaced.every(e => canBankDisplacedGear(quest, e.id, need))
+                    && displaced.every(e => !need.has(e.id) && !keep(e.id))
                     && 28 - pack().length >= 1 + displaced.length
                     && (st()?.bank?.items ?? []).some((i: any) => i.id === killWeapon && i.count > 0)
                 ) {
