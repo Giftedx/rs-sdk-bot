@@ -3310,8 +3310,6 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         ['atoll-scimitar-last', 'SCIMITAR=1', 1, /TUTAB_SHELF \{"id":4587,"shelf":1,[\s\S]*"spent":106000[\s\S]*TUTAB_LAWS .*"scimitar":1/],
         // A shelf that stays empty: four logged-out restocks, then the way home without the blade.
         ['atoll-scimitar-empty', 'SCIMITAR=1', 0, /(?:NOTE relog scimitar restock from[\s\S]*){4}TUTAB_LAWS .*"scimitar":0/],
-        // The look at both shelves for the plan of the next account: it buys nothing.
-        ['atoll-look', 'LOOK=1', undefined, /SHOP_SEEN .*4587[\s\S]*TUTAB_SHELF \{"id":4587,"shelf":4,"price":100000,"want":0[\s\S]*TUTAB_LAWS .*"scimitar":0/],
     ] as const).map(([name, args, shelf, pass]): BenchCase => ({ key: `extra:${name}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: [`scripts/route/tutab-runes.ts LAWS=0 ${args}`], timeoutMs: 600_000, offlineWait: true,
       ...(shelf === undefined ? {} : { engineEnv: { SIM_LIVE_SHELVES: `mm_scimitar_shop2:4587=${shelf}` } }),
@@ -3319,6 +3317,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, varps: { 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 90 },
         bank: [{ id: 995, count: 126_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 333, count: 20 }] } })),
+    // The look at both shelves for the plan of the next account: it buys nothing. The start is a finished account in the Heroes' Guild
+    // mine with no law rune, so it walks there and goes home by boat and glider.
+    { key: 'extra:atoll-look', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/tutab-runes.ts LOOK=1'], timeoutMs: 600_000,
+      pass: s => ok(s) && /SHOP_SEEN .*4587[\s\S]*TUTAB_SHELF \{"id":4587,"shelf":4,"price":100000,"want":0[\s\S]*"spent":0[\s\S]*TUTAB_LAWS .*"scimitar":0/.test(s),
+      output: /TUTAB_LAWS .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2939, z: 9886, level: 0 }, varps: { ...completeQuestVarps([]), 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Ranged: 99, Magic: 99, Agility: 99, Mining: 99, Thieving: 99 },
+        equipment: [{ id: 1215, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 995, count: 770 }, { id: 554, count: 8 }, { id: 557, count: 24 }, { id: 555, count: 17 }, { id: 772, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 385, count: 1 }))],
+        bank: [{ id: 995, count: 85_601 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 556, count: 1_374 }, { id: 385, count: 6 }, { id: 373, count: 7 }] } },
     // GLASS_RUNES_STEP (plan-stages.ts) from the Seers bank after the bowstrings: 34 laws and the coins of its farm.
     { key: 'extra:guild-runes-glass', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/guild-runes.ts LAWS=62 RUNES_HELD=556:68'], timeoutMs: 600_000,
