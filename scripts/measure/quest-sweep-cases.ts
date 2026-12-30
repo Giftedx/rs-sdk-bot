@@ -2916,7 +2916,7 @@ const AHOY_CASES: BenchCase[] = ([
   ['extra:ahoy-full', 0, 0, [3549, 3552, 0], [], []],
   ['extra:ahoy-gather', 40, 0, [3549, 3552, 0], [], []],
   ['extra:ahoy-wreck', AHOY_GATHER, AHOY_WRECK_FLAG, [3617, 3543, 0], [4253, 950, 1733, 1734, 946, 1763, 1763, 1765, 1765, 1767, 952, 845, 1925], [[4278, 40], [995, 400]]],
-  ['extra:ahoy-island', AHOY_GATHER | (2 << 24) | (4 << 19) | (1 << 10), AHOY_WRECK_FLAG, [3791, 3560, 0], [4277, 952, 845, 4283, 4285], [[4278, 12], [995, 200]]],
+  ['extra:ahoy-island', AHOY_GATHER | (2 << 24) | (4 << 19) | (1 << 10), AHOY_WRECK_FLAG, [3791, 3560, 0], [4277, 952, 845, 4283, 4285, 1925, 1931, 1931], [[4278, 12], [995, 200]]],
   ['extra:ahoy-petition', AHOY_GATHER | (2 << 24) | (8 << 19) | (4 << 10), AHOY_WRECK_FLAG, [3660, 3499, 0], [4248, 4249, 4283, 4285], [[4278, 4]]],
   // A stop between the talk with Necrovarus and the pickup of his key: the pile is gone, and the next talk drops another.
   ['extra:ahoy-key', AHOY_GATHER | (2 << 24) | (8 << 19) | (31 << 10), AHOY_WRECK_FLAG, [3660, 3499, 0], [4248, 4249, 4285], [[4278, 4]]],
