@@ -5,7 +5,7 @@ import { KNIFE } from '../gather/knife-reset';
 import { fireMeleeWeapon } from './sweep-plan';
 import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
 import { journalText } from '../../../core/src/quest-journal';
-import { findAttackerNpc } from '../../../core/src/prayer-guard';
+import { fightReserve, findAttackerNpc } from '../../../core/src/prayer-guard';
 import { censusTicksPerHerb, CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
 
 export const LEGENDS_ITEMS = {
@@ -89,9 +89,35 @@ export type LegendsSummon = 'fire' | 'water' | 'final';
 export const LEGENDS_HEROES_PRAYER = 70;
 
 // A dead hero starts the next summon, which delays the player for about 18 ticks. The server drops each prayer button in
-// that time, so the prayer has to be on before the hero dies.
-export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undefined, summoning: boolean): boolean {
-    return !npc || summoning || (npc.healthPercent ?? 100) <= 25;
+// that time, so the prayer has to be on before the hero dies. No summon comes after Nezikchened himself (`last`).
+export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undefined, summoning: boolean, last = false): boolean {
+    return !npc || summoning || (!last && (npc.healthPercent ?? 100) <= 25);
+}
+
+/**
+ * nezikchened.rs2: a thrown dagger returns before the attack delay is set, so the demon strikes again on the next tick, on a
+ * hit and on a dodge. The flicked protection is off on that tick, so the guard asks this and holds it.
+ */
+export const legendsDaggerThrown = (st: { tick?: number; gameMessages?: readonly { tick: number; text: string }[] } | null | undefined): boolean =>
+    (st?.gameMessages ?? []).some(m => (st?.tick ?? 0) - m.tick <= 1 && /takes out a dark dagger/i.test(m.text));
+
+// The points that the protection took at worst, and those for the way to the next refill (3 hosted seeds). The caves have no
+// altar: after the three heroes comes the summon of the water, with a drain of 18, then its fight and a way out past the death
+// wings, with no food left. The fight of the water starts with 21 to 28 points and keeps them all for that. The last
+// summon drains the points to 0, so the heroes of the final fight keep nothing for later. A fight drinks a dose below 6 points,
+// and the doses are for after the drains, so each `after` but the last one is 8 or more.
+type LegendsFoe = 'nez' | 'san' | 'irvig' | 'ranalph';
+const LEGENDS_BOOST: Record<'first' | 'hero' | 'water' | 'final', Partial<Record<LegendsFoe, readonly [protect: number, after: number]>>> = {
+    first: { nez: [9, 8] },
+    hero: { san: [7, 67], irvig: [15, 52], ranalph: [9, 43] },
+    water: {},
+    final: { san: [20, 57], irvig: [29, 28], ranalph: [20, 8], nez: [12, 3] },
+};
+/** The points that the boost of a Legends fight leaves for the protection. */
+export function legendsBoostReserve(fight: string, foe: string | undefined, healthPercent: number | null | undefined): number {
+    const table = LEGENDS_BOOST[fight === 'final' ? 'final' : fight === 'nezikchened water' ? 'water' : fight.startsWith('hero') ? 'hero' : 'first'];
+    const [protect, after] = table[foe as LegendsFoe] ?? [0, Infinity];
+    return fightReserve(protect, after, healthPercent);
 }
 
 // PlayerOps.STAT_SUB uses base level for the percentages in ungadulu.rs2 and nezikchened.rs2.

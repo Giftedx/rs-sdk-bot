@@ -12,6 +12,8 @@ import {
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
     LEGENDS_CAVES_MIN_PRAYER,
+    legendsBoostReserve,
+    legendsDaggerThrown,
     legendsHoldPrayer,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
@@ -393,6 +395,27 @@ describe('Nezikchened summons', () => {
         expect(legendsHoldPrayer({ healthPercent: 20 }, false)).toBe(true);
         expect(legendsHoldPrayer(undefined, false)).toBe(true);
         expect(legendsHoldPrayer({ healthPercent: 100 }, true)).toBe(true);
+        // The quest ends with Nezikchened, so no prayer has to stay on for a summon after him.
+        expect(legendsHoldPrayer({ healthPercent: 20 }, false, true)).toBe(false);
+        expect(legendsHoldPrayer({ healthPercent: 20 }, true, true)).toBe(true);
+        const thrown = { tick: 4865, text: 'The demon takes out a dark dagger and throws it at you.' };
+        expect(legendsDaggerThrown({ tick: 4865, gameMessages: [thrown, { tick: 4865, text: 'But you neatly manage to dodge the attack.' }] })).toBe(true);
+        expect(legendsDaggerThrown({ tick: 4867, gameMessages: [thrown] })).toBe(false);
+        expect(legendsDaggerThrown({ tick: 4865, gameMessages: [{ tick: 4865, text: 'You hit Viyeldi squarely with the dagger.' }] })).toBe(false);
+    });
+    test('the boost of a Legends fight leaves the points of the later fights that have no refill before them', () => {
+        // The caves: 85 points at the first hero. The water summon needs 22 after the last one, and its fight 20 more.
+        expect(legendsBoostReserve('hero 936', 'san', 100)).toBe(74);
+        expect(legendsBoostReserve('hero 938', 'ranalph', 0)).toBeGreaterThanOrEqual(42);
+        expect(legendsBoostReserve('nezikchened water', 'nez', 0)).toBe(Infinity);
+        // The final fight: each hero keeps the protection of the next ones, and the summon after them drains the rest.
+        expect(legendsBoostReserve('final', 'san', 0)).toBe(legendsBoostReserve('final', 'irvig', 100));
+        expect(legendsBoostReserve('final', 'irvig', 0)).toBe(legendsBoostReserve('final', 'ranalph', 100));
+        expect(legendsBoostReserve('final', 'nez', 50)).toBe(9);
+        // No boost makes a fight drink a dose (below 6 points) that a later drain needs.
+        for (const [fight, foe] of [['nezikchened', 'nez'], ['final', 'ranalph']]) expect(legendsBoostReserve(fight!, foe, 0)).toBeGreaterThanOrEqual(8);
+        // No known foe in view: no boost.
+        expect(legendsBoostReserve('final', undefined, 100)).toBe(Infinity);
     });
     test('needsLegendsCavesAltarRecharge catches MoreHaggis s7/s8 36-pt dry caves entry and counts partial doses', () => {
         const zero = () => 0;

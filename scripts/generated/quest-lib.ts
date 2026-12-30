@@ -3,7 +3,7 @@
 // inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, and death detection.
 import { openBot, finish, getWorld, accountOf, kittenBoxOpen } from '../../packages/core/src/bot';
 import { crossesSea } from '../../packages/core/src/spawn-index';
-import { hasSessionPrayerGuard, holdSessionPrayer, levelUpDialog, npcDead, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer, levelUpDialog, npcDead, protectSessionPrayer, type ProtectMode, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { scriptStopHolds } from '../../packages/core/src/stop-hold';
@@ -2028,7 +2028,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         return name;
     };
     const prayerGuardOn = (): boolean => process.env.PRAYER_GUARD !== '0';
-    const protectPrayer = (prayerIndex: number, mode?: 'steady'): { release(): void } =>
+    const protectPrayer = (prayerIndex: number, mode?: ProtectMode): { release(): void } =>
         prayerGuardOn() ? protectSessionPrayer(s.sdk, prayerIndex, mode) : { release() {} };
     const holdPrayer = (): { release(): void } =>
         prayerGuardOn() ? holdSessionPrayer(s.sdk) : { release() {} };

@@ -36,7 +36,7 @@ import {
 import { isGameText } from '../game-messages';
 import { clientHasNpcMatch, npcsInView, splatReader } from '../own-hitsplats';
 import { isInputDelayed, opHeldActionInputDelay, postDelayActionInTick, postDelayActionPending, recordOpHeldInputDelay } from '../sustain';
-import { markGuardAttackSent, markPulseCover, registerSessionPrayer, unregisterSessionPrayer } from './hold';
+import { boostReserve, markGuardAttackSent, markPulseCover, type ProtectMode, registerSessionPrayer, unregisterSessionPrayer } from './hold';
 import { HARD_HIT, LOST_COVER_TICKS, protectPulse, swingPulse } from './pulse';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findAttackerNpc, findDamageSourceNpc, incomingMaxHit, npcDead, pulseAttackers, protectsActiveThreat, QuietHunters } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
@@ -112,7 +112,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let holders = 0;
     let flicksPaused = false;
     // Scoped protection requests (hold.ts protectSessionPrayer): the guard keeps the prayer as its own.
-    const forcedProtects: { index: number; steady: boolean; startedOff: boolean }[] = [];
+    const forcedProtects: { index: number; steady: boolean; ask: (() => boolean) | null; startedOff: boolean }[] = [];
     const heldPrayers = new Set<number>();
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
@@ -762,6 +762,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
 
         // The prayers the guard wants on in this tick.
         let wanted: number[] = [];
+        const reserve = boostReserve(s.sdk);
+        const top = forcedProtects.at(-1);
+        if (top?.ask) { top.steady = top.ask(); if (top.steady) { expect = null; resume = []; } }
         threatNow = false;
         activeThreat = false;
         let incoming: number | undefined, rivalNear = false, chaser: any = null;
@@ -787,7 +790,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const effectiveThreat = scope?.steady ? { ...threat, threatNow: true, npc: null, incoming: undefined } : threat;
             const effectiveOpts = forced !== undefined ? { ...o, protect: () => forced } : o;
             if (scope?.steady) threatNow = true;
-            wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending, forced !== undefined);
+            wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending, forced !== undefined, reserve !== null);
         }
         betweenHits = false;
         chased = null;
@@ -811,7 +814,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // The damage of a swing is rolled in its own tick. The points below the half are for the protection.
         const swing = swingAt - swingBefore;
         const boost = swings.want(now, { engaged: pending.kind === 'attack', swung: swingAt === now, speed: swing >= 3 && swing <= 8 ? swing : 4 })
-            && prayers.prayerPoints * 2 > prayers.prayerLevel;
+            && (reserve === null ? prayers.prayerPoints * 2 > prayers.prayerLevel : prayers.prayerPoints > reserve);
         if (!boost) {
             for (const i of wanted) if (isOffencePrayer(i)) keep.delete(i);
             wanted = wanted.filter(i => !isOffencePrayer(i));
@@ -857,6 +860,20 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 // The button cancelled the action that the account was on the way to.
                 if (pending.kind === 'other' && pending.type !== 'pickupItem' && !pending.animated) { lost = { pending, at: now }; pending = { kind: 'none' }; }
                 else resend(st);
+            } else if (!windows && !p.delayed && reserve !== null) {
+                // The boost of the swings goes on beside the steady prayer, and never touches it.
+                const swap = [...wanted.filter(i => isOffencePrayer(i) && !active.includes(i)), ...active.filter(i => isOffencePrayer(i) && owned.has(i) && !wanted.includes(i))];
+                const slots = pending.kind === 'attack' ? actionInputCost(pending.action, st) : 0;
+                if (swap.length && (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0) + swap.length + slots <= TICK_INPUTS) {
+                    why = 'boost beside the steady prayer';
+                    for (const i of swap) {
+                        const on = wanted.includes(i);
+                        toggle(i);
+                        intents.set(i, { on, at: now });
+                        if (on) owned.set(i, now);
+                    }
+                    resend(st);
+                }
             }
             return;
         }
@@ -945,7 +962,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const resendSlots = fights(now) ? (gameFight(now) && retaliate ? actionInputCost(retaliate.action, st) : pending.kind === 'attack' ? actionInputCost(pending.action, st) : 1) : 0;
         const transition = planPrayerTransition(active, wanted, owned, keep, now, fights(now), used, resendSlots);
         if (transition) {
-            const { missing, stale, order, asFlick } = transition;
+            const { missing, stale, order } = transition;
+            // After a flick the guard waits for the view, and the boost of a swing would then drain for two ticks.
+            const asFlick = transition.asFlick && reserve === null;
             why = `set ${order.join('+') || 'none'} from ${active.join('+') || 'none'} threat=${threatNow}`;
             if (asFlick) {
                 // Every prayer off, then the new set on: the moment with no prayer on clears the drain timer, so a
@@ -1083,11 +1102,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             heldPrayers.clear();
         } };
     };
-    const protectGuard = (prayerIndex: number, mode?: 'steady') => {
+    const protectGuard = (prayerIndex: number, mode?: ProtectMode) => {
         // The script asks the guard, so its earlier buttons do not count.
         takeBack();
         const active = s.sdk.getState()?.prayers?.activePrayers;
-        const scope = { index: prayerIndex, steady: mode === 'steady', startedOff: !!active && !active[prayerIndex] };
+        const scope = { index: prayerIndex, steady: mode === 'steady', ask: typeof mode === 'function' ? mode : null, startedOff: !!active && !active[prayerIndex] };
         forcedProtects.push(scope);
         if (scope.steady) { expect = null; resume = []; }
         threatNow = true;

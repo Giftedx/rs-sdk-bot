@@ -174,7 +174,7 @@ export function worthPoints(incoming: number, hp: number, points: number, base: 
 // `forced`: a script names this protection (hold.ts protectSessionPrayer), so an attacker is worth it at any strength. The
 // Monkey Madness sigil step asks for Protect from Magic beside Garkor, where Dugopul (combat level 0) can be the
 // nearest hunter.
-export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending, forced = false): number[] {
+export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending, forced = false, both = false): number[] {
     const wanted: number[] = [];
     let hasProtect = false;
     const { npc, rival, incoming, attacks = true } = threat;
@@ -199,7 +199,8 @@ export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions
             if (i === null) continue;
             // Under threat with a protection overhead active, cap simultaneous prayers to <= 2
             // (Protection + at most 1 highest-DPS offensive prayer = 4 toggles + 1 attack resend <= 5 events in 1 tick).
-            if (hasProtect && wanted.length >= 2) break;
+            // `both`: a fight that named its reserve gets the two on the tick of the swing, with no flick.
+            if (hasProtect && wanted.length >= 2 && !both) break;
             wanted.push(i);
         }
     }
