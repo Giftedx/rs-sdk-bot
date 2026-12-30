@@ -1810,18 +1810,32 @@ const ROVING_RUNES_STEP: RowStep = {
     text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, 10, { 555: 6 }), quest: 'Roving Elves',
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 4,
 };
-/** Between a Rock casts eight city teleports, and each saves 150 ticks or more. One visit also buys the laws of the quests that follow.
- *  The coins stay for the pickaxe at Nurmof (3,520), the ferries and the ammo mould. A stop inside the quest goes on without the visit:
- *  no router leaves the bank of the river where Dondakan stands. */
-const ROCK_RUNES_STEP: RowStep = {
-    text: guildRunes('ALCH=1 KEEP_COINS=4000 ', 18, { 555: 9, 556: 60 }), quest: 'Between a Rock...',
-    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 8, skipIfStarted: 'Between a Rock...',
-};
-/** The coins of that visit: a run ends its last board with 1,536 to 3,676 coins (hosted probe 52661805609), and 18 laws cost up to 4,320. */
-const ROCK_COINS_STEP: RowStep = {
-    text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=2000', quest: 'Between a Rock...', skipIfCoins: 8_000,
-    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 8, skipIfStarted: 'Between a Rock...',
-};
+/** What a late quest takes from the stock: law runes, coins, other runes and the hitpoints of meals that its fights can take. */
+interface LateStock { laws: number; coins: number; heal: number; runes?: Readonly<Record<number, number>> }
+/** Casts that the router of a walk or a second try can take. */
+const LATE_SPARE_LAWS = 4;
+/** The laws and the runes of a visit from a full shelf cost about 2,000 coins. A dearer shelf fails the step, which names the coins. */
+const LATE_RUNE_COINS = 3_000;
+const CAKE_ID = 1891, CAKE_HEAL = 12;
+/**
+ * One stock for all late quests, in front of the first (cut `late-stock`). A run ends its last board with no law rune, 1,536 to 3,676
+ * coins and what is left of its food (hosted probe 52661805609). No board is open, so the knights cost no score. Meals come back
+ * uneaten from most fights, so the stock holds those of the hardest fight and of one more. A start inside a quest makes no trip.
+ */
+function lateStockSteps(quests: readonly { steps: readonly RowStep[]; stock: LateStock }[]): RowStep[] {
+    const first = quests[0]!.steps.at(-1)!.quest!, sum = (of: (s: LateStock) => number) => quests.reduce((n, q) => n + of(q.stock), 0);
+    const runes: Record<number, number> = {};
+    for (const q of quests) for (const [id, n] of Object.entries(q.stock.runes ?? {})) runes[Number(id)] = (runes[Number(id)] ?? 0) + n;
+    const coins = sum(s => s.coins), heals = quests.map(q => q.stock.heal).sort((a, b) => b - a);
+    const cakes = Math.ceil(((heals[0] ?? 0) + (heals[1] ?? 0)) / CAKE_HEAL);
+    const once = { quest: first, skipIfStarted: first, extra: true } as const;
+    return [
+        { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${coins + LATE_RUNE_COINS - 1_500} TICKS=2000`, ...once, skipIfCoins: coins + LATE_RUNE_COINS },
+        ...(cakes ? [{ text: `scripts/route/stall-cakes.ts ${cakes}`, ...once, skipIfOwnedIds: [CAKE_ID, ...DRAGON_STALL_SKIP_FISH], skipIfOwnedMin: cakes }] : []),
+        // The pack keeps the runes of the teleport to Lumbridge, on the way to the desert.
+        { text: `${guildRunes(`ALCH=1 NEED_ALL=1 KEEP_COINS=${coins} `, sum(s => s.laws) + LATE_SPARE_LAWS, runes)} CARRY=563:2,556:6,557:2`, ...once, needsLevel: GUILD_DOOR },
+    ];
+}
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1939,19 +1953,25 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
 };
 
 /** The steps of each late quest (ironman-schedule.ts LATE_QUESTS). They end the row lateQuestRow in the order of the cuts. */
-export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep[]; evidence: string }>> = {
+export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep[]; stock: LateStock; evidence: string }>> = {
     'roving-elves': {
         steps: [ROVING_RUNES_STEP, quester('roving', 'Roving Elves')],
+        // Two Ardougne Teleports and the way out (rovingRunes), a rope, and the guardian (FIGHT_HEAL).
+        stock: { laws: 6, coins: 50, heal: 130, runes: { 555: 6, 556: 13, 557: 1 } },
         evidence: 'Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-few-laws comes from Uzer with three law runes in the bank, extra:roving-no-laws walks out of Tirannwn without one, and extra:roving-lost-pebble goes to Golrie',
     },
     // The Feud ends beside Ali Morrisane, where The Golem buys its papyrus.
-    'the-feud': { steps: [quester('feud', 'The Feud')], evidence: 'The Feud: extra:feud-full and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
+    // The camels, the drinks and the small coins (feudNeeds). Two Lumbridge Teleports.
+    'the-feud': { steps: [quester('feud', 'The Feud')], stock: { laws: 2, coins: 600, heal: 40, runes: { 556: 6, 557: 2 } }, evidence: 'The Feud: extra:feud-full and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
     // Dondakan's last word is followed by Camelot Teleport, one cast from the bank of Roving Elves.
     'between-a-rock': {
-        steps: [ROCK_COINS_STEP, ROCK_RUNES_STEP, quester('dwarfrock', 'Between a Rock...')],
+        steps: [quester('dwarfrock', 'Between a Rock...')],
+        // Three Falador and five Camelot Teleports (rockCasts). An adamant pickaxe at Nurmof, the ferries and the ammo mould.
+        stock: { laws: 8, coins: 4_000, heal: 90, runes: { 555: 3, 556: 34 } },
         evidence: 'Between a Rock: extra:dwarfrock-full from Varrock with the goods of a late account, and extra:dwarfrock-resume-pages, extra:dwarfrock-resume-told, extra:dwarfrock-resume-parts, extra:dwarfrock-resume-inside and extra:dwarfrock-resume-lost from a stop inside it. extra:dwarfrock-no-laws and extra:dwarfrock-resume-no-laws have no law rune and few coins',
     },
-    'the-golem': { steps: [quester('golem', 'The Golem')], evidence: 'The Golem: extra:golem-full, and extra:golem-resume-elissa, extra:golem-resume-turn and extra:golem-resume-lost from a stop inside it' },
+    // Two Lumbridge Teleports and one to Varrock. Papyrus, jugs of water and two passes.
+    'the-golem': { steps: [quester('golem', 'The Golem')], stock: { laws: 3, coins: 200, heal: 0, runes: { 554: 1, 556: 9, 557: 2 } }, evidence: 'The Golem: extra:golem-full, and extra:golem-resume-elissa, extra:golem-resume-turn and extra:golem-resume-lost from a stop inside it' },
 };
 
 /** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */
@@ -2012,7 +2032,11 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         // A stop in a late quest starts the row again. A step without an end of its own would then bank the pack of that quest.
         const own = [...new Set(spec.steps.flatMap(step => step.quest ?? []))];
         const steps = spec.steps.map(step => (own.length && !step.quest && !step.trains && !step.skipAtLevel ? { ...step, skipIfQuestsDone: own } : step));
-        spec = { ...spec, steps: [...steps, ...ends.flatMap(q => q.steps)], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
+        // With the shared stock no quest visits the Guild for itself.
+        const late = cuts.includes('late-stock')
+            ? [...lateStockSteps(ends), ...ends.flatMap(q => q.steps.filter(step => !step.text.startsWith('scripts/route/guild-runes.ts ')))]
+            : ends.flatMap(q => q.steps);
+        spec = { ...spec, steps: [...steps, ...late], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
     }
     // Take the sword on the first pass through Al Kharid when the course opens the tree before the desert.
     if (cuts.includes('two-smithing-picks') && order.includes('grand-tree') && order.indexOf('grand-tree') < order.indexOf('tourist-trap')) {

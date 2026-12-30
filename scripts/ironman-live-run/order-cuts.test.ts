@@ -7,7 +7,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, alchLundailStep, coinRepairStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
@@ -617,14 +617,29 @@ describe('the cuts of an account order', () => {
         expect(runes).toMatchObject({ quest: 'Roving Elves', extra: true, skipIfOwnedIds: [563], skipIfOwnedMin: 4 });
     });
 
-    test('Between a Rock earns the coins of its laws first, and a stop inside it makes no trip', () => {
-        const steps = LATE_QUEST_STEPS['between-a-rock']!.steps, magic = { Magic: xpForLevel(99) };
-        const run = (over: Partial<AccountView>) => steps.filter(step => stepDecision(step, { ...view(magic), ...over } as AccountView).run).map(step => step.text.split(' ')[0]);
-        const [farm, guild, quest] = ['scripts/aio-skiller.ts', 'scripts/route/guild-runes.ts', 'scripts/aio-quester.ts'];
-        expect(run({ coins: 1_598 })).toEqual([farm, guild, quest]);
-        expect(run({ coins: 8_000 })).toEqual([guild, quest]);
-        expect(run({ coins: 1_598, startedQuests: new Set(['between a rock...']) })).toEqual([quest]);
-        expect(run({ coins: 1_598, ownedIds: new Set([563]), ownedCounts: new Map([[563, 8]]) })).toEqual([quest]);
+    test('one stock serves all late quests, and a start inside a quest makes no trip for it', () => {
+        const names = ['the-feud', 'the-golem', 'between-a-rock', 'roving-elves'], magic = { Magic: xpForLevel(99) };
+        asAccount('Haggisnt', () => {
+            const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, own = planCuts().filter(cut => !Object.hasOwn(LATE_QUESTS, cut) && cut !== 'late-stock');
+            const steps = (...cuts: string[]) => (planRowSpec(row, order, [...own, ...cuts]) as { steps: RowStep[] }).steps;
+            const late = steps('late-stock', ...names).slice(steps().length);
+            expect(late.map(step => step.text.split(' ').slice(0, 2).join(' '))).toEqual(['scripts/aio-skiller.ts thieving', 'scripts/route/stall-cakes.ts 19', 'scripts/route/guild-runes.ts ALCH=1',
+                ...['feud', 'golem', 'dwarfrock', 'roving'].map(quest => `scripts/aio-quester.ts ${quest}`)]);
+            const { env } = parseStep(late[2]!.text), stocks = names.map(name => LATE_QUEST_STEPS[name]!.stock);
+            expect(env).toMatchObject({ NEED_ALL: '1', KEEP_COINS: '4850', LAWS: '23', RUNES_HELD: '554:1,555:9,556:62,557:5' });
+            expect(Number(env.LAWS)).toBeGreaterThan(stocks.reduce((sum, stock) => sum + stock.laws, 0));
+            const run = (over: Partial<AccountView>) => late.filter(step => stepDecision(step, { ...view(magic), ...over } as AccountView).run).length;
+            expect(run({ coins: 1_598 })).toBe(7);
+            expect(run({ coins: 8_000 })).toBe(6);
+            expect(run({ coins: 1_598, startedQuests: new Set(['the feud']) })).toBe(4);
+            expect(run({ coins: 1_598, completeQuests: new Set(['the feud']) })).toBe(3);
+        });
+    });
+
+    test('a visit that lacks the coins of the stock sends the row to the knights for exactly those', () => {
+        const poor = { ...view({ Thieving: xpForLevel(99) }), coins: 1_598 } as AccountView;
+        const text = 'scripts/route/guild-runes.ts ALCH=1 NEED_ALL=1 KEEP_COINS=4850 LAWS=23 RUNES_HELD=556:62';
+        expect(coinRepairStep(text, 'RESULT fail guild-runes {"ok":true,"missing":9370} missing 995:9370', poor)).toContain('thieving knights TARGET_COINS=7772 ');
     });
 
     test('a second entry into the last row goes on in the late quest and starts no step of the quests with points', () => {

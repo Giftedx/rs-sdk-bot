@@ -1841,6 +1841,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
+    // One visit for the laws, runes, coins and meals of all late quests, in front of the first (plan-stages.ts lateStockSteps). It costs no board a tick.
+    'late-stock': {},
     // Their row depends on the order (withQuestMoves).
     ...Object.fromEntries(Object.keys(LATE_QUESTS).map(cut => [cut, {}])),
 };
