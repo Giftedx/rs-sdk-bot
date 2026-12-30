@@ -2043,7 +2043,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_dig!, position: { x: 3092, z: 3245, level: 0 }, inventory: [{ id: 946, count: 1 }], equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }],
         bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => vial || i.id !== 229), { id: 995, count: 2000 }] },
       pass: (s: string) => new RegExp(`ok=${step ? 2 : 1} failed=0`).test(s) && /MILESTONE quest-sweep dig staged at \{.*"ticks":\d+\}/.test(s)
-        && (mode !== 'entrana' || /^ENTRANA_VIAL \{"vials":[12],/m.test(s)) && (mode !== 'owned' || /entrana-vial skipped vials=1/.test(s)),
+        && (mode !== 'entrana' || /^(?:  \| )?ENTRANA_VIAL \{"vials":[12],/m.test(s)) && (mode !== 'owned' || /entrana-vial skipped vials=1/.test(s)),
     }) as BenchCase),
     // Digsite with two vials of water and no empty vial banked: the sweep empties one and visits no vial shop.
     { key: 'extra:dig-sweep-vial-emptied', script: 'scripts/aio-quester.ts', preset: 'quest_dig', scriptArgs: ['sweep', 'dig'], timeoutMs: 900_000,
