@@ -28,7 +28,7 @@ export const hitNow = (damage: number, was: boolean, now: boolean): number => wa
 export const holdNow = (ticks: number, was: boolean, now: boolean): number => was === now ? ticks : now ? Math.floor(ticks / 2) : ticks * 2;
 
 /** The weapon of the dagger gang. */
-const DRAGON_DAGGER_PP = 5698;
+const DRAGON_DAGGER_P = 1231;
 /** Players attack only here. */
 export const inWilderness = (z: number): boolean => z >= 3520 && z < 3968;
 /** An attack waits until our account is this near to the live place, and ends when the account is farther away. */
@@ -63,7 +63,7 @@ export function armAttacks(account: string, clock: number, attacks: readonly Att
 }
 /** A player killer of combat level 126 beside the account, with a dragon dagger: a bind and two hits that no kit survives. */
 export const killerAt = (p: { readonly x: number; readonly z: number; readonly level: number }): Attack =>
-    ({ at: 0, x: p.x, z: p.z, l: p.level, n: 8, p: [[126, 0, 1, 0]], w: [[0, DRAGON_DAGGER_PP]], holds: [[1, 16]], hits: [[3, 99], [4, 99]] });
+    ({ at: 0, x: p.x, z: p.z, l: p.level, n: 8, p: [[126, 0, 1, 0]], w: [[0, DRAGON_DAGGER_P]], holds: [[1, 16]], hits: [[3, 99], [4, 99]] });
 /** The attacks that began, for the entry loop of cut-row.ts. */
 export const attackRuns = (account: string): AttackRun[] => told.get(account.toLowerCase()) ?? [];
 
