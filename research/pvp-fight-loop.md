@@ -573,8 +573,8 @@ A pure has Defence 1 and Hitpoints 10. The kits are `pure-iban`, `pure-rock` and
   (gargoyle) are Slayer drops only. The dragon scimitar (slash +67, strength +66, 4 ticks, Attack 60) is for sale after
   Monkey Madness (`quest_mm/scripts/mm_shopkeepers.rs2`). Its special costs 55% energy. When its roll succeeds, the
   target's protect prayers go off and stay blocked for 8 ticks (`pvp_dragon_scimitar.rs2`, `dragon_scimitar_sever_time`).
-  The crystal bow (ranged +100, range 10, 5 ticks, Ranged 70, Agility 50) needs Roving Elves and is not tradeable. Karil's
-  crossbow (ranged +84, range 8, 4 ticks, Ranged 70) and the other Barrows sets come from the chest
+  The crystal bow (ranged +100, range 10, 5 ticks, Ranged 70, Agility 50) needs Roving Elves. A new bow can be traded and a used
+  one cannot. Karil's crossbow (ranged +84, range 8, 4 ticks, Ranged 70) and the other Barrows sets come from the chest
   (`game_barrows/scripts/barrows_chest.rs2`), and a set piece breaks when its owner dies (`barrows_gear_drop.rs2`).
 
 | Kit | Levels | Combat | Attack | Attacks combat 3 from Wilderness level |
@@ -3133,7 +3133,14 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     the account drops the glory and the escape spell and walks out of the Wilderness. Conditions:
     `extra:spar-escape-teleblock-x8`, Wilderness level 30, runner with a glory, 3 sharks and its way out at 60 HP or less,
     hunter with 15 sharks and `teleBlock: true` (the cast goes first until the graphic of the hold shows). Seeds 7, 8 and 9,
-    8 pairs each: with the rule 23 of 24 runners get out, and without it 24 of 24 die while they rub the glory again.
+    8 pairs each:
+
+    | Hunter and runner | With the rule | Without it |
+    |---|---|---|
+    | `base`, no freeze | 23 of 24 get out | 0 of 24 |
+    | `champion`, which freezes a runner (6 casts a fight) | 8 of 24 get out | 0 of 24 |
+
+    Without the rule each runner rubs the glory again until it dies.
     The rule is in the fight loop, the hunt, the roam, the army and the squad rescue (`teleportRefused` in
-    `packages/core/src/game-messages.ts`). Evidence: hosted runs 52644318607 and 52644334188. Gap: the hunter casts no
-    freeze (the `base` profile), and only the fight loop has a bench case.
+    `packages/core/src/game-messages.ts`). Evidence: hosted runs 52644318607, 52644334188, 52644932946 and
+    52644942605. Gap: only the fight loop has a bench case.
