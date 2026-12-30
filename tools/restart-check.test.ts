@@ -1,27 +1,27 @@
 import { expect, test } from 'bun:test';
-import { QUEST_RESUME } from '../packages/workers/src/quest/resume';
+import { QUEST_RESUME, type QuestResume } from '../packages/workers/src/quest/resume';
 import { entriesOf, gapsOf, readerStages, refusalOf, routeQuests } from './restart-check';
 
 const log = [
     'QUEST_SWEEP_ENTRY {"quest":"tree","journal":"started","questPoints":6,"entry":"resume"}',
     'QUEST_SWEEP_RESUME {"quest":"tree","stage":1,"spent":[],"from":1,"held":[],"extra":[]}',
     'LOGOUT logged-out',
-    'QUEST_SWEEP_ENTRY {"quest":"dig","journal":"started","questPoints":"unknown","entry":"resume"}',
-    'QUEST_SWEEP_RESUME {"quest":"dig","stage":7,"kind":"refuse","reason":"refused"}\r',
+    'QUEST_SWEEP_ENTRY {"quest":"tbwt","journal":"started","questPoints":"unknown","entry":"resume"}',
+    'QUEST_SWEEP_RESUME {"quest":"tbwt","stage":-1,"kind":"refuse","reason":"refused"}\r',
     'QUEST_SWEEP_ENTRY {"quest":"legends","journal":"not started","questPoints":90,"entry":"run"}',
 ].join('\n');
 
 test('each entry of a log keeps the journal stage that the sweep read after it', () => {
     expect(entriesOf(log, 'a.log')).toEqual([
         { quest: 'tree', journal: 'started', questPoints: 6, stage: 1, log: 'a.log' },
-        { quest: 'dig', journal: 'started', stage: 7, log: 'a.log' },
+        { quest: 'tbwt', journal: 'started', stage: -1, log: 'a.log' },
         { quest: 'legends', journal: 'not started', questPoints: 90, log: 'a.log' },
     ]);
 });
 
 test('an entry with no way on is named, and one that went on in place is not', () => {
-    expect(entriesOf(log, 'a.log').map(refusalOf)).toEqual([null, 'refused: dig journal stage 7 has no resume from the start tile', 'refused: legends needs 107 quest points, the account has 90']);
-    expect(refusalOf({ quest: 'dig', journal: 'started', stage: 7, inPlace: true, log: '' })).toBeNull();
+    expect(entriesOf(log, 'a.log').map(refusalOf)).toEqual([null, 'refused: tbwt journal stage -1 has no resume from the start tile', 'refused: legends needs 107 quest points, the account has 90']);
+    expect(refusalOf({ quest: 'tbwt', journal: 'started', stage: -1, inPlace: true, log: '' })).toBeNull();
     expect(refusalOf({ quest: 'dig', journal: 'complete', log: '' })).toBe('refused: dig is complete');
 });
 
@@ -34,9 +34,13 @@ test('the sweeps of a row name their quests, without the settings', () => {
     expect([...routeQuests(rows)]).toEqual([['tree', ['a', 'b']], ['doric', ['b']]]);
 });
 
-// A stop at one of these stages ends the row. A repair takes its stage off this list; a new one must not come in unseen.
-// Journal stages 20 to 90 of Throne of Miscellania always come with her agreement, so only its stage 10 can occur.
-test('no other journal stage of the route is without a way on', () => {
+test('a stage of the reader with no way on is a gap, but the start and the end are not', () => {
+    const resume = { stage: (b: string) => (/a/.test(b) ? 4 : /b/.test(b) ? 3 : /c/.test(b) ? 9 : 0), complete: 9, from: (s: number) => (s === 4 ? undefined : s) } as unknown as QuestResume;
+    expect(gapsOf(resume)).toEqual([4]);
+});
+
+// A stop at a stage without a way on ends the row.
+test('each journal stage of the route has a way on from the start tile', () => {
     const gaps = Object.fromEntries([...routeQuests().keys()].flatMap(q => { const g = QUEST_RESUME[q] ? gapsOf(QUEST_RESUME[q]!) : []; return g.length ? [[q, g]] : []; }));
-    expect(gaps).toEqual({ waterfall: [4, 6, 8], dig: [6, 7, 8], misc: [10, 20, 30, 40, 50, 60, 70, 80, 90], upass: [2], eadgar: [15], fishingcompo: [2, 3] });
+    expect(gaps).toEqual({});
 });
