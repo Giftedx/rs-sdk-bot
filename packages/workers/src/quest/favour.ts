@@ -34,6 +34,9 @@ const I = FAVOUR_ITEM;
 
 export type Counts = (id: number) => number;
 
+/** What Horvik takes for each lost chicken cage (favour_horvik.rs2). */
+export const CAGE_COINS = 100;
+
 /** The staffs that stand in for water runes. */
 export const WATER_STAFFS: readonly number[] = [1383, 1395, 1403];
 /** The Ardougne and Falador Teleports of the quest took 12 to 14 water runes in 36 plays with no staff in the hand. */
@@ -133,6 +136,8 @@ export function favourKit(stage: number, multi: number, held: Counts): KitNeed[]
     if (left.length) add('hammer', [I.hammer], 1);
     if (stage < FAVOUR.backHorvik && held(I.airtightPot) === 0) add('pot', [I.pot], 1);
     if (stage < FAVOUR.backSeth) add('cages', [I.pigeonCage, I.pigeons], 5);
+    // Horvik gives a lost chicken cage again for a pigeon cage and CAGE_COINS.
+    if (stage === FAVOUR.backSeth) add('cages', [I.pigeonCage, I.pigeons], 5 - held(I.chickenCage));
     return needs;
 }
 

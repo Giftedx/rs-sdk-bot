@@ -9,7 +9,7 @@
 import { openQuest } from './quest-lib';
 import {
     FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUEST_ITEMS, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
-    coverNeeded, favourKit, favourUnpaid, fightLost, fightNeeds, handItem, LIGHT_GEM_COINS, lightGemGoal, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, WATER_STAFFS, type KitNeed,
+    CAGE_COINS, coverNeeded, favourKit, favourUnpaid, fightLost, fightNeeds, handItem, LIGHT_GEM_COINS, lightGemGoal, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, WATER_STAFFS, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, coinsMissing, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
@@ -303,12 +303,21 @@ try {
             const seen = (q.st()?.groundItems ?? []).find((g: any) => (g.id === ITEM.pigeonCage || g.id === ITEM.pigeons)
                 && Math.abs(g.x - PIGEON_PEN.x) <= 3 && Math.abs(g.z - PIGEON_PEN.z) <= 3 && canSessionLootGroundItem(q.s, g));
             if (seen) {
+                // The food of a coin row fills the pack, and a click then does nothing: the bank stop comes first.
+                if (q.inv().length >= 28) break;
                 const n = cages();
                 await q.s.bot.pickupItem(seen);
                 if (await q.waitUntil(() => cages() > n, 6)) until = Math.max(until, q.s.tick());
             } else if (q.s.tick() >= until) break;
             else await q.waitTicks(1);
         }
+    };
+    const bringCages = async (want: number) => {
+        await fromBank('cages');
+        if (!short('cages').length) return;
+        if (28 - q.inv().length < want - held(ITEM.pigeonCage) - held(ITEM.pigeons)) await bankStop('favour cage room', ['cages']);
+        await pigeons(want, 400);
+        if (short('cages').length) await q.fail('pigeon cages short');
     };
     // The parts of the herb drops (shared_droptables.rs2 randomherb, of 128) price a herb at the druids.
     const teaHerbs = () => {
@@ -740,12 +749,16 @@ try {
             await talk('Horvik medicine', NPC.horvik, HORVIK, [/tincture and the breathing salts/i], worked(F.backHorvik));
         }],
         [F.horvikCages, 'cages', async () => {
-            await fromBank('cages');
-            if (short('cages').length) { await pigeons(5, 400); if (short('cages').length) await q.fail('pigeon cages short'); }
+            await bringCages(5);
             await talk('Horvik cages', NPC.horvik, HORVIK, [/five pigeon cages/i], worked(F.horvikCages));
         }],
         [F.backSeth, 'back seth', async () => {
-            if (held(ITEM.chickenCage) < 5) await talk('Horvik lost cages', NPC.horvik, HORVIK, [/^I've lost/i, /^Ok/i], () => held(ITEM.chickenCage) >= 5);
+            const lost = 5 - held(ITEM.chickenCage);
+            if (lost > 0) {
+                await bringCages(lost);
+                if (held(ITEM.coins) < lost * CAGE_COINS) await bankStop('favour cage coins', []);
+                await talk('Horvik lost cages', NPC.horvik, HORVIK, [/^I've lost/i, /^Ok/i], () => held(ITEM.chickenCage) >= 5);
+            }
             await talk('Seth cages', NPC.seth, SETH, [], worked(F.backSeth));
         }],
         [F.backJohanhus, 'back johanhus', async () => { await toJohanhus(); await talk('Johanhus deal', NPC.johanhus, JOHANHUS, [/swing that chicken deal/i], worked(F.backJohanhus)); }],

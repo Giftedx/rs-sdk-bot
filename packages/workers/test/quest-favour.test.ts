@@ -44,7 +44,11 @@ describe('One Small Favour state', () => {
         expect(kit(FAVOUR.lightsFixed).chisel).toBeUndefined();
         expect(kit(FAVOUR.vaneFixed)).toEqual({ pot: 1, cages: 5 });
         expect(kit(FAVOUR.horvikCages)).toEqual({ cages: 5 });
-        expect(kit(FAVOUR.backSeth)).toEqual({});
+        // Horvik converts one pigeon cage for each chicken cage that a death took (favour_horvik.rs2).
+        expect(kit(FAVOUR.backSeth)).toEqual({ cages: 5 });
+        expect(kit(FAVOUR.backSeth, 0, pack(I.chickenCage, I.chickenCage))).toEqual({ cages: 3 });
+        expect(kit(FAVOUR.backSeth, 0, pack(...Array(5).fill(I.chickenCage)))).toEqual({});
+        expect(kit(FAVOUR.backJohanhus)).toEqual({});
     });
 
     test('a started tea asks only for its missing herbs, and a made part asks for no bar', () => {
