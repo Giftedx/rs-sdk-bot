@@ -47,7 +47,7 @@ import {
     tierBoundaryOf,
 } from './tools';
 import { CONTESTED_WORD, offlineRespawnAsk, respawnWatch, type RespawnWatch } from '../../../core/src/wait-offline';
-import { readWorldRoster } from '../../../core/src/site-census';
+import { cheapestSite, readWorldRoster, siteCrowd, type SiteBox } from '../../../core/src/site-census';
 import { accountServer } from '../../../core/src/quest-complete';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
 import { respawnTicks } from './mining-rotation';
@@ -1128,22 +1128,89 @@ const UNSEEN_STUMP_WAIT = 60;
 /** The relog (9 ticks) and the scan of a rerun. A shorter wait stays in game. */
 const GROVE_RERUN_TICKS = 15;
 
+export type MagicSite = 'seers' | 'stronghold-east' | 'stronghold-middle' | 'stronghold-west';
+interface MagicGrove {
+    readonly trees: readonly { x: number; z: number }[];
+    readonly spot: { readonly x: number; readonly z: number };
+    readonly bank: { readonly x: number; readonly z: number; readonly level: number };
+    /** Ticks from the Seers bank to the trees and from the trees to `bank`, and the same from another tree of the Stronghold
+     *  (packages/core/src/trip.ts planTrip, 2 tiles a tick). */
+    readonly trip: number;
+    readonly near: number;
+    /** The players within 4 tiles of the trees in six looks at the world feed. They stand in for a feed that does not answer. */
+    readonly crowd: number;
+}
+const STRONGHOLD_BANK = { x: 2445, z: 3424, level: 1 };
+/** The magic trees that the walk reaches with a bank near them. The Sorcerer's Tower has more players than Seers for each of its
+ *  trees. The three trees of Isafdar (2285,3140) have none, but the way in takes 254 ticks from the gate of Arandar. */
+export const MAGIC_GROVES: Readonly<Record<MagicSite, MagicGrove>> = {
+    seers: { trees: SEERS_MAGIC_TREES, spot: { x: 2692, z: 3425 }, bank: { x: 2727, z: 3492, level: 0 }, trip: 76, near: 209, crowd: 18 },
+    'stronghold-east': { trees: [{ x: 2490, z: 3414 }], spot: { x: 2488, z: 3414 }, bank: STRONGHOLD_BANK, trip: 177, near: 57, crowd: 2 },
+    'stronghold-middle': { trees: [{ x: 2432, z: 3410 }], spot: { x: 2432, z: 3408 }, bank: STRONGHOLD_BANK, trip: 180, near: 41, crowd: 4 },
+    'stronghold-west': { trees: [{ x: 2371, z: 3426 }], spot: { x: 2371, z: 3424 }, bank: STRONGHOLD_BANK, trip: 244, near: 75, crowd: 1 },
+};
+const MAGIC_SITES = Object.keys(MAGIC_GROVES) as MagicSite[];
+const MAGIC_BOXES = Object.fromEntries(MAGIC_SITES.map(site => {
+    const xs = MAGIC_GROVES[site].trees.map(t => t.x), zs = MAGIC_GROVES[site].trees.map(t => t.z);
+    return [site, { minX: Math.min(...xs) - 4, maxX: Math.max(...xs) + 4, minZ: Math.min(...zs) - 4, maxZ: Math.max(...zs) + 4, level: 0 }];
+})) as Record<MagicSite, SiteBox>;
+const TYPICAL_CROWD = Object.fromEntries(MAGIC_SITES.map(site => [site, MAGIC_GROVES[site].crowd])) as Record<MagicSite, number>;
+
+/** A magic log at Woodcutting 99 takes about 50 ticks (18 to 21 of 256 for each swing of an adamant or a rune axe), and 1 log in 8 fells the tree. */
+const MAGIC_LOG_TICKS = 50, MAGIC_FALL_LOGS = 8;
+/** One other player fells a tree in about this many ticks: six stand at each tree of Seers, where a tree stands for 25 ticks. */
+const RIVAL_FALL_TICKS = 150;
+/** A grove gets this many visits in a row without a log. */
+export const EMPTY_GROVE_VISITS = 2;
+/** For fewer logs than this the way to another grove costs more than the visits. */
+const GROVE_MOVE_LOGS = 4;
+
+/** The logged-in ticks of `logs` magic logs at a grove with `players` others: the way, the swings, and a relog for each tree that falls. */
+export function magicGroveTicks(site: MagicSite, logs: number, players: number, near: boolean): number {
+    const grove = MAGIC_GROVES[site], swings = logs * MAGIC_LOG_TICKS;
+    const falls = swings * (players / grove.trees.length / RIVAL_FALL_TICKS + 1 / (MAGIC_FALL_LOGS * MAGIC_LOG_TICKS));
+    return Math.round((near ? grove.near : grove.trip) + swings + falls * GROVE_RERUN_TICKS);
+}
+
+/** The grove with the lowest price that is not in `tried`. */
+export function pickMagicGrove(o: { logs: number; crowd: Readonly<Record<MagicSite, number>>; near: boolean; tried?: ReadonlySet<MagicSite> }): MagicSite {
+    const left = MAGIC_SITES.filter(site => !o.tried?.has(site)), first = left[0] ?? 'seers';
+    const ticks = Object.fromEntries((left.length ? left : [first]).map(site => [site, magicGroveTicks(site, o.logs, o.crowd[site], o.near)])) as Record<MagicSite, number>;
+    return first === 'seers' && left.length ? cheapestSite(ticks, first) : (Object.keys(ticks) as MagicSite[]).reduce((a, b) => (ticks[b] < ticks[a] ? b : a));
+}
+
+/** The grove of an account, over the logged-out waits of its step: each rerun is a new run of this script in one row process. */
+interface GroveVisits { site: MagicSite; empty: number; tried: Set<MagicSite>; crowd: Readonly<Record<MagicSite, number>> }
+const groveVisits = new Map<string, GroveVisits>();
+
+/** Counts a visit that ended at stumps. True when the account goes on to the next grove, which is then the site of `v`. */
+export function endGroveVisit(v: GroveVisits, gained: number, logs: number): boolean {
+    v.empty = gained > 0 ? 0 : v.empty + 1;
+    if (v.empty < EMPTY_GROVE_VISITS || logs < GROVE_MOVE_LOGS) return false;
+    v.tried.add(v.site);
+    if (v.tried.size === MAGIC_SITES.length) v.tried = new Set([v.site]);
+    v.site = pickMagicGrove({ logs, crowd: v.crowd, near: v.site !== 'seers', tried: v.tried });
+    v.empty = 0;
+    return true;
+}
+
 /** Record each grove tree as standing or cut. True when every tree of the grove is in view as a stump. */
-export function observeMagicGrove(locs: readonly NearbyLoc[], watch: RespawnWatch, tick: number): boolean {
+export function observeMagicGrove(locs: readonly NearbyLoc[], watch: RespawnWatch, tick: number, trees = SEERS_MAGIC_TREES): boolean {
     let stumps = 0;
-    for (const t of SEERS_MAGIC_TREES) {
+    for (const t of trees) {
         const at = locs.filter(l => l.x === t.x && l.z === t.z);
         const up = at.some(l => l.optionsWithIndex.some(o => /^chop down$/i.test(o.text)));
         const stump = !up && at.some(l => /stump/i.test(l.name));
         if (up || stump) watch.observe(`${t.x},${t.z}`, up, tick);
         if (stump) stumps++;
     }
-    return stumps === SEERS_MAGIC_TREES.length;
+    return stumps === trees.length;
 }
 
-/** The logged-out wait of a grove of stumps, or null when the wait in game is cheaper. */
-export function magicGroveWait(watch: RespawnWatch, players: number, tick: number): string | null {
-    return offlineRespawnAsk({ waitTicks: watch.remaining(respawnTicks(MAGIC_TREE_RESPAWN, players), tick, UNSEEN_STUMP_WAIT), rerunCostTicks: GROVE_RERUN_TICKS });
+/** The logged-out wait of a grove of stumps, or null when the wait in game is cheaper. One tree with few rivals stands long enough
+ *  for the full respawn: from an unknown cut, that wait finds it standing about twice as often as the short one. */
+export function magicGroveWait(watch: RespawnWatch, players: number, tick: number, trees = SEERS_MAGIC_TREES.length): string | null {
+    return offlineRespawnAsk({ waitTicks: watch.remaining(respawnTicks(MAGIC_TREE_RESPAWN, players), tick, trees > 1 ? UNSEEN_STUMP_WAIT : undefined), rerunCostTicks: GROVE_RERUN_TICKS });
 }
 
 export function processingTreeEdges(tree: { x: number; z: number }, width: number, length: number) {
@@ -1911,7 +1978,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
 
     const grove = draynor ? normalGrove(normalGroveArg) : undefined;
     let spot = local ? { x: 3226, z: 3237 } : draynor ? grove!.spot : { x: 2712, z: 3462 };
-    const bankTile = local || draynor ? { x: 3092, z: 3243 } : { x: 2727, z: 3492 };
+    let bankTile: { x: number; z: number; level?: number } = local || draynor ? { x: 3092, z: 3243 } : { x: 2727, z: 3492 };
     let treeKind = explicitTree ?? (draynor ? 'normal' : 'yew');
     if (woodGroveArg !== undefined) {
         const groveOk = woodGroveArg === 'native-processing' || (woodGroveArg === 'seers-magic' && treeKind === 'magic');
@@ -1980,8 +2047,13 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
     const xp0 = s.sdk.getSkillXp('Woodcutting') ?? 0;
     const used = () => s.tick() - t0;
     let ended = false;
-    const groveWatch = respawnWatch();
+    let groveWatch = respawnWatch();
     let groveAsk: string | null = null;
+    // A practice run names the other players at each grove (GROVE_CROWD=<Seers>,<east>,<middle>,<west>): its world has no feed.
+    const crowdArg = resolveSetting(cfg, 'GROVE_CROWD')?.split(',').map(Number);
+    if (crowdArg && (crowdArg.length !== MAGIC_SITES.length || crowdArg.some(n => !Number.isInteger(n) || n < 0))) throw Error(`GROVE_CROWD takes ${MAGIC_SITES.length} counts`);
+    const liveGrove = woodGroveArg === 'seers-magic' && isLiveWorld(accountServer(s.name));
+    const camped = liveGrove || (woodGroveArg === 'seers-magic' && !!crowdArg);
     let died = false;
     const life = pos()?.lifeId;
     const respawns = pos()?.respawnCount ?? 0;
@@ -2007,11 +2079,11 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
     const counters = () => `chops=${chops} banked=${banked} held=${heldLogs()} bankTrips=${bankTrips} walkTicks=${walkTicks} hpMin=${hpMin}`;
 
     const directBank = canDirectBank(s);
-    const walk = async (x: number, z: number, tol = 2, earlyStop?: () => boolean): Promise<boolean> => {
+    const walk = async (x: number, z: number, tol = 2, earlyStop?: () => boolean, level = 0): Promise<boolean> => {
         const a = s.tick();
         const p0 = pos();
-        if (p0 && !local && !draynor && (p0.level !== 0 || Math.max(Math.abs(p0.worldX - x), Math.abs(p0.worldZ - z)) > 40)) {
-            const routed = await goTo(s, await getWorld(), { x, z, level: 0 }, accountOf(s), { legTimeoutTicks: 120 });
+        if (p0 && !local && !draynor && (p0.level !== level || Math.max(Math.abs(p0.worldX - x), Math.abs(p0.worldZ - z)) > 40)) {
+            const routed = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), { legTimeoutTicks: 120 });
             walkTicks += s.tick() - a;
             if (!routed.ok) {
                 const detail = routed.detail ?? 'unreachable';
@@ -2020,7 +2092,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                 return false;
             }
             const p = pos();
-            const arrived = !!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol + 2;
+            const arrived = !!p && p.level === level && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol + 2;
             if (arrived) progressTick = s.tick();
             return arrived;
         }
@@ -2110,7 +2182,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
         }
         if (draynor) await walk(3092, 3250, 1);
         const boothEarly = !local && !draynor ? hasVisibleBankBooth : undefined;
-        if (!(await walk(bankTile.x, bankTile.z, 2, boothEarly)) && !over()) {
+        if (!(await walk(bankTile.x, bankTile.z, 2, boothEarly, bankTile.level)) && !over()) {
             throw new Error(`woodcutting bank route to ${bankTile.x},${bankTile.z} failed`);
         }
         const bankStop = () => ended || died;
@@ -2121,7 +2193,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             fallback: !boothEarly,
         });
         if (!opened && boothEarly && !bankStop()) {
-            if (await walk(bankTile.x, bankTile.z, 2)) {
+            if (await walk(bankTile.x, bankTile.z, 2, undefined, bankTile.level)) {
                 opened = await openBankBoothDirect(s, { bankTile, timeoutTicks: 18, stop: bankStop, fallback: true });
             }
         }
@@ -2295,6 +2367,27 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             await bank(true);
         }
 
+        let groveTrees = SEERS_MAGIC_TREES, visitLogs = 0;
+        const toGrove = (site: MagicSite) => {
+            const grove = MAGIC_GROVES[site];
+            [spot, bankTile, groveTrees, groveWatch, visitLogs] = [grove.spot, grove.bank, grove.trees, respawnWatch(), banked + heldLogs()];
+        };
+        let visits = camped ? groveVisits.get(s.name) : undefined;
+        if (camped && !visits) {
+            const read = async () => {
+                const rows = await readWorldRoster(3_000);
+                if (!rows.length) throw Error('the world feed names no player');
+                return rows;
+            };
+            const counted = crowdArg ? Object.fromEntries(MAGIC_SITES.map((site, i) => [site, crowdArg[i]!])) as Record<MagicSite, number> : null;
+            const crowd = counted ?? (missing() < GROVE_MOVE_LOGS ? null : await siteCrowd(MAGIC_BOXES, s.name, accountServer(s.name), read)) ?? TYPICAL_CROWD;
+            const p = pos(), near = !!p && Math.abs(p.worldX - 2432) <= 80 && Math.abs(p.worldZ - 3410) <= 90;
+            visits = { site: missing() < GROVE_MOVE_LOGS ? 'seers' : pickMagicGrove({ logs: missing(), crowd, near }), empty: 0, tried: new Set(), crowd };
+            groveVisits.set(s.name, visits);
+            console.log(`GROVE ${JSON.stringify({ site: visits.site, logs: missing(), crowd })}`);
+        }
+        if (visits) toGrove(visits.site);
+
         const dismissModal = async () => {
             // LiteClient.closeBotModal writes CLOSE_MODAL without clearing local dialog/modal flags until the next server tick.
             // Wait for the state update so the loop yields to the event loop instead of spinning on microtasks.
@@ -2306,9 +2399,8 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
 
         let activeTree: { id: number; x: number; z: number } | undefined;
         // The players online scale the respawn. The read runs beside the walk to the grove.
-        const camped = woodGroveArg === 'seers-magic' && isLiveWorld(accountServer(s.name));
         let players = LIVE_PLAYERS_GUESS;
-        if (camped) void readWorldRoster().then(rows => { if (rows.length > 0) players = rows.length; }, () => {});
+        if (liveGrove) void readWorldRoster().then(rows => { if (rows.length > 0) players = rows.length; }, () => {});
         const dropMode = resolveSetting(cfg, 'WC_DROP') === '1';
         const buryEnabled = resolveSetting(cfg, 'WC_BURY') !== '0';
         let lastWcLevel = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0;
@@ -2419,10 +2511,17 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                   );
             if (matching.length > 1) matching.sort((a, b) => a.distance - b.distance);
             const tree = sameActive ?? woodTreeOrder(matching, s.sdk.getState()?.nearbyPlayers ?? [])[0];
-            const allStumps = camped && observeMagicGrove(nearbyLocs, groveWatch, s.tick());
+            const allStumps = camped && observeMagicGrove(nearbyLocs, groveWatch, s.tick(), groveTrees);
             if (!tree) {
                 activeTree = undefined;
-                groveAsk = allStumps ? magicGroveWait(groveWatch, players, s.tick()) : null;
+                groveAsk = allStumps ? magicGroveWait(groveWatch, players, s.tick(), groveTrees.length) : null;
+                if (groveAsk && visits && endGroveVisit(visits, banked + heldLogs() - visitLogs, missing())) {
+                    console.log(`GROVE_NEXT ${JSON.stringify({ site: visits.site, logs: missing(), tick: used() })}`);
+                    toGrove(visits.site);
+                    progressTick = s.tick();
+                    groveAsk = null;
+                    continue;
+                }
                 if (groveAsk) break;
                 await waitTicks(s, 1);
                 continue;
@@ -2696,6 +2795,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
         chops = banked + heldLogs();
         const perK = ((chops * 1000) / Math.max(1, used())).toFixed(2);
         const ok = (wanted === null ? chops > 0 : banked >= wanted) && !died && !ended;
+        if (ok) groveVisits.delete(s.name);
         const offlineAsk = groveAsk && !ok && !died && !ended ? `${CONTESTED_WORD} magic grove ${groveAsk}` : !ok && !died && !ended && (treeKind === 'yew' || treeKind === 'magic')
             ? offlineRespawnAsk({ waitTicks: treeKind === 'magic' ? 390 : 100, rerunCostTicks: 25, targetMet: ok })
             : null;
