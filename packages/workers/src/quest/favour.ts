@@ -102,6 +102,18 @@ export const TEA_CUPS: readonly number[] = [4478, 4480, 4482, 4470, 4472, 4474, 
 /** The items that only the quest gives: a bank stop in the middle of the quest leaves them in the pack. */
 export const FAVOUR_QUEST_ITEMS: readonly number[] = [...Object.values(I).filter(id => id >= I.axeBlunt), ...TEA_CUPS];
 
+/** The last stage that uses each item of the quest. Its owner gives no second one while the bank holds the first (obj_gettotal). */
+const LAST_USE: readonly (readonly [stage: number, ...ids: number[]])[] = [
+    [FAVOUR.brian, I.axeBlunt], [FAVOUR.teaMade, I.tea], [FAVOUR.backTindel, I.stodgy, I.comfy], [FAVOUR.backCromperty, I.ironOxide],
+    [FAVOUR.petraFreed, I.scroll],
+    [FAVOUR.vaneParts, I.directionalsBroken, I.directionalsFixed, I.ornamentBroken, I.ornamentFixed, I.pillarBroken, I.pillarFixed],
+    [FAVOUR.backArhein, I.weatherReport], [FAVOUR.backHorvik, I.tincture, I.lidUnfired, I.lid, I.airtightPot, I.salts],
+    [FAVOUR.backSeth, I.chickenCage], [FAVOUR.backForester, I.axeSharp], [FAVOUR.backYanni, I.mahogany], [FAVOUR.complete, I.lamp],
+];
+/** The items of the quest that the bank holds and that `stage` or a later one uses: a coin farm after a death banks a full pack. */
+export const bankedGoods = (stage: number, bank: Counts): { id: number; amount: number }[] =>
+    LAST_USE.flatMap(([last, ...ids]) => stage <= last ? ids.map(id => ({ id, amount: bank(id) })).filter(g => g.amount > 0) : []);
+
 export interface KitNeed { key: string; ids: readonly number[]; count: number }
 /**
  * The items that the rest of the quest uses and that a bank or a trip outside the quest gives. An `ids` list names forms

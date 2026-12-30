@@ -9,7 +9,7 @@
 import { openQuest } from './quest-lib';
 import {
     FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUEST_ITEMS, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
-    CAGE_COINS, coinSource, coinTake, favourKit, favourUnpaid, fightLost, fightNeeds, LIGHT_GEM_COINS, lightGemGoal, mealTakes, SPARE_PART_COINS, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
+    bankedGoods, CAGE_COINS, coinSource, coinTake, favourKit, favourUnpaid, fightLost, fightNeeds, LIGHT_GEM_COINS, lightGemGoal, mealTakes, SPARE_PART_COINS, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
 import { buyFromNpcShop, closeBankChecked, coinsMissing, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { druidCrowdWatch, liveDruidSiteCensus } from '../../packages/workers/src/bank-artisan/druid-site-census';
@@ -216,7 +216,7 @@ try {
     /** What the pack takes from the bank as last seen. */
     const bankTakes = (keys: readonly string[]): { id: number; amount: number }[] => {
         const stock = (id: number) => bank?.[id] ?? 0;
-        const take = kit().filter(n => keys.includes(n.key)).flatMap(n => kitWithdraw(n, held, stock));
+        const take = [...bankedGoods(fav(), stock), ...kit().filter(n => keys.includes(n.key)).flatMap(n => kitWithdraw(n, held, stock))];
         for (const id of RUNES) if (held(id) < 60 && stock(id) > 0) take.push({ id, amount: Math.min(stock(id), 100) });
         const coins = coinTake(held(ITEM.coins), stock(ITEM.coins));
         if (coins > 0) take.push({ id: ITEM.coins, amount: coins });
@@ -808,6 +808,7 @@ try {
     // The errand of the Slagilith makes its own stop. Any other state with few hitpoints and no meal starts at the nearest bank.
     const fightNext = at() > F.backCromperty && at() <= F.slagilith;
     if (hurt() && !fightNext && at() < FAVOUR_COMPLETE) await bankStop('favour meals', ['meals']);
+    if (bankedGoods(at(), id => bank?.[id] ?? 0).length) await bankStop('favour own goods', []);
     if (!fightNext) q.planLowHp(false);
     let stuck = 0;
     while (at() < FAVOUR_COMPLETE) {

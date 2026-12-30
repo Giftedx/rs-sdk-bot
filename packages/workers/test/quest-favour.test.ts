@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, SPARE_PART_COINS, TEA_CUPS, coinSource, coinTake, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
+import { FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as I, SPARE_PART_COINS, TEA_CUPS, bankedGoods, coinSource, coinTake, favourKit, favourUnpaid, fightLost, fightNeeds, lightGemGoal, mealTakes, kitShort, kitWithdraw, pickaxeTakes, supplyStopDue, lampsLeft, lampXpToCome, lightsLeft, teaHerbsLeft, vanePartsLeft } from '../src/quest/favour';
 import { usablePickaxe } from '../src/gather/tools';
 import { guildActorFacts } from '../../core/src/guild-facts';
 import { converseDialogue } from '../../../scripts/generated/quest-lib';
@@ -53,6 +53,17 @@ describe('One Small Favour state', () => {
         expect(coinSource({ held: 0, price: 1000, bank: 1000, knights: true })).toBe('bank');
         expect(coinTake(0, 1000)).toBe(1000);
         expect(coinTake(1500, 9000)).toBe(0);
+    });
+
+    test('an item of the quest in the bank comes back for the stages that use it', () => {
+        const goods = (stage: number, ...bank: number[]) => bankedGoods(stage, pack(...bank));
+        expect(goods(FAVOUR.slagilith, I.scroll, I.tincture)).toEqual([{ id: I.scroll, amount: 1 }, { id: I.tincture, amount: 1 }]);
+        expect(goods(FAVOUR.backPhantuwti, I.scroll)).toEqual([]);
+        expect(goods(FAVOUR.backSeth, I.chickenCage, I.chickenCage, I.airtightPot)).toEqual([{ id: I.chickenCage, amount: 2 }]);
+        expect(goods(FAVOUR.vaneParts, I.pillarBroken, I.ornamentFixed)).toHaveLength(2);
+        expect(goods(FAVOUR.complete, I.lamp)).toEqual([{ id: I.lamp, amount: 1 }]);
+        // A row without a loss has none of them in the bank and makes no stop.
+        for (const stage of Object.values(FAVOUR)) expect(goods(stage, I.coins, I.hammer, I.pot, I.steel, I.pigeonCage, ...TEA_CUPS)).toEqual([]);
     });
 
     test('a started tea asks only for its missing herbs, and a made part asks for no bar', () => {
