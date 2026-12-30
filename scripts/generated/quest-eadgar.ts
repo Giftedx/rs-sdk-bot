@@ -307,6 +307,7 @@ try {
     // A death drops the parrot: Pete's aviary has a new one until Eadgar has seen it, and then Eadgar has caught it
     // (quest_eadgar.rs2 eadgar_lost_parrot, eadgar_zoo_keeper_aviary.rs2 eadgar_catch_parrot).
     // A fake man that was lost before Burntmeat took it also comes from Eadgar again. Burntmeat takes only one in the pack.
+    // Bench extra:sweep-eadgar-lost-fake-man.
     const again = eadgarGivesAgain(R, q.cnt);
     if (R) {
         if (R < 50 && !q.has(ITEM.parrot)) await catchParrot();
