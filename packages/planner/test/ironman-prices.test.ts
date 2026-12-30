@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import { routePrices, type ChainRow } from '../../../tools/ironman-calibrate';
 import practice from '../../../scripts/ironman-live-run/practice-ticks.json';
 import { LATE_QUESTS, SCORED_QUEST_POINTS, ironmanTarget, lateQuestPoints, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, trySimulate, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
-import { priceAge } from '../src/ironman-cli';
-import { optimizeIronmanSchedule } from '../src/ironman-model';
+import { priceAge, publicQuestBoard } from '../src/ironman-cli';
+import { fitIronmanSeed, optimizeIronmanSchedule } from '../src/ironman-model';
 import { loadIronmanPrices, movedRows, newerRuns, placedRows, pricedIronmanRows, wholeRoutes } from '../src/ironman-prices';
 
 const prices = loadIronmanPrices(), order = Object.keys(prices.rows), noRanks = { takenAt: 'none', boards: new Map() };
@@ -45,16 +45,36 @@ test('an order without the cut for the law shelf pays its share of the quest leg
     expect(heroes.workTicks + heroes.travelTicks + heroes.coinFarmTicks).toBeLessThan(prices.live['heroes-quest']! - rows['heroes-quest']! + 200);
 });
 
+test('the score closes Quest Points at the tick of the 147 points, and the public list at the last point', () => {
+    const plan = (scored?: { row: string; after: number[] }) => simulateIronmanSchedule(order, pricedIronmanRows(order, prices.cuts, {}, { ...prices, scored }), noRanks, 'realistic');
+    const after = [5_400, 5_600], exact = plan({ row: 'qp-fenkenstrain', after }), end = exact.order.find(step => step.id === 'qp-fenkenstrain')!.end;
+    expect(end - exact.qpFinish!).toBe(mean(after));
+    // The later quests still delay the rows behind them, and no other board moves.
+    const rowEnd = plan();
+    expect(exact.endTick).toBe(rowEnd.endTick);
+    expect(exact.boardTickSum - rowEnd.boardTickSum).toBe(exact.qpFinish! - rowEnd.qpFinish!);
+    const listed = publicQuestBoard(exact);
+    expect(listed).toEqual({ qp: SCORED_QUEST_POINTS + lateQuestPoints(prices.cuts), finish: end, boardTickSum: exact.boardTickSum + mean(after) });
+    expect(publicQuestBoard({ ...exact, qpFinish: null }).finish).toBeNull();
+    // An order that starts the row with other points does not close the board at that place.
+    const other = loadIronmanAccountOrder('NextQuests')!, cuts = loadIronmanAccountCuts('NextQuests');
+    const rows = (scored?: { row: string; after: number[] }) => pricedIronmanRows(other, cuts, {}, { ...prices, scored }).find(row => row.id === 'qp-fenkenstrain')!.lateTicks;
+    expect(rows({ row: 'qp-fenkenstrain', after })).toBe(rows());
+});
+
 test('the prices of one route hold on the order of another account', () => {
-    const run = practice.WeeHaggis.ticks as Record<string, number>, other = Object.keys(run).filter(row => row !== 'start');
-    const plan = simulateIronmanSchedule(other, pricedIronmanRows(other, loadIronmanAccountCuts('HardRockCafe'), { fullShelf: true }, { ...prices, newer: [] }), noRanks, 'realistic');
+    const run = practice.NextQuests.ticks as Record<string, number>, other = Object.keys(run).filter(row => row !== 'start');
+    // The route of NextQuests wielded the dagger in the Slayer row.
+    const cuts = [...prices.cuts.filter(cut => cut !== 'slayer-scimitar'), 'favour-at-batch'];
+    const plan = simulateIronmanSchedule(other, pricedIronmanRows(other, cuts, { fullShelf: true }, { ...prices, newer: [] }), noRanks, 'realistic');
     const played = Object.values(run).reduce((a, b) => a + b, 0);
-    expect(Math.abs(plan.endTick / played - 1)).toBeLessThan(0.05);
+    expect(Math.abs(plan.endTick / played - 1)).toBeLessThan(0.02);
 });
 
 test('no stored whole route is newer than the prices', () => {
     expect(newerRuns(prices, Object.values(practice).map(p => p.run))).toEqual([]);
     expect(newerRuns({ run: '9' }, ['10', '8'])).toEqual(['10']);
+    expect(newerRuns({ run: '9', also: '10' }, ['10', '11'])).toEqual(['11']);
 });
 
 test('only a green whole route counts, not a probe of some rows', () => {
@@ -83,18 +103,32 @@ test('live prices give the ticks of the live rows', () => {
 });
 
 test('the planner says when a whole route passed after the prices', () => {
-    const list = JSON.stringify([{ databaseId: Number(prices.run) + 1, displayTitle: 'Rehearsal CI route=ironman-plan-stages seeds=7 args=', conclusion: 'success' }]);
-    expect(priceAge(prices.run, list)).toContain(`WARNING: the row prices are from run ${prices.run}`);
-    expect(priceAge(prices.run, '[]')).toContain('the last whole route that passed');
-    expect(priceAge(prices.run, null)).toContain('not excluded');
+    const list = JSON.stringify([{ databaseId: Number(prices.run) + 1_000_000, displayTitle: 'Rehearsal CI route=ironman-plan-stages seeds=7 args=', conclusion: 'success' }]);
+    expect(priceAge(prices, list)).toContain(`WARNING: the row prices are from run ${prices.run}`);
+    expect(priceAge(prices, '[]')).toContain('the last whole route that passed');
+    expect(priceAge(prices, null)).toContain('not excluded');
 });
 
 test('a new whole route replaces the prices and the single rows that are older', () => {
     const chain = (seed: number, cached = false): ChainRow[] => ['start', 'a', 'b'].map((row, i) => ({ seed, row, ticks: seed * 10 + i, logins: 0, cached }));
     const old = { ...prices, newer: [{ row: 'a', run: '5', source: 'x' }, { row: 'b', run: '20', source: 'y' }] };
     const now = routePrices(old, '10', ['camp-99'], new Map([[8, chain(8)], [7, chain(7)], [9, chain(9, true)]]), ['a', 'b']);
-    expect(now).toEqual({ run: '10', cuts: ['camp-99'], seeds: [7, 8], rows: { a: [71, 81], b: [72, 82] }, live: prices.live, needs: prices.needs, fights: prices.fights, shortLaws: prices.shortLaws, newer: [{ row: 'b', run: '20', source: 'y' }] });
+    expect(now).toEqual({ run: '10', cuts: ['camp-99'], seeds: [7, 8], rows: { a: [71, 81], b: [72, 82] }, live: prices.live, liveGaps: prices.liveGaps, needs: prices.needs, fights: prices.fights, shortLaws: prices.shortLaws, newer: [{ row: 'b', run: '20', source: 'y' }] });
     expect(() => routePrices(old, '10', [], new Map([[7, chain(7, true)]]), ['a', 'b'])).toThrow(/no seed/);
+    // The price of a cut that the route did not have stays, and the live ticks keep what live took above its own route.
+    const cut = { row: 'a', cut: 'river-fish', run: '5', saves: 9, source: 'x' };
+    const more = routePrices({ ...old, rows: { a: [70, 72], b: [20_000] }, live: { a: 91, b: 22_000 }, newer: [cut] }, '10', ['camp-99'], new Map([[7, chain(7)]]), ['a', 'b']);
+    expect([more.newer, more.live]).toEqual([[cut], { a: 91, b: 79 }]);
+    // A trip of 832 ticks took 288 live. On a route where it takes 71 ticks, the 544 ticks less would leave none.
+    const faster = routePrices({ ...old, rows: { a: [832], b: [80] }, live: { a: 288, b: 80 } }, '10', ['camp-99'], new Map([[7, chain(7)]]), ['a', 'b']);
+    expect(faster.live).toEqual({ a: 25, b: 72 });
+    // A measured gap goes before the gap of the last live run, and it stays for the next route.
+    const liveGaps = [{ row: 'a', ticks: 9, source: 'probe' }, { row: 'b', share: 0.5, source: 'probe' }];
+    const gaps = routePrices({ ...old, rows: { a: [70], b: [80] }, live: { a: 170, b: 80 }, liveGaps }, '10', ['camp-99'], new Map([[7, chain(7)]]), ['a', 'b']);
+    expect([gaps.live, gaps.liveGaps]).toEqual([{ a: 80, b: 108 }, liveGaps]);
+    // Another route adds its seeds to the rows in front of the first place where the orders differ.
+    const other = new Map([[8, [...chain(8).slice(0, 2), { ...chain(8)[2]!, row: 'c' }]], [9, chain(9)]]);
+    expect(routePrices(old, '10', [], new Map([[7, chain(7)]]), ['a', 'b'], { run: '9', rows: other })).toMatchObject({ also: '9', rows: { a: [71, 81, 91], b: [72, 92] } });
     // A run that stopped after row b, and one that ran another order.
     expect(() => routePrices(old, '10', [], new Map([[7, chain(7)]]), ['a', 'b', 'c'])).toThrow('ran 2 of 3 rows: nothing in the place of c');
     expect(() => routePrices(old, '10', [], new Map([[7, chain(7)]]), ['b', 'a'])).toThrow('a in the place of b');
@@ -124,13 +158,26 @@ test('more random starts never end above one, and the points of the late quests 
 test('a newer price needs its cut, and the high seed costs more than the mean', () => {
     const next = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts();
     const rate = (c: readonly string[], options = {}) => pricedIronmanRows(next, c, options).find(row => row.id === 'slayer-99')!.train!.xpPerTick.realistic;
-    const newer = prices.newer.map(n => ({ ...n, ...(n.cut ? { cut: 'river-fish' } : {}) }));
+    const newer = [{ row: 'slayer-99', cut: 'river-fish', run: '99999999999', ticks: 74_641, source: 'x' }];
     const rows = (n: typeof newer) => pricedIronmanRows(next, cuts, {}, { ...prices, newer: n }).find(row => row.id === 'slayer-99')!.train!.xpPerTick.realistic;
     expect(rows(newer)).toBeCloseTo(998_458 / 74_641, 6);
     expect(rows([])).not.toBeCloseTo(998_458 / 74_641, 1);
     expect(rate(cuts, { slayerXpPerTick: 12.5 })).toBe(12.5);
     const waterfall = (luck: 'mean' | 'high') => pricedIronmanRows(next, cuts, { luck }).find(row => row.id === 'waterfall')!.ticks!.realistic;
     expect(waterfall('high')).toBeGreaterThan(waterfall('mean'));
+});
+
+test('a row that trains and leaves goods keeps the XP of later rows behind it, and the search still has its start orders', () => {
+    const cuts = loadIronmanAccountCuts('NextSafe'), rows = placedRows(pricedIronmanRows(order, cuts), order), needs = (id: string) => rows.find(row => row.id === id)!.requires ?? [];
+    // Temple of Ikov gives Fletching XP, and Plague City Mining XP: the bows and the ore would be short.
+    expect(needs('qp-frem-ikov-misc')).toContain('fletch-willow');
+    expect(needs('plague-city')).toContain('mine-zoo-iron');
+    // The Magic row buys its runes, so more Magic XP takes no goods away.
+    expect(needs('watchtower')).not.toContain('magic-alch-lundail');
+    for (const account of ['NextSafe', 'NextQuests', 'Haggisnt']) {
+        const own = loadIronmanAccountOrder(account)!, placed = placedRows(pricedIronmanRows(own, loadIronmanAccountCuts(account)), own);
+        expect({ account, fits: fitIronmanSeed(own, placed, new Map(placed.map(row => [row.id, row])), 'realistic') !== null }).toEqual({ account, fits: true });
+    }
 });
 
 test('an order that plays the quests of no open skill late is valid', () => {

@@ -163,6 +163,8 @@ test('a late quest adds its points and itself to the end of the run only where t
   const cuts = ['camp-99', ...Object.keys(LATE_QUESTS)];
   const late = questTarget(true, cuts);
   expect(late).toEqual({ qp: plain.qp + lateQuestPoints(cuts), count: plain.count + Object.keys(LATE_QUESTS).length });
+  // One Small Favour in the Runecraft row gives 2 points.
+  expect(questTarget(true, ['favour-runecraft'])).toEqual({ qp: plain.qp + 2, count: plain.count + 1 });
 
   const levels = Array<number>(21).fill(7);
   levels[19] = 0;
