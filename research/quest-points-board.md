@@ -2236,3 +2236,25 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 - With Fishing Contest in one row the two quests take 1,455, 1,439 and 1,438 ticks from the saves of a whole route (hosted probe 52640972193).
 
 **Gap:** movement is 707 of the ticks. The server has no carpet ride, so the desert is walked on each visit to Uzer.
+
+### Desert Treasure
+
+**Claim:** the quest gives 3 Quest Points, 500,172 Magic XP (200,069 at the rate of 25) and the Ancient Magicks. The Magic XP is worth about 1,540 ticks of High Alchemy at 325 XP a tick (ESTIMATE), less than the quest takes, so it belongs after the Overall board. Conditions: every skill but Slayer 99. Evidence: bench cases `extra:treasure-*`; the table has the ticks for each part.
+
+| Part | Ticks at seeds 7, 8, 9 | Hosted run |
+|---|---|---|
+| Diamond of Smoke | 771, 751, 761 | 52648741079 |
+| Diamond of Ice, with prayer potions | 1,047, 949, 916 | 52651254647 |
+| Diamond of Shadow | 1,717, 1,524, 1,270 | 52655656091 |
+| Pyramid | 358, 357, 375 | 52655656091 |
+
+- The server refuses a cast from right beside Fareed and takes the weapon (`dt_fareed.rs2` dt_fareed_disarm). With an empty hand it refuses nothing, so the water runes pay in place of the staff.
+- The five ice trolls take a whole prayer bar: Protect from Melee costs a point in 5 ticks and the cold one in 10. Without a prayer potion the script makes two trips. The server keeps the dead trolls.
+- The cold also takes Magic. Fire Blast wants 59, and Fire Bolt goes on from 35.
+- The straight line to Kamil ends in a valley without a way out at 2877,3740. The way goes round it over 2896,3740 and 2889,3760.
+- Laheeb's chest puts the Gilded Cross on the ground when the pack is full, so one slot stays free.
+- The scene that loads in the west of the pyramid floor ends at x 3255, and the way to the hall turns at x 3260. The script walks to 3246,9333 first.
+- The runes for 183 blasts are the largest cost: 17,164 coins at the Magic Guild store from the bank of a finished account, about 690 ticks of knights for the part that it lacks (ESTIMATE).
+- Ancient Magicks do not pay for Slayer or Magic: a barrage costs about 280 coins and beats the poisoned dragon dagger only with four or more monsters in one place of multi-combat (ESTIMATE).
+
+**Gap:** the whole quest from the goods of a real account is not proved yet.

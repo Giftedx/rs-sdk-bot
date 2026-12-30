@@ -817,6 +817,8 @@ try {
         if (s.blood < BLOOD.agreed) {
             await spice();
             await load('blood kit', [{ ids: [ITEM.silverBar], count: 1, must: true }, { ids: [ITEM.spice], count: 1, must: true }, { ids: [ITEM.garlic, ITEM.garlicPowder], count: 1 }, { ids: [ITEM.pestle], count: 1, must: true }], 4);
+            // Kamil leaves no points, and Dessous comes with no altar on the way to him.
+            if (!hasPotion()) await pray();
             // The pub starts a scene of its own (dt_blood.rs2 hair_of_the_dog_entered) that ends in the talk with Malak.
             await go('Hair of the Dog', { ...MALAK, tol: 3 });
             if (await q.waitUntil(() => q.dialogOpen(), 6)) await q.converse([/special Diamond/i, /^Yes$/i, /^How can I kill Dessous/i, /don't need to know anything/i], () => state().blood >= BLOOD.agreed && !q.dialogOpen(), 150);
