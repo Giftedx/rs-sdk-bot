@@ -436,6 +436,8 @@ describe('dig site resume', () => {
         expect(digExtra(6, pack(707))).toEqual([{ id: 954, count: 1 }]);
         expect(digExtra(6, pack(707, 954))).toEqual([{ id: 954, count: 1 }]);
         expect(digHeld(6, pack(704, 973))).not.toContain(973);
+        // The specimen tray gives charcoal only to an account with the jar (area_digsite.rs2 [oploc2,specimen_tray]).
+        expect([digHeld(6, pack()), digHeld(6, pack(973)), digHeld(6, pack(704))].map((ids) => ids.includes(669))).toEqual([true, false, false]);
         expect([5, 7, 8].map((s) => digExtra(s, pack(954)))).toEqual([[], [], []]);
         // The kit loses its two ropes, and the one that the stage still needs stays: the bank pass keeps it or takes it.
         const kit = new Map([[954, 2], [1978, 1], [590, 1]]);
