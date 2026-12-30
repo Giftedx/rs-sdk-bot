@@ -2066,3 +2066,14 @@ test('a low air rune stock is filled again, and the pack takes a law for each ca
     const bank = [{ id: 563, count: 88 }, { id: 556, count: 264 }, { id: 557, count: 25 }];
     expect(slayerWithdrawals([], bank, 99, 90)).toMatchObject([{ id: 563, amount: 88 }, { id: 556, amount: 264 }, { id: 557, amount: 25 }]);
 });
+
+test('each swing at the trolls gets the Strength prayer when a law pays the way out and laws are left over', async () => {
+    const { boostsEachSwing } = await import('../src/combat/slayer-training');
+    const rich = { task: 'trolls', laws: 120, remainingXp: 600_000, canCast: true };
+    expect(boostsEachSwing(rich)).toBe(true);
+    // The altar trips of these camps take more ticks than the higher max hit saves.
+    expect(['hellhounds', 'fire giants', 'lesser demons', 'pyrefiends', 'cockatrice', 'blue dragons'].filter(task => boostsEachSwing({ ...rich, task }))).toEqual([]);
+    // 600,000 XP take 83 laws, and 10 stay over.
+    expect([92, 93].map(laws => boostsEachSwing({ ...rich, laws }))).toEqual([false, true]);
+    expect(boostsEachSwing({ ...rich, canCast: false })).toBe(false);
+});

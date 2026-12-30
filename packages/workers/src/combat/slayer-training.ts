@@ -75,6 +75,14 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     chaeldar: { id: 1598, name: 'Chaeldar', pos: CHAELDAR_TILE },
 };
 const ULTIMATE_STRENGTH = 10;
+/** Slayer XP that a row makes with one law (hosted runs of extra:slayer-row). */
+const XP_PER_ROW_LAW = 7_300;
+
+/** True when Ultimate Strength goes on for each swing of a task and an altar trip fills the points again. The trolls stand near an
+ *  altar: 6 of 6 pairs are faster, by 227 ticks a task (cases extra:slayer-strength-trolls, hosted runs 52649372300, 52649382785, 52650152160
+ *  and 52650161775). Lesser demons, pyrefiends and cockatrices lost 100 to 180 ticks to the trip, and blue dragons gained nothing. */
+export const boostsEachSwing = (o: { task: string; laws: number; remainingXp: number; canCast: boolean }): boolean =>
+    o.task === 'trolls' && o.canCast && o.laws >= Math.ceil(o.remainingXp / XP_PER_ROW_LAW) + 10;
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const MIRROR_SHIELD_MIN_COINS = 5_100;
@@ -2782,7 +2790,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
     // Ultimate Strength takes the max hit of the dragon dagger from 20 to 22 and drains a point in 5 swings. An altar trip
-    // takes about 200 ticks, the gain of all its points, so the boost gets only the points that the protection does not need.
+    // takes about 200 ticks, the gain of all its points, so the boost gets only the points that the protection does not need,
+    // or each swing at a camp near an altar (boostsEachSwing).
     // The pulse holds the guard: each trip and walk releases it first.
     let pulse: ReturnType<typeof createProtectPulse> | undefined, maxHit = 0;
     const endPulse = () => pulse?.release(prayer !== null);
@@ -2799,6 +2808,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         prayer ??= forceProtect();
         const splats = splatReader();
         let swingSeen = s.tick(), credited = 0;
+        const laws = countById([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])], 563);
+        const eachSwing = boostsEachSwing({ task: task.name, laws, remainingXp, canCast: canCastLumbridge(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1) });
         pulse = createProtectPulse({
             tick: () => s.tick(),
             view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false,
@@ -2813,7 +2824,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 prayer: ULTIMATE_STRENGTH,
                 speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
                 spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(ULTIMATE_STRENGTH)
-                    && points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed, { onTicks: pulse?.stats().onTicks ?? 0, kills: credited }),
+                    && (eachSwing && points > 0 || points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed, { onTicks: pulse?.stats().onTicks ?? 0, kills: credited })),
                 view: () => {
                     const st = s.sdk.getState(), fight = st?.player?.combat;
                     const own = (st?.combatEvents ?? []).filter(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc');
