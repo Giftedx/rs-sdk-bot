@@ -2055,6 +2055,15 @@ export const knightRetryRest = (v: { clock: number; restUntil: number; fledAt: n
 export const knightStallDue = (v: { hp: number; heldHeal: number; maxHp: number; need: number; floor?: number }) =>
     v.need > 0 && v.hp + v.heldHeal <= (v.floor === undefined ? knightEatAt(v.maxHp) : v.floor + DMG) + DMG;
 
+/** The most ticks that a live purchase needs to reach the pack after the shop closes. */
+export const PURCHASE_ARRIVE_TICKS = 4;
+// On the live server the pack can show a purchase 4 ticks after the buy, one tick after the shop closes. A count before
+// that reads an empty shelf, and the farm waits 1,000 ticks logged out with the bread in the pack.
+export const purchaseArrived = async (s: Parameters<typeof waitUntil>[0], got: () => number, ordered: number): Promise<number> => {
+    if (got() < ordered) await waitUntil(s, () => got() >= ordered, { timeoutTicks: PURCHASE_ARRIVE_TICKS });
+    return got();
+};
+
 // A short order can be filled by a single loaf. Treating it as an empty shelf sends the next
 // refill to the stall and locks the thief out of the bakery for the following 1,520 ticks.
 export const knightShopBackoff = (bought: number, heldHeal: number, fillTo?: number) =>
@@ -3820,6 +3829,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             let free = 28 - inv().length - 1;
             let money = coins();
             let sent = 0;
+            let ordered = 0;
             for (const item of st()?.shop?.shopItems ?? []) {
                 if (!SHOP_FOOD.test(item.name) || item.count <= 0) continue;
                 const price = Math.max(1, item.buyPrice || 12);
@@ -3828,6 +3838,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 free -= n;
                 money -= n * price;
                 healLeft -= n * heal;
+                ordered += n;
                 for (const chunk of [10, 5, 1]) {
                     while (n >= chunk) {
                         await s.direct({ type: 'shopBuy', slot: item.slot, amount: chunk, reason: 'SDK' } as any);
@@ -3839,7 +3850,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             }
             await waitTicks(s, 1);
             await s.direct({ type: 'closeShop', reason: 'SDK' } as any);
-            const got = food() - before;
+            const got = await purchaseArrived(s, () => food() - before, ordered);
             bought += Math.max(0, got);
             if (knightShopBackoff(got, heldHeal(), fillTo)) shopRetryAt = clock() + 100;
             else clearWaits(shopWaitKey);
