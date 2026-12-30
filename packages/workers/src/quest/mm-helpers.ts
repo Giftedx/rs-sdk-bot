@@ -176,6 +176,16 @@ export function atollEatAt(pos: { worldX: number; worldZ: number } | null | unde
     return Math.max(twoHits, Math.min(3 * 15 + 2, maxHp - 7));
 }
 
+/** The hardest hit of a guard in the temple. */
+export const TEMPLE_GUARD_HIT = 14;
+/**
+ * The Hitpoints at which a meal goes before a step out of the temple. A gnome meal ends the step of its tick and holds the
+ * player for 3 more ticks, so a bite each 4 ticks stands still between the guards. Only the next hit can make it worth that:
+ * one guard's late hit behind Protect from Melee, or one of each guard in reach without it.
+ */
+export const templeStepMealAt = (protectedNow: boolean, guardsInReach: number): number =>
+    TEMPLE_GUARD_HIT * (protectedNow ? 1 : Math.max(1, Math.min(3, guardsInReach)));
+
 // walkStop checks its predicate both inside walkPath and before a retry.
 // Latch a stalled exit across retries and count published ticks, not calls.
 export function templeEdgeStall() {

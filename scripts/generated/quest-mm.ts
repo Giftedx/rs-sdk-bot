@@ -68,6 +68,7 @@ import {
     MM_VARROCK_CASTS,
     templeBoxTicks,
     templeMove,
+    templeStepMealAt,
     TEMPLE_POCKET_TICKS,
     TEMPLE_REROLL_STILL,
     mmPlace,
@@ -242,6 +243,8 @@ const addTick = (cb: () => void): (() => void) => { const u = q.s.onTick(cb); ti
 try {
     const meals = (): number => MEALS.reduce((n, id) => n + q.cnt(id), 0);
     let nextBite = 0, sharks = -1, gardenReserve = 0;
+    // The temple loop walks in this tick, so a meal waits (templeStepMealAt).
+    let templeStepping = false;
     const greegree = (): boolean => (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.greegree);
     const mealBusy = () => q.T() < nextBite || hpFloorOf(q.s)?.mealInFlight();
     // True when an eat went out at or after `t`: each meal sets nextBite to its send tick plus EAT_TICKS.
@@ -268,6 +271,10 @@ try {
         if (mealBusy() || locOpPending) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
         const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree(), q.s.sdk.getSkill('Hitpoints')?.baseLevel));
+        if (templeStepping && place() === 'temple') {
+            const inReach = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /guard/i.test(n.name) && n.distance <= 1).length;
+            if (q.hp() > templeStepMealAt(!!q.st()?.prayers?.activePrayers?.[14], inReach)) return;
+        }
         const c = selectQuestFood(q.st(), { food: MEALS, eatAt });
         if (!c) return;
         nextBite = q.T() + EAT_TICKS; sharks = meals();
@@ -2203,6 +2210,8 @@ try {
             }
             if (z() > 6400) await q.fail('temple rope');
         };
+        // The first tick between the guards is free: it belongs to the prayer and the first step, not to a meal.
+        templeStepping = true;
         await ropeUp();
         const roofWay = async (): Promise<void> => {
             await walk('temple roof back', [{ x: 2794, z: 2774, tol: 1 }]);
@@ -2276,6 +2285,7 @@ try {
                 console.log(`NOTE temple move=${kind} at ${q.T()} from ${a.worldX},${a.worldZ} via ${move.path.map(w => `${w.x},${w.z}`).join(' ')} guards=${guards.map(g => `${g.x},${g.z}`).join(' ')}`);
             }
             if (move.kind !== 'wait') pocketAt = -1; else if (pocketAt < 0) pocketAt = q.T();
+            templeStepping = move.kind !== 'wait';
             if (move.kind === 'ladder') {
                 // The op walks to 2806,2785 and climbs from there: 4 delayed ticks.
                 await q.opLoc(q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 }, 1);
@@ -2308,6 +2318,7 @@ try {
                     .sort((u, v) => templeStepKey(u) - templeStepKey(v))[0];
                 if (s) {
                     tried.set(`${s.x},${s.z}`, q.T());
+                    templeStepping = true;
                     await q.s.direct({ type: 'walkTo', x: s.x, z: s.z, running: false, reason: 'SDK' });
                 }
             }
@@ -2315,6 +2326,7 @@ try {
             const b = q.pos()!;
             still = b.worldX === a.worldX && b.worldZ === a.worldZ ? still + 1 : 0;
         }
+        templeStepping = false;
         console.log(`NOTE temple box ${q.T() - boxAt} ticks at ${q.pos()?.worldX},${q.pos()?.worldZ} level=${level()} out=${floorOut()}`);
         if (level() === 1) await roofWay();
         // Boxed with no way out: the Varrock Teleport and back, on the last law too when the clock has run out.

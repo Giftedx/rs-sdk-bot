@@ -43,6 +43,8 @@ export interface PulseView {
     protectOn: boolean;
     points: number;
     dialogOpen: boolean;
+    /** The server takes no button now, in the delay of a meal or a door. A prayer that stays off then is no late button. */
+    held?: boolean;
 }
 export interface PulseOptions {
     /** Ticks between two attacks of an NPC type (param attackrate). */
@@ -149,8 +151,10 @@ export function protectPulse(o: PulseOptions) {
             // `decide` reads what the last tick asked for before this tick replaces it.
             const on = decide(now, v);
             if (!on) askedAt = undefined;
+            else if (v.held) askedAt = undefined;
             else if (!asked && !v.protectOn) askedAt = now;
-            return asked = on;
+            asked = on && !v.held;
+            return on;
         },
         toggled(): void { stats.toggles++; },
     };

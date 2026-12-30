@@ -153,6 +153,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // The prayer against an NPC that chases the player and is not in reach yet. An action holds the player beside it, and a
     // prayer button ends the action, so the action starts with this prayer on.
     let chased: number | null = null;
+    // The protection for the attackers of the last tick. A meal that holds the player starts with it on.
+    let needed: number | null = null;
+    // A held player takes no input: the server drops a prayer button of that time (p_finduid), and nothing shows the loss.
+    // Only the practice server sends `delayed`, so the live client goes by the known time of its own meals and buried bones.
+    const inputHeld = (st: any, now: number): boolean => st?.player?.delayed === true || isInputDelayed(s, now);
     // The tick in which the state showed that a button of Protect from Melee was lost.
     let lostAt = -Infinity, onSentAt = -Infinity, onShown = true;
     const pulse = protectPulse({ rate: id => o.npcThreats?.get(id)?.attackRate ?? 4, careful: () => careful });
@@ -281,6 +286,25 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
     };
 
+    // Right before a meal that holds the player: the protection goes on in this tick, because the next one comes after the delay.
+    // A bite each 4 ticks leaves no other free tick. A prayer button keeps a walk, and the meal ends an action in any case.
+    const coverMeal = (now: number) => {
+        const st = s.sdk.getState();
+        const want = betweenHits ? PROTECT.melee : needed ?? chased;
+        if (want === null || flicksPaused || forcedProtects.at(-1)?.steady || stats.yielded || !st?.player || st.player.isDead) return;
+        if ((st.prayers?.prayerPoints ?? 0) < 1 || windowOpen(st, dialogOpenedAt, client)) return;
+        if ((expect ?? believedPrayers(st, intents, now, STATE_LAG - 1)).includes(want)) return;
+        // One input for the prayer and one for the meal.
+        if (inputs + (sentAt === now ? sent : 0) + 2 > TICK_INPUTS) return;
+        why = 'before-meal';
+        toggle(want);
+        intents.set(want, { on: true, at: now });
+        owned.set(want, now);
+        betweenHits = false;
+        flickAt = now;
+        stats.protects++;
+    };
+
     // Every input of the script passes here before the client sends it.
     const note = (action: unknown) => {
         const a = action as Action | null;
@@ -303,16 +327,20 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             // The script chose from the prayers before a flick in progress. The flick finishes first, so the script's
             // button acts on those prayers; two ticks later the repair turns on a chosen prayer the state shows off.
             if (resume.length && !stats.yielded && holders === 0) finish(now);
+            if (inputHeld(s.sdk.getState(), now)) return;
             const after = intendToggle(intents, expect ?? believedPrayers(s.sdk.getState(), intents, now), prayer, now);
             if (expect) { expect = after; expectAt = now; }
             return;
         }
         // A held guard keeps no attack to send again after the hold.
         if (holders > 0) { pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null; return; }
+        const heldBefore = inputHeld(s.sdk.getState(), now);
         // Record server OpHeld p_delay (potions, bones, karambwan/gnome food), accounting for 5-input tick carryover.
         if (a.type === 'useInventoryItem') {
             const delay = opHeldActionInputDelay(a, s.sdk.getState());
-            if (delay > 0) {
+            // The server refuses a meal in the delay of the last one, so that click adds no delay.
+            if (delay > 0 && !heldBefore) {
+                coverMeal(now);
                 const usedBefore = inputs + (sentAt === now ? sent : 0);
                 const carry = Math.floor(usedBefore / TICK_INPUTS);
                 recordOpHeldInputDelay(s, now + carry, delay);
@@ -329,7 +357,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (isDyingAttackClick(a, st0)) { inputs++; pending = { kind: 'none' }; return; }
         const attack = (a.type === 'interactNpc' || a.type === 'interactPlayer') && attackTarget(a, st0);
         const cost = actionInputCost(a, st0);
-        beforeInput(a, attack, cost);
+        if (!heldBefore) beforeInput(a, attack, cost);
         inputs += cost;
         pendingResend = false;
         attackerIndex = null;
@@ -715,17 +743,18 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
         betweenHits = false;
         chased = null;
+        needed = wanted.find(i => i >= 12) ?? null;
         if (chaser) {
             const threat = { threatNow: true, rival: null, npc: chaser, incoming: incomingMaxHit(st, selfSlot, chaser, { ...threatOpts, step }) };
             const named = forcedProtects.at(-1)?.index;
             chased = chooseWantedPrayers(st, prayers, named === undefined ? o : { ...o, protect: () => named }, threat, { kind: 'none' }, named !== undefined)[0] ?? null;
         }
-        const p14 = PROTECT.melee, fresh = hitTicks.splice(0);
+        const p14 = PROTECT.melee, fresh = hitTicks.splice(0), locked = inputHeld(st, now);
         const attackers = !stats.manual && wanted.includes(p14) && !forcedProtects.at(-1)?.steady && !rivalNear && pending.kind !== 'other'
             ? pulseAttackers(st, p, selfSlot, { ...threatOpts, step }) : null;
         careful = typeof p.hp !== 'number' || p.hp <= (incoming ?? p.hp)
             || !!attackers?.some(a => (o.npcThreats?.get(a.id)?.maxHit ?? 0) >= HARD_HIT);
-        const pulseOn = pulse.want(now, { attackers: attackers ?? [], hits: fresh, protectOn: active.includes(p14), points: prayers.prayerPoints, dialogOpen: false });
+        const pulseOn = pulse.want(now, { attackers: attackers ?? [], hits: fresh, protectOn: active.includes(p14), points: prayers.prayerPoints, dialogOpen: false, held: locked });
         if (attackers && !pulseOn) {
             betweenHits = true;
             wanted = wanted.filter(i => i !== p14);
@@ -742,6 +771,12 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         for (const i of wanted) keep.set(i, prayerKeepExpiry(i, now, calm));
 
         if (prayers.prayerPoints < 1) return;
+        // The first free tick sends what is missing. The meal ended the attack, so with a prayer on that tick starts it again.
+        if (locked) {
+            markPulseCover(s.sdk, false);
+            if (active.length && fights(now) && !postDelayActionPending(s)) pendingResend = true;
+            return;
+        }
         const windows = windowOpen(st, dialogOpenedAt, client);
         markPulseCover(s.sdk, attackers !== null && !windows && !flicksPaused && !p.delayed && now - lostAt > LOST_COVER_TICKS);
         const required = forcedProtects.at(-1);

@@ -68,6 +68,7 @@ import {
     mmTeleportRunes,
     templeBoxTicks,
     templeMove,
+    templeStepMealAt,
     mmPlace,
     mmStatueFirst,
     MM_CHILD_LENDS,
@@ -1098,4 +1099,12 @@ test('the tunnel keeps the last prayer points for the skeletons', () => {
     expect(tunnelPrayer(at, zombie, 3, false)).toBe('on');
     expect(tunnelPrayer(at, [npc('Monkey Zombie', 6)], 3, false)).toBe('free');
     expect([2764, 2736, 2704, 2700].map(worldX => pastSkeletons({ worldX }))).toEqual([false, false, false, true]);
+});
+
+test('a step out of the temple goes before a meal, unless the next hit can kill', () => {
+    // The landing of run 52670562783 seed 10: three guards, 34 of 75 Hitpoints and no prayer on yet, so one tick of hits can kill.
+    expect(templeStepMealAt(false, 3)).toBe(42);
+    expect(templeStepMealAt(false, 0)).toBe(14);
+    // Behind the prayer only a late hit lands.
+    expect(templeStepMealAt(true, 3)).toBe(14);
 });
