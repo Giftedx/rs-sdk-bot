@@ -9,7 +9,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { hpFloorOf } from '../../../core/src/hp-floor';
 import { createProtectPulse, holdSessionPrayer } from '../../../core/src/prayer-guard';
-import { holdSessionEater } from '../../../core/src/sustain';
+import { holdSessionEater, isInputDelayed } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { poisonSplat } from '../../../core/src/own-hitsplats';
 import { sessionWalker, walkPath, wildEscapeGoal } from '../../../core/src/walk';
@@ -896,9 +896,15 @@ export async function primeKbd(s: CombatSession): Promise<KbdPrimed> {
     await s.sdk.sendUseItem(row.slot, row.optionsWithIndex.find(v => /^drink$/i.test(v.text))?.opIndex ?? 1);
     if (!(await waitUntil(s, () => kbdCount(st()!, row.id) < before, { timeoutTicks: 6 }))) throw Error('KBD antifire dose unobserved');
     const tick = s.tick();
-    if (!s.sdk.getEquipment().some(i => i.slot === 5 && i.id === 1540) && !st()?.prayers.activePrayers[PROTECT_MAGIC]) {
-        await s.sdk.sendTogglePrayer(PROTECT_MAGIC);
-        if (!(await waitUntil(s, () => !!st()?.prayers.activePrayers[PROTECT_MAGIC], { timeoutTicks: 5 }))) throw Error('KBD Protect from Magic unobserved');
+    if (!s.sdk.getEquipment().some(i => i.slot === 5 && i.id === 1540)) {
+        const praying = () => !!st()?.prayers.activePrayers[PROTECT_MAGIC];
+        // The server drops a prayer button while the drink holds the player (p_finduid), and nothing shows the loss.
+        for (let i = 0; i < 3 && !praying(); i++) {
+            await waitUntil(s, () => !isInputDelayed(s), { timeoutTicks: 4 });
+            await s.sdk.sendTogglePrayer(PROTECT_MAGIC);
+            await waitUntil(s, praying, { timeoutTicks: 3 });
+        }
+        if (!praying()) throw Error('KBD Protect from Magic unobserved');
     }
     const next = KBD_ANTIFIRE[KBD_ANTIFIRE.indexOf(row.id as (typeof KBD_ANTIFIRE)[number]) + 1] ?? VIAL;
     return { tick, potions: { [row.id]: -1, [next]: 1 } };

@@ -36,6 +36,7 @@ import {
     kbdRetreat,
     kbdRetreatReason,
     leaveKbdEntrancePit,
+    primeKbd,
     runKbd,
     runKbdCamp,
     runKbdOne,
@@ -671,6 +672,31 @@ const playBowCamp = async (o: { jobCap?: number; breathAt?: number; arriveAt?: n
     const r = await run;
     return { r, uncovered, home: player.worldZ === 3424, plan: plan?.(), breaths, onTicks, secondAt, offSafe, readyFor };
 };
+
+test('the prayer in front of the lever comes on although the server drops a button in the delay of the drink', async () => {
+    let tick = 0, praying = false, queued = false, heldUntil = 0;
+    const onTick = new Set<() => void>();
+    const inventory = [{ id: 2452, count: 1, slot: 0, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] }];
+    const s: any = {
+        name: 'Helper', client: {}, tick: () => tick, ended: new Promise(() => {}),
+        onTick: (f: () => void) => { onTick.add(f); return () => onTick.delete(f); },
+        sdk: {
+            getState: () => ({ tick, inventory, equipment: [], prayers: { prayerPoints: 99, activePrayers: Array.from({ length: 15 }, (_, i) => i === PROTECT_MAGIC && praying) } }),
+            getInventory: () => inventory, getEquipment: () => [],
+            // A drink holds the player for 2 ticks after its own (p_delay), and protectfrommagic.rs2 needs a free player (p_finduid).
+            sendUseItem: async () => { inventory[0] = { ...inventory[0]!, id: 2454 }; heldUntil = tick + 3; return { success: true }; },
+            sendTogglePrayer: async () => { if (tick >= heldUntil) queued = !queued; return { success: true }; },
+        },
+    };
+    const timer = setInterval(() => { tick++; if (queued) { praying = !praying; queued = false; } for (const f of [...onTick]) f(); }, 1);
+    try {
+        const r = await primeKbd(s);
+        expect(praying).toBe(true);
+        expect(r.potions).toEqual({ 2452: -1, 2454: 1 });
+    } finally {
+        clearInterval(timer);
+    }
+});
 
 test('the bow camp prays on the ticks of the breath and not between them', async () => {
     const { r, uncovered, home, plan, breaths, onTicks } = await playBowCamp();
