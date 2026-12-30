@@ -1572,7 +1572,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: kind ? [] : Array.from({ length: 11 }, () => ({ id: 329, count: 1 })),
         bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 99), { id: 227, count: 1 }, { id: 1329, count: 1 },
           { id: 995, count: 15_000 }, ...(kind ? [{ id: 329, count: 11 }] : [])] },
-      pass: (s: string) => ok(s) && (kind ? /^QUEST_SWEEP_EAT_FIRST .*"eatTo":90,"take":\[\{"id":329/m : /^QUEST_SWEEP_EAT_FIRST .*"eatTo":90\}/m).test(s) && !/flee_guard flee/.test(s) })),
+      pass: (s: string) => ok(s) && (kind ? /^QUEST_SWEEP_EAT_FIRST .*"eatTo":90,"take":\[\{"id":329/m : /^QUEST_SWEEP_(?:EAT_FIRST .*"eatTo":90\}|FEED .*"take":\[\{"id":329)/m).test(s) && !/flee_guard flee/.test(s) })),
+    // Arrg with no meal at 65 of 99 (hosted run 52664401271, seed 8) and at 24, where the account may have to teleport away.
+    ...[65, 24].map((hp): BenchCase => ({ key: `extra:trolllove-arrg-no-meal-${hp}`, script: 'scripts/aio-quester.ts', preset: 'quest_trolllove_arrg', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_trolllove_arrg!, current: { Hitpoints: hp }, inventory: [...(PRESETS.quest_trolllove_arrg!.inventory ?? []).filter(i => i.id !== 385), { id: 1333, count: 1 }] },
+      pass: (s: string) => (ok(s) || (hp < 65 && /arrg: left at \d+ hitpoints/.test(s))) && !/flee_guard flee/.test(s) && !/died=true/.test(s) })),
     // Eadgar's Ruse stage 71: %eadgar_quest 70, the logs, 6 grain and 3 chickens still owed (varps 336, 337 and 338),
     // the kit in the Falador bank. Master refused: "journal stage 71 has no resume".
     { key: 'extra:sweep-eadgar-resume-71', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
@@ -2625,11 +2629,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [{ id: 995, count: 13_735 }, { id: 563, count: 70 }, { id: 556, count: 115 }, { id: 555, count: 75 }] },
       pass: (s: string) => ok(s) && /REGICIDE_BAKER /.test(s) && !/QUEST_SWEEP_BUY \{"item":884,/.test(s) },
     // Death Plateau's 10 trout for an account whose fish are gone: Roachey's feathers, the river, a fire.
-    { key: 'extra:river-trout', script: 'scripts/route/river-trout.ts', preset: 'quest_death', scriptArgs: ['10'], timeoutMs: 600_000,
+    ...(['', '-meals'] as const).map((kind): BenchCase => ({ key: `extra:river-trout${kind}`, script: 'scripts/route/river-trout.ts', preset: 'quest_death', scriptArgs: kind ? ['10', '10'] : ['10'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_death!, position: { x: 2577, z: 3292, level: 0 }, inventory: [], equipment: [], coins: 0,
         skills: { ...PRESETS.quest_death!.skills, Fishing: 99, Cooking: 99, Firemaking: 99, Fletching: 99 },
         bank: [[995, 13_000], [309, 1], [946, 2], [1511, 4], [590, 1], [2351, 4], [563, 60], [556, 100], [555, 70]].map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: (s: string) => /RESULT ok river-trout trout=1\d/.test(s) },
+      pass: (s: string) => { const [, trout, salmon] = /RESULT ok river-trout trout=(\d+) salmon=(\d+)/.exec(s) ?? []; return Number(trout) >= 10 && (!kind || Number(trout) + Number(salmon) >= 20); } })),
     // Agility 56, the level of the quest, falls from a broken bridge on 17 of 256 rolls (upass_obstacles.rs2
     // upass_cross_bridge). The cleared bit 17 of %ibanmulti (varp 162) makes the first fall open Koftik's talk. The pit jumps
     // of Tirannwn roll the same (quest_regicide.rs2 regicide_jump_pitfall).

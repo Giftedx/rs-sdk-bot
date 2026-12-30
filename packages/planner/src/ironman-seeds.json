@@ -1138,7 +1138,8 @@
       "the-golem",
       "roving-elves",
       "quest-again",
-      "late-casts"
+      "late-casts",
+      "troll-meals"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1205,7 +1206,8 @@
       "favour-runecraft",
       "tutab-laws",
       "quest-again",
-      "late-casts"
+      "late-casts",
+      "troll-meals"
     ],
     "NextQuests": [
       "camp-99",
@@ -1231,7 +1233,8 @@
       "tutab-laws",
       "favour-at-batch",
       "quest-again",
-      "late-casts"
+      "late-casts",
+      "troll-meals"
     ]
   },
   "next": [

@@ -2033,6 +2033,14 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             evidence: `${spec.evidence}; Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-few-laws comes from Uzer with three law runes in the bank, extra:roving-no-laws walks out of Tirannwn without one, and extra:roving-lost-pebble goes to Golrie`,
         }),
     },
+    // The four quests of the row cost 100 to 160 hitpoints. The river step looks at the meals too, so no trout count skips it.
+    'troll-meals': {
+        'qp-troll-chain': spec => ({ ...spec, steps: spec.steps.map(s => {
+            if (s.text !== 'scripts/route/river-trout.ts 10') return s;
+            const { skipIfOwnedIds: _ids, skipIfOwnedMin: _min, ...step } = s;
+            return { ...step, text: 'scripts/route/river-trout.ts 10 10' };
+        }) }),
+    },
     'the-golem': { 'fishing-contest': spec => ({ ...spec, steps: [...spec.steps, quester('golem', 'The Golem')] }) },
 };
 

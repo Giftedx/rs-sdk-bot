@@ -10,7 +10,8 @@
 // ride crashes 1 time in 250 (:162-196): the bot lands at 2799,3794 and the sled lies on 2799,3795.
 // The Trollheim teleport (from Eadgar's Ruse) brings the bot back from the foot of the slope and from Arrg's fight.
 // TR_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { trollLocationStep, trollMeleeWeaponId } from '../../packages/workers/src/quest/troll-rocks';
+import { sessionFeeds } from '../../packages/core/src/hp-floor';
+import { arrgPlan, trollLocationStep, trollMeleeWeaponId } from '../../packages/workers/src/quest/troll-rocks';
 import { openQuest } from './quest-lib';
 
 const ITEM = { swampTar: 1939, wax: 30, sled: 4083, sledWaxed: 4084, sledWax: 4085, flower: 4086, scimitar: 1333, shield: 1201 };
@@ -285,6 +286,7 @@ try {
         // The stronghold trolls around Arrg (maps/m44_157.jm2: 7 within 10 tiles) attack, and a hit closes the dialog
         // (proof trials: the page after "Whaaaaaaaat?" or the option shut at once), so the bot kills an attacker first.
         const attacker = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.inCombat && n.distance <= 3 && !/^(arrg|ug|aga)$/i.test(n.name) && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text)));
+        const arrg = () => arrgPlan({ feeds: sessionFeeds(q.s, q.inv()), points: q.st()?.prayers?.prayerPoints ?? 0, hp: q.st()?.player?.hp ?? 0 });
         await pfm(true);
         try {
             for (let i = 0; i < 8 && z() > 4000; i++) {
@@ -300,7 +302,10 @@ try {
                 await q.talkTo(n);
                 await q.waitUntil(() => q.dialogOpen(), 20);
                 let shut = 0;
+                // Arrg attacks at the arrival, so the plan for his place stands before the option.
+                q.planLowHp(arrg() === 'fight');
                 await q.converse([/i am here to kill you/i], () => { shut = q.dialogOpen() ? 0 : shut + 1; return z() < 4000 || shut >= 6; }, 80);
+                if (z() > 4000) q.planLowHp(false);
             }
             if (z() > 4000) await q.fail('arrg talk');
             await closeDlg();
@@ -309,6 +314,13 @@ try {
             const t1 = q.T();
             while (gone < 1 && q.T() - t1 < 500) {
                 await q.guard('arrg');
+                const plan = arrg();
+                q.planLowHp(plan !== 'guards');
+                if (plan === 'leave' && q.cnt(563) >= 2 && q.cnt(554) >= 2) {
+                    const why = `arrg: left at ${q.st()?.player?.hp} hitpoints and ${q.st()?.prayers?.prayerPoints} prayer points`;
+                    await q.teleport('trollheim teleport', 'magic:trollheim_teleport', TROLLHEIM.x, TROLLHEIM.z);
+                    await q.fail(why);
+                }
                 if (q.dialogOpen()) { await closeDlg(); continue; }
                 const n = q.npc(/^arrg$/i);
                 if (!n) { if (seen) gone++; await q.waitTicks(1); continue; }
@@ -325,6 +337,7 @@ try {
             if (gone < 1) await q.fail('arrg');
             q.milestone(40);
         } finally {
+            q.planLowHp(false);
             await pfm(false);
         }
         // 11. Trollheim teleport; Ug completes the quest.

@@ -373,6 +373,15 @@ describe('the cuts of an account order', () => {
         expect(Object.keys(cuts).filter(name => cuts[name]!.includes('favour-at-batch'))).toEqual(['NextQuests']);
     });
 
+    test('troll-meals makes the river step of the troll row look at the meals too', () => {
+        const river = (own: string[]) => (planRowSpec('qp-troll-chain', NEXT, own) as { steps: RowStep[] }).steps.find(s => s.text.includes('river-trout.ts'))!;
+        const trout = view({}, [[333, 288]]);
+        expect(stepDecision(river([]), trout).run).toBe(false);
+        expect(river(['troll-meals']).text).toBe('scripts/route/river-trout.ts 10 10');
+        expect(stepDecision(river(['troll-meals']), trout).run).toBe(true);
+        expect(loadIronmanNextCuts()).toContain('troll-meals');
+    });
+
     test('quest-again gives a quest that can go on from its journal a second try, and then the row stops', () => {
         const sweep = (own: string[]) => (planRowSpec('waterfall', NEXT, own) as { steps: RowStep[] }).steps.find(s => s.text.includes(' sweep waterfall '))!;
         const again = sweep(['first-quests-carry', 'quest-again']);
@@ -665,7 +674,7 @@ describe('the cuts of an account order', () => {
             const { accounts, cuts } = seeds as unknown as Record<'accounts' | 'cuts', Record<string, string[]>>;
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
-                expect(cuts[name]).toEqual([...cuts[run]!, 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts']);
+                expect(cuts[name]).toEqual([...cuts[run]!, 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'troll-meals']);
             }
         });
 
