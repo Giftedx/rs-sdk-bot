@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hauntedmineJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { hauntedMineDarkLevelStairs } from '../src/quest/sweep-travel';
-import { isLiveTreusBoss, takeTreusRewardKey, type TreusBossNpc } from '../src/quest/treus';
+import { isLiveTreusBoss, onTreusFloor, takeTreusRewardKey, treusOwnGhost, type TreusBossNpc } from '../src/quest/treus';
 import { REPO_ROOT } from '../src/quest/types';
 
 const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_hauntedmine';
@@ -57,6 +57,46 @@ describe('Haunted Mine resume', () => {
         expect(hauntedMineDarkLevelStairs(2730, 4563)).toEqual({ x: 2731, z: 4561 });
         expect(hauntedMineDarkLevelStairs(2712, 4593)).toEqual({ x: 2709, z: 4591 });
         for (const [x, z] of [[2733, 4536], [2774, 4577], [2811, 4454]]) expect(hauntedMineDarkLevelStairs(x!, z!)).toBeUndefined();
+    });
+});
+
+describe('Haunted Mine on the boss level', () => {
+    const ghost = (index: number, x: number, z: number, name = 'Treus Dayth') => ({ index, name, x, z });
+
+    test('the ghost of another player is not the own one, before and after the key', () => {
+        const own = treusOwnGhost(), theirs = ghost(9203, 2780, 4459);
+        own.wake([theirs]);
+        own.see([theirs]);
+        expect(own.find([theirs])).toBeUndefined();
+        own.see([theirs, ghost(9310, 2788, 4458)]);
+        expect(own.find([theirs, ghost(9310, 2794, 4452)])?.index).toBe(9310);
+        expect(own.find([theirs, ghost(9310, 2794, 4452, 'Ghost')])?.index).toBe(9310);
+        expect(own.find([theirs])).toBeUndefined();
+        expect(own.find([ghost(9400, 2788, 4458)])).toBeUndefined();
+    });
+
+    test('a Take that wakes no ghost keeps the living one, and a new ghost replaces a dead one', () => {
+        const own = treusOwnGhost(), first = ghost(1, 2788, 4458);
+        own.wake([]);
+        own.see([first]);
+        own.wake([]);
+        own.see([]);
+        expect(own.find([first])?.index).toBe(1);
+        own.see([ghost(2, 2788, 4458)]);
+        expect(own.find([first, ghost(2, 2780, 4454)])?.index).toBe(2);
+    });
+
+    test('a stop in the fight goes on in place with the live kit, and leaves without it', () => {
+        const pack = new Map([[1755, 1], [1387, 1], [560, 18], [562, 36], [556, 183], [385, 18], [4075, 1]]);
+        const start = (at: { x: number; z: number }, held = pack, stage = 7) =>
+            resumeStart(QUEST_RESUME.hauntedmine!, 'Haunted Mine', stage, { here: { ...at, level: 0 }, held: id => held.get(id) ?? 0 });
+        expect(start({ x: 2782, z: 4456 })).toMatchObject({ kind: 'resume', from: 7, inPlace: true });
+        expect(start({ x: 2808, z: 4453 })).toMatchObject({ inPlace: true });
+        for (const [id, count] of [[385, 1], [1755, 0], [1387, 0], [556, 40]] as const)
+            expect(start({ x: 2782, z: 4456 }, new Map([...pack, [id, count]]))).not.toHaveProperty('inPlace');
+        expect(start({ x: 2745, z: 4437 })).not.toHaveProperty('inPlace');
+        expect(start({ x: 2782, z: 4456 }, pack, 9)).not.toHaveProperty('inPlace');
+        expect(onTreusFloor({ x: 2772, z: 4449, level: 0 })).toBe(false);
     });
 });
 

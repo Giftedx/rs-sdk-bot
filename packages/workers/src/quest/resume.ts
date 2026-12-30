@@ -11,6 +11,7 @@ import { barbarianOutpost, OUTPOST_WEST } from './horror';
 import { regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { MINE_FOOD, onTreusFloor, treusCovered } from './treus';
 import { ahoyJournalStage, ahoyResumeInPlace } from './ahoy';
 import { mdaughterJournalStage, mdaughterResumeInPlace } from './mdaughter';
 import { BARCRAWL_CARD, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlCostFrom, barcrawlDoneByCage, castRunes } from './barcrawl';
@@ -1224,6 +1225,19 @@ export function hauntedmineJournalStage(body: string): number | undefined {
 export function hauntedmineHeld(stage: number): readonly number[] {
     return [...(stage >= 1 && stage < 5 ? [4078] : []), ...(stage >= 3 ? [4075] : []), ...(stage >= 9 ? [4077] : [])];
 }
+
+/**
+ * A stop in the Treus fight leaves the account on the boss level (treus.ts onTreusFloor), and a login there wakes a new
+ * ghost with the key. The walk out of the mine, the bank pass and the way back take about 1,000 ticks. The account goes
+ * on in place with the chisel, the staff of fire, the runes for a fight and the food for the worst one.
+ */
+export function hauntedmineInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if ((stage !== 7 && stage !== 8) || !onTreusFloor(here)) return undefined;
+    const casts = Math.min(held(560) + held(562) + held(565) + held(558), Math.floor(held(556) / 4));
+    return held(1755) > 0 && held(1387) > 0 && casts >= TREUS_CASTS && treusCovered(60, MINE_FOOD.map(id => ({ id, count: held(id) }))) ? stage : undefined;
+}
+/** The casts that a fight in place needs. A live fight with a second round took 29 (sweep.ts). */
+const TREUS_CASTS = 30;
 
 // Troll Romance: %troll_love (varp 385), quests/quest_troll_love/configs/quest_troll_love.constant (complete 45);
 // troll_love_journal.rs2 prints the current stage's line in @dbl@ after the struck-through ones.
@@ -2485,7 +2499,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // The script reads each finer step from the varps, and the sweep's kit comes from them too (ahoy.ts ahoyNeeds).
     ahoy: { key: 'ahoy', title: /Ghosts Ahoy/i, stage: ahoyJournalStage, complete: 8, inPlace: ahoyResumeInPlace },
     mdaughter: { key: 'mdaughter', title: /Mountain Daughter/i, stage: mdaughterJournalStage, complete: 70, inPlace: mdaughterResumeInPlace },
-    hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld },
+    hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld, inPlace: hauntedmineInPlace },
     // The candles and Excalibur are tradeable=no (quest_arthur.obj:16,63,94): an earlier run at stage 4 can have made
     // the candle (candle_maker.rs2:11) or got Excalibur (beggar.rs2:122), and the sweep withdraws a banked one. A banked
     // Excalibur also hides the Lady's offer (lady_of_the_lake.rs2:4). The candle maker takes the wax before Thrantax
