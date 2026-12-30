@@ -79,6 +79,7 @@ const STOPS: [file: string, text: string, tool: StartTool][] = [
     ['scripts/route/morytania-prep.ts', 'no hammer in bank', 'hammer'],
     ['scripts/route/rune-axe.ts', 'no hammer in pack or bank', 'hammer'],
     ['packages/workers/src/bank-artisan/smithing.ts', 'no hammer in pack, worn or bank', 'hammer'],
+    ['scripts/route/fm-unlock.ts', 'no tinderbox in the pack or the bank', 'tinderbox'],
     ['packages/workers/src/bank-artisan/firemaking.ts', 'site requires an owned tinderbox', 'tinderbox'],
     ['packages/workers/src/bank-artisan/firemaking.ts', 'tinderbox unaffordable: budget', 'tinderbox'],
     ['packages/workers/src/bank-artisan/firemaking.ts', 'tinderbox shop observed empty', 'tinderbox'],
