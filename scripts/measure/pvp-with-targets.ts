@@ -79,6 +79,7 @@ const runOn = async (t: typeof targets[number]) => {
     const tile = `${p.worldX},${p.worldZ}`, stopped = lastTile.get(t) === tile;
     lastTile.set(t, tile);
     const gate = stopped ? t.sdk.getState()?.nearbyLocs?.find(l => /gate|door/i.test(l.name) && l.distance <= 2 && l.optionsWithIndex?.some(o => /^open$/i.test(o.text))) : undefined;
+    if (gate) console.log(`TARGET_GATE ${t.tick()} ${tile} ${gate.name} ${gate.id} ${gate.x},${gate.z}`);
     if (gate) return void await t.sdk.sendInteractLoc(gate.x, gate.z, gate.id, gate.optionsWithIndex.find(o => /^open$/i.test(o.text))!.opIndex);
     let left = 20, x = p.worldX, z = p.worldZ;
     for (const w of findLongPath(0, x, z, toX, toZ)) {
@@ -88,7 +89,8 @@ const runOn = async (t: typeof targets[number]) => {
         x += Math.sign(w.x - x) * n; z += Math.sign(w.z - z) * n; left -= n;
         if (!left) break;
     }
-    await t.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
+    const sent = await t.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
+    console.log(`TARGET_WALK ${t.tick()} ${tile} to ${x},${z} ${JSON.stringify(sent)}`);
 };
 const standBy = (t: typeof targets[number]) => (async () => {
     while (!done && await nextTick(t)) { if (defend && await defend(t)) break; if (landsAt) await runOn(t); }
