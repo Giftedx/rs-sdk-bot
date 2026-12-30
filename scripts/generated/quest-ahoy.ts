@@ -24,6 +24,8 @@ import { buyAtFidelio, SHOP_COINS, worshipWithPack } from '../route/ectofuntus';
 const TEMPLE: Spot = { x: 3654, z: 3519 };
 const VELORINA: Spot = { x: 3678, z: 3509 }, NECROVARUS: Spot = { x: 3660, z: 3515, tol: 3 }, DISCIPLE: Spot = { x: 3656, z: 3516, tol: 3 };
 const GRAVINGAS: Spot = { x: 3660, z: 3500, tol: 3 }, AK_HARANU: Spot = { x: 3689, z: 3494 };
+/** One Camelot Teleport. */
+const EXIT_RUNES: readonly (readonly [number, number])[] = [[563, 1], [556, 5]];
 const INN = { door: { x: 3670, z: 3497 }, outside: { x: 3669, z: 3497 } }, INNKEEPER: Spot = { x: 3681, z: 3495 }, ROBIN: Spot = { x: 3673, z: 3492 };
 const HARBOUR: Spot = { x: 3702, z: 3487 }, ISLAND_LANDING: Spot = { x: 3791, z: 3560 }, BURIED_BOOK: Spot = { x: 3803, z: 3530, tol: 1 };
 const PHASMATYS_BANK = { x: 3689, z: 3466, level: 0 }, BANK_DOOR = { x: 3690, z: 3472 };
@@ -195,6 +197,9 @@ try {
         const early = supplies.filter(r => ([I.amulet, I.bowlWater, I.gloves, I.logs, I.tinderbox] as number[]).includes(r.id));
         const shop = n > 0 && load.shop;
         const want = [...ecto, ...finds, ...tokens, ...(together ? supplies : early), ...(shop && !together ? [{ id: I.coins, amount: SHOP_COINS }] : [])];
+        // The runes of the teleport out of the town, two slots, when they leave two free.
+        const exit = EXIT_RUNES.map(([id, amount]) => ({ id, amount }));
+        if (slots(want) + exit.length + 2 <= 28 && exit.every(r => owned(r.id) >= r.amount)) want.push(...exit);
         const total = new Map<number, number>();
         for (const r of want) total.set(r.id, (total.get(r.id) ?? 0) + r.amount);
         await depositAllExcept(p, new Set(total.keys()));
@@ -509,15 +514,22 @@ try {
         // A pack that left its kit in Canifis for the bones takes it from the bank of the town.
         if (!TALKS && stage() === AHOY.findCrone && inTown() && ahoyKit(state(), held).length) await supplies();
     }
-    if (TALKS) {
-        // The kit is for sale in Varrock. The sweep cannot pass the barriers of the town, so without the runes the walk out ends here.
+    /** The sweep of the next quest cannot pass the barriers of the town. */
+    const exitTown = async (label: string, comp: string, x: number, z: number) => {
         await shut();
-        if (inTown() && q.canCast('magic:varrock_teleport')) await q.teleport('Varrock teleport', 'magic:varrock_teleport', 3213, 3424);
-        else if (inTown()) await leaveTown();
+        if (!inTown()) return;
+        if (q.canCast(comp)) await q.teleport(label, comp, x, z);
+        else await leaveTown();
+    };
+    if (TALKS) {
+        // The kit is for sale in Varrock.
+        await exitTown('Varrock teleport', 'magic:varrock_teleport', 3213, 3424);
         await q.end(stage() >= AHOY.findCrone, 'Ghosts Ahoy talks');
     }
     await q.waitUntil(() => journal() === 'complete', 6);
-    await q.end(stage() === AHOY.complete && journal() === 'complete', 'Ghosts Ahoy');
+    const complete = stage() === AHOY.complete && journal() === 'complete';
+    if (complete) await exitTown('Camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+    await q.end(complete, 'Ghosts Ahoy');
 } catch (e) { await q.fail(String(e)); } finally {
     handoff.QUEST_SCRIPT_ID = prevQuestId;
 }

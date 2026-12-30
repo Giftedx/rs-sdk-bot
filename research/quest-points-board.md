@@ -2236,3 +2236,17 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 - With Fishing Contest in one row the two quests take 1,455, 1,439 and 1,438 ticks from the saves of a whole route (hosted probe 52640972193).
 
 **Gap:** movement is 707 of the ticks. The server has no carpet ride, so the desert is walked on each visit to Uzer.
+
+### The Feud
+
+**Claim:** the quest takes 936, 993 and 1,057 ticks from the shore of Karamja (2926,3046) (MEASURED practice, seeds 7, 8, 9). Conditions: every skill but Slayer 99, coins and leather gloves in the bank, the runes of two Lumbridge Teleports. It gives 1 Quest Point and 375,000 Thieving XP at the rate of the server. Evidence: bench case `extra:feud-full`, hosted run 52650142009.
+
+- A start in the middle goes on without a second purchase: `extra:feud-resume-join` (647, 678, 628), `extra:feud-resume-lost` (415, 416, 402) and `extra:feud-resume-fight` (199, 224, 210). `extra:feud-resume-bare` has no disguise and gets a new one (730, 709, 710).
+- An account with 47 hitpoints, no prayer point and no food also finishes. At the start it prays in Lumbridge and takes meals from the chest of Shantay: `extra:feud-weak` (971, 1,042, 1,060). Before a fight it goes back for them, and it refuses the fight if it is still too weak: `extra:feud-resume-weak` (418, 416, 412).
+- Protect from Melee stays on in both fights. The prayer guard of PR 3863 lets a blow under a tenth of the hitpoints through, and the Tough Guy hits 7 at most. Six rows with the prayer on took 4,404 ticks in the mean (52650150110, 52650153085), six with the guard alone 4,402 (52649179710, 52649182926). The lowest hitpoints in the quest were 92 against 67, and an altar on the way to Ardougne gave the points back.
+- The blackjack blow fails when an npc within five tiles of the villager sees it (`knock_out_seen` in blackjack.rs2), so the script takes a villager without a witness in his line of sight. This step took 44 to 140 ticks in six runs of the last quest row.
+- The late quests end the last row of an order that closes a board (`lateQuestRow` in `ironman-schedule.ts`), because the board score counts Quest Points at 147. For Haggisnt it is `qp-fenkenstrain`, and for HardRockCafe `slayer-99`.
+- The quest comes before Roving Elves in one row. Roving Elves leaves about 50 hitpoints and no prayer point. With the reverse order one of three runs failed in the first fight (52647030908, seed 7).
+- One trip for The Feud and The Golem does not pay: the row took 2,424, 2,481 and 2,504 ticks with it (52645048366) and 2,519, 2,502 and 2,403 ticks with two trips (52645045218).
+
+**Gap:** no live account played it. A closed curtain stops the short walk of the SDK (`PASSAGE_LOC_RE` in `sdk/actions-helpers.ts`), so the script plans around the one at 3345,2955.

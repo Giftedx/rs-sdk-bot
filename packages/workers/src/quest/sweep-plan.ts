@@ -1992,6 +1992,8 @@ export const PRAYER_QUESTS: Record<string, number> = {
     // Witch's House: quest-ball.ts fails at its Protect from Melee step with no points ("You need to recharge your prayer
     // at an altar", hosted run 47489620475 seed 7, 0 points); seeds 8 and 9 used 1 of 42.
     ball: 10,
+    // Protect from Melee stays on in the two fights of The Feud: up to 134 and 118 ticks, a point for each 5.
+    feud: 60,
 };
 export const prayerShort = (points: number, level: number, wanted: number) => points < Math.min(level, wanted);
 // The prayer points that the sweep restores at the Seers' Village altar before a quest: PRAYER_QUESTS, or for a fight
