@@ -1589,12 +1589,14 @@ describe('dragon off-safespot loot melee protection', () => {
         })).toBeNull();
     });
 
-    test('runRangedCamp pre-swaps Anti-dragon shield and starts Protect from Melee during the dragon death animation before bones spawn', async () => {
+    test('runRangedCamp pre-swaps Anti-dragon shield and starts Protect from Melee during the dragon death animation, and walks to the death tile before bones spawn', async () => {
         let tick = 0;
         const callbacks = new Set<() => void>();
         const activePrayers: boolean[] = Array(20).fill(false);
         let shieldSwappedBeforeDrop = false;
         let meleeActiveBeforeDrop = false;
+        let onDeathTileBeforeDrop = false;
+        let shieldSentBeforeWalk = false;
         let dropTick = -1;
         let rangedXp = 1000;
         const player = { name: 'Ranger', worldX: 2895, worldZ: 9792, level: 0, lifeId: 1, isDead: false, animId: -1, combat: { inCombat: false, targetIndex: -1, targetType: 'none' } };
@@ -1672,7 +1674,12 @@ describe('dragon off-safespot loot melee protection', () => {
                     }
                     return { success: true };
                 },
-                sendWalk: async (x: number, z: number) => { player.worldX = x; player.worldZ = z; return { success: true }; },
+                sendWalk: async (x: number, z: number) => {
+                    if (x === dragon.tileX && z === dragon.tileZ) shieldSentBeforeWalk = shieldSwappedBeforeDrop;
+                    player.worldX = x;
+                    player.worldZ = z;
+                    return { success: true };
+                },
                 sendCloseModal: async () => ({ success: true }),
             },
         };
@@ -1681,6 +1688,7 @@ describe('dragon off-safespot loot melee protection', () => {
             tick++;
             if (dropTick > 0 && tick === dropTick) {
                 meleeActiveBeforeDrop = activePrayers[PROTECT.melee] === true;
+                onDeathTileBeforeDrop = player.worldX === dragon.tileX && player.worldZ === dragon.tileZ;
                 ground.push({ id: 536, name: 'Dragon bones', x: dragon.tileX, z: dragon.tileZ, count: 1, distance: 4, reachable: true });
             }
             for (const cb of [...callbacks]) cb();
@@ -1690,6 +1698,8 @@ describe('dragon off-safespot loot melee protection', () => {
             expect(res.ok).toBe(true);
             expect(shieldSwappedBeforeDrop).toBe(true);
             expect(meleeActiveBeforeDrop).toBe(true);
+            expect(shieldSentBeforeWalk).toBe(true);
+            expect(onDeathTileBeforeDrop).toBe(true);
         } finally {
             clearInterval(timer);
             guard.stop();
