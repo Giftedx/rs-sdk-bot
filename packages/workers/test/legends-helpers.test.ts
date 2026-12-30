@@ -13,6 +13,7 @@ import {
     LEGENDS_PRAYER_POTS,
     LEGENDS_CAVES_MIN_PRAYER,
     legendsBoostReserve,
+    legendsDaggerThrown,
     legendsHoldPrayer,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
@@ -397,6 +398,8 @@ describe('Nezikchened summons', () => {
         // The quest ends with Nezikchened, so no prayer has to stay on for a summon after him.
         expect(legendsHoldPrayer({ healthPercent: 20 }, false, true)).toBe(false);
         expect(legendsHoldPrayer({ healthPercent: 20 }, true, true)).toBe(true);
+        expect(legendsDaggerThrown(['The demon takes out a dark dagger and throws it at you.', 'But you neatly manage to dodge the attack.'])).toBe(true);
+        expect(legendsDaggerThrown(['The dagger hits you with an agonising blow.'])).toBe(false);
     });
     test('the boost of a Legends fight leaves the points of the later fights that have no refill before them', () => {
         // The caves: 85 points at the first hero. The water summon needs 22 after the last one, and its fight 20 more.

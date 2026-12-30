@@ -495,9 +495,7 @@ try {
             }
         }
         if (FROM < 11) {
-            // The protection took 12 to 22 points (3 hosted seeds), and an altar comes after the quest.
-            const boost = q.boostPrayer(() => q.npc(/^bouncer$/i), 22, 3);
-            try { await fight('bouncer', /^bouncer$/i, () => false, 600, FROM === 10 ? 'now' : true); } finally { boost.release(); }
+            await fight('bouncer', /^bouncer$/i, () => false, 600, FROM === 10 ? 'now' : true);
             q.milestone(11);
             await stop?.safePoint();
             // Khazard's 5 pages (general_khazard.rs2:87-91, 101-103) free the Servils (12) and start his attack.

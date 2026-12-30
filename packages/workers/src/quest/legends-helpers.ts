@@ -94,6 +94,12 @@ export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undef
     return !npc || summoning || (!last && (npc.healthPercent ?? 100) <= 25);
 }
 
+/**
+ * nezikchened.rs2: a thrown dagger returns before the attack delay is set, so the demon strikes again on the next tick, on a
+ * hit and on a dodge. The flicked protection is off on that tick, so the fight holds it from this line on.
+ */
+export const legendsDaggerThrown = (lines: readonly string[]): boolean => lines.some(line => /takes out a dark dagger/i.test(line));
+
 // The points that the protection took at worst, and those for the way to the next refill (3 hosted seeds). The caves have no
 // altar: after the three heroes comes the summon of the water, with a drain of 18, then its fight and a way out past the death
 // wings, with no food left. The fight of the water starts with 21 to 28 points and keeps them all for that. The last

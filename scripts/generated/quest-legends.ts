@@ -30,6 +30,7 @@ import {
     LEGENDS_SUPER_STRENGTH as SUPER_STR,
     legendsRockPocket,
     legendsBoostReserve,
+    legendsDaggerThrown,
     legendsHoldPrayer,
     legendsSummonPrayer,
     legendsDoses,
@@ -278,7 +279,7 @@ try {
                 return legendsBoostReserve(label, foe && FIGHT_NAMES[foe.id], foe?.healthPercent);
             }) : null;
             try {
-            let last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1;
+            let last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1, daggerAt = -100;
             let lastAttacked = -1, refuseMark = mark();
             const refusedUntil = new Map<number, number>();
             const npcFirstSeen = new Map<string, number>();
@@ -288,6 +289,7 @@ try {
                 if (texts.length > refuseMark) {
                     const fresh = texts.slice(refuseMark);
                     refuseMark = texts.length;
+                    if (legendsDaggerThrown(fresh)) daggerAt = tick();
                     if (lastAttacked >= 0) {
                         for (const line of fresh) {
                             const cd = classifyLegendsFightRefusal(line);
@@ -310,10 +312,8 @@ try {
                 }
                 const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick(), refusedUntil);
                 if (n && n.index !== target) { target = n.index; last = -100; }
-                if (o.summonMark !== undefined) {
-                    if (legendsHoldPrayer(n, n?.id === NPC.nez && nezFaithAt < 0, n?.id === NPC.nez)) held ??= coverPfm('steady');
-                    else { held?.release(); held = null; }
-                }
+                if (tick() - daggerAt < 2 || (o.summonMark !== undefined && legendsHoldPrayer(n, n?.id === NPC.nez && nezFaithAt < 0, n?.id === NPC.nez))) held ??= coverPfm('steady');
+                else { held?.release(); held = null; }
                 if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
                 const npcKey = `${n.id}:${n.index}`;
                 const firstSeenTick = npcFirstSeen.get(npcKey) ?? tick();
