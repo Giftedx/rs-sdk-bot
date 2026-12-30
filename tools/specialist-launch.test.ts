@@ -667,8 +667,8 @@ describe('specialist launch companions', () => {
     test('the tanks get the swing mode, the place and one of them the potion kit', () => {
         const jobs = companionJobs({ account: 'bigswinger', board: 'Strength', tanks: 'A,B', requirements: [], runId: 'r', cap: '14000', swingEnv: SWING_ENV });
         expect(jobs.map((j) => j.env)).toEqual([
-            { FLEET_RUN_ID: 'r', SWING_MODE: 'normal', SWING_PLACE: 'duel' },
-            { FLEET_RUN_ID: 'r', SWING_MODE: 'normal', SWING_PLACE: 'duel', TANK_KIT: '1' },
+            { FLEET_RUN_ID: 'r', SWING_MODE: 'normal', SWING_PLACE: 'duel', STALL_TICKS: '3000' },
+            { FLEET_RUN_ID: 'r', SWING_MODE: 'normal', SWING_PLACE: 'duel', STALL_TICKS: '3000', TANK_KIT: '1' },
         ]);
         const relog = companionJobs({ account: 'bigswinger', board: 'Strength', tanks: 'A,B', requirements: [], runId: 'r', cap: '1', swingEnv: {} });
         expect(relog.map((j) => j.env)).toEqual([{ FLEET_RUN_ID: 'r' }, { FLEET_RUN_ID: 'r' }]);

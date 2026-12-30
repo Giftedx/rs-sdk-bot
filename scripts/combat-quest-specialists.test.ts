@@ -317,6 +317,10 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             'extra:specialist-three-boards-def40',
             'extra:specialist-duel-boards',
             'extra:specialist-duel-boards-def99',
+            'extra:specialist-launch-duel',
+            'extra:specialist-launch-duel-cut-tank',
+            'extra:specialist-launch-duel-cut-specialist',
+            'extra:specialist-launch-duel-stop',
             'extra:specialist-swings-def1',
             'extra:specialist-swings-def40',
             'extra:specialist-swings-killer',
@@ -850,6 +854,40 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
                 else process.env[k] = saved[k];
             }
         }
+    });
+});
+
+describe('duels with a separate holder', () => {
+    test('the second tank trades the potions when the supplier is no tank', async () => {
+        const { potionCarrier } = await import('./combat-quest-specialists');
+        expect(potionCarrier('Holder', ['TankA', 'TankB'])).toBe('TankB');
+        expect(potionCarrier('tanka', ['TankA', 'TankB', 'TankC'])).toBe('tanka');
+        expect(potionCarrier('Holder', ['TankA'])).toBe('TankA');
+    });
+
+    test('a stop waits for the end of the duel, but not for ever', async () => {
+        const { stopAfterDuel } = await import('./combat-quest-specialists');
+        let tick = 100;
+        let pit = true;
+        let asked = false;
+        const stop = stopAfterDuel(() => tick, () => pit, () => asked);
+        expect(stop()).toBe(false);
+        asked = true;
+        expect(stop()).toBe(false);
+        tick = 399;
+        expect(stop()).toBe(false);
+        pit = false;
+        expect(stop()).toBe(true);
+        pit = true;
+        tick = 400;
+        expect(stop()).toBe(true);
+    });
+
+    test('a session goes on with the swings only after the Waterfall route', async () => {
+        const { resumesAtSwings } = await import('./combat-quest-specialists');
+        expect(resumesAtSwings({ attack: 83, prayer: 43, items: [{ id: 1333 }] }, 1333)).toBe(true);
+        expect(resumesAtSwings({ attack: 83, prayer: 43, items: [] }, 1333)).toBe(false);
+        expect(resumesAtSwings({ attack: 1, prayer: 43, items: [{ id: 1333 }] }, 1333)).toBe(false);
     });
 });
 

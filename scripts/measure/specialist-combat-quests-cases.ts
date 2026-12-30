@@ -1,13 +1,16 @@
 // Bench cases and multi-actor fresh-clock coordinator for Hitpoints, Strength, and Defence combat-quest specialists.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { freemem } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import type { Session } from '../../packages/core/src/inprocess';
 import { killTree } from '../../packages/core/src/proc';
+import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { waitTicks } from '../../packages/core/src/ticks';
 import type { RehearsalReport } from '../../packages/practice/src/rehearse';
-import { playerSavePath } from '../../packages/practice/src/save-library';
+import { readPracticeSave, saveMetaOf } from '../../packages/core/src/player-save';
+import { playerSavePath, SKILLS } from '../../packages/practice/src/save-library';
 import { scoredClock } from '../../packages/practice/src/specialist-rehearsal';
 import { ATTACK_PVP_SPECIALIST_KIT } from '../attack-specialist';
 import {
@@ -16,6 +19,8 @@ import {
     HP_SPECIALIST_KIT,
     DUEL_POTION_KIT,
     DUEL_TANK_SPOT,
+    POTION_TANK,
+    SWING_TANKS,
     KEEP_POTION_KIT,
     KEEP_SPECIALIST_POST,
     MELEE_PVP_SCIM_KIT,
@@ -29,6 +34,7 @@ import {
     runCompanionRole,
     runWildyPvpSwings,
     skillInfo,
+    swingKitsNeeded,
     type KitSpecItem,
     type SwingMode,
     type SwingPlace,
@@ -259,6 +265,38 @@ const duelCase = (key: string, tanks: readonly [SaveConfig['skills'], SaveConfig
     pass: s => ok(s) && beatsThreeBoards(s),
 });
 
+// The live accounts stand logged out at the Varrock West bank with an empty pack.
+const LIVE_STAND = { x: 3185, z: 3440, level: 0 } as const;
+/** What the launch asks of each tank, and no more: the food, and the potions on the second tank. */
+const LAUNCH_TANK_SAVES: readonly SaveConfig[] = OWNED_DUEL_TANKS.map((skills, i) => ({
+    position: { ...LIVE_STAND },
+    skills: { ...skills },
+    inventory: [],
+    equipment: [],
+    bank: [
+        { id: 385, count: SWING_TANKS.duel.food },
+        ...(i === POTION_TANK ? DUEL_POTION_KIT.map(k => ({ id: k.id, count: k.count * swingKitsNeeded(['strength', 'defence', 'hitpoints'], 'duel') })) : []),
+    ],
+}));
+const LAUNCH_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel', NEXT_BOARDS: 'defence,hitpoints', CAP: '14000' } as const;
+type LaunchVariant = 'route' | 'cut-tank' | 'cut-specialist' | 'stop';
+
+/** The jobs of tools/specialist-launch.ts: a holder with the kit, and two tanks with the levels and the stock of owned accounts. */
+const launchCase = (key: string, variant: LaunchVariant): BenchCase => ({
+    key,
+    script: SELF,
+    preset: 'fresh_lumbridge',
+    presetConfig: {},
+    scriptArgs: [`launch:${variant}`, '{bot:h}', '{bot:s}', '{bot:t}'],
+    companions: [
+        { suffix: 'h', preset: 'fresh_lumbridge', presetConfig: { position: { ...LIVE_STAND }, skills: { ...MAXED_TANK }, inventory: [], equipment: [], bank: MELEE_PVP_SCIM_KIT.map(k => ({ id: k.id, count: k.count })) } },
+        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: LAUNCH_TANK_SAVES[0]! },
+        { suffix: 't', preset: 'fresh_lumbridge', presetConfig: LAUNCH_TANK_SAVES[1]! },
+    ],
+    timeoutMs: 900_000,
+    pass: s => ok(s) && (variant === 'stop' ? /\bstopWait=\d+/.test(s) : beatsThreeBoards(s)),
+});
+
 /** Swings only: the specialist starts at the Keep post, and its first potions come from a tank there. */
 const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 'swing-killer', minRate: number): BenchCase => {
     const skills = { ...TANK_SKILLS, Defence: tankDefence };
@@ -315,6 +353,10 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     normalSwingCase('extra:specialist-three-boards-def40', 'three-boards', beatsThreeBoards, 900_000, { ...TANK_SKILLS, Defence: 40 }),
     duelCase('extra:specialist-duel-boards', OWNED_DUEL_TANKS),
     duelCase('extra:specialist-duel-boards-def99', [MAXED_TANK, MAXED_TANK]),
+    launchCase('extra:specialist-launch-duel', 'route'),
+    launchCase('extra:specialist-launch-duel-cut-tank', 'cut-tank'),
+    launchCase('extra:specialist-launch-duel-cut-specialist', 'cut-specialist'),
+    launchCase('extra:specialist-launch-duel-stop', 'stop'),
     // The plan needs 316 XP a tick at Defence 1 and 286 at Defence 40 when the Strength stage starts.
     swingProbeCase('extra:specialist-swings-def1', 1, 'swing-probe', 280),
     swingProbeCase('extra:specialist-swings-def40', 40, 'swing-probe', 250),
@@ -580,6 +622,93 @@ async function runCoordinatorMain(args: string[]): Promise<void> {
     }
 }
 
+/** The duel at which a variant cuts a session or asks for the stop. */
+const LAUNCH_EVENT_DUEL = 4;
+
+/**
+ * Plays the jobs that tools/specialist-launch.ts plans, each with its script, arguments and environment. Not covered:
+ * the rehearsal receipt, the hiscores, the ticket and the start by the swarm. The board times come from the save.
+ */
+async function runLaunchMain(bot: string, variant: LaunchVariant, holder: string, tanks: readonly string[]): Promise<void> {
+    const { planLaunchCompanions } = await import('../../tools/specialist-launch');
+    rmSync(playerSavePath(bot), { force: true });
+    const now = Date.now();
+    const root = resolve(ROOT, `.practice/aio-bench/launch-${bot}`);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(join(root, '.practice/live/status'), { recursive: true });
+    for (const [i, name] of tanks.entries()) {
+        const save = LAUNCH_TANK_SAVES[i]!;
+        writeFileSync(join(root, '.practice/live/status', `${name}.json`), JSON.stringify({
+            name, server: LIVE_SERVER, at: now, bankAt: now, bank: save.bank, inventory: [],
+            skills: Object.entries(save.skills ?? {}).map(([skill, level]) => ({ name: skill, level })),
+        }));
+    }
+    const jobs = planLaunchCompanions({
+        root, account: bot, board: 'Strength', holder, tanks: tanks.join(','), env: LAUNCH_ENV, runId: `bench-${bot.toLowerCase()}`, freeGB: freemem() / 2 ** 30, now,
+        requirements: MELEE_PVP_SCIM_KIT.map(k => ({ item: k.name, count: k.count, itemId: k.id })),
+    });
+    console.log(`LAUNCH_JOBS ${JSON.stringify(jobs.map(j => ({ account: j.account, script: j.script, args: j.args, env: j.env })))}`);
+
+    const { STALL_TICKS: _stall, ...inherited } = process.env;
+    const procs = new Map<string, ReturnType<typeof Bun.spawn>>();
+    const pumps: Promise<void>[] = [];
+    const start = (account: string, script: string, args: readonly string[], env: Readonly<Record<string, string>>, prefix: string, onLine?: (line: string) => void) => {
+        const proc = Bun.spawn(['bun', resolve(ROOT, script), account, ...args], {
+            cwd: ROOT, env: { ...inherited, ...env, FLEET_RUN_ID: '', DEMO_OK: '', COORDINATOR_RUN_ID: '' }, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+        });
+        procs.set(account, proc);
+        pumps.push(pumpPrefixed(proc.stdout as ReadableStream<Uint8Array>, prefix, process.stdout, onLine), pumpPrefixed(proc.stderr as ReadableStream<Uint8Array>, `${prefix}ERR `, process.stderr));
+        return proc;
+    };
+    const stopFile = resolve(ROOT, `.practice/stop-${bot}`);
+    let event = '';
+    let cut!: () => void;
+    const wasCut = new Promise<void>(res => { cut = res; });
+    let stopWait = -1;
+    let loggedOut = false;
+    const onLine = (line: string) => {
+        const duel = /DUEL_START n=(\d+) tank=(\S+)/.exec(line);
+        const waited = /DUEL_STOP_WAIT ticks=(\d+)/.exec(line);
+        if (waited) stopWait = Number(waited[1]);
+        if (/^LOGOUT logged-out/.test(line)) loggedOut = true;
+        if (!duel || event || Number(duel[1]) < LAUNCH_EVENT_DUEL || variant === 'route') return;
+        const potionTank = tanks[POTION_TANK]!;
+        // The worst tank to lose is the one with the potions, in the middle of its duel.
+        if (variant === 'cut-tank' && duel[2] !== potionTank.toLowerCase()) return;
+        event = `${variant}@duel${duel[1]}`;
+        console.log(`LAUNCH_EVENT ${event}`);
+        if (variant === 'cut-tank') void killTree(procs.get(potionTank)!.pid);
+        else if (variant === 'cut-specialist') void killTree(procs.get(bot)!.pid).then(cut);
+        else writeFileSync(stopFile, 'bench stop in a duel\n');
+    };
+    const specEnv = { ...LAUNCH_ENV, SUPPLIER: holder, TANKS: tanks.join(',') };
+    const specialist = () => start(bot, 'scripts/strength-specialist.ts', [], specEnv, 'SPEC ', onLine);
+    try {
+        rmSync(stopFile, { force: true });
+        for (const j of jobs) start(j.account, j.script, j.args, j.env, `${j.account.slice(-1).toUpperCase()} `);
+        let code = await specialist().exited;
+        if (variant === 'cut-specialist' && event) {
+            await wasCut;
+            code = await specialist().exited;
+        }
+        await Bun.sleep(1_000);
+        const save = readPracticeSave(playerSavePath(bot));
+        const meta = saveMetaOf(save);
+        const board = (skill: string) => `${skill.toLowerCase()}=${save.skills[SKILLS.indexOf(skill)]?.level ?? 0}@${meta?.levelPlaytime?.[SKILLS.indexOf(skill)] ?? 0}`;
+        // The tanks leave by themselves when the specialist is gone (DUEL_ABSENT_LIMIT).
+        if (variant === 'route') await Promise.race([Promise.all(tanks.map(t => procs.get(t)!.exited)), Bun.sleep(60_000)]);
+        const left = tanks.filter(t => procs.get(t)!.exitCode === 0).length;
+        const good = variant === 'stop' ? loggedOut && stopWait >= 0 : code === 0;
+        console.log(`RESULT ${good ? 'ok' : 'fail'} ${['Strength', 'Defence', 'Hitpoints'].map(board).join(' ')} ticks=${meta?.levelPlaytime?.[SKILLS.indexOf('Hitpoints')] ?? 0} event=${event || 'none'}${stopWait >= 0 ? ` stopWait=${stopWait}` : ''} code=${code} loggedOut=${loggedOut} tanksLeft=${left}`);
+        process.exitCode = good ? 0 : 1;
+    } finally {
+        for (const p of procs.values()) if (p.exitCode === null) await killTree(p.pid).catch(() => {});
+        await Promise.allSettled(pumps);
+        rmSync(stopFile, { force: true });
+        rmSync(root, { recursive: true, force: true });
+    }
+}
+
 const REHEARSE_GUARD_ENV: Record<string, string> = {
     FLEE_GUARD: '0',
     DEATH_RECOVERY: '0',
@@ -822,7 +951,9 @@ if (import.meta.main) {
             ? runCompanionMain([args[0]!, ...args.slice(2)])
             : args[0] === '--rehearse'
                 ? runRehearseMain(args.slice(1))
-                : runCoordinatorMain(args);
+                : args[1]?.startsWith('launch:')
+                    ? runLaunchMain(args[0]!, args[1].slice('launch:'.length) as LaunchVariant, args[2]!, args.slice(3))
+                    : runCoordinatorMain(args);
     entry.catch(err => {
         console.log(`RESULT fail ${String(err instanceof Error ? err.message : err)}`);
         process.exit(1);

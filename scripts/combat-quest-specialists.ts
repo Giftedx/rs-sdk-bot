@@ -15,6 +15,7 @@ import { componentId } from '../packages/core/src/logout';
 import { simBotsDir } from '../packages/core/src/practice-paths';
 import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
 import { startStatus } from '../packages/core/src/status';
+import { holdSessionStop, stopAsked, STOP_HOLD_TICKS } from '../packages/core/src/stop-hold';
 import { createTickRecorder } from '../packages/core/src/tick-record';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { tradePartners } from '../packages/core/src/tradeguard';
@@ -1466,6 +1467,36 @@ export const SWING_TANKS: Readonly<Record<SwingPlace, { count: number; minHitpoi
     duel: { count: 2, minHitpoints: 83, maxDefence: 1, food: 800 },
 };
 
+/** The place in the list of tanks of the one that trades the potions, when the supplier is no tank. */
+export const POTION_TANK = 1;
+/** The account that trades the potions: the supplier when it is a tank too, else the second tank. */
+export function potionCarrier(supplierName: string, tankNames: readonly string[]): string {
+    const supplierIsTank = tankNames.some(t => t.toLowerCase() === supplierName.toLowerCase());
+    return supplierIsTank ? supplierName : tankNames[POTION_TANK] ?? tankNames[0] ?? supplierName;
+}
+
+/**
+ * The stop of a session that duels. The server refuses a logout in the pit, for up to 6,000 ticks when nobody hits. So a
+ * stop first waits for the end of the duel, at most STOP_HOLD_TICKS, and the logout comes from the lobby.
+ */
+export function stopAfterDuel(now: () => number, inPit: () => boolean, stop: () => boolean): StopFn {
+    let asked = -1;
+    let over = false;
+    return () => {
+        if (over) return true;
+        if (!stop()) { asked = -1; return false; }
+        if (!inPit()) {
+            if (asked >= 0) console.log(`DUEL_STOP_WAIT ticks=${now() - asked}`);
+            return over = true;
+        }
+        if (asked < 0) asked = now();
+        return over = now() - asked >= STOP_HOLD_TICKS;
+    };
+}
+
+/** A tank leaves when the specialist is out of view for this long after its first duel. A duel lasts about 200 ticks. */
+export const DUEL_ABSENT_LIMIT = 1_000;
+
 export const potionKitOf = (place: SwingPlace): readonly KitSpecItem[] => (place === 'duel' ? DUEL_POTION_KIT : KEEP_POTION_KIT);
 
 /** The tank at the Duel Arena: fills its pack at the chest, takes the challenge, eats in the pit, and loses when the food is gone. */
@@ -1483,14 +1514,18 @@ async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit:
     let lastAsk = -9;
     let duels = 0;
     let inPit = false;
-    while (!o.stop()) {
+    let lastSeen = -1;
+    const stop = stopAfterDuel(() => s.tick(), () => inDuelPit(posOf(s)), o.stop);
+    while (!stop()) {
         const p = posOf(s);
         if (!p || p.isDead) { await waitTicks(s, 1); continue; }
         if (inDuelPit(p)) {
             if (!inPit) duels++;
             inPit = true;
+            lastSeen = s.tick();
             const hp = skillInfo(s, 'Hitpoints').level;
-            const bite = hp > 0 && hp <= 77 && s.tick() - lastEat >= 3 ? s.sdk.getInventory().find(i => foods.includes(i.id)) : undefined;
+            // After a stop the tank eats no more, so the duel ends soon.
+            const bite = !o.stop() && hp > 0 && hp <= 77 && s.tick() - lastEat >= 3 ? s.sdk.getInventory().find(i => foods.includes(i.id)) : undefined;
             if (bite) {
                 lastEat = s.tick();
                 void s.direct({ type: 'useInventoryItem', slot: bite.slot, optionIndex: 1, reason: 'SDK' });
@@ -1499,6 +1534,10 @@ async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit:
             continue;
         }
         inPit = false;
+        if (lastSeen >= 0 && s.tick() - lastSeen > DUEL_ABSENT_LIMIT) {
+            console.log(`TANK_ALONE name=${s.name} ticks=${s.tick() - lastSeen}`);
+            return;
+        }
         if (!inDuelLobby(p)) {
             await goToDuelLobby(s, o.stop);
             await setAutoRetaliate(s, false);
@@ -1531,6 +1570,7 @@ async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit:
             }
             continue;
         }
+        if (specialist && lastSeen >= 0) lastSeen = s.tick();
         if (specialist && s.tick() - lastAsk >= 2) {
             lastAsk = s.tick();
             void s.direct({ type: 'interactPlayer', playerIndex: specialist.index, optionIndex: wantKit ? 4 : 1, reason: 'SDK' });
@@ -2519,6 +2559,10 @@ export async function runSpecialistWaterfall(
     };
 }
 
+/** True when the Waterfall route is done and the weapon is there, so that only the swings are left. */
+export const resumesAtSwings = (o: { attack: number; prayer: number; items: readonly { id: number }[] }, weaponId: MeleeWeaponId): boolean =>
+    o.attack >= 80 && o.prayer >= 43 && o.items.some(i => i.id === weaponId);
+
 export async function runMeleePvpSpecialist(
     s: Session,
     opts: {
@@ -2564,6 +2608,54 @@ export async function runMeleePvpSpecialist(
         const drops = s.sdk.getInventory().filter(i => i.id === 229 || starterJunkIds.has(i.id)).slice(0, 4);
         for (const drop of drops) void s.direct({ type: 'dropItem', slot: drop.slot, reason: 'SDK' });
     };
+
+    /** Trains the boards one after the other from the place of the swings. A board at 99 ends at once. */
+    const runBoards = async (setupDetail: string): Promise<{ session: Session; message: string }> => {
+        const ownedNames = [...tradePartners(readServerHost(resolve(import.meta.dir, '..'), opts.botName ?? s.name))];
+        // The stop of openBot waits too, until this function ends (stop-hold.ts).
+        const hold = place === 'duel' ? holdSessionStop(s.sdk, { calm: true }) : null;
+        const stop = place === 'duel' ? stopAfterDuel(() => s.tick(), () => inDuelPit(posOf(s)), () => opts.stop() || stopAsked(s)) : opts.stop;
+        try {
+            const done: string[] = [];
+            const reports: string[] = [];
+            for (const board of [opts.board, ...nextBoards]) {
+                const report = await runWildyPvpSwings(s, {
+                    board,
+                    weaponId,
+                    targetLevel: 99,
+                    tankNames: opts.tankNames,
+                    supplierName: potionCarrier(opts.supplierName, opts.tankNames),
+                    place,
+                    shouldStop: stop,
+                    ownedNames,
+                });
+                const at = elapsed();
+                done.push(`${board}=${skillInfo(s, MELEE_BOARD_SKILL[board]).baseLevel}@${at}`);
+                reports.push(formatSwingReport(report));
+                milestone(`board_${board}`, `${done.at(-1)} ${reports.at(-1)}`);
+            }
+            const boardTicks = elapsed();
+            // The server refuses a logout during a duel (logout.rs2), so fight the last one out. All boards are complete.
+            if (place === 'duel') {
+                await runWildyPvpSwings(s, {
+                    board: [opts.board, ...nextBoards].at(-1)!, weaponId, targetLevel: 100, tankNames: opts.tankNames, supplierName: potionCarrier(opts.supplierName, opts.tankNames),
+                    place, shouldStop: stop, ownedNames, until: () => !inDuelPit(posOf(s)),
+                });
+            }
+            return { session: s, message: `${done.join(' ')} ticks=${boardTicks} ${setupDetail} ${reports.join(' ')}` };
+        } finally {
+            hold?.release({ stay: true });
+        }
+    };
+
+    // A session that comes back after a lost connection has the route behind it: go on with the boards.
+    if (place === 'duel' && resumesAtSwings({ attack: skillInfo(s, 'Attack').baseLevel, prayer: skillInfo(s, 'Prayer').baseLevel, items: [...s.sdk.getInventory(), ...s.sdk.getEquipment()] }, weaponId)) {
+        milestone('resume', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ} pit=${inDuelPit(posOf(s))}`);
+        if (!inDuelPit(posOf(s))) await goToDuelLobby(s, opts.stop);
+        await setAutoRetaliate(s, false);
+        await equipItemById(s, weaponId, opts.stop, meleeWeaponName(weaponId));
+        return runBoards(`resumed=${elapsed()}`);
+    }
 
     milestone('start');
     // Drop tutorial runes & tail items first, leaving 7 unstackable tools dropped mid-walk.
@@ -2680,36 +2772,7 @@ export async function runMeleePvpSpecialist(
     const setupDetail = `weapon=${weaponId} setup=${setupTicks} alm=${tAlmera} almStep=${almStep} wf=${tWaterfall - tAlmera}${wfStep} lev=${setupTicks - tWaterfall}`;
     milestone('setup', setupDetail);
     if (setupOnly) return { session: s, message: `setupOnly ticks=${setupTicks} ${setupDetail}` };
-    if (swingMode === 'normal') {
-        const ownedNames = [...tradePartners(readServerHost(resolve(import.meta.dir, '..'), opts.botName ?? s.name))];
-        const done: string[] = [];
-        const reports: string[] = [];
-        for (const board of [opts.board, ...nextBoards]) {
-            const report = await runWildyPvpSwings(s, {
-                board,
-                weaponId,
-                targetLevel: 99,
-                tankNames: opts.tankNames,
-                supplierName: opts.supplierName,
-                place,
-                shouldStop: opts.stop,
-                ownedNames,
-            });
-            const at = elapsed();
-            done.push(`${board}=${skillInfo(s, MELEE_BOARD_SKILL[board]).baseLevel}@${at}`);
-            reports.push(formatSwingReport(report));
-            milestone(`board_${board}`, `${done.at(-1)} ${reports.at(-1)}`);
-        }
-        const boardTicks = elapsed();
-        // The server refuses a logout during a duel (logout.rs2), so fight the last one out. All boards are complete.
-        if (place === 'duel') {
-            await runWildyPvpSwings(s, {
-                board: [opts.board, ...nextBoards].at(-1)!, weaponId, targetLevel: 100, tankNames: opts.tankNames, supplierName: opts.supplierName,
-                place, shouldStop: opts.stop, ownedNames, until: () => !inDuelPit(posOf(s)),
-            });
-        }
-        return { session: s, message: `${done.join(' ')} ticks=${boardTicks} ${setupDetail} ${reports.join(' ')}` };
-    }
+    if (swingMode === 'normal') return runBoards(setupDetail);
     const {
         session: finalSess,
         totalTicks,

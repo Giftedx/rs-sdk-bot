@@ -28,6 +28,9 @@ export interface OpenBotOptions {
     // The caller handles a death itself (scripts/pk-hunt.ts re-kits): a death prints one DEATH line and starts a new baseline
     // instead of ending the session, and the stop file, the lease and the stall checks stay live.
     continueAfterDeath?: boolean;
+    // True for the tile of a death that is part of the plan (a tank that loses its duel): it prints its DEATH line and
+    // writes no alert. Each other death of a live account still writes one.
+    plannedDeath?: (at: { x: number; z: number; level: number }) => boolean;
     onSessionEnd?: (s: Session, detail: string) => Promise<unknown>;
     record?: BotRecord;
     trade?: Parameters<typeof connectInProcess>[0]['trade'];
@@ -65,6 +68,10 @@ export function sessionDied(initial: any, now: any): boolean {
     return !!now && (now.isDead === true || (now.respawnCount ?? 0) > (initial?.respawnCount ?? 0)
         || (initial?.lifeId !== undefined && now.lifeId !== undefined && now.lifeId !== initial.lifeId));
 }
+
+/** True when a death goes to .practice/alerts.jsonl: a live death that `planned` does not name. */
+export const deathNeedsAlert = (localServer: boolean, at: { x: number; z: number; level: number } | null, planned: OpenBotOptions['plannedDeath']): boolean =>
+    !localServer && !(at !== null && planned?.(at) === true);
 
 // One tick of the death check of openBot. With `keep` (opts.continueAfterDeath) the caller handles its own death: the first tick of a
 // death asks for one DEATH line, the new life becomes the baseline once the account is alive in it, and `died` is false, so

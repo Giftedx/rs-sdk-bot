@@ -4,7 +4,7 @@
 // TANK_KIT=1 makes this tank the one that trades the potions to the specialist.
 // tools/specialist-launch.ts --tanks starts one for each tank.
 import { finish, openBot } from '../packages/core/src/bot';
-import { configureSpecialistGuardEnv, potionKitOf, resolveSwingPlace, runCompanionRole, type SwingMode, type SwingPlace } from './combat-quest-specialists';
+import { configureSpecialistGuardEnv, inDuelPit, potionKitOf, resolveSwingPlace, runCompanionRole, type SwingMode, type SwingPlace } from './combat-quest-specialists';
 
 export function tankSwingOptions(env: Readonly<Record<string, string | undefined>>): { swingMode: SwingMode; place: SwingPlace; keepKit?: ReturnType<typeof potionKitOf> } {
     const place = resolveSwingPlace(env.SWING_PLACE);
@@ -20,8 +20,8 @@ async function runCompanionMain([tank, specialist, post = '0', cap = '4000', sto
     let stopped = false;
     const s = await openBot(tank, {
         onStop: async () => { stopped = true; },
-        // A tank loses each duel, and that death costs nothing.
-        ...(swing.place === 'duel' ? { continueAfterDeath: true } : {}),
+        // A tank loses each duel. That death costs nothing and writes no alert.
+        ...(swing.place === 'duel' ? { continueAfterDeath: true, plannedDeath: at => inDuelPit({ worldX: at.x, worldZ: at.z }) } : {}),
     });
     const res = await runCompanionRole(s, {
         role: 'tank',

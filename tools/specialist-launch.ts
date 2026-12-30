@@ -24,7 +24,7 @@ import {
 } from '../packages/core/src/specialist-launch';
 import { capabilityRevision, releaseFiles, workerEntries } from '../packages/core/src/worker-release';
 import { FLEET } from '../scripts/fleet';
-import { potionKitOf, resolveMeleeWeaponId, resolveNextBoards, resolveSwingMode, resolveSwingPlace, swingKitsNeeded, SWING_TANKS, type MeleeBoard, type SwingPlace } from '../scripts/combat-quest-specialists';
+import { POTION_TANK, potionKitOf, resolveMeleeWeaponId, resolveNextBoards, resolveSwingMode, resolveSwingPlace, swingKitsNeeded, SWING_TANKS, type MeleeBoard, type SwingPlace } from '../scripts/combat-quest-specialists';
 
 const HOUR_MS = 3_600_000;
 const REHEARSAL_MAX_AGE_MS = 7 * 86_400_000;
@@ -995,8 +995,8 @@ export function supplierKitFor(board: string, requirements: readonly SupplyRequi
 }
 
 const MELEE_BOARD_NAMES: readonly string[] = ['attack', 'strength', 'defence', 'hitpoints'];
-/** The post of the tank that trades the potions: the second name of --tanks. */
-const POTION_TANK = 1;
+/** A tank waits at its place for about 1,100 ticks until the specialist comes, longer than the default stall limit of 900. */
+const TANK_STALL_TICKS = '3000';
 
 /** The place of the normal swings of a rehearsed environment, or null for a route with no such swings. */
 export function swingPlaceOf(board: string, env: Readonly<Record<string, string>>): SwingPlace | null {
@@ -1086,7 +1086,7 @@ export function companionJobs(o: {
             repeat: false,
             env: {
                 FLEET_RUN_ID: o.runId,
-                ...(place ? { SWING_MODE: 'normal', SWING_PLACE: place } : {}),
+                ...(place ? { SWING_MODE: 'normal', SWING_PLACE: place, STALL_TICKS: TANK_STALL_TICKS } : {}),
                 ...(place && post === POTION_TANK ? { TANK_KIT: '1' } : {}),
             },
         });
@@ -1107,32 +1107,35 @@ export function assertLaunchMemory(sessions: number, freeGB: number, minFreeGB: 
 }
 
 // Checked before the ticket is written: the companion jobs, their stock and levels, their free accounts and the memory for every session.
-function planLaunchCompanions(
-    root: string,
-    account: string,
-    holder: string | undefined,
-    tanks: string | undefined,
-    rehearsal: ValidatedRehearsal,
-    runId: string,
-    freeGB: number,
-    now: number,
-): CompanionJob[] {
+export function planLaunchCompanions(o: {
+    readonly root: string;
+    readonly account: string;
+    readonly board: string;
+    readonly holder?: string;
+    readonly tanks?: string;
+    readonly requirements: readonly SupplyRequirement[];
+    readonly env: Readonly<Record<string, string>>;
+    readonly runId: string;
+    readonly freeGB: number;
+    readonly now: number;
+}): CompanionJob[] {
+    const { root, account, board, holder, tanks, runId } = o;
     const companions = companionJobs({
         account,
-        board: SPECIALIST_BOARDS[account]!.name,
+        board,
         holder,
         tanks,
-        requirements: rehearsal.requirements,
+        requirements: o.requirements,
         runId,
-        cap: rehearsal.env.CAP ?? '1600',
-        swingEnv: rehearsal.env,
+        cap: o.env.CAP ?? '1600',
+        swingEnv: o.env,
     });
-    assertSwingTanks(root, SPECIALIST_BOARDS[account]!.name, tanks, rehearsal.env, now);
+    assertSwingTanks(root, board, tanks, o.env, o.now);
     const swarmPath = join(root, 'swarm.json');
     const swarm = existsSync(swarmPath)
         ? (JSON.parse(readFileSync(swarmPath, 'utf8')) as { maxBots?: number; minFreeGB?: number; jobs?: Array<Record<string, unknown>> })
         : undefined;
-    assertLaunchMemory(1 + companions.length, freeGB, swarm?.minFreeGB);
+    assertLaunchMemory(1 + companions.length, o.freeGB, swarm?.minFreeGB);
     for (const c of companions) {
         const other = (swarm?.jobs ?? []).find(
             (j) => typeof j.account === 'string' && j.account.toLowerCase() === c.account.toLowerCase() && j.enabled === true
@@ -1313,7 +1316,18 @@ export function runSpecialistLaunch(
     let expiresAt: number | undefined;
     if (!parsed.dryRun) {
         const companions = parsed.launch
-            ? planLaunchCompanions(root, account, parsed.holder, parsed.tanks, rehearsal, runId, opts.freeGB ?? freemem() / 2 ** 30, now)
+            ? planLaunchCompanions({
+                root,
+                account,
+                board: board.name,
+                holder: parsed.holder,
+                tanks: parsed.tanks,
+                requirements: rehearsal.requirements,
+                env: rehearsal.env,
+                runId,
+                freeGB: opts.freeGB ?? freemem() / 2 ** 30,
+                now,
+            })
             : [];
         writeJsonAtomic(join(root, evidenceRel), evidenceDoc);
         const token = evaluateSpecialist(
