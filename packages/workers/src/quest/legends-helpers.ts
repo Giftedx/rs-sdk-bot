@@ -97,16 +97,19 @@ export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undef
 // Echned removes 18 points. The potion effect in consume_effects.dbrow restores 7 + 25% of base.
 export function legendsSummonPrayer(fight: LegendsSummon, base: number, points: number, count: (id: number) => number) {
     const drain = fight === 'water' ? 18 : Math.floor(base * (fight === 'fire' ? 90 : 75) / 100);
-    const doses = LEGENDS_PRAYER_POTS.reduce((sum, id, index) => sum + (4 - index) * count(id), 0);
+    const doses = legendsDoses(count);
     const sips = (want: number) => Math.max(0, Math.ceil((want - points) / (7 + Math.floor(base / 4))));
     // The drain of `fire` and `final` takes more points than a dose gives, so the cheapest dose is the one after the
     // drain. Before it, only the three heroes of the final fight need points.
     if (fight !== 'water') {
         const target = fight === 'final' ? Math.min(base, LEGENDS_HEROES_PRAYER) : 0, needed = sips(target);
         if (doses > needed) return { drain, target, doses, needed, covered: true, after: true };
+        // The heroes leave fewer points than the final drain takes, from any start: without a dose for after it, Nezikchened
+        // fights an account with no prayer. The last dose stays for that.
+        if (fight === 'final') return { drain, target, doses, needed: Math.min(needed, Math.max(0, doses - 1)), covered: false, after: doses > 0 };
     }
-    // Leave a margin for the summoning dialogue. The final challenge can include three heroes before the drain.
-    const target = Math.min(base, drain + (fight === 'final' ? 15 : 4)), needed = sips(target);
+    // Leave a margin for the summoning dialogue.
+    const target = Math.min(base, drain + 4), needed = sips(target);
     return { drain, target, doses, needed, covered: doses >= needed, after: false };
 }
 
@@ -857,6 +860,17 @@ export function quietBullroarerSpot(animals: readonly { x: number; z: number; ti
     }
     return { x: best, z: 2935 };
 }
+
+/**
+ * The doses that the blessing leaves in the pack: one for after the drain of each of the two summons. A failed blessing takes
+ * 5 points and about 23 ticks, and works 1 time in 3 at 45 points (gujuo.rs2 stat_random(prayer, 80, 250)).
+ */
+export const LEGENDS_BLESS_KEEP_DOSES = 2;
+export const legendsDoses = (count: (id: number) => number): number =>
+    LEGENDS_PRAYER_POTS.reduce((sum, id, index) => sum + (4 - index) * count(id), 0);
+
+/** The Hitpoints that the account and its food have together when it goes back for the last fight. */
+export const LEGENDS_FINAL_HEAL = 100;
 
 export function shouldBurnLegendsBlessPrayer(points: number): boolean {
     return points > LEGENDS_BLESS_MAX_PRAYER;

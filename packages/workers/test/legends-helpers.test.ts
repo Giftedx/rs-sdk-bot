@@ -376,6 +376,9 @@ describe('Nezikchened summons', () => {
         expect(legendsSummonPrayer('final', 83, 71, count)).toMatchObject({ drain: 62, needed: 0, after: true });
         expect(legendsSummonPrayer('final', 83, 20, count)).toMatchObject({ needed: 2, covered: true, after: true });
         expect(legendsSummonPrayer('final', 83, 20, id => Number(id === 143)).covered).toBe(false);
+        // Full points do not replace the dose after the drain (hosted runs 52638297594 and 52638404001).
+        expect(legendsSummonPrayer('final', 83, 83, () => 0)).toMatchObject({ needed: 0, covered: false });
+        expect(legendsSummonPrayer('final', 83, 83, id => Number(id === 143))).toMatchObject({ needed: 0, covered: true, after: true });
         expect(legendsSummonPrayer('fire', 83, 42, id => Number(id === 143))).toMatchObject({ needed: 0, covered: true, after: true });
         expect(legendsSummonPrayer('fire', 83, 42, () => 0)).toMatchObject({ covered: false, after: false });
         expect(legendsSummonPrayer('fire', 43, 43, count)).toMatchObject({ drain: 38, needed: 0 });

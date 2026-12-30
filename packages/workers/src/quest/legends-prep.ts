@@ -63,6 +63,7 @@ import {
     legendsRubySoldOut,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
+    LEGENDS_FINAL_HEAL,
     obliShiloBuySpecs,
     planObliShiloNeed,
     shouldWatchtowerToYanille,
@@ -2770,7 +2771,7 @@ export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
     await closeBankChecked(q);
     await equipFirstOwned(q, prepMeleeTier(q, bank, { slash: true }));
     if (!summonPrayer(q, 'final').covered) {
-        await rechargeAtAltar(q, { reserveSegELaw: true });
+        await rechargeAtAltar(q, { reserveSegELaw: true, heal: LEGENDS_FINAL_HEAL });
         return;
     }
     await exitShiloVillage(q);
@@ -2838,21 +2839,12 @@ export async function leaveKaramjaForAltar(
 }
 
 export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<void> {
-    const pot = LEGENDS_PRAYER_POTS.find((id) => q.has(id));
-    if (pot !== undefined) {
-        const slot = q.slot(pot);
-        if (slot !== undefined) {
-            await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'drink prayer' });
-            await q.waitTicks(2);
-            return;
-        }
-    }
     await rechargeAtAltar(q, { reserveSegELaw: true });
 }
 
 async function rechargeAtAltar(
     q: QuestPrepHandle,
-    opts: { toBelt?: boolean; returnToBrimhaven?: boolean; waterReserve?: number; reserveSegELaw?: boolean } = {},
+    opts: { toBelt?: boolean; returnToBrimhaven?: boolean; waterReserve?: number; reserveSegELaw?: boolean; heal?: number } = {},
 ): Promise<void> {
     const landed = await leaveKaramjaForAltar(q, opts);
     const useArdyAltar = landed === 'ardougne'
@@ -2869,6 +2861,8 @@ async function rechargeAtAltar(
         if (altar) await q.opLoc(altar, 1);
         await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) >= basePrayer, 8);
     }
+    // The stall is on the way from the Ardougne church to the quay.
+    if (useArdyAltar && opts.heal) await stealMeals(q, opts.heal);
     await q.travel('to barnaby post altar', { x: 2681, z: 3275, tol: 3 });
     await talkChoiceUntil(q, 'barnaby return', 381, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), 80);
     for (let i = 0; i < 8 && q.lvl() !== 0; i++) {

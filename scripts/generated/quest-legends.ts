@@ -17,6 +17,7 @@ import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import {
+    LEGENDS_BLESS_KEEP_DOSES,
     LEGENDS_BLESS_MAX_PRAYER,
     LEGENDS_DRIVE_POST_DIALOG_TICKS,
     LEGENDS_FOOD_PRIORITY,
@@ -26,6 +27,7 @@ import {
     legendsRockPocket,
     legendsHoldPrayer,
     legendsSummonPrayer,
+    legendsDoses,
     type LegendsSummon,
     createTrainingPicker,
     decideKharaziBeltStep,
@@ -706,7 +708,8 @@ try {
         await beltSouth('in B');
         const unblessed = !q.has(ITEM.bowlBless);
         if (unblessed) await walk('bless spot', GUJUO_SPOT, 1);
-        if (unblessed && shouldBurnLegendsBlessPrayer(prayer())) {
+        const burnPrayer = async () => {
+            if (!shouldBurnLegendsBlessPrayer(prayer())) return;
             const BURN = [9, 10, 11, 12, 13, 14];
             const active = (i: number) => !!(q.st() as any)?.prayers?.activePrayers?.[i];
             const burnHold = q.holdPrayer();
@@ -723,15 +726,18 @@ try {
                 }
                 burnHold.release();
             }
-        }
+        };
+        if (unblessed) await burnPrayer();
         for (let k = 0; k < 20 && !q.has(ITEM.bowlBless); k++) {
             await q.guard('bless');
-            while (prayer() < 42 && pots()) await drinkPrayer();
+            const spareDoses = () => legendsDoses(id => q.cnt(id)) - (SOLO ? LEGENDS_BLESS_KEEP_DOSES : 0);
+            while (prayer() < 42 && spareDoses() > 0) await drinkPrayer();
             if (prayer() < 42 && SOLO) {
                 await beltNorth('bless recharge');
                 await (await loadPrep()).rechargePrayerForBlessing(q as any);
                 await beltSouth('bless retry in');
                 await walk('bless spot', GUJUO_SPOT, 1);
+                await burnPrayer();
             }
             if (prayer() < 42) await q.fail('prayer below 42 and no potion for the blessing');
             await gujuo('bless', [/^Yes, I'd like (you )?to bless my gold bowl\.$/, /^Ok thanks for your help\.$/, /^Ok, thanks\.\.\. Goodbye\.$/], () => (q.has(ITEM.bowlBless) && !open()) || (prayer() < 42 && !open()), 300);
