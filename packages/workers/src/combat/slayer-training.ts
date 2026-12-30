@@ -36,6 +36,7 @@ import { CHAELDAR_TILE, inZanarisRealm } from '../../../core/src/zanaris';
 import { PROFILES } from '../market/preflight';
 import { KNIGHT_SPOT, pickKnightCoins } from '../gather/thieving';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
+import { shopUnitPrice } from '../market/shop-price';
 import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, lastArdougneRubyOpen, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, RUBY, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
 import { prayerRobes, reconcileCombatLoadout } from './gear';
@@ -451,7 +452,7 @@ export function lawReloadDue(name: string, left: number, pack: Stock, bank: Stoc
     return magic >= 45 && held < slayerTaskLaws(name, left) && teleportCasts([...pack, ...bank]) >= held + 2;
 }
 
-/** Coins for `units` of a 4-coin rune (affordableRunes). */
+/** Coins for `units` of a 4-coin rune from a full shelf (affordableRunes). */
 const runeCost = (units: number): number => Math.ceil(4 * units + 0.02 * units * units);
 /** A purse that pays less than this many air runes is filled at the knights first. */
 const LEAST_AIRS = 100;
@@ -463,11 +464,14 @@ export function airPurseGoal(remainingXp: number, laws: number, airs: number, pa
     return packCoins >= floor + runeCost(Math.min(want, LEAST_AIRS)) ? 0 : floor + runeCost(want) + bankCoins;
 }
 
-/** The units of a 4-coin rune that `coins` buy. Each unit lifts the price by 1% of the cost (shop_delta 10 at Aubury and in the Magic Guild). */
-export function affordableRunes(want: number, stock: number, price: number, coins: number): number {
+/** Elemental runes on a full shelf (varrock.inv runeshop, magic_guild.inv magicguildshop). */
+const AUBURY_SHELF = 2_000, GUILD_SHELF = 3_000;
+/** The units of a 4-coin rune that `coins` buy from a shelf of `stock` that holds `full`. Each unit below `full` lifts the price by 1%
+ *  of the cost, to 24 coins at 500 below (shop_delta 10). The price that the client gives is the one of a full shelf. */
+export function affordableRunes(want: number, stock: number, full: number, coins: number): number {
     let n = 0;
-    for (let left = coins; price > 0 && n < Math.min(want, stock); n++) {
-        left -= price + 0.04 * n;
+    for (let left = coins; n < Math.min(want, stock); n++) {
+        left -= shopUnitPrice(4, 1000, 10, stock - n, full);
         if (left < 0) break;
     }
     return n;
@@ -2655,7 +2659,7 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = countById(s.sdk.getInventory(), 995);
             if (!item || item.count <= 0 || item.buyPrice <= 0) continue;
-            const buyQty = affordableRunes(want, item.count, item.buyPrice, cash - minReserve);
+            const buyQty = affordableRunes(want, item.count, inGuild ? GUILD_SHELF : AUBURY_SHELF, cash - minReserve);
             if (buyQty <= 0) continue;
             const before = countById(s.sdk.getInventory(), id);
             await s.bot.buyFromShop(item, buyQty);
