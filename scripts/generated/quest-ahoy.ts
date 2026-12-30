@@ -61,7 +61,7 @@ try {
     const state = () => ahoyState(word(AHOY_VARP), word(AHOY_FLAG_VARP));
     const stage = () => state().stage;
     const board = () => runeDraw(word(RUNEDRAW_VARPS[0]), word(RUNEDRAW_VARPS[1]));
-    const { wearing: worn, shut, wear, takeOff, itemOnItem: use, itemOp, talk, pickUp } = errandKit(q, 'AHOY', (label, to) => go(label, to));
+    const { wearing: worn, shut, wear, takeOff, itemOnItem: use, itemOp, talk: talkAt, pickUp } = errandKit(q, 'AHOY', (label, to) => go(label, to));
     const held = (id: number): number => q.cnt(id) + (worn(id) ? 1 : 0);
     const here = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, level: q.lvl() ?? 0 });
     const modal = (): number => (q.s.client as any)?.mainModalId ?? -1;
@@ -124,6 +124,7 @@ try {
     const outOfCoffinRoom = async () => {
         if (inCoffinRoom()) await q.step('out of the coffin room', () => q.opLoc(TEMPLE_DOOR, 1), () => !inCoffinRoom(), 12);
     };
+    const innSide = (t: Spot) => [INNKEEPER, ROBIN].some(i => i.x === t.x && i.z === t.z);
     const inInn = () => here().level === 0 && here().x >= 3670 && here().x <= 3681 && here().z >= 3489 && here().z <= 3499;
     const go = async (label: string, to: Spot) => {
         await shut();
@@ -135,8 +136,7 @@ try {
         if (onIsland() && !onDragontooth(to)) await sailBack();
         if (inTown() && !town) await leaveTown();
         if (!inTown() && town) await enterTown();
-        if (q.lvl() === (to.level ?? 0) && q.near(to.x, to.z, to.tol ?? 2) && !inInn()) return;
-        const innSide = (t: Spot) => [INNKEEPER, ROBIN].some(i => i.x === t.x && i.z === t.z);
+        if (q.lvl() === (to.level ?? 0) && q.near(to.x, to.z, to.tol ?? 2) && innSide(to) === inInn()) return;
         if (innSide(to) && !inInn()) {
             await q.travel(`${label}: inn door`, { ...INN.outside, tol: 1 });
             await q.openDoor('inn door', INN.door.x, INN.door.z);
@@ -151,6 +151,12 @@ try {
     const attacker = (re: RegExp) => ((q.st()?.nearbyNpcs ?? []) as any[]).filter(n => re.test(n.name) && n.hp !== 0 && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text))).sort((a, b) => a.distance - b.distance)[0];
 
     const wantsSheet = () => stage() <= AHOY.gather && signaturesLeft(state()) > 0 && !held(I.sheetGreen);
+
+    // Someone on the other side of a wall of the inn is near, but out of reach.
+    const talk: typeof talkAt = async (label, re, at, pats, ok, ...rest) => {
+        if (!ok() && innSide(at) !== inInn()) await go(label, at);
+        await talkAt(label, re, at, pats, ok, ...rest);
+    };
 
     // The bank. The kit is what ahoyKit says is left to use. The bones, pots and buckets come first when both do not fit.
     const bankStop = async (label: string, at: { x: number; z: number; level: number }) => {
