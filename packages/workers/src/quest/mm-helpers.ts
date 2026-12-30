@@ -1124,7 +1124,7 @@ const GROUND_ALTARS = SAFE_ALTARS.filter(a => a.level === 0);
  * lost fight can stand on the mainland. The sigil works there, and the way back to the statue goes through the jail.
  */
 export const mmSigilAltar = (at: { x: number; z: number; level: number }): Altar | null =>
-    ['village', 'cell', 'temple', 'landing'].includes(mmPlace(at)) ? null : nearestAltar(at, GROUND_ALTARS);
+    ['mainland', 'stronghold'].includes(mmPlace(at)) ? nearestAltar(at, GROUND_ALTARS) : null;
 /** The largest hit of a wave of the Jungle Demon (mm_demon.rs2). Protect from Magic sets it to 0. */
 export const DEMON_WAVE_MAX = 31;
 /**

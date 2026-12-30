@@ -1122,8 +1122,8 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(altar(3213, 3424)).toEqual({ x: 3259, z: 3381 });
         // The chapel of the palace is nearer to the square, but on an upper floor.
         expect(altar(3208, 3490)).toEqual({ x: 3253, z: 3486 });
-        // On the atoll the Gorilla Statue serves: beside Garkor, in the cell and at the landing.
-        for (const [x, z] of [[2806, 2763], [2773, 2794], [2802, 2706]] as const) expect(altar(x, z)).toBeNull();
+        // On the atoll the Gorilla Statue serves: beside Garkor, in the cell, at the landing and below the temple.
+        for (const [x, z] of [[2806, 2763], [2773, 2794], [2802, 2706], [2787, 9103]] as const) expect(altar(x, z)).toBeNull();
         const src = readFileSync(new URL('../../../scripts/generated/quest-mm.ts', import.meta.url), 'utf8');
         expect(src.indexOf('altar = mmSigilAltar(')).toBeGreaterThan(0);
     });
