@@ -3423,6 +3423,10 @@ const TREASURE_CASES: BenchCase[] = [
   treasureCase('extra:treasure-dessous-bolts', [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 3) | (5 << 19) | (2 << 24)], [3512, 3480, 0], ['ONLY=blood'], /"leg":"blood".*"blood":4/m,
     { inventory: treasureItems([[995, 100], [556, 200], [563, 6], [554, 60], [555, 60], [557, 20], [4665, 1]]), current: { Hitpoints: 58, Prayer: 60 },
       bank: treasureItems([...TREASURE_BANK.filter(([id]) => ![995, 560, 562, 385, 2434, 2007].includes(id)), [995, 388], [562, 100], [379, 40], [4671, 1]]) }),
+  // The cold and lost fights took the runes: Damis is left with nothing to cast.
+  treasureCase('extra:treasure-damis-runes', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (3 << 24)], [2655, 3283, 0], ['ONLY=shadow'], /^MILESTONE .*shadow diamond/m,
+    { inventory: treasureItems([[995, 100], [556, 20], [563, 8], [554, 60], [555, 60], [557, 20], [4657, 1]]),
+      bank: treasureItems([...TREASURE_BANK.filter(([id]) => ![560, 562, 556, 2434].includes(id)), [560, 5], [562, 4]]) }),
   treasureCase('extra:treasure-shadow', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19)], [2662, 3305, 0], ['ONLY=shadow', 'KITE_LOG=1'], /^MILESTONE .*shadow diamond/m),
   // A bank without a meal: the account cooks its own before the bandits, and again after bad luck at the locks.
   treasureCase('extra:treasure-hungry', [TREASURE_HUNT | (1 << 15) | (1 << 17) | (1 << 18), TREASURE_GIVEN, 3 | (1 << 9) | (4 << 3) | (5 << 19) | (2 << 24)], [3308, 3120, 0], ['ONLY=chest'],
