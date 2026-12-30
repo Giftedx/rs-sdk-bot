@@ -1736,6 +1736,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:black-dragon-rune', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['black-dragon', '1500', 'STAGED=1', 'KILLS=1'], pass: s => ok(s) && /kills=1 hides=1 bones=1/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2835, z: 9820, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 99, Prayer: 60 },
         equipment: [{ id: 861, count: 1, slot: 3 }, { id: 892, count: 400, slot: 13 }], inventory: [{ id: 385, count: 1 }, { id: 385, count: 1 }, { id: 385, count: 1 }] } },
+    // Barrows from a hill: Ranged and Magic 99, black dragonhide, a fire staff in the pack for the spells on the melee
+    // brothers, and 99 prayer points from an altar. No potion.
+    { key: 'boss:barrows', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['barrows', 'CHESTS=1', 'CAP=4000'], pass: s => ok(s) && /barrows chests=1 /.test(s), timeoutMs: 900_000,
+      presetConfig: { position: { x: 3574, z: 3297, level: 0 }, skills: { Ranged: 99, Magic: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
+        equipment: [{ id: 861, count: 1, slot: 3 }, { id: 888, count: 500, slot: 13 }, { id: 2503, count: 1, slot: 4 }, { id: 2497, count: 1, slot: 7 }, { id: 2491, count: 1, slot: 9 }, { id: 1731, count: 1, slot: 2 }],
+        inventory: [{ id: 952, count: 1 }, { id: 1387, count: 1 }, { id: 562, count: 300 }, { id: 556, count: 900 }, ...Array.from({ length: 18 }, () => ({ id: 385, count: 1 }))] } },
     { key: 'boss:blue-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['blue-dragon', '1400', 'STAGED=1'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 2895, z: 9792, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 99 },
         equipment: [{ id: 837, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 877, count: 500, slot: 13 }] } },

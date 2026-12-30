@@ -444,6 +444,16 @@ export const COMBAT_SITES: Readonly<Record<CombatMode, CombatSiteMeta>> = {
         minCombatStats: { Fishing: 15, Hitpoints: 10 },
         defaultCapTicks: 2200,
     },
+    barrows: {
+        mode: 'barrows',
+        family: 'combat',
+        kind: 'gather',
+        activityId: 'combat:barrows',
+        anchor: { x: 3565, z: 3290, level: 0 },
+        membersOnly: true,
+        minCombatStats: { Hitpoints: 70, Defence: 70, Ranged: 70, Magic: 35, Prayer: 43 },
+        defaultCapTicks: 5000,
+    },
     'magic-order': {
         mode: 'magic-order',
         family: 'combat',

@@ -51,6 +51,7 @@ const BASE_RATES: Readonly<Record<CombatMode, BaseRateSpec>> = {
     'green-dragon': { xpPerTick: 185, skill: 'Attack', unitsPerTick: 0.022, gpPerTick: 28, minBatchUnits: 4, riskPerHour: 0.35, outputsPerUnit: { 536: 1, 1753: 1 } },
     trawler: { xpPerTick: 35, skill: 'Crafting', unitsPerTick: 0.015, gpPerTick: 8, minBatchUnits: 1 },
     'trawler-at-site': { xpPerTick: 35, skill: 'Crafting', unitsPerTick: 0.02, gpPerTick: 0, minBatchUnits: 1 },
+    barrows: { xpPerTick: 60, skill: 'Magic', unitsPerTick: 0.001, gpPerTick: 0, minBatchUnits: 1, riskPerHour: 0.25 },
     'magic-order': { xpPerTick: 110, skill: 'Magic', unitsPerTick: 0.16, gpPerTick: -8, minBatchUnits: 10 },
     'magic-npc': { xpPerTick: 95, skill: 'Magic', unitsPerTick: 0.14, gpPerTick: -6, minBatchUnits: 1 },
     'magic-splash': { xpPerTick: 115, skill: 'Magic', unitsPerTick: 0.2, gpPerTick: -5, minBatchUnits: 20 },

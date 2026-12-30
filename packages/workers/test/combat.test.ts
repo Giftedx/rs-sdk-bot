@@ -389,7 +389,7 @@ describe('combatWorkerModule contracts and preflight', () => {
     test('router steps, fighter profiles, boss encounters, and readiness assessment match unified dispatch', () => {
         expect(FIGHTER_PROFILES.some(p => p.target === 'chicken' && p.script === 'scripts/aio-fighter.ts')).toBe(true);
         expect(FIGHTER_PROFILES.some(p => p.target === 'cannon' && p.script === 'scripts/aio-fighter.ts')).toBe(true);
-        expect(BOSS_ENCOUNTERS.map(b => b.boss)).toEqual(['kbd', 'black-dragon', 'blue-dragon', 'green-dragon', 'trawler', 'trawler-at-site']);
+        expect(BOSS_ENCOUNTERS.map(b => b.boss)).toEqual(['kbd', 'black-dragon', 'blue-dragon', 'green-dragon', 'trawler', 'trawler-at-site', 'barrows']);
 
         expect(resolveBossStep('blue-dragon')).toEqual({
             script: 'scripts/aio-boss.ts',

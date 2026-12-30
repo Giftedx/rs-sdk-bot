@@ -596,6 +596,11 @@ export async function runCombatModuleSession(
                           });
                 break;
             }
+            case 'barrows': {
+                const { runBarrows } = await import('./barrows');
+                result = await runBarrows(session, { chests: cfg.maxKills ?? Number(env.CHESTS ?? 1), cap, stop: isStopped });
+                break;
+            }
             case 'black-dragon': {
                 const { runBlackDragonCamp } = await import('./boss-minigame');
                 const kills = cfg.maxKills ?? Number(env.KILLS ?? 9);
@@ -962,6 +967,9 @@ export async function runCombatModeCli(
             return;
         case 'black-dragon':
             await (await import('./boss-minigame')).runBlackDragonCli([account, ...positional], env);
+            return;
+        case 'barrows':
+            await (await import('./barrows')).runBarrowsCli([account, ...positional], env);
             return;
         case 'blue-dragon':
             await (await import('./ranged')).runRangedCampCli(account, positional, env);
