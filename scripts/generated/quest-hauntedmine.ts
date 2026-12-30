@@ -17,7 +17,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, takeTreusRewardKey, treusDefeated, treusNorthLeg, treusReserve, treusSteadyPrayer, treusTrackCross, treusTrackFree, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, onTreusFloor, runMineLane, takeTreusRewardKey, treusDefeated, treusNorthLeg, treusOwnGhost, treusReserve, treusSteadyPrayer, treusTrackCross, treusTrackFree, treusWaypoints } from '../../packages/workers/src/quest/treus';
 import { HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 type L = { id: number; x: number; z: number };
@@ -168,6 +168,15 @@ try {
     // HM_FROM=lift starts at step 6 (debug preset quest_hauntedmine_lift: 42_70 north, the key and a fungus, varp 3).
     const FROM = process.env.HM_FROM ?? '';
     const STAGE = q.stageFrom('HM_STAGE');
+    // A stop in the fight leaves the account on the boss level, and it goes on there (resume.ts hauntedmineInPlace).
+    const ON_FLOOR = (STAGE === 7 || STAGE === 8) && onTreusFloor({ x: x(), z: z(), level: q.pos()?.level });
+    if (ON_FLOOR) console.log(`HM_IN_PLACE ${JSON.stringify({ stage: STAGE, x: x(), z: z() })}`);
+    // The staff gives the fire runes of each cast, and the hand-over in place has no kit pass.
+    if (ON_FLOOR && !(q.st()?.equipment ?? []).some((e: any) => e.id === 1387)) {
+        const staff = q.inv().find((i: any) => i.id === 1387);
+        if (staff) await q.s.bot.equipItem(staff);
+    }
+    if (!ON_FLOOR) {
     if (FROM !== 'lift') {
     if (STAGE < 1) {
         // 1. The Zealot: Saradomin, challenges, "What quest is that then?" (1, zealot.rs2:18-26,86-90,185-200); "Is there
@@ -312,18 +321,19 @@ try {
     const wade = mineLandingTicks(x(), z());
     if (wade) await q.waitTicks(wade);
     if (STAGE < 5) q.milestone(5);
+    }
 
     if (STAGE < 9) {
 
         // 7. The east dark stairs with the fungus (7) to the boss level (hauntedmine_darkstairs.rs2:34-47).
-        await go('dark stairs east', LOC.darkE!, () => sq() === '43_69' || sq() === '42_71', { x: 2745, z: 4437 });
+        if (!ON_FLOOR) await go('dark stairs east', LOC.darkE!, () => sq() === '43_69' || sq() === '42_71', { x: 2745, z: 4437 });
         if (sq() !== '43_69') await q.fail('dark stairs went to the dark level');
         if (STAGE < 7) q.milestone(7);
 
         // 8. The boss door; the key wakes Treus Dayth (8, hauntedmine_boss_ghost.rs2:18-92).
         const reserve = (starting: boolean) => treusReserve(q.hp(), q.inv(), starting);
         if (reserve(true).leave) await q.fail('Haunted Mine short on healing outside boss room');
-        await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
+        if (x() >= 2799) await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
         // Remove melee armor before Fire Wave: rune helm/body/legs impose -57 Magic attack while boss carts,
         // cranes, and pickaxes ignore player Defence (hauntedmine_boss_ghost.rs2:174-242).
         const NEGATIVE_MAGIC_ARMOR = /(?:helm|chainbody|platebody|platelegs|plateskirt|kiteshield|sq shield|vamb|d'hide|coif)/i;
@@ -343,16 +353,22 @@ try {
         await stripMagicPenaltyArmor();
         if (removedArmor.length) console.log(`BOSS stripped armor=[${removedArmor.join(',')}] inv=${q.st()?.inventory?.length ?? '?'}`);
         const keyNpc = () => q.npc(/^innocent looking key$/i);
-        const boss = () => q.npc(/^treus dayth$/i);
+        // Another player in the room has an own ghost there. Live, the bot took it for its own, left its own chat open and
+        // stood 600 ticks.
+        const own = treusOwnGhost();
+        const ghost = (): any => own.find((q.st()?.nearbyNpcs ?? []) as any[]);
+        const boss = () => { const g = ghost(); return /^treus dayth$/i.test(g?.name ?? '') ? g : undefined; };
+        const offGhost = q.s.onTick(() => own.see((q.st()?.nearbyNpcs ?? []) as any[]));
+        const takeKey = (k: any) => { own.wake((q.st()?.nearbyNpcs ?? []) as any[]); return q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }); };
         let journalKill = false;
         const killed = () => journalKill || q.sawText(/killing strike/i);
-        const hadBossBeforeKey = !!boss();
-        await q.step('boss key', () => { const k = keyNpc(); return k ? q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }) : q.waitTicks(1); },
+        if (q.dialogOpen()) await shut();
+        await q.step('boss key', () => { const k = keyNpc(); return k ? takeKey(k) : q.waitTicks(1); },
             () => q.dialogOpen() || !!boss(), 20, 4);
         await q.converse([], () => !!boss() && !q.dialogOpen(), 40);
         // hauntedmine_boss_ghost.rs2:54-72 spawns Treus Dayth, then runs p_delay(1)+p_delay(1)+p_delay(2) (7t)
         // before cam_reset clears delayed and fades the ghost. Wait out the cutscene so HOME walk isn't refused.
-        if (!hadBossBeforeKey && boss()) {
+        if (boss()) {
             await q.waitUntil(() => !boss(), HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS);
         }
         if (STAGE < 8) q.milestone(8);
@@ -385,7 +401,7 @@ try {
         const via = async (pts: Array<[number, number]>) => {
             for (const [wx, wz] of treusWaypoints(x(), z(), pts)) {
                 if (q.near(wx, wz, 0)) continue;
-                if (treusNorthLeg(x(), z(), wx, wz)) await q.waitUntil(() => treusTrackFree((q.st()?.nearbyNpcs ?? []).find((n: any) => /treus dayth|^ghost$/i.test(n.name))), 6);
+                if (treusNorthLeg(x(), z(), wx, wz)) await q.waitUntil(() => treusTrackFree(ghost()), 6);
                 await q.s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
                 await q.waitUntil(() => q.near(wx, wz, 0), 7);
             }
@@ -474,7 +490,7 @@ try {
                 // too (the reward key step then proves it).
                 // The ghost drops out of the NPC list from some tiles (2781,4459, 2786,4461, 2787,4445 in the proofs) while
                 // it lives, so only an empty list from home counts; from elsewhere the bot walks home first.
-                const gh: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /treus dayth|^ghost$/i.test(n.name));
+                const gh: any = ghost();
                 if (gh?.hp === 0) { if (zeroT < 0) zeroT = q.T(); else if (q.T() - zeroT >= 4) { stuckGhost = true; break; } } else if (gh?.hp > 0) zeroT = -1;
                 if (gh) seenT = q.T();
                 else if (q.T() - seenT >= 15 && casts > 0 && q.near(HOME.x, HOME.z, 0)) break;
@@ -482,6 +498,8 @@ try {
                     await via(mx >= 2790 && mz >= 4455 ? exitNe(mx, mz) : mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : mz >= 4459 ? [[2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : [[HOME.x, HOME.z]]);
                     continue;
                 }
+                // An open chat blocks each cast and walk of this loop.
+                if (q.dialogOpen() && !killed()) { await shut(); continue; }
                 // Wait on the tile that no attack reaches while the ghost is faded.
                 if (gh && !boss() && !q.near(HOME.x, HOME.z, 0) && !onTrack(mx, mz) && !ne(mx, mz) && !(castAt && q.T() - lastCast < 4)) {
                     await via(mx >= 2790 && mz >= 4455 ? exitNe(mx, mz) : mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : mz >= 4459 ? [[2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : [[HOME.x, HOME.z]]);
@@ -574,7 +592,7 @@ try {
                     await q.s.direct({ type: 'spellOnNpc', npcIndex: b.index, spellComponent: castComp!, reason: 'SDK' });
                 }
                 if (i % 20 === 0) {
-                    const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /treus dayth|^ghost$/i.test(n.name));
+                    const g: any = ghost();
                     console.log(`BOSS ${q.T()} me ${mx},${mz} npc ${g?.name}@${g?.tileX ?? g?.x},${g?.tileZ ?? g?.z} hp=${g?.hp}/${g?.maxHp} casts=${casts} moves=${moves} pushes=${pushes} bad=${bad.size} myhp=${q.hp()} pray=${q.st()?.prayers?.prayerPoints}`);
                 }
                 await q.waitTicks(1);
@@ -613,12 +631,13 @@ try {
                 boss,
                 keyNpc,
                 dialogOpen: () => q.dialogOpen(),
-                takeKey: (k) => q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }),
+                takeKey,
                 waitUntil: (ok, ticks) => q.waitUntil(ok, ticks),
                 shut,
             });
             }
         } finally {
+            offGhost();
             offSteady();
             restPfm();
             ghostPfm?.release();
