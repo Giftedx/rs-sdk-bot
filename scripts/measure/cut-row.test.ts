@@ -232,8 +232,9 @@ describe('the lost connections of a whole route', () => {
             expect(line(hidden)).toBe('CUT1| ' + hidden);
     });
 
-    test('a row that failed and passed in its next entry leaves the route not green', () => {
-        expect(dropsPassed('ROUTE_DROP {"how":"drop","row":"waterfall"}\n', () => true)).toBe(true);
+    test('a row that failed and passed in its next entry, or a death alone, leaves the route not green', () => {
+        expect(dropsPassed('ROUTE_DROP {"how":"drop","row":"waterfall","low":10}\n', () => true)).toBe(true);
+        expect(dropsPassed('ROUTE_DROP {"how":"drop","row":"waterfall","low":0,"from":[1,2,0]}\n', () => true)).toBe(false);
         expect(dropsPassed('ROUTE_DROP {"how":"failed","row":"waterfall"}\n', () => true)).toBe(false);
         expect(dropsPassed('', () => false)).toBe(false);
     });

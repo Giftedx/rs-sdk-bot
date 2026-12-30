@@ -141,8 +141,9 @@ export function earlierEntryLine(line: string, rows: readonly string[], next: st
     if (l ? rows.indexOf(l.row) < rows.indexOf(next) : /^(?:DEATH at=|HP_FLOOR (?:escape|dead|stop) |EVENT flee_guard flee )/.test(line)) return line;
     return firstEntryLine(line);
 }
-/** A route with lost connections is green when its receipts pass and no row failed on its own. */
-export const dropsPassed = (stdout: string, receipt: (stdout: string) => boolean): boolean => !/^ROUTE_DROP \{"how":"failed"/m.test(stdout) && receipt(stdout);
+/** A route with lost connections is green when its receipts pass, no row failed on its own and the character did not die alone. */
+export const dropsPassed = (stdout: string, receipt: (stdout: string) => boolean): boolean =>
+    !/^ROUTE_DROP \{(?:"how":"failed"|.*"low":0[,}])/m.test(stdout) && receipt(stdout);
 
 const TASK_DONE = /^MILESTONE slayer task=/;
 
@@ -328,7 +329,8 @@ async function dropEntry(cut: CutArgs, handoff: string): Promise<never> {
     let ticks = 0, raised = false, hp = 0, tile: number[] | null = null;
     const handOver = () => writeFileSync(handoff, JSON.stringify({ ticks, raised, shops: practiceShopSnapshot(), hp: [hp], near: [], tile } satisfies Handoff));
     process.on('exit', handOver);
-    // A carried session comes once for each of its rows.
+    // A carried session comes once for each of its rows. The short logins of the knight worker do not come here, so the
+    // drop falls later by their ticks, and never in them.
     const seen = new Set<Session>();
     process.exit(await playEntry([cut.account, ...cut.module], s => {
         if (s.name !== cut.account || seen.has(s)) return;
@@ -488,7 +490,7 @@ async function dropEntries(cut: CutArgs, at: { handoff: string; save: string; st
         rowStart = lines.map(rowLine).filter(l => l?.kind === 'SESSION_CHECKPOINT').at(-1)?.data.playtime ?? rowStart;
         const { x, z, level } = parsePracticeSave(bytes).position;
         console.log('ROUTE_DROP ' + JSON.stringify({
-            how: entry.raised ? 'drop' : 'failed', row: next, at: before + entry.ticks, rowTick: before + entry.ticks - rowStart, clock, gap, stood, online,
+            how: entry.raised ? 'drop' : 'failed', row: next, at: clock - stood, planned: entry.raised ? drop.at : undefined, rowTick: clock - stood - rowStart, clock, gap, stood, online,
             hp: entry.hp.at(-1) ?? null, low, from: entry.tile, to: [x, z, level],
             ...(entry.raised ? {} : { line: (lines.find(l => /^RESULT fail/.test(l)) ?? lines.at(-1) ?? '').slice(0, 260) }),
         }));
