@@ -331,7 +331,7 @@ export function tutabAffordable(id: number, want: number, shelf: number, price: 
 }
 
 /** The coins that `units` runes cost from Tutab's full shelf, by the price rise of tutabAffordable. */
-const tutabCoins = (id: number, units: number): number => {
+export const tutabCoins = (id: number, units: number): number => {
     let coins = 0;
     for (let n = 0; n < units; n++) coins += TUTAB_RUNES[id]! + Math.ceil(n * TUTAB_RUNES[id]! / 100);
     return coins;
