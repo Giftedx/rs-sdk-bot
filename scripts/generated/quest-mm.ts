@@ -90,7 +90,10 @@ import {
     type PatrolGuardState,
     templeGuardToClear,
     DRAGON_SCIMITAR,
-    SCIMITAR_RESTOCK_TICKS,
+    SCIMITAR_ONLINE_LOOKS,
+    SCIMITAR_ONLINE_TICKS,
+    SCIMITAR_RESTOCK_WAITS,
+    scimitarWaitTicks,
     waitsForScimitar,
     tutabTravelBudget,
     atollRestock,
@@ -2734,12 +2737,19 @@ try {
         };
         await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, lines.filter(l => l.id !== DRAGON_SCIMITAR));
         const blade = lines.filter(l => l.id === DRAGON_SCIMITAR), waits = leg.shop?.waits ?? 0;
+        const most = Number(process.env.SCIMITAR_WAITS ?? SCIMITAR_RESTOCK_WAITS);
         await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, blade);
         // The monkey guards leave a worn greegree alone, and a login keeps the form (equip.rs2 update_all): the wait is safe here.
-        if (blade[0] && waitsForScimitar(blade[0], bought.at(-1)!.got, waits)) {
-            const clock = greegree() && await relogAllowed(q.s) ? newClock() : null;
-            if (clock) await relogTo('scimitar restock', clock, () => SCIMITAR_RESTOCK_TICKS,
+        for (let look = 0; blade[0] && waitsForScimitar(blade[0], bought.at(-1)!.got, waits, most) && greegree(); look++) {
+            const open = await relogAllowed(q.s), clock = open ? newClock() : null;
+            if (clock) await relogTo('scimitar restock', clock, () => scimitarWaitTicks(waits),
                 { from: 170, shop: { lines: blade, bought: bought.slice(0, -1), coins: before, waits: waits + 1 } });
+            if (look >= SCIMITAR_ONLINE_LOOKS) break;
+            // A closed release gate opens again within minutes, and the shelf fills while the account stands here.
+            console.log(`SCIMITAR_ONLINE_WAIT ${JSON.stringify({ look, open, at: q.T() })}`);
+            await q.waitTicks(SCIMITAR_ONLINE_TICKS);
+            bought.pop();
+            await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, blade);
         }
         console.log(`TUTAB_RUNES ${JSON.stringify({ bought, spent: before - q.cnt(995), ticks: q.T() })}`);
         q.milestone('shop bought');
