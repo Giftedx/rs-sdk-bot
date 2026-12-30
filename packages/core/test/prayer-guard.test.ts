@@ -798,6 +798,27 @@ test('the prayers that a lost connection left on get the pulse of a fight, and g
     expect(w.active.some(Boolean)).toBe(false);
 });
 
+test('the guard waits some ticks for the prayers of a login, and a login without prayers changes nothing', () => {
+    const late = world({ level: 45 });
+    startPrayerGuard(late.s, { atLogin: true });
+    late.advance(2);
+    late.w.active[10] = true;
+    late.advance(12);
+    expect(late.w.active[10]).toBe(false);
+    const fight = (atLogin: boolean) => {
+        const { w, s, client, advance } = world({ level: 45 });
+        w.npcs = [cow(32768 + 7)];
+        w.hp = 40;
+        startPrayerGuard(s, { offence: true, atLogin, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+        w.duel = duel();
+        const ticks: string[] = [];
+        for (let i = 0; i < 80; i++) { advance(); ticks.push(w.active.map(Number).join('')); }
+        return { ticks, toggles: w.toggles, duel: w.duel };
+    };
+    expect(fight(true)).toEqual(fight(false));
+});
+
 test('a fight: protection on at each attack of the NPC, strength on at each own swing, both off between them, all off after', () => {
     const { w, s, client, advance } = world({ level: 45 });
     w.npcs = [cow(-1)];

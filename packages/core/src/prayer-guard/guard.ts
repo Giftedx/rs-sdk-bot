@@ -89,6 +89,9 @@ const CALM_TICKS = 2;
 // The ticks in which the guard still knows the NPC that an auto-retaliate fight was with.
 const ENGAGED_TICKS = 20;
 
+/** The server sends the prayers in the first ticks of a login. */
+const LOGIN_PRAYER_TICKS = 5;
+
 export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const every = o.every ?? 3, calm = o.calmTicks ?? CALM_TICKS;
     if (!Number.isSafeInteger(every) || every < 1 || every > 4) throw new Error('prayer guard: every must be 1..4');
@@ -112,7 +115,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Scoped protection requests (hold.ts protectSessionPrayer): the guard keeps the prayer as its own.
     const forcedProtects: { index: number; steady: boolean; startedOff: boolean }[] = [];
     const heldPrayers = new Set<number>();
-    let leftOn = o.atLogin === true;
+    /** The tick up to which the guard waits for the prayers that a login shows. */
+    let leftOnTill = o.atLogin ? s.tick() + LOGIN_PRAYER_TICKS : -Infinity;
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
     let pending: Pending = { kind: 'none' };
@@ -601,8 +605,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const active = believedPrayers(st, intents, now, STATE_LAG - 1);
         // No script turned on what the login shows. Without an owner such a prayer stayed on for the whole fight: 27 points in
         // 68 ticks for Protect from Melee with Ultimate Strength (fight-arena, after 23 ticks without a connection).
-        if (leftOn) {
-            leftOn = false;
+        if (now <= leftOnTill && active.length) {
+            leftOnTill = -Infinity;
             if (!stats.manual) for (const i of active) { owned.set(i, now); keep.set(i, prayerKeepExpiry(i, now, calm)); }
         }
         const caught = fish.observeTick(st, now, fishing(st), s.client);
