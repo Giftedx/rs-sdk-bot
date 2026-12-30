@@ -1303,6 +1303,9 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
         const door = await useLoc('stronghold door', 3771, 2839, 3689, () => (pos()?.worldZ ?? 0) > 10000 && pos()?.level === 2);
         if (!door.ok) return door;
     }
+    // The prison door on the way down asks for the general's key while Troll Stronghold runs (quest_troll.rs2:223).
+    const trollStarted = questFlags(s.client)?.find((f) => f.name === 'Troll Stronghold')?.state === 'started';
+    if (pos()?.level === 2 && inCave(pos()!) && trollStarted && count(3135) === 0 && casts) return { ok: true };
     if (pos()?.level === 2 && inCave(pos()!)) {
         const w = await corridor([{ x: 2840, z: 10108, level: 2, tol: 1 }]);
         if (!w.ok) return { ok: false, detail: `Troll Stronghold l2 stairs approach: ${w.detail}` };

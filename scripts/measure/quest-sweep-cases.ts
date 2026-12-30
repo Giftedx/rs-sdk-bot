@@ -1844,6 +1844,10 @@ export function buildQuestSweepCases(): BenchCase[] {
     // A stop beside the Troll General before the prison key: the way out of the stronghold needs that key.
     { key: 'extra:sweep-troll-general-again', script: 'scripts/aio-quester.ts', preset: 'quest_troll_inside', scriptArgs: ['sweep', 'troll', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_troll_inside!, position: { x: 2829, z: 10086, level: 2 } }, pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"inPlace":true/m.test(s) } as BenchCase,
+    // -tele: with the runes of a Falador Teleport and no prayer left, the account goes to a bank and an altar first.
+    { key: 'extra:sweep-troll-general-tele', script: 'scripts/aio-quester.ts', preset: 'quest_troll_inside', scriptArgs: ['sweep', 'troll', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_troll_inside!, position: { x: 2829, z: 10086, level: 2 }, current: { Prayer: 3 }, inventory: [...(PRESETS.quest_troll_inside!.inventory ?? []).slice(0, 20), { id: 563, count: 3 }, { id: 556, count: 8 }, { id: 555, count: 3 }],
+        bank: [...(PRESETS.quest_troll_inside!.inventory ?? []), { id: 995, count: 1_000 }] }, pass: (s: string) => ok(s) && /^QUEST_SWEEP_PRAY /m.test(s) } as BenchCase,
     { key: 'extra:trolllove-arrg-no-meal', script: 'scripts/aio-quester.ts', preset: 'quest_trolllove_arrg', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_trolllove_arrg!, current: { Hitpoints: 65 }, inventory: [...(PRESETS.quest_trolllove_arrg!.inventory ?? []).filter(i => i.id !== 385), { id: 1333, count: 1 }] },
       pass: (s: string) => ok(s) && !/flee_guard flee/.test(s) },
