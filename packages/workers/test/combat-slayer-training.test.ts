@@ -749,7 +749,7 @@ test('extra:slayer-bats-carried and extra:slayer-bats-banked compare the third t
     expect(slayerWithdrawals([{ id: 563, count: 2 }, { id: 556, count: 9 }], bank, 45).slice(0, 2))
         .toEqual([{ id: 563, amount: 13 }, { id: 556, amount: 66 }]);
     expect(slayerWithdrawals([], [bank[0]!, { id: 556, count: 25 }], 45))
-        .toEqual([{ id: 563, amount: 5 }, { id: 556, amount: 25 }]);
+        .toEqual([{ id: 563, amount: 8 }, { id: 556, amount: 25 }]);
     expect(slayerWithdrawals([], bank, 44)[0]).toEqual({ id: 563, amount: 2 });
 });
 
@@ -1131,7 +1131,7 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyTeleportRunes(998_458, 99, 64, 420, 60, 10_000)).toBeNull();
     expect(shouldBuyTeleportRunes(80_000, 99, 20, 10, 10, 5_000)).toEqual({ air: 105, water: 10 });
     expect(shouldBuyTeleportRunes(34_500, 99, 30, 25, 10, 10_000)).toBeNull();
-    expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 6_000)).toBeNull();
+    expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 6_000)).toEqual({ air: 140, water: 20 });
     // Live NotHaggis at Slayer 94 with its laws spent: 21 laws for the 269,018 XP left, and 3,300 coins stay.
     expect(slayerLawOrder(269_018, 99, 0, 11_121)).toEqual({ alch: false, laws: 21, held: { 556: 105, 555: 11, 557: 11, 554: 10 }, keepCoins: 3_300 });
     expect(slayerLawOrder(998_457, 99, 3, 20_000)).toMatchObject({ laws: 77, keepCoins: 3_300 });
@@ -2049,4 +2049,20 @@ test('the protection stays on when the food is out and the Hitpoints are below 6
     expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [])).toBe(true);
     expect(slayerHpCareful({ hp: 51, maxHp: 85 }, [])).toBe(false);
     expect(slayerHpCareful({ hp: 50, maxHp: 85 }, [{ id: 329, count: 1 }])).toBe(false);
+});
+
+test('a low air rune stock is filled again, and the pack takes a law for each cast that the airs pay', async () => {
+    const { runeCoinFloor, affordableRunes } = await import('../src/combat/slayer-training');
+    // extra:slayer-row-lamps-runecraft: one purchase left 5,210 coins, the floor of the mirror shield, and no row bought again.
+    expect(shouldBuyTeleportRunes(600_000, 99, 90, 59, 60, 5_210)).toEqual({ air: 250, water: 0 });
+    expect(shouldBuyTeleportRunes(600_000, 99, 90, 60, 60, 5_210)).toBeNull();
+    // The Lumbridge Teleport of the altar trips takes an earth rune. Earth runes alone are worth no stop.
+    expect(shouldBuyTeleportRunes(600_000, 99, 90, 59, 60, 5_210, 1)).toEqual({ air: 250, water: 0, earth: 39 });
+    expect(shouldBuyTeleportRunes(600_000, 99, 90, 60, 60, 5_210, 1)).toBeNull();
+    expect([runeCoinFloor(false, 0, 0, 59), runeCoinFloor(false, 0, 0, 60), runeCoinFloor(true, 0, 0, 59), runeCoinFloor(false, 30_500, 0, 59)])
+        .toEqual([3_300, 5_200, 1_000, 33_800]);
+    expect(affordableRunes(250, 2_000, 4, 5_210 - runeCoinFloor(false, 0, 0, 59))).toBeGreaterThan(200);
+    // Lumbridge, Falador and Varrock take 3 airs: 264 airs pay 88 laws, and with 52 in the pack the rest stayed in the bank.
+    const bank = [{ id: 563, count: 88 }, { id: 556, count: 264 }, { id: 557, count: 25 }];
+    expect(slayerWithdrawals([], bank, 99, 90)).toMatchObject([{ id: 563, amount: 88 }, { id: 556, amount: 264 }, { id: 557, amount: 25 }]);
 });
