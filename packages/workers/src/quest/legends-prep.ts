@@ -654,6 +654,15 @@ const LUNDAIL_RESTOCK_TICKS = 300;
 /** The logged-out wait in the cellar for the laws below `min`, or 0. No Wilderness zone holds the cellar, so no player attacks there. */
 export const lundailLawWait = (owned: number, min: number | undefined): number =>
     Math.min(OFFLINE_WAIT_MAX_TICKS, Math.max(0, (min ?? 0) - owned) * LUNDAIL_RESTOCK_TICKS);
+/**
+ * The logged-out wait after a purchase that emptied the nature shelf with `short` natures still to buy, or 0 to go on. One nature decides
+ * whether a Superheat row casts or walks to the furnace, so each one pays for the look. No wait when the coins ended before the shelf, or
+ * when another player buys the restock.
+ */
+export function lundailHeldWait(name: string, o: { short: number; found: number | undefined; bought: number; maxTicks: number | undefined }): number {
+    if (!o.maxTicks || o.short < 1 || o.found === undefined || o.bought < o.found) return 0;
+    return restockWait(`${name}:lundail-held`, { missing: o.short, found: o.found, left: 0, every: LUNDAIL_RESTOCK_TICKS, maxTicks: o.maxTicks, least: 1 });
+}
 /** The laws that pay for one look: the next law shops of the row take about 700 ticks for 91 laws, and a look takes 43. */
 const LAW_LOOK_LEAST = 8;
 /**
@@ -1050,6 +1059,8 @@ export interface AcquireLundailOptions {
     minLaws?: number;
     /** The most ticks to wait logged out in the cellar for the natures of selfFundAlch, and then for the laws below minLaws (lundailLawLook). */
     natureWait?: number;
+    /** The most ticks to wait logged out in the cellar for the natures of `extra` that the shelf lacked at the purchase (lundailHeldWait). */
+    heldWait?: number;
     /** The trip opens the shop, prints its shelf, buys nothing and leaves. */
     look?: (shelf: { id: number; count: number }[]) => void;
     /** Players who can attack hold the trip on the safe side of a lever. */
@@ -1159,13 +1170,14 @@ export async function acquireCosmicRunes(
         await pullArdyLever(q);
         await lundailWayIn(q, slashId);
     }
+    const shelfSeen = new Map<number, number>();
     const buyRunes = (extras: typeof extraShort) => buyFromNpcShop(q, /^lundail$/i, [
         ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
         ...lundailBuyOrder(
             needLaw + exitLaws > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw + exitLaws) }] : [],
             extras.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}), ...(e.first ? { first: e.first } : {}) })),
         ),
-    ]);
+    ], { onShelf: (id, count) => shelfSeen.set(id, count) });
     const ownedLaws = () => Math.max(0, (bank[LEGENDS_ITEMS.law] ?? 0) - (useArdyTele ? 2 : 0)) + q.cnt(LEGENDS_ITEMS.law);
     const awaitLaws = async (extras: typeof extraShort) => {
         if (!opts.natureWait || ownedLaws() >= (opts.minLaws ?? 0)) return;
@@ -1278,7 +1290,12 @@ export async function acquireCosmicRunes(
         if (opts.look) opts.look(await lookAtNpcShop(q, /^lundail$/i));
         else {
             await awaitLaws(extraShort);
+            const natures = q.cnt(NATURE_RUNE);
             await buyRunes(extraShort);
+            const want = extraShort.find((e) => e.id === NATURE_RUNE)?.short ?? 0, bought = q.cnt(NATURE_RUNE) - natures, found = shelfSeen.get(NATURE_RUNE);
+            const held = lundailHeldWait(q.s.name, { short: want - bought, found, bought, maxTicks: opts.heldWait });
+            // The laws come back in the same wait.
+            if (held) await q.fail(`Lundail's nature shelf is drained: found ${found}, ${want - bought} missing ${shelfText('natures')} (${waitRestockText(Math.max(held, here ? 0 : lundailLawWait(ownedLaws(), opts.minLaws)))})`);
         }
         const laws = ownedLaws(), wait = here || opts.natureWait ? 0 : lundailLawWait(laws, opts.minLaws);
         if (wait) await q.fail(`Lundail's law shelf is drained: ${laws} laws of ${opts.minLaws} (${waitOfflineText(wait)})`);

@@ -38,7 +38,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
-import { lundailExitLaws, lundailExitWaters, lundailLawLook, lundailLawWait, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
+import { lundailExitLaws, lundailExitWaters, lundailHeldWait, lundailLawLook, lundailLawWait, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -744,6 +744,25 @@ test('a law shelf below LAWS_MIN gets logged-out looks before the purchase, unti
     expect(look('Camped', { shelf: 30 })).toBe(0);
 });
 
+test('a trip that emptied the nature shelf waits logged out for the natures of the Smithing rows, and a trip that got them does not', () => {
+    const wait = (key: string, short: number, found: number | undefined, bought: number, maxTicks: number | undefined = 12_600) => lundailHeldWait(key, { short, found, bought, maxTicks });
+    // Hosted run 52737741183 seed 49 found 2 of 21.
+    expect(wait('Thin', 19, 2, 2)).toBe(19 * 300);
+    expect(wait('Thin', 0, 19, 19)).toBe(0);
+    expect(wait('One', 1, 20, 20)).toBe(300);
+    // Another player bought most of the restock: the trip looks again. With nothing back it goes on, and it ends at the limit.
+    expect(wait('Slow', 21, 0, 0)).toBe(6_300);
+    expect(wait('Slow', 16, 5, 5)).toBe(4_800);
+    expect(wait('Slow', 12, 4, 4)).toBe(1_500);
+    expect(wait('Slow', 11, 1, 1)).toBe(0);
+    expect(wait('Camped', 21, 0, 0)).toBe(6_300);
+    expect(wait('Camped', 21, 0, 0)).toBe(0);
+    // The coins ended before the shelf did, no shop was seen, or the row asks for no wait.
+    expect(wait('Poor', 11, 40, 10)).toBe(0);
+    expect(wait('Unseen', 21, undefined, 0)).toBe(0);
+    expect(lundailHeldWait('Now', { short: 19, found: 2, bought: 2, maxTicks: 0 })).toBe(0);
+});
+
 test('a thin nature shelf gets one hour offline at a time, until the natures are there, another player buys, or the limit ends', () => {
     const look = (key: string, missing: number, found: number, maxTicks = 54_000) => restockWait(key, { missing, found, left: 0, every: 300, maxTicks, least: 2 });
     // The shelf of 77 natures leaves 173 missing. Each hour gives 30.
@@ -771,6 +790,7 @@ test('a thin nature shelf gets one hour offline at a time, until the natures are
     expect(parseNatureWait('54000')).toBe(54_000);
     expect(parseNatureWait(undefined)).toBe(0);
     expect(() => parseNatureWait('x')).toThrow('NATURE_WAIT');
+    expect(() => parseNatureWait('x', 'HELD_WAIT')).toThrow('HELD_WAIT');
 });
 
 test('a look at the shelf walks in, opens the shop, buys nothing and walks out', async () => {

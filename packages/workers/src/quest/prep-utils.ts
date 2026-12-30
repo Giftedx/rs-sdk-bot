@@ -388,6 +388,8 @@ export interface ShopBuyOptions {
     coins?: { keep: number; price: (id: number, shelf: number) => number };
     /** Items the caller does not need: dropped, before the shop opens, when the pack has no room for the buy. */
     junk?: ReadonlySet<number>;
+    /** Called with the shelf count of each item before its purchase, 0 for an empty shelf. */
+    onShelf?: (id: number, count: number) => void;
 }
 
 // crest-prep (route chain 50253846552 seed 8) went to Jiminua with 27 items, 9 of them big-net by-catch: the first
@@ -454,6 +456,7 @@ async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: reado
             const shopItems = (q.st()?.shop?.shopItems ?? []) as Array<{ id: number; name: string; count: number }>;
             const match = shopItems.find((si) => si.id === spec.id || spec.pattern.test(si.name ?? ''));
             noteShort(q.s.name, spec.id, need);
+            opts.onShelf?.(spec.id, match?.count ?? 0);
             if (!match || match.count <= 0) {
                 markShopItemDrained(npcPattern, spec.id);
                 continue;
