@@ -563,6 +563,10 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...KITCHEN_PACK.filter(i => i.id !== 1277 && i.id !== 1171), ...LOGS_OF(logs)], bank: [{ id: 995, count: 25 }] },
       pass: (s: string) => /ok=1 failed=0/.test(s) && /FM_UNLOCK_KIT \{"ok":true,.*"logs":6,"coins":25,/.test(s)
         && (mode === 'burn') === !/FM_UNLOCK_CHOP /.test(s) } as BenchCase)),
+    // A run that stopped after the start talk (stage 10 and stage 1) goes on at the hand-in
+    ...([['doric', { 31: 10 }, /^DORIC_RESUME \{"stage":10\}/m], ['imp', { 160: 1 }, /^IMP_RESUME \{"stage":1\}/m]] as const).map(([quest, varps, resumed]) => ({
+      key: `extra:sweep-${quest}-started`, script: 'scripts/aio-quester.ts', preset: `quest_${quest}`, timeoutMs: 300_000, scriptArgs: ['sweep', quest],
+      presetConfig: { ...PRESETS[`quest_${quest}`]!, varps: { ...PRESETS[`quest_${quest}`]!.varps, ...varps } }, pass: (s: string) => ok(s) && resumed.test(s) } as BenchCase)),
     // Doric's Quest from the Draynor bank with the whole pack of the live row: 'live' banks four tools and takes the log and the
     // coins out, 'carry' starts with the pack that fm-30-unlock sorted and opens no bank.
     ...(['live', 'carry'] as const).map(mode => ({ key: `extra:sweep-doric-row-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_doric', timeoutMs: 600_000,
@@ -778,6 +782,10 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3151, z: 3411, level: 0 },
         inventory: [{ id: 995, count: 60 }, { id: 556, count: 9 }, { id: 557, count: 3 }, ...(laws ? [{ id: 563, count: laws }] : [])], bank: [{ id: 995, count: 10_000 }] },
       pass: (s: string) => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s) && /^QUEST_HETTY_CAST /m.test(s) === laws > 0 })),
+    // Witch's Potion after a stop between the hand-in and the cauldron (stage 2), with no ingredient left
+    { key: 'extra:hetty-cauldron', script: 'scripts/aio-quester.ts', preset: 'quest_hetty', timeoutMs: 300_000, scriptArgs: ['cook-job', 'hetty', 'CAP=6000'],
+      presetConfig: { ...PRESETS.quest_hetty!, position: { x: 3092, z: 3243, level: 0 }, varps: { ...PRESETS.quest_hetty!.varps, 67: 2 }, inventory: [{ id: 995, count: 20 }] },
+      pass: s => ok(s) && /^HETTY_RESUME \{"stage":2\}/m.test(s) && !/^QUEST_HETTY_ENTRY /m.test(s) },
     // Direct worker checkpoints exercise later interactions without repeating the bank sweep.
     // Bits 0..7 are the four parts, needle and five threads, 8 the coffin and 21/22 the locks.
     ...([
@@ -1453,10 +1461,6 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:druid-direct-s2-cauldron', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2889, z: 9830, level: 0 }, varps: { ...PRESETS.quest_druid!.varps, 80: 2 } },
       pass: (s: string) => ok(s) && /^DRUID_FROM 2$/m.test(s) && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
-    { key: 'extra:sweep-imp-started-refused', script: 'scripts/measure/quest-refusal-probe.ts', preset: 'quest_imp',
-      scriptArgs: ['imp', 'journal is started and quest-imp.ts has no resume stage'], timeoutMs: 120_000,
-      presetConfig: { ...PRESETS.quest_imp!, varps: { ...PRESETS.quest_imp!.varps, 160: 1 } },
-      pass: (s: string) => ok(s) && /^QUEST_SWEEP_ENTRY .*"journal":"started".*"entry":"refuse"/m.test(s) && !/^QUEST_SWEEP_BANK /m.test(s) },
     { key: 'extra:sweep-merlin-resume-s4', script: 'scripts/aio-quester.ts', preset: 'quest_merlin', scriptArgs: ['sweep', 'merlin'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_merlin!, position: { x: 2809, z: 3439, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_merlin!.varps, 14: 4, 15: 0b10 },
         bank: [...(PRESETS.quest_merlin!.inventory ?? []), { id: 995, count: PRESETS.quest_merlin!.coins ?? 0 }] },
