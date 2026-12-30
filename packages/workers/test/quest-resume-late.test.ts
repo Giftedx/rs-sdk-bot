@@ -524,6 +524,14 @@ test('Troll Stronghold goes on in place from the first rocks to the arena', () =
     expect(start(10, 2880, 3594)).not.toHaveProperty('inPlace');
 });
 
+test('Troll Stronghold goes on in place on the top floor until the prison door has taken its key', () => {
+    const start = (stage: number, x: number, z: number, level: number) => resumeStart(QUEST_RESUME.troll!, 'Troll Stronghold', stage, { here: { x, z, level }, held: () => 0 });
+    expect(start(20, 2829, 10086, 2)).toMatchObject({ kind: 'resume', from: TROLL_STAGES.indexOf('inside'), inPlace: true });
+    // The prison door opens without a key from stage 30 on, so the usual way out works.
+    expect(start(30, 2829, 10086, 2)).not.toHaveProperty('inPlace');
+    expect(start(20, 2829, 10086, 1)).not.toHaveProperty('inPlace');
+});
+
 test("one dose of sacred oil makes no pyre logs, so the oil counts as lost (mortton_pyre.rs2 takes 2 doses)", () => {
     const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
     expect(morttonOilLost(65, has(3436))).toBe(true);

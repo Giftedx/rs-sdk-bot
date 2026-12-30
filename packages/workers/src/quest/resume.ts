@@ -1195,6 +1195,10 @@ export function trollFrom(stage: number): number | undefined {
  * the same rocks, and the client finds no path from the pass down to the troll rocks (2864,3621 to 2856,3613).
  */
 export function trollInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    // The top floor of the stronghold: until the prison door has taken the key of a Troll General (stage 30), the only way
+    // out leads through that door (sweep-travel.ts leaveTrollStronghold). Bench extra:sweep-troll-general-again.
+    const top = here.level === 2 && here.x >= 2815 && here.x <= 2875 && here.z >= 10040 && here.z <= 10120;
+    if (top && stage === 20) return TROLL_STAGES.indexOf('inside');
     const pass = here.level === 0 && here.x >= 2850 && here.x <= 2925 && here.z >= 3596 && here.z <= 3628;
     return pass && stage >= 10 && stage <= 40 && held(3105) > 0 ? trollFrom(stage) : undefined;
 }

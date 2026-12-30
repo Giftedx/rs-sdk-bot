@@ -1841,6 +1841,9 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [], bank: [...(PRESETS.quest_trolllove!.inventory ?? []), { id: 995, count: 1000 }] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) && /^TROLLLOVE_AGAIN \{"sled":true/m.test(s) && /^MILESTONE 30 /m.test(s) })),
     // Arrg with no meal at 65 of 99 (hosted run 52664401271, seed 8).
+    // A stop beside the Troll General before the prison key: the way out of the stronghold needs that key.
+    { key: 'extra:sweep-troll-general-again', script: 'scripts/aio-quester.ts', preset: 'quest_troll_inside', scriptArgs: ['sweep', 'troll', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_troll_inside!, position: { x: 2829, z: 10086, level: 2 } }, pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"inPlace":true/m.test(s) } as BenchCase,
     { key: 'extra:trolllove-arrg-no-meal', script: 'scripts/aio-quester.ts', preset: 'quest_trolllove_arrg', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_trolllove_arrg!, current: { Hitpoints: 65 }, inventory: [...(PRESETS.quest_trolllove_arrg!.inventory ?? []).filter(i => i.id !== 385), { id: 1333, count: 1 }] },
       pass: (s: string) => ok(s) && !/flee_guard flee/.test(s) },
