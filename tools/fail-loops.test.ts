@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { crossAccountFaults, crossAccountLines, errorKey, failLoops, loopLines, readRecentResults, type ResultRow } from './fail-loops';
+import { basename, join } from 'node:path';
+import { crossAccountFaults, crossAccountLines, errorKey, failLoops, fixState, ledgerRows, loopLines, readRecentResults, type LiveTry, type ResultRow } from './fail-loops';
 
 const now = 1_800_000_000_000;
 const run = (name: string, endAgo: number, secs: number, text: string, ok = false, goal = 'headless arrows'): ResultRow =>
@@ -46,4 +46,34 @@ test('an error that ends short runs of three accounts in 24 h is a cross-account
     const faults = crossAccountFaults(rows, now);
     expect(faults).toEqual([{ error: 'quest-sweep tree missing #:# (unsold; others in shops)', runs: 3, accounts: 3, goals: 2, lostSec: 49, lastAt: now - 60_000 }]);
     expect(crossAccountLines(faults)).toEqual(['3x on 3 accounts, 2 goals, 49 s in runs: quest-sweep tree missing #:# (unsold; others in shops)']);
+});
+
+const REASON = 'Slayer assignment not observed', TRAIN = 'scripts/route/slayer-training.ts 99';
+const played = (place: number, over: Partial<LiveTry> = {}): LiveTry =>
+    ({ at: -place, release: 'r', from: 0, done: 0, end: 0, ok: [], tasks: 0, step: null, reason: null, stage: 'Haggis plan-64-slayer-99', place, ...over });
+const failedAt = (place: number, over: Partial<LiveTry> = {}) => played(place, { step: TRAIN, reason: REASON, ...over });
+
+test('the state of a fix comes from the tries on a release that holds it', () => {
+    const state = (failure: string | null, ...tries: LiveTry[]) => fixState({ place: 5 }, failure, tries).state;
+    expect(state(REASON, failedAt(6))).toBe('not live yet');
+    expect(state(REASON, failedAt(6), played(5))).toBe('pending');
+    expect(state(REASON, failedAt(6), played(5, { ok: [TRAIN] }))).toBe('confirmed live');
+    expect(state(REASON, failedAt(6), played(4, { tasks: 1 }))).toBe('confirmed live');
+    expect(state(REASON, failedAt(6), played(4, { ok: ['scripts/generated/quest-favour.ts'] }))).toBe('pending');
+    expect(fixState({ place: 5 }, REASON, [failedAt(6), played(5, { ok: [TRAIN] }), failedAt(3)])).toEqual({ state: 'back again', by: 'Haggis plan-64-slayer-99' });
+    // Neither a fault with no live failure nor a failure outside a step shows its case again when the code plays.
+    expect(state(null, failedAt(6), played(5, { ok: [TRAIN] }))).toBe('pending');
+    expect(state(REASON, failedAt(6, { step: null }), played(5, { ok: [TRAIN] }))).toBe('pending');
+});
+
+test('each row of the catch ledger is read, and each test file that it names exists', () => {
+    const text = readFileSync(join(import.meta.dir, '..', 'research', 'catch-ledger.md'), 'utf8'), rows = ledgerRows(text);
+    expect(rows).toHaveLength(text.split('\n').filter(l => l.startsWith('| #')).length);
+    expect(ledgerRows('| #12 | A fault. | live | `it failed` | none |')).toEqual([{ pr: 12, fault: 'A fault.', foundBy: 'live', failure: 'it failed', check: null }]);
+    const files = new Set([...new Bun.Glob('{packages,scripts,tools}/**/*.test.ts').scanSync({ cwd: join(import.meta.dir, '..') })].map(f => basename(f)));
+    for (const r of rows) {
+        expect(['live', 'practice', 'review']).toContain(r.foundBy);
+        for (const [, name] of r.check?.matchAll(/`([^`]+\.test\.ts)`/g) ?? []) expect(files).toContain(name!);
+        if (r.check) expect(r.check).toMatch(/^`[^`]+\.test\.ts`$|^bench `[^`]+`$/);
+    }
 });

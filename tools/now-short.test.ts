@@ -7,8 +7,8 @@ const NOW = Date.parse('2026-01-02T12:34:00Z'), MIN = 60_000;
 const overall = (over = {}) => ({ id: 'overall', label: 'Overall', state: 'open' as const, ticks: 245_927, delta: -44_598, rank: null, leader: null, ...over });
 const run = (over: Partial<RaceRun & NeedRun> = {}): RaceRun & NeedRun => ({
     account: 'HaggisNew', state: 'playing', note: null, clock: 113_715, done: 16, open: 6, toBeat: -34_932, miss: 14_000, source: null, score: null, delta: null,
-    stage: { row: 'rune-mysteries', title: 'Rune Mysteries', detail: '', place: 55, of: 79, ticks: 1_759, planned: 2_076, idlePct: 7.1 },
-    next: ['Rune axe', 'Family Crest'], splits: [overall(), ...Array.from({ length: 21 }, (_, k) => overall({ id: `b${k}` }))], waiting: [], lost: [], runner: true, ...over,
+    stage: { row: 'rune-mysteries', title: 'Rune Mysteries', detail: '', place: 55, of: 79, ticks: 1_759, planned: 2_076, idlePct: 7.1, forecast: null, tries: null, now: null },
+    next: ['Rune axe', 'Family Crest'], nextRows: ['rune-axe', 'family-crest'], splits: [overall(), ...Array.from({ length: 21 }, (_, k) => overall({ id: `b${k}` }))], waiting: [], lost: [], runner: true, ...over,
 });
 const tree = { branch: 'master', head: 'abc1234567', dirty: 0, behind: 0, ahead: 0, sdk: 'at its pin' };
 /** A calm state. `facts.runs` follows `race.runs`, as in tools/now.ts. */
@@ -34,6 +34,18 @@ describe('shortLines', () => {
             expect(lines.filter(l => l.startsWith(word))).toHaveLength(1);
         expect(lines.filter(l => l.includes('Done')).length).toBe(1);   // the finished runs share one line
         expect(lines.join('\n').length).toBeLessThan(1_800);
+    });
+
+    test('a run says its failed tries and what it does now', () => {
+        const stage = { ...run().stage!, tries: { tries: 6, ticks: 5_011, reason: 'no "clean" guam', open: false }, now: { task: { name: 'hellhounds', left: 23, of: 60, ticks: 1_200, usual: 5_523 }, last: null, others: 1, food: 0 } };
+        const line = shortLines(input({}, [run({ stage })]), NOW).find(l => l.startsWith('ironman HaggisNew'))!;
+        expect(line).toContain('; 6 failed tries, 5,011 ticks lost, last "no \'clean\' guam"; now hellhounds, 23 of 60 kills left, 1,200 of 5,523 ticks, 1 other player, no food; then ');
+    });
+
+    test('an old practice proof of the next rows has a line after the runs, and it is no need', () => {
+        const lines = shortLines(input({ proofs: ['proof   HaggisNew next rows: x'] }), NOW);
+        expect(lines[0]).toEndWith('Nothing needs you.');
+        expect(lines.findIndex(l => l.startsWith('proof '))).toBe(lines.findIndex(l => l.startsWith('control ')) - 1);
     });
 
     test('the live accounts with no copy of the login in the vault have a line, and it is no need', () => {

@@ -2,14 +2,14 @@ import { expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countedTicks, countFile, countLog, countText, emptyCount, joinLogs, stageLedger, stageLogNames, sumParts, withKeptCounts } from '../scripts/ironman-live-run/stage-clock';
+import { countedTicks, countFile, countLog, countText, emptyCount, failedTries, joinLogs, stageLedger, stageLogNames, sumParts, withKeptCounts } from '../scripts/ironman-live-run/stage-clock';
 import { RUNNER_SCRIPT } from './live-rows';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import { boardIdOf, boardMax, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import { blockPasses, goldPasses, type Race, type RaceRun } from '../packages/planner/src/race-splits';
 import {
-    closedBoards, confirmedRows, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, usualTicks, withPracticeRows, xpLeftOf,
+    closedBoards, confirmedRows, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, ownRate, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, taskPace, usualTicks, withPracticeRows, xpLeftOf,
     type PracticeCloses, type PracticeTicks,
 } from './race-read';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
@@ -293,7 +293,7 @@ test('the text names each run, and says so when there is none', () => {
 
 test('the forecast comes with its usual miss, and a lead inside the miss is level with rank 1', () => {
     const run = (overall: number, miss: number | null, state: 'open' | 'done' = 'open'): RaceRun => ({
-        account: 'Runner', state: 'playing', note: null, clock: 100, stage: null, next: [], done: 1, open: 21, score: null, delta: null, toBeat: overall - 1_000, miss, source: 'practice run 7', waiting: [], lost: [],
+        account: 'Runner', state: 'playing', note: null, clock: 100, stage: null, next: [], nextRows: [], done: 1, open: 21, score: null, delta: null, toBeat: overall - 1_000, miss, source: 'practice run 7', waiting: [], lost: [],
         splits: [{ id: 'overall', label: 'Overall', state, ticks: overall, delta: null, rank: null, leader: null }],
     });
     const say = (r: RaceRun) => raceText({ at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, second: null, best: null, gold: null, finished: [], runs: [r], faults: [] }).split('\n')[1];
@@ -626,4 +626,62 @@ test('the count of a finished log stays for the next run of the tool, until the 
             expect(run()).toBe(380);
         }
     } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+/** Row slayer-99 of a live run in short: a failure in the training, one in a quest, and a third try that plays on. */
+const SLAYER_LOG = `=== [2026-12-01T00:00:00.000Z] START plan-64-slayer-99 account=Haggis release=aaaa freeGB=9 ===
+START 0 0 0
+PLAN_ROW_SKIP {"stage":"plan-64-slayer-99","step":"scripts/route/slayer-training.ts 30","why":"Slayer 100000 XP >= level 30 (7345)"}
+SLAYER_TASK_START {"task":"trolls","left":10,"site":[1,2],"others":0}
+[LIVE_HEALTH] tick=100 pos=1,2,0
+[LIVE_HEALTH] tick=800 pos=1,2,0
+MILESTONE slayer task=trolls credited=10 xp=9000
+SLAYER_TASK_TICKS {"task":"trolls","ticks":790,"at":790}
+[LIVE_HEALTH] tick=1100 pos=1,2,0
+[run-module] Stage failed: PLAN_ROW_STEP_FAILED plan-64-slayer-99: scripts/route/slayer-training.ts 99: RESULT fail Slayer Error: Slayer travel stopped
+LEDGER ticks=1200 xp=1 inventory=1 move=1 idle=1 bot=Haggis
+=== [2026-12-01T01:00:00.000Z] START plan-64-slayer-99 account=Haggis release=bbbb freeGB=9 ===
+START 0 0 0
+PLAN_ROW_SKIP {"stage":"plan-64-slayer-99","step":"scripts/route/slayer-training.ts 30","why":"Slayer 109000 XP >= level 30 (7345)"}
+[LIVE_HEALTH] tick=300 pos=1,2,0
+[run-module] Stage failed: PLAN_ROW_STEP_FAILED plan-64-slayer-99: scripts/generated/quest-favour.ts LAMP_SKILL=slayer: RESULT fail no guam  xp=magic=5 at=1,2,0 ticks=290
+LEDGER ticks=300 xp=1 inventory=1 move=1 idle=1 bot=Haggis
+`;
+const THIRD_TRY = `=== [2026-12-01T02:00:00.000Z] START plan-64-slayer-99 account=Haggis release=cccc freeGB=9 ===
+START 0 0 0
+PLAN_ROW_SKIP {"stage":"plan-64-slayer-99","step":"scripts/route/slayer-training.ts 30","why":"Slayer 109000 XP >= level 30 (7345)"}
+[LIVE_HEALTH] tick=400 pos=1,2,0
+`;
+const FAVOUR = `PLAN_ROW_STEP {"stage":"plan-64-slayer-99","step":"scripts/generated/quest-favour.ts LAMP_SKILL=slayer","result":"RESULT ok One Small Favour 285 xp=magic=5,slayer=200000 at=1,2,0 ticks=390"}
+SLAYER_TASK_START {"task":"fire giants","left":50,"site":[1,2],"others":0}
+[LIVE_HEALTH] tick=1400 pos=1,2,0
+`;
+
+test('the failed tries of a stage lose the ticks after the last step or task that each one finished', () => {
+    const at = (text: string) => failedTries(countText(text).tries);
+    // 1,200 ticks less the 800 at the end of the troll task, and then 300 with nothing finished.
+    expect(at(SLAYER_LOG + THIRD_TRY)).toEqual({ tries: 2, ticks: 700, reason: 'no guam', open: true });
+    // The step that failed has passed, so there is nothing to repair before the next try.
+    expect(at(SLAYER_LOG + THIRD_TRY + FAVOUR)).toMatchObject({ tries: 2, open: false });
+    // The last try tells its failure before its last line, and it counts at once.
+    expect(at(SLAYER_LOG)).toMatchObject({ tries: 2, reason: 'no guam', open: true });
+    expect(at(THIRD_TRY)).toBeNull();
+    const counted = { ...emptyCount() };
+    for (const part of (SLAYER_LOG + THIRD_TRY).match(/[\s\S]{1,97}/g)!) countLog(counted, part);
+    expect(counted.tries).toEqual(countText(SLAYER_LOG + THIRD_TRY).tries);
+    expect(countText(SLAYER_LOG).tries.map(t => t.release)).toEqual(['aaaa', 'bbbb']);
+});
+
+test('a report of counters gives the reason in its failure field', () => {
+    const reason = (text: string) => countText(`=== [2026-12-01T00:00:00.000Z] START plan-63-x account=Haggis release=a ===\n[run-module] Stage failed: PLAN_ROW_STEP_FAILED plan-63-x: scripts/a.ts 9: RESULT fail ${text}`).tries[0]!.reason;
+    expect(reason('rc-body-loop {"ok":false,"failure":"teleport did not land","batches":0}')).toBe('teleport did not land');
+    expect(reason('kit ok=false ticks=0 failure=no laws: 5 short died=false')).toBe('no laws: 5 short');
+});
+
+test('the Slayer task of now: its kills from the XP, its ticks from the end of the task before, against the measured pace', () => {
+    const paces = { trolls: { xp: 900, kill: 45, way: 250 }, 'fire giants': { xp: 1_110, kill: 60, way: 500 } }, { slayer } = countText(SLAYER_LOG + THIRD_TRY + FAVOUR);
+    // The training starts at 109,000 XP and the lamps, and 22 giants are dead. The step before it ended at tick 1,200 + 300 + 400.
+    expect(taskPace(slayer, 2_900, 309_000 + 22 * 1_110, paces)).toEqual({ task: { name: 'fire giants', ticks: 1_000, usual: 3_500, left: 28, of: 50 }, last: { name: 'trolls', ticks: 790, usual: 700 } });
+    expect(taskPace(slayer, 2_900, undefined, {}).task).toEqual({ name: 'fire giants', ticks: 1_000, usual: null, left: null, of: 50 });
+    expect(ownRate(slayer, 90_000)).toEqual({ share: 0.1, ticks: 790 });
 });

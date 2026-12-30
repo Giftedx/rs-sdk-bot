@@ -4,7 +4,8 @@
 // detail (nowLines): each run, the hiscore boards, alerts, leases, fleet sides, fast-fail loops, loop lags and the owner
 // ideas with places not served (tools/capabilities.ts).
 // It reads the files of the main checkout, the process list, git, one answer of GitHub, and the race of tools/race-read.ts,
-// so that this text, tools/race.ts and the dashboard give one forecast. It changes nothing.
+// so that this text, tools/race.ts and the dashboard give one forecast. It changes nothing: it only keeps the age of the
+// proofs of the next rows (tools/ready-proof.ts), which takes 2 s to work out, for the next call.
 // Usage: bun tools/now.ts [--all]
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
 import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
@@ -498,7 +499,7 @@ if(import.meta.main){
     const state=await statePromise;
     const topPromise=cpuSince(cpuStart)>=CPU_HIGH?topPrograms():Promise.resolve([]);
     // Dynamic imports: tools/ci-gate.ts imports this file, and the race loads the planner.
-    const [short,raceRead,{IRONMAN_HISCORES_FILE}]=await Promise.all([import('./now-short'),import('./race-read'),import('../packages/planner/src/ironman-hiscores')]);
+    const [short,raceRead,readyProof,{IRONMAN_HISCORES_FILE}]=await Promise.all([import('./now-short'),import('./race-read'),import('./ready-proof'),import('../packages/planner/src/ironman-hiscores')]);
     const githubPromise=spawnText(['gh','api','graphql','-F','owner={owner}','-F','name={repo}','-f',`query=${short.GITHUB_QUERY}`],{cwd:main,timeoutMs:8_000});
     const stops=readSwarmStops(main);
     let loops:FailLoop[]|null=null,repeats:CrossAccountFault[]|null=null,loopStalls:LoopStallSummary|null=null;
@@ -551,12 +552,16 @@ if(import.meta.main){
         brain:brain&&{defects:brain.defects,infraOpen:brain.infraOpen,first:defect?`${defect.activityId}: ${defect.faultSignature}`:null},
         loops,repeats,prs:github?.prs??null,
     };
+    // The ready gate asks only for the name of a row, so an old proof is said here.
+    const proofs:string[]=[];
+    for(const r of runs.filter(r=>r.state!=='done'))try{const line=readyProof.proofLine(r.account,await readyProof.nextRowProofs(main,r.account,r.nextRows.slice(0,readyProof.NEXT_ROWS)));if(line)proofs.push(line);}
+        catch(e){proofs.push(`proof   ${r.account} not known: ${(e as Error).message.slice(0,120)}`);}
     const noopCount=noOpLines(noops??[]).length;
     let unsaved:string[]|null=null;
     try{unsaved=unsavedLogins(main);}catch{/* an unreadable folder hides only this line */}
     if(!all){
         const lines=short.shortLines({
-            facts,race:race&&{...race,runs},control,up:uptime()*1000,
+            facts,race:race&&{...race,runs},proofs,control,up:uptime()*1000,
             firsts:boards.flatMap(b=>{const name=ours.get(b.rows[0]?.name??'');return name?[{board:b.board,name}]:[];}),
             unsaved,heavy:procs&&HEAVY.map(h=>[h,procs.filter(p=>p.scripts.includes(h)).length] as [string,number]).filter(x=>x[1]),
             swarm:swarmState&&{at:swarmState.at,running:swarmState.running,maxBots:swarmState.maxBots,starting:swarmState.pendingStarts??0,jobs},
@@ -581,7 +586,7 @@ if(import.meta.main){
         audits=audits?.filter(a=>!report.finished.has(a.account))??null;
     }catch{/* unreadable runs print as not known */}
     const local:Local={uptimeSec:uptime(),procs,stops,here:hereCheckout,main:same?null:mainCheckoutState,loops,repeats,noops,syncedLeases:readSyncedLeases(resolveSyncedLeasesDir(main)),progress,logins,loopStalls,loopLag,dead:readDeadSummary(brainFile),ironman,ironmanBoards,audits};
-    for(const line of [...nowLines(state,local,Date.now()),short.unsavedLine(unsaved)])if(line)console.log(line);
+    for(const line of [...nowLines(state,local,Date.now()),...proofs,short.unsavedLine(unsaved)])if(line)console.log(line);
     // The capability registry entries with places their code does not serve yet (tools/capability-registry.ts), at most 5 lines.
     try{for(const line of ideaLines(repoReader(here),5))console.log(line);}catch{/* an unreadable registry hides only these lines */}
 }

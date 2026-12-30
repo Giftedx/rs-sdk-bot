@@ -45,6 +45,8 @@
 .rc-then { display: flex; flex-wrap: wrap; gap: 0 6px; color: #a5a5a5; }
 .rc-then b { color: #c6c6c6; }
 .rc-then b:not(:last-child)::after { content: ' ›'; color: #8d8d8d; }
+.rc-right-now b:not(:last-child)::after { content: ','; }
+.rc-right-now b.behind { color: var(--rc-behind); }
 .rc-wait { margin: 0; color: #ffd9a0; }
 
 /* The table is the chart: each row is the lane of its board, and one clock line runs down through all rows. */

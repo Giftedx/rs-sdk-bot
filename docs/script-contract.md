@@ -48,6 +48,11 @@ Loop: observe, check requirements, act, confirm the effect, record, repeat. Conf
 
 A repair must bind its evidence to the failed source, entry state and first failed step. Practice must reach that step and prove the repaired behavior with reconciled assets and logout. The next live run needs a finite unmet target, a budget and a named consumer. If the target is complete, replace the job instead of repeating it. A session recovery proves account access and logout. It does not qualify the failed gameplay path.
 
+Ask two questions of each test and each review of a worker:
+
+- What does it do when the awaited thing never comes, or comes and goes?
+- Does it work from any start: after a restart or a death, with a full pack, and with the item worn, banked or gone? Give a stage test only what the stage before it leaves. An unread bank is not an empty bank.
+
 ## Qualify a worker capability
 
 Every worker family in `packages/workers/` implements `WorkerModule<Cfg>` (`preflight()`, `estimate()`, `run()`). Ordinary accounts run any activity whose catalog trust tier is at least `practice_passed`; protected clocks (`Haggis` and reserved specialists in `packages/core/src/specialist-boards.ts`) require isolated rehearsal, verified staged supplies, and a fresh hiscore margin check.

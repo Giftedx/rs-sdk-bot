@@ -24,8 +24,8 @@ Use this for every new or changed part.
 
 | Fact | Evidence | RuneLite difference |
 |---|---|---|
-| 19 skills: Attack to Runecraft, with no Slayer, Farming, Construction, Hunter or Sailing. The status files also carry two unused slots, `Stat18` and `Stat19`. | `/api/state` bot `skills`; `SKILL_BOARDS` in `packages/dashboard/server.ts` | RuneLite has 24 skills (with Sailing). Skill lists must filter to reported skills (`reported()` in `client-shell.js`). |
-| Hiscores: Overall, 19 skills, Quest Points, plus the demo's Equipment, Bank and Runite boards. Each row has rank, level and time. | `SKILL_BOARDS`, `EXTRA` in `server.ts`; `research/boards-special.md` | No bosses, minigames, clue scrolls or ironman endpoints. Our boards rank by time to level, not only by XP. |
+| 20 skills: Attack to Runecraft, with Slayer, and with no Farming, Construction, Hunter or Sailing. The slot between Slayer and Runecraft is unused. | `SKILL_SLOTS` in `packages/dashboard/server/config.ts`; `/api/state` bot `skills` | RuneLite has 24 skills (with Sailing). Skill lists must filter to reported skills (`reported()` in `client-shell.js`). |
+| Hiscores: Overall, 20 skills, Quest Points, plus the demo's Equipment, Bank and Runite boards. Each row has rank, level and time. | `SKILL_BOARDS`, `EXTRA` in `server.ts`; `research/boards-special.md` | No bosses, minigames, clue scrolls or ironman endpoints. Our boards rank by time to level, not only by XP. |
 | One game world. The fleet runs on three machines (sides: local, cloud, claude-cloud). | `fleet/owners.json`; fleet-data snapshots | RuneLite's world hopper has nothing to hop. Sides are not worlds. |
 | A market API with ask, bid, stock and average for each item. There is no Grand Exchange interface or offer slots in our state. | `economy.supplies` in `/api/state` | RuneLite's GE plugin reads offer slots and wiki prices. |
 | A world feed: every player's name, position, plane and combat level, and in 3D each player's animations and chat. | `wss://rs-sdk-demo.fly.dev/worldfeed`; `roster` in `server.ts` | RuneLite reads the local client. We see all players on the world feed without run energy, special attack energy or boosts; active prayers come only from local status `progressionContext`. |
@@ -108,7 +108,8 @@ Use this for every new or changed part.
 | `loottracker` (NPC drops) | No drop events. Fleet transfers are in Supply ledger. |
 | `poison`, `specialcounter` | No DPS special drain counter; 2004 `sa_energy` bar and freeze/stun/antipoison indicators sit in `pvp-hud`. |
 | Boss, raid and minigame plugins (`barrows`, `raids`, `corp`, `zalcano`, `wintertodt`, `tithefarm` and others) | That content is not in a 2004 world. |
-| `slayer`, `herbiboars`, `hunter`, `poh` | Skills or content not in a 2004 world. |
+| `slayer` | The world has Slayer. The stage card of the race page shows the task of a live Iron Man run: the kills left, its ticks against the usual pace, the other players and the food (`nowLine` in `race.js`). Gap: the other bots show no task. |
+| `herbiboars`, `hunter`, `poh` | Skills or content not in a 2004 world. |
 | `screenshot`, `discord`, `twitch`, `gpu` settings | Client features; the page is a viewer, not the game client. |
 
 ## Rejected
