@@ -460,6 +460,8 @@ Ranged it adds is not needed at that point.
 - **Claim.** The prayer needs to be on only for the breath. **Conditions.** Two far breaths are 16 to 19 ticks apart.
   The camp turns Protect from Magic on for that window (`packages/core/src/prayer-guard/pulse.ts`), so one prayer
   potion lasts for a trip. Seed 10 had one breath without the prayer in its 6 kills. The other nine seeds had none.
+- **Claim.** The cap of the job ends the fight and not the trip. **Evidence (`extra:kbd-cap`, a cap of 1,000 ticks, seeds 7
+  to 16; hosted run 52672459387).** Each trip banked its 1 or 2 kills 1,327 to 1,329 ticks after its start.
 - **Claim.** Mithril arrows are not faster than iron arrows in a trip. **Evidence.** `extra:kbd-trip-mithril`: 633 and
   729 ticks a kill in two trips of 5 kills. They ran without the wait at 2717,9802.
 - **Claim.** A sword and thrown knives cost more than the bow. **Evidence (practice).** One kill with a sword
@@ -478,38 +480,47 @@ Ranged it adds is not needed at that point.
 
 ## Barrows chests with a bow and Fire Bolt
 
-- **Claim.** A chest with all six brothers takes 1,592 ticks from the bank of Canifis and back (`runBarrows` in
+- **Claim.** A chest takes 1,576 ticks from the bank of Canifis and back (`runBarrows` in
   `packages/workers/src/combat/barrows.ts`, bench `extra:barrows-trip`). **Evidence (practice, seeds 7 to 16, one chest
-  each, maxed account, magic shortbow, black dragonhide, rune kiteshield; hosted run 52667144567).** Trip ticks: 1,646,
-  1,567, 1,512, 1,567, 1,585, 1,767, 1,625, 1,642, 1,526, 1,481. The reward potential was 864 to 919. No death, and the
-  lowest hitpoints are 31. A trip uses 11 sharks (7 to 21), 85 chaos runes, 256 air runes and 93 iron arrows, and no potion.
-- **Claim.** The chest itself takes 1,003 ticks from the hills. **Evidence (`boss:barrows`, the same seeds).** 924,
-  1,096, 876, 976, 1,156, 928, 873, 1,107, 1,058, 1,035 ticks. No death, 7.4 sharks a chest (1 to 13), lowest
-  hitpoints 28. Seeds 9 and 16 opened the chest with five brothers after 40 doors.
-- **Claim.** The prayer points go to Dharok and Karil. **Conditions.** The crypts drain 8 points and 1 for each
-  brother killed, every 30 ticks. Dharok comes first. When Karil comes from his own crypt he is second. When Karil is
-  the one in the tunnel, no points are left for him. That cost 96, 133, 144 and 343 hitpoints in 4 of 20 chests, the last
-  one with 21 sharks.
-- **Claim.** One pack holds the food for one chest. **Evidence.** Each of the ten trips ended with fewer than 14 sharks
-  after its first chest.
+  each, maxed account, magic shortbow, black dragonhide, rune kiteshield, 20 sharks and one prayer potion; hosted run
+  52672459387).** Trip ticks: 1,605, 1,568, 1,512, 1,567, 1,585, 1,768, 1,599, 1,550, 1,526, 1,481. Each chest had all six
+  brothers. No death, and the lowest hitpoints are 31. A trip uses 8 sharks (4 to 10), 85 chaos runes, 256 air runes and
+  90 iron arrows.
+- **Claim.** The chest itself takes 1,003 ticks from the hills. **Evidence (`boss:barrows`, the same seeds, no potion;
+  hosted run 52667144567).** 924, 1,096, 876, 976, 1,156, 928, 873, 1,107, 1,058, 1,035 ticks. Seeds 9 and 16 opened the
+  chest with five brothers after 40 doors.
+- **Claim.** The points of the altar go to Dharok and Karil, and a prayer potion is only for Karil in the tunnel.
+  **Conditions.** The crypts drain 8 points and 1 for each brother killed, every 30 ticks. Dharok comes first. When Karil
+  comes from his own crypt he is second. When he is the one in the tunnel, no points are left for him: the run drinks when
+  he appears. It leaves without a chest when potion, points and food do not cover his worst fight (`tunnelFits`).
+  **Evidence.** Karil in the tunnel cost 0 to 12 hitpoints in 12 fights with the potion: 3 of the ten trips above, and 9 of
+  the ten trips of `extra:barrows-karil`, which puts him there (1,537 ticks, 4.8 sharks; seed 16 did not meet him in 40
+  doors). Without the potion he cost 96, 133, 144 and 343.
+- **Claim.** A trip is one chest. **Evidence.** Three trips (hosted run 52670752193, seeds 7, 8 and 10) began a second
+  chest with 14 to 18 sharks and no points. All three ran out of food before it. **Estimate.** A second chest saves
+  about 310 ticks for each chest, 8,000 coins at the table below. The prayer potion for it costs 38,000 at the ask, 19,000
+  for each chest.
+- **Claim.** A run without food teleports out, walks to the bank of Varrock and banks what it has. It leaves before the
+  floor of the session acts (`mustLeave`), because the escape of the floor ends the job in the square. **Evidence (the same
+  hosted run as the first claim, seeds 7 to 16, an account with 70 Hitpoints and Defence 45, which is too weak for a
+  chest).** All ten trips banked without a chest and without a death, in 550 to 1,030 ticks. The lowest hitpoints are 18.
 - **Estimate: coins a tick.** By the roll table in `barrows_chest.rs2` at the measured potentials, a chest holds 75 death,
-  287 mind, 123 chaos and 38 blood runes and 1,130 coins. The ten trips held 138 death, 214 mind, 79 chaos and 56 blood
-  runes, so they were lucky. The table takes the expected chest, sells into the present bids by their depth, and takes
-  off the 5% tax and the supplies at asks. Death runes have bids for 360,000 at 800, but the bids for blood, mind and
-  chaos runes end after 692, 13,760 and 1,000.
+  287 mind, 123 chaos and 38 blood runes and 1,130 coins. The table takes this chest, sells into the present bids by their
+  depth, and takes off the 5% tax and the supplies at asks, with a full potion in 1 of 6 trips. Death runes have bids for
+  360,000 at 800, but the bids for blood, mind and chaos runes end after 692, 13,760 and 1,000.
 
   | Lot of death runes | Chests | Ticks | Net coins a tick |
   |---|---|---|---|
-  | 1,000 | 13 | 21,000 | 38 |
-  | 10,000 | 134 | 213,000 | 28 |
-  | 100,000 | 1,341 | 2,135,000 | 27 |
+  | 1,000 | 13 | 21,000 | 36 |
+  | 10,000 | 134 | 211,000 | 26 |
+  | 100,000 | 1,341 | 2,114,000 | 24 |
 
   The best knight thieves make 11.95 coins a tick. Three lots from a shop to a bid made 430 to 537, and those bids are
   gone.
 - **Claim.** Barrows armour does not pay for the trips. **Conditions.** A chest gives 0.069 pieces, and a piece has asks
   but no bids.
-- **Gap.** Two chests in one trip, and an account below level 99. A death costs the kit, and 20 chests cannot show a
-  rate below about 1 in 7. No live chest has run. A potential above 1,011 adds a dragon med helm at 1 in 1,012 for each
+- **Gap.** An account below level 99 that finishes a chest. A death costs the kit, and 20 chests cannot show a rate below
+  about 1 in 7. No live chest has run. A potential above 1,011 adds a dragon med helm at 1 in 1,012 for each
   roll, which no bench has measured.
 
 ## Ranged on the troopers

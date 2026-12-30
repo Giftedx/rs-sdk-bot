@@ -264,6 +264,11 @@ describe('combatWorkerModule contracts and preflight', () => {
         expect(units('barrows', { ok: true, chests: [{}, {}] })).toBe(2);
         expect(units('barrows', { ok: true, result: { ok: true, chests: [{}] } })).toBe(1);
         expect(units('kbd', { ok: true, result: { ok: true, kills: 6 } })).toBe(6);
+        // The shapes of extra:kbd-cap and of a Barrows trip that runs out of food before its chest.
+        expect(units('kbd', { ok: true, kind: 'kbd', failure: '', banked: true, escaped: false, result: { ok: true, kills: 1, reason: 'cap' } })).toBe(1);
+        const early = { ok: false, kind: 'barrows', failure: 'combat incomplete', banked: true, escaped: true, result: { ok: false, chests: [], reason: 'out of food' } };
+        expect(units('barrows', early)).toBe(0);
+        expect(parseModeResult('barrows', 'CombatTester', 10, 10, {}, {}, early).kind).toBe('missing_supply');
     });
 
     test('estimate produces valid RateEstimate across all combat modes and fallback unknown mode', () => {

@@ -247,16 +247,19 @@ export function parseModeResult(
     const r = (rawResult && typeof rawResult === 'object' ? rawResult : {}) as Record<string, unknown>;
     const ok = typeof rawResult === 'boolean' ? rawResult : Boolean(r.ok);
     const died = Boolean(r.died) || Boolean(opts.sessionDied);
+    // combatTrip has the result of its fight in `result`. A Barrows run counts chests.
+    const fight = (r.result && typeof r.result === 'object' ? r.result : r) as Record<string, unknown>;
     const failure =
-        typeof r.failure === 'string' && r.failure !== '-'
+        // The trip came home, and only the fight says why it ended early.
+        r.failure === 'combat incomplete' && typeof fight.reason === 'string' && fight.reason
+            ? fight.reason
+            : typeof r.failure === 'string' && r.failure !== '-'
             ? r.failure
             : typeof r.reason === 'string'
                 ? r.reason
                 : typeof r.stop === 'string' && r.stop !== 'target'
                     ? r.stop
                     : '';
-    // combatTrip has the result of its fight in `result`. A Barrows run counts chests.
-    const fight = (r.result && typeof r.result === 'object' ? r.result : r) as Record<string, unknown>;
     const units = Number(
         r.kills ??
             fight.kills ??
@@ -312,7 +315,7 @@ export function parseModeResult(
             detail: failure || `${mode} stopped or unsettled`,
         };
     }
-    if (/missing|absent|short|need|exhaust|suppl|require/i.test(failure)) {
+    if (/missing|absent|short|need|exhaust|suppl|require|out of food/i.test(failure)) {
         return {
             kind: 'missing_supply',
             activityId: site.activityId,
