@@ -715,7 +715,9 @@ export function pickSplashTarget<T extends { index: number; distance: number }>(
     tick: number,
 ): { target: T; spell: (typeof SPLASH_SPELLS)[number] } | null {
     for (const spell of spells) {
-        const ready = targets.filter(t => (rest.get(`${t.index}:${spell.component}`) ?? 0) <= tick).sort((a, b) => a.distance - b.distance);
+        // The server refuses a spell on a target that is still lowered. The target that waited longest is the least likely to be.
+        const until = (t: T) => rest.get(`${t.index}:${spell.component}`) ?? 0;
+        const ready = targets.filter(t => until(t) <= tick).sort((a, b) => until(a) - until(b) || a.distance - b.distance);
         if (ready.length) return { target: ready[0]!, spell };
     }
     return null;

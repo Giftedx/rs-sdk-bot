@@ -588,6 +588,12 @@ test('pickSplashTarget falls back to Weaken and Confuse when Curse is on cooldow
     expect(pickSplashTarget(cows, spells, rest, 100)).toEqual({ target: cows[1]!, spell: spells[0]! });
     rest.set('2:magic:curse', 120);
     expect(pickSplashTarget(cows, spells, rest, 100)).toEqual({ target: cows[0]!, spell: spells[1]! });
+    // A cow gets one point back in 100 ticks, so the cow that waited longest comes before the nearest one.
+    rest.set('1:magic:curse', 95);
+    rest.set('2:magic:curse', 90);
+    expect(pickSplashTarget(cows, spells, rest, 100)).toEqual({ target: cows[1]!, spell: spells[0]! });
+    rest.set('1:magic:curse', 120);
+    rest.set('2:magic:curse', 120);
     rest.set('1:magic:weaken', 120);
     rest.set('2:magic:weaken', 120);
     expect(pickSplashTarget(cows, spells, rest, 100)).toEqual({ target: cows[0]!, spell: spells[2]! });
