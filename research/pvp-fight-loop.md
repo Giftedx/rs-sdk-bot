@@ -3314,19 +3314,20 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
 103. **At the rune rocks no plan helps the five.** Claim: the rocks at 3059,3885 lie in single-way land at Wilderness level 46, where
     no teleport works and one member at a time can hit an enemy. 90 meetings for each cell:
 
-    | Plan of the five | The three fight: dead of 270, own dead of 450 | The three run at once: dead of 270 |
+    | Plan of the five | The three fight: dead of 270, own dead of 450 | The three run at once: dead, and alive inside at the end, of 270 |
     |---|---|---|
-    | none | 223, 53 | 20 |
-    | shared holds | 205, 44 | 9 |
-    | 3 blockers, shared holds | 161, 187 | 9 |
-    | 3 blockers, shared holds, one target | 180, 186 | 7 |
+    | none | 223, 53 | 20, 4 |
+    | shared holds | 205, 44 | 9, 4 |
+    | 3 blockers, shared holds | 161, 187 | 9, 20 |
+    | 3 blockers, shared holds, one target | 180, 186 | 7, 33 |
 
     So the five play plain `champion` there. An enemy that stands dies in 8 of 10 cases after its food is gone, near tick 800. An
-    enemy that runs at once gets away in 9 of 10 cases, and holds it takes do not change that. The five lose nobody to a runner.
+    enemy that runs at once gets out in 230 to 257 of 270 cases, whatever the plan. The five lose nobody to a runner.
     Conditions: `extra:team-*-single-*-x3` (the three run at 60 HP or less with no food) and `extra:team-*-singlerun-*-x3` (they
     run from the first tick), start at 3058,3883, cap 900, kits of finding 102, seeds 25 to 39. Evidence: hosted runs 52676071243
-    and 52675701690. Gap: in about a fifth of the deaths of the standing meetings, of both sides together, no enemy was in a fight with the dead account at that
-    tick; the cause is not known. A guard at the ways out of the maze is not measured.
+    and 52675701690. Gap: the five lost the runners that
+    are alive inside at the end from view, and a search for them is not measured; in about a fifth of the deaths of the standing
+    meetings, of both sides together, no enemy was in a fight with the dead account at that tick, and the cause is not known. A guard at the ways out of the maze is not measured.
 104. **An account that runs from the rune rocks needs a routed path.** Claim: a click 14 tiles straight south seldom
     gets an account out of the Lava Maze. `escapeStep` in `packages/workers/src/pvp/fight.ts` follows the path of the SDK pathfinder,
     147 tiles from 3058,3883 to level 30, where a glory works. Of 72 runners on seed 24
