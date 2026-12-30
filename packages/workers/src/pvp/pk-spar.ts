@@ -15,8 +15,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { waitUntil } from '../../../core/src/ticks';
-import { defaultSpec, fightPlayer, nextTick, observePlayer, PRAYER, startsAttack, weaponStyle, type FightOptions, type FightResult, type Kit } from './fight';
+import { defaultSpec, fightPlayer, nextTick, observePlayer, PRAYER, weaponStyle, type FightOptions, type FightResult, type Kit } from './fight';
 import { TRIBRID_KIT } from './hunt-kits';
+import { isCombatAttackAnim } from './never-skull';
 import { cloneProfileByName } from './pk-gang-clone';
 import { kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { REPO_ROOT } from './types';
@@ -151,8 +152,9 @@ export const sparValid = (r: SparResult) => [r.a, r.b].every(f => f.attacks.magi
 // inputs of both players in that tick (pvp_combat_damage.rs2), which is the state that both clients show after the tick.
 export type Rolls = { n: number; met: number };
 const GUARD_SLOT = { melee: PRAYER.melee, ranged: PRAYER.missiles, magic: PRAYER.magic } as const;
-export function countRoll(rolls: Rolls, client: unknown, attacker: number, prayers: readonly boolean[], isAttack?: (anim: number) => boolean): void {
-    if (!startsAttack(client, attacker, isAttack)) return;
+export function countRoll(rolls: Rolls, client: unknown, attacker: number, prayers: readonly boolean[], isAttack: (anim: number) => boolean = isCombatAttackAnim): void {
+    const seen = (client as { players?: ({ primaryAnim?: number; primaryAnimCycle?: number; primaryAnimFrame?: number } | null)[] } | undefined)?.players?.[attacker];
+    if (!seen || (seen.primaryAnim ?? -1) < 0 || (seen.primaryAnimCycle ?? 0) !== 0 || (seen.primaryAnimFrame ?? 0) !== 0 || !isAttack(seen.primaryAnim!)) return;
     rolls.n++;
     if (prayers[GUARD_SLOT[weaponStyle(observePlayer(client, attacker)?.worn[3])]]) rolls.met++;
 }
