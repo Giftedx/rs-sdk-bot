@@ -1037,7 +1037,7 @@ test('protection stays on when one hit can kill', () => {
     for (let i = 0; i < 40; i++) { advance(); expect(w.active[PROTECT.melee]).toBe(true); }
 });
 
-test('worthPoints: a deadly hit always, a hit of a tenth above a quarter of the points or in a named fight, and a hunter that did not choose the player only when deadly', () => {
+test('worthPoints: a deadly hit always, a hit of a tenth above a quarter of the points or in a named fight, and a hunter that did not choose the player when deadly or above half of the points', () => {
     expect(worthPoints(5, 20, 1, 50)).toBe(true);
     expect(worthPoints(5, 21, 1, 50)).toBe(false);
     expect(worthPoints(5, 50, 13, 50)).toBe(true);
@@ -1046,7 +1046,11 @@ test('worthPoints: a deadly hit always, a hit of a tenth above a quarter of the 
     expect(worthPoints(5, 51, 50, 50, true, true)).toBe(false);
     expect(worthPoints(5, 51, 50, 50)).toBe(false);
     expect(worthPoints(1, 10, 50, 50)).toBe(false);
-    expect(worthPoints(5, 50, 50, 50, false)).toBe(false);
+    // An NPC that has not chosen the player can strike in the next tick. More than half of the points pay for that strike.
+    expect(worthPoints(11, 77, 98, 99, false)).toBe(true);
+    expect(worthPoints(5, 50, 26, 50, false)).toBe(true);
+    expect(worthPoints(5, 50, 25, 50, false)).toBe(false);
+    expect(worthPoints(5, 51, 50, 50, false)).toBe(false);
     expect(worthPoints(5, 20, 50, 50, false)).toBe(true);
 });
 
@@ -2233,8 +2237,8 @@ test('a hit that the guard let through on purpose is spared, and each other hit 
 });
 
 test('the first hit of a hunter that had not chosen the player is a first-hit, and still counts as protectable damage', () => {
-    // Hunter 82 hits 12 of the 99 Hitpoints at most: worth points when it attacks, and not deadly while it only hunts.
-    const lines: string[] = [], { w, s, advance } = world();
+    // Hunter 82 hits 12 of the 99 Hitpoints at most: worth points when it attacks, and with half of the points left not while it only hunts.
+    const lines: string[] = [], { w, s, advance } = world({ level: 99, points: 49 });
     w.hp = 99;
     w.combat = 30;
     const guard = startPrayerGuard(s, { log: line => lines.push(line), hunters, npcThreats: new Map([[82, { maxHit: 12 }]]) as any });
@@ -2445,9 +2449,29 @@ test('a blue dragon beside an account with no Anti-dragon shield gets Protect fr
         return on(w);
     };
     expect(play([], 32768 + 7)).toEqual([PROTECT.magic]);
-    // It has not chosen the player: its melee hit of 10 alone is worth no points, its breath of 50 is.
+    // It has not chosen the player: its breath of 50 is deadly, and with the shield 85 of 99 points pay for its first melee hit.
     expect(play([], -1)).toEqual([PROTECT.magic]);
-    expect(play([{ id: 1540, count: 1, name: 'Anti-dragon shield' }], -1)).toEqual([]);
+    expect(play([{ id: 1540, count: 1, name: 'Anti-dragon shield' }], -1)).toEqual([PROTECT.melee]);
+});
+
+test('the first strike of a Hellhound that has not chosen the player is covered from two tiles, above half of the points', () => {
+    const run = (points: number): number[][] => {
+        const { w, s, advance } = world({ level: 99, points });
+        w.hp = 77;
+        const x = w.x - 8;
+        const guard = startPrayerGuard(s, { npcThreats: new Map([[49, { maxHit: 11 }]]), hunters: new Map([[49, { range: 6, wander: 5, level: 122, tooStrong: true }]]) });
+        // The state shows the prayer in the tick after the click: the click goes out at two tiles.
+        const seen = [8, 6, 4, 2, 2].map(gap => {
+            w.x = x + gap;
+            w.npcs = [{ ...cow(-1), id: 49, name: 'Hellhound', size: 1, combatLevel: 122, distance: gap, x, z: w.z }];
+            advance();
+            return on(w);
+        });
+        guard.stop();
+        return seen;
+    };
+    expect(run(98)).toEqual([[], [], [], [], [PROTECT.melee]]);
+    expect(run(49)).toEqual([[], [], [], [], []]);
 });
 
 test('an in-flight ranged projectile after the melee guard is not protectableTaken', () => {
