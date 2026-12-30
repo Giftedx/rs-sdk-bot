@@ -187,12 +187,12 @@ try {
         const missing = together ? ahoyKit(state(), held).filter(k => bank(k.id) + q.cnt(k.id) < k.count && k.key !== 'coins') : [];
         if (missing.length) await q.fail(`missing ${missing.map(k => `${k.key} ${k.id}x${k.count - held(k.id)}`).join(', ')}`);
     };
+    const loaded = () => ECTO_BONES.some(b => held(b.bone) + held(b.meal) > 0) && held(I.slime) + held(I.bucket) > 0;
     const supplies = async () => {
         if (stage() >= AHOY.complete || onIsland()) return;
         const short = ahoyKit(state(), held).length > 0, tokens = worshipsWanted(state(), held, inTown()) > 0 && !inTown();
         if (!short && !tokens) return;
-        const loaded = ECTO_BONES.some(b => held(b.bone) + held(b.meal) > 0) && held(I.slime) + held(I.bucket) > 0;
-        if (!short && loaded) return;
+        if (!short && loaded()) return;
         if (inTown()) {
             await go('to the bank of Port Phasmatys', { x: BANK_DOOR.x, z: BANK_DOOR.z + 1, tol: 1 });
             await q.openDoor('bank door', BANK_DOOR.x, BANK_DOOR.z);
@@ -216,14 +216,15 @@ try {
         await talk('tokens', /^ghost disciple$/i, DISCIPLE, [], () => state().tokensWaiting === 0 && q.cnt(I.tokens) > 0);
     };
     /** Worships the bones in the pack for the tokens that are short, and fills the bucket for the bedsheet. */
-    const worship = async (spare: number) => {
+    const worship = async (spare: number): Promise<boolean> => {
         const loads = ECTO_BONES.reduce((n, b) => n + q.cnt(b.bone) + q.cnt(b.meal), 0);
         const n = Math.min(loads, worshipsWanted(state(), held, false));
-        if (!n && !(spare && !q.has(I.slime) && q.has(I.bucket))) return;
+        if (!n && !(spare && !q.has(I.slime) && q.has(I.bucket))) return false;
         if (here().z < 6400) await go('to the Ectofuntus', TEMPLE);
         await shut();
         const did = await worshipWithPack(p, n, spare);
         console.log(`AHOY_WORSHIP ${JSON.stringify({ ...did, spare, t: q.T() })}`);
+        return did.played > 0;
     };
     const wantsSheet = () => stage() <= AHOY.gather && signaturesLeft(state()) > 0 && !held(I.sheetGreen);
 
@@ -317,7 +318,8 @@ try {
         rocks: async () => {
             if (!onRocks(here())) await go('to the rocks', { ...JUMPS[0]![0], tol: 1 });
             while (rockOf(here()) < 5) { const [from, to] = JUMPS[rockOf(here())]!; await jump(from, to); }
-            // The chest stands on a bridge tile, so the map holds it one level up and the client can leave it out of its list.
+            // The chest opens from its west side only (forceapproach). It stands on a bridge tile, and the client leaves it out of its list.
+            await q.dash('to the chest', ROCKS_CHEST.x - 1, ROCKS_CHEST.z, 0, 8);
             const near = () => q.findLoc((l: any) => l.x === ROCKS_CHEST.x && l.z === ROCKS_CHEST.z && /chest/i.test(l.name ?? ''));
             for (let k = 0; k < 8 && !q.has(I.scrap3); k++) {
                 await q.opLoc(near() ?? { ...ROCKS_CHEST, id: k % 2 ? CHEST_OPEN : CHEST_SHUT }, 1);
@@ -462,8 +464,8 @@ try {
         last = key;
         if (same > 2) await q.fail(`${move} changes nothing`);
         console.log(`AHOY_MOVE ${JSON.stringify({ move, stage: stage(), t: q.T(), at: here(), tokens: q.cnt(I.tokens), waiting: state().tokensWaiting })}`);
-        // The worships need bones in the pack, and the temple stands before the gate of the town.
-        if (!makeTea && !inTown() && here().x > 3560 && worshipsWanted(state(), held, false) > 0) await worship(wantsSheet() ? 1 : 0);
+        // The temple stands before the gate of the town, so the bones in the pack give the tokens first.
+        if (!makeTea && !inTown() && loaded() && await worship(wantsSheet() ? 1 : 0)) continue;
         await act[move]();
         // A pack that left its kit in Canifis for the bones takes it from the bank of the town.
         if (stage() === AHOY.findCrone && inTown() && ahoyKit(state(), held).length) await supplies();
