@@ -106,11 +106,20 @@ altar trip of the second door check is proved by the source test only.
 
 ## waterfall: the guardians of Glarial's tomb
 
-**Claim:** one visit of the tomb kills an account with 10 Hitpoints and Defence 1 in about 1.4% of the cases, and Protect from Melee cannot prevent it. From 15 Hitpoints one hit cannot kill.
+**Claim:** Protect from Melee cannot stop each attack of a guardian, so a visit can kill an account with 10 Hitpoints and Defence 1. A plain walk has a chance of about 1.2 to 1.3% a visit, and the walk of the route about 0.5%. From 15 Hitpoints one hit cannot kill.
 
 - **Script:** three guardians (npc 1681) stand on 2528,9843, 2541,9845 and 2542,9819. When the melee roll of a guardian fails, a second roll against Magic defence decides, and no prayer stops its damage (`roving_tomb.rs2`). The rolls let 3.1% of the attacks through. The damage is 0 to 14, each value equally likely, so one attack kills at 10 Hitpoints in 1.04% of the cases. More crush defence makes the second roll more frequent.
-- **Measured:** 372 visits at the combat level of the route had 517 attacks and 16 hits, 7 of them 10 or more (`extra:tomb-visits`, seeds 7 to 18, hosted run 52693460038). 1.39 attacks a visit times 1.04% gives the 1.4%.
-- **No effect:** the coffin can be searched from z 9812, where the guardian of that room drops its target (more than 6 tiles from its start). The attacks then come on the way out: 501 against 517, and the visit takes 2 ticks more (run 52694089697). The corridor is 3 tiles wide, so no path goes round.
+- **Shield:** no NPC takes a new target for 8 ticks after a blow on the player, also a blow of 0. The prayer stops the skeletons and zombies of the tomb, so their blows keep the guardians off. The route goes to a skeleton within 5 tiles, or stands beside it, before it comes within 2 tiles of a guardian, and waits 14 ticks a visit at most (`scripts/generated/tomb-shield.ts`).
+- **Measured:** about 2,000 visits of each walk with 30 Hitpoints (`extra:tomb-visits-strict-far`, `-near` and `-shield`, seeds 7 to 76, hosted run 52723226410). A hit of 10 or more counts as a death of the route's account.
+
+| Walk | Visits | Ticks | Attacks a visit | Hits of 10 or more | Of all attacks |
+|---|---|---|---|---|---|
+| Coffin from the far side | 2,030 | 72.2 | 1.16 | 24 | 1.02% |
+| Coffin from the near side (2543,9812) | 2,100 | 68.2 | 1.29 | 27 | 1.00% |
+| Near side with the shield | 1,944 | 74.6 | 0.52 | 14 | 1.38% (error 0.37) |
+
+- **Price:** the row with a death took about 990 ticks more than without one (two deaths against three rows, hosted runs 52715480471 and 52720644631). So one attack costs about 10 ticks, and the three walks cost about 84, 82 and 80 ticks.
+- **No effect:** the corridor is 3 tiles wide, so no path goes round the guardians.
 - **Live:** each swing shows effect 339, which only `roving_tomb.rs2` plays. The public repository of the live server holds the script (1567ee552). Two live records hold 11 swings at Defence 99 with Protect from Melee on, and all did 0 damage (`.practice/ticks/quest-roving/haggisnt-1798617633988` and `.practice/ticks/aio-skiller/haggisnt-1798587282168`). Practice records of the same fight have 186 hits in 775 swings (24%), so 11 swings without a hit have a chance of about 5%.
 - **Gap:** no live record shows a hit through the prayer, so the second roll is not proved there.
 
