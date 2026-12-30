@@ -189,7 +189,7 @@ const WIELD = /^(wield|wear|equip)$/i;
 const STALL_TICKS = 12;
 /** How long the player then does not go back to it. */
 const PASS_TICKS = 60;
-/** The food and the prayer points for one more chest. The points of the altar are gone after the first one: three runs
+/** The food and the prayer points for one more chest. The points of the altar are gone after the first one: four runs
  *  that began a second chest with 11 to 17 sharks and no points ran out of food before it. */
 const CHEST_FOOD = 14;
 const CHEST_POINTS = 90;
@@ -598,7 +598,8 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
             // The ladder leads to a crypt and its staircase to the hills: the trip home starts there.
             if (chests.length >= o.chests) leaving = 'chests met';
             else if (foodCount() < CHEST_FOOD) leaving = 'food low';
-            else if (points() + doses() * perDose < CHEST_POINTS) leaving = 'prayer low';
+            // The potion is for Karil alone, so it does not count.
+            else if (points() < CHEST_POINTS) leaving = 'prayer low';
             return;
         }
         await throughDoor(at, way[0]!);

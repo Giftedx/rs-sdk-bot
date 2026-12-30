@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
+import { FIRE_STAVES } from '../quest/fire-spells';
 import { openBankFast } from '../../../core/src/bank-fast';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { objPack, objPackIds } from '../../../core/src/obj-pack';
@@ -559,6 +560,8 @@ export async function combatTrip(
     let failure = '';
     let banked = false;
     let escaped = false;
+    /** A fire staff in the hand pays the fire runes of the teleport. */
+    let fireStaff = false;
     let result: Awaited<ReturnType<typeof fight>> | undefined;
     // A trip that starts under HP70 (an earlier flee) eats owned bank food to the floor instead of failing staging:
     // natural regen is 1 HP a minute. It eats before the trip's asset snapshot, so the food is not a kit loss.
@@ -797,6 +800,7 @@ export async function combatTrip(
                 const hurt = kind === 'barrows' && (result as { reason?: string } | undefined)?.reason === 'out of food';
                 if (!near(home.square.x, home.square.z, 5) && (hurt || state()!.player!.worldZ > 4000)) {
                     if (!combatTeleportAllowed(state()!.player!)) throw Error('combat return blocked in high Wilderness; use observed exit');
+                    fireStaff = FIRE_STAVES.includes(s.sdk.getEquipment().find(i => i.slot === 3)?.id ?? -1);
                     if (!(await homeTeleport(s, o.home ?? 'varrock', () => !alive()))) throw Error('combat emergency return missing');
                     escaped = true;
                 }
@@ -837,7 +841,7 @@ export async function combatTrip(
     const detail = result as { ammo?: number; ammoUsed?: number; ammoUsedById?: Record<number, number>; escaped?: boolean; drops?: Record<number, number>; potions?: Record<number, number>; supplies?: Record<number, number> } | undefined;
     // The trip's own teleport home reads the home's runes; a fight that escaped by itself read a Varrock teleport.
     if (escaped || detail?.escaped) {
-        for (const [rune, n] of Object.entries(escaped ? home.runes : TRIP_HOMES.varrock.runes)) delta[kitItem(rune).id] = -n;
+        for (const [rune, n] of Object.entries(escaped ? home.runes : TRIP_HOMES.varrock.runes)) if (!(fireStaff && rune === 'firerune')) delta[kitItem(rune).id] = -n;
     }
     if (detail?.ammoUsedById) {
         for (const [id, n] of Object.entries(detail.ammoUsedById)) {
