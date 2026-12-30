@@ -247,7 +247,7 @@ try {
     };
     const eadgar = async (label: string, pats: RegExp[], ok: () => boolean) => {
         // The menu about the scarecrow, which Eadgar opens after he gives the parrot back, has no goodbye: More leads to
-        // the menu that has it (quest_eadgar.rs2 eadgar_scarecrow_tree).
+        // the menu that has it (quest_eadgar.rs2 eadgar_scarecrow_tree). Bench '^extra:sweep-eadgar-cave-lost-parrot'.
         const bye = [/no thanks, eadgar/i, /^more$/i];
         await q.talk(label, /^eadgar$/i, [...pats, ...bye], ok, EADGAR, 100);
         if (q.dialogOpen()) await q.converse(bye, () => !q.dialogOpen(), 20);

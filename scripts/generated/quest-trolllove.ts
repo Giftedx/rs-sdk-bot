@@ -185,7 +185,13 @@ try {
         await closeDlg();
         q.milestone(10);
     }
-    if (from('dunstan-back')) {
+    // A death took the sled or the flower: Dunstan makes another sled, and the ride gives another flower
+    // (bench '^extra:sweep-trolllove-lost-sled-').
+    const lostFlower = FROM === 'flower' && !q.has(ITEM.flower);
+    const lostWaxed = (FROM === 'wax' || FROM === 'cave' || lostFlower) && !q.has(ITEM.sledWaxed) && !worn(ITEM.sledWaxed);
+    const lostSled = lostWaxed && !q.has(ITEM.sled);
+    if (lostSled || lostFlower) console.log(`TROLLLOVE_AGAIN ${JSON.stringify({ sled: lostSled, wax: lostWaxed, flower: lostFlower })}`);
+    if ((from('dunstan-back') || lostSled) && z() > 4000) {
         // 3. Out by the prison stairs, the back exit, the troll rocks, the secret way and the stile to Tenzing's back
         // door (quest-troll.ts, quest-death.ts).
         await q.walk('to prison door', [{ x: PRISON_DOOR.x - 1, z: PRISON_DOOR.z, tol: 0 }]);
@@ -210,6 +216,8 @@ try {
         }
         await q.walk('to tenzing door in', [{ x: TENZING_DOOR.x, z: TENZING_DOOR.z, tol: 0 }]);
         await op('tenzing door out', TENZING_DOOR, () => x() > TENZING_DOOR.x, 10);
+    }
+    if (from('dunstan-back') || lostSled) {
         // 5. Dunstan: "I need a sled!!", "Yes." (20); again with the maple logs, iron bar and rope: the sled (22).
         await q.walk('to smithy door', [{ x: 2921, z: 3570, tol: 0 }]);
         await q.openDoor('smithy door', 2921, 3571);
@@ -219,17 +227,17 @@ try {
             await closeDlg();
             q.milestone(20);
         }
-        await q.talk('dunstan 2', /^dunstan$/i, [/where can i get wax from/i, /see you/i], () => q.has(ITEM.sled), DUNSTAN, 80);
+        await q.talk('dunstan 2', /^dunstan$/i, [/lost my sled/i, /make me another sled/i, /where can i get wax from/i, /see you/i], () => q.has(ITEM.sled), DUNSTAN, 80);
         await closeDlg();
         q.milestone(22);
     }
-    if (from('wax')) {
+    if (from('wax') || lostWaxed) {
         // 6. Swamp tar on the bucket of wax (with the cake tin) makes the sled wax; the sled on the wax (25).
-        await useItem('sled wax', ITEM.swampTar, ITEM.wax, () => q.has(ITEM.sledWax));
+        if (!q.has(ITEM.sledWax)) await useItem('sled wax', ITEM.swampTar, ITEM.wax, () => q.has(ITEM.sledWax));
         await useItem('wax sled', ITEM.sled, ITEM.sledWax, () => q.has(ITEM.sledWaxed));
         q.milestone(25);
     }
-    if (from('cave')) {
+    if (from('cave') || lostFlower) {
         // 7. Trollheim teleport; the ice-troll cave; the crevasse to the top of the slope.
         await trollheimTo('cave');
         await q.walk('to ice cave', [{ x: CAVE_IN.x + 2, z: CAVE_IN.z, tol: 1 }]);

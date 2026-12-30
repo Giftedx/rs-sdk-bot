@@ -68,8 +68,9 @@ try {
                 const stage = q.sawText(/more protective clothing/i) ? 1 : 2;
                 console.log(`NOTE sheep herder resumed at stage ${stage}: feed ${q.has(ITEM.feed)}, suit ${suited()}, prod ${held(ITEM.prod)}`);
                 if (!q.has(ITEM.feed)) await q.fail('resume: Halgrive handed over no poisoned feed');
-                // Orbon sells his one suit at stage 1 only (doctor_orbon.rs2); past that the suit comes from the bank pass.
-                if (!suited() && stage === 2) await q.fail('resume: plague suit not held at stage 2 and Orbon sells none; bank it');
+                // At stage 2 Orbon sells the suit again when a piece is missing (doctor_orbon.rs2 doctor_orbon_post_clothing_purchase).
+                // Bench extra:sweep-sheepherder-lost-suit.
+                if (!suited()) console.log(`SHEEPHERDER_SUIT_AGAIN ${JSON.stringify({ stage, coins: q.cnt(995) })}`);
             }
             q.milestone(1);
         } else {

@@ -16,6 +16,7 @@
 import { openQuest, type PlanToken } from './quest-lib';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
 import { ROLL_PACK, refillTries, rollTries, statRandomChance } from '../../packages/workers/src/quest/sweep-plan';
+import { desertrescueStep } from '../../packages/workers/src/quest/resume';
 import { captainFightActive, captainStyle, nextPickMatcher, safeLockPick, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
 import { inMineJail, leaveMineJail } from '../../packages/core/src/walk';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
@@ -62,7 +63,11 @@ type AnaStep = typeof ANA_WAY[number];
 
 const q = await openQuest({ cap: 6000, eatAt: 50, food: [385], burst: true });
 try {
-    const FROM = q.stageFrom('TT_FROM');
+    const STAGE = q.stageFrom('TT_FROM');
+    // A death at 12 to 15 took the plans, the dart tip or the dart: the run makes them again
+    // (bench '^extra:sweep-desertrescue-lost-').
+    const FROM = desertrescueStep(STAGE, id => q.cnt(id));
+    if (FROM !== STAGE) console.log(`TRAP_AGAIN ${JSON.stringify({ stage: STAGE, from: FROM })}`);
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const x = () => q.pos()?.worldX ?? 0;
@@ -337,6 +342,10 @@ try {
         await shabim('shabim key', [/looking for a pineapple/i, /yes, i'm interested/i], () => q.has(ITEM.bedKey));
         q.milestone(11);
     }
+    if (FROM === 11 && !q.has(ITEM.bedKey)) {
+        await campOut();
+        await shabim('shabim lost key', [/i've lost the key/i], () => q.has(ITEM.bedKey));
+    }
     if (FROM < 12) {
         // 7. Captain Siad (level 1 of the camp office): the bookcase's sailing books open "So, you're interested in
         // sailing?"; "the cut of your jib" distracts him; the chest opens with the key while he is distracted
@@ -363,7 +372,7 @@ try {
     if (FROM < 13) {
         await campOut();
         // 8. Al Shabim sees the plans; the bar and 10 feathers in the pack lead to "Yes, I'm kind of curious." (13).
-        await shabim('shabim plans', [/yes, i'm very interested/i, /kind of curious/i], () => q.sawText(/anvil in the other tent/i));
+        if (STAGE < 13) await shabim('shabim plans', [/yes, i'm very interested/i, /kind of curious/i], () => q.sawText(/anvil in the other tent/i));
         q.milestone(13);
     }
 

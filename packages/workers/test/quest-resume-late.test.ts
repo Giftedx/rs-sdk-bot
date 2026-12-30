@@ -3,13 +3,13 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
+    desertrescueStep, DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
+    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, vikingLost, vikingSpent,
 } from '../src/quest/resume';
-import { questLeftover } from '../src/quest/sweep-plan';
+import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -276,8 +276,44 @@ describe('troll romance resume', () => {
         expect([5, 10, 15, 20, 22, 25, 30, 35, 40].map((s) => TROLLLOVE_STAGES[trollloveFrom(s)!]))
             .toEqual(['aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend']);
         expect([0, 45].map(trollloveFrom)).toEqual([undefined, undefined]);
-        expect([20, 22, 25].map(trollloveSpent)).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
-        expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4084], [4086]]);
+        expect([20, 22, 25].map(s => trollloveSpent(s))).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
+        expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4083, 4085, 4084], [4083, 4085, 4084, 4086]]);
+    });
+    test('a sled or a flower that a death took asks for the materials again, and a lost sled starts at Dunstan', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        expect([22, 25, 30].map(s => trollloveSpent(s, has()))).toEqual([[], [], []]);
+        expect(trollloveSpent(22, has(4083))).toEqual([1517, 2351, 954]);
+        expect(trollloveSpent(25, has(4083))).toEqual([1517, 2351, 954]);
+        expect(trollloveSpent(25, has(4083, 4085))).toEqual([1517, 2351, 954, 30, 1939]);
+        expect([trollloveSpent(25, has(4084)), trollloveSpent(30, has(4086)), trollloveSpent(30, has(4084)), trollloveSpent(35, has())]).toEqual(Array(4).fill([1517, 2351, 954, 30, 1939]));
+        const start = QUEST_RESUME.trolllove!.start!;
+        expect([22, 25, 30].map(s => start(s, has()))).toEqual(Array(3).fill({ x: 2921, z: 3570, level: 0 }));
+        expect([start(20, has()), start(25, has(4084)), start(30, has(4086)), start(35, has())]).toEqual([undefined, undefined, undefined, undefined]);
+    });
+    test('a quest item that a death took brings back what makes it again', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        const { ikov, prince, desertrescue, chompybird } = QUEST_RESUME;
+        expect([ikov!.held!(70, has()), ikov!.held!(70, has(87))]).toEqual([[87, 86], [87]]);
+        const wig = [1759, 1765], paste = [592, 1951, 1933, 1929];
+        const prinSpent = (...ids: number[]) => [...wig, ...paste].filter(id => prince!.spent!(40, has(...ids)).includes(id));
+        expect([prinSpent(), prinSpent(2419), prinSpent(2424), prinSpent(2418, 2419, 2424)]).toEqual([[], wig, paste, [...wig, ...paste]]);
+        expect(prince!.spent!(100, has())).toEqual(prince!.spent!(100));
+        // The slave clothes, the dart (1849), the tip (1853), the plans (1850) and the key (1852) of The Tourist Trap.
+        const slave = [1844, 1845, 1846];
+        expect([desertrescue!.spent!(14, has(...slave, 1853)), desertrescue!.spent!(14, has(...slave)), desertrescue!.spent!(10, has(1844, 1846)), desertrescue!.spent!(27, has())])
+            .toEqual([[1833, 1835, 1837, 2347, 2349], [1833, 1835, 1837], [], desertrescue!.spent!(27)]);
+        expect(([[15, 1849], [15, 1853], [15, 1850], [15, 1852], [14, 1850], [12, 1850], [12, 1852], [11, 1852], [16, 0], [13, 1850]] as const).map(([s, id]) => desertrescueStep(s, has(id))))
+            .toEqual([15, 14, 13, 11, 13, 12, 11, 11, 16, 13]);
+        expect([desertrescue!.held!(14, has(1853)).includes(1850), desertrescue!.held!(14, has()).includes(1850)]).toEqual([false, true]);
+        expect([chompybird!.spent!(60, has()), chompybird!.spent!(50, has()), chompybird!.spent!(50, has(2866))]).toEqual([[], [], chompybird!.spent!(50)]);
+        expect([chompybird!.extra!(50, has()), chompybird!.extra!(50, has(2883)), chompybird!.extra!(60, has(2882)), chompybird!.extra!(40, has())]).toEqual([[{ id: 995, count: 550 }], [], [], []]);
+    });
+    test('Shades of Mort\'ton keeps the hammer and a second dose while the sacred oil is lost', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        for (const stage of [60, 65, 70, 75]) expect([stage, morttonSpent(stage, has()).includes(2347)]).toEqual([stage, false]);
+        for (const oil of [3432, 3430, 3438]) expect(morttonSpent(70, has(oil))).toContain(2347);
+        expect(morttonSpent(80, has())).toContain(2347);
+        expect([[55, false], [65, false], [65, true], [80, true]].map(([s, lost]) => morttonDosesNeeded(s as number, lost as boolean))).toEqual([2, 1, 2, 1]);
     });
 });
 
@@ -465,4 +501,31 @@ test('Troll Stronghold goes on in place from the first rocks to the arena', () =
     expect(start(41, 2877, 3622)).not.toHaveProperty('inPlace');
     expect(start(10, 2877, 3622, () => 0)).not.toHaveProperty('inPlace');
     expect(start(10, 2880, 3594)).not.toHaveProperty('inPlace');
+});
+
+test("one dose of sacred oil makes no pyre logs, so the oil counts as lost (mortton_pyre.rs2 takes 2 doses)", () => {
+    const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+    expect(morttonOilLost(65, has(3436))).toBe(true);
+    expect(morttonOilLost(65, has(3434))).toBe(false);
+    expect(morttonOilLost(75, has(3438))).toBe(false);
+});
+
+test('a Scorpion Catcher resume without any cage goes to Thormac, and a banked cage comes along', () => {
+    const r = QUEST_RESUME.scorpion!, none = () => 0, has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+    expect(r.held!(2, none)).toEqual([456, 457, 458, 459, 460, 461, 462, 463]);
+    expect(r.held!(2, has(462))).toEqual([]);
+    expect(r.held!(1, none)).toEqual([456]);
+    expect(r.start!(2, none, undefined as never)).toEqual(SCORPION_SEERS);
+    expect(r.start!(2, has(456), undefined as never)).toEqual(SCORPION_OUTPOST_WEST);
+});
+
+test('a Fremennik Trials resume keeps the goods for what a death took', () => {
+    const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0), all = [995, 1917, 1965, 1942, 1957, 383];
+    expect(vikingSpent(5, has(3690, 3712, 3713))).toEqual(all);
+    expect(vikingSpent(5, has(3712, 3713))).toEqual([]);
+    expect(vikingSpent(5, has(3690, 3712))).toEqual([1965, 1942, 1957, 383]);
+    expect(vikingSpent(6, has(3690))).toEqual(all);
+    expect(vikingSpent(6, has())).toEqual([]);
+    expect(vikingSpent(7, has())).toEqual(all);
+    expect(vikingLost(5, has(3690, 3712, 3714))).toEqual({ lyre: false, keg: false, cracker: false });
 });

@@ -101,6 +101,8 @@ export const SCORPION_OUTPOST_WEST = { x: 2538, z: 3570, level: 0 } as const;
 export const SCORPION_SEERS = { x: 2702, z: 3473, level: 0 } as const;
 export const SCORPION_CAGE_EMPTY = 456;
 const SCORPION_CAGE_FULL = 463;
+/** Every Scorpion Catcher cage: empty 456, with any of the scorpions A, B and C 457-462, full 463. */
+export const SCORPION_CAGES: readonly number[] = [456, 457, 458, 459, 460, 461, 462, 463];
 
 export type ScorpionPlace = 'ladder' | 'cell' | 'gate' | 'room';
 /**
@@ -684,8 +686,9 @@ const IKOV_LIT_CANDLE = 33, IKOV_KNIFE = 946, IKOV_LIMPWURT = 225, IKOV_ICE_ARRO
 // Quest items that the script needs from a stage on: the pendant of Lucien for the door of fear north
 // (ikov_dungeon.rs2:15-23) at 10-60, the ice arrows for the Fire Warrior at 20-30, the pendant of Armadyl to attack
 // Lucien at 70 (quest_ikov.rs2:26).
-export function ikovHeld(stage: number): readonly number[] {
-    if (stage >= 70) return [PENDANT_ARMADYL];
+// Without the pendant of Armadyl the way to the guardian takes the pendant of Lucien again.
+export function ikovHeld(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 70) return count && count(PENDANT_ARMADYL) === 0 ? [PENDANT_ARMADYL, PENDANT_LUCIEN] : [PENDANT_ARMADYL];
     if (stage === 20 || stage === 30) return [PENDANT_LUCIEN, IKOV_ICE_ARROW];
     if (stage >= 10) return [PENDANT_LUCIEN];
     return [];
@@ -997,13 +1000,15 @@ export function princeJournalStage(body: string): number | undefined {
 // the rope for Keli. She is back 100 ticks after the rope and the cell door stays shut while she is near, so a resume
 // from 50 brings a rope too. The prince takes the key and the disguise (100).
 const PRINCE_KEY_KIT = [1761, 2349], PRINCE_WIG_KIT = [1759, 1765], PRINCE_PASTE_KIT = [592, 1951, 1933, 1929];
-export function princeSpent(stage: number): readonly number[] {
+// Until the prince is out, a wig or a paste that a death took is made again, and Leela sells another key (leela.rs2:15-29).
+export function princeSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 20 && stage < 30) {
         return [...((stage - 20) & PRINCE_HELD.key ? PRINCE_KEY_KIT : []), ...((stage - 20) & PRINCE_HELD.paste ? PRINCE_PASTE_KIT : []),
             ...((stage - 20) & PRINCE_HELD.wig ? PRINCE_WIG_KIT : [])];
     }
     if (stage < 30) return [];
-    return [...PRINCE_KEY_KIT, ...PRINCE_WIG_KIT, ...PRINCE_PASTE_KIT, ...(stage >= 40 ? [1917] : []), ...(stage >= 100 ? [954, 1013] : [])];
+    const lost = (id: number) => stage < 100 && count !== undefined && count(id) === 0;
+    return [...PRINCE_KEY_KIT, ...(lost(2419) ? [] : PRINCE_WIG_KIT), ...(lost(2424) ? [] : PRINCE_PASTE_KIT), ...(stage >= 40 ? [1917] : []), ...(stage >= 100 ? [954, 1013] : [])];
 }
 // The print, the plain wig, the key, the blond wig and the paste: a banked one is taken.
 export function princeHeld(stage: number): readonly number[] {
@@ -1110,8 +1115,14 @@ export function morttonJournalStage(body: string): number | undefined {
 // repair the temple (to 60; sweep-plan.ts BUILD_PACK); the olive oil becomes the sacred oil (65); the tinderbox lights
 // the altar (60) and the pyre (80). The logs stay to 80: the pyre holds its logs for 49 ticks only
 // (mortton_pyre.rs2 add_logs_to_funeral_pyre), so a resume at 75 makes pyre logs again when it holds none.
-export function morttonSpent(stage: number): readonly number[] {
-    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [2347, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
+// Until the pyre is lit, a lost sacred oil is made again at the altar, and a cold altar takes the hammer first.
+// The pyre logs take two doses (mortton_pyre.rs2), so one dose (3436) is no oil.
+const MORTTON_OIL = [3432, 3430, 3434, 3438];
+export const morttonOilLost = (stage: number, count: (id: number) => number): boolean =>
+    stage >= 60 && stage < 80 && !MORTTON_OIL.some((id) => count(id) > 0);
+export function morttonSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const hammer = count && morttonOilLost(stage, count) ? [] : [2347];
+    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [...hammer, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
         ...(stage >= 80 ? [1511, 590] : [])];
 }
 // A serum 207 opens each talk with the afflicted Razmire and Ulsquire (razmire_keelgan.rs2:30-48,
@@ -1123,7 +1134,7 @@ export function morttonInPlace(stage: number, here: { x: number; z: number; leve
     if (!inTown || stage < 45 || stage >= 80) return undefined;
     const any = (ids: readonly number[]) => ids.some(id => held(id) > 0);
     const pyre = stage < 70 ? any([1511]) : any([3438]);
-    const oil = stage < 65 ? any([3424, 3422, 3426, 3428]) || held(995) >= 500 : stage >= 70 || any([3432, 3430, 3434, 3436]);
+    const oil = stage < 65 ? any([3424, 3422, 3426, 3428]) || held(995) >= 500 : stage >= 70 || any([3432, 3430, 3434]);
     const temple = stage >= 65 || held(2347) > 0;
     const remains = stage < 47 ? 3 : 1;
     return any([590]) && any([3414, 3412, 3410, 3408]) && held(3396) >= remains && pyre && oil && temple ? stage : undefined;
@@ -1381,15 +1392,24 @@ export function trollloveFrom(stage: number): number | undefined {
 }
 // Dunstan takes the logs, iron bar and rope for the sled (22); the sled wax takes the wax and the swamp tar and gives
 // the cake tin back (quest_troll_love.rs2:67-98).
-export function trollloveSpent(stage: number): readonly number[] {
-    if (stage >= 25) return [1517, 2351, 954, 30, 1939];
-    return stage >= 22 ? [1517, 2351, 954] : [];
+const TL = { sled: 4083, waxed: 4084, sledWax: 4085, flower: 4086 };
+// What a death took is made again until Ug has the flower (30): Dunstan makes another sled of new materials
+// (death_smithy.rs2 trollromance_dunstan_lost_sled, trollromance_dunstan_another_sled), and a lost flower takes another ride.
+export function trollloveSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const sled = [1517, 2351, 954], wax = [30, 1939];
+    if (stage < 22) return [];
+    if (!count) return stage >= 25 ? [...sled, ...wax] : sled;
+    if (stage >= 35 || count(TL.waxed) > 0 || (stage === 30 && count(TL.flower) > 0)) return [...sled, ...wax];
+    return [...(count(TL.sled) > 0 ? sled : []), ...(count(TL.sledWax) > 0 ? wax : [])];
 }
 export function trollloveHeld(stage: number): readonly number[] {
-    if (stage === 22) return [4083, 4085];
-    if (stage === 25) return [4084];
-    if (stage === 30) return [4086];
-    return [];
+    if (stage < 22 || stage > 30) return [];
+    return [TL.sled, TL.sledWax, ...(stage >= 25 ? [TL.waxed] : []), ...(stage === 30 ? [TL.flower] : [])];
+}
+/** A run with no sled starts at Dunstan's smithy in Burthorpe. The preset start beside Ug is the wrong side of the mountain. */
+export function trollloveStart(stage: number, count: (id: number) => number): { x: number; z: number; level: number } | undefined {
+    const lost = stage >= 22 && stage <= 30 && ![TL.sled, TL.waxed, ...(stage === 30 ? [TL.flower] : [])].some((id) => count(id) > 0);
+    return lost ? { x: 2921, z: 3570, level: 0 } : undefined;
 }
 
 // In Search of the Myreque: %routequest (varp 387), quests/quest_routequest/configs/quest_routequest.constant (Vanstrom
@@ -1594,9 +1614,16 @@ const CHOMPY_KIT = [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 19
 // hosted run 50345252585 extra:sweep-chompybird-resume-60) and killed for 60 feathers (900 ticks, run 50345968850
 // extra:sweep-chompybird-resume-55-raw). The hunt keeps the 50 worn ogre arrows.
 const CHOMPY_ARROW_KIT = [2862, 2859, 1351, 314];
-export function chompybirdSpent(stage: number): readonly number[] {
-    return stage >= 60 ? [...CHOMPY_KIT, 1351] : stage >= 10 ? CHOMPY_ARROW_KIT : [];
+/** The cooked chompy is lost at 60: the hunt, the seasonings and the roast come again (raw_chompy.rs2:41-45). */
+const chompyLost = (stage: number, count?: (id: number) => number): boolean => stage >= 60 && count !== undefined && count(2882) === 0;
+export function chompybirdSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 60 && !chompyLost(stage, count)) return [...CHOMPY_KIT, 1351];
+    // With no ogre arrow left, the hunt makes new ones.
+    return stage < 10 || (count !== undefined && count(2866) === 0 && count(2876) === 0) ? [] : CHOMPY_ARROW_KIT;
 }
+/** From 45 Rantz sells another ogre bow for 500 to 550 coins (rantz.rs2:2-21). */
+export const chompybirdExtra = (stage: number, count: (id: number) => number = () => 1): readonly { id: number; count: number }[] =>
+    stage >= 45 && count(2883) === 0 && count(2876) === 0 && (stage < 60 || chompyLost(stage, count)) ? [{ id: 995, count: 550 }] : [];
 // The bellows (the chest gives none while one is held or banked, ogre_chest.rs2), Rantz's bow (from 45 he sells another
 // only for coins, rantz.rs2:2-21), the raw chompy, and at 60 the cooked one.
 // The onion, the equa leaves and the tomato: this engine's random(1) is always 0, so the ogres ask for no other seasoning
@@ -1622,8 +1649,8 @@ export function chompybirdInPlace(stage: number, here: { x: number; z: number },
     if (stage < 10) return craftable > 0 && arrows + craftable >= 9 ? stage : undefined;
     return held(2876) > 0 || arrows + craftable > 0 ? stage : undefined;
 }
-export function chompybirdHeld(stage: number): readonly number[] {
-    if (stage >= 60) return [2882];
+export function chompybirdHeld(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 60) return chompyLost(stage, count) ? [2882, 2871, 2872, 2873, 2874, 2883, 2876] : [2882];
     return [
         ...(stage >= 15 ? [2871, 2872, 2873, 2874] : []),
         ...(stage >= 40 ? [2883] : []),
@@ -2175,7 +2202,18 @@ const VIKING_START: Readonly<Record<number, { x: number; z: number; level: numbe
 export function vikingFrom(stage: number): number | undefined {
     return stage >= 0 && stage <= 9 ? stage : undefined;
 }
-export const vikingSpent = (stage: number): readonly number[] => stage >= 8 ? VIKING_ALL_PRESET_ITEMS : stage >= 4 ? VIKING_EAST_SPENT : [];
+/** What a death took of the goods of east2 that a later trial needs: the lyre for the Bard (up to 6), the keg and the
+ * strange object for the Reveller (up to 5). The script makes them again before that trial. */
+export const vikingLost = (stage: number, count: (id: number) => number): { lyre: boolean; keg: boolean; cracker: boolean } => ({
+    lyre: stage <= 6 && count(3690) === 0, keg: stage <= 5 && count(3712) === 0, cracker: stage <= 5 && count(3713) + count(3714) === 0,
+});
+export function vikingSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage >= 8) return VIKING_ALL_PRESET_ITEMS;
+    if (stage < 4) return [];
+    const lost = count && vikingLost(stage, count);
+    if (lost?.lyre) return [];
+    return lost?.keg || lost?.cracker ? VIKING_EAST_SPENT.filter((id) => id !== 995 && id !== 1917) : VIKING_EAST_SPENT;
+}
 export const vikingHeld = (stage: number): readonly number[] => VIKING_HELD[stage] ?? [];
 export const vikingStart = (stage: number) => VIKING_START[stage];
 /**
@@ -2586,12 +2624,27 @@ const DR_HAMMER = 2347, DR_BAR = 2349, DR_FEATHER = 314, DR_GATE_KEY = 1839, DR_
 const DR_STAGE_ITEM: Readonly<Record<number, number>> = { 11: 1852, 12: 1850, 13: 1850, 14: 1853, 15: 1849 };
 const desertrescueStageItem = (stage: number): readonly number[] => (DR_STAGE_ITEM[stage] === undefined ? [] : [DR_STAGE_ITEM[stage]!]);
 
-export function desertrescueSpent(stage: number): readonly number[] {
-    return [...(stage >= 8 ? DR_DESERT_CLOTHES : []), ...(stage >= 14 ? [DR_HAMMER, DR_BAR] : []), ...(stage >= 15 ? [DR_FEATHER] : [])];
+/**
+ * The step from 11 to 15 that the quest items still allow. The anvil and the chest check items and not the stage
+ * (quest_desertrescue.rs2:344, 582-676), and Al Shabim gives another key to an account with neither the key nor the plans
+ * (al_shabim.rs2:17-23). So a lost dart is made again from the tip, a lost tip from the plans, and lost plans from the key.
+ */
+export function desertrescueStep(stage: number, count: (id: number) => number): number {
+    if (stage < 12 || stage > 15 || count(DR_STAGE_ITEM[stage]!) > 0) return stage;
+    if (stage === 15 && count(DR_STAGE_ITEM[14]!) > 0) return 14;
+    return stage > 12 && count(DR_STAGE_ITEM[13]!) > 0 ? 13 : 11;
 }
-export function desertrescueHeld(stage: number): readonly number[] {
+export function desertrescueSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    // The slave trades his clothes again for another desert set (mining_slave.rs2:16-23).
+    const clothes = stage >= 8 && !(count && stage < 27 && DR_SLAVE_CLOTHES.some((id) => count(id) === 0));
+    const step = count ? desertrescueStep(stage, count) : stage;
+    return [...(clothes ? DR_DESERT_CLOTHES : []), ...(step >= 14 ? [DR_HAMMER, DR_BAR] : []), ...(step >= 15 ? [DR_FEATHER] : [])];
+}
+export function desertrescueHeld(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 27) return [];
-    return [...(stage >= 8 ? DR_SLAVE_CLOTHES : []), ...(stage >= 4 ? [DR_GATE_KEY] : []), ...desertrescueStageItem(stage),
+    const lost = count !== undefined && desertrescueStep(stage, count) < stage;
+    const making = lost ? [11, 12, 14, 15].map((s) => DR_STAGE_ITEM[s]!).filter((id) => id !== DR_STAGE_ITEM[stage]) : [];
+    return [...(stage >= 8 ? DR_SLAVE_CLOTHES : []), ...(stage >= 4 ? [DR_GATE_KEY] : []), ...desertrescueStageItem(stage), ...making,
         ...(stage === 16 ? [DR_PINEAPPLE] : stage === 19 ? [DR_ANA] : [])];
 }
 
@@ -2634,9 +2687,12 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         inPlace: scorpionInPlace,
         key: 'scorpcatcher', title: /Scorpion Catcher/i, stage: scorpionJournalStage, complete: 6,
         from: (stage) => (stage >= 2 ? 2 : stage === 1 ? 1 : undefined),
-        held: (stage, count) => (stage === 1 && !(count && SCORPION_CAGES_WITH_C.some((id) => count(id) > 0)) ? [SCORPION_CAGE_EMPTY] : []),
+        // Without a cage, any banked cage comes along from stage 2 on. With none left, Thormac beside the Seers gives an empty
+        // one (thormac.rs2 thormac_lost_cage), and the three scorpions are caught again.
+        held: (stage, count) => (stage === 1 && !(count && SCORPION_CAGES_WITH_C.some((id) => count(id) > 0)) ? [SCORPION_CAGE_EMPTY]
+            : stage > 1 && count && !SCORPION_CAGES.some((id) => count(id) > 0) ? SCORPION_CAGES : []),
         start: (stage, held, here) => (here && (held(BARCRAWL_CARD) > 0 || (stage > 1 && barcrawlDoneByCage(held))) ? here
-            : stage === 1 ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
+            : stage === 1 || !SCORPION_CAGES.some((id) => held(id) > 0) ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
     },
     // On the quest ground the script goes on where the account stands: the prep has its kit, and the way to a bank is
     // longer than the rest of most stages. Montai takes the six logs at 2 (commander_montai.rs2). The chest gives the orb
@@ -2735,7 +2791,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 4 ? [MERLIN_LIT_CANDLE, MERLIN_UNLIT_CANDLE, MERLIN_EXCALIBUR] : stage === 5 ? [MERLIN_EXCALIBUR] : []),
         spent: (stage) => (stage >= 6 ? [MERLIN_WAX, MERLIN_BREAD] : stage === 5 ? [MERLIN_WAX] : []),
     },
-    chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld, inPlace: chompybirdInPlace },
+    chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld, extra: chompybirdExtra, inPlace: chompybirdInPlace },
     dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, start: dragonStart, inPlace: dragonInPlace },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent, inPlace: ikovInPlace },
     // After Merlin the script starts from any tile: a bank pass does not go back to King Arthur.
@@ -2770,7 +2826,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'druidspirit', title: /Nature Spirit/i, stage: druidspiritJournalStage, complete: 110, from: druidspiritFrom, spent: druidspiritSpent,
         held: druidspiritHeld,
     },
-    trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld },
+    trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld, start: trollloveStart },
     routequest: { key: 'routequest', title: /In Search of the Myreque/i, stage: routequestJournalStage, complete: 105, spent: routequestSpent },
     // The blanket that the account took from the den before a stop at 10.
     drunkmonk: {
