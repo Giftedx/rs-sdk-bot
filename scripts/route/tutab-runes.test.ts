@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { tutabAffordable, waitsForScimitar } from '../../packages/workers/src/quest/mm-helpers';
+import { scimitarWaitTicks, tutabAffordable, waitsForScimitar } from '../../packages/workers/src/quest/mm-helpers';
 import { lookRefusal, scimitarOrder, tutabOrder } from './tutab-runes';
 
 describe('Tutab rune trip', () => {
@@ -21,9 +21,11 @@ describe('Tutab rune trip', () => {
         expect([tutabAffordable(4587, 1, 4, 100_000, 100_000), tutabAffordable(4587, 1, 3, 102_000, 101_999), tutabAffordable(4587, 1, 0, 0, 200_000)]).toEqual([1, 0, 0]);
     });
 
-    test('waits logged out for the scimitar, four times at most, and for no rune', () => {
+    test('waits logged out for the scimitar, 30 times at most, and for no rune', () => {
         const blade = { id: 4587, count: 1 };
-        expect([0, 3, 4].map(waits => waitsForScimitar(blade, 0, waits))).toEqual([true, true, false]);
+        expect([0, 29, 30].map(waits => waitsForScimitar(blade, 0, waits))).toEqual([true, true, false]);
+        expect(waitsForScimitar(blade, 0, 6, 6)).toBe(false);
+        expect([0, 3, 4, 29].map(scimitarWaitTicks)).toEqual([500, 500, 1_500, 1_500]);
         expect([waitsForScimitar(blade, 1, 0), waitsForScimitar({ id: 4587, count: 0 }, 0, 0), waitsForScimitar({ id: 563, count: 20 }, 0, 0)]).toEqual([false, false, false]);
     });
 
