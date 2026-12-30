@@ -1439,7 +1439,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         // A click on the way to the Wilderness level `reach`, else to `straight`.
         const walkOut = (reach: number, straight: { x: number; z: number }): boolean => {
             const to = escapeTile(at, wildEscapeGoal(at, reach).z, escapeRoute, now, () => planEscape({ x: at.x, z: at.z }, me.level ?? 0, reach)) ?? straight;
-            const door = to !== straight ? escapeDoor(at, escapeRoute, state.nearbyLocs, doorTries) : null;
+            const door = to !== straight ? escapeDoor(at, escapeRoute, state.nearbyLocs ?? [], doorTries) : null;
             if (!door) return walk(to.x, to.z);
             if (sentEvents >= 5) return false;
             void sdk.sendInteractLoc(door.x, door.z, door.id, door.op);
