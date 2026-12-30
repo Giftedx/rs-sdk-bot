@@ -32,18 +32,18 @@ export function fixedShelves(value: string): Shelves | null {
     for (const part of value.split(',')) {
         if (part === '1' || firstLook(part)) continue;
         const m = FIXED_SHELF.exec(part);
-        if (!m) throw Error(`${SHELVES_ENV} takes 1, <inv>:<item id>=<count> or first<sellers>=<count>, with commas between them`);
+        if (!m) throw Error(`${SHELVES_ENV} takes 1, <inv>:<item id>=<count> or first<sellers>:<count>, with commas between them`);
         (shelves[m[1]!] ??= {})[m[2]!] = { every: 0, seen: [Number(m[3])] };
     }
     return shelves;
 }
 
 /**
- * `first1=0`: each item that only one shop sells stands at 0 until a player first opens that shop. Then the shop's own rate fills
+ * `first1:0`: each item that only one shop sells stands at 0 until a player first opens that shop. Then the shop's own rate fills
  * the shelf. `first2` takes the items of up to two shops. The hard case for a purchase that a step cannot go on without.
  */
 export function firstLook(value: string): { sellers: number; count: number } | null {
-    const m = /(?:^|,)first([1-9])=(\d{1,3})(?=,|$)/.exec(value);
+    const m = /(?:^|,)first([1-9]):(\d{1,3})(?=,|$)/.exec(value);
     return m && { sellers: Number(m[1]), count: Number(m[2]) };
 }
 interface StockType { debugname: string | null; restock: boolean; allstock: boolean; stockobj: ArrayLike<number> | null; stockcount: ArrayLike<number> | null; stockrate: ArrayLike<number> | null }
