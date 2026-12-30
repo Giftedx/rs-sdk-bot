@@ -9,6 +9,7 @@ import { stoneInputLocked } from './karamja-stones';
 import { cheb, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
 import type { Account, Leg } from '../world';
 import { countById } from '../inventory-count';
+import { outsideWorker } from '../worker-execution';
 
 type TravelLeg = Extract<Leg, { kind: 'travel' }>;
 type TravelEdge = TravelLeg['travel'];
@@ -497,16 +498,18 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             const laws = () => ((st()?.inventory ?? []) as { id: number; count: number }[]).reduce((n, i) => n + (i.id === itemIdOf('lawrune') ? i.count : 0), 0);
             const held = laws(), sent = s.tick();
             await b.direct({ type: 'clickComponent', componentId: componentId(run.component), reason: 'SDK' });
-            // A wait after an abort never ends (ticks.ts), and the weapon would stay in the pack.
-            if (!stop()) await waitUntil(s, () => arrived() || stop() || (s.tick() - sent >= 5 && laws() === held), { timeoutTicks: 12 });
+            // In the scope of a stopped walk a wait never ends (ticks.ts) and an input is parked (worker-execution.ts). So the wait
+            // and the weapon below play outside it, or the staff stays in the hand.
+            await outsideWorker(() => waitUntil(s, () => arrived() || stop() || (s.tick() - sent >= 5 && laws() === held), { timeoutTicks: 12 }));
         } finally {
             // Also after an abort: a caller can stop its walk on the landing tick (slayer-training.ts pastWest), and a troll kill
             // takes 84 ticks with the staff against 36 with the scimitar.
             if (swappedPrevWeaponId !== null) {
                 const prevInInv = (st()?.inventory ?? []).find((i: any) => i.id === swappedPrevWeaponId);
-                if (prevInInv) await equipId(prevInInv).catch(() => {});
+                if (prevInInv) await outsideWorker(() => equipId(prevInInv)).catch(() => {});
             }
         }
+        if (stop()) return fail('aborted', 'stopped during the cast');
     } else if (run.how === 'rub') {
         const { itemIdOf } = await import('../trip');
         // Prefer lowest charge first (e.g. ring_of_dueling_1 before ring_of_dueling_8) to avoid fragmenting bank slots.

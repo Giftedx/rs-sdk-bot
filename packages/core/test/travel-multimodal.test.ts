@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { fareFloatTake } from '../src/trip';
 import { loadTravel, MAGIC_GUILD_PORTAL_TRAVEL, staffCoversAny, travelAllowed, type Travel } from '../src/travel';
 import { travelLeg, walkRoute } from '../src/walk';
+import { workerExecution } from '../src/worker-execution';
 
 test('travelAllowed and staffCoversAny recognize inventory elemental staves including lava_battlestaff', () => {
     loadTravel('');
@@ -154,10 +155,10 @@ test('travelAllowed requires a single staff covering all missing runes and prese
 test('travelLeg equips covering staff when reserveCounts reserves spell runes and refuses without clicking if equip fails', async () => {
     const travelList = loadTravel('');
     const camelot = travelList.find(t => t.id.startsWith('spell:camelot_teleport'))!;
-    const runWithStaffEquip = async (allowEquip: boolean, abortOnLanding = false, route = false) => {
+    const runWithStaffEquip = async (allowEquip: boolean, abortOnLanding: false | 'click' | 'landing' = false, route = false, worker = false) => {
         const stop = new AbortController();
         const actions: any[] = [];
-        const listeners = new Set<() => void>();
+        const listeners = new Set<() => void>(), early = new Set<() => void>();
         let pos = { worldX: 2947, worldZ: 3368, level: 0 };
         let inv = [
             { id: 563, slot: 0, count: 4 },
@@ -179,8 +180,9 @@ test('travelLeg equips covering staff when reserveCounts reserves spell runes an
                     }
                 }
                 if (a.type === 'clickComponent') {
-                    pos = { worldX: camelot.to.x, worldZ: camelot.to.z, level: camelot.to.level };
-                    if (abortOnLanding) stop.abort();
+                    const land = () => { pos = { worldX: camelot.to.x, worldZ: camelot.to.z, level: camelot.to.level }; if (abortOnLanding) stop.abort(); };
+                    // Hosted run 52754418693: the landing shows ticks later, and the caller stops its walk from its own listener.
+                    if (abortOnLanding === 'landing') early.add(land); else land();
                 }
                 return { success: true };
             },
@@ -196,7 +198,8 @@ test('travelLeg equips covering staff when reserveCounts reserves spell runes an
             },
             bot: {},
         };
-        const timer = setInterval(() => { for (const l of [...listeners]) l(); }, 5);
+        if (worker) workerExecution(() => {}).bind(walker);
+        const timer = setInterval(() => { for (const l of [...early, ...listeners]) l(); early.clear(); }, 5);
         try {
             const legs = [{ kind: 'travel', travel: camelot, at: pos as any, to: camelot.to }] as const;
             const opts = { reserveCounts: { airrune: 9, lawrune: 3 }, signal: stop.signal };
@@ -214,11 +217,17 @@ test('travelLeg equips covering staff when reserveCounts reserves spell runes an
 
     expect(okRun.worn).toEqual([1333]);
     // A caller that stops its walk on the landing tick gets its weapon back as well.
-    expect((await runWithStaffEquip(true, true)).worn).toEqual([1333]);
+    expect((await runWithStaffEquip(true, 'click')).worn).toEqual([1333]);
     // The abort of a route in the tick of the click comes before the wait for the landing. The route ends all the same.
-    const cut = await Promise.race([runWithStaffEquip(true, true, true), Bun.sleep(1000).then(() => null)]);
+    const cut = await Promise.race([runWithStaffEquip(true, 'click', true), Bun.sleep(1000).then(() => null)]);
     expect(cut?.res).toMatchObject({ ok: false, reason: 'aborted' });
     expect(cut?.worn).toEqual([1333]);
+    // The session of a worker parks each input of a stopped walk. The weapon still comes back, and the caller goes on.
+    for (const at of ['click', 'landing'] as const) {
+        const parked = await Promise.race([runWithStaffEquip(true, at, true, true), Bun.sleep(1000).then(() => null)]);
+        expect(parked?.res).toMatchObject({ ok: false, reason: 'aborted' });
+        expect(parked?.worn).toEqual([1333]);
+    }
 
     const failRun = await runWithStaffEquip(false);
     expect(failRun.res.ok).toBe(false);
