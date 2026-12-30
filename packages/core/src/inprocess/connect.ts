@@ -8,6 +8,7 @@ import { ironmanLoginRefusal, processEntry } from '../ironman-accounts';
 import { installIronmanGroundGate, isProtectedIronmanAccount, PROTECTED_IRONMAN_ACCOUNTS } from '../ironman-ground-gate';
 import { ironmanGroundRules } from '../ironman-ground';
 import { hasIronmanLossGate, installIronmanLossGate } from '../ironman-loss-gate';
+import { takeLiveAccountPlace } from '../live-account-cap';
 import { isLocalServer } from '../localserver';
 import { loadPathfinding, pathfindingSnapshotUsable } from '../pathcache';
 import { hasStopFile, lifecycleRootForServer } from '../practice-paths';
@@ -123,7 +124,8 @@ export async function connectInProcess(opts: {
     }
     const planLock = (opts.lockPlan || ticket || opts.trade) ? (await import('../plan-lock')).planLockDir : undefined;
     const side = live ? (await import('../fleet')).mySide() : undefined;
-    return startInProcessSession(opts, {
+    const settlePlace = live ? await takeLiveAccountPlace(opts.name) : undefined;
+    const session = startInProcessSession(opts, {
         startSession,
         sdk,
         Actions: BotActions,
@@ -134,6 +136,8 @@ export async function connectInProcess(opts: {
         sharedAccount: live ? { root: repoRoot, side: side!, recover: !!opts.recoverSwarm, admission: opts.recoverSwarm, trade: opts.trade } : undefined,
         ...(opts.patientClaim ? { patientClaim: true } : {}),
     });
+    void session.then(s => settlePlace?.(s), () => settlePlace?.());
+    return session;
 }
 
 type SwarmClaimHandle = {

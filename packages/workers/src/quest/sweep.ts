@@ -30,6 +30,8 @@ import { loadTransports, type Account, type Tile, type Transport, type World } f
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
 import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl';
+import { ahoyNeeds } from './ahoy';
+import { mdaughterNeeds } from './mdaughter';
 import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
@@ -108,6 +110,8 @@ import {
     fares,
     fightMeals,
     dragonCakeDeposit,
+    karamjaVisit,
+    lakeDeposits,
     dropSpareMeals,
     fightMealsShort,
     fluffsKittenGiven,
@@ -262,6 +266,7 @@ import {
     trainFishing,
     walkFar,
 } from './sweep-travel';
+import { TREUS_LONG_DAMAGE, treusTopUp } from './treus';
 import type { SweepApiOptions } from './types';
 import { withOwnedBridgeBow, withSpareBridgeArrows } from './upass-bow';
 import { withOwnedCrestMoulds } from './sweep-needs';
@@ -1168,6 +1173,17 @@ export function morytaniaExitRunes(opts: {
     return out;
 }
 
+/** The reachable coin spawns give one coin each, and a round of them costs a boat trip. */
+const COIN_SPAWN_MAX = 10;
+/**
+ * The failure of a quest whose coins would come from ground spawns, null when few are missing. It names all the coins that
+ * the quest needs, so the plan row farms them and plays the step again (plan-row-live.ts coinRepairStep).
+ */
+export function coinSpawnShort(gathers: readonly { id: number; count: number; how: string }[], held: number, shopCoins: number): string | null {
+    const short = gathers.find((g) => g.id === COINS && g.how === 'spawn')?.count ?? 0;
+    return short > COIN_SPAWN_MAX ? `missing ${COINS}:${held + short + shopCoins} for the quest (pack and bank ${held})` : null;
+}
+
 // The coins a chaos rune buy of `count` needs: three times the value (15) and 100 more, the budget shopPlan takes for
 // stock that has run down. The Magic Guild sold 40 chaos for 758 coins live (plan-45 `"coinsBefore":5368,"coins":4610`).
 export const horrorChaosCoins = (count: number): number => 3 * 15 * count + 100;
@@ -1694,6 +1710,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         return finish([s], false, `quest-sweep ${quest} ${why}`);
     };
     let handed = false;
+    /** The bank stop of Tribal Totem prepared the Karamja visit of the next quest (sweep-plan.ts karamjaVisit). */
+    let lakeVisit = false;
     // Quest items of a resumed stage that the script needs (packages/workers/src/quest/resume.ts QuestResume.held).
     let held: readonly number[] = [];
     // The kit items that a resumed stage spent (QuestResume.spent): the later packs below do not add them back.
@@ -1878,6 +1896,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], [], resumed?.stage);
         if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
         if (quest === 'squire') base = squirePieNeeds(base, st()?.inventory ?? [], null);
+        if (quest === 'ahoy') base = ahoyNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...(st()?.inventory ?? []), ...s.sdk.getEquipment()]);
+        if (quest === 'mdaughter') base = mdaughterNeeds(base, (s.client as { var?: number[] } | undefined)?.var, st()?.inventory ?? [], s.sdk.getEquipment().map(i => i.id));
         if (quest === 'zombiequeen' || jungle) base = zombiequeenLightNeeds(base, st()?.inventory ?? [], []);
         // An owned elemental staff in place of the runes it stands in for (cast-staff.ts): the script wields it for the cast.
         const castStaff = (bank: readonly { id: number; count: number }[], log = false) => {
@@ -2360,6 +2380,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
+            if (quest === 'ahoy') base = ahoyNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...pack(), ...rows(), ...s.sdk.getEquipment()]);
+            if (quest === 'mdaughter') base = mdaughterNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...pack(), ...rows()], s.sdk.getEquipment().map(i => i.id));
             if (quest === 'demon') base = princeKitNeeds(demonBankBoneNeeds(base, pack(), rows(), baseLevel('Magic'), spendableLaws), pack(), rows(), upcomingQuests);
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food,
                 quest === 'fenk' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }
@@ -2637,6 +2659,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const consumable = new Set(tools.missing.filter((t) => STACKS.has(t.id)).map((t) => t.id));
             for (const b of shop.buys) if (consumable.has(b.id)) b.atLeast = Math.max(pMissingById.get(b.id) ?? 0, Math.ceil(b.count * 0.9));
             if (gather.gathers.length) console.log(`QUEST_SWEEP_GATHER_PLAN ${JSON.stringify(gather)}`);
+            const poor = coinSpawnShort(gather.gathers, countItems(pack(), COINS) + countItems(rows(), COINS), shop.coins);
+            if (poor) {
+                if (viewRows) {
+                    dropView('coins short');
+                    continue bankPass;
+                }
+                await s.bot.closeBank();
+                return fail(poor);
+            }
             if (shop.unsold.length) {
                 if (viewRows) {
                     dropView('unsold');
@@ -2927,6 +2958,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     curSlots = requiredSlots();
                 }
             }
+            if (quest === 'hauntedmine') {
+                const left = rows().map((r) => ({ id: r.id, count: r.count - countItems(p.withdraw, r.id) }));
+                const extra = treusTopUp(baseLevel('Hitpoints'), [...pack(), ...p.withdraw], left, 28 - stays - curSlots - QUEST_PICKUP_SLOTS, TREUS_LONG_DAMAGE);
+                for (const food of extra) {
+                    const w = p.withdraw.find((x) => x.id === food.id);
+                    if (w) w.count += food.count;
+                    else p.withdraw.push(food);
+                }
+                if (extra.length) {
+                    console.log(`QUEST_SWEEP_TREUS_FOOD ${JSON.stringify({ added: extra, slots: 28 - stays - curSlots })}`);
+                    curSlots = requiredSlots();
+                }
+            }
             if (quest === 'chompybird') {
                 const fw = p.withdraw.find((w) => w.id === 314);
                 const fExtra = countItems(rows(), 314) - (fw?.count ?? 0);
@@ -2958,6 +3002,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());
             if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
+            lakeVisit = karamjaVisit(quest, upcomingQuests, [...pack(), ...rows()]);
+            if (lakeVisit) {
+                for (const d of lakeDeposits(pack(), (id) => keep(id) || p.withdraw.some((w) => w.id === id))) if (!planDeposits.some((x) => x.id === d.id)) planDeposits.push(d);
+            }
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
                 planDeposits.push({ id: 560, count: -1 });
             }
@@ -3378,7 +3426,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!exit.ok) return fail(exit.detail!);
         const reachReserve = stagingReserve(need, food);
         // On the shared crossing, restore Shilo's protection before leaving the mainland.
-        const unprayed = praysOnTheWay(quest, resumed?.stage) ? null : await prayBefore(s, world, jungle ? 'zombiequeen' : quest, reachReserve, start, resumed?.stage);
+        // Tai Bwo Wannai Trio starts on Karamja after Tribal Totem, and no altar stands there: the church is on the way to the ship.
+        const unprayed = praysOnTheWay(quest, resumed?.stage) ? null
+            : await prayBefore(s, world, jungle ? 'zombiequeen' : lakeVisit ? 'tbwt' : quest, reachReserve, start, lakeVisit ? undefined : resumed?.stage);
         if (unprayed) return fail(unprayed);
         const travelCoins = countItems(pack(), COINS);
         const travelFrom = here();

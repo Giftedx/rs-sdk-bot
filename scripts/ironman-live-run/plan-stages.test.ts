@@ -20,6 +20,7 @@ import { lateQuestPoints, loadIronmanNextCuts, shelfCostSpan, simulateIronmanSch
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
 import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
+import { shopFailure } from '../route/errand-kit';
 import { lundailTopUpRoom } from '../route/lundail-laws';
 import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
@@ -2231,11 +2232,23 @@ test('a step that found no coins gets a farm step for them, and any other failur
     expect(coinRepairStep('scripts/aio-quester.ts sweep crest', 'RESULT fail quest-sweep crest missing 995:1900 to buy 560 (pack 0, bank 23, planned 23, shop 1900)', view(23)))
         .toContain('thieving knights TARGET_COINS=1877 ');
     expect(coinRepairStep('scripts/aio-quester.ts sweep scorpion', 'RESULT fail quest-sweep scorpion withdraw short 995:603', view(65))).toContain('thieving knights TARGET_COINS=603 ');
+    // A shop of The Golem or the ferry of Between a Rock with no coins in the pack, and a shop that was empty.
+    expect(coinRepairStep('scripts/aio-quester.ts sweep golem', `RESULT fail The Golem: ${shopFailure('no papyrus', 12, 200)}`, view(12))).toContain('thieving knights TARGET_COINS=');
+    expect(coinRepairStep('scripts/aio-quester.ts sweep golem', `RESULT fail The Golem: ${shopFailure('no papyrus', 800, 200)}`, view(800))).toBeNull();
+    // Robin's games in Ghosts Ahoy used the coins of the kit.
+    expect(coinRepairStep('scripts/aio-quester.ts sweep ahoy', 'RESULT fail Ghosts Ahoy: missing 995:300 for Rune-Draw', view(10))).toContain('thieving knights TARGET_COINS=');
     const slayer = 'scripts/route/slayer-training.ts 99', short = 'RESULT fail Slayer Error: Slayer stock, cash or pack space short for 175: want 1 stock ';
     expect(coinRepairStep(slayer, short + '10 price 432 coins 287 pack 18', view(287))).toContain('thieving knights TARGET_COINS=2713 ');
     expect(coinRepairStep(slayer, short + '0 price 432 coins 287 pack 18', view(287))).toBeNull();
     expect(coinRepairStep(slayer, short + '10 price 432 coins 4000 pack 28', view(4000))).toBeNull();
     expect(coinRepairStep(slayer, 'RESULT fail Slayer Error: Slayer bank lacks fare and supply reserve', view(40))).toContain('thieving knights TARGET_COINS=2960 ');
+    // The Fremennik Trials with 4,303 coins: the trip also pays the quests that the row still owes.
+    const viking = 'scripts/aio-quester.ts sweep viking', poor = 'RESULT fail quest-sweep viking missing 995:5302 for the quest (pack and bank 4303)';
+    expect(coinRepairStep(viking, poor, view(4303))).toContain('thieving knights TARGET_COINS=999 ');
+    expect(coinRepairStep(viking, poor, view(4303), 7000)).toContain('thieving knights TARGET_COINS=2697 ');
+    const runes = 'RESULT fail quest-sweep horror bought 24 of 38 Chaos rune from 1 sellers: out of coins (85 left), missing 995:1345';
+    expect(coinRepairStep('scripts/aio-quester.ts sweep horror', runes, view(85), 7000)).toContain('thieving knights TARGET_COINS=6915 ');
+    expect(coinRepairStep(viking, 'RESULT fail quest-sweep viking died=true', view(4303), 7000)).toBeNull();
     expect(coinRepairStep(buy, 'RESULT fail stop=stock-out', view(0))).toBeNull();
     expect(coinRepairStep('scripts/aio-quester.ts sweep crest', 'RESULT fail quest-sweep crest missing 560:8', view(0))).toBeNull();
 });

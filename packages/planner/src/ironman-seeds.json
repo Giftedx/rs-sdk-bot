@@ -973,9 +973,15 @@
       "glass-relog",
       "small-reserve",
       "ecto-bones",
+      "late-stock",
+      "lundail-stock",
+      "ghosts-ahoy",
+      "mountain-daughter",
       "the-feud",
       "the-golem",
-      "roving-elves"
+      "between-a-rock",
+      "roving-elves",
+      "karamja-visit"
     ],
     "HardRockCafe": [
       "camp-99",
@@ -1018,9 +1024,15 @@
       "glass-relog",
       "cook-late",
       "goblin-late",
+      "late-stock",
       "the-feud",
       "the-golem",
-      "roving-elves"
+      "between-a-rock",
+      "roving-elves",
+      "ghosts-ahoy",
+      "mountain-daughter",
+      "karamja-visit",
+      "law-batch"
     ]
   },
   "next": [

@@ -187,6 +187,13 @@ test('gatherSlotRows treats in-place herb identification as zero extra slots', (
     expect(banked).toEqual([]);
 });
 
+test('gatherSlotRows gives a dye of Aggie the slot of its ingredients', () => {
+    const dyes = [{ id: 1951, count: 6, how: 'spawn' as const }, { id: 1763, count: 2, how: 'npc' as const }];
+    expect(gatherSlotRows(dyes, []).map((g) => g.id)).toEqual([1951]);
+    // Only the coins are at hand: the dye takes a slot.
+    expect(gatherSlotRows([dyes[1]!], [], [{ id: 995, count: 10 }]).map((g) => g.id)).toEqual([1763]);
+});
+
 test('buyFromShops stops immediately when a stocked shop yields zero items and spends zero coins', async () => {
     let tick = 0;
     const listeners = new Set<() => void>();
@@ -243,7 +250,8 @@ test('buyFromShops stops immediately when a stocked shop yields zero items and s
         const err = await buyFromShops(s, world, [
             { id: 560, name: 'Death rune', count: 60, npc: 'Betty', npcId: 583, tile: { x: 3012, z: 3259, level: 0 } },
         ]);
-        expect(err).toBe('bought 30 of 60 Death rune from 1 sellers');
+        // The shelf still holds runes that 100 coins do not pay, so the text names the coins for the other 30 at the highest price.
+        expect(err).toBe('bought 30 of 60 Death rune from 1 sellers: out of coins (100 left), missing 995:5500');
         expect(buyCalls).toBe(2);
     } finally {
         clearInterval(timer);

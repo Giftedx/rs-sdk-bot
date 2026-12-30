@@ -1684,13 +1684,19 @@ export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: st
 /** Quests that no planner row has. The cut of this name plays one at the end of lateQuestRow, and only an account order with the cut has its points.
  *  They come after 99 in the skills that they train, so their points move the Quest Points board alone. */
 export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
-    // From Varrock to the reward and out of Tirannwn: 1,732, 1,758 and 1,706 ticks (extra:roving-full, hosted run 52644050771, seeds 7, 8, 9).
-    'roving-elves': { quest: 'roving', qp: 1, ticks: 1_732, xp: { strength: 250_000 } },
+    // From Varrock to the reward and out of Tirannwn: 1,760, 1,775 and 1,753 ticks (extra:roving-full, hosted run 52660643578, seeds 7, 8, 9).
+    'roving-elves': { quest: 'roving', qp: 1, ticks: 1_763, xp: { strength: 250_000 } },
+    // From Varrock to the rune pickaxe and back to Camelot: 2,719, 2,783 and 2,836 ticks (extra:dwarfrock-full, hosted run 52660643578, seeds 7, 8, 9).
+    'between-a-rock': { quest: 'dwarfrock', qp: 2, ticks: 2_779, xp: { defence: 125_000, mining: 125_000, smithing: 125_000 } },
     // From the shore of Karamja to Ali Morrisane: 936, 993 and 1,057 ticks (extra:feud-full, hosted run 52650142009, seeds 7, 8, 9).
     // Its Thieving XP saves 573 ticks of thieve-knights. Before Thieving 99 the rest would cost each open board.
     'the-feud': { quest: 'feud', qp: 1, ticks: 993, xp: { thieving: 375_000 } },
     // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
     'the-golem': { quest: 'golem', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
+    // From Fenkenstrain's castle to the reward with the kit from the shops and fields: 2,268, 2,341 and 2,376 ticks (extra:ahoy-gather, hosted run 52651242720).
+    'ghosts-ahoy': { quest: 'ahoy', qp: 2, ticks: 2_330, xp: { prayer: 60_000, agility: 2_250 } },
+    // From Catherby to the reward, the kit from the shop and the spawn included: 1,919, 1,927 and 1,910 ticks (extra:mdaughter-gather, hosted run 52655670847).
+    'mountain-daughter': { quest: 'mdaughter', qp: 2, ticks: 1_919, xp: { prayer: 50_000, attack: 25_000 } },
 };
 /** The points of the late quests that `cuts` name. */
 export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);
@@ -1773,6 +1779,10 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     },
     // The Superheat row banks 4 iron bars and 100 arrowtips for later rows, where it banked 119 and 750.
     'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
+    // Tribal Totem's bank stop makes room for the lake, so the Agility potion of the next quest stays on Karamja.
+    'karamja-visit': {},
+    // One trip to the Law altar in front of the last quests, for an account that reaches them with few law runes.
+    'law-batch': {},
     // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests. With the kit the
     // Superheat row takes 700 ticks more at ten open boards, and the two quests take 1,240 less (hosted runs 51777681705 and
     // 51772684753, new order). So the cut pays with up to five boards open at those quests.
@@ -1843,6 +1853,10 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 }),
         },
     },
+    // One visit for the laws, runes, coins and meals of all late quests, in front of the first (plan-stages.ts lateStockSteps). It costs no board a tick.
+    'late-stock': {},
+    // The stock takes its laws at Lundail first. The way crosses the Wilderness with no look for players: give a live account the cut when the trip has one.
+    'lundail-stock': {},
     // Their row depends on the order (withQuestMoves).
     ...Object.fromEntries(Object.keys(LATE_QUESTS).map(cut => [cut, {}])),
 };
