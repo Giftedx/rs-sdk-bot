@@ -616,7 +616,8 @@ export const contestedGiveUp = (stage: string, waits: number, spent: ContestedSp
 /**
  * Plays a step, and plays it again after each logged-out wait that its result asks for (core/src/wait-offline.ts). The same
  * result again ends the waits, but a shelf that is still short gets SHELF_REPLAYS plays. `rest` waits logged out and returns the end of its hold.
- * Contested waits end by ContestedSpent. Live, a rest can last longer than it was asked to, because the census of the site holds the login.
+ * Contested waits end by ContestedSpent. `rested` counts the ticks that the rests really took: live, a spotter ends a rest early, and the
+ * census of the site holds the login after it.
  * `meter` starts at each play, and its reading is the logged-in ticks of that play. `gaveUp` gets what the contested waits took.
  */
 export async function playPastWaits(o: {
@@ -627,22 +628,24 @@ export async function playPastWaits(o: {
     noProgress?: (rerun: number) => void;
     meter?: () => () => number | undefined;
     gaveUp?: (waits: number, spent: ContestedSpent) => void;
-    now?: () => number;
+    rested?: () => number;
 }): Promise<string> {
-    const from = Date.now(), now = o.now ?? Date.now;
-    let reruns = 0, since = now(), asked = 0, online: number | undefined = 0, turned = false;
-    const restart = () => { reruns = -1; since = now(); asked = 0; online = 0; };
-    const spent = (): ContestedSpent => ({ waited: Math.max(asked, Math.round((now() - since) / LIVE_TICK_MS)), online });
+    const from = Date.now();
+    let asked = 0;
+    const rested = o.rested ?? (() => asked);
+    let reruns = 0, since = rested(), online: number | undefined = 0, turned = false;
+    const restart = () => { reruns = -1; since = rested(); online = 0; };
+    const spent = (): ContestedSpent => ({ waited: Math.round(rested() - since), online });
     let result = await o.play(), previous: string | undefined;
     // Each shelf has its own count, and starts it once.
     const shelves = new Set([waitedShelf(result)]);
     const still = (reruns: number) => reruns < SHELF_REPLAYS && !!emptyShelfOf(o.account, whyOf(result), from);
     for (let wait = shouldWaitOffline(result, 0); wait !== null; reruns++, wait = shouldWaitOffline(result, reruns, still(reruns) ? undefined : previous, spent())) {
         const contested = isContestedWait(result);
-        // The day starts at the first contested wait.
-        if (!contested || !asked) since = now();
-        asked = contested ? asked + wait : 0;
         const endHold = await o.rest(result, wait, reruns + 1);
+        asked += wait;
+        // The day starts at the first contested wait.
+        if (!contested) since = rested();
         previous = result;
         let ticks: number | undefined;
         try {
@@ -3024,13 +3027,17 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             const port = Number(process.env.BENCH_SNAPSHOT_PORT);
             if (process.env.SIM_LOCKSTEP === '1' && port && isLocalServer(serverOf(ctx.account) ?? '')) {
                 const { start, tick } = await practiceOfflineWait(port, wait, fetch, lostSite ? RESOURCE_SITES[lostSite] : undefined);
+                restedTicks += tick - start;
                 emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
                 return () => {};
             } else {
                 if (lostSite) optionalWrite(`site wait of ${ctx.account}`, () => writeSiteWait(ctx.account, { stage: stage.id, result, untilMs: Date.now() + offlineWaitMs(wait) }));
                 // Reload onto a newly deployed release while already logged out instead of looping on stale pinned code.
                 await holdIfOfflineReleaseMoved();
-                return restOffline(result, offlineWaitMs(wait));
+                const from = Date.now();
+                const endHold = await restOffline(result, offlineWaitMs(wait));
+                restedTicks += (Date.now() - from) / LIVE_TICK_MS;
+                return endHold;
             }
         };
         /** Makes the iron bar of a quest that has none. When that fails, the result of the quest itself stands. */
@@ -3047,7 +3054,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         };
         await makeBar();
         const recordBefore = activeSession ? deathRecordOf(activeSession) : undefined;
-        let gaveUp = '';
+        let gaveUp = '', restedTicks = 0;
         const result = await playPastWaits({
             account: ctx.account, rest,
             play: playWithShelf({
@@ -3060,6 +3067,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
                 if (meals) await runStep(meals);
             },
             noProgress: rerun => emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun })}`),
+            rested: () => restedTicks,
             meter: () => {
                 const open = activeSession && !activeEnded ? activeSession : null;
                 playLogins = open ? [open] : [];

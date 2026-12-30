@@ -217,14 +217,14 @@ test('a contested step that still gains goes on past the cap of its reruns, and 
 describe('a resource that other players hold', () => {
     const camped = 'RESULT fail rune-axe Error: runite: depleted after 0t wait_offline=2402 contested site=heroes-runite';
     const wayOut = 'When the site is free, give the job a new repair mark (--retry-repeat plan-39-rune-axe)';
-    /** A row that is free at play `freeAt`. Each empty play is `online` ticks logged in, and each rest takes `restMs` of wall time. */
-    const row = async (o: { freeAt?: number; online?: number; restMs?: number; empty?: (play: number) => string }) => {
-        let plays = 0, clock = 0;
+    /** A row that is free at play `freeAt`. Each empty play is `online` ticks logged in, and each rest takes `rest` ticks, or what it was asked for. */
+    const row = async (o: { freeAt?: number; online?: number; rest?: number; empty?: (play: number) => string }) => {
+        let plays = 0, rested = 0;
         const waits: number[] = [], gaveUp: string[] = [];
         const result = await playPastWaits({
-            account: 'Axe', now: () => clock,
+            account: 'Axe', rested: () => rested,
             play: async () => ++plays >= (o.freeAt ?? Infinity) ? 'RESULT ok rune-axe' : o.empty?.(plays) ?? camped,
-            rest: async (_result, ticks) => { waits.push(ticks); clock += o.restMs ?? 0; return () => {}; },
+            rest: async (_result, ticks) => { waits.push(ticks); rested += o.rest ?? ticks; return () => {}; },
             meter: () => () => o.online,
             gaveUp: (n, spent) => gaveUp.push(contestedGiveUp('plan-39-rune-axe', n, spent)),
         });
@@ -260,10 +260,13 @@ describe('a resource that other players hold', () => {
         expect(gaveUp[0]).toContain('and the ticks online of a play are not known.');
     });
 
-    test('live, a login that the census holds counts with its real time', async () => {
-        const { waits, gaveUp } = await row({ online: 2, restMs: 6 * 3_600_000 });
-        expect(waits).toHaveLength(36);
-        expect(gaveUp[0]).toStartWith('other players held the resource for 216.0 hours');
+    test('a rest counts with the time that it really took', async () => {
+        // A spotter that wakes each login after 1,000 ticks: the day has 216 of those rests.
+        expect((await row({ online: 2, rest: 1000 })).waits).toHaveLength(216);
+        // A census that holds each login for 6,000 ticks.
+        const held = await row({ online: 2, rest: 6000 });
+        expect(held.waits).toHaveLength(36);
+        expect(held.gaveUp[0]).toStartWith('other players held the resource for 24.0 hours, 36 waits');
     });
 
     test('a plain wait after the contested ones has its own count, once', async () => {
