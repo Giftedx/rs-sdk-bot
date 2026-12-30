@@ -1740,10 +1740,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           { id: 2503, count: 1, slot: 4 }, { id: 2497, count: 1, slot: 7 }, { id: 2491, count: 1, slot: 9 }, { id: 1731, count: 1, slot: 2 }],
         inventory: [{ id: 2452, count: 1 }, { id: 2434, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 385, count: 1 }))] } })),
     // The whole trip from the bank of Varrock: the kit, the Wilderness walk, four kills, the teleport and the deposit.
-    { key: 'extra:kbd-trip', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', 'TRIP_CAP=5000'], pass: s => ok(s) && /kbd-camp kills=4 /.test(s), timeoutMs: 900_000,
+    ...([['extra:kbd-trip', 'iron_arrow', 884], ['extra:kbd-trip-mithril', 'mithril_arrow', 888]] as const).map(([key, arrow, id]): BenchCase => ({
+      key, script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['kbd', 'TRIP_CAP=5000', `ARROW=${arrow}`], pass: s => ok(s) && /kbd-camp kills=4 /.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Ranged: 99, Defence: 99, Hitpoints: 99, Magic: 99, Prayer: 99 },
-        bank: [{ id: 861, count: 1 }, { id: 884, count: 500 }, { id: 2503, count: 1 }, { id: 2497, count: 1 }, { id: 2491, count: 1 }, { id: 2452, count: 1 }, { id: 2434, count: 2 },
-          { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, { id: 385, count: 5 }] } },
+        bank: [{ id: 861, count: 1 }, { id, count: 500 }, { id: 2503, count: 1 }, { id: 2497, count: 1 }, { id: 2491, count: 1 }, { id: 2452, count: 1 }, { id: 2434, count: 2 },
+          { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, { id: 385, count: 5 }] } })),
     { key: 'boss:black-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['black-dragon', '1500', 'STAGED=1', 'KILLS=1'], pass: s => ok(s) && /kills=1 hides=1 bones=1/.test(s), timeoutMs: 900_000,
       presetConfig: { position: { x: 2835, z: 9820, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 99, Prayer: 60 },
         equipment: [{ id: 861, count: 1, slot: 3 }, { id: 888, count: 400, slot: 13 }], inventory: [{ id: 385, count: 1 }, { id: 385, count: 1 }, { id: 385, count: 1 }] } },
