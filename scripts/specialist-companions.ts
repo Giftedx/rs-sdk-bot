@@ -7,6 +7,7 @@ import { FREE_FLOOR_GB } from '../packages/core/src/memory';
 import { START_BUDGET_GB } from '../packages/fleet/src/swarm';
 import { resolveSupplierKitPlan, SPECIALIST_KITS } from '../packages/workers/src/logistics/specialist-supply';
 import { fresh, localFile, type SupplyRequirement } from '../packages/core/src/launch-evidence';
+import { ironmanPartners } from '../packages/core/src/ironman-accounts';
 import { statusReadDirs } from '../packages/core/src/practice-paths';
 import { POTION_TANK, potionKitOf, resolveBoardOrder, resolveMeleeWeaponId, resolveSwingMode, resolveSwingPlace, resolveSwingPotions, swingKitsNeeded, SWING_TANKS, type MeleeBoard, type SwingPlace } from './combat-quest-specialists';
 
@@ -322,7 +323,11 @@ export function planLaunchCompanions(o: {
         ? (JSON.parse(readFileSync(swarmPath, 'utf8')) as { maxBots?: number; minFreeGB?: number; jobs?: Array<Record<string, unknown>> })
         : undefined;
     assertLaunchMemory(1 + companions.length, o.freeGB, swarm?.minFreeGB);
+    const partners = ironmanPartners(swarm);
     for (const c of companions) {
+        // The swarm starts no job on such an account (packages/fleet/src/swarm.ts holdCandidates).
+        const runs = partners.get(c.account.toLowerCase());
+        if (runs?.length) throw Error(`companion ${c.account} is the Iron Man partner of ${runs.join(', ')}: name another account`);
         const other = (swarm?.jobs ?? []).find(
             (j) => typeof j.account === 'string' && j.account.toLowerCase() === c.account.toLowerCase() && j.enabled === true
                 && !(isPlainRecord(j.env) && j.env.FLEET_RUN_ID === runId),

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { sha } from '../packages/core/src/launch-evidence';
@@ -615,6 +615,54 @@ describe('tools/specialist-launch CLI', () => {
                 (pid, marker) => pid === process.pid && marker === 'launch-tanks-1',
             ),
         ).toMatch(/^[a-f0-9]{64}$/);
+    });
+
+    test('a launch accepts the snapshot that its own scout saves after the tool started', () => {
+        const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
+        writeFullRehearsalFixture(tempRoot, { account: 'tipmyshaft', context: fx.context, board: 'Fletching', planTicks: 54, boardTick: 54, requirements: fx.requirements });
+        writeHolderStagingInputs(tempRoot, 'YewFirst', 'Dipstick', fx.requirements);
+        let clock = NOW;
+        const real = Date.now;
+        Date.now = () => clock;
+        try {
+            const res = runSpecialistLaunch(['tipmyshaft', '--holder', 'YewFirst'], {
+                root: tempRoot,
+                log: () => {},
+                spawn: () => {
+                    clock += 20_000;
+                    writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56, takenAt: clock, relPath: '.practice/live/specialist-launch/hiscores.json' });
+                    return { exitCode: 0, stdout: 'saved', stderr: '' };
+                },
+            });
+            expect(res.ok).toBe(true);
+        } finally {
+            Date.now = real;
+        }
+    });
+
+    test('--launch refuses a holder or a tank that is an Iron Man partner, before any ticket', () => {
+        const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
+        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56, relPath: '.practice/specialist-launch/hiscores.json' });
+        writeFullRehearsalFixture(tempRoot, { account: 'tipmyshaft', context: fx.context, board: 'Fletching', planTicks: 54, boardTick: 54, requirements: fx.requirements });
+        writeHolderStagingInputs(tempRoot, 'YewFirst', 'Dipstick', fx.requirements);
+        writeJsonRel(tempRoot, 'swarm.json', {
+            maxBots: 17,
+            minFreeGB: 4,
+            jobs: [{ account: 'MoreHaggis', script: 'scripts/ironman-live-run/live-runner.ts', args: ['--account', 'MoreHaggis', '--arrav-alt', 'YewFirst'], enabled: true }],
+        });
+        expect(() =>
+            runSpecialistLaunch(['tipmyshaft', '--holder', 'YewFirst', '--skip-hiscores', '--launch', '--run-id', 'launch-partner-1'], { root: tempRoot, now: NOW, log: () => {}, freeGB: 64 }),
+        ).toThrow(/companion YewFirst is the Iron Man partner of MoreHaggis/);
+        expect(existsSync(join(tempRoot, specialistTokenPath('tipmyshaft')))).toBe(false);
+    });
+
+    test('no worker script leaves its main work unawaited, because the live host ends a worker with its script body', () => {
+        const dir = join(import.meta.dir, '..', 'scripts');
+        const loose = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).filter((f) => {
+            const body = readFileSync(join(dir, f), 'utf8').split(/^if \(import\.meta\.main\)/m)[1] ?? '';
+            return /^\s*\{?\s*(?:void\s+)?[A-Za-z_]\w*\([^\n]*\)\s*\.(?:catch|then)\(/m.test(body);
+        });
+        expect(loose).toEqual([]);
     });
 
     test('--launch refuses a companion that another enabled swarm.json job holds, before any ticket', () => {
