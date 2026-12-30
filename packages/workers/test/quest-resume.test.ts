@@ -41,16 +41,15 @@ test('quest-ikov fights the next Fire Warrior when one leaves with no kill, and 
     expect(fight).toContain("if (!through()) await q.fail('fire warrior door shut');");
 });
 
-test('the arena floor handoff requires the ogre journal, protection budget and entry kit', () => {
+test('the arena floor handoff requires the ogre journal and the entry kit, with any prayer points', () => {
     const at = { worldX: 2598, worldZ: 3160, level: 0 };
     const kit = [74, 75, 76].map(id => ({ id }));
-    expect(canResumeArenaOgre(6, arenaFloor(at), kit, true)).toBe(true);
-    for (const stage of [5, 8, 9, 10, 11, 12]) expect(canResumeArenaOgre(stage, true, kit, true)).toBe(false);
+    expect(canResumeArenaOgre(6, arenaFloor(at), kit)).toBe(true);
+    for (const stage of [5, 8, 9, 10, 11, 12]) expect(canResumeArenaOgre(stage, true, kit)).toBe(false);
     for (const p of [null, { ...at, level: 1 }, { ...at, worldX: 2617 }, { ...at, worldZ: 3142 }]) {
-        expect(canResumeArenaOgre(6, arenaFloor(p), kit, true)).toBe(false);
+        expect(canResumeArenaOgre(6, arenaFloor(p), kit)).toBe(false);
     }
-    expect(canResumeArenaOgre(6, true, kit, false)).toBe(false);
-    for (const item of kit) expect(canResumeArenaOgre(6, true, kit.filter(i => i !== item), true)).toBe(false);
+    for (const item of kit) expect(canResumeArenaOgre(6, true, kit.filter(i => i !== item))).toBe(false);
 });
 
 test('Waterfall resumes at the player after reading the book and rejects later struck journal lines', () => {

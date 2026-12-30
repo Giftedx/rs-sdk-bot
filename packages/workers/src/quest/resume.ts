@@ -280,13 +280,17 @@ export function arenaInPlace(stage: number, here: { x: number; z: number; level:
     return stage >= 12 ? 12 : stage;
 }
 
+/** The floor and the cells have no way out before Bouncer is dead: the account can only fight on, with the points and the
+ *  Hitpoints that it has. */
+export const arenaLocked = (p?: { x: number; z: number; level: number } | null): boolean => ['floor', 'cells'].includes(arenaPlace(p) ?? '');
+
 // The arena floor has its own resume of the ogre fight. The key and both pieces of the disguise prove the entry kit.
 export function arenaFloor(p?: { worldX: number; worldZ: number; level: number } | null): boolean {
     return !!p && arenaPlace({ x: p.worldX, z: p.worldZ, level: p.level }) === 'floor';
 }
 
-export function canResumeArenaOgre(stage: number, onFloor: boolean, held: readonly { id: number }[], prayerReady: boolean): boolean {
-    return stage === 6 && onFloor && prayerReady && [74, 75, 76].every(id => held.some(i => i.id === id));
+export function canResumeArenaOgre(stage: number, onFloor: boolean, held: readonly { id: number }[]): boolean {
+    return stage === 6 && onFloor && [74, 75, 76].every(id => held.some(i => i.id === id));
 }
 
 // Family Crest: %crestquest (varp 148), quests/quest_crest/configs/quest_crest.constant:1-11 and quest.constant:13

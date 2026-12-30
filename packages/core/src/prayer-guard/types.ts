@@ -33,6 +33,8 @@ export interface PrayerGuardOptions {
     // `melee` says if the worn weapon is a melee weapon; without it each weapon counts as melee.
     offence?: boolean;
     melee?: (state: any) => boolean;
+    // The guard starts at a login: the prayers that are on come from the session before it, which a lost connection ended.
+    atLogin?: boolean;
     // Ticks between two flicks.
     every?: number;
     // Ticks without a threat before the guard turns its own protection prayer off.
