@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PRINCE_HELD, princeJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
+import { princeGoesOnOutside } from '../src/quest/sweep-needs';
 import { REPO_ROOT } from '../src/quest/types';
 
 const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_prince';
@@ -71,4 +72,18 @@ describe('Prince Ali Rescue resume', () => {
         expect(resume.held!(40)).toEqual([2418, 2419, 2424]);
         expect(resume.held!(100)).toEqual([]);
     });
+});
+
+test('the jail visit goes on with Lady Keli in front of the open door', () => {
+    const keli = { inside: false, reachable: true }, joe = { inside: true, reachable: true };
+    // The door shut and opened two times, 25 ticks with no move, while she stood on 3128,3247.
+    expect(princeGoesOnOutside([keli], true, 0)).toBe(true);
+    expect(princeGoesOnOutside([keli, joe], true, 0)).toBe(true);
+    // An account that is slow with the guards waits for her one time.
+    expect([0, 1].map(waited => princeGoesOnOutside([keli], false, waited))).toEqual([false, true]);
+    // With all of them inside the door shuts. A shut door between the bot and one of them opens.
+    expect(princeGoesOnOutside([joe], true, 1)).toBe(false);
+    expect(princeGoesOnOutside([{ inside: false, reachable: false }], true, 1)).toBe(false);
+    expect(princeGoesOnOutside([keli, { inside: true, reachable: false }], true, 1)).toBe(false);
+    expect(princeGoesOnOutside([], true, 1)).toBe(false);
 });

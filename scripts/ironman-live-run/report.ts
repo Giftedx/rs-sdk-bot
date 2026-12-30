@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadKeyedState } from './stage-receipt';
-import { formatStageTable, readStageFiles, stageTable } from './stage-table';
+import { formatQuestFinishes, formatStageTable, questFinishes, readStageFiles, stageTable } from './stage-table';
 import { listStageLogFiles, stageLogsRoot } from './stage-logs';
 
 // Runtime output of the live run (state, logs, telemetry) stays under the ignored .practice tree.
@@ -366,7 +366,8 @@ function buildReport(): string {
     out.push('');
     // Section 1 reads the runner's stage logs only; this table also reads the manual and resume outputs (*.out).
     out.push('## 6. Ticks, XP and Board-Ticks per Stage (stage logs and manual or resume outputs)');
-    out.push(formatStageTable(stageTable(readStageFiles(LOGS_DIR, [state.account ?? ACCOUNT]), { account: state.account ?? ACCOUNT })));
+    const logs = readStageFiles(LOGS_DIR, [state.account ?? ACCOUNT]);
+    out.push(formatStageTable(stageTable(logs, { account: state.account ?? ACCOUNT })), '', formatQuestFinishes(questFinishes(logs, state.account ?? ACCOUNT)));
 
     return out.join('\n') + '\n';
 }

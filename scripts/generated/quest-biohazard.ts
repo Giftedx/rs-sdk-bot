@@ -9,7 +9,7 @@
 // Untradeable (quest_biohazard.obj): birdfeed, pigeons, key, distillator, the three vials, sample, touch paper,
 // doctors' gown, so the bot collects them itself.
 import { openQuest, retreatTeleportsFor } from './quest-lib';
-import { biohazardMainland } from '../../packages/workers/src/quest/resume';
+import { biohazardMainland, mournerHqRoom } from '../../packages/workers/src/quest/resume';
 import { biohazardMissingGowns, inGuidorsRoom } from '../../packages/workers/src/quest/sweep-needs';
 
 const ELENA = { x: 2592, z: 3336 };
@@ -99,6 +99,10 @@ try {
         await q.walk(`${label} to door`, [{ x: ELENA_DOOR.x, z: ELENA_DOOR.z - 1, tol: 0 }]);
         if (z() >= ELENA_DOOR.z) await cross(label, ELENA_DOOR, /^open$/i, () => z() < ELENA_DOOR.z);
     };
+    // The open stairs room door of the headquarters: loc 1531 at 2547,3325, south edge (doors.rs2 open_door).
+    const LEAF = { id: 1531, x: 2547, z: 3325 };
+    const leafOpen = () => !!q.locAt(LEAF.x, LEAF.z)?.optionsWithIndex?.some((o: any) => /^close$/i.test(o.text));
+    const hqRoom = () => mournerHqRoom({ x: x(), z: z(), level: q.lvl() });
     // An account that holds the distillator is at step 7 already (a run that stopped inside West Ardougne): steps 1
     // to 7 would talk to Elena in East Ardougne, which it cannot reach.
     // BH_FROM=<varp stage>, else the stage that the quest sweep read from a started journal (packages/workers/src/quest/
@@ -118,7 +122,7 @@ try {
             await q.talk('elena 1', /^elena$/i, [/i'll try to retrieve it for you/i], () => q.sawText(/he lives next to the chapel/i), ELENA, 80);
             q.milestone(1);
         }
-        await outOfElena('elena door out');
+        if (!hqRoom()) await outOfElena('elena door out');
         if (from <= 1) {
             // 2. Jerico: 2 (jerico.rs2:34-44). His cupboard gives the birdfeed; the pigeons behind his house.
             // His house door (loc_1530 at 2610,3324, east edge, maps/m40_51.jm2): shut, the talk is rejected.
@@ -136,7 +140,7 @@ try {
         }
         if (from <= 3) {
             // 3-4. The birdfeed on the watch tower (3), the pigeons opened in its zone (4) (quest_biohazard.rs2:24-52).
-            await q.walk('to tower', [{ x: TOWER_SPOT.x, z: TOWER_SPOT.z, tol: 1 }]);
+            await q.walk('to tower', [{ x: TOWER_SPOT.x, z: TOWER_SPOT.z, tol: 2 }]);
             await q.step('birdfeed', () => q.useOnLoc(ITEM.feed, q.findLoc(l => l.id === TOWER.id && l.distance <= 8) ?? TOWER), () => !q.has(ITEM.feed), 10, 4);
             await q.step('pigeons', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.pigeons)!, optionIndex: 1, reason: 'SDK' }), () => !q.has(ITEM.pigeons), 8, 4);
             q.milestone(4);
@@ -144,10 +148,12 @@ try {
         // 5. Omart: "Ok, lets do it." over the wall (omart.rs2:10-37, quest_biohazard.rs2:54-68).
         const ladders = () => q.msgCount(/climb up the rope ladder/i);
         // His call starts two closed-page waits of six and four ticks (omart.rs2).
-        await q.talk('omart', /^omart$/i, [/ok, lets do it/i], () => ladders() >= 1, OMART, 60, false, undefined, /Omart calls to his associate/i);
-        await q.waitUntil(() => x() <= 2556, 10);
-        if (x() > 2556) await q.fail('omart ladder');
-        q.milestone(5);
+        if (!hqRoom()) {
+            await q.talk('omart', /^omart$/i, [/ok, lets do it/i], () => ladders() >= 1, OMART, 60, false, undefined, /Omart calls to his associate/i);
+            await q.waitUntil(() => x() <= 2556, 10);
+            if (x() > 2556) await q.fail('omart ladder');
+            q.milestone(5);
+        }
         // 6. The rotten apple in the mourners' stew (6) (quest_biohazard.rs2:70-81).
         if (from <= 5) {
             await q.walk('to apple', [{ x: APPLE.x, z: APPLE.z, tol: 1 }]);
@@ -167,32 +173,44 @@ try {
         // opens the gate; the crate gives the distillator (7) (quest_biohazard.rs2:92-128).
         // The hut door (loc_1530 at 2519,3275, west edge, maps/m39_51.jm2); from a diagonal tile the cupboard gets
         // "I can't reach that!".
-        await q.walk('to nurse hut', [{ x: 2520, z: 3275, tol: 0 }]);
-        await q.openDoor('nurse door', 2519, 3275);
-        for (let i = 0; i < 4 && !q.near(2518, 3275, 0); i++) {
-            if (i > 0) await q.openDoor(`nurse door ${i}`, 2519, 3275);
-            await q.s.direct({ type: 'walkTo', x: 2518, z: 3275, running: true, reason: 'SDK' });
-            await q.waitUntil(() => q.near(2518, 3275, 0), 4);
-        }
-        if (!q.s.sdk.getEquipment().some((e: any) => e.id === ITEM.doctor)) {
-            await search('nurse cupboard', NURSE_CUPBOARD, () => q.has(ITEM.doctor));
-            await wear('doctor gown', ITEM.doctor);
-        }
-        await q.walk('to hq', [{ x: HQ_DOOR.x, z: HQ_DOOR.z, tol: 0 }]);
-        await cross('hq door', HQ_DOOR, /^open$/i, () => z() > HQ_DOOR.z);
+        // A login inside the headquarters (resume.ts biohazardInPlace) goes on from its room.
+        if (!hqRoom()) {
+            await q.walk('to nurse hut', [{ x: 2520, z: 3275, tol: 0 }]);
+            await q.openDoor('nurse door', 2519, 3275);
+            for (let i = 0; i < 4 && !q.near(2518, 3275, 0); i++) {
+                if (i > 0) await q.openDoor(`nurse door ${i}`, 2519, 3275);
+                await q.s.direct({ type: 'walkTo', x: 2518, z: 3275, running: true, reason: 'SDK' });
+                await q.waitUntil(() => q.near(2518, 3275, 0), 4);
+            }
+            if (!q.s.sdk.getEquipment().some((e: any) => e.id === ITEM.doctor)) {
+                await search('nurse cupboard', NURSE_CUPBOARD, () => q.has(ITEM.doctor));
+                await wear('doctor gown', ITEM.doctor);
+            }
+            await q.walk('to hq', [{ x: HQ_DOOR.x, z: HQ_DOOR.z, tol: 0 }]);
+            await cross('hq door', HQ_DOOR, /^open$/i, () => z() > HQ_DOOR.z);
+        } else if (q.has(ITEM.doctor)) await wear('doctor gown', ITEM.doctor);
         // The stairs room door (loc_1530 at 2546,3325, east edge, maps/m39_51.jm2): shut, the stairs click gets
         // "I can't reach that!".
-        await q.walk('to stairs door', [{ x: 2547, z: 3325, tol: 0 }]);
-        await q.openDoor('stairs door', 2546, 3325);
-        await q.climb('hq stairs', () => q.findLoc(l => l.id === HQ_STAIRS.id && l.distance <= 15) ?? HQ_STAIRS, /climb-up|^climb$/i, () => q.lvl() === 1);
-        await q.walk('to up door', [{ x: UP_DOOR.x - 1, z: UP_DOOR.z, tol: 0 }]);
-        await cross('up door', UP_DOOR, /^open$/i, () => x() >= UP_DOOR.x);
+        // Left open by a lost login, the door walls 2547,3325 off from the hall, so it is shut first.
+        if (hqRoom() === 'hall') {
+            if (leafOpen() && !(x() <= 2548 && z() >= LEAF.z)) {
+                await q.walk('to open stairs door', [{ x: LEAF.x, z: LEAF.z - 1, tol: 0 }]);
+                await cross('stairs door shut in', LEAF, /^close$/i, () => !leafOpen());
+            }
+            await q.walk('to stairs door', [{ x: 2547, z: 3325, tol: 0 }]);
+            await q.openDoor('stairs door', 2546, 3325);
+        }
+        if (q.lvl() === 0) await q.climb('hq stairs', () => q.findLoc(l => l.id === HQ_STAIRS.id && l.distance <= 15) ?? HQ_STAIRS, /climb-up|^climb$/i, () => q.lvl() === 1);
+        if (hqRoom() === 'landing') {
+            await q.walk('to up door', [{ x: UP_DOOR.x - 1, z: UP_DOOR.z, tol: 0 }]);
+            await cross('up door', UP_DOOR, /^open$/i, () => x() >= UP_DOOR.x);
+        }
         // The fight uses the account's kit (q.attackNpc): the sweep brings the strike spell's staff and runes for a
         // Magic-over-Attack account (QUEST_CASTS biohazard), or the bow and arrows for a Ranged one. A Strength 1 melee
         // account hit for about 1 and took 54 damage over 280 ticks to its death. A cast does not repeat, so the loop
         // calls again every 5 ticks.
         const preferMelee = (q.s.sdk.getSkill('Strength')?.baseLevel ?? 1) >= 40 && !q.s.sdk.getEquipment().some((e: any) => /bow/i.test(e.name ?? ''));
-        for (let i = 0; i < 6 && !q.has(ITEM.key); i++) {
+        for (let i = 0; i < 6 && !q.has(ITEM.key) && hqRoom() !== 'crate'; i++) {
             await q.fightReady('sick mourner');
             const m = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^mourner$/i.test(n.name) && n.combatLevel === 13).sort((a: any, b: any) => a.distance - b.distance)[0];
             if (!m) { await q.waitTicks(2); continue; }
@@ -209,9 +227,11 @@ try {
             }
             await q.waitUntil(() => q.has(ITEM.key), 4);
         }
-        if (!q.has(ITEM.key)) await q.fail('no mourner key');
-        q.milestone('key');
-        await q.step('gate key', () => q.useOnLoc(ITEM.key, q.locAt(GATE.x, GATE.z) ?? GATE), () => x() > GATE.x, 12, 5);
+        if (hqRoom() !== 'crate') {
+            if (!q.has(ITEM.key)) await q.fail('no mourner key');
+            q.milestone('key');
+            await q.step('gate key', () => q.useOnLoc(ITEM.key, q.locAt(GATE.x, GATE.z) ?? GATE), () => x() > GATE.x, 12, 5);
+        }
         await q.step('crate', () => q.opLoc(q.locAt(CRATE.x, CRATE.z) ?? CRATE, 1), () => q.has(ITEM.distillator), 12, 4);
     }
     q.milestone(7);
@@ -246,8 +266,6 @@ try {
         // The open door (loc 1531 at 2547,3325, south edge, doors.rs2 open_door) and the chair at 2548,3325 wall the
         // doorway tile off from the HQ: every walk on from it is client_rejected. It is shut from the doorway tile.
         if (x() <= 2548 && z() >= 3325 && z() <= 3326) {
-            const LEAF = { id: 1531, x: 2547, z: 3325 };
-            const leafOpen = () => !!q.locAt(LEAF.x, LEAF.z)?.optionsWithIndex?.some((o: any) => /^close$/i.test(o.text));
             if (x() <= 2546) await q.walk(`to stairs doorway out${STRANDED}`, [{ x: LEAF.x, z: LEAF.z, tol: 0 }]);
             if (leafOpen()) await cross(`stairs door shut${STRANDED}`, LEAF, /^close$/i, () => !leafOpen());
         }

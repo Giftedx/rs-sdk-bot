@@ -44,6 +44,41 @@ describe('the protection pulse', () => {
         expect(r.taken).toBeLessThanOrEqual(15);
     });
 
+    test('goes on later again when the buttons work in the next tick', () => {
+        // A summon delays the player: the server drops the buttons of the first three attacks. Hosted run 52638404001, seed 9,
+        // Legends' Quest: after that the prayer stayed on for 3 of 5 ticks to the end of the fight.
+        const p = protectPulse({ rate: () => 5 });
+        let on = false, onTicks = 0, taken = 0, most = 0;
+        for (let now = 1; now <= 200; now++) {
+            const hit = now % 5 === 0;
+            if (hit && !on) taken++;
+            if (on && now > 100) onTicks++;
+            const want = p.want(now, { attackers: [{ index: 1, id: 934 }], hits: hit ? [{ tick: now, damage: on ? 0 : 5 }] : [], protectOn: on, points: 50, dialogOpen: false });
+            on = want && now > 15;
+            most = Math.max(most, p.stats().lead);
+        }
+        expect(most).toBe(1);
+        expect(p.stats().lead).toBe(0);
+        expect(taken).toBe(3);
+        expect(onTicks).toBe(20);
+    });
+
+    test('one early hit of something else does not change the attack rate for the rest of the hunt', () => {
+        // Hosted run 52645056107, seed 9, Legends' Quest: Nezikchened attacks each 5 ticks, and after a hit of another NPC the
+        // prayer was on for 2 of 5 ticks. The fight ended at 0 points.
+        const p = protectPulse({ rate: () => 5 });
+        let on = false, onTicks = 0, taken = 0;
+        for (let now = 1; now <= 200; now++) {
+            const hit = now % 5 === 0, other = now === 14;
+            if (hit && !on) taken++;
+            if (on && now > 100) onTicks++;
+            on = p.want(now, { attackers: [{ index: 1, id: 934 }], hits: hit || other ? [{ tick: now, damage: 0 }] : [], protectOn: on, points: 50, dialogOpen: false });
+        }
+        // The attack in the tick after the early hit comes before the new phase.
+        expect(taken).toBe(1);
+        expect(onTicks).toBe(20);
+    });
+
     test('attacks that come before they are due do not make the prayer go on earlier', () => {
         const p = protectPulse({ rate: () => 6 });
         // Each attack comes a tick before its button is due: a new phase, not a late button.
@@ -87,6 +122,18 @@ describe('the protection pulse', () => {
         expect(p.stats().attacks).toBe(attacks);
         expect(taken).toBe(0);
         expect(onTicks).toBeLessThan(400 * 0.7);
+    });
+
+    test('the last attack of an NPC that the player leaves behind sets no time for the next one', () => {
+        // White Wolf Mountain, run 52701789325 seed 22: the first wolf misses and falls behind in tick 1327, and the second
+        // one, beside the player since that tick, hits in tick 1328.
+        const p = protectPulse({ rate: () => 4 });
+        const view = (attackers: number[], hits: number[], protectOn: boolean): PulseView =>
+            ({ attackers: attackers.map(index => ({ index, id: 97 })), hits: hits.map(tick => ({ tick, damage: 0 })), protectOn, points: 45, dialogOpen: false });
+        expect(p.want(1326, view([2282], [], true))).toBe(true);
+        expect(p.want(1327, view([2281], [1327], true))).toBe(true);
+        // The attack of the second wolf sets its time: off for the ticks between two attacks.
+        expect([1328, 1329, 1330, 1331].map(t => p.want(t, view([2281], t === 1328 ? [1328] : [], true)))).toEqual([false, false, false, true]);
     });
 
     test('a victim that hits back in the tick in which it targets the player is blocked', () => {

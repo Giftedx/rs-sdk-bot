@@ -12,6 +12,8 @@ import {
     inHeroSideRoom,
     heroPhoenixStage,
     heroPickaxeDeposit,
+    ICE_LADDERS,
+    iceQueenLeg,
     inIceQueenLair,
     isArdougneTeleportUnlocked,
     pickPreEntranaBank,
@@ -75,7 +77,24 @@ describe('heroPhoenixStage', () => {
         expect(heroPhoenixStage("@dbl@He told me that I can get one by stealing @dre@Pete's Candlestick")).toBe(2);
         expect(heroPhoenixStage('@dbl@I worked with the @dre@Phoenix Gang@dbl@ when I was searching')).toBe(1);
         expect(heroPhoenixStage('@dbl@I can start this quest by speaking to @dre@Achietties@dbl@')).toBe(0);
+        expect(heroPhoenixStage('@dbl@A @dre@Master Thieves Armband@dbl@ - the @dre@Phoenix Gang can help me|')).toBe(1);
+        expect(heroPhoenixStage('@dbl@A @dre@Master Thieves Armband@dbl@ - the @dre@Black Arm Gang can|@dre@help me|')).toBe(-1);
+        expect(heroPhoenixStage('@str@A Master Thieves Armband - I now have one on me!|@str@I spoke to Katrine about the Master Thieves Armband.|')).toBe(-1);
         expect(heroPhoenixStage('unrelated journal text')).toBeUndefined();
+    });
+});
+
+describe('iceQueenLeg', () => {
+    const from = (reached: { x: number; z: number }) => iceQueenLeg(t => t.x === reached.x && t.z === reached.z);
+    test('a run that stopped in the maze goes on at the ladder that it can reach', () => {
+        expect(ICE_LADDERS.map(l => from(l.stand))).toEqual([0, 1, 2, 3, 4]);
+    });
+    test('a run that stopped beside the Ice Queen takes no ladder', () => {
+        expect(from({ x: 2860, z: 9919 })).toBe(5);
+    });
+    test('a run outside the maze takes the rockslide', () => {
+        expect(iceQueenLeg(() => false)).toBeUndefined();
+        expect(iceQueenLeg(() => null)).toBeUndefined();
     });
 });
 

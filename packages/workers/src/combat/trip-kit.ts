@@ -305,11 +305,11 @@ export const STAGING_FOODS: readonly (readonly [number, number])[] = [
 ];
 
 /** Foods to withdraw to lift hp to floor: cheapest first, each count capped by stock and free slots. */
-export function stagingFoodPlan(bank: readonly { id: number; count: number }[], hp: number, floor: number, freeSlots: number): { id: number; n: number }[] {
+export function stagingFoodPlan(bank: readonly { id: number; count: number }[], hp: number, floor: number, freeSlots: number, foods = STAGING_FOODS): { id: number; n: number }[] {
     const out: { id: number; n: number }[] = [];
     let need = floor - hp;
     let slots = freeSlots;
-    for (const [id, heal] of STAGING_FOODS) {
+    for (const [id, heal] of foods) {
         if (need <= 0 || slots <= 0) break;
         const stock = countById(bank, id);
         const n = Math.min(stock, Math.ceil(need / heal), slots);
@@ -373,6 +373,8 @@ export async function combatTrip(
         cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome; returnBy?: 'teleport' | 'walk'; safe?: { x: number; z: number };
         /** A blue trip that starts on its safespot fights at once and banks only on the way out (blueTripResumes). */
         resumeAtSafe?: boolean;
+        /** True when the fight ended for a logged-out rest: the account stays on its safespot, and the next login resumes there. */
+        stay?: () => boolean;
     },
 ) {
     const home = TRIP_HOMES[o.home ?? 'varrock'];
@@ -701,7 +703,7 @@ export async function combatTrip(
     } catch (e) {
         failure = String(e);
     } finally {
-        if (alive()) {
+        if (alive() && !(kind === 'blue' && !failure && o.stay?.())) {
             try {
                 if (kind === 'kbd' && inKbdEntrancePit(state()?.player ?? undefined)) {
                     await leaveKbdEntrancePit({

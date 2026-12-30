@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -89,6 +89,12 @@ describe('a finished cut', () => {
         expect(r.step).toContain('scripts/aio-quester.ts legends solo');
     });
 
+    test('a row that ended ok but failed a check of its saves names that check, not its last step', () => {
+        const log = 'PLAN_ROW_STEP {"stage":"plan-13-smith-15-unlock","step":"scripts/route/smith-unlock.ts","result":"RESULT ok"}\nRESULT ok live scripts/ironman-live-run/plan-row-live.ts complete\n[lite] x: session ended (logged-out)\n';
+        const r = readCut(cut, 7, 'AUDIT_STAGE {"seed":7,"i":13,"id":"smith-15-unlock","ok":false,"ticks":null,"result":"preset not loaded: START 3244 3244 0, preset 3247 3245 0"}', log, 9_000);
+        expect(r).toMatchObject({ ok: false, step: 'the check of the saves', line: 'preset not loaded: START 3244 3244 0, preset 3247 3245 0' });
+    });
+
     test('a row that ends before its cut is cut again at the same share of its real length', () => {
         const drop: Cut = { row: 'fire-talisman', at: 50, tick: 1_105, tasks: 0, uncut: 2_210 };
         expect(recut(drop, 'x\nRESULT fail row cut: the first entry ended with code 0 at tick 292, before its cut at 1105\n')).toEqual({ ...drop, tick: 146, uncut: 292 });
@@ -113,6 +119,8 @@ describe('a finished cut', () => {
         expect(done).toMatchObject({ ok: true, ticks: 0, line: null });
         expect(liveScore([done])).toBe('LIVE_SCORE {"rows":1,"near":1,"live":1,"practice":0,"failed":0}');
         expect(readCut(cut, 7, out, idle + 'RESULT fail Error: outputs not met: qp 0 < 43\n', 10).ok).toBe(false);
+        // A row that logged in before is no idle row: its second entry found nothing to do, and the bench refused the row.
+        expect(readCut(cut, 7, out, 'START {"tick":1}\n' + idle + 'RESULT ok live scripts/x.ts complete offline\n', 10).ok).toBe(false);
     });
 
     test('a probe that printed no stage is a failed cut with its last error line', () => {
@@ -129,12 +137,26 @@ describe('a live row', () => {
     const args = { rows: ['rune-axe', 'dig-site'], at: [50], run: '12', shards: 8, crash: false, sets: LIVE_SETS, live: 'WeeHaggis' };
     test('the hosted job reads the account and the settings back', () => {
         expect(parseSweepArgs(sweepRouteArgs(args))).toEqual(args);
+        const world = { ...args, sets: [...LIVE_SETS, 'SIM_LIVE_DOORS=hard', 'SIM_LATE_CLICKS=0.04'] };
+        expect(parseSweepArgs(sweepRouteArgs(world))).toEqual(world);
+        expect(() => parseSweepArgs(sweepRouteArgs({ ...args, sets: ['SIM_LIVE_DOORS=2'] }))).toThrow('--probe-cuts');
+        expect(parseSweepArgs(sweepRouteArgs({ ...args, alone: 25 }))).toEqual({ ...args, alone: 25 });
         expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toThrow('--probe-cuts');
     });
     test('has no cut, and its ticks stand beside the live ticks', () => {
+        expect(liveCuts(['a'], { a: { ticks: 58_239, open: true } })[0]!.uncut).toBeNull();
         const [cut, ...rest] = liveCuts(['dig-site', 'not-played'], { 'dig-site': { ticks: 1_000 } });
         expect([cut, rest]).toEqual([{ row: 'dig-site', at: 0, tick: 0, tasks: 0, uncut: 1_000 }, []]);
         const played = (ticks: number, ok = true) => ({ ...readCut(cut!, 7, `AUDIT_STAGE ${JSON.stringify({ ok, ticks })}`, null, 1) });
         expect(liveScore([played(1_090), played(700), played(0, false)])).toBe('LIVE_SCORE {"rows":2,"near":1,"live":2000,"practice":1790,"failed":1}');
     });
+});
+
+test('a lost connection at a dangerous tick reads its own drop, and a death comes first in the table', () => {
+    const tries = (low: number) => `ROW_TRIES {"stops":[{"at":100,"how":"drop","stood":23,"hp":30,"low":28},{"at":412,"how":"drop","stood":25,"hp":10,"low":${low},"from":[2604,3167,0]}],"of":2,"attacks":[],"armed":0}`;
+    const cut = { row: 'fight-arena', at: 0, tick: 0, tasks: 0, uncut: 722 };
+    const drop = (low: number) => dropResult({ at: 387, hp: 11, loss: 9 }, readCut(cut, 7, 'AUDIT_STAGE {"i":5,"ok":true,"ticks":800}', tries(low), 1), tries(low) + '\nROW_AGAIN {"at":420,"ticks":8,"position":[1,2,0],"hp":9,"line":"RESULT fail x"}');
+    expect(drop(0)).toMatchObject({ at: 387, again: [{ ticks: 8, line: 'RESULT fail x' }], hp: 10, low: 0, stood: 25, position: [2604, 3167, 0], ok: true });
+    const row = { ...readCut(cut, 7, 'AUDIT_STAGE {"i":5,"ok":true,"ticks":700}', '', 1), drops: [drop(4), drop(0)] };
+    expect(dropTable([row]).split('\n').filter(l => !l.startsWith(' ')).map(l => l.slice(0, 5))).toEqual(['DEATH', 'lives']);
 });

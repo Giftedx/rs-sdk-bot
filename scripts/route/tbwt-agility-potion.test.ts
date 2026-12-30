@@ -1,5 +1,7 @@
+import { foodTotalHeal } from '../../packages/core/src/sustain';
 import { describe, expect, test } from 'bun:test';
 import { tbwtEarlyCatch } from '../generated/quest-tbwt';
+import { karamjaVisit, lakeDeposits, prestageBankHubItems } from '../../packages/workers/src/quest/sweep-plan';
 import { lakeDrops, LAKE_FREE_SLOTS, tbwtLubufuOnTheWay, wantsLegsFirst, BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtFinalBank, chooseTbwtInitialBank, inGnomeStronghold, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
 
 // Journal lines from tbwt_journal.rs2, one component each.
@@ -191,6 +193,23 @@ test('the leftovers of finished quests give the lake its last slots, and an open
     expect(done).not.toContain(314);
 });
 
+test('the bank stop of Tribal Totem leaves the lake its slots', () => {
+    // The practice pack before Tribal Totem in the order of the next account (seed 7), with the net that the stop takes.
+    const inv = [{ id: 995, count: 885 }, { id: 946, count: 1 }, { id: 1755, count: 1 }, { id: 2152, count: 1 }, { id: 2152, count: 1 }, { id: 1351, count: 1 },
+        { id: 2864, count: 4 }, { id: 314, count: 31 }, { id: 2871, count: 1 }, { id: 1231, count: 1 }, { id: 303, count: 1 }, { id: 563, count: 2 }, { id: 555, count: 2 }];
+    const free = (pack: typeof inv) => 28 - pack.filter(i => !lakeDrops(pack, () => 'complete').includes(i.id)).length;
+    expect(free(inv)).toBeLessThan(LAKE_FREE_SLOTS);
+    const gone = lakeDeposits(inv, id => [995, 563, 555].includes(id));
+    expect(gone.map(i => i.id)).toEqual([946, 1755, 1351, 2864, 314, 2871, 1231]);
+    expect(free(inv.filter(i => !gone.some(g => g.id === i.id)))).toBeGreaterThanOrEqual(LAKE_FREE_SLOTS);
+    expect(karamjaVisit('totem', ['tbwt', 'misc'], [], { QUEST_KARAMJA_VISIT: '1' })).toBe(true);
+    expect(karamjaVisit('totem', ['tbwt', 'misc'], [], {})).toBe(false);
+    expect(karamjaVisit('totem', ['tbwt'], [{ id: 3032, count: 1 }], { QUEST_KARAMJA_VISIT: '1' })).toBe(false);
+    // The totem of a resumed quest and the food stay in the pack.
+    expect(lakeDeposits([{ id: 1857, count: 1 }, { id: 373, count: 3 }, { id: 946, count: 1 }], id => id === 1857).map(d => d.id)).toEqual([946]);
+    expect(karamjaVisit('totem', ['misc'], [], { QUEST_KARAMJA_VISIT: '1' })).toBe(false);
+});
+
 test('the potion step serves Lubufu only on Karamja, before the quest starts and with the levels for a karambwan', () => {
     const ready = {
         onKaramja: true, toadflaxShort: 2, trio: 'not started', junglePotion: 'complete', nets: 1,
@@ -204,4 +223,15 @@ test('the potion step serves Lubufu only on Karamja, before the quest starts and
     // Coins, net and 2 vials of water: 23 karambwanji and the seaweed fill the pack.
     expect(tbwtEarlyCatch({ invLength: 4, hasSeaweed: false })).toBe(23);
     expect(tbwtEarlyCatch({ invLength: 5, hasSeaweed: true })).toBe(23);
+});
+
+test('the bank stop of Tribal Totem takes the banked toad legs along, and no eater takes them', () => {
+    const kit = (pack: { id: number; count: number }[], bank: { id: number; count: number }[]) =>
+        prestageBankHubItems('totem', ['tbwt', 'misc'], { x: 2655, z: 3283, level: 0 }, pack, bank, [], 20).find(i => i.id === 2152)?.count;
+    const coins = { id: 995, count: 900 };
+    expect(kit([coins], [{ id: 2152, count: 2 }])).toBe(2);
+    expect(kit([coins, { id: 2152, count: 1 }], [{ id: 2152, count: 2 }])).toBe(1);
+    expect(kit([coins, { id: 2152, count: 1 }, { id: 2152, count: 1 }], [{ id: 2152, count: 2 }])).toBeUndefined();
+    expect(kit([coins], [{ id: 2152, count: 2 }, { id: 3032, count: 1 }])).toBeUndefined();
+    expect(foodTotalHeal(2152)).toBeUndefined();
 });

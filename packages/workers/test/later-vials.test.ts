@@ -23,3 +23,23 @@ test('no stop at a Karamja shop, another quest or a sweep without the flag buys 
     expect(at({ quest: 'scorpion' }).buys).toEqual([]);
     expect(at({ wanted: false }).buys).toEqual([]);
 });
+
+test('the stop buys the loaf of Merlin\'s Crystal while that quest waits and the account owns no bread', () => {
+    const loaf = (o: Parameters<typeof at>[0]) => at(o).buys.filter((b) => b.id === 2309).map((b) => [b.count, b.npc, b.atLeast]);
+    expect(loaf({ merlinWaits: true })).toEqual([[1, 'Jiminua', 0]]);
+    expect(loaf({ merlinWaits: true, buys: [{ ...jiminua, npcId: 516, npc: 'Obli' }] })).toEqual([[1, 'Obli', 0]]);
+    expect(loaf({ merlinWaits: false })).toEqual([]);
+    expect(loaf({ merlinWaits: true, bank: [{ id: 2309, count: 1 }] })).toEqual([]);
+    // The vials come first: both slots hold vials of water.
+    expect(loaf({ merlinWaits: true, freeSlots: 2 })).toEqual([]);
+});
+
+test('the stop at Jiminua buys one antipoison for Scorpion Catcher when the account owns no dose and has the coins', () => {
+    const dose = (o: Parameters<typeof at>[0]) => at(o).buys.filter((b) => b.id === 175).map((b) => [b.count, b.npc, b.atLeast]);
+    expect(dose({ coins: 1155 })).toEqual([[1, 'Jiminua', 0]]);
+    expect(at({ coins: 1155 }).extraCoins).toBeGreaterThanOrEqual(432);
+    expect(dose({ coins: 400 })).toEqual([]);
+    expect(dose({ coins: 1155, bank: [{ id: 179, count: 1 }] })).toEqual([]);
+    // Obli sells none.
+    expect(dose({ coins: 1155, buys: [{ ...jiminua, npcId: 516, npc: 'Obli' }] })).toEqual([]);
+});
