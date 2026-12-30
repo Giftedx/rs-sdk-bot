@@ -484,6 +484,26 @@ test('hauntedMineExitTelePlan swaps one salmon for the Law rune in the live bags
     expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 24 }] })).toEqual({ addLaw: false, depositCoins: false });
 });
 
+test('hauntedMineExitTelePlan banks meals of the pack when the withdrawal has too few for the slot of the Law rune', () => {
+    // The second try of the row: the first one left 19 sharks in the pack, so the withdrawal adds only two.
+    const pack = [1755, 1387, 556, 2958, 995, ...Array(19).fill(385)].map((id) => ({ id, count: id === 556 ? 205 : 1 }));
+    const withdraw = [{ id: 560, count: 18 }, { id: 562, count: 36 }, { id: 385, count: 2 }];
+    const base = { magicLevel: 99, spendableLaws: 3, pack, bank: [{ id: 563, count: 11 }], worn: [], withdraw, need: new Map([[995, 60]]), shopCoins: 60 };
+    expect(hauntedMineExitTelePlan(base)).toEqual({ addLaw: true, depositCoins: false, cutMeal: 385, cutCount: 2, depositCount: 1 });
+    // The meals that must stay keep their slots.
+    expect(hauntedMineExitTelePlan({ ...base, pack: [...pack.slice(0, 12), ...Array.from({ length: 12 }, (_, i) => ({ id: 1000 + i, count: 1 }))] }))
+        .toEqual({ addLaw: false, depositCoins: false });
+});
+
+test('the way out after Shades of Mort\'ton takes a law that the route holds for optional teleports', async () => {
+    const { exitSpendableLaws } = await import('../src/quest/sweep');
+    // 36 laws at a hold of 44: the walk out takes 350 ticks, more than a teleport of the hold saves.
+    expect(exitSpendableLaws({ owned: 36, exitLaws: 0, legendsDone: false })).toBe(28);
+    expect(exitSpendableLaws({ owned: 8, exitLaws: 0, legendsDone: false })).toBe(0);
+    expect(exitSpendableLaws({ owned: 1, exitLaws: 0, legendsDone: true })).toBe(1);
+    expect(exitSpendableLaws({ owned: 12, exitLaws: 10, legendsDone: false })).toBe(2);
+});
+
 test('the Observatory exit kit casts Varrock Teleport when the account owns no water rune', () => {
     const { food } = withExitRunes(new Map(), new Map(), 'itgronigen', 67);
     expect([...food]).toEqual([[563, 1], [556, 3], [555, 1], [554, 1]]);
