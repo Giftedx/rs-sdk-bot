@@ -2785,8 +2785,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // `pick-few` starts with 60 arrows, so it lives on the piles.
     ...([['hobgoblin', 2911, 3281, 0, 1000], ['hobgoblin', 2911, 3281, 4, 1000], ['hobgoblin', 2911, 3281, 4, 60], ['terrorbird', 2380, 3436, 0, 1000],
       ['ghoul', 3416, 3511, 0, 1000], ['moss-giant', 2555, 3405, 0, 1000], ['hill-giant', 3113, 9831, 0, 1000],
-      ['falador-guard', 2961, 3386, 0, 1000], ['ardougne-guard', 2660, 3306, 0, 1000], ['baby-dragon', 2896, 9766, 0, 1000]] as const).map(([site, x, z, pick, arrows]): BenchCase => ({
-      key: `extra:soft-target-${site}${pick ? '-pick' : ''}${arrows < 1000 ? '-few' : ''}`, script: 'scripts/measure/soft-target.ts', preset: 'fresh_lumbridge',
+      ['falador-guard', 2961, 3386, 0, 1000], ['ardougne-guard', 2660, 3306, 0, 1000], ['baby-dragon', 2896, 9766, 0, 1000],
+      // -now: with the other players of the world feed.
+      ['baby-dragon', 2896, 9766, 0, 1000, '52 45_152=0.13'], ['hill-giant', 3113, 9831, 0, 1000, '117 48_153=0.28']] as const).map(([site, x, z, pick, arrows, now]): BenchCase => ({
+      key: `extra:soft-target-${site}${pick ? '-pick' : ''}${arrows < 1000 ? '-few' : ''}${now ? '-now' : ''}`, script: 'scripts/measure/soft-target.ts', preset: 'fresh_lumbridge',
+      ...(now ? { engineEnv: { SIM_LIVE_CROWD: '1', SIM_CROWD_SHARES: now } } : {}),
       scriptArgs: [site, 'TICKS=1500', `PICK=${pick}`], pass: (s: string) => ok(s) && /soft-target [a-z-]+ kills=[1-9]/.test(s) && (arrows === 1000 || /HUNT_ARROWS_WORN \{"ok":true/.test(s)),
       timeoutMs: 600_000, output: /xpPerTick=([\d.]+)/,
       presetConfig: { position: { x, z, level: 0 },
