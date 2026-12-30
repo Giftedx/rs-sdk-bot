@@ -415,7 +415,7 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       engineEnv: { WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' },
       scriptArgs: ['{bot:b}', 'scripts/route/lundail-laws.ts', '107', 'RUNES_HELD=554:70,555:16,556:100,557:15', 'LAPS_TO_AGILITY=99', 'LATE_QUESTS="The Fremennik Trials"', 'IRONMAN_ELIGIBLE=1', 'PRACTICE_FEED=1',
         'TARGET_PROFILE=champion', 'TARGET_SIGHT=15', 'TARGET_TRIES=3', `TARGET_LANDS=AGILITY_${line}`, 'TARGET_TO=2984,3933'],
-      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":107,/.test(s) && /^HUNTED_LANDING /m.test(s) && /^HUNTED \{"kills":0,/m.test(s), output: /^HUNTED .*"ticks":(\d+)/m,
+      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":107,/.test(s) && /^HUNTED_LANDING /m.test(s) && /^HUNTED \{"kills":0,"failed":0,"waits":[1-9]/m.test(s), output: /^HUNTED .*"ticks":(\d+)/m,
       presetConfig: { position: { x: 3092, z: 3245, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 91, Thieving: 99, Agility: 82 },
         bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 170 }, { id: 555, count: 116 }, { id: 556, count: 300 }, { id: 557, count: 115 }, { id: 558, count: 200 }, { id: 560, count: 60 }, { id: 561, count: 60 }, { id: 562, count: 200 }, { id: 563, count: 120 }, { id: 564, count: 60 }] },

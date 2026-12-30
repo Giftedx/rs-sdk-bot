@@ -70,9 +70,15 @@ const defend = targetProfile ? await (async () => {
     };
 })() : null;
 /** One run of a target to TARGET_TO: a click 20 tiles on along the way each second tick, as a player clicks ahead. */
+const lastTile = new Map<typeof targets[number], string>();
 const runOn = async (t: typeof targets[number]) => {
     const p = t.sdk.getState()?.player;
     if (!p || !toX || !toZ || t.tick() % 2 || (p.worldX === toX && p.worldZ === toZ)) return;
+    // A closed gate stops him: he opens it.
+    const tile = `${p.worldX},${p.worldZ}`, stopped = lastTile.get(t) === tile;
+    lastTile.set(t, tile);
+    const gate = stopped ? t.sdk.getState()?.nearbyLocs?.find(l => /gate|door/i.test(l.name) && l.distance <= 2 && l.optionsWithIndex?.some(o => /^open$/i.test(o.text))) : undefined;
+    if (gate) return void await t.sdk.sendInteractLoc(gate.x, gate.z, gate.id, gate.optionsWithIndex.find(o => /^open$/i.test(o.text))!.opIndex);
     let left = 20, x = p.worldX, z = p.worldZ;
     for (const w of findLongPath(0, x, z, toX, toZ)) {
         const step = Math.max(Math.abs(w.x - x), Math.abs(w.z - z));
