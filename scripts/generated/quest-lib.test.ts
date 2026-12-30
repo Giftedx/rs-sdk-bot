@@ -2936,6 +2936,8 @@ test('an open chat ends the fight for a loop, and a refused NPC of another playe
  const { openQuest } = await import('./quest-lib');
  const q = await openQuest({ session, preserveAutoRetaliate: true });
  try {
+  // The first look at a foe only starts its contact clock (createQuestEngagement).
+  q.engaged({ index: 1 } as any);
   expect([q.fighting({ index: 1 }), q.engaged({ index: 1 } as any)]).toEqual([true, true]);
   chat = true;
   expect([q.fighting({ index: 1 }), q.engaged({ index: 1 } as any)]).toEqual([false, false]);
