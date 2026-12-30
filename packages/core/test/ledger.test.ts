@@ -375,6 +375,49 @@ test('startLedger intercepts direct and sdk.send actions without randomEvents an
     expect(formatLedger(sum)).toContain('standStill=5 standStillPct=100.0 maxStandStill=5@t1(3200,3200) script=aio-skiller:rune-bank-craft');
 });
 
+// A boss script behind an unanswered page of its own stood 595 ticks (tick record of a live Haunted Mine).
+test('the live snapshot counts how long one dialogue stands with the same words and no answer', () => {
+    let t = 0;
+    const cbs: (() => void)[] = [];
+    const page = (text: string, pageId: string, options = ['Click here to continue']) => ({ isOpen: true, pageId, text, options: options.map(o => ({ text: o })) });
+    const state: any = { tick: 0, player: { worldX: 2788, worldZ: 4454, level: 0, animId: -1 }, skills: [], inventory: [], dialog: page('What was that?', 'a') };
+    const sess: any = { sdk: { getState: () => state }, direct: () => Promise.resolve({ success: true }), onTick: (cb: () => void) => { cbs.push(cb); return () => {}; }, tick: () => t };
+    const led = startLedger(sess, () => null, 50);
+    const step = (n = 1) => { for (let i = 0; i < n; i++) { t++; state.tick = t; for (const cb of cbs) cb(); } };
+    const stands = () => led.snapshot().currentSameDialogTicks;
+    step(5);
+    expect(stands()).toBe(5);
+    // The same words under a new page id, and a walk that the page refuses, are the same stand.
+    state.dialog = page('What was that?', 'b');
+    void sess.direct({ type: 'walkTo' });
+    step(2);
+    expect(stands()).toBe(7);
+    // An answer, new words, a new choice and an item each start the count again.
+    void sess.direct({ type: 'clickDialogOption', optionIndex: 1 });
+    step();
+    expect(stands()).toBe(1);
+    step(3);
+    state.dialog = page('Who is there?', 'c');
+    step();
+    expect(stands()).toBe(1);
+    step(3);
+    state.dialog = page('Who is there?', 'c', ['Yes.', 'No.']);
+    step();
+    expect(stands()).toBe(1);
+    step(3);
+    state.inventory = [{ slot: 0, id: 4077, count: 1 }];
+    step();
+    expect(stands()).toBe(1);
+    // A closed dialogue is no stand, also when the same words come back.
+    state.dialog = { isOpen: false };
+    step();
+    expect(stands()).toBe(0);
+    state.dialog = page('Who is there?', 'd', ['Yes.', 'No.']);
+    step();
+    expect(stands()).toBe(1);
+    led.stop();
+});
+
 test('startLedger live snapshot tracks dialog, open window, move streaks, and excludes combat from standing-still', () => {
     let t = 0;
     const cbs: (() => void)[] = [];
