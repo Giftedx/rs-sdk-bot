@@ -109,7 +109,7 @@ export const MELEE_SCIM_SPECIALIST_SUPPLIES = (stage: string): readonly Speciali
 
 /** Normal swings in duels with two of our tanks. No tank brings potions: the end of each duel refills the prayer points. */
 const DUEL_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0' } as const;
-export const DUEL_MELEE_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength', CAP: '14000' } as const;
+export const DUEL_MELEE_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength', CAP: '15500' } as const;
 export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, CAP: '7500' } as const;
 
 export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [

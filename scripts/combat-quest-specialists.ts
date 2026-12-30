@@ -1260,6 +1260,8 @@ export interface SwingUpkeepInput {
     readonly inventory: readonly { id: number; slot: number }[];
     /** The end of a duel takes the boost away, so a dose in the middle of one pays for less than its price. */
     readonly oneDosePerDuel?: boolean;
+    /** The tank has Defence 1 (SWING_TANKS.duel): 97.2% of the swings hit with no attack prayer and 97.5% with it, so the points go to strength. */
+    readonly noAttackPrayer?: boolean;
 }
 
 /** What to drink, drop and switch on in this tick. A potion has no delay, but it ends the attack: click again after it. */
@@ -1280,14 +1282,15 @@ export function planSwingUpkeep(i: SwingUpkeepInput): { drinkSlot: number | null
     const prayers: number[] = [];
     if (i.prayerPoints > 0) {
         if (i.prayerBase >= 31 && !i.active.has(ULTIMATE_STRENGTH_INDEX)) prayers.push(ULTIMATE_STRENGTH_INDEX);
-        if (i.prayerBase >= 34 && !i.active.has(INCREDIBLE_REFLEXES_INDEX)) prayers.push(INCREDIBLE_REFLEXES_INDEX);
+        if (!i.noAttackPrayer && i.prayerBase >= 34 && !i.active.has(INCREDIBLE_REFLEXES_INDEX)) prayers.push(INCREDIBLE_REFLEXES_INDEX);
     }
     return { drinkSlot, prayers, dropSlot: drinkSlot === null ? lowest([VIAL_ID]) : null };
 }
 
 /** The attack style for normal swings. The style stays on between boards, so each board needs its own click. */
 export function normalSwingStyle(board: MeleeBoard, weaponId: MeleeWeaponId, strengthBaseLevel: number): number {
-    return meleeStyleComponent(board, weaponId, strengthBaseLevel) ??
+    // Each style gives the same Hitpoints XP for one point of damage, and the aggressive one has the highest hit.
+    return meleeStyleComponent(board === 'hitpoints' ? 'strength' : board, weaponId, strengthBaseLevel) ??
         componentId(weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'combat_hacksword:hack0' : 'combat_heavysword:heavy0');
 }
 
@@ -1816,6 +1819,7 @@ export async function runWildyPvpSwings(
             active: new Set(activePrayers.flatMap((on, i) => (on ? [i] : []))),
             inventory: s.sdk.getInventory(),
             oneDosePerDuel: duel,
+            noAttackPrayer: duel,
         });
         // A run with the prayer guard on leaves the swing prayers to the guard.
         if (!hasSessionPrayerGuard(s.sdk)) for (const prayerIndex of upkeep.prayers) void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });

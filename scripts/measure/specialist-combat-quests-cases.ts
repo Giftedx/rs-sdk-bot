@@ -392,7 +392,7 @@ const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 
 
 const boardAt = (s: string, board: string): number => Number(new RegExp(`^RESULT .*\\b${board}=99@(\\d+)`, 'm').exec(s)?.[1] ?? Number.POSITIVE_INFINITY);
 /** 2% under the first place of each live board (4,966 / 7,974 / 17,064 ticks). */
-export const THREE_BOARD_LIMITS = { strength: 4866, defence: 7814, hitpoints: 16722 } as const;
+export const THREE_BOARD_LIMITS = { strength: 4759, defence: 6855, hitpoints: 15532 } as const;
 
 /** 2% under the first place of the Defence board (6,995 ticks), for an account that trains Defence first. */
 const DEFENCE_FIRST_LIMIT = 6855;

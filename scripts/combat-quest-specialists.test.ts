@@ -660,10 +660,10 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(() => resolveBoardOrder('hitpoints', { FIRST_BOARDS: 'strength', NEXT_BOARDS: 'strength' })).toThrow('in FIRST_BOARDS and in NEXT_BOARDS');
         expect([resolveSwingPotions(''), resolveSwingPotions('1'), resolveSwingPotions('0')]).toEqual([true, true, false]);
         expect(() => resolveSwingPotions('no')).toThrow('SWING_POTIONS must be 0 or 1');
-        // The style of the board before stays on in one session, so Hitpoints and Attack name the accurate style.
+        // The style of the board before stays on in one session, so each board names its own. Hitpoints takes the highest hit.
         expect(normalSwingStyle('strength', 1333, 83)).toBe(componentId('combat_hacksword:hack1'));
         expect(normalSwingStyle('defence', 1333, 99)).toBe(componentId('combat_hacksword:hack3'));
-        expect(normalSwingStyle('hitpoints', 1333, 99)).toBe(componentId('combat_hacksword:hack0'));
+        expect(normalSwingStyle('hitpoints', 1333, 99)).toBe(componentId('combat_hacksword:hack1'));
         expect(normalSwingStyle('attack', 1333, 83)).toBe(componentId('combat_hacksword:hack0'));
     });
 
@@ -710,6 +710,8 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(planSwingUpkeep({ ...full, active: new Set(), prayerPoints: 0 })).toEqual({ drinkSlot: 1, prayers: [], dropSlot: null });
         expect(planSwingUpkeep({ ...full, strength: { level: 99, baseLevel: 83 } }).drinkSlot).toBeNull();
         expect(planSwingUpkeep({ ...full, oneDosePerDuel: true, strength: { level: 92, baseLevel: 83 } }).drinkSlot).toBeNull();
+        const off = { ...full, active: new Set<number>() };
+        expect([planSwingUpkeep(off).prayers.length, planSwingUpkeep({ ...off, noAttackPrayer: true }).prayers.length]).toEqual([2, 1]);
         expect(planSwingUpkeep({ ...full, oneDosePerDuel: true, strength: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(2);
         expect(planSwingUpkeep({ ...full, strength: { level: 98, baseLevel: 83 }, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(2);
         expect(planSwingUpkeep({ ...full, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(3);
