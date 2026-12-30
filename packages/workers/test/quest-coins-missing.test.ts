@@ -97,3 +97,22 @@ test('a Runecraft loop with no body talisman gets one from the guards', () => {
     expect(lostTalismanSteps(loop!.text, 'RESULT fail rc-body-loop {"failure":"stopped at mine: died"}')).toEqual([]);
     expect(lostTalismanSteps(guild!.text, no('talisman 1446'))).toEqual([]);
 });
+
+test('a Curse row that lost its talisman kills for that one', () => {
+    const order = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts();
+    const lost = (name: string) => `RESULT fail Error: Error: next acquisition: ${name} required for requested altar xp= at=3184,3436,0`;
+    for (const row of ['magic-66-curse', 'magic-curse-99']) {
+        const spec = planRowSpec(row, order, cuts);
+        if (!spec || !('steps' in spec)) throw Error('no steps');
+        const text = spec.steps[0]!.text;
+        expect(lostTalismanSteps(text, lost('water talisman1444')).map(s => s.text)).toEqual([expect.stringContaining('aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"')]);
+        const body = lostTalismanSteps(text, lost('body talisman1446'));
+        expect(body.map(s => s.text)).toEqual([BODY_TALISMAN_STEP.text]);
+        // Runecraft is 99 at this row: the skip rule of the Runecraft row would leave the talisman out.
+        expect(body[0]!.skipAtLevel?.skill).toBe('Magic');
+        // No wizard or guard has these, and a death has a way of its own.
+        for (const other of ['mind talisman1448', 'cosmic talisman1454']) expect(lostTalismanSteps(text, lost(other))).toEqual([]);
+        expect(lostTalismanSteps(text, 'RESULT fail Error: own-curse splash stopped: died')).toEqual([]);
+    }
+    expect(lostTalismanSteps('scripts/aio-skiller.ts runecraft bank 99', lost('water talisman1444'))).toEqual([]);
+});

@@ -488,6 +488,9 @@ const CURSE_SUPPLY_DONE = { skill: 'Magic', level: 99 };
 const RUNECRAFT_SUPPLY_DONE = { skill: 'Runecraft', level: 99 };
 /** guard.rs2 drops the talisman on 3 of 128 kills: 300 kills miss it in 1 of 1,200 runs, 500 kills in 1 of 140,000. */
 export const BODY_TALISMAN_STEP: RowStep = { text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=500 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE };
+export const WATER_TALISMAN_STEP: RowStep = { text: 'scripts/aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"', skipAtLevel: CURSE_SUPPLY_DONE };
+/** The talismans of the own-rune Curse rows by item id. They play at Runecraft 99, where the Runecraft row needs no talisman. */
+export const CURSE_TALISMAN_STEPS: Readonly<Record<string, RowStep>> = { 1444: WATER_TALISMAN_STEP, 1446: { text: BODY_TALISMAN_STEP.text, skipAtLevel: CURSE_SUPPLY_DONE } };
 /** The Superheat row's natures and staff speed up only Smithing XP: at Smithing 99 (IronKilt's order) they buy nothing. */
 const SUPERHEAT_SUPPLY_DONE = { skill: 'Smithing', level: 99 };
 export const threadOrder = (count: number): RowStep => ({
@@ -1428,7 +1431,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:guild-runes-glass (the law runes); extra:craft-entrana-glass-99 (bankless Entrana glassblowing to Crafting 99); extra:craft-entrana-glass-telegrab-99 (Telekinetic Grab of the two water seaweed spawns)',
     },
     'water-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"', skipAtLevel: CURSE_SUPPLY_DONE }], items: ['Water talisman'],
+        steps: [WATER_TALISMAN_STEP], items: ['Water talisman'],
         evidence: 'fighter:wizard hosted run 47455728979 (UNTIL_ITEM=water talisman)',
     },
     // The own-rune Curse rows splash at 107.5 Magic XP a tick in blue d'hide vambraces and a mean 71.1 without them
