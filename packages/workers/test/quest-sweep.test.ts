@@ -3084,7 +3084,7 @@ test('a quest that starts with a tool or a staff in the hand wields the best wea
  // A worn item in another slot stays in the kit.
  expect(toolHandedKit('chompybird',1329)).toEqual([{id:2866,required:false},{id:1329,required:true}]);
  // Entrana refuses a weapon, and Holy Grail and Demon Slayer bring their own.
- expect(['zanaris','grail','demon'].filter(q=>TOOL_HANDED_QUESTS.has(q))).toEqual([]);
+ expect(['zanaris','grail','demon','priestperil'].filter(q=>TOOL_HANDED_QUESTS.has(q))).toEqual([]);
 });
 test('a melee fire quest packs no cast runes and wears the best melee weapon owned in place of the staff', async () => {
  const {fireQuestPack,fireQuestMelee,questWornKit,fireMeleeWeapon,wornKitPlan}=await import('../src/quest/sweep');
