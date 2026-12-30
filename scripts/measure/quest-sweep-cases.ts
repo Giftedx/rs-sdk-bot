@@ -1845,7 +1845,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [1844, 1845, 1846].map((id, i) => ({ id, count: 1, slot: [4, 7, 10][i]! })),
         inventory: [...[1839, 1850, made, 1823, 1823].map(id => ({ id, count: 1 })), { id: 385, count: 6 }, ...(coins ? [{ id: 995, count: coins }] : [])],
         bank: [{ id: 1333, count: 1 }, ...(banked ? [{ id: 995, count: banked }] : [])] },
-      pass: (s: string) => (kind === 'poor' ? /^RESULT fail .*no Shantay pass, the pack has 0 coins: missing 995:100\b/m.test(s) : ok(s) && /^TRAP_COINS /m.test(s))
+      pass: (s: string) => (kind === 'poor' ? /^RESULT fail .*no Shantay pass, the pack has 0 coins: missing 995:100\b/m.test(s) : ok(s) && /^TRAP_BANK .*"coins":[1-9]/m.test(s))
         && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage}[,}]`, 'm').test(s) })),
     // A death took the sled at 22 or 25, or the sled and the flower at 30: Dunstan makes another one of banked materials.
     ...([22, 25, 30] as const).map((stage): BenchCase => ({ key: `extra:sweep-trolllove-lost-sled-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_trolllove', scriptArgs: ['sweep', 'trolllove'], timeoutMs: 900_000,
