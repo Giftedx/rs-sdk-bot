@@ -589,7 +589,7 @@ test('the bow camp prays on the ticks of the breath and not between them', async
     const inventory: any[] = [{ id: 2454, count: 1 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }].map((i, slot) => ({ ...i, slot, optionsWithIndex: [{ text: i.id === 2454 ? 'Drink' : 'Use', opIndex: 1 }] }));
     const equipment: any[] = [{ id: 861, count: 1, slot: 3 }, { id: 888, count: 500, slot: 13 }];
     const state = () => ({
-        tick, player, inventory, equipment, groundItems: [], nearbyPlayers: [], nearbyNpcs: [{ ...dragon }],
+        tick, player, inventory, equipment, groundItems: [], nearbyPlayers: [], nearbyNpcs: player.worldZ > 9000 ? [{ ...dragon }] : [],
         skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, experience: 0 }, { name: 'Ranged', level: 99, baseLevel: 99, experience: xp }],
         prayers: { prayerPoints: 99, prayerLevel: 99, activePrayers: Array.from({ length: 15 }, (_, i) => i === 12 && praying) },
         autoRetaliateEnabled: false,
@@ -623,11 +623,23 @@ test('the bow camp prays on the ticks of the breath and not between them', async
         }
         for (const f of [...onTick]) f();
     };
+    // The hitpoint floor of the session asks this before it eats or escapes.
+    let plan: (() => boolean) | undefined;
+    const uncovered: number[] = [];
+    s[Symbol.for('rs-sdk.hpFloor')] = { configure: (c: { plannedLowHp?: () => boolean }) => { plan = c.plannedLowHp; } };
     let running = true;
     const run = runKbdCamp(s, { cap: 400, kills: 1, mates: new Set() }).finally(() => { running = false; });
     // One tick at a time: the camp ends its work for a tick before the next one.
-    while (running && tick < 600) { step(); await new Promise(r => setImmediate(r)); }
+    while (running && tick < 600) {
+        step();
+        if (engaged >= 0 && !plan?.()) uncovered.push(tick);
+        await new Promise(r => setImmediate(r));
+    }
     const r = await run;
+    // Between two breaths, at the end of the camp and on the walk to the bank the floor stands back.
+    expect(uncovered).toEqual([]);
+    expect(player.worldZ).toBe(3424);
+    expect(plan?.()).toBe(true);
     expect(breaths.length).toBeGreaterThan(15);
     expect(breaths.filter(b => !b.protectedNow)).toEqual([]);
     expect(r.breath).toMatchObject({ period: PERIOD, missed: 0 });

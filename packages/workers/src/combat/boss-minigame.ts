@@ -140,6 +140,8 @@ export interface CampPotion {
 const VIAL = 229;
 /** The camp takes this long to turn its prayer on for a dragon that comes back. */
 const NEW_DRAGON_TICKS = 3;
+/** The teleport to Varrock and the walk to its west bank take about 40 ticks. */
+const WALK_HOME_TICKS = 80;
 
 const BLACK_CAMP: DragonCamp = {
     ...BLACK_DRAGON,
@@ -463,7 +465,8 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         floor?.configure({
             plannedLowHp: () => {
                 const now = st();
-                return !!now && !retreat() && camp.covered!(now, sinceDoses, !!pulse && points() > 0 && (guarding || (dragonAt >= 0 && s.tick() - dragonAt <= NEW_DRAGON_TICKS)));
+                // At the leave rule too: the camp teleports itself, and an escape of the floor would end the whole trip.
+                return !!now && camp.covered!(now, sinceDoses, !!pulse && points() > 0 && (guarding || (dragonAt >= 0 && s.tick() - dragonAt <= NEW_DRAGON_TICKS)));
             },
         });
         try {
@@ -595,7 +598,14 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             off();
             offBreath?.();
             endGuard(!!retreat());
-            floor?.configure({ plannedLowHp: undefined });
+            // The floor still counts the last hit of the dragon while the account teleports and walks to the bank.
+            const ended = s.tick();
+            floor?.configure({
+                plannedLowHp: () => {
+                    const now = st();
+                    return !!now && s.tick() - ended <= WALK_HOME_TICKS && (!dragons().length || camp.covered!(now, sinceDoses, false));
+                },
+            });
             if (alive() && !retreat()) {
                 try {
                     await pray(false);
