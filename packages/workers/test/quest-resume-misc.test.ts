@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { miscJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
+import { miscCourted, miscJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_misc';
@@ -68,11 +68,10 @@ describe('Throne of Miscellania resume', () => {
         expect(miscJournalStage(serverPage(100, true, true))).toBe(100);
     });
 
-    test('a stage with Astrid agreed resumes; one inside her sets does not', () => {
+    test('each started stage resumes', () => {
         const resume = QUEST_RESUME.misc!;
         expect(questEntry('misc', 'Throne of Miscellania', 'started')).toEqual({ kind: 'resume', resume });
-        for (const stage of [11, 21, 41, 71, 81, 91, 93]) expect(resumeStart(resume, 'Throne of Miscellania', stage)).toMatchObject({ kind: 'resume', from: stage });
-        expect(resumeStart(resume, 'Throne of Miscellania', 10).kind).toBe('refuse');
+        for (const stage of [10, 11, 21, 41, 71, 81, 91, 93]) expect(resumeStart(resume, 'Throne of Miscellania', stage)).toMatchObject({ kind: 'resume', from: stage });
         expect(resumeStart(resume, 'Throne of Miscellania', 100).kind).toBe('refuse');
         expect(resume.spent!(10)).toEqual([]);
         expect(resume.spent!(41)).toEqual([2472, 841, 1635]);
@@ -80,5 +79,30 @@ describe('Throne of Miscellania resume', () => {
         expect(resume.held!(51)).toEqual([3894]);
         expect(resume.held!(71)).toEqual([3896]);
         expect(resume.held!(81)).toEqual([3897, 3898]);
+    });
+
+    test('a stop inside the courting goes on at the first step that the server did not count', () => {
+        const varbits = new Map<string, { varp: number; bit: number }>();
+        const varps = { misc_varbit_1: 361, misc_varbit_3: 363 } as Record<string, number>;
+        for (const m of readFileSync(join(REPO_ROOT, DIR, 'configs/quest_misc.varbit'), 'utf8').matchAll(/\[(\w+)\]\s+basevar=(\w+)\s+startbit=(\d+)/g)) {
+            if (varps[m[2]!]) varbits.set(m[1]!, { varp: varps[m[2]!]!, bit: Number(m[3]) });
+        }
+        const client = (affection: number, ...done: string[]) => (id: number) => [['misc_affection', affection], ...done.map(d => [d, 1] as const)]
+            .reduce((v, [name, n]) => { const b = varbits.get(name as string)!; return b.varp === id ? v | ((n as number) << b.bit) : v; }, 0);
+        const steps = (affection: number, ...done: string[]) => {
+            const v = client(affection, ...done);
+            return [...(['set1', 'flowers', 'dance', 'set2', 'bow', 'set3', 'kiss'] as const).filter(s => miscCourted(s, v)),
+                ...(['answers1', 'answers2', 'answers3'] as const).flatMap(s => [0, 1, 2].filter(n => miscCourted(s, v, n)).map(n => `${s}.${n}`))];
+        };
+        expect(steps(0)).toEqual([]);
+        expect(steps(12, 'misc_s1_give', 'misc_s1_d1')).toEqual(['set1', 'flowers', 'answers1.0']);
+        expect(steps(22, 'misc_s2_give', 'misc_s2_d1')).toEqual(['set1', 'flowers', 'dance', 'set2', 'bow', 'answers1.0', 'answers1.1', 'answers1.2', 'answers2.0']);
+        expect(steps(32, 'misc_s3_emote', 'misc_s3_d1').slice(-8)).toEqual(['kiss', 'answers1.0', 'answers1.1', 'answers1.2', 'answers2.0', 'answers2.1', 'answers2.2', 'answers3.0']);
+        const at = (...a: Parameters<typeof client>) => ({ here: { x: 2506, z: 3865, level: 1 }, held: () => 0, varp: client(...a) });
+        const spent = (...a: Parameters<typeof client>) => { const r = resumeStart(QUEST_RESUME.misc!, '', 10, at(...a)); return r.kind === 'resume' ? r.spent : r; };
+        expect(spent(11, 'misc_s1_emote')).toEqual([]);
+        expect(spent(11, 'misc_s1_give')).toEqual([2472]);
+        expect(spent(21, 'misc_s2_give')).toEqual([2472, 841]);
+        expect(spent(34)).toEqual([2472, 841]);
     });
 });

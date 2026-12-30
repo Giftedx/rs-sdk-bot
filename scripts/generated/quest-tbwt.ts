@@ -21,7 +21,7 @@
 //    (tbwt_jogre_bones.rs2:13-23); karambwanji paste on them, then the fire (cooking 30).
 //  - Karamja rum is untradeable and sold by Zambo (karamja.inv:10). The glory rubs to Karamja 2918,3176
 //    (amulet_of_glory.rs2, 0_45_49_38_40).
-import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest } from './quest-lib';
+import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest, readQuestJournalStage } from './quest-lib';
 import { leaveJogreCave } from './jogre-cave';
 import { componentId } from '../../packages/core/src/logout';
 import { ARROWS, BOWS, rangedKit } from '../../packages/core/src/gather';
@@ -30,7 +30,7 @@ import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-kara
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
-import { TBWT_LATE, TBWT_MID, TBWT_PENINSULA_COINS } from '../../packages/workers/src/quest/resume';
+import { TBWT_LATE, TBWT_MID, TBWT_PENINSULA_COINS, tbwtLubufuStage } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 
 /**
@@ -744,19 +744,26 @@ try {
             ITEM.staffFire, ...meleeInPack(), ...BOWS, ...ARROWS, 772, 562, ITEM.nature,
             ...(!q.has(ITEM.banana) && !q.has(ITEM.bananaRum) ? [ITEM.knife] : []),
         ]);
+        // A resume at 3 can come from a stop inside Lubufu's talks: his journal lines tell where they go on.
+        const lubufuAt = FROM === 3 && !q.has(ITEM.vessel) ? await readQuestJournalStage(q as never, 'tbwt', /Tai Bwo Wannai Trio/i, tbwtLubufuStage) ?? 0 : 0;
+        if (lubufuAt > 0) console.log(`TBWT_LUBUFU ${JSON.stringify({ from: lubufuAt })}`);
         if (!early && !q.has(ITEM.vessel)) {
             await drop('pre-lubufu trim', keepKji);
-            await fishKji(20);
+            if (lubufuAt < 25 && q.cnt(ITEM.kji) < 20) await fishKji(20);
         }
         if (!q.has(ITEM.vessel)) {
             await q.walk('to lubufu early', [{ ...T.lubufu, tol: 3 }]);
+            const join = [/^talk about him/i, /^how old are you/i, /i could help collect the bait/i, /you sound like you could do with the help/i];
+            const told = () => seen(/return here as soon as you have caught 20 karambwanji/i, m) && !q.dialogOpen();
             m = mark();
-            await q.talk('lubufu 1', lub, [/i wasn't going anywhere/i], () => seen(/well then go away from here|now leave/i, m) && !q.dialogOpen(), T.lubufu, 40);
-            m = mark();
-            await q.talk('lubufu 2', lub, [/^talk about him/i, /^how old are you/i, /i could help collect the bait/i, /you sound like you could do with the help/i],
-                () => seen(/return here as soon as you have caught 20 karambwanji/i, m) && !q.dialogOpen(), T.lubufu, 80);
+            // He can know the account without a journal line: then the first talk is already the second.
+            if (lubufuAt < 2) await q.talk('lubufu 1', lub, [/i wasn't going anywhere/i, ...join], () => told() || (seen(/well then go away from here|now leave/i, m) && !q.dialogOpen()), T.lubufu, 80);
+            if (lubufuAt < 5 && !told()) {
+                m = mark();
+                await q.talk('lubufu 2', lub, join, told, T.lubufu, 80);
+            }
             const mGiveAll = mark();
-            for (let trip = 0; trip < 4 && !seen(/tide me over for the next month/i, mGiveAll); trip++) {
+            for (let trip = 0; lubufuAt < 25 && trip < 4 && !seen(/tide me over for the next month/i, mGiveAll); trip++) {
                 if (q.cnt(ITEM.kji) < 1) {
                     await fishKji(20);
                     await q.walk(`to lubufu hand ${trip + 1}`, [{ ...T.lubufu, tol: 3 }]);
@@ -764,7 +771,10 @@ try {
                 const kBefore = q.cnt(ITEM.kji);
                 await q.talk(`lubufu kji ${trip + 1}`, lub, [/what is a karambwan/i], () => q.cnt(ITEM.kji) < kBefore && !q.dialogOpen(), T.lubufu, 60);
             }
-            if (!seen(/tide me over for the next month/i, mGiveAll)) await q.fail('lubufu: did not finish 20 karambwanji');
+            if (lubufuAt < 25 && !seen(/tide me over for the next month/i, mGiveAll)) await q.fail('lubufu: did not finish 20 karambwanji');
+            // The journal does not count his questions. An apprentice who lost the vessel gets one in the same talk.
+            if (lubufuAt >= 25) await q.talk('lubufu again', lub, [/what do you use to catch karambwan/i, /^yes!?$/i, /lost my karambwan vessel/i, /shark ate it/i],
+                () => q.has(ITEM.vessel) && !q.dialogOpen(), T.lubufu, 120);
             for (let n = 0; n < 3 && !q.has(ITEM.vessel); n++) {
                 m = mark();
                 const ok = n < 2 ? () => seen(/octopus/i, m) && !q.dialogOpen()
