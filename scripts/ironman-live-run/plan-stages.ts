@@ -2225,6 +2225,8 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         spec = { ...spec, steps: [...steps, ...late], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
     }
     if (cuts.includes('quest-again')) spec = questsAgain(spec);
+    // Probe only, never merged: the law batch in front of the rows after Slayer 99.
+    if (row === 'qp-free-late') spec = { ...spec, steps: [{ text: 'scripts/route/rc-body-loop.ts -- LAW_STOCK=80 CAP=6000', skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 80 }, ...spec.steps] };
     // Take the sword on the first pass through Al Kharid when the course opens the tree before the desert.
     if (cuts.includes('two-smithing-picks') && order.includes('grand-tree') && order.indexOf('grand-tree') < order.indexOf('tourist-trap')) {
         if (row === 'tourist-trap') spec = { ...spec, steps: spec.steps.filter(step => step.text !== FIRE_MELEE_WEAPON_STEP.text) };
