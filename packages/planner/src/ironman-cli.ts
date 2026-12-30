@@ -21,7 +21,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { defaultHiscoresPath, LIVE_HISCORES_FILE, type Mode } from './haggis';
 import { IRONMAN_HISCORES_FILE } from './ironman-hiscores';
-import { loadIronmanPrices, movedRows, newerRuns, placedRows, pricedIronmanRows, wholeRoutes } from './ironman-prices';
+import { loadIronmanPrices, movedRows, newerRuns, placedRows, pricedIronmanRows, wholeRoutes, type IronmanPrices } from './ironman-prices';
 import { RELOG_PENALTY_TICKS } from './haggis/model';
 import {
     trySimulate,
@@ -71,9 +71,9 @@ export function cliSnapshotPaths(args: readonly string[], allPlayersDefault: str
 const ACCOUNT_SEARCH = { starts: 3, kickSeeds: [12345, 1, 2, 3, 4, 5], kicks: 100, slack: 5_000 };
 
 /** What to say about the age of the prices: the whole routes on GitHub that are newer than their run. */
-export function priceAge(run: string, list: string | null): string {
+export function priceAge({ run, also }: Pick<IronmanPrices, 'run' | 'also'>, list: string | null): string {
     if (list === null) return `Row prices: run ${run}. GitHub gave no list of runs, so a newer whole route is not excluded.`;
-    const newer = newerRuns({ run }, wholeRoutes(JSON.parse(list) as Parameters<typeof wholeRoutes>[0]));
+    const newer = newerRuns({ run, also }, wholeRoutes(JSON.parse(list) as Parameters<typeof wholeRoutes>[0]));
     return newer.length
         ? `WARNING: the row prices are from run ${run}, and the whole route passed later in run ${newer.join(', ')}. Store the last one first: bun tools/ironman-calibrate.ts --run <log> --practice <account> --stages <folder>`
         : `Row prices: run ${run}, the last whole route that passed.`;
@@ -151,7 +151,7 @@ if (import.meta.main) {
     if (priced) {
         const list = spawnSync('gh', ['run', 'list', '--workflow', 'CI', '--event', 'workflow_dispatch', '--status', 'success', '--limit', '200', '--json', 'databaseId,displayTitle,conclusion'],
             { encoding: 'utf8', timeout: 20_000, windowsHide: true });
-        console.error(priceAge(loadIronmanPrices().run, list.status === 0 ? list.stdout : null));
+        console.error(priceAge(loadIronmanPrices(), list.status === 0 ? list.stdout : null));
     } else if (slayerRate !== undefined || args.includes('--live-prices')) throw new Error('--slayer-rate and --live-prices need --next or --account in realistic mode, without --stored-prices');
     const atPrice = priced ? pricedIronmanRows(order!, cuts, { luck: args.includes('--live-prices') ? 'live' : 'mean', slayerXpPerTick: slayerRate === undefined ? undefined : Number(slayerRate) })
         : order ? withQuestMoves(order, activities, cuts) : activities;

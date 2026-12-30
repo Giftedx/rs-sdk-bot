@@ -76,5 +76,57 @@
       "runecraft": "rc-fire-yanille",
       "slayer": "slayer-99"
     }
+  },
+  "NextSafe": {
+    "run": "52664401271",
+    "closes": {
+      "attack": "knight-coins",
+      "thieving": "thieve-knights",
+      "cooking": "fish-3t-shilo",
+      "fishing": "fish-3t-shilo",
+      "strength": "monkey-madness",
+      "hitpoints": "monkey-madness",
+      "woodcutting": "wc-3t-draynor",
+      "firemaking": "wc-3t-draynor",
+      "mining": "mine-zoo-iron",
+      "defence": "dragon-slayer",
+      "crafting": "craft-flax",
+      "fletching": "fletch-willow",
+      "smithing": "smith-superheat-shop-99",
+      "ranged": "ranged-dragons",
+      "magic": "watchtower",
+      "agility": "qp-troll-chain",
+      "prayer": "pray-finish",
+      "herblore": "herb-druids",
+      "runecraft": "rc-fire-yanille",
+      "slayer": "slayer-99",
+      "questpoints": "qp-fenkenstrain"
+    }
+  },
+  "NextQuests": {
+    "run": "52664446784",
+    "closes": {
+      "attack": "knight-coins",
+      "thieving": "thieve-knights",
+      "cooking": "fish-3t-shilo",
+      "fishing": "fish-3t-shilo",
+      "strength": "monkey-madness",
+      "hitpoints": "monkey-madness",
+      "woodcutting": "wc-3t-draynor",
+      "firemaking": "wc-3t-draynor",
+      "mining": "mine-zoo-iron",
+      "defence": "dragon-slayer",
+      "crafting": "craft-flax",
+      "fletching": "fletch-willow",
+      "smithing": "smith-superheat-shop-99",
+      "ranged": "ranged-dragons",
+      "magic": "watchtower",
+      "agility": "qp-troll-chain",
+      "prayer": "pray-finish",
+      "herblore": "herb-druids",
+      "questpoints": "qp-fenkenstrain",
+      "runecraft": "rc-fire-yanille",
+      "slayer": "slayer-99"
+    }
   }
 }
