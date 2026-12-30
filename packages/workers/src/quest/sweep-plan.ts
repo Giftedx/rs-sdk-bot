@@ -1381,8 +1381,9 @@ export function bareWornDeposits(quest: string, removedWornIds: Iterable<number>
     return out;
 }
 
-/** Quest items of a later quest that `quest` banks: the Wolfbane of Nature Spirit takes the slot of a temple set. */
-const QUEST_BANKS: Record<string, readonly number[]> = { mortton: [2952] };
+/** Quest items that `quest` banks: the Wolfbane of Nature Spirit takes the slot of a temple set, and the karambwanji that
+ *  Lubufu has not taken fill the pack (resume.ts tbwtHeld keeps a few for the paste). */
+const QUEST_BANKS: Record<string, readonly number[]> = { mortton: [2952], tbwt: [3150] };
 export function keepsItem(quest: string, id: number, tradeable: (id: number) => boolean | undefined, spend = 0): boolean {
     if (QUEST_BANKS[quest]?.includes(id)) return false;
     return (id === COINS && spend > 0) || (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;
