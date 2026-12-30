@@ -1303,11 +1303,12 @@ export function fightAgain(text: string, result: string, escaping: boolean, trie
 }
 /**
  * The supply steps that a row plays again before the next try of a quest whose try ended in a death, or none: the death took
- * what they brought. Each plays by its own skip rule. The step of a quest that the row holds once more stays out.
+ * what they brought. Each plays by its own skip rule. The step of a quest that the row holds once more stays out. `died` is the
+ * death that the login saw, because a walk can end before its result names one ("quest corridor stopped/deadline").
  */
-export function deathSupplySteps(step: RowStep | null, result: string, steps: readonly RowStep[]): RowStep[] {
+export function deathSupplySteps(step: RowStep | null, result: string, steps: readonly RowStep[], died = isDeath(result)): RowStep[] {
     const quest = step?.quest, slug = step && resumableQuestOf(step.text);
-    if (!quest || !slug || !isDeath(result)) return [];
+    if (!quest || !slug || !died) return [];
     const at = steps.findIndex(s => s.quest === quest && resumableQuestOf(s.text) === slug);
     return at < 0 ? [] : steps.slice(0, at).filter(s => s.quest === quest && !resumableQuestOf(s.text));
 }
@@ -2891,7 +2892,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             // After a flee, the quest guard would retreat again at its first check.
             const meals = mealFlee(text, result, attempt) ? null : healStep(view(), died);
             if (meals) await runStep(meals);
-            const lost = deathSupplySteps(step, result, 'steps' in info.spec ? info.spec.steps : []).filter(s => stepDecision(s, observedView()).run);
+            const lost = deathSupplySteps(step, result, 'steps' in info.spec ? info.spec.steps : [], died).filter(s => stepDecision(s, observedView()).run);
             if (lost.length) emit(`PLAN_ROW_SUPPLY_AGAIN ${JSON.stringify({ stage: stage.id, step: text, steps: lost.map(s => s.text) })}`);
             for (const supply of lost) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
             return runStep(text, step, farms, attempt + 1);

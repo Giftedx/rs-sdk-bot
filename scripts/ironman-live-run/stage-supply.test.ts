@@ -581,6 +581,10 @@ test('a death during a quest plays the supply steps of that quest again before t
     expect(deathSupplySteps(sweep, died, crest).map(s => s.text.split(' ')[0]!)).toEqual(['scripts/route/crest-prep.ts', 'scripts/route/lundail-laws.ts']);
     const regicide = steps('regicide'), end = regicide.at(-1)!;
     expect(deathSupplySteps(end, died, regicide)).toEqual([regicide[0]!]);
+    // The login saw the death, and the result names only the walk that it ended.
+    const fenk = steps('qp-fenkenstrain'), castle = fenk.find(s => s.text.includes(' sweep fenk'))!, walk = 'RESULT fail quest-sweep fenk Error: Morytania walk failed: quest corridor stopped/deadline';
+    expect(deathSupplySteps(castle, walk, fenk, true).map(s => s.text)).toContain('scripts/route/bronze-wire.ts 3');
+    expect(deathSupplySteps(castle, walk, fenk)).toEqual([]);
     // A failure with the life still on, a supply step and a quest with no supply step play nothing.
     expect(deathSupplySteps(sweep, 'RESULT fail step join crest  died=false', crest)).toEqual([]);
     expect(deathSupplySteps(crest[1]!, died, crest)).toEqual([]);
