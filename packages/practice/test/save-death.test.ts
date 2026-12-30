@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { armDeath, deathTick, practiceDeath, serveSaveRequest, type SaveWorld } from '../src/save-endpoint';
+import { armDeath, deathTick, KILLER_BACK_TICKS, KILLER_TRIES, killerEscapes, practiceDeath, serveSaveRequest, type SaveWorld } from '../src/save-endpoint';
 
 const player = (username: string, playtime: number, hp = 40) => ({ username, playtime, x: 3200, z: 3201, level: 1, levels: [1, 1, 1, hp], save: () => new Uint8Array([7]) });
 
@@ -33,11 +33,32 @@ test('a second death comes its ticks after the first one, once', () => {
 test('another player kills the account at its first tick in the Wilderness', () => {
     const struck: number[] = [], killed: number[] = [];
     armDeath('aiob_5', 10, { player: true });
-    for (const [at, z, level] of [[10, 3519, 0], [11, 3520, 1], [12, 3521, 0], [13, 3522, 0]] as const) {
-        deathTick([{ ...player('aiob_5', at), z, level }], p => struck.push(p.playtime), p => killed.push(p.playtime));
+    for (const [at, z, level, hp] of [[10, 3519, 0, 40], [11, 3520, 1, 40], [12, 3521, 0, 40], [13, 3522, 0, 40], [14, 3522, 0, 0]] as const) {
+        expect(practiceDeath('aiob_5')).toBeUndefined();
+        deathTick([{ ...player('aiob_5', at, hp), z, level }], p => struck.push(p.playtime), p => killed.push(p.playtime));
     }
     expect([struck, killed]).toEqual([[], [12]]);
-    expect(practiceDeath('aiob_5')).toMatchObject({ at: 12, tile: [3200, 3521, 0] });
+    expect(practiceDeath('aiob_5')).toMatchObject({ at: 13, tile: [3200, 3522, 0] });
+});
+
+test('an account that escapes the killer has no death, and meets him again later', () => {
+    const killed: number[] = [];
+    let end: 'escaped' | 'killed' | null = null;
+    const tick = (at: number, hp = 40) => deathTick([{ ...player('aiob_6', at, hp), z: 3600, level: 0 }], () => {}, p => { killed.push(p.playtime); end = null; }, () => end);
+    armDeath('aiob_6', 10, { player: true });
+    tick(10);
+    end = 'escaped';
+    tick(11);
+    expect([practiceDeath('aiob_6'), killerEscapes('aiob_6')]).toEqual([undefined, 1]);
+    // Another cause of death between two attacks is not the killer's.
+    tick(12, 0);
+    expect(practiceDeath('aiob_6')).toBeUndefined();
+    tick(11 + KILLER_BACK_TICKS);
+    end = 'killed';
+    tick(12 + KILLER_BACK_TICKS);
+    expect(killed).toEqual([10, 11 + KILLER_BACK_TICKS]);
+    expect(practiceDeath('aiob_6')).toMatchObject({ at: 11 + KILLER_BACK_TICKS });
+    expect(KILLER_TRIES).toBeGreaterThan(1);
 });
 
 test('a world that is no parked lockstep takes no death', async () => {

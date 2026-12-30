@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, cutWords, deathLosses, deathText, dropResult, dropTable, leftOutLines, leftOutOf, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, cutWords, deathLosses, deathMark, deathText, dropResult, dropTable, leftOutLines, leftOutOf, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, uncutTicks, type Cut, randomCuts, troubleOf } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -197,6 +197,10 @@ test('a lost connection at a dangerous tick reads its own drop, and a death come
 });
 
 describe('a death at a cut', () => {
+    test('a row that passed with no death is no proof', () => {
+        const death = { at: 1, tile: [1, 2, 0], entries: 1, lost: [] };
+        expect([deathMark({ ok: true, death }), deathMark({ ok: true, death: null }), deathMark({ ok: false, death })]).toEqual(['ok    ', 'NO DEATH', 'FAILED']);
+    });
     const args = { rows: ['waterfall', 'qp-fenkenstrain@40'], at: [30, 70], run: '123', shards: 8, crash: false, sets: ['IRONMAN_ELIGIBLE=1'] };
     test('both ends of the dispatch read the same mode', () => {
         expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true }))).toEqual({ ...args, die: true });

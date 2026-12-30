@@ -141,6 +141,8 @@ export interface CutResult extends Cut {
     trouble?: string;
     /** --die: the death, and the goods that the end of the uncut row has and this end has not. Null: the row ended before the death. */
     death?: { at: number; tile: number[]; second?: RowDeath['second']; entries: number; lost: Loss[] } | null;
+    /** --how player: how often the account escaped its killer when no attack killed it. */
+    escapes?: number;
 }
 /** An item with its count at the end of the uncut row and at this end. `held`: it was in the pack or worn at the death. */
 export type Loss = [id: number, uncut: number, now: number, held: boolean];
@@ -216,6 +218,8 @@ const triesText = (t: RowTries): string => {
     const stops = t.stops.filter(s => s.how !== 'attack');
     return [...stops.map(s => `${s.how} ${s.at}${s.stood ? `+${s.stood}` : ''}`), ...t.attacks.map(a => `${a.end ?? 'attacked'} ${a.at}`), `${stops.length + t.attacks.length}/${t.of + t.armed}`].join(' ');
 };
+/** The first word of a --die cut. A row that passed with no death proves nothing about a death. */
+export const deathMark = (r: Pick<CutResult, 'ok' | 'death'>): string => !r.ok ? 'FAILED' : r.death ? 'ok    ' : 'NO DEATH';
 /** The death of a row in few words: its tick and tile, the entries that the row took, and the goods that it lost. */
 export const deathText = (d: NonNullable<CutResult['death']>, name: (id: number) => string = String): string =>
     `died ${d.at} at ${d.tile.join(',')}${d.second ? ` and ${d.second.at} at ${d.second.tile.join(',')}` : ''}, entries ${d.entries}, lost ${d.lost.map(([id, n, now, held]) => `${name(id)}${n > 1 ? ` ${now}/${n}` : ''}${held ? '' : ' (not held)'}`).join('; ') || 'nothing'}`;
@@ -307,6 +311,8 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         const text = log && existsSync(log) ? readFileSync(log, 'utf8') : null, result = readCut(cut, seed, out + err, text, Date.now() - t0);
         const died = text && /^ROW_DIED (\{.*\})\r?$/m.exec(text);
         if (args.die) result.death = died ? { ...lossOf(JSON.parse(died[1]!) as RowDeath, start!.rowEnd(dir, seed, cut.row)), entries: 1 + [...text!.matchAll(/^ROW_AGAIN /gm)].length } : null;
+        const escaped = args.die && !died && text ? /^ROW_ESCAPED \{"escapes":([1-9]\d*)\}/m.exec(text) : null;
+        if (escaped) result.escapes = Number(escaped[1]);
         // The trace of a passed cut is large and has no reader.
         if (result.ok && probe) rmSync(resolve(root, probe[1]!), { recursive: true, force: true });
         return { result, log: text ?? '' };
@@ -436,7 +442,7 @@ async function main(): Promise<number> {
     if (results.some(r => r.drops)) console.log(dropTable(results));
     if (results.some(r => r.death !== undefined)) {
         const { itemName } = await import('../packages/core/src/trip');
-        for (const r of results) if (r.death !== undefined) console.log(`${r.ok ? 'ok    ' : 'FAILED'} ${r.row}@${r.at} s${r.seed}: ${r.death ? deathText(r.death, id => `${itemName(id) ?? 'item'} ${id}`) : 'no death: the row ended first'}`);
+        for (const r of results) if (r.death !== undefined) console.log(`${deathMark(r)} ${r.row}@${r.at} s${r.seed}: ${r.death ? deathText(r.death, id => `${itemName(id) ?? 'item'} ${id}`) : r.escapes ? `the account escaped its killer ${r.escapes} times` : 'no death: the row ended first'}`);
     }
     if (results.every(r => r.live || r.tick === 0 && r.rng === undefined)) console.log(liveScore(results));
     const minutes = mine.reduce((n, j) => n + (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 60_000, 0);

@@ -419,7 +419,7 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
     const dying = async (clock?: number) => {
         const out = await fetch(`http://127.0.0.1:${port}/die/${cut.account}`, { ...(clock === undefined ? {} : { method: 'POST', body: JSON.stringify({ clock, ...(cut.how?.kind === 'again' ? { again: cut.how.ticks } : cut.how?.kind === 'player' ? { player: true } : {}) }) }), signal: AbortSignal.timeout(10_000) });
         if (!out.ok) throw Error(`the practice world took no death: ${out.status} ${await out.text()}`);
-        return await out.json() as { at: number; tile: number[]; save: string; second?: RowDeath['second'] } | null;
+        return await out.json() as { at: number; tile: number[]; save: string; second?: RowDeath['second'] } | { at?: undefined; escapes: number };
     };
     if (cut.die) await dying(at.startPlaytime + cut.tick);
     const ledgers: string[] = [], stops: { at: number; ticks: number; how: string; stood?: number; hp?: number | null; low?: number | null; from?: number[] | null }[] = [];
@@ -448,7 +448,8 @@ async function liveEntries(cut: CutArgs, at: { flag: string; handoff: string; sa
         if (!again) {
             tell(runs);
             const death = cut.die ? await dying() : null;
-            if (death) {
+            if (death && death.at === undefined) console.log('ROW_ESCAPED ' + JSON.stringify({ escapes: death.escapes }));
+            else if (death) {
                 // The logout of the last entry writes the save.
                 if ((await onlineState(cut.account, port)).online) console.log('ROW_DIED_ONLINE');
                 const now = [...ownedOfSave(readFileSync(playerSavePath(cut.account)))];
