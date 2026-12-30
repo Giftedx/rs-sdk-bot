@@ -1,6 +1,17 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { AL_KHARID_BANK, BRONZE_BAR_XP, FALADOR_EAST_BANK, bronzeBarsFor, ironOresFor, kitRoomSlots, knifeKitGathers, superheatPrepBank, superheatStep, unlockOres } from './smith-unlock';
+import { AL_KHARID_BANK, BRONZE_BAR_XP, FALADOR_EAST_BANK, bronzeBarsFor, ironOresFor, knifeKitGathers, superheatPrepBank, superheatStep, unlockOres } from './smith-unlock';
+
+const { kitRoomSlots } = await import('./smith-unlock');
+
+test('a pack that the fishing row filled gives up a salmon for each missing slot of the knife kit, and a pack with room none', () => {
+    const pack = (fish: number, others: number) => Array.from({ length: fish + others }, (_, slot) => ({ id: slot < others ? 590 : 329, slot }));
+    expect(kitRoomSlots(pack(22, 6), 1)).toEqual([6]);
+    expect(kitRoomSlots(pack(21, 6), 2)).toEqual([6]);
+    expect(kitRoomSlots(pack(20, 6), 2)).toEqual([]);
+    expect(kitRoomSlots(pack(22, 6), 0)).toEqual([]);
+    expect(kitRoomSlots(pack(0, 28), 1)).toEqual([]);
+});
 
 test('the Falador unlock takes iron on the bronze trip without crowding out tin or the pickaxe', () => {
     const bronze: ReturnType<typeof unlockOres> = [{ id: 436, count: 12, how: 'mine' }, { id: 438, count: 12, how: 'mine' }];
@@ -113,13 +124,4 @@ test('superheatPrepBank picks the nearest reachable bank and teleports into Fala
         tile: FALADOR_EAST_BANK,
         teleportAfter: false,
     });
-});
-
-test('a pack that the fishing row filled gives up a salmon for each missing slot of the knife kit, and a pack with room none', () => {
-    const pack = (fish: number, others: number) => Array.from({ length: fish + others }, (_, slot) => ({ id: slot < others ? 590 : 329, slot }));
-    expect(kitRoomSlots(pack(22, 6), 1)).toEqual([6]);
-    expect(kitRoomSlots(pack(21, 6), 2)).toEqual([6]);
-    expect(kitRoomSlots(pack(20, 6), 2)).toEqual([]);
-    expect(kitRoomSlots(pack(22, 6), 0)).toEqual([]);
-    expect(kitRoomSlots(pack(0, 28), 1)).toEqual([]);
 });
