@@ -56,6 +56,7 @@ import { decodeHeadicons } from '../../../core/src/opponent';
 import { createDaggerWatch, DAGGER_IDS, daggerOptionsOf, daggerPickup, type DaggerWatch } from './squad-dagger';
 import { GANG_ACCOUNTS, noFirstHit, playerPolicy } from './pk-names';
 import { countById } from '../../../core/src/inventory-count';
+import { isOwnDamage } from '../../../core/src/combat-event-cursor';
 
 export const GANG = ['goondelf', 'ligma', 'sugma'];
 // The gang's post on the bench (the clones log in there), the return tile of a gang account with no first tile.
@@ -383,7 +384,7 @@ export function createWildSurvival(
         const { st } = cur;
         let acted = false;
         for (const e of seenEvents.next(st.combatEvents)) {
-            if (e.type === 'damage_taken' && e.sourceType === 'other_player') {
+            if (isOwnDamage(e) && e.sourceType === 'other_player') {
                 hitAt = now;
                 const players = (s.client as { players?: ({ primaryAnim?: number } | null)[] } | undefined)?.players;
                 const inferred = e.sourceIndex >= 0 ? attackStyleOfAnim(players?.[e.sourceIndex]?.primaryAnim ?? -1) : null;
@@ -578,10 +579,10 @@ export async function safeGloryEdgeville(
     return false;
 }
 
-const lastCombatEventTick = (events: readonly { type?: string; tick?: number }[] | undefined): number => {
+export const lastCombatEventTick = (events: readonly { type?: string; targetType?: string; tick?: number }[] | undefined): number => {
     let maxTick = -1;
     for (const e of events ?? []) {
-        if ((e.type === 'damage_taken' || e.type === 'damage_dealt') && typeof e.tick === 'number' && e.tick > maxTick) maxTick = e.tick;
+        if ((isOwnDamage(e) || e.type === 'damage_dealt') && typeof e.tick === 'number' && e.tick > maxTick) maxTick = e.tick;
     }
     return maxTick;
 };
@@ -2088,7 +2089,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
         const combatEvents = stTick?.combatEvents;
         if (combatEvents?.length) {
             for (const e of seenCombatEv.next(combatEvents)) {
-                if (e.type === 'damage_taken' && e.sourceType === 'other_player' && typeof e.sourceIndex === 'number' && e.sourceIndex >= 0) {
+                if (isOwnDamage(e) && e.sourceType === 'other_player' && typeof e.sourceIndex === 'number' && e.sourceIndex >= 0) {
                     recentHitters.set(e.sourceIndex, tickNow);
                 }
             }

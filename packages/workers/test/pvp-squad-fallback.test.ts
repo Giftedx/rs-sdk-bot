@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { HELD_FOCUS, heldFocusOf, squadFallbackPlan, walkBackPile } from '../src/pvp/squad';
+import { HELD_FOCUS, heldFocusOf, lastCombatEventTick, squadFallbackPlan, walkBackPile } from '../src/pvp/squad';
 
 // A member on a multi-way tile at the gang post (Wilderness 16) with a teleport in the pack.
 const at = (o: { hp: number; enemyCount: number; allyCount: number; targetingMe: number; held?: boolean }) => squadFallbackPlan({
@@ -57,4 +57,12 @@ describe('squadFallbackPlan with the held focus', () => {
         expect(at({ hp: 75, enemyCount: 3, allyCount: 1, targetingMe: 2, held: true })).toBe('teleport');
         expect(at({ hp: 84, enemyCount: 3, allyCount: 1, targetingMe: 3, held: true })).toBe('teleport');
     });
+});
+
+test('the logout wait counts own hits, and not the hits of other players on a monster', () => {
+    const own = { type: 'damage_taken', targetType: 'player', tick: 20 }, dealt = { type: 'damage_dealt', targetType: 'npc', tick: 22 };
+    const other = { type: 'damage_taken', targetType: 'npc', tick: 30 };
+    expect(lastCombatEventTick([own, other])).toBe(20);
+    expect(lastCombatEventTick([own, dealt, other])).toBe(22);
+    expect(lastCombatEventTick([other])).toBe(-1);
 });

@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { isStopFilePresent } from '../stop';
 import { teleportRefused } from '../../../core/src/game-messages';
 import { openBot, settle } from '../../../core/src/bot';
+import { isOwnDamage } from '../../../core/src/combat-event-cursor';
 import type { Session } from '../../../core/src/inprocess';
 import { lootCapacity } from '../../../core/src/loot-policy';
 import { sessionWalker, walkPath, wildEscapeGoal } from '../../../core/src/walk';
@@ -172,7 +173,7 @@ export async function huntOnce(session: Session, cfg: Cfg, stopped: () => boolea
             const id = e.observationId ?? e.tick;
             if (id <= seenHit) continue;
             if (id > maxHit) maxHit = id;
-            if (e.type === 'damage_taken' && e.sourceType === 'other_player') hits.push({ tick: session.tick(), damage: e.damage, src: e.sourceIndex });
+            if (isOwnDamage(e) && e.sourceType === 'other_player') hits.push({ tick: session.tick(), damage: e.damage, src: e.sourceIndex });
         }
         seenHit = maxHit;
     };

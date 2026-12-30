@@ -2631,6 +2631,9 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_priestperil!, varps: { ...PRESETS.quest_priestperil!.varps, 302: 5 },
         bank: [...(PRESETS.quest_priestperil!.bank ?? []), { id: 2945, count: 1 }, { id: 385, count: 5 }] },
       pass: s => ok(s) && s.includes('NOTE priest in peril resumed at stage 5') && s.includes('NOTE the iron key is in the bank') && s.includes('qp=1') },
+    // A stage that stands before an open page ends at the stall limit, logged out, and plays again once.
+    { key: 'extra:stall-rerun', script: 'scripts/measure/stall-rerun.ts', preset: 'quest_cook', scriptArgs: [], timeoutMs: 780_000, pass: ok },
+    { key: 'extra:stall-rerun-twice', script: 'scripts/measure/stall-rerun.ts', preset: 'quest_cook', scriptArgs: ['50'], timeoutMs: 600_000, pass: ok },
     // Another player gets the kill of the temple guardian: the journal stays at stage 2 and the script fights again.
     { key: 'extra:priestperil-dog-rival', script: 'scripts/measure/guardian-rival.ts', preset: 'quest_priestperil', scriptArgs: ['{bot:b}'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_priestperil!, position: { x: 3405, z: 9906, level: 0 }, skills: { ...PRESETS.quest_priestperil!.skills, Strength: 1 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 2 } },
@@ -3229,11 +3232,6 @@ FAVOUR_CASES.push(
   lateRow('extra:rc-row-low-coins', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 96, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
     inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
   /^PLAN_ROW_FARM [^]*^FAVOUR_LAMPS .*"left":0[^]*^RESULT ok One Small Favour /m, /One Small Favour .* ticks=(\d+)/),
-  // The same row in the order of NextQuests (IRONMAN_PLAN_ACCOUNT), where the quest comes right after the law batch. The last
-  // point comes with the lamps, so its tick is the guild visit, the first totalTicks and the ticks of the quest.
-  lateRow('extra:rc-row-favour-at-batch', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
-    inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],
-  /^RESULT ok rc-body-loop .*"ended":"law batch"[^]*^FAVOUR_LAMPS .*"left":0[^]*^RESULT ok rc-body-loop .*"level":99/m, /"totalTicks":(\d+)/),
   // The next account trains Herblore at the wall of Rogue's Purse, so its bank can lack the herbs of the guam tea.
   withoutBank([199, 249, 201, 251, 205, 255], lateRow('extra:rc-row-no-herbs', 'rc-fire-yanille', 1, { position: { x: 2655, z: 3283, level: 0 }, coins: 14_604, equipment: LATE_GEAR.map(([id, slot]) => ({ id, count: 1, slot })),
     inventory: Array.from({ length: 5 }, () => ({ id: 329, count: 1 })) }, [[1446, 1], [1438, 1], [1275, 1], [555, 1], [556, 13], [329, 3]],

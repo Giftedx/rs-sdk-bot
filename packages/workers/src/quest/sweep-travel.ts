@@ -110,7 +110,7 @@ import {
     type Walked,
 } from './sweep-plan';
 import { castable } from './teleport-runes';
-import { countById } from '../../../core/src/inventory-count';
+import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { hpFloorOf } from '../../../core/src/hp-floor';
 import { hasPlainFood } from '../../../core/src/eat-guard';
 import { inGlarialsTomb, tombWayOut } from './resume';
@@ -3195,6 +3195,14 @@ export const leastShopPrice = (cost: number): number => Math.max(1, Math.floor(c
 
 /** The most coins a shop takes for one unit: a shelf far below its stock sells at 6 times the value (chaos runes 90, water runes 24). */
 export const mostShopPrice = (cost: number): number => Math.max(1, cost * 6);
+
+/**
+ * The coins to take from the bank for a shop trip that is planned to take `take`: the highest price of the whole order
+ * when the bank holds it, else all that the bank can spare beside `planned`, the coins that the quest takes. `free` are the
+ * coins in the pack that the quest does not need. The coins that stay over go on in the pack.
+ */
+export const lowShelfTake = (buys: readonly { count: number; cost: number }[], take: number, free: number, planned: number, bank: number): number =>
+    Math.max(take, Math.min(sumCounts(buys.map(b => ({ count: b.count * mostShopPrice(b.cost) }))) - free, bank - planned));
 
 /**
  * The failure text when the coins held cannot pay the rest of an order, or null when they can: at any shop, or at this

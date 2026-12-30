@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerLogout, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
+    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerLogout, isServerStall, isSessionStand, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
     stageForScript, stateFileFor, type KeyedState, type StageDef, type StageState,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
@@ -359,6 +359,29 @@ describe('row items after the supply level', () => {
         const stage = planStages().find(st => st.id.endsWith('-rune-pickaxe'))!;
         expect(stage.outputs.itemsUnlessLevel).toBeUndefined();
         expect(evaluateStage(stage, maxedMagic({})).missing).toContain('item Rune pickaxe not held');
+    });
+});
+
+// Practice: bun tools/hosted-bench.ts 'extra:stall-rerun' --seeds 7.
+describe('a stand of the script gets one more play', () => {
+    const stall = 'RESULT fail no progress: 450 ticks without xp, items, a new dialog or a journey';
+    const abort = (codes: string) => `RESULT fail LIVE_ANOMALY_ABORT: [LIVE_ANOMALY] ${codes} :: tick=5473 pos=2782,4456,0 hp=99/99`;
+    test('the stall limit of the session, bare or in the line of a failed step', () => {
+        expect(stallRerunsOf(1, `LOGOUT logged-out\n${stall}`)).toBe(1);
+        expect(stallRerunsOf(1, `${stall}\nRESULT fail Error: PLAN_ROW_STEP_FAILED plan-73-x: sweep hauntedmine: ${stall}`)).toBe(1);
+        expect(stallRerunsOf(0, stall)).toBe(0);
+    });
+    test('a stand that the live watch saw, and nothing worse', () => {
+        expect(stallRerunsOf(1, abort('STALL_HIGH_IDLE(idle=60/60t xp=0)'))).toBe(1);
+        expect(stallRerunsOf(1, abort('STALL_HIGH_IDLE(idle=60/60t xp=0) | ZERO_PROGRESS_LOOP(no_xp_inv_quest_for=480t box=4)'))).toBe(1);
+        expect(stallRerunsOf(1, abort('STALL_HIGH_IDLE(idle=60/60t xp=0) | HP_EMERGENCY(hp=3/99)'))).toBe(0);
+        expect(stallRerunsOf(1, 'RESULT fail LIVE_ANOMALY_ABORT: planned stop: owner')).toBe(0);
+    });
+    test('a fault of the server keeps its two plays, and each other failure gets none', () => {
+        expect(stallRerunsOf(1, 'RESULT fail session ended: disconnected')).toBe(2);
+        expect(stallRerunsOf(1, 'RESULT fail died')).toBe(0);
+        expect(stallRerunsOf(1, `${stall}\nRESULT fail died`)).toBe(0);
+        expect(stallRerunsOf(1, 'RESULT fail no progress: walk rejected 3 times')).toBe(0);
     });
 });
 

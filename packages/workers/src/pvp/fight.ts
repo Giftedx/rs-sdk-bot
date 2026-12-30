@@ -24,6 +24,7 @@ import { offThreadRouteWanted } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { tickWaits } from '../../../core/src/tick-stream';
 import { expandPath, sessionWalker, wildEscapeGoal } from '../../../core/src/walk';
+import { isOwnDamage } from '../../../core/src/combat-event-cursor';
 import { checkKillFeed, killFeed, settleKillFeed } from './pk-kill-feed';
 import { armourDefence, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
 import { castable } from '../quest/teleport-runes';
@@ -1248,7 +1249,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             if (id <= seenEvent || e.tick < start) continue;
             if (id > maxEvent) maxEvent = id;
             if (e.type === 'damage_dealt' && e.targetType === 'other_player') eventDealt.push(e.damage);
-            if (e.type === 'damage_taken') { result.taken += e.damage; if (e.sourceType === 'other_player') hits.push({ tick: now, damage: e.damage, src: e.sourceIndex }); }
+            if (isOwnDamage(e)) { result.taken += e.damage; if (e.sourceType === 'other_player') hits.push({ tick: now, damage: e.damage, src: e.sourceIndex }); }
         }
         seenEvent = maxEvent;
         // escapeOutnumbered: in multi-way combat, hits from that many players in 8 ticks start the escape for good, food
