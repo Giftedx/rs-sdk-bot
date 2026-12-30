@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BARROWS_KIT, combatKitTotals, validateCombatKit } from '../src/combat/trip-kit';
-import { BROTHERS, BROTHER_DATA, BROTHER_ORDER, DOORS, EDGES, decodeRun, doorTiles, nextBrother, puzzleAnswer, tunnelNode, tunnelRoute, type Edge, type Room } from '../src/combat/barrows';
+import { prayerReserve, BROTHERS, BROTHER_DATA, BROTHER_ORDER, DOORS, EDGES, decodeRun, doorTiles, nextBrother, puzzleAnswer, tunnelNode, tunnelRoute, type Edge, type Room } from '../src/combat/barrows';
 
 const CONTENT = resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content');
 const read = (p: string) => readFileSync(resolve(CONTENT, p), 'utf8');
@@ -95,4 +95,14 @@ test('the trip kit has the tools of both fights and fits the pack', () => {
     const slots = BARROWS_KIT.filter(i => i.slot === undefined).reduce((n, i) => n + (i.id === 385 ? i.count : 1), 0);
     expect(slots).toBe(28);
     expect(validateCombatKit(BARROWS_KIT)).toContainEqual({ skill: 'Ranged', level: 70 });
+});
+
+test('the prayer stays for Karil only while he is still to come out of his own crypt', () => {
+    const none = new Set<never>();
+    expect(prayerReserve('verac', { killed: none, tunnel: 'ahrim' })).toBeGreaterThan(0);
+    expect(prayerReserve('verac', { killed: none, tunnel: null })).toBeGreaterThan(0);
+    expect(prayerReserve('karil', { killed: none, tunnel: 'ahrim' })).toBe(0);
+    expect(prayerReserve('verac', { killed: new Set(['karil'] as const), tunnel: 'ahrim' })).toBe(0);
+    // Seed 7: 44 points went to the drain of the crypts while Verac took 60 hitpoints.
+    expect(prayerReserve('verac', { killed: none, tunnel: 'karil' })).toBe(0);
 });

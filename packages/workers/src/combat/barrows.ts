@@ -190,6 +190,12 @@ const PASS_TICKS = 60;
 const CHEST_FOOD = 14;
 /** The prayer points that one fight with Karil takes. He does the most damage of the six, so the others do not get them. */
 const KARIL_PRAYER = 48;
+
+/** The points that stay for Karil in the fight with another brother. When he guards the tunnel he comes last, and the
+ *  crypts drain all points before that (barrows_prayer_drain in barrows.rs2), so nothing is kept. */
+export function prayerReserve(b: Brother, run: Pick<BarrowsRun, 'killed' | 'tunnel'>): number {
+    return b === 'karil' || run.killed.has('karil') || run.tunnel === 'karil' ? 0 : KARIL_PRAYER;
+}
 const CAST_TICKS = 5;
 
 export interface BarrowsOptions {
@@ -271,7 +277,7 @@ export async function runBarrows(s: CombatSession, o: BarrowsOptions) {
         }
         if (want !== null && points() > 0 && !praying(want)) await s.sdk.sendTogglePrayer(want);
     };
-    const mayPray = (b: Brother) => points() > (b === 'karil' || run().killed.has('karil') ? 0 : KARIL_PRAYER);
+    const mayPray = (b: Brother) => points() > prayerReserve(b, run());
     const food = () => inv().find(i => (BARROWS_FOOD as readonly number[]).includes(i.id));
     const foodCount = () => inv().filter(i => (BARROWS_FOOD as readonly number[]).includes(i.id)).length;
     let ateAt = -99;
