@@ -607,7 +607,8 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
    }
   }
   const reserved=typeof options.reserved==='function'?options.reserved():options.reserved;
-  if(curePoison&&poisoned&&!pending&&s.tick()-lastCureTick>=10){
+  // A window takes no click on the pack, and a lost drink would hold the next one for 10 ticks.
+  if(curePoison&&poisoned&&!pending&&!isServiceWindowOpen(state)&&s.tick()-lastCureTick>=10){
    const inv:FoodItem[]=state?.inventory??[];
    let anti:FoodItem|undefined;
    for(const id of ANTIPOISON_IDS){
