@@ -564,7 +564,7 @@ describe('the cuts of an account order', () => {
         expect(env([]).FISH_BANK).not.toBe('lumbridge');
         expect(texts('imp-catcher', cuts)).toEqual([RIVER_KIT_STEP.text, ...texts('imp-catcher', [])]);
         const row = (own: string[]) => withQuestMoves(BASE, loadIronmanActivities(), own).find(a => a.id === 'fish-3t-shilo')!;
-        expect(row(cuts)).toMatchObject({ requires: ['sea-slug'], place: 'lumbridge', coins: { cost: 4_412 }, train: { skill: 'fishing', toLevel: 99, side: { cooking: 1.2101 } } });
+        expect(row(cuts)).toMatchObject({ requires: ['sea-slug'], place: 'lumbridge', coins: { cost: 4_612 }, train: { skill: 'fishing', toLevel: 99, side: { cooking: 1.2101 } } });
         // The strict proof and the calibration of Shilo Village say nothing about the river.
         expect([row([]).strict, row([]).calibration].filter(Boolean).length).toBeGreaterThan(0);
         expect([row(cuts).strict, row(cuts).calibration]).toEqual([undefined, undefined]);
