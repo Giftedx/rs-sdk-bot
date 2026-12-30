@@ -767,7 +767,7 @@ const isAttackOption = (npc: any, optionIndex: unknown): boolean => {
     return opt ? /^attack$/i.test(opt.text ?? '') : optionIndex === 2;
 };
 
-export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number | ((maxHp: number) => number); food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
+export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean|string; cap?: number; eatAt?: number | ((maxHp: number) => number); food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
@@ -1200,7 +1200,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         await wieldWeaponBack();
     };
     const guard = async (label: string): Promise<void> => {
-        if(opts.stop?.())await fail(`stopped during ${label}`);
+        const asked=opts.stop?.();
+        if(asked)await fail(typeof asked==='string'?asked:`stopped during ${label}`);
         if (stats.died) await fail(`died during ${label}`);
         if (retreating) await retreat(label);
         if (sustain.failure()) await fail(`${sustain.failure()} during ${label}`);
@@ -1504,7 +1505,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             corridorArrived = true;
         };
         // The corridor walk; `signal` stops it when a plan with a travel leg comes while it walks (early-walk.ts).
-        const corridor=(signal?:AbortSignal)=>walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure()||!!signal?.aborted,
+        const corridor=(signal?:AbortSignal)=>walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!opts.stop?.()||!!sustain.failure()||!!signal?.aborted,
             near:(point,tolerance)=>{const p=pos();return atCorridorPoint(p&&{x:p.worldX,z:p.worldZ,level:p.level},point,tolerance);},walk:(points,options)=>walkPath(walker,points,{...options,...(log?{log}:{}),...(signal?{signal}:{})}),
             onAttempt:(attempt,result)=>{stats.walkTicks+=result.ticks;if(attempt>0)noteRetry('walk',label,attempt);log?.(`attempt ${attempt} ${JSON.stringify(result)}`);},
             // As in teleport() below: the world router can cast a teleport on the way, so a landing by Lumbridge
