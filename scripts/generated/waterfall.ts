@@ -6,7 +6,7 @@
 // Route notes (bun research/route-danger.ts): the gnome cellar (hobgoblins), Glarial's tomb (skeletons,
 // zombies, moss giants) and the falls (shadow spiders, skeletons, fire giants max hit about 7) have aggressive NPCs
 // with hunt range 1-2. The bot never fights; it eats a lobster at 7 HP or less.
-import { inGlarialsTomb, tombGoesOn, WATERFALL_PUZZLE_ROOM, WATERFALL_RAISED_ROOM, waterfallWayOn } from '../../packages/workers/src/quest/resume';
+import { WATERFALL_PUZZLE_ROOM, WATERFALL_RAISED_ROOM, waterfallWayOn } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { holdSessionEater } from '../../packages/core/src/sustain';
@@ -20,6 +20,7 @@ import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientPr
 import { questFlags } from '../../packages/core/src/quest-status';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { hasPlainFood } from '../../packages/core/src/eat-guard';
+import { guardProtectsMelee } from '../../packages/core/src/danger';
 
 const LOC = {
     raft: { id: 1987, x: 2509, z: 3493 },
@@ -127,6 +128,10 @@ export function waterfallLedgeMissing(held: readonly { id: number; count?: numbe
     return missing;
 }
 
+// The tomb takes up to this many points with 10 Hitpoints. The altar comes after it, so that the falls start with full
+// points: two or three spider attacks halve them, and the crate trip and both crossings take 15 more.
+export const WATERFALL_TOMB_PRAYER = 24;
+export const WATERFALL_FALLS_PRAYER = 43;
 // The prayer points that the crossing keeps in reserve: below this the fire giant room is not entered.
 export const WATERFALL_CROSS_PRAYER = 8;
 // Each shadow spider attack takes half the prayer points, hit or miss (shadow_spider.rs2 shadow_spider_drain:
@@ -138,12 +143,24 @@ export function prayerAfterSpiders(points: number, attacks: number): number {
 }
 // A resume outside the falls prays at the East Ardougne altar before the raft when two spider attacks on the way to the
 // double door would leave less than the reserve: a trip back out from the door costs the ledge exit and a second entry.
-// The tomb takes up to this many points with 10 Hitpoints. The altar comes after it, so that the falls start with full
-// points: two or three spider attacks halve them, and the crate trip and both crossings take 15 more.
-export const WATERFALL_TOMB_PRAYER = 24;
-export const WATERFALL_FALLS_PRAYER = 43;
 export function waterfallEntryNeedsAltar(points: number): boolean {
     return prayerAfterSpiders(points, 2) < WATERFALL_CROSS_PRAYER;
+}
+
+const inGlarialsTomb = (x: number, z: number): boolean => x >= 2520 && x <= 2560 && z >= 9795 && z <= 9850;
+/**
+ * A level 84 giant of the tomb lands about 1 attack in 28 through Protect from Melee (roving_tomb.rs2 ai_opplayer2 rolls
+ * again against magic defence), for up to 14 of the 10 Hitpoints. After such a hit with no food left, the way out is the
+ * same walk as the way on, and the prayer still stops the other attacks. So the visit goes on: an escape ends the run.
+ * The prayer guard has the prayer off between attacks, so its cover counts as the prayer. The ground of the tombstone has
+ * no monster and counts too: the HP floor acts for 16 ticks after a hit.
+ */
+export function tombGoesOn(state: any, food: boolean): boolean {
+    const p = state?.player;
+    if (food || !p) return false;
+    if (p.worldX >= 2550 && p.worldX <= 2564 && p.worldZ >= 3438 && p.worldZ <= 3450) return true;
+    return inGlarialsTomb(p.worldX, p.worldZ) && (state.prayers?.prayerPoints ?? 0) > 0
+        && (state.prayers?.activePrayers?.[PROTECT.melee] === true || guardProtectsMelee(state));
 }
 
 /**
@@ -693,7 +710,7 @@ try {
     const fast = async (pts: PathPoint[], look?: number, reclickAt?: number): Promise<number> => {
         const at = pos();
         // The danger check refuses a walk at low Hitpoints. In the tomb the prayer holds, and no way out is safer.
-        const deps = at && inGlarialsTomb({ x: at.worldX, z: at.worldZ }) ? { ...walker, danger: mazeWalker.danger! } : walker;
+        const deps = at && inGlarialsTomb(at.worldX, at.worldZ) ? { ...walker, danger: mazeWalker.danger! } : walker;
         const r = await walkPath(deps, pts, {
             ...(look !== undefined ? { look } : {}),
             ...(reclickAt !== undefined ? { reclickAt } : {}),

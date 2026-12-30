@@ -2302,17 +2302,6 @@ const GLARIALS_TOMB = [2520, 9795, 2560, 9850] as const, TOMBSTONE_GROUND = [255
 export const inGlarialsTomb = (at: { x: number; z: number }): boolean => inTiles(at, GLARIALS_TOMB);
 type LowHpState = { player?: { worldX: number; worldZ: number } | null; prayers?: { prayerPoints?: number; activePrayers?: readonly boolean[] } } | null | undefined;
 const stateTile = (state: LowHpState) => (state?.player ? { x: state.player.worldX, z: state.player.worldZ } : undefined);
-/**
- * Whether the visit to the tomb goes on at low Hitpoints (hp-floor.ts plannedLowHp). A level 84 giant lands about 1
- * attack in 28 through Protect from Melee (roving_tomb.rs2 ai_opplayer2 rolls again against magic defence), for up to 14
- * of 10 Hitpoints. With no food left the way out is the same walk as the way on, and the prayer stops the other attacks,
- * so an escape only ends the run. The ground of the tombstone counts too: the HP floor acts for 16 ticks after a hit.
- */
-export function tombGoesOn(state: LowHpState, food: boolean): boolean {
-    const at = stateTile(state);
-    if (food || !at) return false;
-    return inTiles(at, TOMBSTONE_GROUND) || (inGlarialsTomb(at) && (state?.prayers?.prayerPoints ?? 0) > 0 && state?.prayers?.activePrayers?.[14] === true);
-}
 /** Whether the walk out of the tomb goes on with no prayer point left: a stop in the tomb logs in between the giants again. */
 export function tombWayOut(state: LowHpState, food: boolean): boolean {
     const at = stateTile(state);
