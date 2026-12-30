@@ -1380,15 +1380,24 @@ export function trollloveFrom(stage: number): number | undefined {
 }
 // Dunstan takes the logs, iron bar and rope for the sled (22); the sled wax takes the wax and the swamp tar and gives
 // the cake tin back (quest_troll_love.rs2:67-98).
-export function trollloveSpent(stage: number): readonly number[] {
-    if (stage >= 25) return [1517, 2351, 954, 30, 1939];
-    return stage >= 22 ? [1517, 2351, 954] : [];
+const TL = { sled: 4083, waxed: 4084, sledWax: 4085, flower: 4086 };
+// What a death took is made again until Ug has the flower (30): Dunstan makes another sled of new materials
+// (death_smithy.rs2 trollromance_dunstan_lost_sled, trollromance_dunstan_another_sled), and a lost flower takes another ride.
+export function trollloveSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const sled = [1517, 2351, 954], wax = [30, 1939];
+    if (stage < 22) return [];
+    if (!count) return stage >= 25 ? [...sled, ...wax] : sled;
+    if (stage >= 35 || count(TL.waxed) > 0 || (stage === 30 && count(TL.flower) > 0)) return [...sled, ...wax];
+    return [...(count(TL.sled) > 0 ? sled : []), ...(count(TL.sledWax) > 0 ? wax : [])];
 }
 export function trollloveHeld(stage: number): readonly number[] {
-    if (stage === 22) return [4083, 4085];
-    if (stage === 25) return [4084];
-    if (stage === 30) return [4086];
-    return [];
+    if (stage < 22 || stage > 30) return [];
+    return [TL.sled, TL.sledWax, ...(stage >= 25 ? [TL.waxed] : []), ...(stage === 30 ? [TL.flower] : [])];
+}
+/** A run with no sled starts at Dunstan's smithy in Burthorpe. The preset start beside Ug is the wrong side of the mountain. */
+export function trollloveStart(stage: number, count: (id: number) => number): { x: number; z: number; level: number } | undefined {
+    const lost = stage >= 22 && stage <= 30 && ![TL.sled, TL.waxed, ...(stage === 30 ? [TL.flower] : [])].some((id) => count(id) > 0);
+    return lost ? { x: 2921, z: 3570, level: 0 } : undefined;
 }
 
 // In Search of the Myreque: %routequest (varp 387), quests/quest_routequest/configs/quest_routequest.constant (Vanstrom
@@ -2769,7 +2778,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'druidspirit', title: /Nature Spirit/i, stage: druidspiritJournalStage, complete: 110, from: druidspiritFrom, spent: druidspiritSpent,
         held: druidspiritHeld,
     },
-    trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld },
+    trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld, start: trollloveStart },
     routequest: { key: 'routequest', title: /In Search of the Myreque/i, stage: routequestJournalStage, complete: 105, spent: routequestSpent },
     // The blanket that the account took from the den before a stop at 10.
     drunkmonk: {
