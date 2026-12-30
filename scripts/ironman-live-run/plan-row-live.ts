@@ -1281,6 +1281,11 @@ export function deathSupplySteps(step: RowStep | null, result: string, steps: re
     const at = steps.findIndex(s => s.quest === quest && resumableQuestOf(s.text) === slug);
     return at < 0 ? [] : steps.slice(0, at).filter(s => s.quest === quest && !resumableQuestOf(s.text));
 }
+/** Whether a supply step of a quest plays once more: its try number `attempt` ended in a death, which no person has to repair. */
+export function supplyDeathAgain(step: RowStep | null, result: string, steps: readonly RowStep[], attempt: number): boolean {
+    return attempt === 1 && !!step?.quest && /\bdied\b(?!=false)/.test(result) && !resumableQuestOf(step.text)
+        && steps.some(s => s.quest === step.quest && !!resumableQuestOf(s.text));
+}
 const STEEL_NAIL_SCRIPT = 'scripts/route/steel-nails.ts';
 const IRON_BAR = 2351;
 /**
@@ -2780,7 +2785,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             if (retry.feed !== false) await feedForFight();
             return runStep(text, step, farms, attempt);
         }
-        const next = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : mealFlee(text, result, attempt) ? 'again' : afterFailure(step, attempt);
+        const after = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : mealFlee(text, result, attempt) ? 'again' : afterFailure(step, attempt);
+        const next = after === 'stop' && supplyDeathAgain(step, result, 'steps' in info.spec ? info.spec.steps : [], attempt) ? 'again' : after;
         if (next === 'again' || next === 'on') {
             emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
             // The next try, or the next step, needs a new login after a death.
