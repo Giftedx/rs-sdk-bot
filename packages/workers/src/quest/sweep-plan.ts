@@ -421,7 +421,7 @@ export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
 // Quests with a melee fight that wield the account's best one-handed weapon (fireMeleeWeapon). In Dragon Slayer the
 // anti-dragon shield takes the other hand. Witch's House and The Tourist Trap wield it in place of the one scimitar that
 // their WORN_KIT names.
-// In The Fremennik Trials the weapon is for the Draugen (armedStage): bare hands took 121 to 210 ticks.
+// In The Fremennik Trials the weapon is for the Draugen (armedStage).
 export const ARMED_QUESTS: ReadonlySet<string> = new Set(['dragon', 'ball', 'desertrescue', 'viking']);
 /** False for a resumed stage after the fight: Thorvald's ladder refuses a weapon, and Peer has banked it. */
 export const armedStage = (quest: string, stage = 0): boolean => ARMED_QUESTS.has(quest) && (quest !== 'viking' || stage <= 4);
