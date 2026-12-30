@@ -1643,7 +1643,7 @@ export const shiloGemsBuyable = (missing: readonly number[], soldOut: (cutId: nu
  */
 export function shiloGemsEmptyError(visits: number, missing: readonly number[], buyable: boolean): string {
     const why = `legends-prep shilo gem rocks empty in ${visits} visits with no player in view, missing gems ${missing.join(',')}`;
-    if (visits > SHILO_GEM_EMPTY_VISITS || (visits === SHILO_GEM_EMPTY_VISITS && !buyable)) return `${why}, and no shop to buy them`;
+    if (visits > SHILO_GEM_EMPTY_VISITS || (visits === SHILO_GEM_EMPTY_VISITS && !buyable)) return `${why}, and no shop to buy them. Wait logged out, then give the job a new repair mark (--retry-repeat): the count starts again with the runner`;
     return `${why} ${waitOfflineText(SHILO_GEM_OFFLINE_TICKS.noKit)} ${CONTESTED_WORD} ${siteToken('shilo-gems')}`;
 }
 

@@ -2016,7 +2016,7 @@ describe('Shilo gem rocks that stay empty with nobody in view', () => {
     test('the visits without a gem have a bound, and the last one names the cause and asks for no wait', async () => {
         for (let i = 1; i < SHILO_GEM_EMPTY_VISITS; i++) expect(isContestedWait((await emptyGemSite('empty-bound', { relog: true })).why)).toBe(true);
         const { why } = await emptyGemSite('empty-bound', { relog: true });
-        expect(why).toContain(`empty in ${SHILO_GEM_EMPTY_VISITS} visits with no player in view, missing gems 1609, and no shop to buy them`);
+        expect(why).toContain(`empty in ${SHILO_GEM_EMPTY_VISITS} visits with no player in view, missing gems 1609, and no shop to buy them. Wait logged out, then give the job a new repair mark`);
         expect(parseWaitOffline(why)).toBeNull();
         expect(isContestedWait(why)).toBe(false);
     });
