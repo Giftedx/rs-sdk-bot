@@ -3,6 +3,7 @@ import type { BotAction } from '../vendor/rs-sdk/sdk/types';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/planner/src/curve';
 import { finish } from '../packages/core/src/bot';
+import type { Session } from '../packages/core/src/inprocess';
 import { miningProfiles, MINING_SITES, incidentalMiningGems, runRotationMining, siteTiles } from '../packages/workers/src/gather';
 import {
     openHelperAndMain,
@@ -35,9 +36,21 @@ export const IRON_ORE_XP_25X = 875;
 
 export const MINING_GLORY_IDS = [OBJ_GLORY_4, 1710, 1708, 1706] as const;
 
-const CWARS_TO_ARDY_ZOO_WAYPOINTS: readonly [number, number, number][] = [
-    [2540, 3185, 4], [2603, 3234, 1],
-];
+/**
+ * The only way on foot from Castle Wars to Ardougne runs over a strip of three tiles past the spawn of a wolf (npc 106 at 2478,3200).
+ * The walker closes it for an account with 10 Hitpoints, so the route clicks these two tiles itself: about 12 ticks at a run.
+ */
+export const WOLF_STRIP = { from: [2480, 3189], over: [[2479, 3201], [2483, 3209]] } as const;
+
+async function runPastWolf(s: Session, stop: () => boolean): Promise<void> {
+    for (const [x, z] of WOLF_STRIP.over) {
+        const there = () => { const p = s.sdk.getState()?.player; return !!p && chebDist({ x, z }, { x: p.worldX, z: p.worldZ }) <= 1; };
+        for (let tries = 0; tries < 4 && !stop() && !there(); tries++) {
+            await s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
+            await waitUntil(s, there, { timeoutTicks: 10 });
+        }
+    }
+}
 
 // 18 supply slots (no Super energy(4) — NODE_INFINITE_RUN=true): Doric's Quest (Mining 1->49) + Castle Wars -> Ardougne Zoo 3t knife.
 export const MINING_SPECIALIST_SUPPLIES: Readonly<Record<number, number>> = {
@@ -204,7 +217,9 @@ if (import.meta.main) {
                 p => p.level === 0 && p.worldX >= 2430 && p.worldX <= 2455 && p.worldZ >= 3075 && p.worldZ <= 3105,
                 isStopped,
             );
-            await walkWaypointsSafe(main, CWARS_TO_ARDY_ZOO_WAYPOINTS, isStopped);
+            await walkWaypointsSafe(main, [[...WOLF_STRIP.from, 1]], isStopped);
+            await runPastWolf(main, isStopped);
+            await walkWaypointsSafe(main, [[2603, 3234, 1]], isStopped);
         } else {
             await rubTeleport(
                 main,
