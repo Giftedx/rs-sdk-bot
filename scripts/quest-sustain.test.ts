@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {ANTIPOISON_IDS,selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from '../packages/core/src/sustain';
+import {sessionPoisoned,ANTIPOISON_IDS,selectQuestFood,startQuestSustain,questFoodDefinitions,defaultEatAt} from '../packages/core/src/sustain';
 import {waitUntil} from '../packages/core/src/ticks';
 import {withdrawBatchFast} from '../packages/core/src/bank-trip';
 
@@ -199,4 +199,24 @@ test('startQuestSustain drinks lowest-dose unreserved antipoison when poisoned u
  expect(g.sent).toEqual([{type:'useInventoryItem',slot:1,optionIndex:1,reason:'SDK antipoison'}]);
  expect(ANTIPOISON_IDS[0]).toBe(179);
  e.stop();
+});
+
+test('a poison from one quest is still known to the next sustain of the session, until a dose cures it', async () => {
+ const antiItem=(id:number,slot:number)=>({id,slot,count:1,optionsWithIndex:[{text:'Drink',opIndex:1}]});
+ const base=(inv:any[],texts:string[])=>({skills:[{name:'Hitpoints',level:80,baseLevel:99}],inventory:inv,gameMessages:texts.map(text=>({text}))});
+ const g=game(base([],[]) as any);
+ const first=startQuestSustain(g.s,{food:[385],eatAt:40});
+ g.set(base([],['You have been poisoned!']) as any);
+ await g.step();
+ first.stop();
+ expect(sessionPoisoned(g.s.sdk,g.s.tick())).toBe(true);
+ // The next sustain starts behind the message, and the account now holds a dose.
+ g.set(base([antiItem(175,0)],['You have been poisoned!']) as any);
+ const next=startQuestSustain(g.s,{food:[385],eatAt:40});
+ await g.step();
+ expect(g.sent).toEqual([{type:'useInventoryItem',slot:0,optionIndex:1,reason:'SDK antipoison'}]);
+ g.set(base([],['You have been poisoned!']) as any);
+ await g.step();
+ expect(sessionPoisoned(g.s.sdk,g.s.tick())).toBe(false);
+ next.stop();
 });

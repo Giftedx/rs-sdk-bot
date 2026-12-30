@@ -2,18 +2,20 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
-import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, afterFailure, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
-    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    legendsPrayerPickMinShortXp, lundailRowBuy, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
+    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
+    legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
+import { MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { parseStep } from '../../packages/core/src/chain-step';
+import { XP_99 } from './stage-receipt';
 
 /** `read` with the plan of `account`, as a live run of it reads its rows. */
 function asAccount<T>(account: string, read: () => T): T {
@@ -125,6 +127,25 @@ describe('the cuts of an account order', () => {
             expect(next.pick).toEqual({ pick: 'Herblore', shortXp: 59_708 });
             expect(next.limit).toBeGreaterThan(70_000);
         }
+    });
+
+    test('ecto-bones keeps dragon bones of the camp and worships them between Priest in Peril and Shades of Mort\'ton', () => {
+        for (const cuts of [['ecto-bones'], ['camp-99', 'bone-yard', 'ecto-bones']]) {
+            expect(texts('ranged-dragons', cuts).filter(t => t.includes('ranged-dragons.ts'))).toEqual([`${CAMP_99_STEP} KEEP_BONES=10`]);
+            expect(texts('ranged-dragons', cuts).filter(t => t.includes('arrows-own.ts camp')).every(t => t.match(/CAMP_BONES=0/g)?.length === 1)).toBe(true);
+            // The messenger wait of Regicide buries spare bones. Toban of Watch Tower took one of the ten before.
+            expect(parseStep(texts('regicide', cuts).find(t => t.includes('regicide-prep.ts'))!).env.KEEP_BONES).toBe('9');
+            const chain = texts('qp-morytania-chain', cuts), ecto = chain.indexOf(ECTO_STEP.text);
+            expect([chain[ecto - 1], chain[ecto + 1]].map(t => /sweep (\w+)/.exec(t!)?.[1])).toEqual(['priestperil', 'mortton']);
+            expect(chain.at(-1)).toBe('scripts/route/morytania-prep.ts exit');
+        }
+        expect(texts('qp-morytania-chain', [])).not.toContain(ECTO_STEP.text);
+        // Without a dragon bone the trip has nothing to worship, and pray-finish stays the way to Prayer 99.
+        expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 })).run).toBe(false);
+        expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 }, [[536, 9]])).run).toBe(true);
+        // A stopped trip can hold its bones as bonemeal.
+        expect(stepDecision(ECTO_STEP, view({ Prayer: 387_000 }, [[4261, 2]])).run).toBe(true);
+        expect(texts('pray-finish', ['ecto-bones'])).toEqual(texts('pray-finish', []));
     });
 
     const NEXT = loadIronmanAccountOrder('HardRockCafe')!, BASE = loadIronmanAccountOrder('HaggisNew')!;
@@ -262,6 +283,92 @@ describe('the cuts of an account order', () => {
         // The trainer skips itself at Ranged 99.
         const spec = planRowSpec('ranged-30-unlock', NEXT, cuts)!;
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
+    });
+
+    test('tutab-laws buys few laws at Lundail and the rest inside Monkey Madness, with those of the Runecraft row', () => {
+        const cuts = ['early-lundail', 'tutab-laws'], law = (row: string, script: string, own: string[]) => texts(row, own).find(t => t.includes(script))!;
+        expect(lundailRowBuy(cuts).law).toBe(TUTAB_CUT_LUNDAIL_LAWS);
+        expect(lundailRowBuy(cuts).held).toEqual(lundailRowBuy(['early-lundail']).held);
+        expect(law('lundail-runes', 'lundail-laws.ts', cuts)).toContain(`lundail-laws.ts ${TUTAB_CUT_LUNDAIL_LAWS} `);
+        expect(parseStep(law('monkey-madness', ' mm ', cuts)).env.MM_LAWS).toBe(String(TUTAB_QUEST_LAWS + RUNECRAFT_LAWS));
+        expect(parseStep(law('monkey-madness', ' mm ', ['early-lundail'])).env).not.toHaveProperty('MM_LAWS');
+        // The alch row and its fallbacks keep the laws of the Runecraft row on top of their own.
+        const total = (own: string[], script: string) => Number(/(?:laws\.ts |LAWS=)(\d+)/.exec(law('magic-alch-lundail', script, own))![1]);
+        for (const script of ['lundail-laws.ts', 'tutab-runes.ts', 'guild-runes.ts']) expect(total(cuts, script) - total(['early-lundail'], script)).toBe(RUNECRAFT_LAWS);
+        const held = (own: string[]) => runeHolds('biohazard', NEXT, planHolds(own)).lawrune!;
+        expect(held(cuts) - held(['early-lundail'])).toBe(RUNECRAFT_LAWS);
+        // The coins that Lundail does not get pay for the laws of Tutab.
+        const saved = lundailShelfCost(563, lundailRowBuy(['early-lundail']).law) - lundailShelfCost(563, TUTAB_CUT_LUNDAIL_LAWS);
+        expect(tutabLawPlan({ want: TUTAB_QUEST_LAWS + RUNECRAFT_LAWS, owned: 14, casts: 3, coins: 2_700 + saved, meals: 2_800 }).laws).toBe(95);
+    });
+
+    test('tutab-laws charges the purchase to Monkey Madness, in the schedule and in the funding of the live row', () => {
+        const coins = (row: string, own: string[]) => withQuestMoves(NEXT, loadIronmanActivities(), own).find(a => a.id === row)!.coins!.cost!;
+        const plain = ['early-lundail'], cuts = [...plain, 'tutab-laws'], want = TUTAB_QUEST_LAWS + RUNECRAFT_LAWS;
+        const laws = (owned: number) => tutabLawPlan({ want, owned, casts: 3, coins: Infinity, meals: 0 }).coins;
+        expect(coins('monkey-madness', cuts) - coins('monkey-madness', plain)).toBe(laws(14));
+        expect(coins('lundail-runes', plain) - coins('lundail-runes', cuts))
+            .toBe(lundailShelfCost(563, lundailRowBuy(plain).law) - lundailShelfCost(563, TUTAB_CUT_LUNDAIL_LAWS));
+        const plan = process.env.IRONMAN_PUBLIC_PLAN;
+        const cost = { source: 'fixture', coins: 50, relogs: { floor: 0, realistic: 0 } };
+        const measurements = {
+            slayer: { ...cost, endPlace: 'falador', xpPerTick: { floor: 25, realistic: 20 }, side: { hitpoints: 1 } },
+            fenkenstrain: { ...cost, ticks: { floor: 76, realistic: 101 } },
+        };
+        const price = (own: string[], owned: number, started = false) => {
+            process.env.IRONMAN_PUBLIC_PLAN = JSON.stringify({ order: NEXT, measurements, cuts: own });
+            const at = { ...view({ Hitpoints: xpForLevel(76), Magic: xpForLevel(58) }), bankObserved: true, startedQuests: new Set(started ? ['monkey madness'] : []),
+                ownedCounts: new Map([[2357, 1], [1759, 1], [563, owned], [554, 3], [556, 9], [1891, 6], [329, 9]]) };
+            return purchaseCost('monkey-madness', coins('monkey-madness', own), at);
+        };
+        try {
+            // The kit is owned: the meals alone without the cut, and the quest's own reserve for them with the laws.
+            expect(price(plain, 14)).toBe(7 * 212);
+            for (const owned of [14, 50]) expect(price(cuts, owned)).toBe(MM_MEAL_COINS + 3 * MM_GLIDER_TOLL + laws(owned));
+            expect(price(cuts, want + 3)).toBe(7 * 212);
+            // A started quest can be past the shop: no farm for the laws.
+            expect(price(cuts, 14, true)).toBe(coins('monkey-madness', plain));
+        } finally {
+            if (plan === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = plan;
+        }
+    });
+
+    test('favour-runecraft ends the Runecraft loop where the two lamps of One Small Favour give the rest', () => {
+        const cuts = ['favour-runecraft'], spec = (row: string, own: string[]) => planRowSpec(row, NEXT, own) as { steps: RowStep[] };
+        const [guild, loop, quest, rest] = spec('rc-fire-yanille', cuts).steps;
+        expect(parseStep(loop!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=192', 'LAMP_XP=500000']);
+        expect(quest).toMatchObject({ text: 'scripts/generated/quest-favour.ts LAMP_SKILL=runecraft', needsQuests: ['Rune Mysteries Quest', 'Druidic Ritual', 'Shilo Village'] });
+        expect(rest).toEqual(spec('rc-fire-yanille', []).steps[1]!);
+        expect(parseStep(spec('herb-34-unlock', cuts).steps[0]!.text).env).toMatchObject({ HERB_RESERVE: '249:2,251:1,255:1' });
+        expect(NEXT.indexOf('herb-34-unlock')).toBeLessThan(NEXT.indexOf('rc-fire-yanille'));
+        // Its quests are done before the row, so the last step runs only after a quest that gave no lamp.
+        for (const r of ['rune-mysteries', 'druidic-ritual', 'shilo-village']) expect(NEXT.indexOf(r)).toBeLessThan(NEXT.indexOf('rc-fire-yanille'));
+        expect(stepDecision(rest!, view({ Runecraft: XP_99 })).run).toBe(false);
+        // A quest that fails twice does not stop the row: the last step trains to 99, and the Slayer row plays the quest then.
+        expect([afterFailure(quest!, 1), afterFailure(quest!, 2), afterFailure(loop!, 1), afterFailure(null, 1)]).toEqual(['again', 'on', 'stop', 'stop']);
+        const late = spec('slayer-99', cuts).steps.find(s => s.text.includes('quest-favour.ts'))!, favourQuests = quest!.needsQuests!;
+        const done = (quests: readonly string[]) => ({ ...view({ Slayer: 0 }), completeQuests: new Set(quests.map(q => q.toLowerCase())) });
+        expect(stepDecision(late, done(favourQuests)).run).toBe(true);
+        // With the quest done it still runs, for a lamp that the Runecraft row left.
+        expect(stepDecision(late, done([...favourQuests, 'One Small Favour'])).run).toBe(true);
+        // The guild visit: a stopped row with its runes makes no second one, and one past the loop buys nothing.
+        const before = process.env.IRONMAN_PUBLIC_PLAN;
+        try {
+            process.env.IRONMAN_PUBLIC_PLAN = 'trial';
+            expect(planCuts()).toContain('favour-runecraft');
+            const at = (xp: number, owned: [number, number][]) => ({ ...view({ Runecraft: xp }), bankObserved: true, ownedCounts: new Map(owned) });
+            const run = (v: ReturnType<typeof at>) => stepDecision(runecraftGuildStep(guild!, v), v).run;
+            expect(run(at(0, []))).toBe(true);
+            expect(run(at(5_750, [[1383, 1], [556, 200]]))).toBe(false);
+            expect(run(at(XP_99 - 500_000, [[1383, 1]]))).toBe(false);
+            expect(purchaseCost('rc-fire-yanille', 21_000, at(0, [[1383, 1], [555, 40], [556, 380], [557, 12], [561, 1], [563, 36]]))).toBe(300);
+        } finally {
+            if (before === undefined) delete process.env.IRONMAN_PUBLIC_PLAN; else process.env.IRONMAN_PUBLIC_PLAN = before;
+        }
+        const row = (own: string[]) => withQuestMoves(NEXT, loadIronmanActivities(), own).find(a => a.id === 'rc-fire-yanille')!;
+        // The lamps give the last 500,000 XP, so the planner row is shorter with the quest inside, not longer.
+        const ticks = (own: string[]) => XP_99 / row(own).train!.xpPerTick.realistic + (row(own).setupTicks?.realistic ?? 0);
+        expect(ticks([]) - ticks(cuts)).toBeGreaterThan(16_000);
     });
 
     test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {
@@ -457,7 +564,7 @@ describe('the cuts of an account order', () => {
         expect(env([]).FISH_BANK).not.toBe('lumbridge');
         expect(texts('imp-catcher', cuts)).toEqual([RIVER_KIT_STEP.text, ...texts('imp-catcher', [])]);
         const row = (own: string[]) => withQuestMoves(BASE, loadIronmanActivities(), own).find(a => a.id === 'fish-3t-shilo')!;
-        expect(row(cuts)).toMatchObject({ requires: ['sea-slug'], place: 'lumbridge', coins: { cost: 4_412 }, train: { skill: 'fishing', toLevel: 99, side: { cooking: 1.2101 } } });
+        expect(row(cuts)).toMatchObject({ requires: ['sea-slug'], place: 'lumbridge', coins: { cost: 4_612 }, train: { skill: 'fishing', toLevel: 99, side: { cooking: 1.2101 } } });
         // The strict proof and the calibration of Shilo Village say nothing about the river.
         expect([row([]).strict, row([]).calibration].filter(Boolean).length).toBeGreaterThan(0);
         expect([row(cuts).strict, row(cuts).calibration]).toEqual([undefined, undefined]);
@@ -597,6 +704,17 @@ describe('the cuts of an account order', () => {
         expect(qpAfterIn(lateSim, 'qp-morytania-chain')).toBe(107);
         expect(qpAfterIn(lateSim, 'qp-fenkenstrain')).toBe(147);
         expect(lateSim.boardTickSum).toBeLessThan(baseSim.boardTickSum);
+    });
+
+    test('the-golem plays The Golem after the last quest of its row, for one quest point, and only where an order names it', () => {
+        expect(loadIronmanNextCuts()).toContain('the-golem');
+        const plain = planRowSpec('fishing-contest', planOrder())!, golem = planRowSpec('fishing-contest', planOrder(), ['the-golem'])!;
+        if (!('steps' in plain) || !('steps' in golem)) throw Error('fishing-contest plays steps');
+        expect(golem.steps).toEqual([...plain.steps, { text: 'scripts/aio-quester.ts golem', quest: 'The Golem' }]);
+        const row = (cuts: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), cuts).find(a => a.id === 'fishing-contest')!;
+        expect(row(['the-golem']).qp! - row([]).qp!).toBe(1);
+        expect(row(['the-golem']).ticks!.realistic).toBeGreaterThan(row([]).ticks!.realistic);
+        expect(row(['the-golem']).xp).toMatchObject({ crafting: 25_000, thieving: 25_000 });
     });
 
     test('the next account plays every planner row once', () => {

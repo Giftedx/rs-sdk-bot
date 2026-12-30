@@ -2211,3 +2211,14 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 **Claim:** the Slagilith needs the Smash style of a pickaxe. Its Crush defence is 5 and its Stab defence is 50 (`quest_favour.npc`). The server drops a style click while the scroll holds the player, so the script sets the style before the scroll and again in the fight. With Spike, 0 prayer points and no meal, 105 ticks took 78 hitpoints and left the Slagilith 2 of 60 (MEASURED live, one run). With the altar of the Ardougne church, meals from the north bank and Smash, the errand from Varrock at 22 hitpoints takes 172, 186 and 201 ticks and the fight costs no hitpoints. The gang of Hammerspike costs at most 11 hitpoints without prayer. Evidence: `extra:favour-resume-150-hurt`, `extra:favour-fight-again`, `extra:favour-gang-bare` (hosted run 52619364107) and `extra:favour-full-bare` (52618895454), seeds 7, 8, 9.
 
 **Gap:** no practice case has other players at the druids, so a crowd is a unit test only.
+
+### The Golem
+
+**Claim:** the quest takes 904, 904 and 902 ticks from the shore of Karamja (2926,3046) (MEASURED practice, seeds 7, 8, 9). Conditions: every skill but Slayer 99, the pestle and a vial in the bank, the runes of three city teleports. It gives 1 Quest Point, 25,000 Crafting XP and 25,000 Thieving XP at the rate of the server. Evidence: bench case `extra:golem-full`, hosted run 52640764624.
+
+- A start in the middle goes on without a second purchase: `extra:golem-resume-elissa` (531, 530, 523), `extra:golem-resume-turn` (61, 62, 63) and `extra:golem-resume-lost`, which has no quest item left (320, 317, 317).
+- One way south gives all goods: papyrus from Ali Morrisane, jugs of water and passes from Shantay, clay from the mine at 3418,3164 and the feather from the phoenix at 3414,3156.
+- The desert heat empties one jug at each end of its timer, so the script buys two more jugs than it has clay to wet.
+- With Fishing Contest in one row the two quests take 1,455, 1,439 and 1,438 ticks from the saves of a whole route (hosted probe 52640972193).
+
+**Gap:** movement is 707 of the ticks. The server has no carpet ride, so the desert is walked on each visit to Uzer.

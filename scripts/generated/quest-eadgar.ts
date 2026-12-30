@@ -162,7 +162,7 @@ try {
         const p: any = q.st()?.prayers;
         const can = (q.s.sdk.getSkill('Prayer')?.level ?? 0) >= 40 && (p?.prayerPoints ?? 0) > 0;
         if (q.prayerGuardOn() && can) {
-            const pm = q.protectPrayer(MISSILES);
+            const pm = q.protectPrayer(MISSILES, 'steady');
             try {
                 await q.waitUntil(() => !!(q.st() as any)?.prayers?.activePrayers?.[MISSILES], 4);
                 await fn();

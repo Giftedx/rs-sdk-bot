@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ironmanOfSave, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
+import { readSeenGoods } from './live-goods';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, spanStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, seenStart, sessionRowTicks, spanStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
 
 test('single and span probes record client packets with live clocks and random events off', () => {
   for (const span of [false, true]) {
@@ -167,6 +168,25 @@ describe('route chain', () => {
       expect(existsSync(save + '.shops.json')).toBe(false);
       // A save with its own empty shops starts as it is.
       expect(spanStart(copy, 7)).toBe(copy);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  test('a probe knows the bank of its start save, and leaves that save as it is', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'seen-start-'));
+    try {
+      const save = join(dir, '30-merlins-crystal.sav'), out = join(dir, 'out');
+      writeFileSync(save, createSaveData({ bank: [{ id: 995, count: 176 }] }));
+      writeFileSync(save + '.shops.json', '{"remaining":{}}');
+      const copy = seenStart(save, 7, out);
+      expect(readFileSync(copy)).toEqual(readFileSync(save));
+      expect(readSeenGoods(copy)?.bank).toEqual([[0, 995, 176]]);
+      expect(readFileSync(copy + '.shops.json', 'utf8')).toBe('{"remaining":{}}');
+      expect(readSeenGoods(save)).toBeNull();
+      // Before its first bank visit an account knows no bank.
+      writeFileSync(save, createSaveData({ inventory: [{ id: 995, count: 25 }] }));
+      expect(seenStart(save, 7, out)).toBe(save);
+      // The start save of a new account is empty.
+      writeFileSync(save, '');
+      expect(seenStart(save, 7, out)).toBe(save);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   test('independent audit only uses matching saves from the same successful seed', () => {

@@ -205,7 +205,7 @@ export function loadShopCatalogByItem(): ReadonlyMap<number, readonly ShopCatalo
         byDebug.set(meta.debugname, meta);
     }
     const shops = readJsonOnce<Shop[]>(resolve(REPO_ROOT, 'knowledge', 'shops.json')) ?? [];
-    const sources = readJsonOnce<GearSources>(resolve(REPO_ROOT, 'knowledge', 'gear-sources.json')) ?? { shopNpcs: [], npc: [], quest: [], clue: [] };
+    const sources = readJsonOnce<GearSources>(resolve(REPO_ROOT, 'knowledge', 'gear-sources.json')) ?? { shopNpcs: [], npc: [], quest: [], clue: [], chest: [] };
     const shopTiles = new Map<string, { x: number; z: number; level: number }>();
     for (const row of sources.shopNpcs) {
         const reachableSpawn = row.spawns.find((t) => !isOffMapShopTile(t));
