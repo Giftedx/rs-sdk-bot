@@ -1358,6 +1358,8 @@ export function grandtreeAway(here: { x: number; z: number; level: number }): 'j
 }
 export function grandtreeInPlace(stage: number, here: { x: number; z: number; level: number }): number | undefined {
     const away = grandtreeAway(here);
+    // At 80 the guard lets no player out of the stronghold gate (gnome_gate.rs2 gnome_areagate): only the glider leaves it.
+    if (stage === 80 && here.x >= 2369 && here.x <= 2505 && here.z >= 3385 && here.z <= 3524) return stage;
     return (away === 'jail' && stage === 70) || (away === 'karamja' && (stage === 80 || stage === 90))
         || (away === 'roots' && (stage === 140 || stage === 150)) ? stage : undefined;
 }
