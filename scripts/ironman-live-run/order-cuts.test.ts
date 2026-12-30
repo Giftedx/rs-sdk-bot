@@ -732,7 +732,8 @@ describe('the cuts of an account order', () => {
             const { accounts, cuts } = seeds as unknown as Record<'accounts' | 'cuts', Record<string, string[]>>;
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
-                expect(cuts[name]).toEqual([...cuts[run]!, 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'troll-meals', 'slayer-scimitar']);
+                // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => cut !== 'sarim-shops'), 'favour-runecraft', 'tutab-laws', ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'troll-meals', 'slayer-scimitar']);
             }
         });
 
