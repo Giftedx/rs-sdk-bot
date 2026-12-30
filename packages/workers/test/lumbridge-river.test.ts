@@ -200,28 +200,30 @@ describe('Gerrant', () => {
      * the buys of another player, the buys of the account, the count that the client sees, and then one feather comes
      * back. `answer` is the ticks from a buy to its effect, and `fish` the raw trout in the pack.
      */
-    const atShop = ({ feathers = 1_000, coins = 20_000, rods = 5, rival = false, answer = 1, fish = 0, cooking = 33, sardines = 200, tools = false } = {}) => {
+    const atShop = ({ feathers = 1_000, coins = 20_000, rods = 5, rival = false, answer = 1, fish = 0, cooking = 33, sardines = 200, tools = false, runes = 1_000 } = {}) => {
         let tick = 0, shopOpen = false, trade = false, bankOpen = false;
         const listeners = new Set<() => void>(), walks: string[] = [], buys: { at: number; id: number; n: number }[] = [];
         const player = { worldX: 3029, worldZ: 3217, level: 0 };
         const inv = [{ slot: 0, id: 995, name: 'Coins', count: coins }, { slot: 1, id: 946, name: 'Knife', count: 1 }, { slot: 2, id: 1511, name: 'Logs', count: 1 },
             ...(tools ? [{ slot: 3, id: 590, name: 'Tinderbox', count: 1 }, { slot: 4, id: 1351, name: 'Bronze axe', count: 1 }] : []),
             ...Array.from({ length: fish }, (_, i) => ({ slot: (tools ? 5 : 3) + i, id: 335, name: 'Raw trout', count: 1 }))];
-        const stock: Record<number, number> = { 309: rods, 314: feathers, 327: sardines };
+        const stock: Record<number, number> = { 309: rods, 314: feathers, 327: sardines, 554: runes, 556: runes };
         // The client reads the price of a full shelf at each count (StateCollector.ts), and the server takes the real one.
         const seen = [
             { slot: 2, id: 309, name: 'Fly fishing rod', count: rods, buyPrice: 5 },
             { slot: 6, id: 314, name: 'Feather', count: feathers, buyPrice: 2 },
             { slot: 8, id: 327, name: 'Raw sardine', count: sardines, buyPrice: 10 },
         ];
-        const price = (id: number) => (id === 309 ? 5 : id === 327 ? 10 : 2 + Math.min(10, Math.floor((1_000 - stock[314]!) / 50)));
+        const bettys = [{ slot: 0, id: 554, name: 'Fire rune', count: runes, buyPrice: 4 }, { slot: 2, id: 556, name: 'Air rune', count: runes, buyPrice: 4 }];
+        const shelves = () => (player.worldZ > 3_250 ? bettys : seen);
+        const price = (id: number) => (id === 309 ? 5 : id === 327 ? 10 : id > 550 ? 4 : 2 + Math.min(10, Math.floor((1_000 - stock[314]!) / 50)));
         const buy = (id: number) => {
             const have = inv.find(i => i.id === id), cost = price(id);
             if (stock[id]! < 1 || inv[0]!.count < cost || ((!have || id === 327) && inv.length >= 28)) return;
             stock[id]!--;
             inv[0]!.count -= cost;
             if (have && id !== 327) have.count++;
-            else inv.push({ slot: inv.length, id, name: seen.find(r => r.id === id)!.name, count: 1 });
+            else inv.push({ slot: inv.length, id, name: [...seen, ...bettys].find(r => r.id === id)!.name, count: 1 });
         };
         const timer = setInterval(() => {
             tick++;
@@ -230,7 +232,7 @@ describe('Gerrant', () => {
                 buys.splice(buys.indexOf(b), 1);
                 for (let i = 0; i < b.n; i++) buy(b.id);
             }
-            for (const row of seen) row.count = stock[row.id]!;
+            for (const row of [...seen, ...bettys]) row.count = stock[row.id]!;
             if (stock[314]! < 1_000) stock[314]!++;
             if (trade) { trade = false; shopOpen = true; }
             for (const cb of [...listeners]) cb();
@@ -246,10 +248,10 @@ describe('Gerrant', () => {
             bot: { openBank: async () => { bankOpen = true; return { success: true }; } },
             direct: async (a: { type: string; slot?: number; amount?: number }) => {
                 if (a.type === 'closeModal') shopOpen = bankOpen = false;
-                if (a.type === 'shopBuy') buys.push({ at: tick + answer, id: seen.find(r => r.slot === a.slot)!.id, n: a.amount! });
+                if (a.type === 'shopBuy') buys.push({ at: tick + answer, id: shelves().find(r => r.slot === a.slot)!.id, n: a.amount! });
             },
             sdk: {
-                getState: () => ({ tick, player, skills, inventory: inv, nearbyNpcs: [gerrant], nearbyLocs: [], bank: { isOpen: bankOpen, items: [] }, shop: { isOpen: shopOpen, shopItems: shopOpen ? seen : [] } }),
+                getState: () => ({ tick, player, skills, inventory: inv, nearbyNpcs: [gerrant], nearbyLocs: [], bank: { isOpen: bankOpen, items: [] }, shop: { isOpen: shopOpen, shopItems: shopOpen ? shelves() : [] } }),
                 getInventory: () => inv,
                 getSkill: (name: string) => (name === 'Fishing' ? { level: 74, baseLevel: 74 } : name === 'Cooking' ? { level: cooking, baseLevel: cooking } : { level: 75, baseLevel: 75 }),
                 getSkillXp: (name: string) => xp[name] ?? 0,
@@ -258,11 +260,11 @@ describe('Gerrant', () => {
             },
         };
         /** One login of the kit-only step or of the fish row: the line that the row runner reads, and the logged-in ticks. */
-        const login = async (step: 'kit' | 'row' = 'kit', stop = () => false) => {
+        const login = async (step: 'kit' | 'row' = 'kit', stop = () => false, env: Record<string, string> = {}) => {
             const from = tick;
             const out = await runLumbridgeFlyCooking(s, {
                 skill: 'fishing', method: 'staged', handling: 'drop', args: ['fly', '4000', '4000'],
-                env: { FISH_BANK: 'lumbridge', FISH_COOK_99: '1', ...(step === 'kit' ? { FISH_KIT_ONLY: '3109/3167' } : {}) },
+                env: { FISH_BANK: 'lumbridge', FISH_COOK_99: '1', ...(step === 'kit' ? { FISH_KIT_ONLY: '3109/3167' } : {}), ...env },
                 deps: {
                     walkTargetPersist: async (_: unknown, to: { x: number; z: number }) => { walks.push(`${to.x},${to.z}`); player.worldX = to.x; player.worldZ = to.z; return { ok: true }; },
                     nearestBanks: () => [BANK],
@@ -297,6 +299,25 @@ describe('Gerrant', () => {
         expect(w.held(314)).toBe(WANT);
         expect(ticks).toBeLessThan(30);
         expect(w.walks).toEqual(['3014,3224']);
+    });
+
+    // Lundail's shelf held 62 airs in hosted run 52701808460, seed 25: the next rows then walked the way of each teleport.
+    test('a kit-only run buys the runes that the next rows lack at Betty, on the way from Gerrant', async () => {
+        const w = atShop({ coins: 5_000 });
+        const { line, ticks } = await w.login('kit', undefined, { FISH_KIT_RUNES: '556:137,554:16' });
+        expect(line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect([w.held(556), w.held(554), w.held(314)]).toEqual([137, 16, WANT]);
+        expect(ticks).toBeLessThan(40);
+        expect(w.walks).toEqual(['3014,3224', '3013,3258']);
+    });
+
+    test.each([['a short purse', { coins: 4_600 }], ['an empty shelf', { runes: 40 }]])('%s at Betty buys what it can and does not stop the row', async (_, world) => {
+        const w = atShop(world);
+        const { line, ticks } = await w.login('kit', undefined, { FISH_KIT_RUNES: '556:137' });
+        expect(line).toStartWith('RESULT ok lumbridge_kit ok=true');
+        expect(w.held(556)).toBeGreaterThan(20);
+        expect(w.held(556)).toBeLessThan(137);
+        expect(ticks).toBeLessThan(40);
     });
 
     test.each([300, 1, 0])('a shelf of %i feathers is bought out, and the run waits logged out for the rest', async feathers => {

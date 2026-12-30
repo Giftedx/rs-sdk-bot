@@ -25,6 +25,7 @@ import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS, MM_VARROCK_CASTS } from '../../packages/workers/src/quest/mm-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
+import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import { questResumable } from '../../packages/workers/src/quest/resume';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
@@ -75,6 +76,9 @@ export interface RowStep {
     /** The teleports that follow a rune visit, in their order (component names of teleports.json). Enough laws skip the visit
      *  only when the other runes pay these casts too (plan-row-live.ts castsLost). */
     casts?: readonly string[];
+    /** The elemental runes that the rows up to the next rune shop cast. The runner gives the step those that the account lacks
+     *  (plan-row-live.ts kitRunesStep). */
+    runesNeeded?: Readonly<Record<number, number>>;
     /** A Magic Guild visit for this many law runes: it runs only while the laws short save more ticks than it takes at the
      *  price of the shelf's last look (GLASS_GUILD_VISIT). */
     guildLaws?: number;
@@ -1854,6 +1858,32 @@ const LATE_CASTS: Readonly<Record<string, readonly string[]>> = {
     'qp-free-late': teleports('varrock varrock varrock varrock lumbridge lumbridge lumbridge lumbridge lumbridge ardougne'),
     'dwarf-cannon': teleports('camelot falador camelot ardougne falador camelot falador varrock lumbridge falador camelot falador camelot falador'),
 };
+/** The teleports of the rows between the kit step and craft-flax, whose TELEGRAB_AIR_STEP passes Betty, in the order of the plan
+ *  (hosted run 52701808460, seed 24; seeds 11, 17 and 21 cast the same 207 air runes). */
+const EARLY_CASTS: Readonly<Record<string, readonly string[]>> = {
+    'fish-3t-shilo': teleports('lumbridge lumbridge lumbridge'),
+    'smith-15-unlock': teleports('falador'),
+    'knights-sword': teleports('falador falador falador falador falador varrock'),
+    'grand-tree': teleports('varrock varrock varrock lumbridge'),
+    'monkey-madness': teleports('lumbridge lumbridge lumbridge'),
+    'wc-3t-draynor': teleports('lumbridge'),
+    'dig-site': teleports('varrock varrock varrock lumbridge'),
+    'mine-zoo-iron': teleports('camelot'),
+    'cook-catherby': teleports('camelot'),
+    'dragon-slayer': teleports('varrock falador falador falador lumbridge camelot camelot'),
+    'merlins-crystal': teleports('varrock falador falador camelot camelot'),
+    'holy-grail': teleports('falador falador lumbridge camelot camelot camelot camelot camelot'),
+    'qp-early-xp': teleports('varrock varrock varrock varrock varrock falador falador falador lumbridge camelot camelot'),
+    'qp-mid-skilling': teleports('varrock lumbridge camelot camelot'),
+};
+/** The runes that `order` casts from imp-catcher to craft-flax and that Betty sells, with the fires of the Superheat casts. */
+export function earlyRunesNeeded(order: readonly string[]): Record<number, number> {
+    const end = order.indexOf('craft-flax'), rows = order.slice(order.indexOf('imp-catcher') + 1, end < 0 ? undefined : end);
+    const need: Record<number, number> = rows.includes('knights-sword') ? { 554: 4 * EARLY_SMITHING_RUNES[561]! } : {};
+    for (const comp of rows.flatMap(row => EARLY_CASTS[row] ?? []))
+        for (const [id, n] of Object.entries(spellRunes(comp)!)) if (Number(id) !== LAW_RUNE) need[Number(id)] = (need[Number(id)] ?? 0) + n;
+    return need;
+}
 /** Cut late-casts: the rune visit of a row looks at each rune of its teleports. */
 const withCasts = (spec: StepRow, casts: readonly string[]): StepRow => ({
     ...spec, steps: spec.steps.map(s => (s.text.startsWith('scripts/route/guild-runes.ts ') ? { ...s, casts } : s)),
@@ -2280,6 +2310,9 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    // Others buy at Lundail too: two of seven runs left him with 62 and 96 airs, and then walked the way of each later teleport.
+    if (row === 'imp-catcher' && cuts.includes('early-lundail') && order.slice(0, order.indexOf(row)).includes('lundail-runes'))
+        spec = { ...spec, steps: spec.steps.map(s => (s.text.includes(' FISH_KIT_ONLY=') ? { ...s, runesNeeded: earlyRunesNeeded(order) } : s)) };
     const ends = cuts.filter(cut => Object.hasOwn(LATE_QUEST_STEPS, cut)).map(cut => LATE_QUEST_STEPS[cut]!);
     if (ends.length && row === lastRowOf(order, cuts)) {
         // A stop in a late quest starts the row again. A step without an end of its own would then bank the pack of that quest.

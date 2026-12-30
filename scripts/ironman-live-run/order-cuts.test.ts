@@ -8,7 +8,7 @@ import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-l
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
+import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
@@ -926,6 +926,18 @@ describe('the cuts of an account order', () => {
         const run = (meals: [number, number][]) => stepDecision(step, view({ Slayer: 0 }, meals)).run;
         expect([run([]), run([[329, 1]]), run([[329, 1], [385, 1]]), run([[379, 6]])]).toEqual([true, true, false, false]);
         expect(texts('slayer-99', [])).not.toContain(step.text);
+    });
+    // Seeds 25 and 14 left Lundail with 70 and 115 airs, seed 17 with 83 fires, and seeds 21, 24 and 11 with enough (52701789325,
+    // 52701808460, 52699423396, 52699455071).
+    test('the kit step buys the runes at Betty that the casts up to craft-flax lack', () => {
+        const kit = (cuts: string[]) => (planRowSpec('imp-catcher', NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('FISH_KIT_ONLY='))!;
+        const step = kit(loadIronmanNextCuts());
+        expect(step.runesNeeded).toEqual({ 554: 99, 555: 16, 556: 207, 557: 13 });
+        const runes = (air: number, fire = 129) => /FISH_KIT_RUNES=(\S+)/.exec(kitRunesStep(step, view({}, [[556, air], [554, fire], [555, 30], [557, 13]])).text)?.[1];
+        expect([runes(70), runes(115), runes(208, 83), runes(208), runes(219)]).toEqual(['556:137', '556:92', '554:16', undefined, undefined]);
+        expect(kitRunesStep(step, null)).toBe(step);
+        // Without the early trip Lundail comes after this row.
+        expect(kit(['river-fish']).runesNeeded).toBeUndefined();
     });
     test('cook-late runs Cook\'s Assistant after Family Crest and lifts Cooking in river-fish', () => {
         expect(texts('cooks-assistant', ['river-fish', 'cook-late'])).toEqual(['scripts/aio-quester.ts sweep cook']);
