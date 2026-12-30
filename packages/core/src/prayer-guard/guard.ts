@@ -40,6 +40,7 @@ import { isInputDelayed, opHeldActionInputDelay, postDelayActionInTick, postDela
 import { boostReserve, markGuardAttackSent, markPulseCover, type ProtectMode, registerSessionPrayer, unregisterSessionPrayer } from './hold';
 import { HARD_HIT, LOST_COVER_TICKS, protectPulse, swingPulse } from './pulse';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findAttackerNpc, findDamageSourceNpc, incomingMaxHit, npcDead, pulseAttackers, protectsActiveThreat, QuietHunters, swungNpcs } from './threats';
+import { TrapDamage } from './trap-damage';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent, ThreatAssessment } from './types';
 
 // An NPC that has the player as its target and is this near can come into reach while an action runs.
@@ -147,6 +148,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // fights the attacker by auto-retaliate. After that message the attack the guard sends again goes to the
     // attacker, not to the script's refused target, until the script sends its next input or the attacker is gone.
     let refusedSeen = -1, attackerIndex: number | null = null;
+    const traps = new TrapDamage();
     let spiderDrainSeen = -1, spiderDrainTick = -Infinity, pickpocketFailTick = -Infinity, fallTick = -Infinity, ignoreHitsUpTo = -Infinity;
     /** The NPCs in view at tick `npcsAt`. */
     const npcsBefore: number[] = [];
@@ -580,6 +582,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         if (/^You fail to pick the /i.test(text)) pickpocketFailTick = t;
                         // An agility obstacle hurts in the tick of its text (skill_agility/scripts/agility.rs2, agility_delay_fail).
                         if (/\bfall (?:to|onto|into) the /i.test(text)) fallTick = t;
+                        traps.text(t, text);
                         if (/^I can't reach that!$/.test(text) && (pending.kind === 'other' || pending.kind === 'attack')) pending = { kind: 'none' };
                         if (pending.kind !== 'attack' || !attackTarget(pending.action, st)) flickCueAt = now;
                         spiderDrainSeen = t;
@@ -627,11 +630,12 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 if (e.tick > lastEvent) {
                     taken += e.damage;
                     if (e.damage > 0) {
+                        const trapped = !poison && !stunned && !fell && traps.explains(e.tick, e.damage);
                         const fatal = death && Math.abs(e.tick - death.tick) <= 1 ? death : null;
                         const worn = fatal?.worn ?? wornNow;
                         const believed = fatal?.believed ?? believedIndex(st, now);
                         const by = fatal ? fatal.by : findDamageSourceNpc(st, selfSlot);
-                        const key = `${fell ? 'fall' : fatal?.source ?? damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
+                        const key = `${fell ? 'fall' : trapped ? 'trap' : fatal?.source ?? damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
                         const forced = forcedProtects.at(-1)?.index;
                         const needed = forced ?? (by && o.protect ? o.protect(by, st) : 14);
@@ -642,7 +646,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         // An NPC that spawned beside the player and hit in its first tick: no input could come before the hit.
                         const unseen = by !== undefined && e.tick === now && npcsAt === now - 1 && !npcsBefore.includes(by.index) && p.level === lastLevel
                             && Math.max(Math.abs(p.worldX - lastX), Math.abs(p.worldZ - lastZ)) <= 2;
-                        const reason = poison ? 'poison' : stunned ? 'pickpocket' : fell ? 'fall' : koscheiForm4Zero ? 'koschei-drain'
+                        const reason = poison ? 'poison' : stunned ? 'pickpocket' : fell ? 'fall' : trapped ? 'script' : koscheiForm4Zero ? 'koschei-drain'
                             : !((prayers.prayerLevel ?? 1) >= reqLevel) ? 'level'
                             : /^unknown\//i.test(key) ? 'unknown-source' : /^elvarg\/14$/i.test(key) ? 'elvarg-melee'
                             : worn === needed ? 'worn' : believed === needed ? 'intent'
