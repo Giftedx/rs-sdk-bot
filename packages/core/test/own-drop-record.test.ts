@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { attachOwnKillLootGuard } from '../src/loot';
-import { forgetOwnDrop, isOwnDrop, keepOwnDrop, OWN_DROP_BACK, OWN_DROP_MS, ownDropBefore, type OwnDrop } from '../src/own-drop-record';
+import { forgetOwnDrop, isOwnDrop, keepOwnDrop, OWN_DROP_BACK, OWN_DROP_MS, ownDropBefore, ownDropFile, type OwnDrop } from '../src/own-drop-record';
 
 const dir = mkdtempSync(join(tmpdir(), 'own-drop-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -21,6 +21,15 @@ test('a drop record holds for the drop timer of the server and no longer', () =>
     expect(ownDropBefore(s, drop.at, file)).toBeUndefined();
     writeFileSync(file, '{"at":1');
     expect(ownDropBefore(s, drop.at, file)).toBeUndefined();
+});
+
+test('a lent session without its lifecycle keeps the record in the same file', () => {
+    const config = (url: string) => ({ config: { browserLaunchUrl: url } });
+    const own = ownDropFile({ name: 'IrnBru', lifecycle: { server: 'localhost:8888' } });
+    expect(own).toContain('irnbru.json');
+    expect(ownDropFile({ name: 'IrnBru', sdk: config('http://localhost:8888/bot') })).toBe(own!);
+    expect(ownDropFile({ name: 'IrnBru', sdk: config('https://example.org/bot') })).not.toBe(own!);
+    expect(ownDropFile({ name: 'IrnBru' })).toBeUndefined();
 });
 
 test('only the one pile with the tile and the count of the record is the own drop', () => {

@@ -18,6 +18,7 @@ import { leaveMineJail } from './mine-jail';
 import { expandPath, type PathTile } from './path';
 import { applyKnownDoorBlocks } from './session';
 import { hasWatchOnlyGate } from '../watch-only-gate';
+import { sessionServer } from '../localserver';
 import { leaveDeck } from './travel';
 
 // Tracks quest journals already inspected for a client session so repeated fallback walk attempts
@@ -250,13 +251,7 @@ async function preflightGuildEvidence(
 
 // The game server of a walker, for its bank snapshot (trip.ts bankStock).
 export function walkerServer(s: Walker): string | undefined {
-    const w = s as { lifecycle?: { server?: string }; sdk?: { config?: { browserLaunchUrl?: string } } };
-    if (typeof w.lifecycle?.server === 'string' && w.lifecycle.server) return w.lifecycle.server;
-    const url = w.sdk?.config?.browserLaunchUrl;
-    if (typeof url === 'string') {
-        try { return new URL(url).host || undefined; } catch { /* ignore malformed URL */ }
-    }
-    return undefined;
+    return sessionServer(s as Parameters<typeof sessionServer>[0]);
 }
 
 export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opts: WalkOptions = {}): Promise<Outcome> {

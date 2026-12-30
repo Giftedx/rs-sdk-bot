@@ -2023,7 +2023,8 @@ try {
         }
         if (spare) {
             console.log(`NOTE ${label}: Zooknock has it already`);
-            await shutDialog();
+            // Second bones: he asks whether to use them instead (mm_zooknock.rs2:104).
+            await q.converse([/^no$/i], () => !q.dialogOpen(), 10);
             return;
         }
         if (q.has(id)) await q.fail(`${label}: not taken`);

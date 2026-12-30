@@ -9,6 +9,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeAtomicFile } from './atomic-file';
+import { sessionServer } from './localserver';
 import { statusDirForServer } from './practice-paths';
 
 export const OWN_DROP_BACK = 'own-drop-back';
@@ -16,22 +17,24 @@ export const OWN_DROP_BACK = 'own-drop-back';
 export const OWN_DROP_MS = 300 * 600 - 10_000;
 
 export interface OwnDrop { at: number; x: number; z: number; level: number; items: { id: number; count: number }[] }
-interface DropSession { name?: string; lifecycle?: { server?: string } }
+interface DropSession { name?: string; lifecycle?: { server?: string }; sdk?: object }
 
-const dropFile = (s: DropSession): string | undefined =>
-    s.name && s.lifecycle?.server ? join(statusDirForServer(s.lifecycle.server), '..', 'own-drops', `${s.name.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}.json`) : undefined;
+export function ownDropFile(s: DropSession): string | undefined {
+    const server = sessionServer(s);
+    return s.name && server ? join(statusDirForServer(server), '..', 'own-drops', `${s.name.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}.json`) : undefined;
+}
 
 /** Keeps the drop for the next login. `at` is the wall clock before the first drop packet. */
-export function keepOwnDrop(s: DropSession, drop: OwnDrop, file = dropFile(s)): void {
+export function keepOwnDrop(s: DropSession, drop: OwnDrop, file = ownDropFile(s)): void {
     if (file) writeAtomicFile(file, JSON.stringify(drop), { ensureDir: true });
 }
 
-export function forgetOwnDrop(s: DropSession, file = dropFile(s)): void {
+export function forgetOwnDrop(s: DropSession, file = ownDropFile(s)): void {
     if (file) rmSync(file, { force: true });
 }
 
 /** The drop of an earlier login of this account, while its items can still lie on the ground. */
-export function ownDropBefore(s: DropSession, now = Date.now(), file = dropFile(s)): OwnDrop | undefined {
+export function ownDropBefore(s: DropSession, now = Date.now(), file = ownDropFile(s)): OwnDrop | undefined {
     if (!file || !existsSync(file)) return undefined;
     try {
         const d = JSON.parse(readFileSync(file, 'utf8')) as OwnDrop;
