@@ -2309,7 +2309,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
                         holdPrayAt = holdNow;
                     }
                 }
-                const left = o.pickup && p.hp > 65 ? o.drops?.claim(s.name, { x: p.worldX, z: p.worldZ }) : undefined;
+                const left = o.pickup && p.hp > 65 && !view.some(q => allTargets.has(q.name.toLowerCase())) ? o.drops?.claim(s.name, { x: p.worldX, z: p.worldZ }) : undefined;
                 if (left) {
                     const before = s.tick(), stop = () => o.stopped() || fallbackDue() || radarMove() || (me()?.hp ?? 99) <= 65
                         || (s.sdk.getState()?.nearbyPlayers ?? []).some(q => allTargets.has(q.name.toLowerCase()));
