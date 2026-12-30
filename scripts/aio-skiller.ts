@@ -693,8 +693,11 @@ function parseGatherTokens(tokens: readonly string[]): { args: string[]; env: Re
  return { args, env };
 }
 
+// The way out of the lighthouse and the other quest ground, for a walk that found no route there.
+const leaveQuestGround: typeof import('../packages/workers/src/quest/sweep-travel')['leaveQuestGround'] = async s => (await import('../packages/workers/src/quest/sweep-travel')).leaveQuestGround(s);
+
 // Lazy external dependency hooks: each sibling worker family loads only if the active gather/artisan/runecraft skill invokes it.
-async function buildGatherDeps(): Promise<GatherExternalDeps> {
+export async function buildGatherDeps(): Promise<GatherExternalDeps> {
  let logWalkMod: typeof import('../packages/workers/src/logistics/walk') | undefined;
  let logHandoffMod: typeof import('../packages/workers/src/logistics/handoff') | undefined;
  let logTradeHelpersMod: typeof import('../packages/workers/src/logistics/trade-helpers') | undefined;
@@ -717,7 +720,7 @@ async function buildGatherDeps(): Promise<GatherExternalDeps> {
   workScript: 'scripts/aio-skiller.ts',
   approach: (...a) => getLogWalk().approach(...a),
   awayFrom: (...a) => getLogWalk().awayFrom(...a),
-  walkTargetPersist: (...a) => getLogWalk().walkTargetPersist(...a),
+  walkTargetPersist: (s, to, tries, walk) => getLogWalk().walkTargetPersist(s, to, tries, walk, leaveQuestGround),
   leaveTutorial: (...a) => getLogWalk().leaveTutorial(...a),
   leaveRuneStarter: async (...a) => (await import('./rune-starter')).leaveRuneStarter(...a),
   walkFar: async (s, world, to, legTimeoutTicks, opts) =>
@@ -806,7 +809,7 @@ const LEGACY_ARTISAN_METHOD_ALIASES: Readonly<Record<string, Readonly<Record<str
  foraging: { 'microbot-c-care': 'care', 'microbot-misc-coffer': 'miscellania-coffer', 'microbot-c-qol': 'qol' },
 };
 
-async function buildArtisanDeps(): Promise<ArtisanExternalDeps> {
+export async function buildArtisanDeps(): Promise<ArtisanExternalDeps> {
  let magicMod: typeof import('../packages/workers/src/combat/magic') | undefined;
  let survMod: typeof import('../packages/workers/src/combat/survivability') | undefined;
  let tripKitMod: typeof import('../packages/workers/src/combat/trip-kit') | undefined;
@@ -834,7 +837,7 @@ async function buildArtisanDeps(): Promise<ArtisanExternalDeps> {
   installOrbFloorBridge: (...a) => getEdgeTravel().installOrbFloorBridge(...a),
   monitorWildernessLevel: (...a) => getPvpMon().monitorWildernessLevel(...a),
   openQuest: async opts => (await import('./generated/quest-lib')).openQuest(opts),
-  walkTargetPersist: (...a) => getLogWalk().walkTargetPersist(...a),
+  walkTargetPersist: (s, to) => getLogWalk().walkTargetPersist(s, to, undefined, undefined, leaveQuestGround),
  };
 }
 
