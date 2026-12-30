@@ -27,7 +27,7 @@ export const QUEST_NAMES: Record<string, string> = {
     tbwt: "Tai Bwo Wannai Trio", totem: "Tribal Totem", troll: "Troll Stronghold", trolllove: "Troll Romance",
     favour: 'One Small Favour', golem: 'The Golem', feud: 'The Feud', upass: "Underground Pass", viking: "The Fremennik Trials", zanaris: "Lost City", zombiequeen: "Shilo Village",
     waterfall: "Waterfall Quest",
-    fenk: "Creature of Fenkenstrain", roving: 'Roving Elves',
+    fenk: "Creature of Fenkenstrain", roving: 'Roving Elves', dwarfrock: 'Between a Rock...',
 };
 
 export const QUEST_SKILLS: Record<string, Record<string, number>> = {
@@ -55,6 +55,7 @@ export const QUEST_SKILLS: Record<string, Record<string, number>> = {
     misc: { herblore: 35, woodcutting: 45 },
     golem: { crafting: 20, thieving: 25 },
     feud: { thieving: 30 },
+    dwarfrock: { defence: 30, mining: 40, smithing: 50 },
 };
 
 // The skills a quest needs that the account lacks, as "skill have/need"; empty when it can run.

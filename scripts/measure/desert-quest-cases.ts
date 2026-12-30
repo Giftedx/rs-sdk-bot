@@ -1,8 +1,9 @@
-// The Golem and The Feud on a late Iron Man account: every skill but Slayer 99, with the pack, the worn kit and the bank of live Haggisnt.
+// The Golem, The Feud and Between a Rock on a late Iron Man account: every skill but Slayer 99, with the pack, the worn kit and the bank of live Haggisnt.
 // The full case starts far from the desert. The resume cases start with the quest items of that state in the pack; 'lost'
 // stands beside the golem at its last question with nothing in the pack but runes and coins.
 import { FEUD_ITEM, FEUD_MULTI_VARP, FEUD_VARP, feudWords } from '../../packages/workers/src/quest/feud';
 import { GOLEM_VARP, golemWord } from '../../packages/workers/src/quest/golem';
+import { DWARFROCK_VARP, ROCK, ROCK_ITEM, rockWord } from '../../packages/workers/src/quest/dwarfrock';
 import type { BenchCase } from './bench-case-types';
 import { ok } from './bench-case-helpers';
 import { completeQuestVarps } from './skiller-bench-cases';
@@ -62,4 +63,20 @@ const FEUD_CASES: BenchCase[] = [
   // Before the first fight as weak as that, and without food.
   weakened(lateCase('extra:feud-resume-weak', 'scripts/generated/quest-feud.ts', [], [3336, 2952, 0], feudVarps({ stage: 24, asked: 3, paid: 3, doorOpen: true, traitorKnown: true, jewelsGiven: true }), [], feudPass('leader'))),
 ];
-export const DESERT_QUEST_CASES: BenchCase[] = [...GOLEM_CASES, ...FEUD_CASES];
+// Between a Rock follows on Fishing Contest and Dwarf Cannon. 'pages' stands beside Rolad, 'told' beside Dondakan with one ore,
+// 'parts' at Falador with the gold and the sheets so far, 'inside' beside Dondakan after a first flight, and 'lost' has the
+// stage of 'parts' with none of its goods.
+const rockPass = (step: string) => (s: string) => ok(s) && new RegExp(`^DWARFROCK_START \\{"step":"${step}"`, 'm').test(s) && /^RESULT ok .*Between a Rock 110 pickaxe=1/m.test(s);
+const rockVarps = (stage: number, heard = false) => ({ ...completeQuestVarps(OPEN_QUESTS.filter(v => v !== 'fishingcompo' && v !== 'mcannon')), [DWARFROCK_VARP]: rockWord({ stage, heard }) });
+const rockCase = (name: string, at: readonly [number, number, number], stage: number, heard: boolean, ids: number[], step: string) =>
+  lateCase(`extra:dwarfrock-${name}`, 'scripts/generated/quest-dwarfrock.ts', [], at, rockVarps(stage, heard), one(...ids), rockPass(step));
+const R = ROCK_ITEM, FISH = [329, 329, 329, 329, 329, 329];
+const DWARFROCK_CASES: BenchCase[] = [
+  lateCase('extra:dwarfrock-full', 'scripts/aio-quester.ts', ['dwarfrock'], [3185, 3436, 0], rockVarps(ROCK.notStarted), LATE_IRONMAN.pack, rockPass('offer')),
+  rockCase('resume-pages', [3016, 3455, 0], ROCK.pages, false, [1265, R.page2, ...FISH], 'scorpion'),
+  rockCase('resume-told', [2824, 10167, 0], ROCK.toldDondakan, false, [1271, R.mould, R.hammer, R.ore, ...FISH], 'cast ball'),
+  rockCase('resume-parts', [2965, 3378, 0], ROCK.schematics, true, [1271, R.hammer, R.bar, R.bar, R.ore, R.part1, R.part2, R.book, ...FISH], 'tear'),
+  rockCase('resume-inside', [2824, 10167, 0], ROCK.inside, true, [1271, R.helmet, ...FISH], 'inside'),
+  rockCase('resume-lost', [2965, 3378, 0], ROCK.schematics, true, [], 'part 1'),
+];
+export const DESERT_QUEST_CASES: BenchCase[] = [...GOLEM_CASES, ...FEUD_CASES, ...DWARFROCK_CASES];
