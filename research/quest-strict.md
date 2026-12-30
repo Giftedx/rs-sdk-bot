@@ -137,6 +137,27 @@ cave's quest locs, so the run leaves by the script's return path (`legendsCaveEs
 50270994626, seeds 7, 8, 9: 9 of 9 cases pass, each with `LEGENDS_WALL_RESUME {"placed":4,"laws":1}`. **Gap:** the run
 cannot read `%legends_bits`, so the Lundail trip also buys a soul, mind and earth rune that the bank lacks.
 
+## legends-quest: a death that takes a thing that comes once
+
+**Claim:** the run goes on after a death at each stage that needs a thing the player gets once. **Conditions:** the account
+stands in Lumbridge with an empty pack, and the supplies are in the bank. **Evidence:** hosted run 52759954431, seeds 7, 8, 9:
+42 of 42 cases pass. The ticks run from Lumbridge to the end of the part that needs the thing.
+
+| Lost | Way back | Case | Ticks on seeds 7, 8, 9 |
+|---|---|---|---|
+| book of binding | the gem room again, where the gems are clear after the first pickup | `extra:legends-lost-book` | 866, 993, 962 |
+| golden bowl | gold, an anvil and the blessing | `extra:legends-lost-bowl-fire`, `extra:legends-lost-bowl-seeds`, `extra:legends-lost-bowl-tree` | 979, 1032, 901; 1919, 1923, 2107; 1416, 1420, 1510 |
+| crystals of the heroes | only the heroes whose crystal is not in the furnace | `extra:legends-lost-crystals`, `extra:legends-lost-crystal-one` | 804, 840, 847; 880, 923, 895 |
+| dark dagger, before the stab | the spirit under the boulder gives another | `extra:legends-lost-dagger-dark` | 2025, 1998, 2105 |
+| glowing dagger, after the stab | a new dark dagger, which Ungadulu trades for the Holy Force spell | `extra:legends-lost-dagger-glowing` | 3066, 2975, 3080 |
+| sacred water | the pool of the jungle | `extra:legends-lost-water` | 1150, 1098, 1002 |
+| carved totem | another tree, or Gujuo after the last fight | `extra:legends-lost-totem`, `extra:legends-lost-totem-won`, `extra:legends-lost-totem-placed` | 1369, 1420, 1660; 1083, 1065, 971; 376, 379, 349 |
+| gilded totem | Gujuo | `extra:legends-lost-gift` | 487, 502, 582 |
+| finished map | Radimus | `extra:legends-lost-map` | 698, 684, 706 |
+
+**Why the glowing dagger costs most:** Viyeldi comes no more once he is dead (`viyeldi.rs2`), so a second dagger cannot glow.
+The spell needs a second way into the caves, with an orb and its charge.
+
 ## The finished live run against the plan
 
 **Claim:** in IrnBru's finished end-to-end run, the quest sweeps cost 3.2 times the plan's quest rows; the skilling loops
