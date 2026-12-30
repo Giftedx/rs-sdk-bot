@@ -80,12 +80,12 @@ import {
     openBankBoothDirect,
     treeEdgeDistance,
 } from '../../packages/workers/src/gather/woodcutting';
-import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, draynorLumbridgeTeleportRunes, nextBurnTile, preArmFiremakingKnife, shouldCollectQuestAsh, shouldDeferStartBank, shouldWieldBestAxe, wcPackFullAt, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
+import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, draynorLumbridgeTeleportRunes, nextBurnTile, preArmFiremakingKnife, shouldDeferStartBank, shouldWieldBestAxe, wcPackFullAt, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 import { countById, countWhere, sumCounts } from '../../packages/core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
-import { ASH_REACH_AFTER_BURN, ASH_REACH_FROM_BANK, passAsh, QUEST_ASH_TARGET, recordQuestFire, WILLOW_LOGS } from '../../packages/workers/src/gather/wc-burn';
+import { passAsh, questAshMoment, QUEST_ASH_TARGET, recordQuestFire, WILLOW_LOGS } from '../../packages/workers/src/gather/wc-burn';
 
 const CAP = Number(process.env.CAP ?? 3000);
 const TARGET = Number(process.env.TARGET ?? 45);
@@ -1148,11 +1148,12 @@ try {
         modalCloses++;
         await waitTicks(s, 1);
     };
-    const takeQuestAshes = async (packSize: number, from: 'burn' | 'bank') => {
-        while (shouldCollectQuestAsh({ saveAsh, ashTaken, burnNeed: burnNeed(), packSize }) && invLen() < 26 && !died && left() > 0) {
-            const ground = s.sdk.getState()?.groundItems ?? [], reach = from === 'bank' ? ASH_REACH_FROM_BANK : ASH_REACH_AFTER_BURN;
+    const takeQuestAshes = async (packSize: number, from: 'burn' | 'trees'): Promise<boolean> => {
+        const taken0 = ashTaken;
+        while (questAshMoment({ afterBurn: from === 'burn', saveAsh, ashTaken, burnNeed: saveAsh && ashTaken < QUEST_ASH_TARGET ? burnNeed() : 0, packSize, packHeld: invLen() }) && !died && left() > 0) {
+            const ground = s.sdk.getState()?.groundItems ?? [];
             const mayTake = (item: (typeof ground)[number]) => canSessionLootGroundItem(s, item);
-            const ash = passAsh(ground, questFires, now(), mayTake, reach) ?? passAsh(ground, previousFires, now(), mayTake, reach);
+            const ash = passAsh(ground, questFires, now(), mayTake) ?? passAsh(ground, previousFires, now(), mayTake);
             const before = heldId(592);
             if (!ash || !(await s.bot.pickupItem(ash)).success || heldId(592) <= before) break;
             const tile = key(ash);
@@ -1161,6 +1162,7 @@ try {
             ashTaken++;
             console.log(`WC_QUEST_ASH at=${ash.x},${ash.z} t=${now()} collected=${ashTaken} from=${from}`);
         }
+        return ashTaken > taken0;
     };
     // Up to 5 attaches a tick (USER_EVENT_CAP), 15 items each, until a tick changes nothing twice.
     const attach = async (src: number, dst: number): Promise<number> => {
@@ -1346,17 +1348,14 @@ try {
                 if (burnt === before) await end(false, `burn pass lit no log: ${lastFail}`);
                 await takeQuestAshes(Math.max(1, burnN), 'burn');
             } else if (FLETCH) await fletchPack();
-            else if (BANK_LOGS > 0 && site.bank && spareLogs() > 0) {
-                await restock();
-                // The fires of the last pass go out while the next pack fills, so their ashes lie here now.
-                await takeQuestAshes(1, 'bank');
-            }
+            else if (BANK_LOGS > 0 && site.bank && spareLogs() > 0) await restock();
             else if (canBank() && (buryOn() || boneCount() > 0) && spareLogs() > 0) await restock(); else await dropLogs();
             const stillRunning = lvl() < TARGET || prayerLeft() || fletchLeft() || bankLogsLeft() || burnLeft();
             if (invLen() >= packCap && stillRunning) await end(false, 'pack full with no log to bank or drop');
             cur = null; continue;
         }
         if (cur && !standing(cur)) cur = null;
+        if (await takeQuestAshes(1, 'trees')) { cur = null; continue; }
         // About 5 expected logs' worth of rolls (3 ticks each) with none: willow with an iron axe is 15% a roll, so a
         // fixed 30 ticks would leave a good tree one time in five.
         const stall = cur ? Math.max(30, Math.ceil(15 / chance(TREES.find(t => t.kind === cur.kind)!)) + 10) : 0;

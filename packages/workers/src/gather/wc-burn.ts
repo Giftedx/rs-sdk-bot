@@ -25,17 +25,13 @@ export function recordQuestFire(lit: Map<string, number>, prior: Map<string, num
     else prior.delete(key);
     lit.set(key, tick);
 }
-// How far the bot walks for a quest ash: right after a burn pass, and on the way back from the bank to the trees. The
-// Draynor booth is 4 to 6 tiles north of the burn lines, and the way back crosses them.
-export const ASH_REACH_AFTER_BURN = 5;
-export const ASH_REACH_FROM_BANK = 8;
 // Collect between burn passes only from an observed
 // successful fire, within its possible 100-199 tick burn and 100 tick ground lifetime.
 export function passAsh<T extends BurnTile & { id: number; distance: number }>(
-    ground: readonly T[], lit: ReadonlyMap<string, number>, tick: number, mayTake: (item: T) => boolean, reach = ASH_REACH_AFTER_BURN,
+    ground: readonly T[], lit: ReadonlyMap<string, number>, tick: number, mayTake: (item: T) => boolean,
 ): T | undefined {
     return ground.filter(item => {
-        if (item.id !== 592 || item.distance > reach) return false;
+        if (item.id !== 592 || item.distance > 5) return false;
         const start = lit.get(`${item.x},${item.z}`);
         return start !== undefined && tick - start >= 100 && tick - start < 300 && mayTake(item);
     }).sort((a,b) => a.distance - b.distance)[0];
@@ -145,6 +141,12 @@ export function shouldCollectQuestAsh(o: {
 }): boolean {
     if (!o.saveAsh || o.ashTaken >= QUEST_ASH_TARGET) return false;
     return o.burnNeed <= Math.max(50, o.packSize * 2);
+}
+
+/** Whether the row looks for a quest ash now: after a burn pass by shouldCollectQuestAsh, and between two logs once the
+ *  last pass is burnt. Most fires of the last pass are still alive when it ends, and their ashes fall beside the trees. */
+export function questAshMoment(o: { afterBurn: boolean; saveAsh: boolean; ashTaken: number; burnNeed: number; packSize: number; packHeld: number }): boolean {
+    return o.packHeld < 26 && (o.afterBurn || o.burnNeed <= 0) && shouldCollectQuestAsh(o);
 }
 
 // Skip the pre-Lumbridge site bank visit when an existing bank observation already proves the bank holds neither a

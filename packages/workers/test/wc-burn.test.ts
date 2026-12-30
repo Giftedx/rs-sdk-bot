@@ -36,15 +36,15 @@ test('a quest ash must be nearby, from a confirmed fire, in its lifetime and per
     expect(passAsh([own,closer],lit,146,()=>true)).toEqual(own);
 });
 
-test('from the Draynor booth both main burn rows are in reach for the missing quest ashes', async () => {
-    const {ASH_REACH_FROM_BANK, passAsh} = await import('../src/gather/wc-burn');
-    const booth = {x:3092,z:3243};
-    const ashes = [{x:3090,z:3238},{x:3089,z:3236}].map(t => ({...t,id:592,distance:Math.max(Math.abs(t.x-booth.x),Math.abs(t.z-booth.z))}));
-    const lit = new Map(ashes.map(a => [`${a.x},${a.z}`,10]));
-    expect(passAsh([ashes[1]!],lit,200,()=>true)).toBeUndefined();
-    expect(passAsh([ashes[1]!],lit,200,()=>true,ASH_REACH_FROM_BANK)).toEqual(ashes[1]!);
-    expect(passAsh(ashes,lit,200,()=>true,ASH_REACH_FROM_BANK)).toEqual(ashes[0]!);
-    expect(passAsh([{...ashes[1]!,distance:9}],lit,200,()=>true,ASH_REACH_FROM_BANK)).toBeUndefined();
+test('a quest ash that the last burn pass did not give is looked for again between the logs', async () => {
+    const {questAshMoment} = await import('../src/gather/wc-burn');
+    const o = {afterBurn: false, saveAsh: true, ashTaken: 1, burnNeed: 0, packSize: 1, packHeld: 5};
+    expect(questAshMoment(o)).toBe(true);
+    expect(questAshMoment({...o, ashTaken: 3})).toBe(false);
+    expect(questAshMoment({...o, packHeld: 26})).toBe(false);
+    expect(questAshMoment({...o, saveAsh: false})).toBe(false);
+    expect(questAshMoment({...o, burnNeed: 20, packSize: 24})).toBe(false);
+    expect(questAshMoment({...o, burnNeed: 20, packSize: 24, afterBurn: true})).toBe(true);
 });
 
 test('burn line tiles follow each row in its direction', () => {
