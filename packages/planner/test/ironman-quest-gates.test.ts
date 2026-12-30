@@ -34,7 +34,7 @@ const DONE_INSIDE: Readonly<Record<string, string | null>> = {
 };
 
 /** Quests that no row has: the cut of this name plays one at the end of a row (ORDER_CUTS), and only an account order with the cut has its point. */
-const DONE_BY_CUT: Readonly<Record<string, string>> = { golem: 'the-golem' };
+const DONE_BY_CUT: Readonly<Record<string, string>> = { golem: 'the-golem', feud: 'the-feud' };
 
 const cost = { source: 'gate test', coins: 50, relogs: { floor: 0, realistic: 0 } };
 const rows = withPublicIronmanActivities(loadIronmanActivities(), {

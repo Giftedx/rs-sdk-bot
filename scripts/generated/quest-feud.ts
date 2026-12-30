@@ -3,7 +3,7 @@
 // names the steps and the goods. Two one-to-one fights: a Tough Guy (level 75) and the Bandit champion (level 70).
 // The snake, the basket and the camel dung have no stage of their own, so the town trips before the hag collect them.
 import { openQuest } from './quest-lib';
-import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
+import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop } from '../../packages/workers/src/quest/prep-utils';
@@ -275,8 +275,7 @@ try {
         urchin: async () => {
             // An urchin looks 10 tiles around for a villager in his sight, and refuses the job without one.
             const refused = new Set<number>();
-            const hire = () => npcs(NPC.urchin).filter(u => u.reachable !== false && !refused.has(u.index)
-                && npcs(NPC.villager).some(v => Math.max(Math.abs(v.x - u.x), Math.abs(v.z - u.z)) <= 9)).sort((a, b) => a.distance - b.distance)[0];
+            const hire = () => urchinToHire(npcs(NPC.urchin), npcs(NPC.villager), refused);
             for (let i = 0; i < 3 * URCHINS.length && stage() === 7; i++) {
                 if (!hire()) {
                     refused.clear();

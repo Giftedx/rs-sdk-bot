@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_VARP, feudNeeds, feudState, feudStep, feudWords, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudState } from '../src/quest/feud';
+import { FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_VARP, feudNeeds, feudState, feudStep, feudWords, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudState, urchinToHire } from '../src/quest/feud';
 
 const at = (stage: number, over: Partial<FeudState> = {}): FeudState => ({ ...feudState(stage, 0), ...over });
 const holds = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -72,4 +72,13 @@ test('the three looks of a villager are the npc ids of the pack file', () => {
         expect(villagerLook(id)).toBe(look);
     }
     expect(villagerLook(1899)).toBe(0);
+});
+
+test('the urchin for the job sees a villager, has a way to him and did not refuse yet', () => {
+    const urchin = (index: number, x: number, distance: number, reachable = true) => ({ index, x, z: 2960, name: 'Street urchin', distance, reachable });
+    const villagers = [{ index: 50, x: 3360, z: 2965, name: 'Villager' }];
+    const far = urchin(1, 3340, 2), shut = urchin(2, 3358, 4, false), near = urchin(3, 3352, 6), next = urchin(4, 3365, 9);
+    expect(urchinToHire([far, shut, near, next], villagers, new Set())).toBe(near);
+    expect(urchinToHire([far, shut, near, next], villagers, new Set([3]))).toBe(next);
+    expect(urchinToHire([far, shut], villagers, new Set())).toBeUndefined();
 });

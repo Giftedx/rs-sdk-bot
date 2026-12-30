@@ -266,8 +266,8 @@ describe('the optimized-order stage plan', () => {
             expect(order.indexOf('slayer-99')).toBeGreaterThan(order.indexOf('monkey-madness'));
             expect(order[order.indexOf('qp-morytania-chain') + 1]).toBe('qp-fenkenstrain');
             expect(planRowTicks('slayer-99')).toBeUndefined();
-            // The cuts of the next account add The Golem.
-            expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(148);
+            // The cuts of the next account add The Feud and The Golem.
+            expect(planStages().at(-1)?.outputs.qpAtLeast).toBe(149);
             expect(planStages().at(-1)?.outputs.skillsAt99).toContain('Slayer');
             expect(planRowInfo(planStageForRow('slayer-99')!.id)?.train).toEqual({ skill: 'Slayer', level: 99 });
             const spec = planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec;
