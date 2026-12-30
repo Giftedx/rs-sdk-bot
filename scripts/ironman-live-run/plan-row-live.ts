@@ -1541,6 +1541,17 @@ export function fightOnInArena(s: Session, floor: typeof hpFloorOf = hpFloorOf):
     return true;
 }
 
+/**
+ * The live login of a row, or the next one. A refused login leaves the old one ended: relogSession tries again, and a
+ * try that found the old login marked live got a dead session (`session ended: logged-out`).
+ */
+export async function rowLogin(live: Session | null, open: () => Promise<Session>, hold: (s: Session) => void): Promise<Session> {
+    if (live) return live;
+    const next = await open();
+    hold(next);
+    return next;
+}
+
 /** Sends the stops of a session from openRoutedSession to `callbacks` until the returned release runs. */
 export function adoptStopRoute(s: Session, callbacks: StopCallbacks = {}): () => void {
     const route = stopRoutes.get(s);
@@ -2456,6 +2467,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         });
     };
     if (activeSession) watchSessionEnd(activeSession);
+    const login = (open: () => Promise<Session>) => rowLogin(activeEnded ? null : activeSession, open, s => {
+        activeSession = s;
+        activeEnded = false;
+        watchSessionEnd(s);
+    });
     // A session carried from a quest stage still has its eat guard held: a quest worker holds it with no release. A
     // stage with no quest gets the guard back, as a new login would (session-plan.ts canShareLiveSession).
     if (restoreGuardForStage(stage, activeSession?.sdk, restoreSessionEater)) {
@@ -2538,12 +2554,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                     if (tripRequest) tripRequest.unsafe = true;
                     return callRealOpenBot(name, openOpts);
                 }
-                if (!activeSession || activeEnded) {
-                    activeEnded = false;
-                    activeSession = await openRoutedSession(o => callRealOpenBot(name, o), openOpts);
-                    watchSessionEnd(activeSession);
-                }
-                const real = activeSession;
+                const real = await login(() => openRoutedSession(o => callRealOpenBot(name, o), openOpts));
                 const release = adoptStopRoute(real, openOpts);
                 const handle = borrowSession(real, { restoreEater: !stageUsesQuest(stage) });
                 const prevRelease = releaseStopRoute;
@@ -2930,12 +2941,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     }
     const fundingBank = rowFundingBank(info.spec, info.coinCost);
     if (!idle && ((row === 'pray-finish' && !curView?.bankObserved) || checkWool)) {
-        if (!activeSession || activeEnded) {
-            abortIfFlagged();
-            activeEnded = false;
-            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-            watchSessionEnd(activeSession);
-        }
+        if (!activeSession || activeEnded) abortIfFlagged();
+        await login(() => openRoutedSession(o => ctx.openBot(ctx.account, o)));
         curView = sessionView() ?? curView;
     }
     const checkBank = prayerBank ?? stockBank ?? fundingBank;
@@ -2943,11 +2950,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     // that the pack already holds need no bank read.
     if (checkBank === 'nearest' && !curView) {
         abortIfFlagged();
-        if (!activeSession || activeEnded) {
-            activeEnded = false;
-            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-            watchSessionEnd(activeSession);
-        }
+        await login(() => openRoutedSession(o => ctx.openBot(ctx.account, o)));
         curView = observedView();
     }
     const heal = idle ? null : healStep(curView);
@@ -3257,13 +3260,9 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         emit(`PLAN_ROW_OFFLINE ${JSON.stringify({ stage: stage.id, skipped })}`);
         return { session: null, usedQuest, offline: true };
     }
-    if (!activeSession || activeEnded) {
-        activeEnded = false;
-        activeSession = await ctx.openBot(ctx.account);
-        watchSessionEnd(activeSession);
-    }
-    await waitForJournalIfNeeded(activeSession, 25);
-    return { session: activeSession, usedQuest };
+    const last = await login(() => ctx.openBot(ctx.account));
+    await waitForJournalIfNeeded(last, 25);
+    return { session: last, usedQuest };
 }
 
 export default run;

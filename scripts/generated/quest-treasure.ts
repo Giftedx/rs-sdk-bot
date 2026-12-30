@@ -14,6 +14,8 @@ import {
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { lightFire, takeAshes } from '../../packages/workers/src/gather/foraging';
+import { chopRiverLog } from '../../packages/workers/src/gather/river-fire';
+import { WOODCUTTING_AXES_DESC } from '../../packages/workers/src/gather/tools';
 import { questSail } from '../../packages/workers/src/quest/helpers';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { isMorytaniaTile, reachStart } from '../../packages/workers/src/quest/sweep-travel';
@@ -43,6 +45,8 @@ const JAR_CUPBOARD = { x: 3354, z: 3332, stand: { x: 3355, z: 3333, tol: 1 } };
 const SPECIMEN_TRAY: Fixed = { id: 2375, x: 3353, z: 3386 };
 const MASK_CUPBOARD = { x: 2574, z: 3334 };
 const LOGS = 1511;
+/** Normal trees near the market of East Ardougne. */
+const MARKET_TREES: Spot = { x: 2664, z: 3289, tol: 2 };
 const SMITHY_DOOR = { x: 2921, z: 3571 };
 const DUNSTAN: Spot = { x: 2919, z: 3574 };
 const STRENGTH_AMULET = 1725;
@@ -635,11 +639,18 @@ try {
         if (!mask && !sweet && !ash) return;
         const t0 = q.T();
         // The steps before the quest leave their coins in the bank, and the cake, the spice and the passes are bought.
-        await load('market errand', [...(ash ? [{ ids: [LOGS], count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }] : []), { ids: [ITEM.coins], count: ash ? 1_000 : 100 }], 4);
+        await load('market errand', [...(ash ? [{ ids: [LOGS], count: 1 }, { ids: WOODCUTTING_AXES_DESC, count: 1 }, { ids: [ITEM.tinderbox], count: 1, must: true }] : []), { ids: [ITEM.coins], count: ash ? 1_000 : 100 }], 4);
         // A run without a status file learns what the bank holds only there.
         ({ mask, sweet } = lacks());
         if (!mask && !sweet && !ash) return;
         await go('market of Ardougne', { x: 2662, z: 3305, tol: 2 });
+        // No step of the row brings the log.
+        if (ash && !held(LOGS)) {
+            if (!WOODCUTTING_AXES_DESC.some(id => held(id) || wears(id))) await q.fail('no log and no axe for the ashes');
+            await go('trees of Ardougne', MARKET_TREES);
+            const got = await chopRiverLog(q.s, { log: LOGS, over: () => false, pick: trees => trees.sort((a, b) => a.distance - b.distance)[0] });
+            note('ASH_LOG', { got });
+        }
         const fire = ash ? await lightFire(q.s, () => false) : undefined;
         if (ash && !fire) await q.fail('no fire for the ashes');
         if (mask) {
