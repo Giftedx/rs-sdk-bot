@@ -122,7 +122,7 @@ test('only HURT_START=1 lets the ore step of a person start hurt, with a third o
     const hurt = { hp: 39, maxHp: 45, ore: 0 };
     expect(hurtStartStops({ ...hurt, allowed: false })).toBe(true);
     expect(hurtStartStops({ ...hurt, allowed: true })).toBe(false);
-    // Run 52803289693: 37 of 75 after one poison hit on the way to the mine.
+    // Just under half is enough.
     expect(hurtStartStops({ hp: 37, maxHp: 75, ore: 0, allowed: true })).toBe(false);
     expect(hurtStartStops({ ...hurt, hp: 14, allowed: true })).toBe(true);
     expect(hurtStartStops({ ...hurt, ore: 1, allowed: true })).toBe(true);

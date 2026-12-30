@@ -1232,7 +1232,7 @@ export function oreDamageEvidence(st: any, before: number, after: number, tick: 
     };
 }
 
-/** The Hitpoints that HURT_START=1 asks for: a third. Zooknock's tunnel left 28 to 42 of 75, and poison took 2 more on the way to the mine. */
+/** The Hitpoints that HURT_START=1 asks for: a third, because Zooknock's tunnel can leave an account below half. */
 const hurtEnough = (hp: number, maxHp: number) => hp * 3 >= maxHp;
 
 /** Reports the first damage. With `poisonOk` (HURT_START=1) a poison hit is none while hurtEnough holds: no walk ends it. */
