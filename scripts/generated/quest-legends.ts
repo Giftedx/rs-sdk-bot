@@ -797,37 +797,34 @@ try {
     // Stage 10: the bowl is filled. The book and the pack say which part of the trials is left.
     const segBFilled = async () => {
         if (q.has(ITEM.book)) await segBFight();
-        else if (inGemRoom() || legendsKitHeld('B', owns)) await segBCave('front');
+        else if (inGemRoom() || legendsKitHeld('B', owns)) await segBCave(true);
         else await segBWallResume();
     };
     const inGemRoom = () => inLegendsGemRoom({ x: x(), z: z() }) && inCave();
     const doorOffered = () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Yes, I'll go through!$/.test(o.text));
     const WALL_RUNES = [ITEM.soul, ITEM.mind, ITEM.earth, ITEM.law, ITEM.law];
     // One rune on the rune wall (quest_legends.rs2): 'taken' (it merged), 'burnt' (the wall holds that rune already: it
-    // burns red hot, deals 5 and drops, and is picked up again) or 'inside' (all 5 are placed: any rune opens the door).
+    // burns red hot, deals 5 and drops to the floor) or 'inside' (all 5 are placed: any rune opens the door).
     const tryRune = async (r: number): Promise<'taken' | 'burnt' | 'inside'> => {
         const m = mark(), n0 = q.cnt(r);
         await drive(`probe ${r}`, [], () => q.cnt(r) < n0 || seen(/burns red hot/i, m) || inGemRoom() || doorOffered(), 30, () => useL(r, LOC.markIn), 6);
         if (inGemRoom()) return 'inside';
         if (seen(/burns red hot/i, m)) {
-            await must(`pick ${r}`, drive(`pick ${r}`, [], () => q.cnt(r) >= n0, 20, () => {
-                const g = ground(r);
-                return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined;
-            }, 4));
+            await must(`drop ${r}`, drive(`drop ${r}`, [], () => q.cnt(r) < n0, 10));
             return 'burnt';
         }
         if (q.cnt(r) < n0) return 'taken';
         await q.fail(`rune ${r}: the wall gave no answer`);
         return 'burnt';
     };
-    // The 5 runes in the wall's order. `probe`: the wall keeps the runes a stopped run placed (%legends_bits), so the run tries
-    // its runes until the wall takes one, and the order goes on from there. A pack that went through no bank since has lost
-    // the placed runes ('front'); a new kit has them all again, and the last law is the likely one ('back').
-    const placeWallRunes = async (probe?: 'front' | 'back') => {
+    // The 5 runes in the wall's order. `probe`: the wall keeps the runes that a stopped run placed (%legends_bits), so the run
+    // tries its runes until the wall takes one, and the order goes on from there. With tries from the first to the last, the wall
+    // refuses only a rune that it holds, so a rune that drops to the floor is one that nothing needs again.
+    const placeWallRunes = async (probe = false) => {
         let from = 0;
         if (probe) {
             from = -1;
-            for (const k of probe === 'front' ? [0, 1, 2, 3] : [3, 2, 1, 0]) {
+            for (const k of [0, 1, 2, 3]) {
                 const r = WALL_RUNES[k]!;
                 if (!q.has(r)) continue;
                 const res = await tryRune(r);
@@ -848,7 +845,7 @@ try {
         }
     };
     // From the cave rocks, or from the part of the trials that a stopped run stands in (`probe`), to the end of segment B.
-    const segBCave = async (probe?: 'front' | 'back') => {
+    const segBCave = async (probe = false) => {
         if (!inGemRoom()) {
             if (!q.has(ITEM.bowlPure) && !inCave()) await pureWater();
             await enterCave('cave 2');
@@ -966,7 +963,7 @@ try {
         if (!bowlHeld()) await blessBowl();
         // The belt empties the bowl both ways (jungle_tree.rs2), so it fills at the pool as in segment B.
         if (!q.has(ITEM.bowlPure)) await pureWater();
-        await segBCave('back');
+        await segBCave(true);
     };
 
     const pocket = (): string => legendsRockPocket(x(), z());

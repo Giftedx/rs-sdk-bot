@@ -20,7 +20,7 @@ import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
     RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
-    BORROWED_FROM, borrowedFrom, deathRecoveryOf, setRelogHook, settle, settleTargets, type OpenBotOptions,
+    BORROWED_FROM, borrowedFrom, deathRecordOf, deathRecoveryOf, setRelogHook, settle, settleTargets, type OpenBotOptions,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { hostedOpenOptions } from '../../packages/core/src/host';
@@ -54,6 +54,7 @@ import { activePin, pinnedSource } from '../../packages/core/src/release-pin-loa
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { setLoginWait } from '../../packages/core/src/relog-chain';
 import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-proxy';
+import { REST_HP } from '../../packages/core/src/walk/harm';
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline } from '../../packages/core/src/wait-offline';
@@ -74,11 +75,12 @@ import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
+import { afterDeath, deathReport, goodsLost, isDeath, RowDeathAgain, type RowDeaths } from './row-death';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
-import { MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
+import { resumableQuestOf, MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
@@ -211,8 +213,10 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
 /** The meals of an account at or under a quarter of its hitpoints, before its row starts, or null: under that line the quest
  *  guard retreats at its first check (quest-lib.ts RETREAT_AT), and under half no quest fight starts. Bench:
  *  extra:row-after-pvp-death. The fight arena has no way to a bank, so its quest goes on first. */
-export function healStep(view: AccountView | null): string | null {
+export function healStep(view: AccountView | null, afterDeath = false): string | null {
     const hp = arenaLocked(view?.pos) ? undefined : view?.hp;
+    // The next try after a death starts at full. A walk rests for the last REST_HP Hitpoints itself (core/src/walk/harm.ts).
+    if (hp && afterDeath && hp.now < hp.max - REST_HP) return `scripts/eat-to-full.ts AT=${hp.max} BANK=1`;
     return hp && hp.now <= Math.max(5, Math.ceil(hp.max / 4)) ? `scripts/eat-to-full.ts AT=${Math.ceil(hp.max / 2)} BANK=1` : null;
 }
 
@@ -1278,6 +1282,16 @@ export function fightAgain(text: string, result: string, escaping: boolean, trie
         return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
     }
     return fled ? { prep: null, ...(walk ? { feed: false } : {}) } : null;
+}
+/**
+ * The supply steps that a row plays again before the next try of a quest whose try ended in a death, or none: the death took
+ * what they brought. Each plays by its own skip rule. The step of a quest that the row holds once more stays out.
+ */
+export function deathSupplySteps(step: RowStep | null, result: string, steps: readonly RowStep[]): RowStep[] {
+    const quest = step?.quest, slug = step && resumableQuestOf(step.text);
+    if (!quest || !slug || !/\bdied\b(?!=false)/.test(result)) return [];
+    const at = steps.findIndex(s => s.quest === quest && resumableQuestOf(s.text) === slug);
+    return at < 0 ? [] : steps.slice(0, at).filter(s => s.quest === quest && !resumableQuestOf(s.text));
 }
 const STEEL_NAIL_SCRIPT = 'scripts/route/steel-nails.ts';
 const IRON_BAR = 2351;
@@ -2431,10 +2445,19 @@ export interface PlanRowRunResult {
 let endRuniteFeed: (() => void) | null = null;
 
 export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Promise<PlanRowRunResult> {
-    try { return await runRow(ctx, opts); } finally { endRuniteFeed?.(); endRuniteFeed = null; }
+    const deaths: RowDeaths = { first: null };
+    try {
+        return await runRow(ctx, opts, deaths).catch(error => {
+            if (!(error instanceof RowDeathAgain)) throw error;
+            return runRow(ctx, { ...opts, session: null }, deaths);
+        });
+    } catch (error) {
+        deaths.report?.('failed');
+        throw error;
+    } finally { endRuniteFeed?.(); endRuniteFeed = null; }
 }
 
-async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<PlanRowRunResult> {
+async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDeaths): Promise<PlanRowRunResult> {
     const row = opts.row ?? flag(process.argv, '--row');
     if (!row) throw new Error('plan-row-live.ts needs --row <planner row id>');
     const stage = planStageForRow(row);
@@ -2466,7 +2489,14 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     let activeEnded = false;
     let usedQuest = false;
     let selfFundAlchCompleted = false;
+    const reportDeath = (end: 'passed' | 'failed' | 'died') => {
+        if (!deaths.first || deaths.first.reported) return;
+        deaths.first.reported = true;
+        emit(deathReport(stage.id, deaths.first, end, observedView()?.ownedCounts ?? new Map()));
+    };
+    deaths.report = reportDeath;
     const watchSessionEnd = (s: Session) => {
+        if (deaths.first && !deaths.first.logins.includes(s)) deaths.first.logins.push(s);
         void s.ended?.then(() => {
             if (activeSession === s) activeEnded = true;
         }, () => {
@@ -2735,6 +2765,34 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         });
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
+        if (deaths.first && text === deaths.first.step && stepResultOk(step, result)) reportDeath('passed');
+        if (!stepResultOk(step, result) && isDeath(result) && planCuts().includes('quest-again')) {
+            const s = activeSession, dead = activeEnded ? null : s, record = s ? deathRecordOf(s) : undefined;
+            // The partner of Hero's Quest logs in again with each try (quest-hero.ts).
+            const verdict = afterDeath({ first: deaths.first, record, partner: !!stage.needsAlt && row !== 'heroes-quest' });
+            const end = (why: string) => {
+                reportDeath('died');
+                return new Error(`died in ${stage.id}, ${why}: PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
+            };
+            if (!verdict.again) throw end(verdict.why);
+            if (!dead) await dropEndedLogin();
+            else {
+                await endDeadLogin(dead, result, () => settleForOfflineWait(ctx, dead, stage.id));
+                activeSession = null;
+                activeEnded = false;
+            }
+            const after = view(), owned = after?.ownedCounts ?? new Map<number, number>();
+            const carried = new Map([...owned].map(([id, n]) => [id, n - (after?.bank?.counts.get(id) ?? 0)] as const));
+            deaths.first = { step: text, record, lost: goodsLost(record?.held ?? new Map(), carried), owned, logins: s ? [s] : [], reported: false };
+            if (verdict.wait) {
+                (await rest(verdict.wait, parseWaitOffline(verdict.wait)!, 1))();
+                if (isLiveWorld(serverOf(ctx.account)) && process.env[SITE_CLEARED_ENV] !== parseSiteToken(verdict.wait)) throw end(`killed by ${record!.by}, and the census did not find the place free`);
+            }
+            if (!mealDeath(text, result) && afterFailure(step, attempt) === 'stop') {
+                emit(`PLAN_ROW_DEATH_AGAIN ${JSON.stringify({ stage: stage.id, step: text })}`);
+                throw new RowDeathAgain(stage.id, text);
+            }
+        }
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
         const farm = stepResultOk(step, result) ? null : coinFarmAgain(farms, text, result, observedView(), questFloor());
@@ -2792,8 +2850,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             const kit = kitAfterDeath(text, result);
             if (kit) await runStep(kit);
             // After a flee, the quest guard would retreat again at its first check.
-            const meals = mealFlee(text, result, attempt) ? null : healStep(view());
+            const meals = mealFlee(text, result, attempt) ? null : healStep(view(), isDeath(result));
             if (meals) await runStep(meals);
+            const lost = deathSupplySteps(step, result, 'steps' in info.spec ? info.spec.steps : []).filter(s => stepDecision(s, observedView()).run);
+            if (lost.length) emit(`PLAN_ROW_SUPPLY_AGAIN ${JSON.stringify({ stage: stage.id, step: text, steps: lost.map(s => s.text) })}`);
+            for (const supply of lost) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
             return runStep(text, step, farms, attempt + 1);
         }
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
@@ -2970,7 +3031,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         }
         curView = observedView();
     }
-    const heal = idle ? null : healStep(curView);
+    const heal = idle ? null : healStep(curView, !!deaths.first);
     if (heal) {
         await runStep(heal);
         // A death took this login and a part of the pack.
@@ -3269,6 +3330,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         // The started quest's steps were the row's last: the farm still funds the batch (price above).
         if (farmDeferred) await deferredFarm(true);
     }
+    reportDeath('passed');
     emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped, workers, profile })}`);
     // Reuse the active session from the final worker to emit STAGE_STATE right before logout. A row that skipped every
     // step with no session open logs in nothing: the skips read the status file, so the receipt reads it too

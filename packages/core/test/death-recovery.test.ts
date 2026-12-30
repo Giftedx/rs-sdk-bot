@@ -97,6 +97,19 @@ function world(o: { walks?: boolean; from?: { x: number; z: number } } = {}) {
     return { s, st, lines, run };
 }
 
+test('recovery: an item that the own-loot guard refuses costs one click, and the other goods come back', async () => {
+    const w = world(), direct = w.s.direct, asked: number[] = [];
+    w.s.direct = async (a: any) => {
+        if (a.type === 'pickupItem') asked.push(a.itemId);
+        return a.itemId === ORE ? { success: false, reason: 'own_kill_loot_guard' } : direct(a);
+    };
+    w.st.groundItems.push({ id: ORE, count: 1, x: at.x, z: at.z, distance: 0 });
+    const result = recoverDeath(w.s, death(0), { walk: async () => ({ ok: true }), tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l) });
+    await w.run(60);
+    expect(await result).toMatch(/^DEATH_RECOVERY partial .* picked=3 of=5 worn=3 refused=436$/);
+    expect(asked.filter(id => id === ORE)).toHaveLength(1);
+});
+
 test('recovery: a near tile gets a plain walk; pick up every own pile, wear the gear again', async () => {
     const w = world();
     let walkedTo: any = null;

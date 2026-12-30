@@ -39,7 +39,7 @@ import { crossSpikeGrid, passGrid, questGridUnderJournal } from '../../packages/
 import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE, shootBridge } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { inUpassCellRoom, passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
-import { byStill, legFrom, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
+import { byStill, legFrom, regicideGathers, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
 import { tirannwnWalker } from '../../packages/workers/src/quest/tirannwn-walk';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
@@ -205,7 +205,10 @@ const standing = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, leve
 const heldOrWorn = (id: number) => q.cnt(id) + (q.s.sdk.getEquipment?.() ?? []).filter((e: any) => e?.id === id).length;
 const part = R || START === 'start' ? regicidePart(R || 1, standing(), heldOrWorn) : undefined;
 console.log(`REGICIDE_PART ${JSON.stringify({ stage: R || 1, part: part ?? null, at: standing(), area: tirannwnArea(standing()), step: passStep(standing()) })}`);
-const FROM = part ? PART_BLOCK(part, R) : R ? RESUME_BLOCK(R) : START;
+// A death took parts of the bomb: the run fetches them in Tirannwn as on the first visit, then goes on in Falador.
+const gathers = regicideGathers(R, heldOrWorn) && (part === undefined || part === 'pass 1');
+const FROM = part ? PART_BLOCK(part, R) : gathers ? 'start' : R ? RESUME_BLOCK(R) : START;
+if (gathers) console.log(`REGICIDE_GATHER ${JSON.stringify({ stage: R, from: FROM })}`);
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     let questDone = false;
@@ -644,7 +647,7 @@ try {
             // CAMP_I from the old camp crossing, where TAR_G ends.
             await tw('old camp to iorwerth', LEG.CAMP_I.slice(LEG.CAMP_I.indexOf('2231,3149')));
         }
-        await q.talk('iorwerth 3', /^lord iorwerth$/i, [], () => q.has(ITEM.book), IORWERTH, 60);
+        if (!done(11)) await q.talk('iorwerth 3', /^lord iorwerth$/i, [], () => q.has(ITEM.book), IORWERTH, 60);
         q.milestone(11);
     }
     // A run that goes on in Tirannwn at stage 11 has the book and hunts the rabbit that it does not hold.
