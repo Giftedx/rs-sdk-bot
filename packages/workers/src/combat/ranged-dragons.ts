@@ -2504,7 +2504,7 @@ export async function runRangedDragons(
             if (arrow) {
                 tripMinArrows = CAMP_KILL_ARROWS;
                 emergencyArrowRestocks = 0;
-                console.log('RANGED_DRAGONS_SHORT_TRIP ' + JSON.stringify({ arrows: arrowChain.reduce((n, a) => n + a.count, 0) }));
+                console.log('RANGED_DRAGONS_SHORT_TRIP ' + JSON.stringify({ arrows: sumCounts(arrowChain) }));
             }
         }
         if (!arrow) {
