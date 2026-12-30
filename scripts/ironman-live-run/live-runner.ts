@@ -34,9 +34,9 @@ import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
 import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageStageEnv, prestageVerdict, stageAlt, type PartnerPrestage } from './owner-hold';
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
-import { RETRY_REPEAT_FLAG, ROW_DEATH_ENV, noteRowDeath, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type RowDeathNotes, type FailureStreak } from './repeat-failure';
+import { RETRY_REPEAT_FLAG, ROW_DEATH_ENV, noteRowDeath, attemptProgress, isRepeatFailure, nextFailureStreak, nextStallCount, type StallCount, repeatFailureBlock, repeatFailureResult, stageFailureText, type RowDeathNotes, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
+    EXIT_TRANSIENT, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
@@ -858,7 +858,7 @@ async function main(): Promise<void> {
     const prestages = new Map<string, Promise<{ code: number; text: string }>>();
     const prestagesDone = new Set<string>();
     try {
-        const stallReruns = new Map<string, number>();
+        const stallReruns = new Map<string, StallCount>();
         const lostRace = new Set<string>();
         for (let idx = 0; idx < plan.length; idx++) {
             // A row whose resource other players hold waits, and so does a row with a cheaper later place: a later row that
@@ -1129,11 +1129,11 @@ async function main(): Promise<void> {
                 // a new login: the stage runs again at once, and its finished steps are skipped (stallRerunsOf). The two kinds
                 // count apart: a lost connection does not take the one rerun of a stand.
                 const allowed = transient ? 0 : stallRerunsOf(code, text), rerunKey = `${stage.id}:${allowed}`;
-                const reruns = stallReruns.get(rerunKey) ?? 0;
-                if (reruns < allowed) {
-                    stallReruns.set(rerunKey, reruns + 1);
+                const stalled = allowed ? nextStallCount(stallReruns.get(rerunKey), { allowed, ofServer: !isSessionStand(code, text) && (isServerStall(code, text) || isDroppedSession(code, text)) }, text, receipt.state) : null;
+                if (stalled?.again) {
+                    stallReruns.set(rerunKey, stalled);
                     saveState(state);
-                    const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${allowed}: ${stageFailureText(text, why).slice(0, 160)}`;
+                    const line = `[live-runner] STALL_RERUN ${stage.id} ${stalled.reruns}/${allowed}: ${stageFailureText(text, why).slice(0, 160)}`;
                     console.log(line);
                     appendLog(logPath, `${line}\n`);
                     idx--;

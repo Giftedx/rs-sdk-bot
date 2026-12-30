@@ -33,6 +33,7 @@ export type QuestResume = {
     readonly complete: number;
     // Items of the start preset that the quest takes before a stage: the sweep does not stage them for that stage.
     // `count` gives the items that the account holds at entry (pack and worn), for a stage that the journal does not split.
+    // With the bank in view it also counts the banked quest items (bankedStage).
     readonly spent?: (stage: number, count?: (id: number) => number, varp?: ReadVarp) => readonly number[];
     // The script's FROM value for a varp stage (default: the stage itself). Undefined: the script cannot go on from the
     // start tile at that stage (the account stands in a cell, an arena or a cutscene), and the sweep refuses by name.
@@ -2941,6 +2942,39 @@ export function resumeStart(resume: QuestResume, name: string, stage: number, at
         return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} has no resume from the start tile${tile}` };
     }
     return { kind: 'resume', from, spent: resume.spent?.(stage, at?.held, at?.varp) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage, at?.held) ?? [] };
+}
+
+type StageRows = Pick<QuestResumeStart & { kind: 'resume' }, 'spent' | 'held' | 'extra'>;
+type ItemCount = (id: number) => number;
+
+/**
+ * The rows of a resumed stage with the bank in view. `login` counts the pack and the worn slots, where a banked quest
+ * item looks lost. `owned` is the pack, the worn slots and the bank now, so an item that a first pass took out still
+ * counts in the second one. The materials and the extra items are those of an account that carries its banked quest items, and
+ * `held` names each of these items, so that the bank pass withdraws it. `held` also keeps the rows of the login: Scorpion
+ * Catcher asks for a cage only while it counts none.
+ */
+export function bankedStage(resume: QuestResume, stage: number, login: ItemCount, owned: readonly { readonly id: number; readonly count: number }[], varp?: ReadVarp): StageRows {
+    const now = new Map<number, number>();
+    for (const i of owned) now.set(i.id, (now.get(i.id) ?? 0) + i.count);
+    const either = (id: number) => Math.max(login(id), now.get(id) ?? 0);
+    const held = [...(resume.held?.(stage, login) ?? [])];
+    held.push(...(resume.held?.(stage, either) ?? []).filter((id) => !held.includes(id)));
+    const asks = (more?: number) => {
+        const count = (id: number) => (id === more || held.includes(id) ? either(id) : login(id));
+        return { spent: resume.spent?.(stage, count, varp) ?? [], extra: resume.extra?.(stage, count) ?? [] };
+    };
+    // A material that a stage counts is no quest item: at the Dig Site a rope in the pack tells that the other one is tied.
+    const quest = (id: number) => { const was = asks(), rows = asks(id); return JSON.stringify(rows) !== JSON.stringify(was) && rows.spent.includes(id) === was.spent.includes(id); };
+    // An item can count only beside another one (the bone key of Shilo Village), so the search ends when it finds no more.
+    for (let id: number | undefined; (id = [...now.keys()].find((b) => !held.includes(b) && quest(b))) !== undefined;) held.push(id);
+    return { ...asks(), held };
+}
+
+/** The items that a stage asks for only because the pack and the worn slots miss an item of `held`. */
+export function lostItemAsks(resume: QuestResume, stage: number, login: ItemCount, varp?: ReadVarp): number[] {
+    const held = resume.held?.(stage, login) ?? [], now = resume.spent?.(stage, login, varp) ?? [];
+    return (resume.spent?.(stage, (id) => (held.includes(id) ? Infinity : login(id)), varp) ?? []).filter((id) => !now.includes(id));
 }
 
 /**

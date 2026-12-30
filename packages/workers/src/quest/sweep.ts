@@ -15,7 +15,7 @@ import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
 import { eatFirst, ENTRY_HP, entryCheck, firstMeals, mealSlots, NO_SLOT_HP, spareRows, type EntryCheck } from './entry-check';
 import { bankShut, depositBatchFast, ensureBankOpen, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
-import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
+import { depositFast, parsePackKeep, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
@@ -36,6 +36,7 @@ import { ahoyNeeds } from './ahoy';
 import { mdaughterNeeds } from './mdaughter';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
+import { bankedStage, lostItemAsks } from './resume';
 import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
@@ -168,6 +169,7 @@ import {
     prayerCovers,
     praysOnTheWay,
     presetFor,
+    nextStepKit,
     prestageBankHubItems,
     prestageSharedHubItems,
     prestageRouteBuys,
@@ -2188,9 +2190,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             let bankApproach: Tile | undefined;
             // The first stop after the bank: it picks between banks that are as near (nearestBanks).
             let bankOnward: Tile = preset.position as Tile;
-            const viewBase = new Map(base), viewFood = new Map(food), viewKit = wornKit;
+            const viewBase = new Map(base), viewFood = new Map(food), viewKit = wornKit, viewStage = { spent, held, extra };
+            const questVarp = (id: number) => (s.client as { varServ?: ArrayLike<number> } | undefined)?.varServ?.[id];
             const resetPass = () => {
                 base = new Map(viewBase);
+                ({ spent, held, extra } = viewStage);
                 food.clear();
                 for (const [id, n] of viewFood) food.set(id, n);
                 wornKit = viewKit;
@@ -2402,6 +2406,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (offErr) return fail(offErr);
             }
             const rows = (): Item[] => viewRows ?? (st()?.bank?.items ?? []).map((i: any) => ({ id: i.id, count: i.count }));
+            // The login counted no banked quest item: one that a pass withdraws needs no materials and no coins. A pass that
+            // a hit cut short has it in the pack by now.
+            if (resumed) {
+                const now = bankedStage(resumed.resume, resumed.stage, heldAtEntry, [...pack(), ...s.sdk.getEquipment(), ...rows()], questVarp);
+                const found = now.spent.filter((id) => !spent.includes(id));
+                for (const id of found) {
+                    base.delete(id);
+                    food.delete(id);
+                }
+                base = withExtra(base, extra, now.extra);
+                if (found.length || JSON.stringify(now.extra) !== JSON.stringify(extra)) console.log(`QUEST_SWEEP_RESUME_BANK ${JSON.stringify({ quest, stage: resumed.stage, spent: found, extra: now.extra, view: !!viewRows })}`);
+                ({ spent, held, extra } = now);
+            }
             // A lit light source that the quest pack needs and that the account can light from an unlit one: before the
             // plan, so that the plan finds it in the pack and sends no gather to a candle spawn.
             if (quest === 'zombiequeen' || jungle) {
@@ -2555,8 +2572,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     p.withdraw.push({ id, count: 1 });
                 }
             }
+            const stacks = (id: number) => !!(s.client as { objType?: (id: number) => { stackable: boolean } }).objType?.(id)?.stackable;
             for (const id of heldMissing()) {
-                if (countItems(rows(), id) > 0 && !p.withdraw.some((w) => w.id === id)) p.withdraw.push({ id, count: Math.min(held.filter((h) => h === id).length, countItems(rows(), id)) });
+                if (countItems(rows(), id) > 0 && !p.withdraw.some((w) => w.id === id)) p.withdraw.push({ id, count: stacks(id) ? countItems(rows(), id) : Math.min(held.filter((h) => h === id).length, countItems(rows(), id)) });
             }
             if (held.length) console.log(`QUEST_SWEEP_HELD ${JSON.stringify({ held, missing: heldMissing(), banked: heldMissing().filter((id) => countItems(rows(), id) > 0) })}`);
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
@@ -3000,7 +3018,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const keep = (id: number) => requiredItem(id) || keepsFightMeal(chainFight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => questLeftover(quest, id, { journal, wanted: (x) => need.has(x) || toolIds.has(x), held, tradeable });
-            const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));
+            const staysNow = () => staysCount(pack(), (id) => keep(id) && !leftover(id));
+            let stays = staysNow();
             const extraSupplyItems = [
                 ...shop.buys.map((b) => ({ id: b.id, count: b.count })),
                 ...gather.gathers.map((g) => ({ id: g.id, count: g.count })),
@@ -3062,6 +3081,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 console.log(`QUEST_SWEEP_HUB_PRESTAGE ${JSON.stringify({ quest, upcoming: upcomingQuests.slice(0, 4), items: hubBank })}`);
             }
+            const { items: nextKit, held: heldKit } = nextStepKit(parsePackKeep(process.env.QUEST_SWEEP_NEXT_KIT), pack(), rows(), p.withdraw, 28 - stays - requiredSlots(), (id) => keep(id) && !leftover(id));
+            for (const id of heldKit) hubIds.add(id);
+            if (heldKit.length) stays = staysNow();
+            for (const item of nextKit) {
+                hubIds.add(item.id);
+                const at = p.withdraw.findIndex(w => w.id === item.id);
+                if (at < 0) p.withdraw.push(item);
+                else p.withdraw[at] = { ...p.withdraw[at]!, count: p.withdraw[at]!.count + item.count };
+            }
+            if (process.env.QUEST_SWEEP_NEXT_KIT) console.log(`QUEST_SWEEP_NEXT_KIT ${JSON.stringify({ quest, items: nextKit, held: heldKit })}`);
             const passing = passingWithdraw(quest, questFlags(s.client), { pack: pack(), bank: rows(), free: 28 - stays - requiredSlots() });
             if (passing.length) {
                 for (const item of passing) {
@@ -3072,7 +3101,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 console.log(`QUEST_SWEEP_PASSING_KIT ${JSON.stringify({ quest, items: passing })}`);
             }
-            const slots = hubBank.length || passing.length ? requiredSlots() : curSlots;
+            const slots = hubBank.length || nextKit.length || heldKit.length || passing.length ? requiredSlots() : curSlots;
             const planDeposits = depositPlan(pack(), slots, keep, leftover, quest === 'horror');
             // depositPlan deposits only to make room; a later deposit (cakes, death runes) is work of its own.
             const roomDeposits = planDeposits.length;
@@ -3107,7 +3136,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // A deposit that only makes room is no bank work when the pack holds the quest's own pickup slots (questPickupSlots).
                 const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;
                 const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots, inputsFirst: inputsLeaveFirst(quest, inputRows()) })
-                    ?? (inMorytaniaOnly ? null : ((await teleRuneWork(() => teleRunes(planned), planned, pack(), bankForTele, need, food)) ? 'tele runes' : null));
+                    ?? (inMorytaniaOnly ? null : ((await teleRuneWork(() => teleRunes(planned), planned, pack(), bankForTele, need, food)) ? 'tele runes' : null))
+                    // The view can be older than the bank: only the open bank shows that a quest item is lost, not banked.
+                    ?? (resumed && lostItemAsks(resumed.resume, resumed.stage, heldAtEntry, questVarp).some((id) => [...shop.buys, ...gather.gathers].some((i) => i.id === id)) ? 'lost item' : null);
                 if (work) p.withdraw = planned;
                 else planDeposits.length = 0;
                 if (work) {
