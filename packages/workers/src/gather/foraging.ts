@@ -7,6 +7,7 @@ import { openBankFast, withdrawManyFast } from '../../../core/src/bank-fast';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved, depositPack, UNBANKABLE } from '../../../core/src/deposit';
 import { openBankOrChest, walkFromBank } from '../../../core/src/bank-trip';
+import { plainMealIds } from '../../../core/src/meals';
 import { FIRE_TICKS, gatherItems, KILL_SOURCES, LOC_SOURCES, LOGS, NEAR_BLOCKED, PICK_SOURCES, raceObjTake, SHORN_SHEEP, TINDERBOX, WOOLLY_SHEEP } from '../../../core/src/gather';
 import { objSpawns } from '../../../core/src/spawn-index';
 import { isAnyWindowOpen } from '../../../core/src/windows';
@@ -920,7 +921,7 @@ export async function runWool(
                 const fits = 28 - inv().length >= slots + fireKitSlots(inv());
                 console.log(`WOOL_FIRE_KIT ${JSON.stringify({ fits, ok: fits && await takeFireKit(s, over), ticks: s.tick() - t0 })}`);
             }
-            if (28 - inv().length < slots) throw Error('finite wool target will not fit');
+            if (!await bankMealsForRoom(s, slots, { stopped: over, deps: opts.deps })) throw Error('finite wool target will not fit');
             if (toShear && !held) {
                 // Native m49_51 fixed spawn. Only this source may supplement held shears for a quest order.
                 await walk(GROUND_SHEARS.x, GROUND_SHEARS.z);
@@ -1461,6 +1462,43 @@ export function nonWildernessBanks<T extends { x: number; z: number }>(
     return banks.filter(b => allowWilderness || wildernessLevel(b.x, b.z) === 0);
 }
 
+/** Walks to the closest bank that opens, runs `action` there and closes the bank. */
+export async function atNearestBank(
+    s: Session, action: () => Promise<boolean>,
+    o: { stopped?: () => boolean; allowWilderness?: boolean; deps?: GatherExternalDeps } = {},
+): Promise<{ done: boolean; reachedBank: boolean }> {
+    const stopped = () => !!o.stopped?.(), world = await getWorld(), p = s.sdk.getState()!.player!;
+    let reachedBank = false;
+    for (const bank of nonWildernessBanks(defaultNearestBanks({ x: p.worldX, z: p.worldZ, level: p.level }, o.deps), o.allowWilderness).slice(0, 4)) {
+        if (!(await goTo(s, world, bank, accountOf(s), { legTimeoutTicks: 100 })).ok) continue;
+        reachedBank = true;
+        if (stopped()) break;
+        const generation = s.bankObservation?.()?.generation ?? -1;
+        if (!(await openBankOrChest(s)).success || !(await waitUntil(s, () => stopped() ||
+            (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation), { timeoutTicks: 6 }))) continue;
+        if (stopped()) break;
+        const done = await action();
+        await s.bot.closeBank();
+        return { done, reachedBank };
+    }
+    return { done: false, reachedBank };
+}
+
+/** Banks the plain meals of a pack that has fewer than `slots` free. A coin farm ends with a pack of food. Every other item
+ *  stays, because it can belong to the next quest. */
+export async function bankMealsForRoom(s: Session, slots: number, o: { stopped?: () => boolean; deps?: GatherExternalDeps } = {}): Promise<boolean> {
+    const inv = () => s.sdk.getInventory(), free = () => 28 - inv().length, meals = plainMealIds(), from = s.tick();
+    if (free() >= slots) return true;
+    const food = inv().filter(i => meals.includes(i.id)).length;
+    if (free() + food < slots) return false;
+    const { done } = await atNearestBank(s, async () => {
+        await depositPack(s, i => !meals.includes(i.id));
+        return waitUntil(s, () => free() >= slots, { timeoutTicks: 4 });
+    }, o);
+    console.log(`GATHER_ROOM ${JSON.stringify({ slots, food, free: free(), ticks: s.tick() - from })}`);
+    return done;
+}
+
 /** A tile argument `x,z[,level]` (as NEAR=3152,3401,0), or undefined when the text is not one. */
 export function parseTileArg(text: string | undefined): Tile | undefined {
     const m = text?.trim().match(/^(\d+),(\d+)(?:,(\d))?$/);
@@ -1582,22 +1620,7 @@ export async function runSpawn(
         const world = await getWorld();
         start = s.tick();
         const walkSpawn = safeSpawnWalk(s, world, allowWilderness);
-        const openNearestBank = async (action: () => Promise<boolean>): Promise<{ done: boolean; reachedBank: boolean }> => {
-            let reachedBank = false;
-            for (const bank of nonWildernessBanks(defaultNearestBanks(here(), opts.deps), allowWilderness).slice(0, 4)) {
-                if (!(await goTo(s, world, bank, accountOf(s), { legTimeoutTicks: 100 })).ok) continue;
-                reachedBank = true;
-                if (stopped()) break;
-                const generation = s.bankObservation?.()?.generation ?? -1;
-                if (!(await openBankOrChest(s)).success || !(await waitUntil(s, () => stopped() ||
-                    (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation), { timeoutTicks: 6 }))) continue;
-                if (stopped()) break;
-                const done = await action();
-                await s.bot.closeBank();
-                return { done, reachedBank };
-            }
-            return { done: false, reachedBank };
-        };
+        const openNearestBank = (action: () => Promise<boolean>) => atNearestBank(s, action, { stopped, allowWilderness, deps: opts.deps });
         while (banked < target && s.tick() - start < TICKS && !stopped()) {
             if (!allowWilderness && wildernessLevel(here().x, here().z) > 0) {
                 last = `refused Wilderness position ${here().x},${here().z}`;
