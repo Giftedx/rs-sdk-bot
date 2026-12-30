@@ -1670,7 +1670,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 329, count: 1 }))],
         bank: [[563, 82], [556, 183], [554, 42], [329, 26], [1891, 6], [333, 14], [995, 1517]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
-    // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has the 65 laws of route run 52378149396, 'none' has
+    // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has 65 laws, 'none' has
     // the bank of live Haggisnt, who came there with 1.
     ...([['laws', 65], ['none', 1]] as const).map(([mode, laws]) => ({
       key: `extra:merlin-grail-${mode}`, script: 'scripts/chain.ts', preset: 'quest_merlin', timeoutMs: 900_000,
