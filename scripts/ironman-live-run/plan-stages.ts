@@ -121,6 +121,8 @@ export interface RowStep {
     skipAtLevel?: { skill: string; level: number };
     /** The step spends coins the row can do without: it is skipped when the account owns fewer. */
     needsCoins?: number;
+    /** A visit to the Magic Guild that no farm pays for: it stays out when the coins and the casts bring too few laws (guildCoinsTooFew). */
+    skipIfGuildTooDear?: true;
     /** The step farms coins for the rows' shop trips: it is skipped when the account owns this many. */
     skipIfCoins?: number;
     /** The coins that a step beside the quest sweeps pays. The farm of the row adds them to the floor of its sweeps, or to its cost. */
@@ -700,7 +702,7 @@ const HORROR_TRIP_SETTING = `RUNES_IF_FUNDED=${runeArg(HORROR_TRIP_RUNES)}`;
  *  extra:alch-row-farm, runs 51361072866 and its base). The shelf gains one rune in 300 ticks, and five runs take 107 each. */
 export const ALCH_GUILD_STEP: RowStep = {
     text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...HORROR_TRIP_RUNES }),
-    needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
+    needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24, skipIfGuildTooDear: true,
 };
 /** The alch row's visit to Tutab on Ape Atoll, between Lundail and the Guild: other buyers empty those two shelves (live
  *  Haggisnt found 1 and then 0 laws at the Guild, and 19 at Lundail). It needs the greegree that Monkey Madness leaves:
@@ -2115,6 +2117,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     // A thin nature shelf ends the alchs of the row early: with 77 natures of 250, Magic closed 58,000 ticks later (hosted run
     // 52670623080, seed 14). No board counts the logged-out ticks.
+    // The laws wait in the same cellar: with fewer than the skip count of the Tutab step, the row takes 408 ticks to Tutab and 287 to the
+    // Magic Guild (hosted run 52738254054, seed 48). withLawsMin sets the count after the other cuts.
     'nature-wait': { 'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`) },
     // The knight farm waits logged out for a thin bakery shelf, up to three looks, before it steals at the stall, and
     // thieve-knights starts at the knights, where knight-coins ends, with no bank trip.
@@ -2354,6 +2358,12 @@ function stepSetting(spec: StepRow, script: string, setting: string): StepRow {
     return { ...spec, steps: spec.steps.map(s => (s.text.includes(script) && !s.text.includes(setting) ? { ...s, text: `${s.text} ${setting}` } : s)) };
 }
 
+/** The Lundail trip leaves with the laws that skip the Tutab trip. */
+function withLawsMin(spec: StepRow): StepRow {
+    const min = spec.steps.find(s => s.text.startsWith('scripts/route/tutab-runes.ts'))?.skipIfOwnedMin;
+    return min === undefined ? spec : stepSetting(spec, 'lundail-laws.ts', `LAWS_MIN=${min}`);
+}
+
 /** The quests that the cuts of an order move past Legends' Quest. The rows before it wait for a level 99, so the XP of these comes too late to count. */
 export function lateQuests(order: readonly string[], cuts: readonly string[]): string[] {
     const legends = order.indexOf('legends-quest'), tables = questMoves(order);
@@ -2454,6 +2464,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     }
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
     if (row === 'slayer-99' && questsFirst) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
+    if (row === 'magic-alch-lundail' && cuts.includes('nature-wait')) spec = withLawsMin(spec);
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];
     return late.length ? stepSetting(spec, 'lundail-laws.ts', JSON.stringify(`LATE_QUESTS=${late.join(',')}`)) : spec;
 }

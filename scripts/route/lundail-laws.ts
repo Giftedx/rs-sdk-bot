@@ -12,7 +12,8 @@
 //   ["LATE_QUESTS=<journal name>,...": quests whose Magic and Agility XP come too late to count]
 //   [LAWS_MIN=<laws>: a shelf that leaves fewer gets one logged-out wait in the cellar, one law for each 300 ticks]
 //   [LOOK=1 with 0 laws: walk in, record the shelf (SHOP_SEEN, LUNDAIL_LOOK), buy nothing and leave]
-//   [NATURE_WAIT=<ticks>: the most ticks logged out in the cellar for the natures that the shelf lacks, one hour at a time]
+//   [NATURE_WAIT=<ticks>: the most ticks logged out in the cellar for the natures that the shelf lacks, one hour at a time,
+//    and then for the laws of LAWS_MIN, before the trip buys them]
 //   A player who can attack ends the walk between the levers with a logout before his first hit (site-census.ts wild-course),
 //   and the next login goes on from the same tile. PRACTICE_FEED=1 reads the feed of a practice world (extra:lundail-hunted-*).
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
