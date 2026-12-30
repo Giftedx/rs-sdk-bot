@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hauntedmineJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
-import { hauntedMineDarkLevelStairs } from '../src/quest/sweep-travel';
+import { HAUNTED_MINE_WAY_OUT, hauntedMineArea, hauntedMineDarkLevelStairs, inHauntedMineGrid, inMorytania, onMorytaniaSurface, type HauntedMineArea } from '../src/quest/sweep-travel';
+import { findLongPath, initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { isLiveTreusBoss, onTreusFloor, takeTreusRewardKey, treusOwnGhost, type TreusBossNpc } from '../src/quest/treus';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -57,6 +58,44 @@ describe('Haunted Mine resume', () => {
         expect(hauntedMineDarkLevelStairs(2730, 4563)).toEqual({ x: 2731, z: 4561 });
         expect(hauntedMineDarkLevelStairs(2712, 4593)).toEqual({ x: 2709, z: 4591 });
         for (const [x, z] of [[2733, 4536], [2774, 4577], [2811, 4454]]) expect(hauntedMineDarkLevelStairs(x!, z!)).toBeUndefined();
+    });
+});
+
+describe('Haunted Mine way out', () => {
+    // Tiles of each part, with the stop beside the levers (2790,4513) that the way out took for the lift side.
+    const TILES: Record<HauntedMineArea, readonly (readonly [number, number])[]> = {
+        fungus: [[2790, 4513], [2796, 4519], [2769, 4521], [2779, 4505]], lift: [[2796, 4530], [2807, 4496]], cartEnd: [[2774, 4539]],
+        southLane: [[2725, 4487], [2726, 4496], [2728, 4510], [2734, 4504]], north: [[2733, 4536], [2737, 4526], [2724, 4497]],
+        southLevel: [[2798, 4568], [2782, 4570]], upper: [[2774, 4577], [2797, 4598]],
+        area2: [[3421, 9625], [3409, 9623]], area1: [[3405, 9631], [3414, 9633], [3436, 9637]], ledge: [[3428, 3225], [3430, 3232]], landing: [[3444, 3236], [3441, 3232]],
+    };
+    const at = ([x, z]: readonly [number, number]) => ({ worldX: x, worldZ: z, level: 0 });
+
+    test('names the part of each tile, and none for the boss level, the dark level and the ground outside', () => {
+        for (const [part, tiles] of Object.entries(TILES)) for (const [x, z] of tiles) expect([x, z, hauntedMineArea({ x, z })]).toEqual([x, z, part as HauntedMineArea]);
+        for (const [x, z] of [[2788, 4454], [2745, 4437], [2730, 4563], [3446, 3236], [3443, 3257], [3512, 3480]]) expect(hauntedMineArea({ x: x!, z: z! })).toBeUndefined();
+        expect(hauntedMineArea({ x: 2790, z: 4513, level: 1 })).toBeUndefined();
+    });
+
+    test('each part walks to its own ladder and ends outside, or on a level with a step of its own', () => {
+        initPathfinding();
+        for (const [part, out] of Object.entries(HAUNTED_MINE_WAY_OUT)) {
+            for (const [x, z] of TILES[part as HauntedMineArea]) {
+                const end = findLongPath(0, x, z, out.stand.x, out.stand.z)?.at(-1) ?? { x, z };
+                expect([part, x, z, Math.max(Math.abs(end.x - out.stand.x), Math.abs(end.z - out.stand.z)) <= out.stand.tol]).toEqual([part, x, z, true]);
+            }
+            let next: HauntedMineArea | undefined = part as HauntedMineArea;
+            for (let i = 0; i < 9 && next && HAUNTED_MINE_WAY_OUT[next]; i++) next = HAUNTED_MINE_WAY_OUT[next]!.to;
+            expect([part, next]).toEqual([part, part === 'cartEnd' ? 'north' : undefined]);
+        }
+    });
+
+    test('the caves, the ledge and the tiles behind the cart are in the mine, not on the open ground', () => {
+        for (const part of ['area1', 'area2', 'ledge', 'landing'] as const) for (const tile of TILES[part]) {
+            expect([part, inHauntedMineGrid(at(tile)), inMorytania(at(tile)), onMorytaniaSurface(at(tile))]).toEqual([part, true, true, false]);
+        }
+        expect(inHauntedMineGrid(at([3446, 3236]))).toBe(false);
+        expect(onMorytaniaSurface(at([3446, 3236]))).toBe(true);
     });
 });
 
