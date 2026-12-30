@@ -98,6 +98,8 @@ const NPC = {
     bandit: /^bandit$/i, iceTroll: /^ice troll$/i, iceBlock: /^(ice block|troll_block_[12])$/i, azzanadra: /^azzanadra$/i, stranger: /^stranger$/i,
 };
 const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM.lawRune, ITEM.deathRune, FIRE_BOLT.key];
+/** The coins that each kit holds. A Shantay pass costs 5. */
+const PURSE = 100;
 const PROTECT = { magic: 12, melee: 14 } as const;
 const RAPID_RESTORE = 6;
 /** The least Magic for a trip into the ice: the Trollheim Teleport wants 61, and the way to Kamil takes about six levels. */
@@ -405,6 +407,8 @@ try {
             if (held(id) < want && stock(id) > 0) out.push({ id, amount: Math.min(stock(id), want - held(id)) });
         }
         if (mainHand !== undefined && !wears(mainHand) && !held(mainHand) && stock(mainHand) > 0 && !out.some(t => t.id === mainHand)) out.push({ id: mainHand, amount: 1 });
+        // Each way back into the desert buys a Shantay pass, also after a meal trip that banked the coins.
+        if (held(ITEM.coins) < PURSE && stock(ITEM.coins) > 0 && !out.some(t => t.id === ITEM.coins)) out.push({ id: ITEM.coins, amount: Math.min(stock(ITEM.coins), PURSE - held(ITEM.coins)) });
         for (const id of banked(state(), held, stock)) if (!out.some(t => t.id === id)) out.push({ id, amount: 1 });
         const slots = out.reduce((n, t) => n + (RUNES.includes(t.id as never) || t.id === ITEM.coins ? (held(t.id) ? 0 : 1) : t.amount), 0);
         // One slot stays free: the shop, the bar and the obelisks need it.
