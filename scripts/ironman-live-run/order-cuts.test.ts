@@ -2,19 +2,20 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
-import { ALL_BOW_STRINGS, LATE_QUESTS, ORDER_CUTS, SCIMITAR_EXTRA_COINS, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, LATE_QUESTS, ORDER_CUTS, SCIMITAR_EXTRA_COINS, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-loop';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
+import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    FIRE_MELEE_WEAPON_STEP,
+    FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_OWNED_LAWS, LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
+    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
+import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { questResumable } from '../../packages/workers/src/quest/resume';
 import { XP_99 } from './stage-receipt';
@@ -446,6 +447,21 @@ describe('the cuts of an account order', () => {
         }
     });
 
+    test('a row keeps the iron bars of the quests after it, wherever the order plays them', () => {
+        const order = loadIronmanAccountOrder('NextSafe')!, cuts = loadIronmanAccountCuts('NextSafe');
+        const kept = (row: string, done: string[] = [], of = order) => laterIronBars(row, of, cuts, new Set(done));
+        // Death Plateau, Troll Romance, One Small Favour and Throne of Miscellania.
+        expect(kept('arrows-own')).toBe(4);
+        expect(kept('arrows-own', ['death plateau'])).toBe(3);
+        expect(kept('rc-fire-yanille')).toBe(2);
+        expect(kept('qp-mid-late')).toBe(1);
+        expect(kept('qp-fenkenstrain')).toBe(0);
+        // The Troll quests before the arrows take no bar after them.
+        const moved = order.filter(id => id !== 'qp-troll-chain');
+        moved.splice(moved.indexOf('arrows-own'), 0, 'qp-troll-chain');
+        expect(kept('arrows-own', [], moved)).toBe(2);
+    });
+
     test('Runecraft stands before Slayer in both next orders, because its row is the shorter one', () => {
         for (const name of ['NextSafe', 'NextQuests']) {
             const order = loadIronmanAccountOrder(name)!, at = ['rc-fire-yanille', 'slayer-99'].map(row => order.indexOf(row));
@@ -483,10 +499,21 @@ describe('the cuts of an account order', () => {
             if (!spec || !('steps' in spec)) continue;
             for (const s of spec.steps.filter(s => s.mustPass)) {
                 expect(spec.needsAlt).toBeFalsy();
-                expect(questResumable(/ sweep (\S+)/.exec(s.text)![1]!)).toBe(true);
+                expect(questResumable(/^scripts\/aio-quester\.ts (?:sweep )?(\S+)/.exec(s.text)![1]!)).toBe(true);
             }
         }
         expect(loadIronmanNextCuts()).toContain('quest-again');
+    });
+    test('quest-again also covers a quest that runs without the sweep, and changes no step text', () => {
+        const order = loadIronmanNextOrder()!, cuts = loadIronmanNextCuts(), without = cuts.filter(cut => cut !== 'quest-again');
+        const steps = (own: string[]) => order.flatMap(row => { const spec = planRowSpec(row, order, own); return spec && 'steps' in spec ? spec.steps : []; });
+        const played = steps(cuts), step = (quest: string) => played.find(s => s.text.split(' ', 2).join(' ') === `scripts/aio-quester.ts ${quest}`)!;
+        for (const quest of ['mm', 'itwatchtower', 'runemysteries', 'feud', 'golem', 'roving']) {
+            expect([quest, afterFailure(step(quest), 1), afterFailure(step(quest), 2)]).toEqual([quest, 'again', 'stop']);
+        }
+        // A quest with no resume stage and the supply steps of a quest keep one try.
+        for (const quest of ['arrav', 'hero', 'legends', 'dwarfcannon', 'watchtower-prep']) expect(afterFailure(step(quest), 1)).toBe('stop');
+        expect(played.map(s => s.text)).toEqual(steps(without).map(s => s.text));
     });
     test('quest-again gives each Lundail trip three tries, and then the row goes on without it', () => {
         const rows = NEXT.filter(row => { const spec = planRowSpec(row, NEXT, ['quest-again']); return spec && 'steps' in spec && spec.steps.some(s => s.text.startsWith('scripts/route/lundail-laws.ts ')); });
@@ -601,6 +628,18 @@ describe('the cuts of an account order', () => {
         expect(trip.at(-1)).toContain('GT_COURSE=1');
         expect(trip.at(-1)).not.toContain('QUEST_CHAIN_NEXT=mm');
         expect(steps('tourist-trap').some(t => t.includes('shop-buy zeke'))).toBe(false);
+    });
+
+    test('steel-scimitar gives the visit at Zeke a second choice, in the row that makes it', () => {
+        const zeke = (row: string, own: string[]) => (planRowSpec(row, NEXT, own) as { steps: RowStep[] }).steps.filter(s => s.text.includes('shop-buy zeke'));
+        expect(zeke('tourist-trap', ['steel-scimitar'])).toEqual([SECOND_MELEE_WEAPON_STEP]);
+        expect(zeke('grand-tree', ['two-smithing-picks', 'steel-scimitar'])).toEqual([SECOND_MELEE_WEAPON_STEP]);
+        expect(zeke('grand-tree', ['two-smithing-picks'])).toEqual([FIRE_MELEE_WEAPON_STEP]);
+        expect(parseStep(SECOND_MELEE_WEAPON_STEP.text).env).toEqual({ ...parseStep(FIRE_MELEE_WEAPON_STEP.text).env, SECOND: '^Steel.scimitar$' });
+        // An account that has the steel one goes on to the fights with it, before the axe and the sword of the start.
+        expect(stepDecision(SECOND_MELEE_WEAPON_STEP, view({}, [[1325, 1]])).run).toBe(false);
+        expect(fireMeleeWeapon([1277, 1357, 1325].map(id => ({ id, count: 1 })), () => 99)).toBe(1325);
+        expect(loadIronmanNextCuts()).toContain('steel-scimitar');
     });
 
     test('two-smithing-picks trains the Agility that The Grand Tree needs and runs the rest of the pick on the Wilderness course', () => {
@@ -813,7 +852,7 @@ describe('the cuts of an account order', () => {
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
                 // NextSafe makes a batch at the Law altar in front of the last quests when the laws of Lundail and Tutab do not reach them.
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch'] : [])]);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch'] : [])]);
             }
         });
 
@@ -912,6 +951,18 @@ describe('the cuts of an account order', () => {
         const run = (meals: [number, number][]) => stepDecision(step, view({ Slayer: 0 }, meals)).run;
         expect([run([]), run([[329, 1]]), run([[329, 1], [385, 1]]), run([[379, 6]])]).toEqual([true, true, false, false]);
         expect(texts('slayer-99', [])).not.toContain(step.text);
+    });
+    // Seeds 25 and 14 left Lundail with 70 and 115 airs, seed 17 with 83 fires, and seeds 21, 24 and 11 with enough (52701789325,
+    // 52701808460, 52699423396, 52699455071).
+    test('the kit step buys the runes at Betty that the casts up to craft-flax lack', () => {
+        const kit = (cuts: string[]) => (planRowSpec('imp-catcher', NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('FISH_KIT_ONLY='))!;
+        const step = kit(loadIronmanNextCuts());
+        expect(step.runesNeeded).toEqual({ 554: 99, 555: 16, 556: 207, 557: 13 });
+        const runes = (air: number, fire = 129) => /FISH_KIT_RUNES=(\S+)/.exec(kitRunesStep(step, view({}, [[556, air], [554, fire], [555, 30], [557, 13]])).text)?.[1];
+        expect([runes(70), runes(115), runes(208, 83), runes(208), runes(219)]).toEqual(['556:137', '556:92', '554:16', undefined, undefined]);
+        expect(kitRunesStep(step, null)).toBe(step);
+        // Without the early trip Lundail comes after this row.
+        expect(kit(['river-fish']).runesNeeded).toBeUndefined();
     });
     test('cook-late runs Cook\'s Assistant after Family Crest and lifts Cooking in river-fish', () => {
         expect(texts('cooks-assistant', ['river-fish', 'cook-late'])).toEqual(['scripts/aio-quester.ts sweep cook']);

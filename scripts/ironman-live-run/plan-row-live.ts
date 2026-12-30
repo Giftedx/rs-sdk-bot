@@ -63,6 +63,7 @@ import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { loadIronmanActivities, TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
 import { mmBankMeals, GRAND_TREE_BANK, MM_GLIDER_TOLL, MM_MEAL_COINS, MM_VARROCK_CASTS, mmLumbridgeCasts, mmVarrockCasts, tutabCoins, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { startRuniteFeed } from '../../packages/workers/src/gather/runite-feed';
+import { lostTool } from '../../packages/workers/src/gather/start-tools';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
@@ -72,7 +73,7 @@ import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
 import { SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP } from './plan-stages';
@@ -612,6 +613,13 @@ export function slayerLawStep(step: RowStep, view: AccountView | null): RowStep 
     return { ...step, text: step.text.replace('LAW_STOCK=0', `LAW_STOCK=${stock}`) };
 }
 
+/** The kit step with the runes that the account lacks of `runesNeeded`: Betty stands beside Gerrant. With enough it makes no detour. */
+export function kitRunesStep(step: RowStep, view: AccountView | null): RowStep {
+    if (!step.runesNeeded || !view?.bankObserved || !view.ownedCounts) return step;
+    const short = Object.entries(step.runesNeeded).map(([id, n]) => [id, n - (view.ownedCounts!.get(Number(id)) ?? 0)] as const).filter(([, n]) => n > 0);
+    return short.length ? { ...step, text: `${step.text} FISH_KIT_RUNES=${short.map(([id, n]) => `${id}:${n}`).join(',')}` } : step;
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.skipReason) return { run: false, why: step.skipReason };
@@ -810,6 +818,11 @@ export function coinRepairStep(text: string, result: string, view: AccountView |
     const farm = coinFarmStep(missing || withdraw ? Math.max(need, rowFloor) : need, view, REPAIR_MEN_COIN_MAX);
     return farm && !('error' in farm) ? farm.text : null;
 }
+
+/** A step can spend farmed coins and then lack a few, so it farms twice. A step that lacks coins a third time ends the row. */
+export const COIN_FARMS = 2;
+export const coinFarmAgain = (farms: number, text: string, result: string, view: AccountView | null, rowFloor = 0): string | null =>
+    farms >= COIN_FARMS ? null : coinRepairStep(text, result, view, rowFloor);
 
 function saleBows(view: AccountView, step: RowStep): number {
     const env = parseStep(step.text).env;
@@ -2526,7 +2539,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     /** The coins that the open quests of the row still spend. The row prices them after its first look at the account. */
     let questFloor = () => 0;
     let fightTries = 0;
-    let nailTries = 0;
+    let nailTries = 0, toolTries = 0;
     /** Takes a login that ended with its step out of the sessions that the end of the row settles: its result is that of the step. */
     const dropEndedLogin = async (): Promise<void> => {
         if (!activeSession || !activeEnded) return;
@@ -2549,7 +2562,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const now = observedView();
         if (!fightReady(now)) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${mealIds().some(id => now?.packIds?.has(id)) ? 'a meal' : 'no meal'} in the pack, so the next try would lose the fight again${why}`);
     };
-    const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
+    const runStep = async (text: string, step: RowStep | null = null, farms = 0, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
         const rest = async (result: string, wait: number, rerun: number): Promise<() => void> => {
@@ -2592,18 +2605,31 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
         if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
-        const farm = repaired || stepResultOk(step, result) ? null : coinRepairStep(text, result, observedView(), questFloor());
+        const farm = stepResultOk(step, result) ? null : coinFarmAgain(farms, text, result, observedView(), questFloor());
         if (farm) {
             emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: farm, for: 'coins-short' })}`);
-            await runStep(farm, null, true);
-            return runStep(repeatedText(text), step, true, attempt);
+            await runStep(farm, null, COIN_FARMS);
+            return runStep(repeatedText(text), step, farms + 1, attempt);
         }
         const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []);
         if (nails.length) {
             nailTries++;
             emit(`PLAN_ROW_NAILS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
             for (const supply of nails) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
-            return runStep(text, step, repaired, attempt);
+            return runStep(text, step, farms, attempt);
+        }
+        // A death took a tool of the start kit. When no source has a new one, the step's own failure stands.
+        const tool = stepResultOk(step, result) || toolTries >= FIGHT_TRIES ? undefined : lostTool(result);
+        if (tool) {
+            toolTries++;
+            const fetch = `scripts/route/start-tool.ts ${tool}`;
+            emit(`PLAN_ROW_TOOL_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: toolTries, tool })}`);
+            const got = await runStep(fetch).then(() => true, error => {
+                if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+                emit(`PLAN_ROW_TOOL_FAILED ${JSON.stringify({ stage: stage.id, tool, error: error.message.slice(0, 200) })}`);
+                return false;
+            });
+            if (got) return runStep(text, step, farms, attempt);
         }
         const login = activeEnded ? null : activeSession;
         const retry = stepResultOk(step, result) ? null : fightAgain(text, result, !!(login && hpFloorOf(login)?.escaping()), fightTries);
@@ -2617,7 +2643,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             const meals = retry.feed === false ? healStep(view()) : null;
             if (meals) await runStep(meals);
             if (retry.feed !== false) await feedForFight();
-            return runStep(text, step, repaired, attempt);
+            return runStep(text, step, farms, attempt);
         }
         const next = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : afterFailure(step, attempt);
         if (next === 'again' || next === 'on') {
@@ -2633,7 +2659,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             // After a flee, the quest guard would retreat again at its first check.
             const meals = healStep(view());
             if (meals) await runStep(meals);
-            return runStep(text, step, repaired, attempt + 1);
+            return runStep(text, step, farms, attempt + 1);
         }
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };
@@ -2684,6 +2710,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         process.env.WALK_RESERVE_COUNTS = Object.entries(reserve).map(([name, n]) => `${name}:${n}`).join(',');
         emit(`PLAN_ROW_RESERVE ${JSON.stringify({ stage: stage.id, reserve, ownedLaws })}`);
     } else delete process.env.WALK_RESERVE_COUNTS;
+    // arrows-own.ts smiths arrowtips only from the bars that no later quest takes.
+    process.env.KEEP_IRON_BARS = String(laterIronBars(row, order, planCuts(), curView?.completeQuests));
     const { prayerBank, stockBank, steps: rowSteps } = info.spec;
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
     // Look in the actual pack before sending the account back to Lumbridge for a second ball of wool.
@@ -2727,7 +2755,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const decideStep = (i: number) => {
         const stepView = checkWool && i === 0 ? curView : uncleanEnd || prayerBank || stockBank || rowSteps[i]!.trains || rowSteps[i]!.skipAtLevel || rowSteps[i]!.skipIfStringsCover || rowSteps[i]!.needsLevel || rowSteps[i]!.skipIfOwnedIds?.length || rowSteps[i]!.needsOwnedId !== undefined || rowSteps[i]!.skipIfOwnedCovers || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' || row === 'fletch-banked-willows' || row === 'rc-fire-yanille' ? observedView() : view();
         const step = row === 'rc-fire-yanille' ? runecraftGuildStep(rowSteps[i]!, stepView)
-            : superheatNatureStep(row, prayerBuryStep(slayerLawStep(rowSteps[i]!, stepView), stepView), stepView);
+            : superheatNatureStep(row, prayerBuryStep(slayerLawStep(kitRunesStep(rowSteps[i]!, stepView), stepView), stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
         if (skipQuests.length && activeSession && !activeEnded) {

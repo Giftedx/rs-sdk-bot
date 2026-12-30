@@ -15,7 +15,7 @@ import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW, chooseSlayerWeaponUpgrade } from '../../packages/workers/src/combat/slayer-training';
-import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinRepairStep, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { COIN_FARMS, coinFarmAgain, SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinRepairStep, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { lateQuestPoints, loadIronmanNextCuts, shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -2108,7 +2108,7 @@ test('an item gather step skips when every quest that uses the item is complete,
 });
 
 test('bank the Tourist Trap hammer and MM wool before the Digsite junk drops, only when carried', () => {
-    const [bank, dig] = (PLAN_ROWS['dig-site'] as { steps: RowStep[] }).steps;
+    const [bank, , dig] = (PLAN_ROWS['dig-site'] as { steps: RowStep[] }).steps;
     expect(bank!.text).toContain('bank-all 3269 3167');
     expect(dig!.quest).toBe('Digsite Quest');
     for (const id of [2347, BALL_OF_WOOL]) {
@@ -2255,6 +2255,14 @@ test('a run short of laws visits Lundail before the Morytania chain, once, on co
     expect(stepDecision(MORYTANIA_LAW_STEP, view(5, 5_999)).run).toBe(false);
     // A restart inside the chain does not go back to Ardougne.
     expect(stepDecision(MORYTANIA_LAW_STEP, view(5, 16_038, ['priest in peril'])).run).toBe(false);
+});
+
+test('a step that spent the farmed coins and then lacks a few gets one more farm, and no third one', () => {
+    const view = (coins: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Thieving', xp: XP_99 }], bank: [{ id: 995, name: 'Coins', count: coins }] }, 'Solo')!;
+    const feud = 'scripts/aio-quester.ts feud', lacks = (have: number) => `RESULT fail The Feud has ${have} coins: missing 995:600`;
+    expect(coinFarmAgain(0, feud, lacks(0), view(0))).toContain('thieving knights TARGET_COINS=600 ');
+    expect(coinFarmAgain(1, feud, lacks(576), view(576))).toContain('thieving knights TARGET_COINS=');
+    expect(coinFarmAgain(COIN_FARMS, feud, lacks(576), view(576))).toBeNull();
 });
 
 test('a step that found no coins gets a farm step for them, and any other failure gets none', () => {

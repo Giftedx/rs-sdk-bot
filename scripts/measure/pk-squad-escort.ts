@@ -7,6 +7,7 @@
 // Usage: bun scripts/measure/pk-squad-escort.ts <walker> <squad ...> <gang ...> SQUAD_GANG=3 [KEY=value ...]
 //   ESCORT_WALK_TICKS=300  ESCORT_WAIT_TICKS (the gate's limit)  ESCORT_STATE (default .practice/sim/escort/<walker>.json)
 import { rmSync } from 'node:fs';
+import { isOwnDamage } from '../../packages/core/src/combat-event-cursor';
 import { join } from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -58,7 +59,7 @@ const offWatch = walker.onTick(() => {
         const id = e.observationId ?? e.tick;
         if (id <= seenEvent) continue;
         seenEvent = id;
-        if (e.type !== 'damage_taken') continue;
+        if (!isOwnDamage(e)) continue;
         if (e.sourceType === 'other_player') { hits++; taken += e.damage ?? 0; } else if (e.sourceType === 'npc') npcTaken += e.damage ?? 0;
     }
     if (p) {

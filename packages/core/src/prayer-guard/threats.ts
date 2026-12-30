@@ -98,9 +98,9 @@ const nearestGap = (n: any, st: any, step?: Step): number => {
     return Math.min(now, meleeGap(n, { player: { ...p, worldX: p.worldX + step.x, worldZ: p.worldZ + step.z } }));
 };
 
-/** An NPC that has the player as its target can hit in the next tick. Each tick of a prayer costs points (prayer.rs2). */
-const canHitSoon = (n: any, st: any, protect?: PrayerGuardOptions['protect'], step?: Step): boolean =>
-    (!!protect && protect(n, st) !== PROTECT_MELEE) || nearestGap(n, st, step) <= MELEE_CONTACT;
+/** An NPC that has the player as its target can hit in the next tick, or in the `held` ticks after it. Each tick of a prayer costs points (prayer.rs2). */
+const canHitSoon = (n: any, st: any, protect?: PrayerGuardOptions['protect'], step?: Step, held = 0): boolean =>
+    (!!protect && protect(n, st) !== PROTECT_MELEE) || nearestGap(n, st, step) <= MELEE_CONTACT + held;
 
 const immediateThreat = (n: any, st: any, protect?: PrayerGuardOptions['protect']): boolean =>
     meleeGap(n, st) <= 2 || (!!protect && protect(n, st) !== PROTECT_MELEE);
@@ -227,9 +227,9 @@ export class QuietHunters {
 
 /** The tiles that the player moved in the last tick. */
 export type Step = { x: number; z: number };
-type ThreatOptions = Pick<PrayerGuardOptions, 'protect' | 'hunters' | 'npcThreats'> & { quiet?: (n: any) => boolean; step?: Step };
+type ThreatOptions = Pick<PrayerGuardOptions, 'protect' | 'hunters' | 'npcThreats'> & { quiet?: (n: any) => boolean; step?: Step; held?: number };
 
-function activeHunterFor(st: any, p: any, n: any, hasGreegree: boolean, wild: boolean, hunters: ReadonlyMap<number, Hunter>, hTable: HunterTable, protect?: PrayerGuardOptions['protect'], quiet?: (n: any) => boolean, step?: Step): Hunter | null {
+function activeHunterFor(st: any, p: any, n: any, hasGreegree: boolean, wild: boolean, hunters: ReadonlyMap<number, Hunter>, hTable: HunterTable, protect?: PrayerGuardOptions['protect'], quiet?: (n: any) => boolean, step?: Step, held?: number): Hunter | null {
     if (hasGreegree && APE_ATOLL_MONKEY_NPC_IDS.has(n.id)) return null;
     const id = n.id;
     const h = typeof id === 'number' && id >= 0 && id <= hTable.maxId ? hTable.arr[id] : hunters.get(id);
@@ -239,7 +239,7 @@ function activeHunterFor(st: any, p: any, n: any, hasGreegree: boolean, wild: bo
     // A stationary thrower cannot wander past the walker's two-tile margin. Arm missiles one tile
     // outside it, keeping the normal reach check so an immediate attacker still takes priority.
     const lead = isThrowerTroll(id) ? 3 : 1;
-    if (nearestGap(n, st, step) > Math.min(HUNT_VIEW, h.range + lead) || !canHitSoon(n, st, protect, step)) return null;
+    if (nearestGap(n, st, step) > Math.min(HUNT_VIEW, h.range + lead) || !canHitSoon(n, st, protect, step, held)) return null;
     if (h.tooStrong && !wild && p.combatLevel > h.level * 2) return null;
     if (n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE)) return null;
     return h;
@@ -255,7 +255,7 @@ const wearsMonkeyGreegree = (st: any): boolean => {
     return false;
 };
 
-export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hunter>, protect?: PrayerGuardOptions['protect'], quiet?: (n: any) => boolean, step?: Step): any | null {
+export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hunter>, protect?: PrayerGuardOptions['protect'], quiet?: (n: any) => boolean, step?: Step, held?: number): any | null {
     if (!hunters) return null;
     const npcs = st.nearbyNpcs;
     if (!npcs || npcs.length === 0) return null;
@@ -266,7 +266,7 @@ export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hun
     let thrower: any | null = null;
     for (let i = 0; i < npcs.length; i++) {
         const n = npcs[i];
-        const h = activeHunterFor(st, p, n, hasGreegree, wild, hunters, hTable, protect, quiet, step);
+        const h = activeHunterFor(st, p, n, hasGreegree, wild, hunters, hTable, protect, quiet, step, held);
         if (!h) continue;
         // A ranged/magic NPC in range or an adjacent melee NPC can hit immediately and takes precedence over a
         // distant melee NPC that must walk first, even when both fall inside the melee NPC's hunt range.
@@ -369,8 +369,8 @@ export function assessThreat(st: any, p: any, self: unknown, o: ThreatOptions & 
         ? strongestAdjacentMeleeHunter(st, p, self, o.hunters, o.protect, attacker, o.quiet)
         : null;
     // An attacker that cannot reach the player in the next tick is no reason for a prayer yet.
-    const near = attacker && canHitSoon(attacker, st, o.protect, o.step) ? attacker : null;
-    const hunter = (rival || adjacentHeavyMelee || near) ? null : nearestHunter(st, p, o.hunters, o.protect, o.quiet, o.step);
+    const near = attacker && canHitSoon(attacker, st, o.protect, o.step, o.held) ? attacker : null;
+    const hunter = (rival || adjacentHeavyMelee || near) ? null : nearestHunter(st, p, o.hunters, o.protect, o.quiet, o.step, o.held);
     // A player that attacks comes first, then an NPC that attacks, then a player that can attack.
     const npc = rival?.attacks ? null : (adjacentHeavyMelee ?? near ?? hunter);
     // A hit without an NPC that can hit next: with the attacker in view and out of reach, the danger is past.
@@ -398,6 +398,17 @@ export function pulseAttackers(st: any, p: any, self: unknown, o: ThreatOptions)
     return out.length && !(other && isMulti(p.level ?? 0, p.worldX, p.worldZ)) ? out : null;
 }
 
+/**
+ * The NPCs that swing at the player in this tick: the player is their target and they show an animation. A melee hit lands
+ * in the tick of its animation. Undefined for an unknown player slot.
+ */
+export function swungNpcs(st: any, self: unknown): number[] | undefined {
+    if (!Number.isSafeInteger(self) || (self as number) < 0) return undefined;
+    const me = 32768 + (self as number), out: number[] = [];
+    for (const n of st?.nearbyNpcs ?? []) if (n.targetIndex === me && (n.animId ?? -1) >= 0) out.push(n.index);
+    return out;
+}
+
 /** The sum of the max hits of the NPCs that can hit the player in the next tick, `npc` first. Undefined when `npc` has no known max hit. */
 export function incomingMaxHit(st: any, self: unknown, npc: any, o: ThreatOptions): number | undefined {
     // The table has the melee hit of a dragon, not its breath.
@@ -407,7 +418,7 @@ export function incomingMaxHit(st: any, self: unknown, npc: any, o: ThreatOption
     const me = Number.isSafeInteger(self) ? 32768 + (self as number) : undefined;
     let sum = first;
     if (me !== undefined) for (const n of st?.nearbyNpcs ?? []) {
-        if (n.index === npc.index || n.targetIndex !== me || npcDead(n, st) || !attackableNpc(n) || !canHitSoon(n, st, o.protect, o.step)) continue;
+        if (n.index === npc.index || n.targetIndex !== me || npcDead(n, st) || !attackableNpc(n) || !canHitSoon(n, st, o.protect, o.step, o.held)) continue;
         sum += hitOf(n);
     }
     return sum;

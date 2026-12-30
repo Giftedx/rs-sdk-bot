@@ -16,7 +16,7 @@ import { wornWeaponStyle } from '../../../core/src/opponent';
 import { accountServer } from '../../../core/src/quest-complete';
 import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site-census';
 import { stopFilePaths } from '../../../core/src/practice-paths';
-import { createProtectPulse, hasSessionPrayerGuard, holdSessionPrayer, prayerLevelOf, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
+import { createProtectPulse, hasSessionPrayerGuard, holdSessionPrayer, prayerLevelOf, PROTECT, protectSessionPrayer, swungNpcs } from '../../../core/src/prayer-guard';
 import { splatReader } from '../../../core/src/own-hitsplats';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { npcThreat } from '../../../knowledge/src/npc-threat';
@@ -2759,6 +2759,7 @@ export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, c
     return {
         ...(fought ? { victim: { index: fought.index, id: fought.id } } : {}),
         attackers: state.nearbyNpcs.filter(n => n.hp !== 0 && isNpcTargetingMe(state, n, self)).map(n => ({ index: n.index, id: n.id })),
+        swung: swungNpcs(state, self),
         hits: poisonOnly ? [] : (state.combatEvents ?? []).filter(e => e.type === 'damage_taken' && e.targetType === 'player').map(e => ({ tick: e.tick, damage: e.damage })),
         protectOn: !!prayers.activePrayers[prayer],
         points: prayers.prayerPoints ?? 0,
@@ -3406,6 +3407,12 @@ export function slayerMinCoinReserve(ownedIds: ReadonlySet<number>): number {
 const slayerRobes = (s: Session) => prayerRobes([...s.sdk.getEquipment(), ...s.sdk.getInventory(), ...(s.bankObservation?.()?.items ?? s.bankView?.() ?? [])],
     { prayer: s.sdk.getSkill('Prayer')?.baseLevel ?? 1, defence: s.sdk.getSkill('Defence')?.baseLevel ?? 1 }, questFlags(s.client));
 
+/** Whether the pack holds the fare, after one trip for coins when it does not. */
+export async function fareHeld(lacks: () => boolean, fill: () => Promise<unknown>): Promise<boolean> {
+    if (lacks()) await fill();
+    return !lacks();
+}
+
 async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15, poison?: PoisonState) {
     const inv = () => s.sdk.getInventory();
     const ownedIds = (bank: Stock = s.bankView?.() ?? []) =>
@@ -3438,7 +3445,9 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
         if (s.sdk.getEquipment().some(i => i.id === DRAGON_DAGGER) && countById(observedBank, WEAPON_POISON) > 0) requests.push({ id: WEAPON_POISON, amount: 1 });
         if (requests.length && !(await withdrawFastOrBot(s, requests)).ok) throw Error('Slayer bank withdrawal failed');
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
-    if (countById(inv(), 995) < slayerMinCoinReserve(ownedIds(observedBank))) throw Error('Slayer bank lacks fare and supply reserve');
+    // The bank is empty of coins here, so the knights pay the fare (fillPurse), as for the doses and the meals.
+    const lacksFare = () => countById(inv(), 995) < slayerMinCoinReserve(ownedIds(observedBank));
+    if (!await fareHeld(lacksFare, () => fillPurse(s, walk, stop, true))) throw Error('Slayer bank lacks fare and supply reserve');
     await poisonDragonDagger(s, stop);
     if (poison && !stop()) await maybeCurePoison(s, poison);
 }

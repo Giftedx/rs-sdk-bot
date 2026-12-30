@@ -9,7 +9,7 @@ import { clearWaits, nextWait, shouldWaitOffline } from '../../core/src/wait-off
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
+import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerPulseView, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
     const here = { worldX: 2920, worldZ: 3027, level: 0 };
@@ -18,7 +18,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { SHELF_RESTOCK_TICKS, SHELF_WAITS, shelfEnd, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { fareHeld, SHELF_RESTOCK_TICKS, SHELF_WAITS, shelfEnd, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -512,6 +512,17 @@ test('Protect from Missiles covers the way out of the troll camp', () => {
     expect(trollGuardDue(camp, { x: 2725, z: 3493, level: 0 })).toBe(true);
     expect(trollGuardDue(camp, { x: 2848, z: 3678, level: 0 })).toBe(false);
     expect(trollGuardDue({ worldX: 2725, worldZ: 3493, level: 0 }, { x: 2848, z: 3678, level: 0 })).toBe(false);
+});
+
+test('a bank stop without the fare fills the purse, and fails only when the purse stays short', async () => {
+    // Hosted run 52681144638 seed 7: the store left 8 coins, and the script ended at the bank.
+    let coins = 8, trips = 0;
+    const knights = async () => { trips++; coins = 4_000; };
+    expect(await fareHeld(() => coins < 100, knights)).toBe(true);
+    expect(await fareHeld(() => coins < 100, knights)).toBe(true);
+    expect(trips).toBe(1);
+    expect(await fareHeld(() => true, async () => { trips++; })).toBe(false);
+    expect(trips).toBe(2);
 });
 
 test('an empty purse is filled at the knights when the account can pick them', () => {
@@ -1599,6 +1610,13 @@ test('a camp that shoots or casts holds its protection', () => {
     expect(slayerPulses(14, ALL_SLAYER_CAMPS['hellhounds']!.ids)).toBe(true);
     expect(slayerPulses(12, ALL_SLAYER_CAMPS['infernal mages']!.ids)).toBe(false);
     expect(slayerPulses(13, ALL_SLAYER_CAMPS['dagannoth']!.ids)).toBe(false);
+});
+
+test('the pulse view of a Slayer fight names the NPCs that swing in this tick', () => {
+    const npc = (index: number, animId: number) => ({ index, id: 49, hp: null, distance: 1, targetIndex: 32768 + 9, animId });
+    const state = { tick: 50, player: { index: 9, isDead: false }, nearbyNpcs: [npc(1, 158), npc(2, -1)], combatEvents: [],
+        prayers: { activePrayers: Array(18).fill(false), prayerPoints: 40, prayerLevel: 70 } };
+    expect(slayerPulseView(state as unknown as Parameters<typeof slayerPulseView>[0], undefined, 14, false)).toMatchObject({ attackers: [{ index: 1 }, { index: 2 }], swung: [1] });
 });
 
 test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 tick without delaying normal hits', async () => {

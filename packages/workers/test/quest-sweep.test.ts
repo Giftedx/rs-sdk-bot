@@ -402,6 +402,16 @@ test('the sail to Elvarg uses each slot: spare runes and coins stay in the bank,
  expect(dragonSpareItems({magic:70,pack:[rune(563,1),rune(556,3)],dyes:true})).toEqual([]);
 });
 
+test('the second look at the Draynor bank asks only for the meals and runes that did not come', async () => {
+ const {sailingShort}=await import('../src/quest/sweep-plan');
+ const want=[{id:556,amount:2},{id:1891,amount:15},{id:329,amount:7}],before=[{id:556,count:3},{id:329,count:1}];
+ const loaves=(n:number)=>Array.from({length:n},()=>({id:1891,count:1})),fish=(n:number)=>Array.from({length:n},()=>({id:329,count:1}));
+ expect(sailingShort(want,before,[{id:556,count:5},...loaves(15),...fish(8)],[])).toEqual([]);
+ expect(sailingShort(want,before,[{id:556,count:5},...loaves(10),...fish(1)],[{id:1891,count:9},{id:329,count:4}])).toEqual([{id:1891,amount:5},{id:329,amount:4}]);
+ // An item that the bank does not hold would refuse the whole withdrawal (bank-trip.ts withdrawBatchFast).
+ expect(sailingShort([{id:1891,amount:15},{id:329,amount:7}],[],[],[{id:329,count:22}])).toEqual([{id:329,amount:7}]);
+});
+
 test('Draynor gives the Camelot Teleport runes of the lair exit when the other meals keep the sailing floor', async () => {
  const {dragonExitRunes}=await import('../src/quest/sweep-plan');
  const healOf=(items:readonly {id:number;count:number}[])=>items.reduce((n,i)=>n+(i.id===329?9:0)*i.count,0);

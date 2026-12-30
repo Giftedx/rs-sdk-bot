@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, relogsOfSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
+import { npcThreat } from '../packages/knowledge/src/npc-threat';
 import { lateQuestCount, lateQuestPoints, loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import publicBoards from '../packages/planner/src/public-hiscores.json';
 import type { QuestClock, QuestPointChange } from '../packages/practice/src/save-endpoint';
@@ -234,6 +235,23 @@ async function qualification(sha: string, workflowSha: string = sha, accountArg?
   });
 }
 
+interface PointsCheckpoint { stage: string; playtime: number; questClock?: QuestClock | null }
+/**
+ * The saved quest points of a stage may lag behind its state in one case: a quest ended by the journal
+ * (QUEST_END_BY_JOURNAL), because the server then counts its points only at the next login or quest scroll. The next
+ * checkpoint must show that count, from exactly the saved points to exactly the points of the state.
+ */
+export function checkLatePoints(log: string, checkpoints: readonly PointsCheckpoint[], at: number, saved: number, logged: number) {
+  const { stage, playtime } = checkpoints[at] ?? { stage: 'last stage', playtime: 0 }, next = checkpoints[at + 1];
+  const why = `${stage} saved QP ${saved}, state QP ${logged}`;
+  const from = log.indexOf(`PLAN_ROW_START {"stage":"${stage}"`), to = log.indexOf(`STAGE_STATE {"stage":"${stage}"`, from);
+  ok(from >= 0 && to > from && /^QUEST_END_BY_JOURNAL /m.test(log.slice(from, to)), why + ': no quest ended by the journal');
+  ok(next?.questClock, why + ': no later checkpoint counts the points');
+  const { earlier = [], ...latest } = next.questClock;
+  const counts = [...earlier, latest].filter(c => c.playtime > playtime && c.playtime <= next.playtime);
+  ok(counts[0]?.before === saved && counts[0].qp === logged, why + ': the next count is not from the saved points to the points of the state');
+}
+
 export type Target = ManifestCheckTarget & {
   sdk: string;
   workflowSha?: string;
@@ -279,21 +297,107 @@ export function addDamage(sum: Record<string, number>, log: string): void {
   }
 }
 
-function checkPrayerGuards(log: string, traces: string[], group: string): void {
+/**
+ * Checks one `PRAYER_DAMAGE` record that the guard calls `spared` from its facts, not from its label. The prayer was off on
+ * the tick before because the highest hit of the attackers was under a tenth of the Hitpoints (`worthPoints` in
+ * packages/core/src/prayer-guard/choice.ts), and the hit was no higher than that.
+ */
+export function checkSparedHit(hit: any, where: string, maxHitOf = (id: number) => npcThreat(id)?.maxHit): void {
+  const b = hit.before, saw = b?.saw, at = `${where} spared hit at tick ${hit.tick}`;
+  ok(b && saw && hit.candidate, at + ' has no record of the tick before');
+  eq(b.at, hit.tick - 1, at + ' was not decided on the tick before');
+  ok(Number.isSafeInteger(b.hp) && b.hp > 0, at + ' has no Hitpoints');
+  eq(saw.index, hit.candidate.index, at + ' is of another NPC');
+  eq(b.manual, false, at + ' came while the guard was off');
+  deepStrictEqual([b.worn, b.needed], [-1, null], at + ' did not have the prayer off by the rule');
+  const top = maxHitOf(hit.candidate.id);
+  ok(top !== undefined && Number.isFinite(saw.incoming) && saw.incoming >= top, `${at} records a highest hit under ${top}`);
+  ok(saw.incoming * 10 < b.hp, `${at} could take ${saw.incoming} of ${b.hp} Hitpoints`);
+  ok(hit.damage <= saw.incoming, `${at} took ${hit.damage}, more than ${saw.incoming}`);
+}
+
+/** The owner accepts a hit that prayer could have stopped when it leaves the account at this many Hitpoints or more. */
+export const HIT_HP_FLOOR = 20;
+/** Printed at each death of an account (packages/core/src/death-recovery.ts), also inside a step of a chain. */
+const DEATH = /^(?:\s*\|\s*)?DEATH at=/m;
+/** The reasons of a hit that prayer could have stopped (packages/core/src/prayer-guard/guard.ts). */
+const PRAYABLE = new Set(['spared', 'first-hit', 'few-points', 'protectable']);
+export interface HitSum { hits: number; damage: number; lowest: number }
+/** For each row and reason, the hits that prayer could have stopped. */
+export type HitReport = Record<string, Record<string, HitSum>>;
+
+/**
+ * The Hitpoints after a hit, as the guard saw them on the tick of the hit. A meal in the same tick does not raise the
+ * number: the Hitpoints before the hit, less its damage, count too.
+ */
+function hitpointsAfter(hit: any): number | null {
+  const hp = hit.hpAfter, b = hit.before;
+  if (!Number.isSafeInteger(hp) || hp < 0 || !Number.isSafeInteger(hit.damage)) return null;
+  return b?.at === hit.tick - 1 && Number.isSafeInteger(b.hp) ? Math.min(hp, b.hp - hit.damage) : hp;
+}
+
+/** Checks each hit of a segment that prayer could have stopped, and returns their sums by row and by actor. */
+export function prayableHits(log: string, group: string, maxHitOf?: (id: number) => number | undefined) {
+  const byRow: HitReport = {}, byActor: Record<string, { spared: number; missed: number }> = {};
+  let row = group;
+  for (const [line] of log.matchAll(/^(?:PLAN_ROW_START|PRAYER_DAMAGE) .*$/gm)) {
+    row = /^PLAN_ROW_START .*?"row":"([^"]+)"/.exec(line)?.[1] ?? row;
+    if (!line.startsWith('PRAYER_DAMAGE ')) continue;
+    const match = /^PRAYER_DAMAGE (\{.*\}) bot=(\S+)$/.exec(line);
+    ok(match, group + ' invalid prayer damage');
+    const hit = JSON.parse(match[1]!), actor = match[2]!.toLowerCase();
+    if (!PRAYABLE.has(hit.reason)) continue;
+    const where = `${group} ${row}`;
+    if (hit.reason === 'spared') checkSparedHit(hit, where, maxHitOf);
+    const hp = hitpointsAfter(hit);
+    ok(hp !== null, `${where} hit at tick ${hit.tick} has no Hitpoints`);
+    ok(hp >= HIT_HP_FLOOR, `${where} hit at tick ${hit.tick} left ${actor} at ${hp} Hitpoints, below ${HIT_HP_FLOOR}`);
+    addHits(byRow, { [row]: { [hit.reason]: { hits: 1, damage: hit.damage, lowest: hp } } });
+    (byActor[actor] ??= { spared: 0, missed: 0 })[hit.reason === 'spared' ? 'spared' : 'missed'] += hit.damage;
+  }
+  return { byRow, byActor };
+}
+
+function addHits(into: HitReport, from: HitReport): void {
+  for (const [row, reasons] of Object.entries(from)) for (const [reason, sum] of Object.entries(reasons)) {
+    const old = (into[row] ??= {})[reason];
+    into[row]![reason] = old
+      ? { hits: old.hits + sum.hits, damage: old.damage + sum.damage, lowest: Math.min(old.lowest, sum.lowest) } : { ...sum };
+  }
+}
+
+/** The sums of a run by reason. */
+export function hitTotals(report: HitReport): Record<string, HitSum> {
+  const all: HitReport = {};
+  for (const reasons of Object.values(report)) addHits(all, { total: reasons });
+  return all.total ?? {};
+}
+
+function checkPrayerGuards(log: string, traces: string[], group: string): HitReport {
   // Each login stops its own guard. Match the suffix from the worker to the actor
   // in the trace so a second main report cannot stand in for a missing helper.
   const expected = traces.map(f => f.split('-')[0]!.toLowerCase()).sort();
   const reported: string[] = [];
+  ok(!DEATH.test(log), group + ' has a death');
+  const { byRow, byActor } = prayableHits(log, group), claimed: typeof byActor = {};
   for (const [line] of log.matchAll(/^PRAYER_GUARD\b.*$/gm)) {
     const match = /^PRAYER_GUARD (\{.*\}) bot=(\S+)$/.exec(line);
     ok(match, group + ' invalid prayer guard');
     const actor = match[2]!.toLowerCase();
-    const guard = JSON.parse(match[1]!);
-    ok(Number.isSafeInteger(guard?.taken) && guard.taken >= 0, group + ' invalid damage for ' + actor);
-    eq(guard.protectableTaken, 0, group + ' protectableTaken for ' + actor);
+    const guard = JSON.parse(match[1]!), { taken, protectableTaken: missed, sparedTaken: spared = 0 } = guard ?? {};
+    ok(Number.isSafeInteger(taken) && taken >= 0, group + ' invalid damage for ' + actor);
+    ok([missed, spared].every(n => Number.isSafeInteger(n) && n >= 0), group + ' invalid protectableTaken for ' + actor);
+    if (missed || spared) {
+      const sum = claimed[actor] ??= { spared: 0, missed: 0 };
+      sum.spared += spared;
+      sum.missed += missed;
+    }
     reported.push(actor);
   }
   deepStrictEqual(reported.sort(), expected, group + ' prayer guard count by actor');
+  // The totals of the guards: a hit without a record cannot pass.
+  deepStrictEqual(claimed, byActor, group + ' protectableTaken or sparedTaken differs from the recorded hits');
+  return byRow;
 }
 
 // Saved pre-Slayer runs remain readable. Only the public schema can qualify a current run.
@@ -734,6 +838,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     checkPublicRoute(order, groupedIds, stageIds);
   }
 
+  const prayable: HitReport = {};
   const report = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8'));
   eq(report.route, route);
   eq(report.seed, seed);
@@ -827,7 +932,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
       const actors = new Set(traces.map(f => f.split('-')[0]!.toLowerCase()));
       deepStrictEqual(actors, new Set([account, ...(segment.companions ?? []).map(c => account + c.suffix.toLowerCase())]), name + ' trace identities');
       const frameAudit = auditSegmentFrames(dir, log, segment, name);
-      checkPrayerGuards(log, traces, name);
+      addHits(prayable, checkPrayerGuards(log, traces, name));
       for (const s of frameAudit.sessions) {
         ok(s.complete, `${name} incomplete packet evidence for ${s.actor}/${s.session}`);
       }
@@ -887,7 +992,8 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
         ok(stageStartRelogs <= cpRelogs.relogs && cpRelogs.relogs <= segRelogs.relogs, stage + ' checkpoint relogs out of order');
         prevCpRelogs = cpRelogs.relogs;
       }
-      eq(audit.vars[101] ?? 0, state.qp, stage + ' saved QP');
+      const savedQp = audit.vars[101] ?? 0;
+      if (savedQp !== state.qp) checkLatePoints(log, checkpoints, j, savedQp, state.qp);
       names ??= Object.hasOwn(state.skills, 'Slayer') ? current : legacy;
       eq(Object.hasOwn(state.skills, 'Slayer'), names === current, stage + ' skill schema changed');
       const closing = [questTarget(names === current, []).qp, questTarget(names === current, cuts).qp];
@@ -992,6 +1098,8 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     reconnectOrTakeoverLogins,
     receipts: receiptIds.length,
     packetAudit: target ? 'verified' as const : 'not evaluated' as const,
+    // The hits that prayer could have stopped, with their damage and the lowest Hitpoints after one, by reason and by row.
+    ...(target ? { prayableHits: { floor: HIT_HP_FLOOR, deaths: 0, total: hitTotals(prayable), byRow: prayable } } : {}),
     damageByReason: Object.fromEntries(Object.entries(damage).sort((a, b) => b[1] - a[1])),
     boards: scored,
     timings,

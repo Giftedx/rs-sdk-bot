@@ -176,10 +176,10 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const eatGuardOn = process.env.EAT_GUARD !== '0' && !isNoGuardOpenScript(scriptFile);
     const [
         { connectInProcess },
-        { ledgerScriptId, startLedger, stalled },
+        { ledgerKeep, ledgerScriptId, startLedger, stalled },
         { GUARD_VALUE, recordRun, sellsItems, sharedLootTables },
         { createTickRecorder },
-        { startStatus, activeStatusPhase },
+        { startStatus, activeStatusPhase, declaredWait },
         { FLEE_HP, appendDeathAlert, damageLog, deathAlert, deathLine, recoverDeath },
         fleetLeaseMod,
         prayerMod,
@@ -270,7 +270,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const led = startLedger(
         s as any,
         () => randomEvents.get(s)?.lastAction() ?? null,
-        Math.max(stallLimit, 300),
+        ledgerKeep(stallLimit),
         { script: scriptId, phase: () => activeStatusPhase(name), fromLogin: true,
             trace: trace ? block => { appendLog(trace, block); } : undefined },
     );
@@ -363,13 +363,18 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     };
     // Read at each check: a session that the live runner carries into the next stage takes that stage's limit
     // (plan-stages.ts stageGameplay; a partner stage waits on its partner longer than a solo stage may stand).
+    let stallFrom = -Infinity;
     const stopCheckOpts = {
         died: false,
         stopTicks: 0,
         stallTicks: stallLimit,
         stopFile: () => localServer ? hasSimStopFile(name, repoRoot) : hasStopFile(name, repoRoot),
         leaseLost: () => !localServer && !fleetLeaseAllowsWorker!(repoRoot),
-        stalled: () => stalled(led.rows, stallTicksNow()),
+        stalled: () => {
+            // A declared wait (planned-wait.ts) is no stall, and the window starts again after it.
+            if (declaredWait(name, s.tick())) stallFrom = s.tick();
+            return s.tick() - stallFrom >= stallTicksNow() && stalled(led.rows, stallTicksNow());
+        },
         held: (reason: string) => stopWaits(s, reason),
     };
     const continueAfterDeath = opts.continueAfterDeath === true;

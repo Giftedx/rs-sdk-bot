@@ -417,6 +417,32 @@ export function isSessionStand(exitCode: number, text: string): boolean {
 }
 
 /**
+ * A stand of the script: the session made no progress for its stall limit (core bot/rules.ts stopReasonOf), or the live
+ * watch saw one (live-watch.ts) and nothing worse. The step ended logged out. A stand can come from a page that no part
+ * of the script answers, and a new login of the step plays past it: live Haggisnt stood 700 ticks before the boss of
+ * Haunted Mine, and the next login finished the quest.
+ */
+export function isNoProgress(exitCode: number, text: string): boolean {
+    if (exitCode === 0) return false;
+    const abort = /LIVE_ANOMALY_ABORT: (.*)/.exec(text)?.[1];
+    if (abort !== undefined) {
+        const codes = /^\[LIVE_ANOMALY\] (.*?) :: /.exec(abort)?.[1]?.split(' | ').map(a => a.replace(/\(.*$/, ''));
+        return !!codes?.length && codes.every(c => c === 'STALL_HIGH_IDLE' || c === 'ZERO_PROGRESS_LOOP');
+    }
+    return /\bno progress: \d+ ticks without xp\b/.test(lastResultLine(text));
+}
+
+/**
+ * How often the runner plays a failed stage again at once in one process: the finished steps are skipped, and the
+ * account is logged out between the two. Faults of the server have no repair (STALL_RERUNS). A stand of the script gets
+ * one more play: a second stand is a fault of the script. Every other failure gets none.
+ */
+export function stallRerunsOf(exitCode: number, text: string): number {
+    if (isServerStall(exitCode, text) || isDroppedSession(exitCode, text) || isSessionStand(exitCode, text)) return STALL_RERUNS;
+    return isNoProgress(exitCode, text) ? 1 : 0;
+}
+
+/**
  * True when a plan-row step stopped the stage because a pull moved the release (plan-row-live.ts holdIfReleaseMoved,
  * session-plan.ts STEP_RELEASE_HOLD). The step logged out before it threw and loaded no new script, so the stage is
  * safe to run again in a new runner process, which loads the new release. Live IronKilt plan-60 ended this way after a

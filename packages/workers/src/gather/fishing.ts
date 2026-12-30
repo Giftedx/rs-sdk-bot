@@ -46,6 +46,8 @@ import {
     knifeCut,
     protectedLogSlot,
 } from './knife-reset';
+import { LUNDAIL_RUNES, parseRunesHeld } from '../market/lundail-shelf';
+import { shopUnitPrice } from '../market/shop-price';
 import { chopRiverLog, lightRiverFire, litFires, normalTrees, planFireTile, RIVER_TINDERBOX } from './river-fire';
 import { treeEdgeDistance } from './woodcutting';
 import { BURN_LOGS, canBurn } from './wc-burn';
@@ -5403,6 +5405,18 @@ export function parseKitAlso(text: string | undefined): number[] {
     if (!/^\d+(,\d+)*$/.test(text)) throw Error(`invalid FISH_KIT_ALSO ${text}: want item ids`);
     return text.split(',').map(Number);
 }
+/** Betty in Port Sarim, about 34 tiles from Gerrant. */
+const BETTY_SHOP = { x: 3013, z: 3258, level: 0 };
+/** Coins for `count` of one element rune at Betty (port_sarim.inv magicshop) at the price of a low shelf, because other players keep hers low. */
+export const bettyRuneCoins = (count: number): number => count * shopUnitPrice(4, 1000, 10, 0, 1000);
+/** The coins that Betty leaves: the rows up to Monkey Madness spent 1,326 of them in practice, and Monkey Madness farms its own. */
+export const BETTY_KEEP_COINS = 1_500;
+/** How many of `count` runes `coins` pay on a shelf of `shelf`. */
+export function bettyRunesFor(count: number, coins: number, shelf: number): number {
+    let n = 0, left = coins;
+    while (n < count && (left -= shopUnitPrice(4, 1000, 10, Math.max(0, shelf - n), 1000)) >= 0) n++;
+    return n;
+}
 /** `FISH_KIT_ONLY=3109/3167`: the tile that the run goes to after it has the kit. */
 export function parseKitOnly(text: string | undefined): { x: number; z: number; level: number } | undefined {
     if (text === undefined) return undefined;
@@ -5431,6 +5445,8 @@ export async function waitPastLevelBox(s: Session, landed: () => boolean, timeou
  * kit is a fly rod, feathers, a knife, an axe, a tinderbox and coins. FISH_KIT_ONLY gets the kit and stops, for a row that
  * passes Port Sarim before. That row does not need the kit, so such a run ends ok with the part that it could get, and
  * names the rest (`unmet=`); the fish row gets the axe and the tinderbox when the bank of that run had none.
+ * FISH_KIT_RUNES=<rune id>:<count>,... with it buys that many more runes at Betty. An empty shelf or a short purse there ends
+ * the buy and not the run.
  * Bench: extra:fish-cook-lumbridge-fire against extra:fish-cook-shilo-fire.
  */
 export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherConfig, stop: () => boolean): Promise<GatherOutcome> {
@@ -5442,6 +5458,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     }
     const cook99 = resolveSetting(cfg, 'FISH_COOK_99') === '1';
     const kitFor = parseKitOnly(resolveSetting(cfg, 'FISH_KIT_ONLY')), also = parseKitAlso(resolveSetting(cfg, 'FISH_KIT_ALSO'));
+    const kitRunes = Object.entries(kitFor ? parseRunesHeld(resolveSetting(cfg, 'FISH_KIT_RUNES')) : {}).map(([id, count]) => ({ id: Number(id), count }));
     let foodLoads = digits(resolveSetting(cfg, 'FISH_FOOD_LOADS')) ?? 0;
     const ROD = FISH_PROFILES.fly.tool, FEATHERS = FISH_PROFILES.fly.bait, COINS = 995;
     const start = s.tick();
@@ -5585,6 +5602,30 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         throw Error(`next acquisition: Gerrant's shelf is short, ${still}, ${wait ? `wait ${wait} of ${GERRANT_KIT_WAITS}` : 'contested'} (${waitOfflineText(Math.max(GERRANT_ROD_TICKS, ticks))})`);
     };
 
+    /** Buys the runes of FISH_KIT_RUNES. The rows after this one walk without them, so no trouble here stops the run. */
+    const runesFromBetty = async () => {
+        const { burstShopBuy } = await import('./foraging');
+        const { openShopNpc } = await import('../bank-artisan/amulet-trip');
+        const want = kitRunes.map(r => ({ ...r, to: held(r.id) + r.count })), coins = held(COINS), from = s.tick(), purse = () => held(COINS) - BETTY_KEEP_COINS;
+        let why = '';
+        // Too few coins for ten runes of a low shelf pay no walk. The next rows then walk where they have no cast.
+        if (purse() < bettyRuneCoins(10)) why = 'coins';
+        else try {
+            await walkTo(BETTY_SHOP, 'Betty');
+            await openShopNpc(s, /^betty$/i, 'rune');
+            // One rune comes back each 10 ticks, so the last one on the shelf is no reason to stand here.
+            for (const r of want) {
+                const shelf = (s.sdk.getState()?.shop?.shopItems ?? []).find(i => i.id === r.id)?.count ?? 0;
+                await burstShopBuy(s, LUNDAIL_RUNES[r.id]!, r.to - r.count + bettyRunesFor(r.count, purse(), shelf), over, shown => shown <= 1);
+            }
+        } catch (e) { why = e instanceof Error ? e.message : String(e); }
+        const short = Object.fromEntries(want.filter(r => held(r.id) < r.to).map(r => [r.id, r.to - held(r.id)]));
+        const row = (s.sdk.getState()?.shop?.shopItems ?? []).find(i => short[i.id]);
+        const end = why || (Object.keys(short).length ? (row && row.count > 1 ? 'coins' : 'shelf') : undefined);
+        if (s.tick() > from) await s.direct({ type: 'closeModal', reason: 'SDK' });
+        console.log(`RIVER_KIT_RUNES ${JSON.stringify({ want: Object.fromEntries(kitRunes.map(r => [r.id, r.count])), short, spent: coins - held(COINS), coins: held(COINS), ticks: s.tick() - from, end })}`);
+    };
+
     /** A ground log or knife on the way to `to`. Both spawns stand beside the roads to Lumbridge. */
     const kitFromGround = async (to: { x: number; z: number; level: number }) => {
         const { gatherItems } = await import('../../../core/src/gather');
@@ -5630,11 +5671,12 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             const shop = !!lack && (lack.rod || lack.feathers > 0 || (lack.sardines ?? 0) > 0);
             const tools = !!lack && (!!lack.axe || !!lack.tinderbox);
             const coins = (shop ? gerrantCoins(lack.feathers, lack.rod) + sardineCoins(lack.sardines ?? 0) + boatCoins(p.worldX) : 0) + (tools ? RIVER_TOOL_COINS : 0);
+            const withRunes = coins + kitRunes.reduce((n, r) => n + bettyRuneCoins(r.count), 0);
             const slots = shop ? (lack.rod ? 1 : 0) + (lack.feathers > 0 && held(FEATHERS) < 1 ? 1 : 0) + (lack.sardines ?? 0) : 0;
             // A bank that no session saw can hold the coins too.
             const toolBanked = !!lack && ((!!lack.axe && RIVER_AXES.some(banked)) || (!!lack.tinderbox && banked(RIVER_TINDERBOX)));
-            if (alsoBanked || (tries === 0 && tools && (toolBanked || !view || (held(COINS) < coins && banked(COINS)))) || (tries === 0 && shop && (free() < slots || (lack.rod && banked(ROD)) || (lack.feathers > 0 && banked(FEATHERS)) || ((lack.sardines ?? 0) > 0 && banked(RAW_SARDINE)) || (held(COINS) < coins && (!view || banked(COINS)))))) {
-                await kitFromBank(coins);
+            if (alsoBanked || (tries === 0 && tools && (toolBanked || !view || (held(COINS) < coins && banked(COINS)))) || (tries === 0 && shop && (free() < slots || (lack.rod && banked(ROD)) || (lack.feathers > 0 && banked(FEATHERS)) || ((lack.sardines ?? 0) > 0 && banked(RAW_SARDINE)) || (held(COINS) < coins && !view) || (held(COINS) < withRunes && banked(COINS))))) {
+                await kitFromBank(withRunes);
                 continue;
             }
             if (shop) {
@@ -5834,6 +5876,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     let failure = '';
     try {
         if (!done()) await split.time('kit', () => ensureKit(kitFor ?? LUMBRIDGE_RIVER));
+        if (kitRunes.length && !over()) await split.time('kit', runesFromBetty);
         if (!kitFor && !over() && steelAxePays(cookingLeft(), bestAxe(), held(COINS)) && free() > 0) await split.time('kit', () => toolFromShop('axe'));
         let faults = 0, idle = 0, seen = fishingLeft();
         while (!kitFor && !over() && !done()) {

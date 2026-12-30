@@ -279,6 +279,7 @@ export async function runAioMarket(account: string, args: readonly string[], env
                         cap: Number(pos[1] ?? merged.CAP ?? 15000),
                         bankAt: optInt(merged.BANK_AT),
                         items: resolvedItems,
+                        second: merged.SECOND,
                         stockTarget: optInt(merged.STOCK_TARGET),
                         maxItems: merged.MAX_ITEMS ? Number(merged.MAX_ITEMS) : undefined,
                         maxSpend: merged.MAX_SPEND ? Number(merged.MAX_SPEND) : undefined,
