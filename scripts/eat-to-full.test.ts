@@ -1,5 +1,6 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { bankMeals, nextMeal } from './eat-to-full';
+import { walkToFundingBank } from './ironman-live-run/plan-row-live';
 
 test('the next meal is the cheapest that does not waste half its heal, else the cheapest held', () => {
     const pack = [{ id: 385 }, { id: 333 }];
@@ -40,4 +41,27 @@ test('the gnome meals of Monkey Madness in the pack need no bank', () => {
     const pack = Array.from({ length: 10 }, (_, i) => ({ id: i < 5 ? 2229 : 2235 }));
     expect(bankMeals([{ id: 333, count: 28 }], pack, 18, 38)).toEqual([]);
     expect(nextMeal(pack, 20)).toBe(2235);
+});
+
+describe('the bank trip of a login where no route starts', () => {
+    const CAVERN = { x: 2535, z: 4655, level: 0 }, BRIDGE = { x: 2599, z: 3608, level: 0 };
+    const trip = (out: { ok: boolean; detail?: string }, moves = true) => {
+        let at = CAVERN;
+        const walks: string[] = [];
+        return { walks, done: walkToFundingBank({
+            here: () => at,
+            bankOf: t => (t === CAVERN ? 'mage arena' : 'seers'),
+            walk: async bank => { walks.push(bank); return at === CAVERN ? { ok: false, detail: 'no route to 2534,4714,0' } : { ok: true }; },
+            wayOut: async () => { if (moves) at = BRIDGE; return out; },
+        }) };
+    };
+    test('takes the way out, then the bank that is nearest from there', async () => {
+        const { walks, done } = trip({ ok: true });
+        await done;
+        expect(walks).toEqual(['mage arena', 'seers']);
+    });
+    test('keeps the text of the missing route when no way out is known or it fails', async () => {
+        await expect(trip({ ok: true }, false).done).rejects.toThrow('PLAN_ROW_BANK no route to 2534,4714,0');
+        await expect(trip({ ok: false, detail: 'Horror cavern ladder approach' }, false).done).rejects.toThrow('no route to 2534,4714,0; Horror cavern');
+    });
 });

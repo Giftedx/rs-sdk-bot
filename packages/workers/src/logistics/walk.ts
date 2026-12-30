@@ -340,11 +340,11 @@ export async function walkTargetPersist(
         if (last.ok) return last;
         const p = s.sdk.getState()?.player, distance = p && p.level === to.level ? Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) : Infinity;
         console.log(`WALK_RETRY try=${n} reason=${last.reason ?? '-'} detail=${last.detail ?? '-'} distance=${distance}`);
-        if (noRouteResult(last) && tileOf() === before) {
-            const left = n === 1 && wayOut ? await wayOut(s) : { ok: true };
+        if (noRouteResult(last)) {
+            const at = tileOf(), left = n === 1 && wayOut ? await wayOut(s) : { ok: true };
             if (!left.ok) return { ...last, detail: `${last.detail}; ${left.detail}` };
-            if (tileOf() !== before) continue;
-            break;
+            if (tileOf() !== at) continue;
+            if (at === before) break;
         }
         if (distance >= best) break;
         best = distance;
