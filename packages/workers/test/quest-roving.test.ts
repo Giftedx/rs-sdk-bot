@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { contentRoot } from '../../knowledge/src/paths';
-import { ROVING, ROVING_ITEM as I, ElfPhase, rovingCasts, rovingKit, rovingPlace, rovingRunes, rovingShort, rovingStage, tombWorn } from '../src/quest/roving';
+import { ROVING, ROVING_ITEM as I, ElfPhase, rovingCasts, rovingKit, rovingPlace, rovingRunes, rovingShort, rovingSpell, rovingStage, tombWorn } from '../src/quest/roving';
 
 const held = (...ids: number[]) => (id: number): number => ids.filter(i => i === id).length;
 const at = (x: number, z: number, level = 0) => ({ x, z, level });
@@ -42,13 +42,13 @@ describe('Roving Elves', () => {
     });
 
     test('the kit has a teleport for each visit that is left', () => {
-        expect(rovingCasts(0, held(), 'outside')).toBe(3);
-        expect(rovingCasts(ROVING.fetchSeed, held(), 'tirannwn')).toBe(3);
-        expect(rovingCasts(ROVING.fetchSeed, held(I.oldSeed), 'tomb')).toBe(2);
-        expect(rovingCasts(ROVING.seedEnchanted, held(I.seed), 'tirannwn')).toBe(2);
-        expect(rovingCasts(ROVING.seedPlanted, held(), 'raised room')).toBe(1);
-        expect(rovingCasts(ROVING.seedPlanted, held(), 'tirannwn')).toBe(1);
-        expect(rovingCasts(ROVING.complete, held(), 'outside')).toBe(0);
+        expect(rovingCasts(0, held(), 'outside')).toEqual({ legs: 2, exit: 1 });
+        expect(rovingCasts(ROVING.fetchSeed, held(), 'tirannwn')).toEqual({ legs: 2, exit: 1 });
+        expect(rovingCasts(ROVING.fetchSeed, held(I.oldSeed), 'tomb')).toEqual({ legs: 1, exit: 1 });
+        expect(rovingCasts(ROVING.seedEnchanted, held(I.seed), 'tirannwn')).toEqual({ legs: 1, exit: 1 });
+        expect(rovingCasts(ROVING.seedPlanted, held(), 'raised room')).toEqual({ legs: 0, exit: 1 });
+        expect(rovingCasts(ROVING.seedPlanted, held(), 'tirannwn')).toEqual({ legs: 0, exit: 1 });
+        expect(rovingCasts(ROVING.complete, held(), 'outside')).toEqual({ legs: 0, exit: 0 });
     });
 
     test('a later stage asks only for what it still uses', () => {
@@ -56,8 +56,23 @@ describe('Roving Elves', () => {
         expect(rovingKit(ROVING.seedEnchanted, held(I.seed, I.amulet)).map(n => n.id)).toEqual([I.rope, I.spade]);
         expect(rovingKit(ROVING.seedEnchanted, held(I.seed))[0]!.id).toBe(I.pebble);
         expect(rovingKit(ROVING.seedPlanted, held())).toEqual([]);
-        expect(rovingRunes(ROVING.seedPlanted, held(), 'outside')).toEqual([{ id: I.law, count: 2 }, { id: I.water, count: 2 }]);
+        expect(rovingRunes(ROVING.seedPlanted, held(), 'outside')).toEqual([{ id: I.law, count: 1 }, { id: I.air, count: 3 }, { id: I.earth, count: 1 }]);
+        expect(rovingRunes(0, held(), 'outside')).toEqual([{ id: I.law, count: 5 }, { id: I.water, count: 4 }, { id: I.air, count: 13 }, { id: I.earth, count: 1 }]);
+        // No earth rune is owned: Camelot Teleport takes air runes alone. No air rune is owned: Ardougne Teleport takes two laws.
+        expect(rovingRunes(ROVING.seedPlanted, held(), 'outside', id => id === I.earth ? 0 : 50)).toEqual([{ id: I.law, count: 1 }, { id: I.air, count: 5 }]);
+        expect(rovingRunes(ROVING.seedPlanted, held(), 'outside', id => id === I.air ? 0 : 50)).toEqual([{ id: I.law, count: 2 }, { id: I.water, count: 2 }]);
         expect(rovingShort([{ id: I.law, count: 8 }, { id: I.rope, count: 1 }], id => id === I.law ? 3 : 1)).toEqual([{ id: I.law, count: 5 }]);
+    });
+
+    test('a teleport leaves a law rune for each later one, and the exit takes the cheap one', () => {
+        const all = () => true, no = (...spells: string[]) => (spell: string) => !spells.includes(spell);
+        expect(rovingSpell(false, 2, 5, all)).toBe('ardougne');
+        expect(rovingSpell(false, 1, 3, all)).toBe('ardougne');
+        expect([rovingSpell(false, 2, 4, all), rovingSpell(false, 1, 2, all)]).toEqual(['ardougne', 'camelot']);
+        expect([rovingSpell(false, 2, 3, all), rovingSpell(false, 2, 3, no('camelot'))]).toEqual(['camelot', 'ardougne']);
+        expect(rovingSpell(false, 1, 1, no('ardougne', 'camelot'))).toBeUndefined();
+        expect([rovingSpell(true, 0, 1, all), rovingSpell(true, 0, 2, no('lumbridge')), rovingSpell(true, 0, 2, no('lumbridge', 'camelot'))]).toEqual(['lumbridge', 'camelot', 'ardougne']);
+        expect(rovingSpell(true, 0, 0, () => false)).toBeUndefined();
     });
 
     test('the tomb takes an amulet, a ring and climbing boots, but no weapon, robe or boots', () => {
