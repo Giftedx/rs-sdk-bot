@@ -1681,13 +1681,13 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     void sdk.sendClickComponent(o.escapeSpell);
                     sentEvents++;
                     rubbed = now;
-                } else if (glory && (rubbed < 0 || now - rubbed >= 2) && !state.dialog?.isOpen) {
                 } else if (glory && now < runOnUntil && !state.dialog?.isOpen) {
                     runSouth();
                 } else if (glory && rubs >= 4 && now - rubbed >= 2 && !state.dialog?.isOpen) {
                     log(`PK glory gives no way out after ${rubs} rubs: runs on at HP ${me.hp}`);
                     rubs = 0; runOnUntil = now + 12;
                     runSouth();
+                } else if (glory && (rubbed < 0 || now - rubbed >= 2) && !state.dialog?.isOpen) {
                     if (use(glory, /^Rub$/i)) {
                         log(`PK rub glory at HP ${me.hp}`);
                         rubbed = now; rubs++;

@@ -185,6 +185,10 @@ export function armyEscapeMethod<I extends { name: string; count?: number }, E e
     return { how, glory, worn };
 }
 
+// The Wilderness level where a teleport of the account works: a glory 30, Varrock Teleport 20, none 0.
+export const armyEscapeReach = (...[magic, inventory, equipment, removeTries, teleBlocked]: [number, Parameters<typeof armyEscapeMethod>[2], Parameters<typeof armyEscapeMethod>[3], number, boolean?]): number =>
+    ([30, 20].find(level => armyEscapeMethod(magic, 3519 + 8 * level, inventory, equipment, removeTries, teleBlocked).how !== 'run')) ?? 0;
+
 // Eat the best food in the pack during Wilderness retreat whenever HP is more than one shark below max.
 export function armyEscapeFood<I extends { name: string; optionsWithIndex: { text: string }[] }>(hp: number, maxHp: number, inventory: readonly I[]): I | undefined {
     return hp < maxHp - 20 ? bestFood(inventory) : undefined;
@@ -223,10 +227,6 @@ async function leave(s: Session, walker: Awaited<ReturnType<typeof sessionWalker
     }
     return false;
 }
-// The Wilderness level where a teleport of the account works: a glory 30, Varrock Teleport 20, none 0.
-export const armyEscapeReach = (...[magic, inventory, equipment, removeTries, teleBlocked]: [number, Parameters<typeof armyEscapeMethod>[2], Parameters<typeof armyEscapeMethod>[3], number, boolean?]): number =>
-    ([30, 20].find(level => armyEscapeMethod(magic, 3519 + 8 * level, inventory, equipment, removeTries, teleBlocked).how !== 'run')) ?? 0;
-
 
 const arg = (args: string[], key: string, d: string) => args.find(a => a.startsWith(key + '='))?.slice(key.length + 1) ?? d;
 
