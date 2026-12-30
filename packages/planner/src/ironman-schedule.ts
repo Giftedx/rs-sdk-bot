@@ -1776,6 +1776,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     },
     // The Superheat row banks 4 iron bars and 100 arrowtips for later rows, where it banked 119 and 750.
     'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
+    // Tribal Totem's bank stop makes room for the lake, so the Agility potion of the next quest stays on Karamja.
+    'karamja-visit': {},
     // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests. With the kit the
     // Superheat row takes 700 ticks more at ten open boards, and the two quests take 1,240 less (hosted runs 51777681705 and
     // 51772684753, new order). So the cut pays with up to five boards open at those quests.
