@@ -824,7 +824,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2715, z: 3481, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
         skills: { ...PRESETS.quest_scorpion!.skills, Attack: 99, Strength: 99, Hitpoints: 99, Defence: 99, Ranged: 99, Prayer: 99, Magic: 99, Agility: 99 },
         inventory: [],
-        bank: [[995, coins], [563, 59], [556, 144], [555, 6], [554, 131], [557, 5], [329, 12], [385, 16], [841, 1], [882, 25], [946, 1], [960, 2], [1939, 1], [1775, 1], [1329, 1], [177, 1], [1265, 1], [1511, 1]].map(([id, count]) => ({ id: id!, count: count! })) },
+        bank: [[995, coins], [563, 59], [556, 144], [555, 6], [554, 131], [557, 5], [329, 12], [385, 16], [841, 1], [882, 25], [946, 1], [960, 2], [1939, 1], [1775, 1], [1329, 1], [177, 1], [1265, 1], [1511, 1], [1539, 38], [1333, 1], [2347, 1], [590, 1], [1205, 1], [1387, 1]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => chainOk(steps, s) && (name === 'full') === (/^QUEST_PASSING_STOP .*"stop":"horror-runes","item":562,"took":50,(?!.*"why")/m.test(s))
         && (name !== 'poor') === /^QUEST_PASSING_STOP .*"stop":"feathers","item":314,"took":68/m.test(s) && (name === 'full') !== /QUEST_SWEEP_BUY \{"item":562,/.test(s) }) as BenchCase),
     // From Varrock at Magic 45 the Camelot Teleport to Seers and the Falador Teleport of the tour give Magic 46 beside the
