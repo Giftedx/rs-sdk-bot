@@ -5,10 +5,11 @@ import seeds from '../../packages/planner/src/ironman-seeds.json';
 import { ALL_BOW_STRINGS, LATE_QUESTS, ORDER_CUTS, SCIMITAR_EXTRA_COINS, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-loop';
+import { RESTOCK_WAIT_MAX_TICKS } from '../../packages/core/src/wait-offline';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, parseStatusView, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, deathSupplySteps, stepsToFund, superheatNatures, superheatReserve, stepShort } from './plan-row-live';
+import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinFarmStep, coinRepairStep, countOwned, eblisGood, eblisGoodsStep, eblisWants, kitRunesStep, repeatedText, legendsFourthPick, openStepCoins, parseStatusView, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepOwnCoins, stepResultOk, deathSupplySteps, stepsToFund, superheatNatures, superheatReserve, stepShort } from './plan-row-live';
 import {
     ARROWS_OWN_GOAL, HUNT_PICKUP_ARROWS, IRON_ARROW_NEED, FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
@@ -375,8 +376,9 @@ describe('the cuts of an account order', () => {
         expect(LAWS_MIN).toBe(String(tutab.skipIfOwnedMin));
         expect(rest).toEqual(env(cuts));
         const runes = (own: string[]) => (planRowSpec('lundail-runes', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text));
-        const { HELD_WAIT, ...held } = runes(loadIronmanAccountCuts('NextSafe'))[0]!.env;
+        const { HELD_WAIT, THIN_WAIT, ...held } = runes(loadIronmanAccountCuts('NextSafe'))[0]!.env;
         expect(runes(cuts)[0]!.env).toEqual(held);
+        expect(Number(THIN_WAIT)).toBe(RESTOCK_WAIT_MAX_TICKS);
         // An empty shelf gives the natures of the row in half of the limit.
         expect(Number(HELD_WAIT)).toBe(2 * 300 * Number(/561:(\d+)/.exec(held.RUNES_HELD!)![1]));
         expect(loadIronmanNextCuts()).toContain('nature-wait');
@@ -794,6 +796,25 @@ describe('the cuts of an account order', () => {
         expect(top.needsOwnedMin! - 2 * 14).toBeGreaterThanOrEqual(held);
     });
 
+    test('the knights beside the Lundail lever pay for the rows up to Monkey Madness, so a thin law shelf costs no way back', () => {
+        const kit = (order: readonly string[] = NEXT) => (planRowSpec('imp-catcher', order, loadIronmanAccountCuts('NextSafe')) as { steps: RowStep[] }).steps[0]!;
+        const farm = (coins: number, laws: number) => asAccount('NextSafe', () => {
+            const purse = { ...view({ Thieving: XP_99 }), coins, bankObserved: true, ownedCounts: new Map([[563, laws]]) };
+            return coinFarmStep(stepOwnCoins(kit(), purse), purse);
+        });
+        expect(kit().text).toContain(' FISH_KIT_ONLY=');
+        // Whole routes: a full shelf leaves 14,038 coins or more beside 38 laws, and those routes made no farm at Monkey Madness. 85 laws left 5,878.
+        expect(farm(14_045, 38)).toBeNull();
+        expect(farm(5_878, 38)).toMatchObject({ text: expect.stringContaining('thieving knights TARGET_COINS=') });
+        const short = (laws: number) => (farm(5_878, laws) as { short: number }).short;
+        expect(short(38)).toBeGreaterThan(14_000 - 5_878 - 500);
+        // The laws that the trip left out cost coins at Tutab.
+        expect(short(22) - short(38)).toBe(tutabLawPlan({ want: 106, owned: 6, casts: 3, coins: Infinity, meals: 0 }).coins - tutabLawPlan({ want: 106, owned: 22, casts: 3, coins: Infinity, meals: 0 }).coins);
+        // Knights want Thieving 99, and the way to them is short only from the lever.
+        const without = (row: string) => NEXT.filter(r => r !== row);
+        expect(kit(without('thieve-knights')).coinsAhead).toBeUndefined();
+        expect(kit(without('lundail-runes')).coinsAhead).toBeUndefined();
+    });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);
         expect(texts('lundail-runes', cuts)).toEqual(['scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:30,556:219,557:13,561:21,564:4']);

@@ -130,6 +130,9 @@ export interface RowStep {
     /** The coins that the step needs beside it. Short of them the row farms right before the step, so that no board of an earlier step waits.
      *  A quest step asks for them only while its quest has not started. */
     ownCoins?: number;
+    /** The step stands beside the knights and pays ahead for later rows: `coins`, and the price at Tutab of `laws`, of which the rows between
+     *  cast `cast` that the account owns now. Short of them the row farms right before the step. */
+    coinsAhead?: { coins: number; laws: number; cast: number };
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
@@ -356,6 +359,11 @@ export const KNIGHT_SHOP_WAITS = 3;
 export const NATURE_WAIT_TICKS = 108_000;
 /** The 21 natures of EARLY_SMITHING_RUNES come back to an empty shelf in 6,300 ticks, 42 minutes live. Twice that outlasts one other buyer. */
 export const HELD_NATURE_WAIT_TICKS = 12_600;
+/** The laws that the rows up to Monkey Madness must have: 50 whole routes cast 11 to 16 before it, and the way to Tutab casts 3 more. Tutab sells
+ *  the others from a shelf of 1,000 for 80 coins at most. Lundail asks up to 240 when others bought its shelf down. */
+export const TUTAB_CUT_LAW_FLOOR = 22;
+/** One logged-out wait gives 120 laws in 4 hours: 22 laws then cost 1,400 to 3,100 coins less. */
+export const THIN_LAW_WAIT_TICKS = 36_000;
 /** What the row lundail-runes buys in an order with `cuts`. */
 export const lundailRowBuy = (cuts: readonly string[] = planCuts()): { law: number; held: Readonly<Record<number, number>> } => {
     const buy = cuts.includes('early-lundail') ? EARLY_LUNDAIL_BUY : LUNDAIL_ROW_BUY;
@@ -1968,6 +1976,12 @@ export function earlyRunesNeeded(order: readonly string[]): Record<number, numbe
         for (const [id, n] of Object.entries(spellRunes(comp)!)) if (Number(id) !== LAW_RUNE) need[Number(id)] = (need[Number(id)] ?? 0) + n;
     return need;
 }
+/**
+ * The purse at the start of imp-catcher. The rows up to Monkey Madness spend 6,200 coins (feathers and sardines 4,500, Grand Tree 1,100) and
+ * cast 16 laws at most, and Monkey Madness spends 2,800 beside its laws. A full law shelf leaves enough. A shelf that others bought down took up to 8,600 coins more, and each farm
+ * of Monkey Madness then cost about 300 ticks of way: lundail-runes ends at the bank beside the knights.
+ */
+const EARLY_ROW_COINS = { coins: 9_000, laws: TUTAB_QUEST_LAWS + RUNECRAFT_LAWS, cast: 16 };
 /** Cut late-casts: the rune visit of a row looks at each rune of its teleports. */
 const withCasts = (spec: StepRow, casts: readonly string[]): StepRow => ({
     ...spec, steps: spec.steps.map(s => (s.text.startsWith('scripts/route/guild-runes.ts ') ? { ...s, casts } : s)),
@@ -2117,7 +2131,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The laws come from Tutab, whose shop the zoo walk of Monkey Madness passes: live Haggisnt found 19 of 250 laws at Lundail
     // and walked the legs of six quests. The Runecraft row takes its laws from the same purchase.
     'tutab-laws': {
-        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${TUTAB_CUT_LUNDAIL_LAWS} LAWS_MIN=${TUTAB_CUT_LAWS_MIN}`), skipIfOwnedMin: TUTAB_CUT_LUNDAIL_LAWS })) }),
+        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${TUTAB_CUT_LUNDAIL_LAWS} LAWS_MIN=${TUTAB_CUT_LAWS_MIN} LAW_FLOOR=${TUTAB_CUT_LAW_FLOOR}`), skipIfOwnedMin: TUTAB_CUT_LAW_FLOOR })) }),
         'monkey-madness': spec => {
             const row = stepSetting(spec, 'aio-quester.ts mm ', `MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`);
             return { ...row, steps: [MM_LAW_STEP, ...row.steps] };
@@ -2135,7 +2149,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The Superheat casts of the Smithing rows take the 21 natures of lundail-runes. With 2 the Smithing unlock went to the furnace: 939
     // ticks against 445 (hosted run 52737741183, seeds 49 and 48).
     'nature-wait': {
-        'lundail-runes': spec => stepSetting(spec, 'lundail-laws.ts', `HELD_WAIT=${HELD_NATURE_WAIT_TICKS}`),
+        'lundail-runes': spec => stepSetting(spec, 'lundail-laws.ts', `HELD_WAIT=${HELD_NATURE_WAIT_TICKS} THIN_WAIT=${THIN_LAW_WAIT_TICKS}`),
         'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`),
     },
     // The knight farm waits logged out for a thin bakery shelf, up to three looks, before it steals at the stall, and
@@ -2429,6 +2443,8 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     // Others buy at Lundail too: two of seven runs left him with 62 and 96 airs, and then walked the way of each later teleport.
     if (row === 'imp-catcher' && cuts.includes('early-lundail') && order.slice(0, order.indexOf(row)).includes('lundail-runes'))
         spec = { ...spec, steps: spec.steps.map(s => (s.text.includes(' FISH_KIT_ONLY=') ? { ...s, runesNeeded: earlyRunesNeeded(order) } : s)) };
+    if (row === 'imp-catcher' && order[order.indexOf(row) - 1] === 'lundail-runes' && order.slice(0, order.indexOf(row)).includes('thieve-knights') && cuts.includes('tutab-laws') && order.indexOf('monkey-madness') > order.indexOf(row))
+        spec = { ...spec, steps: spec.steps.map((s, i) => (i ? s : { ...s, coinsAhead: EARLY_ROW_COINS })) };
     const ends = cuts.filter(cut => Object.hasOwn(LATE_QUEST_STEPS, cut)).map(cut => LATE_QUEST_STEPS[cut]!);
     if (ends.length && row === lastRowOf(order, cuts)) {
         // A stop in a late quest starts the row again. A step without an end of its own would then bank the pack of that quest.
