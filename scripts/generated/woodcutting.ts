@@ -80,7 +80,7 @@ import {
     openBankBoothDirect,
     treeEdgeDistance,
 } from '../../packages/workers/src/gather/woodcutting';
-import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, draynorLumbridgeTeleportRunes, nextBurnTile, preArmFiremakingKnife, shouldDeferStartBank, shouldWieldBestAxe, wcPackFullAt, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
+import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, draynorLumbridgeTeleportRunes, nextBurnTile, preArmFiremakingKnife, shouldCollectQuestAsh, shouldDeferStartBank, shouldWieldBestAxe, wcPackFullAt, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 import { countById, countWhere, sumCounts } from '../../packages/core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
@@ -1150,7 +1150,8 @@ try {
     };
     const takeQuestAshes = async (packSize: number, from: 'burn' | 'trees'): Promise<boolean> => {
         const taken0 = ashTaken;
-        while (questAshMoment({ afterBurn: from === 'burn', saveAsh, ashTaken, burnNeed: saveAsh && ashTaken < QUEST_ASH_TARGET ? burnNeed() : 0, packSize, packHeld: invLen() }) && !died && left() > 0) {
+        while (shouldCollectQuestAsh({ saveAsh, ashTaken, burnNeed: burnNeed(), packSize })
+            && questAshMoment({ afterBurn: from === 'burn', burnNeed: burnNeed(), packHeld: invLen() }) && !died && left() > 0) {
             const ground = s.sdk.getState()?.groundItems ?? [];
             const mayTake = (item: (typeof ground)[number]) => canSessionLootGroundItem(s, item);
             const ash = passAsh(ground, questFires, now(), mayTake) ?? passAsh(ground, previousFires, now(), mayTake);

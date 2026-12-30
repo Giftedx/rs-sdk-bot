@@ -143,10 +143,9 @@ export function shouldCollectQuestAsh(o: {
     return o.burnNeed <= Math.max(50, o.packSize * 2);
 }
 
-/** Whether the row looks for a quest ash now: after a burn pass by shouldCollectQuestAsh, and between two logs once the
- *  last pass is burnt. Most fires of the last pass are still alive when it ends, and their ashes fall beside the trees. */
-export function questAshMoment(o: { afterBurn: boolean; saveAsh: boolean; ashTaken: number; burnNeed: number; packSize: number; packHeld: number }): boolean {
-    return o.packHeld < 26 && (o.afterBurn || o.burnNeed <= 0) && shouldCollectQuestAsh(o);
+/** Whether the row can look for a quest ash now: after a burn pass, and between two logs once the last pass is burnt. Most fires of the last pass are still alive when it ends, and their ashes fall beside the trees. */
+export function questAshMoment(o: { afterBurn: boolean; burnNeed: number; packHeld: number }): boolean {
+    return o.packHeld < 26 && (o.afterBurn || o.burnNeed <= 0);
 }
 
 // Skip the pre-Lumbridge site bank visit when an existing bank observation already proves the bank holds neither a

@@ -38,13 +38,12 @@ test('a quest ash must be nearby, from a confirmed fire, in its lifetime and per
 
 test('a quest ash that the last burn pass did not give is looked for again between the logs', async () => {
     const {questAshMoment} = await import('../src/gather/wc-burn');
-    const o = {afterBurn: false, saveAsh: true, ashTaken: 1, burnNeed: 0, packSize: 1, packHeld: 5};
+    const o = {afterBurn: false, burnNeed: 0, packHeld: 5};
     expect(questAshMoment(o)).toBe(true);
-    expect(questAshMoment({...o, ashTaken: 3})).toBe(false);
     expect(questAshMoment({...o, packHeld: 26})).toBe(false);
-    expect(questAshMoment({...o, saveAsh: false})).toBe(false);
-    expect(questAshMoment({...o, burnNeed: 20, packSize: 24})).toBe(false);
-    expect(questAshMoment({...o, burnNeed: 20, packSize: 24, afterBurn: true})).toBe(true);
+    expect(questAshMoment({...o, burnNeed: 20})).toBe(false);
+    expect(questAshMoment({...o, burnNeed: 20, afterBurn: true})).toBe(true);
+    expect(questAshMoment({...o, afterBurn: true, packHeld: 26})).toBe(false);
 });
 
 test('burn line tiles follow each row in its direction', () => {
