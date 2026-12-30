@@ -119,6 +119,8 @@ describe('a finished cut', () => {
         expect(done).toMatchObject({ ok: true, ticks: 0, line: null });
         expect(liveScore([done])).toBe('LIVE_SCORE {"rows":1,"near":1,"live":1,"practice":0,"failed":0}');
         expect(readCut(cut, 7, out, idle + 'RESULT fail Error: outputs not met: qp 0 < 43\n', 10).ok).toBe(false);
+        // A row that logged in before is no idle row: its second entry found nothing to do, and the bench refused the row.
+        expect(readCut(cut, 7, out, 'START {"tick":1}\n' + idle + 'RESULT ok live scripts/x.ts complete offline\n', 10).ok).toBe(false);
     });
 
     test('a probe that printed no stage is a failed cut with its last error line', () => {

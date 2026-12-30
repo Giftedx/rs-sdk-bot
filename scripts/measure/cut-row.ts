@@ -189,7 +189,7 @@ export function crashLedger(ticks: number, printed: readonly string[], account: 
 async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
     // openBot and the guards read the script name from argv.
     process.argv = [process.argv[0]!, resolve(root, RUN_MODULE), cut.account, ...cut.module];
-    const { runStageModule } = await import('../ironman-live-run/run-module');
+    const { offlineResultLine, runStageModule } = await import('../ironman-live-run/run-module');
     const { planStages, stagedHelperEnv, stageProfile, STAGE_GUARDS, assertStageGuards } = await import('../ironman-live-run/plan-stages');
     const { advancePracticeShops, practiceShopSnapshot, restorePracticeShops } = await import('../../packages/core/src/shop-memory');
     const { LIVE_TICK_MS } = await import('../../packages/core/src/websocket-proxy');
@@ -235,6 +235,9 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
         },
     });
     // An entry that completes the row is the last one: the bench keeps its shop marks beside the end save.
+    // A row with no work left logs nobody in: this line is its only result (run-module.ts prints it too).
+    const idle = offlineResultLine(res, value('--script'));
+    if (idle) console.log(idle);
     if (res.ok && !raised) console.log('IRONMAN_SHOPS ' + JSON.stringify(practiceShopSnapshot()));
     process.exit(res.ok ? 0 : 1);
 }
