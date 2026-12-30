@@ -19,6 +19,7 @@ import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAnd
 import { failedStageVerdict } from '../../packages/core/src/ironman-accounts';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import { abortFlagPath } from './live-flags';
+import { ROW_DEATH_ENV } from './repeat-failure';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
     liveHold, livePair, PARTNER_CANNOT_SERVE, PARTNER_KIT_MISSING, PARTNER_PRESTAGE_LOOKAHEAD, partnerPrestages, prestageNoRoute,
@@ -566,7 +567,7 @@ test('the record of a death in the logout counts, wherever the account stands at
     setEquipmentObserved((next as unknown as { client: object }).client, true);
     await settleForOfflineWait({ settle: async () => { deathRecords.set(session, record); return true; } }, session, 'pray-finish');
     // Both logins stand at Lumbridge, so the tiles show nothing.
-    expect(await diedBefore(next, leftBy(session))).toMatchObject({ record: { at: record.at, by: 'Skeleton#92', seen: 'at login' }, carried: new Map() });
+    expect(await diedBefore(next, leftBy(session))).toMatchObject({ record: { at: record.at, by: 'Skeleton#92', respawnHp: next.sdk.getSkill('Hitpoints')!.level, seen: 'at login' }, carried: new Map() });
     // A death before that logout was the result of a step: the row counted it there.
     await settleForOfflineWait({ settle: async () => true }, session, 'pray-finish');
     expect(await diedBefore(next, leftBy(session))).toBeUndefined();
@@ -1110,6 +1111,16 @@ describe('the first decision of a row after a session with no confirmed logout',
             if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
             else process.env[PLAN_ACCOUNT_ENV] = before;
         }
+    }, 20_000);
+
+    test('an account with few Hitpoints and no food walks to the cabbages after a death only', async () => {
+        const low = { status: { inventory: [PURSE], quests: [], skills: [{ name: 'Hitpoints', xp: 1154, level: 10, currentLevel: 2 }] }, pack: [PURSE] };
+        const steps = async (death?: string) => {
+            if (death) process.env[ROW_DEATH_ENV] = death;
+            try { return (await play('waterfall', 'confirmed', low)).said('PLAN_ROW_STEP').map(l => /"step":"([^"]*)"/.exec(l)![1]!.slice(0, 45)); } finally { delete process.env[ROW_DEATH_ENV]; }
+        };
+        expect((await steps())[0]).toBe('scripts/eat-to-full.ts AT=5 BANK=1');
+        expect((await steps('scripts/aio-quester.ts sweep waterfall'))[0]).toBe('scripts/aio-skiller.ts foraging spawn 1965 8 ');
     }, 20_000);
 
     // Replay of magic-alch-lundail at 70%, seed 8: the wait for the contested course hid the death, and the row spent no entry.

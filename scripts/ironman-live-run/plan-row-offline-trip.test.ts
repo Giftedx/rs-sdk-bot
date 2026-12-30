@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { foodStep, healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
+import { cabbageSteps, healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
 import { noteShelf } from '../../packages/core/src/shop-seen';
 import { staffDetail } from '../../packages/workers/src/market/stock-staff';
 import { OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, RESTOCK_MAX_RERUNS, shelfText, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
@@ -119,22 +119,25 @@ describe('healStep', () => {
         expect(healStep(status(25))).toBe('scripts/eat-to-full.ts AT=50 BANK=1');
     });
 
-    test('an account leaves its bank with 20 hitpoints or more, or with all of them', () => {
-        const low = (max: number) => healStep(parseStatusView({ name: 'Iron', skills: [{ name: 'Hitpoints', level: max, currentLevel: 1, xp: 1_000 }] }, 'Iron'));
-        expect([99, 45, 38, 30, 12].map(low)).toEqual([50, 23, 20, 20, 12].map(at => `scripts/eat-to-full.ts AT=${at} BANK=1`));
-    });
-
-    test('with too little food in the bank it gets cakes first', () => {
+    test('after a death with too little food it eats cabbages near the respawn tile', () => {
         const trout = (count: number) => [{ id: 333, name: 'Trout', count }];
-        expect(foodStep(status(1, []))).toBe('scripts/route/stall-cakes.ts 5');
-        expect(foodStep(status(1, trout(1)))).toBe('scripts/route/stall-cakes.ts 5');
+        const steps = (count: number, at: number) => [`scripts/aio-skiller.ts foraging spawn 1965 ${count} HOLD=1 TICKS=600`, `scripts/eat-to-full.ts AT=${at} EAT=1965`];
+        const low = (now: number, max: number) => cabbageSteps(parseStatusView({ name: 'Iron', skills: [{ name: 'Hitpoints', level: max, currentLevel: now, xp: 1_000 }], inventory: [], bank: [] }, 'Iron'));
+        // Half of the hitpoints and at least 20, but no more than all of them or one pack.
+        expect(low(1, 10)).toEqual(steps(9, 10));
+        expect(low(1, 20)).toEqual(steps(19, 20));
+        expect(low(1, 50)).toEqual(steps(24, 25));
+        expect(low(1, 99)).toEqual(steps(24, 25));
+        expect(low(26, 99)).toEqual(steps(24, 50));
+        // A walk rests for the last two.
+        expect([low(8, 10), low(20, 50), low(28, 99)]).toEqual([null, null, null]);
+        expect(cabbageSteps(status(1, trout(1)))).toEqual(steps(24, 25));
         // 7 hitpoints for each trout.
-        expect(foodStep(status(1, trout(3)))).toBeNull();
-        expect(foodStep(status(20, []))).toBeNull();
+        expect(cabbageSteps(status(1, trout(4)))).toBeNull();
         // The bank was not read: the meal step looks there first.
-        expect(foodStep(status(1))).toBeNull();
-        expect(foodStep({ ...status(1, [])!, pos: { x: 2603, z: 3167, level: 0 } })).toBeNull();
-        expect(foodStep(null)).toBeNull();
+        expect(cabbageSteps(status(1))).toBeNull();
+        expect(cabbageSteps({ ...status(1, [])!, pos: { x: 2603, z: 3167, level: 0 } })).toBeNull();
+        expect(cabbageSteps(null)).toBeNull();
     });
 
     test('an account that a lost connection left in the fight arena fights on, and a death there does not end its row', () => {
@@ -147,8 +150,8 @@ describe('healStep', () => {
         // A flee on the way to the bank ends the login a few tiles on: the walk to the meals goes on from there.
         const fled = 'RESULT fail fled at low hitpoints: flee_guard id=95 at=2659,3580 ticks=5', walk = 'scripts/eat-to-full.ts AT=50 BANK=1';
         expect([1, 2, 3, 4].map(attempt => mealFlee(walk, fled, attempt))).toEqual([true, true, true, false]);
-        expect([1, 3, 4].map(attempt => mealFlee('scripts/route/stall-cakes.ts 5', fled, attempt))).toEqual([true, true, false]);
-        expect(mealFlee('scripts/route/stall-cakes.ts 6 hurt', fled, 1)).toBe(false);
+        expect([1, 3, 4].map(attempt => mealFlee('scripts/aio-skiller.ts foraging spawn 1965 24 HOLD=1 TICKS=600', fled, attempt))).toEqual([true, true, false]);
+        expect(mealFlee('scripts/aio-skiller.ts foraging spawn 1939 1 TICKS=600', fled, 1)).toBe(false);
         expect(mealFlee(walk, 'RESULT fail no route', 1)).toBe(false);
         expect(mealFlee('scripts/aio-quester.ts sweep viking', fled, 1)).toBe(false);
     });

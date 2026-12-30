@@ -83,9 +83,14 @@ import {
     onTempleRoof,
     mmStatueFirst,
     MM_TUNNEL_POINTS,
+    demonOpeningPrayer,
+    demonRetreat,
     demonStopHolds,
     mmFillPoints,
     mmSigilAltar,
+    mmSigilLost,
+    mmWayOut,
+    WAYMOTTIN,
     mmReturnAltar,
     type MMReturnTo,
     MM_CHILD_LENDS,
@@ -1813,15 +1818,19 @@ try {
         await hangarToAtoll(to === 'gate');
     };
     const offAtoll = (): boolean => /^(mainland|stronghold|hangar|crash)$/.test(place());
+    const wayOut = () => mmWayOut(c => q.canCast(c));
     /** Back to the landing for a resume. The zoo monkey does not survive a teleport or a spirit tree: that leg walks (below). */
     const resumeAtoll = async (): Promise<void> => {
         if (!journal || !offAtoll() || q.has(ITEM.backpackMonkey)) return;
         await toStronghold('resume');
         await resumeBones();
-        if (place() === 'stronghold' && (mmResumeKit(FROM, journal, id => q.cnt(id) + wornCnt(id)).length || !q.cnt(563))) {
+        if (place() === 'stronghold' && (mmResumeKit(FROM, journal, id => q.cnt(id) + wornCnt(id)).length || !wayOut())) {
             await treeTo(1);
             await resumeBank(KIT_BANK);
         }
+        // The tunnel to Waymottin takes nearly all of 47 prayer points, and the walk back out without them failed in 4 of 6 plays
+        // (hosted run 52763642419). So a pack with no teleport does not go in.
+        if (mmSigilLost(FROM, id => q.cnt(id) + wornCnt(id), place()) && !wayOut()) await q.fail('resume: no runes for the Varrock or Lumbridge Teleport out of the dungeon of Waymottin');
         await hangarToAtoll();
     };
     /** A human gets into the village only through the jail. */
@@ -3091,6 +3100,24 @@ try {
         await ms(120);
     }
 
+    // A lost fight: the way to Waymottin is the way to Zooknock, as a human with Protect from Melee.
+    if (mmSigilLost(FROM, id => q.cnt(id) + wornCnt(id), place())) {
+        want = 'auto';
+        await resumeAtoll();
+        await toDungeon('waymottin');
+        await talk1('waymottin', /^waymottin$/i, [], () => q.has(ITEM.sigil), 40, WAYMOTTIN);
+        await shutDialog();
+        q.milestone('sigil again');
+        // The points for the demon come from the church beside a mainland bank.
+        const out = wayOut();
+        if (out) {
+            want = PFM;
+            await q.teleport('waymottin tele', out.spell, out.x, out.z);
+            want = null;
+            await setPfm(false);
+        }
+    }
+
     // The atoll helpers stop here: the battle keeps its own prayer and potions.
     want = null; offWant(); offPot(); offFlick();
     console.log(`NOTE atoll done antipoisons=${antipoisons} potions=${potionsAtoll} pestCasts=${pestCasts} rejails=${rejails} flicks=${flicksAtoll} prayer=${pts()} meals=${meals()}`);
@@ -3162,9 +3189,18 @@ try {
             void q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
         };
         const prayerHold = holdSessionPrayer(q.s.sdk);
+        let left = false;
         try {
         for (let t = 0; t < 3000; t++) {
             await q.guard('demon');
+            const out = wayOut();
+            if (out && demonRetreat({ points: points(), hp: q.hp(), canTeleport: true })) {
+                console.log(`NOTE demon left at ${q.T()} points=${points()} hp=${q.hp()} blows=${blows}`);
+                setTo(PFMAGIC, points() > 0);
+                await q.teleport('demon retreat', out.spell, out.x, out.z);
+                left = true;
+                break;
+            }
             const dl: any = q.s.sdk.getDialog();
             if (dl?.isOpen && !dl.isWaiting) void q.s.sdk.sendClickDialog(0);
             hpMin = Math.min(hpMin, q.hp());
@@ -3211,20 +3247,22 @@ try {
             if (strength !== undefined) setTo(strength, false);
             prayerHold.release();
         }
-        return { blows, waves, demonMelee, inRange, hpMin };
+        return { blows, waves, demonMelee, inRange, hpMin, left };
     };
     let demonStop: Awaited<ReturnType<typeof q.holdStop>> | undefined, offDemonStop: (() => void) | undefined, demonDown = false;
-    if (FROM < 140) {
+    /** One battle, from the points and the food to a dead demon. False: the bot left the arena with too few points. */
+    const fightDemon = async (): Promise<boolean> => {
         // Equip mm_sigil (4035, wearpos=front) and keep it worn until arrival: equip.rs2:111-112 clears
         // teleport_mm_sigil if unequipped before mm_demon.rs2:17 fires.
         // An open page (Garkor's objbox) stops the sigil's normal timer (Player.ts processTimers, canAccess).
         if (q.dialogOpen()) await shutDialog();
         // The Gorilla Statue is 13 ticks from Garkor. The sigil works there too, and beside a church or a bank.
         const at = q.pos()!, tile = { x: at.worldX, z: at.worldZ, level: at.level }, altar = inBattle() ? null : mmSigilAltar(tile);
+        const demonPoints = Math.min(MM_SIGIL_POINTS, q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1);
         const fillForDemon = () => mmFillPoints({
             points, hasDose: () => ITEM.prayerPot.some(id => q.has(id)), drink: drinkDose,
-            statue: async () => { if (altar) await prayAtChurch(q, altar, Infinity, walk); else await prayAtStatue(MM_SIGIL_POINTS, true); },
-        });
+            statue: async () => { if (altar) await prayAtChurch(q, altar, Infinity, walk); else await prayAtStatue(demonPoints, true); },
+        }, demonPoints);
         if (altar) {
             // An escape took the points, the meals and the runes of the way out. The way out on foot goes through the village.
             if (meleeFight) await fillForDemon();
@@ -3241,6 +3279,7 @@ try {
         }
         if (q.hp() < entryHp) await q.fail(`insufficient health to wear sigil: ${q.hp()}/${maxHp}`);
         const junglePfm = q.prayerGuardOn() ? q.protectPrayer(PFMAGIC) : null;
+        let openHold: { release(): void } | undefined;
         try {
             if (meleeFight && !inBattle()) {
                 if (!(await fillForDemon())) await q.fail(`too few prayer points for the demon: ${points()}`);
@@ -3248,9 +3287,9 @@ try {
             }
             // A planned stop waits until the demon is dead and the teleport took the account out (demonStopHolds). The hold is
             // `calm`, because planLowHp below ends each other hold: the waves of the demon do no damage under the prayer.
-            demonStop = await q.holdStop({ calm: true });
+            const stop = demonStop = await q.holdStop({ calm: true });
             offDemonStop = addTick(() => {
-                if (!demonStopHolds({ inArena: inBattle(), down: demonDown, hp: q.hp() })) { offDemonStop?.(); demonStop?.release(); }
+                if (!demonStopHolds({ inArena: inBattle(), down: demonDown, hp: q.hp() })) { offDemonStop?.(); stop?.release(); }
             });
             // The teleport timer does not outlive a logout: a sigil still worn comes off first.
             const wornSigil = inBattle() ? undefined : q.s.sdk.getEquipment().find((i: any) => i?.id === ITEM.sigil);
@@ -3267,7 +3306,14 @@ try {
             // a monkey beside the elder guards). Start on the first actionable tick after the cutscene.
             const wield = [1387, weapon0].filter((id): id is number => id !== undefined && q.has(id));
             console.log(`NOTE battle wield ${wield.join(',') || 'none'} at ${q.T()}`);
-            let lastWield = -9, readyAt: number | undefined;
+            let lastWield = -9, readyAt: number | undefined, askedAt = -9;
+            // The guard turns a prayer on only at an attack, and the first wave comes one tick after the demon.
+            openHold = q.prayerGuardOn() ? holdSessionPrayer(q.s.sdk) : undefined;
+            const openPrayer = (): void => {
+                if (!openHold || !demonOpeningPrayer({ tick: q.T(), readyAt, visible: !!demon(), on: pmOn(), points: points(), askedAt })) return;
+                askedAt = q.T();
+                void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
+            };
             const wieldNext = (): boolean => {
                 while (wield.length && !q.has(wield[0]!)) wield.shift();
                 const id = wield.length ? wield[0]! : (q.has(1727) ? 1727 : undefined);
@@ -3281,12 +3327,14 @@ try {
                 if (!q.prayerGuardOn() && !pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
                 const visible = !!demon();
                 if (readyAt === undefined && q.sawText(/ready yourself, human/i)) readyAt = q.T();
+                openPrayer();
                 return battleWieldReady(q.T(), readyAt, visible);
             }, 80);
             for (let t = 0; t < 40; t++) {
                 await q.guard('battle wield');
                 if (!q.prayerGuardOn() && !pmOn() && points() > 0) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
                 const visible = !!demon();
+                openPrayer();
                 const worn = wieldNext();
                 if (visible && (q.prayerGuardOn() || pmOn()) && worn) break;
                 await q.waitTicks(1);
@@ -3303,9 +3351,12 @@ try {
                 const k = await kiteDemon(demon);
                 blows = k.blows;
                 fightTicks = q.T() - t0;
+                if (k.left) { offDemonStop?.(); stop?.release(); return false; }
                 if (demon()) await q.fail('demon: not dead');
                 console.log(`NOTE demon down after ${fightTicks} ticks casts=0 melee=${blows} waves=${k.waves} demonMelee=${k.demonMelee} inRange=${k.inRange} prayer=${points()} potions=${potions} hp=${q.hp()} hpMin=${k.hpMin}`);
             }
+            // The magic loop leaves the prayer to the guard. The kite has its own hold, and the opening one ends after it.
+            if (!meleeFight) openHold?.release();
             for (let t = 0; t < 1500 && !meleeFight; t++) {
                 await q.guard('demon');
                 const d: any = q.s.sdk.getDialog();
@@ -3343,9 +3394,14 @@ try {
             if (!q.prayerGuardOn() && pmOn()) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
         } finally {
             if (meleeFight) q.planLowHp(false);
+            openHold?.release();
             junglePfm?.release();
         }
         demonDown = true;
+        return true;
+    };
+    if (FROM < 140) {
+        for (let fight = 1; !await fightDemon(); fight++) if (fight >= 3) await q.fail('demon: left the arena 3 times');
         await ms(140);
     }
 

@@ -75,7 +75,8 @@ import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
-import { deathAtLogin, deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type LastSeen, type RowDeathRecord, type RowDeaths } from './row-death';
+import { deathAtLogin, deathBefore, deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type LastSeen, type RowDeathRecord, type RowDeaths } from './row-death';
+import { ROW_DEATH_ENV } from './repeat-failure';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
@@ -217,17 +218,23 @@ export function healStep(view: AccountView | null, afterDeath = false): string |
     const hp = arenaLocked(view?.pos) ? undefined : view?.hp;
     // The next try after a death starts at full. A walk rests for the last REST_HP Hitpoints itself (core/src/walk/harm.ts).
     if (hp && afterDeath && hp.now < hp.max - REST_HP) return `scripts/eat-to-full.ts AT=${hp.max} BANK=1`;
-    return hp && hp.now <= Math.max(5, Math.ceil(hp.max / 4)) ? `scripts/eat-to-full.ts AT=${healTo(hp.max)} BANK=1` : null;
+    return hp && hp.now <= Math.max(5, Math.ceil(hp.max / 4)) ? `scripts/eat-to-full.ts AT=${Math.ceil(hp.max / 2)} BANK=1` : null;
 }
-/** No account walks on from a bank with fewer Hitpoints than this. */
+/** An account that went on after a death with fewer Hitpoints than this would lose the next fight. */
 const SAFE_HP = 20;
-const healTo = (max: number): number => Math.max(Math.ceil(max / 2), Math.min(SAFE_HP, max));
-/** The step that gets cakes for an account whose own meals do not lift it to SAFE_HP, or null. A bank that nobody read can hold
- *  meals: the step of healStep looks there first. Bench: extra:row-after-pvp-death-no-food. */
-export function foodStep(view: AccountView | null): string | null {
+const CABBAGE = 1965, CABBAGE_PACK = 24;
+/**
+ * The steps that feed an account after a death whose own meals leave it under SAFE_HP or at the line of healStep, or null.
+ * Fred's farm grows 78 cabbages 66 tiles from the respawn tile. Each heals 1 and takes no level, coin or guard, and a rest
+ * takes 100 ticks for the same (login.rs2 health_regen). A bank that nobody read can hold meals: the step of healStep looks
+ * there first. Bench: extra:row-after-pvp-death-no-food, extra:cabbages-after-death.
+ */
+export function cabbageSteps(view: AccountView | null): string[] | null {
     if (!view?.hp || !view.bankObserved || arenaLocked(view.pos)) return null;
     const { now, max } = view.hp, meals = mealHeal([...view.ownedCounts ?? []].map(([id, count]) => ({ id, count })));
-    return now + meals < Math.min(SAFE_HP, max - REST_HP) ? `scripts/route/stall-cakes.ts ${Math.ceil((healTo(max) - now) / foodTotalHeal(CAKE)!)}` : null;
+    if (now + meals >= Math.min(max - REST_HP, Math.max(SAFE_HP, Math.ceil(max / 4) + REST_HP + 1))) return null;
+    const count = Math.min(CABBAGE_PACK, Math.max(Math.ceil(max / 2), Math.min(SAFE_HP, max)) - now);
+    return [`scripts/aio-skiller.ts foraging spawn ${CABBAGE} ${count} HOLD=1 TICKS=600`, `scripts/eat-to-full.ts AT=${now + count} EAT=${CABBAGE}`];
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -618,10 +625,10 @@ export async function playPastWaits(o: {
 }
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
 export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && isDeath(result);
-/** How often the walk to the meals at a bank, or to the cakes, plays again after a flee: each login goes on from where the flee ended. */
+/** How often the walk to the meals at a bank, or to the cabbages, plays again after a flee: each login goes on from where the flee ended. */
 const MEAL_FLEES = 3;
 export const mealFlee = (text: string, result: string, attempt: number): boolean =>
-    /^scripts\/(?:eat-to-full\.ts\b.*\bBANK=1\b|route\/stall-cakes\.ts \d+$)/.test(text) && isFleeStop(result) && attempt <= MEAL_FLEES;
+    /^scripts\/(?:eat-to-full\.ts\b.*\bBANK=1\b|aio-skiller\.ts foraging spawn \d+ \d+ HOLD=1\b)/.test(text) && isFleeStop(result) && attempt <= MEAL_FLEES;
 
 /** Slayer XP that one law serves in a whole row, the laws of the quests after the row, and the least laws short that a batch pays for. */
 export const SLAYER_BATCH_LAW_XP = 7_300, AFTER_SLAYER_LAWS = 26, SLAYER_LAW_BATCH_MIN = 20;
@@ -1505,7 +1512,7 @@ export async function diedBefore(s: Session, before: Left | undefined): Promise<
     await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
     const now = packObserved(s.client, s.sdk.getInventory().length) ? lastSeenOf(s) : undefined;
     if (!now) return undefined;
-    const record = before.record ? { ...before.record, tick: 0, seen: 'at login' as const } : deathAtLogin(before.seen, now);
+    const record = before.record ? { ...before.record, tick: 0, respawnHp: before.record.respawnHp ?? now.hp.now, seen: 'at login' as const } : deathAtLogin(before.seen, now);
     return record && { record, carried: now.carried };
 }
 
@@ -2526,7 +2533,7 @@ let endRuniteFeed: (() => void) | null = null;
 
 export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Promise<PlanRowRunResult> {
     try {
-        return await playRowEntry((deaths, again) => runRow(ctx, again ? { ...opts, session: null } : opts, deaths));
+        return await playRowEntry((deaths, again) => runRow(ctx, again ? { ...opts, session: null } : opts, deaths), deathBefore(process.env[ROW_DEATH_ENV]));
     } finally { endRuniteFeed?.(); endRuniteFeed = null; }
 }
 
@@ -2812,17 +2819,16 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         const now = observedView();
         if (!fightReady(now)) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${mealIds().some(id => now?.packIds?.has(id)) ? 'a meal' : 'no meal'} in the pack, so the next try would lose the fight again${why}`);
     };
-    /** Runs the step of healStep, with cakes for it when the account owns too little food. With none to be had, the row goes on. */
-    const heal = async (meals: string): Promise<void> => {
-        let cakes = foodStep(observedView());
-        if (!cakes) {
+    /** Runs the step of healStep. After a death an account with too little food eats cabbages. With none to be had, the row goes on. */
+    const heal = async (meals: string, afterDeath: boolean): Promise<void> => {
+        let steps = afterDeath ? cabbageSteps(observedView()) : null;
+        if (!steps) {
             await runStep(meals);
-            cakes = foodStep(observedView());
+            steps = afterDeath ? cabbageSteps(observedView()) : null;
         }
-        if (!cakes) return;
         try {
-            await runStep(cakes);
-            await runStep(meals);
+            // Above 90 Hitpoints one pack of cabbages ends under the line of healStep.
+            for (let round = 0; steps && round < 2; round++, steps = cabbageSteps(observedView())) for (const step of steps) await runStep(step);
         } catch (error) {
             if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
             emit(`PLAN_ROW_NO_MEALS ${JSON.stringify({ stage: stage.id, hp: observedView()?.hp?.now, error: error.message.slice(0, 200) })}`);
@@ -2878,7 +2884,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             // A hunter can kill the account before its logout: the step would retreat at each check with 1 hitpoint.
             beforePlay: async () => {
                 const meals = healStep(view());
-                if (meals) await heal(meals);
+                if (meals) await runStep(meals);
             },
             noProgress: rerun => emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun })}`),
         });
@@ -2977,7 +2983,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             if (next === 'on') return;
             // After a flee, the quest guard would retreat again at its first check.
             const meals = mealFlee(text, result, attempt) ? null : healStep(view(), died);
-            if (meals) await heal(meals);
+            if (meals) await heal(meals, died);
             const lost = deathSupplySteps(step, result, 'steps' in info.spec ? info.spec.steps : []).filter(s => stepDecision(s, observedView()).run);
             if (lost.length) emit(`PLAN_ROW_SUPPLY_AGAIN ${JSON.stringify({ stage: stage.id, step: text, steps: lost.map(s => s.text) })}`);
             for (const supply of lost) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
@@ -3153,7 +3159,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
     }
     const meals = idle ? null : healStep(curView, !!deaths.first);
     if (meals) {
-        await heal(meals);
+        await heal(meals, !!deaths.first);
         // A death took this login and a part of the pack.
         if (uncleanEnd && !activeSession) await openAndRead();
         curView = observedView();
