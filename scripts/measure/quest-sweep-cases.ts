@@ -1464,6 +1464,8 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['2-drain', 2, 2, [], [2401]],
         ['12-banked', 12, 2, [], [2400, 2401]],
         ['28-key1', 28, 6, [2399], []],
+        // A death took Silverlight.
+        ['29-lost', 29, 29, [], []],
         ['29', 29, 29, [], [2402]],
     ] as const).map(([name, stage, from, pack, bank]) => ({ key: `extra:sweep-demon-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_demon', timeoutMs: 900_000, scriptArgs: ['sweep', 'demon', ...STRICT_SWEEP_CASE_ENV],
