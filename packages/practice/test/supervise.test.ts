@@ -484,6 +484,13 @@ test('a death in a row that passed after it does not name the end of a later row
     const report = (how: string) => `DEATH row {"stage":"${lundail}","step":"a","at":"2998,3933,0","by":"Skeleton","lost":{},"again":{},"ticks":812,"end":"${how}"}`;
     for (const how of ['passed', 'failed', 'died']) expect(await end(course, report(how), logout)).toBe('died');
     expect(await end(course, 'PLAN_ROW_DONE {"stage":"plan-45"}', logout)).toBe('died');
+    // An escape at low hitpoints follows the same rule: the row plays its step again in the same process.
+    const escape = 'HP_FLOOR escape hp=21/99 floor=26 maxHit=13 food=0 refusedEats=0 by=Slagilith#1802 at=2616,9835,0 wild=0 bot=Haggisnt';
+    expect(await end(escape, logout)).toBe('blocked');
+    expect(await end(escape, passed('plan-64-slayer-99'), logout)).toBe('gave-up');
+    expect(await end(passed(lundail), escape, logout)).toBe('blocked');
+    expect(await end(course, escape, passed(lundail), escape, logout)).toBe('blocked');
+    expect(await end(escape, course, passed(lundail), logout)).toBe('gave-up');
 });
 
 test('a run that was idle for its whole session is not work: the same failure twice ends as blocked', async () => {
