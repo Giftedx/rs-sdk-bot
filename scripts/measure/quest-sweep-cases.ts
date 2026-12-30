@@ -567,6 +567,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...ARENA_END_PACK, ...LOGS_OF(logs), ...(mode === 'logs' ? [] : ARENA_JUNK)],
         bank: [1351, 590, 303, 1205].map(id => ({ id, count: 1 })).concat(mode === 'logs' ? ARENA_JUNK : [{ id: 1982, count: 1 }, { id: 1985, count: 1 }]) },
       pass: (s: string) => ok(s) && (mode === 'logs') === !/^QUEST_SWEEP_GATHER_WALK .*"item":1511/m.test(s) } as BenchCase)),
+    // The imp hunt of knight-coins until Attack 99 from Attack 98, about 112 kills: the ticks for each kill hide no bead luck.
+    { key: 'extra:imp-hunt-rate', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99'],
+      output: /strict-imp-beads ticks=(\d+)/,
+      presetConfig: { position: { x: 2601, z: 3190, level: 0 }, skills: { Attack: 98, Strength: 83, Hitpoints: 44, Prayer: 47 },
+        equipment: [AMULET_WORN, SWORD_WORN, { id: 1171, count: 1, slot: 5 }] },
+      pass: (s: string) => /strict-imp-beads .*beads=1\/1\/1\/1/.test(s) },
     // From the imps to the Ardougne bank with the four beads, at the levels and with the pack of live HaggisNew plan-08.
     // 'aemad' buys the ropes of Digsite Quest and Shilo Village and the wool of Monkey Madness on the way (passing-stops.ts).
     ...(['plain', 'aemad'] as const).map(mode => ({ key: `extra:imp-exit-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,

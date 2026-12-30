@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
-import { IMP_DEATH_TICKS, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
+import { closerImp, IMP_DEATH_TICKS, ImpWatch, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
 
 test('the hunt attacks an imp with one interaction, so the server follows it when it moves or teleports', () => {
     const imp = { index: 41, optionsWithIndex: [{ text: 'Examine', opIndex: 5 }, { text: 'Attack', opIndex: 2 }] };
@@ -96,4 +96,34 @@ test('inventory receipt ends the wait, missing receipt respects the stage deadli
         expect(s.tick()).toBe(Math.min(gain, 2));
         expect(skipped.size).toBe(gain === 1 ? 0 : 1);
     }
+});
+
+test('the hunt goes to the tile where a dead imp comes back, for each imp after the first respawn in view', () => {
+    // East Ardougne: the server numbers the imps in the order of the spawns (live WeeHaggis 3537 to 3545, 71 ticks).
+    const spawns = [[2625, 3203], [2625, 3217], [2629, 3233], [2630, 3210]].map(([x, z]) => ({ x: x!, z: z! }));
+    const watch = new ImpWatch(spawns), here = { x: 2622, z: 3212 };
+    const imp = (index: number, x: number, z: number, hp: number | null = null) => ({ index, x, z, hp, maxHp: hp === null ? null : 8 });
+    watch.observe([imp(3538, 2620, 3212, 0)], here, 100);
+    watch.observe([imp(3540, 2621, 3213, 0)], here, 120);
+    expect(watch.next(here, 125)).toBeUndefined(); // No spawn tile is known yet.
+    watch.observe([imp(3538, 2625, 3217)], here, 171);
+    expect(watch.home(3540)).toEqual(spawns[3]);
+    // 3538 stands in the view and comes first; without it, 3540 comes back at 120 + 71.
+    watch.observe([], here, 172);
+    expect(watch.next(here, 173)).toEqual({ ...spawns[3]!, index: 3540, ready: 191 });
+    // An imp that left the view alive is worth a walk for a short time.
+    watch.observe([imp(3539, 2636, 3212)], here, 174);
+    watch.observe([], here, 175);
+    expect(watch.next(here, 175)).toEqual({ x: 2636, z: 3212, index: 3539, ready: 175 });
+    watch.skip(3539, 175);
+    expect(watch.next(here, 176)?.index).toBe(3540);
+    watch.observe([], here, 240);
+    expect(watch.next(here, 240)).toEqual({ ...spawns[3]!, index: 3540, ready: 191 });
+});
+
+test('a chase changes to a clearly closer imp, but never leaves a fight', () => {
+    expect(closerImp({ distance: 12 }, { distance: 3 })).toBe(true);
+    expect(closerImp({ distance: 5 }, { distance: 3 })).toBe(false);
+    expect(closerImp({ distance: 12, inCombat: true }, { distance: 3 })).toBe(false);
+    expect(closerImp({ distance: 12 }, undefined)).toBe(false);
 });
