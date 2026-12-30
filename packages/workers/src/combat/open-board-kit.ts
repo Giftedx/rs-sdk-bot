@@ -12,9 +12,9 @@ export const OPEN_RANGED_AMMO_CARRY = 500;
 
 // True when the stock (pack, worn and, with the bank open, bank) holds a bow the Ranged level wields and at least
 // OPEN_RANGED_AMMO_MIN arrows it fires, or as many thrown weapons.
-export function openRangedKit(stock: readonly GearCount[], levels: GearSkillLevels, quests?: QuestInput): boolean {
-    const l = selectCombatLoadout('ranged', stock, levels, quests, { arrowMinCount: OPEN_RANGED_AMMO_MIN, trainSkill: 'Ranged' });
-    return !!l.worn.weapon && isRangedWeapon(l.worn.weapon) && l.ammoCount >= OPEN_RANGED_AMMO_MIN;
+export function openRangedKit(stock: readonly GearCount[], levels: GearSkillLevels, quests?: QuestInput, arrows = OPEN_RANGED_AMMO_MIN): boolean {
+    const l = selectCombatLoadout('ranged', stock, levels, quests, { arrowMinCount: arrows, trainSkill: 'Ranged' });
+    return !!l.worn.weapon && isRangedWeapon(l.worn.weapon) && l.ammoCount >= arrows;
 }
 
 // 'ranged' when openBoardFocus picks the Ranged board for this stock, else 'melee'. These loops do not cast, so the
@@ -31,10 +31,20 @@ export function openBoardLoadoutStyle(
     return openRangedKit(stock, levels, quests) ? 'ranged' : 'melee';
 }
 
+/** The arrows of a kind that last a whole hunt at 4 to 5 arrows a kill. A smaller stack of better arrows costs a bank visit. */
+export const HUNT_AMMO_STACK = 200;
+
+/** COMBAT_STYLE=ranged asks for the bow with no open Ranged board, for its speed. The bank that has no bow kit gives melee. */
+export const asksForBow = (env: Readonly<Record<string, string | undefined>>): boolean => env.COMBAT_STYLE === 'ranged';
+
+/** The least arrows of one kind that the kit takes: a stack for the whole hunt when the account has one. */
+export const huntAmmoMin = (stock: readonly GearCount[], levels: GearSkillLevels, quests?: QuestInput): number =>
+    openRangedKit(stock, levels, quests, HUNT_AMMO_STACK) ? HUNT_AMMO_STACK : OPEN_RANGED_AMMO_MIN;
+
 // The reconcileCombatLoadout options for the style: a bow trip carries its arrows.
-export function openBoardLoadoutOptions(style: 'melee' | 'ranged', meleeTrainSkill: string) {
+export function openBoardLoadoutOptions(style: 'melee' | 'ranged', meleeTrainSkill: string, ammoMin = OPEN_RANGED_AMMO_MIN) {
     return style === 'ranged'
-        ? { style, trainSkill: 'Ranged', ammo: OPEN_RANGED_AMMO_CARRY, ammoMin: OPEN_RANGED_AMMO_MIN }
+        ? { style, trainSkill: 'Ranged', ammo: OPEN_RANGED_AMMO_CARRY, ammoMin }
         : { style, trainSkill: meleeTrainSkill };
 }
 

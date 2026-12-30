@@ -27,6 +27,8 @@ import { countEvent } from './world-events';
 export const CROWD_ENV = 'SIM_LIVE_CROWD';
 /** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_LIVE_CROWD and may import this module. */
 export const ENGINE_CROWD_ENV = 'SIM_ENGINE_LIVE_CROWD';
+/** `<npc id> <square>=<share>,...`: the share of a feed watch in place of the one in the file. The recorded players of that square then stay away. */
+export const SHARES_ENV = 'SIM_CROWD_SHARES';
 export const CROWD_FILE = resolve(import.meta.dir, 'live-crowd.json');
 
 /** `share`: of the monsters in view, the part that other players fight. `hold`: mean ticks of one such fight. `dies`: the part of the fights that kill it. */
@@ -60,6 +62,18 @@ export const crowdKey = (id: number, x: number, z: number): string => `${id} ${x
 export function crowdOn(value: string | undefined): boolean {
     if (value && value !== '1') throw Error(`${CROWD_ENV} takes only 1`);
     return value === '1';
+}
+
+/** The crowd with the shares of SIM_CROWD_SHARES, and the squares that they name. */
+export function withShares(crowd: Crowd, value: string | undefined): { crowd: Crowd; squares: ReadonlySet<string> } {
+    const npcs = { ...crowd.npcs }, squares = new Set<string>();
+    for (const row of value ? value.split(',') : []) {
+        const m = /^(\d+ (\d+_\d+))=(0(?:\.\d+)?)$/.exec(row), fight = m && npcs[m[1]!];
+        if (!m || !fight) throw Error(`${SHARES_ENV} takes <npc id> <square>=<share below 1> of a place in live-crowd.json, not ${row}`);
+        npcs[m[1]!] = { ...fight, share: Number(m[3]) };
+        squares.add(m[2]!);
+    }
+    return { crowd: { ...crowd, npcs }, squares };
 }
 
 /** The chance for each tick that another player takes a free monster, so that `share` of them are taken over time. */
@@ -211,7 +225,8 @@ async function install(engineRoot: string) {
         if (!(found >= 0)) throw Error(`the engine has no ${name}`);
         return found;
     };
-    const crowd = JSON.parse(readFileSync(CROWD_FILE, 'utf8')) as Crowd, tapes: Tape[] = readTapes();
+    const { crowd, squares } = withShares(JSON.parse(readFileSync(CROWD_FILE, 'utf8')) as Crowd, process.env[SHARES_ENV]);
+    const tapes: Tape[] = readTapes().filter(t => !squares.has(`${t.x >> 6}_${t.z >> 6}`));
     const cleanup = World.processCleanup, info = World.processInfo, total = World.getTotalPlayers;
     if (!cleanup || !info || !total) throw Error('the engine has no processCleanup, processInfo or getTotalPlayers to wrap');
     World.getTotalPlayers = () => total.call(World) && ONLINE;
