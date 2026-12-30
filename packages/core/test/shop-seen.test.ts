@@ -2,9 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-    appendShopSeen, opportunisticShopDecision, readShopSeen, readShopSeenFor, recentStockChance, SHOP_RETRY_TICKS, SHOP_SEEN_RECENT_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, shopVisitCost, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen,
-} from '../src/shop-seen';
+import { appendShopSeen, opportunisticShopDecision, readShopSeen, readShopSeenFor, recentStockChance, SHOP_RETRY_TICKS, SHOP_SEEN_RECENT_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, shopVisitCost, shopSeenDir, shopSeenWatcher, shopSlug, shouldLookInShop, stockChance, type ShopSeen, emptyShelfOf, noteShelf, noteShort, shelfStop } from '../src/shop-seen';
 
 const shelf = (title: string, items: { id: number; name: string; count: number }[]) => ({ isOpen: true, title, shopItems: items });
 const air = (count: number) => ({ id: 556, name: 'Air rune', count });
@@ -167,4 +165,49 @@ test('a shop visit costs its travel and a logged-out retry for each expected mis
     expect(shopVisitCost({ chance: 5 / 30, travel: 13 })).toBeCloseTo(73);
     expect(shopVisitCost({ chance: 0, travel: 13 })).toBe(Infinity);
     expect(shopVisitCost({ chance: 0.5, travel: Infinity })).toBe(Infinity);
+});
+
+test('the empty shelf that a failure names is found by its item name or its short count', () => {
+    const shop = (counts: [number, string, number][]) => ({ isOpen: true, title: "Jiminua's Jungle Store.", shopItems: counts.map(([id, name, count]) => ({ id, name, count })) });
+    noteShelf('Shelfy', shop([[175, 'Antipoison(3)', 0], [954, 'Rope', 0], [590, 'Tinderbox', 2]]), 1_000);
+    expect(emptyShelfOf('shelfy', 'crest-prep failed to buy antipoison from Jiminua', 900)).toEqual({ shop: 'jiminuas-jungle-store', id: 175, name: 'Antipoison(3)', missing: 1 });
+    noteShort('Shelfy', 175, 2);
+    expect(emptyShelfOf('shelfy', 'sweep missing 995:20, 175:2', 900)?.missing).toBe(2);
+    // A shelf of an earlier step, an item in stock and a failure with another cause give no wait.
+    expect(emptyShelfOf('shelfy', 'failed to buy antipoison', 1_001)).toBeNull();
+    expect(emptyShelfOf('shelfy', 'no tinderbox for the fire', 900)).toBeNull();
+    expect(emptyShelfOf('shelfy', 'route timeout to the europe gate', 900)).toBeNull();
+    expect(emptyShelfOf('other', 'failed to buy antipoison', 900)).toBeNull();
+});
+
+test('a shelf with fewer units than the step wanted counts as short, with the units left', () => {
+    // Betty at 129 mind runes, and another buyer took them before the click: 3 were back when the step ended.
+    noteShelf('Thin', { isOpen: true, title: "Betty's Magic Emporium.", shopItems: [{ id: 558, name: 'Mind rune', count: 3 }] }, 1_000);
+    const text = 'quest-sweep horror bought 0 of 80 Mind rune in place of Chaos rune: short 558:80';
+    expect(emptyShelfOf('thin', text, 900)).toBeNull();
+    noteShort('Thin', 558, 80);
+    expect(emptyShelfOf('thin', text, 900)).toEqual({ shop: 'bettys-magic-emporium', id: 558, name: 'Mind rune', missing: 80, left: 3 });
+});
+
+test('a marked failure gives its shelf without the name of the item in the text', () => {
+    const baker = (count: number) => noteShelf('Marked', { isOpen: true, title: "Ardougne Baker's Stall.", shopItems: [{ id: 1891, name: 'Cake', count }] }, 1_000);
+    baker(0);
+    const text = shelfStop('Marked', 1891, 1, 'baker sold nothing');
+    expect(text).toBe('baker sold nothing');
+    expect(emptyShelfOf('marked', 'RESULT fail Error: Desert Treasure: baker sold nothing', 900)).toMatchObject({ id: 1891, missing: 1 });
+    expect(emptyShelfOf('marked', 'RESULT fail no ashes', 900)).toBeNull();
+    expect(emptyShelfOf('marked', text, 1_001)).toBeNull();
+    // A shelf with enough units and an item that no opened shop lists leave no mark.
+    baker(1);
+    shelfStop('Marked', 1891, 1, text);
+    expect(emptyShelfOf('marked', text, 900)).toBeNull();
+    shelfStop('Marked', 1539, 12, text);
+    expect(emptyShelfOf('marked', text, 900)).toBeNull();
+});
+
+test('a failure that names the item by its id finds the empty shelf', () => {
+    noteShelf('ById', { isOpen: true, title: "Jiminua's Jungle Store.", shopItems: [{ id: 175, name: 'Antipoison(3)', count: 0 }] }, 1_000);
+    for (const text of ['Slayer stock, cash or pack space short for 175: want 1 stock 0', 'Slayer purchase unobserved 175', 'shop Jiminua out of stock 175 (closed)', 'not bought 175'])
+        expect(emptyShelfOf('byid', text, 900)?.id).toBe(175);
+    for (const text of ['no route in 175 ticks', 'price 175 coins 10', 'short for 1755']) expect(emptyShelfOf('byid', text, 900)).toBeNull();
 });

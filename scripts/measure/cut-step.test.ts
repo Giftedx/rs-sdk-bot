@@ -23,6 +23,8 @@ test('the result adds the ticks of both entries and one relog, and needs the log
     expect(stepCutResult(250, first, { code: 1, out: 'RESULT fail x\nLEDGER ticks=9 xp=1\n' })).toStartWith('RESULT fail cut-step ');
     expect(stepCutResult(250, { ...first, out: 'LEDGER ticks=253 xp=1\nLOGOUT refused\n' }, second)).toStartWith('RESULT fail cut-step ');
     expect(stepCutResult(250, { ...first, code: 1 }, null)).toBe('RESULT fail cut-step {"cut":250,"stopped":false,"entries":[253],"ticks":253}');
+    // The first entry ended by itself for a logged-out wait.
+    expect(stepCutResult(9000, { code: 1, out: 'RESULT fail dragons contested wait_offline=75 site=blue-dragons\nLOGOUT logged-out\nLEDGER ticks=300 xp=1\n' }, second)).toStartWith('RESULT ok cut-step ');
     // The first entry completed the quest, and a live row then skips the step.
     expect(stepCutResult(250, first, { code: 1, out: 'LEDGER ticks=1 xp=0\nRESULT fail quest-sweep arena refused: Fight Arena is complete\n' })).toStartWith('RESULT ok cut-step ');
 });

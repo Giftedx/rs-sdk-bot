@@ -1,7 +1,9 @@
 export const SPELLS = {
     fireStrike: 1158, fireBolt: 1169, fireBlast: 1181, fireWave: 1189,
     saradominStrike: 1190, clawsOfGuthix: 1191, flamesOfZamorak: 1192, charge: 1193, ibanBlast: 1539,
-    bind: 1572, snare: 1582, entangle: 1592,
+    bind: 1572, snare: 1582, entangle: 1592, teleBlock: 12445,
+    // Ancient Magicks: the server takes them only with the ancient book open (magic_zaros:com_15 and com_35).
+    iceBlitz: 12871, iceBarrage: 12891,
     // Teleports work up to Wilderness level 20 (skill_magic/scripts/spells/teleport.rs2:17); Varrock costs 1 law, 3 air, 1 fire.
     varrockTeleport: 1164, lumbridgeTeleport: 1167, faladorTeleport: 1170, camelotTeleport: 1174,
 } as const;
@@ -30,6 +32,8 @@ export type FightOptions = {
     // The freeze spell as for this Magic level at most: 78 casts Snare at most (4 earth, 4 water, 3 nature runes), 49
     // Bind (3, 3, 2), against Entangle's 5, 5, 4 (freezeSpell). Default the account's level.
     freezeMagicCap?: number;
+    // Hold with this ice spell in place of the earth and nature spells. The account needs the ancient book.
+    iceFreeze?: 'blitz' | 'barrage';
     // With 'low': at most this many freeze casts on a target that has not run (default no limit). Each cast takes a
     // turn of 5 ticks, and against a target that stands and fights the turns cost more than the freeze gives.
     freezeEarlyMax?: number;
@@ -91,21 +95,28 @@ export type FightOptions = {
     bowBurst?: number;
     // 'keep' retains torso/legs armour and Steel Skin during bowBurst (safer in multi-way); default ('strip') drops them per pvp_magic_shortbow.rs2:39.
     bowBurstArmour?: 'strip' | 'keep';
-    // Prayer flick: prayer points drain on a 5-tick timer that starts when the first prayer goes on and is cleared when
-    // none is on (skill_prayer/scripts/prayer.rs2:30-43). Every 4 ticks, on a cooldown tick, the loop turns every
-    // active prayer off and on again in one tick, so the timer never fires and the prayers cost no points. One tick
-    // holds 5 inputs: with three prayers on, the third comes back on the next tick. false turns the flick off.
+    // Prayer flick: every 4 ticks, on a cooldown tick, the loop turns every active prayer off and on again in one tick. It
+    // saves no prayer point: the drain timer has interval 0 and fires in each tick that ends with a prayer on
+    // (skill_prayer/scripts/prayer.rs2:33). It wins spars all the same, because a flick tick leaves the protect prayer as
+    // it is (research/pvp-fight-loop.md, finding 91). One tick holds 5 inputs: with three prayers on, the third comes back
+    // on the next tick. false turns the flick off.
     prayerFlick?: boolean;
-    // zeroDrainFlick: track prayer_drain timer start (prayer.rs2:30-43) and step down from 5 active prayers before
-    // cycling off+on so overhead protection stays up at the end of every tick with zero drain.
+    // zeroDrainFlick: step down from 5 active prayers before the flick, so the protect prayer stays up at the end of every
+    // tick. It saves no prayer point either.
     zeroDrainFlick?: boolean;
     // offensiveFlick: keep melee Strength/Attack prayers off during cooldown and toggle them on for melee attack ticks only.
     offensiveFlick?: boolean;
-    // Ticks between two flicks (default 4). The drain timer fires 5 ticks after the prayers came on, and a bow on Rapid
-    // gives one cooldown tick each 3 ticks: at 4 each second bow turn has no flick and the timer fires; at 3 it does not.
+    // Ticks between two flicks (default 4).
     flickEvery?: number;
     // Hold a decoy weapon of a different style during cooldown ticks, then 1-tick switch to the real weapon on the attack tick.
     fakieSwitch?: boolean | Style;
+    // Show the decoy of fakieSwitch only in the last tick before the attack, so an opponent that follows the weapon it
+    // sees prays wrong at the hit and has the real weapon in view for the rest of the cooldown.
+    fakieLast?: boolean;
+    // Keep Protect from Melee against an opponent next to us that shows a staff: the staff can be a decoy for a melee hit.
+    // 'read' does so only once the opponent has shown a decoy (a staff for 1 or 2 ticks, then a melee weapon), and only in
+    // the first 2 ticks of a staff, because a caster wears it for the whole cooldown of its spell.
+    contactMelee?: boolean | 'read';
     // true: eat a carried karambwan on each tick where it costs no attack (see the loop). Default off.
     freeFood?: boolean;
     // true: pair standard food with a cooked karambwan in the same tick at or below KO burst threshold (comboAt / koComboAt).
@@ -223,9 +234,18 @@ export type FightOptions = {
     // the dragon dagger is { kit: [dagger, shield], bar: 'combat_stabsword:specbar', cost: 250, below: 0.5 }.
     spec?: SpecConfig;
     // Out of food at or under this HP: rub an inventory amulet of glory to Edgeville (amulet_of_glory.rs2 allows it up
-    // to Wilderness level 30; there is no Teleblock in the content), or with no glory cast `escapeSpell` (level 20).
+    // to Wilderness level 30), or with no glory cast `escapeSpell` (level 20). Under Tele Block the way out is the walk
+    // south: the first refused teleport shows the block.
     escapeAt?: number;
+    // false: an escape on foot clicks straight south and follows no path (the control of the escape bench).
+    escapeRoute?: false;
     escapeSpell?: number;
+    // true: cast Tele Block (Magic 85; a law, a chaos and a death rune) before anything else until it holds, so a target
+    // that runs has no glory and no teleport for 500 ticks (tele_block.rs2).
+    teleBlock?: boolean;
+    // One Tele Block for a group on one target: nobody casts before `until` of the shared `clock`. A cast sets it 3 ticks
+    // on, a splash sets it back, and the graphic of a block that holds sets it to the end of the block and its immunity.
+    teleBlockShare?: { clock: () => number; until: number };
     // false: no run after a target that flees or is out of view. An account that waits for its opponents to come to
     // it stays on its tile.
     chase?: boolean;

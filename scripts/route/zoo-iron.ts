@@ -87,6 +87,12 @@ async function takeKit(s: Session, clearPack: boolean) {
     console.log(`ZOO_IRON_KIT ${JSON.stringify({ took: need.map(ids => ids.find(id => owns(s, [id]))), pack: s.sdk.getInventory().length })}`);
 }
 
+const ARROW_SHAFT = 52, SHAFTS_PER_LOG = 15;
+/** A new log costs a walk of 5 to 6 tiles to the trees and back and the chop: about 15 ticks, or 5 ores at the 3 ticks that the log saves on each. */
+export const ORES_FOR_NEW_LOG = 6;
+/** Whether a run that lost its log to a finished knife cut goes back to a tree. It needs an axe, and enough ores to pay the trip. */
+export const wantsNewLog = (ores: number, logHeld: boolean, axeOwned: boolean): boolean => !logHeld && axeOwned && ores >= ORES_FOR_NEW_LOG;
+
 /** What a pack holds at the end of the drop phase: 28 slots without the pickaxe, the knife, the log and the slot of the last cut. */
 export const LAST_LOAD = 24;
 
@@ -127,10 +133,25 @@ export async function zooIron(s: Session, level = 99, bankIron: boolean | 'last'
     await walk(s, ZOO_ROCKS, 'Ardougne zoo iron rocks');
     await cutMiningLog(s, 'ZOO_IRON_LOG');
     const keep = [...PICKAXES, ...AXES, KNIFE, NORMAL_LOG].join(',');
-    const r = await runMiningSession(s, normalizeGatherConfig({
-        skill: 'mining', method: 'at-site', args: ['iron_rock_table', String(ores), String(ores * TICKS_PER_ORE_CAP + 300)],
-        env: { MINING_ROTATE: '1', MINING_DROP: '1', MINING_SITE: SITE.key, MINING_KNIFE: '1', MINING_KEEP: keep, MINING_KEEP_LAST_LOAD: last ? '1' : '0', IDLE_TICKS: '300' },
+    const axe = owns(s, AXES);
+    let left = ores;
+    const mine = () => runMiningSession(s, normalizeGatherConfig({
+        skill: 'mining', method: 'at-site', args: ['iron_rock_table', String(left), String(left * TICKS_PER_ORE_CAP + 300)],
+        env: {
+            MINING_ROTATE: '1', MINING_DROP: '1', MINING_SITE: SITE.key, MINING_KNIFE: '1', MINING_KEEP: keep, MINING_KEEP_LAST_LOAD: last ? '1' : '0',
+            MINING_END_WITHOUT_LOG: axe && left >= ORES_FOR_NEW_LOG ? '1' : '0', IDLE_TICKS: '300',
+        },
     }), () => false);
+    let r = await mine();
+    // Two late ticks let a knife cut finish. It turns the only log into arrow shafts.
+    while (r.ok && (left = oresFor(miningXp(s), level)) > 0 && held(s, NORMAL_LOG) === 0) {
+        const again = wantsNewLog(left, false, axe);
+        console.log(`ZOO_IRON_LOG_LOST ${JSON.stringify({ left, again })}`);
+        const shafts = s.sdk.getInventory().find(i => i.id === ARROW_SHAFT && i.count === SHAFTS_PER_LOG);
+        if (shafts) await s.direct({ type: 'dropItem', slot: shafts.slot, reason: 'SDK' });
+        if (again) await cutMiningLog(s, 'ZOO_IRON_LOG').catch(err => console.log('ZOO_IRON_LOG ' + String(err)));
+        r = await mine();
+    }
     const lvl = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
     console.log(`ZOO_IRON_MINE ${JSON.stringify({ ok: r.ok, ores, level: lvl, detail: String(r.detail ?? '').slice(0, 300) })}`);
     let banked = 0;

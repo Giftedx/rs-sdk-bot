@@ -1,7 +1,7 @@
 import { foodTotalHeal, resolveQuestFood, totalAvailableHeal } from '../../../core/src/sustain';
+import { OWN_NPCS, ownNpc } from './own-npc';
 import { journalText } from '../../../core/src/quest-journal';
 
-export const MINE_FOOD = [385, 379, 373, 361, 329, 333, 315];
 
 // The cart runs keep the same destination until the player reaches a safe tile.
 // Retry a stalled walk without interrupting an active path or the next leg.
@@ -136,8 +136,8 @@ export const treusTrackFree = (ghost: { animId?: number; hp?: number | null } | 
 // limit of 95 ended two hosted fights with 91 and 92 left (cut sweep 51837585403, seed 9).
 export const TREUS_EXIT_RESERVE = 60;
 export function treusReserve(hp: number, pack: readonly {id: number; count: number}[], starting: boolean) {
-    // Every meal the quest eater takes counts: MINE_FOOD first, then the bass and cakes the sweep stages (sweep-plan MEALS).
-    const effective = hp + totalAvailableHeal(pack, resolveQuestFood(MINE_FOOD));
+    // Every meal the quest eater takes counts: meals.ts first, then the small foods.
+    const effective = hp + totalAvailableHeal(pack, resolveQuestFood());
     return { effective, leave: effective < (starting ? 155 : TREUS_EXIT_RESERVE) };
 }
 
@@ -170,6 +170,16 @@ export function treusTopUp(hp: number, pack: readonly { id: number; count: numbe
 // hauntedmine_boss_ghost.rs2 suspends the timer by the east door and removes
 // the ghost beyond that zone. At x=2807 it is still present.
 export const beyondTreusDoor = (x: number, z: number) => x >= 2808 && z >= 4451 && z <= 4460;
+
+/**
+ * The ghost of this account. Each player in the boss room has an own ghost (npc_attacking_uid), and each client sees all
+ * of them. A ghost keeps its index while it changes to its faded form and back.
+ */
+export const treusOwnGhost = () => ownNpc(OWN_NPCS.treus);
+
+/** The boss level east of the crane: the part of the room where the fight is, and the space outside its door. */
+export const onTreusFloor = (at: { x: number; z: number; level?: number }): boolean =>
+    (at.level ?? 0) === 0 && (at.x >= 2775 && at.x < 2799 && at.z >= 4450 && at.z <= 4463 || at.x >= 2799 && at.x <= 2812 && at.z >= 4450 && at.z <= 4460);
 
 export type TreusBossNpc = { hp?: number; maxHp?: number } | null | undefined;
 

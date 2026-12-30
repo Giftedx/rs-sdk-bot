@@ -13,6 +13,8 @@ export type RouteSegment = {
   script: string;
   args: string[];
   pass: (stdout: string) => boolean;
+  // Every row ended, but the account had to leave a fight or died and came back: the chain goes on, and the route is not green.
+  finished?: (stdout: string) => boolean;
   checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
   timeoutMs?: number;
   // The preset used when the segment is run alone (the chain ignores it).

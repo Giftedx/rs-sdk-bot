@@ -9,15 +9,52 @@
 // each follower's fights.
 // With two or more followers on the dragon spear the army opens with the spear lock (ARMY_PROFILE army-alpha,
 // OPEN_TOGETHER=1, OPEN_RANGE=1; research/pvp-fight-loop.md finding 67) unless those settings are given.
+// ARMY_PLAN=auto keeps enemies that leave (findings 102, 103 and 105): on a target in multi-way land the army shares its holds,
+// three members that carry Tele Block runes cast it first, and all stay on one target; in single-way land there is no plan.
+// ARMY_PLAN=holds only shares the holds, for an army that must not lose members. The default is off. Kits: ARMY_PLAN_KITS.
+// ARMY_STAND=1 lets the leader stand in multi-way land against a group no larger than the army near it, as every plan does. MAX_TICKS bounds
+// the run in game ticks.
 import { isStopFilePresent } from '../stop';
+import { teleportRefused } from '../../../core/src/game-messages';
 import { openBot, settle } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
-import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { sessionWalker, walkPath, wildEscapeGoal } from '../../../core/src/walk';
 import { attackable, bestFood, defaultSpec, defaultStunSpec, fightPlayer, isMulti, neverSkullOf, newVolley, nextTick, observePlayer, STUNNED_SHOVE_SPOTANIM, wildernessLevel, type FightOptions, type VolleyState } from './fight';
 import { escapeStep, hasVarrockTeleport, kitFrom, pickScoutTargetForSquad, readScoutIntel, wearGlory, type Cfg, type ScoutIntel } from './wild-rules';
 import { huntOnce } from './roam';
 import { PROFILES, sparOptions } from './pk-spar';
+import { createTeamShares, ONE_WAIT, teamPlanFor, type TeamPlanMode } from './pk-team';
+
+/** A member that can cast Tele Block: Magic 85 and a law, a chaos and a death rune. */
+export const canTeleBlock = (magic: number, inventory: readonly { id: number }[]): boolean => magic >= 85 && [563, 562, 560].every(id => inventory.some(i => i.id === id));
+
+/** The fight options that the army's plan adds for one member on one target. `multiAt` gives the land of the target, or null while no
+ *  member sees it. With a plan off it returns nothing, so the army fights by its other settings. */
+export function createArmyPlan(o: { mode: TeamPlanMode; clock: () => number; casters: readonly string[]; multiAt: (target: string) => boolean | null; inView: (target: string) => boolean }) {
+    const shares = createTeamShares(o.clock), since = new Map<string, number>();
+    let current: string | null = null;
+    const planAt = (target: string) => teamPlanFor(o.mode, o.multiAt(target) ?? false);
+    return {
+        one: (target: string) => planAt(target).one === true,
+        /** The enemy of the last fight that began, while the plan keeps the army on one target and a member sees it. */
+        focus: (): string | null => current !== null && planAt(current).one === true && o.inView(current) ? current : null,
+        optionsFor(member: string, target: string): Partial<FightOptions> {
+            if (o.mode === 'off') return {};
+            const plan = planAt(target), key = target.toLowerCase(), casters = o.casters.slice(0, plan.blockers ?? 0);
+            if (!since.has(key)) since.set(key, o.clock());
+            current = target;
+            const began = since.get(key)!, caster = casters.includes(member);
+            return {
+                freezeShare: plan.holds ? shares.freeze(target) : undefined,
+                ...(casters.length ? { teleBlock: caster, teleBlockShare: shares.block(target) } : {}),
+                // An enemy that two players hit leaves by its glory, so the others wait for the block.
+                ...(casters.length && !caster ? { holdFire: () => !shares.isBlocked(target) && o.clock() - began < ONE_WAIT } : {}),
+            };
+        },
+    };
+}
+export type ArmyPlan = ReturnType<typeof createArmyPlan>;
 
 export type FollowerStats = { name: string; fights: number; kills: number; died: boolean; escaped: boolean; attacks: number };
 const GLORY = /^amulet of glory\([1-4]\)$/i;
@@ -97,7 +134,7 @@ export function armyFocusTarget<P extends { name: string; x: number; z: number; 
 
 // One follower: keep with the leader, fight its target, leave when the army leaves.
 export async function follow(s: Session, leader: Session, shared: { target: string | null; over: boolean; killed: Set<string> }, allies: readonly string[],
-    options: FightOptions, followTiles: number, stopped: () => boolean, emit: (e: object) => void): Promise<FollowerStats> {
+    options: FightOptions, followTiles: number, stopped: () => boolean, emit: (e: object) => void, plan?: ArmyPlan): Promise<FollowerStats> {
     const stats: FollowerStats = { name: s.name, fights: 0, kills: 0, died: false, escaped: false, attacks: 0 };
     const walker = await sessionWalker(s);
     const me = () => s.sdk.getState()?.player;
@@ -117,7 +154,9 @@ export async function follow(s: Session, leader: Session, shared: { target: stri
             const q = view[i]!;
             if (observePlayer(s.client, q.index)?.spotanim === STUNNED_SHOVE_SPOTANIM) stunnedSet.add(q.name.toLowerCase());
         }
-        const focus = armyFocusTarget({
+        // Under a plan with one target the member takes the army's enemy or none, also before the leader has a target.
+        const want = shared.target ?? plan?.focus() ?? null, only = want !== null && plan?.one(want) === true;
+        const focus = only ? view.find(q => q.name.toLowerCase() === want.toLowerCase() && attackable({ z: p.worldZ, combatLevel: p.combatLevel }, q)) : armyFocusTarget({
             me: { x: p.worldX, z: p.worldZ, combatLevel: p.combatLevel },
             sharedTarget: shared.target,
             view,
@@ -125,13 +164,15 @@ export async function follow(s: Session, leader: Session, shared: { target: stri
             stunned: stunnedSet,
             healthFrac: q => { const o = observePlayer(s.client, q.index); return o && o.totalHealth > 0 ? o.health / o.totalHealth : 1; },
         });
-        const target = focus?.name ?? shared.target;
+        const target = focus?.name ?? want;
         const seen = focus ?? (target ? view.find(x => x.name.toLowerCase() === target.toLowerCase()) : undefined);
         if (target && seen && seen.distance <= 15) {
             stats.fights++;
-            const r = await fightPlayer(s, target, { ...options, allies, stop: () => {
+            const planned = plan?.optionsFor(s.name, target) ?? {}, holdFire = options.holdFire && planned.holdFire ? () => options.holdFire!() || planned.holdFire!() : planned.holdFire ?? options.holdFire;
+            const r = await fightPlayer(s, target, { ...options, ...planned, ...(holdFire ? { holdFire } : {}), allies, stop: () => {
                 if (stopped() || shared.over) return true;
                 if (shared.target === null || shared.target.toLowerCase() === target.toLowerCase()) return false;
+                if (plan?.one(shared.target)) return true;
                 const q = me();
                 return !!q && !isMulti(q.worldX, q.worldZ);
             },
@@ -176,12 +217,17 @@ export function armyEscapeMethod<I extends { name: string; count?: number }, E e
     inventory: readonly I[],
     equipment: readonly E[],
     removeTries: number,
+    teleBlocked = false,
 ): { how: ReturnType<typeof escapeStep>; glory: I | undefined; worn: E | undefined } {
     const glory = inventory.find(i => GLORY.test(i.name));
     const worn = equipment.find(i => GLORY.test(i.name));
-    const how = escapeStep(wildernessLevel(z), { glory: !!glory || (!!worn && removeTries < 3), teleport: hasVarrockTeleport(magic, inventory, equipment) });
+    const how = escapeStep(wildernessLevel(z), { glory: !teleBlocked && (!!glory || (!!worn && removeTries < 3)), teleport: !teleBlocked && hasVarrockTeleport(magic, inventory, equipment) });
     return { how, glory, worn };
 }
+
+// The Wilderness level where a teleport of the account works: a glory 30, Varrock Teleport 20, none 0.
+export const armyEscapeReach = (...[magic, inventory, equipment, removeTries, teleBlocked]: [number, Parameters<typeof armyEscapeMethod>[2], Parameters<typeof armyEscapeMethod>[3], number, boolean?]): number =>
+    ([30, 20].find(level => armyEscapeMethod(magic, 3519 + 8 * level, inventory, equipment, removeTries, teleBlocked).how !== 'run')) ?? 0;
 
 // Eat the best food in the pack during Wilderness retreat whenever HP is more than one shark below max.
 export function armyEscapeFood<I extends { name: string; optionsWithIndex: { text: string }[] }>(hp: number, maxHp: number, inventory: readonly I[]): I | undefined {
@@ -189,12 +235,13 @@ export function armyEscapeFood<I extends { name: string; optionsWithIndex: { tex
 }
 
 async function leave(s: Session, walker: Awaited<ReturnType<typeof sessionWalker>>, emit: (e: object) => void): Promise<boolean> {
-    let removeTries = 0;
+    let removeTries = 0, start: { x: number; z: number } | undefined;
+    const since = s.tick();
     for (let step = 0; step < 120; step++) {
         const p = s.sdk.getState()?.player;
         if (!p) { if (!await nextTick(s)) return false; continue; }
         const magic = s.sdk.getSkill('Magic')?.level ?? 1;
-        const { how, glory, worn } = armyEscapeMethod(magic, p.worldZ, s.sdk.getInventory(), s.sdk.getEquipment(), removeTries);
+        const { how, glory, worn } = armyEscapeMethod(magic, p.worldZ, s.sdk.getInventory(), s.sdk.getEquipment(), removeTries, teleportRefused(s.sdk.getState()?.gameMessages, since));
         if (how === 'out') { emit({ e: 'follower-out', name: s.name, at: [p.worldX, p.worldZ] }); return true; }
         const heal = armyEscapeFood(p.hp, p.maxHp, s.sdk.getInventory());
         if (heal) { await s.bot.eatFood(heal as any); await s.sdk.waitForTicks(1); }
@@ -216,7 +263,7 @@ async function leave(s: Session, walker: Awaited<ReturnType<typeof sessionWalker
         } else if (how === 'teleport') {
             await s.sdk.sendClickComponent(componentId('magic:varrock_teleport'));
             await s.sdk.waitForTicks(6);
-        } else await walkPath(walker, [{ x: p.worldX, z: Math.max(3510, p.worldZ - 20), tol: 2 }], { maxTicks: 12, idleMs: 9000 });
+        } else await walkPath(walker, [{ ...wildEscapeGoal(start ??= { x: p.worldX, z: p.worldZ }, armyEscapeReach(magic, s.sdk.getInventory(), s.sdk.getEquipment(), removeTries, teleportRefused(s.sdk.getState()?.gameMessages, since))), tol: 2 }], { maxTicks: 12, idleMs: 9000 });
     }
     return false;
 }
@@ -234,6 +281,7 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
     const ranged = arg(args, 'RANGED', '');
     const cfg: Cfg = {
         maxMs: Number(arg(args, 'MAX_MINUTES', '20')) * 60_000, maxWild: Number(arg(args, 'MAX_WILD', '20')),
+        ...(arg(args, 'MAX_TICKS', '') ? { maxTicks: Number(arg(args, 'MAX_TICKS', '')) } : {}),
         eatAt: Number(arg(args, 'EAT_AT', '50')), fleeAt: Number(arg(args, 'FLEE_AT', '30')),
         spell: arg(args, 'SPELL', 'AUTO'), ranged: ranged ? new RegExp(ranged, 'i') : undefined,
         loot: arg(args, 'LOOT', '1') === '1', freeze: arg(args, 'FREEZE', '1') === '1',
@@ -287,6 +335,29 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
     const stagger = arg(args, 'FREEZE_STAGGER', '') ? Number(arg(args, 'FREEZE_STAGGER', '')) : undefined;
     const freezeShare = arg(args, 'FREEZE_SHARE', '1') === '1' ? { clock: () => leader!.tick(), until: -1, ...(stagger !== undefined ? { stagger } : {}) } : undefined;
     if (freezeShare) cfg.fight = { ...cfg.fight, freezeShare, allies: followers.map(f => f.name.toLowerCase()) };
+    const planMode = arg(args, 'ARMY_PLAN', 'off') as TeamPlanMode;
+    if (!['off', 'auto', 'holds'].includes(planMode)) throw new Error(`ARMY_PLAN must be off, auto or holds, got ${planMode}`);
+    const landOf = new Map<string, boolean>();
+    const plan = planMode === 'off' ? undefined : createArmyPlan({ mode: planMode, clock: () => leader!.tick(),
+        casters: sessions.filter(s => canTeleBlock(s.sdk.getSkill('Magic')?.level ?? 1, s.sdk.getInventory())).map(s => s.name),
+        // The last land that a member saw the target in: a target out of view keeps its plan.
+        multiAt: t => {
+            const key = t.toLowerCase();
+            for (const s of sessions) {
+                const seen = s.sdk.getState()?.nearbyPlayers.find(p => p.name.toLowerCase() === key);
+                if (seen) { landOf.set(key, isMulti(seen.x, seen.z)); break; }
+            }
+            return landOf.get(key) ?? null;
+        },
+        inView: t => !shared.killed.has(t.toLowerCase()) && sessions.some(s => s.sdk.getState()?.nearbyPlayers.some(p => p.name.toLowerCase() === t.toLowerCase() && wildernessLevel(p.z) > 0)) });
+    if (plan) cfg.focus = plan.focus;
+    // With a plan the army stands against a group no larger than itself. Without one the leader leaves two enemies in multi-way land, as a solo hunter does.
+    if (plan || arg(args, 'ARMY_STAND', '0') === '1') cfg.army = new Set(army);
+    if (plan) cfg.fightFor = target => {
+        const planned = plan.optionsFor(leader!.name, target);
+        const own = cfg.fight?.holdFire;
+        return own && planned.holdFire ? { ...planned, holdFire: () => own() || planned.holdFire!() } : planned;
+    };
     const volleys = new Map<string, VolleyState>();
     const volley = arg(args, 'VOLLEY', '0') === '1' ? { state: (t: string) => volleys.get(t) ?? (volleys.set(t, newVolley()), volleys.get(t)!),
         members: sessions.length, window: Number(arg(args, 'VOLLEY_TICKS', '8')), clock: () => leader!.tick() } : undefined;
@@ -304,7 +375,9 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
         if (ev.e === 'escape' || ev.e === 'death') { shared.target = null; shared.over = true; }
         emit(e);
     };
-    const armyProfile = arg(args, 'ARMY_PROFILE', lock ? 'army-alpha' : 'army');
+    // `army` keeps its specials for a target at 35% health. A target that leaves a larger team is gone before that (finding 105), so the plan that stops it
+    // fights as `champion`, as the meetings of finding 102 did.
+    const armyProfile = arg(args, 'ARMY_PROFILE', lock ? 'army-alpha' : planMode === 'auto' ? 'champion' : 'army');
     const armyOpts = arg(args, 'ARMY_OPTS', '') || undefined;
     const neverSkull = neverSkullOf((k, d) => arg(args, k, process.env[k] ?? d), false);
     if (neverSkull) cfg.fight = { ...cfg.fight, neverSkull: true, protectItem: true };
@@ -312,7 +385,7 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
         const kit = kitFrom(s.sdk.getEquipment(), s.sdk.getInventory(), cfg.ranged);
         const stunSpec = defaultStunSpec(kit);
         return {
-            ...sparOptions(armyProfile, armyOpts, kit, Math.round(cfg.maxMs / 600)),
+            ...sparOptions(armyProfile, armyOpts, kit, cfg.maxTicks ?? Math.round(cfg.maxMs / 600)),
             ...(neverSkull ? { neverSkull: true, protectItem: true } : {}),
             ...(freezeShare ? { freezeShare } : {}),
             ...(openTogether ? { holdFire: hold, holdRange: openRange } : {}),
@@ -325,7 +398,7 @@ export async function runPkArmyCli(all: readonly string[]): Promise<number> {
         };
     };
     let result: Awaited<ReturnType<typeof huntOnce>> | undefined, failure: string | undefined;
-    const runs = followers.map(f => follow(f, leader!, shared, army.filter(n => n !== f.name.toLowerCase()), options(f), followTiles, stop, emit));
+    const runs = followers.map(f => follow(f, leader!, shared, army.filter(n => n !== f.name.toLowerCase()), options(f), followTiles, stop, emit, plan));
     try { result = await huntOnce(leader!, cfg, stop, leaderEmit); }
     catch (error) { failure = String(error); }
     shared.over = true;

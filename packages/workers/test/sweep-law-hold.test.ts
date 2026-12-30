@@ -14,6 +14,9 @@ test('a pack that has the kit and the food of Clock Tower but one law still asks
     expect(startLawsShort('cog', 99, pack(2))).toBe(false);
     expect(startLawsShort('cog', 50, pack(1))).toBe(false);
     expect(startLawsShort('prince', 99, pack(0))).toBe(false);
+    // The Grand Tree leaves the three teleports of Monkey Madness, the next quest of its chain.
+    expect(reservedUpcomingExitLaws(['mm'], 45)).toBe(3);
+    expect(reservedUpcomingExitLaws(['mm'], 24)).toBe(0);
 });
 
 test('a sweep keeps the laws a later row holds out of its teleports', () => {

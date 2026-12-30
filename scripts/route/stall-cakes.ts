@@ -4,7 +4,8 @@
 // 2400 ticks. An account below Thieving 5 buys them. A steal locks the Baker's shop for 1,500 logged-in ticks, so no
 // buy follows a steal. A guard who keeps the stall shut costs a relog with a wait and not the wait in game. At the cap the step ends
 // with the cakes that it has.
-// Usage: bun scripts/route/stall-cakes.ts <account> [cakes=6]   Env: CAP (default 1200 ticks), BANK_PACK=1 (bank the pack first, for more cakes than it has slots).
+// With `hurt` it steals only what the account lacks for the next fight (hurtCakes), and nothing for a healthy one.
+// Usage: bun scripts/route/stall-cakes.ts <account> [cakes=6] [hurt]   Env: CAP (default 1200 ticks), BANK_PACK=1 (bank the pack first, for more cakes than it has slots).
 import { borrowedFrom, getWorld, isRelogEnded, openBot, relogSession, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
@@ -15,18 +16,28 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
 import { walk } from './smith-unlock';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
+import { ANTIPOISON_IDS, foodTotalHeal, sessionPoisoned } from '../../packages/core/src/sustain';
+import { ENTRY_HP, mealHp } from '../../packages/workers/src/quest/entry-check';
 import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
-import { foodTotalHeal } from '../../packages/core/src/sustain';
 import { offlineClock } from '../../packages/core/src/wait-offline';
 
 export const CAKE = 1891;
-const CAKES = [1891, 1893, 1895];
-const STALL_THIEVING = 5, CAKE_HP = 12;
+export const CAKES = [1891, 1893, 1895];
+const STALL_THIEVING = 5;
 /** A trout. A quest takes no smaller food into a fight. */
 const REAL_MEAL_HP = 7;
-type StallDeps = { steal: typeof stealAtBakerTuck; leave: typeof leaveCombat; eat: typeof eatBeforeWalk; relog: (s: Session) => Promise<Session> };
+type StallDeps = { steal: typeof stealAtBakerTuck; leave: typeof leaveCombat; eat: typeof eatBeforeWalk; buy: typeof questCakes; relog: (s: Session) => Promise<Session> };
 const BANK = { x: 2618, z: 3332, level: 0 };
 const cakes = (s: Session) => countWhere(s.sdk.getInventory(), i => CAKES.includes(i.id));
+
+const CAKE_HP = 12, SMALL_LACK_HP = 20, SPIDER_POISON_HP = 45;
+/** The cakes that lift the account to three quarters of its Hitpoints, above the poison that no dose ends. A small lack is no
+ *  reason for the walk: Horror from the Deep passed from 60 to 69 of 99 with no poison in five whole routes. */
+export function hurtCakes(o: { hp: number; maxHp: number; poisoned: boolean; rows: readonly { id: number; count: number }[] }): number {
+    const bare = o.poisoned && !ANTIPOISON_IDS.some(id => countById(o.rows, id) > 0);
+    const lack = Math.ceil(o.maxHp * ENTRY_HP) + (bare ? SPIDER_POISON_HP : 0) - o.hp - mealHp(o.rows);
+    return lack <= SMALL_LACK_HP ? 0 : Math.ceil(lack / CAKE_HP);
+}
 
 export const cakeSource = (thieving: number): 'buy' | 'steal' => (thieving >= STALL_THIEVING ? 'steal' : 'buy');
 
@@ -71,8 +82,12 @@ export async function bankForCakes(s: Session, want: number): Promise<boolean> {
     return true;
 }
 
-/** A relog costs the 6-tick penalty and about 3 ticks of login. A guard who stands there longer is dearer than that. */
-const GUARD_TICKS = 10;
+/**
+ * A relog costs the 6-tick penalty and the login, and a guard or the Baker often stands there again after it. A cake
+ * cost 42 ticks with 10 here, 32 with 30, and 44 without a relog (three to six hosted rows each: 52687911322, 52689398897,
+ * 52689816224, 52688992188). Only a long stand is worth it.
+ */
+const GUARD_TICKS = 30;
 /** World ticks that the guards get to walk on. They cost no board, because the account is logged out. */
 const GUARD_WAIT_TICKS = 40;
 /** Logs out until the guards have moved, and gives the new session. The old one when the server refused the logout or the bench has no clock. */
@@ -102,7 +117,7 @@ export function cakesBeside(want: number, rows: readonly { id: number; count: nu
 /** Steals until the pack holds `want` cakes. At the cap it ends with what it has: `short` names the rest, and the step after it decides by its own need. */
 export async function stallCakes(first: Session, want = 6, cap = 1200, deps: Partial<StallDeps> = {}) {
     let s = first;
-    const { steal, leave, eat, relog } = { steal: stealAtBakerTuck, leave: leaveCombat, eat: eatBeforeWalk, relog: relogPastGuard, ...deps };
+    const { steal, leave, eat, buy, relog } = { steal: stealAtBakerTuck, leave: leaveCombat, eat: eatBeforeWalk, buy: questCakes, relog: relogPastGuard, ...deps };
     if (cakes(s) >= want) return { cakes: cakes(s), stolen: 0, refused: 0, ticks: 0 };
     const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
     if (cakeSource(thieving) === 'buy') {
@@ -111,6 +126,11 @@ export async function stallCakes(first: Session, want = 6, cap = 1200, deps: Par
     }
     const floor = Math.ceil((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) / 2);
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
+    // Under a quarter of the Hitpoints with no cake the thief stops at once. Bought cakes lift him over that line first.
+    if (hp() <= floor / 2 && !cakes(s)) {
+        await buy(s, Math.ceil((Math.floor(floor / 2) + 1 - hp()) / CAKE_HP));
+        await eat(s, floor);
+    }
     // The ticks of the sessions before a relog go to `past`, with the penalty of each relog.
     let past = 0, start = s.tick(), stolen = 0, refused = 0, fights = 0, relogs = 0, refusedRelog = false;
     const spent = () => past + s.tick() - start;
@@ -123,7 +143,8 @@ export async function stallCakes(first: Session, want = 6, cap = 1200, deps: Par
             // The knight farm in front of this step can end at half the Hitpoints. The thief eats what he steals, so only
             // an empty pack at a quarter stops him.
             hpLow: () => hp() <= floor && (cakes(s) > 0 || hp() <= floor / 2),
-            eat: () => eat(s, floor),
+            // One cake can leave him under half. With the pack empty again he steals the next one above a quarter.
+            eat: async () => (await eat(s, floor)) || (!cakes(s) && hp() > floor / 2),
             walkTo: t => walk(s, t, "baker's stall tucked tile"),
         });
         stolen += r.stolen;
@@ -131,10 +152,11 @@ export async function stallCakes(first: Session, want = 6, cap = 1200, deps: Par
         if (cakes(s) >= want) break;
         if (spent() >= cap || r.why === 'deadline') break;
         if (r.why === 'guard') {
-            const old = s, before = spent();
-            s = await relog(old);
-            refusedRelog = s === old;
-            if (!refusedRelog) { past = before + RELOG_PENALTY_TICKS; start = 0; relogs++; }
+            const next = await relog(s);
+            refusedRelog = next === s;
+            // The logout of the old session takes ticks too.
+            if (!refusedRelog) { past = spent() + RELOG_PENALTY_TICKS; start = 0; relogs++; }
+            s = next;
             continue;
         }
         if (r.why !== 'combat') throw Error(`${cakes(s)} cakes of ${want} (stolen ${stolen}, refused ${refused}, ${r.why})`);
@@ -148,19 +170,21 @@ export async function stallCakes(first: Session, want = 6, cap = 1200, deps: Par
 
 
 if (import.meta.main) {
-    const [name, count = '6'] = process.argv.slice(2);
+    const [name, count = '6', mode] = process.argv.slice(2);
     if (!name) {
-        console.error('RESULT fail stall-cakes usage: stall-cakes <account> [cakes]');
+        console.error('RESULT fail stall-cakes usage: stall-cakes <account> [cakes] [hurt]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
-        let want = Number(count);
+        const hp = s.sdk.getSkill('Hitpoints'), poisoned = sessionPoisoned(s.sdk, s.tick());
+        let want = mode === 'hurt' ? Math.min(Number(count), hurtCakes({ hp: hp?.level ?? 10, maxHp: hp?.baseLevel ?? 10, poisoned, rows: [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])] })) : Number(count);
         if (process.env.BANK_PACK === '1') {
             await bankForCakes(s, want);
-            want = cakesBeside(want, [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])]);
+            // hurtCakes counts the other meals already.
+            if (mode !== 'hurt') want = cakesBeside(want, [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])]);
         }
-        const receipt = await stallCakes(s, want, Number(process.env.CAP ?? 1200));
+        const receipt = { ...(await stallCakes(s, want, Number(process.env.CAP ?? 1200))), ...(mode === 'hurt' ? { hp: hp?.level, poisoned } : {}) };
         const ok = await settle([s], true, `stall-cakes ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} stall-cakes ${JSON.stringify(receipt)}`);
         if (!ok) process.exitCode = 1;

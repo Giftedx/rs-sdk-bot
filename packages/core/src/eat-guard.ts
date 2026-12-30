@@ -71,7 +71,7 @@ export const PLAIN_FOOD: readonly number[] = [
     385, // shark
 ];
 
-/** Only food the default eat guard consumes suppresses the generic flee. */
+/** Food that the default eat guard eats. A session with a Hitpoints floor asks sessionFeeds (hp-floor.ts). */
 export function hasPlainFood(inventory: readonly ({ id: number } | null | undefined)[]): boolean {
     return inventory.some(item => item && PLAIN_FOOD.includes(item.id));
 }

@@ -14,7 +14,7 @@ import { loadPathfinding, pathfindingSnapshotUsable } from '../pathcache';
 import { hasStopFile, lifecycleRootForServer } from '../practice-paths';
 import { beginSessionAttempt, lifecycleOwner, type SessionAttempt } from '../session-lifecycle';
 import type { RecoveryConnectionAdmission } from '../session-recovery-permit';
-import { installShopBuyBatch, installShopTradeResend } from '../shop-open';
+import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend } from '../shop-open';
 import { isActiveSpecialist } from '../specialist-boards';
 import { loginWaitOf } from '../relog-chain';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
@@ -67,7 +67,7 @@ export async function connectInProcess(opts: {
     if (live && process.env.SIM_LOCKSTEP === '1') throw Error('lockstep requires a local practice server');
     if (!live && opts.trade) throw Error('fleet trade claim requires a live server');
     const swarm = live && !!process.env.SWARM_LEASE_HOLDER;
-    const checkGate = live || isReservedAccount(opts.name);
+    const checkGate = live || isReservedAccount(opts.name) || !!process.env.PRACTICE_GATE_ROOT;
     const gateMod = checkGate ? await import('../haggisgate') : null;
     const ticket = gateMod ? gateMod.assertLoginAllowed(opts.name, Date.now(), process.env, server) : undefined;
     installGameWebSocketProxy();
@@ -111,9 +111,16 @@ export async function connectInProcess(opts: {
             await waitOutStaleHeartbeat(async () => { assertSpentRecoveryConnection(recovery, opts.name, server, repoRoot); await opts.beforeConnect?.(); });
         } else await opts.beforeConnect?.();
         if (currentTicket) {
-            const { assertWorkerReleaseAsync } = await import('../worker-release');
-            await assertWorkerReleaseAsync();
-            lifecycle.owner = { ...lifecycleOwner(), specialistAuthorization: { ticket: currentTicket, mission: process.env.SWARM_MISSION_HASH! } };
+            if (live) {
+                const { assertWorkerReleaseAsync } = await import('../worker-release');
+                await assertWorkerReleaseAsync();
+            }
+            const { MAX_SPECIALIST_RETURNS, specialistReturnOf } = await import('../specialist-launch');
+            const back = specialistReturnOf(opts.name, server, currentTicket, { root: lifecycle.root! });
+            const known = lifecycle.owner?.specialistAuthorization?.return?.after;
+            lifecycle.owner = { ...lifecycleOwner(), specialistAuthorization: { ticket: currentTicket, mission: process.env.SWARM_MISSION_HASH!, ...(back ? { return: back } : {}) } };
+            // Each return is on record: this line, and the number and the lost attempt in the receipt of the new one.
+            if (back && known !== back.after) console.log(`SPECIALIST_RETURN n=${back.n}/${MAX_SPECIALIST_RETURNS} after=${back.after} bot=${opts.name}`);
         }
         opts.trade?.check(server);
     };
@@ -334,6 +341,7 @@ export async function startInProcessSession(
     };
     installShopTradeResend(result);
     installShopBuyBatch(result);
+    installShopBuyRecord(result);
     // Every session gets the HP floor (hp-floor.ts) here, before any script or guard holds it: a script that starts
     // no guard of its own still cannot fight on to a death. Only a local practice server can turn it off (hpFloorOff).
     const floorMod = await import('../hp-floor');
