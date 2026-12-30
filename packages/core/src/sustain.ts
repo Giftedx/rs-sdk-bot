@@ -510,6 +510,10 @@ export const holdSessionEater=(sdk:object):{ateAt:number;release():void}=>sessio
 export type QuestInputLock = (state: { player?: { level: number; worldX: number; worldZ: number } | null; gameMessages?: readonly { type: number; text: string; tick: number }[] }, tick: number) => boolean;
 // The longest hold of a click after a landing is 21 ticks (knowledge/landing-holds.json, landing-hold.ts).
 const HELD_CLICK_TICKS=30;
+// The client refuses a meal when the slot is empty at the time of the send: another eater of the session (hp-floor.ts) can
+// take the same slot while the client holds the click. The next tick reads the slot again. After this many refusals in a
+// row the eater fails at half the eat level or below, and above it sends one click each 3 ticks.
+const REFUSED_IN_A_ROW=3;
 // The poison outlives the quest that gave it: the next sustain of the session takes it over. The poison of a spider, the
 // longest, falls by one point each 30 ticks from 27.
 const POISON_MAX_TICKS=27*30;
@@ -521,7 +525,7 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
  // `dropRetries`: how many times in a row an eat with no effect at all (the food count and the next item unchanged) is
  // sent again before the eater fails. The game drops an eat sent while the player is delayed or a window is open
  // (Underground Pass: a failed trap disarm hits inside its delay). Default 0: the first eat with no effect fails.
- const timeout=options.timeoutTicks??6,dropRetries=options.dropRetries??0,curePoison=options.curePoison!==false;let dropped=0;
+ const timeout=options.timeoutTicks??6,dropRetries=options.dropRetries??0,curePoison=options.curePoison!==false;let dropped=0,refused=0;
  if(!Number.isSafeInteger(timeout)||timeout<1)throw Error('invalid quest sustain deadline');
  const held=holdSessionEater(s.sdk);
  // An eat of the guard in the last ticks still holds the food delay: the first eat here waits for it.
@@ -546,6 +550,15 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
  let pending:Pending|undefined;
  const stop=()=>{stopped=true;off();held.release();};
  const fail=(why:string)=>{failure='quest sustain: '+why;ac.abort(failure);stop();};
+ const refuse=(p:Pending,e:PendingEntry,why:string)=>{
+  p.entries.splice(p.entries.indexOf(e),1);
+  if(p.entries.length)return;
+  if(pending===p)pending=undefined;
+  const hp=findHitpointsSkill(s.sdk.getState());
+  const level=hp?(typeof options.eatAt==='function'?options.eatAt(hp.max):options.eatAt):Infinity;
+  if(++refused>=REFUSED_IN_A_ROW&&(!hp||hp.hp<=level/2)){fail('consume refused: '+why);return;}
+  lastSent=refused<REFUSED_IN_A_ROW?-Infinity:s.tick();
+ };
  off=s.onTick(()=>{
   if(stopped)return;
   const state=s.sdk.getState();
@@ -572,7 +585,7 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
     }
    }
    if(allDone){
-    pending=undefined;dropped=0;
+    pending=undefined;dropped=0;refused=0;
     const hpAfter=findHitpointsSkill(state)?.hp;
     for(const e of p.entries)options.onConsumed?.({id:e.selected.item.id,hpBefore:e.selected.hp,hpAfter:hpAfter??e.selected.hp});
     // Avoid wasting a dead tick when a lagged normal eat or zero-delay combo eat already cleared the delay window.
@@ -657,7 +670,7 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
   for(const e of entries){
    try{void s.direct({type:'useInventoryItem',slot:e.selected.item.slot,optionIndex:e.selected.opIndex,reason:'SDK'}).then(reply=>{
     if(stopped)return;
-    if(reply.success!==true){fail('consume refused: '+(reply.message??'unknown'));return;}
+    if(reply.success!==true){refuse(p,e,reply.message??'unknown');return;}
     // The client answers in the tick in which it sends the click. The server counts the food delay from there.
     e.accepted=true;p.at=s.tick();
     if(p.setsDelay)lastSent=s.tick();
