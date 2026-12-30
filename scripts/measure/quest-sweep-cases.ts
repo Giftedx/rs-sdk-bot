@@ -2037,6 +2037,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: IRONMAN_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
         bank: [{ id: 1277, count: 1 }, { id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2060 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
+    // The law step before that quest (plan-stages.ts MM_LAW_STEP) at that state, from the Grand Tree with no law and an empty
+    // shelf: it waits logged out in the cellar for three laws and leaves with them.
+    { key: 'extra:ironman-mm-law-fetch', offlineWait: true, script: 'scripts/chain.ts', preset: 'quest_mm', timeoutMs: 600_000,
+      scriptArgs: ['scripts/route/lundail-laws.ts 3 LAWS_MIN=3 RUNES_HELD=554:3,556:9'], engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:563=0' },
+      presetConfig: { position: { x: 2465, z: 3495, level: 0 }, skills: IRONMAN_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
+        bank: [{ id: 1329, count: 1 }, { id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 333, count: 6 }, { id: 995, count: 9000 }] },
+      pass: (s: string) => /law shelf is drained: 0 laws of 3 \(wait_offline=900\)/.test(s) && /^LUNDAIL_LAWS \{"want":3,.*"laws":3,"short":0,/m.test(s) && /RESULT ok lundail-laws/.test(s) },
     // The whole quest from preset quest_mm's start at that state: the gold bar, the ball of wool and 2,000 coins for the
     // Gnome Waiter's battas and crunchies; no runes, no prayer potions, no food, no antipoison.
     { key: 'extra:ironman-mm-direct', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
