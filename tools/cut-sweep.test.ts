@@ -220,6 +220,7 @@ describe('a death at a cut', () => {
         expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true }))).toEqual({ ...args, die: true });
         for (const how of ['again:60', 'player', 'stuck']) expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true, how }))).toEqual({ ...args, die: true, how });
         expect(parseSweepArgs(sweepRouteArgs({ ...args, die: true, next: 3 }))).toEqual({ ...args, die: true, next: 3 });
+        expect(parseSweepArgs(sweepRouteArgs({ ...args, rows: ['slayer-99@45620'], die: true, how: 'hit:1' }))).toEqual({ ...args, rows: ['slayer-99@45620'], die: true, how: 'hit:1' });
         expect(parseSweepArgs(sweepRouteArgs({ ...args, rows: ['grand-tree@2396'], die: true, how: 'gone', next: 1 }))).toEqual({ ...args, rows: ['grand-tree@2396'], die: true, how: 'gone', next: 1 });
         expect(() => parseSweepArgs(sweepRouteArgs({ ...args, how: 'player' }))).toThrow('--probe-cuts');
         expect(parseSweepArgs(sweepRouteArgs({ ...args, at: [0], without: [2963, 1458] }))).toEqual({ ...args, at: [0], without: [2963, 1458] });

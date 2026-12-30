@@ -21,6 +21,14 @@ test('an account that is dead at that tick dies at the next one with Hitpoints',
     expect(struck).toEqual([12]);
 });
 
+test('a hit that leaves Hitpoints comes once, at the first tick with more', () => {
+    const struck: number[][] = [];
+    armDeath('aiob_10', 10, { leave: 1 });
+    for (const [at, hp] of [[10, 1], [11, 48], [12, 1], [13, 90]] as const) deathTick([player('aiob_10', at, hp)], (p, damage) => struck.push([p.playtime, damage]));
+    expect(struck).toEqual([[11, 47]]);
+    expect(() => armDeath('aiob_10', 10, { leave: 0 })).toThrow('invalid death');
+});
+
 test('a second death comes its ticks after the first one, once', () => {
     const struck: number[] = [];
     armDeath('aiob_4', 10, { again: 5 });
