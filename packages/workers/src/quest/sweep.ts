@@ -2471,6 +2471,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'), quest);
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'upass') base = withPassBow(withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged')), ownedAll, baseLevel);
+            // Measurement only: each entry of the pass starts with the bow and 20 arrows.
+            if (quest === 'upass' && countItems(ownedAll, 861) > 0 && countItems(ownedAll, 884) >= 20) { base = new Map(base); base.delete(841); base.set(861, 1); base.set(884, 20); }
             if (quest === 'regicide') base = withSpareBridgeArrows(base, ownedAll, baseLevel('Ranged'), regicideGathers(resumed?.stage ?? 0, (id) => countItems(ownedAll, id)) ? 0 : resumed?.stage);
             if (quest === 'crest') base = withOwnedCrestMoulds(base, ownedAll);
             if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
