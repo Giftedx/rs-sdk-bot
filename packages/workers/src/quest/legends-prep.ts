@@ -996,8 +996,15 @@ export interface AcquireLundailOptions {
     /** The trip opens the shop, prints its shelf, buys nothing and leaves. */
     look?: (shelf: { id: number; count: number }[]) => void;
 }
-/** A cast more costs each open board 5 ticks, and a wait costs a login: fewer natures than these do not pay for one. */
-const NATURE_WAIT_LEAST = 5;
+/**
+ * The natures that pay for one look at the shelf. A look costs 43 ticks beside its casts (hosted run 52675275840). A nature is
+ * 1,625 Magic XP, which takes 5 ticks by High Level Alchemy and 42 in the Curse row (38.74 XP a tick, ironman-boards.json
+ * magic-curse-99). So a nature saves 37 ticks on each open board, and the second one pays for the look.
+ */
+export const NATURE_LOOK_LEAST = 2;
+/** A shelf below this waits for the next look, unless it holds all that is missing. */
+const NATURE_ROUND_LEAST = 5;
+const thinNatureShelf = (stock: number, missing: number): boolean => stock < Math.min(NATURE_ROUND_LEAST, missing);
 
 /** The meals to take from `bank` for the laps, beyond those in the pack. */
 export function lapMealTake(laps: number, pack: readonly { id: number; count?: number }[], bank: Readonly<Record<number, number>>): { id: number; amount: number }[] {
@@ -1176,7 +1183,7 @@ export async function acquireCosmicRunes(
                 stock = natRow?.count ?? 0;
                 firstStock ??= stock;
                 // A rune or two came back during the casts: they wait with the rest.
-                if (opts.natureWait && round && stock < NATURE_WAIT_LEAST && selfFund.totalNatures - naturesBought >= NATURE_WAIT_LEAST) break;
+                if (opts.natureWait && round && selfFund.totalNatures - naturesBought >= NATURE_LOOK_LEAST && thinNatureShelf(stock, selfFund.totalNatures - naturesBought)) break;
                 const chunk = natRow ? lundailMaxAffordableNatures(q.cnt(995), natRow.count, selfFund.totalNatures - naturesBought) : 0;
                 if (chunk > 0) {
                     const before = q.cnt(NATURE_RUNE);
@@ -1195,9 +1202,10 @@ export async function acquireCosmicRunes(
             naturesBought += boughtNow;
             await castNatures();
         }
-        const missing = magicLvl() < selfFund.toLevel && stock < NATURE_WAIT_LEAST && firstStock !== undefined ? selfFund.totalNatures - naturesBought : 0;
-        const wait = opts.natureWait && missing >= NATURE_WAIT_LEAST
-            ? restockWait(`${q.s.name}:lundail-natures`, { missing, found: firstStock!, left: Math.max(0, stock), every: LUNDAIL_RESTOCK_TICKS, maxTicks: opts.natureWait }) : 0;
+        const short = selfFund.totalNatures - naturesBought;
+        const missing = magicLvl() < selfFund.toLevel && firstStock !== undefined && thinNatureShelf(stock, short) ? short : 0;
+        const wait = opts.natureWait && missing >= NATURE_LOOK_LEAST
+            ? restockWait(`${q.s.name}:lundail-natures`, { missing, found: firstStock!, left: Math.max(0, stock), every: LUNDAIL_RESTOCK_TICKS, maxTicks: opts.natureWait, least: NATURE_LOOK_LEAST }) : 0;
         if (wait) await q.fail(`Lundail's nature shelf is drained: found ${firstStock}, ${missing} missing after ${alchCasts} casts (${waitRestockText(wait)})`);
         console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought, alchCasts, coins: q.cnt(995), magicLevel: magicLvl() })}`);
         await buyRunes(extraShort.filter((e) => e.id !== NATURE_RUNE));
