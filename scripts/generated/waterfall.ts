@@ -175,6 +175,14 @@ export function fallsWayOut(state: any, food: boolean): boolean {
     return !food && !!p && p.worldX >= 2550 && p.worldX <= 2610 && p.worldZ >= 9855 && p.worldZ <= 9925;
 }
 
+/**
+ * The squares of the falls' hall that a walk keeps out of. A shadow spider hunts within 1 tile (all.npc shadow_spider
+ * huntrange) and can step before the next tick, and each of its attacks takes half the prayer points.
+ */
+export function spiderSquares(npcs: readonly { name?: string; x: number; z: number }[], r = 2): { x: number; z: number; r: number }[] {
+    return npcs.filter(n => /^shadow spider$/i.test(n.name ?? '')).map(n => ({ x: n.x, z: n.z, r }));
+}
+
 const WF_BANK = { x: 2654, z: 3283 };
 const RUNE_DROP_TILE = { x: 2557, z: 3444 };
 const DROP_RUNES = [556, 557, 555];
@@ -762,6 +770,14 @@ try {
             if (!near(x, z, 1)) await fail(`dash ${label} ${x},${z}`);
         }
     };
+    // The hall of the falls, with Protect from Melee on: round the shadow spiders, else straight. `stop` ends the walk early.
+    const hallWalk = async (label: string, pts: [number, number][], stop: () => boolean = () => false): Promise<void> => {
+        const [x, z] = pts[pts.length - 1]!;
+        const r = await walkPath({ ...mazeWalker, plan: walker.plan, planAsync: walker.planAsync, hunters: () => spiderSquares(st()?.nearbyNpcs ?? []) },
+            [{ x, z, tol: 0 }], { stop: () => died || T() > CAP || !!opts.stop?.() || stop() });
+        walkTicks += r.ticks;
+        if (!near(x, z, 1) && !stop()) await dash(label, pts);
+    };
     // Walk maze corridors with look=4 using mazeWalker so outer-hedge danger boxes cannot bend the path outside the fence.
     const walkMazeLeg = async (label: string, x: number, z: number, tol: number): Promise<void> => {
         if (near(x, z, tol)) return;
@@ -1152,8 +1168,7 @@ try {
     const coverHall = (): void => { if (canPfm() && process.env.PRAYER_GUARD !== '0') giantCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady'); };
     if (!inRoom) coverHall();
     if (!inRoom && !has(ITEM.baxKey)) {
-        await dash('falls crate', [[2574, 9873], [2584, 9876]]);
-        await dash('falls crate', [[2589, 9887]]);
+        await hallWalk('falls crate', [[2574, 9873], [2584, 9876], [2589, 9887]]);
         await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
     }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is
@@ -1184,7 +1199,7 @@ try {
     const leaveHall = async () => {
         hpFloorOf(s)?.configure({ plannedLowHp: () => fallsWayOut(st(), hasPlainFood(inv())) });
         try {
-            await dash('return to ledge exit', [[2575,9863]]);
+            await hallWalk('return to ledge exit', [[2575,9863]]);
             await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
         } finally { hpFloorOf(s)?.configure({ plannedLowHp: undefined }); }
         giantCover?.release();
@@ -1205,9 +1220,10 @@ try {
         await rechargeAtAltar('door');
         await enterFalls();
         coverHall();
-        await dash('return with key', [approachDoor]);
+        await hallWalk('return with key', [approachDoor], reserveLow);
     };
-    if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor]);
+    // With too few points left the way to the double door ends at the altar all the same, so it turns to the exit at once.
+    if (!inRoom && !reserveLow()) await hallWalk('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);
     while (!inRoom) {
         if (reserveLow()) {
             await restoreAndReturn();

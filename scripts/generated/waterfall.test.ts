@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fallsWayOut, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { fallsWayOut, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst, spiderSquares } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 
@@ -228,7 +228,7 @@ test('a stage 5 resume needs the ledge kit in the pack or worn', () => {
 test('the crossing restores prayer at the altar at both door checks, and a stage 5 resume enters by the ledge', () => {
     const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
     expect(src).not.toContain('insufficient prayer before the giant room');
-    const loop = src.slice(src.indexOf("await dash('double door'"), src.indexOf('crossing = !inRoom;', src.indexOf("await dash('double door'")));
+    const loop = src.slice(src.indexOf("await hallWalk('double door'"), src.indexOf('crossing = !inRoom;', src.indexOf("await hallWalk('double door'")));
     expect(loop.match(/restoreAndReturn\(\)/g)?.length).toBe(2);
     expect(loop.indexOf("'open double door'")).toBeLessThan(loop.lastIndexOf('restoreAndReturn()'));
     const entry = src.slice(src.indexOf('if (fromLedge) {'), src.indexOf('if (!resume) {'));
@@ -345,4 +345,16 @@ test('the chest gives a second amulet once the first is worn, and the statue get
     expect(await takeSpareAmulet(empty.s, empty.search, () => false)).toBe(false);
     await packAmulet(empty.s);
     expect([empty.pack.length, empty.worn.length]).toEqual([1, 0]);
+});
+
+test('the walks of the falls hall keep two tiles from each shadow spider and from nothing else', () => {
+    expect(spiderSquares([{ name: 'Shadow spider', x: 2574, z: 9870 }, { name: 'Skeleton', x: 2585, z: 9886 }, { x: 2580, z: 9875 }]))
+        .toEqual([{ x: 2574, z: 9870, r: 2 }]);
+    const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
+    for (const label of ['falls crate', 'double door', 'return with key', 'return to ledge exit']) {
+        expect(src).toContain(`hallWalk('${label}'`);
+        expect(src).not.toContain(`await dash('${label}'`);
+    }
+    // With too few points left for the crossing, the bot turns to the exit from the crate, not from the door.
+    expect(src).toContain('if (!inRoom && !reserveLow()) await hallWalk(');
 });
