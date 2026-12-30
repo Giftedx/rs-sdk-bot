@@ -426,6 +426,9 @@ describe('the cuts of an account order', () => {
         // Without the body runes the row ends with the trip, and the Smithing row takes the furnace.
         expect(stepDecision(splash, view({ Magic: 0 }, [])).run).toBe(false);
         expect(stepDecision(splash, view({ Magic: 0 }, [[559, 44]])).run).toBe(true);
+        // The Rowdy Guards of The Tourist Trap attack up to combat level 86. The fights before it train Defence.
+        for (const [id, sweep] of [['sea-slug', 'seaslug'], ['knights-sword', 'squire'], ['witchs-house', 'ball']] as const) expect(lines(id).find(t => t.includes(` sweep ${sweep}`))).toContain('REWARDED_LATER=Attack');
+        expect(lines('witchs-house', plain).join()).not.toContain('REWARDED_LATER');
         // Clock Tower ends beside the imp camp. Creature of Fenkenstrain is the last quest row, past the Wizards' Tower.
         expect(lines('qp-free-late').at(-1)).toContain('strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_EXIT=bank');
         expect(lines('imp-catcher')).toHaveLength(1);

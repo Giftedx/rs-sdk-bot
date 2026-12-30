@@ -1813,6 +1813,8 @@ export const ALMERA_WALK_STEP: RowStep = {
     text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
     needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
 };
+/** The Grand Tree pays 460,000 Attack XP (open-board-style.ts applyOpenBoardStyle). */
+const GRAND_TREE_ATTACK = 'REWARDED_LATER=Attack';
 /** The four beads from the imps beside Clock Tower, into the Ardougne bank. */
 const IMP_HUNT_LATE_STEP: RowStep = {
     text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_EXIT=bank',
@@ -1862,6 +1864,11 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             ...spec,
             steps: [...spec.steps.map(s => ({ ...s, text: `${s.text.replace(/ RUNES_HELD=.*$/, '')} RUNES_HELD=${heldText(lundailRowBuy(['early-lundail', 'curse-start']).held)} PACK_KEEP=563:1,556:5,555:${CURSE_START_RUNES[555]! + 1},557:${CURSE_START_RUNES[557]},559:${CURSE_START_RUNES[559]},558:2,995:70` })), CURSE_START_STEP],
         }),
+        // The Rowdy Guards of The Tourist Trap (level 43) attack a player up to combat level 86, and they stop a slave's talk. With
+        // the fights of these quests in Defence the account gets there above that level.
+        'sea-slug': spec => stepSetting(spec, ' sweep seaslug', GRAND_TREE_ATTACK),
+        'knights-sword': spec => stepSetting(spec, ' sweep squire ', GRAND_TREE_ATTACK),
+        'witchs-house': spec => stepSetting(spec, ' sweep ball ', GRAND_TREE_ATTACK),
         'qp-free-late': spec => ({ ...spec, steps: [...spec.steps, IMP_HUNT_LATE_STEP] }),
         // The knife of the early hand-in is owned by now, and the fish row buys its own rod and feathers.
         'imp-catcher': spec => ({ ...spec, steps: [noTollSweep('imp', 'Imp Catcher', [])] }),
