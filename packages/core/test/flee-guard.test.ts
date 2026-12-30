@@ -264,12 +264,13 @@ test('flee guard: cake or bread with an Eat option does not turn the flee off; a
 
 test('flee guard: with a Hitpoints floor each food that the floor eats turns the flee off, and a reserved or missing one does not', async () => {
     const food = (id: number) => ({ slot: 0, id, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] });
-    for (const [inventory, reserved, flees] of [
+    const cases: [any[], Record<number, number>, boolean][] = [
         [[food(1891)], {}, false], [[food(329)], {}, false], [[food(1891)], { 1891: 1 }, true], [[food(333)], { 333: 1 }, true], [[], {}, true],
-    ] as const) {
+    ];
+    for (const [inventory, reserved, flees] of cases) {
         const f = fake({ hp: 6, maxHp: 10, combatLevel: 9 });
         const hitpoints = (hp: number) => { f.st.player.hp = hp; f.st.skills = [{ name: 'Hitpoints', level: hp, baseLevel: 10 }]; };
-        f.st.inventory = [...inventory];
+        f.st.inventory = inventory;
         hitpoints(6);
         const floor = installHpFloor(f.s, { reserved: () => reserved, log: () => {} });
         await f.step();
