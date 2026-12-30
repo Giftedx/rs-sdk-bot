@@ -1001,13 +1001,15 @@ export function princeJournalStage(body: string): number | undefined {
 // the rope for Keli. She is back 100 ticks after the rope and the cell door stays shut while she is near, so a resume
 // from 50 brings a rope too. The prince takes the key and the disguise (100).
 const PRINCE_KEY_KIT = [1761, 2349], PRINCE_WIG_KIT = [1759, 1765], PRINCE_PASTE_KIT = [592, 1951, 1933, 1929];
-export function princeSpent(stage: number): readonly number[] {
+// Until the prince is out, a wig or a paste that a death took is made again, and Leela sells another key (leela.rs2:15-29).
+export function princeSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 20 && stage < 30) {
         return [...((stage - 20) & PRINCE_HELD.key ? PRINCE_KEY_KIT : []), ...((stage - 20) & PRINCE_HELD.paste ? PRINCE_PASTE_KIT : []),
             ...((stage - 20) & PRINCE_HELD.wig ? PRINCE_WIG_KIT : [])];
     }
     if (stage < 30) return [];
-    return [...PRINCE_KEY_KIT, ...PRINCE_WIG_KIT, ...PRINCE_PASTE_KIT, ...(stage >= 40 ? [1917] : []), ...(stage >= 100 ? [954, 1013] : [])];
+    const lost = (id: number) => stage < 100 && count !== undefined && count(id) === 0;
+    return [...PRINCE_KEY_KIT, ...(lost(2419) ? [] : PRINCE_WIG_KIT), ...(lost(2424) ? [] : PRINCE_PASTE_KIT), ...(stage >= 40 ? [1917] : []), ...(stage >= 100 ? [954, 1013] : [])];
 }
 // The print, the plain wig, the key, the blond wig and the paste: a banked one is taken.
 export function princeHeld(stage: number): readonly number[] {
