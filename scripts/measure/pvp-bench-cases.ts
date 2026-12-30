@@ -865,6 +865,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...['late-scimitar', 'late-whip', 'late-whip-dagger', 'late-karil', 'late-crystal'].map(kit => sparMatrix(`extra:spar-gear-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['tribrid-dragon-sara-sharks', kit] : [kit, 'tribrid-dragon-sara-sharks']) as [string, string]))),
     // The hold by Ice Blitz and by Ice Barrage against the hold by Entangle, on the whip kit.
     ...['late-whip-ice-blitz', 'late-whip-ice-barrage'].map(kit => sparMatrix(`extra:spar-gear-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
+    // The ranger boots on the whip kit: no boots, rune boots, and the full kit against itself as the control.
+    ...['late-whip-dagger-no-boots', 'late-whip-dagger-rune-boots', 'late-whip-dagger'].map(kit => sparMatrix(`extra:spar-boots-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
     // Ice Barrage as an attack: side A casts it at each chance, and not once before the target runs.
     sparMatrix('extra:spar-ice-barrage-often-x8', Array.from({ length: 8 }, () => ['late-whip-ice-barrage', 'late-whip-dagger'] as [string, string]),
       ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_CAP=900', 'SPAR_A_OPTS={"freeze":true,"freezeEarlyMax":null}']),

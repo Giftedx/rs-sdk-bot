@@ -32,6 +32,9 @@ const WHIP_SPEC = { kit: [itemId('dragon_dagger_p'), itemId('dragon_sq_shield')]
 const lateIce = (iceFreeze: 'blitz' | 'barrage') => late('abyssal_whip', 'magic_shortbow', { carried: ['magic_shortbow', 'dragon_dagger_p', ...ICE, ...PRAYER_POTS], food: 20,
     options: { rotation: ['ranged', 'melee'], spec: { ...WHIP_SPEC, kit: [...WHIP_SPEC.kit] }, iceFreeze }, varps: { 439: 1 } });
 
+const whipDagger = (more: Partial<KitSpec> = {}): KitSpec => late('abyssal_whip', 'magic_shortbow', { carried: ['magic_shortbow', 'dragon_dagger_p', ...FREEZE, ...PRAYER_POTS], food: 20,
+    options: { rotation: ['ranged', 'melee'], spec: { ...WHIP_SPEC, kit: [...WHIP_SPEC.kit] } }, ...more });
+
 export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     // The army's kit: rune armour, dragon dagger, magic shortbow, Fire Wave.
     tribrid: { worn: { ...RUNE, weapon: 'dragon_dagger_p', shield: 'rune_kiteshield', ammo: ['rune_arrow', 300] },
@@ -152,8 +155,10 @@ export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     'late-scimitar': late('dragon_scimitar', 'magic_shortbow', { varps: { 365: 9 } }),
     'late-whip': late('abyssal_whip', 'magic_shortbow'),
     // The whip for the turns and the dagger for the special, for one shark less.
-    'late-whip-dagger': late('abyssal_whip', 'magic_shortbow', { carried: ['magic_shortbow', 'dragon_dagger_p', ...FREEZE, ...PRAYER_POTS], food: 20,
-        options: { rotation: ['ranged', 'melee'], spec: { ...WHIP_SPEC, kit: [...WHIP_SPEC.kit] } } }),
+    'late-whip-dagger': whipDagger(),
+    // The same kit with no boots, and with rune boots: the price of the ranger boots (Ranged +8, Magic -10) in a fight.
+    'late-whip-dagger-no-boots': whipDagger({ worn: { ...LATE, weapon: 'abyssal_whip', feet: undefined } }),
+    'late-whip-dagger-rune-boots': whipDagger({ worn: { ...LATE, weapon: 'abyssal_whip', feet: 'rune_armoured_boots' } }),
     // The same kit with an ice spell for the hold: the ancient book is bit 0 of varp 439 (alternate_spells).
     'late-whip-ice-blitz': lateIce('blitz'),
     'late-whip-ice-barrage': lateIce('barrage'),
