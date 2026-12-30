@@ -2237,6 +2237,18 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 
 **Gap:** movement is 707 of the ticks. The server has no carpet ride, so the desert is walked on each visit to Uzer.
 
+### Between a Rock
+
+**Claim:** from Varrock with its kit in the bank, the quest takes 2,723, 2,795 and 2,832 logged-in ticks and no relog (MEASURED practice, seeds 7, 8, 9). Conditions: the skills and goods of a late Iron Man account, a mithril pickaxe bought on the way, and eight law runes. It gives 2 Quest Points, 125,000 XP each in Defence, Mining and Smithing, and a rune pickaxe. Evidence: `extra:dwarfrock-full`, hosted run 52657004912.
+
+- A start in the middle goes on without a second purchase: `extra:dwarfrock-resume-pages` (2,345, 2,295, 2,121), `extra:dwarfrock-resume-told` (1,574, 1,706, 1,559), `extra:dwarfrock-resume-parts` (1,062, 1,112, 969), `extra:dwarfrock-resume-inside` (393, 400, 395) and `extra:dwarfrock-resume-lost`, which has no quest item left (2,905, 2,130, 2,178).
+- The way to the river is the cave mouth at 2731,3712, beside Rellekka. The router alone aims at the tile above the river and walks through the Troll country first. From Falador with all the parts but one, the rest of the quest took 1,497 ticks that way (hosted run 52651124168, seed 7) and 1,075 through the cave mouth (52655658392, seed 7). The full quest makes four such trips.
+- The pack keeps two free slots. The engineer gives his part to no full pack (`dwarfrock_engineers.rs2`), and a page that finds no slot falls on the ground.
+- The page behind a rock comes with one ore in eight, and the page of a scorpion with one corpse in two (`dwarfrock_pages.rs2`). They make most of the spread between the seeds before the ball.
+- Inside the rock 15 gold ore start the fight. With a mithril pickaxe the full case mines them in 282, 292 and 324 ticks.
+
+**Gap:** no live run. The quest stands after the last board of the order, so its ticks move no board. Before the row `rune-pickaxe` it would save the purchase, 984 to 995 ticks, and cost its own ticks on each open board.
+
 ### The Feud
 
 **Claim:** the quest takes 936, 993 and 1,057 ticks from the shore of Karamja (2926,3046) (MEASURED practice, seeds 7, 8, 9). Conditions: every skill but Slayer 99, coins and leather gloves in the bank, the runes of two Lumbridge Teleports. It gives 1 Quest Point and 375,000 Thieving XP at the rate of the server. Evidence: bench case `extra:feud-full`, hosted run 52650142009.
