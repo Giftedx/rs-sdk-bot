@@ -92,6 +92,9 @@ test('the Guild prices match the shop script and the store file', () => {
     expect(inv).toContain('=lawrune,1000,300'); // guildLawsTooFew
     expect(inv).not.toContain('cosmicrune');
     // The first law costs its base price, and 100 laws take the shelf 10% down: twice the base price.
+    // magic_guild.inv stock15: the store sells the blood rune, and Lundail does not.
+    expect(guildRunesOrder({ RUNES_HELD: '565:1' }).held).toEqual({ 565: 1 });
+    expect(guildRunesCost([{ id: 565, short: 1 }])).toBe(50);
     const one = guildRunesCost([{ id: 563, short: 1 }]);
     expect(guildRunesCost([{ id: 563, short: 107 }])).toBeGreaterThan(107 * one);
     expect(guildRunesCost([{ id: 563, short: 107 }])).toBeLessThan(lundailShelfCost(563, 107));
@@ -165,6 +168,8 @@ test('the Guild visit is skipped while the last look and the refill give too few
     const stock = guildRunesOrder({ LAWS: '28', NEED_ALL: '1' }), camped = [1000, 1, 2, 0, 0, 3].map((laws, i) => look(i * hour, laws));
     expect(guildLawsTooFew(stock, camped, 8 * hour)).toBe(3);
     expect(guildLawsTooFew({ ...stock, needAll: false }, camped, 8 * hour)).toBeNull();
+    // The death runes of Desert Treasure come from no other step, so an empty law shelf does not cancel that visit.
+    expect(guildLawsTooFew({ ...stock, held: { 560: 185 } }, camped, 8 * hour)).toBeNull();
     expect(guildLawsTooFew(stock, camped.slice(0, 5), 8 * hour)).toBeNull();
     expect(guildLawsTooFew(stock, [...camped, look(6 * hour, 40)], 6 * hour)).toBeNull();
     expect(guildLawsTooFew(guildRunesOrder({ RUNES_HELD: '556:20' }), [look(0, 0)], hour)).toBeNull();
