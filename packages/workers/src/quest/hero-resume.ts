@@ -80,19 +80,21 @@ export const HERO_BLACKARM = {
 /**
  * The Black Arm stage of the Heroes' Quest journal, top-down from the highest stage, as the %heroquest value
  * (HERO_BLACKARM). -1: the journal is on the Phoenix side. Undefined: the text is not the Heroes' Quest journal.
+ * Two versions of hero_journal.rs2 are known. The version with a line for each item keeps "the Black Arm Gang can help me"
+ * until the armband is held, so that line comes last.
  */
 export function heroBlackArmStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return HERO_BLACKARM.complete;
-    if (/I gave Scarface Pete's candlestick to Katrine/i.test(text)) return HERO_BLACKARM.armband;
-    if (/After rewarding the player who assisted me/i.test(text)) return HERO_BLACKARM.looted;
-    if (/now I need Grip's key/i.test(text)) return HERO_BLACKARM.papersGiven;
-    if (/present myself to Grip, the head guard/i.test(text)) return HERO_BLACKARM.mansion;
+    if (/I gave Scarface Pete's candlestick to Katrine|Now that I have all required items/i.test(text)) return HERO_BLACKARM.armband;
+    if (/After rewarding the (?:player who assisted me|other player)/i.test(text)) return HERO_BLACKARM.looted;
+    if (/now I need Grip'?s key/i.test(text)) return HERO_BLACKARM.papersGiven;
+    if (/present myself to Grip, the head guard|find out how to get into the Treasure Room/i.test(text)) return HERO_BLACKARM.mansion;
     if (/disguise myself as Hartigen/i.test(text)) return HERO_BLACKARM.papers;
-    if (/speak to other gang members in the hideout/i.test(text)) return HERO_BLACKARM.hideout;
-    if (/say the password she gave me/i.test(text)) return HERO_BLACKARM.katrine;
-    if (/Katrine\s*\(the leader of the Black Arm Gang/i.test(text)) return HERO_BLACKARM.started;
-    if (/I worked with the Phoenix Gang|I spoke to Straven/i.test(text)) return -1;
+    if (/speak to other gang members (?:in the hideout|here for help)/i.test(text)) return HERO_BLACKARM.hideout;
+    if (/(?:say|use) the password she gave me/i.test(text)) return HERO_BLACKARM.katrine;
+    if (/Katrine\s*\(the leader of the Black Arm Gang|the Black Arm Gang can help me/i.test(text)) return HERO_BLACKARM.started;
+    if (/I worked with the Phoenix Gang|the Phoenix Gang can help me|I spoke to Straven/i.test(text)) return -1;
     if (/I can start this quest by speaking to Achietties/i.test(text)) return HERO_BLACKARM.notStarted;
     return undefined;
 }

@@ -326,6 +326,33 @@ export function readStageFiles(dir: string, accounts?: readonly string[]): { fil
         .map(f => ({ file: f.name, text: readFileSync(f.path, 'utf8') }));
 }
 
+/** The board clock of some Quest Points. `exact` is false when only the end of `stage` tells it, and then it is no later than `clock`. */
+export interface QuestFinish { qp: number; clock: number; exact: boolean; stage: string }
+/**
+ * The two times of the Quest Points board from the logs of an account folder: the tick that reached the 147 points of our
+ * score, and the last point, which the public list shows. A QUEST_POINTS line tells the tick. A log without one tells only the points at the
+ * end of a stage.
+ */
+export function questFinishes(files: readonly { file: string; text: string }[], account: string, scored: number = hiscores.maxQuestPoints): { scored: QuestFinish | null; last: QuestFinish | null } {
+    const own = files.filter(f => ownLog(f.file)?.folder.toLowerCase() === account.toLowerCase());
+    const log = joinLogs(own.map(f => ({ stage: fileStage(f.file), count: countText(f.text) })));
+    const ends = own.flatMap(f => parseStageFile(f.file, f.text)).flatMap(s => s.events.flatMap(e => e.kind === 'receipt' ? [e.point] : [])).sort((a, b) => a.finishedAt - b.finishedAt)
+        .flatMap(r => { const stage = log.stages.get(r.stage); return stage ? [{ qp: r.qp, clock: stage.end, stage: r.stage }] : []; });
+    const at = (qp: number): QuestFinish | null => {
+        const end = ends.find(e => e.qp >= qp), line = log.points.find(p => p.qp >= qp);
+        if (line && (!end || line.clock <= end.clock)) return { qp, clock: line.clock, exact: true, stage: line.stage };
+        return end ? { qp, clock: end.clock, exact: false, stage: end.stage } : null;
+    };
+    const most = Math.max(0, ...ends.map(e => e.qp), ...log.points.map(p => p.qp));
+    return { scored: at(scored), last: most ? at(most) : null };
+}
+/** The two times of `questFinishes` as one line. */
+export function formatQuestFinishes({ scored, last }: ReturnType<typeof questFinishes>): string {
+    const text = (f: QuestFinish) => f.exact ? `at ${f.clock} in ${f.stage}` : `no later than ${f.clock}, the end of ${f.stage}`;
+    const ours = `Quest Points on our score (${hiscores.maxQuestPoints}): ${scored ? text(scored) : 'open'}`;
+    return `${ours}. On the public list: ${last ? `${last.qp} points ${text(last)}` : 'no point yet'}.`;
+}
+
 /** The table, with the clock of the run in its first line. */
 export function formatStageTable(rows: readonly StageRow[]): string {
     const sum = (of: 'ticks' | 'relogs' | 'boardTicks') => rows.reduce((n, r) => n + (r[of] ?? 0), 0), ticks = sum('ticks'), relogs = sum('relogs'), guess = rows.filter(r => r.estimate).length;
@@ -347,6 +374,6 @@ if (import.meta.main) {
         const known = [...new Set(files.flatMap(f => ownLog(f.file)?.folder ?? parseStageFile(f.file, f.text).flatMap(s => s.account ?? [])))].sort();
         const account = oneName('account', [...args.list('--account'), ...args.names], known) ?? (known.length === 1 ? known[0] : undefined);
         if (!account) throw new Refusal(`Give an account: ${known.join(', ') || `${dir} has no stage log`}`);
-        console.log(`${account}: ${formatStageTable(stageTable(files, { account }))}`);
+        console.log(`${account}: ${formatStageTable(stageTable(files, { account }))}\n\n${formatQuestFinishes(questFinishes(files, account))}`);
     });
 }

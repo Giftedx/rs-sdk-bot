@@ -35,6 +35,7 @@ export interface SpecialistSpec {
     readonly script: string;
     readonly defaultArgs?: readonly string[];
     readonly defaultEnv?: Readonly<Record<string, string>>;
+    /** Ticks of the solo plan. A combat board holds the `Solo model` of rank-cli.ts: no plan with a relog for each swing pays RELOG_PENALTY_TICKS. */
     readonly planTicks: number;
     readonly weight: number;
     readonly defaultStagingHolder: string | null;
@@ -112,7 +113,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/attack-specialist.ts',
         defaultEnv: { VARIANT: 'pvp', CAP: '5000' },
-        planTicks: 1936,
+        planTicks: 3736,
         weight: 1.0,
         defaultStagingHolder: 'Quickhandjob',
         requiredSupplies: MELEE_PVP_SPECIALIST_SUPPLIES('Attack'),
@@ -127,7 +128,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/defence-specialist.ts',
         defaultEnv: { CAP: '7500' },
-        planTicks: 2278,
+        planTicks: 15926,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_PVP_SPECIALIST_SUPPLIES('Defence'),
@@ -142,7 +143,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/strength-specialist.ts',
         defaultEnv: { CAP: '6000' },
-        planTicks: 1907,
+        planTicks: 11186,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_PVP_SPECIALIST_SUPPLIES('Strength'),
@@ -157,7 +158,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/hp-specialist.ts',
         defaultEnv: { HP_MODE: 'pvp', CAP: '12000' },
-        planTicks: 3367,
+        planTicks: 15099,
         weight: 1.0,
         defaultStagingHolder: 'Woodenstaff',
         requiredSupplies: MELEE_PVP_SPECIALIST_SUPPLIES('Hitpoints'),
@@ -172,7 +173,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/ranged-specialist.ts',
         defaultEnv: { VARIANT: 'pvp-glory', CAP: '4800' },
-        planTicks: 1447,
+        planTicks: 3291,
         weight: 1.0,
         defaultStagingHolder: 'Shaftsinker',
         requiredSupplies: [

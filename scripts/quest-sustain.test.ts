@@ -40,7 +40,8 @@ test('a debit without the required partial form does not prove an eat',async()=>
  expect(eaten).toBe(0);expect(eater.failure()).toContain('transform');expect(g.listeners()).toBe(0);
 });
 test('a refused dispatch and a no-effect deadline surface failure rather than useful-eat counts',async()=>{
- const g=game();g.reply(async()=>({success:false,message:'refused'}));const refused=startQuestSustain(g.s,policy);await g.step();expect(refused.failure()).toContain('refused');expect(g.listeners()).toBe(0);
+ const g=game();g.reply(async()=>({success:false,message:'refused'}));const refused=startQuestSustain(g.s,policy);
+ for(let n=0;n<2;n++)await g.step();expect(refused.failure()).toBeNull();await g.step();expect(refused.failure()).toContain('refused');expect(g.listeners()).toBe(0);
  const stalled=game();const e=startQuestSustain(stalled.s,{...policy,timeoutTicks:3});for(let n=0;n<5;n++)await stalled.step();
  expect(e.failure()).toContain('unobserved');expect(stalled.sent.length).toBe(1);expect(stalled.listeners()).toBe(0);
  // With dropRetries an eat with no effect is sent again that many times, then the eater fails.
@@ -79,9 +80,24 @@ test('quest exit drains the already-sent bite before counting it and starts no f
  g.set(snapshot(12,20,[item(2331)]));await g.step();await end;expect(eaten).toBe(1);expect(done).toBe(true);
  for(let n=0;n<4;n++)await g.step();expect(g.sent.length).toBe(1);expect(g.listeners()).toBe(0);
 });
-test('consume refusal immediately releases a current quest wait instead of waiting120ticks',async()=>{
+test('a held click on a slot that another eater emptied is sent again on the next tick with the slot of the next meal',async()=>{
+ const g=game(snapshot(8,20,[item(379),item(379,1)]));let refuse=()=>{};
+ g.reply(()=>new Promise(done=>{refuse=()=>done({success:false,message:'Failed to use inventory item'});}));
+ const e=startQuestSustain(g.s,policy);await g.step();expect(g.sent.at(-1)).toMatchObject({slot:0});
+ g.set(snapshot(12,20,[item(379,1)]));for(let n=0;n<4;n++)await g.step();
+ g.reply(async()=>({success:true}));refuse();for(let n=0;n<5;n++)await Promise.resolve();
+ expect(e.failure()).toBeNull();
+ await g.step();expect(g.sent.length).toBe(2);expect(g.sent.at(-1)).toMatchObject({slot:1});
+ g.set(snapshot(20,20,[]));await g.step();expect(e.failure()).toBeNull();e.stop();
+});
+test('a meal that stays refused ends the eater only at low hitpoints',async()=>{
+ const g=game(snapshot(35,99,[item(379)]));g.reply(async()=>({success:false,message:'refused'}));const e=startQuestSustain(g.s,policy);
+ for(let n=0;n<12;n++)await g.step();expect(e.failure()).toBeNull();expect(g.sent.length).toBe(6);
+ g.set(snapshot(20,99,[item(379)]));for(let n=0;n<3;n++)await g.step();expect(e.failure()).toContain('refused');
+});
+test('a meal that stays refused releases a current quest wait instead of waiting120ticks',async()=>{
  const g=game();g.reply(async()=>({success:false,message:'refused'}));const e=startQuestSustain(g.s,policy);
- const pending=waitUntil(g.s,()=>false,{timeoutTicks:120,signal:e.aborted});await g.step();
+ const pending=waitUntil(g.s,()=>false,{timeoutTicks:120,signal:e.aborted});for(let n=0;n<3;n++)await g.step();
  expect(await pending).toBe(false);expect(e.failure()).toContain('refused');expect(g.listeners()).toBe(0);
 });
 test('mutable inventory publication cannot rewrite the pending bite identity',async()=>{

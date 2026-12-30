@@ -41,7 +41,7 @@ and QP gates fix the order. Class: the size class for the tick estimate of the `
 | Quest (constant) | QP (line) | Planner row | Requirements (skills, quests, QP) | Combat | Class |
 |---|---|---|---|---|---|
 | Fight Arena (`arena`) | 2 (72) | `rival-fight-arena` (qp 0), MEASURED 628-637 (`research/quest-plan.md` 1m) | none found | level 137 enemy (`quest_arena/scripts/arena_journal.rs2:8`); Fire Wave under Protect from Melee, 0 damage | - |
-| Merlin's Crystal (`arthur`) | 6 (73) | `merlin` | none found | level 39 (`quest_arthur/scripts/arthur_journal.rs2:10`) | - |
+| Merlin's Crystal (`arthur`) | 6 (73) | `merlin` | one bread; the vial stop of Jungle Potion buys it (`extra:jungle-shilo-loaf`). MEASURED with the bread 732-752 ticks, without it 854-897, 3 seeds (hosted run 52671072967; cases `extra:sweep-merlin-camelot-laws-8`, `extra:sweep-merlin-camelot-laws-8-loaf`, `extra:sweep-merlin-camelot-laws-30`, `extra:sweep-merlin-camelot-laws-30-loaf`) | level 39 (`quest_arthur/scripts/arthur_journal.rs2:10`) | - |
 | Witch's House (`ball`) | 4 (74) | `witch` | none found | level 53 (`quest_ball/scripts/ball_journal.rs2:7`) | - |
 | Biohazard (`biohazard`) | 3 (75) | rest | Plague City (OSRS; `quest_elena/scripts/mud_patch.rs2:15` reads `%biohazard`); a teleport destroys the plague sample (`skill_magic/scripts/spells/teleport.rs2:94-97`); MEASURED 1,655-1,672 ticks in row `quests-medium` | none found | L |
 | Shield of Arrav (`blackarmgang`) | 1 (76) | rest | one gang only (`general/scripts/quests.rs2:170`); a second account in the other gang (rev 289 code, see "Shield of Arrav as a pair"); MEASURED 234-237 ticks in row `quest-arrav` | Jonny the Beard, weaponsmaster (helper) | M |
@@ -99,7 +99,7 @@ and QP gates fix the order. Class: the size class for the tick estimate of the `
 | Lost City (`zanaris`) | 3 (128) | rest | Woodcutting 36, Crafting 31 (`quest_zanaris/scripts/quest_zanaris.rs2:37,78`) | level 101 spirit without weapons (`zanaris_journal.rs2:20`) | M |
 | Shilo Village (`zombiequeen`) | 2 (129) | rest | Jungle Potion (`quest_zombiequeen/scripts/mosol_rei.rs2:2`), Crafting 20, Agility 32 (`zombiequeen_journal.rs2:23-26`); MEASURED 2,133-2,478 ticks in row `quests-long` | level 86 (`:27`) | L |
 | Troll Stronghold (`troll`) | 1 (130) | rest | Death Plateau (`quest_death/scripts/death_ig_commander.rs2:5-9` offers the troll talk only at `%death_equiproom` 80), Agility 15 (`quest_troll/scripts/quest_troll.rs2:7`), worn climbing boots (`:8-11`, `quest_death/scripts/quest_death.rs2:159-176`), Thieving 30 (`troll_stronghold_camp_guard.rs2:46`); MEASURED 788-847 ticks in row `quests-long` | level 101 Dad, level 113 general (`pack` combat; `troll_journal.rs2:5`) | L |
-| Troll Romance (`troll_love`) | 2 (131) | rest | Death Plateau, Troll Stronghold, Agility 28 (`quest_troll_love/scripts/troll_love_journal.rs2:12-22`); MEASURED 1,084-1,138 ticks in row `quests-long` | level 113 troll (`:26`) | L |
+| Troll Romance (`troll_love`) | 2 (131) | rest | Death Plateau, Troll Stronghold, Agility 28 (`quest_troll_love/scripts/troll_love_journal.rs2:12-22`); MEASURED 1,084-1,138 ticks in row `quests-long`; from Arrg on with 65 of 99 Hitpoints and no meal: 908-943 ticks on 3 seeds (`extra:trolllove-arrg-no-meal`, hosted run 52669149454) | level 113 troll (`:26`) | L |
 | Tai Bwo Wannai Trio (`tbwt`) | 2 (132) | rest | Jungle Potion (`areas/area_karamja/scripts/tbwt_timfraku.rs2:51`), Cooking 30, Agility 15, Fishing 5 (`quest_tbwt/scripts/tbwt_journal.rs2:11-13`) | level 48 jogres (`:15`) | XL |
 | Regicide (`regicide`) | 3 (133) | rest | Underground Pass (`quest_regicide/scripts/regicide_kings_messenger.rs2:2`), Agility 56, Crafting 10 (`quest_regicide.rs2:404,674`) | none found; MEASURED 3,525-3,592 ticks in row `quests-long` | XL |
 | Eadgar's Ruse (`eadgar`) | 1 (134) | rest | Druidic Ritual, Death Plateau, Troll Stronghold, Herblore 31 (`areas/area_taverly/scripts/sanfew.rs2:102-103`); Eadgar freed in Troll Stronghold for his cave top (`quest_troll/scripts/quest_troll.rs2:129-131`); the parrot, robe, thistle, potion, fake man, key and goutweed are untradeable (`quest_eadgar/configs/quest_eadgar.obj`); MEASURED 2,091-2,175 ticks in row `quests-long` | none found | L |
@@ -219,6 +219,10 @@ while `%hetty` is 1 or 2 and no tail is in the pack or bank (`drop tables/script
 cannot bring it. Both houses have a shut door (`loc_1530` at 2965,3206 and 2956,3205, `maps/m46_50.jm2`). With
 the doors shut, the attack click is rejected (`opRejectedCount`) and the first trial stood 96 ticks. The script
 opens both doors by tile. The `retries=1` is the dash to the rat house door.
+
+The goods run may cast the Lumbridge Teleport when the pack holds its runes and `WALK_RESERVE_COUNTS` leaves a law rune. From
+Barbarian Village it takes 388, 378 and 379 ticks (`extra:hetty-village-cast`), and 415, 411 and 416 on foot
+(`extra:hetty-village-walk`; run 52692675409, seeds 7, 8, 9). A cast must save more than 20 ticks, about the cost of a new law rune.
 
 ### Rune Mysteries
 
@@ -1467,6 +1471,8 @@ was faster than ours); QP at end 145; Quest Points WIN at 102,075 / 130,441 -> 1
 0-5; Orbon's suit for 100 coins (`doctor_orbon.rs2:135-162`), both pieces worn 5-14; the walk to the pen gate (103
 tiles round Orbon's house) 14-71; the cattle prod from the pen floor (2604,3357), out, the prod wielded 71-94; the 4
 sheep 94-603; the 4 bones into the furnace 603-627; Halgrive queues the completion (`:68-75`) 627-684.
+The suit puts the worn armour into the pack. A full pack has then no slot for the cattle prod or the bones, so the run eats
+or drops food before each pickup (`extra:sweep-sheepherder-full-pack`, `extra:sweep-sheepherder-full-pack-prod`).
 Each sheep: a dash to its spawn, prods to the gate zone (2592-2594,3360-3363), one more prod there and it jumps the
 gate (`diseased_sheep.rs2:81-101`); in through the gate, the feed on it (it dies and drops its bones, `:139-164`), the
 bones picked up, out. Herd ticks per sheep at seeds 7-12: 95-131 (sheep 1), 61-95 (2), 91-111 (4), 118-153 (3), for

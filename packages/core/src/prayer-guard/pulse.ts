@@ -17,6 +17,9 @@ import { PROTECT } from './choice';
 
 /** An NPC that does not attack for this many ticks after its next attack is due has given up or cannot reach the player. */
 export const PULSE_OVERDUE_TICKS = 12;
+/** An NPC with this max hit keeps the prayer on: an attack one tick early (Arrg hits after 3, 4 or 5 ticks) costs 4 fish or
+ *  more, and the prayer between two attacks costs less than a point. */
+export const HARD_HIT = 25;
 /** After a lost button, no reader counts on the pulse for the time of two attacks. */
 export const LOST_COVER_TICKS = 8;
 /** The most ticks that the prayer goes on before the attack, for a client whose inputs arrive late. */
@@ -40,6 +43,8 @@ export interface PulseView {
     protectOn: boolean;
     points: number;
     dialogOpen: boolean;
+    /** The server takes no button now, in the delay of a meal or a door. A prayer that stays off then is no late button. */
+    held?: boolean;
 }
 export interface PulseOptions {
     /** Ticks between two attacks of an NPC type (param attackrate). */
@@ -109,6 +114,8 @@ export function protectPulse(o: PulseOptions) {
         const { victim } = v;
         const attackers = victim && !v.attackers.some(a => a.index === victim.index) ? [...v.attackers, victim] : v.attackers;
         const gone = [...since.keys()].filter(index => !attackers.some(a => a.index === index));
+        // The player outruns an NPC in the tick of its attack. That hit names no time for an NPC that comes in the same tick.
+        let parting = gone.filter(index => !next.has(index) || next.get(index) === now).length;
         // The phases of several attackers can be swapped, so the ones that stay start again without a phase.
         if (gone.length && since.size > 1) { since.clear(); next.clear(); last.clear(); }
         for (const index of gone) { since.delete(index); next.delete(index); last.delete(index); }
@@ -120,6 +127,7 @@ export function protectPulse(o: PulseOptions) {
             stats.damage += h.damage;
             const by = owner(h.tick, attackers);
             if (!by) continue;
+            if (parting > 0 && since.get(by.index) === now) { parting--; continue; }
             const before = last.get(by.index);
             // The script of an NPC can attack sooner than its param. A hit of another NPC looks the same, but then the next
             // attacks come at the longer time again.
@@ -146,8 +154,10 @@ export function protectPulse(o: PulseOptions) {
             // `decide` reads what the last tick asked for before this tick replaces it.
             const on = decide(now, v);
             if (!on) askedAt = undefined;
+            else if (v.held) askedAt = undefined;
             else if (!asked && !v.protectOn) askedAt = now;
-            return asked = on;
+            asked = on && !v.held;
+            return on;
         },
         toggled(): void { stats.toggles++; },
     };

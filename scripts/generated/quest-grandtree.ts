@@ -14,7 +14,7 @@
 import { openQuest, talkLapse, type PlanToken } from './quest-lib';
 import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { grandtreeAway } from '../../packages/workers/src/quest/resume';
-import { ARDOUGNE_CHURCH, VARROCK_CHURCH, prayAtChurch, questSail } from '../../packages/workers/src/quest/helpers';
+import { ARDOUGNE_CHURCH, OWN_NPCS, VARROCK_CHURCH, prayAtChurch, questSail } from '../../packages/workers/src/quest/helpers';
 import { GRANDTREE_DEMON_POINTS } from '../../packages/workers/src/quest/sweep-plan';
 import { COURSES } from '../../packages/workers/src/agility/courses';
 import { runAgilitySession } from '../../packages/workers/src/agility/runner';
@@ -594,9 +594,10 @@ try {
         // Glough's cutscene swallows a prayer button, so the prayer stays on until the player can move. Then the prayer guard
         // turns it on only for the demon's attacks.
         let demonPfm = protectSessionPrayer(q.s.sdk, PFM, 'steady');
+        const ownDemon = q.ownNpc(OWN_NPCS.blackDemon);
         try {
-            await q.step('trapdoor', () => { const t = locNear(/trapdoor/i, TRAPDOOR, 1); return t ? q.opLoc(t, q.opIndex(t, /open|climb/i)) : q.waitTicks(1); }, () => z() > 6400, 10, 4);
-            const demon = () => q.npc(/^black demon$/i);
+            await q.step('trapdoor', () => { ownDemon.wake(); const t = locNear(/trapdoor/i, TRAPDOOR, 1); return t ? q.opLoc(t, q.opIndex(t, /open|climb/i)) : q.waitTicks(1); }, () => z() > 6400, 10, 4);
+            const demon = ownDemon.find;
             await q.waitUntil(() => q.dialogOpen() || !!demon(), 30);
             let spawnTick: number | undefined;
             const spawned = () => {

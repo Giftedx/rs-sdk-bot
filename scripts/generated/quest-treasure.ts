@@ -15,6 +15,7 @@ import { questSail } from '../../packages/workers/src/quest/helpers';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { isMorytaniaTile, reachStart } from '../../packages/workers/src/quest/sweep-travel';
 import { walkFromBank } from '../../packages/core/src/bank-trip';
+import { shelfStop } from '../../packages/core/src/shop-seen';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { bankStock, itemName } from '../../packages/core/src/trip';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
@@ -519,7 +520,7 @@ try {
     const buy = async (label: string, spot: Spot, seller: RegExp, id: number, pattern: RegExp) => {
         await go(label, { ...spot, tol: 3 });
         for (let k = 0; k < 4 && !held(id); k++) { await clearAttackers(); await buyFromNpcShop(p, seller, [{ id, pattern, wantTotal: 1 }]); }
-        if (!held(id)) await q.fail(`${label} sold nothing`);
+        if (!held(id)) await q.fail(shelfStop(q.s.name, id, 1, `${label} sold nothing`));
     };
     const spice = async () => { if (wantsSpice()) await buy('spice seller', { x: 2658, z: 3299 }, /^spice seller$/i, ITEM.spice, /^spice$/i); };
     // East Ardougne has four of the small goods. A fire at the market burns out while the account fetches the gas mask that the

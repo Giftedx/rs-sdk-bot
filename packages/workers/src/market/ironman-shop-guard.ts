@@ -19,6 +19,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
 import { approveShopBuy, clearShopApproval } from '../../../core/src/ironman-loss-gate';
 import { waitUntil } from '../../../core/src/ticks';
+import { questFlags } from '../../../core/src/quest-status';
 import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import { shopRules, shopUnitPrice } from './shop-price';
 import type { ShopRule } from './types';
@@ -76,6 +77,12 @@ export const SPREAD_SHOPS: ReadonlySet<string> = new Set(['slayershop', 'khazard
 /** True when a player can sell to the open shelf before our packet lands: one is in view, or the shop has a far keeper. */
 export function sellerPossible(st: { nearbyPlayers?: unknown } | null | undefined, inv: string): boolean {
     return SPREAD_SHOPS.has(inv) || !Array.isArray(st?.nearbyPlayers) || st.nearbyPlayers.length > 0;
+}
+
+/** The rules of the shelves that the keepers open to an account: the shelf of a quest only when the quest is complete. */
+export function openShopRules(rules: readonly ShopRule[], complete: (quest: string) => boolean): ShopRule[] {
+    const open = new Set(rules.filter(r => r.quest !== undefined && complete(r.quest)));
+    return rules.filter(r => (r.quest !== undefined ? open.has(r) : ![...open].some(o => o.npc === r.npc)));
 }
 
 export type IronmanShopVerdict =
@@ -238,7 +245,8 @@ export function attachIronmanShopGuard(
         const item = shelf.find(i => i.slot === action.slot);
         const pos = { x: st?.player?.worldX ?? 0, z: st?.player?.worldZ ?? 0, level: st?.player?.level ?? 0 };
         const items = itemCostMap();
-        const rules = item ? shopRules(/./, pos, opts.root) : [];
+        const questComplete = (quest: string) => !!questFlags(client)?.some(f => f.name === quest && f.state === 'complete');
+        const rules = item ? openShopRules(shopRules(/./, pos, opts.root), questComplete) : [];
         const rule = openShopRule(rules, shelf, items);
         const row = item && items.get(item.id);
         const base = (row && rule?.stock.get(row.debugname)) ?? 0;

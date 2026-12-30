@@ -42,6 +42,73 @@ export function shopSeenWatcher(bot: string, now: () => number = Date.now) {
     };
 }
 
+/** The shelves that the steps of this process looked at: a row runs its steps, and each new try of one, in one process. */
+interface ShelfLook { at: number; items: readonly ShopSeenItem[]; short: Map<number, number> }
+const looks = new Map<string, Map<string, ShelfLook>>();
+const lastShop = new Map<string, string>();
+/** A shelf that holds fewer units than a step needs: `missing` units to buy, and the `left` that it still shows. */
+export interface ShortShelf { shop: string; id: number; name: string; missing: number; left?: number }
+/** The last failure of each bot that a short shelf caused, with its exact text (shelfStop). */
+const stops = new Map<string, { at: number; text: string; shelf: ShortShelf }>();
+
+/** One tick with a shop open. */
+export function noteShelf(bot: string, shop: ShopView, now = Date.now()): void {
+    if (!shop?.isOpen || !shop.shopItems?.length) return;
+    bot = bot.toLowerCase();
+    const slug = shopSlug(shop.title ?? ''), own = looks.get(bot) ?? new Map<string, ShelfLook>();
+    own.set(slug, { at: now, items: shop.shopItems, short: own.get(slug)?.short ?? new Map() });
+    looks.set(bot, own);
+    lastShop.set(bot, slug);
+}
+
+/** The units of `id` that a buyer still wants from the shop it opened last; 0 when it has them all. */
+export function noteShort(bot: string | undefined, id: number, missing: number): void {
+    const own = bot?.toLowerCase() ?? '';
+    const short = looks.get(own)?.get(lastShop.get(own) ?? '')?.short;
+    if (missing > 0) short?.set(id, missing);
+    else short?.delete(id);
+}
+
+const shortShelf = (shop: string, i: ShopSeenItem, missing: number): ShortShelf => ({ shop, id: i.id, name: i.name, missing, ...(i.count > 0 ? { left: i.count } : {}) });
+
+/**
+ * Marks a failure that a shelf caused: `throw Error(shelfStop(bot, id, missing, text))`. Returns `text`. The row then waits
+ * logged out for the restock and plays the step again. No mark when no shop that the bot opened lists the item, or when the
+ * newest look at it holds enough: the step then fails at once.
+ */
+export function shelfStop(bot: string | undefined, id: number, missing: number, text: string): string {
+    const own = bot?.toLowerCase() ?? '';
+    const [shop, look] = [...(looks.get(own) ?? [])].filter(([, l]) => l.items.some(i => i.id === id)).sort((a, b) => b[1].at - a[1].at)[0] ?? [];
+    const item = look?.items.find(i => i.id === id);
+    if (shop && look && item && item.count < missing) stops.set(own, { at: look.at, text, shelf: shortShelf(shop, item, missing) });
+    else stops.delete(own);
+    return text;
+}
+
+/** An item in a failure text, by its name ("failed to buy antipoison" is Antipoison(3)), as a short count ("missing 175:1") or by its id ("short for 175"). */
+const names = (text: string, { id, name }: ShopSeenItem): boolean => {
+    if (new RegExp(`(?:^|[\\s,])${id}:\\d|\\b(?:for|item|tool|refused|stock|not bought|purchase|unobserved) ${id}\\b`).test(text)) return true;
+    const bare = name.toLowerCase().replace(/\s*\(\d+\)$/, '');
+    return bare.length > 2 && new RegExp(`(?:^|[^a-z])${bare.replace(/[^a-z0-9]+/g, '[^a-z0-9]+')}s?(?:[^a-z]|$)`).test(text.toLowerCase());
+};
+
+/**
+ * The short shelf that ended a step in a shop that it opened since `since`: the one that shelfStop marked, else an item that
+ * the failure text names, with no unit left or with fewer than the units that a purchase did not get. The last shop comes
+ * first. Null when no shelf explains the failure.
+ */
+export function emptyShelfOf(bot: string, text: string, since: number): ShortShelf | null {
+    const stop = stops.get(bot.toLowerCase());
+    if (stop && stop.at >= since && text.includes(stop.text)) return stop.shelf;
+    const own = [...(looks.get(bot.toLowerCase()) ?? [])].filter(([, l]) => l.at >= since).sort((a, b) => b[1].at - a[1].at);
+    for (const [shop, l] of own) for (const i of l.items) {
+        const missing = l.short.get(i.id) ?? 1;
+        if (i.count >= missing || !names(text, i)) continue;
+        return shortShelf(shop, i, missing);
+    }
+    return null;
+}
+
 export function appendShopSeen(server: string, rec: ShopSeen, base = repoRoot): void {
     const dir = shopSeenDir(server, base);
     mkdirSync(dir, { recursive: true });

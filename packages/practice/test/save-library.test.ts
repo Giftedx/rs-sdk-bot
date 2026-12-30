@@ -181,7 +181,7 @@ test('offline wait starts after pending logout clears and advances only once', a
 test('only the idle lockstep world can advance a logged-out respawn', () => {
     const world: SaveWorld = { currentTick: 71, cycle() { this.currentTick++; }, getPlayerByUsername: () => undefined };
     expect(advanceWhileOffline(world, 102, false).ok).toBe(false);
-    expect(advanceWhileOffline(world, 3001, true).ok).toBe(false);
+    expect(advanceWhileOffline(world, 9001, true).ok).toBe(false);
     world.players = [{}];
     expect(advanceWhileOffline(world, 102, true).ok).toBe(false);
     world.players = [];

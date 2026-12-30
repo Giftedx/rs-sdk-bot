@@ -337,6 +337,10 @@ export function bestMiningPickaxe(stock: readonly GearCount[], levels?: GearSkil
     return selectTool('mining-pickaxe', MINING_PICKAXES_DESC, 'mining', stock, levels, true);
 }
 
+/** The best pickaxe that `count` names and the given levels allow: `mining` to mine with it, `attack` to hold it. */
+export const usablePickaxe = (count: (id: number) => number, levels: { mining?: number; attack?: number }): number | undefined =>
+    MINING_PICKAXES_DESC.find(id => bestMiningPickaxe([{ id, count: count(id) }], { mining: levels.mining ?? 99, attack: levels.attack ?? 99 }).current?.canWield);
+
 /** The highest boundary of `tiers` at or under the level, or 1. */
 export function tierBoundaryOf(level: number, tiers: readonly number[]): number {
     let highest = 1;

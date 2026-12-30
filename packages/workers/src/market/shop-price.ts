@@ -124,6 +124,8 @@ function getNpcBlock(data: Data, content: string, file: string, debugname: strin
     return blocks.get(debugname);
 }
 
+/** A keeper's shelf after a quest, by its owned shelf (mm_shopkeepers.rs2 [proc,daga_openshop]). */
+const QUEST_SHELF: Readonly<Record<string, { inv: string; quest: string }>> = { mm_scimitar_shop: { inv: 'mm_scimitar_shop2', quest: 'Monkey Madness' } };
 const OWNED_SHOP_RE = /^param=owned_shop,(.+)$/m;
 const SHOP_SELL_RE = /^param=shop_sell_multiplier,(.+)$/m;
 const SHOP_DELTA_RE = /^param=shop_delta,(.+)$/m;
@@ -157,6 +159,8 @@ export function shopRules(name: RegExp, spot: { x: number; z: number; level?: nu
                 stock: data.stock.get(inv) ?? new Map(),
                 src: npc.src,
             });
+            const later = QUEST_SHELF[inv];
+            if (later) rules.push({ ...rules.at(-1)!, ...later, stock: data.stock.get(later.inv) ?? new Map() });
             continue;
         }
         const calls = data.scriptsByNpc().get(npc.debugname);
