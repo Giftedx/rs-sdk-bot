@@ -1,7 +1,7 @@
 // The small moves that a quest script on scripts/generated/quest-lib.ts shares with the others: shut a page, go to a spot,
 // talk, click an item, a loc or a npc, a bank stop and an errand loop that fails on a state that does not move.
 import type { openQuest } from '../generated/quest-lib';
-import { closeBankChecked, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { closeBankChecked, coinsMissing, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { bankStock, itemName } from '../../packages/core/src/trip';
 import { accountServer } from '../../packages/core/src/quest-complete';
 
@@ -18,9 +18,8 @@ export function bankTakes(want: readonly (readonly [number, number])[], held: (i
 }
 
 /** `walk` replaces the plain walk for a quest whose places have ways in and out that the router does not know. */
-/** The end of an errand whose shop gave nothing. With fewer coins than `need` it names them in the form that the runner
- *  farms (coinRepairStep in plan-row-live.ts), and any other words end the row. */
-export const shopFailure = (why: string, coins: number, need: number): string => coins < need ? `missing 995:${need} (${why})` : why;
+/** The failure text of a shop that gave nothing: the lack of coins when the pack holds fewer than `need`, else `why`. */
+export const shopFailure = (why: string, coins: number, need: number): string => coins < need ? `${why}, the pack ${coinsMissing('', coins, need).trim()}` : why;
 
 export function errandKit(q: Quest, name: string, walk?: (label: string, to: Spot) => Promise<void>) {
     const p = prepHandle(q);
