@@ -234,6 +234,10 @@ const HORROR_NAILS = 8;
 // melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
 // drop a root: 116 on the mean). The margin above the need is bought with the coins held, so it adds no farm.
 export const ARROWS_OWN_GOAL = 1_000;
+// The same for a hunt that picks its arrows up (cut hunt-arrows): 3.6 to 3.8 a kill alone and 4.0 to 4.7 beside other players
+// (eight hosted hunts). Over 79 hunts of 81 to 197 kills 750 arrows leave under 50 in 1% and 5%. Fewer cost second trips of
+// 200 ticks at nine open boards, and more cost coins at three.
+export const HUNT_PICKUP_ARROWS = 750;
 const IRON_TIPS = 40;
 /** What the Superheat row banks for later rows. */
 const SUPERHEAT_RESERVE_BARS = 119;
@@ -2079,6 +2083,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             return { ...spec, steps: spec.steps.toSpliced(priest + 1, 0, ECTO_STEP) };
         },
     },
+    'hunt-arrows': { 'arrows-own': spec => stepReplace(spec, `arrows-own.ts ${ARROWS_OWN_GOAL} `, `arrows-own.ts ${HUNT_PICKUP_ARROWS} `) },
     // The bone yard gives the Prayer XP. After a stop in its root hunt, the prep would count the Ranged XP of that hunt and
     // take up to 35 big bones from the giants of Edgeville.
     'bone-yard': { 'qp-frem-ikov-misc': spec => stepSetting(spec, 'frem-ikov-misc-prep.ts ikov', 'IKOV_BIG_BONES=0') },
