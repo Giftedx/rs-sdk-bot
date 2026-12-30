@@ -60,6 +60,8 @@ const STEEL_LONGSWORD = 1295;
 const STEEL_SWORD = 1281;
 const STEEL_DAGGER = 1207;
 const STEEL_MACE = 1424;
+/** Flynn's price for the last steel mace on his shelf (lastUnitPrice); a full shelf asks 225. */
+const STEEL_MACE_COINS = 231;
 const STEEL_WARHAMMER = 1339;
 const WARHAMMER_RECIPE = smithRecipe(STEEL_WARHAMMER);
 const VIAL_WATER = 227;
@@ -1656,7 +1658,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     const jumpedFalador = silverFalador || (needFaladorTele && await castMorytaniaTeleport(s, 'falador'));
     if (jumpedFalador) {
         // 3a. From Falador Square: Flynn's Steel mace (15 tiles) -> Falador West normal trees (17 tiles from bank).
-        if (needMace && held(s, COINS) >= 225) {
+        if (needMace && held(s, COINS) >= STEEL_MACE_COINS) {
             await walk(s, FLYNN_SHOP, 'Flynn mace shop');
             if (await openNearestShop(s, /^flynn$/i, 12)) {
                 await buyExact(s, /^steel mace$/i, STEEL_MACE, 1);
@@ -1673,7 +1675,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
             await walk(s, !haveSickle ? TREE_STAND : DRAYNOR_BANK, 'Draynor normal tree');
             await chopNormalLogsNearby(s, logsToChop);
         }
-        if (needMace && held(s, COINS) >= 225) {
+        if (needMace && held(s, COINS) >= STEEL_MACE_COINS) {
             await walk(s, FLYNN_SHOP, 'Flynn mace shop');
             if (await openNearestShop(s, /^flynn$/i, 12)) {
                 await buyExact(s, /^steel mace$/i, STEEL_MACE, 1);

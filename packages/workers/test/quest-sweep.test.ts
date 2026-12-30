@@ -4650,6 +4650,7 @@ test('a kit with no free slot leaves the extra kill weapon in the bank when a me
 test('each quest kit that fills the pack has an item to leave when one slot is short', async () => {
  const plan=await import('../src/quest/sweep-plan');
  const {trimTeleRuneAdds}=await import('../src/quest/sweep');
+ type Item={id:number;count:number};
  type Kit={need:number[];extra:Item[];tele?:Item[]};
  const LAW=563,AIR=556,FIRE=554;
  // The kits with at most two free slots in the whole route: the quest items, the rest of the withdrawal and the teleport runes in it.
