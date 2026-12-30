@@ -174,6 +174,15 @@ export function fallsWayOut(state: any, food: boolean): boolean {
     const p = state?.player;
     return !food && !!p && p.worldX >= 2550 && p.worldX <= 2610 && p.worldZ >= 9855 && p.worldZ <= 9925;
 }
+/**
+ * The guards leave the falls to this script when the pack has nothing left that the HP floor eats. With 10 Hitpoints the
+ * line of a spider (two hits of 5) is the maximum, so each hit starts a flee and an escape at full Hitpoints. Both hold
+ * the walk between the spiders, and the next door is a few tiles on (hosted route 52696001101 seed 14, tick 2390).
+ */
+export function goOnInFalls(s: Pick<Session, 'sdk'>): void {
+    const floor = hpFloorOf(s);
+    floor?.configure({ plannedLowHp: () => fallsWayOut(s.sdk.getState(), floor.feeds()) });
+}
 
 const WF_BANK = { x: 2654, z: 3283 };
 const RUNE_DROP_TILE = { x: 2557, z: 3444 };
@@ -1149,7 +1158,10 @@ try {
     // Steady from the ledge door to the puzzle room: a pulse of the guard is off between the attacks, and a connection that
     // ends then leaves 10 Hitpoints with no prayer between the skeletons (a death at 2580,9876). The hall takes about 45
     // ticks and a fifth of a point for each. The search of the crate also holds the prayer buttons for 2 ticks.
-    const coverHall = (): void => { if (canPfm() && process.env.PRAYER_GUARD !== '0') giantCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady'); };
+    const coverHall = (): void => {
+        if (prayerMax() >= 43) goOnInFalls(s);
+        if (canPfm() && process.env.PRAYER_GUARD !== '0') giantCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
+    };
     if (!inRoom) coverHall();
     if (!inRoom && !has(ITEM.baxKey)) {
         await dash('falls crate', [[2574, 9873], [2584, 9876]]);
@@ -1182,7 +1194,7 @@ try {
     // Shadow spiders halve prayer independently of melee protection. Take the
     // direct client path across the hall and leave before opening the door if low.
     const leaveHall = async () => {
-        hpFloorOf(s)?.configure({ plannedLowHp: () => fallsWayOut(st(), hasPlainFood(inv())) });
+        goOnInFalls(s);
         try {
             await dash('return to ledge exit', [[2575,9863]]);
             await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
