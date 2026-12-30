@@ -207,41 +207,48 @@ gives 1,957 ticks (652 rolls); at the measured 3.06 ticks a cycle, about 2,000. 
 
 ## Fish and cook at the Lumbridge river
 
-**Claim:** Fishing 74 to 99 and Cooking 33 to 99 take 142 ticks less at the Lumbridge river than at Shilo Village, and the
-river needs no quest. The bot fishes trout and salmon with the knife reset and cooks each load on the permanent fire at
-(3245,3246). It makes no fire. It drops the cooked fish, and the last load stays in the pack.
+**Claim:** Fishing 74 to 99 and Cooking 33 to 99 take about 100 ticks less at the Lumbridge river than at Shilo Village,
+and the river needs no quest. The bot fishes trout and salmon with the knife reset. The log of the reset lights a fire
+beside the spot, the load cooks on it, and a normal tree beside the fire gives the next log. It drops the cooked fish, and
+the last load stays in the pack.
 **Conditions:** `FISH_BANK=lumbridge FISH_KNIFE=1 FISH_COOK_99=1 FISH_UNTIL_LEVEL=99`
-(`packages/workers/src/gather/fishing.ts` `runLumbridgeFlyCooking`), a knife, a normal log and 5,000 coins. Gerrant in Port
-Sarim sells the rod and 598 feathers for 4,376 coins. The south spots are 10 to 11 steps from the fire, the north spots 18
-to 21. `FISH_KIT_ONLY=<x>/<z>` only gets the kit and ends. The tile is the next place of the run: the log and the knife come
+(`packages/workers/src/gather/fishing.ts` `runLumbridgeFlyCooking`, `river-fire.ts`), a knife, a tinderbox, an axe and 5,000
+coins. Gerrant in Port Sarim sells the rod and 598 feathers for 4,376 coins. A fire burns 100 to 199 ticks (`firemaking.rs2`)
+and a load cooks in about 65, so each load takes one log. A normal or dead tree
+stands within 4 steps of the south and north spots. Each tree gives one log and grows again in 120 to 199 ticks. Bob sells a steel axe for 200 coins. It gives a log in 1.25 rolls and a bronze
+axe in 2.4, so the bot buys one while about nine loads or more are left. `FISH_KIT_ONLY=<x>/<z>` only gets the kit and ends. The tile is the next place of the run: the log and the knife come
 from the spawns on the way to it. `FISH_KIT_ALSO=<id,...>` takes one of each of these items out of the bank with the kit.
 `FISH_FOOD_LOADS=<n>` banks n cooked loads for later rows, late in the row, where no cook burns. A load with 10 trout goes
 first, because Tenzing of Death Plateau takes 10.
-**Evidence:** ticks of hosted run 51771059157 (lockstep, `bun tools/hosted-bench.ts`):
+**Evidence:** ticks of hosted runs 52640624325 and 52641524760, and 52639738689 for the castle (lockstep,
+`bun tools/hosted-bench.ts`), at Firemaking 31 and Woodcutting 29:
 
 | Case | What it plays | Seed 7 | Seed 8 | Seed 9 |
 |---|---|---|---|---|
-| `extra:fish-cook-lumbridge-fire` | the row from the Port Sarim dock, with the shop | 4,143 | 4,068 | 4,102 |
-| `extra:fish-cook-shilo-fire` | the row at Shilo Village with the same levels (`FISH_COOK_FIRE=1`, first step) | 4,277 | 4,246 | 4,216 |
-| `extra:river-order-plain` | Sea Slug, Imp Catcher and the walk to Bob's shop, without the row | 961 | 955 | 957 |
-| `extra:river-order-kit` | the same, the kit bought before Imp Catcher and the row after it | 4,938 | 4,853 | 4,955 |
-| `extra:river-order-first` | the same, the row before Imp Catcher | 5,097 | 5,122 | 5,062 |
-| `extra:river-order-castle` | the row from the castle kitchen, the kit in the pack | 3,953 | 4,019 | 3,977 |
-| `extra:river-stops` | the row with a stop each 1,050 ticks, 6 ticks added for each of 3 relogs | 4,190 | 4,142 | 4,159 |
-| `extra:river-stop-at-fire` | a start at Fishing 96 in the shut fire house, raw and cooked fish in the pack | 898 | 865 | 972 |
-| `extra:river-short-shelf` | the kit alone and then the row, while a second account holds the shelf short; 6 ticks added for each of 4 relogs | 4,155 | 4,101 | 4,096 |
+| `extra:fish-cook-lumbridge-fire` | the row from the Port Sarim dock, with the shop | 4,125 | 4,127 | 4,130 |
+| `extra:fish-cook-shilo-fire` | the row at Shilo Village with the same levels (`FISH_COOK_FIRE=1`, first step) | 4,265 | 4,135 | 4,283 |
+| `extra:river-order-plain` | Sea Slug, Imp Catcher and the walk to Bob's shop, without the row | 937 | 934 | 942 |
+| `extra:river-order-kit` | the same, the kit bought before Imp Catcher and the row after it | 4,993 | 5,078 | 4,996 |
+| `extra:river-order-castle` | the row from the castle kitchen, the kit in the pack | 4,131 | 4,018 | 4,009 |
+| `extra:river-stops` | the row with a stop each 1,050 ticks, 6 ticks added for each relog | 4,284 | 4,179 | 4,199 |
+| `extra:river-stop-at-fire` | a start at Fishing 96 beside a dead fire, raw and cooked fish in the pack and no log | 947 | 971 | 920 |
+| `extra:river-short-shelf` | the kit alone and then the row, while a second account holds the shelf short; 6 ticks added for each of 4 relogs | 4,220 | 4,213 | 4,138 |
 
-One banked load costs 92 to 132 ticks: `extra:fish-cook-lumbridge-food` takes 4,240, 4,200 and 4,194 ticks, and
-`extra:fish-cook-lumbridge-fire` 4,143, 4,068 and 4,102 (run 51783443348, seeds 7, 8, 9). The plan row needs that load. With
-the last load alone (21 or 22 fish) Regicide has too little food, and Dragon Slayer steals cakes first.
+One banked load costs 82 to 159 ticks: `extra:fish-cook-lumbridge-food` takes 4,284, 4,209 and 4,241 ticks. The plan row
+needs that load. With the last load alone (18 to 22 fish) Regicide has too little food, and Dragon Slayer steals cakes first.
 
-`extra:river-order-kit` less `extra:river-order-plain` is the price of the row with the shop and each walk: 3,977, 3,898 and
-3,998 ticks. `extra:fish-cook-lumbridge-fire` plays 22 or 23 loads: 2,220 to 2,292 ticks to fish and to walk back to the
-spots, 1,677 to 1,705 to walk to the fire and cook, and 120 to 137 from the shop to the river.
-On the live world the fire serves each player at the same time, and a spot is not used up. The spots move between the south
-and the north. The bot takes the spot with the shortest way to it and to the fire. When both schools go north while it
-stands in the south with 17 or more raw fish, it cooks them first. The door of the house at (3246,3244) shuts 500 ticks after
-each open, and the bot opens it from each side.
+`extra:river-order-kit` less `extra:river-order-plain` is the price of the row with the shop and each walk: 4,056, 4,144 and
+4,054 ticks. The row fish-3t-shilo with Cooking 1 at its start takes 4,177, 4,204 and 4,199 ticks (hosted probe 52640565877).
+
+The box of a new Woodcutting level opens one tick after the log, and the server holds the light until the box is closed
+(`access=false` in the action trace). The bot closes it.
+
+The range of Lumbridge Castle is no rival. It is 71 to 80 steps from the spots, 71 ticks or more there and back at a run for
+each of 22 loads. A load of 21 fish takes about 73 ticks at the own fire, the light
+and the next log included, and 63 of them are the cooks. The pot at (3232,3238) is 52 to 61 steps away by the bridge.
+
+On the live world a fire serves each player at the same time, and a spot is not used up. Another player can fell the trees.
+The spots move between the south and the north, and the bot takes the spot with the shortest way.
 
 Gerrant's shelf holds 1,000 feathers when it is full. One feather comes back each tick and a rod each 100 ticks, and other
 players buy there too. The bot buys what the shelf has. It buys a rest of up to 12 feathers in game, one a tick. A larger
@@ -253,7 +260,7 @@ account holds the shelf at 300 feathers in the first login and empty in the next
 (`scripts/measure/river-short-shelf.ts`). The kit is complete there after 65, 66 and 72 ticks, the 4 relogs included. A full
 shelf gives it from the same tile in 24, 24 and 27. With two accounts in the world the ticks of this case differ between
 runs of the same code: run 51769949012 has 65, 60 and 72 up to the kit.
-**Gap:** practice only. The row ends with 20 to 23 cooked fish in the pack, and the Shilo Village row banks 266 to 269.
+**Gap:** practice only, with no other player at the trees. The row ends with 18 to 22 cooked fish in the pack, and the Shilo Village row banks 266 to 269.
 
 ## Contested respawns: the take on the first state
 

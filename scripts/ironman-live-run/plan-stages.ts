@@ -1777,7 +1777,7 @@ const agilityTo99 = (spec: StepRow): StepRow => (spec.steps.includes(AGILITY_99_
 export const AGILITY_25_STEP: RowStep = {
     text: 'scripts/aio-skiller.ts agility order gnome 25 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 25 }, onGnomeCourse: true,
 };
-/** Fishing 74 to 99 and Cooking 99 at the Lumbridge river, with the cooks on the fire beside it (research/gathering-tricks.md). */
+/** Fishing 74 to 99 and Cooking 99 at the Lumbridge river, with the cooks on fires of its own beside it (research/gathering-tricks.md). */
 const RIVER_FISH = 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=lumbridge FISH_UNTIL_LEVEL=99 FISH_COOK_99=1';
 /** The rod and the feathers of that row. Gerrant is on the way from the boat to the Wizards' Tower, and the bank stop for the
  *  coins also takes the four beads of Imp Catcher. They cost 4,491 coins on a full shelf with both boats. A short shelf costs
