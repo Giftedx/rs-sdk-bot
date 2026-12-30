@@ -249,6 +249,24 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => laws('dwarf-cannon', []))).toEqual(cannon);
     });
 
+    test('late-casts keeps the Magic Guild visit when the teleports lack another rune than laws', () => {
+        const visit = (row: string, cuts: string[]) => (planRowSpec(row, NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('guild-runes.ts'))!;
+        const run = (row: string, cuts: string[], own: [number, number][]) => stepDecision(visit(row, cuts), view({ Magic: xpForLevel(99) }, own, 5_000)).run;
+        const slayerCuts = [...loadIronmanAccountCuts('HardRockCafe')];
+        const laws = 54, full: [number, number][] = [[563, laws], [556, 160], [555, 30], [557, 30], [554, 30]];
+        const two = full.map(([id, n]): [number, number] => [id, id === 556 ? 2 : n]);
+        for (const row of ['qp-free-late', 'dwarf-cannon']) {
+            expect(run(row, [...slayerCuts], two)).toBe(false);
+            expect(run(row, [...slayerCuts, 'late-casts'], two)).toBe(true);
+            expect(run(row, [...slayerCuts, 'late-casts'], full)).toBe(false);
+        }
+        // Each of the four element runes counts, and one lost teleport is cheaper than the visit.
+        const without = (row: string, id: number) => run(row, [...slayerCuts, 'late-casts'], full.filter(([i]) => i !== id));
+        expect([556, 557, 554, 555].map(id => without('qp-free-late', id))).toEqual([true, true, true, false]);
+        expect(without('dwarf-cannon', 555)).toBe(true);
+        expect(loadIronmanNextCuts()).toContain('late-casts');
+    });
+
     test('chompy-late needs no Ranged 30 before the dragon camp', () => {
         const cuts = ['chompy-late', 'monks-friend-early'];
         expect(NEXT.indexOf('ranged-30-unlock')).toBeGreaterThan(NEXT.indexOf('ranged-dragons'));

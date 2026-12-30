@@ -71,6 +71,9 @@ export interface RowStep {
     /** With skipIfOwnedMin: each output is spent with one of this item, so the step is also skipped when the account owns
      *  outputs for all but `spare` of the partner it holds. */
     skipIfOwnedCovers?: { id: number; spare: number };
+    /** The teleports that follow a rune visit, in their order (component names of teleports.json). Enough laws skip the visit
+     *  only when the other runes pay these casts too (plan-row-live.ts castsLost). */
+    casts?: readonly string[];
     /** A Magic Guild visit for this many law runes: it runs only while the laws short save more ticks than it takes at the
      *  price of the shelf's last look (GLASS_GUILD_VISIT). */
     guildLaws?: number;
@@ -1788,6 +1791,17 @@ const lateLaws = (laws: number, least = 0) => (spec: StepRow): StepRow => {
     return { ...spec, steps: spec.steps.map(s => (visit(s)
         ? { ...s, text: s.text.replace(/ LAWS=(\d+) /, (_, n) => ` LAWS=${Number(n) + laws} `), skipIfOwnedMin: s.skipIfOwnedMin! + least } : s)) };
 };
+const teleports = (names: string) => names.split(' ').map(n => `magic:${n}_teleport`);
+/** The teleports of the last quests, in their order (hosted runs 52658689648 and 52658005210). The list of Dwarf Cannon goes on to
+ *  the visit of Betty in Horror from the Deep, who sells the element runes. */
+const LATE_CASTS: Readonly<Record<string, readonly string[]>> = {
+    'qp-free-late': teleports('varrock varrock varrock varrock lumbridge lumbridge lumbridge lumbridge lumbridge ardougne'),
+    'dwarf-cannon': teleports('camelot falador camelot ardougne falador camelot falador varrock lumbridge falador camelot falador camelot falador'),
+};
+/** Cut late-casts: the rune visit of a row looks at each rune of its teleports. */
+const withCasts = (spec: StepRow, casts: readonly string[]): StepRow => ({
+    ...spec, steps: spec.steps.map(s => (s.text.startsWith('scripts/route/guild-runes.ts ') ? { ...s, casts } : s)),
+});
 /** The gnome course to Agility 99, about 62 XP a tick. */
 export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
 /** Laps that failed on the way from Lundail leave Agility short after the last quest that trains it. */
@@ -2048,6 +2062,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     }
     // One visit buys the runes of all nine rows, those of the moved quests too.
     if (row === 'qp-free-late' && questsFirst) spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps.filter(s => !s.text.startsWith('scripts/route/guild-runes.ts'))] };
+    if (cuts.includes('late-casts') && Object.hasOwn(LATE_CASTS, row)) spec = withCasts(spec, LATE_CASTS[row]!);
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
     if (row === 'slayer-99' && questsFirst) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];

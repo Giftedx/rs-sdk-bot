@@ -62,6 +62,7 @@ import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
+import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP } from './plan-stages';
@@ -612,7 +613,9 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.skipIfOwnedIds?.length && ownedMin > 1) {
         const min = ownedMin;
         const have = view.ownedCounts ? step.skipIfOwnedIds.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0) : 0;
-        if (have >= min) return { run: false, why: `items ${step.skipIfOwnedIds.join(',')} owned ${have} >= ${min}` };
+        const lost = step.casts && view.ownedCounts ? castsLost(step.casts, id => view.ownedCounts!.get(id) ?? 0) : 0;
+        if (have >= min && lost * LATE_CAST_TICKS < LATE_VISIT_TICKS) return { run: false, why: `items ${step.skipIfOwnedIds.join(',')} owned ${have} >= ${min}` };
+        if (have >= min) return { run: true, why: `${lost} of ${step.casts!.length} teleports lack a rune` };
     } else {
         const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
         if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
@@ -630,6 +633,19 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         return { run: false, why: `pack has ${28 - view.packUsed} free slots >= ${step.needsFreeSlots}` };
     }
     return { run: true, why: 'outputs not met' };
+}
+
+/** The walk that a teleport of the last quests saves, and the Magic Guild visit from the Seers bank (extra:guild-runes-glass). */
+const LATE_CAST_TICKS = 90, LATE_VISIT_TICKS = 288;
+/** The teleports of `casts`, in their order, that the owned runes do not pay. */
+export function castsLost(casts: readonly string[], own: (id: number) => number): number {
+    const spent = new Map<number, number>();
+    return casts.filter(comp => {
+        const runes = Object.entries(spellRunes(comp) ?? {}).map(([id, n]) => [Number(id), n] as const);
+        if (runes.some(([id, n]) => own(id) - (spent.get(id) ?? 0) < n)) return true;
+        for (const [id, n] of runes) spent.set(id, (spent.get(id) ?? 0) + n);
+        return false;
+    }).length;
 }
 
 /** Skips trailing ALCH_ALLOW_EMPTY=1 alch-train steps after cellar self-fund alching already spent all natures. */
