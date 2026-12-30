@@ -13,8 +13,6 @@
 //  E 45->end Camelot teleport, Radimus, the training, quest complete.
 import { openQuest } from './quest-lib';
 import { inferWeaponSpeedTicks } from '../../packages/core/src/weapon-speed';
-import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
-import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -265,22 +263,12 @@ try {
             const weaponTicks = inferWeaponSpeedTicks(weapon?.id, weapon?.name);
             const phases = legendsFightLog(label, FIGHT_NAMES, tick(), weaponTicks);
             const offPhases = q.s.onTick(() => { for (const l of phases.observe(tick(), npcsOf(ids), q.st()?.combatEvents ?? [])) console.log(l); });
-            const flick = q.prayerGuardOn()
-                ? createMeleeBossFlick({
-                    tick,
-                    st: () => q.st() as any,
-                    togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
-                    holdPrayer: () => holdSessionPrayer(q.s.sdk),
-                    attackSpeed: weaponTicks,
-                })
-                : undefined;
             try {
             let target = -1, last = -100, sip = -100, nezSummonStart = -1, lastNezTick = -100, nezFaithAt = -1;
             let lastAttacked = -1, refuseMark = mark();
             const refusedUntil = new Map<number, number>();
             const npcFirstSeen = new Map<string, number>();
             for (let t = 0; t < ticks && !done(); t++) {
-                const eats0 = q.stats.eats;
                 await q.guard(label);
                 if (texts.length > refuseMark) {
                     const fresh = texts.slice(refuseMark);
@@ -296,23 +284,21 @@ try {
                     }
                 }
                 const d: any = q.s.sdk.getDialog();
-                let acted = q.stats.eats !== eats0;
                 const playerDelayed = Boolean((q.st() as any)?.player?.delayed);
-                if (!playerDelayed && prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); acted = true; await drinkPrayer(); }
-                if (d?.isOpen && !d.isWaiting) { flick?.tick(true); await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
+                if (!playerDelayed && prayer() < 15 && tick() - sip >= 3 && pots()) { sip = tick(); await drinkPrayer(); }
+                if (d?.isOpen && !d.isWaiting) { await q.s.sdk.sendClickDialog(0); await q.waitTicks(1); continue; }
                 if (process.env.PRAYER_GUARD === '0' && !pfmOn() && prayer() > 0) await pfm(true);
                 if (!playerDelayed && o.boost && tick() - sip >= 3) {
                     const boost = (k: string, pots2: number[]) => { const s: any = q.s.sdk.getSkill(k); return s && s.level - s.baseLevel < 8 ? pots2.find(id => q.has(id)) : undefined; };
                     const b = boost('Attack', SUPER_ATT) ?? boost('Strength', SUPER_STR);
-                    if (b) { sip = tick(); acted = true; await held1(b); }
+                    if (b) { sip = tick(); await held1(b); }
                 }
                 const n = legendsFightTarget(npcsOf(ids), target, (q.s.client as { selfSlot?: number })?.selfSlot, q.st()?.tick ?? tick(), refusedUntil);
                 if (n && n.index !== target) { target = n.index; last = -100; }
-                if (!n) { flick?.release(); if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
+                if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
                 const npcKey = `${n.id}:${n.index}`;
                 const firstSeenTick = npcFirstSeen.get(npcKey) ?? tick();
                 if (!npcFirstSeen.has(npcKey)) npcFirstSeen.set(npcKey, firstSeenTick);
-                const toggled = flick ? flick.tick(acted || q.dialogOpen()) : false;
                 // nezikchened.rs2:115-150 holds p_delay through summon_nezi_part3 until 2 ticks after
                 // "Your faith will help you little here." (p_delay(1)); skip attacking Nezikchened during that chant.
                 let nezLocked = false;
@@ -337,11 +323,10 @@ try {
                 // (OpNpcHandler: no input while delayed), and the 10 or 25 tick wait after it cost each new NPC of the
                 // final fight up to 23 ticks before its first hit.
                 const every = n.distance > 1 ? 4 : !phases.struck(n.index) ? 2 : alreadyEngaged ? 25 : 10;
-                if (!nezLocked && (toggled || tick() - last >= every)) { last = tick(); lastAttacked = n.index; await attack(n); }
+                if (!nezLocked && tick() - last >= every) { last = tick(); lastAttacked = n.index; await attack(n); }
                 await q.waitTicks(1);
             }
             } finally {
-                flick?.release();
                 (offPhases as any)?.();
                 for (const l of phases.end()) console.log(l);
             }
