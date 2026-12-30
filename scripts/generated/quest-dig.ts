@@ -395,6 +395,8 @@ try {
 
     const ensureCharcoal = async () => {
         if (q.has(ITEM.charcoal) || q.has(ITEM.ground)) return;
+        // The tray gives nothing to an account without the jar, which a death can take (area_digsite.rs2 [oploc2,specimen_tray]).
+        if (!q.has(ITEM.jar)) await specimenJar();
         await q.walk('to specimen tray', [{ x: 3367, z: 3386, tol: 1 }]);
         for (let i = 0; i < 120 && !q.has(ITEM.charcoal); i++) {
             await q.guard('charcoal');

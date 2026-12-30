@@ -2068,7 +2068,8 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
     const crowdArg = resolveSetting(cfg, 'GROVE_CROWD')?.split(',').map(Number);
     if (crowdArg && (crowdArg.length !== MAGIC_SITES.length || crowdArg.some(n => !Number.isInteger(n) || n < 0))) throw Error(`GROVE_CROWD takes ${MAGIC_SITES.length} counts`);
     const liveGrove = woodGroveArg === 'seers-magic' && isLiveWorld(accountServer(s.name));
-    const camped = liveGrove || (woodGroveArg === 'seers-magic' && !!crowdArg);
+    // A practice world with the live crowd has the stumps of the live grove, so the account waits logged out there too.
+    const camped = liveGrove || (woodGroveArg === 'seers-magic' && (!!crowdArg || process.env.SIM_LIVE_CROWD === '1'));
     let died = false;
     const life = pos()?.lifeId;
     const respawns = pos()?.respawnCount ?? 0;
