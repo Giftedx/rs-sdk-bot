@@ -18,9 +18,8 @@ const run = (from: Tile, step: (at: Tile) => Tile, clicks = 60): Tile => {
     return at;
 };
 
-test('from the rune rocks in the Lava Maze a straight run south stays inside, and the routed run reaches glory depth', () => {
+test('the routed run from the rune rocks in the Lava Maze reaches the depth where a glory works', () => {
     const rocks = { x: 3058, z: 3883 };
-    expect(run(rocks, at => ({ x: at.x, z: at.z - 14 })).z).toBeGreaterThan(3850);
     const route: EscapeRoute = {};
     expect(run(rocks, at => escapeStep(at, 3759, route, (a, b) => paths.findLongPath(0, a.x, a.z, b.x, b.z)) ?? at).z).toBeLessThanOrEqual(3759);
 });

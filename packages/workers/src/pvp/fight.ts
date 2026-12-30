@@ -929,8 +929,8 @@ export function pickFrozenKiteTile(opts: {
 }
 /** The path of a run out of the Wilderness on foot, kept from click to click. */
 export type EscapeRoute = { goalZ?: number; tiles?: { x: number; z: number }[] };
-/** The tile of the next click on the way to `goalZ`, 20 tiles on. A click straight south ends at the first wall: in the Lava Maze it
- *  never gets out. Null when there is no path. */
+/** The tile of the next click on the way to `goalZ`, 20 tiles on. Clicks straight south never left the
+ *  Lava Maze in practice. Null when there is no path. */
 export function escapeStep(at: { x: number; z: number }, goalZ: number, route: EscapeRoute, find: (from: { x: number; z: number }, to: { x: number; z: number }) => { x: number; z: number }[]): { x: number; z: number } | null {
     const nearest = () => (route.tiles ?? []).reduce((best, t, i) => { const d = cheb(at, t); return d <= best.d ? { d, i } : best; }, { d: Infinity, i: -1 });
     let near = nearest();
