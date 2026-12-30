@@ -79,10 +79,18 @@ if (import.meta.main) {
                     if (!/no route/.test(String(e)) || !(await castAway(s))) throw e;
                     await inspectFundingBank(s);
                 });
-                const take = bankMeals(s.bankObservation?.()?.items ?? [], s.sdk.getInventory(), hp?.level ?? want, want + carry);
-                if (take.length) await withdrawBatchFast(s, take, (pred, ticks) => waitUntil(s, pred, { timeoutTicks: ticks }), { timeoutTicks: 10 });
-                await s.direct({ type: 'closeModal', reason: 'SDK close bank' });
-                await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+                // A pack with little room holds too few meals for one trip: he eats beside the bank and takes the next ones.
+                for (let trip = 0; trip < 8; trip++) {
+                    const now = () => s.sdk.getSkill('Hitpoints')?.level ?? want;
+                    const take = 28 - s.sdk.getInventory().length > 0 ? bankMeals(s.bankObservation?.()?.items ?? [], s.sdk.getInventory(), now(), want + carry) : [];
+                    if (take.length) await withdrawBatchFast(s, take, (pred, ticks) => waitUntil(s, pred, { timeoutTicks: ticks }), { timeoutTicks: 10 });
+                    await s.direct({ type: 'closeModal', reason: 'SDK close bank' });
+                    await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 4 });
+                    if (!take.length || now() >= want) break;
+                    await eatToFull(s, at);
+                    if (!bankMeals([{ id: mealIds()[0]!, count: 28 }], s.sdk.getInventory(), now(), want + carry).length) break;
+                    await inspectFundingBank(s);
+                }
             }
         }
         const r = await eatToFull(s, at);

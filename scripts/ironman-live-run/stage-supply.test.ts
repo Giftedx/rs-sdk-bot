@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
+import { FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
@@ -434,6 +434,7 @@ test('each quest step plays again after a flee, at most twice in a row, and neve
     for (const quest of ['scripts/aio-quester.ts legends solo LEG_SOLO=1', 'scripts/aio-quester.ts sweep arena']) {
         expect(fightAgain(quest, floor, false, 0)).toEqual({ prep: null });
         expect(fightAgain(quest, 'RESULT fail fled at low hitpoints: flee_guard id=934', false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, 'RESULT fail retreat during wait: hp 24 of 99, no food, teleported by magic:camelot_teleport', false, 0)).toEqual({ prep: null });
         expect(fightAgain(quest, walk, true, 0)).toEqual({ prep: null });
         expect(fightAgain(quest, walk, false, 0)).toBeNull();
         expect(fightAgain(quest, floor, false, FIGHT_TRIES)).toBeNull();
@@ -449,8 +450,12 @@ test('the next try starts at three quarters of the hitpoints with meals for half
     // 5 lobsters heal 60, a cake heals 12 over its three bites, and coins heal nothing.
     expect(fightFoodLack(view(35, [[379, 5], [1891, 1], [995, 500]]))).toBe(18);
     expect(fightFoodLack(view(75, [[379, 5]]))).toBe(0);
-    expect(fightFoodLack(view(75, []), 0)).toBe(0);
     expect(fightFoodLack(null)).toBe(0);
+    // A full pack beside a bank with sharks: the meals of the bank do not start the fight.
+    const pack = (now: number, ids: number[]) => ({ hp: { now, max: 99 }, packIds: new Set(ids) });
+    expect(fightReady(pack(80, [385]))).toBe(true);
+    expect(fightReady(pack(80, [995]))).toBe(false);
+    expect(fightReady(pack(41, [385]))).toBe(false);
 });
 
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {

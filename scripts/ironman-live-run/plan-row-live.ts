@@ -45,7 +45,7 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
 import { isMixedReleaseError, loadedRelease, restoreGuardForStage, stageUsesQuest, stepReleaseHold, stepSpawnsChild } from './session-plan';
 import { foodTotalHeal, restoreSessionEater } from '../../packages/core/src/sustain';
-import { mealCount, mealHeal } from '../../packages/core/src/meals';
+import { mealHeal, mealIds } from '../../packages/core/src/meals';
 import { ENTRY_HP } from '../../packages/workers/src/quest/entry-check';
 import { CAKE, CAKES } from '../route/stall-cakes';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
@@ -1108,7 +1108,7 @@ export const FIGHT_TRIES = 2;
  */
 export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null } | null {
     if (tries >= FIGHT_TRIES || !text.startsWith('scripts/aio-quester.ts') || /\bdied\b(?!=false)/.test(result)) return null;
-    const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b/.test(result);
+    const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b|\bretreat during\b/.test(result);
     if (sweepQuestName(text) === 'hauntedmine') {
         return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
     }
@@ -1116,13 +1116,16 @@ export function fightAgain(text: string, result: string, escaping: boolean, trie
 }
 /**
  * What the account lacks for the next try, in hitpoints: three quarters of its hitpoints (entry-check.ts ENTRY_HP) and
- * meals for `carry` of them more. The meals of the bank count, because the feeding step takes them.
+ * meals for half of them more. The meals of the bank count, because the feeding step takes them.
  */
-export function fightFoodLack(view: Pick<AccountView, 'hp' | 'ownedCounts'> | null | undefined, carry = 0.5): number {
+export function fightFoodLack(view: Pick<AccountView, 'hp' | 'ownedCounts'> | null | undefined): number {
     if (!view?.hp) return 0;
     const { now, max } = view.hp, rows = [...view.ownedCounts ?? []].map(([id, count]) => ({ id, count }));
-    return Math.max(0, Math.ceil(max * ENTRY_HP) + Math.ceil(max * carry) - now - mealHeal(rows));
+    return Math.max(0, Math.ceil(max * ENTRY_HP) + Math.ceil(max / 2) - now - mealHeal(rows));
 }
+/** True when the next try can start: three quarters of the hitpoints, and a meal in the pack itself. A meal in the bank feeds no fight. */
+export const fightReady = (view: Pick<AccountView, 'hp' | 'packIds'> | null | undefined): boolean =>
+    !view?.hp || (view.hp.now >= Math.ceil(view.hp.max * ENTRY_HP) && (!view.packIds || mealIds().some(id => view.packIds!.has(id))));
 /** The step that eats to three quarters and takes meals for half of the hitpoints more from the nearest bank. */
 export const fightFeedStep = (max: number): string => `scripts/eat-to-full.ts AT=${Math.ceil(max * ENTRY_HP)} CARRY=${Math.ceil(max / 2)} BANK=1`;
 
@@ -2447,12 +2450,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         if (arenaLocked(before?.pos)) return;
         await runStep(fightFeedStep(max));
         const fed = observedView(), lack = fightFoodLack(fed);
-        if (lack <= 0) return;
+        if (lack <= 0 && fightReady(fed)) return;
         const cakes = Math.ceil(lack / foodTotalHeal(CAKE)!) + CAKES.reduce((n, id) => n + (fed?.ownedCounts?.get(id) ?? 0), 0);
-        const why = await runStep(`scripts/route/stall-cakes.ts ${cakes}`).then(() => '', e => `: ${String(e).slice(0, 160)}`);
-        await runStep(fightFeedStep(max));
-        const now = observedView(), meals = mealCount([...now?.ownedCounts ?? []].map(([id, count]) => ({ id, count })));
-        if (!meals || fightFoodLack(now, 0) > 0) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${meals} meals, so the next try would lose the fight again${why}`);
+        const why = lack <= 0 ? ': no room for the meals of the bank' : await runStep(`scripts/route/stall-cakes.ts ${cakes}`).then(() => '', e => `: ${String(e).slice(0, 160)}`);
+        if (lack > 0) await runStep(fightFeedStep(max));
+        const now = observedView();
+        if (!fightReady(now)) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${mealIds().some(id => now?.packIds?.has(id)) ? 'a meal' : 'no meal'} in the pack, so the next try would lose the fight again${why}`);
     };
     const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
