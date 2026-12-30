@@ -1200,7 +1200,8 @@
       "glass-relog",
       "cook-late",
       "goblin-late",
-      "favour-runecraft"
+      "favour-runecraft",
+      "tutab-laws"
     ],
     "NextQuests": [
       "camp-99",
@@ -1222,7 +1223,8 @@
       "glass-relog",
       "cook-late",
       "goblin-late",
-      "favour-runecraft"
+      "favour-runecraft",
+      "tutab-laws"
     ]
   },
   "next": [

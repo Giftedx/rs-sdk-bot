@@ -21,9 +21,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { defaultHiscoresPath, LIVE_HISCORES_FILE, type Mode } from './haggis';
 import { IRONMAN_HISCORES_FILE } from './ironman-hiscores';
-import { loadIronmanPrices, newerRuns, pricedIronmanRows, wholeRoutes } from './ironman-prices';
+import { loadIronmanPrices, movedRows, newerRuns, placedRows, pricedIronmanRows, wholeRoutes } from './ironman-prices';
 import { RELOG_PENALTY_TICKS } from './haggis/model';
 import {
+    trySimulate,
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
     withPublicIronmanActivities, ironmanTarget, type IronmanBoardId as BoardId,
     liveStartFromStatus, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail, withQuestMoves,
@@ -152,8 +153,10 @@ if (import.meta.main) {
             { encoding: 'utf8', timeout: 20_000, windowsHide: true });
         console.error(priceAge(loadIronmanPrices().run, list.status === 0 ? list.stdout : null));
     } else if (slayerRate !== undefined || args.includes('--live-prices')) throw new Error('--slayer-rate and --live-prices need --next or --account in realistic mode, without --stored-prices');
-    const searched = priced ? pricedIronmanRows(order!, cuts, { luck: args.includes('--live-prices') ? 'live' : 'mean', slayerXpPerTick: slayerRate === undefined ? undefined : Number(slayerRate) })
+    const atPrice = priced ? pricedIronmanRows(order!, cuts, { luck: args.includes('--live-prices') ? 'live' : 'mean', slayerXpPerTick: slayerRate === undefined ? undefined : Number(slayerRate) })
         : order ? withQuestMoves(order, activities, cuts) : activities;
+    // A row costs what it cost only with the goods and the levels that it had. --any-place searches without that.
+    const searched = priced && !args.includes('--any-place') ? placedRows(atPrice, order!) : atPrice;
     const { maxQp } = ironmanTarget(new Map(searched.map(a => [a.id, a])));
     const above = searched.reduce((sum, a) => sum + (a.extraQp ?? 0), 0);
     if (above) console.error(`Late quests give ${above} more Quest Points. The score closes the board at ${maxQp}.`);
@@ -235,6 +238,25 @@ if (import.meta.main) {
     console.log(`| Multi-Board Steps (2+ boards) | ${ga.multiFeedSteps} | ${oa.multiFeedSteps} | ${signed(oa.multiFeedSteps - ga.multiFeedSteps)} |`);
     console.log(`| Unmeasured Steps (ESTIMATE / CODE-READ) | ${ga.unmeasured.length} | ${oa.unmeasured.length} | - |`);
     console.log(`| Steps Without a Strict Chain Run | ${ga.notStrict.length} | ${oa.notStrict.length} | - |`);
+    if (priced) {
+        // The gain of a searched order is only as good as the price of each moved row, so one row must not carry most of it.
+        const found = optimized.order.map(s => s.id), rows = movedRows(found, cuts), sum = (list: readonly string[]) => {
+            const r = trySimulate(list, new Map(atPrice.map(a => [a.id, a])), snapshot, mode, false);
+            return r.ok ? r.result.boardTickSum : null;
+        };
+        const cost = rows.map(m => {
+            const rest = found.filter(id => id !== m.row), back = sum(rest.toSpliced(rest.indexOf(m.was) + 1, 0, m.row));
+            return { ...m, cost: back === null ? null : back - optimized.boardTickSum };
+        }).sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0));
+        console.log('');
+        console.log(`## Rows in Another Place Than on Run ${loadIronmanPrices().run} (${rows.length})`);
+        console.log('');
+        console.log('Prove a row that carries more than a third of the gain with one probe in its new place first.');
+        console.log('');
+        console.log('| Row | Now behind | On the run behind | Board ticks if it goes back alone | Price from run |');
+        console.log('|---|---|---|---:|---|');
+        for (const m of cost) console.log(`| ${m.row} | ${m.behind} | ${m.was} | ${m.cost === null ? 'not possible' : signed(m.cost)} | ${m.run} |`);
+    }
     console.log('');
     console.log(`## All ${boards.length} Clocked Hiscore Boards (${paths.board})`);
     console.log('');

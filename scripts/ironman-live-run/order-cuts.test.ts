@@ -605,11 +605,27 @@ describe('the cuts of an account order', () => {
             }
         });
 
-        test('the two played orders of the next account differ from their run in the lamps of One Small Favour alone', () => {
+        test('the two played orders of the next account differ from their run in the lamps of One Small Favour and the laws of Tutab', () => {
             const { accounts, cuts } = seeds as unknown as Record<'accounts' | 'cuts', Record<string, string[]>>;
             for (const [name, run] of [['NextSafe', 'Haggisnt'], ['NextQuests', 'HardRockCafe']] as const) {
                 expect(accounts[name]).toEqual(accounts[run]!);
-                expect(cuts[name]).toEqual([...cuts[run]!, 'favour-runecraft']);
+                expect(cuts[name]).toEqual([...cuts[run]!, 'favour-runecraft', 'tutab-laws']);
+            }
+        });
+
+        test('38 laws from Lundail carry both orders to Monkey Madness, whose coins buy the rest at Tutab', () => {
+            // Hosted run 52378149396 of this order, seeds 7, 8 and 9: 94 laws after Lundail and 82 before Monkey Madness, with
+            // 2,746, 2,331 and 2,559 coins there. The rows from there to magic-alch-lundail cast 53 on seed 7.
+            const cast = 94 - 82, coins = 2_331, later = 79 - 26;
+            for (const name of ['NextSafe', 'NextQuests']) {
+                const order = loadIronmanAccountOrder(name)!, cuts = loadIronmanAccountCuts(name), at = (row: string) => order.indexOf(row);
+                expect(at('monkey-madness')).toBeGreaterThan(at('lundail-runes'));
+                for (const row of ['dig-site', 'dragon-slayer', 'merlins-crystal', 'holy-grail', 'heroes-quest']) expect(at(row)).toBeGreaterThan(at('monkey-madness'));
+                expect(lundailRowBuy(cuts).law).toBe(TUTAB_CUT_LUNDAIL_LAWS);
+                const plain = cuts.filter(cut => cut !== 'tutab-laws'), owned = TUTAB_CUT_LUNDAIL_LAWS - cast, want = TUTAB_QUEST_LAWS + RUNECRAFT_LAWS;
+                const saved = lundailShelfCost(563, lundailRowBuy(plain).law) - lundailShelfCost(563, lundailRowBuy(cuts).law);
+                expect(tutabLawPlan({ want, owned, casts: 3, coins: coins + saved - MM_GLIDER_TOLL, meals: MM_MEAL_COINS }).laws).toBe(want - owned + 3);
+                expect(TUTAB_QUEST_LAWS).toBeGreaterThanOrEqual(later);
             }
         });
 
