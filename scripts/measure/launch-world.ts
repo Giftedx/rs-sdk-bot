@@ -13,7 +13,7 @@ if (isMainThread && process.env.WAY_OUT_DIR) {
     const World = (await load('src/engine/World.ts')).default as { currentTick: number; playerLoop: { all(): Iterable<P> }; invs: Iterable<{ items: ({ id: number; count: number } | null)[] }>; processCleanup(): void };
     const scripts = (await load('src/engine/script/ScriptProvider.ts')).default as { getByName(name: string): unknown };
     const { PlayerQueueType } = await load('src/engine/entity/PlayerQueueRequest.ts') as { PlayerQueueType: { STRONG: number } };
-    const dir = process.env.WAY_OUT_DIR, cleanup = World.processCleanup, shelf = join(dir, 'empty-shelf'), die = join(dir, 'die');
+    const dir = process.env.WAY_OUT_DIR, cleanup = World.processCleanup, shelf = join(dir, 'empty-shelf'), die = join(dir, 'die'), kick = join(dir, 'kick');
     let lines: string[] = [];
     World.processCleanup = function (this: typeof World) {
         if (existsSync(shelf)) { const id = Number(readFileSync(shelf, 'utf8')); for (const inv of World.invs) for (const item of inv.items) if (item?.id === id) item.count = 0; }
@@ -27,6 +27,8 @@ if (isMainThread && process.env.WAY_OUT_DIR) {
                 console.log(`WAY_OUT_DIED ${p.playtime} ${p.x},${p.z},${p.level}`);
             }
         }
+        // The server ends the session, as at a restart of the world: no client asked for it.
+        if (existsSync(kick)) { const name = readFileSync(kick, 'utf8').trim(); rmSync(kick, { force: true }); for (const p of World.playerLoop.all()) if (p.username === name) { (p as unknown as { loggingOut: boolean }).loggingOut = true; console.log(`WAY_OUT_KICK ${p.playtime}`); } }
         if (lines.length && (lines.length >= 25 || World.currentTick % 25 === 0)) { appendFileSync(join(dir, 'ticks.txt'), lines.join('\n') + '\n'); lines = []; }
         cleanup.call(World);
     };
