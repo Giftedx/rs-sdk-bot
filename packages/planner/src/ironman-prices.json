@@ -1,6 +1,5 @@
 {
-  "run": "52664401271",
-  "also": "52664446784",
+  "run": "52670562783",
   "cuts": [
     "camp-99",
     "bone-yard",
@@ -21,659 +20,487 @@
     "glass-relog",
     "cook-late",
     "goblin-late",
+    "the-feud",
+    "the-golem",
+    "roving-elves",
+    "karamja-visit",
     "favour-runecraft",
-    "tutab-laws"
+    "tutab-laws",
+    "quest-again",
+    "late-casts",
+    "troll-meals",
+    "slayer-scimitar"
   ],
   "seeds": [
     7,
-    9,
-    10
+    8,
+    9
   ],
   "rows": {
     "restless-ghost": [
-      577,
-      573,
+      578,
       575,
-      575,
-      573,
-      571
+      573
     ],
     "fm-30-unlock": [
-      380,
-      370,
-      380,
-      440,
-      388,
-      366
+      428,
+      457,
+      421
     ],
     "dorics-quest": [
-      259,
-      234,
-      263,
-      242,
-      240,
-      264
+      241,
+      257,
+      235
     ],
     "waterfall": [
-      1479,
-      1481,
-      1763,
-      1486,
-      1483,
-      1484
+      1484,
+      1477,
+      1479
     ],
     "fight-arena": [
-      772,
-      887,
-      792,
-      765,
-      782,
-      844
+      840,
+      989,
+      788
     ],
     "tree-gnome-village": [
-      636,
-      667,
-      720,
-      763,
-      654,
-      696
+      682,
+      611,
+      719
     ],
     "knight-coins": [
-      1127,
-      946,
-      1014,
-      2195,
-      1061,
-      933
+      1196,
+      1336,
+      1520
     ],
     "thieve-knights": [
-      1238,
-      1504,
-      1490,
-      1505,
-      1293,
-      1314
+      1483,
+      1301,
+      1469
     ],
     "sea-slug": [
-      533,
-      536,
-      528,
-      528,
-      523,
-      532
+      527,
+      517,
+      519
     ],
     "lundail-runes": [
-      347,
-      358,
-      351,
-      363,
-      356,
-      354
+      362,
+      349,
+      348
     ],
     "imp-catcher": [
-      372,
-      370,
       374,
-      372,
-      369,
-      373
+      366,
+      366
     ],
     "fish-3t-shilo": [
-      4200,
-      4232,
-      4208,
-      4180,
-      4257,
-      4222
+      4251,
+      4254,
+      4311
     ],
     "smith-15-unlock": [
-      444,
-      454,
-      450,
-      456,
-      446,
-      445
+      451,
+      451,
+      447
     ],
     "knights-sword": [
-      1646,
-      1725,
-      1830,
-      1773,
-      1861,
-      1695
+      1754,
+      1763,
+      1715
     ],
     "druidic-ritual": [
-      225,
-      227,
-      227,
-      228,
-      230,
-      229
+      231,
+      224,
+      225
     ],
     "witchs-house": [
+      401,
       396,
-      419,
-      387,
-      424,
-      379,
-      385
+      351
     ],
     "grand-tree": [
-      1933,
-      1994,
-      2011,
-      2143,
-      1963,
-      2008
+      1950,
+      2007,
+      2065
     ],
     "monkey-madness": [
-      3572,
-      3157,
-      3389,
-      3451,
-      3379,
-      3527
+      3494,
+      3675,
+      3421
     ],
     "wc-3t-draynor": [
-      5447,
-      5501,
-      5363,
-      5490,
-      5530,
-      5443
+      5493,
+      5531,
+      5412
     ],
     "fletch-10-unlock": [
-      4,
-      5,
-      8,
-      8,
       6,
-      4
+      4,
+      3
     ],
     "dig-site": [
-      2165,
-      2365,
-      1730,
-      2937,
-      2256,
-      2056
+      1547,
+      2150,
+      1819
     ],
     "fm-willows": [
       6,
-      6,
-      5,
-      8,
       4,
-      6
-    ],
-    "qp-free-early": [
-      551,
-      550,
-      552,
-      561,
-      558,
-      552
-    ],
-    "mine-zoo-iron": [
-      2744,
-      2728,
-      2731,
-      2668,
-      2714,
-      2735
-    ],
-    "shilo-village": [
-      2457,
-      2270,
-      2672,
-      2418,
-      2390,
-      2315
-    ],
-    "cook-catherby": [
-      79,
-      80,
-      78,
-      82,
-      78,
-      81
-    ],
-    "herb-34-unlock": [
-      5,
-      4,
-      4,
-      7,
-      2,
-      6
-    ],
-    "tourist-trap": [
-      1290,
-      1302,
-      1281,
-      1308,
-      1291,
-      1311
-    ],
-    "dragon-slayer": [
-      2339,
-      1966,
-      2484,
-      2254,
-      2205,
-      1955
-    ],
-    "merlins-crystal": [
-      934,
-      954,
-      1002,
-      931,
-      957,
-      958
-    ],
-    "wc-36-unlock": [
-      4,
-      5,
-      3,
-      5,
-      6,
-      7
-    ],
-    "holy-grail": [
-      1475,
-      1499,
-      1533,
-      1504,
-      1511,
-      1504
-    ],
-    "qp-early-xp": [
-      1534,
-      1556,
-      1524,
-      1565,
-      1832,
-      1520
-    ],
-    "flax-bowstrings": [
-      3477,
-      3467,
-      3487,
-      3496,
-      3464,
-      3471
-    ],
-    "qp-mid-skilling": [
-      1263,
-      1256,
-      1383,
-      1261,
-      1294,
-      1237
-    ],
-    "craft-flax": [
-      4474,
-      4477,
-      4476,
-      4476,
-      4472,
-      4476
-    ],
-    "fletch-40-unlock": [
-      317,
-      310,
-      304,
-      315,
-      301,
-      310
-    ],
-    "heroes-quest": [
-      2164,
-      2385,
-      2453,
-      2871,
-      2184,
-      2450
-    ],
-    "rune-axe": [
-      553,
-      594,
-      685,
-      493,
-      553,
-      576
-    ],
-    "fletch-banked-willows": [
-      333,
-      330,
-      332,
-      342,
-      329,
-      333
-    ],
-    "fletch-willow": [
-      2662,
-      2687,
-      2651,
-      2616,
-      2770,
-      2659
-    ],
-    "smith-superheat-shop-99": [
-      2511,
-      2494,
-      2492,
-      2507,
-      2579,
-      2512
-    ],
-    "smith-iron-furnace": [
-      4,
-      5,
-      6,
-      6,
-      2,
-      9
-    ],
-    "magic-alch-lundail": [
-      2744,
-      2691,
-      2781,
-      2736,
-      2809,
-      2767
-    ],
-    "arrows-own": [
-      139,
-      137,
-      135,
-      147,
-      135,
-      137
-    ],
-    "qp-frem-ikov-misc": [
-      4442,
-      5357,
-      4547,
-      5054,
-      4513,
-      5189
-    ],
-    "ranged-dragons": [
-      5058,
-      3352,
-      3830,
-      3385,
-      4535,
-      3755
-    ],
-    "plague-city": [
-      768,
-      802,
-      773,
-      796,
-      775,
-      766
-    ],
-    "watchtower": [
-      2122,
-      2169,
-      2123,
-      2204,
-      2141,
-      2135
-    ],
-    "biohazard": [
-      1210,
-      1222,
-      1243,
-      1225,
-      1214,
-      1230
-    ],
-    "underground-pass": [
-      2311,
-      2364,
-      2298,
-      2348,
-      2362,
-      2289
-    ],
-    "regicide": [
-      3447,
-      4107,
-      3885,
-      4031,
-      4036,
-      3655
-    ],
-    "qp-troll-chain": [
-      5304,
-      5254,
-      5367,
-      5387,
-      5514,
-      5233
-    ],
-    "rune-mysteries": [
-      3037,
-      2885,
-      2947,
-      2995,
-      2985,
-      3029
-    ],
-    "family-crest": [
-      2077,
-      1881,
-      2107,
-      1827,
-      2074,
-      1795
-    ],
-    "cooks-assistant": [
-      411,
-      364,
-      238,
-      365,
-      233,
-      231
-    ],
-    "qp-morytania-chain": [
-      4686,
-      4931,
-      5068,
-      4538,
-      5548,
-      4869
-    ],
-    "legends-quest": [
-      7222,
-      5687,
-      5890,
-      5690,
-      6521,
-      6037
-    ],
-    "pray-finish": [
-      626,
-      1362,
-      1195,
-      1524,
-      903,
-      1350
-    ],
-    "herb-druids": [
-      6152,
-      6168,
-      6170,
-      6157,
-      6166,
-      6169
-    ],
-    "rune-pickaxe": [
-      418,
-      354,
-      993
-    ],
-    "body-talisman": [
-      1015,
-      1417,
-      1565
-    ],
-    "rc-fire-yanille": [
-      24446,
-      25359,
-      24563
-    ],
-    "slayer-99": [
-      72227,
-      68052,
-      68535
-    ],
-    "qp-free-late": [
-      4126,
-      3231,
-      3202
-    ],
-    "dwarf-cannon": [
-      1106,
-      1121,
-      883
-    ],
-    "qp-mid-late": [
-      12041,
-      11704,
-      11884
-    ],
-    "qp-early-late": [
-      882,
-      886,
-      883
-    ],
-    "witchs-potion": [
-      373,
-      374,
-      372
-    ],
-    "fishing-contest": [
-      486,
-      487,
-      487
-    ],
-    "sheep-shearer": [
-      4,
-      4,
-      6
-    ],
-    "vampire-slayer": [
-      445,
-      462,
-      446
-    ],
-    "qp-fenkenstrain": [
-      6040,
-      5278,
-      5352
-    ],
-    "curse-kit": [
-      4,
-      5,
-      5
-    ],
-    "water-talisman": [
-      4,
-      5,
       3
     ],
-    "magic-66-curse": [
-      5,
+    "qp-free-early": [
+      563,
+      548,
+      545
+    ],
+    "mine-zoo-iron": [
+      2742,
+      2732,
+      2729
+    ],
+    "shilo-village": [
+      2657,
+      3100,
+      2350
+    ],
+    "cook-catherby": [
+      80,
+      77,
+      76
+    ],
+    "herb-34-unlock": [
+      6,
       3,
       4
     ],
-    "magic-curse-99": [
-      4,
-      4,
+    "tourist-trap": [
+      1284,
+      1119,
+      1265
+    ],
+    "dragon-slayer": [
+      2028,
+      2223,
+      1899
+    ],
+    "merlins-crystal": [
+      897,
+      904,
+      991
+    ],
+    "wc-36-unlock": [
+      7,
+      3,
+      5
+    ],
+    "holy-grail": [
+      1469,
+      1646,
+      1500
+    ],
+    "qp-early-xp": [
+      1550,
+      1507,
+      1543
+    ],
+    "flax-bowstrings": [
+      3479,
+      3462,
+      3467
+    ],
+    "qp-mid-skilling": [
+      1328,
+      1367,
+      1285
+    ],
+    "craft-flax": [
+      4483,
+      4473,
+      4473
+    ],
+    "fletch-40-unlock": [
+      292,
+      295,
+      287
+    ],
+    "heroes-quest": [
+      2381,
+      2944,
+      2315
+    ],
+    "rune-axe": [
+      575,
+      549,
+      697
+    ],
+    "fletch-banked-willows": [
+      336,
+      328,
+      328
+    ],
+    "fletch-willow": [
+      2746,
+      2658,
+      2648
+    ],
+    "smith-superheat-shop-99": [
+      2495,
+      2565,
+      2496
+    ],
+    "smith-iron-furnace": [
+      5,
+      3,
       3
     ],
+    "magic-alch-lundail": [
+      2716,
+      2759,
+      2781
+    ],
+    "arrows-own": [
+      138,
+      136,
+      138
+    ],
+    "qp-frem-ikov-misc": [
+      5057,
+      3963,
+      5625
+    ],
+    "ranged-dragons": [
+      3580,
+      4719,
+      3317
+    ],
+    "plague-city": [
+      777,
+      769,
+      767
+    ],
+    "watchtower": [
+      2151,
+      2119,
+      2128
+    ],
+    "biohazard": [
+      1217,
+      1240,
+      1221
+    ],
+    "underground-pass": [
+      2356,
+      2430,
+      2379
+    ],
+    "regicide": [
+      3873,
+      3474,
+      3583
+    ],
+    "qp-troll-chain": [
+      5777,
+      5303,
+      5458
+    ],
+    "rune-mysteries": [
+      2706,
+      3438,
+      2795
+    ],
+    "family-crest": [
+      1937,
+      2006,
+      1760
+    ],
+    "cooks-assistant": [
+      366,
+      232,
+      361
+    ],
+    "qp-morytania-chain": [
+      3924,
+      4587,
+      3912
+    ],
+    "legends-quest": [
+      6712,
+      7462,
+      5492
+    ],
+    "pray-finish": [
+      1310,
+      673,
+      1463
+    ],
+    "herb-druids": [
+      6174,
+      6168,
+      6168
+    ],
+    "rune-pickaxe": [
+      548,
+      419,
+      416
+    ],
+    "body-talisman": [
+      579,
+      1113,
+      843
+    ],
+    "rc-fire-yanille": [
+      24490,
+      24445,
+      24559
+    ],
+    "slayer-99": [
+      62279,
+      64017,
+      65877
+    ],
+    "qp-free-late": [
+      3648,
+      3517,
+      3465
+    ],
+    "dwarf-cannon": [
+      1172,
+      893,
+      909
+    ],
+    "qp-mid-late": [
+      11676,
+      11724,
+      11859
+    ],
+    "qp-early-late": [
+      934,
+      906,
+      907
+    ],
+    "witchs-potion": [
+      372,
+      381,
+      386
+    ],
+    "fishing-contest": [
+      487,
+      481,
+      485
+    ],
+    "sheep-shearer": [
+      4,
+      3,
+      3
+    ],
+    "vampire-slayer": [
+      458,
+      444,
+      444
+    ],
+    "qp-fenkenstrain": [
+      10500,
+      10048,
+      9827
+    ],
+    "curse-kit": [
+      2,
+      1,
+      2
+    ],
+    "water-talisman": [
+      0,
+      0,
+      0
+    ],
+    "magic-66-curse": [
+      0,
+      0,
+      0
+    ],
+    "magic-curse-99": [
+      0,
+      0,
+      0
+    ],
     "ranged-30-unlock": [
-      6,
-      6,
-      7
+      1,
+      1,
+      1
     ]
   },
   "live": {
-    "restless-ghost": 580,
-    "fm-30-unlock": 330,
-    "dorics-quest": 297,
-    "waterfall": 1432,
-    "fight-arena": 731,
-    "tree-gnome-village": 699,
-    "knight-coins": 1690,
-    "thieve-knights": 1473,
-    "sea-slug": 533,
-    "lundail-runes": 359,
-    "imp-catcher": 374,
-    "fish-3t-shilo": 4239,
+    "restless-ghost": 582,
+    "fm-30-unlock": 378,
+    "dorics-quest": 291,
+    "waterfall": 1383,
+    "fight-arena": 796,
+    "tree-gnome-village": 681,
+    "knight-coins": 1828,
+    "thieve-knights": 1500,
+    "sea-slug": 524,
+    "lundail-runes": 357,
+    "imp-catcher": 371,
+    "fish-3t-shilo": 4294,
     "smith-15-unlock": 459,
-    "knights-sword": 2044,
-    "druidic-ritual": 226,
-    "witchs-house": 386,
-    "grand-tree": 2184,
-    "monkey-madness": 3238,
-    "wc-3t-draynor": 5714,
-    "dig-site": 2986,
-    "fm-willows": 2,
-    "qp-free-early": 552,
-    "mine-zoo-iron": 2859,
-    "shilo-village": 2492,
-    "cook-catherby": 193,
+    "knights-sword": 2033,
+    "druidic-ritual": 225,
+    "witchs-house": 371,
+    "grand-tree": 2182,
+    "monkey-madness": 3356,
+    "wc-3t-draynor": 5730,
+    "dig-site": 2573,
+    "fm-willows": 1,
+    "qp-free-early": 550,
+    "mine-zoo-iron": 2874,
+    "shilo-village": 2774,
+    "cook-catherby": 191,
     "herb-34-unlock": 2,
-    "tourist-trap": 1290,
-    "dragon-slayer": 2736,
-    "merlins-crystal": 1482,
+    "tourist-trap": 1215,
+    "dragon-slayer": 2586,
+    "merlins-crystal": 1457,
     "wc-36-unlock": 2,
-    "holy-grail": 2617,
-    "qp-early-xp": 2239,
-    "flax-bowstrings": 3459,
-    "qp-mid-skilling": 1778,
-    "craft-flax": 4486,
-    "fletch-40-unlock": 512,
-    "heroes-quest": 4493,
-    "rune-axe": 834,
-    "fletch-banked-willows": 490,
-    "fletch-willow": 3105,
-    "smith-superheat-shop-99": 2243,
-    "smith-iron-furnace": 3,
-    "magic-alch-lundail": 3279,
-    "arrows-own": 151,
-    "qp-frem-ikov-misc": 5277,
-    "ranged-dragons": 6473,
-    "plague-city": 782,
-    "watchtower": 2069,
-    "biohazard": 1289,
-    "underground-pass": 2266,
-    "regicide": 3984,
-    "qp-troll-chain": 5115,
+    "holy-grail": 2651,
+    "qp-early-xp": 2184,
+    "flax-bowstrings": 3452,
+    "qp-mid-skilling": 1823,
+    "craft-flax": 4487,
+    "fletch-40-unlock": 494,
+    "heroes-quest": 4622,
+    "rune-axe": 865,
+    "fletch-banked-willows": 487,
+    "fletch-willow": 3115,
+    "smith-superheat-shop-99": 2246,
+    "smith-iron-furnace": 2,
+    "magic-alch-lundail": 3277,
+    "arrows-own": 150,
+    "qp-frem-ikov-misc": 5309,
+    "ranged-dragons": 6359,
+    "plague-city": 773,
+    "watchtower": 2052,
+    "biohazard": 1291,
+    "underground-pass": 2326,
+    "regicide": 3767,
+    "qp-troll-chain": 5284,
     "rune-mysteries": 3341,
-    "family-crest": 2007,
-    "cooks-assistant": 334,
-    "qp-morytania-chain": 4956,
-    "legends-quest": 6731,
-    "pray-finish": 1805,
-    "herb-druids": 6032,
-    "rune-pickaxe": 44,
-    "body-talisman": 726,
-    "rc-fire-yanille": 26088,
-    "slayer-99": 71711,
-    "qp-free-late": 3255,
-    "dwarf-cannon": 889,
-    "qp-mid-late": 11655,
-    "qp-early-late": 927,
-    "witchs-potion": 366,
-    "fishing-contest": 479,
-    "sheep-shearer": 2,
-    "vampire-slayer": 447,
-    "qp-fenkenstrain": 5601
+    "family-crest": 1948,
+    "cooks-assistant": 347,
+    "qp-morytania-chain": 4157,
+    "legends-quest": 7111,
+    "pray-finish": 1794,
+    "herb-druids": 6038,
+    "rune-pickaxe": 1,
+    "body-talisman": 239,
+    "rc-fire-yanille": 25781,
+    "slayer-99": 65996,
+    "qp-free-late": 3279,
+    "dwarf-cannon": 843,
+    "qp-mid-late": 11534,
+    "qp-early-late": 959,
+    "witchs-potion": 372,
+    "fishing-contest": 477,
+    "sheep-shearer": 1,
+    "vampire-slayer": 445,
+    "qp-fenkenstrain": 10169
   },
   "needs": [
     {
@@ -1077,13 +904,6 @@
     "source": "Rows: legs that live Haggisnt walked with 19 of 94 laws, against live runs that cast there (WeeHaggis, NotHaggis, HaggisNew), one run each. Share, an estimate: nine live Lundail trips banked 126, 109, 97, 94, 86, 53, 53, 52 and 19 laws, and the rows up to magic-alch-lundail take 68 of 94, so the missing laws of a trip are on average 0.22 of the 49 that Haggisnt missed"
   },
   "newer": [
-    {
-      "row": "qp-mid-late",
-      "cut": "karamja-visit",
-      "run": "52663456319",
-      "saves": 339,
-      "source": "Tribal Totem to the end of the Trio on Haggisnt's order, seeds 7, 8 and 9, against run 52663788285"
-    },
     {
       "row": "magic-alch-lundail",
       "cut": "walk-alch",

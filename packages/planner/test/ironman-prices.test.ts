@@ -47,7 +47,9 @@ test('an order without the cut for the law shelf pays its share of the quest leg
 
 test('the prices of one route hold on the order of another account', () => {
     const run = practice.NextQuests.ticks as Record<string, number>, other = Object.keys(run).filter(row => row !== 'start');
-    const plan = simulateIronmanSchedule(other, pricedIronmanRows(other, [...prices.cuts, 'favour-at-batch'], { fullShelf: true }, { ...prices, newer: [] }), noRanks, 'realistic');
+    // The route of NextQuests wielded the dagger in the Slayer row.
+    const cuts = [...prices.cuts.filter(cut => cut !== 'slayer-scimitar'), 'favour-at-batch'];
+    const plan = simulateIronmanSchedule(other, pricedIronmanRows(other, cuts, { fullShelf: true }, { ...prices, newer: [] }), noRanks, 'realistic');
     const played = Object.values(run).reduce((a, b) => a + b, 0);
     expect(Math.abs(plan.endTick / played - 1)).toBeLessThan(0.02);
 });
