@@ -1478,6 +1478,54 @@ test.each(['fresh', 'stale', 'refused'])('a step clicks only an actionable messa
  }
 });
 
+test('a step opens the shut door in front of a loc that the client clicked without a route', async () => {
+ const { openQuest } = await import('./quest-lib');
+ // Creature of Fenkenstrain, hosted run 52683589079 seed 9: the client reported success with data.routed false for the
+ // stairwell door behind the shut hall door, and each retry sent the same click.
+ let tick = 0, hallOpen = false, stairsOpen = false;
+ const sent: string[] = [];
+ const callbacks = new Set<() => void>();
+ const shut = (x: number, reachable: boolean) => ({ id: 1530, name: 'Door', x, z: 3555, level: 0, distance: 3545 - x, reachable, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] });
+ const session: any = {
+  name: 'DoorBot',
+  tick: () => tick,
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  onMessage: () => () => {},
+  dispose: async () => {},
+  client: { var: [] },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { worldX: 3545, worldZ: 3555, level: 0, hp: 50, maxHp: 50, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50, xp: 101333 }],
+    inventory: [], equipment: [], nearbyNpcs: [], groundItems: [], gameMessages: [], varps: {},
+    nearbyLocs: [...(hallOpen ? [] : [shut(3545, true)]), ...(stairsOpen ? [] : [shut(3540, hallOpen)])],
+    dialog: { isOpen: false, text: '', options: [] },
+   }),
+   getInventory: () => [],
+   getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+   getSkill: () => ({ level: 50, baseLevel: 50 }),
+   getSkillXp: () => 0,
+  },
+  direct: async (a: any) => {
+   if (a.type === 'interactLoc') sent.push(`${a.x}`);
+   const routed = a.x === 3545 || hallOpen;
+   if (a.x === 3545) hallOpen = true;
+   else if (routed) stairsOpen = true;
+   return { success: true, data: { routed } };
+  },
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  await q.step('stairwell door', () => q.opLoc({ id: 1530, x: 3540, z: 3555 }), () => stairsOpen, 6, 3);
+  expect(sent).toEqual(['3540', '3545', '3540']);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
 test('a step sends again at once after "I can\'t reach that!", not at the end of its wait', async () => {
  const { openQuest } = await import('./quest-lib');
  // Tourist Trap, Ana in the mine cart (route chain 50226565062): the use sent in the last tick of the walk got "I can't

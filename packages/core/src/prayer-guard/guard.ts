@@ -91,9 +91,6 @@ const SCRIPT_PRAYER_TICKS = 20;
 // The ticks in which the guard still knows the NPC that an auto-retaliate fight was with.
 const ENGAGED_TICKS = 20;
 
-/** The server sends the prayers in the first ticks of a login. */
-const LOGIN_PRAYER_TICKS = 5;
-
 export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const every = o.every ?? 3, calm = o.calmTicks ?? CALM_TICKS;
     if (!Number.isSafeInteger(every) || every < 1 || every > 4) throw new Error('prayer guard: every must be 1..4');
@@ -117,8 +114,6 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Scoped protection requests (hold.ts protectSessionPrayer): the guard keeps the prayer as its own.
     const forcedProtects: { index: number; steady: boolean; startedOff: boolean }[] = [];
     const heldPrayers = new Set<number>();
-    /** The tick up to which the guard waits for the prayers that a login shows. */
-    let leftOnTill = o.atLogin ? s.tick() + LOGIN_PRAYER_TICKS : -Infinity;
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
     let pending: Pending = { kind: 'none' };
@@ -237,7 +232,21 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const beforeInput = (a: Action, attack: boolean, cost: number) => {
         const st = s.sdk.getState(), prayers = st?.prayers;
         const now = s.tick();
-        if (flicksPaused || forcedProtects.at(-1)?.steady) return;
+        if (flicksPaused) return;
+        const scope = forcedProtects.at(-1);
+        if (scope?.steady) {
+            // A button after the action would cancel it. The action closes an open text box too, so the box does not stop the button.
+            if (stats.yielded || stats.manual || !st?.player || st.player.isDead || !prayers || prayers.prayerPoints < 1) return;
+            if (windowOpen(st, dialogOpenedAt, client) && !actionClosesChatModal(a)) return;
+            if (believedPrayers(st, intents, now).includes(scope.index)) return;
+            if (inputs + (sentAt === now ? sent : 0) + 1 + cost > TICK_INPUTS) return;
+            why = 'steady protection before input';
+            toggle(scope.index);
+            intents.set(scope.index, { on: true, at: now });
+            owned.set(scope.index, now);
+            stats.protects++;
+            return;
+        }
         syncDialogOpened(st, now);
         if (stats.yielded || !st?.player || st.player.isDead || !prayers || prayers.prayerPoints < 1 || windowOpen(st, dialogOpenedAt, client)) return;
         // The second tick of a flick comes before the script's input. In the flick's first tick the guard keeps one input
@@ -465,15 +474,18 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         lost = null;
         const a = l?.pending.action;
         if (!l || !a || stopped || l.at !== s.tick() || sentAt !== l.at || sent === 0) return;
-        if (a.type !== 'interactNpc' && a.type !== 'interactLoc' && a.type !== 'useItemOnLoc') return;
+        const onNpc = a.type === 'interactNpc' || a.type === 'useItemOnNpc';
+        if (!onNpc && a.type !== 'interactLoc' && a.type !== 'useItemOnLoc') return;
+        // An item used on an NPC has the same walk and the same input cost as a click on it.
+        const like = onNpc ? { ...a, type: 'interactNpc' } : a;
         const st = s.sdk.getState();
         if (st?.player?.delayed) return;
-        if (targetDistance(a, st) <= (a.type === 'interactNpc' ? 1 : 2)) {
+        if (targetDistance(like, st) <= (onNpc ? 1 : 2)) {
             const p = st?.player;
-            if (a.type !== 'interactNpc' && p) watch = { pending: l.pending, at: l.at, x: p.worldX, z: p.worldZ, level: p.level, still: 0 };
+            if (!onNpc && p) watch = { pending: l.pending, at: l.at, x: p.worldX, z: p.worldZ, level: p.level, still: 0 };
             return;
         }
-        if (sent + actionInputCost(a, st) > TICK_INPUTS) return;
+        if (sent + actionInputCost(like, st) > TICK_INPUTS) return;
         send({ ...a });
         stats.resends++;
         pending = { ...l.pending, still: 0 };
@@ -646,9 +658,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const active = believedPrayers(st, intents, now, STATE_LAG - 1);
         // No script turned on what the login shows. Without an owner such a prayer stayed on for the whole fight: 27 points in
         // 68 ticks for Protect from Melee with Ultimate Strength (fight-arena, after 23 ticks without a connection).
-        if (now <= leftOnTill && active.length) {
-            leftOnTill = -Infinity;
-            if (!stats.manual) for (const i of active) { owned.set(i, now); keep.set(i, prayerKeepExpiry(i, now, calm)); }
+        // Until a script sends its first prayer button, each prayer that shows is from the login or from the guard. A login prayer
+        // can show late: after a hold, or after the first button of the guard.
+        if (o.atLogin && scriptPrayerAt === -Infinity) {
+            for (const i of active) if (prayers.activePrayers[i] && !owned.has(i)) { owned.set(i, now); keep.set(i, prayerKeepExpiry(i, now, calm)); }
         }
         const caught = fish.observeTick(st, now, fishing(st), s.client);
 
@@ -831,6 +844,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 intents.set(required.index, { on: true, at: now });
                 owned.set(required.index, now);
                 stats.protects++;
+                // The button cancelled the action that the account was on the way to.
+                if (pending.kind === 'other' && pending.type !== 'pickupItem' && !pending.animated) { lost = { pending, at: now }; pending = { kind: 'none' }; }
+                else resend(st);
             } else if (!windows && !p.delayed && reserve !== null) {
                 // The boost of the swings goes on beside the steady prayer, and never touches it.
                 const swap = [...wanted.filter(i => isOffencePrayer(i) && !active.includes(i)), ...active.filter(i => isOffencePrayer(i) && owned.has(i) && !wanted.includes(i))];

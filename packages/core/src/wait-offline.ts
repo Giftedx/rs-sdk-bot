@@ -152,6 +152,19 @@ export function nextWait(key: string, max: number): number {
 /** Ends the count of `key`: the step has its resource. */
 export const clearWaits = (key: string): void => { waitsAsked.delete(key); };
 
+/**
+ * The next logged-out wait for an item that a step cannot go on without, as the text for its RESULT line: the restock of
+ * the units that are missing. Null after `looks` waits: the step then ends with its own reason. The waits are of the kind
+ * that the runner repeats RESTOCK_MAX_RERUNS times.
+ */
+export const SHELF_LOOKS = RESTOCK_MAX_RERUNS;
+export function shelfWaitText(key: string, o: { missing: number; every: number }, looks = SHELF_LOOKS): string | null {
+    const look = nextWait(`shelf:${key}`, looks);
+    const ticks = Math.max(1, o.missing) * o.every + RESPAWN_MARGIN_TICKS;
+    return look ? `${waitRestockText(Math.min(ticks, RESTOCK_LOOK_TICKS))} look=${look}/${looks}` : null;
+}
+export const clearShelfWaits = (key: string): void => clearWaits(`shelf:${key}`);
+
 const restocks = new Map<string, { waited: number; asked: number; left: number }>();
 /**
  * The next logged-out wait for a shelf, or 0 to go on without it. `missing` units are still wanted, the visit `found` some and

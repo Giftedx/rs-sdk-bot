@@ -55,7 +55,9 @@ import { setLoginWait } from '../../packages/core/src/relog-chain';
 import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
-import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { clearShelfWaits, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
+import { restockTicksAt } from '../../packages/core/src/shop-index';
 import { siteOfStep, spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { TUTAB_LAWS_MM_COINS } from '../../packages/planner/src/ironman-schedule';
@@ -87,10 +89,9 @@ import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/wor
 import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
 import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
-import { BLUE_DRAGON_MULTI_SAFE, buysAtHickton, campArrowsAtArmourVisit, startsAtSeers } from '../../packages/workers/src/combat/ranged-dragons';
+import { buysAtHickton, campArrowsAtArmourVisit, inBlueDragonRoom, startsAtSeers } from '../../packages/workers/src/combat/ranged-dragons';
 import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { alchBowReserve } from '../../packages/workers/src/market/lundail-shelf';
-import { blueTripResumes } from '../../packages/workers/src/combat/trip-kit';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
@@ -138,8 +139,11 @@ export const KNIGHT_COINS_PER_TICK = 11.95;
 export const KNIGHT_TRIP_MIN_COINS = 500;
 /** Small pre-99 coin shortfalls picked from Man/Woman NPCs without waiting for Thieving 99. */
 export const EARLY_MEN_COIN_MAX = 90;
-/** The same for a step that has stopped for want of coins: without the farm the row ends. */
-export const REPAIR_MEN_COIN_MAX = 160;
+/**
+ * The same for a step that has stopped for want of coins: without the farm the row ends. The 18 runes of Waterfall Quest cost
+ * 432 coins at three shelves that other players have emptied to a half.
+ */
+export const REPAIR_MEN_COIN_MAX = 450;
 export const MAN_COINS_PER_PICK = 3;
 const COINS = 'coins';
 
@@ -513,6 +517,21 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
+/**
+ * A step that ended because a shelf held too few of an item it needs: the result with a logged-out wait for the restock, and
+ * the step that buys the rest at the same counter. Null when the result asks for its own wait, names coins or a death, or
+ * when the row goes on without the step: a useful item never waits. After SHELF_LOOKS waits the result names the shelf.
+ */
+export function shelfWait(account: string, step: RowStep | null, result: string, since: number): { result: string; buy: string | null; key: string } | null {
+    if (stepResultOk(step, result) || parseWaitOffline(result) !== null || afterFailure(step, Infinity) === 'on') return null;
+    const why = result.split(/\s{2}xp=/)[0]!;
+    if (/\bdied\b(?!=false)/.test(result) || /\b995:\d|\bcoins?\b/i.test(why)) return null;
+    const shelf = emptyShelfOf(account, why, since), every = shelf && restockTicksAt(shelf.shop, shelf.id, shopSlug);
+    if (!shelf || !every) return null;
+    const key = `${account.toLowerCase()}:${shelf.shop}:${shelf.id}`, wait = shelfWaitText(key, { missing: shelf.missing, every });
+    if (!wait) return { result: result.replace(/^RESULT fail /, `RESULT fail ${shelf.shop} had no ${shelf.name} on ${SHELF_LOOKS} looks: `), buy: null, key };
+    return { result: `${result} ${wait}`, buy: `scripts/route/shelf-buy.ts SHELF_SHOP=${shelf.shop} SHELF_ITEM=${shelf.id} SHELF_COUNT=${shelf.missing}`, key };
+}
 /** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
 export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && /\bdied\b(?!=false)/.test(result);
 
@@ -582,7 +601,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const owned = CAMP_ARROW_IDS.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0);
         // A dropped session at the camp goes on from its safespot (campResumeArrow). The way to Lowe and back takes about
         // 450 ticks, and a refill of the camp 106 to 547 only if the arrows run out.
-        if (owned >= CAMP_START_ARROWS && view.pos && blueTripResumes('blue', { resumeAtSafe: true, safe: BLUE_DRAGON_MULTI_SAFE }, { worldX: view.pos.x, worldZ: view.pos.z, level: view.pos.level })) {
+        if (owned >= CAMP_START_ARROWS && view.pos && inBlueDragonRoom({ worldX: view.pos.x, worldZ: view.pos.z, level: view.pos.level })) {
             return { run: false, why: `at the camp with ${owned} arrows` };
         }
         const goal = campArrowGoal(view.skills.Ranged ?? 0, parseStep(step.text).env.CAMP_BONES === '0' ? 0 : prayerBonesShort(view));
@@ -974,6 +993,12 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
         const q = sweepQuestName(s.text);
         return q && stepDecision(s, view).run ? [q] : [];
     });
+}
+
+/** The steps that the coins at the start of a row must pay: those before its own open farm for the rest (RowStep.fundsRest). */
+export function stepsToFund(steps: readonly RowStep[], view: AccountView | null): readonly RowStep[] {
+    const farm = steps.findIndex(s => s.fundsRest && stepDecision(s, view).run);
+    return farm < 0 ? steps : steps.slice(0, farm);
 }
 
 /** The coins that the steps still to play pay beside the quest sweeps (RowStep.coins). */
@@ -2444,7 +2469,25 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const runStep = async (text: string, step: RowStep | null = null, repaired = false, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
-        const execute = () => recoverTrip(() => runOnce(text), step?.trains);
+        let shelf: { buy: string; key: string } | null = null;
+        const asked = (result: string, since: number): string => {
+            const wait = shelfWait(ctx.account, step, result, since);
+            shelf = wait?.buy ? { buy: wait.buy, key: wait.key } : null;
+            if (wait) emit(`PLAN_ROW_SHELF_WAIT ${JSON.stringify({ stage: stage.id, step: text, buy: wait.buy })}`);
+            return wait?.result ?? result;
+        };
+        const execute = async (): Promise<string> => {
+            if (shelf) {
+                const { key, buy } = shelf, from = Date.now(), bought = await runOnce(buy);
+                if (stepResultOk(null, bought)) { clearShelfWaits(key); shelf = null; }
+                else {
+                    const short = asked(bought, from);
+                    if (short !== bought) return short;
+                }
+            }
+            const from = Date.now();
+            return asked(await recoverTrip(() => runOnce(text), step?.trains), from);
+        };
         let result = await execute();
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
         let previous: string | undefined;
@@ -2685,7 +2728,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             && spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(spec.items, curView);
         const prepay = row === 'smith-iron-furnace' && cost > 0 && curView?.bankObserved;
         const west = prepay ? planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id)!.spec : null;
-        const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : spec.steps, curView);
+        const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : stepsToFund(spec.steps, curView), curView);
         // Buy the next Varrock kit and fund the Family Crest sweep from the same knight visit.
         // The Fremennik quests can otherwise use the last coins before Zaff.
         const batch = (row === 'qp-frem-ikov-misc' || prepay) && sweeps.includes('viking');
@@ -2693,7 +2736,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins, undefined, curView.pos) : null;
         if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
         if (prepay && supply) supply.coins.floor += cost;
-        const stepCoins = openStepCoins(spec.steps, curView);
+        const stepCoins = openStepCoins(stepsToFund(spec.steps, curView), curView);
         if (supply) supply.coins.floor += stepCoins;
         const farm = itemOnlySatisfied ? null : rowCoinFarm(supply ? cost : cost + stepCoins, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm, floor: supply?.coins.floor ?? stepCoins };

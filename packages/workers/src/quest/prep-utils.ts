@@ -10,6 +10,7 @@ import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '..
 import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { questFlags } from '../../../core/src/quest-status';
 import { offMap } from '../../../core/src/shop-index';
+import { noteShort } from '../../../core/src/shop-seen';
 import { waitUntil } from '../../../core/src/ticks';
 import { itemStackable } from '../bank-artisan/catalog';
 import { dropSlotsBurst } from '../gather/knife-reset';
@@ -361,6 +362,7 @@ async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: reado
             if (!q.st()?.shop?.isOpen) return false;
             const shopItems = (q.st()?.shop?.shopItems ?? []) as Array<{ id: number; name: string; count: number }>;
             const match = shopItems.find((si) => si.id === spec.id || spec.pattern.test(si.name ?? ''));
+            noteShort(q.s.name, spec.id, need);
             if (!match || match.count <= 0) {
                 markShopItemDrained(npcPattern, spec.id);
                 continue;
@@ -380,6 +382,7 @@ async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: reado
             const before = q.cnt(spec.id);
             await q.s.bot.buyFromShop(spec.pattern, buyAmt);
             const bought = await q.waitUntil(() => q.cnt(spec.id) > before, 6);
+            noteShort(q.s.name, spec.id, spec.wantTotal - q.cnt(spec.id));
             if (bought) clearShopItemDrained(npcPattern, spec.id);
             else if (!q.st()?.shop?.isOpen) return false;
         }

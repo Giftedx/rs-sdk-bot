@@ -36,7 +36,7 @@ import { mdaughterNeeds } from './mdaughter';
 import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, openerFirst, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -148,7 +148,7 @@ import {
     useStageTour,
     lessBought,
     jailerBowKit,
-    keepsItem,
+    keepsItem, questLeftover,
     lightPlan,
     manorFoodNeed,
     manorPoisonNeed,
@@ -1048,6 +1048,14 @@ export function hauntedMineOwnedCasts(magic: number, owned: (id: number) => numb
 }
 
 /**
+ * The owned cast runes with the air runes of all their casts, when air is the only rune that is short. The shop trip then
+ * buys that air and no cast rune, which costs fewer coins than a full kit of one spell.
+ */
+export function hauntedMineAirShort(magic: number, owned: (id: number) => number): { runes: Item[]; air: number } | undefined {
+    return hauntedMineOwnedCasts(magic, (id) => (id === 556 ? Number.MAX_SAFE_INTEGER : owned(id)));
+}
+
+/**
  * The rune, its count and the air runes for the Haunted Mine fight; `presetBlood` is the preset's blood count.
  * `noShelf` marks a rune that no seller can supply now: coins buy it only when a shelf can. Live shop-seen: the Magic
  * Guild, the only blood seller, listed blood on 3 of 37 opens, and the death shelves of the guild, Betty and Aubury on
@@ -1081,6 +1089,14 @@ const HAUNTED_EXIT_MAX_MEAL_CUT = 5;
 export const HAUNTED_EXIT_MIN_MEALS = 14;
 
 /**
+ * The laws that a teleport out of Morytania may spend. It keeps the exit laws of the next quests and the laws of Legends'
+ * Quest, not the hold of the route for optional teleports: the walk out takes 350 to 400 ticks.
+ */
+export function exitSpendableLaws(o: { owned: number; exitLaws: number; legendsDone: boolean }): number {
+    return Math.max(0, o.owned - Math.max(o.exitLaws, o.legendsDone ? 0 : HAUNTED_EXIT_KEEP_LAWS));
+}
+
+/**
  * Stages 1 Law rune (563) on Haunted Mine so morytania-exit can cast Varrock Teleport straight out of the mine
  * instead of walking the Paterdomus exit route (~-375t). Uses the worn Staff of fire (1387) and leftover combat
  * Air runes (556); skips if Magic < 25, spendableLaws < 1, no fire staff/rune, or pack room after optional
@@ -1095,7 +1111,7 @@ export function hauntedMineExitTelePlan(opts: {
     withdraw: readonly Item[];
     need: ReadonlyMap<number, number>;
     shopCoins: number;
-}): { addLaw: boolean; depositCoins: boolean; cutMeal?: number; cutCount?: number } {
+}): { addLaw: boolean; depositCoins: boolean; cutMeal?: number; cutCount?: number; depositCount?: number } {
     const { magicLevel, spendableLaws, pack, bank, worn, withdraw, need, shopCoins } = opts;
     if (magicLevel < 25 || spendableLaws < 1) return { addLaw: false, depositCoins: false };
     if (countItems(pack, 563) + countItems(withdraw, 563) > 0) return { addLaw: false, depositCoins: false };
@@ -1112,9 +1128,13 @@ export function hauntedMineExitTelePlan(opts: {
     if (over <= 0) return { addLaw: true, depositCoins };
     // The meal plan fills the free slots, so the rune takes the slot of the smallest meal. The walk out costs about 400 ticks.
     const meals = mealCount([...pack, ...withdraw]);
-    const cut = [...mealIdsBySlot()].reverse().find((id) => countItems(withdraw, id) >= over);
+    const smallFirst = [...mealIdsBySlot()].reverse();
+    // A second try starts with its meals in the pack. Then the pass banks the ones that the withdrawal cannot leave out.
+    const cut = smallFirst.find((id) => countItems(withdraw, id) >= over)
+        ?? smallFirst.find((id) => countItems(withdraw, id) + countItems(pack, id) >= over);
     if (over > HAUNTED_EXIT_MAX_MEAL_CUT || cut === undefined || meals - over < HAUNTED_EXIT_MIN_MEALS) return { addLaw: false, depositCoins: false };
-    return { addLaw: true, depositCoins, cutMeal: cut, cutCount: over };
+    const cutCount = Math.min(over, countItems(withdraw, cut));
+    return { addLaw: true, depositCoins, cutMeal: cut, cutCount, ...(cutCount < over ? { depositCount: over - cutCount } : {}) };
 }
 
 // QUEST_SWEEP_AFTER_CRASH=1: the last session of the account has no confirmed logout, so a started quest can be one that a
@@ -1161,12 +1181,14 @@ export function startStand(client: unknown, start: Tile): Tile {
 /**
  * The Varrock Teleport runes that Shades of Mort'ton takes along when its row leaves Morytania after it (MORYTANIA_EXIT=1,
  * plan-stages.ts planRowSpec): morytania-prep.ts exit casts it. The walk out took 350 ticks, the teleport 36. A worn staff
- * of fire pays the fire rune. Empty when a rune is short.
+ * of fire pays the fire rune. Empty when a rune is short. `leavesFirst`: a stop outside Morytania comes before the quest, and
+ * its way can cast the runes in the pack, so the exit gets its own.
  */
 export function morytaniaExitRunes(opts: {
     magicLevel: number; spendableLaws: number; pack: readonly Item[]; bank: readonly Item[]; worn: readonly Item[]; withdraw: readonly Item[];
+    leavesFirst?: boolean;
 }): Item[] {
-    const { magicLevel, spendableLaws, pack, bank, worn, withdraw } = opts;
+    const { magicLevel, spendableLaws, bank, worn, withdraw } = opts, pack = opts.leavesFirst ? [] : opts.pack;
     if (magicLevel < 25 || spendableLaws < 1) return [];
     const runes = [{ id: 563, count: 1 }, { id: 556, count: 3 }, ...(worn.some((i) => i.id === 1387) ? [] : [{ id: 554, count: 1 }])];
     const out: Item[] = [];
@@ -1724,6 +1746,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     // The kit items that a resumed stage spent (QuestResume.spent): the later packs below do not add them back.
     let spent: readonly number[] = [];
     let resumed: { resume: QuestResume; stage: number } | undefined;
+    let caughtStart: Tile | undefined;
     let heldAtEntry: (id: number) => number = () => 0;
     let entryJournal: QuestJournalState | undefined;
     let arenaCover: { release(): void } | undefined;
@@ -1832,6 +1855,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 heldAtEntry = (id) => countItems(holds, id);
                 resumed = { resume: r, stage };
                 (s as { questFrom?: number }).questFrom = start.from;
+            }
+            const caught = entry.kind === 'run' ? caughtBeforeStart(quest, (id) => countItems(holds, id) + countItems(s.bankView?.() ?? [], id)) : undefined;
+            if (caught) {
+                console.log(`QUEST_SWEEP_CAUGHT ${JSON.stringify({ quest, ...caught })}`);
+                spent = caught.spent;
+                for (const id of spent) base.delete(id);
+                held = caught.held;
+                caughtStart = caught.start;
             }
         }
         const baseLevel = (name: string) => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
@@ -2455,7 +2486,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const cast = hauntedMineCastRunes(n, baseLevel('Magic'), ownedRune, countItems(pack(), COINS) + countItems(rows(), COINS), noShelf);
                 // Three live runs held 16 to 19 death runes and about 37 chaos runes, and walked to three rune shops for the
                 // rest: staged in 933 and 938 ticks.
-                const own = ownedRune(cast.rune) < cast.count ? hauntedMineOwnedCasts(baseLevel('Magic'), ownedRune) : undefined;
+                const own = ownedRune(cast.rune) < cast.count
+                    ? hauntedMineOwnedCasts(baseLevel('Magic'), ownedRune) ?? hauntedMineAirShort(baseLevel('Magic'), ownedRune)
+                    : undefined;
                 const kit = own ?? { runes: [{ id: cast.rune, count: cast.count }], air: cast.air };
                 console.log(`QUEST_SWEEP_HAUNTED_CAST ${JSON.stringify({ rune: kit.runes[0]!.id, count: kit.runes[0]!.count, noShelf: [565, 560].filter(noShelf), ...(own ? { owned: own.runes } : {}) })}`);
                 base.delete(565);
@@ -2836,14 +2869,17 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             // Before the teleport plan of the way there: that plan took the last law, and it then counted as the one for the way out.
             let hauntedExitDepositCoins = false;
-            if (quest === 'hauntedmine' && !viewRows) {
+            let hauntedExitDepositMeal: { id: number; count: number } | undefined;
+            const exitLaws = () => exitSpendableLaws({
+                owned: countItems(pack(), 563) + countItems(rows(), 563),
+                exitLaws: reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')),
                 // The kept laws are for Legends' Quest: a run that has done it spends the last one here.
-                const legendsDone = questFlags(s.client)?.find((f) => f.name === 'Legends Quest')?.state === 'complete';
-                const exitLawFloor = Math.max(reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')), legendsDone ? 0 : HAUNTED_EXIT_KEEP_LAWS);
-                const exitSpendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - exitLawFloor);
+                legendsDone: questFlags(s.client)?.find((f) => f.name === 'Legends Quest')?.state === 'complete',
+            });
+            if (quest === 'hauntedmine' && !viewRows) {
                 const exitTele = hauntedMineExitTelePlan({
                     magicLevel: baseLevel('Magic'),
-                    spendableLaws: exitSpendableLaws,
+                    spendableLaws: exitLaws(),
                     pack: pack(),
                     bank: rows(),
                     worn: worn(),
@@ -2854,10 +2890,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (exitTele.addLaw) {
                     if (exitTele.cutMeal !== undefined) {
                         const at = p.withdraw.findIndex((w) => w.id === exitTele.cutMeal && w.count >= exitTele.cutCount!);
+                        if (exitTele.depositCount) hauntedExitDepositMeal = { id: exitTele.cutMeal, count: exitTele.depositCount };
                         if (at >= 0) p.withdraw[at] = { ...p.withdraw[at]!, count: p.withdraw[at]!.count - exitTele.cutCount! };
                         if (p.withdraw[at]?.count === 0) p.withdraw.splice(at, 1);
                         const wanted = need.get(exitTele.cutMeal);
-                        if (wanted !== undefined) need.set(exitTele.cutMeal, Math.max(0, wanted - exitTele.cutCount!));
+                        if (wanted !== undefined) need.set(exitTele.cutMeal, Math.max(0, wanted - exitTele.cutCount! - (exitTele.depositCount ?? 0)));
                     }
                     p.withdraw.push({ id: 563, count: 1 });
                     need.set(563, Math.max(need.get(563) ?? 0, 1));
@@ -2936,7 +2973,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'mortton' && process.env.MORYTANIA_EXIT === '1' && !viewRows) {
                 const exit = morytaniaExitRunes({
                     magicLevel: baseLevel('Magic'), pack: pack(), bank: rows(), worn: worn(), withdraw: p.withdraw,
-                    spendableLaws: countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws,
+                    leavesFirst: stageStops.some((t) => !isMorytaniaTile(t)),
+                    spendableLaws: exitLaws(),
                 });
                 for (const { id, count } of exit) {
                     const at = p.withdraw.find((w) => w.id === id);
@@ -2952,7 +2990,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const requiredItem = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable, shop.coins);
             const keep = (id: number) => requiredItem(id) || keepsFightMeal(chainFight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
-            const leftover = (id: number) => journal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && tradeable(id) === false;
+            const leftover = (id: number) => questLeftover(quest, id, { journal, wanted: (x) => need.has(x) || toolIds.has(x), held, tradeable });
             const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));
             const extraSupplyItems = [
                 ...shop.buys.map((b) => ({ id: b.id, count: b.count })),
@@ -3042,6 +3080,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (hauntedExitDepositCoins && !planDeposits.some((d) => d.id === COINS)) {
                 planDeposits.push({ id: COINS, count: -1 });
             }
+            const exitMeal = hauntedExitDepositMeal;
+            if (exitMeal && !planDeposits.some((d) => d.id === exitMeal.id)) planDeposits.push(exitMeal);
             const inputRows = () => [
                 ...p.withdraw,
                 ...shop.buys,
@@ -3490,7 +3530,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         const resumeTile = resumed?.resume.start?.(resumed.stage, (id) => countItems(holds, id), here());
         if (resumeTile) console.log(`QUEST_SWEEP_RESUME_START ${JSON.stringify({ quest, stage: resumed!.stage, at: resumeTile })}`);
-        const start = resumeTile ?? preset.position;
+        const start = resumeTile ?? caughtStart ?? preset.position;
         const exit = await leaveStronghold(s);
         if (!exit.ok) return fail(exit.detail!);
         const reachReserve = stagingReserve(need, food);

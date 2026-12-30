@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { healStep, mealDeath, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, stepDecision, withOfflineTrip } from './plan-row-live';
+import { healStep, mealDeath, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
+import { noteShelf } from '../../packages/core/src/shop-seen';
+import { parseWaitOffline, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
@@ -131,4 +133,20 @@ describe('healStep', () => {
         expect(healStep(observedAccountView(status(99), status(1, [])))).toBeNull();
         expect(healStep(observedAccountView(status(1), status(99, [])))).not.toBeNull();
     });
+});
+
+test('a needed item that a shelf ran out of is bought at the same counter after a logged-out restock, 12 looks at most', () => {
+    noteShelf('ThinShelf', { isOpen: true, title: "Jiminua's Jungle Store.", shopItems: [{ id: 175, name: 'Antipoison(3)', count: 0 }] }, 1_000);
+    const fail = 'RESULT fail crest-prep Jiminua sold 1 antipoison too few  xp=magic=1 died=false msgs=You pay the 30 coins...';
+    const ask = (result = fail, step: Parameters<typeof shelfWait>[1] = { text: 'scripts/route/crest-prep.ts' }, since = 900) => shelfWait('ThinShelf', step, result, since);
+    const first = ask()!;
+    expect(first.buy).toBe('scripts/route/shelf-buy.ts SHELF_SHOP=jiminuas-jungle-store SHELF_ITEM=175 SHELF_COUNT=1');
+    expect(parseWaitOffline(first.result)).toBe(152);
+    expect(shouldWaitOffline(first.result, SHELF_LOOKS - 1)).toBe(152);
+    // A useful item, short coins, a death, an own wait and a shelf of an earlier step ask for nothing.
+    expect(ask(fail, { text: 'x', tries: 1 })).toBeNull();
+    for (const other of ['RESULT ok', 'RESULT fail no antipoison, missing 995:966', 'RESULT fail no antipoison  xp= died=true', 'RESULT fail no antipoison wait_offline=60']) expect(ask(other)).toBeNull();
+    expect(ask(fail, null, 1_001)).toBeNull();
+    for (let i = 2; i <= SHELF_LOOKS; i++) expect(ask()!.result).toContain(`look=${i}/${SHELF_LOOKS}`);
+    expect(ask()).toMatchObject({ buy: null, result: expect.stringMatching(/^RESULT fail jiminuas-jungle-store had no Antipoison\(3\) on 12 looks: crest-prep/) });
 });

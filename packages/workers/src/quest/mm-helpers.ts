@@ -209,6 +209,20 @@ export function gardenEntryHp(maxHp: number): number {
     return Math.max(14 + 12 + 2 + 1, Math.min(maxHp, 14 + 3 * 12 + 2 + 1));
 }
 
+/** The Hitpoints for the garden way. With no meal left the account gets no more, and each tick of waiting beside the guards costs
+ *  some, so it goes with enough for the guard, one archer and the poison. */
+export function gardenCrossingHp(reserve: number, meals: number): number {
+    return meals > 0 ? reserve : Math.min(reserve, gardenEntryHp(0));
+}
+
+/** The nearest pest within `r` tiles that has a way to the player. One behind a rock cannot hit, and an attack on it is refused. */
+export function nearestPest<T extends { name: string; x: number; z: number; reachable?: boolean }>(
+    npcs: readonly T[], re: RegExp, at: { worldX: number; worldZ: number }, r: number,
+): T | undefined {
+    const far = (n: T) => Math.max(Math.abs(n.x - at.worldX), Math.abs(n.z - at.worldZ));
+    return npcs.filter(n => re.test(n.name) && !/monkey guard/i.test(n.name) && n.reachable !== false && far(n) <= r).sort((a, b) => far(a) - far(b))[0];
+}
+
 export function gardenCrossingReady(hp: number, minimum: number, points: number, protectedNow: boolean): boolean {
     return hp >= minimum && points > 0 && protectedNow;
 }
@@ -327,10 +341,15 @@ export function tutabTravelBudget(meals: number, coins: number): number {
 
 /** Daga's shelf on Ape Atoll (mm_scimitar_shop2, after Monkey Madness): four dragon scimitars at 100,000 coins, 2,000 more for each
  *  one short, so the last one costs 106,000. One comes back in 500 world ticks. */
-export const DRAGON_SCIMITAR = 4587, DRAGON_SCIMITAR_COINS = 106_000, SCIMITAR_RESTOCK_TICKS = 500, SCIMITAR_RESTOCK_WAITS = 4;
+export const DRAGON_SCIMITAR = 4587, DRAGON_SCIMITAR_COINS = 106_000, SCIMITAR_RESTOCK_TICKS = 500, SCIMITAR_RESTOCK_WAITS = 30;
+/** The logged-out wait before look `waits + 1`: one restock four times, then three. Each login costs 6 ticks on each open board. */
+export const scimitarWaitTicks = (waits: number): number => (waits < 4 ? 1 : 3) * SCIMITAR_RESTOCK_TICKS;
+/** The looks at the shelf while the release gate or a failed logout keeps the account online, 50 ticks apart.
+ *  They hold one restock and end before the 900 quiet ticks of STALL_TICKS. */
+export const SCIMITAR_ONLINE_LOOKS = 14, SCIMITAR_ONLINE_TICKS = 50;
 /** True when a logged-out restock can still sell the scimitar: the shelf is empty, or its price is above the coins. */
-export const waitsForScimitar = (line: { id: number; count: number }, got: number, waits: number): boolean =>
-    line.id === DRAGON_SCIMITAR && got < line.count && waits < SCIMITAR_RESTOCK_WAITS;
+export const waitsForScimitar = (line: { id: number; count: number }, got: number, waits: number, most = SCIMITAR_RESTOCK_WAITS): boolean =>
+    line.id === DRAGON_SCIMITAR && got < line.count && waits < most;
 /** The base cost of each rune that Tutab sells (mm_magic_shop: fire, water, air, earth, law). */
 export const TUTAB_RUNES: Readonly<Record<number, number>> = { 554: 4, 555: 4, 556: 4, 557: 4, 563: 40 };
 /** The most units that the shelf and the coins allow. Each unit sold adds 1% of the base cost to the price, rounded up here. */
