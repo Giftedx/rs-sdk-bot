@@ -199,10 +199,18 @@ export function liveScore(results: readonly CutResult[]): string {
     return `LIVE_SCORE ${JSON.stringify({ rows: done.length, near, live: sum(r => r.uncut!), practice: sum(r => r.ticks!), failed: results.length - done.length })}`;
 }
 
+interface RehearsalTicks { account?: string; rows: { ok: boolean; rows?: { row: string; ticks: number }[] }[] }
+type PracticeRowTicks = Readonly<Record<string, { ticks?: Readonly<Record<string, number>> } | undefined>>;
+/** The whole ticks of each row, from the rehearsal. A row in which the rehearsal stopped takes the practice ticks of its account. */
+export const uncutTicks = (report: RehearsalTicks, practice: PracticeRowTicks): Map<string, number> => new Map([
+    ...Object.entries(practice[report.account ?? '']?.ticks ?? {}),
+    ...report.rows.filter(r => r.ok).flatMap(r => r.rows ?? []).map((r): [string, number] => [r.row, r.ticks]),
+]);
+
 /** The hosted half: plays the cuts of one shard, one engine at a time, from the start saves of the rehearsal in `dir`. */
 async function runShard(args: SweepArgs, shard: number, seed: number, dir: string): Promise<number> {
-    const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) as { rows: { ok: boolean; rows?: { row: string; ticks: number }[] }[] };
-    const uncut = new Map(report.rows.filter(r => r.ok).flatMap(r => r.rows ?? []).map(r => [r.row, r.ticks]));
+    const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) as RehearsalTicks;
+    const uncut = uncutTicks(report, JSON.parse(readFileSync(join(root, 'scripts/ironman-live-run/practice-ticks.json'), 'utf8')) as PracticeRowTicks);
     const stages = args.live ? liveStagesOf(args.live) : null;
     const cuts = shardCuts(stages ? liveCuts([...new Set(args.rows.map(rowOf))], stages, args.live, !!args.alone) : cutPlan(args.rows, row => uncut.get(row), args.at), shard, args.shards);
     const logs = join(root, '.practice', 'cut-sweep', `seed-${seed}`);

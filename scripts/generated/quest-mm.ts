@@ -94,6 +94,7 @@ import {
     type MMJournal,
     type MMPlace,
     restockTripFits,
+    tunnelFoodShort,
     type PatrolGuardState,
     templeGuardToClear,
     DRAGON_SCIMITAR,
@@ -122,6 +123,7 @@ import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
 import { OWN_NPCS, prayAtChurch } from '../../packages/workers/src/quest/helpers';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { declarePlannedWait } from '../../packages/core/src/status';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { fireCastKit } from '../../packages/workers/src/combat/open-board-cast';
 
@@ -1733,13 +1735,14 @@ try {
         if (!stopOpen) await shutDialog();
     };
     /** The Grand Tree, Daero's hangar, Crash Island, the landing: from whichever of them the bot stands in. */
-    const hangarToAtoll = async (): Promise<void> => {
+    const hangarToAtoll = async (village = false): Promise<void> => {
       if (place() !== 'hangar' && place() !== 'crash') {
         await enterTree();
         await treeTo(1);
-        const food = atollRestock(q.has(ITEM.greegree), q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99, meals(), q.cnt(995), travelCoins + tollReserve());
-        if (meals() < food.minimum) {
-            if (food.withdraw > 0) {
+        const food = atollRestock(q.has(ITEM.greegree), q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99, meals(), q.cnt(995), travelCoins + tollReserve(), village);
+        const room = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS;
+        if (meals() < food.minimum || (meals() < food.wanted && room >= 3)) {
+            if (food.withdraw > 0 || meals() >= food.minimum) {
                 await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
                 const o = await q.s.bot.openBank();
                 if (o.success) {
@@ -1755,7 +1758,8 @@ try {
                     await q.s.bot.closeBank();
                 }
             }
-            await buyMeals(food.target);
+            // The waiter stands off the way: his meals are for a pack that is still short.
+            if (meals() < food.wanted) await buyMeals(food.target);
             if (meals() < food.minimum) await q.fail('insufficient food for the return Atoll crossing');
         }
         await talk1('daero return', /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 6, { postWait: 10 });
@@ -1777,7 +1781,7 @@ try {
             await toVillageTree();
             await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
         }
-        await hangarToAtoll();
+        await hangarToAtoll(to === 'gate');
     };
     const offAtoll = (): boolean => /^(mainland|stronghold|hangar|crash)$/.test(place());
     /** Back to the landing for a resume. The zoo monkey does not survive a teleport or a spirit tree: that leg walks (below). */
@@ -1979,6 +1983,10 @@ try {
         }
         if (northSide()) await q.fail(`${label}: bridge`);
         if (z() < 6400) {
+            // A jail on the way eats the food of the second tunnel walk. This is the last place to turn back for more.
+            if (label === 'zooknock2' && !greegree() && canReturnViaVarrock(q, freeAlKharidToll()) && tunnelFoodShort(q.hp(), meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS)) {
+                await returnToAtollViaVarrock('zooknock2 landing restock', 'tunnel');
+            }
             if (!greegree()) { want = PFM; await setPfm(true); }
             // A human here takes the ravine archers' arrows (knockout 1 in 20, mm_archer.rs2:51-53): a knockout puts the
             // bot back in the cell (practice seed 8 at t=1770 from 2799,2721), so the crossing starts again from it.
@@ -2797,7 +2805,9 @@ try {
             if (look >= SCIMITAR_ONLINE_LOOKS) break;
             // A closed release gate opens again within minutes, and the shelf fills while the account stands here.
             console.log(`SCIMITAR_ONLINE_WAIT ${JSON.stringify({ look, open, at: q.T() })}`);
+            const looked = declarePlannedWait(q.s, 'scimitar restock', SCIMITAR_ONLINE_TICKS);
             await q.waitTicks(SCIMITAR_ONLINE_TICKS);
+            looked('look');
             bought.pop();
             await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, blade);
         }

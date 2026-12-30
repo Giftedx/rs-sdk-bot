@@ -20,6 +20,17 @@ test('a fitting heal wins across inventory, reserved inputs and notes remain una
  expect(selectQuestFood(snapshot(8,20,[item(2326)]),{food:[2325],eatAt:40})).toBeNull();
  expect(selectQuestFood(snapshot(8,20,[{...item(379),optionsWithIndex:[{text:'Use',opIndex:1}]}]),policy)).toBeNull();
 });
+test('largest takes the meal that heals most, from any slot, and the first slot without it',()=>{
+ const pack=[item(1891),item(333,1),item(329,2)],p={food:[1891,333,329],eatAt:45};
+ expect(selectQuestFood(snapshot(30,99,pack),p)?.item.id).toBe(1891);
+ expect(selectQuestFood(snapshot(30,99,pack),{...p,largest:true})?.item.id).toBe(329);
+ let fight=false;const live={...p,largest:()=>fight};
+ expect(selectQuestFood(snapshot(30,99,pack),live)?.item.id).toBe(1891);
+ fight=true;expect(selectQuestFood(snapshot(30,99,pack),live)?.item.id).toBe(329);
+ // A meal that heals too much is no choice while a smaller one fits.
+ expect(selectQuestFood(snapshot(92,99,pack),{...p,eatAt:99,largest:true})?.item.id).toBe(333);
+ expect(selectQuestFood(snapshot(97,99,pack.slice(2)),{...p,eatAt:99,largest:true})?.item.id).toBe(329);
+});
 
 function game(initial= snapshot(8,20,[item(2327)])){
  let state=initial,tick=0;const callbacks=new Set<()=>void>();const sent:any[]=[];

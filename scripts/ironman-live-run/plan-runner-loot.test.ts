@@ -1313,7 +1313,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             const practice = stageGameplay(!!stage.needsAlt, { RANDOM_EVENTS: '0', FLEE_GUARD: '0' }, stage.args?.[1]);
             expect(liveStageEnv(stage, {}, 'test')).toMatchObject(practice);
             expect(practice.IRONMAN_LIVE_STAGE).toBe('1');
-            expect(practice.STALL_TICKS).toBe(stage.args?.[1] === 'heroes-quest' ? '7000' : stage.needsAlt ? undefined : '1200');
+            expect(practice.STALL_TICKS).toBe(stage.args?.[1] === 'heroes-quest' ? '7000' : stage.needsAlt ? undefined : '450');
         }
     });
 
@@ -1336,7 +1336,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             expect(() => assertStageGuards({ ...normalEnv, [key]: '0' })).toThrow(key);
         }
         expect(normalEnv.IRONMAN_LIVE_STAGE).toBe('1');
-        expect(normalEnv.STALL_TICKS).toBe('1200');
+        expect(normalEnv.STALL_TICKS).toBe('450');
 
         const overrideFleeOff = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: '0', STALL_TICKS: '1800' }, 'rel-1', 'disc.jsonl');
         expect(overrideFleeOff.FLEE_GUARD).toBe('0');

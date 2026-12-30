@@ -225,7 +225,7 @@ function orderCases(): BenchCase[] {
         // pays up to 240 for a law: it can lack laws, but not the natures and fires of the Superheat casts.
         chain('extra:early-order-dear-laws', ['scripts/route/lundail-laws.ts 155 RUNES_HELD=556:19', LUNDAIL_FIRST.replace(' 94 ', ' 249 '), IMP, UNLOCK_SUPERHEAT, SQUIRE, NAILS_NEW], {
             ...start, bank: start.bank.map(s => s.id === COINS ? { ...s, count: s.count + 20_522 } : s),
-        }, s => line(s, /LUNDAIL_LAWS \{"want":249,.*\{"id":561,"short":21,"banked":21\}/) && line(s, /RESULT ok smith-unlock \{.*"casts":14,/)),
+        }, s => line(s, /LUNDAIL_LAWS \{"want":249,.*\{"id":561,"want":21,"bought":21,"short":0,"banked":21\}/) && line(s, /RESULT ok smith-unlock \{.*"casts":14,/)),
         // The same trip where live HaggisNew took it: from the coast after Sea Slug.
         chain('extra:lundail-laws-after-slug', [LUNDAIL], {
             position: { x: 2715, z: 3301, level: 0 }, skills: { ...LEVELS, Defence: 40, Hitpoints: 75, Magic: 44 },

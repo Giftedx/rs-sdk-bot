@@ -27,7 +27,7 @@ import { stageRowId } from '../../packages/core/src/tick-record';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { activePin, createReleasePin, installReleasePin, pinnedEnv } from '../../packages/core/src/release-pin';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { STAGE_GUARDS, stageGameplay, assertStageGuards, cutOrder, orderPlays, parseStagePlan, planGaps, planRowInfo, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
+import { STAGE_GUARDS, stageGameplay, assertStageGuards, cutOrder, orderPlays, orderRefusal, parseStagePlan, planGaps, planRowInfo, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
 import { STEP_RELEASE_HOLD, carriesSessionInto, inProcessStartLine, keepsPinnedRelease, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, stepReleaseHold, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
@@ -36,7 +36,7 @@ import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageStageEn
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
+    EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, stallRerunsOf, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
@@ -755,6 +755,8 @@ async function main(): Promise<void> {
         return;
     }
 
+    const noOrder = orderRefusal(account, args.includes(READY_ONLY_FLAG));
+    if (noOrder) throw Error(noOrder);
     for (const stage of stages) assertStageGuards(liveStageEnv(stage, process.env, 'preflight'));
     const arravAlt = 'arravAlt' in pair ? pair.arravAlt : undefined;
     const altOf = (stage: StageDef) => stageAlt(stage, alt, arravAlt);
@@ -1120,13 +1122,15 @@ async function main(): Promise<void> {
                     continue;
                 }
                 const transient = isTransientStageFailure(code, text);
-                // A server stall, a dropped session or a session stand has no repair: the stage runs again at once, and its
-                // finished steps are skipped. A third one in the same runner fails the stage.
-                const reruns = stallReruns.get(stage.id) ?? 0;
-                if (!transient && (isServerStall(code, text) || isDroppedSession(code, text) || isSessionStand(code, text)) && reruns < STALL_RERUNS) {
-                    stallReruns.set(stage.id, reruns + 1);
+                // A server stall, a dropped session or a session stand has no repair, and a stand of the script can end with
+                // a new login: the stage runs again at once, and its finished steps are skipped (stallRerunsOf). The two kinds
+                // count apart: a lost connection does not take the one rerun of a stand.
+                const allowed = transient ? 0 : stallRerunsOf(code, text), rerunKey = `${stage.id}:${allowed}`;
+                const reruns = stallReruns.get(rerunKey) ?? 0;
+                if (reruns < allowed) {
+                    stallReruns.set(rerunKey, reruns + 1);
                     saveState(state);
-                    const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${STALL_RERUNS}: a server stall, a dropped session or a session stand, not a stage fault`;
+                    const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${allowed}: ${stageFailureText(text, why).slice(0, 160)}`;
                     console.log(line);
                     appendLog(logPath, `${line}\n`);
                     idx--;

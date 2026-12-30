@@ -161,15 +161,44 @@ const DEADLY_HITS = 4;
 // A smaller hit than 1/10 of the Hitpoints takes no points: Hitpoints come back by themselves, and points do not. Below
 // this part of the points the rest waits for a deadly attacker, or for a fight that the script named with a scope.
 const RESERVE = 1 / 4, WORTH_PART = 10;
+// Above this part of the points the prayer also covers the first strike of an NPC that has not chosen the player yet.
+// A strike from further away than CLOSE_TILES is rare: with the limit the same strikes are covered for 28% fewer points
+// (42 of 56 hits on the walks of slayer-99, hosted run 52708512213).
+const SPARE = 1 / 2, CLOSE_TILES = 2;
+// An account with fewer full Hitpoints than this has no hit to give away: it takes its points for each NPC that can hit it in
+// the next tick, down to a rat with a max hit of 1. The check of an Iron Man rehearsal has the same limit (HIT_HP_FLOOR in
+// tools/ironman-receipts.ts).
+const FRAIL_HP = 20;
 
 /**
  * Whether a protection prayer is worth its points: Protect from Melee takes 12 of the 60 drain a point on each tick
- * (prayer.rs2 prayer_drain). `incoming` is the sum of the max hits that can land in the next tick. A hunter that has not
- * chosen the player yet (`attacks` false) is worth them only when it is deadly: most of them never attack.
+ * (prayer.rs2 prayer_drain). `incoming` is the sum of the max hits that can land in the next tick. A hunter in reach
+ * that has not chosen the player yet (`attacks` false) can strike in that tick too, but most of them never attack: it is
+ * worth them when it is deadly, or when it is `close` and the points last above SPARE.
  */
-export function worthPoints(incoming: number, hp: number, points: number, base: number, attacks = true, named = false): boolean {
+export function worthPoints(incoming: number, hp: number, points: number, base: number, attacks = true, named = false, close = true): boolean {
     if (incoming * DEADLY_HITS >= hp) return true;
-    return attacks && incoming > 1 && incoming * WORTH_PART >= hp && (named || points > base * RESERVE);
+    return incoming > 1 && incoming * WORTH_PART >= hp && (attacks ? named || points > base * RESERVE : close && points > base * SPARE);
+}
+
+function worthOf(st: any, prayers: any, { npc, incoming, attacks = true, held = 0 }: ThreatAssessment, forced: boolean): boolean {
+    const hp = st?.player?.hp;
+    if (npc && incoming !== undefined && st?.player?.maxHp < FRAIL_HP) return true;
+    // Without the max hit the combat level decides. A hit with no attacker in view counts with its damage.
+    return incoming === undefined || typeof hp !== 'number' ? forced || !npc || !weakNpc(npc, st)
+        : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks, forced, !npc || meleeGap(npc, st) <= CLOSE_TILES + held);
+}
+
+/**
+ * The hit that the guard lets through because it is not worth the points (worthPoints). `spared`: under a tenth of the
+ * Hitpoints. `first-hit`: a hunter that has not chosen the player yet. `few-points`: each other one, such as a hit on the
+ * last quarter of the points. Null when the guard makes no such choice, or does not know the hit.
+ */
+export function letsThrough(st: any, prayers: any, threat: ThreatAssessment, forced = false): 'spared' | 'first-hit' | 'few-points' | null {
+    const { incoming } = threat;
+    if (!threat.threatNow || threat.rival || !threat.npc || incoming === undefined || worthOf(st, prayers, threat, forced)) return null;
+    if (incoming * WORTH_PART < st?.player?.hp) return 'spared';
+    return threat.attacks === false ? 'first-hit' : 'few-points';
 }
 
 // `forced`: a script names this protection (hold.ts protectSessionPrayer), so an attacker is worth it at any strength. The
@@ -178,11 +207,7 @@ export function worthPoints(incoming: number, hp: number, points: number, base: 
 export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending, forced = false, both = false): number[] {
     const wanted: number[] = [];
     let hasProtect = false;
-    const { npc, rival, incoming, attacks = true } = threat;
-    const hp = st?.player?.hp;
-    // Without the max hit the combat level decides. A hit with no attacker in view counts with its damage.
-    const worth = incoming === undefined || typeof hp !== 'number' ? forced || !npc || !weakNpc(npc, st)
-        : worthPoints(incoming, hp, prayers.prayerPoints, prayers.prayerLevel, attacks, forced);
+    const { rival } = threat, worth = worthOf(st, prayers, threat, forced);
     if (threat.threatNow && (rival || worth)) {
         const choice = !threat.npc && threat.rival
             ? PROTECT_FROM[o.players?.style?.(threat.rival.player) ?? (threat.rival.player.distance <= 1 ? 'melee' : 'magic')]

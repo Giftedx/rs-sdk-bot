@@ -12,7 +12,9 @@ import {unwrapGuarded} from './worker-execution';
 // MIT notice: scripts/quest-sustain.NOTICE.txt. Values come from our pinned content, not modern OSRS.
 export type FoodDefinition={heal:number;next?:number};
 export type FoodItem={id:number;slot:number;count:number;optionsWithIndex?:{text:string;opIndex:number}[]};
-export type FoodPolicy={food:readonly number[];eatAt:number|((maxHp:number)=>number);reserved?:Readonly<Record<number,number>>};
+// largest: the meal that heals most, not the first slot. Each bite holds the next swing back for 3 ticks (consume.rs2), so a long
+// fight that eats a cake (4) for each salmon (9) in the pack swings half as often.
+export type FoodPolicy={food:readonly number[];eatAt:number|((maxHp:number)=>number);reserved?:Readonly<Record<number,number>>;largest?:boolean|(()=>boolean)};
 export type ComboFoodPolicy=FoodPolicy&{comboFood?:readonly number[];comboAt?:number|((maxHp:number)=>number)};
 export type SelectedFood={item:FoodItem;opIndex:number;definition:FoodDefinition;hp:number};
 export type SelectedComboFood={primary:SelectedFood;combo:SelectedFood;totalHeal:number;hp:number};
@@ -386,8 +388,8 @@ export function selectQuestFood(state:any,policy:FoodPolicy):SelectedFood|null{
   counts=new Map<number,number>();
   for(const i of inventory)counts.set(i.id,(counts.get(i.id)??0)+i.count);
  }
- let fallback:SelectedFood|null=null;
- const need=max-hp;
+ let fallback:SelectedFood|null=null,best:SelectedFood|null=null;
+ const need=max-hp,largest=typeof policy.largest==='function'?policy.largest():policy.largest===true;
  for(let k=0;k<inventory.length;k++){
   const item=inventory[k]!;
   if(!allowed.has(item.id)||!Number.isSafeInteger(item.slot))continue;
@@ -398,10 +400,14 @@ export function selectQuestFood(state:any,policy:FoodPolicy):SelectedFood|null{
   const op=item.optionsWithIndex?.find(o=>EAT_OR_DRINK_RE.test(o.text));
   if(!op||!Number.isSafeInteger(op.opIndex))continue;
   const definition=defs.get(item.id)!;
-  if(definition.heal<=need)return {item,opIndex:op.opIndex,definition,hp};
+  if(definition.heal<=need){
+   const choice={item,opIndex:op.opIndex,definition,hp};
+   if(!largest)return choice;
+   if(!best||definition.heal>best.definition.heal)best=choice;
+  }
   fallback??={item,opIndex:op.opIndex,definition,hp};
  }
- return fallback;
+ return best??fallback;
 }
 
 // Selects a primary food + combo food (e.g. shark 385 + cooked karambwan 3144) for same-tick combo eating.

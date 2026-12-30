@@ -12,7 +12,7 @@ import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
 import { completeQuestVarps, questPointVarps } from './skiller-bench-cases';
 import { DESERT_QUEST_CASES } from './desert-quest-cases';
-import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, planRowSpec, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder, RUNECRAFT_LAWS, TUTAB_QUEST_LAWS } from '../ironman-live-run/plan-stages';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, ENTRANA_VIAL_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, planRowSpec, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder, RUNECRAFT_LAWS, TUTAB_QUEST_LAWS } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -63,6 +63,13 @@ const mmDemonPreset = (id: number) => ({
   ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id, count: 1, slot: 3 }],
   inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }],
 });
+/** The second account of a demon case: it lives through the whole fight and cannot kill its own demon. */
+const RIVAL_BODY = { equipment: [], skills: { Attack: 1, Strength: 1, Defence: 99, Hitpoints: 99, Prayer: 99 },
+  inventory: [...Array.from({ length: 12 }, () => ({ id: 2434, count: 1 })), ...Array.from({ length: 10 }, () => ({ id: 385, count: 1 }))] };
+const killBesideRival = (s: string) => {
+  const kill = s.search(/^NOTE demon down /m), gone = s.search(/^MILESTONE rival foe gone/m);
+  return ok(s) && s.includes('MILESTONE rival sees both foes') && kill >= 0 && (gone < 0 || kill < gone);
+};
 const mmDemonPass = (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) && /^NOTE battle zone left on foot /m.test(s);
 
 // The bank of extra:legends-strict: every Legends supply except the gems, the prayer potions and the bowl.
@@ -442,6 +449,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 60, Hitpoints: 70, Prayer: 47 }, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
       pass: (s: string) => /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
     })),
+    // The pace of that hunt with the levels and the sword of the row knight-coins: every imp from Attack 90 to 99, about the
+    // same number of kills on each seed. Read ticks and kills of its RESULT line.
+    { key: 'extra:imp-pace', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99'],
+      output: /strict-imp-beads ticks=(\d+)/,
+      presetConfig: { position: { x: 2625, z: 3217, level: 0 }, skills: { Attack: 90, Strength: 83, Hitpoints: 44, Prayer: 47 }, current: { Prayer: 14 }, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
+      pass: s => /strict-imp-beads .*beads=1\/1\/1\/1/.test(s),
+    },
     { key: 'extra:imp-catcher-ardougne-east', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000,
       scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217', 'scripts/aio-quester.ts sweep imp'],
       presetConfig: { position: { x: 2625, z: 3217, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 60, Hitpoints: 70, Prayer: 47, Agility: 50 }, coins: 200, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
@@ -2019,6 +2034,18 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => ropes || i.id !== 954), { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^MILESTONE quest-sweep dig staged at \{.*"ticks":\d+\}/m.test(s),
     }) as BenchCase),
+    // Digsite from the Draynor bank, where the row starts, with no vial owned and Jatix sold out: the Entrana step of the row
+    // (plan-stages.ts ENTRANA_VIAL_STEP) against the sweep's own way to Jatix and Jiminua. -jatix: his shelf holds one.
+    // -owned: a vial is banked, so the step makes no trip. -full: the pack has no slot for the five worn items.
+    ...([['entrana', true, 0, false], ['sweep', false, 0, false], ['sweep-jatix', false, 1, false], ['owned', true, 0, true], ['full', true, 0, false]] as const).map(([mode, step, shelf, vial]) => ({
+      key: `extra:dig-from-draynor-${mode}`, script: 'scripts/chain.ts', preset: 'quest_dig', timeoutMs: 900_000,
+      scriptArgs: [...(step ? [ENTRANA_VIAL_STEP.text] : []), 'scripts/aio-quester.ts sweep dig'], engineEnv: { SIM_LIVE_SHELVES: `herbloreshop:229=${shelf}` },
+      presetConfig: { ...PRESETS.quest_dig!, position: { x: 3092, z: 3245, level: 0 }, inventory: mode === 'full' ? Array.from({ length: 28 }, () => ({ id: 1519, count: 1 })) : [{ id: 946, count: 1 }],
+        equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }, ...(mode === 'full' ? [[1139, 0], [1103, 4], [1075, 7]] : []).map(([id, slot]) => ({ id: id!, count: 1, slot: slot! }))],
+        bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => vial || i.id !== 229), { id: 995, count: 2000 }] },
+      pass: (s: string) => new RegExp(`ok=${step ? 2 : 1} failed=0`).test(s) && /MILESTONE quest-sweep dig staged at \{.*"ticks":\d+\}/.test(s)
+        && ((mode !== 'entrana' && mode !== 'full') || /^(?:  \| )?ENTRANA_VIAL \{"vials":[12],/m.test(s)) && (mode !== 'owned' || /entrana-vial skipped vials=1/.test(s)),
+    }) as BenchCase),
     // Digsite with two vials of water and no empty vial banked: the sweep empties one and visits no vial shop.
     { key: 'extra:dig-sweep-vial-emptied', script: 'scripts/aio-quester.ts', preset: 'quest_dig', scriptArgs: ['sweep', 'dig'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dig!, position: { x: 3269, z: 3167, level: 0 }, inventory: [],
@@ -2094,6 +2121,14 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:ironman-mm-garden', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s107', scriptArgs: ['mm', 'MM_FROM=107', 'MM_STOP=108', 'MM_TRACE=1'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_mm_s107!, skills: IRONMAN_MM_SKILLS },
       pass: (s: string) => ok(s) && /^NOTE child done /m.test(s) },
+    // Beside Zooknock after the amulet half with 8 meals, as the thin rehearsal seeds left him: the return fills the pack at
+    // the Grand Tree bank, and the second tunnel walk ends with food (stage 110).
+    { key: 'extra:mm-village-food', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s100', scriptArgs: ['mm', 'MM_FROM=100', 'MM_STOP=110'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_mm_s100!, skills: MM_VARROCK_SKILLS, equipment: [{ id: 1329, count: 1, slot: 3 }],
+        inventory: [[4004, 1], [4007, 1], [4020, 1], [1759, 1], [563, 20], [556, 100], [557, 20], [554, 10], [995, 3000]].map(([id, count]) => ({ id: id!, count: count! }))
+          .concat(Array.from({ length: 8 }, () => ({ id: 329, count: 1 }))),
+        bank: [{ id: 329, count: 34 }, { id: 333, count: 31 }] },
+      pass: (s: string) => ok(s) && /^NOTE restock from bank: .* meals=1[2-9] /m.test(s) },
     // Out of the trapdoor room above the temple's fire room, up the rope to a random tile between three 2x2 guards.
     { key: 'extra:ironman-mm-temple', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s105', scriptArgs: ['mm', 'MM_FROM=105', 'MM_STOP=107'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_mm_s105!, skills: MM_VARROCK_SKILLS, equipment: [{ id: 1329, count: 1, slot: 3 }],
@@ -2608,11 +2643,24 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_priestperil!, varps: { ...PRESETS.quest_priestperil!.varps, 302: 5 },
         bank: [...(PRESETS.quest_priestperil!.bank ?? []), { id: 2945, count: 1 }, { id: 385, count: 5 }] },
       pass: s => ok(s) && s.includes('NOTE priest in peril resumed at stage 5') && s.includes('NOTE the iron key is in the bank') && s.includes('qp=1') },
+    // A stage that stands before an open page ends at the stall limit, logged out, and plays again once.
+    { key: 'extra:stall-rerun', script: 'scripts/measure/stall-rerun.ts', preset: 'quest_cook', scriptArgs: [], timeoutMs: 780_000, pass: ok },
+    { key: 'extra:stall-rerun-twice', script: 'scripts/measure/stall-rerun.ts', preset: 'quest_cook', scriptArgs: ['50'], timeoutMs: 600_000, pass: ok },
     // Another player gets the kill of the temple guardian: the journal stays at stage 2 and the script fights again.
     { key: 'extra:priestperil-dog-rival', script: 'scripts/measure/guardian-rival.ts', preset: 'quest_priestperil', scriptArgs: ['{bot:b}'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_priestperil!, position: { x: 3405, z: 9906, level: 0 }, skills: { ...PRESETS.quest_priestperil!.skills, Strength: 1 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 2 } },
       companions: [{ suffix: 'b', preset: 'quest_priestperil', presetConfig: { ...PRESETS.quest_priestperil!, inventory: [], equipment: [], skills: { ...PRESETS.quest_priestperil!.skills, Strength: 10 }, position: { x: 3405, z: 9903, level: 0 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 2 } } }],
       pass: s => ok(s) && s.includes('MILESTONE rival kill') && s.includes('NOTE another player is near the temple guardian') && s.includes('qp=1') },
+    // Another player stands beside an own demon in the same room (helpers.ts OWN_NPCS). The kill must come while that demon
+    // still stands: a script that takes it for its own goes on until the server deletes it.
+    { key: 'extra:grandtree-demon-rival', script: 'scripts/measure/guardian-rival.ts', preset: 'quest_grandtree_s120', scriptArgs: ['{bot:b}', 'demon', 'grandtree', 'GT_FROM=120'], timeoutMs: 900_000,
+      companions: [{ suffix: 'b', preset: 'quest_grandtree_s120', presetConfig: { ...PRESETS.quest_grandtree_s120!, ...RIVAL_BODY, position: { x: 2487, z: 3465, level: 2 },
+        varps: { ...PRESETS.quest_grandtree_s120!.varps, 150: 130 } } }], pass: killBesideRival },
+    { key: 'extra:mm-demon-rival', script: 'scripts/measure/guardian-rival.ts', preset: 'quest_mm_s130', scriptArgs: ['{bot:b}', 'jungle', 'mm', 'MM_FROM=130'], timeoutMs: 900_000,
+      // The hitpoints of the plan row (extra:mm-row-glider). With 37 and no food the walk over the atoll after the fight can kill.
+      presetConfig: { ...mmDemonPreset(1277), skills: { ...IRONMAN_MM_SKILLS, Hitpoints: 76 } },
+      companions: [{ suffix: 'b', preset: 'quest_mm_s130', presetConfig: { ...PRESETS.quest_mm_s130!, ...RIVAL_BODY, inventory: [{ id: 4035, count: 1 }, ...RIVAL_BODY.inventory] } }],
+      pass: s => killBesideRival(s) && mmDemonPass(s) },
     { key: 'extra:zanaris-shamus-resume', script: 'scripts/aio-quester.ts', preset: 'quest_zanaris', scriptArgs: ['zanaris'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_zanaris!, varps: { ...PRESETS.quest_zanaris!.varps, 147: 1 } },
       pass: s => ok(s) && s.includes('NOTE lost city resumed at stage 1') && s.includes('qp=3') },

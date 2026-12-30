@@ -14,17 +14,20 @@ import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { ALL_BOW_STRINGS, ironmanOrderName, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
+import { isProtectedIronmanName } from '../../packages/core/src/ironman-accounts';
 import { readyOrderKey } from '../../packages/core/src/ironman-ready-rows';
 import { FAVOUR_COINS, FAVOUR_QUESTS, LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
+import { CAMP_START_ARROWS } from '../../packages/workers/src/market/iron-arrow-supply';
 import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS, MM_VARROCK_CASTS } from '../../packages/workers/src/quest/mm-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
+import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import { questResumable } from '../../packages/workers/src/quest/resume';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
@@ -75,6 +78,9 @@ export interface RowStep {
     /** The teleports that follow a rune visit, in their order (component names of teleports.json). Enough laws skip the visit
      *  only when the other runes pay these casts too (plan-row-live.ts castsLost). */
     casts?: readonly string[];
+    /** The elemental runes that the rows up to the next rune shop cast. The runner gives the step those that the account lacks
+     *  (plan-row-live.ts kitRunesStep). */
+    runesNeeded?: Readonly<Record<number, number>>;
     /** A Magic Guild visit for this many law runes: it runs only while the laws short save more ticks than it takes at the
      *  price of the shelf's last look (GLASS_GUILD_VISIT). */
     guildLaws?: number;
@@ -175,6 +181,10 @@ export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_ar
  * Karamja for one: 746 ticks live (WeeHaggis), against 224 to 322 with the vial (run 51855714391).
  */
 export const SHILO_VIALS = 3;
+/** The empty vial of the Digsite Quest from Entrana, for an account that owns no vial, full or empty, and stands near Port
+ *  Sarim. It runs without a skip here, because a stopped trip can end on the island, which the walker cannot leave. */
+export const ENTRANA_VIAL_STEP: RowStep = { text: 'scripts/route/entrana-vial.ts', quest: 'Digsite Quest', skipIfStarted: 'Digsite Quest' };
+
 export const SHILO_VIAL_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Vial.of.water$ STOCK_TARGET=${SHILO_VIALS} STOP_AT_TARGET=1 MAX_ITEMS=${SHILO_VIALS} MAX_SPEND=60 FLOAT=60 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy obli 600`,
     skipIfQuest: 'Watch Tower', skipIfOwnedIds: [227], skipIfOwnedMin: SHILO_VIALS, needsCoins: 60,
@@ -222,9 +232,27 @@ export const ARROWS_OWN_GOAL = 1_000;
 const IRON_TIPS = 40;
 /** What the Superheat row banks for later rows. */
 const SUPERHEAT_RESERVE_BARS = 119;
-/** The bars of an order that ends Magic with its quests and so smiths no splash kit: Death Plateau, Troll Romance and Throne
- *  of Miscellania take one each, and one is spare. */
-const QUEST_IRON_BARS = 4;
+/** The iron bars that a quest takes from the bank, by the worker of its step: the spikes of Death Plateau, the sled of Troll
+ *  Romance, the weather vane of One Small Favour and the pen nib of Throne of Miscellania. No shop sells a bar. Desert
+ *  Treasure and The Knight's Sword smelt their own (smith-unlock.ts). */
+const IRON_BAR_QUESTS: readonly { step: RegExp; quest: string; bars: number }[] = [
+    { step: / sweep death\b/, quest: 'Death Plateau', bars: 1 },
+    { step: / sweep trolllove\b/, quest: 'Troll Romance', bars: 1 },
+    { step: /\/quest-favour\.ts\b/, quest: 'One Small Favour', bars: 1 },
+    { step: / sweep misc\b/, quest: 'Throne of Miscellania', bars: 1 },
+];
+/** The bars that the Smithing row banks in an order that ends Magic with its quests and so smiths no splash kit. */
+const QUEST_IRON_BARS = IRON_BAR_QUESTS.reduce((n, q) => n + q.bars, 0);
+/** The iron bars that `row` and the rows after it in the order still take for quests. `done` holds quest names in lower case. */
+export function laterIronBars(row: string, order: readonly string[], cuts: readonly string[] = [], done?: ReadonlySet<string>): number {
+    const at = order.indexOf(row);
+    if (at < 0) return QUEST_IRON_BARS;
+    const texts = order.slice(at).flatMap(id => {
+        const spec = planRowSpec(id, order, cuts);
+        return spec && 'steps' in spec ? spec.steps.map(s => s.text) : [];
+    });
+    return IRON_BAR_QUESTS.filter(q => !done?.has(q.quest.toLowerCase()) && texts.some(t => q.step.test(t))).reduce((n, q) => n + q.bars, 0);
+}
 // Alchemy can use the last platebody. Keep all four pieces of the curse kit in addition to the quest reserve.
 const IRON_KIT_BARS = QUEST_IRON_BARS + 2 + 3 + 3 + 5;
 /** The tips that arrows-own puts on its own headless arrows: seven live runs used 40 to 87. Lowe sells the other arrows. */
@@ -777,6 +805,16 @@ export const FIRE_MELEE_WEAPON_STEP: RowStep = {
     text: 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500',
     skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS],
 };
+/**
+ * The same visit with a second choice (cut steel-scimitar). Zeke has one mithril scimitar and gets one in 4,000 ticks, but two
+ * steel ones (alkharid.inv), so a wait of 1,000 ticks mostly ends at an empty shelf: hosted run 52685315548 seed 18 then fought
+ * Elvarg with an adamant axe, one swing in 5 ticks, for 390 ticks and lost.
+ */
+export const STEEL_SCIMITAR = 1325;
+export const SECOND_MELEE_WEAPON_STEP: RowStep = {
+    text: FIRE_MELEE_WEAPON_STEP.text.replace(' -- ', ' SECOND=^Steel.scimitar$ -- '),
+    skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS, STEEL_SCIMITAR],
+};
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -1091,6 +1129,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             // Digsite drops other items when the pack fills. Al Kharid is on the walk north from the desert.
             { text: 'scripts/aio-logistics.ts bank-all 3269 3167 0', quest: 'Digsite Quest', needsFreeSlots: 0, needsPackClearOf: [2347, BALL_OF_WOOL] },
+            ENTRANA_VIAL_STEP,
             sweep('dig', 'Digsite Quest', PASSING_STOPS),
         ],
         evidence: 'research/quest-points-board.md Digsite; redberry stop extra:dig-to-varrock-redberries against extra:dig-to-varrock-plain',
@@ -1194,7 +1233,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:arrows-own (the owned parts made into arrows, Lowe iron arrows bought for the rest; Draynor shafts, Gerrant or Lumbridge feathers and own iron bars for what the shelf or the coins leave short)',
         checkSaves: (_before, after) => {
             const arrows = savedCount(after, IRON_ARROW);
-            if (arrows < IRON_ARROW_NEED) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= ${IRON_ARROW_NEED}`);
+            // With no bar to spare for arrowtips the row ends below the need, and the dragon camp buys the rest.
+            if (arrows < IRON_ARROW_NEED && (arrows < CAMP_START_ARROWS || bankedCount(after, IRON_BAR) > QUEST_IRON_BARS)) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= ${IRON_ARROW_NEED}`);
         },
     },
     'ranged-dragons': {
@@ -1541,10 +1581,24 @@ export function planCuts(): string[] {
 }
 
 /**
+ * Why a strict run of `account` must not start: the seeds file has no order for it, so it would play the shared order
+ * without cuts, whose rows are all in the ready list. The names are exact: another spelling has no order. A run is
+ * strict with --ready-only, and always for a protected Iron Man account. Null when the run may start.
+ */
+export function orderRefusal(account: string, readyOnly: boolean): string | null {
+    if (!readyOnly && !isProtectedIronmanName(account)) return null;
+    if (loadIronmanAccountOrder(account)) return null;
+    return `${account} has no order of its own: add ${account} to IRONMAN_ORDER_OF (packages/planner/src/ironman-schedule.ts) `
+        + 'or to "accounts" of packages/planner/src/ironman-seeds.json. Without the entry it would play the shared order without cuts';
+}
+
+/**
  * The own order of IRONMAN_PLAN_ACCOUNT for the ready gate (ready-gate.ts), when it has cuts: its key in the ready list and
  * the rows whose steps are not those of the stored realistic order, by a cut or by the place of the row.
  */
 export function cutOrder(): { key: string; rows: ReadonlySet<string> } | undefined {
+    const refusal = process.env[PLAN_ACCOUNT_ENV] && orderRefusal(process.env[PLAN_ACCOUNT_ENV]!, true);
+    if (refusal) throw Error(refusal);
     const account = process.env[PLAN_ACCOUNT_ENV], cuts = planCuts(), order = planOrder(), base = loadIronmanSeeds('realistic')[0];
     if (!account || !cuts.length || !base) return undefined;
     const steps = (row: string, of: readonly string[], by: readonly string[]) => JSON.stringify(planRowSpec(row, of, by));
@@ -1768,13 +1822,20 @@ export function assertStageGuards(env: Readonly<Record<string, string | undefine
     }
 }
 
+/**
+ * The ticks without progress (packages/core/src/ledger.ts stalled) that end a step of a solo row. The longest stretch in
+ * sound play is 318 ticks: a sheep on its way to the pen in Sheep Herder, on the live server. The check runs every 50
+ * ticks, so a stand ends within 500. The runner then plays the step again once (stage-receipt.ts stallRerunsOf).
+ */
+export const ROW_STALL_TICKS = 450;
+
 export function stageGameplay(needsAlt: boolean, env: Readonly<Record<string, string | undefined>>, row?: string) {
     return {
         ...STAGE_GUARDS,
         ROUTE_SERVICE: env.ROUTE_SERVICE === '0' ? '0' : '1',
         Q_BURST: '1', LOOT_WATCH: '0', VALUE_GUARD: '0', SHOP: '1',
         STALL_TICKS: row === 'heroes-quest' ? String(heroQuestCap(env.HERO_CAP))
-            : needsAlt ? undefined : (env.STALL_TICKS ?? '1200'),
+            : needsAlt ? undefined : (env.STALL_TICKS ?? String(ROW_STALL_TICKS)),
         IRONMAN_LIVE_STAGE: '1',
     };
 }
@@ -1854,6 +1915,32 @@ const LATE_CASTS: Readonly<Record<string, readonly string[]>> = {
     'qp-free-late': teleports('varrock varrock varrock varrock lumbridge lumbridge lumbridge lumbridge lumbridge ardougne'),
     'dwarf-cannon': teleports('camelot falador camelot ardougne falador camelot falador varrock lumbridge falador camelot falador camelot falador'),
 };
+/** The teleports of the rows between the kit step and craft-flax, whose TELEGRAB_AIR_STEP passes Betty, in the order of the plan
+ *  (hosted run 52701808460, seed 24; seeds 11, 17 and 21 cast the same 207 air runes). */
+const EARLY_CASTS: Readonly<Record<string, readonly string[]>> = {
+    'fish-3t-shilo': teleports('lumbridge lumbridge lumbridge'),
+    'smith-15-unlock': teleports('falador'),
+    'knights-sword': teleports('falador falador falador falador falador varrock'),
+    'grand-tree': teleports('varrock varrock varrock lumbridge'),
+    'monkey-madness': teleports('lumbridge lumbridge lumbridge'),
+    'wc-3t-draynor': teleports('lumbridge'),
+    'dig-site': teleports('varrock varrock varrock lumbridge'),
+    'mine-zoo-iron': teleports('camelot'),
+    'cook-catherby': teleports('camelot'),
+    'dragon-slayer': teleports('varrock falador falador falador lumbridge camelot camelot'),
+    'merlins-crystal': teleports('varrock falador falador camelot camelot'),
+    'holy-grail': teleports('falador falador lumbridge camelot camelot camelot camelot camelot'),
+    'qp-early-xp': teleports('varrock varrock varrock varrock varrock falador falador falador lumbridge camelot camelot'),
+    'qp-mid-skilling': teleports('varrock lumbridge camelot camelot'),
+};
+/** The runes that `order` casts from imp-catcher to craft-flax and that Betty sells, with the fires of the Superheat casts. */
+export function earlyRunesNeeded(order: readonly string[]): Record<number, number> {
+    const end = order.indexOf('craft-flax'), rows = order.slice(order.indexOf('imp-catcher') + 1, end < 0 ? undefined : end);
+    const need: Record<number, number> = rows.includes('knights-sword') ? { 554: 4 * EARLY_SMITHING_RUNES[561]! } : {};
+    for (const comp of rows.flatMap(row => EARLY_CASTS[row] ?? []))
+        for (const [id, n] of Object.entries(spellRunes(comp)!)) if (Number(id) !== LAW_RUNE) need[Number(id)] = (need[Number(id)] ?? 0) + n;
+    return need;
+}
 /** Cut late-casts: the rune visit of a row looks at each rune of its teleports. */
 const withCasts = (spec: StepRow, casts: readonly string[]): StepRow => ({
     ...spec, steps: spec.steps.map(s => (s.text.startsWith('scripts/route/guild-runes.ts ') ? { ...s, casts } : s)),
@@ -2241,11 +2328,12 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
 /** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes and bones. */
 const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(order) && order.indexOf('qp-free-late') < order.indexOf('rc-fire-yanille');
 
-/** Cut quest-again: a quest sweep that stops (a death, low hitpoints) runs once more and goes on from the journal stage. A row
+/** Cut quest-again: a quest that stops (a death, low hitpoints) runs once more and goes on from the journal stage, in a sweep and
+ *  in a run of its own (questResumable). A row
  *  with a partner keeps one try, because the partner is staged for one meeting. A Lundail trip has three tries: a death there
  *  costs the coins of the trip, and without the trip the later rows buy at the Guild and train Magic by Curse. */
 const questsAgain = (spec: StepRow): StepRow => spec.needsAlt ? spec : {
-    ...spec, steps: spec.steps.map(s => s.text.startsWith('scripts/route/lundail-laws.ts ') ? { ...s, tries: 3 } : questResumable(/^scripts\/aio-quester\.ts sweep (\S+)/.exec(s.text)?.[1] ?? '') ? { ...s, tries: 2, mustPass: true } : s),
+    ...spec, steps: spec.steps.map(s => s.text.startsWith('scripts/route/lundail-laws.ts ') ? { ...s, tries: 3 } : questResumable(/^scripts\/aio-quester\.ts (?:sweep )?(\S+)/.exec(s.text)?.[1] ?? '') ? { ...s, tries: 2, mustPass: true } : s),
 };
 const lastRows = new Map<string, string | undefined>();
 /** lateQuestRow of `order` with the moves of its `cuts`. */
@@ -2268,6 +2356,9 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    // Others buy at Lundail too: two of seven runs left him with 62 and 96 airs, and then walked the way of each later teleport.
+    if (row === 'imp-catcher' && cuts.includes('early-lundail') && order.slice(0, order.indexOf(row)).includes('lundail-runes'))
+        spec = { ...spec, steps: spec.steps.map(s => (s.text.includes(' FISH_KIT_ONLY=') ? { ...s, runesNeeded: earlyRunesNeeded(order) } : s)) };
     const ends = cuts.filter(cut => Object.hasOwn(LATE_QUEST_STEPS, cut)).map(cut => LATE_QUEST_STEPS[cut]!);
     if (ends.length && row === lastRowOf(order, cuts)) {
         // A stop in a late quest starts the row again. A step without an end of its own would then bank the pack of that quest.
@@ -2288,6 +2379,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
             spec = { ...spec, steps: spec.steps.flatMap(step => step.text.includes(' sweep grandtree ') ? [FIRE_MELEE_WEAPON_STEP, step] : [step]) };
         }
     }
+    if (cuts.includes('steel-scimitar')) spec = { ...spec, steps: spec.steps.map(step => (step.text === FIRE_MELEE_WEAPON_STEP.text ? SECOND_MELEE_WEAPON_STEP : step)) };
     // When Superheat and all three Magic rewards precede Lundail, the trip must finish Magic.
     if ((row === 'arrows-own' || row === 'ranged-dragons') && spec.steps.some(s => s.text.includes('arrows-own.ts'))) {
         const beforeAlch = order.slice(0, Math.max(0, order.indexOf('magic-alch-lundail')));

@@ -1154,6 +1154,7 @@
       "toad-legs-pass",
       "monk-robes",
       "knight-food",
+      "steel-scimitar",
       "desert-treasure"
     ],
     "HardRockCafe": [
@@ -1245,6 +1246,7 @@
       "toad-legs-pass",
       "monk-robes",
       "knight-food",
+      "steel-scimitar",
       "ecto-bones",
       "law-batch"
     ],
@@ -1279,7 +1281,8 @@
       "edge-gap",
       "toad-legs-pass",
       "monk-robes",
-      "knight-food"
+      "knight-food",
+      "steel-scimitar"
     ]
   },
   "next": [

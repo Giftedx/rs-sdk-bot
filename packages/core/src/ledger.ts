@@ -314,6 +314,9 @@ export function summarize(rows: readonly TickRow[], xpGain = 0) {
 
 // Rows that a ledger keeps when the caller names no count: enough for the stall window (900 ticks) and the 300-tick timeline.
 export const LEDGER_KEEP = 1024;
+/** The rows that a session keeps. A carried session can enter a stage with a higher stall limit than the one at its login
+ *  (450 to 900): with fewer rows than the limit, `stalled` never fires there. */
+export const ledgerKeep = (stallLimit: number): number => Math.max(stallLimit, LEDGER_KEEP);
 
 // The words that an open dialog shows: its text, the texts of its components and the texts of its options. The
 // pageId does not tell a new page: the client makes a new pageId each time the server sends a page, also the same page
@@ -767,9 +770,10 @@ export function formatLedger(sum: ReturnType<typeof summarize> & { pre?: number;
 // A dialog tick counts while its words are new: for the first DIALOG_TICKS open-dialog ticks that show the same words
 // (TickRow.dialogTicks). A quest talk shows new words on each page every few ticks, so it does not stall. A dialog
 // that shows the same words for DIALOG_TICKS ticks and then a full window stalls: a cook step below the food's level
-// gets one "You need a Cooking level of 40" box for ever. A row without dialogTicks counts as a new dialog.
+// gets one "You need a Cooking level of 40" box for ever, and a boss script stands behind a page that it does not
+// answer. A row without dialogTicks counts as a new dialog.
 export const FAR_WALK = 20;
-export const DIALOG_TICKS = 300;
+export const DIALOG_TICKS = 10;
 const tile = (at: string): [number, number] | null => {
     const comma = at.indexOf(',');
     if (comma <= 0 || comma >= at.length - 1) return null;

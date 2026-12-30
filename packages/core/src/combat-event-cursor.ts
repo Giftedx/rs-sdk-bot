@@ -13,6 +13,10 @@ export type CombatEventLike = { tick?: number; observationId?: number };
 
 const groupOf = (e: CombatEventLike): string => typeof e.observationId === 'number' ? `o${e.observationId}` : `t${e.tick ?? ''}`;
 
+/** True for a hit on the player. The hit of another player on an NPC is `damage_taken` too, with the NPC as its target. */
+export const isOwnDamage = (e: { type?: string; targetType?: string }): boolean =>
+    e.type === 'damage_taken' && (e.targetType === undefined || e.targetType === 'player');
+
 export function combatEventCursor() {
     let perGroup = new Map<string, number>();
     const next = <T extends CombatEventLike>(events: readonly T[] | null | undefined): T[] => {
