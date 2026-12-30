@@ -121,6 +121,8 @@ export interface RowStep {
     skipAtLevel?: { skill: string; level: number };
     /** The step spends coins the row can do without: it is skipped when the account owns fewer. */
     needsCoins?: number;
+    /** A visit to the Magic Guild that no farm pays for: it stays out when the coins and the casts bring too few laws (guildCoinsTooFew). */
+    skipIfGuildTooDear?: true;
     /** The step farms coins for the rows' shop trips: it is skipped when the account owns this many. */
     skipIfCoins?: number;
     /** The coins that a step beside the quest sweeps pays. The farm of the row adds them to the floor of its sweeps, or to its cost. */
@@ -352,6 +354,8 @@ export const KNIGHT_SHOP_WAITS = 3;
 /** The 12 looks that a row may ask for (wait-offline.ts RESTOCK_MAX_RERUNS) give 360 natures at Lundail. With 6 looks a row that found
  *  6 natures ended 69 short, and Magic 99 came 44,000 ticks later (hosted run 52685315548, seed 14). */
 export const NATURE_WAIT_TICKS = 108_000;
+/** The 21 natures of EARLY_SMITHING_RUNES come back to an empty shelf in 6,300 ticks, 42 minutes live. Twice that outlasts one other buyer. */
+export const HELD_NATURE_WAIT_TICKS = 12_600;
 /** What the row lundail-runes buys in an order with `cuts`. */
 export const lundailRowBuy = (cuts: readonly string[] = planCuts()): { law: number; held: Readonly<Record<number, number>> } => {
     const buy = cuts.includes('early-lundail') ? EARLY_LUNDAIL_BUY : LUNDAIL_ROW_BUY;
@@ -472,6 +476,8 @@ export const ALL_THREAD = 1 + CURSE_KIT_THREAD + FENK_THREAD;
 const CURSE_SUPPLY_DONE = { skill: 'Magic', level: 99 };
 /** The body talisman takes the Runecraft loop to 99 (rc-fire-yanille). */
 const RUNECRAFT_SUPPLY_DONE = { skill: 'Runecraft', level: 99 };
+/** guard.rs2 drops the talisman on 3 of 128 kills: 300 kills miss it in 1 of 1,200 runs, 500 kills in 1 of 140,000. */
+export const BODY_TALISMAN_STEP: RowStep = { text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=500 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE };
 /** The Superheat row's natures and staff speed up only Smithing XP: at Smithing 99 (IronKilt's order) they buy nothing. */
 const SUPERHEAT_SUPPLY_DONE = { skill: 'Smithing', level: 99 };
 export const threadOrder = (count: number): RowStep => ({
@@ -700,7 +706,7 @@ const HORROR_TRIP_SETTING = `RUNES_IF_FUNDED=${runeArg(HORROR_TRIP_RUNES)}`;
  *  extra:alch-row-farm, runs 51361072866 and its base). The shelf gains one rune in 300 ticks, and five runs take 107 each. */
 export const ALCH_GUILD_STEP: RowStep = {
     text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...HORROR_TRIP_RUNES }),
-    needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
+    needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24, skipIfGuildTooDear: true,
 };
 /** The alch row's visit to Tutab on Ape Atoll, between Lundail and the Guild: other buyers empty those two shelves (live
  *  Haggisnt found 1 and then 0 laws at the Guild, and 19 at Lundail). It needs the greegree that Monkey Madness leaves:
@@ -1423,9 +1429,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         items: ['Staff of earth', 'Thread'], evidence: 'extra:zaff-staff-earth',
     },
-    // guard.rs2 drops the talisman on 3 of 128 kills: 300 kills miss it in 1 of 1,200 runs, 500 kills in 1 of 140,000.
     'body-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=500 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE }], items: ['Body talisman'],
+        steps: [BODY_TALISMAN_STEP], items: ['Body talisman'],
         evidence: 'fighter:ardougne_guard hosted run 47449909718',
     },
     'magic-66-curse': {
@@ -2089,6 +2094,16 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         },
     },
     'hunt-arrows': { 'arrows-own': spec => stepReplace(spec, `arrows-own.ts ${ARROWS_OWN_GOAL} `, `arrows-own.ts ${HUNT_PICKUP_ARROWS} `) },
+    // Ranged 99 at the baby dragons beside the camp, once it has its bones: Toban's alone, or those of ecto-bones, which stands before this cut.
+    'camp-babies': {
+        'ranged-dragons': spec => {
+            if (spec.steps.some(s => s.text.includes('PRAYER_99_BONES'))) throw new Error('order cut: camp-babies needs camp-99 or ecto-bones before it');
+            const kept = spec.steps.some(s => s.text.startsWith('scripts/route/ranged-dragons.ts') && s.text.includes(' KEEP_BONES='));
+            const cut = stepSetting(spec, 'scripts/route/ranged-dragons.ts', `${kept ? '' : 'KEEP_BONES=1 '}AFTER_BONES=babies`);
+            // A trip that ends hurt and without food teleports to Falador and fails on the walk to the bank: the step starts there, with a meal.
+            return { ...cut, steps: cut.steps.map(s => (s.text.startsWith('scripts/route/ranged-dragons.ts') ? { ...s, tries: 2, mustPass: true } : s)) };
+        },
+    },
     // The bone yard gives the Prayer XP. After a stop in its root hunt, the prep would count the Ranged XP of that hunt and
     // take up to 35 big bones from the giants of Edgeville.
     'bone-yard': { 'qp-frem-ikov-misc': spec => stepSetting(spec, 'frem-ikov-misc-prep.ts ikov', 'IKOV_BIG_BONES=0') },
@@ -2133,7 +2148,14 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     // A thin nature shelf ends the alchs of the row early: with 77 natures of 250, Magic closed 58,000 ticks later (hosted run
     // 52670623080, seed 14). No board counts the logged-out ticks.
-    'nature-wait': { 'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`) },
+    // The laws wait in the same cellar: with fewer than the skip count of the Tutab step, the row takes 408 ticks to Tutab and 287 to the
+    // Magic Guild (hosted run 52738254054, seed 48). withLawsMin sets the count after the other cuts.
+    // The Superheat casts of the Smithing rows take the 21 natures of lundail-runes. With 2 the Smithing unlock went to the furnace: 939
+    // ticks against 445 (hosted run 52737741183, seeds 49 and 48).
+    'nature-wait': {
+        'lundail-runes': spec => stepSetting(spec, 'lundail-laws.ts', `HELD_WAIT=${HELD_NATURE_WAIT_TICKS}`),
+        'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`),
+    },
     // The knight farm waits logged out for a thin bakery shelf, up to three looks, before it steals at the stall, and
     // thieve-knights starts at the knights, where knight-coins ends, with no bank trip.
     'knight-food': {
@@ -2372,6 +2394,12 @@ function stepSetting(spec: StepRow, script: string, setting: string): StepRow {
     return { ...spec, steps: spec.steps.map(s => (s.text.includes(script) && !s.text.includes(setting) ? { ...s, text: `${s.text} ${setting}` } : s)) };
 }
 
+/** The Lundail trip leaves with the laws that skip the Tutab trip. */
+function withLawsMin(spec: StepRow): StepRow {
+    const min = spec.steps.find(s => s.text.startsWith('scripts/route/tutab-runes.ts'))?.skipIfOwnedMin;
+    return min === undefined ? spec : stepSetting(spec, 'lundail-laws.ts', `LAWS_MIN=${min}`);
+}
+
 /** The quests that the cuts of an order move past Legends' Quest. The rows before it wait for a level 99, so the XP of these comes too late to count. */
 export function lateQuests(order: readonly string[], cuts: readonly string[]): string[] {
     const legends = order.indexOf('legends-quest'), tables = questMoves(order);
@@ -2381,12 +2409,19 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
 /** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes and bones. */
 const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(order) && order.indexOf('qp-free-late') < order.indexOf('rc-fire-yanille');
 
-/** Cut quest-again: a quest that stops (a death, low hitpoints) runs once more and goes on from the journal stage, in a sweep,
- *  in a cook-job and in a run of its own (questResumable). A row with a partner keeps one try, because the partner is staged for
- *  one meeting. A Lundail trip has three tries: a death there costs the coins of the trip, and without the trip the later rows
- *  buy at the Guild and train Magic by Curse. */
+/** The quest that a step plays and that can go on from its journal (questResumable): a sweep, a cook-job or a quest script of its own. */
+export function resumableQuestOf(text: string): string | undefined {
+    const slug = /^scripts\/(?:aio-quester\.ts (?:sweep |cook-job )?|generated\/quest-)([a-z0-9]+)(?:\.ts)?(?=\s|$)/.exec(text)?.[1];
+    return slug && questResumable(slug) ? slug : undefined;
+}
+
+/** Cut quest-again: a quest that stops (a death, low hitpoints) runs once more and goes on from the journal stage
+ *  (resumableQuestOf). A row with a partner keeps one try, because the partner is staged for one meeting. A Lundail trip has
+ *  three tries: a death there costs the coins of the trip, and without the trip the later rows buy at the Guild and train
+ *  Magic by Curse. The Mort'ton supply plays twice: its druids can drop no tarromin in the 1,800 ticks of one try. */
 const questsAgain = (spec: StepRow): StepRow => spec.needsAlt ? spec : {
-    ...spec, steps: spec.steps.map(s => s.text.startsWith('scripts/route/lundail-laws.ts ') ? { ...s, tries: 3 } : questResumable(/^scripts\/aio-quester\.ts (?:sweep |cook-job )?(\S+)/.exec(s.text)?.[1] ?? '') ? { ...s, tries: 2, mustPass: true } : s),
+    ...spec, steps: spec.steps.map(s => s.text.startsWith('scripts/route/lundail-laws.ts ') ? { ...s, tries: 3 }
+        : resumableQuestOf(s.text) || /^scripts\/route\/morytania-prep\.ts(?: mortton)?$/.test(s.text) ? { ...s, tries: 2, mustPass: true } : s),
 };
 const lastRows = new Map<string, string | undefined>();
 /** lateQuestRow of `order` with the moves of its `cuts`. */
@@ -2472,6 +2507,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     }
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
     if (row === 'slayer-99' && questsFirst) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
+    if (row === 'magic-alch-lundail' && cuts.includes('nature-wait')) spec = withLawsMin(spec);
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];
     return late.length ? stepSetting(spec, 'lundail-laws.ts', JSON.stringify(`LATE_QUESTS=${late.join(',')}`)) : spec;
 }

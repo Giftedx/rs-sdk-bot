@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fireCastKit, openBoardCast } from '../src/combat/open-board-cast';
-import { OPEN_RANGED_AMMO_CARRY, OPEN_RANGED_AMMO_MIN, openBoardLoadoutOptions, openBoardLoadoutStyle, openRangedKit, rangedAmmoLeft } from '../src/combat/open-board-kit';
+import { asksForBow, HUNT_AMMO_STACK, huntAmmoMin, OPEN_RANGED_AMMO_CARRY, OPEN_RANGED_AMMO_MIN, openBoardLoadoutOptions, openBoardLoadoutStyle, openRangedKit, rangedAmmoLeft } from '../src/combat/open-board-kit';
 
 const SCIMITAR = 1333, SHORTBOW = 841, MAPLE_SHORTBOW = 853, IRON_ARROW = 884, RUNE_ARROW = 892;
 const maxed = { attack: 99, strength: 99, defence: 99, hitpoints: 99, prayer: 70 };
@@ -31,6 +31,14 @@ test('arrows the bow cannot fire, or a bow the Ranged level cannot wield, are no
 test('a bow trip carries OPEN_RANGED_AMMO_CARRY arrows and trains Ranged; a melee trip keeps its train skill', () => {
     expect(openBoardLoadoutOptions('ranged', 'all-melee')).toEqual({ style: 'ranged', trainSkill: 'Ranged', ammo: OPEN_RANGED_AMMO_CARRY, ammoMin: OPEN_RANGED_AMMO_MIN });
     expect(openBoardLoadoutOptions('melee', 'strength')).toEqual({ style: 'melee', trainSkill: 'strength' });
+});
+
+test('a hunt with the bow takes a stack that lasts, and a small stack only when it has no other', () => {
+    const levels = { ...maxed, ranged: 99 }, MAGIC_SHORTBOW = 861, STEEL_ARROW = 886, bow = { id: MAGIC_SHORTBOW, count: 1 };
+    expect([asksForBow({ COMBAT_STYLE: 'ranged' }), asksForBow({})]).toEqual([true, false]);
+    expect(huntAmmoMin([bow, { id: IRON_ARROW, count: 382 }, { id: STEEL_ARROW, count: 141 }], levels)).toBe(HUNT_AMMO_STACK);
+    expect(huntAmmoMin([bow, { id: IRON_ARROW, count: 106 }], levels)).toBe(OPEN_RANGED_AMMO_MIN);
+    expect(openBoardLoadoutOptions('ranged', 'all-melee', HUNT_AMMO_STACK)).toMatchObject({ ammoMin: HUNT_AMMO_STACK });
 });
 
 test('rangedAmmoLeft reads the quiver, a thrown stack, or 0 for an empty bow', () => {

@@ -786,6 +786,8 @@ describe('Track 2B: runStepInProcess', () => {
                 out: l => { if (l === 'SECOND_OPEN') opened(); },
             });
             await secondOpen;
+            // A stop of the live login has a limit, also where the step has its own answer to a stop.
+            expect(realOpts!.stopLimit).toBe(true);
             void realOpts!.onStop!(fake.session, 'stop file');
             const outcome = await Promise.race([second.then(r => r.code), Bun.sleep(3000).then(() => 'still running')]);
             expect(outcome).not.toBe('still running');

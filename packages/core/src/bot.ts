@@ -5,6 +5,8 @@ export {
     countItems,
     deathNeedsAlert,
     deathStep,
+    errorNamesDeath,
+    namesDeath,
     releaseLine,
     serverFromEnv,
     sessionDied,
@@ -19,6 +21,7 @@ export {
     attachTickStallWatch,
     awaitBotReady,
     closeWithin,
+    deathRecordOf,
     deathRecoveryOf,
     finishHooks,
     kittenBoxOpen,
@@ -31,7 +34,8 @@ export {
     releasePrayerGuard,
     setSessionLog,
 } from './bot/monitors';
-export { closeTimeoutMs, finish, settle } from './bot/settle';
+export type { DeathRecord } from './death-recovery';
+export { closeTimeoutMs, finish, forceOut, isStopOverdue, loggedOutBySettle, settle, STOP_LIMIT_TICKS, stopGuard, withinStopLimit } from './bot/settle';
 export { accountOnline, bindHostedScope, currentHostedScope, rawConsole } from './bot/host-scope';
 export { accountOf, getWorld, openBot, warmStaticBotTables } from './bot/open';
 export { BORROWED_FROM, RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, borrowedFrom, canRelog, chainTick, isRelogEnded, isRelogPending, latestSession, relogAllowed, relogLogout, relogSession, setRelogHook, settleTargets } from './bot/relog';

@@ -42,6 +42,25 @@ test('passive +1 HP regeneration does not reset progressTick or mask STALL_HIGH_
     expect(r2.anomalies.some((a) => a.code === 'STALL_HIGH_IDLE')).toBe(true);
 });
 
+// Live Haggisnt, plan-73-qp-fenkenstrain: 595 ticks behind its own unanswered page in the boss room of Haunted Mine.
+test('a dialogue that stands the same for 180 ticks counts as idle, and one that moves on does not', () => {
+    const codes = (over: Record<string, unknown>, ticks: number[]) => {
+        let prev = analyzeLiveStatus(baseStatus({ tick: 100, timeline: 'd'.repeat(60), ...over }), null).snapshot;
+        return ticks.map(tick => {
+            const r = analyzeLiveStatus(baseStatus({ tick, timeline: 'd'.repeat(60), ...over, tickStats: { currentSameDialogTicks: typeof over.same === 'function' ? over.same(tick) : undefined } }), prev);
+            prev = r.snapshot;
+            return r.anomalies.map(a => a.code);
+        });
+    };
+    expect(codes({ same: (t: number) => t - 100 }, [148, 196, 244, 279, 280, 328])).toEqual([[], [], [], [], ['STALL_HIGH_IDLE'], ['STALL_HIGH_IDLE']]);
+    // New words, a new choice or an answer inside the 180 ticks: progress. A row of an older worker has no count.
+    expect(codes({ same: (t: number) => t - 110 }, [148, 196, 244, 280])).toEqual([[], [], [], []]);
+    expect(codes({ same: () => 12 }, [148, 196, 244, 292, 340])).toEqual([[], [], [], [], []]);
+    expect(codes({}, [148, 196, 244, 292, 340])).toEqual([[], [], [], [], []]);
+    // A declared wait holds here too.
+    expect(codes({ same: (t: number) => t - 100, plannedWait: { reason: 'page', from: 100, until: 600 } }, [148, 280, 328])).toEqual([[], [], []]);
+});
+
 test('eating food or healing >=2 HP resets progressTick', () => {
     const r0 = analyzeLiveStatus(baseStatus({ tick: 100, hp: { now: 27, max: 99 }, inventory: [{ id: 329, count: 2 }] }), null);
     const rAte = analyzeLiveStatus(baseStatus({ tick: 120, hp: { now: 28, max: 99 }, inventory: [{ id: 329, count: 1 }] }), r0.snapshot);

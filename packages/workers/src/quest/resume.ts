@@ -10,7 +10,7 @@ import { journalText } from '../../../core/src/quest-journal';
 import { mealIds } from '../../../core/src/meals';
 import { inUpassMain, passStep, UPASS_ENTRIES, UPASS_ITEM, upassEntry, type UpassEntry } from './upass-resume';
 import { barbarianOutpost, OUTPOST_WEST } from './horror';
-import { regicidePart } from './regicide-place';
+import { regicideGathers, regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
 import { elenaPlace, ernestPlace } from './closed-rooms';
 import { blackknightInPlace, blackknightJournalStage, blackknightSpent, FORTRESS_FRONT } from './fortress';
@@ -330,9 +330,9 @@ export function crestJournalStage(body: string): number | undefined {
 }
 
 // Caleb takes the 5 cooked fish at 2 -> 3 (crest_caleb.rs2:64-79). quest-crest.ts makes the ring and necklace from the
-// 2 'perfect' gold bars and 2 rubies after the gem trader (5) and before Avan's first talk (6), so they are spent from 6.
-// At 5 the journal does not tell whether the jewellery is made: the pack tells (`count`), and without both pieces in it
-// the bars and rubies are staged. Johnathon takes one
+// 2 'perfect' gold bars and 2 rubies after the gem trader (5) and before Avan's first talk (6). Avan takes the jewellery at
+// 7 -> 8. Until then the pack tells whether the account has it (`count`): a death takes it, and without both pieces the
+// bars and rubies are staged. With no pack to read, they count as spent from 6. Johnathon takes one
 // of the 2 antipoisons (crest_johnathon.rs2:21) and the script drinks the other, so neither is in `spent`.
 const CREST_FISH = [373, 365, 361, 329, 315]; // swordfish, bass, tuna, salmon, shrimp
 const CREST_BAR = 2365, CREST_RUBY = 1603;
@@ -346,8 +346,21 @@ export function crestJewelleryMade(count: (id: number) => number): boolean {
 }
 
 export function crestSpent(stage: number, count?: (id: number) => number): readonly number[] {
-    const made = stage >= 6 || (stage === 5 && count !== undefined && crestJewelleryMade(count));
+    const made = stage >= 8 || (count ? stage >= 5 && crestJewelleryMade(count) : stage >= 6);
     return [...(stage >= 3 ? CREST_FISH : []), ...(made ? [CREST_BAR, CREST_RUBY] : [])];
+}
+
+/** The needs of a bank pass of the resumed quest: `owned` counts the pack and the bank, because banked jewellery also took the bars and the rubies. Bench: extra:sweep-crest-banked-jewellery. */
+export function crestNeeds(base: ReadonlyMap<number, number>, stage: number | undefined, owned: (id: number) => number): Map<number, number> {
+    const spent = stage === undefined ? [] : crestSpent(stage, owned);
+    return new Map([...base].filter(([id]) => !spent.includes(id)));
+}
+
+/** The needs `base`, which hold the extra items `was` of the login (QuestResume.extra), with `now` in their place: the bank shows what is not lost. */
+export function withExtra(base: ReadonlyMap<number, number>, was: readonly { readonly id: number; readonly count: number }[], now: readonly { readonly id: number; readonly count: number }[]): Map<number, number> {
+    const next = new Map(base);
+    for (const [rows, sign] of [[was, -1], [now, 1]] as const) for (const i of rows) next.set(i.id, (next.get(i.id) ?? 0) + sign * i.count);
+    return new Map([...next].filter(([, count]) => count > 0));
 }
 
 // The quest items of a stage that quest-crest.ts needs: Caleb's piece from 3 (crest_caleb.rs2:79); the 'perfect' ring
@@ -359,6 +372,16 @@ export function crestHeld(stage: number): readonly number[] {
     if (stage >= 5) return [CREST_PIECE_CALEB, CREST_RING, CREST_NECKLACE];
     if (stage >= 3) return [CREST_PIECE_CALEB];
     return [];
+}
+
+/**
+ * The runes, beyond the 6 laws of the preset, for a piece that a death took: Camelot Teleport to Caleb and Lumbridge
+ * Teleport to Avan (quest-crest.ts lostPieces).
+ */
+export function crestExtra(stage: number, count: (id: number) => number = () => 1): readonly { readonly id: number; readonly count: number }[] {
+    const caleb = stage >= 4 && count(CREST_PIECE_CALEB) === 0, avan = stage >= 8 && count(CREST_PIECE_AVAN) === 0;
+    if ((!caleb && !avan) || count(FAMILY_CREST) > 0) return [];
+    return [{ id: 556, count: (caleb ? 5 : 0) + (avan ? 3 : 0) }, ...(avan ? [{ id: 557, count: 1 }] : [])];
 }
 
 // Throne of Miscellania: %misc_quest (varp 359; quest_misc.constant: King 10, Sigrid 20, King 30, Sigrid 40, Brand's
@@ -745,10 +768,20 @@ const DS_PLANK = 960, DS_NAILS = 1539, DS_HAMMER = 2347;
 export function dragonHeld(stage: number): readonly number[] {
     if (stage === 20) return [MELZAR_KEY];
     if (stage >= 21 && stage <= 23) return [MELZAR_KEY, DS_PART3, DS_PART1, ANTIDRAGON_SHIELD];
-    if (stage === 30) return [DS_PART1, DS_PART3, ANTIDRAGON_SHIELD];
-    if (stage === 70) return [DS_PART1, DS_PART2, DS_PART3, DS_MAP, ANTIDRAGON_SHIELD];
+    if (stage === 30) return [DS_PART1, DS_PART3, DS_MAP, DS_PART2, MELZAR_KEY, ANTIDRAGON_SHIELD];
+    if (stage === 70) return [DS_PART1, DS_PART2, DS_PART3, DS_MAP, MELZAR_KEY, ANTIDRAGON_SHIELD];
     if (stage === 80 || stage === 90) return [ANTIDRAGON_SHIELD];
     return [];
+}
+
+/** The key of Melzar's Maze is gone and piece 1 is still in there. Oziach gives another one (oziach.rs2:122). */
+export const dragonNeedsKey = (from: number, held: (id: number) => boolean): boolean =>
+    from >= 2 && from < 14 && !held(MELZAR_KEY) && !held(DS_PART1) && !held(DS_MAP);
+/** The pieces and the shield that the quest still takes at milestone `from` and that the pack does not hold. */
+export function dragonLost(from: number, held: (id: number) => boolean): number[] {
+    if (from < 5 || from > 14) return [];
+    const pieces = from >= 14 || held(DS_MAP) ? [] : [DS_PART1, DS_PART3];
+    return [...pieces, ANTIDRAGON_SHIELD].filter(id => !held(id));
 }
 
 // The magic door takes its four items (magic_door.rs2:10-16) and opens freely after (:24-26). Each plank takes 4 nails
@@ -786,7 +819,10 @@ export function dragonInPlace(
     return onCrandorSurface || inCrandorDungeon ? 15 : undefined;
 }
 
-const SQUIRE_PIE = 2325, SQUIRE_BAR = 2351, SQUIRE_SWORD = 667, SQUIRE_BLURITE = 668;
+const SQUIRE_PIE = 2325, SQUIRE_BAR = 2351, SQUIRE_SWORD = 667, SQUIRE_BLURITE = 668, SQUIRE_PORTRAIT = 666;
+// A step between two tries can bank them. Sir Vyvin's cupboard gives no portrait while the bank holds one (cupboards.rs2:27).
+export const squireHeld = (stage: number): readonly number[] =>
+    [...(stage >= 1 ? [SQUIRE_BLURITE] : []), ...(stage === 5 ? [SQUIRE_PORTRAIT] : []), ...(stage === 6 ? [SQUIRE_SWORD] : [])];
 // What quest-squire.ts bakes the pie from: the uncooked pie, or the shell, the dish or a burnt pie with the coins for the
 // redberries (3) and the flour (10) of Wydin's shop.
 const SQUIRE_RAW_PIE = 2321, SQUIRE_SHELLS = [2315, 2313, 2329], SQUIRE_SHOP_COINS = 20;
@@ -1003,7 +1039,8 @@ export function regicideJournalStage(body: string): number | undefined {
 }
 
 // quest-regicide.ts STAGES: the debug stages, then j2-j14, one start for each journal stage. Every jN start begins at the
-// preset tile in King Lathas's room. j2-j10 and j12 cross the Underground Pass first (pass(1)), j11 teleports to Falador,
+// preset tile in King Lathas's room. j2-j10 and j12 cross the Underground Pass first (pass(1)), j11 teleports to Falador
+// (or crosses the pass first for parts that a death took, regicide-place.ts regicideGathers),
 // j13 walks down to the Arianwyn zone, j14 talks to King Lathas.
 export const REGICIDE_STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home',
     'j2', 'j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'j10', 'j11', 'j12', 'j13', 'j14'] as const;
@@ -1715,7 +1752,8 @@ export function itwatchtowerBrewed(stage: number, count?: (id: number) => number
 // (quest_itwatchtower.rs2:301): after the relic the script crosses only for berries that the account does not hold.
 export function itwatchtowerSpent(stage: number, count?: (id: number) => number): readonly number[] {
     const brewed = itwatchtowerBrewed(stage, count);
-    const crossed = brewed || (stage >= 3 && (count?.(247) ?? 0) > 0);
+    // Grew gives his crystal again on the island (grew.rs2), so an account that lost it crosses once more.
+    const crossed = (brewed || (stage >= 3 && (count?.(247) ?? 0) > 0)) && !(stage >= 3 && stage < 11 && count?.(2380) === 0);
     return [...(stage >= 3 ? [536] : []), ...(crossed ? [954] : []), ...(stage >= 6 ? [560] : []), ...(stage >= 7 ? [2357] : []),
         ...(brewed ? [249, 227, 2391, 247] : [])];
 }
@@ -2646,7 +2684,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     squire: {
         key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7,
         spent: (stage, count) => (stage < 3 ? [] : stage === 6 && count?.(SQUIRE_SWORD) ? [SQUIRE_PIE, SQUIRE_BAR] : [SQUIRE_PIE]),
-        start: squireStart, inPlace: squireInPlace, opener: SQUIRE_OPENER,
+        held: squireHeld, start: squireStart, inPlace: squireInPlace, opener: SQUIRE_OPENER,
     },
     // Sanfew takes the four enchanted meats at 2 -> 3 (sanfew.rs2:55-64). At 2 an earlier run can have dipped some
     // meats in the cauldron: the sweep withdraws a banked enchanted meat, and quest-druid.ts dips only the others.
@@ -2664,7 +2702,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     demon: { key: 'demon', title: /Demon Slayer/i, stage: demonJournalStage, complete: 30, spent: demonSpent, held: demonHeld },
     // quest-crest.ts goes on from the start tile beside Dimintheis at every stage 1-10: each later block starts with a
     // teleport (the Lumbridge teleport and the toll gate into Al Kharid at 5-7, the Varrock teleport at 10).
-    crest: { key: 'crest', title: /Family Crest/i, stage: crestJournalStage, complete: 11, spent: crestSpent, held: crestHeld },
+    crest: { key: 'crest', title: /Family Crest/i, stage: crestJournalStage, complete: 11, spent: crestSpent, held: crestHeld, extra: crestExtra },
     fenk: {
         key: 'creatureoffenkenstrain', title: /Creature of Fenkenstrain/i, complete: 8,
         stage(body) {
@@ -2718,8 +2756,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     regicide: {
         key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld,
-        // The script begins stage 11 with a teleport, so the sweep does not walk to King Lathas's room first.
-        start: (stage, _held, here) => (stage === 11 ? here : undefined),
+        // The script begins stage 11 with a teleport, so the sweep does not walk to King Lathas's room first. A run that
+        // lost parts of the bomb crosses the pass first and starts in Ardougne.
+        start: (stage, held, here) => (stage === 11 && !regicideGathers(stage, held) ? here : undefined),
         inPlace: (stage, here, held) => (regicidePart(stage, here, held) === undefined ? undefined : regicideFrom(stage)),
     },
     prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
@@ -2738,14 +2777,15 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 10 ? [DRUNKMONK_BLANKET] : []),
     },
     // The pass for Morris's gate at 1 to 3, and the red vine worm of a run that dug it or its giant carp; the trophy for the
-    // dwarf at 4, where the contest kit stays in the bank. From 1 the dwarf has nothing more to say: the run goes on outside
-    // the loose railing, or in the contest with its worm or carp outside the gate. Practice: extra:fishing-contest-resume-2,
+    // dwarf at 4, where the contest kit stays in the bank. A run without the pass gets another one from the dwarf
+    // (mountain_dwarf.rs2 tunnel_dwarf_spare_pass). With it the dwarf has nothing to say: the run goes on outside the loose
+    // railing, or in the contest with its worm or carp outside the gate. Practice: extra:fishing-contest-resume-2,
     // extra:fishing-contest-resume-3, extra:fishing-contest-resume-3-no-kit.
     fishingcompo: {
         key: 'fishingcompo', title: /Fishing Contest/i, stage: fishingcompoJournalStage, complete: 5, from: fishingcompoFrom,
         spent: (stage, count) => (stage >= 4 ? [952, 307, 313, 1550, 995] : stage >= 2 ? [995, ...(count && contestCatch(count).length ? [952] : []), ...(stage === 3 ? [1550] : [])] : []),
-        held: (stage, count) => (stage === 1 ? [27, ...(count && count(RED_VINE_WORM) > 0 ? [RED_VINE_WORM] : [])] : stage === 4 ? [26] : stage >= 2 ? [27, ...(count ? contestCatch(count) : [])] : []),
-        start: (stage, held) => (stage < 1 || stage > 3 ? undefined : stage >= 2 && contestCatch(held).length ? { x: 2645, z: 3459, level: 0 } : { x: 2660, z: 3505, level: 0 }),
+        held: (stage, count) => (stage === 1 ? [27, ...(count && count(RED_VINE_WORM) > 0 ? [RED_VINE_WORM] : [])] : stage === 4 ? [26, ...(count && count(26) === 0 ? [27] : [])] : stage >= 2 ? [27, ...(count ? contestCatch(count) : [])] : []),
+        start: (stage, held) => (stage < 1 || stage > 3 ? undefined : held(27) === 0 ? { x: 2820, z: 3487, level: 0 } : stage >= 2 && contestCatch(held).length ? { x: 2645, z: 3459, level: 0 } : { x: 2660, z: 3505, level: 0 }),
         inPlace: fishingcompoInPlace,
     },
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion

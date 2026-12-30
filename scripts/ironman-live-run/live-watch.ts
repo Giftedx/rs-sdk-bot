@@ -59,6 +59,9 @@ const DESTRUCTIVE_COMBOS = [
     'interactNpc+interactLoc',
 ] as const;
 
+// The ticks without progress after which an idle account is a stall.
+const STALL_TICKS = 180;
+
 function parseCombos(raw: any): Record<string, number> {
     const out: Record<string, number> = {};
     const list: any[] = raw?.inputs?.combos ?? [];
@@ -239,11 +242,13 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     const timeline = typeof cur?.timeline === 'string' ? cur.timeline : '';
     const tlTail = timeline.slice(-60);
     let idleChars = 0;
+    let dialogChars = 0;
     let xpChars = 0;
     let animChars = 0;
     let moveChars = 0;
     for (const ch of tlTail) {
         if (ch === 'i') idleChars++;
+        else if (ch === 'd') dialogChars++;
         else if (ch === 'x') xpChars++;
         else if (ch === 'a') animChars++;
         else if (ch === 'm') moveChars++;
@@ -300,13 +305,17 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         });
     }
 
-    // 3. STALL_HIGH_IDLE (never fire while actively animating or within slow resource gathering grace)
-    if (tlTail.length >= 60 && ticksSinceProgress >= 180 && !bankingActive && !activeAnim && !slowGatherGrace && !longWaitGrace && !hpRecoveryGrace) {
+    // 3. STALL_HIGH_IDLE (never fire while actively animating or within slow resource gathering grace). The ticks of an
+    // open dialogue count as idle only when one dialogue stood unchanged and unanswered for the whole limit
+    // (packages/core/src/ledger.ts dialogStand).
+    const dialogTicks = Number(cur?.tickStats?.currentSameDialogTicks ?? 0);
+    if (dialogTicks >= STALL_TICKS) idleChars += dialogChars;
+    if (tlTail.length >= 60 && ticksSinceProgress >= STALL_TICKS && !bankingActive && !activeAnim && !slowGatherGrace && !longWaitGrace && !hpRecoveryGrace) {
         const noProgressDelta = sameTickProgressReset || (xpSig === prev.xpSig && invSig === prev.invSig && questSig === prev.questSig);
         if (idleChars >= 48 && xpChars === 0 && animChars === 0 && noProgressDelta) {
             anomalies.push({
                 code: 'STALL_HIGH_IDLE',
-                detail: `idle=${idleChars}/60t xp=0`,
+                detail: `idle=${idleChars}/60t xp=0${dialogTicks >= STALL_TICKS ? ` same_dialog=${dialogTicks}t` : ''}`,
             });
         }
     }

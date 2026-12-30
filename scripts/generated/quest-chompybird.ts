@@ -20,7 +20,8 @@ import { openQuest } from './quest-lib';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
-import { CHOMPY_ROAST_POST_COOK_DELAY_TICKS, CHOMPY_TOAD_PUSH_DELAY_TICKS, chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId, pickChompyWolf } from '../../packages/workers/src/quest/prep-utils';
+import { declarePlannedWait } from '../../packages/core/src/status';
+import { CHOMPY_ROAST_POST_COOK_DELAY_TICKS, CHOMPY_TOAD_PUSH_DELAY_TICKS, chompyBaitWait, chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId, pickChompyWolf } from '../../packages/workers/src/quest/prep-utils';
 
 const ITEM = {
     knife: 946, chisel: 1755, log: 2862, bones: 2859, feather: 314, shaft: 2864, headless: 2865, tips: 2861, arrow: 2866,
@@ -360,13 +361,14 @@ try {
     // 6. Drop up to 3 bloated toads across distinct clearing tiles so all 3 roll independently (3x spawn rate).
     const bait = async (label: string, done: () => boolean, maxTicks: number) => {
         const t1 = q.T();
+        const birdWait = chompyBaitWait(ticks => declarePlannedWait(q.s, 'chompy bait', ticks));
         const inClearing = () => { const px = q.pos()?.worldX ?? 0, pz = q.pos()?.worldZ ?? 0; return px >= 2631 && px <= 2639 && pz >= 2962 && pz <= 2971; };
         const toadOnTile = () => npcs(/^bloated toad$/i).some(n => n.x === q.pos()?.worldX && n.z === q.pos()?.worldZ);
         while (!done()) {
             await q.guard(label);
             if (q.T() - t1 > maxTicks) await q.fail(`${label}: no chompy`);
             if (!liveChompy() && (q.has(ITEM.toad) ? npcs(/^bloated toad$/i).length < 3 : !placedToad())) {
-                if (!q.has(ITEM.toad)) { await fillToads(); q.milestone(`refill ${q.T()}`); }
+                if (!q.has(ITEM.toad)) { birdWait.end('bait gone'); await fillToads(); q.milestone(`refill ${q.T()}`); }
                 if (!inClearing()) {
                     await q.walk('to clearing', [{ x: CLEARING.x, z: CLEARING.z, tol: 2 }]);
                 } else if (toadOnTile()) {
@@ -380,6 +382,7 @@ try {
                 await q.waitUntil(() => q.cnt(ITEM.toad) < c0, 4);
                 if (q.cnt(ITEM.toad) < c0) {
                     console.log(`MILESTONE toad placed ${q.T()}`);
+                    birdWait.placed(q.T());
                     await q.waitTicks(CHOMPY_TOAD_PUSH_DELAY_TICKS);
                 } else {
                     const spot = CLEARING_SPOTS.find(s => !npcs(/^bloated toad$/i).some(n => n.x === s.x && n.z === s.z)) ?? CLEARING;
@@ -388,8 +391,10 @@ try {
                 }
                 continue;
             }
+            birdWait.wait(q.T());
             await q.waitTicks(1);
         }
+        birdWait.end('done');
     };
     if (FROM < 40) {
         await bait('rantz shot', () => q.msgCount(/rantz keeps missing/i) > 0, 900);

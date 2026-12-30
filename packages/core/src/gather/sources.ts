@@ -280,6 +280,9 @@ export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat
     // The Goblin Village goblins (298, 299: goblin_greenarmour, goblin_redarmour) roll goblin_village_drop_table, where
     // goblin mail is 96 to 105 of 128 (goblin.rs2:61-62, 119-120).
     288: { npcs: [...GOBLINS, 101, 444, 445, 298, 299], name: 'goblin', combat: 5, hp: 5, chance: 5 / 128, chanceBy: { 298: 10 / 128, 299: 10 / 128 }, magicDefence: -15 },
+    // Air talisman: 1 of 128 (goblin.rs2 goblin_drop_table; the Goblin Village table has none). The Duke gives another one only
+    // during Rune Mysteries. A place is priced by its spawns, because the kills are many and a goblin comes back after 140 ticks.
+    1438: { npcs: [...GOBLINS, 101, 444, 445], name: 'goblin', combat: 5, hp: 5, chance: 1 / 128, minAttempts: 560, magicDefence: -15, series: { killTicks: 8, respawnTicks: 140 } },
     // Imp Catcher's beads (imp.rs2:10-19): one roll of 128 a kill, five faces each for black, red, white and yellow.
     1470: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },
     1472: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },

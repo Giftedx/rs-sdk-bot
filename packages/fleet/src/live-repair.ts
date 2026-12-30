@@ -97,6 +97,9 @@ const HOLD: ReadonlyArray<[LiveRepairKind, RegExp]> = [
 export function classifyLiveEnd(o: { reason: string; result?: string; runnerLine?: string }): LiveRepair {
     if (/^died\b/.test(o.reason)) return { kind: 'died', retry: false, why: 'the account died; the route or the food plan needs a repair' };
     const texts = [o.result, o.runnerLine].filter((t): t is string => !!t && t.trim() !== '');
+    // A stop that did not end (packages/core/src/bot/settle.ts): a new login can stand online in the same way.
+    const overdue = texts.find(text => /\bstop overdue\b/.test(text));
+    if (overdue) return failedStageRepair({ kind: 'stage-failure', retry: false, why: overdue.slice(0, 200) }, texts);
     for (const text of texts) {
         for (const [kind, re] of OWNER) {
             if (!re.test(text)) continue;

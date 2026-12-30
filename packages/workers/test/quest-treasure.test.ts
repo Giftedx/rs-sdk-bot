@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BLOOD, DAMIS_HALL, SHADOW, TREASURE, TREASURE_ITEM as I, banked, blastCasts, boltsFor, damisHp, deathsKept, firePower, runesLast, kiteStep, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
+import { BLOOD, DAMIS_HALL, SHADOW, TREASURE, TREASURE_ITEM as I, banked, blastCasts, boltsFor, damisHp, deathsKept, firePower, buyRunesForDamis, runesLast, kiteStep, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const hunt = (o: Partial<TreasureState> = {}): TreasureState => ({ ...readTreasure(TREASURE.hunting, 0, 0), ...o });
@@ -134,5 +134,29 @@ describe('Desert Treasure state', () => {
         expect(firePower(0, 0, 900)).toBe(0);
         // A blast takes the air first, and the bolts get what is left.
         expect(firePower(2, 10, 11)).toBeCloseTo(0.9 * (2 * 8 + 1 * 6));
+    });
+
+    test('a store visit without the coins names the price of the blasts, and an empty shelf turns to bolts, then to a wait', async () => {
+        const hp = damisHp(readTreasure(0, 0, 0)), casts = blastCasts(hp, 16);
+        const visit = async (stock: { deaths: number; chaos: number }, coins: boolean) => {
+            const have = { deaths: 32, chaos: 0, airs: 900 }, orders: number[][] = [];
+            const lack = await buyRunesForDamis({
+                hp, spareAirs: 20, have: () => have,
+                buy: async held => {
+                    orders.push(Object.keys(held).map(Number));
+                    if (!coins) return { missing: 1_500 };
+                    if (held[560]) have.deaths = Math.min(held[560], have.deaths + stock.deaths);
+                    if (held[562]) have.chaos = Math.min(held[562], stock.chaos);
+                    return {};
+                },
+                wait: deaths => `wait_restock=${deaths}`,
+            });
+            return { lack, orders };
+        };
+        // A lost fight with Dessous takes death runes that Damis needs, and the purse can be empty by then.
+        expect(await visit({ deaths: 100, chaos: 0 }, false)).toEqual({ lack: 'the runes do not last for Damis: 32 death, 0 chaos, 900 air, missing 995:1500', orders: [[556, 560]] });
+        expect(await visit({ deaths: 100, chaos: 0 }, true)).toEqual({ lack: null, orders: [[556, 560]] });
+        expect(await visit({ deaths: 0, chaos: 200 }, true)).toEqual({ lack: null, orders: [[556, 560], [556, 562]] });
+        expect((await visit({ deaths: 0, chaos: 0 }, true)).lack).toEndWith(`wait_restock=${casts - 32}`);
     });
 });

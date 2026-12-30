@@ -1,20 +1,22 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import { minEndPlaytime } from './bench-exec';
-import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
+import { argsFrom, dropAfter, dropPlan, dropRule, dropsPassed, earlierEntryLine, liveDropRate, rowAfter, CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
+import { readLiveStages } from './live-goods';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 
+const repo = resolve(import.meta.dir, '..', '..');
 const bench = { SIM_LOCKSTEP: '1', BENCH_START_SAVE: 'start.sav', BENCH_SNAPSHOT_PORT: '8892' };
 const row = ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'rune-axe'];
 
 describe('parseCutArgs', () => {
     test('splits the cut from the run-module arguments', () => {
         expect(parseCutArgs(['aiob_7', '--cut-tick', '120', '--cut-tasks', '2', ...row], bench))
-            .toEqual({ account: 'aiob_7', tick: 120, crash: false, tasks: 2, gap: CUT_GAP_TICKS, first: false, module: row });
+            .toEqual({ account: 'aiob_7', tick: 120, crash: false, die: false, tasks: 2, gap: CUT_GAP_TICKS, first: false, module: row });
         expect(parseCutArgs(['aiob_7', '--first-entry', '--cut-tick', '120', '--cut-gap', '500', ...row], bench))
             .toMatchObject({ first: true, gap: 500, module: row });
         expect(parseCutArgs(['aiob_7', '--first-entry', '--cut-tick', '120', '--cut-crash', ...row], bench)).toMatchObject({ first: true, crash: true, module: row });
@@ -140,6 +142,22 @@ describe('the cut segments of the plan route', () => {
     });
 });
 
+describe('a death in a row', () => {
+    const env = { SIM_LOCKSTEP: '1', BENCH_START_SAVE: 'x.sav', BENCH_SNAPSHOT_PORT: '8892' };
+    test('a death needs a lockstep bench account and a tick', () => {
+        expect(parseCutArgs(['aiob_7', '--cut-tick', '90', '--cut-die', '--row', 'waterfall'], env)).toMatchObject({ tick: 90, die: true, crash: false, module: ['--row', 'waterfall'] });
+        expect(() => parseCutArgs(['NextSafe', '--cut-tick', '90', '--cut-die', '--row', 'waterfall'], env)).toThrow('local lockstep bench account');
+        expect(() => parseCutArgs(['aiob_7', '--cut-tick', '90', '--cut-die', '--row', 'waterfall'], { ...env, SIM_LOCKSTEP: '0' })).toThrow('local lockstep bench account');
+        expect(() => parseCutArgs(['aiob_7', '--cut-tick', '90', '--cut-die', '--cut-crash', '--row', 'waterfall'], env)).toThrow('--cut-die');
+    });
+
+    test('the environment hands the death to the row player', () => {
+        const cut = rowCutOf({ PRACTICE_CUT_TICK: '90', PRACTICE_CUT_DIE: '1' });
+        expect(cut).toEqual({ tick: 90, tasks: 0, die: true });
+        expect(planRouteSegments({ perRow: true, staged: true, cut })[0]!.args.slice(0, 3)).toEqual(['--cut-tick', '90', '--cut-die']);
+    });
+});
+
 describe('the failed tries of a live account', () => {
     const stops = [{ at: 3052, how: 'drop', gap: 88 }, { at: 3254, how: 'stop', gap: 107 }] as const;
 
@@ -186,4 +204,97 @@ test('a lost connection at a tick keeps the live tries before it and drops the l
     const tries = { stops: [{ at: 100, how: 'stop' as const, gap: 9 }, { at: 300, how: 'drop' as const, gap: 31 }], attacks: [] };
     expect(withDrop(tries, 200, 25).stops).toEqual([tries.stops[0]!, { at: 200, how: 'drop', gap: 25 }]);
     expect(withDrop(undefined, 200, 25)).toEqual({ stops: [{ at: 200, how: 'drop', gap: 25 }], attacks: [] });
+});
+
+describe('the lost connections of a whole route', () => {
+    const live = { every: 100_000, gaps: [23, 88, 655] }, rows = ['waterfall', 'qp-free-early', 'heroes-quest', 'rune-axe'];
+    const receipt = (row: string, pass = true) => `STAGE_RECEIPT {"stage":"plan-04-${row}","pass":${pass}}`;
+
+    test('the same rule and route seed give the same ticks, at the asked rate and with live gaps', () => {
+        const plan = dropPlan(dropRule('3:5000'), '7', live);
+        expect(plan).toEqual(dropPlan(dropRule('3:5000'), '7', live));
+        expect(plan).not.toEqual(dropPlan(dropRule('3:5000'), '8', live));
+        expect(plan).not.toEqual(dropPlan(dropRule('4:5000'), '7', live));
+        expect(plan.length).toBeGreaterThan(90);
+        expect(plan.length).toBeLessThan(150);
+        expect(new Set(plan.map(d => d.gap))).toEqual(new Set(live.gaps));
+        expect(plan.every((d, i) => d.at > (plan[i - 1]?.at ?? 0))).toBe(true);
+        expect(dropPlan(dropRule('3'), '7', live).length).toBeLessThan(20);
+        for (const text of ['', 'x', '3:', '3:9', '40+0', '40+31,', '90+5,40+5']) expect(() => dropRule(text)).toThrow('Expected <seed>');
+    });
+
+    test('named drops come at their ticks', () => {
+        expect(dropPlan(dropRule('3364+31,90000+655'), '7', live)).toEqual([{ at: 3364, gap: 31 }, { at: 90000, gap: 655 }]);
+    });
+
+    test('one named death stands in the list of drops', () => {
+        const die = { row: 'slayer-99', tick: 4000 };
+        expect(dropRule('slayer-99@4000')).toEqual({ seed: 0, named: [], die });
+        expect(dropRule('3364+31,slayer-99@4000,90000+655')).toEqual({ seed: 0, named: [{ at: 3364, gap: 31 }, { at: 90000, gap: 655 }], die });
+        expect(dropPlan(dropRule('slayer-99@4000'), '7', live)).toEqual([]);
+        for (const wrong of ['slayer-99@0', 'slayer-99@4000!', '@4000', 'a@1,b@2', '3:20000,a@1']) expect(() => dropRule(wrong)).toThrow('at most one <row>@<tick>');
+    });
+
+    test('an entry with no drop left plays to its end', () => {
+        const plan = [{ at: 100, gap: 31 }, { at: 300, gap: 88 }];
+        expect(dropAfter(plan, 99)).toEqual(plan[0]!);
+        expect(dropAfter(plan, 100)).toEqual(plan[1]!);
+        for (const [left, clock] of [[plan, 300], [[], 0], [plan, 599_999]] as const) {
+            expect(dropAfter(left, clock).at - clock).toBeGreaterThan(600_000);
+            expect(Number.isSafeInteger(dropAfter(left, clock).at)).toBe(true);
+        }
+    });
+
+    test('no drop can reach a live login', () => {
+        const drops = ['--drops', '3', ...row];
+        for (const live of ['Haggisnt', 'NextSafe']) expect(() => parseCutArgs([live, ...drops], bench)).toThrow('local lockstep bench account');
+        for (const name of Object.keys(bench)) expect(() => parseCutArgs(['aiob_7', ...drops], { ...bench, [name]: undefined })).toThrow('local lockstep bench account');
+        // With SIM_LOCKSTEP=1, which the lines above ask for, a login to another host ends before the connection.
+        expect(readFileSync(resolve(repo, 'packages/core/src/inprocess/connect.ts'), 'utf8')).toContain("if (live && process.env.SIM_LOCKSTEP === '1') throw Error('lockstep requires a local practice server');");
+        for (const file of ['live-runner.ts', 'run-module.ts', 'plan-row-live.ts'])
+            expect(readFileSync(resolve(repo, 'scripts/ironman-live-run', file), 'utf8')).not.toMatch(/PRACTICE_DROPS|--drops|cut-row'/);
+    });
+
+    test('the live records give the rate and the gaps', () => {
+        const { every, gaps } = liveDropRate(readLiveStages());
+        expect(gaps.length).toBeGreaterThan(5);
+        expect(every).toBeGreaterThan(50_000);
+        expect(liveDropRate({ A: { x: { ticks: 900, tries: { stops: [{ at: 5, how: 'drop', gap: 40 }, { at: 9, how: 'stop', gap: 7 }], attacks: [] } }, y: { ticks: 100 } } } as never)).toEqual({ every: 1000, gaps: [40] });
+    });
+
+    test('the next entry plays from the first row without a receipt, with the partners of the rows that are left', () => {
+        expect(rowAfter([receipt('waterfall'), receipt('qp-free-early', false)], rows, 'waterfall')).toBe('qp-free-early');
+        expect(rowAfter([], rows, 'heroes-quest')).toBe('heroes-quest');
+        expect(rowAfter(rows.map(r => receipt(r)), rows, 'waterfall')).toBe('rune-axe');
+        const helpers = { 'qp-free-early': 'arrav', 'heroes-quest': 'hero' };
+        const module = ['--script', 'x.ts', '--row', 'waterfall', '--session-end', 'rune-axe', '--partners', 'qp-free-early=p,heroes-quest=q', '--staged-helper', 'arrav,hero'];
+        expect(argsFrom(module, rows, 'waterfall', helpers)).toEqual(module);
+        expect(argsFrom(module, rows, 'heroes-quest', helpers)).toEqual(['--script', 'x.ts', '--row', 'heroes-quest', '--session-end', 'rune-axe', '--partners', 'heroes-quest=q', '--staged-helper', 'hero']);
+        expect(argsFrom(module, rows, 'rune-axe', helpers)).toEqual(['--script', 'x.ts', '--row', 'rune-axe', '--session-end', 'rune-axe']);
+    });
+
+    test('the receipt check sees the rows that an earlier entry completed, and every death', () => {
+        const line = (text: string) => earlierEntryLine(text, rows, 'heroes-quest');
+        for (const kept of [receipt('waterfall'), 'PLAN_ROW_DONE {"stage":"plan-13-qp-free-early","ran":1}', 'DEATH at=2531,9844,0 taken=10', 'LEDGER ticks=9 bot=aiob_7'])
+            expect(line(kept)).toBe(kept);
+        for (const hidden of ['PLAN_ROW_START {"stage":"plan-20-heroes-quest"}', receipt('heroes-quest'), 'IRONMAN_STAGE_GUARDS {}', 'LOGOUT logged-out'])
+            expect(line(hidden)).toBe('CUT1| ' + hidden);
+    });
+
+    test('a row that failed and passed in its next entry, or a death alone, leaves the route not green', () => {
+        expect(dropsPassed('ROUTE_DROP {"how":"drop","row":"waterfall","low":10}\n', () => true)).toBe(true);
+        expect(dropsPassed('ROUTE_DROP {"how":"drop","row":"waterfall","low":0,"from":[1,2,0]}\n', () => true)).toBe(false);
+        expect(dropsPassed('ROUTE_DROP {"how":"failed","row":"waterfall"}\n', () => true)).toBe(false);
+        expect(dropsPassed('', () => false)).toBe(false);
+    });
+
+    test('PRACTICE_DROPS plays each login of the chain with the drops, and the row audit without them', () => {
+        const env = { IRONMAN_SESSION_CHAIN: '1' }, plain = chainRoute(IRONMAN_PLAN_STAGES, {}, env).segments;
+        const drops = chainRoute(IRONMAN_PLAN_STAGES, {}, { ...env, PRACTICE_DROPS: '3:20000' }).segments;
+        expect(drops.map(s => s.args)).toEqual(plain.map(s => ['--drops', '3:20000', ...s.args]));
+        expect(new Set(drops.map(s => s.script))).toEqual(new Set(['scripts/measure/cut-row.ts']));
+        expect(chainRoute(IRONMAN_PLAN_STAGES, {}, { IRONMAN_AUDIT_SAVES: '1', PRACTICE_DROPS: '3' }).segments.some(s => s.args.includes('--drops'))).toBe(false);
+        expect(parseCutArgs(['aiob_7', '--drops', '3:20000', ...row], bench)).toMatchObject({ drops: { seed: 3, every: 20000 }, module: row });
+        expect(() => parseCutArgs(['aiob_7', '--first-entry', '--drops', '3', ...row], bench)).toThrow('--cut-tick');
+    });
 });

@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {talkApproach,cannonRunes,castsToCommander,dwarfcannonJournal,GIVE_RAILINGS,needsDwarfCannonTeleRunes,needsWorldRoute,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
+import {talkApproach,cannonRunes,castsToCommander,dwarfcannonJournal,GIVE_RAILINGS,inShed,needsDwarfCannonTeleRunes,needsWorldRoute,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
 
 import { takeCannonSession } from './dwarfcannon';
 
@@ -105,6 +105,12 @@ test('needsWorldRoute routes upstairs and cross-sea starts (s9 50686301666 Timfr
  // Mainland ground walks and Goblin cave walks stay on the fast walkPath corridor.
  expect(needsWorldRoute({ worldX: 2615, worldZ: 3332, level: 0 }, lawgof)).toBe(false);
  expect(needsWorldRoute({ worldX: 2620, worldZ: 9797, level: 0 }, { x: 2571, z: 9851 })).toBe(false);
+});
+
+test('the shed ends at its walls, so a run that goes on in Lumbridge does not open the door from inside', () => {
+ const at=(worldX:number,worldZ:number,level=0)=>inShed({worldX,worldZ,level});
+ expect([at(2576,3461),at(2580,3463)]).toEqual([true,true]);
+ expect([at(2575,3461),at(3221,3218),at(2576,3464),at(2576,3461,1),inShed(undefined)]).toEqual([false,false,false,false,false]);
 });
 
 test('the cannon teleports to the commander only with runes to spare and from afar',()=>{

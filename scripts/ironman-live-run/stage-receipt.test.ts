@@ -151,6 +151,7 @@ describe('stage receipts', () => {
         expect(isTransientStageFailure(0, 'ETIMEDOUT')).toBe(false);
         // The stage played: a checkpoint, a loop marker or an anomaly abort makes it a gameplay failure.
         expect(isTransientStageFailure(1, 'CHECKPOINT_S6 {}\nETIMEDOUT')).toBe(false);
+        expect(isTransientStageFailure(1, 'connect ETIMEDOUT 1.2.3.4:443\nRESULT fail stop overdue: forced logout=timeout')).toBe(false);
         expect(isTransientStageFailure(1, 'LOOP_D_BODY_FALADOR_TRIP {}\nECONNRESET')).toBe(false);
         expect(isTransientStageFailure(1, 'LIVE_ANOMALY_ABORT: ZERO_PROGRESS_LOOP')).toBe(false);
         expect(isTransientStageFailure(1, 'Error: no path to the bank')).toBe(false);
@@ -395,4 +396,28 @@ test('a session that the stand watch ended is a rerun at once, not a stage fault
     expect(isSessionStand(0, stand)).toBe(false);
     expect(isSessionStand(1, 'RESULT fail session ended: disconnected')).toBe(false);
     expect(isSessionStand(1, 'RESULT fail Error: worker finished: stand still at the bank')).toBe(false);
+});
+
+// A row logs in again after each logged-out wait, so a login can be refused after steps that played.
+test('a login that is refused inside a row is transient, as one before the first step is', () => {
+    const played = 'STAGE_STATE {"qp":10}\nPLAN_ROW_STEP {"stage":"plan-20-x","step":"a","result":"RESULT ok a"}';
+    const step = 'PLAN_ROW_STEP_FAILED plan-20-x: scripts/aio-quester.ts sweep cog: RESULT fail script threw: Error: ';
+    for (const refusal of [
+        'no worker progress: release peer state unknown; verify offline before rollout',
+        'no worker progress: release build in progress; live starts paused',
+        'fleet controller lease unavailable',
+        'fleet swarm claim authority timed out',
+        'fleet swarm claim authority unavailable or changed',
+        'LIVE_ACCOUNT_CAP: 11 fleet accounts are online or on their way in, and the cap is 11. Log one out before X logs in',
+    ]) for (const prefix of ['', step]) {
+        const text = `${played}\nRESULT fail script threw: Error: ${refusal}\n[run-module] Stage failed: ${prefix}${refusal}`;
+        expect([refusal, prefix, isTransientStageFailure(1, text)]).toEqual([refusal, prefix, true]);
+        expect(isTransientStageFailure(1, `${text}\nLIVE_ANOMALY_ABORT: STALL_HIGH_IDLE`)).toBe(false);
+        // Only the failure that ended the stage counts, not a refusal that the row played past.
+        expect(isTransientStageFailure(1, `${played}\nRESULT fail script threw: Error: ${refusal}\n[run-module] Stage failed: no path to the bank`)).toBe(false);
+    }
+    // These need a person or a session recovery, and a text that nobody knows is a fault of the stage.
+    for (const held of ['fleet account claim held by swarm (x by pid 1; logout held)', 'live admission paused by stop file', 'the door did not open']) {
+        expect(isTransientStageFailure(1, `${played}\n[run-module] Stage failed: ${step}${held}`)).toBe(false);
+    }
 });

@@ -58,6 +58,30 @@ describe('needs', () => {
         for (const [ticks, planned] of [[4_800, 3_840], [900, 401], [9_000, null]] as const) expect(ids(stage(ticks, planned))).toEqual([]);
     });
 
+    test('a long stage speaks at its forecast, long before its ticks pass the plan', () => {
+        const stage = (ticks: number, forecast: number | null) => calm({ runs: [run({ stage: { title: 'Slayer to 99', ticks, planned: 60_000, forecast } })] });
+        expect(only(stage(30_000, 67_000))).toMatchObject({ id: 'slow:HaggisNew', text: expect.stringMatching(/^HaggisNew heads for 67,000 ticks on Slayer to 99, 7,000 over the usual\. Each tick counts/) });
+        // Within a tenth, too early in the stage, or with no forecast.
+        for (const [ticks, forecast] of [[30_000, 65_900], [11_000, 70_000], [30_000, null]] as const) expect(ids(stage(ticks, forecast))).toEqual([]);
+        expect(ids(stage(80_000, 90_000))).toEqual(['over:HaggisNew']);
+    });
+
+    test('a slow Slayer task needs a look while it runs, and until the next one ends', () => {
+        const pace = (name: string, ticks: number, usual: number | null) => ({ name, ticks, usual });
+        const at = (task: ReturnType<typeof pace> | null, last: ReturnType<typeof pace> | null, state: 'playing' | 'offline' = 'playing') => calm({ runs: [run({ state, stage: { title: 'Slayer to 99', ticks: 1, planned: 60_000, now: { task, last } } })] });
+        const slow = pace('bloodveld', 5_292, 4_162), good = pace('trolls', 700, 650);
+        expect(only(at(slow, good)).text).toStartWith('HaggisNew has played 5,292 ticks on bloodveld, and the usual is 4,162.');
+        expect(only(at(good, slow)).text).toStartWith('HaggisNew took 5,292 ticks on bloodveld, and the usual is 4,162.');
+        for (const quiet of [at(good, good), at(pace('jellies', 9_000, null), null), at(pace('bats', 900, 500), null), at(slow, slow, 'offline')]) expect(ids(quiet)).toEqual([]);
+    });
+
+    test('failed tries need a repair from 1,000 lost ticks, until a try gets past the step that failed', () => {
+        const stage = (ticks: number, open: boolean, reason: string | null = 'no "clean" guam') => calm({ runs: [run({ stage: { title: 'Slayer to 99', ticks: 1, planned: 60_000, tries: { tries: 5, ticks, reason, open } } })] });
+        expect(only(stage(5_011, true)).text).toStartWith('HaggisNew lost 5,011 ticks in 5 failed tries of Slayer to 99, and the step that failed is not done yet: "no \'clean\' guam". Repair the cause before the next try.');
+        expect(only(stage(1_000, true, null)).text).toContain('is not done yet. Repair');
+        for (const quiet of [stage(999, true), stage(5_011, false)]) expect(ids(quiet)).toEqual([]);
+    });
+
     test('a run that does nothing needs a look, but one that is not in the game does not', () => {
         const idle = (ticks: number, how: 'still' | 'dialogue' | 'window') => ({ idle: { ticks, how } });
         expect(only({ runs: [run({ ...idle(IDLE_TICKS, 'dialogue'), open: 1, log: null })] })).toEqual({ id: 'still:HaggisNew', panel: 'race', text: 'HaggisNew waits in a dialogue for 50 ticks. Each tick counts on 1 open board.' });

@@ -195,6 +195,33 @@ export function firePower(deaths: number, chaos: number, airs: number): number {
 /** The hitpoints that Damis has left in both of his forms. */
 export const damisHp = (s: TreasureState): number => s.shadow >= SHADOW.complete ? 0 : GUARDIAN_HP.damisBare + (s.shadow < SHADOW.changed ? GUARDIAN_HP.damis : 0);
 
+interface FireRunes { deaths: number; chaos: number; airs: number }
+/** The runes in stock do for both forms of Damis, with a margin for bad luck. */
+export const runesForDamis = (hp: number, r: FireRunes): boolean => firePower(r.deaths, r.chaos, r.airs) >= 1.15 * hp;
+/**
+ * Buys the runes for Damis: the blasts, and bolts only for the death runes that the shelf lacks. Null when they do. Else the reason for
+ * the row, which farms the coins that it names or lets the shelf refill, and plays the quest on from here.
+ */
+export async function buyRunesForDamis(o: {
+    hp: number; spareAirs: number; have: () => FireRunes;
+    buy: (held: Record<number, number>) => Promise<{ missing?: number }>;
+    wait: (deaths: number) => string | null;
+}): Promise<string | null> {
+    const casts = blastCasts(o.hp, FIRE_BLAST.maxHit), airs = 4 * casts + o.spareAirs;
+    const orders: Record<number, number>[] = [{ 556: airs, 560: casts }, { 556: airs, 562: blastCasts(o.hp, FIRE_BOLT.maxHit) }];
+    for (const held of orders) {
+        if (runesForDamis(o.hp, o.have())) return null;
+        const { missing } = await o.buy(held);
+        if (runesForDamis(o.hp, o.have())) return null;
+        const r = o.have(), why = `the runes do not last for Damis: ${r.deaths} death, ${r.chaos} chaos, ${r.airs} air`;
+        if (missing) return `${why}, missing 995:${missing}`;
+        if (held !== orders.at(-1)) continue;
+        const wait = o.wait(Math.max(1, casts - r.deaths));
+        return wait ? `${why}, ${wait}` : why;
+    }
+    return null;
+}
+
 export const DAMIS_SPAWN = { x: 2740, z: 5089 } as const;
 /** The open floor of his hall. No tile there hides the player from Damis and still gives a line for a spell, so the fight is a run. */
 export const DAMIS_HALL = { x0: 2734, x1: 2747, z0: 5074, z1: 5094 } as const;

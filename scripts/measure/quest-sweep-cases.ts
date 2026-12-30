@@ -4,6 +4,7 @@ import { ECTO_BONES } from '../../packages/workers/src/gather/ectofuntus';
 import { AHOY } from '../../packages/workers/src/quest/ahoy';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { isMeal } from '../../packages/core/src/meals';
+import { crestSpent } from '../../packages/workers/src/quest/resume';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../../packages/workers/src/quest/upass-resume';
 import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
 import { aioCatalog } from '../aio';
@@ -1403,6 +1404,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_crest!, position: { x: 3254, z: 3420, level: 0 }, inventory: [], varps: { ...PRESETS.quest_crest!.varps, 148: 2 }, bank: [...(PRESETS.quest_crest!.inventory ?? [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^CREST_FROM 2$/m.test(s) && /^MILESTONE gauntlets /m.test(s)
         && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    // The perfect ring and necklace lie in the bank, and no bar or ruby is left. The sweep takes both pieces to Avan.
+    { key: 'extra:sweep-crest-banked-jewellery', script: 'scripts/aio-quester.ts', preset: 'quest_crest', scriptArgs: ['sweep', 'crest'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_crest!, position: { x: 3254, z: 3420, level: 0 }, inventory: [], varps: { ...PRESETS.quest_crest!.varps, 148: 6 },
+        bank: [...(PRESETS.quest_crest!.inventory ?? []).filter(i => !crestSpent(8).includes(i.id)), { id: 773, count: 1 }, { id: 774, count: 1 }, { id: 779, count: 1 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":6/m.test(s) && !/^MILESTONE jewellery /m.test(s) && /^MILESTONE 8 /m.test(s) && /^MILESTONE gauntlets /m.test(s) },
     // Chronozon with a banked Staff of fire and no fire runes: the sweep packs the staff in place of the fire runes
     // (cast-staff.ts) and buys none, and the script wields it for the Varrock Teleports and the fire blasts.
     { key: 'extra:sweep-crest-staff-s10', script: 'scripts/aio-quester.ts', preset: 'quest_crest', scriptArgs: ['sweep', 'crest'], timeoutMs: 600_000,
@@ -2500,9 +2506,11 @@ export function buildQuestSweepCases(): BenchCase[] {
     // from the end of flax-bowstrings at the Seers bank, with the staged partner. `no-air` is live NotHaggis's bank there
     // (STAGE_STATE plan-38-flax-bowstrings); `row-live` is live DeadHaggis's, whose Lundail trip had kept 117 air runes.
     // `few-airs` is live WeeHaggis's: its 26 airs pay the casts up to Gerrant, so it buys more at Betty (heroSarimAirs).
+    // `full-pack` holds the 28 slots and the worn axe that thieve-knights leaves: the first unequip needs a deposit first.
     ...([['extra:hero-row-live', { 995: 1786, 563: 102, 554: 30, 556: 117 }],
       ['extra:hero-row-live-few-airs', { 995: 3294, 563: 41, 554: 35, 555: 10, 556: 26 }],
-      ['extra:hero-row-live-no-air', { 995: 1746, 563: 84, 554: 28, 555: 2 }]] as const).map(([key, stacks]): BenchCase => ({
+      ['extra:hero-row-live-no-air', { 995: 1746, 563: 84, 554: 28, 555: 2 }],
+      ['extra:hero-row-live-full-pack', { 995: 30_000, 563: 102, 554: 30, 556: 117 }]] as const).map(([key, stacks]): BenchCase => ({
       key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_hero', timeoutMs: 1_200_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'heroes-quest'],
       companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
@@ -2512,7 +2520,9 @@ export function buildQuestSweepCases(): BenchCase[] {
         // No Plague City (varp 165): the live accounts have no Ardougne Teleport at this row. Doric's Quest (31) and
         // Imp Catcher (160) are done, and with them the 62 quest points of the live accounts.
         varps: { ...Object.fromEntries(Object.entries(PRESETS.quest_hero!.varps ?? {}).filter(([id]) => id !== '165')), 31: 100, 160: 2 },
-        position: { x: 2727, z: 3493, level: 0 }, coins: 0, equipment: [], inventory: [],
+        position: { x: 2727, z: 3493, level: 0 }, coins: 0,
+        equipment: key.endsWith('full-pack') ? [{ id: 1357, count: 1, slot: 3 }] : [],
+        inventory: key.endsWith('full-pack') ? [995, ...Array.from({ length: 22 }, () => 333), 556, 329, 1607, 1607, 555].map(id => ({ id, count: 1 })) : [],
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 47, Prayer: 81, Magic: 67, Cooking: 99, Woodcutting: 99, Fletching: 40, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 91, Mining: 99, Herblore: 61, Agility: 82, Thieving: 99 },
         bank: [...Object.entries(stacks).map(([id, count]) => ({ id: Number(id), count })),
           ...[[1511, 3], [590, 1], [1265, 1], [1329, 1], [35, 1], [229, 1], [1590, 1], [329, 176], [333, 319], [772, 1]].map(([id, count]) => ({ id: id!, count: count! }))],
@@ -3444,8 +3454,9 @@ const treasureCase = (key: string, varps: readonly [number, number, number], at:
   key, preset: 'fresh_lumbridge', script: 'scripts/generated/quest-treasure.ts', scriptArgs: [...args, 'IRONMAN_ELIGIBLE=1'], timeoutMs: 1_200_000, bankSeen: true,
   pass: s => ok(s) && pass.test(s),
   presetConfig: { position: { x: at[0], z: at[1], level: at[2] }, skills: { ...FAVOUR_LIVE.skills, Slayer: 90 }, coins: 0, equipment: FAVOUR_LIVE.equipment,
+    // 318: Troll Stronghold keeps the first pass through Dad's arena and the open back door in varbits of their own.
     // 351: Horror from the Deep, whose stage is a part of its varp, so completeQuestVarps leaves it out.
-    varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 302: 61, 351: 10 + (15 << 12) + (511 << 16), 440: varps[0], 441: varps[1], 442: varps[2] },
+    varps: { ...completeQuestVarps(['deserttreasuremain', 'deserttreasurevarbit', 'deserttreasurevarbit2']), 302: 61, 318: 31, 351: 10 + (15 << 12) + (511 << 16), 440: varps[0], 441: varps[1], 442: varps[2] },
     inventory: treasureItems(TREASURE_RUNES), bank: treasureItems(TREASURE_BANK), ...o },
 });
 const withVarps = (varps: Record<number, number>, c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig!, varps: { ...c.presetConfig!.varps, ...varps } } });
@@ -3507,5 +3518,16 @@ const TREASURE_CASES: BenchCase[] = [
     inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),
     bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[560, 185], [562, 30], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
 ];
+// The same goods with four law runes fewer.
+{
+  const rest = TREASURE_CASES.find(c => c.key === 'extra:treasure-live-rest')!, start = rest.presetConfig!;
+  TREASURE_CASES.push({ ...rest, key: 'extra:treasure-live-rest-laws', presetConfig: { ...start, bank: start.bank!.map(i => (i.id === 563 ? { ...i, count: i.count - 4 } : i)) } });
+}
+// The ice with no law rune and no prayer potion: 100 coins leave the way on foot, 5,000 pay for the laws of the rune store.
+for (const [tag, coins, seen] of [['no-laws', 100, 'NO_LAWS'], ['law-shop', 5000, 'LAWS']] as const) TREASURE_CASES.push(
+  treasureCase(`extra:treasure-ice-${tag}`, [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 24)], [2725, 3491, 0], ['ONLY=ice'], new RegExp(`^TREASURE_${seen} [\\s\\S]*^MILESTONE .*ice diamond`, 'm'),
+    { inventory: treasureItems([[995, 100], [556, 200], [554, 60], [555, 60], [557, 20]]), bank: treasureItems([...TREASURE_BANK.filter(([id]) => ![995, 563, 2434].includes(id)), [995, coins]]) }));
 // The whole row again on the shelves and with the other players of the live server.
-TREASURE_CASES.push({ ...TREASURE_CASES.find(c => c.key === 'extra:treasure-row')!, key: 'extra:treasure-row-live', engineEnv: { SIM_LIVE_SHELVES: '1', SIM_LIVE_CROWD: '1' } });
+TREASURE_CASES.push({ ...TREASURE_CASES.find(c => c.key === 'extra:treasure-row')!, key: 'extra:treasure-row-live', offlineWait: true, engineEnv: { SIM_LIVE_SHELVES: '1', SIM_LIVE_CROWD: '1' },
+    // The players of the live server at each magic grove. Without the count the step waits at the stumps in the game, as no live run does.
+    scriptArgs: TREASURE_CASES.find(c => c.key === 'extra:treasure-row')!.scriptArgs.map(text => `${text} GROVE_CROWD=18,2,4,1`) });

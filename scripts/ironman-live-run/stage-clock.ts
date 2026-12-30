@@ -5,7 +5,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { join } from 'node:path';
 import { writeAtomicFile } from '../../packages/core/src/atomic-file';
 import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
-import type { DropHunt } from '../../packages/planner/src/race-splits';
+import type { DropHunt, FailedTries } from '../../packages/planner/src/race-splits';
 import { stageLogDir, stageLogsRoot } from './stage-logs';
 
 /**
@@ -69,12 +69,25 @@ export interface LogSpan { at: number; login: boolean; first: number | undefined
 /** The Quest Points from this session tick on (packages/core/src/bot/monitors.ts QUEST_POINTS). */
 export interface QuestPoints { tick: number; qp: number }
 /**
+ * One attempt of a stage. The ticks are those of `countedTicks`: at its start, at the end of the last step or Slayer task
+ * that it finished (`done`), and at its end. `ok` has the steps that it finished. `reason` tells why it failed, and `step`
+ * which step failed; both are null while it plays, and after an end with no failure line.
+ */
+export interface StageTry { at: number; release: string | null; from: number; done: number; end: number; ok: string[]; tasks: number; step: string | null; reason: string | null }
+/** One finished Slayer task (the MILESTONE and SLAYER_TASK_TICKS lines of slayer-training.ts). `ticks` start at the end of the task before. */
+export interface SlayerTask { task: string; kills: number; xp: number; ticks: number }
+/**
+ * The Slayer tasks of a stage. `xp` is the Slayer XP that the lines tell at this point, null when none did. `open` is the
+ * task that runs: its kills to do, and the counted ticks and the XP at its start. `from` is the end of the task before.
+ */
+export interface SlayerCount { done: SlayerTask[]; xp: number | null; from: number; open: { task: string; left: number; from: number; xp: number | null } | null }
+/**
  * The spans of one stage log, read line by line, so a later read takes only the new bytes. `size` and `time` are those of
  * the file at the last read. `step` holds the spans at the start of the plan step that runs. `hunts` has the drops that
  * the stage hunted. With `only`, the sections of the other accounts in a shared log do not count.
  */
-export interface LogCount { size: number; time: number; rest: string; account: string | undefined; spans: LogSpan[]; hunts: DropHunt[]; step: { spans: number; last: LogSpan | undefined }; only?: string }
-export const emptyCount = (): LogCount => ({ size: 0, time: 0, rest: '', account: undefined, spans: [], hunts: [], step: { spans: 0, last: undefined } });
+export interface LogCount { size: number; time: number; rest: string; account: string | undefined; spans: LogSpan[]; hunts: DropHunt[]; step: { spans: number; last: LogSpan | undefined }; tries: StageTry[]; slayer: SlayerCount; only?: string }
+export const emptyCount = (): LogCount => ({ size: 0, time: 0, rest: '', account: undefined, spans: [], hunts: [], step: { spans: 0, last: undefined }, tries: [], slayer: { done: [], xp: null, from: 0, open: null } });
 
 /** The line of a worker at its login. */
 export const LOGIN = /^START -?\d+ -?\d+ -?\d+$/;
@@ -82,7 +95,8 @@ const HEALTH = /\[LIVE_HEALTH\] tick=(\d+)\b/;
 // The last line of a session: its ticks from the login to the logout.
 const LEDGER = /^LEDGER ticks=(\d+)\b(?:.*\bbot=(\S+))?/;
 const POINTS = /^QUEST_POINTS \{"bot":"([^"]+)","before":\d+,"qp":(\d+),"tick":(\d+)\}/;
-const ATTEMPT = /^=== \[([^\]]+)\] START (?:.*\baccount=(\S+))?/;
+const ATTEMPT = /^=== \[([^\]]+)\] START (?:.*?\baccount=(\S+))?(?:.*\brelease=(\w+))?/;
+const FAILED = /^\[run-module\] Stage failed: (?:PLAN_ROW_STEP_FAILED \S+: (.+?): RESULT fail )?(.*)/;
 // scripts/route/retry-safe-stop.ts writes this line after each run of its worker. The worker logs in again and again, and
 // most of its sessions leave no line in the log.
 const WRAPPED = /^RETRY_SAFE_STOP attempt=\d+ RESULT .*?\bticks=(\d+)\b(?:.*?\brelogs=(\d+)\b)?/;
@@ -92,6 +106,67 @@ const FIGHTER_HUNT = /^RESULT \w+ ticks=(\d+) kills=(\d+) .*?\bwalkTicks=(\d+) .
 const FIRST_LINE_TICKS = 400;
 // A health line can come this many ticks late: after the LEDGER line of its own session.
 const LATE_LINE_TICKS = 20;
+/** The reason of a failure without the counters that a worker adds to it. A report of counters names it in its `failure` field. */
+function reasonOf(text: string): string {
+    const told = /"failure":"([^"]+)"/.exec(text)?.[1] ?? / failure=(.+?)(?= died=|$)/.exec(text)?.[1];
+    return told ?? text.replace(/ +(?:xp=|at=-?\d|ticks=\d).*$/, '').replace(/^(?:Slayer )?Error: /, '').trim();
+}
+/** Reads the lines that tell what an attempt finished: its steps, its failure and its Slayer tasks. */
+function countPlay(count: LogCount, line: string): void {
+    const { slayer } = count, now = count.tries.at(-1);
+    if (line.startsWith('PLAN_ROW_STEP {')) {
+        slayer.from = countedTicks(count);
+        slayer.open = null;
+        const quoted = /"step":("(?:[^"\\]|\\.)*")/.exec(line)?.[1], step = quoted && JSON.parse(quoted) as string;
+        if (now && step && line.includes('"result":"RESULT ok')) { now.ok.push(step); now.done = slayer.from; }
+        // The lamps of a quest give Slayer XP too.
+        const got = /\bxp=\S*\bslayer=(\d+)/.exec(line)?.[1];
+        if (got && slayer.xp !== null) slayer.xp += Number(got);
+        return;
+    }
+    const failed = FAILED.exec(line);
+    if (failed) {
+        if (now) { now.step = failed[1] ?? null; now.reason = reasonOf(failed[2]!); }
+        slayer.open = null;
+        return;
+    }
+    const seen = line.startsWith('PLAN_ROW_SKIP ') ? /"Slayer (\d+) XP /.exec(line)?.[1] : undefined;
+    if (seen) { slayer.xp = Number(seen); return; }
+    const end = /^MILESTONE slayer task=(.+) credited=(\d+) xp=(\d+)/.exec(line);
+    if (end) {
+        slayer.done.push({ task: end[1]!, kills: Number(end[2]), xp: Number(end[3]), ticks: countedTicks(count) - slayer.from });
+        if (slayer.xp !== null) slayer.xp += Number(end[3]);
+        slayer.open = null;
+        slayer.from = countedTicks(count);
+        if (now) { now.tasks++; now.done = slayer.from; }
+        return;
+    }
+    try {
+        if (line.startsWith('SLAYER_TASK_TICKS {')) {
+            const { task, ticks } = JSON.parse(line.slice('SLAYER_TASK_TICKS '.length)) as { task: string; ticks: number }, last = slayer.done.at(-1);
+            if (last?.task === task) last.ticks = ticks;
+        } else if (line.startsWith('SLAYER_TASK_START {')) {
+            const { task, left } = JSON.parse(line.slice('SLAYER_TASK_START '.length)) as { task: string; left: number };
+            slayer.open = { task, left, from: slayer.from, xp: slayer.xp };
+        }
+    } catch { /* the line is cut */ }
+}
+
+/**
+ * The attempts of a stage that failed: each one but the last, and the last one when it tells a failure. `ticks` are those
+ * after the last step or Slayer task that each of them finished: the work before that stays. `open` is set until a later
+ * attempt gets past the step that failed last. Null when none failed.
+ */
+export function failedTries(tries: readonly StageTry[]): FailedTries | null {
+    const failed = tries.filter((t, i) => i < tries.length - 1 || t.reason !== null), last = failed.at(-1);
+    if (!last) return null;
+    const why = failed.findLast(t => t.reason !== null), later = tries.slice(tries.indexOf(last) + 1);
+    return {
+        tries: failed.length, ticks: failed.reduce((n, t) => n + Math.max(0, t.end - t.done), 0), reason: why?.reason ?? null,
+        open: !later.some(t => t.tasks > 0 || (last.step ? t.ok.includes(last.step) : t.ok.length > 0)),
+    };
+}
+
 /**
  * Adds `text` to the count. An attempt header starts a span. So does a login after the account's own LEDGER line, and a
  * tick that falls (a relog with no LEDGER line). A helper bot writes in the same log: its LEDGER line names it, and its
@@ -110,11 +185,17 @@ export function countLog(count: LogCount, text: string): void {
         if (attempt) {
             count.account = attempt[2] ?? count.account;
             if (count.only && count.account?.toLowerCase() !== count.only.toLowerCase()) continue;
+            const ticks = countedTicks(count), before = count.tries.at(-1);
+            if (before) before.end = ticks;
             open(Date.parse(attempt[1]!) || (spans.at(-1)?.at ?? 0), false);
             startStep();
+            count.tries.push({ at: spans.at(-1)!.at, release: attempt[3] ?? null, from: ticks, done: ticks, end: ticks, ok: [], tasks: 0, step: null, reason: null });
+            count.slayer.from = ticks;
+            count.slayer.open = null;
             continue;
         }
         if (count.only && count.account?.toLowerCase() !== count.only.toLowerCase()) continue;
+        countPlay(count, line);
         if (line.startsWith('PLAN_ROW_STEP ')) { startStep(); continue; }
         const wrapped = WRAPPED.exec(line);
         if (wrapped) {
@@ -183,6 +264,9 @@ export function countLog(count: LogCount, text: string): void {
             if (spans.length === count.step.spans && count.step.last?.first !== undefined) startStep();
         }
     }
+    // The last lines of a session can come after the line that tells its failure.
+    const now = count.tries.at(-1);
+    if (now) now.end = countedTicks(count);
 }
 
 /** The ticks that the lines of one log cover. */
@@ -240,7 +324,7 @@ export function withKeptCounts<T>(file: string, now: number, use: () => T): T {
  * end line, or when only a health line tells where the stage took over its session or handed it on. A health line can be
  * 150 ticks away from that place.
  */
-interface StageCount { ticks: number; relogs: number; end: number; from: number; fresh: boolean; sure: boolean; hunts: DropHunt[] }
+interface StageCount { ticks: number; relogs: number; end: number; from: number; fresh: boolean; sure: boolean; hunts: DropHunt[]; tries: StageTry[]; slayer: SlayerCount | null }
 /** What one stage attempt did in one login session. `split` tells what the ticks went to; it is null when no line of the logs does. */
 export interface StagePart { stage: string; at: number; ticks: number; logins: number; relogs: number; split: TickSplit | null }
 /** The ticks that some stages add to each open board. */
@@ -272,7 +356,7 @@ export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): J
         // that falls always proves one, and so does a stage total with no session open.
         const login: boolean = last === undefined ? s.login : closed && (s.login || s.first === undefined && !!s.own) || s.first !== undefined && s.first < last;
         let stage = stages.get(s.stage);
-        if (!stage) stages.set(s.stage, stage = { ticks: 0, relogs: 0, end: 0, from: s.at, fresh: closed, sure: true, hunts: [] });
+        if (!stage) stages.set(s.stage, stage = { ticks: 0, relogs: 0, end: 0, from: s.at, fresh: closed, sure: true, hunts: [], tries: [], slayer: null });
         // The open session broke off: a login follows it, or its stage starts again.
         if (open && (login || open.stage === stage && open.at !== s.at)) open.stage.sure = false;
         else if (open && open.stage !== stage && !open.known) open.stage.sure = stage.sure = false;
@@ -304,7 +388,13 @@ export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): J
         stage.end = clock();
     }
     if (open && !open.known) open.stage.sure = false;
-    for (const l of logs) stages.get(l.stage)?.hunts.push(...l.count.hunts);
+    for (const l of logs) {
+        const stage = stages.get(l.stage);
+        if (!stage) continue;
+        stage.hunts.push(...l.count.hunts);
+        stage.tries.push(...l.count.tries);
+        stage.slayer = l.count.slayer;
+    }
     return { clock: clock(), last, loginAt, starts, stages, parts, points };
 }
 

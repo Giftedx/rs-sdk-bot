@@ -1622,7 +1622,8 @@ test("Merlin's Crystal: the wax comes off a Catherby beehive after its repellent
  const {spawnsByDistance}=await import('../../core/src/spawn-index');
  // Bread is food for every other quest; Merlin's Crystal gives it to the beggar, so it is a need and not a meal.
  const need=needs(presetFor('merlin'),false,'merlin');
- expect([...need.keys()].sort()).toEqual([30,530,590,995,2309].sort());
+ // No step of the quest pays coins, so the preset's 500 are no need (sweep-needs.ts QUEST_UNPAID_COINS).
+ expect([...need.keys()].sort()).toEqual([30,530,590,2309].sort());
  expect(needs(presetFor('merlin'),true,'merlin').has(2309)).toBe(false);expect(needs(presetFor('merlin')).has(2309)).toBe(false);
  expect(needs(presetFor('hazeelcult'),true,'hazeelcult').get(385)).toBe(4);
  expect(USE_SOURCES[30]?.uses).toEqual([28,1925]);expect(KILL_SOURCES[530]).toMatchObject({npcs:[78],chance:1});
@@ -3707,15 +3708,17 @@ test('Monkey Madness in melee at Prayer 47 needs no prayer potion', async () => 
 });
 
 test("an owned pickaxe takes the preset rune pickaxe's place when the Mining level uses it",async()=>{
- const {withOwnedPickaxe}=await import('../src/quest/sweep');
+ const {withOwnedAxe,withOwnedPickaxe}=await import('../src/quest/sweep');
  const base=new Map([[2325,1],[2351,2],[1275,1]]);
  // A bronze pickaxe in the bank: The Knight's Sword mines its blurite with it, no rune pickaxe bought.
  expect([...withOwnedPickaxe(base,[{id:1265,count:1}],15)]).toEqual([[2325,1],[2351,2],[1265,1]]);
  // The best usable one wins; a rune pickaxe at Mining 20 is not usable, the steel one is.
  expect(withOwnedPickaxe(base,[{id:1265,count:1},{id:1269,count:1},{id:1271,count:1}],20).has(1269)).toBe(true);
- // The preset's own pickaxe owned, or no pickaxe owned: the preset stays.
+ // The preset's own pickaxe owned: it stays. A death took the only pickaxe: a bronze one, not a rune one for 96,000 coins.
  expect([...withOwnedPickaxe(base,[{id:1275,count:1}],50)]).toEqual([...base]);
- expect([...withOwnedPickaxe(base,[],50)]).toEqual([...base]);
+ expect([...withOwnedPickaxe(base,[],50)]).toEqual([[2325,1],[2351,2],[1265,1]]);
+ // The same rule for an axe: the preset names the kind of tool and not its price.
+ expect([...withOwnedAxe(new Map([[1359,1]]),[],50)]).toEqual([[1351,1]]);
 });
 
 test('a rolled quest step packs the tries for its level: the Tourist Trap dart feathers', async () => {
@@ -3746,6 +3749,8 @@ test('Tourist Trap refills cover complete dart attempts through the risk thresho
 
 test('a preset melee weapon the account does not own gives way to its best owned one: Holy Grail with Excalibur', async () => {
     const { withOwnedWeapon } = await import('../src/quest/sweep');
+    // The strange wall of Horror from the Deep takes the bronze dagger: no other weapon replaces it.
+    expect([...withOwnedWeapon(new Map([[1205, 1]]), [{ id: 1277, count: 1 }], () => 70, () => true, 'horror')]).toEqual([[1205, 1]]);
     const level = () => 99;
     const tradeable = (id: number) => id !== 35 && id !== 2402;
     // Hosted run 47509088364: "missing 1333:1" (rune scimitar) with Excalibur (35) in the pack, a bronze sword (1277) banked.
@@ -4733,6 +4738,28 @@ test('each quest kit that fills the pack has an item to leave when one slot is s
  expect(short(24,25)).toEqual([{id:560,count:22},{id:385,count:20}]);
  expect(short(24,27)).toBeUndefined();
  expect(plan.fightMealTrim([{id:385,count:5}],new Map(),9,'input capacity short: free 24, required 25')).toBeUndefined();
+});
+
+test('a full pack banks the meals above the fight before the bank stop fails', async () => {
+ const plan=await import('../src/quest/sweep-plan');
+ const need=new Map([[995,12000]]), short=(free:number,required:number)=>`input capacity short: free ${free}, required ${required}`;
+ const meals=[{id:995,count:12000},{id:385,count:7},{id:1891,count:5},{id:329,count:6}];
+ // Eighteen meals for a fight of seven: the smallest go, one for each missing slot.
+ expect(plan.fightMealSurplus(meals,[],need,7,short(9,10))).toEqual([{id:1891,count:1}]);
+ expect(plan.fightMealSurplus(meals,[],need,7,short(3,10))).toEqual([{id:1891,count:5},{id:329,count:2}]);
+ // The seven of the fight stay, and so do a quest item and a pack that has room.
+ expect(plan.fightMealSurplus([{id:385,count:7}],[],need,7,short(9,10))).toEqual([]);
+ expect(plan.fightMealSurplus([{id:1891,count:3}],[{id:385,count:7}],new Map([[1891,3]]),7,short(9,10))).toEqual([]);
+ expect(plan.fightMealSurplus([{id:1891,count:3}],[{id:385,count:7}],need,7,short(9,10))).toEqual([{id:1891,count:1}]);
+ expect(plan.fightMealSurplus(meals,[],need,0,short(9,10))).toEqual([]);
+});
+
+test('a kit weapon that the bank stop wore at once is not missing after the gathers', async () => {
+ const plan=await import('../src/quest/sweep-plan');
+ const need=new Map([[1329,1],[950,1]]), wear=[{id:1329,required:true}], worn=[{id:1329,count:1}], pack=[{id:950,count:1}];
+ expect(plan.missingAfterGather(need,pack,worn,wear,undefined,1329)).toEqual([]);
+ expect(plan.missingAfterGather(need,pack,worn,wear)).toEqual([{id:1329,count:1}]);
+ expect(plan.missingAfterGather(need,pack,[],wear,undefined,1329)).toEqual([{id:1329,count:1}]);
 });
 
 test('a bare quest takes off the weapon that its kill gather wielded', async () => {

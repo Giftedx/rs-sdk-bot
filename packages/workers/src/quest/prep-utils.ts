@@ -1,7 +1,7 @@
 // Shared banking, shopping, equipment, and ground-pickup helpers for strict quest preparation.
 import { getWorld, relogAllowed, relogSession } from '../../../core/src/bot';
 import { ensureBankOpen, walkFromBank, withdrawBatchFast, type BankTargetPoint } from '../../../core/src/bank-trip';
-import { depositPack } from '../../../core/src/deposit';
+import { UNBANKABLE, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { USE_SOURCES, gatherItems } from '../../../core/src/gather';
@@ -243,17 +243,67 @@ export async function withdrawIdsChecked(
     }
 }
 
-export async function unequipAll(q: QuestPrepHandle): Promise<void> {
-    const eqs = [...(q.s.sdk.getEquipment?.() ?? [])];
-    if (!eqs.length) return;
+/** The free slots that the worn pieces need: a stackable piece joins its stack in the pack (equip.rs2 unequip, inv_itemspace2). */
+const wornSlots = (q: QuestPrepHandle, worn: readonly { id: number }[]): number =>
+    worn.filter((e) => !(q.inv().some((i) => i.id === e.id) && itemStackable(q.s.client, e.id))).length;
+
+/** The item to bank for `need` more free slots: the smallest group that frees them all, else the largest. Null when nothing can go. */
+export function roomDeposit(pack: readonly { id: number }[], need: number, keep: ReadonlySet<number>): number | null {
+    const groups = new Map<number, number>();
+    for (const i of pack) if (!keep.has(i.id) && !UNBANKABLE.has(i.id)) groups.set(i.id, (groups.get(i.id) ?? 0) + 1);
+    const ranked = [...groups].sort((a, b) => a[1] - b[1]);
+    return (ranked.find(([, slots]) => slots >= need) ?? ranked.at(-1))?.[0] ?? null;
+}
+
+/** How far a closed bank may be for unequipAll to go there: the distance that openBankChecked walks without the router. */
+const UNEQUIP_BANK_TILES = 40;
+
+/** Opens the bank in reach of the account. False when there is none. */
+async function openBankInReach(q: QuestPrepHandle): Promise<boolean> {
+    const p = q.pos();
+    if (!p) return false;
+    const { knownBankRecordsFor } = await import('../../../core/src/trip');
+    const bank = nearestBankRecord(openableBankRecords(knownBankRecordsFor({ x: p.worldX, z: p.worldZ, level: p.level })), p);
+    if (!bank || (bank.level ?? 0) !== p.level || q.cheb(bank.x, bank.z) > UNEQUIP_BANK_TILES) return false;
+    await openBankChecked(q, 'room to unequip', bank);
+    return true;
+}
+
+/**
+ * Takes all worn gear off. The server moves a piece only into a free slot, so a pack without room for all pieces first
+ * banks as much as is missing, and never an item of `keep`: what the caller laid out for its next step. `open` opens the
+ * bank that the caller goes to next; without it a closed bank counts only in reach. It fails when there is no room and no
+ * bank, or when a piece stays on. An open bank is open again at the end, a closed one is closed.
+ */
+export async function unequipAll(q: QuestPrepHandle, opts: { keep?: ReadonlySet<number>; open?: () => Promise<unknown> } = {}): Promise<void> {
+    const worn = () => (q.s.sdk.getEquipment?.() ?? []).filter((e) => e && Number.isInteger(e.slot));
+    if (!worn().length) return;
     const wasBankOpen = Boolean(q.st()?.bank?.isOpen);
-    if (wasBankOpen) await closeBankChecked(q);
-    for (const eq of eqs) {
-        if (!eq?.slot && eq?.slot !== 0) continue;
-        await q.s.sdk.sendUseEquipmentItem(eq.slot, 1);
+    const free = () => PACK_SLOTS - q.inv().length;
+    const short = () => wornSlots(q, worn()) - free();
+    for (let missing = short(); missing > 0; ) {
+        const why = `unequipAll: ${worn().length} worn, ${free()} free slots`;
+        // A worn stack joins the stack in the pack, so that one stays too.
+        const id = roomDeposit(q.inv(), missing, new Set([...(opts.keep ?? []), ...worn().map((e) => e.id)]));
+        if (id === null) return q.fail(`${why} and nothing in the pack may go to the bank`);
+        if (!q.st()?.bank?.isOpen) {
+            if (opts.open) await opts.open();
+            else if (!(await openBankInReach(q))) return q.fail(`${why} and no bank in reach`);
+        }
+        await depositPack(q.s, (it) => it.id !== id);
+        await q.waitUntil(() => !q.has(id), 8);
+        const left = short();
+        if (left >= missing) return q.fail(`${why}, and the deposit of ${id} freed none`);
+        missing = left;
     }
-    await q.waitUntil(() => (q.s.sdk.getEquipment?.() ?? []).length === 0, 5);
-    if (wasBankOpen) await openBankChecked(q, 'reopen after unequip');
+    if (q.st()?.bank?.isOpen) await closeBankChecked(q);
+    // A click can get lost, so what is still worn gets a second one.
+    for (let tries = 0; tries < 2 && worn().length; tries++) {
+        for (const eq of worn()) await q.s.sdk.sendUseEquipmentItem(eq.slot, 1);
+        await q.waitUntil(() => worn().length === 0, 5);
+    }
+    if (worn().length) return q.fail(`unequipAll: still worn: ${worn().map((e) => e.name).join(', ')} with ${free()} free slots`);
+    if (wasBankOpen) await (opts.open ? opts.open() : openBankChecked(q, 'reopen after unequip'));
 }
 
 /**
@@ -338,6 +388,8 @@ export interface ShopBuyOptions {
     coins?: { keep: number; price: (id: number, shelf: number) => number };
     /** Items the caller does not need: dropped, before the shop opens, when the pack has no room for the buy. */
     junk?: ReadonlySet<number>;
+    /** Called with the shelf count of each item before its purchase, 0 for an empty shelf. */
+    onShelf?: (id: number, count: number) => void;
 }
 
 // crest-prep (route chain 50253846552 seed 8) went to Jiminua with 27 items, 9 of them big-net by-catch: the first
@@ -404,6 +456,7 @@ async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: reado
             const shopItems = (q.st()?.shop?.shopItems ?? []) as Array<{ id: number; name: string; count: number }>;
             const match = shopItems.find((si) => si.id === spec.id || spec.pattern.test(si.name ?? ''));
             noteShort(q.s.name, spec.id, need);
+            opts.onShelf?.(spec.id, match?.count ?? 0);
             if (!match || match.count <= 0) {
                 markShopItemDrained(npcPattern, spec.id);
                 continue;
@@ -667,6 +720,19 @@ export function chompyWolfPrayerOps(i: ChompyWolfPrayerInput): { toggles: number
 // Bloated toad placement (bloated_toad.rs2:78-79: p_delay(0) + ~push_player(coord) -> p_teleport + p_delay(0)) keeps
 // player.delayed = true for 2 ticks after inv_del(bloated_toad) arrives on T+1 (first accepted op/walk is T+3).
 export const CHOMPY_TOAD_PUSH_DELAY_TICKS = 2;
+// The server removes a placed toad after 101 ticks (bloated_toad.rs2: npc_add(coord, bloated_toad, 101)); it calls a bird
+// at one of 4 rolls, one each 25 ticks.
+export const CHOMPY_TOAD_LIFE_TICKS = 101;
+/** The planned wait for a chompy (status.ts declarePlannedWait): one a bait round, for the life of the last toad placed. */
+export function chompyBaitWait(declare: (maxTicks: number) => (outcome: string) => void) {
+    let until = -Infinity, end: ((outcome: string) => void) | undefined;
+    const finish = (outcome: string): void => { end?.(outcome); end = undefined; };
+    return {
+        placed(tick: number): void { finish('new toad'); until = tick + CHOMPY_TOAD_LIFE_TICKS; },
+        wait(tick: number): void { if (!end && until > tick) end = declare(until - tick); },
+        end: finish,
+    };
+}
 // Quest chompy spit-roast (raw_chompy.rs2:204-207, 217-218) runs p_delay(1) (2 ticks) after inv_add(cooked/ruined_chompy).
 export const CHOMPY_ROAST_POST_COOK_DELAY_TICKS = 2;
 

@@ -241,26 +241,31 @@ export function gainedInRun(stdout: string): boolean {
 
 // openBot prints `DEATH at=...` for every death of the account (packages/core/src/death-recovery.ts deathLine), also
 // inside a chain step (`  | DEATH at=...`). A worker can fail after the death without naming it in its RESULT, so a
-// failed run with a DEATH line ends as died: a restart would walk the account back into the same danger.
-const DEATH_LINE_RE = /^(?:\s*\|\s*)?DEATH at=/;
+// failed run with a DEATH line ends as died: a restart would walk the account back into the same danger. A row of the
+// Iron Man run can pass after a death (scripts/ironman-live-run/row-death.ts), and the death then says nothing about the
+// end of a later row. Only the line of live-runner.ts for a passed stage tells that.
+const DEATH_LINE_RE = /^(?:\s*\|\s*)?DEATH at=/, STAGE_PASSED_RE = /^\[live-runner\] <<< Stage \S+ PASSED\b/;
 export const isDeathLine = (line: string) => DEATH_LINE_RE.test(line);
-export const diedInRun = (stdout: string) => lastMatchingLine(stdout, isDeathLine) !== undefined;
+const isPassedStage = (line: string) => STAGE_PASSED_RE.test(line);
+/** True when `stdout` holds such a line in no stage that passed after it. */
+const inOpenStage = (stdout: string, isLine: (line: string) => boolean) => isLine(lastMatchingLine(stdout, l => isLine(l) || isPassedStage(l)) ?? '');
+export const diedInRun = (stdout: string) => inOpenStage(stdout, isDeathLine);
 
 // The openBot flee guard (packages/core/src/bot/open.ts) stops the session `fled at low hitpoints: ...`, and the combat
 // workers put `fled=true` in their RESULT. pk-spar's `fled=<count>` is a fight tally, not a flee stop.
 // The session HP floor (packages/core/src/hp-floor.ts) ends a run `stop=hp-floor ...` after it escaped at low
 // Hitpoints, and logs `HP_FLOOR escape ...` when the escape starts. The floor acts only when the other guards and the
 // script's food plan did not keep the account alive, so the next run of the same job walks into the same fight: the
-// job ends as blocked, a defect to fix, never a retry.
+// job ends as blocked, a defect to fix, never a retry. A row that passed after the escape clears it, as it does a death.
 const HP_FLOOR_LINE_RE = /^(?:\s*\|\s*)?HP_FLOOR escape /;
 export const isHpFloorLine = (line: string) => HP_FLOOR_LINE_RE.test(line);
 export const isHpFloorStop = (result: string) => /^RESULT fail\b/.test(result) && /\bstop=hp-floor\b/.test(result);
-export const hpFloorInRun = (stdout: string) => lastMatchingLine(stdout, isHpFloorLine) !== undefined;
+export const hpFloorInRun = (stdout: string) => inOpenStage(stdout, isHpFloorLine);
 
-// The stdout lines a supervisor keeps from a run (lineKeeper keys): its RESULT, its last LEDGER, a DEATH line and an
-// HP_FLOOR escape line.
+// The stdout lines a supervisor keeps from a run (lineKeeper keys): the last RESULT, LEDGER, DEATH, HP_FLOOR
+// escape and passed-stage line, in the order of the run.
 export const supervisorStdoutMatch = (l: string): string | null =>
-    l.startsWith('RESULT') ? 'RESULT' : isLedgerLine(l) ? 'LEDGER' : isDeathLine(l) ? 'DEATH' : isHpFloorLine(l) ? 'HP_FLOOR' : null;
+    l.startsWith('RESULT') ? 'RESULT' : isLedgerLine(l) ? 'LEDGER' : isDeathLine(l) ? 'DEATH' : isHpFloorLine(l) ? 'HP_FLOOR' : isPassedStage(l) ? 'PASSED' : null;
 
 export const isFleeStop = (result: string) => /^RESULT fail\b/.test(result) && /\bfled=true\b|fled at low hitpoints/.test(result);
 
@@ -305,13 +310,13 @@ export const repeatableFailure = (result: string) => /^RESULT fail\b/.test(resul
     && !/^RESULT fail (?:login:|session ended|.*TickStallError)/.test(result);
 
 // A run's output can be hours long. The supervisor reads only the last RESULT line and the last LEDGER line (one for
-// each key), so this keeps those lines and drops the rest. `match` returns the key of a line to keep, or null. A line
+// each key), so this keeps those lines in the order of the run and drops the rest. `match` returns the key of a line to keep, or null. A line
 // over MAX_KEPT_LINE characters keeps its first MAX_KEPT_LINE characters.
 export const MAX_KEPT_LINE = 65_536;
 export function lineKeeper(match: (line: string) => string | null) {
     const kept = new Map<string, string>();
     let partial = '';
-    const take = (raw: string) => { const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw, key = match(line); if (key !== null) kept.set(key, line); };
+    const take = (raw: string) => { const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw, key = match(line); if (key === null) return; kept.delete(key); kept.set(key, line); };
     return {
         push(chunk: string): void {
             let start = 0;

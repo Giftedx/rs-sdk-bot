@@ -49,6 +49,13 @@ test('the first Morytania visit can use the herb table and a resume keeps the dr
     for (const quest of ['priest in peril', 'shades of mortton']) {
         expect(morttonTableAvailable(new Set([quest]))).toBe(false);
     }
+    // A death after Priest in Peril: the journal still shows the quest as not started, so the supply takes no herbs along.
+    expect(morttonTableAvailable(new Set(['priest in peril']), true)).toBe(true);
+    expect(morttonTableAvailable(new Set(['priest in peril', 'shades of mortton']), true)).toBe(false);
+    const after = new Set(['priest in peril', 'nature spirit', 'in search of the myreque', 'haunted mine']);
+    const work = (started: boolean, unopened: boolean) => morytaniaPrepTrip(planMorytaniaPrep(() => 0, 99, 99, after, true, 99, started, unopened));
+    expect(work(false, true)).not.toContain('tarromin');
+    expect(work(true, false)).toContain('tarromin');
 });
 import { selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
 

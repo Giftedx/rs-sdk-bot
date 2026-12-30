@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { passStep, passTakes, PASS_STEPS, type PassStep } from '../src/quest/upass-resume';
-import { byStill, legFrom, pitTop, REGICIDE_ITEM as I, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart, type TirannwnArea } from '../src/quest/regicide-place';
+import { byStill, legFrom, pitTop, REGICIDE_ITEM as I, regicideGathers, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart, type TirannwnArea } from '../src/quest/regicide-place';
 
 const tile = (x: number, z: number, level = 0) => ({ x, z, level });
 const holding = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -125,6 +125,19 @@ describe('Regicide goes on where the account stands', () => {
         // The lazy guard by the catapult takes the rabbit.
         expectPart(11, tile(2183, 3184), holding(I.fused), 'tirannwn 2');
         expectPart(11, tile(2217, 3166), holding(I.fused), undefined);
+    });
+    test('at stage 11 a lost part of the bomb sends the run through the pass for it', () => {
+        const raw = [I.tar, I.sulphurDust, I.cloth, I.rabbit];
+        expect(regicideGathers(11, holding(...raw))).toBe(false);
+        expect(regicideGathers(11, holding(I.fused, I.rawRabbit))).toBe(false);
+        for (const lost of raw) expect(regicideGathers(11, holding(...raw.filter(id => id !== lost)))).toBe(true);
+        expect(regicideGathers(11, holding(I.fused))).toBe(true);
+        for (const stage of [0, 1, 10, 12, 13]) expect(regicideGathers(stage, holding())).toBe(false);
+        // A stop on that crossing goes on there with the kit of the parts, and stages again without it.
+        expectPart(11, tile(2442, 9716), holding(...KIT), 'pass 1');
+        for (const lost of [I.rope, I.limestone, I.wool]) expectPart(11, tile(2442, 9716), holding(...KIT.filter(id => id !== lost)), undefined);
+        // The kit of the start holds what the furnace, the still and the loom take.
+        expect(resumeStart(QUEST_RESUME.regicide!, 'Regicide', 11, { here: tile(2655, 3283), held: holding() })).toMatchObject({ kind: 'resume', spent: [I.summons] });
     });
     test('after the catapult it walks to Iorwerth, to Arianwyn or to King Lathas', () => {
         expectPart(12, tile(2183, 3185), holding(), 'home');

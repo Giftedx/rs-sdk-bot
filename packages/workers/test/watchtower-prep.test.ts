@@ -55,8 +55,10 @@ describe('watchtower-prep planners', () => {
         expect([miss(10, potion), miss(10, { 2382: 1 }), miss(11)].map(fetches)).toEqual(Array(3).fill(Array(6).fill(false)));
         expect(fetches(miss(10))).toEqual([false, false, false, true, true, true]);
         expect(miss(10, { ...potion, [WATCHTOWER_PREP_ITEMS.grimyGuam]: 1, [WATCHTOWER_PREP_ITEMS.batBones]: 1 })).toMatchObject({ hasGrimyGuam: false, hasBatBones: false, needPestle: false });
-        // Grew's island takes a rope for each crossing: after the relic the script crosses only for berries.
-        expect([miss(2), miss(3), miss(3, { 247: 1 }), miss(10, potion), miss(10), miss(10, { 247: 1 })].map((m) => m.needRopes)).toEqual([2, 2, 0, 0, 2, 0]);
+        // Grew's island takes a rope for each crossing: after the relic the script crosses only for berries and for his crystal.
+        const gem = { 2380: 1 };
+        expect([miss(2), miss(3, gem), miss(3, { 247: 1, ...gem }), miss(10, { ...potion, ...gem }), miss(10, gem), miss(10, { 247: 1, ...gem })].map((m) => m.needRopes)).toEqual([2, 2, 0, 0, 2, 0]);
+        expect([miss(3, { 247: 1 }), miss(6, { 247: 1 }), miss(10, potion), miss(11)].map((m) => m.needRopes)).toEqual([2, 2, 2, 0]);
         // The last enclave visit still needs a light for the nightshade cave and a pickaxe for the rock.
         expect(miss(10, potion)).toMatchObject({ needCandle: true, needPickaxe: true });
     });

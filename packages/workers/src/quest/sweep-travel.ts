@@ -23,7 +23,7 @@ import { loadTravel, travelAllowed } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
 import { relogBeatsWait } from '../../../core/src/relog-cost';
 import { EARLY_WALK_GRACE_MS, expandPath, goTo, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
-import { walkReserves, withoutReserveCounts } from '../../../core/src/walk-leg';
+import { heldReserve, walkReserves, withoutReserveCounts } from '../../../core/src/walk-leg';
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
@@ -1808,9 +1808,9 @@ function goToReserved(
     opts: Parameters<typeof goTo>[4],
     reserve?: ReadonlyMap<number, number>,
 ) {
-    const reserveCounts = reserveCountMap(reserve);
-    const acct = accountWithoutReserve(accountOf(s), reserve);
-    return goTo(s, world, to, acct, { ...opts, ...(reserveCounts ? { reserveCounts } : {}) });
+    const held = accountOf(s);
+    const reserveCounts = heldReserve(reserveCountMap(reserve) ?? {}, held.counts);
+    return goTo(s, world, to, accountWithoutReserve(held, reserve), { ...opts, ...(Object.keys(reserveCounts).length ? { reserveCounts } : {}) });
 }
 
 /**

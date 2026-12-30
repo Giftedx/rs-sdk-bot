@@ -38,7 +38,7 @@ import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wilderne
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
-import { lundailExitLaws, lundailExitWaters, lundailLawWait, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
+import { lundailExitLaws, lundailExitWaters, lundailHeldWait, lundailLawLook, lundailLawWait, lundailWayOpen, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
 
 test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
@@ -609,6 +609,16 @@ test('RUNES_IF_FUNDED lines come only when the alch coins pay for the runes they
     expect(lundailFundedRunes(lines, [], 0)).toEqual([]);
 });
 
+test('the look after a wait carries the coins for a shelf that holds only the missing runes', () => {
+    // 19 natures came back to the empty shelf: each costs near the price cap of 120, and a full shelf sells them from 20.
+    const lines = [{ id: 561, short: 19 }], price = lundailShelfCost(561, 19, 19);
+    expect(lundailCoinTake(14_869, lines)).toBeLessThan(price);
+    expect(lundailCoinTake(14_869, lines, true)).toBeGreaterThanOrEqual(price);
+    expect(lundailCoinTake(14_869, lines, true)).toBeLessThan(2 * price);
+    expect(lundailCoinTake(1_000, lines, true)).toBe(1_000);
+    expect(lundailCoinTake(14_869, [], true)).toBe(0);
+});
+
 test('a rich bank carries the coins for a law shelf that other runs bought down, at most a third of them', () => {
     const lines = [{ id: 563, short: 29 }];
     // 29 laws from a shelf at 120 of 250: the full-shelf take buys fewer than half of them.
@@ -717,6 +727,56 @@ test('a shelf that leaves fewer laws than LAWS_MIN asks for a logged-out wait in
     expect(() => parseLawsMin('-1')).toThrow('LAWS_MIN');
 });
 
+test('a law shelf below LAWS_MIN gets logged-out looks before the purchase, until its laws pay from the coins', () => {
+    const look = (key: string, o: { owned?: number; shelf: number; coins?: number; min?: number; maxTicks?: number }) =>
+        lundailLawLook(key, { owned: 0, coins: 34_000, min: 119, maxTicks: 108_000, ...o });
+    // Hosted run 52738254054 found 28 laws: the row then took 408 ticks to Tutab and 287 to the Magic Guild.
+    expect(look('Low', { shelf: 28 })).toBe(9_000);
+    expect(look('Low', { shelf: 58 })).toBe(9_000);
+    expect(look('Low', { shelf: 88 })).toBe(9_000);
+    expect(look('Low', { shelf: 118 })).toBe(300);
+    expect(look('Low', { shelf: 119 })).toBe(0);
+    // Laws of the bank count, and a shelf that holds the rest needs no look.
+    expect(look('Half', { owned: 77, shelf: 42 })).toBe(0);
+    expect(look('Half', { owned: 77, shelf: 28 })).toBe(14 * 300);
+    // 119 laws from a shelf of 119 cost 27,761 coins. A fuller shelf sells them for the coins at hand.
+    expect(lundailShelfCost(563, 119, 119)).toBe(27_761);
+    const wait = look('Poor', { shelf: 119, coins: 26_000 }), full = 119 + wait / 300;
+    expect(wait).toBeGreaterThan(0);
+    expect(lundailShelfCost(563, 119, full)).toBeLessThanOrEqual(26_000);
+    expect(lundailShelfCost(563, 119, full - 1)).toBeGreaterThan(26_000);
+    // No shelf sells them for these coins, and a trip with no minimum or no wait takes what the shelf holds.
+    expect(look('Broke', { shelf: 28, coins: 5_000 })).toBe(0);
+    expect(look('Free', { shelf: 28, min: undefined })).toBe(0);
+    expect(look('Now', { shelf: 28, maxTicks: 0 })).toBe(0);
+    // Another player buys the restock: the row goes on to the next shop.
+    expect(look('Camped', { shelf: 28 })).toBe(9_000);
+    expect(look('Camped', { shelf: 30 })).toBe(0);
+});
+
+test('a trip that emptied the nature shelf waits logged out for the natures of the Smithing rows, and a trip that got them does not', () => {
+    const wait = (key: string, short: number, found: number | undefined, bought: number, maxTicks: number | undefined = 12_600, coins = 5_000) => lundailHeldWait(key, { short, found, bought, coins, maxTicks });
+    // Hosted run 52737741183 seed 49 found 2 of 21.
+    expect(wait('Thin', 19, 2, 2)).toBe(19 * 300);
+    expect(wait('Thin', 0, 19, 19)).toBe(0);
+    expect(wait('One', 1, 20, 20)).toBe(300);
+    // Another player bought most of the restock: the trip looks again. With nothing back it goes on, and it ends at the limit.
+    expect(wait('Slow', 21, 0, 0)).toBe(6_300);
+    expect(wait('Slow', 16, 5, 5)).toBe(4_800);
+    expect(wait('Slow', 12, 4, 4)).toBe(1_500);
+    expect(wait('Slow', 11, 1, 1)).toBe(0);
+    // Players on the way out send the trip back into the cellar: the ended wait does not start again.
+    expect(wait('Slow', 9, 2, 2)).toBe(0);
+    // Another player took one of the 3 natures between the look and the purchase. The account still has coins.
+    expect(wait('Raced', 19, 3, 2)).toBe(5_700);
+    expect(wait('Camped', 21, 0, 0)).toBe(6_300);
+    expect(wait('Camped', 21, 0, 0)).toBe(0);
+    // The coins ended before the shelf did, no shop was seen, or the row asks for no wait.
+    expect(wait('Poor', 11, 40, 10, 12_600, 119)).toBe(0);
+    expect(wait('Unseen', 21, undefined, 0)).toBe(0);
+    expect(lundailHeldWait('Now', { short: 19, found: 2, bought: 2, coins: 5_000, maxTicks: 0 })).toBe(0);
+});
+
 test('a thin nature shelf gets one hour offline at a time, until the natures are there, another player buys, or the limit ends', () => {
     const look = (key: string, missing: number, found: number, maxTicks = 54_000) => restockWait(key, { missing, found, left: 0, every: 300, maxTicks, least: 2 });
     // The shelf of 77 natures leaves 173 missing. Each hour gives 30.
@@ -744,6 +804,7 @@ test('a thin nature shelf gets one hour offline at a time, until the natures are
     expect(parseNatureWait('54000')).toBe(54_000);
     expect(parseNatureWait(undefined)).toBe(0);
     expect(() => parseNatureWait('x')).toThrow('NATURE_WAIT');
+    expect(() => parseNatureWait('x', 'HELD_WAIT')).toThrow('HELD_WAIT');
 });
 
 test('a look at the shelf walks in, opens the shop, buys nothing and walks out', async () => {

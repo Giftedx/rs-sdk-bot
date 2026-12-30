@@ -17,6 +17,8 @@ import {
     MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS,
     ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS,
     TRAIBORN_KEY_POST_ADD_DELAY_TICKS,
+    CHOMPY_TOAD_LIFE_TICKS,
+    chompyBaitWait,
     chompyNeedArrows,
     chompyWolfPrayerOps,
     chompyWolfWeaponId,
@@ -466,4 +468,24 @@ test('a talk that lost its box stops for a visible ghast in combat beside the ac
     const script = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8');
     expect(script).toContain('if (i > 0) await killGhast(label);');
     expect(script).toContain('shut => shut > 2 && !!ghast()');
+});
+
+test('the wait for a chompy is declared once a bait round, and only for the life of the last toad', () => {
+    const log: string[] = [];
+    const wait = chompyBaitWait(ticks => { log.push(`declare ${ticks}`); return outcome => log.push(`end ${outcome}`); });
+    // No toad placed yet: nothing to wait for.
+    wait.wait(90);
+    wait.placed(100); wait.placed(103); wait.placed(106);
+    wait.wait(108); wait.wait(109); wait.wait(206);
+    expect(log).toEqual([`declare ${CHOMPY_TOAD_LIFE_TICKS - 2}`]);
+    // The toad of another player still stands here: no new wait, so the stall watch acts again.
+    wait.wait(208); wait.wait(300);
+    expect(log).toHaveLength(1);
+    wait.end('bait gone');
+    wait.wait(301);
+    wait.placed(340);
+    wait.wait(342);
+    wait.end('done');
+    wait.end('done');
+    expect(log).toEqual([`declare ${CHOMPY_TOAD_LIFE_TICKS - 2}`, 'end bait gone', `declare ${CHOMPY_TOAD_LIFE_TICKS - 2}`, 'end done']);
 });

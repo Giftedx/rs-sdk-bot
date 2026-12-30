@@ -573,9 +573,9 @@ export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], b
 }
 
 // A kill gather can equip a weapon the script needs worn. Credit only that exact kit item.
-export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number) {
-    const equipped = killWeapon !== undefined && kit.some(i => i.id === killWeapon)
-        ? worn.filter(i => i.id === killWeapon) : [];
+export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number, earlyWeapon?: number) {
+    // A bank pass with no free slot wears a weapon of the kit at once (sweep.ts earlyWeapon), so it is not in the pack.
+    const equipped = worn.filter(i => (i.id === killWeapon || i.id === earlyWeapon) && kit.some(k => k.id === i.id));
     return plan(need, [...pack, ...equipped], []).missing;
 }
 
@@ -1143,6 +1143,22 @@ export function fightMealTrim(withdraw: readonly Item[], need: ReadonlyMap<numbe
         missing -= left;
         return w.count > left ? [{ ...w, count: w.count - left }] : [];
     });
+}
+/** The meals of the pack that go to the bank when nothing else makes room for a fight quest: one for each missing slot, the
+ *  smallest first, and only what the pack and the withdrawal hold above the meals of the fight. Empty when they do not suffice. */
+export function fightMealSurplus(pack: readonly Item[], withdraw: readonly Item[], need: ReadonlyMap<number, number>, fight: number, capacity: string): Item[] {
+    const [, free, required] = /free (\d+), required (\d+)/.exec(capacity) ?? [];
+    let missing = Number(required) - Number(free);
+    const rows = mealIds().map((id) => ({ id, heal: questFoodDefinitions().get(id)?.heal ?? 0, packed: countItems(pack, id), spare: countItems(pack, id) + countItems(withdraw, id) - (need.get(id) ?? 0) }))
+        .filter((r) => r.spare > 0);
+    if (fight <= 0 || !(missing > 0) || rows.reduce((n, r) => n + r.spare, 0) - fight < missing) return [];
+    const out: Item[] = [];
+    for (const r of rows.sort((a, b) => a.heal - b.heal)) {
+        const count = Math.min(missing, r.packed, r.spare);
+        if (count > 0) out.push({ id: r.id, count });
+        missing -= Math.max(0, count);
+    }
+    return missing > 0 ? [] : out;
 }
 export const LOBSTER = 379;
 export const fightMeals = (quest: string, maxHp: number): number => {
@@ -3006,13 +3022,13 @@ export const catalogItem = (id: number) => loadItemsById().get(id);
 // The Mining level each pickaxe needs (skill_mining configs): bronze, iron, steel, mithril, adamant, rune.
 export const PICKAXE_LEVEL: Record<number, number> = { 1265: 1, 1267: 1, 1269: 6, 1273: 21, 1271: 31, 1275: 41 };
 export const AXE_LEVEL: Record<number, number> = { 1351: 1, 1349: 1, 1353: 6, 1361: 11, 1355: 21, 1357: 31, 1359: 41 };
-function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>): Map<number, number> {
+/** The preset's tool gives way to the best owned one that the level uses, and with none owned to the cheapest (`bronze`): a quest buys no dearer variant. */
+function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>, bronze: number): Map<number, number> {
     const out = new Map(base);
     const wanted = [...out.keys()].find((id) => levels[id] !== undefined);
     if (wanted === undefined || countItems(owned, wanted) > 0) return out;
     const usable = owned.map((i) => i.id).filter((id) => (levels[id] ?? Infinity) <= skillLevel);
-    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0];
-    if (best === undefined) return out;
+    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0] ?? bronze;
     out.delete(wanted);
     out.set(best, 1);
     return out;
@@ -3020,13 +3036,13 @@ function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[]
 // A preset pickaxe is only a tool: any pickaxe mines a quest's ore (The Knight's Sword's blurite needs Mining 10, not a
 // rune pickaxe). The account's best owned pickaxe that its Mining level uses takes the preset's place, so the sweep
 // buys no rune pickaxe for 96,000 coins (hosted run 47487572529: "missing 995:96160 to buy 1933,1275" with a bronze
-// pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
+// pickaxe in the bank). With no usable pickaxe owned, a bronze one takes the place.
 export const withOwnedPickaxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> =>
-    withOwnedTool(base, owned, mining, PICKAXE_LEVEL);
+    withOwnedTool(base, owned, mining, PICKAXE_LEVEL, 1265);
 // Lost City drops only the bronze axe after Shamus. A substitute stays in
 // the pack and the monk refuses passage. Source a bronze axe when short.
 export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number, quest?: string): Map<number, number> =>
-    quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
+    quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL, 1351);
 
 // The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
 // the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run
@@ -3034,9 +3050,10 @@ export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly 
 // stays, and so does the preset's weapon when the account owns no melee weapon. A preset tool stays too: Lost City's
 // bronze axe chops Shamus's tree (quest-zanaris.ts). A quest in QUEST_WEAPON_CHOICES takes only a listed weapon: Holy
 // Grail drops its weapons at the Entrana dock. The guard protects a rune scimitar (1333) from that drop.
-// Leave it banked when an adamant or mithril scimitar or Excalibur can take its place.
+// Leave it banked when an adamant or mithril scimitar or Excalibur can take its place. Horror from the Deep puts its
+// bronze dagger into the strange wall, so no other weapon takes that place.
 const WEAPON_TOOL = /\b(?:axe|pickaxe|harpoon|sickle)\b/i;
-export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1331, 1329, 35], routequest: [] };
+export const QUEST_WEAPON_CHOICES: Record<string, readonly number[]> = { grail: [1331, 1329, 35], routequest: [], horror: [] };
 export function withOwnedWeapon(
     base: ReadonlyMap<number, number>,
     owned: readonly Item[],

@@ -36,6 +36,7 @@ import {
     questPrepStage,
 } from '../../packages/workers/src/quest/prep-utils';
 import { regicideHeld, regicideMade, regicideSpent } from '../../packages/workers/src/quest/resume';
+import { regicideGathers } from '../../packages/workers/src/quest/regicide-place';
 import { canSlashLundail, acquireCosmicRunes, lundailCoinNeed, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
 import { fillPlannedWait } from '../../packages/workers/src/wait-filler';
@@ -392,8 +393,9 @@ export function regicidePrepWants(stage: number, count: (id: number) => number):
         [item.ironArrow, 2],
         [item.limestone, 1],
         [item.coal, regicideMade(stage, count).naphtha ? 0 : 8],
-        // Each crossing of the pass takes a rope. A start up to stage 10 crosses it twice, a start at 11 or 12 once.
-        [item.rope, stage <= 10 ? 2 : 1],
+        // Each crossing of the pass takes a rope. A start up to stage 10 crosses it twice, a start at 11 or 12 once. A start
+        // at 11 that lost parts of the bomb crosses it twice again.
+        [item.rope, stage <= 10 || regicideGathers(stage, count) ? 2 : 1],
         [item.shortbow, 1],
         [item.ballOfWool, 4],
         [item.law, REGICIDE_LAWS],
