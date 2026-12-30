@@ -6,7 +6,7 @@ import { tirannwnArea, pitTop } from './regicide-place';
 /** roving.constant. */
 export const ROVING = { notStarted: 0, toldIslwyn: 1, offeredHelp: 2, fetchSeed: 3, seedEnchanted: 4, seedPlanted: 5, complete: 6 } as const;
 export const ROVING_ITEM = {
-    pebble: 294, amulet: 295, key: 298, rope: 954, spade: 952, coins: 995, water: 555, law: 563,
+    pebble: 294, amulet: 295, key: 298, rope: 954, spade: 952, coins: 995, water: 555, air: 556, earth: 557, law: 563,
     oldSeed: 4205, seed: 4206, bow: 4222, shield: 4233, climbingBoots: 3105,
 } as const;
 const I = ROVING_ITEM;
@@ -43,19 +43,29 @@ export function rovingPlace(t: Tile): RovingPlace {
 }
 
 type Count = (id: number) => number;
-/** Ardougne Teleport takes two law runes and two water runes. */
-const CAST = 2;
 /**
- * The Ardougne teleports that the rest of the quest casts, one for each visit to Tirannwn. Without the runes the bot walks
- * out by the gate of Arandar, about 280 ticks more. The falls end with the barrel, which lands nearer to that gate.
+ * The teleports that the rest of the quest casts, one for each visit to Tirannwn: `legs` that go on to the tomb or to the
+ * falls, and the exit after the gift. The falls end with the barrel, which lands nearer to the gate of Arandar.
  */
-export function rovingCasts(stage: number, has: Count, place: RovingPlace): number {
+export function rovingCasts(stage: number, has: Count, place: RovingPlace): { legs: number; exit: number } {
     const here = place === 'tirannwn' ? 1 : 0;
-    if (stage >= ROVING.complete) return here;
-    if (stage <= ROVING.offeredHelp) return 3;
-    if (stage === ROVING.fetchSeed && !has(I.oldSeed)) return 2 + here;
-    if (stage === ROVING.fetchSeed || (stage === ROVING.seedEnchanted && !has(I.seed))) return 2;
-    return stage === ROVING.seedEnchanted ? 1 + here : 1;
+    if (stage >= ROVING.complete) return { legs: 0, exit: here };
+    if (stage <= ROVING.offeredHelp) return { legs: 2, exit: 1 };
+    if (stage === ROVING.fetchSeed && !has(I.oldSeed)) return { legs: 1 + here, exit: 1 };
+    if (stage === ROVING.fetchSeed || (stage === ROVING.seedEnchanted && !has(I.seed))) return { legs: 1, exit: 1 };
+    return { legs: stage === ROVING.seedEnchanted ? here : 0, exit: 1 };
+}
+
+/** The landing nearest to the tomb and the falls costs two law runes; Camelot Teleport costs one and about 50 tiles more. */
+export type RovingSpell = 'ardougne' | 'camelot' | 'lumbridge';
+/**
+ * The teleport out of Tirannwn. `later` casts follow and each needs a law rune at least. The exit goes to Lumbridge, where
+ * the next quest starts, for one law rune. Undefined without the runes of any: about 250 ticks on foot to the gate of Arandar.
+ */
+export function rovingSpell(exit: boolean, later: number, laws: number, can: (spell: RovingSpell) => boolean): RovingSpell | undefined {
+    if (exit) return (['lumbridge', 'camelot', 'ardougne'] as const).find(can);
+    if (can('ardougne') && (laws - 2 >= later || !can('camelot'))) return 'ardougne';
+    return can('camelot') ? 'camelot' : undefined;
 }
 
 export interface RovingNeed { id: number; count: number }
@@ -66,10 +76,10 @@ export function rovingKit(stage: number, has: Count): RovingNeed[] {
     if (stage < ROVING.seedPlanted) out.push({ id: I.rope, count: 1 }, { id: I.spade, count: 1 });
     return out;
 }
-/** The runes of the teleports that are left. */
+/** The runes of the teleports that are left. The air runes also cover a Camelot Teleport for each leg. */
 export function rovingRunes(stage: number, has: Count, place: RovingPlace): RovingNeed[] {
-    const count = rovingCasts(stage, has, place) * CAST;
-    return count ? [{ id: I.law, count }, { id: I.water, count }] : [];
+    const { legs, exit } = rovingCasts(stage, has, place);
+    return [{ id: I.law, count: 2 * legs + exit }, { id: I.water, count: 2 * legs }, { id: I.air, count: 5 * legs + 3 * exit }, { id: I.earth, count: exit }].filter(r => r.count > 0);
 }
 export const rovingShort = (kit: readonly RovingNeed[], has: Count): RovingNeed[] =>
     kit.filter(n => has(n.id) < n.count).map(n => ({ id: n.id, count: n.count - has(n.id) }));

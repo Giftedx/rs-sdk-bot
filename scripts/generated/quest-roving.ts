@@ -8,7 +8,7 @@
 // packages/workers/src/quest/roving.ts reads the stage, the place and the kit; tirannwn-walk.ts finds the way in Isafdar.
 import { openQuest } from './quest-lib';
 import {
-    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingPlace, rovingRunes, rovingShort, rovingStage, tombWorn,
+    ELF_CAMP, ROVING, ROVING_AGILITY, ROVING_ITEM as ITEM, ROVING_QUESTS, ElfPhase, rovingKit, rovingCasts, rovingPlace, rovingRunes, rovingShort, rovingSpell, rovingStage, tombWorn, type RovingSpell,
 } from '../../packages/workers/src/quest/roving';
 import { groundSteps, planTirannwn, tirannwnWalker, type CanStep } from '../../packages/workers/src/quest/tirannwn-walk';
 import { mealTakes } from '../../packages/workers/src/quest/favour';
@@ -24,7 +24,7 @@ import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 
 const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 };
 const AEMAD = { x: 2613, z: 3294 };
-const ARDY_LANDING = { x: 2661, z: 3305 };
+const LANDING = { ardougne: { x: 2661, z: 3305 }, camelot: { x: 2757, z: 3478 }, lumbridge: { x: 3222, z: 3218 } } as const;
 const GATE = { id: 3945, x: 2384, z: 3334 };                    // Arandar: it moves the player two tiles, both ways
 const GOLRIE_LADDER = { x: 2533, z: 3155 }, GOLRIE_HOME = { x: 2579, z: 4451 }, GOLRIE_UP = { x: 2597, z: 4437 };
 const TOMBSTONE = { id: 1992, x: 2558, z: 3444 };
@@ -43,7 +43,7 @@ const FALLS_EXIT = { id: 2000, x: 2575, z: 9861 };
 const BARREL = { id: 2022, x: 2512, z: 3463 };
 const PLANTING = { x: 2603, z: 9912 };
 const PFM = 14;
-const RUNES = [ITEM.law, ITEM.water];
+const RUNES = [ITEM.law, ITEM.water, ITEM.air, ITEM.earth];
 /** Hitpoints of food for the guardian: about 25 blows of 0 to 16, and Protect from Melee does not stop half of them. */
 const FIGHT_HEAL = 130;
 const ISLWYN = /^islwyn$/i, ELUNED = /^eluned$/i, GUARDIAN = /^moss giant$/i;
@@ -54,7 +54,7 @@ const RELOG_MAX = 6;
 const RELOG_WORTH = 15;
 
 /** `tick0` is the tick of the run at which the session opened, and `phase` what the run knows of the elves. */
-interface Leg { session?: Session; stage?: number; relogs: number; tick0: number; /** Logged-in ticks of the sessions before this one. */ played: number; phase: ElfPhase }
+interface Leg { session?: Session; stage?: number; relogs: number; tick0: number; /** Logged-in ticks of the sessions before this one. */ played: number; phase: ElfPhase; /** A bank stop of an earlier leg took all the runes that the account has. */ banked?: boolean }
 /** Ends a leg: the next one goes on with the new session. */
 class Relogged extends Error { constructor(readonly leg: Leg) { super('relogged'); } }
 
@@ -74,7 +74,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         const kit = () => rovingKit(stage, held);
         const runes = () => rovingShort(rovingRunes(stage, held, place()), held);
         /** The bank has been asked for the runes: what is short now is not there. */
-        let banked = false;
+        let banked = leg.banked ?? false;
 
         const shut = async () => {
             const modal = () => (q.s.client as any)?.mainModalId ?? -1;
@@ -82,10 +82,15 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             await q.s.direct({ type: 'closeModal', reason: 'SDK' });
             await q.waitUntil(() => !q.dialogOpen() && modal() === -1, 3);
         };
-        const toArdougne = async (label: string) => {
+        const spell = (exit: boolean): RovingSpell | undefined => {
+            const { legs, exit: last } = rovingCasts(stage, held, place());
+            return rovingSpell(exit, legs + last - 1, held(ITEM.law), name => q.canCast(`magic:${name}_teleport`));
+        };
+        const cast = async (label: string, name: RovingSpell) => {
             await shut();
-            await q.teleport(label, 'magic:ardougne_teleport', ARDY_LANDING.x, ARDY_LANDING.z, { noWalkFallback: true });
-            if (!q.near(ARDY_LANDING.x, ARDY_LANDING.z, 8)) await q.fail(`${label}: no Ardougne teleport from ${x()},${z()}`);
+            const to = LANDING[name];
+            await q.teleport(label, `magic:${name}_teleport`, to.x, to.z, { noWalkFallback: true });
+            if (!q.near(to.x, to.z, 8)) await q.fail(`${label}: no ${name} teleport from ${x()},${z()}`);
         };
         let dropped: { id: number; n: number }[] = [], droppedAt = 0;
         /** Up the ladder, and the runes that lie beside the tombstone. */
@@ -111,7 +116,9 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
         const kitIds = () => new Set<number>([...kit().map(n => n.id), ...RUNES, ITEM.pebble, ITEM.amulet, ITEM.key, ITEM.oldSeed, ITEM.seed, ITEM.coins, ITEM.climbingBoots, ...SUPER_STRENGTH_IDS, ...q.food]);
         const clean = () => !tombAhead() || (q.inv().every((i: any) => kitIds().has(i.id)) && worn().every(tombWorn));
         const lacks = () => rovingShort(kit(), held).filter(n => n.id !== ITEM.pebble || !banked);
-        const ready = () => !lacks().length && (banked || !runes().length) && clean() && (!tombAhead() || packHeal() >= FIGHT_HEAL / 2) && q.inv().length <= 26;
+        /** The runes of the exit alone are no reason for a bank stop. */
+        const legRunes = () => { const n = 2 * rovingCasts(stage, held, place()).legs; return held(ITEM.law) >= n && held(ITEM.water) >= n; };
+        const ready = () => !lacks().length && (banked || legRunes()) && clean() && (!tombAhead() || packHeal() >= FIGHT_HEAL / 2) && q.inv().length <= 26;
         const takeOff = async () => {
             for (const i of worn().filter(i => !tombWorn(i))) await q.s.sdk.sendUseEquipmentItem(i.slot, 1);
             await q.waitUntil(() => worn().every(tombWorn), 4);
@@ -172,16 +179,17 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
 
         // Isafdar. The world router stops at the gate of Arandar.
         let can: CanStep | undefined;
-        const canCast = () => RUNES.every(id => held(id) >= 2);
         /** Out of Tirannwn or of the falls. */
-        const leave = async (label: string): Promise<void> => {
+        const leave = async (label: string, exit = false): Promise<void> => {
             if (['falls', 'key room', 'raised room', 'ledge'].includes(place())) return leaveFalls();
-            if (place() !== 'tirannwn' || canCast()) return toArdougne(label);
+            const by = spell(exit);
+            if (by) return cast(label, by);
+            if (place() !== 'tirannwn') await q.fail(`${label}: no teleport from ${x()},${z()}`);
             await shut();
             await outOfPit();
             can ??= await groundSteps();
             const way = planTirannwn(can, { x: x(), z: z() }, { x: GATE.x + 1, z: GATE.z - 1 });
-            if (way === undefined) await q.fail(`${label}: no way on foot from ${x()},${z()}, and no runes for Ardougne Teleport`);
+            if (way === undefined) await q.fail(`${label}: no way on foot from ${x()},${z()}, and no runes for a teleport`);
             const t0 = q.T();
             await walkLeg('to the gate', way!);
             await doorTo('Arandar gate', GATE, () => z() > GATE.z);
@@ -199,7 +207,9 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             const way = planTirannwn(can, { x: x(), z: z() }, ELF_CAMP);
             if (way === undefined) {
                 // A tile that no leg passes, such as the camp of the Tyras: out and in again by the gate.
-                await toArdougne('off the ways of Isafdar');
+                const by = spell(false);
+                if (!by) await q.fail(`off the ways of Isafdar at ${x()},${z()}, and no runes for a teleport`);
+                await cast('off the ways of Isafdar', by!);
                 return toCamp();
             }
             const t0 = q.T();
@@ -222,7 +232,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                     const out = now();
                     await shut();
                     const session = await relogSession(q.s, { beforeLogin: () => clock.wait(Math.max(0, wait - clock.elapsed() - clock.dialTicks)) });
-                    throw new Relogged({ session, stage, relogs: leg.relogs + 1, tick0: out + clock.elapsed(), played: leg.played + out - leg.tick0, phase: leg.phase });
+                    throw new Relogged({ session, stage, relogs: leg.relogs + 1, tick0: out + clock.elapsed(), played: leg.played + out - leg.tick0, phase: leg.phase, banked });
                 }
                 const t0 = q.T();
                 await q.waitUntil(here, Math.max(RELOG_WORTH, wait + 5));
@@ -428,7 +438,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             if (stuck >= 3) await q.fail(`stage ${stage} does not move`);
         }
         // The next row cannot walk out of Isafdar.
-        if (place() !== 'outside') await leave('leave Isafdar');
+        if (place() !== 'outside') await leave('leave Isafdar', true);
         await q.end(true, `Roving Elves complete qp=1 relogs=${leg.relogs} played=${leg.played + q.T()} strength=${gained}`);
         return null;
     } catch (error) {
