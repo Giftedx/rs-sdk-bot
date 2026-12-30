@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { slayerBank, slayerHpCareful, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
+import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
     const here = { worldX: 2920, worldZ: 3027, level: 0 };
@@ -444,6 +444,14 @@ test('the cavern exit teleports with a law and five air runes, and the last kill
     expect([[{ id: 329, count: 3 }], [{ id: 329, count: 2 }], []].map(dagannothEatAt)).toEqual([60, undefined, undefined]);
     expect([17, 10, 9].map(hp => slayerHpSpent(hp, [{ id: 329, count: 1 }]))).toEqual([false, false, true]);
     expect([20, 19].map(hp => slayerHpSpent(hp, []))).toEqual([false, true]);
+});
+
+test('a camp with no food left is left at the line of the HP floor, and after an altar trip when the rest of the task needs food', () => {
+    const due = (name: string, hp: number, food: number, floor: number, outside: boolean, left = 20) =>
+        slayerFoodTripDue(name, left, { hp, maxHp: 99 }, food ? [{ id: 329, count: food }] : [], floor, outside);
+    expect([due('fire giants', 66, 0, 66, false), due('fire giants', 67, 0, 66, false), due('fire giants', 48, 1, 66, false)]).toEqual([true, false, false]);
+    expect([due('fire giants', 53, 0, 0, true), due('fire giants', 54, 0, 0, true), due('fire giants', 54, 0, 0, true, 40), due('hellhounds', 40, 0, 0, true)]).toEqual([true, false, true, false]);
+    expect([due('dagannoth', 30, 0, 66, false), due('cave crawlers', 30, 0, 66, true)]).toEqual([false, false]);
 });
 
 test('a food stop also covers the HP already lost, so a few last kills need one trip', () => {
