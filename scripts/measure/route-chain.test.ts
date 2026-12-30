@@ -8,7 +8,7 @@ import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generato
 import { readSeenGoods } from './live-goods';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
 import { parseHostedProbe } from './route-probe';
-import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, routeVerdict, seenStart, sessionRowTicks, spanStart, speculationPlan, verifyLine, withinProbeDeadline, benchLines } from './route-chain';
+import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, routeVerdict, secondStartOf, seenStart, sessionRowTicks, stoppedRow, spanStart, speculationPlan, verifyLine, withinProbeDeadline, benchLines } from './route-chain';
 
 test('single and span probes record client packets with live clocks and random events off', () => {
   for (const span of [false, true]) {
@@ -617,4 +617,17 @@ test('a route with an escape is not green, and a missing segment stops it', () =
   expect(routeVerdict([escaped, failed], 2)).toBe('stopped');
   expect(routeVerdict([ok], 2)).toBe('stopped');
   expect(routeVerdict([], 0)).toBe('stopped');
+});
+
+test('a stopped session names the row that a second start plays, and the result of that start', () => {
+  const at = (word: string, stage: string, more = {}) => `${word} ${JSON.stringify({ stage, ...more })}`;
+  const one = [at('PLAN_ROW_START', 'plan-00-first'), at('STAGE_RECEIPT', 'plan-00-first', { pass: true }), at('SESSION_CHECKPOINT', 'plan-00-first', { playtime: 20 })];
+  expect(stoppedRow([...one, at('PLAN_ROW_START', 'plan-01-next')].join('\n'), ['first', 'next'], 10)).toBe('next');
+  expect(stoppedRow(one.join('\n'), ['first', 'next'], 10)).toBe('next');
+  expect(stoppedRow('RESULT fail login', ['first', 'next'], 10)).toBe('first');
+  const stage = (r: object) => `AUDIT_STAGE ${JSON.stringify({ seed: 7, result: 'RESULT x', ...r })}\nAUDIT_RESULT {}`;
+  expect(secondStartOf('next', stage({ ok: true, ticks: 90 }))).toEqual({ row: 'next', goesOn: true, escaped: false, ticks: 90, result: 'RESULT x' });
+  expect(secondStartOf('next', stage({ ok: false, escaped: true, ticks: 95 }))).toMatchObject({ goesOn: true, escaped: true, ticks: 95 });
+  expect(secondStartOf('next', stage({ ok: false, ticks: null }))).toMatchObject({ goesOn: false, ticks: null });
+  expect(secondStartOf('next', 'error: no engine')).toMatchObject({ goesOn: false, result: 'error: no engine' });
 });
