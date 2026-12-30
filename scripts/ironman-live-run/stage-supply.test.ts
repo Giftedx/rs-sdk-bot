@@ -1,5 +1,7 @@
-import { expect, test } from 'bun:test';
-import { deathSupplySteps, FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, lostSickleSteps, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, rowEndFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, test } from 'bun:test';
+import { deathSupplySteps, escapeAgain, FIGHT_TRIES, fightAgain, fightFeedStep, fightFoodLack, fightReady, inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, lostSickleSteps, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, rowEndFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { LOW_SHELF_PRICE, stageSupply, supplyCoinShort } from './stage-supply';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -9,7 +11,8 @@ import { SHILO_STAGE } from '../../packages/workers/src/quest/resume';
 import { partnerStep, releaseBeforeStep, resolveInProcessStep, withOfflineTrip } from './plan-row-live';
 import { gatherItems } from '../../packages/core/src/gather';
 import { druidTripOptions, druidBankAlternative, rememberDruidTripTimeout, resumeDruidSupplies, YANILLE_BANK, EDGEVILLE_BANK, type HerbloreDruidsOptions } from '../../packages/workers/src/bank-artisan/herblore-druids';
-import { isDeath } from './row-death';
+import { waitOfflineText } from '../../packages/core/src/wait-offline';
+import { deathBefore, isDeath } from './row-death';
 
 test('Watchtower logout resumes the Yanille bank leg without restarting the shop circuit', async () => {
     const key = '2934,4714,2,2612,3093,0';
@@ -515,6 +518,51 @@ test('each quest step plays again after a flee, at most twice in a row, and neve
         expect(fightAgain(quest, 'RESULT fail worker finished: died', true, 0)).toBeNull();
     }
     expect(fightAgain('scripts/slayer.ts', floor, false, 0)).toBeNull();
+});
+
+describe('one more try after an escape at low Hitpoints', () => {
+    const at = (o: Partial<Parameters<typeof escapeAgain>[2]> = {}) => ({ escaping: false, attempt: 1, partner: false, deaths: { first: null }, ...o });
+    const smith = { text: 'scripts/route/gnome-mine.ts smith -- NAILS=12 BRONZE_WIRE=4' }, purse = { text: 'scripts/route/herb-purse.ts 99 CAP=20000' };
+    // Hosted run 52813612188, seed 7: the two steps that ended the row.
+    const refused = 'RESULT fail gnome-mine Error: anvil use refused: hp floor: the session escapes at low Hitpoints';
+    const retreat = 'RESULT fail herb-purse {"idle":1,"hpMin":1,"stop":"Error: retreat during to cave exit: hp 1 of 99, no food, teleported by magic:varrock_teleport"}';
+
+    test('a step of the row plays again when the floor escaped, whatever text it ends with', () => {
+        expect(escapeAgain(smith, refused, at())).toBe(true);
+        expect(escapeAgain(purse, retreat, at({ escaping: true }))).toBe(true);
+        expect(escapeAgain(purse, 'RESULT fail stop=hp-floor hp=9/99 floor=34 maxHit=17 food=0 by=Jogre#113 escape=walk at=2869,9517,0 ticks=17', at())).toBe(true);
+        expect(escapeAgain(purse, retreat, at())).toBe(false);
+        expect(escapeAgain(smith, 'RESULT fail gnome-mine Error: no hammer', at())).toBe(false);
+    });
+
+    test('a step gets one such try in a row entry, also after a death', () => {
+        expect(escapeAgain(smith, refused, at({ attempt: 2 }))).toBe(false);
+        expect(escapeAgain(smith, refused, at({ deaths: { first: null, escaped: new Set([smith.text]) } }))).toBe(false);
+        expect(escapeAgain(purse, retreat, at({ escaping: true, deaths: { first: null, escaped: new Set([smith.text]) } }))).toBe(true);
+        expect(escapeAgain(smith, refused, at({ deaths: { first: deathBefore(smith.text) } }))).toBe(false);
+    });
+
+    test('a good end, a death, a logged-out wait and a step that must not play twice get none', () => {
+        const no = (text: string, result = refused, o = {}) => expect(escapeAgain({ text }, result, at({ escaping: true, ...o }))).toBe(false);
+        no(smith.text, 'RESULT ok gnome-mine {}');
+        no(smith.text, 'RESULT fail worker finished: died');
+        no(smith.text, `RESULT fail ${waitOfflineText(500)}`);
+        no(smith.text, refused, { partner: true });
+        no('scripts/route/bone-yard.ts 99 CAP=12000', 'RESULT fail stop=hp-floor hp=30/99 floor=34 maxHit=17 food=0 by=player:Someone escape=walk at=3240,3700,0 ticks=9');
+        no('scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 -- shop-buy nurmof');
+        no('scripts/aio-skiller.ts magic teleport ardougne 14 200 MEMBERS=1');
+        no('scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500"');
+        no('scripts/aio-quester.ts sweep arena');
+        no('scripts/aio-logistics.ts walk-to 2523 3495 0');
+        // The meals, farms and tools that the runner adds are repairs of another step.
+        expect(escapeAgain(null, refused, at({ escaping: true }))).toBe(false);
+    });
+
+    test('the runner counts the try in the row entry and leaves out a step that has its goods', () => {
+        const src = readFileSync(join(import.meta.dir, 'plan-row-live.ts'), 'utf8').replace(/\s+/g, ' ');
+        expect(src).toContain('if (escaped) (deaths.escaped ??= new Set()).add(step!.text);');
+        expect(src).toContain('const again = escaped ? stepDecision(step!, observedView()) : null;');
+    });
 });
 
 test('the next try starts at three quarters of the hitpoints with meals for half of them', () => {
