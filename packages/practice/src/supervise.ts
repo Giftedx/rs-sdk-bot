@@ -241,10 +241,13 @@ export function gainedInRun(stdout: string): boolean {
 
 // openBot prints `DEATH at=...` for every death of the account (packages/core/src/death-recovery.ts deathLine), also
 // inside a chain step (`  | DEATH at=...`). A worker can fail after the death without naming it in its RESULT, so a
-// failed run with a DEATH line ends as died: a restart would walk the account back into the same danger.
-const DEATH_LINE_RE = /^(?:\s*\|\s*)?DEATH at=/;
+// failed run with a DEATH line ends as died: a restart would walk the account back into the same danger. A row of the
+// Iron Man run can pass after a death (scripts/ironman-live-run/row-death.ts), and the death then says nothing about the
+// end of a later row. Only the line of live-runner.ts for a passed stage tells that.
+const DEATH_LINE_RE = /^(?:\s*\|\s*)?DEATH at=/, STAGE_PASSED_RE = /^\[live-runner\] <<< Stage \S+ PASSED\b/;
 export const isDeathLine = (line: string) => DEATH_LINE_RE.test(line);
-export const diedInRun = (stdout: string) => lastMatchingLine(stdout, isDeathLine) !== undefined;
+const isDeathOrPass = (line: string) => isDeathLine(line) || STAGE_PASSED_RE.test(line);
+export const diedInRun = (stdout: string) => isDeathLine(lastMatchingLine(stdout, isDeathOrPass) ?? '');
 
 // The openBot flee guard (packages/core/src/bot/open.ts) stops the session `fled at low hitpoints: ...`, and the combat
 // workers put `fled=true` in their RESULT. pk-spar's `fled=<count>` is a fight tally, not a flee stop.
@@ -257,10 +260,10 @@ export const isHpFloorLine = (line: string) => HP_FLOOR_LINE_RE.test(line);
 export const isHpFloorStop = (result: string) => /^RESULT fail\b/.test(result) && /\bstop=hp-floor\b/.test(result);
 export const hpFloorInRun = (stdout: string) => lastMatchingLine(stdout, isHpFloorLine) !== undefined;
 
-// The stdout lines a supervisor keeps from a run (lineKeeper keys): its RESULT, its last LEDGER, a DEATH line and an
-// HP_FLOOR escape line.
+// The stdout lines a supervisor keeps from a run (lineKeeper keys): its RESULT, its last LEDGER, the last DEATH or
+// passed-stage line and an HP_FLOOR escape line.
 export const supervisorStdoutMatch = (l: string): string | null =>
-    l.startsWith('RESULT') ? 'RESULT' : isLedgerLine(l) ? 'LEDGER' : isDeathLine(l) ? 'DEATH' : isHpFloorLine(l) ? 'HP_FLOOR' : null;
+    l.startsWith('RESULT') ? 'RESULT' : isLedgerLine(l) ? 'LEDGER' : isDeathOrPass(l) ? 'DEATH' : isHpFloorLine(l) ? 'HP_FLOOR' : null;
 
 export const isFleeStop = (result: string) => /^RESULT fail\b/.test(result) && /\bfled=true\b|fled at low hitpoints/.test(result);
 
