@@ -11,7 +11,7 @@ import { GIANT_ARROWS, GIANT_BOWS } from '../../../core/src/ranged-tiers';
 import { planTripOffThread } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
-import { FAR_WALK_TILES, sessionWalker, walkPath, walkRoute, type PathPoint } from '../../../core/src/walk';
+import { FAR_WALK_TILES, sessionWalker, walkPath, walkRoute, withoutTeleports, type PathPoint } from '../../../core/src/walk';
 import { GROUND_SHEARS, inSheepPen, SHEEP_PEN_GATE_ENTRY, takeGroundShears } from '../gather/foraging';
 import { gatherQuestItems, hettyTravelChecks, type HettyTravelDebit } from './items-order';
 import { LUMBRIDGE_KNIFE, takeLumbridgeKnife, takesLumbridgeKnife } from './helpers';
@@ -84,14 +84,14 @@ export async function leaveMorytaniaFirst(s: Session): Promise<void> {
 }
 
 // One planned walk to a fixed tile, as gatherQuestItems walks its far legs: the world planner prices danger against
-// the account's Hitpoints, and a route with a fare or a bank stop is refused. A short walk stays one walkPath.
+// the account's Hitpoints, and a route with a fare, a teleport or a bank stop is refused, so the plan has no teleport. A short walk stays one walkPath.
 export async function walkPlanned(s: Session, to: PathPoint, opts: { deadline: number; stop: () => boolean }) {
     const tol = to.tol ?? 2;
     const p = s.sdk.getState()?.player;
     if (!p) return { ok: false, detail: 'no player state' };
     if (Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) > FAR_WALK_TILES) {
         const from = { x: p.worldX, z: p.worldZ, level: p.level };
-        const plan = await cookJobRuntime.planTrip(from, { x: to.x, z: to.z, level: p.level }, { ...accountOf(s), coins: 0 });
+        const plan = await cookJobRuntime.planTrip(from, { x: to.x, z: to.z, level: p.level }, { ...withoutTeleports(accountOf(s)), coins: 0 });
         if (opts.stop()) return { ok: false, detail: 'stopped' };
         if (!plan) return { ok: false, detail: `no HP-safe route ${from.x},${from.z} -> ${to.x},${to.z}` };
         if (plan.bank || plan.legs.some((l) => l.kind === 'travel')) return { ok: false, detail: `unsupported route ${from.x},${from.z} -> ${to.x},${to.z}` };

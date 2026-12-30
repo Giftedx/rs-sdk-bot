@@ -23,6 +23,8 @@ import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_CARD, BARCRAWL_FULL_COST, SCORPION_CASTS, barcrawlCost, castRunes, type BarcrawlBar } from './barcrawl';
 import { spellLevel } from './teleport-runes';
 import { antipoisonRequired } from './scorpion-poison';
+import { AHOY_FINDS } from './ahoy';
+import { MDAUGHTER_FINDS } from './mdaughter';
 import { conductorRunes } from './fenk';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
@@ -258,6 +260,7 @@ export const WORN_KIT: Record<string, readonly { id: number; required: boolean }
     ikov: [{ id: 861, required: true }],
     druidspirit: [{ id: 552, required: true }],
     fenk: [{ id: 552, required: true }],
+    ahoy: [{ id: 552, required: false }],
     desertrescue: [
         { id: 1833, required: true },
         { id: 1835, required: true },
@@ -778,6 +781,8 @@ export const QUEST_KEEP: Record<string, number[]> = {
     hunt: [431, 432, 433],
     druidspirit: [2952],
     fenk: [4183, 4184, 4185, 4186, 4187, 4188, 4189, 4190, 4191, 4192, 4193, 4194, 4195, 4196, 4197, 4198, 4199, 4200, 4201],
+    ahoy: [...AHOY_FINDS],
+    mdaughter: [...MDAUGHTER_FINDS],
     routequest: [2957, 2958],
     hauntedmine: [2958], // A filled druid pouch protects the staged food on the swamp crossing.
     zanaris: [771, 772],
@@ -1053,8 +1058,9 @@ export function dragonExitRunes(o: { magic: number; bank: readonly Item[]; pack:
 export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number {
     return quest === 'dragon' ? Math.max(0, countItems(pack, 1891) - (DRAGON_CAKES - DRAGON_CAKE_RESERVE)) : 0;
 }
+const TOADS_LEGS = 2152;
 /** The pack that the Agility potion step takes around Karamja: coins, law runes, the small net and the toad's legs. */
-export const LAKE_KIT: ReadonlySet<number> = new Set([COINS, 563, 303, 2152]);
+export const LAKE_KIT: ReadonlySet<number> = new Set([COINS, 563, 303, TOADS_LEGS]);
 /**
  * True when Tribal Totem comes before Tai Bwo Wannai Trio, whose Agility potion is still to be made. That step stays on
  * Karamja only with 22 free slots (tbwt-agility-potion.ts LAKE_FREE_SLOTS). The leftovers of the quests before the totem
@@ -1295,13 +1301,15 @@ export function rollShopBuys(o: { quest: string; need: ReadonlyMap<number, numbe
 // product in the same slot (a bucket filled at a sink, a pie baked on a range, a ranarr vial or pineapple chunks): when an
 // ingredient is a planned gather, buy, or bank withdraw, its row holds the slot and the product adds none.
 // The gathers that take a new pack slot. A gather's count is the amount still missing, so each takes its slots. A
-// combine or identify whose source the pack holds, or another row brings, replaces that source in its slot.
+// combine or identify whose source the pack holds, or another row brings, replaces that source in its slot. So does a trade
+// with an NPC: Aggie takes three redberries for one red dye.
 export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[], withdraw: readonly Item[] = [], held: readonly Item[] = []): Gather[] {
     const planned = new Set([...gathers, ...buys, ...withdraw, ...held].map((g) => g.id));
     return gathers.filter(
         (g) =>
             g.how !== 'milk' &&
             !(g.how === 'use' && (USE_SOURCES[g.id]?.uses ?? []).some((u) => planned.has(u))) &&
+            !(g.how === 'npc' && (NPC_SOURCES[g.id]?.needs ?? []).some((u) => u.id !== 995 && planned.has(u.id))) &&
             !(g.how === 'combine' && (COMBINE_SOURCES[g.id] ?? []).some((u) => planned.has(u))) &&
             !(g.how === 'identify' && IDENTIFY_SOURCES[g.id] && planned.has(IDENTIFY_SOURCES[g.id]!.from)),
     );
@@ -2115,7 +2123,7 @@ export const prayerShort = (points: number, level: number, wanted: number) => po
 export const GUARDED_USED: Readonly<Record<string, number>> = {
     ball: 24, chompybird: 10, crest: 10, desertrescue: 10, dragon: 47, druidspirit: 43, elemental: 3, grail: 21, grandtree: 4, hero: 23,
     horror: 32, ikov: 29, itwatchtower: 19, legends: 29, merlin: 26, regicide: 29, routequest: 15, scorpion: 10, troll: 45, upass: 7,
-    vampire: 3, zombiequeen: 37, arena: 35, tree: 34, feud: 50, roving: 94,
+    vampire: 3, zombiequeen: 37, arena: 35, tree: 34, feud: 50, roving: 28, dwarfrock: 18,
 };
 /** The points before the last trip to the demon of The Grand Tree: 9 for the cutscene, up to 26 for the demon, and 12 for
  *  the archers of Monkey Madness, which follows. */
@@ -3660,6 +3668,12 @@ export function prestageBankHubItems(
         if (take > 0 && slotsLeft >= slot) {
             extra.push({ id: COINS, count: take });
             slotsLeft -= slot;
+        }
+        // The toad's legs of an earlier row (passing-stops.ts toadLegsStop): without them the step goes to the Shilo Village bank.
+        const legs = Math.min(2 - countItems(pack, TOADS_LEGS), countItems(bank, TOADS_LEGS), slotsLeft);
+        if (legs > 0) {
+            extra.push({ id: TOADS_LEGS, count: legs });
+            slotsLeft -= legs;
         }
     }
     if (next) {

@@ -15,7 +15,7 @@ import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { deathJournalStage } from '../../packages/workers/src/quest/resume';
 import { castsFaladorExit, nextSweep, spareBootsPickup, takesSpareBoots } from '../../packages/workers/src/quest/troll-rocks';
-import { closeBankChecked, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { closeBankChecked, coinsMissing, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest, readQuestJournalStage } from './quest-lib';
 
 const DENULTH = { x: 2896, z: 3528 };
@@ -198,7 +198,7 @@ try {
             for (let round = 0; round < 4 && !q.has(ITEM.iou); round++) {
                 console.log(`MILESTONE round${round} ${q.T()}`);
                 const bet = Math.min(101, q.cnt(ITEM.coins));
-                if (bet < 1) await q.fail('no coins for harold gamble');
+                if (bet < 1) await q.fail(coinsMissing('The bet with Harold', 0, 101));
                 await npcTalk(`harold gamble ${round}`, /^harold$/i, [/would you like to gamble/i], () => !q.dialogOpen() && q.sawText(/place your betsh|how much do you want to offer/i), HAROLD, 40);
                 await q.s.direct({ type: 'submitCountDialog', value: bet, reason: 'SDK' });
                 // "Right...er...here goes..." (a chat page), then harold_roll opens the dice and rolls for 6 ticks (:70-100).

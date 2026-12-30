@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkArchitecture, closeThenWalkLines, PARALLEL_COPIES_RATCHET, parallelCopyErrors, ROUTE_SLOW_BANK_RATCHET, WORKER_SLOW_BANK_RATCHET, INLINE_COUNT_SUM_RE } from './check-architecture';
+import { checkArchitecture, closeThenWalkLines, PARALLEL_COPIES_RATCHET, parallelCopyErrors, RAW_PRAYER_BUTTONS, rawPrayerLines, ROUTE_SLOW_BANK_RATCHET, WORKER_SLOW_BANK_RATCHET, INLINE_COUNT_SUM_RE } from './check-architecture';
 
 const repoRoot = resolve(import.meta.dir, '..');
 
@@ -187,6 +187,27 @@ test('check-architecture fails a new bank close that a walk follows outside scri
         expect(errors).toEqual([
             'packages/workers/src/job.ts: 1 bank closes that a walk follows (lines 2) exceed ratchet cap 0; leave the bank with walkFromBank or leaveBank of packages/core/src/bank-trip.ts',
         ]);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('check-architecture fails a prayer button that a script sends past the prayer guard', () => {
+    const button = "    void s.direct({ type: 'togglePrayer', prayerIndex: 13, reason: 'SDK' });\n";
+    expect(rawPrayerLines(`const f = () => {\n${button}};\n`)).toEqual([2]);
+    expect(rawPrayerLines(`const f = () => {\n    if (q.prayerGuardOn()) return;\n${button}};\n`)).toEqual([]);
+    expect(rawPrayerLines(`const f = () => {\n    const hold = q.holdPrayer();\n${button}    hold.release();\n};\n`)).toEqual([]);
+    expect(rawPrayerLines(`// q.holdPrayer() is not here\n${button}`)).toEqual([2]);
+    expect(Object.values(RAW_PRAYER_BUTTONS).every(r => r.cap > 0 && r.why.length > 10)).toBe(true);
+    const dir = mkdtempSync(join(tmpdir(), 'arch-prayer-'));
+    try {
+        mkdirSync(join(dir, 'scripts', 'measure'), { recursive: true });
+        mkdirSync(join(dir, 'scripts', 'generated'), { recursive: true });
+        writeFileSync(join(dir, 'scripts', 'measure', 'probe.ts'), button);
+        writeFileSync(join(dir, 'scripts', 'generated', 'quest-new.ts'), button);
+        const errors = checkArchitecture(dir).filter(e => e.includes('past the prayer guard'));
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toStartWith('scripts/generated/quest-new.ts: 1 prayer buttons past the prayer guard (lines 1) exceed cap 0');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

@@ -86,6 +86,8 @@ function createTracer(trace?: (line: string) => void) {
 
 // Each tick with a prayer on costs points, so protection ends soon after the last tick with a threat.
 const CALM_TICKS = 2;
+/** The ticks after the last prayer button of a script until the guard chooses again. All prayers must be off. */
+const SCRIPT_PRAYER_TICKS = 20;
 // The ticks in which the guard still knows the NPC that an auto-retaliate fight was with.
 const ENGAGED_TICKS = 20;
 
@@ -103,7 +105,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const splats = splatReader();
     const poisonTicks = new Set<number>();
     const threatOpts = { ...o, quiet: (n: any) => quietHunters.quiet(n, o.hunters) };
-    const stats: PrayerGuardStats = { flicks: 0, early: 0, holds: 0, holdsBy: {}, takenFrom: {}, protects: 0, repairs: 0, resends: 0, spent: 0, manual: false, yielded: false };
+    const stats: PrayerGuardStats = { flicks: 0, early: 0, holds: 0, holdsBy: {}, takenFrom: {}, protects: 0, repairs: 0, resends: 0, spent: 0, manual: false, yielded: false, takenBack: 0 };
     const own = new WeakSet<object>();
     // Prayers the guard turned on, with the tick, and the tick up to which each is still wanted.
     const owned = new Map<number, number>(), keep = new Map<number, number>();
@@ -310,6 +312,12 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         stats.protects++;
     };
 
+    // The guard chooses the prayers again after a script chose them.
+    const takeBack = () => {
+        if (stats.manual || stats.yielded) stats.takenBack++;
+        stats.manual = stats.yielded = false;
+    };
+
     // Every input of the script passes here before the client sends it.
     const note = (action: unknown) => {
         const a = action as Action | null;
@@ -322,13 +330,15 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if (scriptPrayerAt !== now) scriptPrayers = [];
             // The same prayer two times in one tick: the script has its own flick. A holder sends every prayer input
             // only until its release, so its inputs end neither automatic selection nor the guard.
-            if (holders === 0 && scriptPrayers.includes(prayer)) stats.yielded = true;
+            // A steady scope is a request to the guard, so the buttons of the script beside it do not end the guard.
+            const steady = forcedProtects.at(-1)?.steady === true;
+            if (holders === 0 && !steady && scriptPrayers.includes(prayer)) stats.yielded = true;
             scriptPrayers.push(prayer);
             scriptPrayerAt = now; owned.clear(); inputs++;
             // A fight loop can end while a box is open, with its Strength and Attack prayers on. They drain three points
             // where the overhead alone drains one, so the guard owns them after the hold and drops them with no attack pending.
             if (holders && (isOffencePrayer(prayer) || forcedProtects.some(scope => scope.index === prayer && scope.startedOff))) heldPrayers.add(prayer);
-            if (holders === 0) stats.manual = true;
+            if (holders === 0 && !steady) stats.manual = true;
             // The script chose from the prayers before a flick in progress. The flick finishes first, so the script's
             // button acts on those prayers; two ticks later the repair turns on a chosen prayer the state shows off.
             if (resume.length && !stats.yielded && holders === 0) finish(now);
@@ -500,8 +510,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const tickBody = () => {
         // Each return below leaves the account without the cover of the pulse.
         markPulseCover(s.sdk, false);
-        if (stopped || stats.yielded || holders > 0) return;
+        if (stopped || holders > 0) return;
         const st = s.sdk.getState(), p = st?.player, prayers = st?.prayers;
+        // One button of a script must not end the protection for the rest of the login.
+        if ((stats.manual || stats.yielded) && s.tick() - scriptPrayerAt > SCRIPT_PRAYER_TICKS && prayers?.activePrayers?.some?.(Boolean) === false) takeBack();
+        if (stats.yielded) return;
         if (!p || p.isDead || !prayers || !Array.isArray(prayers.activePrayers)) return;
         const now = s.tick();
         // The server dropped the button (a wall, a chant): no state of the STATE_LAG ticks after it shows the prayer on.
@@ -1044,6 +1057,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         } };
     };
     const protectGuard = (prayerIndex: number, mode?: 'steady') => {
+        // The script asks the guard, so its earlier buttons do not count.
+        takeBack();
         const active = s.sdk.getState()?.prayers?.activePrayers;
         const scope = { index: prayerIndex, steady: mode === 'steady', startedOff: !!active && !active[prayerIndex] };
         forcedProtects.push(scope);

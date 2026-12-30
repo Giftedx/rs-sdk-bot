@@ -104,12 +104,12 @@ test('walkPath clicks again after one tick without a step', async () => {
     expect(r.still).toBeLessThanOrEqual(1);
 });
 
-test('walkPath gives up within its budget when the bot cannot move', async () => {
+test('walkPath gives up long before its budget when the bot cannot move', async () => {
     const w = road();
     w.deps.walk = () => {};
     const r = await run(w, 3100, 400);
     expect(r.ok).toBe(false);
-    expect(r.detail).toMatch(/budget/);
+    expect(r.detail).toMatch(/no step for 30 ticks/);
 });
 
 test('walkPath walks a straight line when the planner finds no path from a tile it calls blocked', async () => {
@@ -1080,4 +1080,25 @@ test('a monster that shuts the only way leaves the walk on its planned path', as
     // Also after the walk stood still, no click is on the wall.
     expect(clicks.length).toBeGreaterThan(2);
     expect(clicks.filter(c => c.z === 3200 && c.x > 3012 && c.x < 3026)).toEqual([]);
+});
+
+test('a walk that gains no tile ends long before its budget, and a stun does not count', async () => {
+    const stand = async (delayedUntil: number) => {
+        let tick = 0;
+        const listeners = new Set<() => void>();
+        const deps: PathDeps = {
+            pos: () => ({ x: 3000, z: 3200, level: 0 }), tick: () => tick,
+            onTick: cb => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+            walk: () => true, interactLoc: () => true, locs: () => [], playerDelayed: () => tick < delayedUntil,
+            plan: (_l, _from, to) => [{ x: to.x, z: to.z }],
+        };
+        const walk = walkPath(deps, [{ x: 3030, z: 3200, tol: 1 }], { maxTicks: 600 });
+        let r: Awaited<typeof walk> | null = null;
+        for (let i = 0; i < 700 && !r; i++) { r = await Promise.race([walk, Promise.resolve(null)]); tick++; for (const l of [...listeners]) l(); }
+        return r!;
+    };
+    const plain = await stand(0), stunned = await stand(20);
+    expect(plain).toMatchObject({ ok: false, detail: 'no step for 30 ticks at 3000,3200' });
+    expect(plain.ticks).toBeLessThan(40);
+    expect(stunned.ticks - plain.ticks).toBeGreaterThanOrEqual(18);
 });
