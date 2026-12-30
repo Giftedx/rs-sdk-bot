@@ -28,8 +28,8 @@ function asAccount<T>(account: string, read: () => T): T {
 }
 
 /** What a run reads of one row: its stage, steps, needs, prices, holds and place in the schedule. A step's functions do not count. */
-function rowDigest(row: string): string {
-    const stage = planStageForRow(row)!, info = planRowInfo(stage.id)!, order = planOrder();
+function rowDigest(row: string, qpAtLeast?: number): string {
+    const own = planStageForRow(row)!, stage = qpAtLeast === undefined ? own : { ...own, outputs: { ...own.outputs, qpAtLeast } }, info = planRowInfo(stage.id)!, order = planOrder();
     const at = planSchedule().order.find(s => s.id === row)!;
     return createHash('sha256').update(JSON.stringify({
         stage, info, holds: runeHolds(row, order, planHolds()), price: purchaseCost(row, info.coinCost, null),
@@ -59,6 +59,29 @@ describe('the cuts of an account order', () => {
     test('rows 64 to 78 of HaggisNew stay as the live run reads them', () => {
         const order = loadIronmanAccountOrder('HaggisNew')!;
         expect(asAccount('HaggisNew', () => Object.fromEntries(order.slice(63).map(row => [row, rowDigest(row)])))).toEqual(HAGGIS_NEW_ROWS);
+    });
+
+    test('the late quests of Haggisnt change its other last rows only by the quest points that the later ones expect', () => {
+        // The digests of these rows with The Feud, The Golem and Roving Elves (150 points) as the only late quests.
+        const rows: Record<string, string> = {
+            'witchs-potion': '738d456c2aed',
+            'fishing-contest': 'c575b53ce24e',
+            'sheep-shearer': '63bef9c34794',
+            'vampire-slayer': '88c390aed93a',
+            'curse-kit': '8712394ef72b',
+            'water-talisman': 'eb296e93de5c',
+            'magic-66-curse': 'a68e1c3f0328',
+            'magic-curse-99': '08c6c801628e',
+            'ranged-30-unlock': 'a7fefa8c62a0',
+        };
+        asAccount('Haggisnt', () => {
+            const order = planOrder(), late = order.indexOf(lateQuestRow(order, loadIronmanActivities())!);
+            const points = 147 + planCuts().reduce((n, cut) => n + (LATE_QUESTS[cut]?.qp ?? 0), 0);
+            const last = order.slice(order.indexOf('witchs-potion')).filter(row => row !== order[late]);
+            expect(last).toEqual(Object.keys(rows));
+            expect(last.filter(row => order.indexOf(row) > late).map(row => planStageForRow(row)!.outputs!.qpAtLeast)).toEqual(last.filter(row => order.indexOf(row) > late).map(() => points));
+            expect(Object.fromEntries(last.map(row => [row, rowDigest(row, order.indexOf(row) > late ? 150 : undefined)]))).toEqual(rows);
+        });
     });
 
     test('an account that names no cut plays the rows of the tables; the next account alone names cuts', () => {
