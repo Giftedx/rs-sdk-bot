@@ -373,10 +373,13 @@ try {
         };
         const PFMISS = 13;
         const inz = (x0: number, z0: number, x1: number, z1: number, px: number, pz: number) => px >= x0 && px <= x1 && pz >= z0 && pz <= z1;
-        const TRACKS: Array<[number, number, number, number]> = [[2782, 4456, 2784, 4456], [2783, 4446, 2783, 4453], [2785, 4447, 2785, 4452],
+        const TRACKS: Array<[number, number, number, number]> = [[2783, 4446, 2783, 4453], [2785, 4447, 2785, 4452],
             [2791, 4447, 2791, 4452], [2793, 4446, 2793, 4453], [2791, 4456, 2794, 4456], [2781, 4462, 2795, 4462]];
             const onTrack = (px: number, pz: number) => TRACKS.some(([x0, z0, x1, z1]) => inz(x0, z0, x1, z1, px, pz));
-        const HOME = { x: 2785, z: 4453 };
+        // The ghost attacks by the tile of the player. On this strip it picks the cart of its track zone, and that cart
+        // stands outside the zone (npc at 2785,4456, hauntedmine_boss_ghost.rs2 zone 0_43_69_30_40), so nothing comes.
+        const safe = (px: number, pz: number) => pz === 4456 && px >= 2782 && px <= 2784;
+        const HOME = { x: 2784, z: 4456 };
         // The north-east pocket between the z 4456 and z 4462 tracks beside the crane at 2793,4458: a cart push along the
         // z 4462 track ends there and a crane hits on (the old deaths, and 1 death in this script's first full proof).
         const ne = (px: number, pz: number) => px >= 2790 && pz >= 4458 && pz <= 4463;
@@ -406,7 +409,7 @@ try {
             { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], ...cross(true), [2796, 4457]] },
             { name: 'N', x: 2788, z: 4463, cast: [[NORTH.x, NORTH.z]], route: (mx, mz) => [...exitNe(mx, mz), ...(mz >= 4459 && mz <= 4461 && mx < 2790 ? [] : mz >= 4462 && mx < 2790 ? [[2780, 4461] as [number, number], [2783, 4461] as [number, number]] : [[2781, 4457] as [number, number], [2781, 4461] as [number, number]])] },
             { name: 'NW', x: 2780, z: 4460, cast: [[2780, 4459], [2779, 4458], [2780, 4460]], route: (mx, mz) => (mz >= 4462 && mx < 2790 ? [[2780, 4461]] : mz >= 4459 && mx < 2790 ? [[2781, 4461], [2780, 4461]] : exitNe(mx, mz)) },
-            { name: 'W', x: 2780, z: 4454, cast: [[2782, 4454], [2786, 4454]], route: exitNorthWest },
+            { name: 'W', x: 2780, z: 4454, cast: [[2782, 4456], [2782, 4454], [2786, 4454]], route: exitNorthWest },
             { name: 'S', x: 2787, z: 4444, cast: [[2786, 4446], [2786, 4448]], route: (mx, mz) => [...exitNorthWest(mx, mz), ...(mx === 2786 && mz < 4455 ? [] : [[2786, 4454] as [number, number], [2786, 4450] as [number, number]])] },
         ];
         const hitFrom = new Set<string>();   // tile>spot pairs that hit in this fight
@@ -472,8 +475,8 @@ try {
                     await via(mx >= 2790 && mz >= 4455 ? exitNe(mx, mz) : mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : mz >= 4459 ? [[2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : [[HOME.x, HOME.z]]);
                     continue;
                 }
-                // Pre-position toward HOME while the boss is faded at a distant corner.
-                if (gh && !boss() && Math.max(Math.abs(mx - HOME.x), Math.abs(mz - HOME.z)) >= 6 && !onTrack(mx, mz) && !ne(mx, mz) && !(castAt && q.T() - lastCast < 4)) {
+                // Wait on the safe strip while the ghost is faded.
+                if (gh && !boss() && !safe(mx, mz) && !onTrack(mx, mz) && !ne(mx, mz) && !(castAt && q.T() - lastCast < 4)) {
                     await via(mx >= 2790 && mz >= 4455 ? exitNe(mx, mz) : mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : mz >= 4459 ? [[2781, 4461], [2781, 4457], [HOME.x, HOME.z]] : [[HOME.x, HOME.z]]);
                     continue;
                 }
