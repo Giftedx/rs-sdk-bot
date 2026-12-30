@@ -143,7 +143,7 @@ import {
     useStageTour,
     lessBought,
     jailerBowKit,
-    keepsItem,
+    keepsItem, questLeftover,
     lightPlan,
     manorFoodNeed,
     manorPoisonNeed,
@@ -2952,7 +2952,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const requiredItem = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable, shop.coins);
             const keep = (id: number) => requiredItem(id) || keepsFightMeal(chainFight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
-            const leftover = (id: number) => journal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && tradeable(id) === false;
+            const leftover = (id: number) => questLeftover(quest, id, { journal, wanted: (x) => need.has(x) || toolIds.has(x), held, tradeable });
             const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));
             const extraSupplyItems = [
                 ...shop.buys.map((b) => ({ id: b.id, count: b.count })),
