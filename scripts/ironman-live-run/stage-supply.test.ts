@@ -434,6 +434,7 @@ test('each quest step plays again after a flee, at most twice in a row, and neve
     for (const quest of ['scripts/aio-quester.ts legends solo LEG_SOLO=1', 'scripts/aio-quester.ts sweep arena']) {
         expect(fightAgain(quest, floor, false, 0)).toEqual({ prep: null });
         expect(fightAgain(quest, 'RESULT fail fled at low hitpoints: flee_guard id=934', false, 0)).toEqual({ prep: null });
+        expect(fightAgain(quest, 'RESULT fail retreat during wait: hp 24 of 99, no food, teleported by magic:camelot_teleport', false, 0)).toEqual({ prep: null });
         expect(fightAgain(quest, walk, true, 0)).toEqual({ prep: null });
         expect(fightAgain(quest, walk, false, 0)).toBeNull();
         expect(fightAgain(quest, floor, false, FIGHT_TRIES)).toBeNull();

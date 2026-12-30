@@ -1088,7 +1088,7 @@ export const FIGHT_TRIES = 2;
  */
 export function fightAgain(text: string, result: string, escaping: boolean, tries: number): { prep: string | null } | null {
     if (tries >= FIGHT_TRIES || !text.startsWith('scripts/aio-quester.ts') || /\bdied\b(?!=false)/.test(result)) return null;
-    const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b/.test(result);
+    const fled = escaping || /\bstop=hp-floor\b|\bfled at low hitpoints\b|\bretreat during\b/.test(result);
     if (sweepQuestName(text) === 'hauntedmine') {
         return fled || /Treus healing reserve|quest corridor exhausted bounded retries|\bretreat\b|\bfood short: /.test(result) ? { prep: 'scripts/route/morytania-prep.ts fenk' } : null;
     }
