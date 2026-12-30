@@ -1,5 +1,5 @@
 import { foodTotalHeal, resolveQuestFood, totalAvailableHeal } from '../../../core/src/sustain';
-import { OWN_NPCS, ownNpc } from './helpers';
+import { OWN_NPCS, ownNpc } from './own-npc';
 import { journalText } from '../../../core/src/quest-journal';
 
 

@@ -12,7 +12,7 @@ import { startQuestSustain, selectQuestFood, defaultEatAt, resolveQuestFood } fr
 export { resolveQuestFood } from '../../packages/core/src/sustain';
 import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
-import { classifyLegendsFightRefusal } from '../../packages/workers/src/quest/legends-helpers';
+import { classifyLegendsFightRefusal } from '../../packages/workers/src/quest/own-npc';
 import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, ownNpc as followOwnNpc, routesMidRun, type OwnNpcRule, type SeenNpc, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
 import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
@@ -2119,7 +2119,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
 }
 
-/** The answers of the server to an attack on the NPC of another player (legends-helpers.ts classifyLegendsFightRefusal). */
+/** The answers of the server to an attack on the NPC of another player (own-npc.ts classifyLegendsFightRefusal). */
 const NPC_REFUSED = /not after you|not your (?:opponent|enemy|chompy bird)|someone else's prey|someone else is (?:already )?fighting that/i;
 
 /** A spot farther than this many tiles gets no wait for its NPC to show (talk's bound before waitNpcContact). */

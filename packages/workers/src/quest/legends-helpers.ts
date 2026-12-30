@@ -7,6 +7,7 @@ import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
 import { journalText } from '../../../core/src/quest-journal';
 import { fightReserve, findAttackerNpc } from '../../../core/src/prayer-guard';
 import { censusTicksPerHerb, CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
+export { LEGENDS_NOT_YOURS_IGNORE_TICKS, LEGENDS_CONTESTED_IGNORE_TICKS, classifyLegendsFightRefusal } from './own-npc';
 
 export const LEGENDS_ITEMS = {
     map: 714,
@@ -910,15 +911,6 @@ export function shouldBurnLegendsBlessPrayer(points: number): boolean {
 
 export const LEGENDS_FIRE_SUMMON_RE = /Your faith will help you little here|sense of hopelessness fills your body/i;
 export const LEGENDS_WATER_SUMMON_RE = /Now I am revealed to you|rock is motionless and impossible to budge/i;
-export const LEGENDS_NOT_YOURS_IGNORE_TICKS = 600;
-export const LEGENDS_CONTESTED_IGNORE_TICKS = 8;
-
-/** Returns how long to ignore an attacked NPC instance after a multi-player refusal message, or null. */
-export function classifyLegendsFightRefusal(text: string): number | null {
-    if (/It's not after you|That is not your (?:opponent|enemy)|That is someone else's prey|This is not your Chompy Bird/i.test(text)) return LEGENDS_NOT_YOURS_IGNORE_TICKS;
-    if (/Someone else is (?:already )?fighting that/i.test(text)) return LEGENDS_CONTESTED_IGNORE_TICKS;
-    return null;
-}
 
 // The caller supplies only the current fight's NPCs, nearest first. Single combat refuses a
 // different instance while the aggressor keeps hitting us (player_combat.rs2 player_in_combat_check).
