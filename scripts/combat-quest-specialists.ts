@@ -1449,7 +1449,7 @@ export async function runWildyPvpSwings(
             r.noTank++;
             current = null;
         } else {
-            const name = (target.name ?? '').toLowerCase();
+            const name: string = (target.name ?? '').toLowerCase();
             const changed = name !== current;
             if (changed && current !== null) r.tankChanges++;
             current = name;

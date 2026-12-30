@@ -384,7 +384,7 @@ async function runSwingProbe(bot: string): Promise<void> {
     const tanks = (process.env.PRACTICE_TANKS ?? '').split(',').filter(Boolean);
     const s = await openBot(bot);
     try {
-        const opts = { board: 'strength' as const, weaponId: SCIMITAR_MELEE_WEAPON_ID, targetLevel: 99, tankNames: tanks, supplierName: process.env.PRACTICE_SUPPLIER ?? '', shouldStop: () => s.tick() > 100_000 };
+        const opts = { board: 'strength' as const, weaponId: SCIMITAR_MELEE_WEAPON_ID as typeof SCIMITAR_MELEE_WEAPON_ID, targetLevel: 99, tankNames: tanks, supplierName: process.env.PRACTICE_SUPPLIER ?? '', shouldStop: () => s.tick() > 100_000 };
         const first = await runWildyPvpSwings(s, { ...opts, until: r => r.handovers > 0 || r.ticks >= 120 });
         if (first.handovers === 0) throw Error(`no potions from the tank in ${first.ticks} ticks: ${formatSwingReport(first)}`);
         const early = await runWildyPvpSwings(s, { ...opts, until: r => r.ticks >= 200 });
