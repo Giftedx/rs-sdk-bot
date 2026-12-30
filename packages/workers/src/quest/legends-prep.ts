@@ -39,6 +39,7 @@ import {
     lundailMaxAffordableNatures,
     lundailShelfCost,
 } from '../market/lundail-shelf';
+import { mostShopPrice } from '../market/shop-price';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
 import { COURSES, onCourse } from '../agility/courses';
 import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYanilleDungeon } from '../combat/melee-gather';
@@ -652,8 +653,6 @@ export const lundailLawWait = (owned: number, min: number | undefined): number =
     Math.min(OFFLINE_WAIT_MAX_TICKS, Math.max(0, (min ?? 0) - owned) * LUNDAIL_RESTOCK_TICKS);
 /** The take over the full-shelf price. A shelf that other players bought down costs 3% of the item cost more a unit. */
 export const LUNDAIL_COIN_MARGIN = 1.5, LUNDAIL_COIN_SPARE = 100;
-/** The most a shop asks for a unit, in item costs (shop.rs2 calc_shop_value). */
-const SHOP_PRICE_CAP = 6;
 /**
  * The coins the Lundail trip takes from the bank: the full-shelf price of the rune lines times LUNDAIL_COIN_MARGIN, plus
  * LUNDAIL_COIN_SPARE (lundailCoinNeed), at most the bank's stack (withdrawBatchFast then withdraws it all). Pack coins stay in the pack and
@@ -666,7 +665,7 @@ export function lundailCoinTake(bankCoins: number, lines: readonly { id: number;
     // Five runs share the law shelf. Live HaggisBTW asked for 86 laws, found 95 on the shelf and had coins for 53. A rich
     // bank carries up to a third of its coins for laws at the price cap; what the buy leaves goes back to the bank.
     const laws = lines.reduce((n, l) => n + (l.id === LEGENDS_ITEMS.law ? Math.max(0, l.short) : 0), 0);
-    const spare = laws > 0 ? Math.min(Math.floor(bankCoins / 3), need + laws * LUNDAIL_SHELF[LEGENDS_ITEMS.law]!.cost * SHOP_PRICE_CAP) : 0;
+    const spare = laws > 0 ? Math.min(Math.floor(bankCoins / 3), need + laws * mostShopPrice(LUNDAIL_SHELF[LEGENDS_ITEMS.law]!.cost)) : 0;
     return Math.min(Math.max(need, spare), bankCoins);
 }
 /** The coins the buy needs from a shelf near full: the full-shelf price of the lines times the margin, and the spare. */
