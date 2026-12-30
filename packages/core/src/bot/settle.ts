@@ -21,6 +21,7 @@ import type { FinishDetail, SettlementOptions } from './rules';
 import { currentHostedScope } from './host-scope';
 import { borrowedFrom, latestSession, settleTargets } from './relog';
 import { stopStays } from '../stop-hold';
+import { outsideWorker, stopBorrower } from '../worker-execution';
 
 // A record whose file is not complete in this time is left as it is; the exit does not wait longer.
 const RECORD_FLUSH_MS = 3000;
@@ -49,6 +50,87 @@ function settledForEarlierRunner(session: Session | undefined): boolean {
         if (hookAtSettle.has(s)) return hookAtSettle.get(s) !== hookOf(s);
     }
     return false;
+}
+
+/**
+ * The most ticks that a session may stay in the game after its stop began. The stall guard is off from there on. By their own
+ * limits an item recovery ends after about 250 ticks and the escape with four logout windows after about 400; the longest
+ * recovery in the practice logs took 215.
+ */
+export const STOP_LIMIT_TICKS = 1000;
+/** The same limit on the clock, for a stop that gets no ticks. */
+export const STOP_LIMIT_MS = STOP_LIMIT_TICKS * 600;
+/** The time that the forced logout itself may take. */
+const FORCE_LOGOUT_MS = 60_000;
+/** The end of a step whose stop was forced. It names no death and no wait, so no rule plays the step again. */
+export const isStopOverdue = (result: string): boolean => /\bstop overdue\b/.test(result);
+
+const forcedOut = new WeakMap<Session, { started: boolean; out: Promise<string>; done(out: string): void }>();
+const lenderOf = (s: Session): Session => { let root = s; for (let next = borrowedFrom(root); next; next = borrowedFrom(root)) root = next; return root; };
+function forcedOf(s: Session) {
+    const root = lenderOf(s);
+    let entry = forcedOut.get(root);
+    if (!entry) {
+        let done!: (out: string) => void;
+        const out = new Promise<string>(resolve => { done = resolve; });
+        forcedOut.set(root, entry = { started: false, out, done });
+    }
+    return entry;
+}
+
+/** True from the start of a forced logout: its own end is the only one that counts. */
+export const isForcedOut = (s: Session): boolean => forcedOf(s).started;
+
+/** Logs a session out whose stop does not end, and closes it. It waits for nothing that the stop waits for. */
+export function forceOut(s: Session, why: string, log: (line: string) => void = l => console.log(l), ms = FORCE_LOGOUT_MS): Promise<string> {
+    const entry = forcedOf(s), root = lenderOf(s);
+    if (entry.started) return entry.out;
+    entry.started = true;
+    void outsideWorker(async () => {
+        const from = typeof root.tick === 'function' ? root.tick() : 0;
+        stopBorrower(root, new Error('stop overdue'));
+        deathRecoveries.delete(root);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limit = new Promise<string>(resolve => { timer = setTimeout(() => resolve('timeout'), ms); });
+        const press = async (): Promise<string> => {
+            const out = await logoutSession(root);
+            if (out !== 'timeout' || !isSessionInCombat(root)) return out;
+            await (await import('../combat-leave')).leaveCombat(root, { walkTicks: 60, quietTicks: 25, moves: 2, log });
+            return logoutSession(root);
+        };
+        const out = await Promise.race([press().catch(e => `error ${String(e)}`), limit]);
+        clearTimeout(timer);
+        log(`STOP_OVERDUE logout=${out} ticks=${(typeof root.tick === 'function' ? root.tick() : 0) - from} bot=${root.name} stop=${why.slice(0, 160)}`);
+        await closeWithin([root], closeTimeoutMs([out]));
+        return out;
+    }).then(entry.done, e => entry.done(`error ${String(e)}`));
+    return entry.out;
+}
+
+/** Counts the ticks of a stop. Call it on each tick: after STOP_LIMIT_TICKS it forces the logout, then calls `ended` once. */
+export function stopGuard(s: Session, o: { stopping: () => boolean; why: () => string; ended: (detail: string) => void; log?: (line: string) => void; ticks?: number }): () => void {
+    const limit = o.ticks ?? STOP_LIMIT_TICKS;
+    let ticks = 0;
+    return () => {
+        if (!o.stopping()) { ticks = 0; return; }
+        if (++ticks === limit) void forceOut(s, o.why(), o.log).then(out => o.ended(`stop overdue: ${limit} ticks, forced logout=${out}`));
+    };
+}
+
+/**
+ * The end of `work`, or of `late` when the stop of a session was forced or `work` took longer than `ms`. Each wait between
+ * a stop and its logout goes through here, so one that never ends cannot hold the login.
+ */
+export function withinStopLimit<T>(sessions: readonly Session[], why: string, work: Promise<T>, late: (detail: string) => T, o: { ms?: number; log?: (line: string) => void } = {}): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        let over = false;
+        const end = (finish: () => void) => { if (!over) { over = true; clearTimeout(timer); finish(); } };
+        const timer = setTimeout(() => void Promise.all(sessions.map(s => forceOut(s, why, o.log)))
+            .then(outs => end(() => resolve(late(`stop overdue: no end on the clock, forced logout=${outs.join(',') || 'none'}`)))), o.ms ?? STOP_LIMIT_MS);
+        timer.unref?.();
+        work.then(value => end(() => resolve(value)), error => end(() => reject(error)));
+        for (const s of sessions) void forcedOf(s).out.then(out => end(() => resolve(late(`stop overdue: forced logout=${out}`))));
+    });
 }
 
 export async function finish(sessions: Session[], ok: boolean, detail: FinishDetail, opts: Pick<SettlementOptions, 'logout'> = {}): Promise<never> {
@@ -118,12 +200,17 @@ export function settle(sessions: Session[], ok: boolean, detail: FinishDetail, o
     if (!fresh.length && existing.length === 1) return existing[0]!;
     if (!fresh.length && existing.length > 1) return Promise.all(existing).then(results => results.every(Boolean));
     const prior = Promise.all(existing).then(results => results.every(Boolean));
-    const result = settleOnce(fresh, ok, detail, opts, prior);
+    const gate = { late: false };
+    const result = withinStopLimit(fresh, typeof detail === 'string' ? detail : 'settle', settleOnce(fresh, ok, detail, opts, prior, gate), why => {
+        gate.late = true;
+        (opts.log ?? sessionLogs.get(fresh[0]!) ?? console.log)(`RESULT fail ${why}`);
+        return false;
+    }, { log: opts.log });
     for (const s of fresh) { settlements.set(s, result); hookAtSettle.set(s, hookOf(s)); }
     return result;
 }
 
-async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail, opts: SettlementOptions, prior: Promise<boolean>): Promise<boolean> {
+async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail, opts: SettlementOptions, prior: Promise<boolean>, gate: { late: boolean }): Promise<boolean> {
     const [{ formatLedger }, { runShutdownTasks }, { tickWaits }] = await Promise.all([
         import('../ledger'),
         import('../shutdown'),
@@ -209,6 +296,10 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
             });
         }));
         if (!await prior) ok = false;
+        // A script that goes on when its session ends can settle it with `ok`: the end of the forced logout stands.
+        const forced = sessions.filter(isForcedOut);
+        if (forced.length) await Promise.all(forced.map(s => forcedOf(s).out));
+        if (gate.late || forced.length) return false;
         let finalDetail: string;
         try { finalDetail = typeof detail === 'function' ? detail(ok) : detail; }
         catch (error) { ok = false; finalDetail = `final accounting: ${String(error)}`; }

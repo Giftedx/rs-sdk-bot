@@ -4,7 +4,7 @@ import { ironmanGroundRules } from './ironman-ground';
 import { renameRetry } from './atomic-file';
 import type { Session } from './inprocess';
 import { ownedAccounts } from './tradeguard';
-import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
+import { abortable, executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { bindActionScope } from './action-scope';
 import { simBotsDir } from './practice-paths';
@@ -303,7 +303,7 @@ export async function bankCargo(s: Session, patterns: RegExp[], reserve = 0,
         check(); recordAttempt(dir, request);
         // Invalidate advertised stock before any withdrawal, including a partial withdrawal or exception.
         publish(false);
-        await cargoExecution.run(workContext, () => executionContext.run({ ...parent, signal: controller.signal }, async () => {
+        await cargoExecution.run(workContext, () => executionContext.run({ ...parent, signal: controller.signal }, () => abortable((async () => {
             for (const item of manifest.items.slice(0, 20)) {
                 if ((baseline.get(item.name) ?? 0) > 0 || confirmed.has(item.name)) continue;
                 if (sdk.getInventory().length >= 28) break;
@@ -354,7 +354,7 @@ export async function bankCargo(s: Session, patterns: RegExp[], reserve = 0,
             check();
             const done = trade.trades.find(t => t.success && t.gave.length);
             if (done) console.log(`MILESTONE cargo to ${courier.name}: ${done.gave.map(i => `${i.count} ${i.name}`).join(', ')}`);
-        }));
+        })())));
     } catch (error) { failure = error; }
     clearTimeout(workTimer);
     workContext.open = false;
@@ -369,7 +369,7 @@ export async function bankCargo(s: Session, patterns: RegExp[], reserve = 0,
         const abortCleanup = () => cleanup.abort(parent?.signal.reason);
         parent?.signal.addEventListener('abort', abortCleanup, { once: true });
         try {
-            await cargoExecution.run(cleanupContext, () => executionContext.run({ ...parent, signal: cleanup.signal }, async () => {
+            await cargoExecution.run(cleanupContext, () => executionContext.run({ ...parent, signal: cleanup.signal }, () => abortable((async () => {
                 const remaining = [...confirmed].filter(([name]) => count(name) > 0);
                 if (!remaining.length && failure) return;
                 check();
@@ -385,7 +385,7 @@ export async function bankCargo(s: Session, patterns: RegExp[], reserve = 0,
                     if (!deposited.success || count(name) !== 0 || stored() !== before + amount) throw Error(`cargo cleanup: could not return ${name}`);
                 }
                 check();
-            }));
+            })())));
         } finally {
             cleanupContext.open = false; cleanup.abort(Error('cargo cleanup scope closed'));
             clearTimeout(timer); parent?.signal.removeEventListener('abort', abortCleanup);

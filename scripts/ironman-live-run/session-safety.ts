@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mealIds } from '../../packages/core/src/meals';
 import { resolveQuestFood } from '../../packages/core/src/sustain';
 import { join, resolve } from 'node:path';
-import { isRelogEnded, settle, type OpenBotOptions } from '../../packages/core/src/bot';
+import { isRelogEnded, settle, withinStopLimit, type OpenBotOptions } from '../../packages/core/src/bot';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
 import { awaitStopHold, stopStays, stopWaits } from '../../packages/core/src/stop-hold';
 import { hpFloorOf, startHpFloor, type HpFloor, type HpFloorConfig, type HpFloorSession } from '../../packages/core/src/hp-floor';
@@ -519,7 +519,8 @@ export async function safeSettleSessions(
     const attemptEscape = (s: Session) => escape(s, opts).catch(error => {
         console.warn('COMBAT_END escape failed', error instanceof Error ? error.name : 'unknown');
     });
-    const runPromise = (async () => {
+    // The escape and the hold come before the settle, so they need the limit of a stop as well.
+    const runPromise = withinStopLimit(active, reason, (async () => {
         await Promise.all(active.map(async s => {
             if (held.has(s)) {
                 await awaitStopHold(s, reason).catch(() => undefined);
@@ -536,7 +537,7 @@ export async function safeSettleSessions(
                 return outRes.out;
             },
         });
-    })();
+    })(), late => { console.log(`RESULT fail ${late}`); return false; });
     for (const s of active) settlingSessions.set(s, runPromise);
     return (await Promise.all([...pending, runPromise])).every(Boolean);
 }
