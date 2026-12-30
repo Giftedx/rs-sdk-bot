@@ -58,6 +58,27 @@ export function essenceTrip(need: number | undefined, banked: number): { mine: n
     const owed = need ?? PRIEST_ESSENCE;
     return { mine: Math.max(0, owed - banked), take: Math.min(28, owed) };
 }
+/** The monument that holds the iron key gives no second one while the account owns one (monuments.rs2, ~obj_gettotal: pack, bank, worn). */
+export const KEY_SWAPPED = /already swapped the golden key/i;
+/** True when the iron key must come from the bank: the last bank view holds it, or a monument refused a second one. */
+export function ironKeyInBank(bank: readonly { id: number; count: number }[] | undefined, refused: boolean): boolean {
+    return refused || countById(bank ?? [], 2945) > 0;
+}
+/**
+ * Kill the temple guardian until a kill counts. Only the player with the kill gets stage 3 (temple_guardian.rs2, npc_findhero),
+ * so a kill with another player near reads the journal, and a guardian that is dead already comes back first.
+ * `fight` tells if another player was near.
+ */
+export async function killTempleGuardian(
+    dog: { appears(): Promise<boolean>; fight(): Promise<boolean>; stage(): Promise<number> },
+    tries = 5,
+): Promise<boolean> {
+    for (let i = 0; i < tries; i++) {
+        if (!await dog.appears()) continue;
+        if (!await dog.fight() || await dog.stage() >= 3) return true;
+    }
+    return false;
+}
 const PRIEST_FOOD_RE = /trout|salmon|lobster|cake|bread|swordfish|shark|tuna|bass/i;
 /**
  * Choose which item slot to drop to make room for the Golden Key on a full 28-slot pack.
@@ -234,8 +255,19 @@ try {
     if (stage < 3) {
         await toTrapdoor('dog');
         await q.waitUntil(() => !!q.npc(/^temple guardian$/i), 10);
-        if (!q.npc(/^temple guardian$/i)) await q.walk('to dog', [{ x: DOG.x, z: DOG.z + 2, tol: 2 }]);
-        await kill('dog', () => q.npc(/^temple guardian$/i), () => !q.npc(/^temple guardian$/i), 60);
+        const dog = () => q.npc(/^temple guardian$/i);
+        if (!dog()) await q.walk('to dog', [{ x: DOG.x, z: DOG.z + 2, tol: 2 }]);
+        const counted = await killTempleGuardian({
+            appears: () => q.waitUntil(() => !!dog(), 110), // respawnrate 100 (NpcType default)
+            fight: async () => {
+                let near = false;
+                await kill('dog', dog, () => { near ||= (q.st()?.nearbyPlayers ?? []).length > 0; return !dog(); }, 60);
+                if (near) console.log('NOTE another player is near the temple guardian; the journal tells if the kill counts');
+                return near;
+            },
+            stage: () => readPriestPerilStage(q),
+        });
+        if (!counted) await q.fail('no kill of the temple guardian counts');
         q.milestone(3);
     }
     // 4. Varrock teleport, King Roald: 4 (king_roald.rs2:69-81).
@@ -289,22 +321,44 @@ try {
         }
         await q.step('well', () => q.useOnLoc(ITEM.bucket, q.locAt(WELL.x, WELL.z) ?? WELL), () => q.has(ITEM.murky), 20, 4);
     };
+    const leaveCellar = async (label: string): Promise<void> => {
+        if (!under()) return;
+        if (inSanctum()) {
+            await q.walk(`to gate 2 ${label}`, [{ x: GATE2.x + 1, z: GATE2.z, tol: 0 }]);
+            await cross(`gate 2 ${label}`, GATE2, /^open$/i, () => x() <= GATE2.x);
+        }
+        if (!inNorthCellar()) {
+            await q.walk(`to gate 1 ${label}`, [{ x: GATE1.x, z: GATE1.z - 1, tol: 0 }]);
+            await cross(`gate 1 ${label}`, GATE1, /^open$/i, () => z() >= GATE1.z);
+        }
+        await upCellar(label);
+    };
+    const bankedIronKey = async (): Promise<void> => {
+        console.log('NOTE the iron key is in the bank');
+        if (q.canCast('magic:varrock_teleport') !== undefined) {
+            await leaveCellar('key bank');
+            await leaveTemple('key bank');
+        }
+        if (x() > 3290) await q.teleport('varrock teleport key', 'magic:varrock_teleport', 3212, 3424);
+        await q.walk('to bank for the key', [{ x: BANK.x, z: BANK.z, tol: 1 }]);
+        const o = await q.s.bot.openBank();
+        if (!o.success) await q.fail(`openBank ${o.message}`);
+        await q.waitTicks(1);
+        const spare = q.inv().length >= 28 ? pickGoldKeyDropSlot(q.inv(), q.s.sdk.getSkill('Hitpoints')?.level ?? 99, ITEM.ess) : undefined;
+        const item = q.inv().find(i => i.slot === (q.has(ITEM.goldKey) ? q.slot(ITEM.goldKey) : spare));
+        if (item) await q.s.bot.depositItem(item, 1);
+        const row = (q.st()?.bank?.items ?? []).find((i: any) => i.id === ITEM.ironKey);
+        const w = row && await q.s.bot.withdrawItem(row, 1);
+        await q.s.bot.closeBank();
+        if (!q.has(ITEM.ironKey)) await q.fail(`no iron key from the bank: ${w?.message ?? 'not in the bank'}`);
+    };
     // 6. Down, out, the north trapdoor, gate 1 (open at 5); the golden key on each monument until it swaps for the
     // iron key; the bucket on the well (murky water); back up to Drezel and unlock the cell door (6).
     if (stage < 6) {
+        if (!q.has(ITEM.ironKey) && ironKeyInBank(q.s.bankObservation?.()?.items, false)) await bankedIronKey();
         if (!q.has(ITEM.ironKey)) {
             if (!q.has(ITEM.goldKey)) {
-                if (under()) {
-                    if (inSanctum()) {
-                        await q.walk('to gate 2 monk', [{ x: GATE2.x + 1, z: GATE2.z, tol: 0 }]);
-                        await cross('gate 2 monk', GATE2, /^open$/i, () => x() <= GATE2.x);
-                    }
-                    if (!inNorthCellar()) {
-                        await q.walk('to gate 1 monk', [{ x: GATE1.x, z: GATE1.z - 1, tol: 0 }]);
-                        await cross('gate 1 monk', GATE1, /^open$/i, () => z() >= GATE1.z);
-                    }
-                    await upCellar('monk');
-                }
+                await leaveCellar('monk');
                 await intoTemple('monk');
                 if (q.lvl() > 0) await downFromDrezel('monk');
                 await kill('monk', () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^monk of zamorak$/i.test(n.name) && n.combatLevel === 30).sort((a: any, b: any) => a.distance - b.distance)[0],
@@ -317,13 +371,15 @@ try {
                 await q.walk('to gate 1', [{ x: GATE1.x, z: GATE1.z, tol: 0 }]);
                 await cross('gate 1', GATE1, /^open$/i, () => z() < GATE1.z);
             }
+            const refused0 = q.msgCount(KEY_SWAPPED), refused = () => q.msgCount(KEY_SWAPPED) > refused0;
             for (const m of MONUMENTS) {
-                if (q.has(ITEM.ironKey)) break;
+                if (q.has(ITEM.ironKey) || refused()) break;
                 await q.guard('monuments');
                 const n0 = q.msgCount(/nothing interesting|you swap/i);
                 await q.useOnLoc(ITEM.goldKey, q.locAt(m.x, m.z) ?? m);
-                await q.waitUntil(() => q.has(ITEM.ironKey) || q.msgCount(/nothing interesting|you swap/i) > n0, 25);
+                await q.waitUntil(() => q.has(ITEM.ironKey) || refused() || q.msgCount(/nothing interesting|you swap/i) > n0, 25);
             }
+            if (!q.has(ITEM.ironKey) && ironKeyInBank(undefined, refused())) await bankedIronKey();
             if (!q.has(ITEM.ironKey)) await q.fail('no iron key');
             q.milestone('iron');
         }
