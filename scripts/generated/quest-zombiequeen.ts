@@ -15,13 +15,13 @@ import { enterShiloVillage } from '../../packages/workers/src/quest/legends-prep
 import { berviriusTombExited, canAttackNazastarool, NAZASTAROOL_SPAWN_DELAY_TICKS } from '../../packages/workers/src/quest/mm-helpers';
 import { SHILO_STAGE, shiloPlace } from '../../packages/workers/src/quest/resume';
 import { stoneInputLocked } from '../../packages/core/src/walk';
-import { ZQ_FOOD } from '../route/zombiequeen-food';
+import { mealIds } from '../../packages/core/src/meals';
 
 const ITEM = { belt: 625, spade: 952, candle: 33, rope: 954, chisel: 1755, wire: 1794, bones: 526, zbones: 610,
     shard: 604, key: 605, tattered: 607, crumpled: 608, pommel: 623, crystal: 611, notes: 624, ibeads: 618,
     dbeads: 616, corpse: 609 };
 const LIGHTS = [33, 32, 594] as const;
-const FOOD: number[] = [...ZQ_FOOD];
+const FOOD: number[] = [...mealIds()];
 const MOSOL = { x: 2883, z: 2951 };
 const TRUFITUS = { x: 2809, z: 3086 };
 const MOUND = { x: 2921, z: 2999 };                     // ahzarhoon_entrance 2217 (maps/m45_46.jm2)

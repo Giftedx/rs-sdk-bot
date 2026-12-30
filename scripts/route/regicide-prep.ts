@@ -5,6 +5,7 @@
 // extra:regicide-row-still).
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
+import { mealIds, mealsToTake } from '../../packages/core/src/meals';
 import { canRelog, finish, getWorld, openBot, relogSession } from '../../packages/core/src/bot';
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { rearmLoginTrigger } from '../../packages/core/src/login-triggers';
@@ -69,7 +70,6 @@ const JATIX = { x: 2899, z: 3427, tol: 2 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
 const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
-const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
 const DRUID_IGNORE_LOOT_IDS = [
     199, 201, 203, 205, 207, 209, 211, 213, 215, 217, 219, // grimy herbs
     227, 231, // vial of water, snape grass
@@ -347,7 +347,7 @@ async function mineCoal(q: QuestPrepHandle, needCoal: number, exitTeleport?: key
 }
 
 /** The trip carries more fish than it eats: a purchase takes the slot of one. */
-const SHOP_ROOM = { junk: new Set<number>(FOOD_TIERS) };
+const SHOP_ROOM = { junk: new Set<number>(mealIds()) };
 
 function buildTravelRuneRequests(bank: Record<number, number>, maxExtraLaws: number): Array<{ id: number; amount: number }> {
     const spareLaws = Math.max(0, (bank[REGICIDE_PREP_ITEMS.law] ?? 0) - 5);
@@ -362,16 +362,7 @@ function buildTravelRuneRequests(bank: Record<number, number>, maxExtraLaws: num
 }
 
 function appendFoodRequests(requests: Array<{ id: number; amount: number }>, bank: Record<number, number>, want: number): void {
-    let foodNeed = want;
-    for (const fid of FOOD_TIERS) {
-        if (foodNeed <= 0) break;
-        const avail = bank[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, foodNeed);
-            requests.push({ id: fid, amount: take });
-            foodNeed -= take;
-        }
-    }
+    requests.push(...mealsToTake(bank, Infinity, want));
 }
 
 export interface RegicidePrepPlan {
@@ -677,7 +668,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         REGICIDE_PREP_ITEMS.air,
         REGICIDE_PREP_ITEMS.water,
         REGICIDE_PREP_ITEMS.fire,
-        ...FOOD_TIERS,
+        ...mealIds(),
     ]));
     bank = bankCounts(q.s);
     const stillNeedRopes = Math.max(0, wants.get(REGICIDE_PREP_ITEMS.rope)! - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.rope));
@@ -859,7 +850,7 @@ export async function runRegicidePrep(account?: string, existingSession?: Sessio
     const q = await openQuest({
         cap: Number(process.env.CAP ?? 20000),
         eatAt: 50,
-        food: [...FOOD_TIERS],
+        food: [...mealIds()],
         ...(account ? { name: account } : {}),
         session,
         ownsSession: !existingSession,

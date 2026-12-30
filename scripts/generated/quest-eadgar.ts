@@ -13,6 +13,7 @@
 // Tegid gives the dirty robe only at stage 70 (eadgar_druid_washing.rs2:7-16), so Taverley is visited twice more.
 // EA_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { trollLocationStep } from '../../packages/workers/src/quest/troll-rocks';
+import { mealIds } from '../../packages/core/src/meals';
 import { openQuest } from './quest-lib';
 import { expandPath, sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { storeroomLanding } from '../../packages/workers/src/quest/eadgar-store';
@@ -65,7 +66,7 @@ const RESUME_BLOCK: Readonly<Record<number, string>> = {
     87: 'fakeman', 90: 'fakeman', 100: 'store', 101: 'store',
 };
 
-const q = await openQuest({ cap: 7000, eatAt: 40, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
+const q = await openQuest({ cap: 7000, eatAt: 40, food: [...mealIds()], burst: true });
 const START = q.stageName('EA_FROM', STAGES);
 // The journal stage of a jN start, else 0; done(n): the journal shows stage n reached.
 const R = START.startsWith('j') ? Number(START.slice(1)) : 0;

@@ -65,7 +65,7 @@ test('a poisoned account takes an owned dose, and with none the meals for the po
 
 test('a pie and a pizza of the bank are meals', () => {
     const PIE = 2327, PIZZA = 2293;
-    expect(at({ hp: 50, bank: [{ id: PIE, count: 1 }, { id: PIZZA, count: 1 }] }).take).toEqual([{ id: PIE, count: 1 }, { id: PIZZA, count: 1 }]);
+    expect(at({ hp: 50, bank: [{ id: PIE, count: 1 }, { id: PIZZA, count: 1 }] }).take).toEqual([{ id: PIZZA, count: 1 }, { id: PIE, count: 1 }]);
     expect(at({ hp: 50, pack: [{ id: PIE, count: 1 }, { id: PIZZA, count: 1 }] })).toEqual({ eatTo: 75, take: [], bankTrip: false });
 });
 

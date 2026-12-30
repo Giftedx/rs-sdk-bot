@@ -37,7 +37,7 @@ import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHEL
 import { shelfShortSinceSeen } from '../../packages/workers/src/quest/sweep-plan';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
-import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
+import { mealIds } from '../../packages/core/src/meals';
 import { lundailLawTrip } from './regicide-prep';
 import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld, type LundailLine } from '../../packages/workers/src/quest/lundail-runes';
 
@@ -253,7 +253,7 @@ if (import.meta.main) {
         process.exit(0);
     }
     // The trip's food (acquireCosmicRunes takes 4 and tops HP up before the lever) is eaten at HP 50 in the Wilderness.
-    const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [...LEGENDS_FOOD_PRIORITY], strictFood: true, name: parsed.account });
+    const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [...mealIds()], strictFood: true, name: parsed.account });
     const server = accountServer(parsed.account);
     const wild = isLiveWorld(server) ? { site: 'wild-course' as const, exclude: censusExclude({ site: 'wild-course', account: parsed.account, owned: ownedAccounts(server!) }) } : undefined;
     const watch = wild && lapsTo !== undefined ? watchSite(wild) : undefined;

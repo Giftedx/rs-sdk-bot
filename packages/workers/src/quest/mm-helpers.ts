@@ -1,6 +1,8 @@
 // Pure spatial and patrol helpers for Monkey Madness (scripts/generated/quest-mm.ts):
 // Dugopul corridor staging, temple guard 2x2 BFS escape, and jail patrol lockpick timing.
 import { journalText } from '../../../core/src/quest-journal';
+import { foodTotalHeal } from '../../../core/src/sustain';
+import { mealIdsBySlot } from '../../../core/src/meals';
 import { relogTicksPerBoard } from '../../../core/src/relog-cost';
 import { LUMBRIDGE_CHURCH, VARROCK_CHURCH } from './helpers';
 
@@ -129,10 +131,8 @@ export function waiterTrading(shopOpen: boolean, pos?: {worldX:number;worldZ:num
 // Allow fifteen meals on the first crossing and keep the optional rune money
 // out of the balance used to decide whether a return visit needs the bank.
 export const MM_MEAL_COINS = 2800;
-export const MM_BANK_FOODS = [
-    { id: 385, hp: 20 }, { id: 373, hp: 14 }, { id: 365, hp: 13 }, { id: 379, hp: 12 },
-    { id: 1891, hp: 12 }, { id: 361, hp: 10 }, { id: 329, hp: 9 }, { id: 333, hp: 7 },
-] as const;
+/** The bank meals of the crossings with their Hitpoints, the best for a slot first: the pack is short of slots. */
+export const mmBankFoods = (): readonly { id: number; hp: number }[] => mealIdsBySlot().map(id => ({ id, hp: foodTotalHeal(id)! }));
 const CROSSING_TARGET = 15, RETURN_MINIMUM = 8, MEAL_PRICE = 212;
 // A second trip with eight meals can top up to fifteen without another visit to the knights.
 const RESTOCK_COINS = (CROSSING_TARGET - RETURN_MINIMUM) * MEAL_PRICE;
@@ -144,7 +144,7 @@ export function mmBankMeals(maxHp: number, have: (id: number) => number) {
     if (maxHp < 75) return;
     let left = CROSSING_TARGET, healing = 0;
     let mixed = false;
-    for (const { id, hp } of MM_BANK_FOODS) {
+    for (const { id, hp } of mmBankFoods()) {
         const count = Math.min(left, have(id));
         // The waiter stocks three of each 15 HP meal. Twelve salmon and three of these heal 153.
         if (left >= 3 && left - count <= 3) mixed = healing + (left - 3) * hp + 3 * 15 >= CROSSING_TARGET * 10;
@@ -269,7 +269,7 @@ export function atollRestock(transformed: boolean, hp: number, maxHp: number, me
 /** The banked meals for `want` slots, the best first. A crossing with no coins left eats these. */
 export function atollBankMeals(want: number, have: (id: number) => number): { id: number; amount: number }[] {
     let left = Math.max(0, want);
-    return MM_BANK_FOODS.flatMap(({ id }) => {
+    return mmBankFoods().flatMap(({ id }) => {
         const amount = Math.min(left, have(id));
         left -= amount;
         return amount > 0 ? [{ id, amount }] : [];

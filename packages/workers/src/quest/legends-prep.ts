@@ -1,5 +1,6 @@
 // Solo strict item acquisition, Shilo Village banking swaps, and Shilo gem-rock mining for Legends' Quest.
 import { fireMeleeWeapon, slashesWeb } from './sweep-plan';
+import { mealCount, mealForRoom, mealHeal, mealsToTake } from '../../../core/src/meals';
 import { ARDY_DRUID_STAND } from '../gather/thieving';
 import { stealAtBakerTuck } from '../gather/baker-tuck';
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
@@ -56,7 +57,7 @@ import {
     type LegendsDruidSite,
     type ObliShiloNeed,
     LEGENDS_FINAL_HEAL,
-    LEGENDS_FOOD_PRIORITY,
+    LEGENDS_KIT_HEAL,
     LEGENDS_GEM_PAIRS,
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
@@ -683,18 +684,7 @@ const LUNDAIL_MEALS = 4;
  * Mage Arena at HP 28.
  */
 export function lundailTopUpFood(hp: number, maxHp: number, bank: Readonly<Record<number, number>>, carried: readonly { id: number; amount: number }[]): { id: number; amount: number }[] {
-    let missing = maxHp - LUNDAIL_WILD_HP_GAP + 1 - hp;
-    const out: { id: number; amount: number }[] = [];
-    for (const id of LEGENDS_FOOD_PRIORITY) {
-        if (missing <= 0) break;
-        const heal = foodTotalHeal(id) ?? 0;
-        const left = (bank[id] ?? 0) - (carried.find(c => c.id === id)?.amount ?? 0);
-        if (heal <= 0 || left <= 0) continue;
-        const n = Math.min(left, Math.ceil(missing / heal));
-        out.push({ id, amount: n });
-        missing -= n * heal;
-    }
-    return out;
+    return mealsToTake(bank, maxHp - LUNDAIL_WILD_HP_GAP + 1 - hp, Infinity, Object.fromEntries(carried.map(c => [c.id, c.amount])));
 }
 
 export const GUNDAI_BANK_TILE = { x: 2534, z: 4714, level: 0 } as const;
@@ -1002,14 +992,8 @@ const NATURE_WAIT_LEAST = 5;
 
 /** The meals to take from `bank` for the laps, beyond those in the pack. */
 export function lapMealTake(laps: number, pack: readonly { id: number; count?: number }[], bank: Readonly<Record<number, number>>): { id: number; amount: number }[] {
-    const food = new Set<number>(LEGENDS_FOOD_PRIORITY), held = pack.reduce((n, i) => n + (food.has(i.id) ? i.count ?? 1 : 0), 0);
-    let short = lapMeals(laps, held + PACK_SLOTS - pack.length - LAP_FREE_SLOTS) - held;
-    const take: { id: number; amount: number }[] = [];
-    for (const id of LEGENDS_FOOD_PRIORITY) {
-        const amount = Math.min(short, bank[id] ?? 0);
-        if (amount > 0) { take.push({ id, amount }); short -= amount; }
-    }
-    return take;
+    const held = mealCount(pack.map(i => ({ id: i.id, count: i.count ?? 1 })));
+    return mealsToTake(bank, Infinity, lapMeals(laps, held + PACK_SLOTS - pack.length - LAP_FREE_SLOTS) - held);
 }
 
 /** At Gundai's open bank: the meals that the laps need beyond those in the pack. */
@@ -1047,17 +1031,7 @@ export async function acquireCosmicRunes(
     const slash = lundailSlashSource(bank, wornIds(q), (k) => q.s.sdk.getSkill?.(k)?.baseLevel ?? 1);
     if (slash === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank or worn');
     const slashId = slash!.id;
-    const wantFood: Array<{ id: number; amount: number }> = [];
-    let remFood = LUNDAIL_MEALS;
-    for (const fid of LEGENDS_FOOD_PRIORITY) {
-        if (remFood <= 0) break;
-        const avail = bank[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, remFood);
-            wantFood.push({ id: fid, amount: take });
-            remFood -= take;
-        }
-    }
+    const wantFood = mealsToTake(bank, Infinity, LUNDAIL_MEALS);
     const maxHp = q.s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? q.hp();
     const topUp = lundailTopUpFood(q.hp(), maxHp, bank, wantFood);
     const travelLaws = here ? 0 : lundailTravelLaws(bank);
@@ -1085,7 +1059,7 @@ export async function acquireCosmicRunes(
         const hpLine = maxHp - LUNDAIL_WILD_HP_GAP;
         if (q.hp() <= hpLine) await stealMeals(q, hpLine);
         if (q.hp() <= hpLine && !(await eatBeforeWalk(q.s as any, hpLine))) {
-            const meals = LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0);
+            const meals = mealCount(q.inv());
             await q.fail(`acquireCosmicRunes: hp ${q.hp()} of ${maxHp}, need ${hpLine + 1} before the Wilderness, ${meals} meals left`);
         }
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
@@ -1670,17 +1644,7 @@ async function campKit(
     bank0: Readonly<Record<number, number>>,
     opts: { allowTeleportRunes?: boolean } = {},
 ): Promise<void> {
-    const foodWithdraw: Array<{ id: number; amount: number }> = [];
-    let remFood = 4;
-    for (const fid of LEGENDS_FOOD_PRIORITY) {
-        if (remFood <= 0) break;
-        const avail = bank0[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, remFood);
-            foodWithdraw.push({ id: fid, amount: take });
-            remFood -= take;
-        }
-    }
+    const foodWithdraw = mealsToTake(bank0, Infinity, 4);
     const needLockpick = (bank0[LEGENDS_ITEMS.lockpick] ?? 0) > 0 && !q.has(LEGENDS_ITEMS.lockpick);
     const teleRunes = opts.allowTeleportRunes ? campKitTeleportRunes(bank0) : [];
     await withdrawIdsChecked(q, [
@@ -1855,7 +1819,7 @@ async function runCampDrops(
         if (drop) {
             phase = 'loot';
             if (q.inv().length >= 28) {
-                const fid = LEGENDS_FOOD_PRIORITY.find((id) => q.cnt(id) > 1);
+                const fid = mealForRoom(q.inv());
                 if (fid !== undefined) {
                     const slot = q.slot(fid);
                     if (slot !== undefined) {
@@ -2362,19 +2326,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         const takeAir = needExitTele ? Math.min(12, bank[LEGENDS_ITEMS.air] ?? 0) : 0;
         const takeFire = needExitTele ? Math.min(4, bank[LEGENDS_ITEMS.fire] ?? 0) : 0;
         const takeEarth = useWatchtower ? Math.min(2, bank[LEGENDS_ITEMS.earth] ?? 0) : 0;
-        const inlineFood: Array<{ id: number; amount: number }> = [];
-        if (inlineRanarrNeed > 0) {
-            let remFood = 4;
-            for (const fid of LEGENDS_FOOD_PRIORITY) {
-                if (remFood <= 0) break;
-                const avail = bank[fid] ?? 0;
-                if (avail > 0) {
-                    const take = Math.min(avail, remFood);
-                    inlineFood.push({ id: fid, amount: take });
-                    remFood -= take;
-                }
-            }
-        }
+        const inlineFood = inlineRanarrNeed > 0 ? mealsToTake(bank, Infinity, 4) : [];
         await withdrawIdsChecked(q, [
             { id: LEGENDS_ITEMS.coins, amount: Math.min(5000, Math.max(0, (bank[LEGENDS_ITEMS.coins] ?? 0) - (miss.needSoul > 0 ? 0 : LEGENDS_FARE_COINS))) },
             ...(slashId !== undefined ? [{ id: slashId, amount: 1 }] : []),
@@ -2800,11 +2752,10 @@ export async function rechargeForLegendsCaves(q: QuestPrepHandle): Promise<boole
 
 /** Before the last fight: the kit and every meal of a bank, and the altar when the potions do not pay for the summon. */
 export async function soloRestockE(q: QuestPrepHandle, walkOut: () => Promise<void> = async () => {}): Promise<void> {
-    const foodHave = LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0);
     const carried = summonPrayer(q, 'final');
     const line = (q.s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? 99) + LEGENDS_FINAL_HEAL;
-    const short = () => q.hp() + q.inv().reduce((n, i) => n + (foodTotalHeal(i.id) ?? 0) * i.count, 0) < line;
-    if (foodHave >= 10 && carried.doses && carried.covered && !short()) return;
+    const short = () => q.hp() + mealHeal(q.inv()) < line;
+    if (mealHeal(q.inv()) >= LEGENDS_KIT_HEAL && carried.doses && carried.covered && !short()) return;
     // The altar is on the mainland. A trip to it casts the teleport in the jungle and uses the bank beside the altar.
     const known = bankCounts(q.s);
     const direct = !summonPrayer(q, 'final', id => q.cnt(id) + (known[id] ?? 0)).covered

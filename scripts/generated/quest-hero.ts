@@ -19,6 +19,7 @@
 //  - Quest doors teleport (doors/scripts/open_and_close_doors.rs2:9-38): on the door tile you go to the far side, from
 //    anywhere else you land on the door tile. So every quest door is used from an exact tile, and blocked for the planner.
 import { openQuest, readQuestJournalStage } from './quest-lib';
+import { mealsToTake, plainMealIds } from '../../packages/core/src/meals';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { FIRE_SPELLS, FIRE_STAVES } from '../../packages/workers/src/quest/fire-spells';
 import {
@@ -33,7 +34,7 @@ import {
     HERO_VIALS,
 } from '../../packages/workers/src/quest/hero-resume';
 import { bettyAsks } from '../../packages/workers/src/quest/passing-stops';
-import { DRUID_FOOD_MIN, DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
+import { DRUID_FOOD_MIN, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
 import { PACK_SLOTS } from '../../packages/workers/src/logistics/stage-kit';
 import { PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 import { componentId } from '../../packages/core/src/logout';
@@ -83,7 +84,7 @@ export { isArdougneTeleportUnlocked };
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 /** The quest items and supplies that the druid stop of the eel trip keeps in the pack; the rest goes to the bank. */
 const HERB_STOP_KEEP: ReadonlySet<number> = new Set([
-    995, 563, 556, 555, 554, 1579, 1583, 1580, 1581, 1582, 1585, 307, 313, 1511, 590, 1590, 97, 205, 255, ...HERO_VIALS, ...DRUID_PLAIN_FOOD,
+    995, 563, 556, 555, 554, 1579, 1583, 1580, 1581, 1582, 1585, 307, 313, 1511, 590, 1590, 97, 205, 255, ...HERO_VIALS, ...plainMealIds(),
 ]);
 /** The food for the druid hunt: with the 15 kept stacks and tools it leaves room for the herbs the hunt picks up. */
 const HERB_STOP_FOOD = 7;
@@ -93,7 +94,7 @@ export function heroHerbStopWithdraw(bank: Readonly<Record<number, number>>, foo
     const out: Array<{ id: number; amount: number }> = [];
     if (weapon !== undefined && (bank[weapon] ?? 0) > 0) out.push({ id: weapon, amount: 1 });
     let short = Math.max(0, HERB_STOP_FOOD - foodHeld);
-    for (const id of DRUID_PLAIN_FOOD) {
+    for (const id of plainMealIds()) {
         const amount = Math.min(short, bank[id] ?? 0);
         if (amount > 0) out.push({ id, amount });
         short -= amount;
@@ -140,15 +141,7 @@ export function buildPhoenixAssistWithdraw(
         { id: 563, amount: Math.min(8, bank[563] ?? 0) },
         { id: 995, amount: Math.min(300, bank[995] ?? 0) },
     ];
-    let foodLeft = 6;
-    for (const fid of [385, 373, 379, 329, 361, 333]) {
-        if (foodLeft <= 0) break;
-        const take = Math.min(foodLeft, bank[fid] ?? 0);
-        if (take > 0) {
-            raw.push({ id: fid, amount: take });
-            foodLeft -= take;
-        }
-    }
+    raw.push(...mealsToTake(bank, Infinity, 6));
     if (useWave) {
         raw.push({ id: 565, amount: Math.min(40, bank[565] ?? 0) });
         if (!hasStaffFire) raw.push({ id: 554, amount: Math.min(200, bank[554] ?? 0) });
@@ -694,7 +687,7 @@ const wantsHerb = (q: Q) => !q.has(ITEM.oilyRod) && !q.has(ITEM.oil) && !q.has(I
 async function herbStop(q: Q): Promise<void> {
     const handle = prepHandle(q);
     if (!q.has(HERO_VIALS[0]) && q.has(ITEM.vial)) await fillVialAtFountain(handle);
-    const food = () => q.inv().filter((i: any) => (DRUID_PLAIN_FOOD as readonly number[]).includes(i.id)).length;
+    const food = () => q.inv().filter((i: any) => plainMealIds().includes(i.id)).length;
     if (food() >= DRUID_FOOD_MIN && (q.st()?.equipment ?? []).some((e: any) => e?.slot === 3)) return;
     await openBankChecked(handle, 'druid hunt bank', FALADOR_WEST_BANK);
     await depositAllExcept(handle, HERB_STOP_KEEP);

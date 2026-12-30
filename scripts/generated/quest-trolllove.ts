@@ -11,6 +11,7 @@
 // The Trollheim teleport (from Eadgar's Ruse) brings the bot back from the foot of the slope and from Arrg's fight.
 // TR_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { sessionFeeds } from '../../packages/core/src/hp-floor';
+import { mealIds } from '../../packages/core/src/meals';
 import { arrgPlan, trollLocationStep, trollMeleeWeaponId } from '../../packages/workers/src/quest/troll-rocks';
 import { openQuest } from './quest-lib';
 
@@ -56,7 +57,7 @@ const PFM = 14;
 // after a skipped talk still walk from there.
 const STAGES = ['start', 'aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend'];
 
-const q = await openQuest({ cap: 5500, eatAt: 50, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
+const q = await openQuest({ cap: 5500, eatAt: 50, food: [...mealIds()], burst: true });
 const FROM = q.stageName('TR_FROM', STAGES);
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
