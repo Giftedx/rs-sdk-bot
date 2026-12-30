@@ -41,6 +41,7 @@ test('a needed bead that falls while the account walks to its next imp is in rea
 test('the spawns of a camp are the lines that follow each other in its map file', () => {
     const far = { x: 2606, z: 3126, src: 'maps/m40_48.jm2:77' }, gap = { x: 2640, z: 3240, src: 'maps/m41_50.jm2:5341' };
     expect(spawnRun([far, gap, ...CAMP].reverse(), CAMP[1]!, 30)).toEqual(CAMP);
+    expect(spawnRun([{ x: 2625, z: 3217 }], { x: 2625, z: 3217 }, 30)).toEqual([]);
 });
 
 test('the memory sends the account to the next life of a dead imp, and learns the delay of the server', () => {

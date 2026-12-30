@@ -134,9 +134,10 @@ export const fightStalled = (distance: number, quiet: number, ticks: number): bo
     (distance > 2 && ticks >= 1) || quiet >= SWING_LATE_TICKS;
 
 /** The spawns beside `camp` that follow each other in one map file. The server gives their NPCs following indices. */
-export function spawnRun<T extends { x: number; z: number; src: string }>(all: readonly T[], camp: T, reach: number): T[] {
-    const at = (t: T) => { const m = /^(.*):(\d+)$/.exec(t.src); return { file: m?.[1], line: Number(m?.[2]) }; };
+export function spawnRun<T extends { x: number; z: number; src?: string }>(all: readonly T[], camp: T, reach: number): T[] {
+    const at = (t: T) => { const m = /^(.*):(\d+)$/.exec(t.src ?? ''); return { file: m?.[1], line: Number(m?.[2]) }; };
     const home = at(camp), byLine = new Map(all.filter(t => at(t).file === home.file && tiles(t, camp) <= reach).map(t => [at(t).line, t]));
+    if (!home.file) return [];
     let from = home.line;
     while (byLine.has(from - 1)) from--;
     const run: T[] = [];
