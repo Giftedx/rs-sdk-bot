@@ -252,12 +252,13 @@ const GUILD_STORE_TITLE = 'Magic Guild Store';
 const KNIGHT_COINS = 20.5;
 export const GUILD_CAST_MIN_GAIN = Math.ceil(5.5 * KNIGHT_COINS);
 
-/** `keepCoins` stay unspent for the row that sends the visit. */
-export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number; carry?: Readonly<Record<number, number>> }
+/** `keepCoins` stay unspent for the row that sends the visit. With `needAll` a visit that lacks the coins fails and names them. */
+export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number; carry?: Readonly<Record<number, number>>; needAll?: boolean }
 
 /**
  * The settings of the step: ALCH=1 LAWS=<bank count> RUNES_HELD=<id>:<bank count>,... CARRY=<id>:<count>,...
  * CARRY names the runes that stay in the pack after the visit, for the teleports of the next step. KEEP_COINS=<count> stay unspent.
+ * With NEED_ALL=1 the step fails with `missing 995:<coins>` when the coins do not pay for the order, so the row farms them and repeats it.
  */
 export function guildRunesOrder(env: Readonly<Record<string, string | undefined>>): GuildRunesOrder {
     const laws = Number(env.LAWS ?? 0);
@@ -267,7 +268,7 @@ export function guildRunesOrder(env: Readonly<Record<string, string | undefined>
     if (held[564]) throw Error('RUNES_HELD: the Magic Guild store sells no cosmic runes');
     const keepCoins = Number(env.KEEP_COINS ?? 0);
     if (!Number.isSafeInteger(keepCoins) || keepCoins < 0) throw Error(`KEEP_COINS=${env.KEEP_COINS}: expected a count`);
-    return { alch: env.ALCH === '1', laws, held, ...(keepCoins ? { keepCoins } : {}), ...(env.CARRY ? { carry: parseCarry(env.CARRY) } : {}) };
+    return { alch: env.ALCH === '1', laws, held, ...(keepCoins ? { keepCoins } : {}), ...(env.CARRY ? { carry: parseCarry(env.CARRY) } : {}), ...(env.NEED_ALL === '1' ? { needAll: true } : {}) };
 }
 
 function parseCarry(text: string): Record<number, number> {
@@ -359,6 +360,13 @@ export function guildAffordable(id: number, want: number, stock: number, coins: 
     return n;
 }
 
+/** The coins that the rest of the order needs, `keep` included, by the shelf after the purchase. Null when the coins pay or the shelf is empty. */
+export function guildMissingCoins(lines: readonly { id: number; short: number; got: number }[], shelf: (id: number) => number, coins: number, keep = 0): number | null {
+    let cost = 0;
+    for (const l of lines) for (let k = 0, stock = shelf(l.id); k < Math.min(l.short - l.got, stock); k++) cost += guildPrice(l.id, stock - k);
+    return cost > Math.max(0, coins - keep) ? keep + cost : null;
+}
+
 /** magic_guild.inv `stock16=lawrune,1000,300`: one law back per 300 ticks. */
 const LAW_REFILL_TICKS = 300;
 /**
@@ -447,8 +455,13 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
     }
     const lines = guildRunesShort(id => banked(id) + held(id), order);
     const bought: Record<number, number> = {}, spentFrom = held(COINS);
+    let missing: number | null = null;
     if (lines.length && !over() && await open()) {
-        try { for (const l of lines) bought[l.id] = await buy(l.id, l.short); } finally { await s.bot.closeShop(); }
+        try {
+            for (const l of lines) bought[l.id] = await buy(l.id, l.short);
+            const rows = s.sdk.getState()?.shop.shopItems ?? [];
+            missing = guildMissingCoins(lines.map(l => ({ ...l, got: bought[l.id] ?? 0 })), id => rows.find(i => i.id === id)?.count ?? 0, held(COINS), o.keepCoins);
+        } finally { await s.bot.closeShop(); }
     }
     const endCoins = held(COINS);
     // Bank it all at the Yanille bank, on the way out: the next steps decide on the bank counts. The carried runes come out again.
@@ -463,21 +476,23 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
             if (carry.length && !(await withdrawManyFast(s, carry)).ok) console.log(`GUILD_RUNES_CARRY_SHORT ${JSON.stringify(carry)}`);
         } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     }
-    const r = { ok: !over(), casts, natures, bought: lines.map(l => ({ id: l.id, short: l.short, got: bought[l.id] ?? 0 })), coins: endCoins, runeCoins: spentFrom - endCoins, ticks: s.tick() - start };
+    const r = { ok: !over(), casts, natures, bought: lines.map(l => ({ id: l.id, short: l.short, got: bought[l.id] ?? 0 })), coins: endCoins, runeCoins: spentFrom - endCoins, ticks: s.tick() - start, ...(missing === null ? {} : { missing }) };
     console.log('GUILD_RUNES ' + JSON.stringify(r));
     return r;
 }
 
 export async function runGuildRunesCli(account: string | undefined, env: Readonly<Record<string, string | undefined>>) {
-    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...] [CARRY=<id>:<count>,...] [KEEP_COINS=<count>]');
+    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...] [CARRY=<id>:<count>,...] [KEEP_COINS=<count>] [NEED_ALL=1]');
     const order = guildRunesOrder(env), holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Guild runes owner stop before login');
     const s = await openBot(account);
     let detail: string, ok = false;
     try {
         const r = await runGuildRunes(s, order, () => isStopFilePresent(account, holds));
-        ok = r.ok;
-        detail = JSON.stringify(r);
+        const missing = order.needAll && 'missing' in r ? r.missing : undefined;
+        ok = r.ok && !missing;
+        // plan-row-live.ts coinRepairStep reads the coins from this text.
+        detail = JSON.stringify(r) + (missing ? ` missing 995:${missing}` : '');
     } catch (e) { detail = String(e); }
     return await finish([s], ok, 'guild-runes ' + detail);
 }

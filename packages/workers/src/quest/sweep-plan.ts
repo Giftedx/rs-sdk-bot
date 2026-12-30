@@ -2030,7 +2030,7 @@ export const prayerShort = (points: number, level: number, wanted: number) => po
 export const GUARDED_USED: Readonly<Record<string, number>> = {
     ball: 24, chompybird: 10, crest: 10, desertrescue: 10, dragon: 47, druidspirit: 43, elemental: 3, grail: 21, grandtree: 4, hero: 23,
     horror: 32, ikov: 29, itwatchtower: 19, legends: 29, merlin: 26, regicide: 29, routequest: 15, scorpion: 10, troll: 45, upass: 7,
-    vampire: 3, zombiequeen: 37, arena: 35, tree: 34, feud: 50, roving: 94,
+    vampire: 3, zombiequeen: 37, arena: 35, tree: 34, feud: 50, roving: 28, dwarfrock: 18,
 };
 /** The points before the last trip to the demon of The Grand Tree: 9 for the cutscene, up to 26 for the demon, and 12 for
  *  the archers of Monkey Madness, which follows. */

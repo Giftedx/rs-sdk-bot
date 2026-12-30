@@ -2638,7 +2638,7 @@ export function fluffsJournalStage(body: string): number | undefined {
 // and vampire, the varps that golem, feud and roving read, the held armour and Ceril's greeting of hazeelcult, and the sweep's own Black Knight return to Amik
 // (sweep-plan.ts returnToAmik).
 export const SELF_RESUME: ReadonlySet<string> = new Set([
-    'blackknight', 'cook', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj', 'roving',
+    'blackknight', 'cook', 'dwarfrock', 'feud', 'fluffs', 'golem', 'hazeelcult', 'hetty', 'hunt', 'mm', 'priest', 'priestperil', 'rj', 'roving',
     'runemysteries', 'sheepherder', 'totem', 'vampire', 'zanaris',
 ]);
 

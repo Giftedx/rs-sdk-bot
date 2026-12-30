@@ -973,10 +973,12 @@
       "glass-relog",
       "small-reserve",
       "ecto-bones",
+      "late-stock",
       "ghosts-ahoy",
       "mountain-daughter",
       "the-feud",
       "the-golem",
+      "between-a-rock",
       "roving-elves"
     ],
     "HardRockCafe": [
@@ -1020,8 +1022,10 @@
       "glass-relog",
       "cook-late",
       "goblin-late",
+      "late-stock",
       "the-feud",
       "the-golem",
+      "between-a-rock",
       "roving-elves",
       "ghosts-ahoy",
       "mountain-daughter"

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
+import { affordableNatures, GUILD_TRAVEL_LAWS, guildAffordable, guildAlchPlan, guildBankAfter, guildElementShelf, guildOrderFrom, guildLawsTooFew, guildLawTicks, guildMissingCoins, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -113,6 +113,16 @@ test('the Guild visit buys what its coins pay for and no more', () => {
     expect(guildAffordable(563, 62, 1000, cost - 1)).toBe(39);
     expect(guildAffordable(563, 62, 5, 1_000_000)).toBe(5);
     expect(guildAffordable(563, 62, 0, 1_000_000)).toBe(0);
+});
+
+test('a visit names the coins that its order still needs, and not a shelf that is empty', () => {
+    const lines = [{ id: 563, short: 18, got: 0 }], cost = guildRunesCost(lines);
+    expect(guildMissingCoins(lines, () => 1000, 1_598, 4_000)).toBe(4_000 + cost);
+    expect(guildMissingCoins(lines, () => 1000, 4_000 + cost, 4_000)).toBeNull();
+    expect(guildMissingCoins(lines, () => 0, 0)).toBeNull();
+    expect(guildMissingCoins([{ id: 563, short: 18, got: 18 }], () => 982, 0)).toBeNull();
+    expect(guildRunesOrder({ LAWS: '18', NEED_ALL: '1' }).needAll).toBe(true);
+    expect(guildRunesOrder({ LAWS: '18' })).not.toHaveProperty('needAll');
 });
 
 test('the Guild casts stop where a cast pays less than the knight farm', () => {
