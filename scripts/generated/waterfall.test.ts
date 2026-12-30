@@ -13,6 +13,10 @@ test('the flee guard leaves the way out of the falls alone, and only there and o
     expect(fallsWayOut(at(2575, 9863), true)).toBe(false);
     expect(fallsWayOut(at(2511, 3463), false)).toBe(false);
     expect(fallsWayOut(at(2543, 9818), false)).toBe(false);
+    // The Moss giants on the walk from the barrel to the altar, and neither the barrel nor the altar.
+    expect(fallsWayOut(at(2550, 3396), false)).toBe(true);
+    expect(fallsWayOut(at(2550, 3396), true)).toBe(false);
+    for (const [x, z] of [[2527, 3413], [2557, 3444], [2617, 3308]] as const) expect(fallsWayOut(at(x, z), false)).toBe(false);
 });
 
 // Hosted route 52696001101 seed 14, ticks 2389-2396: the spiders took the last prayer point, a hit of 1, one bread left.
@@ -63,6 +67,10 @@ test('the falls hand the low Hitpoints to the script on each way in and on the w
         expect(from).toBeGreaterThan(0);
         expect(source.slice(from, from + 160)).toContain('goOnInFalls(s)');
     }
+    // The rule stays on for the walk to the altar, and ends with the script.
+    const out = source.indexOf('const leaveHall = async ()');
+    expect(source.slice(out, source.indexOf('const reserveLow'))).not.toContain('plannedLowHp: undefined');
+    expect(source.slice(source.lastIndexOf('} finally {'))).toContain('plannedLowHp: undefined');
 });
 
 test('a hit in the tomb with no food left goes on under Protect from Melee, and stops the run anywhere else', () => {
