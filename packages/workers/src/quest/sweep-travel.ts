@@ -3421,7 +3421,7 @@ export async function buyFromShops(
                     if (short.length) {
                         const most = (id: number) => mostShopPrice(catalogItem(id)?.cost ?? 0);
                         const unpaid = short.some((i) => shelfNow(i.id) > 0 && held(COINS) < most(i.id));
-                        const lacking = short.reduce((sum, i) => sum + (i.count - held(i.id)) * most(i.id), 0);
+                        const lacking = short.reduce((sum, i) => sum + most(i.id) * (i.count - held(i.id)), 0);
                         return `bought ${held(swap.id)} of ${swap.count} ${swap.name} in place of ${b.name}: short ${short.map((i) => `${i.id}:${i.count - held(i.id)}`).join(',')}` +
                             (unpaid ? `, missing 995:${held(COINS) + lacking}` : '');
                     }
