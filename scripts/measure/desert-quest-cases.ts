@@ -58,6 +58,8 @@ const FEUD_CASES: BenchCase[] = [
     one(329, 329, 329), feudPass('hag snake')),
   lateCase('extra:feud-resume-fight', 'scripts/generated/quest-feud.ts', [], [3336, 2952, 0], feudVarps({ stage: 24, asked: 3, paid: 3, doorOpen: true, traitorKnown: true, jewelsGiven: true }),
     one(329, 329, 329, 329, 329), feudPass('leader')),
+  // The end of the cake stall beside the knights: no room for the goods of Ali Morrisane, and no runes in the pack.
+  lateCase('extra:feud-full-pack', 'scripts/aio-quester.ts', ['feud'], [2662, 3303, 0], {}, one(772, 177, 1590, 3859, 946, 590, 1755, 233, ...Array<number>(19).fill(1891)), feudPass('start')),
   // After Roving Elves: beside the Ardougne landing with half the hitpoints, no prayer point and no food.
   weakened(lateCase('extra:feud-weak', 'scripts/aio-quester.ts', ['feud'], [2662, 3303, 0], {}, one(772, 177), feudPass('start'))),
   // Before the first fight as weak as that, and without food.
