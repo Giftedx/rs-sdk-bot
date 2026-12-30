@@ -1796,7 +1796,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             console.log(`QUEST_SWEEP_ENTRY ${JSON.stringify({ quest, journal: journal(), questPoints: questPoints ?? 'unknown', entry: entry.kind })}`);
             const holds = [...(st()?.inventory ?? []), ...(s.sdk?.getEquipment?.() ?? [])].map((i: any) => ({ id: i.id, count: i.count }));
             const stands = st()?.player;
-            if (leavesFallsAfterQuest(quest, entryJournal === 'complete', stands && { x: stands.worldX, z: stands.worldZ })) {
+            if (leavesFallsAfterQuest(quest, entryJournal === 'complete', stands ? { x: stands.worldX, z: stands.worldZ } : undefined)) {
                 console.log(`QUEST_SWEEP_RESUME ${JSON.stringify({ quest, inPlace: true, exit: true, at: { x: stands!.worldX, z: stands!.worldZ, level: stands!.level } })}`);
                 (s as { questFrom?: number }).questFrom = WATERFALL_COMPLETE;
                 observeQuestFlags(s);
