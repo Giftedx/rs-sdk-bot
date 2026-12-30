@@ -326,6 +326,8 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             'extra:specialist-three-boards-def40',
             'extra:specialist-duel-boards',
             'extra:specialist-duel-boards-def99',
+            'extra:specialist-duel-defence',
+            'extra:specialist-duel-defence-def99',
             'extra:specialist-launch-duel',
             'extra:specialist-launch-duel-cut-tank',
             'extra:specialist-launch-duel-cut-specialist',
