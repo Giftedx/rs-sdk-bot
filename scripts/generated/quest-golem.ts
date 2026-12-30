@@ -5,7 +5,7 @@
 // there, and the pen is ready when the golem asks for it. The temple gives the mushroom, the strange implement and the flag
 // that lets the museum talk about the statuette.
 import { openQuest } from './quest-lib';
-import { GOLEM_COMPLETE, GOLEM_ITEM as I, GOLEM_LEVELS, GOLEM_VARP, golemNeeds, golemState, golemStep, turnsLeft, type GolemStep } from '../../packages/workers/src/quest/golem';
+import { GOLEM_COMPLETE, GOLEM_ITEM as I, GOLEM_LEVELS, GOLEM_VARP, golemNeeds, golemPickaxe, golemState, golemStep, turnsLeft, type GolemStep } from '../../packages/workers/src/quest/golem';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, pickupGroundItem } from '../../packages/workers/src/quest/prep-utils';
@@ -49,7 +49,8 @@ try {
     const inPhoenixLand = (x: number, z: number) => x >= 3392 && x <= 3520 && z >= 3072 && z < 3200;
     const inDesert = () => { const at = q.pos(); return !!at && (inTemple() || inKharidDesert({ x: at.worldX, z: at.worldZ, level: at.level }) || inPhoenixLand(at.worldX, at.worldZ)); };
     const needs = () => golemNeeds(state(), held, inDesert());
-    const pickaxe = () => MINING_PICKAXES_DESC.find(id => held(id) > 0 || k.wearing(id));
+    const mining = () => q.s.sdk.getSkill('Mining')?.level ?? 1;
+    const pickaxe = () => golemPickaxe(id => held(id) + Number(k.wearing(id)), mining());
     // The goods for both visits to Uzer, bought and banked on the way south: papyrus from Ali Morrisane, the tools from the
     // chest of Shantay, the passes and the water from his shop.
     const supplies = async () => {
@@ -71,7 +72,7 @@ try {
         if (tools || needs().papyrus || held(I.coins) < 200 || k.free() < room + 4) {
             // No food: nothing attacks on this way, and six jugs with four clay need the slots.
             await k.bankStop('golem kit', [...QUEST_IDS, ...TELEPORT_RUNES, ...Object.values(I), 1848, 1823, 1825, 1827, 1829, ...MINING_PICKAXES_DESC], stock => {
-                const pick = n.clay && pickaxe() === undefined ? MINING_PICKAXES_DESC.find(id => stock(id) > 0) : undefined;
+                const pick = n.clay && pickaxe() === undefined ? golemPickaxe(stock, mining()) : undefined;
                 return [
                     [I.coins, 1000], [I.papyrus, needs().papyrus ? 1 : 0], [I.pestle, n.pestle ? 1 : 0], [I.vial, n.vial ? 1 : 0], [1823, 2],
                     ...(pick === undefined ? [] : [[pick, 1] as const]), [554, 20], [556, 30], [557, 20], [563, 6],

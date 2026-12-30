@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { GOLEM_ITEM as I, GOLEM_VARP, golemNeeds, golemState, golemStep, golemWord, turnsLeft, type GolemState } from '../src/quest/golem';
+import { GOLEM_ITEM as I, GOLEM_VARP, golemNeeds, golemPickaxe, golemState, golemStep, golemWord, turnsLeft, type GolemState } from '../src/quest/golem';
 
 const at = (over: Partial<GolemState> = {}): GolemState => ({ a: 0, b: 0, clay: 0, turned: [0, 0, 0, 0], temple: false, ...over });
 const holds = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -65,4 +65,12 @@ test('the kit of a later state leaves out what was used, and no pass is bought t
     expect(golemNeeds(at({ a: 7, clay: 4, temple: true }), holds(I.program), true)).toMatchObject({ papyrus: false, ink: false, feather: false, passes: 0 });
     expect(golemNeeds(at({ a: 2, b: 1, clay: 4, temple: true }), holds(I.ink), false)).toMatchObject({ feather: true, ink: false, pestle: false, vial: false });
     expect(golemNeeds(at({ a: 10 }), holds(), false)).toEqual({ clay: 0, feather: false, ink: false, papyrus: false, pestle: false, vial: false, passes: 0 });
+});
+
+test('the clay needs a pickaxe that the Mining level can use', () => {
+    const owned = (...ids: number[]) => (id: number) => Number(ids.includes(id));
+    const RUNE = 1275, BRONZE = 1265;
+    expect(golemPickaxe(owned(RUNE, BRONZE), 40)).toBe(BRONZE);
+    expect(golemPickaxe(owned(RUNE, BRONZE), 41)).toBe(RUNE);
+    expect(golemPickaxe(owned(RUNE), 40)).toBeUndefined();
 });

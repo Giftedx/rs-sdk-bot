@@ -1,6 +1,8 @@
 // The Golem (vendor/rs-sdk quest_golem): what the state of the quest says about the next step and the goods it still uses.
 // The server transmits %golem_quest (varp 437), so the numbers come from the client and a new login resumes from them.
 
+import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
+
 export const GOLEM_VARP = 437;
 export const GOLEM_COMPLETE = 10;
 export const GOLEM_LEVELS = { Crafting: 20, Thieving: 25 } as const;
@@ -72,3 +74,7 @@ export function golemNeeds(s: GolemState, held: Counts, inDesert: boolean): Gole
         passes: Math.max(0, visits - (inDesert ? 1 : 0) - held(I.pass)),
     };
 }
+
+/** The best pickaxe that `count` names and that this Mining level can use; undefined without one. */
+export const golemPickaxe = (count: (id: number) => number, mining: number): number | undefined =>
+    bestMiningPickaxe(MINING_PICKAXES_DESC.map(id => ({ id, count: count(id) })), { mining }).current?.item.id;
