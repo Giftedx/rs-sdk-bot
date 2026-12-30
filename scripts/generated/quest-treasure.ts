@@ -112,8 +112,8 @@ const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM
 const CHEST_TICKS = 4_500;
 /** The coins that each kit holds. A Shantay pass costs 5. */
 const PURSE = 100;
-/** A spice costs 230 from its shelf of one. */
-const SPICE_COINS = 400;
+/** A spice costs 230 from its shelf of one, and a Shantay pass 5. */
+const SPICE_COINS = 240;
 /** The bolts take a few more air runes than the blasts in their place, and each way home takes 5. */
 const HOME_AIRS = 20;
 const PROTECT = { magic: 12, melee: 14 } as const;
@@ -294,11 +294,13 @@ try {
     class Cold extends Error {}
     const RESTORES = [131, 129, 127, 2430, ...SUPER_RESTORES];
     const icy = () => x() >= 2816 && x() < 2944 && z() >= 3712 && z() < 3840;
+    /** The hitpoints at which a fight outside the cold gives up with its last meal. */
+    let bailHp = 60;
     const coldBail = async () => {
         const magic = magicNow(), meals = q.inv().filter((i: any) => q.food.includes(i.id)).length, fed = meals > 0;
         // Every other fight ends the same way. Damis keeps his form (dt_damis.rs2), and for Dessous the pot is filled again.
         // The guard of the hitpoints stops the run when the last meal is gone, so it goes with that meal in hand.
-        if (!icy()) { if (meals <= 1 && q.hp() < 60 && attacker()) await leaveCold('food'); return; }
+        if (!icy()) { if (meals <= 1 && q.hp() < bailHp && attacker()) await leaveCold('food'); return; }
         // Without points and without a potion each blow lands: two trolls took twelve sharks in a hundred ticks.
         if (prayerLeft() === 0 && !hasPotion() && attacker()) await leaveCold('prayer');
         // Kamil leaves a super restore, and the bank can hold a restore potion: one sip is 34 levels or more of a skill at 99.
@@ -397,10 +399,10 @@ try {
         await closeBankChecked(p);
         return got;
     };
-    const load = async (label: string, takes: readonly Take[], meals: number, where?: { x: number; z: number; level: number }): Promise<void> => {
+    const load = async (label: string, takes: readonly Take[], meals: number, where?: { x: number; z: number; level: number }, full = false): Promise<void> => {
         const mealsHeld = () => q.inv().filter((i: any) => q.food.includes(i.id) && !SWEETS.includes(i.id)).length;
         const short = (t: Take) => Math.max(0, t.count - heldOf(t.ids) - (t.note ? held(t.note) : 0) - (t.ids.some(wears) ? 1 : 0));
-        if (takes.every(t => !short(t)) && mealsHeld() >= Math.min(meals, 4)) {
+        if (takes.every(t => !short(t)) && mealsHeld() >= (full ? meals : Math.min(meals, 4))) {
             // A rest for Magic makes its meal trip without a load behind it, and the retreat must work again from here.
             q.planLowHp(false);
             return;
@@ -422,7 +424,7 @@ try {
         if (meals >= 7 && mealsHeld() + q.food.filter(f => !SWEETS.includes(f)).reduce((n, id) => n + stock(id), 0) < 4 && ++refills <= 4) {
             await closeBankChecked(p);
             note('MEALS', await mealTrip(14));
-            return load(label, takes, meals, where);
+            return load(label, takes, meals, where, full);
         }
         // A step before the quest can leave the weapon in the bank: the glass trip to Entrana does.
         mainHand ??= WEAPONS.find(id => held(id) > 0 || stock(id) > 0);
@@ -1028,10 +1030,17 @@ try {
         if (step === 'pour') {
             // Everything that the fight needs is in the Canifis bank, on the way to the grave.
             // A second spice comes from Ardougne, and the bank step has no way over the Salve.
+            if (!hasPotion()) await pray(false, CANIFIS_BANK);
             if (!isMorytaniaTile({ x: x(), z: z(), level: q.lvl() })) await go('Canifis bank', { ...CANIFIS_BANK, tol: 4 });
             const later = runesFor(state()), casts = blastCasts(200, FIRE_BLAST.maxHit);
-            await load('Dessous kit', [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }, { ids: [ITEM.staffFire], count: 1 },
-                { ids: [ITEM.deathRune], count: later.death + casts }, { ids: [ITEM.airRune], count: later.air + 4 * casts }, { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }], 16, CANIFIS_BANK);
+            const kit: Take[] = [{ ids: PRAYER_POTIONS, count: 1 }, { ids: [STRENGTH_AMULET], count: 1 }, { ids: [ITEM.staffFire], count: 1 },
+                { ids: [ITEM.deathRune], count: later.death + casts }, { ids: [ITEM.airRune], count: later.air + 4 * casts }, { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }];
+            await load('Dessous kit', kit, 16, CANIFIS_BANK);
+            // Bolts and sixteen lobsters win only from full hitpoints: each meal in the fight also costs a cast. The bank gives the eaten ones again.
+            if (q.hp() < (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 10) {
+                await q.feedTo((q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 10, 'before Dessous');
+                await load('Dessous kit', kit, 16, CANIFIS_BANK, true);
+            }
             await wear(STRENGTH_AMULET);
             if (mainHand !== undefined) await wear(mainHand);
             const dessous = () => npcs(/^dessous$/i)[0];
@@ -1042,7 +1051,9 @@ try {
             // Under Protect from Melee he only sends bats: 5 and 5 in ten ticks, so the fight is a race. He has 200 hitpoints and no defence
             // against magic: the runes that the other guardians do not need go first, then the dagger (stab defence 10, slash and crush 150).
             if (magicNow() >= FIRE_BOLT.level) await q.wieldCastStaff(FIRE_BLAST.runes);
-            await fight({ label: 'Dessous', foe: dessous, get spells() { return held(ITEM.deathRune) > later.death ? [FIRE_BLAST, FIRE_BOLT] : [FIRE_BOLT]; }, over: () => state().blood >= BLOOD.dessousDead, guard: () => PROTECT.melee });
+            // The bats take 10 hitpoints in ten ticks and never more under the prayer, so the last meal lasts longer here.
+            bailHp = 40;
+            try { await fight({ label: 'Dessous', foe: dessous, get spells() { return held(ITEM.deathRune) > later.death ? [FIRE_BLAST, FIRE_BOLT] : [FIRE_BOLT]; }, over: () => state().blood >= BLOOD.dessousDead, guard: () => PROTECT.melee }); } finally { bailHp = 60; }
             protect(undefined);
             if (state().blood < BLOOD.dessousDead) await q.fail('Dessous stands');
             await pages(() => true, 15);
