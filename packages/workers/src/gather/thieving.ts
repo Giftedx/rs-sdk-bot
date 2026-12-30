@@ -4,6 +4,7 @@ import { XP_RATE } from '../../../core/src/content-facts';
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
+import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { accountOf, canRelog, finish, getWorld, latestSession, openBot, randomEventsOf, relogSession, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
@@ -1823,6 +1824,13 @@ export const KEEP_FREE = 2;
 /** A cut diamond: the Ardougne Gem Merchant pays 80 % of 2,000 coins, 3 % of the cost less a unit held (ardougne_east.npc). */
 export const DIAMOND_ID = 1601;
 export const ARDOUGNE_GEM_STALL = { x: 2669, z: 3303, level: 0 } as const;
+export const SAPPHIRE_ID = 1607;
+/**
+ * The sapphires to buy while the gem stall is open: one for Legends' Quest and one for the games necklace of the Slayer row.
+ * Case extra:knight-coins-sapphires. The necklace row finds Herquin's shelf empty in two of three visits, and this stall held a sapphire each time before.
+ */
+export const stallSapphires = (o: { slayer: number; owned: number; shelf: number; free: number }): number =>
+    o.slayer >= 99 ? 0 : Math.max(0, Math.min(2 - o.owned, o.shelf, o.free));
 export const diamondSaleCoins = (sold: number): number => Array.from({ length: sold }, (_, i) => 2000 * Math.max(0.1, 0.8 - 0.03 * i)).reduce((a, b) => a + Math.floor(b), 0);
 // The knight farm keeps coins and food in the pack. Quest items that earlier rows leave there take the food slots: with
 // 26 items held, the baker's shop sells one loaf a trip, and the farm then waits offline for a "bakery depleted" while
@@ -3348,7 +3356,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 );
             }
             const food0 = inv().length;
-            const room = () => 28 - inv().length - KEEP_FREE;
+            // The coins of the first diamond take a slot of their own, and the two sapphires need the two free ones.
+            const room = () => 28 - inv().length - KEEP_FREE - Number(diamondsToSell > 0 && coins() === 0);
             if (needsOre()) {
                 const batch = Math.min(heatLeft(), room() - Math.max(0, KNIGHT_FOOD_ROOM - food()));
                 if (batch <= 0) end(false, 'no room for stun iron beside food');
@@ -3395,12 +3404,13 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         }
     };
 
-    /** Sells the diamond notes of the first bank trip at the gem stall, on the way to the knights. */
+    /** Sells the diamond notes of the first bank trip at the gem stall, on the way to the knights, and buys the sapphires that a later row needs. */
     const sellDiamonds = async () => {
         const note = certId(DIAMOND_ID), before = countById(inv(), note), c0 = coins(), t0 = clock();
         diamondsToSell = 0;
         if (before < 1) return;
         await walk(ARDOUGNE_GEM_STALL, 1);
+        let earned = 0;
         if ((await s.bot.openShop(/^gem merchant$/i).catch(() => ({ success: false }))).success) {
             try {
                 for (let i = 0; i < 4 && !died && !stop() && countById(inv(), note) > 0; i++) {
@@ -3408,11 +3418,21 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     await s.direct({ type: 'shopSell', slot: row.slot, amount: row.count > 1 ? 5 : 1, reason: 'SDK' });
                     await waitUntil(s, () => countById(inv(), note) < row.count, { timeoutTicks: 3 });
                 }
+                earned = coins() - c0;
+                const owned = [SAPPHIRE_ID, ...GAMES_NECKLACE_IDS].reduce((n, id) => n + countById(inv(), id) + countById(s.bankView?.() ?? [], id), 0);
+                const gem = (s.sdk.getState()?.shop.shopItems ?? []).find(i => i.id === SAPPHIRE_ID);
+                const want = stallSapphires({ slayer: s.sdk.getSkill('Slayer')?.baseLevel ?? 99, owned, shelf: gem?.count ?? 0, free: 28 - inv().length });
+                if (gem && want > 0 && !died && !stop()) {
+                    const had = countById(inv(), SAPPHIRE_ID);
+                    await s.bot.buyFromShop(gem, want);
+                    await waitUntil(s, () => countById(inv(), SAPPHIRE_ID) >= had + want, { timeoutTicks: 3 });
+                    console.log(`KNIGHT_SAPPHIRES ${JSON.stringify({ want, got: countById(inv(), SAPPHIRE_ID) - had, coins: coins() - c0 - earned })}`);
+                }
             } finally {
                 await s.bot.closeShop();
             }
         }
-        console.log(`KNIGHT_DIAMONDS_SOLD ${JSON.stringify({ sold: before - countById(inv(), note), coins: coins() - c0, ticks: clock() - t0 })}`);
+        console.log(`KNIGHT_DIAMONDS_SOLD ${JSON.stringify({ sold: before - countById(inv(), note), coins: earned, ticks: clock() - t0 })}`);
     };
 
     const foodByTrade = async (timeout = 180_000): Promise<boolean> => {
