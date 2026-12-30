@@ -1695,24 +1695,12 @@ export const campReservedSlots = (wantedDrops: number, wornItems: number) => Mat
 
 export type CampEnd = 'done' | 'deadline' | CampLeave;
 
-/** The camp fights with the weapon. The runes for the cave wall stay in the pack: the quest attack casts a strike when the
- *  pack holds its runes. */
-async function farmCampDrops(...args: Parameters<typeof runCampDrops>): Promise<CampEnd> {
-    const [q] = args, kept = q.keptForQuest?.();
-    q.keepForQuest?.(LEGENDS_RUNE_WALL);
-    try {
-        return await runCampDrops(...args);
-    } finally {
-        q.keepForQuest?.(kept);
-    }
-}
-
 /**
  * Kills camp NPCs and loots the listed drops until wantCount are held or the deadline passes. A refused attack ("Someone
  * else is fighting that.") blocks the clicked NPC (druid-loop-steps.ts druidRefusalStep). When campLeaveReason gives a
  * reason that `leave` accepts, the camp ends with that reason, before the live watch sees an idle stall.
  */
-async function runCampDrops(
+async function farmCampDrops(
     q: QuestPrepHandle,
     camp: DropCamp,
     dropIds: readonly number[],
