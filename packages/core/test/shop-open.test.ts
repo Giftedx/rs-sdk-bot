@@ -67,7 +67,7 @@ describe('a dropped Trade click is sent again (route chain 51583938254 seed 12)'
 
 const TRADE = [{ text: 'Talk-to', opIndex: 1 }, { text: 'Trade', opIndex: 3 }];
 /** The Varrock general store of route run 52806509281 seed 79 at tick 50, with a server that reaches `reach` only. */
-function varrock(opts: { reach: (click: number, npc: number) => boolean; assistant?: Record<string, unknown> | null; keeper?: Record<string, unknown>; doors?: boolean; reason?: string }) {
+function varrock(opts: { reach: (click: number, npc: number) => boolean; assistant?: Record<string, unknown> | null; keeper?: Record<string, unknown>; doors?: boolean; reason?: string; message?: string }) {
     const clicks: number[] = [], doors: string[] = [];
     const state = {
         player: { worldX: 3214, worldZ: 3415, level: 0 }, shop: { isOpen: false }, dialog: { isOpen: false },
@@ -83,7 +83,7 @@ function varrock(opts: { reach: (click: number, npc: number) => boolean; assista
             const npc = target instanceof RegExp ? state.nearbyNpcs.find(n => target.test(n.name))! : target;
             await sdk.sendInteractNpc(npc.index, 3);
             state.shop.isOpen = opts.reach(clicks.length, npc.index);
-            return state.shop.isOpen ? { success: true, message: '' } : { success: false, message: `Cannot reach ${npc.name}`, reason: opts.reason ?? 'cant_reach' };
+            return state.shop.isOpen ? { success: true, message: '' } : { success: false, message: opts.message ?? `Cannot reach ${npc.name}`, reason: opts.reason ?? 'cant_reach' };
         },
         async openDoor(d: { x: number; z: number }) { doors.push(`${d.x},${d.z}`); return { success: true, message: '' }; },
     };
@@ -122,6 +122,10 @@ describe('a seller that the server cannot reach (route run 52806509281 seed 79)'
         const shut = varrock({ reach: click => click === 2, assistant: null, keeper: { reachable: false }, doors: true });
         expect((await shut.open()).success).toBe(true);
         expect(shut.doors).toEqual(['3214,3415']);
+        // The client finds no route and sends nothing: ActionExecutor.wrapClientAction gives this message.
+        const refused = varrock({ reach: click => click === 2, assistant: null, keeper: { reachable: false }, doors: true, message: 'Failed to interact with NPC: cant_reach' });
+        expect((await refused.open()).success).toBe(true);
+        expect(refused.doors).toEqual(['3214,3415']);
         const wall = varrock({ reach: () => false, assistant: null, keeper: { reachable: false } });
         expect((await wall.open()).success).toBe(false);
         expect(wall.clicks).toHaveLength(1);

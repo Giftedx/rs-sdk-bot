@@ -50,7 +50,7 @@ const SHOP_ROOM_DOOR_REACH = 5;
  * and its door at 3234,3426 stands shut on the map: live HaggisBTW stood one tile from him and sent six dead trades.
  */
 export async function openShopRoomDoor(s: Pick<SessionCore, 'sdk' | 'bot'>, failure: string | undefined): Promise<boolean> {
-    if (!/cannot reach|can't reach/i.test(failure ?? '')) return false;
+    if (!/cannot reach|can'?t[ _]reach/i.test(failure ?? '')) return false;
     const door = (s.sdk.getState()?.nearbyLocs ?? [])
         .filter(l => /door|gate/i.test(l.name) && l.distance <= SHOP_ROOM_DOOR_REACH && l.optionsWithIndex.some(o => /^open$/i.test(o.text)))
         .sort((a, b) => a.distance - b.distance)[0];
