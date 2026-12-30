@@ -1283,7 +1283,7 @@ export function hauntedmineHeld(stage: number): readonly number[] {
 
 /** The runes of the Treus fight, which a stage after the fight does not stage. */
 export function hauntedmineSpent(stage: number): readonly number[] {
-    return stage >= 9 ? [565] : [];
+    return stage >= 9 ? [565, 556] : [];
 }
 
 /**

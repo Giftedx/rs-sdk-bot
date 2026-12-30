@@ -66,7 +66,7 @@ describe('Haunted Mine resume', () => {
         }
         expect(start(10, 2789, 4430, [1755])).toMatchObject({ inPlace: true });
         for (const [x, z] of [[3446, 3236], [2730, 4563], [3512, 3480]] as const) expect(start(9, x, z, kit)).not.toHaveProperty('inPlace');
-        expect(resume.spent!(9)).toEqual([565]);
+        expect(resume.spent!(9)).toEqual([565, 556]);
         expect(resume.spent!(8)).toEqual([]);
     });
 

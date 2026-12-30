@@ -2489,6 +2489,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             const bankWeapons = grailBankWeapons(quest, !!resumed, baseLevel('Magic'), new Map([...food, ...base]), (id) => countItems(ownedAll, id));
             for (const id of bankWeapons) base.delete(id);
+            // The teleport out of the mine casts 3 air runes (hauntedMineExitTelePlan). Without them the way out is a walk.
+            if (treusDead && countItems(ownedAll, 556) > 0) base.set(556, Math.min(3, countItems(ownedAll, 556)));
             if (quest === 'hauntedmine' && base.has(565)) {
                 const n = base.get(565)!;
                 // A rune whose every seller the shop memory marks drained, or the world's open record shows camped, has

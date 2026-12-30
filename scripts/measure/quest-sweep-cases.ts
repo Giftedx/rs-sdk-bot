@@ -1589,7 +1589,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x, z, level: 0 }, coins: 0, bank: [],
         varps: { ...PRESETS.quest_hauntedmine!.varps, 382: stage, 383: (1 << 10) | (1 << 22) }, equipment: [{ id: 1387, count: 1, slot: 3 }],
         inventory: [{ id: 1755, count: 1 }, { id: 4075, count: 1 }, { id: 4077, count: 1 }, { id: 556, count: 12 }] },
-      pass: (s: string) => ok(s) && /^MILESTONE 11 /m.test(s) && !/^MILESTONE 9 /m.test(s) && !/^QUEST_SWEEP_(HAUNTED_CAST|FIGHT_MEALS|FOOD_SHORT) /m.test(s)
+      pass: (s: string) => ok(s) && /^MILESTONE 11 /m.test(s) && !/^MILESTONE 9 /m.test(s) && !/^QUEST_SWEEP_(HAUNTED_CAST|FIGHT_MEALS|FOOD_SHORT|GATHER_WALK) /m.test(s)
         && (mode === '9-poor') === !/^HM_IN_PLACE /m.test(s) })),
     // Live IronKilt plan-70: Magic 99, 55,099 coins, no blood, death or chaos runes, and the Magic Guild shelf with 0
     // blood, 0 death and 1000 chaos. shop-drain.ts buys out the guild's blood and death shelves first. The sweep plans
