@@ -652,13 +652,14 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
     });
 
     test('the specialist challenges a tank that asked, and never a stranger', async () => {
-        const { pickDuelTank } = await import('./combat-quest-specialists');
+        const { pickDuelTank, strengthDoses } = await import('./combat-quest-specialists');
         const view = [{ name: 'Stranger' }, { name: 'Tank A' }, { name: 'Tank B' }];
         const tanks = ['tank a', 'tank b'];
         expect(pickDuelTank(view, tanks, new Set(['stranger', 'tank b']), null)?.name).toBe('Tank B');
         expect(pickDuelTank(view, tanks, new Set(), 'tank a')?.name).toBe('Tank B');
         expect(pickDuelTank(view, tanks, new Set(['tank a']), 'tank a')?.name).toBe('Tank A');
         expect(pickDuelTank([{ name: 'Stranger' }], tanks, new Set(['stranger']), null)).toBeUndefined();
+        expect(strengthDoses([{ id: 2440 }, { id: 161 }, { id: 2436 }])).toBe(5);
     });
 
     test('planSwingUpkeep keeps both prayers and both super potions up with one drink a tick', async () => {

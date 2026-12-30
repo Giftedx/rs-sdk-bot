@@ -1392,6 +1392,17 @@ async function goToDuelLobby(s: Session, stop: StopFn): Promise<void> {
 }
 
 export const DUEL_ENTRY_LIMIT = 300;
+/** How long the specialist waits in the lobby for new potions when it has at most one dose of super strength. */
+export const DUEL_KIT_WAIT = 40;
+
+export const strengthDoses = (inventory: readonly { id: number }[]): number =>
+    inventory.reduce((n, i) => { const at = (SUPER_STRENGTH_IDS as readonly number[]).indexOf(i.id); return at < 0 ? n : n + 4 - at; }, 0);
+
+/** A duel ends on a random tile, up to 26 tiles from the chest, and a player is in view only at 15 tiles or less. */
+function walkToDuelMeet(s: Session): void {
+    const p = posOf(s);
+    if (p && d8({ x: p.worldX, z: p.worldZ }, DUEL_MEET) > 2) void s.direct({ type: 'walkTo', x: DUEL_MEET.x, z: DUEL_MEET.z, running: true, reason: 'SDK' });
+}
 
 /** Starts a duel without a stake against one of the tanks. Gives the name of the tank when both stand in the pit. */
 async function enterDuel(s: Session, o: { tankNames: readonly string[]; last: string | null; takeKit: () => Promise<boolean>; stop: StopFn }): Promise<string | null> {
@@ -1408,11 +1419,15 @@ async function enterDuel(s: Session, o: { tankNames: readonly string[]; last: st
             if (!stepDuelWindow(s, w, true)) {
                 if (activeContinueDialog(s)) void s.sdk.sendClickDialog(0);
                 if (await o.takeKit()) continue;
-                const tank = pickDuelTank(s.sdk.getState()?.nearbyPlayers ?? [], o.tankNames, duelAsked(s), o.last);
+                const waitsForKit = s.tick() - began < DUEL_KIT_WAIT && strengthDoses(s.sdk.getInventory()) <= 1;
+                const tank = waitsForKit ? undefined : pickDuelTank(s.sdk.getState()?.nearbyPlayers ?? [], o.tankNames, duelAsked(s), o.last);
                 if (tank && s.tick() - lastAsk >= 2) {
                     lastAsk = s.tick();
                     opponent = (tank.name ?? '').toLowerCase();
                     void s.direct({ type: 'interactPlayer', playerIndex: tank.index, optionIndex: 1, reason: 'SDK' });
+                } else if (!tank && s.tick() - lastAsk >= 3) {
+                    lastAsk = s.tick();
+                    walkToDuelMeet(s);
                 }
             }
         }
@@ -1495,6 +1510,9 @@ async function runDuelTankLoop(s: Session, o: { specialistName: string; keepKit:
         if (specialist && s.tick() - lastAsk >= 2) {
             lastAsk = s.tick();
             void s.direct({ type: 'interactPlayer', playerIndex: specialist.index, optionIndex: wantKit ? 4 : 1, reason: 'SDK' });
+        } else if (!specialist && s.tick() - lastAsk >= 3) {
+            lastAsk = s.tick();
+            walkToDuelMeet(s);
         }
         await waitTicks(s, 1);
     }
@@ -1557,6 +1575,8 @@ export async function runWildyPvpSwings(
     const duel = opts.place === 'duel';
     const potionKit = potionKitOf(opts.place ?? 'keep');
     let lastTank: string | null = null;
+    let entry = 0;
+    let pitAt = 0;
     // Takes the potions when the supplier asks for the trade. True when it used ticks.
     const takeKit = async (): Promise<boolean> => {
         if (!tradeAsked(s, opts.supplierName)) return false;
@@ -1608,6 +1628,7 @@ export async function runWildyPvpSwings(
         lastHp = hp;
         r.lowHp = Math.min(r.lowHp, hp);
         if (stat.experience > lastXp) {
+            if (duel && lastXpTick === null) console.log(`DUEL_START n=${r.duels} tank=${current} entry=${entry} firstHit=${now - pitAt}`);
             if (lastXpTick !== null && current !== null) r.lostTicks += lostSwingTicks(now - lastXpTick, attackRate);
             lastXpTick = now;
             lastXp = stat.experience;
@@ -1625,7 +1646,9 @@ export async function runWildyPvpSwings(
             if (!inDuelPit(p)) {
                 current = null;
                 const tank = await enterDuel(s, { tankNames: opts.tankNames, last: lastTank, takeKit, stop: opts.shouldStop });
-                r.entryTicks += s.tick() - now;
+                entry = s.tick() - now;
+                pitAt = s.tick();
+                r.entryTicks += entry;
                 r.duels++;
                 lastTank = current = tank;
                 lastXpTick = null;
