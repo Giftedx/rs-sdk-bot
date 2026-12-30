@@ -72,12 +72,20 @@ export type SegmentRow = {
   ticks: number | null; startPlaytime: number; endPlaytime: number | null;
   startFingerprint: string; endFingerprint: string | null;
   ledger: Ledger | null; wallMs: number; result: string | null; caseHash: string;
+  // Not ok, but each row ended after an escape or a death (RouteSegment.finished): the chain goes on from its save.
+  escaped?: boolean;
   // The files the cached result depends on: the files the run loaded, or the static closure when the record was
   // incomplete (dep-cache.ts segmentDeps).
   deps?: { source: DepSource; files: number };
   // The logged-in ticks of each plan row the segment played (sessionRowTicks).
   rows?: RowTicks[];
 };
+
+/** The class of a chain run. Only `green` is a proof: `escaped` played each row, but left a fight for its life or died. */
+export function routeVerdict(rows: readonly Pick<SegmentRow, 'ok' | 'escaped'>[], count: number): 'green' | 'escaped' | 'stopped' {
+  if (!rows.length || rows.length !== count || rows.some(r => !r.ok && !r.escaped)) return 'stopped';
+  return rows.every(r => r.ok) ? 'green' : 'escaped';
+}
 
 export type RowTicks = { row: string; ticks: number; carried: boolean; logins: number };
 
@@ -1075,13 +1083,16 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         for (const line of benchLines(run.out)) console.log(line);
         const { r, text } = run;
         writeFileSync(log, text);
-        const ok = checkSaves(!!r?.ok && r.endSettled === true && existsSync(endSave), text);
+        const settled = r?.endSettled === true && existsSync(endSave);
+        const ok = checkSaves(!!r?.ok && settled, text);
+        const escaped = !ok && !audit && !r?.ok && settled && !!seg.finished?.(text) && checkSaves(true, text);
+        const ended = ok || escaped;
         row = {
-          i, id: seg.id, key, ok, cached: false, ticks: ok ? r!.savedTicks ?? null : null, startPlaytime: from.playtime,
-          endPlaytime: ok ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ok ? r!.endFingerprint ?? null : null,
+          i, id: seg.id, key, ok, ...(escaped ? { escaped } : {}), cached: false, ticks: ended ? r!.savedTicks ?? null : null, startPlaytime: from.playtime,
+          endPlaytime: ended ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ended ? r!.endFingerprint ?? null : null,
           ledger: parseLedgers(text), wallMs: Date.now() - t0, result: run.failure, caseHash,
         };
-        const rowTicks = ok && row.endPlaytime !== null ? sessionRowTicks(text, seg.rows ?? [seg.id], from.playtime, row.endPlaytime) : null;
+        const rowTicks = ended && row.endPlaytime !== null ? sessionRowTicks(text, seg.rows ?? [seg.id], from.playtime, row.endPlaytime) : null;
         if (rowTicks) row.rows = rowTicks;
         if (spanProbe) {
           row.id = opts.from + '..' + opts.to;
@@ -1116,7 +1127,9 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         });
       }
       // A hosted job log keeps stdout only: the reason of a failed segment goes there.
-      if (!row.ok) {
+      if (row.escaped) {
+        console.log(`ROUTE_CHAIN_ESCAPE ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => /^(?:HP_FLOOR (?:escape|dead|stop)|EVENT flee_guard flee|DEATH) /.test(l)).slice(0, 20).join('\n')}`);
+      } else if (!row.ok) {
         const text = readFileSync(log, 'utf8');
         const partial = seg.rows && failedSessionProgress(text, seg.rows, from.playtime);
         if (partial) console.log(`ROUTE_CHAIN_PARTIAL ${JSON.stringify({ seed, segment: name, ...partial })}`);
@@ -1124,8 +1137,8 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
       }
       rows.push(row);
       console.log(`${audit ? 'AUDIT_STAGE' : 'ROUTE_CHAIN_SEGMENT'} ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
-      for (const r of row.ok ? row.rows ?? [] : []) console.log(`${spanProbe ? 'AUDIT_ROW' : 'ROUTE_CHAIN_ROW'} ${JSON.stringify({ seed, segment: name, cached: row.cached, ...r })}`);
-      if (!row.ok && !audit) break;
+      for (const r of row.ok || row.escaped ? row.rows ?? [] : []) console.log(`${spanProbe ? 'AUDIT_ROW' : 'ROUTE_CHAIN_ROW'} ${JSON.stringify({ seed, segment: name, cached: row.cached, ...r })}`);
+      if (!row.ok && !row.escaped && !audit) break;
       start = endSave;
     }
   } finally {
@@ -1140,7 +1153,8 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
     return { summary, rows };
   }
   const total = rows.reduce((n, r) => n + (r.ticks ?? 0), 0);
-  const summary = { route: route.name, seed, account: process.env.IRONMAN_PLAN_ACCOUNT ?? null, ok: done, segments: rows.length, of: route.segments.length, ticks: done ? total : null, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null };
+  const verdict = routeVerdict(rows, last + 1);
+  const summary = { route: route.name, seed, account: process.env.IRONMAN_PLAN_ACCOUNT ?? null, ok: done, verdict, segments: rows.length, of: route.segments.length, ticks: verdict === 'stopped' ? null : total, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null };
   writeFileSync(join(dir, 'report.json'), JSON.stringify({ ...summary, rows }, null, 1));
   if (!opts.from && !opts.to) {
     const meta = tools.manifestMeta();
@@ -1166,7 +1180,7 @@ function table(rows: SegmentRow[]): string {
   const body = rows.map(r => {
     cum += r.ticks ?? 0;
     const l = r.ledger;
-    return [`${String(r.i).padStart(2, '0')}-${r.id}`, r.ok ? 'ok' : 'FAIL', String(r.ticks ?? '-'), String(cum), String(l?.move ?? '-'), String(l?.anim ?? '-'), String(l?.dialog ?? '-'), String(l?.idle ?? '-'), String(l?.xp ?? '-'), r.cached ? 'yes' : '', (r.wallMs / 1000).toFixed(1)];
+    return [`${String(r.i).padStart(2, '0')}-${r.id}`, r.ok ? 'ok' : r.escaped ? 'ESC' : 'FAIL', String(r.ticks ?? '-'), String(cum), String(l?.move ?? '-'), String(l?.anim ?? '-'), String(l?.dialog ?? '-'), String(l?.idle ?? '-'), String(l?.xp ?? '-'), r.cached ? 'yes' : '', (r.wallMs / 1000).toFixed(1)];
   });
   const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
   const line = (cells: string[]) => cells.map((c, i) => (i === 0 ? c.padEnd(w[i]!) : c.padStart(w[i]!))).join('  ');
@@ -1317,6 +1331,6 @@ if (import.meta.main) {
   };
   const { summary, rows } = await execute().finally(() => owned?.stop('probe complete'));
   if ('independent' in summary) process.exit(summary.ok ? 0 : 1);
-  console.log(`\n${route.name} seed ${seed} (${route.rules})\n${table(rows)}\n${summary.ok ? `route ${summary.ticks} ticks` : `stopped at ${summary.failed}`}`);
+  console.log(`\n${route.name} seed ${seed} (${route.rules})\n${table(rows)}\n${summary.ok ? `route ${summary.ticks} ticks` : 'verdict' in summary && summary.verdict === 'escaped' ? `not green: finished with an escape after ${summary.ticks} ticks, first in ${summary.failed}` : `stopped at ${summary.failed}`}`);
   process.exit(summary.ok ? 0 : 1);
 }

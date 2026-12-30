@@ -8,7 +8,7 @@ import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generato
 import { readSeenGoods } from './live-goods';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
 import { parseHostedProbe } from './route-probe';
-import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, seenStart, sessionRowTicks, spanStart, speculationPlan, verifyLine, withinProbeDeadline, benchLines } from './route-chain';
+import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, routeVerdict, seenStart, sessionRowTicks, spanStart, speculationPlan, verifyLine, withinProbeDeadline, benchLines } from './route-chain';
 
 test('single and span probes record client packets with live clocks and random events off', () => {
   for (const span of [false, true]) {
@@ -608,4 +608,13 @@ test('a segment that plays rows in one login splits its ticks at each row checkp
 test('the job log keeps the times and the world events of a bench', () => {
   const out = 'AIO_BENCH_START x\nWORLD_EVENTS {"doors":2}\nWORLD_EVENTS_GAP {"none":["late"]}\nAIO_BENCH_TIMING {}\nAIO_BENCH_RESULT {}\n';
   expect(benchLines(out)).toEqual(['WORLD_EVENTS {"doors":2}', 'WORLD_EVENTS_GAP {"none":["late"]}', 'AIO_BENCH_TIMING {}']);
+});
+
+test('a route with an escape is not green, and a missing segment stops it', () => {
+  const ok = { ok: true }, escaped = { ok: false, escaped: true }, failed = { ok: false };
+  expect(routeVerdict([ok, ok], 2)).toBe('green');
+  expect(routeVerdict([ok, escaped], 2)).toBe('escaped');
+  expect(routeVerdict([escaped, failed], 2)).toBe('stopped');
+  expect(routeVerdict([ok], 2)).toBe('stopped');
+  expect(routeVerdict([], 0)).toBe('stopped');
 });

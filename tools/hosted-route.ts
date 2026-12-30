@@ -19,9 +19,9 @@ import { encodeGoods, goodsId, goodsOf } from '../scripts/measure/live-goods';
 import { parseHostedProbe, parseProbeArgs, unsavedSeeds, wrongOrder, type PlanLogins, type SavedRun } from '../scripts/measure/route-probe';
 export { parseProbeArgs } from '../scripts/measure/route-probe';
 
-type Segment = { seed: number; i: number; id: string; ok: boolean; cached: boolean; ticks: number | null; ledger: { move: number; idle: number; dialog: number; anim: number } | null; result: string | null };
+type Segment = { seed: number; i: number; id: string; ok: boolean; escaped?: boolean; cached: boolean; ticks: number | null; ledger: { move: number; idle: number; dialog: number; anim: number } | null; result: string | null };
 export type SpeculateSegment = { seed: number; i: number; id: string; ok: boolean; guessed: boolean; ticks?: number | null; wallMs: number };
-type Result = { seed: number; ok: boolean; ticks: number | null; partialTicks: number; segments: number; of: number; cached: number; failed: string | null };
+type Result = { seed: number; ok: boolean; verdict?: 'green' | 'escaped' | 'stopped'; ticks: number | null; partialTicks: number; segments: number; of: number; cached: number; failed: string | null };
 
 function gh(args: string[]): string {
   const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
@@ -364,12 +364,12 @@ export function formatSeeds(rows: { seed: number; segments: Segment[]; result?: 
   const head = ['segment', ...rows.map(r => `seed ${r.seed}`)];
   const body = ids.map(id => [id, ...rows.map(r => {
     const s = r.segments.find(x => `${String(x.i).padStart(2, '0')}-${x.id}` === id);
-    return !s ? '-' : s.ok ? `${s.ticks}${s.cached ? '*' : ''}` : 'FAIL';
+    return !s ? '-' : s.ok ? `${s.ticks}${s.cached ? '*' : ''}` : s.escaped ? `${s.ticks}!` : 'FAIL';
   })]);
-  body.push(['total', ...rows.map(r => r.result?.ok ? String(r.result.ticks) : r.result ? `stop ${r.result.partialTicks}` : r.conclusion)]);
+  body.push(['total', ...rows.map(r => r.result?.ok ? String(r.result.ticks) : r.result?.verdict === 'escaped' ? `escape ${r.result.ticks}` : r.result ? `stop ${r.result.partialTicks}` : r.conclusion)]);
   const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
   const line = (c: string[]) => c.map((x, i) => (i === 0 ? x.padEnd(w[i]!) : x.padStart(w[i]!))).join('  ');
-  return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n') + '\n(* = segment taken from the cache)';
+  return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n') + '\n(* = segment taken from the cache, ! = each row ended, but with an escape or a death: not green)';
 }
 
 if (import.meta.main) {
@@ -504,6 +504,6 @@ if (import.meta.main) {
   console.log(formatSeeds(rows));
   const totals = rows.map(r => r.result?.ok ? r.result.ticks! : null);
   const ok = totals.filter((t): t is number => t !== null).sort((a, b) => a - b);
-  console.log(`HOSTED_ROUTE ${JSON.stringify({ run, route, seeds: rows.map(r => r.seed), totals, median: ok.length ? ok[Math.floor((ok.length - 1) / 2)] : null })}`);
+  console.log(`HOSTED_ROUTE ${JSON.stringify({ run, route, seeds: rows.map(r => r.seed), totals, verdicts: rows.map(r => r.result?.verdict ?? null), median: ok.length ? ok[Math.floor((ok.length - 1) / 2)] : null })}`);
   process.exit(totals.every(t => t !== null) && totals.length ? 0 : 1);
 }
