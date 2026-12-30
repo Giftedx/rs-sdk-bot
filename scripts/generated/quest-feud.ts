@@ -309,6 +309,9 @@ try {
         },
     };
 
+    // The short walk of the SDK opens doors and gates and not this curtain (PASSAGE_LOC_RE in sdk/actions-helpers.ts), so it
+    // stands in front of it. The house has an open side to the west.
+    q.s.sdk.blockDoorTemporarily?.(0, 3345, 2955, 3_600_000);
     if (k.word(FEUD_VARP) === 0) await q.waitUntil(() => k.word(FEUD_VARP) > 0, 1);
     if (step() !== 'done' && (q.s.sdk.getSkill('Thieving')?.level ?? 0) < FEUD_THIEVING) await q.fail(`The Feud needs Thieving ${FEUD_THIEVING}`);
     console.log(`FEUD_START ${JSON.stringify({ step: step(), ...state(), needs: needs() })}`);
