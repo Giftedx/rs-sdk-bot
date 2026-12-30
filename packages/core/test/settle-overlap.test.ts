@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { attachLedger, closeWithin, setSessionLog, settle } from '../src/bot';
+import { attachLedger, closeWithin, loggedOutBySettle, setSessionLog, settle } from '../src/bot';
 import { startLedger } from '../src/ledger';
 import type { Session } from '../src/inprocess';
 import { holdSessionStop } from '../src/stop-hold';
@@ -12,6 +12,7 @@ test('an old settled session cannot hide a new owned session or its prior failur
     expect(await settle([first], false, 'first failed', { log: line => lines.push(line) })).toBe(false);
     expect(await settle([first, next], true, 'both ended', { log: line => lines.push(line) })).toBe(false);
     expect(closed).toEqual(['first', 'next']);
+    expect([first, next].map(loggedOutBySettle)).toEqual([true, true]);
     expect(lines.filter(line => line.startsWith('RESULT')).at(-1)).toBe('RESULT fail both ended');
 });
 
@@ -27,6 +28,7 @@ test('settle restores tickWaits.active on both normal completion and logout erro
         logout: async () => { throw Error('logout exploded'); },
     })).rejects.toThrow('logout exploded');
     expect(tickWaits.active).toBe(before);
+    expect([okSession, errSession].map(loggedOutBySettle)).toEqual([true, false]);
 });
 
 test('settle leaves combat with guards active before logout, and retries leaveCombat once after logout timeout', async () => {

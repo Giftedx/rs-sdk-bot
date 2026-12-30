@@ -203,7 +203,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     let sentinel: IronmanSentinel | null = null;
 
     const [
-        { openBot: rawOpenBot },
+        { openBot: rawOpenBot, loggedOutBySettle },
         { openQuest: rawOpenQuest },
         { safeSettleSessions: defaultSettleSessions, installSafeProcessHooks, toggleSessionHpFloor },
         scriptMod,
@@ -257,8 +257,10 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             for (const s of trackedSessions) stopWaits(s, detail);
             return settlePromise;
         }
-        settlePromise = trackedSessions.length > 0
-            ? safeSettleSessions(trackedSessions, okFlag, detail)
+        // The row passed, so a login that an earlier try of a step closed as failed does not fail it.
+        const open = okFlag ? trackedSessions.filter(s => !loggedOutBySettle(s)) : trackedSessions;
+        settlePromise = open.length > 0
+            ? safeSettleSessions(open, okFlag, detail)
             : Promise.resolve(true);
         return settlePromise;
     };
