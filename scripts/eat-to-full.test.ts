@@ -10,6 +10,10 @@ test('the next meal is the cheapest that does not waste half its heal, else the 
     expect(nextMeal([{ id: 385 }], 90)).toBe(385);
     expect(nextMeal([{ id: 385 }], 3)).toBe(385);
     expect(nextMeal([{ id: 1 }], 10)).toBeUndefined();
+    // A cabbage is no meal: the step names it (EAT=1965), and a meal goes first.
+    expect(nextMeal([{ id: 1965 }], 10)).toBeUndefined();
+    expect(nextMeal([{ id: 1965 }], 10, 1965)).toBe(1965);
+    expect(nextMeal([{ id: 1965 }, { id: 385 }], 10, 1965)).toBe(385);
     // Cake, bread and pizza are meals too.
     expect(nextMeal([{ id: 2293 }], 90)).toBe(2293);
     expect(bankMeals([{ id: 1891, count: 5 }], [], 1, 50)).toEqual([{ id: 1891, amount: 5 }]);

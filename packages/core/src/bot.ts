@@ -10,7 +10,7 @@ export {
     releaseLine,
     serverFromEnv,
     sessionDied,
-    unseenDeath,
+    atRespawn, tilesFromRespawn, unseenDeath,
     stopReasonOf,
     watchUnexpectedEnd,
     type BotRecord,

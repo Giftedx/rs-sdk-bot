@@ -2,7 +2,7 @@
 // a quest step with a try left plays again (plan-stages.ts questsAgain), and for each other step the row starts again from its
 // first step, as a new entry does. So the account, its bank, the coins and the kit are read again, and each step decides on them.
 // The second death of the entry ends the row, and a repair mark starts it again (core/src/ironman-accounts.ts FAILED_STAGE_KINDS).
-import { namesDeath, type DeathRecord } from '../../packages/core/src/bot';
+import { atRespawn, namesDeath, type DeathRecord } from '../../packages/core/src/bot';
 import { inWilderness } from '../../packages/core/src/danger';
 import { RESOURCE_SITES, type ResourceSite, type SiteBox } from '../../packages/core/src/site-census';
 import { yardHunterError } from '../../packages/workers/src/gather/bone-yard';
@@ -11,16 +11,49 @@ import { wildHunterError } from '../../packages/workers/src/quest/legends-prep';
 /** True for a result that names a death, and false for the readings `died=false` and `"died":false`. */
 export const isDeath = namesDeath;
 /** True when a failed step died. The mining and Slayer workers name no death ("mining health or life changed", "Slayer hunt
- *  stopped"), so the record of the login counts too: `before` is the one that it held at the start of the step. */
-export const stepDied = (result: string, login: { record?: DeathRecord; before?: DeathRecord; dead?: boolean }): boolean =>
-    isDeath(result) || !!login.dead || (!!login.record && login.record !== login.before);
+ *  stopped"), so the record of the login counts too: `before` is the one that it held at the start of the step.
+ *  A step can also end well (`ok`) after a death: the shop had sold the goods already. The death still ends the login
+ *  (`ending`, core bot deathRecoveryOf), and its stop limit cuts the next step off 1,000 ticks later. */
+export const stepDied = (result: string, login: { record?: DeathRecord; before?: DeathRecord; dead?: boolean; ok?: boolean; ending?: boolean }): boolean =>
+    login.ok ? !!login.ending : isDeath(result) || !!login.dead || (!!login.record && login.record !== login.before);
+
+/** What follows the death of a step: the row from its first step, the next step on a new login, or the rule of the step for its failure.
+ *  A step that ended well has no failure and no second try, but its goods can be lost, so the row looks at each step again. */
+export const afterStepDeath = (o: { cut: boolean; ok: boolean; meal: boolean; failure: 'again' | 'on' | 'stop' }): 'row' | 'login' | 'step' =>
+    o.cut ? !o.meal && (o.ok || o.failure === 'stop') ? 'row' : 'step' : o.ok ? 'login' : 'step';
 
 /** What a row knows of a death. The death of a step in a child process has no goods, and combat level 0. */
-export type RowDeathRecord = Omit<DeathRecord, 'held'> & { readonly held?: DeathRecord['held'] };
+export type RowDeathRecord = Omit<DeathRecord, 'held'> & { readonly held?: DeathRecord['held']; readonly seen?: 'at login' };
 /** The record of a step in a child process, from the line that retry-safe-stop.ts hands on. */
 export function recordOfLine(line: string): RowDeathRecord | undefined {
     const m = /^RETRY_SAFE_STOP_DEATH at=(\d+),(\d+),(\d) .*?\bby=(.*?) taken=/.exec(line);
     return m ? { tick: 0, at: { x: +m[1]!, z: +m[2]!, level: +m[3]! }, by: m[4]!, combat: 0 } : undefined;
+}
+
+/** An account at the end of a login, or at the start of the next one. `carried` is the pack and the worn items, by item id. */
+export interface LastSeen {
+    readonly at: { readonly x: number; readonly z: number; readonly level: number };
+    readonly hp: { readonly now: number; readonly max: number };
+    /** 0 when the source does not have it. */
+    readonly combat: number;
+    readonly carried: ReadonlyMap<number, number>;
+}
+/** A death leaves at most three goods, and one more with Protect Item, each a single one of its stack (server death.rs2). */
+const KEPT = 4;
+/** The runes of one Lumbridge teleport: air, earth and law. */
+const TELEPORT_RUNES: ReadonlyMap<number, number> = new Map([[556, 3], [557, 1], [563, 1]]);
+/**
+ * The death of an account while no script watched it: in its logout, or alone in the world after a lost connection. All three
+ * signs must be there: the respawn tile, the Hitpoints of a respawn (all of them, or 1 after a kill by a player) and a pack of
+ * which only the goods that a death keeps remain. A teleport to Lumbridge has the first two, and takes its runes.
+ */
+export function deathAtLogin(before: LastSeen | undefined, now: LastSeen): RowDeathRecord | undefined {
+    if (!before || !atRespawn(before.at, now.at)) return undefined;
+    // One Hitpoint can come back before the logout.
+    if (now.hp.now > 2 && now.hp.now < now.hp.max) return undefined;
+    if ([...now.carried.values()].reduce((n, c) => n + c, 0) > KEPT) return undefined;
+    if (![...goodsLost(before.carried, now.carried)].some(([id, n]) => n > (TELEPORT_RUNES.get(id) ?? 0))) return undefined;
+    return { tick: 0, at: { ...before.at }, by: 'unknown', combat: before.combat || now.combat, held: before.carried, respawnHp: now.hp.now, seen: 'at login' };
 }
 
 /** The first death of a row entry, from its step to the report of the next try. */
@@ -104,7 +137,7 @@ export function deathReport(stage: string, death: RowDeath, end: DeathEnd, owned
     const again = [...death.lost ?? []].map(([id, n]) => [id, Math.min(n, (owned.get(id) ?? 0) - (death.owned.get(id) ?? 0))] as const).filter(([, n]) => n > 0);
     const at = death.record?.at;
     return `DEATH row ${JSON.stringify({
-        stage, step: death.step.slice(0, 120), at: at ? `${at.x},${at.z},${at.level}` : null, by: death.record?.by ?? null,
+        stage, step: death.step.slice(0, 120), at: at ? `${at.x},${at.z},${at.level}` : null, by: death.record?.by ?? null, ...(death.record?.seen ? { seen: death.record.seen } : {}),
         lost: death.lost && Object.fromEntries(death.lost), again: Object.fromEntries(again), ticks: ticksSince(death), end, ...(why ? { why: why.slice(0, 200) } : {}),
     })}`;
 }
