@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseJm2 } from '../../knowledge/src/jm2';
 import { FALADOR_COOK_RANGE } from '../../../scripts/generated/quest-hero';
-import { HERO_BLACKARM, HERO_JOURNAL_TITLE, HERO_RESUME_FARES, heroBlackArmPlan, heroBlackArmStage, heroResumeFares, heroResumeKitHeld, heroSarimAirs, heroTeleportBill } from '../src/quest/hero-resume';
+import { HERO_BLACKARM, HERO_JOURNAL_TITLE, HERO_RESUME_FARES, heroBlackArmPlan, heroBlackArmStage, heroResumeFares, heroResumeKitHeld, heroSarimAirs, inHeroMansion, heroTeleportBill } from '../src/quest/hero-resume';
 
 const counts = (ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 // HaggisIron's pack and worn items when plan-39-heroes-quest stopped in the mansion (status file).
@@ -160,4 +160,10 @@ describe('heroSarimAirs', () => {
     test('the coins of Gerrant and his bait stay in the pack', () => {
         expect(heroSarimAirs(held({ 556: 2, 563: 3, 995: 135 }), 1)).toBe(9);
     });
+});
+
+test('the jetty of Brimhaven and the ground north of the wall are outside the mansion', () => {
+    expect([[2774, 3188], [2775, 3197], [2765, 3199]].map(([x, z]) => inHeroMansion(x!, z!))).toEqual([true, true, true]);
+    // A run without Grip's keys stood at 2775,3200 behind the wall and never went to Garv's door.
+    expect([[2775, 3234], [2775, 3200], [2774, 3187]].map(([x, z]) => inHeroMansion(x!, z!))).toEqual([false, false, false]);
 });

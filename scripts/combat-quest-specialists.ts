@@ -1,7 +1,7 @@
 // Shared specialist combat-quest kits, navigation, supplier/tank companion helpers, and PvP training loops.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { accountOf, awaitBotReady, botWork, closeWithin, finish, getWorld, logoutSession, openBot, relogSession, serverFromEnv } from '../packages/core/src/bot';
+import { accountOf, awaitBotReady, botWork, closeWithin, finish, gameHostAnswers, getWorld, logoutSession, openBot, relogSession, serverFromEnv } from '../packages/core/src/bot';
 import { openBankOrChest } from '../packages/core/src/bank-trip';
 import { protectedFromMelee } from '../packages/core/src/danger';
 import { withDoorPolicy } from '../packages/core/src/door-policy';
@@ -22,7 +22,6 @@ import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { tradePartners } from '../packages/core/src/tradeguard';
 import { WATERFALL_ISLAND_TRAVEL } from '../packages/core/src/travel';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
-import { gameDialAddress } from '../packages/core/src/websocket-proxy';
 import { escortGate } from '../packages/workers/src/pvp/escort';
 import { weaveCooldownTick } from '../packages/workers/src/combat';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
@@ -2241,10 +2240,8 @@ export async function awaitServerAnswer(server: string, o: {
     stopped?: () => boolean; limitMs?: number; pauseMs?: number;
     ask?: (url: string) => Promise<boolean>;
 } = {}): Promise<void> {
-    const url = `${isLocalServer(server) ? `http://${server}` : gameDialAddress(`https://${server}`)}/crc`;
-    const ask = o.ask ?? (async (u: string) => (await fetch(u, { signal: AbortSignal.timeout(5_000) })).ok);
     const from = Date.now();
-    while (!await ask(url).catch(() => false)) {
+    while (!await gameHostAnswers(server, o.ask)) {
         if (o.stopped?.()) throw Error('stopped while the server gave no answer');
         if (Date.now() - from >= (o.limitMs ?? SERVER_ANSWER_MS)) throw Error('the server gave no answer after the connection was lost');
         await Bun.sleep(o.pauseMs ?? 2_000);

@@ -3,13 +3,13 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
+    desertrescueStep, DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
-    trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
+    morttonOilLost, morttonSpent, SCORPION_OUTPOST_WEST, SCORPION_SEERS, trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent, vikingLost, vikingSpent,
 } from '../src/quest/resume';
-import { questLeftover } from '../src/quest/sweep-plan';
+import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -275,6 +275,24 @@ describe('troll romance resume', () => {
         expect([20, 22, 25].map(trollloveSpent)).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
         expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4084], [4086]]);
     });
+    test('a plan, a dart tip or a dart that a death took is made again', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        const { desertrescue } = QUEST_RESUME;
+        // The slave clothes, the dart (1849), the tip (1853), the plans (1850) and the key (1852) of The Tourist Trap.
+        const slave = [1844, 1845, 1846];
+        expect([desertrescue!.spent!(14, has(...slave, 1853)), desertrescue!.spent!(14, has(...slave)), desertrescue!.spent!(10, has(1844, 1846)), desertrescue!.spent!(27, has())])
+            .toEqual([[1833, 1835, 1837, 2347, 2349], [1833, 1835, 1837], [], desertrescue!.spent!(27)]);
+        expect(([[15, 1849], [15, 1853], [15, 1850], [15, 1852], [14, 1850], [12, 1850], [12, 1852], [11, 1852], [16, 0], [13, 1850]] as const).map(([s, id]) => desertrescueStep(s, has(id))))
+            .toEqual([15, 14, 13, 11, 13, 12, 11, 11, 16, 13]);
+        expect([desertrescue!.held!(14, has(1853)).includes(1850), desertrescue!.held!(14, has()).includes(1850)]).toEqual([false, true]);
+    });
+    test('Shades of Mort\'ton keeps the hammer and a second dose while the sacred oil is lost', () => {
+        const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        for (const stage of [60, 65, 70, 75]) expect([stage, morttonSpent(stage, has()).includes(2347)]).toEqual([stage, false]);
+        for (const oil of [3432, 3430, 3438]) expect(morttonSpent(70, has(oil))).toContain(2347);
+        expect(morttonSpent(80, has())).toContain(2347);
+        expect([[55, false], [65, false], [65, true], [80, true]].map(([s, lost]) => morttonDosesNeeded(s as number, lost as boolean))).toEqual([2, 1, 2, 1]);
+    });
 });
 
 describe('fishing contest resume', () => {
@@ -461,4 +479,31 @@ test('Troll Stronghold goes on in place from the first rocks to the arena', () =
     expect(start(41, 2877, 3622)).not.toHaveProperty('inPlace');
     expect(start(10, 2877, 3622, () => 0)).not.toHaveProperty('inPlace');
     expect(start(10, 2880, 3594)).not.toHaveProperty('inPlace');
+});
+
+test("one dose of sacred oil makes no pyre logs, so the oil counts as lost (mortton_pyre.rs2 takes 2 doses)", () => {
+    const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+    expect(morttonOilLost(65, has(3436))).toBe(true);
+    expect(morttonOilLost(65, has(3434))).toBe(false);
+    expect(morttonOilLost(75, has(3438))).toBe(false);
+});
+
+test('a Scorpion Catcher resume without any cage goes to Thormac, and a banked cage comes along', () => {
+    const r = QUEST_RESUME.scorpion!, none = () => 0, has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+    expect(r.held!(2, none)).toEqual([456, 457, 458, 459, 460, 461, 462, 463]);
+    expect(r.held!(2, has(462))).toEqual([]);
+    expect(r.held!(1, none)).toEqual([456]);
+    expect(r.start!(2, none, undefined as never)).toEqual(SCORPION_SEERS);
+    expect(r.start!(2, has(456), undefined as never)).toEqual(SCORPION_OUTPOST_WEST);
+});
+
+test('a Fremennik Trials resume keeps the goods for what a death took', () => {
+    const has = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0), all = [995, 1917, 1965, 1942, 1957, 383];
+    expect(vikingSpent(5, has(3690, 3712, 3713))).toEqual(all);
+    expect(vikingSpent(5, has(3712, 3713))).toEqual([]);
+    expect(vikingSpent(5, has(3690, 3712))).toEqual([1965, 1942, 1957, 383]);
+    expect(vikingSpent(6, has(3690))).toEqual(all);
+    expect(vikingSpent(6, has())).toEqual([]);
+    expect(vikingSpent(7, has())).toEqual(all);
+    expect(vikingLost(5, has(3690, 3712, 3714))).toEqual({ lyre: false, keg: false, cracker: false });
 });

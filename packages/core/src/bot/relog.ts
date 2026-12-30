@@ -13,8 +13,10 @@
 // the session's LEDGER line is printed first, so the stage ledger still counts every logged-in tick.
 import type { Session } from '../inprocess';
 import { currentHostedScope } from './host-scope';
+import { isLocalServer } from '../localserver';
+import { gameDialAddress } from '../websocket-proxy';
 import { closeWithin, ledgers, logoutSession, sessionLogs, settling, stopSessionMonitors } from './monitors';
-import { borrowedFrom, isRelogEnded, latestSession, markRelogEnded, setLoginWait, setRelogPending, setSuccessor } from '../relog-chain';
+import { borrowedFrom, isRelogEnded, latestSession, loginWaitOf, markRelogEnded, setLoginWait, setRelogPending, setSuccessor } from '../relog-chain';
 
 export { BORROWED_FROM, borrowedFrom, chainTick, isRelogEnded, isRelogPending, latestSession } from '../relog-chain';
 
@@ -98,6 +100,84 @@ export const RELOG_ATTEMPTS = 5;
 export const RELOG_GATE_WAIT = /no worker progress: (?:active legacy\/different release|release peer state unknown|release build in progress)/i;
 export const RELOG_GATE_PAUSE_MS = 5_000;
 export const RELOG_GATE_WAIT_MS = 180_000;
+
+/**
+ * The window of the logins after a lost connection. The server keeps the player in the world for 500 ticks at least, and
+ * each of them is on the board clock. A login in that time takes the player over, which is no relog. So the login is
+ * tried every 6 s in the first minute and every 15 s to the end of the window. Then the caller fails as after any login.
+ */
+export const DROP_WINDOW_MS = 200_000;
+/** The pause before the next try, or null when it would end after the window. */
+export function dropPauseMs(droppedAt: number, now: number, least = 0): number | null {
+    const pause = Math.max(now - droppedAt < 60_000 ? 6_000 : 15_000, least);
+    return now + pause - droppedAt > DROP_WINDOW_MS ? null : pause;
+}
+/**
+ * The pause of a runner whose release check gives no answer for a peer (worker-release/peers.ts): 10 s, 5 times, and after a
+ * lost connection for as long as the login itself is tried. Null: the check fails.
+ */
+export const releaseCheckPauseMs = (attempt: number, droppedAt: number | null, now: number): number | null =>
+    (droppedAt === null ? null : dropPauseMs(droppedAt, now)) ?? (attempt < 6 ? 10_000 : null);
+/** A failure before the login: the claim authority or the release gate gave no answer. Each other refusal is final. */
+export const DROP_RETRY = /fleet swarm claim authority (?:unavailable|timed out)|etimedout|gitcredentialmanager|no worker progress: release peer state unknown/i;
+// A claim that never reached GitHub cost no call there. Each other failed claim can cost 13 calls (3 reads or pushes with
+// 2 network retries each), so 3 of them keep one drop below 40 calls. These are the pauses between them.
+const NO_GITHUB = /could not resolve host|failed to connect|connection refused/i;
+const DROP_CLAIM_PAUSES_MS = [6_000, 30_000];
+
+/** True when the game server answers one of the HTTP requests that a login makes before it opens its socket. */
+export const gameHostAnswers = (server: string, ask = async (url: string): Promise<boolean> => (await fetch(url, { signal: AbortSignal.timeout(5_000) })).ok): Promise<boolean> =>
+    ask(`${isLocalServer(server) ? `http://${server}` : gameDialAddress(`https://${server}`)}/crc`).catch(() => false);
+
+/**
+ * Logs in after a lost connection, in the window above. Each try is the whole login with its own release gate and claim.
+ * The game host must answer before a try: a login whose socket fails keeps its claim, and that claim then refuses each
+ * login of the next 200 s. The stop is asked straight before each try, the first one included, and again between the claim
+ * and the socket, because a claim can take two minutes. `droppedAt` is read again
+ * after each pause, so a login that got further ends the tries. The window limits the start of the last try.
+ */
+export async function loginAfterDrop<T>(io: {
+    name: string;
+    droppedAt: () => number | null;
+    answers: () => Promise<boolean>;
+    open: () => Promise<T>;
+    /** Why no login may follow (a stop file, a hold, an abort), or null. */
+    stopped: () => string | null;
+    log: (line: string) => void;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<unknown>;
+}): Promise<T> {
+    const now = io.now ?? Date.now, sleep = io.sleep ?? ((ms: number) => Bun.sleep(ms));
+    const droppedAt = io.droppedAt(), wait = loginWaitOf(io.name);
+    const goOn = () => { const stop = io.stopped(); if (stop) throw new Error(`login after a lost connection ended: ${stop}`); };
+    let claims = 0;
+    for (let attempt = 1; ; attempt++) {
+        let failure: unknown, least = 0;
+        const answered = await io.answers();
+        goOn();
+        if (answered) {
+            setLoginWait(io.name, async () => { await wait?.(); goOn(); });
+            try {
+                return await io.open();
+            } catch (error) {
+                const text = String(error);
+                if (!DROP_RETRY.test(text)) throw error;
+                failure = error;
+                if (!/release peer state unknown/i.test(text) && !NO_GITHUB.test(text)) {
+                    if (claims >= DROP_CLAIM_PAUSES_MS.length) throw error;
+                    least = DROP_CLAIM_PAUSES_MS[claims++]!;
+                }
+            } finally {
+                setLoginWait(io.name, wait ?? null);
+            }
+        } else failure = new Error('login: ECONNREFUSED the game host gives no answer after a lost connection');
+        const pause = droppedAt === null ? null : dropPauseMs(droppedAt, now(), least);
+        if (pause === null) throw failure;
+        io.log(`DROP_LOGIN_RETRY ${attempt} since=${Math.round((now() - droppedAt!) / 1000)}s next=${pause / 1000}s ${String(failure).slice(0, 160)}`);
+        await sleep(pause);
+        if (io.droppedAt() !== droppedAt) throw failure;
+    }
+}
 
 /**
  * Logs `s` out and in again and returns the new session. The caller goes on with the returned session; the old one
