@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, canRelog, relogAllowed, relogSession, setRelogHook } from '../../packages/core/src/bot';
 import { loginWaitOf } from '../../packages/core/src/relog-chain';
 import type { Session } from '../../packages/core/src/inprocess';
-import { borrowSession, CLAIM_LEAD_MS, endDeadLogin, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
+import { borrowSession, CLAIM_LEAD_MS, endDeadLogin, fightOnInArena, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
 
 test('a contested wait ends early for the fleet claim, and the login holds the rest', async () => {
     let near = false, up = false;
@@ -115,6 +115,21 @@ function fakeReal(name = 'IronHaggis') {
     setRelogHook(real, RELOG_REOPEN, async () => fakeReal(name).real);
     return { real, resolveEnd };
 }
+
+test('a login on the arena floor fights on at low Hitpoints until the account leaves the floor', () => {
+    const player = { worldX: 2602, worldZ: 3167, level: 0 };
+    const s = { sdk: { getState: () => ({ player }) } } as unknown as Session;
+    let planned: (() => boolean) | undefined;
+    const floor = (() => ({ configure: (c: { plannedLowHp?: () => boolean }) => { planned = c.plannedLowHp; } })) as never;
+    expect(fightOnInArena(s, floor)).toBe(true);
+    expect(planned!()).toBe(true);
+    player.worldX = 2566;
+    player.worldZ = 3197;
+    expect(planned!()).toBe(false);
+    planned = undefined;
+    expect(fightOnInArena(s, floor)).toBe(false);
+    expect(planned).toBeUndefined();
+});
 
 describe('stun relog through a borrowed live session', () => {
     test('a borrowed session cannot relog by default: its logout is deferred', () => {
