@@ -324,13 +324,23 @@ try {
 
         // A death leaves the relic parts and Grew's crystal on its tile. Each ogre gives his again while the account holds
         // none (og.rs2, grew.rs2, toban.rs2). The journal does not show the parts that the wizard has: a spare one stays.
-        const lostPart = (task: keyof WatchtowerOgreTasks, part: number) => FROM === 2 && tasks[task] === 'done' && !q.has(part);
+        // It also reads 2 until the gate guard has the relic (itwatchtower_journal.rs2), and only the wizard tells the two
+        // apart: he copies a lost relic, or he sends the account back to the ogres (watchtower_wizard.rs2).
+        const allDone = FROM === 2 && Object.values(tasks).every(t => t === 'done');
+        if (allDone && !q.has(O.relic) && [O.part1, O.part2, O.part3].some(p => !q.has(p))) {
+            await toTop();
+            const m0 = mark();
+            await talk('relic or parts', N.wizard, [/lost the relic/i, /lost something the ogres/i], () => q.has(O.relic) || seen(/have to go back to them/i, m0));
+            await toGround();
+        }
+        const relicMade = FROM >= 3 || q.has(O.relic);
+        const lostPart = (task: keyof WatchtowerOgreTasks, part: number) => !relicMade && tasks[task] === 'done' && !q.has(part);
         const lostPart1 = lostPart('og', O.part1), lostPart2 = lostPart('grew', O.part2), lostPart3 = lostPart('toban', O.part3);
         const lostCrystal1 = FROM >= 2 && tasks.grew === 'done' && !q.has(O.c1);
         const needTooth = tasks.grew !== 'done' && !q.has(O.tooth) && !q.has(O.part2);
         const needGold = tasks.og !== 'done' && !q.has(O.gold) && !q.has(O.part1);
         // 6. Toban's plateau: Toban (two menus, then the bones), Gorad's tooth, the chest (gold), the ladder down.
-        if (FROM < 3 && (tasks.toban !== 'done' || lostPart3 || needTooth || needGold)) {
+        if (!relicMade && (tasks.toban !== 'done' || lostPart3 || needTooth || needGold)) {
             await go('toban cave', 2499, 2990, 2);
             await opLocUntil("toban's cave", L.tobanCave, () => onPlateau(), { ticks: 30 });
             m = mark();
@@ -395,7 +405,7 @@ try {
             await talk('og part again', N.og, [/lost the relic part/i], () => q.has(O.part1));
         }
         // 9. The three parts on the wizard -> the ogre relic (=3).
-        if (FROM < 3) {
+        if (!relicMade) {
             await toTop();
             const parts = [O.part1, O.part2, O.part3].filter(p => q.has(p));
             for (let idx = 0; idx < parts.length; idx++) {
@@ -433,6 +443,10 @@ try {
         const chasmJump = async () => {
             await go('chasm', 2531, 3026, 0);
             await opLocUntil('chasm jump', L.jump1, () => ledgeBox(), { pats: [/okay, I'll pay it/i], tries: 8 });
+        };
+        const gate1Out = async () => {
+            await go('gate1 inside', 2549, 3027, 0);
+            await opLocUntil('gate1 out', L.gate1out, () => z() >= 3028);
         };
         // The caves need the map (quest_itwatchtower.rs2 check_map_lightsource_tinderbox): the five talks at 6, the mad
         // skavid's cave for a lost crystal, and cave 2 for the nightshade of each enclave visit (two of them at 7).
@@ -564,12 +578,13 @@ try {
             await talk('mad skavid crystal again', N.mad, [/but I've lost it/i], () => q.has(O.c2));
             if (!q.has(O.nightshade)) await pickup('cave6 nightshade', O.nightshade);
             await opLocUntil('cave6 out', L.exit6, () => !inCaves());
+            await gate1Out();
         }
 
         // 17. Nightshade on the enclave guard -> the enclave (=8 the first time); out by the enclave cave (-> 2540,3054).
         const enclaveIn = async () => {
             if (inEnclave()) return;
-            if (ePocket()) { await go('gate1 inside', 2549, 3027, 0); await opLocUntil('gate1 out', L.gate1out, () => z() >= 3028); }
+            if (ePocket()) await gate1Out();
             if (!q.has(O.nightshade)) await cave('cave2 nightshade', L.cave2, L.exit2, 0, [], () => true, [O.nightshade]);
             await gate2In();
             await go('enclave guard', 2508, 3038, 2);
