@@ -134,10 +134,11 @@ export async function stallCakes(first: Session, want = 6, cap = 1200, deps: Par
         if (cakes(s) >= want) break;
         if (spent() >= cap || r.why === 'deadline') break;
         if (r.why === 'guard') {
-            const old = s, before = spent();
-            s = await relog(old);
-            refusedRelog = s === old;
-            if (!refusedRelog) { past = before + RELOG_PENALTY_TICKS; start = 0; relogs++; }
+            const next = await relog(s);
+            refusedRelog = next === s;
+            // The logout of the old session takes ticks too.
+            if (!refusedRelog) { past = spent() + RELOG_PENALTY_TICKS; start = 0; relogs++; }
+            s = next;
             continue;
         }
         if (r.why !== 'combat') throw Error(`${cakes(s)} cakes of ${want} (stolen ${stolen}, refused ${refused}, ${r.why})`);

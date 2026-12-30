@@ -70,9 +70,9 @@ test('a guard at the stall costs a relog, and the ticks of both sessions count',
         s.now += 50; held += 5;
         return { stolen: 5, refused: 0, guardTicks: 10, ticks: 50, why: held < 10 ? 'guard' : 'done' };
     };
-    expect(await stallCakes(a as never, 10, 1200, { steal, relog: async () => b } as never)).toEqual({ cakes: 10, stolen: 10, refused: 0, ticks: 109, relogs: 1 });
-    // 50 ticks and the penalty of 6 are spent before the second login, and its 3 login ticks count: 1,141 stay of 1,200.
-    expect(seen).toEqual([['a', 1300, 30], ['b', 1144, 30]]);
+    expect(await stallCakes(a as never, 10, 1200, { steal, relog: async () => { a.now += 4; return b; } } as never)).toEqual({ cakes: 10, stolen: 10, refused: 0, ticks: 113, relogs: 1 });
+    // 50 ticks, 4 of the logout and the penalty of 6 are spent before the second login, and its 3 login ticks count: 1,137 stay.
+    expect(seen).toEqual([['a', 1300, 30], ['b', 1140, 30]]);
     // A server that refuses the logout: he waits for the guard in game.
     held = 0; seen.length = 0; a.now = 100;
     await stallCakes(a as never, 10, 1200, { steal, relog: async (s: unknown) => s } as never);
