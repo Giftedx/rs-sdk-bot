@@ -593,7 +593,7 @@ describe('the camped Seers magic grove', () => {
     test('a trip with 1 of 12 logs is not ok: it asks for the wait and keeps the log in the pack', async () => {
         const { r, held, banked } = await trip({ held: 0, logs: 1 });
         expect(r.ok).toBe(false);
-        expect(r.resultLine).toMatch(/ chops=1 banked=0 held=1 .* wanted=12 contested magic grove wait_offline=\d+$/);
+        expect(r.resultLine).toMatch(/ chops=1 banked=0 held=1 .* wanted=12 contested magic grove progress=1 wait_offline=\d+$/);
         expect([held, banked]).toEqual([1, 0]);
     });
     test('the next login cuts only the rest and banks all 12', async () => {

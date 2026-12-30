@@ -9,7 +9,7 @@
 import { resolve } from 'node:path';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
-import { parseWaitOffline, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { contestedProgress, parseWaitOffline, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { firstEntryLine } from './cut-row';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -69,14 +69,15 @@ async function pastWaits(cut: StepCut): Promise<number> {
     const { runHostedBot } = await import('../../packages/core/src/host');
     const { script, args, env } = cut.step, port = Number(process.env.BENCH_SNAPSHOT_PORT);
     if (!Number.isInteger(port) || port < 1) throw Error('The waits of a step need the save port of the bench');
-    let ticks = 0, entries = 0;
+    let ticks = 0, entries = 0, reruns = 0;
     const out = (line: string) => {
         ticks += Number(/^LEDGER ticks=(\d+)/.exec(line)?.[1] ?? 0);
         console.log(line);
     };
     for (let previous: string | undefined; ;) {
         const end = await runHostedBot({ name: cut.account, script, args, env }, { out, logFile: null, prefix: false });
-        const wait = end.ok ? null : shouldWaitOffline(end.result, entries, previous);
+        if (contestedProgress(end.result, previous)) reruns = 0;
+        const wait = end.ok ? null : shouldWaitOffline(end.result, reruns++, previous);
         entries++;
         if (wait === null) {
             console.log(`RESULT ${end.ok ? 'ok' : 'fail'} step-waits ${JSON.stringify({ entries, ticks: ticks + RELOG_PENALTY_TICKS * (entries - 1) })}`);

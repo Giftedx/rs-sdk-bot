@@ -46,7 +46,7 @@ import {
     shouldAttemptShopUpgrade,
     tierBoundaryOf,
 } from './tools';
-import { CONTESTED_WORD, offlineRespawnAsk, respawnWatch, type RespawnWatch } from '../../../core/src/wait-offline';
+import { CONTESTED_WORD, offlineRespawnAsk, progressText, respawnWatch, type RespawnWatch } from '../../../core/src/wait-offline';
 import { cheapestSite, readWorldRoster, siteCrowd, type SiteBox } from '../../../core/src/site-census';
 import { accountServer } from '../../../core/src/quest-complete';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
@@ -1133,7 +1133,8 @@ interface MagicGrove {
     readonly trees: readonly { x: number; z: number }[];
     readonly spot: { readonly x: number; readonly z: number };
     readonly bank: { readonly x: number; readonly z: number; readonly level: number };
-    /** Ticks from the Seers bank to the trees and from the trees to `bank`, and the same from another tree of the Stronghold
+    /** Ticks on foot from the Seers bank to the trees and from the trees to `bank` (the law runes of the account are for the quest
+     *  that wants the logs), and the same from another tree of the Stronghold
      *  (packages/core/src/trip.ts planTrip, 2 tiles a tick). */
     readonly trip: number;
     readonly near: number;
@@ -2083,7 +2084,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
         const a = s.tick();
         const p0 = pos();
         if (p0 && !local && !draynor && (p0.level !== level || Math.max(Math.abs(p0.worldX - x), Math.abs(p0.worldZ - z)) > 40)) {
-            const routed = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), { legTimeoutTicks: 120 });
+            const routed = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), { legTimeoutTicks: 120, ...(camped ? { noSpells: true } : {}) });
             walkTicks += s.tick() - a;
             if (!routed.ok) {
                 const detail = routed.detail ?? 'unreachable';
@@ -2796,7 +2797,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
         const perK = ((chops * 1000) / Math.max(1, used())).toFixed(2);
         const ok = (wanted === null ? chops > 0 : banked >= wanted) && !died && !ended;
         if (ok) groveVisits.delete(s.name);
-        const offlineAsk = groveAsk && !ok && !died && !ended ? `${CONTESTED_WORD} magic grove ${groveAsk}` : !ok && !died && !ended && (treeKind === 'yew' || treeKind === 'magic')
+        const offlineAsk = groveAsk && !ok && !died && !ended ? `${CONTESTED_WORD} magic grove ${progressText(chops)} ${groveAsk}` : !ok && !died && !ended && (treeKind === 'yew' || treeKind === 'magic')
             ? offlineRespawnAsk({ waitTicks: treeKind === 'magic' ? 390 : 100, rerunCostTicks: 25, targetMet: ok })
             : null;
         const line = `ticks=${used()} died=${died} tree=${treeKind} ${counters()} logsPer1kTicks=${perK}${!ok && wanted !== null ? ` wanted=${wanted}` : ''}${offlineAsk ? ` ${offlineAsk}` : ''}`;
