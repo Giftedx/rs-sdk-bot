@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
 import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, bulkGathersLast, withdrawMore, emptySteps, inputsLeaveFirst, missingAfterGather, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
-import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS, sellerLocked } from '../src/quest/sweep-travel';
+import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS, sellerInRange, sellerLocked } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
 
@@ -1329,4 +1329,10 @@ test('the coins of a stop on the way never ask for more than the bank holds', ()
     expect(withdrawMore(9298, 1920, 9298)).toBe(9298);
     expect(withdrawMore(5000, 1920, 9298)).toBe(6920);
     expect(withdrawMore(9000, 1920, 9298)).toBe(9298);
+});
+
+test('the general store of Rimmington is in reach of Port Sarim, and Karamja is not', () => {
+    const betty = { x: 3012, z: 3259, level: 0 };
+    expect(sellerInRange(betty, { x: 2948, z: 3216, level: 0 })).toBe(true);
+    expect(sellerInRange(betty, { x: 2906, z: 3147, level: 0 })).toBe(false);
 });

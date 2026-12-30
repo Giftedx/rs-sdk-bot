@@ -3385,8 +3385,10 @@ export function laterBuyCoins(
 // more (travelDistance); with `toKaramja` the Karamja crossing counts only its tiles: the route tables sail it from Port
 // Sarim for 30 coins and no quest (Seaman Lorris, Taverley to Jiminua 517 ticks).
 export const sellerInRange = (from: Tile, seller: Tile, dest?: Tile, toKaramja = false): boolean => {
+    // Rimmington lies on the mainland, inside the box that landmass counts as Karamja.
+    const land = (t: Tile) => t.x >= 2905 && t.z >= 3195 && landmass(t) === 'karamja' ? 'mainland' : landmass(t);
     const far = (a: Tile, b: Tile) =>
-        travelDistance(a, b) - (toKaramja && crossesSea(a, b) && landmass(a) !== 'isles' && landmass(b) !== 'isles' ? SEA : 0);
+        travelDistance(a, b) - (crossesSea(a, b) && (land(a) === land(b) || (toKaramja && land(a) !== 'isles' && land(b) !== 'isles')) ? SEA : 0);
     return far(from, seller) <= FAR_SELLER || (!!dest && far(seller, dest) <= FAR_SELLER);
 };
 
