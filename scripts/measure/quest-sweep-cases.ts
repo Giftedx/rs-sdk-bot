@@ -4,6 +4,7 @@ import { ECTO_BONES } from '../../packages/workers/src/gather/ectofuntus';
 import { AHOY } from '../../packages/workers/src/quest/ahoy';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { isMeal } from '../../packages/core/src/meals';
+import { crestSpent } from '../../packages/workers/src/quest/resume';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../../packages/workers/src/quest/upass-resume';
 import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
 import { aioCatalog } from '../aio';
@@ -1406,7 +1407,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The perfect ring and necklace lie in the bank, and no bar or ruby is left. The sweep takes both pieces to Avan.
     { key: 'extra:sweep-crest-banked-jewellery', script: 'scripts/aio-quester.ts', preset: 'quest_crest', scriptArgs: ['sweep', 'crest'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_crest!, position: { x: 3254, z: 3420, level: 0 }, inventory: [], varps: { ...PRESETS.quest_crest!.varps, 148: 6 },
-        bank: [...(PRESETS.quest_crest!.inventory ?? []).filter(i => ![373, 365, 361, 329, 315, 2365, 1603].includes(i.id)), { id: 773, count: 1 }, { id: 774, count: 1 }, { id: 779, count: 1 }] },
+        bank: [...(PRESETS.quest_crest!.inventory ?? []).filter(i => !crestSpent(8).includes(i.id)), { id: 773, count: 1 }, { id: 774, count: 1 }, { id: 779, count: 1 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":6/m.test(s) && !/^MILESTONE jewellery /m.test(s) && /^MILESTONE 8 /m.test(s) && /^MILESTONE gauntlets /m.test(s) },
     // Chronozon with a banked Staff of fire and no fire runes: the sweep packs the staff in place of the fire runes
     // (cast-staff.ts) and buys none, and the script wields it for the Varrock Teleports and the fire blasts.
