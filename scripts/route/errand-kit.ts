@@ -93,6 +93,15 @@ export function errandKit(q: Quest, name: string, walk?: (label: string, to: Spo
             return g && q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
         }, ok, 10, 4);
     };
+    /** Drops the items of `ids` in the pack but `keep` of them, five in a tick. */
+    const drop = async (ids: readonly number[], keep = 0) => {
+        await shut();
+        const rows = () => (q.inv() as { id: number; slot: number }[]).filter(i => ids.includes(i.id)).slice(keep, keep + 5);
+        for (let k = 0; k < 6 && rows().length; k++) {
+            await Promise.all(rows().map(i => q.s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' })));
+            await q.waitTicks(1);
+        }
+    };
     // The bank of the last login (the status file): undefined for an account that no bank was seen of.
     const last = bankStock(q.s.name, { server: accountServer(q.s.name) });
     let bank: ((id: number) => number) | undefined = last ? id => (id === COINS ? last.coins : last.items?.[itemName(id) ?? '']) ?? 0 : undefined;
@@ -128,5 +137,5 @@ export function errandKit(q: Quest, name: string, walk?: (label: string, to: Spo
             if (stuck >= 4) await q.fail(`the state does not move: ${from}`);
         }
     };
-    return { p, word, held, worn, wearing, free, shut, go, talk, locOf, useLoc, itemOnLoc, itemOnItem, npcOp, itemOnNpc, itemOp, wear, takeOff, pickUp, banked, bankStop, teleportNear, run };
+    return { p, word, held, worn, wearing, free, shut, go, talk, locOf, useLoc, itemOnLoc, itemOnItem, npcOp, itemOnNpc, itemOp, wear, takeOff, pickUp, drop, banked, bankStop, teleportNear, run };
 }

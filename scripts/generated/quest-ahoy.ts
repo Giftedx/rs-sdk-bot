@@ -63,7 +63,7 @@ try {
     const state = () => ahoyState(word(AHOY_VARP), word(AHOY_FLAG_VARP));
     const stage = () => state().stage;
     const board = () => runeDraw(word(RUNEDRAW_VARPS[0]), word(RUNEDRAW_VARPS[1]));
-    const { wearing: worn, shut, wear, takeOff, itemOnItem: use, itemOp, talk: talkAt, pickUp } = errandKit(q, 'AHOY', (label, to) => go(label, to));
+    const { wearing: worn, shut, wear, takeOff, itemOnItem: use, itemOp, talk: talkAt, pickUp, drop } = errandKit(q, 'AHOY', (label, to) => go(label, to));
     const held = (id: number): number => q.cnt(id) + (worn(id) ? 1 : 0);
     const here = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, level: q.lvl() ?? 0 });
     const modal = (): number => (q.s.client as any)?.mainModalId ?? -1;
@@ -552,11 +552,7 @@ try {
     };
     if (TALKS) {
         // The kit is for sale in Varrock, and it needs the slots of the emptied buckets. One bucket is for the milk.
-        await shut();
-        for (let k = 0; k < 4 && q.cnt(I.bucket) > 1; k++) {
-            await Promise.all(q.inv().filter((i: any) => i.id === I.bucket).slice(1, 6).map((i: any) => q.s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' })));
-            await q.waitTicks(1);
-        }
+        await drop([I.bucket], 1);
         await exitTown('Varrock teleport', 'magic:varrock_teleport', 3213, 3424);
         await q.end(stage() >= AHOY.findCrone, 'Ghosts Ahoy talks');
     }
