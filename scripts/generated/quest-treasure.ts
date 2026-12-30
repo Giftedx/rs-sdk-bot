@@ -116,7 +116,7 @@ try {
         await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         await q.waitUntil(() => !q.dialogOpen() && ((q.s.client as any)?.mainModalId ?? -1) === -1, 3);
     };
-    const pages = async (ok: () => boolean, ticks = 60) => { if (!ok() || q.dialogOpen()) await q.converse([], () => ok() && !q.dialogOpen(), ticks); };
+    const pages = async (ok: () => boolean, ticks = 60, pats: RegExp[] = []) => { if (!ok() || q.dialogOpen()) await q.converse(pats, () => ok() && !q.dialogOpen(), ticks); };
     const wear = async (id: number) => {
         const item = wears(id) ? undefined : q.inv().find((i: any) => i.id === id);
         if (!item) return;
@@ -197,12 +197,27 @@ try {
         await q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 1, reason: 'SDK' });
         await q.waitTicks(1);
     };
+    // The cold kills an account that stays (chill.rs2), and the way back is long. Without food it leaves by a teleport while the
+    // hitpoints last, and the leg starts again with a new kit: the server keeps the trolls, Kamil and the parents.
+    class Cold extends Error {}
+    const icy = () => x() >= 2816 && x() < 2944 && z() >= 3712 && z() < 3840;
+    const coldBail = async () => {
+        if (!icy() || q.hp() > 35 || q.inv().some((i: any) => q.food.includes(i.id))) return;
+        for (const [comp, tx, tz] of [['magic:camelot_teleport', 2757, 3478], ['magic:varrock_teleport', 3213, 3424], ['magic:falador_teleport', 2965, 3378]] as const) {
+            if (!q.canCast(comp)) continue;
+            protect(undefined);
+            await q.teleport('out of the cold', comp, tx, tz);
+            note('COLD', { hp: q.hp(), trolls: state().trolls, ice: state().ice });
+            throw new Cold('cold');
+        }
+    };
     interface Fight { label: string; foe: () => any; over: () => boolean; spell?: typeof FIRE_BLAST | typeof WATER_BLAST; guard?: (foe: any) => number | undefined; stand?: Spot; seek?: Spot; ticks?: number }
     const fight = async (f: Fight): Promise<boolean> => {
         const t0 = q.T(), hp0 = q.hp(), food0 = q.inv().filter((i: any) => q.food.includes(i.id)).length, deaths0 = held(ITEM.deathRune);
         let casts = 0, blow = -9, gone = 0;
         while (!f.over() && q.T() - t0 < (f.ticks ?? 500)) {
             await q.guard(f.label);
+            await coldBail();
             const n = f.foe();
             gone = n ? 0 : gone + 1;
             if (gone > (f.seek ? 60 : 25)) break;
@@ -236,7 +251,7 @@ try {
             await q.talk(label, re, pats, () => ok() || !!attacker(), { x: spot.x, z: spot.z }, max, true);
         }
         if (!ok()) await q.fail(`talk ${label} gave nothing`);
-        await pages(() => true, 40);
+        await pages(() => true, 40, pats);
     };
 
     // ---- Bank stops.
@@ -306,7 +321,7 @@ try {
             await load('desert start', desertKit(), 4, SHANTAY_BANK);
             return talk('archaeologist', NPC.archaeologist, ARCHAEOLOGIST, [/^Do you have any quests/i, /^Yes, I'll help you/i], () => state().stage >= TREASURE.etchings);
         }
-        if (s.stage < TREASURE.translation) return talk('Terry Balando', NPC.terry, TERRY, [], () => state().stage > s.stage);
+        if (s.stage < TREASURE.translation) return talk('Terry Balando', NPC.terry, TERRY, [/Desert Treasure/i], () => state().stage > s.stage);
         if (s.stage < TREASURE.bandits) {
             if (!south()) await load('desert kit', [...ingredients(true), ...desertKit(), ...smokeKit()], 7, SHANTAY_BANK);
             return talk('archaeologist book', NPC.archaeologist, ARCHAEOLOGIST, [/^Don't read book/i, /^Help him/i], () => state().stage >= TREASURE.bandits);
@@ -481,7 +496,6 @@ try {
     const ice = async () => {
         const s = state();
         if (s.ice >= ICE.parentsFree || s.placed.ice) return talk('troll child diamond', NPC.child, TROLL_CHILD, [], () => held(ITEM.iceDiamond) > 0);
-        const icy = () => x() >= 2816 && x() < 2912 && z() >= 3712 && z() < 3840;
         if (!icy()) {
             await load('ice kit', [{ ids: [ITEM.spikedBoots], count: 1, must: true }, ...(s.ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: PRAYER_POTIONS, count: 2 }], 12);
             await pray();
@@ -503,15 +517,25 @@ try {
         if (state().trolls < 5) {
             // The cold takes a point of each skill in ten ticks east of x 2839 (chill_zones.dbrow ice_path_zones). The trolls keep to
             // 7 tiles round their spawns, so from beside the gate a blast reaches them and they reach nobody.
-            const near = () => npcs(NPC.iceTroll).filter(n => n.hp !== 0 && attackable(n)).sort((a, b) => fromLee(a) - fromLee(b))[0];
+            let target = -1;
+            // A hurt troll keeps its wounds only while it is the target, so the blasts stay on one until it falls.
+            const near = () => {
+                const all = npcs(NPC.iceTroll).filter(n => n.hp !== 0 && attackable(n)).sort((a, b) => fromLee(a) - fromLee(b));
+                const n = all.find(t => t.index === target && fromLee(t) <= 10) ?? all[0];
+                target = n?.index ?? -1;
+                return n;
+            };
             const fromLee = (n: any) => Math.max(Math.abs(n.x - ICE_LEE.x), Math.abs(n.z - ICE_LEE.z));
             const t0 = q.T();
-            let far = 0, casts = 0;
+            let far = 0, casts = 0, lee = 0, turns = 0;
             while (state().trolls < 5 && q.T() - t0 < 1500) {
                 await q.guard('ice trolls');
+                await coldBail();
+                turns++;
+                if (at(ICE_LEE)) lee++;
                 await drinkPrayer();
-                const foe = attacker(), n = foe ?? near();
-                protect(foe ? PROTECT.melee : undefined);
+                const beside = attacker(), n = beside && beside.distance <= 1 ? beside : near();
+                protect(beside ? PROTECT.melee : undefined);
                 if (!held(ITEM.deathRune) || !q.castsWith(FIRE_BLAST.runes)) {
                     const dead = state().trolls;
                     await fight({ label: 'ice troll', foe: () => attacker() ?? near(), over: () => state().trolls > dead, guard: () => PROTECT.melee, ticks: 220 });
@@ -519,12 +543,12 @@ try {
                 }
                 const inReach = !!n && fromLee(n) <= 10;
                 far = inReach ? 0 : far + 1;
-                if (inReach && !foe && !at(ICE_LEE)) await q.s.direct({ type: 'walkTo', x: ICE_LEE.x, z: ICE_LEE.z, running: true, reason: 'SDK' });
+                if (inReach && !at(ICE_LEE)) await q.s.direct({ type: 'walkTo', x: ICE_LEE.x, z: ICE_LEE.z, running: true, reason: 'SDK' });
                 if (n && (inReach || far > 6) && await cast(n, FIRE_BLAST)) casts++;
                 else await q.waitTicks(1);
             }
             protect(undefined);
-            note('TROLLS', { dead: state().trolls, ticks: q.T() - t0, casts, hp: q.hp(), magic: q.s.sdk.getSkill('Magic')?.level });
+            note('TROLLS', { dead: state().trolls, ticks: q.T() - t0, casts, lee, turns, hp: q.hp(), magic: q.s.sdk.getSkill('Magic')?.level });
             if (state().trolls < 5) await q.fail(`ice trolls ${state().trolls} of 5`);
             q.milestone('ice trolls');
         }
@@ -558,6 +582,7 @@ try {
             await q.s.direct({ type: 'walkTo', x: 2855, z: 3809, running: true, reason: 'SDK' });
             for (let still = 0, last = ''; still < 6 && q.lvl() === 1 && !q.near(2855, 3809, 1);) {
                 await q.guard('ice path');
+                await coldBail();
                 await q.waitTicks(1);
                 const here = `${x()},${z()}`;
                 still = here === last ? still + 1 : 0;
@@ -568,9 +593,11 @@ try {
         }
         if (q.lvl() !== 2) await q.fail(`ice path ends at ${x()},${z()},${q.lvl()}`);
         await within('ice blocks', { x: 2828, z: 3809, tol: 1 });
-        const block = () => npcs(NPC.iceBlock).find(n => n.optionsWithIndex?.some((o: any) => /attack/i.test(o.text)));
+        // An empty block looks whole again, but its troll is free: the father's block stands south, the mother's north.
+        const block = () => npcs(NPC.iceBlock).find(n => n.id === (state().dadFree ? 1945 : 1943));
         for (let k = 0; k < 40 && state().ice < ICE.parentsFree; k++) {
             await q.guard('ice blocks');
+            await coldBail();
             if (q.dialogOpen()) { await pages(() => true, 15); continue; }
             const n = block();
             if (!n) { await q.waitTicks(1); continue; }
@@ -579,6 +606,7 @@ try {
                 await q.waitTicks(1);
             }
         }
+        if (state().ice < ICE.parentsFree) await q.fail('the ice blocks hold');
         await q.converse([], () => held(ITEM.iceDiamond) > 0 && !q.dialogOpen(), 120);
         if (!held(ITEM.iceDiamond)) await talk('troll child diamond', NPC.child, TROLL_CHILD, [], () => held(ITEM.iceDiamond) > 0);
         q.milestone('ice diamond');
@@ -594,9 +622,10 @@ try {
             await q.waitUntil(() => held(ITEM.garlic) > 0, 4);
         }, () => held(ITEM.garlic) > 0, 4, 5);
     };
+    const onIsland = () => q.lvl() === 0 && z() < 3400 && z() > 3320 && x() < 2880;
     const blood = async () => {
         const s = state();
-        if (s.blood >= BLOOD.dessousDead) return talk('Malak pays', NPC.malak, MALAK, [], () => held(ITEM.bloodDiamond) > 0);
+        if (s.blood >= BLOOD.dessousDead) return talk('Malak pays', NPC.malak, MALAK, [/don't need to know anything/i], () => held(ITEM.bloodDiamond) > 0);
         if (s.blood < BLOOD.agreed) {
             await load('blood kit', [{ ids: [ITEM.silverBar], count: 1, must: true }, { ids: [ITEM.spice], count: 1, must: true }, { ids: [ITEM.garlic, ITEM.garlicPowder], count: 1 }, { ids: [ITEM.pestle], count: 1, must: true }], 4);
             // The pub starts a scene of its own (dt_blood.rs2 hair_of_the_dog_entered) that ends in the talk with Malak.
@@ -621,8 +650,7 @@ try {
         }
         if (step === 'bless') {
             // The monks of Entrana take nobody with a weapon or armour, worn or in the pack.
-            const island = () => z() < 3400 && z() > 3320 && x() < 2880;
-            if (!island()) {
+            if (!onIsland()) {
                 await garlic();
                 bank = await openBankChecked(p, 'Entrana', DRAYNOR_BANK);
                 await unequipAll(p);
@@ -630,7 +658,7 @@ try {
                 bank = Object.fromEntries((q.st()?.bank?.items ?? []).map((r: any) => [r.id, r.count]));
                 await closeBankChecked(p);
             }
-            if (!island()) {
+            if (!onIsland()) {
                 await go('Entrana dock', { x: 3047, z: 3236, tol: 2 });
                 await questSail(q as any)('Entrana monk', /^monk of entrana$/i, [/ready to go/i], { x: 3047, z: 3235 }, { x: 2834, z: 3331 });
             }
@@ -656,7 +684,8 @@ try {
         }
         if (step === 'blood') {
             const before = pot();
-            return talk('Malak fills the pot', NPC.malak, MALAK, [], () => pot() !== before);
+            if (onIsland() && q.canCast('magic:varrock_teleport')) await q.teleport('Varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+            return talk('Malak fills the pot', NPC.malak, MALAK, [/don't need to know anything/i], () => pot() !== before);
         }
         if (step === 'garlic' && !held(ITEM.garlicPowder)) {
             await garlic();
@@ -701,10 +730,10 @@ try {
     if (state().stage === 0) await q.waitUntil(() => state().stage > 0, 2);
     note('START', { stage: state().stage, leg: nextLeg(state(), owned), only: only || undefined });
     const print = () => `${word(TREASURE_VARPS.main) & 0x3fffff},${word(TREASURE_VARPS.bits)},${word(TREASURE_VARPS.bits2)},${[...POT_IDS, ITEM.cross, ITEM.ring, ...Object.values(OBELISKS).map(o => o.diamond)].map(held).join('')}`;
-    let stuck = 0, leg = nextLeg(state(), owned);
+    let stuck = 0, colds = 0, leg = nextLeg(state(), owned);
     while (leg !== 'done' && (!only || ONLY_LEGS[only]!.includes(leg))) {
         const t0 = q.T(), before = print();
-        await LEGS[leg]();
+        try { await LEGS[leg](); } catch (e) { if (!(e instanceof Cold) || ++colds > 3) throw e; }
         note('LEG', { leg, ticks: q.T() - t0, stage: state().stage, ice: state().ice, blood: state().blood, shadow: state().shadow });
         q.milestone(leg);
         stuck = print() === before ? stuck + 1 : 0;

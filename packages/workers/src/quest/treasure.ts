@@ -121,7 +121,9 @@ export function potStep(held: Counts): PotStep {
 /** Fareed takes only water spells, Kamil only fire spells (dt_fareed.rs2, dt_kamil.rs2). None of the four has a Magic level. */
 export const WATER_BLAST = { comp: 'magic:water_blast', maxHit: 14, runes: [[555, 3], [556, 3], [560, 1]] } as const;
 export const FIRE_BLAST = { comp: 'magic:fire_blast', maxHit: 16, runes: [[554, 5], [556, 4], [560, 1]] } as const;
-const GUARDIAN_HP = { fareed: 130, kamil: 130, damis: 90, damisBare: 200 } as const;
+const GUARDIAN_HP = { fareed: 130, kamil: 130, damis: 90, damisBare: 200, iceTroll: 80 } as const;
+/** The ice trolls that open the cave to Kamil (drop tables/scripts/ice_troll.rs2). */
+export const ICE_TROLLS = 5;
 /** The casts for `hp` hitpoints: 0 to maxHit evenly, one in ten splashes, and a third more for bad luck. */
 export const blastCasts = (hp: number, maxHit: number): number => Math.ceil((hp / (maxHit / 2 * 0.9)) * 4 / 3);
 
@@ -130,6 +132,7 @@ export function runesFor(s: TreasureState): { death: number; air: number } {
     let death = 0;
     if (!s.fareedDead) death += blastCasts(GUARDIAN_HP.fareed, WATER_BLAST.maxHit);
     if (!s.kamilDead) death += blastCasts(GUARDIAN_HP.kamil, FIRE_BLAST.maxHit);
+    if (!s.kamilDead && s.trolls < ICE_TROLLS) death += blastCasts((ICE_TROLLS - s.trolls) * GUARDIAN_HP.iceTroll, FIRE_BLAST.maxHit);
     if (s.shadow < SHADOW.changed) death += blastCasts(GUARDIAN_HP.damis, FIRE_BLAST.maxHit);
     if (s.shadow < SHADOW.complete) death += blastCasts(GUARDIAN_HP.damisBare, FIRE_BLAST.maxHit);
     return { death, air: 4 * death };
