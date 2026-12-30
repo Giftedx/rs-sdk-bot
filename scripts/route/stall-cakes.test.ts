@@ -72,11 +72,11 @@ test('a guard at the stall costs a relog, and the ticks of both sessions count',
     };
     expect(await stallCakes(a as never, 10, 1200, { steal, relog: async () => b } as never)).toEqual({ cakes: 10, stolen: 10, refused: 0, ticks: 109, relogs: 1 });
     // 50 ticks and the penalty of 6 are spent before the second login, and its 3 login ticks count: 1,141 stay of 1,200.
-    expect(seen).toEqual([['a', 1300, 10], ['b', 1144, 10]]);
+    expect(seen).toEqual([['a', 1300, 30], ['b', 1144, 30]]);
     // A server that refuses the logout: he waits for the guard in game.
     held = 0; seen.length = 0; a.now = 100;
     await stallCakes(a as never, 10, 1200, { steal, relog: async (s: unknown) => s } as never);
-    expect(seen).toEqual([['a', 1300, 10], ['a', 1300, undefined]]);
+    expect(seen).toEqual([['a', 1300, 30], ['a', 1300, undefined]]);
 });
 
 test('meals that the account owns take the place of cakes', () => {
