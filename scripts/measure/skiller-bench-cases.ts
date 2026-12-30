@@ -962,7 +962,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 995, count: 26396 }, { id: 229, count: 4 }, { id: 385, count: 3 }] } },
     // The potion step from the Ardougne bank with the legs and the water there: six tickets of the Brimhaven arena, then the
     // brew. The line "arena tickets=6 ticks=" times the tickets alone.
-    { key: 'extra:tbwt-agility-potion-tickets', script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 600_000,
+    { key: 'extra:tbwt-agility-potion-tickets', solo: true, script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 600_000,
       output: /arena tickets=6 ticks=(\d+)/, pass: s => ok(s) && /^RESULT ok tbwt-agility-potion .*"potion4":1/m.test(s),
       presetConfig: { position: { x: 2655, z: 3283, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Herblore: 87, Agility: 99, Thieving: 99 },
@@ -2073,7 +2073,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           ...(laws ? [{ id: 563, count: laws }] : [])],
       } })),
     // The air runes end late in the loop: a small batch at the Air altar gives those of the trips that are left.
-    { key: 'extra:rc-body-loop-99-airs-end', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
+    { key: 'extra:rc-body-loop-99-airs-end', solo: true, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
       output: /"totalTicks":(\d+)/, pass: s => ok(s) && /RUNE_LOOP_BATCH .*"altar":"air"/.test(s),
       presetConfig: {
         position: { x: 2655, z: 3283, level: 0 }, varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
@@ -2081,7 +2081,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 2 }, { id: 555, count: 20 }, { id: 1383, count: 1 }, { id: 563, count: 208 }],
       } },
     // Mining 40 cannot use the rune pickaxe of the bank: the loop takes the adamant one.
-    { key: 'extra:rc-body-loop-mining-40', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
+    { key: 'extra:rc-body-loop-mining-40', solo: true, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=12000', 'KEEP_LAWS=100'], timeoutMs: 400_000,
       output: /"totalTicks":(\d+)/, pass: s => ok(s),
       presetConfig: {
         position: { x: 2655, z: 3283, level: 0 }, varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
@@ -2127,7 +2127,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       ['-nine', 3440, 9896, 58_808, 4, 6, []],
       ['-in-cellar', 3683, 9888, 20_000, 0, 0, [[536, 3], [1931, 2], [1925, 1], [4286, 2], [563, 1], [556, 3], [554, 1]]],
     ] as const).map(([name, x, z, short, pots, buckets, inventory]): BenchCase => ({
-      key: `extra:ectofuntus-bones${name}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      key: `extra:ectofuntus-bones${name}`, solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
       scriptArgs: [`scripts/route/ectofuntus.ts 99 PENDING_XP=${xpForLevel(99) - xpForLevel(90) - short}`, 'scripts/route/morytania-prep.ts exit'],
       pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /RESULT ok ectofuntus .*"stop":"target"/.test(s) && s.includes('"exited":true,"tele":true'),
       output: /RESULT ok ectofuntus .*"ticks":(\d+)/,
@@ -3492,7 +3492,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         ['atoll-scimitar-empty', 'SCIMITAR=1 SCIMITAR_WAITS=6', 0, /(?:offline=500 [\s\S]*){4}(?:offline=1500 [\s\S]*){2}TUTAB_LAWS .*"scimitar":0/],
         // No logged-out wait is possible, as behind a closed release gate: the account looks again online, 14 times.
         ['atoll-scimitar-online', 'SCIMITAR=1', 0, /(?:SCIMITAR_ONLINE_WAIT[\s\S]*){14}TUTAB_LAWS .*"scimitar":0/],
-    ] as const).map(([name, args, shelf, pass]): BenchCase => ({ key: `extra:${name}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+    ] as const).map(([name, args, shelf, pass]): BenchCase => ({ key: `extra:${name}`, solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: [`scripts/route/tutab-runes.ts LAWS=${name === 'atoll-scimitar-laws' ? 56 : 0} ${args}`], timeoutMs: 600_000, offlineWait: name !== 'atoll-scimitar-online',
       ...(shelf === undefined ? {} : { engineEnv: { SIM_LIVE_SHELVES: `mm_scimitar_shop2:4587=${shelf}` } }),
       pass: s => ok(s) && pass.test(s), output: /TUTAB_LAWS .*"ticks":(\d+)/,
@@ -3500,7 +3500,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 90 },
         bank: [{ id: 995, count: 126_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 333, count: 20 }] } })),
     // The trip from the knights: 58 Hitpoints at the start and swordfish in the bank. The meals go down on the walk to the shop.
-    { key: 'extra:atoll-scimitar-hurt', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+    { key: 'extra:atoll-scimitar-hurt', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/tutab-runes.ts LAWS=0 SCIMITAR=1'], timeoutMs: 600_000,
       pass: s => ok(s) && /TUTAB_LAWS .*"scimitar":1/.test(s) && Number(s.match(/hpMin=(\d+)/)?.[1] ?? 0) >= 50,
       output: /TUTAB_LAWS .*"ticks":(\d+)/,
@@ -3509,7 +3509,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 995, count: 126_000 }, { id: 4021, count: 1 }, { id: 4031, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 97 }, { id: 554, count: 21 }, { id: 373, count: 10 }] } },
     // The look at both shelves for the plan of the next account: it buys nothing. The start is a finished account in the Heroes' Guild
     // mine with no law rune, so it walks there and goes home by boat and glider.
-    { key: 'extra:atoll-look', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+    { key: 'extra:atoll-look', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/tutab-runes.ts LOOK=1'], timeoutMs: 600_000,
       pass: s => ok(s) && /SHOP_SEEN .*4587[\s\S]*TUTAB_SHELF \{"id":4587,"shelf":4,"price":100000,"want":0[\s\S]*"spent":0[\s\S]*TUTAB_LAWS .*"scimitar":0/.test(s),
       output: /TUTAB_LAWS .*"ticks":(\d+)/,
@@ -3565,7 +3565,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         current: { Hitpoints: 39 }, inventory: [{ id: 995, count: 12805 }],
         bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 329, count: 9 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
     // A look at the shelf before a run starts: nothing is bought, and the coins stay.
-    { key: 'extra:lundail-look', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:561=5,magearena_runeshop:563=7' },
+    { key: 'extra:lundail-look', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:561=5,magearena_runeshop:563=7' },
       scriptArgs: ['scripts/route/lundail-laws.ts 0 LOOK=1'], timeoutMs: 600_000,
       pass: s => ok(s) && /\bLUNDAIL_LOOK \{.*"561":5,.*"563":7\b/m.test(s) && !/SHOP_BUY/.test(s),
       output: /RESULT ok lundail-laws .* ticks=(\d+)/,

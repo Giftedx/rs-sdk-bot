@@ -451,7 +451,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     })),
     // The pace of that hunt with the levels and the sword of the row knight-coins: every imp from Attack 90 to 99, about the
     // same number of kills on each seed. Read ticks and kills of its RESULT line.
-    { key: 'extra:imp-pace', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+    { key: 'extra:imp-pace', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
       scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99'],
       output: /strict-imp-beads ticks=(\d+)/,
       presetConfig: { position: { x: 2625, z: 3217, level: 0 }, skills: { Attack: 90, Strength: 83, Hitpoints: 44, Prayer: 47 }, current: { Prayer: 14 }, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
@@ -773,7 +773,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: s => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s) && /^QUEST_COOK_JOB_MORYTANIA_EXIT .*"ok":true/m.test(s) },
     // Witch's Potion from Barbarian Village, where the live run starts it: with the runes of two Lumbridge Teleports, and without a law rune.
     ...([['cast', 2], ['walk', 0]] as const).map(([name, laws]) => ({
-      key: `extra:hetty-village-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_fenk', timeoutMs: 300_000,
+      key: `extra:hetty-village-${name}`, solo: true, script: 'scripts/aio-quester.ts', preset: 'quest_fenk', timeoutMs: 300_000,
       scriptArgs: ['cook-job', 'hetty', 'CAP=6000'],
       presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3151, z: 3411, level: 0 },
         inventory: [{ id: 995, count: 60 }, { id: 556, count: 9 }, { id: 557, count: 3 }, ...(laws ? [{ id: 563, count: laws }] : [])], bank: [{ id: 995, count: 10_000 }] },
@@ -1538,7 +1538,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // casts Varrock Teleport in the mine. With no law the exit step walks through Paterdomus. After Legends' Quest the last
     // law pays the way out too, and the way there from Ardougne leaves it.
     ...([['tele', 33], ['walk', 0], ['last-law', 1], ['last-law-far', 1]] as const).map(([mode, laws]) =>
-      ({ key: `extra:ironman-hauntedmine-exit-${mode}`, script: 'scripts/chain.ts', preset: 'quest_hauntedmine', timeoutMs: 180_000,
+      ({ key: `extra:ironman-hauntedmine-exit-${mode}`, solo: true, script: 'scripts/chain.ts', preset: 'quest_hauntedmine', timeoutMs: 180_000,
         scriptArgs: ['scripts/aio-quester.ts sweep hauntedmine', 'scripts/route/morytania-prep.ts exit'],
         presetConfig: { ...PRESETS.quest_hauntedmine!, position: mode === 'last-law-far' ? { x: 2655, z: 3283, level: 0 } : { x: 3502, z: 3477, level: 0 }, coins: 8000, inventory: [{ id: 2958, count: 4 }],
           bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 2963, count: 1 }, { id: 2347, count: 1 }, { id: 556, count: 260 }, { id: 558, count: 15 }, { id: 560, count: 16 }, { id: 562, count: 37 },
@@ -1851,7 +1851,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // coins that the smaller Lundail trip leaves, and 'plain' buys nothing. In 'empty' other players hold Tutab's law shelf
     // at 0: the quest goes on with the laws that it brought.
     ...(['plain', 'laws', 'empty'] as const).map((mode) => ({
-      key: `extra:mm-tutab-${mode}`, ...(mode === 'empty' ? { engineEnv: { SIM_LIVE_SHELVES: 'mm_magic_shop:563=0' } } : {}), script: 'scripts/aio-quester.ts', preset: 'quest_mm', timeoutMs: 1_200_000,
+      key: `extra:mm-tutab-${mode}`, solo: true, ...(mode === 'empty' ? { engineEnv: { SIM_LIVE_SHELVES: 'mm_magic_shop:563=0' } } : {}), script: 'scripts/aio-quester.ts', preset: 'quest_mm', timeoutMs: 1_200_000,
       scriptArgs: ['mm', ...STRICT_SWEEP_CASE_ENV, 'MM_TRAVEL_RUNES=1', ...(mode === 'plain' ? [] : [`MM_LAWS=${TUTAB_QUEST_LAWS + RUNECRAFT_LAWS}`])],
       presetConfig: { ...PRESETS.quest_mm!, skills: { Attack: 99, Strength: 86, Defence: 30, Prayer: 47, Agility: 82, Hitpoints: 76, Magic: 60, Thieving: 99, Mining: 99 },
         varps: { 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 131: 9, 150: 160, 160: 2, 197: 30, 226: 7 }, coins: 0,
@@ -1873,7 +1873,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Merlin's Crystal and Holy Grail from the end of Dragon Slayer: 'laws' has 65 laws, 'none' has
     // the bank of live Haggisnt, who came there with 1.
     ...([['laws', 65], ['none', 1]] as const).map(([mode, laws]) => ({
-      key: `extra:merlin-grail-${mode}`, script: 'scripts/chain.ts', preset: 'quest_merlin', timeoutMs: 900_000,
+      key: `extra:merlin-grail-${mode}`, solo: true, script: 'scripts/chain.ts', preset: 'quest_merlin', timeoutMs: 900_000,
       scriptArgs: ['merlins-crystal', 'holy-grail'].map(row => (PLAN_ROWS[row] as { steps: { text: string }[] }).steps.at(-1)!.text),
       presetConfig: { ...PRESETS.quest_merlin!, position: { x: 2669, z: 3302, level: 0 }, skills: LIVE_GRAIL_SKILLS, varps: { ...PRESETS.quest_merlin!.varps, 176: 0 }, coins: 0, inventory: [], equipment: [],
         bank: [[1329, 1], [590, 1], [995, 2000], [563, laws], [556, 160], [555, 24], [554, 40], [557, 8], [329, 60], [1925, 9]].map(([id, count]) => ({ id: id!, count: count! })) },
@@ -1962,7 +1962,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => /ok=3 failed=0/.test(s) && /boughtTotal=3 /.test(s) },
     // Fish for the falls and no spade (live Haggisnt): the sweep needs no bread, and the stop at Jiminua takes the loaf of
     // Merlin's Crystal. The Shilo sweep must leave it: extra:sweep-merlin-camelot-laws-8-loaf starts with it.
-    { key: 'extra:jungle-shilo-loaf', script: 'scripts/chain.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
+    { key: 'extra:jungle-shilo-loaf', solo: true, script: 'scripts/chain.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
       scriptArgs: ['scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen QUEST_LATER_VIALS=1', 'scripts/aio-quester.ts sweep zombiequeen'],
       presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
         skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 }, varps: { ...PRESETS.quest_junglepotion!.varps, 14: 0 },
@@ -2038,7 +2038,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // (plan-stages.ts ENTRANA_VIAL_STEP) against the sweep's own way to Jatix and Jiminua. -jatix: his shelf holds one.
     // -owned: a vial is banked, so the step makes no trip. -full: the pack has no slot for the five worn items.
     ...([['entrana', true, 0, false], ['sweep', false, 0, false], ['sweep-jatix', false, 1, false], ['owned', true, 0, true], ['full', true, 0, false]] as const).map(([mode, step, shelf, vial]) => ({
-      key: `extra:dig-from-draynor-${mode}`, script: 'scripts/chain.ts', preset: 'quest_dig', timeoutMs: 900_000,
+      key: `extra:dig-from-draynor-${mode}`, solo: true, script: 'scripts/chain.ts', preset: 'quest_dig', timeoutMs: 900_000,
       scriptArgs: [...(step ? [ENTRANA_VIAL_STEP.text] : []), 'scripts/aio-quester.ts sweep dig'], engineEnv: { SIM_LIVE_SHELVES: `herbloreshop:229=${shelf}` },
       presetConfig: { ...PRESETS.quest_dig!, position: { x: 3092, z: 3245, level: 0 }, inventory: mode === 'full' ? Array.from({ length: 28 }, () => ({ id: 1519, count: 1 })) : [{ id: 946, count: 1 }],
         equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }, ...(mode === 'full' ? [[1139, 0], [1103, 4], [1075, 7]] : []).map(([id, slot]) => ({ id: id!, count: 1, slot: slot! }))],
@@ -2123,7 +2123,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^NOTE child done /m.test(s) },
     // Beside Zooknock after the amulet half with 8 meals, as the thin rehearsal seeds left him: the return fills the pack at
     // the Grand Tree bank, and the second tunnel walk ends with food (stage 110).
-    { key: 'extra:mm-village-food', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s100', scriptArgs: ['mm', 'MM_FROM=100', 'MM_STOP=110'], timeoutMs: 600_000,
+    { key: 'extra:mm-village-food', solo: true, offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s100', scriptArgs: ['mm', 'MM_FROM=100', 'MM_STOP=110'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_mm_s100!, skills: MM_VARROCK_SKILLS, equipment: [{ id: 1329, count: 1, slot: 3 }],
         inventory: [[4004, 1], [4007, 1], [4020, 1], [1759, 1], [563, 20], [556, 100], [557, 20], [554, 10], [995, 3000]].map(([id, count]) => ({ id: id!, count: count! }))
           .concat(Array.from({ length: 8 }, () => ({ id: 329, count: 1 }))),
@@ -2341,7 +2341,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The wall runes come from the Magic Guild, one of each, and the druids for the ranarr come right after it. The fire runes
     // travel in the pack, so it holds the runes of a Fire Strike there. Without a lockpick in the bank the way from the guild
     // to the druids passes no bank. The case ends at the guild gate, where the pack or the bank must hold the mind rune.
-    { key: 'extra:legends-wall-runes-bought', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+    { key: 'extra:legends-wall-runes-bought', solo: true, script: 'scripts/aio-quester.ts', preset: 'quest_legends',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1'], timeoutMs: 900_000,
       pass: s => ok(s) && / gate=true .* mind=1\b/.test(s),
       presetConfig: {
@@ -2822,7 +2822,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [{ id: 995, count: 13_735 }, { id: 563, count: 70 }, { id: 556, count: 115 }, { id: 555, count: 75 }] },
       pass: (s: string) => ok(s) && /REGICIDE_BAKER /.test(s) && !/QUEST_SWEEP_BUY \{"item":884,/.test(s) },
     // Death Plateau's 10 trout for an account whose fish are gone: Roachey's feathers, the river, a fire.
-    ...(['', '-meals'] as const).map((kind): BenchCase => ({ key: `extra:river-trout${kind}`, script: 'scripts/route/river-trout.ts', preset: 'quest_death', scriptArgs: kind ? ['10', '10'] : ['10'], timeoutMs: 600_000,
+    ...(['', '-meals'] as const).map((kind): BenchCase => ({ key: `extra:river-trout${kind}`, solo: true, script: 'scripts/route/river-trout.ts', preset: 'quest_death', scriptArgs: kind ? ['10', '10'] : ['10'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_death!, position: { x: 2577, z: 3292, level: 0 }, inventory: [], equipment: [], coins: 0,
         skills: { ...PRESETS.quest_death!.skills, Fishing: 99, Cooking: 99, Firemaking: 99, Fletching: 99 },
         bank: [[995, 13_000], [309, 1], [946, 2], [1511, 4], [590, 1], [2351, 4], [563, 60], [556, 100], [555, 70]].map(([id, count]) => ({ id: id!, count: count! })) },
@@ -2907,7 +2907,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     ...(['none', 'before', 'after'] as const).map((arm): BenchCase => {
       const ecto = 'scripts/route/ectofuntus.ts 99 PENDING_XP=quests', mortton = 'scripts/aio-quester.ts sweep mortton MORYTANIA_EXIT=1';
       const steps = [...(arm === 'before' ? [ecto] : []), mortton, ...(arm === 'after' ? [ecto] : []), 'scripts/route/morytania-prep.ts exit'];
-      return { key: `extra:mortton-ectofuntus-${arm}`, script: 'scripts/chain.ts', preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: steps,
+      return { key: `extra:mortton-ectofuntus-${arm}`, solo: true, script: 'scripts/chain.ts', preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: steps,
         presetConfig: { ...PRESETS.quest_mortton!, position: { x: 3440, z: 9896, level: 0 }, varps: { ...PRESETS.quest_mortton!.varps, 302: 61, 307: 0, 107: 5, 5: 10 }, coins: 0,
           skills: { ...PRESETS.quest_mortton!.skills, Prayer: 85, Agility: 99 }, inventory: [],
           bank: [[2347, 1], [590, 1], [1511, 2], [592, 3], [995, 28_771], [329, 88], [563, 40], [556, 34], [554, 80], [1387, 1], [536, 9], [1931, 4], [1925, 6]].map(([id, count]) => ({ id: id!, count: count! })) },
@@ -2915,7 +2915,7 @@ export function buildQuestSweepCases(): BenchCase[] {
           && (arm === 'none' || /RESULT ok ectofuntus \{"worships":6,.*"stop":"target"/.test(s)) };
     }),
     // The way out when the fight for the serum put the staff of fire back into the pack: its worn staff was the fire rune.
-    { key: 'extra:morytania-exit-staff-in-pack', script: 'scripts/route/morytania-prep.ts', preset: 'quest_mortton', scriptArgs: ['exit'], timeoutMs: 900_000,
+    { key: 'extra:morytania-exit-staff-in-pack', solo: true, script: 'scripts/route/morytania-prep.ts', preset: 'quest_mortton', scriptArgs: ['exit'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mortton!, position: { x: 3488, z: 3296, level: 0 }, varps: { ...PRESETS.quest_mortton!.varps, 302: 61, 307: 0 }, coins: 0,
         equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 1387, count: 1 }], bank: [] },
       pass: (s: string) => s.includes('RESULT ok morytania-exit {"exited":true,"tele":true') } as BenchCase,
@@ -3103,7 +3103,7 @@ FAVOUR_CASES.push({ ...FAVOUR_CASES[0]!, key: 'extra:favour-resume-80', script: 
       { id: 201, count: 4 }, { id: 205, count: 2 }, { id: 329, count: 12 }, { id: 333, count: 4 }, { id: 233, count: 1 }, { id: 772, count: 1 }, { id: 4155, count: 1 }] } });
 // The landing lights with one jade broken and no coins, at the least Crafting level, where the chisel smashes about three gems
 // of the six that can break: the new gems are paid with the coins of the knights of Ardougne.
-FAVOUR_CASES.push({ ...FAVOUR_CASES[2]!, key: 'extra:favour-lights-no-coins',
+FAVOUR_CASES.push({ ...FAVOUR_CASES[2]!, key: 'extra:favour-lights-no-coins', solo: true,
   pass: (s: string) => ok(s) && /^FAVOUR_START .*"stage":120,/m.test(s) && /^FAVOUR_GEM_COINS .*"from":0,/m.test(s) && /^FAVOUR_LAMPS .*"left":0/m.test(s),
   presetConfig: { ...FAVOUR_CASES[2]!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Slayer: 75, Crafting: 25 },
     varps: { ...FAVOUR_CASES[2]!.presetConfig!.varps, 417: 1 << 9 },
