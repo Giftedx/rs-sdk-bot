@@ -572,9 +572,10 @@ export function plan(need: ReadonlyMap<number, number>, pack: readonly Item[], b
 }
 
 // A kill gather can equip a weapon the script needs worn. Credit only that exact kit item.
-export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number, earlyWeapon?: number) {
+export function missingAfterGather(need: ReadonlyMap<number, number>, pack: readonly Item[], worn: readonly Item[], kit: WornKit, killWeapon?: number, earlyWeapon?: number, wornEarly: readonly number[] = []) {
     // A bank pass with no free slot wears a weapon of the kit at once (sweep.ts earlyWeapon), so it is not in the pack.
-    const equipped = worn.filter(i => (i.id === killWeapon || i.id === earlyWeapon) && kit.some(k => k.id === i.id));
+    // So is a kit item put on before the bulk gathers (`wornEarly`).
+    const equipped = worn.filter(i => (i.id === killWeapon || i.id === earlyWeapon || wornEarly.includes(i.id)) && kit.some(k => k.id === i.id));
     return plan(need, [...pack, ...equipped], []).missing;
 }
 
