@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { lundailBuyOrder, lundailCoinNeed, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
-import { regicideHandOver, regicidePrepBank, regicidePrepWants, regicideMessageDelivered } from './regicide-prep';
+import { regicideHandOver, regicidePrepBank, walkAlchKit, regicidePrepWants, regicideMessageDelivered } from './regicide-prep';
 import { questDefinitions } from '../../packages/core/src/quest-status';
 
 test('Regicide can start during the trip to the bank without leaving a scroll in the full pack', () => {
@@ -297,4 +297,12 @@ test('the coal trip takes the knife and a log only when the bank holds both and 
     expect(coalKnifeKit({ 946: 1 }, 8)).toEqual([]);
     expect(coalKnifeKit({ 1511: 4 }, 8)).toEqual([]);
     expect(coalKnifeKit({ 946: 1, 1511: 4 }, 0)).toEqual([]);
+});
+
+test('the walk alchs take the natures, the staff and as many notes, platebodies first', () => {
+    const bank = { 561: 90, 1387: 1, 1115: 10, 847: 200, 995: 5000 };
+    expect(walkAlchKit(bank, 85)).toEqual({ casts: 85, staff: 1387, notes: [{ id: 1115, amount: 10 }, { id: 847, amount: 75 }], keep: new Set([561, 1387, 1116, 848]) });
+    expect(walkAlchKit({ ...bank, 847: 5 }, 85)?.casts).toBe(15);
+    for (const short of [{ ...bank, 561: 0 }, { ...bank, 1387: 0 }, { ...bank, 1115: 0, 847: 0 }]) expect(walkAlchKit(short, 85)).toBeUndefined();
+    expect(walkAlchKit(bank, 0)).toBeUndefined();
 });

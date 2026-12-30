@@ -12,6 +12,8 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { declarePlannedWait } from '../../packages/core/src/status';
 import { waitUntil } from '../../packages/core/src/ticks';
+import { withdrawManyFast } from '../../packages/core/src/bank-fast';
+import { NATURE_RUNE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES } from '../../packages/workers/src/market/lundail-shelf';
 import { mineItem } from '../../packages/workers/src/gather/mining';
 import { KNIFE, NORMAL_LOGS } from '../../packages/workers/src/gather/knife-reset';
 import { runThievingSession } from '../../packages/workers/src/gather/thieving';
@@ -550,7 +552,35 @@ export function logsDuringSummons(target: number, owned: number, occupied: numbe
     return Math.max(0, Math.min(target - owned, 27 - occupied));
 }
 
+/** What the walks of the prep take from `bank` for `casts` High Alchemy casts: the natures, a staff of fire and the notes
+ *  of the items that Lundail's trip leaves. `keep` stays in the pack at the banks on the way. */
+export function walkAlchKit(bank: Readonly<Record<number, number>>, casts: number) {
+    const staff = SELF_FUND_FIRE_STAVES.find(id => (bank[id] ?? 0) > 0);
+    let left = Math.min(casts, bank[NATURE_RUNE] ?? 0);
+    const notes: { id: number; amount: number }[] = [];
+    for (const { id } of SELF_FUND_ALCH_ITEMS) {
+        const amount = Math.min(left, bank[id] ?? 0);
+        if (amount > 0) notes.push({ id, amount });
+        left -= amount;
+    }
+    const total = notes.reduce((n, i) => n + i.amount, 0);
+    if (staff === undefined || total < 1) return undefined;
+    return { casts: total, staff, notes, keep: new Set<number>([NATURE_RUNE, staff, ...SELF_FUND_ALCH_ITEMS.map(i => i.note)]) };
+}
+
+/** WALK_ALCH=<casts>: the walks of the prep cast High Alchemy (magic.ts startWalkAlch). */
 export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
+    const walk: WalkAlch = { casts: Number(process.env.WALK_ALCH ?? 0), keep: new Set() };
+    try {
+        await regicidePrep(q, walk);
+    } finally {
+        if (walk.alch) console.log(`REGICIDE_WALK_ALCH ${JSON.stringify({ want: walk.casts, casts: walk.alch.stop() })}`);
+    }
+}
+
+interface WalkAlch { casts: number; keep: ReadonlySet<number>; alch?: { stop(): number } }
+
+async function regicidePrep(q: QuestPrepHandle, walk: WalkAlch): Promise<void> {
     const stage = await questPrepStage(q, 'regicide');
     let bank = await openBankChecked(q, 'regicide-prep initial bank', regicidePrepBank(stage, q.pos()));
     await unequipAll(q);
@@ -575,6 +605,13 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         await closeBankChecked(q);
         q.milestone('regicide-prep already satisfied');
         return;
+    }
+
+    const kit = walkAlchKit(bank, walk.casts);
+    if (kit) {
+        await withdrawIdsChecked(q, [{ id: NATURE_RUNE, amount: kit.casts }, { id: kit.staff, amount: 1 }]);
+        await withdrawManyFast(q.s, kit.notes, { asNote: true });
+        walk.keep = kit.keep;
     }
 
     const pickId = PICKS.find((id) => (bank[id] ?? 0) > 0);
@@ -602,10 +639,15 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         await closeBankChecked(q);
     }
     await closeBankChecked(q);
+    if (kit) {
+        await equipFirstOwned(q, [kit.staff]);
+        const { startWalkAlch } = await import('../../packages/workers/src/bank-artisan/magic');
+        walk.alch = startWalkAlch(q.s, { items: SELF_FUND_ALCH_ITEMS.map(i => i.name), max: kit.casts });
+    }
 
     if (needDruidLaws) {
         bank = await openBankChecked(q, 'regicide-prep falador bank', FALADOR_WEST_BANK);
-        await depositAllExcept(q, new Set());
+        await depositAllExcept(q, walk.keep);
         bank = bankCounts(q.s);
         // Reserve 5 laws in bank for quest-regicide (1 Falador + 2x Ardougne).
         bank = await ensureBankLaws(q, bank, REGICIDE_LAWS, FALADOR_WEST_BANK, !lundailFirst);
@@ -677,6 +719,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         REGICIDE_PREP_ITEMS.water,
         REGICIDE_PREP_ITEMS.fire,
         ...FOOD_TIERS,
+        ...walk.keep,
     ]));
     bank = bankCounts(q.s);
     const stillNeedRopes = Math.max(0, wants.get(REGICIDE_PREP_ITEMS.rope)! - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.rope));
