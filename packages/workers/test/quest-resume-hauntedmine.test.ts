@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { hauntedmineJournalStage, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
 import { HAUNTED_MINE_WAY_OUT, hauntedMineArea, hauntedMineDarkLevelStairs, exitMorytaniaPocketsToSurface, inHauntedMineGrid, inMorytania, onMorytaniaSurface, type HauntedMineArea } from '../src/quest/sweep-travel';
 import { findLongPath, initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
-import { isLiveTreusBoss, onTreusFloor, takeTreusRewardKey, treusOwnGhost, type TreusBossNpc } from '../src/quest/treus';
+import { isLiveTreusBoss, mineEndRoom, onTreusFloor, takeTreusRewardKey, treusOwnGhost, type TreusBossNpc } from '../src/quest/treus';
 import { REPO_ROOT } from '../src/quest/types';
 
 const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_hauntedmine';
@@ -44,6 +44,43 @@ describe('Haunted Mine resume', () => {
         expect(resume.held!(4)).toEqual([4078, 4075]);
         expect(resume.held!(5)).toEqual([4075]);
         expect(resume.held!(9)).toEqual([4075, 4077]);
+    });
+
+    // Three stops of the plan row after the fight: the boss room at 2782,4456 and 2788,4454, and the flooded level at
+    // 2743,4436. Each left the mine for a bank and bought runes and food for a fight that was won.
+    test('a stop after the fight goes on in its room, and stages no runes for the fight', () => {
+        const resume = QUEST_RESUME.hauntedmine!;
+        const start = (stage: number, x: number, z: number, items: readonly number[]) =>
+            resumeStart(resume, 'Haunted Mine', stage, { here: { x, z, level: 0 }, held: id => (items.includes(id) ? 1 : 0) });
+        const kit = [1755, 4075, 4077];
+        for (const [x, z] of [[2782, 4456], [2788, 4454], [2808, 4453], [2743, 4436], [2695, 4437]] as const) {
+            expect(start(9, x, z, kit)).toMatchObject({ kind: 'resume', from: 9, inPlace: true });
+            // The boss key gives another reward key, and the stairs west need the fungus.
+            expect(start(9, x, z, [1755, 4075])).toMatchObject({ inPlace: true });
+            expect(start(9, x, z, [1755, 4077])).not.toHaveProperty('inPlace');
+            expect(start(9, x, z, [4075, 4077])).not.toHaveProperty('inPlace');
+        }
+        for (const [x, z] of [[2758, 4454], [2772, 4451], [2776, 4454]] as const) {
+            expect(start(10, x, z, [1755, 4077])).toMatchObject({ inPlace: true });
+            expect(start(9, x, z, [1755, 4075])).not.toHaveProperty('inPlace');
+        }
+        expect(start(10, 2789, 4430, [1755])).toMatchObject({ inPlace: true });
+        for (const [x, z] of [[3446, 3236], [2730, 4563], [3512, 3480]] as const) expect(start(9, x, z, kit)).not.toHaveProperty('inPlace');
+        expect(resume.spent!(9)).toEqual([565, 556]);
+        expect(resume.spent!(8)).toEqual([]);
+    });
+
+    test('the rooms of the last part follow the walls', () => {
+        initPathfinding();
+        const near = (x: number, z: number, to: readonly [number, number]) => {
+            const end = findLongPath(0, x, z, to[0], to[1])?.at(-1);
+            return !!end && Math.max(Math.abs(end.x - to[0]), Math.abs(end.z - to[1])) <= 1;
+        };
+        for (let x = 2768; x < 2799; x++) for (let z = 4450; z <= 4463; z++) {
+            const room = mineEndRoom({ x, z });
+            if (near(x, z, [2788, 4454])) expect([x, z, room]).toEqual([x, z, 'boss']);
+            else if (near(x, z, [2772, 4452])) expect([x, z, room]).toEqual([x, z, 'reward-side']);
+        }
     });
 
     test('an entry without a fungus plays the cart puzzle at each stage, as both dark stairs take one', () => {
@@ -163,7 +200,6 @@ describe('Haunted Mine on the boss level', () => {
         // Fire Wave takes 5 air runes: 120 give 24 casts.
         expect(start({ x: 2782, z: 4456 }, new Map([[1755, 1], [1387, 1], [565, 30], [556, 120], [385, 18]]))).not.toHaveProperty('inPlace');
         expect(start({ x: 2745, z: 4437 })).not.toHaveProperty('inPlace');
-        expect(start({ x: 2782, z: 4456 }, pack, 9)).not.toHaveProperty('inPlace');
         expect(onTreusFloor({ x: 2772, z: 4449, level: 0 })).toBe(false);
     });
 });
