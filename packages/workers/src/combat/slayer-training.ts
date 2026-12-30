@@ -97,7 +97,8 @@ export function slayerBoostTrips(o: { task: string; laws: number; remainingXp: n
 }
 
 /** The Strength prayer that saves the most ticks for the swings of this kit, and its max hit (combat.rs2 combat_maxhit, aggressive).
- *  Only a full point of max hit counts, so the best prayer changes with the bonus. `altarTicks`: a trip fills the points again. */
+ *  Only a full point of max hit counts, so the best prayer changes with the bonus. `altarTicks`: a trip fills the points again.
+ *  Cases extra:slayer-strength-trolls and the other camps. */
 export function slayerStrengthBoost(worn: readonly number[], strength: number, prayerLevel: number, altarTicks?: number): { prayer: number; maxHit: number } {
     const weapon = worn.map(id => WEAPON_STRENGTH.get(id)).find(b => b !== undefined);
     if (weapon === undefined) return { prayer: ULTIMATE_STRENGTH, maxHit: 0 };
