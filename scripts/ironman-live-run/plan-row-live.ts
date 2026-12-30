@@ -974,6 +974,24 @@ export const SCIMITAR_MIN_PACE = Number(process.env.SCIMITAR_MIN_PACE ?? 10);
 /** A law rune from a Magic Guild shelf below half of its stock (six times the cost of 40). */
 const EMPTY_SHELF_LAW_COINS = mostShopPrice(40);
 
+/** The laws of the order cut tutab-laws that Monkey Madness buys, and their price. The quest keeps the meal coins and the tolls first. */
+const tutabOrder = (row: string): number => (row === 'monkey-madness' && planCuts().includes('tutab-laws') ? TUTAB_QUEST_LAWS + RUNECRAFT_LAWS : 0);
+const tutabOrderCoins = (want: number, laws: number): number => tutabLawPlan({ want, owned: laws, casts: MM_VARROCK_CASTS, coins: Infinity, meals: 0 }).coins;
+const TUTAB_KEPT_COINS = MM_MEAL_COINS + MM_VARROCK_CASTS * MM_GLIDER_TOLL;
+
+/**
+ * The knight farm after a death in Monkey Madness, or null. The death takes the coins for Tutab's laws, and purchaseCost
+ * prices no laws for a started quest. The milestones of the failed try say if his shop is still ahead (quest-mm.ts: 120 is
+ * the sigil).
+ */
+export function deathLawFarm(row: string, result: string, view: AccountView | null): string | null {
+    const want = tutabOrder(row);
+    if (!want || !view?.bankObserved || !view.ownedCounts || /\bmilestones=[^=]*\b(?:120|battle|140|150)\b/.test(result)) return null;
+    const laws = tutabOrderCoins(want, view.ownedCounts.get(LAW_RUNE) ?? 0);
+    const farm = laws ? coinFarmStep(TUTAB_KEPT_COINS + laws, view) : null;
+    return farm && !('error' in farm) ? farm.text : null;
+}
+
 /** The coins of the Monkey Madness kit and meals. At the Grand Tree the bar, wool, three return teleports and food are already paid for. */
 function mmKitCost(cost: number, view: AccountView | null): number {
     if (!view?.bankObserved || !view.ownedCounts || view.startedQuests?.has('monkey madness')) return cost;
@@ -989,13 +1007,13 @@ function mmKitCost(cost: number, view: AccountView | null): number {
 export function purchaseCost(row: string, cost: number, view: AccountView | null, scimitar = planCuts().includes('slayer-scimitar')): number {
     // The order cut tutab-laws: the row also buys laws at Tutab, on top of its kit and meals. A started quest can be past
     // the shop, so it gets no coins for them.
-    const lawOrder = row === 'monkey-madness' && planCuts().includes('tutab-laws') ? TUTAB_QUEST_LAWS + RUNECRAFT_LAWS : 0;
+    const lawOrder = tutabOrder(row);
     if (lawOrder && view?.bankObserved && view.ownedCounts) {
         const kit = cost - TUTAB_LAWS_MM_COINS;
-        const laws = tutabLawPlan({ want: lawOrder, owned: view.ownedCounts.get(LAW_RUNE) ?? 0, casts: MM_VARROCK_CASTS, coins: Infinity, meals: 0 }).coins;
+        const laws = tutabOrderCoins(lawOrder, view.ownedCounts.get(LAW_RUNE) ?? 0);
         const started = view.startedQuests?.has('monkey madness'), rest = mmKitCost(kit, view);
         // quest-mm.ts keeps MM_MEAL_COINS and the glider tolls before it buys a law.
-        return started || !laws ? rest : Math.max(rest, MM_MEAL_COINS + MM_VARROCK_CASTS * MM_GLIDER_TOLL) + laws;
+        return started || !laws ? rest : Math.max(rest, TUTAB_KEPT_COINS) + laws;
     }
     if (row === 'monkey-madness') return mmKitCost(cost, view);
     if (row === 'smith-iron-furnace' && view?.bankObserved) {
@@ -2773,6 +2791,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         const now = observedView();
         if (!fightReady(now)) throw new Error(`PLAN_ROW_NO_FOOD ${stage.id}: ${now?.hp?.now ?? '?'} of ${max} hitpoints and ${mealIds().some(id => now?.packIds?.has(id)) ? 'a meal' : 'no meal'} in the pack, so the next try would lose the fight again${why}`);
     };
+    let lawsFarmed = false;
     const runStep = async (text: string, step: RowStep | null = null, farms = 0, attempt = 1): Promise<void> => {
         markRecords(row, text.slice(0, 120));
         if (siteOfStep(text) === 'heroes-runite') watchRunite();
@@ -2919,6 +2938,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             // After a flee, the quest guard would retreat again at its first check.
             const meals = mealFlee(text, result, attempt) ? null : healStep(view(), died);
             if (meals) await runStep(meals);
+            const lawFarm = died && !lawsFarmed ? deathLawFarm(row, result, observedView()) : null;
+            if (lawFarm) {
+                emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: lawFarm, for: 'laws after a death' })}`);
+                lawsFarmed = true;
+                await runStep(lawFarm, null, COIN_FARMS);
+            }
             const lost = deathSupplySteps(step, result, 'steps' in info.spec ? info.spec.steps : []).filter(s => stepDecision(s, observedView()).run);
             if (lost.length) emit(`PLAN_ROW_SUPPLY_AGAIN ${JSON.stringify({ stage: stage.id, step: text, steps: lost.map(s => s.text) })}`);
             for (const supply of lost) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
