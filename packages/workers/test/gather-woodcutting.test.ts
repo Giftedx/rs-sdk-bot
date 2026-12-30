@@ -518,27 +518,25 @@ describe('the camped Seers magic grove', () => {
     const live = { seers: 18, 'stronghold-east': 2, 'stronghold-middle': 4, 'stronghold-west': 1 };
     const empty = { seers: 0, 'stronghold-east': 0, 'stronghold-middle': 0, 'stronghold-west': 0 };
     test('the grove with the lowest price in ticks: the way counts, and so do the rivals at each tree', () => {
-        expect(pickMagicGrove({ logs: 12, crowd: live, near: false })).toBe('stronghold-east');
+        // Six rivals at each tree of Seers cost less than 10% more than the way to the Stronghold.
+        expect(pickMagicGrove({ logs: 12, crowd: live, near: false })).toBe('seers');
         expect(pickMagicGrove({ logs: 12, crowd: empty, near: false })).toBe('seers');
-        // One log is cheaper at the near grove, also with six rivals at each tree.
+        expect(pickMagicGrove({ logs: 12, crowd: { ...live, seers: 40 }, near: false })).toBe('stronghold-west');
         expect(pickMagicGrove({ logs: 1, crowd: live, near: false })).toBe('seers');
-        expect(magicGroveTicks('seers', 12, 18, false)).toBeGreaterThan(magicGroveTicks('stronghold-west', 12, 1, false));
+        // Live: 34 visits to Seers, 618 ticks and a relog each brought 7 logs.
+        expect(magicGroveTicks('seers', 7, 18, false)).toBeWithin(480, 860);
     });
-    test('two visits in a row without a log end a grove, and the account goes round all of them', () => {
+    test('visits without a log end a grove when they cost as much as the walk to the next one', () => {
         const v = { site: 'seers' as const, empty: 0, tried: new Set<any>(), crowd: live } as Parameters<typeof endGroveVisit>[0];
-        expect(endGroveVisit(v, 0, 12)).toBe(false);
+        const dry = () => { const from = v.site; let n = 1; while (!endGroveVisit(v, 0, 11)) n++; return `${from} ${n}`; };
+        for (let i = 0; i < 20; i++) expect(endGroveVisit(v, 0, 11)).toBe(false);
         expect(endGroveVisit(v, 1, 11)).toBe(false);
-        expect(endGroveVisit(v, 0, 11)).toBe(false);
-        const seen: string[] = [];
-        expect(endGroveVisit(v, 0, 11)).toBe(true);
-        seen.push(v.site);
-        for (let i = 0; i < 8; i++) if (endGroveVisit(v, 0, 11)) seen.push(v.site);
-        expect(seen.slice(0, 3).sort()).toEqual(['stronghold-east', 'stronghold-middle', 'stronghold-west']);
-        expect(seen).toHaveLength(5);
-        expect(seen[3]).not.toBe(seen[2]);
+        // The walk to the Stronghold takes 145 ticks, and a visit 7. Its three trees stand 31 to 60 ticks apart.
+        expect([dry(), dry(), dry(), dry()]).toEqual(['seers 21', 'stronghold-west 9', 'stronghold-east 4', 'stronghold-middle 5']);
+        expect(v.site).toBe('stronghold-west');
     });
     test('the last logs stay at their grove: the way costs more than the visits', () => {
-        const v = { site: 'seers' as const, empty: 1, tried: new Set<any>(), crowd: live } as Parameters<typeof endGroveVisit>[0];
+        const v = { site: 'seers' as const, empty: 30, tried: new Set<any>(), crowd: live } as Parameters<typeof endGroveVisit>[0];
         expect(endGroveVisit(v, 0, 3)).toBe(false);
         expect(v.site).toBe('seers');
     });

@@ -48,6 +48,7 @@ import {
 } from './tools';
 import { CONTESTED_WORD, offlineRespawnAsk, progressText, respawnWatch, type RespawnWatch } from '../../../core/src/wait-offline';
 import { cheapestSite, readWorldRoster, siteCrowd, type SiteBox } from '../../../core/src/site-census';
+import { RELOG_PENALTY_TICKS } from '../../../core/src/relog-cost';
 import { accountServer } from '../../../core/src/quest-complete';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
 import { respawnTicks } from './mining-rotation';
@@ -1159,19 +1160,31 @@ const TYPICAL_CROWD = Object.fromEntries(MAGIC_SITES.map(site => [site, MAGIC_GR
 
 /** A magic log at Woodcutting 99 takes about 50 ticks (18 to 21 of 256 for each swing of an adamant or a rune axe), and 1 log in 8 fells the tree. */
 const MAGIC_LOG_TICKS = 50, MAGIC_FALL_LOGS = 8;
-/** One other player fells a tree in about this many ticks: six stand at each tree of Seers, where a tree stands for 25 ticks. */
-const RIVAL_FALL_TICKS = 150;
-/** A grove gets this many visits in a row without a log. */
-export const EMPTY_GROVE_VISITS = 2;
+/** One other player fells a tree in about this many ticks. 34 live visits to Seers with six players at each tree fit it: 12 of them found
+ *  a tree, and each of those cut for 51 ticks. */
+const RIVAL_FALL_TICKS = 260;
+/** The ticks from a fall to the next tree at the players of the live server. */
+const MAGIC_DOWN_TICKS = 284;
+/** A visit that finds only stumps: the relog and one look. */
+const STUMP_VISIT_TICKS = RELOG_PENALTY_TICKS + 1;
+/** The way between Seers and a tree of the Stronghold. */
+const GROVE_CROSS_TICKS = 145;
 /** For fewer logs than this the way to another grove costs more than the visits. */
 const GROVE_MOVE_LOGS = 4;
 
-/** The logged-in ticks of `logs` magic logs at a grove with `players` others: the way, the swings, and a relog for each tree that falls. */
+/** The logged-in ticks of `logs` magic logs at a grove with `players` others: the way, the swings, and a relog for each visit, also for one that finds stumps. */
 export function magicGroveTicks(site: MagicSite, logs: number, players: number, near: boolean): number {
-    const grove = MAGIC_GROVES[site], swings = logs * MAGIC_LOG_TICKS;
-    const falls = swings * (players / grove.trees.length / RIVAL_FALL_TICKS + 1 / (MAGIC_FALL_LOGS * MAGIC_LOG_TICKS));
-    return Math.round((near ? grove.near : grove.trip) + swings + falls * GROVE_RERUN_TICKS);
+    const grove = MAGIC_GROVES[site], swings = logs * MAGIC_LOG_TICKS, rival = players / grove.trees.length / RIVAL_FALL_TICKS;
+    // The share of the time that a tree stands, that one of the trees stands at a login, and that another one stands when a tree falls.
+    const up = 1 / (1 + rival * MAGIC_DOWN_TICKS), any = 1 - (1 - up) ** grove.trees.length, next = 1 - (1 - up) ** (grove.trees.length - 1);
+    const visit = 1 / (rival + 1 / (MAGIC_FALL_LOGS * MAGIC_LOG_TICKS)) / Math.max(0.1, 1 - next);
+    const visits = Math.max(1, swings / visit) / any;
+    return Math.round((near ? grove.near : grove.trip) + swings + (visits - 1) * STUMP_VISIT_TICKS);
 }
+
+/** The walk between two groves. The trees of the Stronghold stand in a line. */
+const groveWalk = (from: MagicSite, to: MagicSite): number =>
+    from === 'seers' || to === 'seers' ? GROVE_CROSS_TICKS : Math.ceil(Math.abs(MAGIC_GROVES[from].spot.x - MAGIC_GROVES[to].spot.x) / 2);
 
 /** The grove with the lowest price that is not in `tried`. */
 export function pickMagicGrove(o: { logs: number; crowd: Readonly<Record<MagicSite, number>>; near: boolean; tried?: ReadonlySet<MagicSite> }): MagicSite {
@@ -1184,14 +1197,15 @@ export function pickMagicGrove(o: { logs: number; crowd: Readonly<Record<MagicSi
 interface GroveVisits { site: MagicSite; empty: number; tried: Set<MagicSite>; crowd: Readonly<Record<MagicSite, number>> }
 const groveVisits = new Map<string, GroveVisits>();
 
-/** Counts a visit that ended at stumps. True when the account goes on to the next grove, which is then the site of `v`. */
+/** Counts a visit that ended at stumps. True when the visits in a row without a log cost as much as the walk to the next grove, which is then the site of `v`. */
 export function endGroveVisit(v: GroveVisits, gained: number, logs: number): boolean {
     v.empty = gained > 0 ? 0 : v.empty + 1;
-    if (v.empty < EMPTY_GROVE_VISITS || logs < GROVE_MOVE_LOGS) return false;
-    v.tried.add(v.site);
-    if (v.tried.size === MAGIC_SITES.length) v.tried = new Set([v.site]);
-    v.site = pickMagicGrove({ logs, crowd: v.crowd, near: v.site !== 'seers', tried: v.tried });
-    v.empty = 0;
+    if (logs < GROVE_MOVE_LOGS) return false;
+    const tried = new Set(v.tried).add(v.site);
+    const left = tried.size === MAGIC_SITES.length ? new Set([v.site]) : tried;
+    const site = pickMagicGrove({ logs, crowd: v.crowd, near: v.site !== 'seers', tried: left });
+    if (v.empty * STUMP_VISIT_TICKS < groveWalk(v.site, site)) return false;
+    [v.tried, v.site, v.empty] = [left, site, 0];
     return true;
 }
 

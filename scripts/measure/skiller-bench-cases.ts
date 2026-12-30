@@ -482,8 +482,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /RESULT ok .*\bbanked=12 held=0\b/.test(s),
     }),
     // The 12 logs from the Seers bank against the players of the live server at each grove, over the logged-out waits of the step, with
-    // the adamant axe of live Haggisnt. `-seers`: the feed names a quiet Seers grove, so the account goes there first and has to move.
-    ...([['', '18,2,4,1'], ['-seers', '0,2,4,1']] as const).map(([tag, crowd]): BenchCase => ({
+    // the adamant axe of live Haggisnt. `-stronghold`: the feed names 40 players at Seers, so the account goes to the Stronghold.
+    ...([['', '18,2,4,1'], ['-stronghold', '40,2,4,1']] as const).map(([tag, crowd]): BenchCase => ({
       key: 'extra:wc-magic-logs-12-rivals' + tag, preset: 'fresh_lumbridge', timeoutMs: 900_000, engineEnv: { SIM_LIVE_CROWD: '1' }, offlineWait: true,
       script: 'scripts/measure/cut-step.ts', scriptArgs: ['waits', `scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1 GROVE_CROWD=${crowd}`],
       output: /RESULT ok step-waits .*"ticks":(\d+)/, pass: (s: string) => /RESULT ok .*\bbanked=12 held=0\b/.test(s) && /^RESULT ok step-waits /m.test(s),
