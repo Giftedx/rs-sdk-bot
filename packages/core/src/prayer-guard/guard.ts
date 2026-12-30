@@ -112,6 +112,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Scoped protection requests (hold.ts protectSessionPrayer): the guard keeps the prayer as its own.
     const forcedProtects: { index: number; steady: boolean; startedOff: boolean }[] = [];
     const heldPrayers = new Set<number>();
+    let leftOn = o.atLogin === true;
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
     let pending: Pending = { kind: 'none' };
@@ -598,6 +599,12 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (protectsNow && wornNow >= 12) lastProtectedAt.set(wornNow, now);
         lastEvent = newest;
         const active = believedPrayers(st, intents, now, STATE_LAG - 1);
+        // No script turned on what the login shows. Without an owner such a prayer stayed on for the whole fight: 27 points in
+        // 68 ticks for Protect from Melee with Ultimate Strength (fight-arena, after 23 ticks without a connection).
+        if (leftOn) {
+            leftOn = false;
+            if (!stats.manual) for (const i of active) { owned.set(i, now); keep.set(i, prayerKeepExpiry(i, now, calm)); }
+        }
         const caught = fish.observeTick(st, now, fishing(st), s.client);
 
         if (pending.kind === 'other' || (pending.kind === 'attack' && !attackTarget(pending.action, st))) flickCueAt = now;

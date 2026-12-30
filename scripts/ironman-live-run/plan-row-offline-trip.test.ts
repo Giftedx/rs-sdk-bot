@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { healStep, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, stepDecision, withOfflineTrip } from './plan-row-live';
+import { healStep, mealDeath, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, stepDecision, withOfflineTrip } from './plan-row-live';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
@@ -110,6 +110,15 @@ describe('healStep', () => {
     test('an account that a player killed eats at a bank before its row', () => {
         expect(healStep(status(1))).toBe('scripts/eat-to-full.ts AT=50 BANK=1');
         expect(healStep(status(25))).toBe('scripts/eat-to-full.ts AT=50 BANK=1');
+    });
+
+    test('an account that a lost connection left in the fight arena fights on, and a death there does not end its row', () => {
+        const at = (x: number, z: number) => healStep({ ...status(4), pos: { x, z, level: 0 } });
+        expect([at(2603, 3167), at(2600, 3142)]).toEqual([null, null]);
+        expect(at(2617, 3172)).toBe('scripts/eat-to-full.ts AT=50 BANK=1');
+        expect(mealDeath('scripts/eat-to-full.ts AT=8 BANK=1', 'RESULT fail died')).toBe(true);
+        expect(mealDeath('scripts/eat-to-full.ts AT=8 BANK=1', 'RESULT fail no meal died=false')).toBe(false);
+        expect(mealDeath('scripts/aio-quester.ts sweep arena', 'RESULT fail died')).toBe(false);
     });
 
     test('no meal above a quarter of the hitpoints, and none with no reading', () => {

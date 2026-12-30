@@ -779,6 +779,25 @@ test('a hit of another player on an NPC is no hit on the account', () => {
 
 const duel = () => ({ attacks: 0, open: 0, swings: 0, strong: 0, protectedTicks: 0, strongTicks: 0 });
 
+test('the prayers that a lost connection left on get the pulse of a fight, and go off after it', () => {
+    const { w, s, client, advance } = world({ level: 45, prayers: [10, PROTECT.melee] });
+    w.npcs = [cow(32768 + 7)];
+    w.hp = 40;
+    startPrayerGuard(s, { offence: true, atLogin: true, npcThreats: new Map([[81, { maxHit: 5 }]]) as any });
+    advance(2);
+    client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+    w.duel = duel();
+    advance(16);
+    Object.assign(w.duel, duel());
+    advance(60);
+    expect(w.duel.open).toBe(0);
+    expect(w.duel.protectedTicks).toBeLessThanOrEqual(16);
+    expect(w.duel.strongTicks).toBeLessThanOrEqual(16);
+    w.npcs = []; w.duel = null; w.interaction = null;
+    advance(30);
+    expect(w.active.some(Boolean)).toBe(false);
+});
+
 test('a fight: protection on at each attack of the NPC, strength on at each own swing, both off between them, all off after', () => {
     const { w, s, client, advance } = world({ level: 45 });
     w.npcs = [cow(-1)];

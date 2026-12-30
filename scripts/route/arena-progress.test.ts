@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { arenaContactTick, arenaFoe, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
-import { ARENA_RETRIGGER_TICKS, arenaPostKillDialog } from '../generated/quest-arena';
+import { ARENA_RETRIGGER_TICKS, arenaAltarFirst, arenaPostKillDialog } from '../generated/quest-arena';
 import { bfsNextPlatform } from './tbwt-agility-potion';
 
 // Route chain 52348248792 seed 21: the bot hit General Khazard, who faced it after his talk, and then clicked him for 60
@@ -14,6 +14,12 @@ test('the arena fight leaves General Khazard alone until he holds the fight', ()
     expect(arenaFoe(facing(khazard, bouncer), bouncer.index)).toBe(khazard);
     expect(arenaFoe(facing(bouncer), bouncer.index)).toBe(bouncer);
     expect(arenaFoe(facing())).toBeNull();
+});
+
+test('too few prayer points send the arena entry to the altar, and never from the floor or a cell', () => {
+    expect([7, 24, 25, 47].map(points => arenaAltarFirst(points, 47, false))).toEqual([true, true, false, false]);
+    expect(arenaAltarFirst(7, 47, true)).toBe(false);
+    expect(arenaAltarFirst(20, 20, false)).toBe(false);
 });
 
 test('arena release locks begin only at the observed cage exit, not on a resumed fight or stray target', () => {

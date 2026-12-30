@@ -74,7 +74,7 @@ import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
-import { QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
+import { arenaLocked, QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -192,9 +192,9 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
 
 /** The meals of an account at or under a quarter of its hitpoints, before its row starts, or null: under that line the quest
  *  guard retreats at its first check (quest-lib.ts RETREAT_AT), and under half no quest fight starts. Bench:
- *  extra:row-after-pvp-death. */
+ *  extra:row-after-pvp-death. The fight arena has no way to a bank, so its quest goes on first. */
 export function healStep(view: AccountView | null): string | null {
-    const hp = view?.hp;
+    const hp = arenaLocked(view?.pos) ? undefined : view?.hp;
     return hp && hp.now <= Math.max(5, Math.ceil(hp.max / 4)) ? `scripts/eat-to-full.ts AT=${Math.ceil(hp.max / 2)} BANK=1` : null;
 }
 
@@ -506,6 +506,8 @@ export function runecraftGuildStep(step: RowStep, view: AccountView | null): Row
 /** What the row does after failure number `attempt` of a step: only a step with `tries` runs again or, without `mustPass`, is left out. */
 export const afterFailure = (step: RowStep | null, attempt: number): 'again' | 'on' | 'stop' =>
     step?.tries && attempt < step.tries ? 'again' : step?.tries && !step.mustPass ? 'on' : 'stop';
+/** A death in the meal step of an account that a lost connection left alone: the row goes on from the respawn. */
+export const mealDeath = (text: string, result: string): boolean => text.startsWith('scripts/eat-to-full.ts') && /\bdied\b(?!=false)/.test(result);
 
 /** Slayer XP that one law serves in a whole row, the laws of the quests after the row, and the least laws short that a batch pays for. */
 export const SLAYER_BATCH_LAW_XP = 7_300, AFTER_SLAYER_LAWS = 26, SLAYER_LAW_BATCH_MIN = 20;
@@ -2368,7 +2370,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             await runStep(farm, null, true);
             return runStep(text, step, true, attempt);
         }
-        const next = stepResultOk(step, result) ? 'ok' : afterFailure(step, attempt);
+        const next = stepResultOk(step, result) ? 'ok' : mealDeath(text, result) ? 'on' : afterFailure(step, attempt);
         if (next === 'again' || next === 'on') {
             emit(`PLAN_ROW_STEP_${next === 'again' ? 'AGAIN' : 'GIVEN_UP'} ${JSON.stringify({ stage: stage.id, step: text, attempt })}`);
             // The next try, or the next step, needs a new login after a death.
@@ -2406,6 +2408,13 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     // adds a login only to a row that then has no step to run. A step that logs out first would pay for it twice.
     const lastLogout = opts.lastLogout ?? (() => readLogoutProof(ctx.account, serverOf(ctx.account) ?? '').state);
     const uncleanEnd = !activeSession && lastLogout() === 'held';
+    const openAndRead = async (): Promise<void> => {
+        abortIfFlagged();
+        const s = activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+        activeEnded = false;
+        watchSessionEnd(s);
+        await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
+    };
     // Each row sets or removes it, so it never carries into the next row (sweep.ts afterCrash).
     if (uncleanEnd) process.env.QUEST_SWEEP_AFTER_CRASH = '1';
     else delete process.env.QUEST_SWEEP_AFTER_CRASH;
@@ -2414,13 +2423,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         const script = first && (await resolveInProcessStep(first.text, stage.needsAlt ? ctx.alt : undefined)).script;
         const opens = !script || !releaseBeforeStep(script, process.env.ARRAV_HELPER_READY === '1');
         emit(`PLAN_ROW_UNCLEAN_END ${JSON.stringify({ stage: stage.id, login: opens })}`);
-        if (opens) {
-            abortIfFlagged();
-            const s = activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-            activeEnded = false;
-            watchSessionEnd(s);
-            await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
-        }
+        if (opens) await openAndRead();
     }
     let curView = observedView();
     // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
@@ -2529,6 +2532,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
     const heal = idle ? null : healStep(curView);
     if (heal) {
         await runStep(heal);
+        // A death took this login and a part of the pack.
+        if (uncleanEnd && !activeSession) await openAndRead();
         curView = observedView();
     }
     const needBank = idle ? false : prayerBank

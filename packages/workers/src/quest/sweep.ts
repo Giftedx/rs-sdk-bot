@@ -1724,9 +1724,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!(await waitUntil(s, () => !!st()?.player, { timeoutTicks: 20 }))) return fail('entry state unavailable');
         if (quest === 'arena' && arenaFloor(st()?.player) && process.env.PRAYER_GUARD !== '0') {
             arenaCover = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
-            if (!await waitUntil(s, () => st()?.prayers?.activePrayers?.[PROTECT.melee] === true, { timeoutTicks: 4 })) {
-                return fail('arena resume needs active melee protection');
-            }
+            // Without points the fight goes on unprotected: the floor has no way out.
+            await waitUntil(s, () => st()?.prayers?.activePrayers?.[PROTECT.melee] === true || !st()?.prayers?.prayerPoints, { timeoutTicks: 4 });
         }
         if (quest === 'scorpion') {
             const flag = () => questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.scorpion)?.state ?? 'unknown';
@@ -1783,7 +1782,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 const stage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
                 if (arenaCover && canResumeArenaOgre(stage, arenaFloor(st()?.player),
-                    [...(st()?.inventory ?? []), ...s.sdk.getEquipment()], prayerCovers('arena', st()?.prayers?.prayerPoints ?? 0, true, true))) {
+                    [...(st()?.inventory ?? []), ...s.sdk.getEquipment()])) {
                     console.log(`QUEST_SWEEP_RESUME ${JSON.stringify({ quest, stage, from: stage, inArena: true })}`);
                     (s as { questFrom?: number }).questFrom = stage;
                     observeQuestFlags(s);
