@@ -14,6 +14,7 @@ import { sessionFeeds } from '../../packages/core/src/hp-floor';
 import { mealIds } from '../../packages/core/src/meals';
 import { arrgPlan, trollLocationStep, trollMeleeWeaponId } from '../../packages/workers/src/quest/troll-rocks';
 import { openQuest } from './quest-lib';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 
 const ITEM = { swampTar: 1939, wax: 30, sled: 4083, sledWaxed: 4084, sledWax: 4085, flower: 4086, scimitar: 1333, shield: 1201 };
 const UG = { x: 2827, z: 10064 };                           // level 1
@@ -311,6 +312,7 @@ try {
             if (z() > 4000) await q.fail('arrg talk');
             await closeDlg();
             await q.strengthStyle('arrg');
+            const ownArrg = q.ownNpc(OWN_NPCS.arrg).find;
             let seen = false, gone = 0, lastAtk = -10;
             const t1 = q.T();
             while (gone < 1 && q.T() - t1 < 500) {
@@ -323,7 +325,7 @@ try {
                     await q.fail(why);
                 }
                 if (q.dialogOpen()) { await closeDlg(); continue; }
-                const n = q.npc(/^arrg$/i);
+                const n = ownArrg();
                 if (!n) { if (seen) gone++; await q.waitTicks(1); continue; }
                 seen = true; gone = 0;
                 const attackOp = (n.optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex;

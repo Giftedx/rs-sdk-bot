@@ -13,6 +13,7 @@
 // bot passes (viking_honour_death, viking_thorvald.rs2:386-423).
 // VK_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { mealIds } from '../../packages/core/src/meals';
 import { componentId } from '../../packages/core/src/logout';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
@@ -108,10 +109,8 @@ const RIDDLES: Array<[RegExp, number[]]> = [
 ];
 // The heads of the Seer's house whose disk is in the mural (viking_peer.rs2:487-505).
 export const SEER_HEAD_HOLES = { unicorn: /hole in this unicorn head/i, bull: /hole in this bull head/i } as const;
-const DRAUGEN = 1279;
 /** The tracked butterfly (viking_sigil.rs2 spawn_draugen_butterfly is its only spawn). */
 const BUTTERFLY = 1280;
-const KOSCHEI = [1290, 1291, 1292, 1293];
 // The longest Koschei trial the bot waits for, with its new starts. An account with Attack 7 and the Kick style (a build before the
 // quest's Attack reward) lands about 9 damage in 100 ticks, and the three forms before the last have 171 Hitpoints.
 const KOSCHEI_TICKS = 18000;
@@ -485,7 +484,7 @@ try {
         await q.strengthStyle('draugen');
         const nearby = () => (q.st()?.nearbyNpcs ?? []) as any[];
         const tile = (n: any) => ({ x: (n.tileX ?? n.x) as number, z: (n.tileZ ?? n.z) as number });
-        const dr = () => nearby().find(n => n.id === DRAUGEN);
+        const dr = q.ownNpc(OWN_NPCS.draugen).find;
         const here = () => ({ x: x(), z: z() });
         const last = () => lastHunted(here(), nearby().filter(n => (n.optionsWithIndex ?? []).some((o: any) => /^attack/i.test(o.text))).map(tile));
         const beside = (ts: readonly { x: number; z: number }[]) => ts.some(t => q.near(t.x, t.z, 3));
@@ -912,7 +911,7 @@ try {
         }
         await q.walk('to warrior ladder', [{ x: LOC.warriorLadder.x, z: LOC.warriorLadder.z - 1, tol: 1 }]);
         await op('warrior ladder', LOC.warriorLadder, /climb-down/i, () => z() > 9000, 12);
-        const ko = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => KOSCHEI.includes(n.id));
+        const ko = q.ownNpc(OWN_NPCS.koschei).find;
         const t1 = q.T();
         let lastId = 0, engagedId = 0, lastHit = -99, lastCombatTick = q.T(), prevHp = q.hp(), blind = false, gone = 0, tries = 0;
         // Peer banked the food, and the fight ends at 0 hp by design: no retreat here.

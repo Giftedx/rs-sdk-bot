@@ -915,8 +915,8 @@ export const LEGENDS_CONTESTED_IGNORE_TICKS = 8;
 
 /** Returns how long to ignore an attacked NPC instance after a multi-player refusal message, or null. */
 export function classifyLegendsFightRefusal(text: string): number | null {
-    if (/It's not after you/i.test(text)) return LEGENDS_NOT_YOURS_IGNORE_TICKS;
-    if (/Someone else is fighting that/i.test(text)) return LEGENDS_CONTESTED_IGNORE_TICKS;
+    if (/It's not after you|That is not your (?:opponent|enemy)|That is someone else's prey|This is not your Chompy Bird/i.test(text)) return LEGENDS_NOT_YOURS_IGNORE_TICKS;
+    if (/Someone else is (?:already )?fighting that/i.test(text)) return LEGENDS_CONTESTED_IGNORE_TICKS;
     return null;
 }
 

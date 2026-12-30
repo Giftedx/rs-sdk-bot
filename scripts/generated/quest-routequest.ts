@@ -11,6 +11,7 @@
 // RQ_FROM=<stage>: it skips each step whose stage is reached. A resume from 20 to 51 takes Cyreg's boat and crosses the
 // bridge again; from 52 to 96 it walks through Mort Myre to the door. Benches: extra:sweep-routequest-resume-*.
 import { openQuest } from './quest-lib';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { guardProtectsMelee, protectedFromMelee } from '../../packages/core/src/danger';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
@@ -64,6 +65,7 @@ try {
         }
         return ok();
     };
+    const hellhound = q.ownNpc(OWN_NPCS.hellhound).find;
     const ghast = () => strikingGhast(q.st()?.nearbyNpcs ?? []);
     const killGhast = async (label: string): Promise<void> => {
         const t0 = q.T();
@@ -260,18 +262,19 @@ try {
             await talkChat('veliaf weapons', /^veliaf hurtz$/i, [], () => q.sawText(/these weapons look great/i), { x: 3506, z: 9838 }, 40);
         } else if (FROM < 80) {
             // At 70 Veliaf starts the cutscene again (route_attempt_enter_cutscene, routequest_myreque.rs2:454-455).
-            await talkChat('veliaf cutscene', /^veliaf hurtz$/i, [], () => q.lvl() !== 3 || !!q.npc(/^skeleton hellhound$/i), { x: 3506, z: 9838 }, 40);
+            await talkChat('veliaf cutscene', /^veliaf hurtz$/i, [], () => q.lvl() !== 3 || !!hellhound(), { x: 3506, z: 9838 }, 40);
         }
         if (FROM < 80) {
             // The cutscene runs on level 1/2 using ~chatnc_cutscene + p_delay with zero pause buttons (route_cutscene.rs2:39-189).
-            await chat([], () => q.lvl() === 0 && !!q.npc(/^skeleton hellhound$/i), 200, undefined, () => isMyrequeCutsceneLevel(q.lvl()));
+            await chat([], () => q.lvl() === 0 && !!hellhound(), 200, undefined, () => isMyrequeCutsceneLevel(q.lvl()));
             q.milestone(80);
         }
         // 9. The hellhound (85, routequest_myreque.rs2:584-616).
-        for (let i = 0; i < 8 && q.npc(/^skeleton hellhound$/i); i++) {
+        for (const t0 = q.T(); q.T() - t0 < 480 && hellhound();) {
             await q.guard('hellhound');
-            const h = q.npc(/^skeleton hellhound$/i);
+            const h = hellhound();
             await q.attack(h);
+            await q.waitTicks(1);
             // Its rubies fall beside its body, where the loot gate of a strict solo account expects nothing from this kill.
             let named = '';
             await q.waitUntil(() => {
@@ -280,10 +283,10 @@ try {
                     named = `${m.tileX}/${m.tileZ}`;
                     for (const t of hellhoundRubyTiles(m)) ownKillLootGuardOf(q.s)?.expectScriptSpawn?.(t.x, t.z, 0, q.s.tick(), UNCUT_RUBY, 1);
                 }
-                return !m;
+                return !m || q.dialogOpen();
             }, 60);
         }
-        if (q.npc(/^skeleton hellhound$/i)) await q.fail('hellhound');
+        if (hellhound()) await q.fail('hellhound');
         if (FROM < 85) q.milestone(85);
         // It drops two uncut rubies two tiles east (routequest_myreque.rs2:604-605): one for Legends' Quest and one for the
         // Slayer amulet of strength. The quest goes on without them.

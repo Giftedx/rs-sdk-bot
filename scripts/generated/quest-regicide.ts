@@ -19,6 +19,7 @@
 // from a planner that keeps every shortest path between two waypoints off those tiles (scratchpad up/tir.ts).
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest, resolveQuestFood } from './quest-lib';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { isMeal, mealIds, mealsToTake } from '../../packages/core/src/meals';
 import { foodTotalHeal, oneBiteFood, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
@@ -606,7 +607,7 @@ try {
         const stop = done(9) ? undefined : await q.holdStop();
         if (!goesOn || !done(9)) await tw('to old camp crossing', LEG.TAR_G);
         // Several npc types share the name "Tyras guard". The death of the old camp guard (1200) or the camp guard (1203) counts.
-        const guard = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 1200 || n.id === 1203).sort((a: any, b: any) => a.distance - b.distance)[0];
+        const guard = q.ownNpc(OWN_NPCS.tyrasGuard).find;
         let guardDead = done(9);
         const fightGuard = async (label: string) => {
             await kill(label, guard, true);
