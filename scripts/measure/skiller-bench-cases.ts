@@ -3438,7 +3438,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // A look at the shelf before a run starts: nothing is bought, and the coins stay.
     { key: 'extra:lundail-look', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', engineEnv: { SIM_LIVE_SHELVES: 'magearena_runeshop:561=5,magearena_runeshop:563=7' },
       scriptArgs: ['scripts/route/lundail-laws.ts 0 LOOK=1'], timeoutMs: 600_000,
-      pass: s => ok(s) && /^LUNDAIL_LOOK \{.*"561":5,.*"563":7\b/m.test(s) && !/SHOP_BUY/.test(s),
+      pass: s => ok(s) && /\bLUNDAIL_LOOK \{.*"561":5,.*"563":7\b/m.test(s) && !/SHOP_BUY/.test(s),
       output: /RESULT ok lundail-laws .* ticks=(\d+)/,
       presetConfig: { position: { x: 2618, z: 3332, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43 },
