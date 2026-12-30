@@ -7,7 +7,7 @@ import { depositObserved } from '../../../core/src/deposit';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { COWS } from '../../../core/src/gather';
 import { sellersByDistance } from '../../../core/src/shop-index';
-import { opportunisticShopDecision } from '../../../core/src/shop-seen';
+import { opportunisticShopDecision, shelfStop } from '../../../core/src/shop-seen';
 import { waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
@@ -548,7 +548,7 @@ export async function brew(s: Session, o: ReturnType<typeof herbloreOptions> & {
         }
         await step('open bank', openBank);
         await step('deposit', deposit);
-        if (bought < 1) throw Error(`shop ${lastSeller} out of stock ${id} (${lastDetail})`);
+        if (bought < 1) throw Error(shelfStop(s.name, id, n, `shop ${lastSeller} out of stock ${id} (${lastDetail})`));
         return bought;
     };
     const grindSecondary = async (secId: number, needed: number) => {

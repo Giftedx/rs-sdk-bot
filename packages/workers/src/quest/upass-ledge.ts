@@ -41,6 +41,14 @@ export function wayBack(name: PassBridge, back = false): PassBridge[] {
     return out;
 }
 
+/** The crossings from one part of the main cavern to another. Undefined is the hub. */
+export function bridgesBetween(from: PassBridge | undefined, to: PassBridge | undefined): { name: PassBridge; back: boolean }[] {
+    const a = from ? wayBack(from) : [], b = to ? wayBack(to) : [];
+    let same = 0;
+    while (same < a.length && a[same] === b[same]) same++;
+    return [...a.slice(same).reverse().map(name => ({ name, back: true })), ...b.slice(same).map(name => ({ name, back: false }))];
+}
+
 export interface PassBridgeOps {
     /** Walks to `from` and crosses; ends on the other side or after a fall. */
     cross(label: string, at: Tile, from: Tile): Promise<void>;
@@ -79,7 +87,7 @@ interface PassQuest {
 /** The game side of crossPassBridge, from the quest script's own `cross` step and message test. */
 export function passBridgeOps(
     q: PassQuest,
-    cross: (label: string, x: number, z: number, id: number, op: RegExp, done: () => boolean, ticks?: number) => Promise<void>,
+    cross: (label: string, x: number, z: number, id: number, op: RegExp, done: () => boolean, ticks?: number, settle?: number) => Promise<void>,
     msgSince: (re: RegExp, tick: number) => boolean,
 ): PassBridgeOps {
     const below = () => q.lvl() === 0;
@@ -88,7 +96,7 @@ export function passBridgeOps(
         async cross(label, at, from) {
             await q.walk(`${label} approach`, [{ ...from, tol: 0 }]);
             const t0 = q.s.tick();
-            await cross(label, at.x, at.z, 3255, /cross/i, () => msgSince(/manage to cross safely/i, t0) || below(), 25);
+            await cross(label, at.x, at.z, 3255, /cross/i, () => msgSince(/manage to cross safely/i, t0) || below(), 25, 0);
         },
         async climb(label, tunnel) {
             await q.waitTicks(2);

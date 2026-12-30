@@ -15,8 +15,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { waitUntil } from '../../../core/src/ticks';
-import { defaultSpec, fightPlayer, nextTick, PRAYER, weaponStyle, type FightOptions, type FightResult, type Kit } from './fight';
+import { defaultSpec, fightPlayer, nextTick, observePlayer, PRAYER, weaponStyle, type FightOptions, type FightResult, type Kit } from './fight';
 import { TRIBRID_KIT } from './hunt-kits';
+import { isCombatAttackAnim } from './never-skull';
 import { cloneProfileByName } from './pk-gang-clone';
 import { kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { REPO_ROOT } from './types';
@@ -72,7 +73,7 @@ export const PROFILES: Readonly<Record<string, Profile>> = {
     // protect prayer, as they hunt a target that does not hit back.
     // The method against the dagger gang, for the kit gang-hunter: the champion with its armour kept on for a bow shot
     // (the gang attacks with stab only, and the platebody is the largest part of the stab defence), no Protect Item
-    // and a prayer flick each 2 ticks (the prayers then cost no points in a fight of 900 ticks), no run after a gang
+    // and a prayer flick each 2 ticks (it saves no points: prayer.rs2:33), no run after a gang
     // account (the gang comes to its target), and the way out once the food is gone at 60 HP or less: a glory, or
     // Camelot Teleport (5 air runes and 1 law rune, two pack slots) where the account has no glory.
     // The gang prays against the weapon it sees, so bow and dagger in strict turns land each hit off its prayer; the
@@ -106,6 +107,8 @@ export const SCENARIOS: Readonly<Record<string, { a?: Profile; b?: Profile }>> =
     // wears the Zamorak cape and has the Mage Arena done).
     'escape-god': { a: GOD_HUNTER, b: { escapeAt: 60 } },
     'escape-spell-god': { a: GOD_HUNTER, b: { escapeAt: 60, escapeSpell: 1164 } },
+    // The hunter casts Tele Block first, so the runner's glory fails and its way out is the walk south.
+    'escape-teleblock': { a: { teleBlock: true }, b: { escapeAt: 60 } },
     // The runner has no glory: it runs to Wilderness level 20 and casts Varrock Teleport (scripts/pk.ts SPELLS).
     'escape-spell': { b: { escapeAt: 60, escapeSpell: 1164 } },
 };
@@ -125,7 +128,7 @@ export function sparOptions(name: string, extraJson: string | undefined, kit: Ki
 }
 
 // `opening` is the ticks until the first damage on either side; `startGap` is the tiles between the two at the start.
-export type SparResult = { winner: 'a' | 'b' | 'draw'; end: 'kill' | 'escape' | 'cap'; score: number; ticks: number; opening?: number | null; startGap?: number; a: FightResult; b: FightResult };
+export type SparResult = { winner: 'a' | 'b' | 'draw'; end: 'kill' | 'escape' | 'cap'; score: number; ticks: number; opening?: number | null; startGap?: number; lead40?: number; a: FightResult; b: FightResult };
 // The score of side A. A kill is 200 plus the damage margin, a death -200 plus the margin; the margin stays inside
 // +-99, so a kill always scores above a draw and a draw above a death. An escape scores 100 for the side that got
 // away and -100 for the other: between a draw and a kill. A draw scores the margin alone: a fight that reached the
@@ -145,6 +148,19 @@ export function sparScore(a: FightResult, b: FightResult): SparResult {
 export const sparValid = (r: SparResult) => [r.a, r.b].every(f => f.attacks.magic + f.attacks.ranged + f.attacks.melee > 0 && f.outcome !== 'session ended' && f.outcome !== 'danger')
     && (r.end !== 'cap' || (r.a.outcome === 'timeout' && r.b.outcome === 'timeout')) && (r.startGap === undefined || r.startGap <= 15);
 
+// The attack rolls of one side of a spar: `n` attacks, and `met` of them against the protect prayer of their own style.
+// Damage has a spread of about 20 for each 100 ticks in a spar; this share moves with the prayer switches alone, so it
+// separates two prayer or weapon-display rules in fewer fights. The server reads the prayer at the roll, after the
+// inputs of both players in that tick (pvp_combat_damage.rs2), which is the state that both clients show after the tick.
+export type Rolls = { n: number; met: number };
+const GUARD_SLOT = { melee: PRAYER.melee, ranged: PRAYER.missiles, magic: PRAYER.magic } as const;
+export function countRoll(rolls: Rolls, client: unknown, attacker: number, prayers: readonly boolean[], isAttack: (anim: number) => boolean = isCombatAttackAnim): void {
+    const seen = (client as { players?: ({ primaryAnim?: number; primaryAnimCycle?: number; primaryAnimFrame?: number } | null)[] } | undefined)?.players?.[attacker];
+    if (!seen || (seen.primaryAnim ?? -1) < 0 || (seen.primaryAnimCycle ?? 0) !== 0 || (seen.primaryAnimFrame ?? 0) !== 0 || !isAttack(seen.primaryAnim!)) return;
+    rolls.n++;
+    if (prayers[GUARD_SLOT[weaponStyle(observePlayer(client, attacker)?.worn[3])]]) rolls.met++;
+}
+
 export async function spar(a: Session, b: Session, optionsA: FightOptions, optionsB: FightOptions, log: (line: string) => void = l => console.log(l), halt: () => boolean = () => false): Promise<SparResult> {
     const self = (s: Session) => s.sdk.getState()?.player;
     // A new practice world refuses player attacks for its first 8 ticks ("I'm already under attack.", pvp_combat.rs2:110).
@@ -154,6 +170,10 @@ export async function spar(a: Session, b: Session, optionsA: FightOptions, optio
     const pa = self(a), pb = self(b), start = a.tick(), hp0 = [pa?.hp, pb?.hp];
     const startGap = pa && pb ? Math.max(Math.abs(pa.worldX - pb.worldX), Math.abs(pa.worldZ - pb.worldZ)) : undefined;
     let opening: number | null = null;
+    // What each side still has to lose 40 ticks into the fight: its Hitpoints and 20 for each shark (notdiogenes,
+    // REFINEMENTS.md "Reserve lead", MIT). `lead40` is side A less side B.
+    const reserve = (s: Session) => (self(s)?.hp ?? 0) + 20 * (s.sdk.getState()?.inventory ?? []).filter(i => /^shark$/i.test(i.name)).length;
+    let lead40: number | undefined;
     // SPAR_TRACE=1 prints one line for each tick: where each side stands, its HP, its run energy, the style of its weapon
     // and its overhead prayer.
     const shows = (s: Session) => { const st = s.sdk.getState(), on = st?.prayers.activePrayers ?? [];
@@ -166,16 +186,24 @@ export async function spar(a: Session, b: Session, optionsA: FightOptions, optio
     // from the client, and it sees about half of them.
     const lost = [0, 0], lastHp = [hp0[0] ?? 0, hp0[1] ?? 0];
     const unwatch = a.onTick(() => { [a, b].forEach((s, i) => { const hp = self(s)?.hp; if (hp === undefined) return; if (hp < lastHp[i]!) lost[i]! += lastHp[i]! - hp; lastHp[i] = hp; });
+        if (lead40 === undefined && a.tick() - start >= 40) lead40 = reserve(a) - reserve(b);
         if (opening === null && [a, b].some((s, i) => (self(s)?.hp ?? Infinity) < (hp0[i] ?? 0))) opening = a.tick() - start; });
+    const rolls: [Rolls, Rolls] = [{ n: 0, met: 0 }, { n: 0, met: 0 }];
+    // Each side's attacks are counted on the other side's client, which shows the attacker and its own prayers of one tick.
+    const uncount = [[a, b], [b, a]].map(([by, on], i) => on!.onTick(() => {
+        const st = on!.sdk.getState(), index = st?.nearbyPlayers.find(p => p.name.toLowerCase() === by!.name.toLowerCase())?.index;
+        if (st && index !== undefined) countRoll(rolls[i]!, on!.client, index, st.prayers.activePrayers);
+    }));
     // The first side to end stops the other: a fight has one end.
     let over = false;
     const side = (s: Session, target: string, o: FightOptions) => fightPlayer(s, target, { ...o, stop: () => over || halt(), log: l => log(`[${s.name}] ${l}`) })
         .finally(() => { over = true; });
     const [ra, rb] = await Promise.all([side(a, b.name, optionsA), side(b, a.name, optionsB)]);
     ra.prayerLeft = a.sdk.getState()?.prayers.prayerPoints; rb.prayerLeft = b.sdk.getState()?.prayers.prayerPoints;
-    unwatch(); trace?.();
+    unwatch(); for (const stop of uncount) stop(); trace?.();
+    ra.rolls = rolls[0]; rb.rolls = rolls[1];
     ra.taken = lost[0]!; rb.taken = lost[1]!;
-    return { ...sparScore(ra, rb), opening, ...(startGap === undefined ? {} : { startGap }) };
+    return { ...sparScore(ra, rb), opening, ...(lead40 === undefined ? {} : { lead40 }), ...(startGap === undefined ? {} : { startGap }) };
 }
 
 // The pairs that get a teardown: the fight ended at the tick cap, so both accounts are alive.
@@ -253,7 +281,7 @@ export function batchSummary(results: readonly SparResult[]) {
 export const netRate = (r: SparResult) => Number((((r.b.taken - r.a.taken) * 100) / Math.max(1, r.ticks)).toFixed(1));
 // A spar seen from the other side: for a pair that fought with the two profiles on swapped sides.
 export function flipped(r: SparResult): SparResult {
-    return { ...r, winner: r.winner === 'a' ? 'b' : r.winner === 'b' ? 'a' : 'draw', score: r.score === 0 ? 0 : -r.score, a: r.b, b: r.a };
+    return { ...r, winner: r.winner === 'a' ? 'b' : r.winner === 'b' ? 'a' : 'draw', score: r.score === 0 ? 0 : -r.score, ...(r.lead40 === undefined ? {} : { lead40: r.lead40 === 0 ? 0 : -r.lead40 }), a: r.b, b: r.a };
 }
 
 export async function runPkSparCli(

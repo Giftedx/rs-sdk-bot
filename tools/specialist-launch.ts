@@ -3,15 +3,12 @@
 import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { freemem } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
-import { FREE_FLOOR_GB } from '../packages/core/src/memory';
-import { START_BUDGET_GB } from '../packages/fleet/src/swarm';
-import { resolveSupplierKitPlan, SPECIALIST_KITS } from '../packages/workers/src/logistics/specialist-supply';
+import { dirname, join, resolve } from 'node:path';
 import { getSpecialistCampaignSpec, isReservedSpecialistAccount } from '../packages/brain/src/campaigns/specialists';
 import { writeAtomicFile } from '../packages/core/src/atomic-file';
 import { loadOwners } from '../packages/core/src/fleet';
 import { fresh, localFile, sha, type Binding, type SupplyRequirement } from '../packages/core/src/launch-evidence';
-import { liveFleetDataDir, liveRoot, operatorCommandsDir, practiceRoot, resolveFleetDataDir, resolveSpecialistHiscoresRel, specialistHiscoresRelPaths, statusReadDirs } from '../packages/core/src/practice-paths';
+import { liveFleetDataDir, liveRoot, operatorCommandsDir, practiceRoot, resolveFleetDataDir, resolveSpecialistHiscoresRel, specialistHiscoresRelPaths } from '../packages/core/src/practice-paths';
 export { resolveSpecialistHiscoresRel };
 import { missionSignature } from '../packages/core/src/session-admission';
 import {
@@ -24,6 +21,7 @@ import {
 } from '../packages/core/src/specialist-launch';
 import { capabilityRevision, releaseFiles, workerEntries } from '../packages/core/src/worker-release';
 import { FLEET } from '../scripts/fleet';
+import { isPlainRecord, toRepoRel, type ItemEntry, normalizeItemRows, sumItemId, loadHolderBankSnapshot, type CompanionJob, planLaunchCompanions } from '../scripts/specialist-companions';
 
 const HOUR_MS = 3_600_000;
 const REHEARSAL_MAX_AGE_MS = 7 * 86_400_000;
@@ -154,14 +152,6 @@ export function parseSpecialistLaunchArgs(argv: readonly string[]): SpecialistLa
         deliveryPath,
         runId,
     };
-}
-
-function isPlainRecord(v: unknown): v is Record<string, unknown> {
-    return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function toRepoRel(root: string, filePath: string): string {
-    return relative(root, resolve(root, filePath)).replaceAll('\\', '/');
 }
 
 function bindRepoFile(root: string, relPath: string): Binding {
@@ -444,143 +434,6 @@ export function validateHostedRehearsalReceipt(
         marginRequired,
         marginObserved,
     };
-}
-
-interface ItemEntry {
-    readonly id: number;
-    readonly baseId?: number;
-    readonly name?: string;
-    readonly count: number;
-}
-
-interface HolderBankSnapshot {
-    readonly name: string;
-    readonly server: string;
-    readonly bankAt: number;
-    readonly bank: readonly ItemEntry[];
-    readonly inventory: readonly ItemEntry[];
-    readonly sourcePath?: string;
-}
-
-function normalizeItemRows(raw: unknown): ItemEntry[] {
-    if (!Array.isArray(raw)) return [];
-    const out: ItemEntry[] = [];
-    for (const row of raw) {
-        if (!isPlainRecord(row)) continue;
-        const id = typeof row.id === 'number' ? row.id : -1;
-        const count = typeof row.count === 'number' ? row.count : 0;
-        if (!Number.isSafeInteger(id) || id < 0 || !Number.isSafeInteger(count) || count <= 0) continue;
-        const baseId = typeof row.baseId === 'number' && Number.isSafeInteger(row.baseId) && row.baseId >= 0 ? row.baseId : undefined;
-        out.push({
-            id,
-            ...(baseId !== undefined ? { baseId } : {}),
-            ...(typeof row.name === 'string' ? { name: row.name } : {}),
-            count,
-        });
-    }
-    return out;
-}
-
-function sumItemId(items: readonly ItemEntry[], itemId: number): number {
-    let total = 0;
-    for (const item of items) {
-        if ((item.baseId ?? item.id) === itemId) total += item.count;
-    }
-    return total;
-}
-
-function findHolderStatusFile(root: string, holder: string): string | null {
-    const targetLower = `${holder.toLowerCase()}.json`;
-    for (const dir of statusReadDirs(root)) {
-        if (!existsSync(dir)) continue;
-        const exact = join(dir, `${holder}.json`);
-        if (existsSync(exact)) return exact;
-        try {
-            const match = readdirSync(dir).find((f) => f.toLowerCase() === targetLower);
-            if (match) return join(dir, match);
-        } catch {
-            // Unreadable status dir.
-        }
-    }
-    return null;
-}
-
-export function loadHolderBankSnapshot(
-    root: string,
-    account: string,
-    holder: string,
-    now: number,
-    explicitBankPath?: string,
-): HolderBankSnapshot {
-    if (explicitBankPath) {
-        const rel = toRepoRel(root, explicitBankPath);
-        const raw = JSON.parse(readFileSync(localFile(root, rel), 'utf8')) as Record<string, unknown>;
-        if (
-            typeof raw.name !== 'string' ||
-            raw.name.toLowerCase() !== holder.toLowerCase() ||
-            raw.server !== LIVE_SERVER ||
-            !fresh(raw.bankAt, now, HOUR_MS) ||
-            !Array.isArray(raw.bank)
-        ) {
-            throw Error(`invalid or stale bank observation in ${rel}`);
-        }
-        return {
-            name: raw.name,
-            server: LIVE_SERVER,
-            bankAt: Number(raw.bankAt),
-            bank: normalizeItemRows(raw.bank),
-            inventory: normalizeItemRows(raw.inventory),
-            sourcePath: rel,
-        };
-    }
-
-    const candidates: HolderBankSnapshot[] = [];
-    const statusFile = findHolderStatusFile(root, holder);
-    if (statusFile) {
-        const raw = JSON.parse(readFileSync(statusFile, 'utf8')) as Record<string, unknown>;
-        if (raw.server === LIVE_SERVER && fresh(raw.bankAt, now, HOUR_MS) && Array.isArray(raw.bank)) {
-            candidates.push({
-                name: typeof raw.name === 'string' && raw.name ? raw.name : holder,
-                server: LIVE_SERVER,
-                bankAt: Number(raw.bankAt),
-                bank: normalizeItemRows(raw.bank),
-                inventory: normalizeItemRows(raw.inventory),
-            });
-        }
-    }
-    for (const rel of [
-        `.practice/specialist-launch/${account}/bank.json`,
-        `.practice/specialist-launch/${account}.bank.json`,
-    ]) {
-        const abs = join(root, rel);
-        if (!existsSync(abs)) continue;
-        try {
-            const raw = JSON.parse(readFileSync(abs, 'utf8')) as Record<string, unknown>;
-            if (
-                typeof raw.name === 'string' &&
-                raw.name.toLowerCase() === holder.toLowerCase() &&
-                raw.server === LIVE_SERVER &&
-                fresh(raw.bankAt, now, HOUR_MS) &&
-                Array.isArray(raw.bank)
-            ) {
-                candidates.push({
-                    name: raw.name,
-                    server: LIVE_SERVER,
-                    bankAt: Number(raw.bankAt),
-                    bank: normalizeItemRows(raw.bank),
-                    inventory: normalizeItemRows(raw.inventory),
-                    sourcePath: rel,
-                });
-            }
-        } catch {
-            // Skip malformed bank candidate.
-        }
-    }
-    if (candidates.length === 0) {
-        throw Error(`no fresh live bank observation (< 1 h old) found for holder ${holder}`);
-    }
-    candidates.sort((a, b) => b.bankAt - a.bankAt);
-    return candidates[0]!;
 }
 
 interface DeliveryCandidate {
@@ -972,129 +825,6 @@ function resolveRunId(root: string, account: string, explicitRunId: string | und
     return `specialist-${account}-${Math.floor(now / 1000)}`;
 }
 
-// The supplier kit whose items and counts equal the rehearsed external supplies: the kit that the holder hands over.
-export function supplierKitFor(board: string, requirements: readonly SupplyRequirement[]): string {
-    const key = (rows: readonly { id: number; count: number }[]) => {
-        const m = new Map<number, number>();
-        for (const r of rows) m.set(r.id, (m.get(r.id) ?? 0) + r.count);
-        return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([id, n]) => `${id}x${n}`).join(',');
-    };
-    const want = key(requirements.map((r) => ({ id: r.itemId ?? -1, count: r.count })));
-    const matches = Object.keys(SPECIALIST_KITS)
-        .filter((name) => {
-            try {
-                return key(resolveSupplierKitPlan(name).combined) === want;
-            } catch {
-                return false;
-            }
-        })
-        .sort();
-    if (matches.length === 0) throw Error(`no supplier kit matches the ${requirements.length} rehearsed supply lines of ${board}`);
-    return matches.find((name) => name === board.toLowerCase()) ?? matches[0]!;
-}
-
-export interface CompanionJob {
-    readonly account: string;
-    readonly script: string;
-    readonly args: readonly string[];
-    readonly role: string;
-    readonly goal: string;
-    readonly enabled: true;
-    readonly repeat: false;
-    readonly env: Readonly<Record<string, string>>;
-}
-
-// The jobs that the route's other accounts run beside the specialist: the holder hands over the staged kit
-// (scripts/aio-logistics.ts specialist-supplier) and each tank holds one Deserted Keep post (scripts/companion-tank.ts).
-export function companionJobs(o: {
-    readonly account: string;
-    readonly board: string;
-    readonly holder?: string;
-    readonly tanks?: string;
-    readonly requirements: readonly SupplyRequirement[];
-    readonly runId: string;
-    readonly cap: string;
-}): CompanionJob[] {
-    const jobs: CompanionJob[] = [];
-    const tanks = o.tanks ? o.tanks.split(',') : [];
-    if (tanks.length > 3) throw Error(`at most 3 tanks hold the Keep posts (got ${tanks.length})`);
-    if (o.holder && tanks.some((t) => t.toLowerCase() === o.holder!.toLowerCase())) {
-        throw Error(`holder ${o.holder} cannot also be a tank: one account runs one job`);
-    }
-    if (o.holder && o.requirements.length > 0) {
-        const kit = supplierKitFor(o.board, o.requirements);
-        jobs.push({
-            account: o.holder,
-            script: 'scripts/aio-logistics.ts',
-            args: ['specialist-supplier', o.account, `--kit=${kit}`],
-            role: 'specialist-supplier',
-            goal: `${o.board} specialist ${o.account}: hand over the ${kit} kit`,
-            enabled: true,
-            repeat: false,
-            env: { FLEET_RUN_ID: o.runId },
-        });
-    }
-    tanks.forEach((tank, post) => {
-        jobs.push({
-            account: tank,
-            script: 'scripts/companion-tank.ts',
-            args: [o.account, String(post), o.cap],
-            role: 'specialist-tank',
-            goal: `${o.board} specialist ${o.account}: tank Keep post ${post}`,
-            enabled: true,
-            repeat: false,
-            env: { FLEET_RUN_ID: o.runId },
-        });
-    });
-    return jobs;
-}
-
-// The swarm starts a job only while free memory stays over the floor after a start budget for each new session
-// (admissionDecision in packages/fleet/src/swarm.ts). A ticket that the swarm cannot use expires in 10 minutes.
-export function assertLaunchMemory(sessions: number, freeGB: number, minFreeGB: number | undefined): void {
-    const floorGB = Math.max(FREE_FLOOR_GB, minFreeGB ?? 0);
-    const needGB = floorGB + START_BUDGET_GB * sessions;
-    if (freeGB < needGB) {
-        throw Error(
-            `host has ${freeGB.toFixed(1)} GiB free; ${sessions} sessions need ${needGB.toFixed(1)} GiB (floor ${floorGB} + ${START_BUDGET_GB} each), so the first-login window would expire`,
-        );
-    }
-}
-
-// Checked before the ticket is written: the companion jobs, their free accounts and the memory for every session.
-function planLaunchCompanions(
-    root: string,
-    account: string,
-    holder: string | undefined,
-    tanks: string | undefined,
-    rehearsal: ValidatedRehearsal,
-    runId: string,
-    freeGB: number,
-): CompanionJob[] {
-    const companions = companionJobs({
-        account,
-        board: SPECIALIST_BOARDS[account]!.name,
-        holder,
-        tanks,
-        requirements: rehearsal.requirements,
-        runId,
-        cap: rehearsal.env.CAP ?? '1600',
-    });
-    const swarmPath = join(root, 'swarm.json');
-    const swarm = existsSync(swarmPath)
-        ? (JSON.parse(readFileSync(swarmPath, 'utf8')) as { maxBots?: number; minFreeGB?: number; jobs?: Array<Record<string, unknown>> })
-        : undefined;
-    assertLaunchMemory(1 + companions.length, freeGB, swarm?.minFreeGB);
-    for (const c of companions) {
-        const other = (swarm?.jobs ?? []).find(
-            (j) => typeof j.account === 'string' && j.account.toLowerCase() === c.account.toLowerCase() && j.enabled === true
-                && !(isPlainRecord(j.env) && j.env.FLEET_RUN_ID === runId),
-        );
-        if (other) throw Error(`companion ${c.account} already has an enabled swarm.json job (${String(other.script)})`);
-    }
-    return companions;
-}
-
 function activateLaunchInController(
     root: string,
     account: string,
@@ -1265,7 +995,18 @@ export function runSpecialistLaunch(
     let expiresAt: number | undefined;
     if (!parsed.dryRun) {
         const companions = parsed.launch
-            ? planLaunchCompanions(root, account, parsed.holder, parsed.tanks, rehearsal, runId, opts.freeGB ?? freemem() / 2 ** 30)
+            ? planLaunchCompanions({
+                root,
+                account,
+                board: board.name,
+                holder: parsed.holder,
+                tanks: parsed.tanks,
+                requirements: rehearsal.requirements,
+                env: rehearsal.env,
+                runId,
+                freeGB: opts.freeGB ?? freemem() / 2 ** 30,
+                now,
+            })
             : [];
         writeJsonAtomic(join(root, evidenceRel), evidenceDoc);
         const token = evaluateSpecialist(

@@ -17,6 +17,7 @@
 // skips the done steps: the arrows before 10, Rantz's toad talk before 15, the toad shown at 25, Rantz's miss at 40,
 // the hunt when a raw chompy is held, the seasonings and the roast at 60. Benches: extra:sweep-chompybird-resume-*.
 import { openQuest } from './quest-lib';
+import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { CHOMPY_ROAST_POST_COOK_DELAY_TICKS, CHOMPY_TOAD_PUSH_DELAY_TICKS, chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId, pickChompyWolf } from '../../packages/workers/src/quest/prep-utils';
@@ -56,7 +57,7 @@ try {
     const ground = (id: number): any => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id).sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
     const npcs = (re: RegExp): any[] => (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name));
     const optOf = (n: any, re: RegExp): number | undefined => n?.optionsWithIndex?.find((o: any) => re.test(o.text))?.opIndex;
-    const liveChompy = () => npcs(/^chompy bird$/i).find(n => optOf(n, /attack/i) !== undefined);
+    const liveChompy = q.ownNpc({ ...OWN_NPCS.chompy, is: n => OWN_NPCS.chompy.is(n) && optOf(n, /attack/i) !== undefined }).find;
     const deadChompy = () => npcs(/^chompy bird$/i).find(n => optOf(n, /pluck/i) !== undefined);
     const placedToad = () => npcs(/^bloated toad$/i)[0];
     const bellows = () => [ITEM.bellows3, ITEM.bellows2, ITEM.bellows1].find(id => q.has(id));
@@ -261,7 +262,7 @@ try {
                             toggled = true;
                         }
                     }
-                    if (!q.dialogOpen() && (switched || toggled || (t % 4 === 0 && !q.engaged(wolf)))) {
+                    if (switched || toggled || (t % 4 === 0 && !q.engaged(wolf))) {
                         void q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
                     }
                     await q.waitTicks(1);

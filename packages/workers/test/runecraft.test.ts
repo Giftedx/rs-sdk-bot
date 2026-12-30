@@ -68,6 +68,7 @@ import {
     requireNatureEligibility,
     ruinTarget,
     runeAltarStaging,
+    countSpentRunes,
     runeBankBalanced,
     runeBankDone,
     runeBankOk,
@@ -390,6 +391,17 @@ test('essence spent equals the essence debit; banked runes equal the crafted out
     expect(runeBankBalanced(ledger({ essence: 1 }))).toBe(false);
     expect(runeBankBalanced(ledger({ air: 59 }))).toBe(false);
     expect(runeBankBalanced(ledger({ crafted: 29, air: 59 }))).toBe(false);
+});
+test('the runes that a teleport of a walk uses are spent, and any other loss is an error', () => {
+    const spent: Record<number, number> = {};
+    // The bank stop of the walk takes 14 earth runes, the Watchtower teleport uses 2, and the bank takes the rest.
+    for (const [before, after, bankOpen] of [[0, 14, true], [14, 12, false], [12, 12, false], [12, 0, true]] as const) {
+        countSpentRunes(spent, { 557: before }, { 557: after }, bankOpen);
+    }
+    expect(spent).toEqual({ 557: 2 });
+    const walked = (row: object) => ledger({ runes: { 556: { before: 2, after: 32, crafted: 30 }, 557: { before: 14, after: 12, crafted: 0, ...row } } });
+    expect(runeBankBalanced(walked({}))).toBe(false);
+    expect(runeBankBalanced(walked({ spent: spent[557] }))).toBe(true);
 });
 test('the order ends at the target level or when the bank has no essence', () => {
     expect(runeBankDone(20, 20, 500)).toBe(true); expect(runeBankDone(5, 20, 0)).toBe(true); expect(runeBankDone(5, 20, 1)).toBe(false);

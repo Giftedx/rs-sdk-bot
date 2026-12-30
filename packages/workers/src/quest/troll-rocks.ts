@@ -114,6 +114,17 @@ export function trollMissingTargetAction(
     return Math.max(Math.abs(pos.worldX - home.x), Math.abs(pos.worldZ - home.z)) > tol ? 'walk' : 'wait';
 }
 
+/** The hitpoints at which the account leaves Arrg: two of his hardest hits under Protect from Melee (8). */
+export const ARRG_LEAVE_HP = 16;
+/**
+ * What the account does in Arrg's place, which has no way out on foot. With meals the normal guards feed it. Without them
+ * it fights on while Protect from Melee holds: 26 fights cost 34 hitpoints at most. The walk of the flee guard goes nowhere
+ * there and lasts until the prayer points are gone, and then Arrg hits for 36. At the end of the points or the hitpoints the
+ * account teleports.
+ */
+export const arrgPlan = (o: { feeds: boolean; points: number; hp: number }): 'guards' | 'fight' | 'leave' =>
+    o.feeds ? 'guards' : o.points > 0 && o.hp > ARRG_LEAVE_HP ? 'fight' : 'leave';
+
 /** 4-tick one-handed melee weapons for Troll Stronghold (Dad, Troll General) & Troll Romance (Arrg), Attack-level-gated. */
 export const TROLL_MELEE_WEAPONS: readonly [number, number][] = [
     [4587, 60], // Dragon scimitar

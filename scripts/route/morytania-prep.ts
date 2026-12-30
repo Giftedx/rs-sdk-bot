@@ -1,10 +1,11 @@
 // Prepare Morytania chain quest inputs: Silver sickle (2961, Nature Spirit), 30x Steel nails (1539, Myreque),
 // Death/Air runes + Haunted Mine / Mort'ton / Myreque shop supplies stocked along the Varrock -> Al Kharid -> Falador
 // loop, and fallback Catherby sharks only when banked meals are low.
-// Usage: bun scripts/route/morytania-prep.ts <account> [exit|fenk|fenk-bar|mortton|meals]
+// Usage: bun scripts/route/morytania-prep.ts <account> [exit|fenk|fenk-bar|silver-bar|mortton|meals]
 // mortton makes nothing for Nature Spirit, In Search of the Myreque and Haunted Mine, which a later row plays.
-// fenk combines the conductor bar with sickle production. fenk-bar tops up only that bar on resume.
+// fenk combines the conductor bar with sickle production. fenk-bar tops up only that bar on resume. silver-bar makes one bar for Desert Treasure.
 import { bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { mealIds } from '../../packages/core/src/meals';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../packages/core/src/shop-memory';
@@ -32,8 +33,8 @@ import {
 import { exitMorytaniaPocketsToSurface, inGrottoIsland, inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
-import { fightMeals, mealPlan, MEALS, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
-import { treusReserve } from '../../packages/workers/src/quest/treus';
+import { fightMeals, mealPlan, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
+import { treusCovered, treusReserve, treusTopUp } from '../../packages/workers/src/quest/treus';
 import { ORE_AREAS } from '../../packages/workers/src/gather/mining';
 import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
@@ -59,6 +60,8 @@ const STEEL_LONGSWORD = 1295;
 const STEEL_SWORD = 1281;
 const STEEL_DAGGER = 1207;
 const STEEL_MACE = 1424;
+/** Flynn's price for the last steel mace on his shelf (lastUnitPrice); a full shelf asks 225. */
+const STEEL_MACE_COINS = 231;
 const STEEL_WARHAMMER = 1339;
 const WARHAMMER_RECIPE = smithRecipe(STEEL_WARHAMMER);
 const VIAL_WATER = 227;
@@ -97,11 +100,14 @@ const QUEST_MEAL_IDS = [385, 373, 379, 365, 361, 329];
 const TARGET_SHARKS = 16;
 const TARGET_DECENT_MEALS = 40;
 /**
- * The meals that an account which can fish sharks keeps for the quests beside the Haunted Mine. Their Treus fight counts
+ * The meals that an account which can fish sharks keeps for the quests beside the Haunted Mine, or more when the fight of
+ * Priest in Peril needs more. Their Treus fight counts
  * on its own (treusSharkShortfall). Priest in Peril, Nature Spirit, Shades of Mort'ton and In Search of the Myreque ate
  * no meal in 20 to 24 whole-route plays each. A trip to Catherby for 40 meals took 883 ticks.
  */
-const SPARE_MEALS = 5;
+const SPARE_MEALS = 2;
+/** Sharks beyond the Treus shortfall, once the account fishes for it anyway. A shark takes about 34 ticks, a lost fight about 2,000. */
+const TREUS_SPARE_SHARKS = 1;
 const EDGEVILLE_MIN_PLAIN_FOOD = 5;
 const AIR_RUNE = 556;
 const WATER_RUNE = 555;
@@ -180,11 +186,18 @@ export function canCastMorytaniaTeleport(
         && hasFire;
 }
 
-async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): Promise<boolean> {
+export async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): Promise<boolean> {
     const spec = TELE_SPECS[leg];
     const magic = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
     const wornIds = s.sdk.getEquipment().map(e => e.id);
-    if (!canCastMorytaniaTeleport(leg, magic, id => held(s, id), wornIds)) return false;
+    const count = (id: number) => held(s, id);
+    // A fight on the way can put the staff back into the pack, and the worn staff was the fire rune of the plan.
+    // Bench: extra:morytania-exit-staff-in-pack.
+    let staff;
+    if (!canCastMorytaniaTeleport(leg, magic, count, wornIds)) {
+        staff = s.sdk.getInventory().find(i => i.id === STAFF_OF_FIRE);
+        if (!staff || !canCastMorytaniaTeleport(leg, magic, count, [STAFF_OF_FIRE])) return false;
+    }
     const inBox = () => {
         const p = s.sdk.getState()?.player;
         return !!p && p.level === 0 && p.worldX >= spec.box.minX && p.worldX <= spec.box.maxX
@@ -194,6 +207,7 @@ async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): Promise
     await bankShut(s);
     if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
     if (s.sdk.getState()?.player?.delayed) await waitUntil(s, () => !s.sdk.getState()?.player?.delayed, { timeoutTicks: 4 });
+    if (staff && !(await s.bot.equipItem(staff)).success) return false;
     return castUntilLanded(s, spec.spell, inBox);
 }
 const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 };
@@ -1063,8 +1077,9 @@ export function selectFallbackMealMethod(
 }
 
 async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget?: number): Promise<boolean> {
-    const fishingLevel = s.sdk.getSkill('Fishing')?.baseLevel ?? 1;
-    const cookingLevel = s.sdk.getSkill('Cooking')?.baseLevel ?? 1;
+    // The levels of now: the cold of the ice in Desert Treasure takes them, and catchSharks refuses a drained angler.
+    const fishingLevel = s.sdk.getSkill('Fishing')?.level ?? 1;
+    const cookingLevel = s.sdk.getSkill('Cooking')?.level ?? 1;
     if (!s.sdk.getState()?.bank?.isOpen) {
         const bankTrip = await walkFar(s, await getWorld(), CATHERBY_BANK);
         if (!bankTrip.ok) throw Error(`Catherby bank meals walk: ${bankTrip.detail ?? bankTrip.reason}`);
@@ -1206,26 +1221,25 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget
 }
 
 const SHARK = 385;
-// The most that one Treus fight takes. Two hosted fights took 131 and 134 while the ghost lost 81 of its 100 hitpoints
-// (cut sweep 51837585403, seed 9), so about 165 to its end.
-export const TREUS_WORST_DAMAGE = 165;
+/** Owned food that the sweep adds in the free slots when the meals are short: meat pizza, meat pie. */
+const TREUS_SPARE_FOOD = [2293, 2327];
 
 /**
  * The sharks to fish so that the Haunted Mine pack survives the worst measured Treus fight without the script's
  * mid-round exit (treusReserve). The sweep stages the preset's meal count and fills a shark shortfall with other
- * owned meals in MEALS order (mealPlan). The script eats MINE_FOOD first, then any other meal (resolveQuestFood). Each
+ * owned meals in the order of mealIds (mealPlan). The script eats every meal (resolveQuestFood). Each
  * fished shark replaces one of those meals. Owned cooked food that covers the fight gives 0. The sweep also refuses the
  * mine with fewer meals than its fight plan counts (fightMealsShort).
  */
 export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: number): number {
     const food = withFightMeals(needs(presetFor('hauntedmine'), true, 'hauntedmine'), 'hauntedmine', hitpoints);
     const slots = [...food.values()].reduce((n, c) => n + c, 0);
-    const owned = MEALS.reduce((n, id) => n + countOf(id), 0), counted = fightMeals('hauntedmine', hitpoints);
+    const owned = mealIds().reduce((n, id) => n + countOf(id), 0), counted = fightMeals('hauntedmine', hitpoints);
     const covered = (extra: number) => {
         if (owned + extra < counted) return false;
-        const bank = MEALS.map(id => ({ id, count: countOf(id) + (id === SHARK ? extra : 0) }));
-        const effective = treusReserve(hitpoints, mealPlan(food, [], bank), true).effective;
-        return !treusReserve(effective - TREUS_WORST_DAMAGE, [], false).leave;
+        const bank = mealIds().map(id => ({ id, count: countOf(id) + (id === SHARK ? extra : 0) }));
+        const taken = mealPlan(food, [], bank);
+        return treusCovered(hitpoints, [...taken, ...treusTopUp(hitpoints, taken, TREUS_SPARE_FOOD.map(id => ({ id, count: countOf(id) - countById(taken, id) })), slots)]);
     };
     for (let extra = 0; extra < slots; extra++) if (covered(extra)) return extra;
     return slots;
@@ -1238,7 +1252,7 @@ export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: 
  */
 export function treusMealsCarry(countOf: (id: number) => number, hitpoints: number): boolean {
     const food = withFightMeals(needs(presetFor('hauntedmine'), true, 'hauntedmine'), 'hauntedmine', hitpoints);
-    return !treusReserve(hitpoints, mealPlan(food, [], MEALS.map(id => ({ id, count: countOf(id) }))), true).leave;
+    return !treusReserve(hitpoints, mealPlan(food, [], mealIds().map(id => ({ id, count: countOf(id) }))), true).leave;
 }
 
 /** A stage of Shades of Mort'ton before the temple stands: one dose for Razmire's store and one for Ulsquire. */
@@ -1344,7 +1358,8 @@ export function planMorytaniaPrep(
     const needKnifeLog = (needNails && countOf(KNIFE) > 0 && bankLogs === 0) ? 1 : 0;
     const logsToChop = needKnifeLog + extraMorttonLogs;
 
-    const decentMeals = QUEST_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
+    // The spare meals of an account that fishes sharks are every meal that the sweep stages, trout and cakes too.
+    const decentMeals = (canSupplySharks ? mealIds() : QUEST_MEAL_IDS).reduce((n, id) => n + countOf(id), 0);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const plainFood = PLAIN_FOOD.reduce((n, id) => n + countOf(id), 0);
     const needTarromin = !morttonDone && !serumMade && !morttonTableAvailable(done) && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
@@ -1352,11 +1367,11 @@ export function planMorytaniaPrep(
     // goes first: the trip fishes only the sharks that the worst measured fight still lacks, plus the meals of the
     // chain's earlier scripted fight (Priest in Peril), because the sweep stages sharks before salmon.
     const treusShort = !hauntedDone && canSupplySharks ? treusSharkShortfall(countOf, hitpoints) : 0;
-    const bossSharks = treusShort > 0
-        ? treusShort + (done?.has('priest in peril') ? 0 : fightMeals('priestperil', hitpoints))
-        : 0;
+    // The sweep does not start Priest in Peril with fewer meals than this (fightMealsShort).
+    const priestMeals = done?.has('priest in peril') ? 0 : fightMeals('priestperil', hitpoints);
+    const bossSharks = treusShort > 0 ? treusShort + TREUS_SPARE_SHARKS + priestMeals : 0;
     const ordinaryShort = (!hauntedDone || !morttonDone || !myrequeDone)
-        && decentMeals < (canSupplySharks ? SPARE_MEALS : TARGET_DECENT_MEALS)
+        && decentMeals < (canSupplySharks ? Math.max(SPARE_MEALS, priestMeals) : TARGET_DECENT_MEALS)
         && highMeals < TARGET_SHARKS;
     const needFallbackSharks = bossSharks > 0 || ordinaryShort
         || (needTarromin && plainFood < EDGEVILLE_MIN_PLAIN_FOOD);
@@ -1424,7 +1439,7 @@ export function prepCheckBank(p: { worldX: number; worldZ: number; level: number
  * their own runes. Otherwise it returns null, out of Morytania by Paterdomus, the way the account came: the walker has
  * no link west of the Salve (the trapdoors are scripted steps), so a walk to Varrock from Morytania finds no route.
  */
-type SilverMode = 'fenk' | 'fenk-bar' | 'mortton' | undefined;
+type SilverMode = 'fenk' | 'fenk-bar' | 'silver-bar' | 'mortton' | undefined;
 
 /** The quests that a prep makes nothing for: the done ones, and in mode `mortton` the three that a later row plays. */
 export function prepDone(done: ReadonlySet<string>, mode: SilverMode): ReadonlySet<string> {
@@ -1464,10 +1479,10 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
         morttonStarted(s),
     );
-    let work = mode === 'fenk-bar' ? [] : morytaniaPrepTrip(plan);
+    let work = mode === 'fenk-bar' || mode === 'silver-bar' ? [] : morytaniaPrepTrip(plan);
     if (bank === CANIFIS_BANK && work.length === 1 && work[0] === 'meals' && MORYTANIA_PREP_QUESTS.slice(0, 3).every(q => journal.names.has(q))
         && treusMealsCarry(countOf, s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10)) work = [];
-    if (mode && mode !== 'mortton' && !journal.names.has('creature of fenkenstrain') && !countOf(SILVER_BAR)) work.push('conductor bar');
+    if (mode && mode !== 'mortton' && (mode === 'silver-bar' || !journal.names.has('creature of fenkenstrain')) && !countOf(SILVER_BAR)) work.push('conductor bar');
     const nails = countOf(STEEL_NAILS);
     console.log(`MORYTANIA_PREP_CHECK ${JSON.stringify({ bank, work, skippedRunes: { death: plan.deathBuyQty, air: plan.needAir } })}`);
     if (work.length === 0) {
@@ -1511,8 +1526,8 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     const journal = await waitForCompleteQuests(s, s.name);
     if (!journal) throw Error('morytania-prep: quest journal unknown (no live flags and no status row)');
     const done = prepDone(journal.names, mode);
-    const conductor = !!mode && mode !== 'mortton' && !done.has('creature of fenkenstrain');
-    if (mode === 'fenk-bar') {
+    const conductor = mode === 'silver-bar' || !!mode && mode !== 'mortton' && !done.has('creature of fenkenstrain');
+    if (mode === 'fenk-bar' || mode === 'silver-bar') {
         const silver = silverTrip(id => bankCount(s, id), false, conductor);
         if (silver.rows.length && !(await withdrawBatchFast(s as any, silver.rows, undefined, { requireObservation: true })).ok) {
             throw Error('conductor ore withdrawal unobserved');
@@ -1644,7 +1659,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     const jumpedFalador = silverFalador || (needFaladorTele && await castMorytaniaTeleport(s, 'falador'));
     if (jumpedFalador) {
         // 3a. From Falador Square: Flynn's Steel mace (15 tiles) -> Falador West normal trees (17 tiles from bank).
-        if (needMace && held(s, COINS) >= 225) {
+        if (needMace && held(s, COINS) >= STEEL_MACE_COINS) {
             await walk(s, FLYNN_SHOP, 'Flynn mace shop');
             if (await openNearestShop(s, /^flynn$/i, 12)) {
                 await buyExact(s, /^steel mace$/i, STEEL_MACE, 1);
@@ -1661,7 +1676,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
             await walk(s, !haveSickle ? TREE_STAND : DRAYNOR_BANK, 'Draynor normal tree');
             await chopNormalLogsNearby(s, logsToChop);
         }
-        if (needMace && held(s, COINS) >= 225) {
+        if (needMace && held(s, COINS) >= STEEL_MACE_COINS) {
             await walk(s, FLYNN_SHOP, 'Flynn mace shop');
             if (await openNearestShop(s, /^flynn$/i, 12)) {
                 await buyExact(s, /^steel mace$/i, STEEL_MACE, 1);
@@ -1730,9 +1745,9 @@ export const mealsOwned = (s: Pick<Session, 'bankView'> & { sdk: Pick<Session['s
     countById(s.bankView?.() ?? [], PLAIN_FOOD) + countById(s.sdk.getInventory(), PLAIN_FOOD);
 
 /** Fishes and cooks the meals of the Slayer row at Catherby (plan-stages.ts SLAYER_MEALS_STEP). */
-export async function stockSlayerMeals(s: Session) {
+export async function stockSlayerMeals(s: Session, count = SLAYER_MEALS) {
     const start = s.tick();
-    await ensureFallbackMeals(s, true, SLAYER_MEALS);
+    await ensureFallbackMeals(s, true, count);
     const meals = mealsOwned(s);
     if (meals === 0) throw Error('no meal after the Catherby trip');
     return { meals, ticks: s.tick() - start };
@@ -1755,17 +1770,17 @@ export async function morytaniaExit(s: Session) {
 }
 
 if (import.meta.main) {
-    const [name, mode] = process.argv.slice(2);
-    if (!name) {
-        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|mortton|warhammer|mould|meals]');
+    const [name, mode, count] = process.argv.slice(2);
+    if (!name || (count !== undefined && !(mode === 'meals' && /^[1-9]\d?$/.test(count)))) {
+        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|silver-bar|mortton|warhammer|mould|meals [count]]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
         const receipt = mode === 'exit' ? await morytaniaExit(s)
             : mode === 'warhammer' || mode === 'mould' ? await buyInPassing(s, mode)
-            : mode === 'meals' ? await stockSlayerMeals(s)
-            : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' || mode === 'mortton' ? mode : undefined);
+            : mode === 'meals' ? await stockSlayerMeals(s, count === undefined ? undefined : Number(count))
+            : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' || mode === 'silver-bar' || mode === 'mortton' ? mode : undefined);
         const label = mode === 'exit' ? 'morytania-exit' : 'morytania-prep';
         const ok = await settle([s], true, `${label} ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} ${label} ${JSON.stringify(receipt)}`);

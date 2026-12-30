@@ -9,7 +9,8 @@
 // PRINCE_FROM=<stage>: it skips each talk done, and at 20 each disguise part it holds; Leela first, who gives the key
 // when Osman made it. Benches: extra:sweep-prince-resume-*.
 import { openQuest, type PlanToken } from './quest-lib';
-import { PRINCE_BEER_MIN, princeBeerTarget } from '../../packages/workers/src/quest/sweep-needs';
+import { coinsMissing } from '../../packages/workers/src/quest/prep-utils';
+import { PRINCE_BEER_MIN, princeBeerTarget, princeGoesOnOutside } from '../../packages/workers/src/quest/sweep-needs';
 
 const HASSAN = { x: 3302, z: 3163 };
 const OSMAN = { x: 3286, z: 3180 };
@@ -137,13 +138,23 @@ try {
         if (!hunted()) return;
         const canClearFast = (q.s.sdk.getSkill('Attack')?.baseLevel ?? 1) >= 40;
         let leads = canClearFast ? 2 : 0, waitNeed = 0;
+        const goOnOutside = () => princeGoesOnOutside(need.flatMap(re => {
+            const n: any = q.npc(re);
+            return n ? [{ inside: inJail(n.x, n.z), reachable: n.reachable !== false }] : [];
+        }), canClearFast, waitNeed);
         for (let i = 0; i < 12; i++) {
+            if (goOnOutside()) {
+                // A guard's hit closes the talk. Each try of the talk and of the rope kills the guard first (clearGuards).
+                const guards = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^jail guard$/i.test(n.name ?? '') && n.distance <= 3).length;
+                console.log(`PRINCE_OUTSIDE ${JSON.stringify({ need: need.map(re => { const n: any = q.npc(re); return n && [n.x, n.z]; }), guards, waited: waitNeed, t: q.T() })}`);
+                return;
+            }
             const inside = inJail(x(), z());
             if (inside && !jailDoorOpen() && !guardInside() && allInside(need)) return;
             if (inside && !jailDoorOpen() && !allInside(need)) {
                 if (waitNeed++ >= 2) return;
                 await jailDoor();
-                await q.waitUntil(() => allInside(need), 10);
+                await q.waitUntil(() => allInside(need) || (canClearFast && goOnOutside()), 10);
                 continue;
             }
             if (inside && !jailDoorOpen()) {
@@ -199,7 +210,7 @@ try {
         const missing = target - q.cnt(ITEM.beer);
         if (q.cnt(ITEM.coins) < missing * 2) {
             if (q.cnt(ITEM.beer) >= PRINCE_BEER_MIN) return;
-            await q.fail(`short of coins for rusty anchor beers: need ${missing * 2} gp, have ${q.cnt(ITEM.coins)}`);
+            await q.fail(coinsMissing('The beer of the Rusty Anchor', q.cnt(ITEM.coins), missing * 2));
         }
         await q.walk('to rusty anchor', [{ x: RUSTY_ANCHOR_STAND.x, z: RUSTY_ANCHOR_STAND.z, tol: 2 }]);
         for (let b = 0; b < 6 && q.cnt(ITEM.beer) < target && q.cnt(ITEM.coins) >= 2; b++) {

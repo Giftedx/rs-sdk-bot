@@ -84,15 +84,16 @@ export function npcSpotter(o: { ids: ReadonlySet<number>; viewTiles?: number; ma
                 } else if (!watched) sp.diedAt = undefined;
             }
         },
-        /** The dead spawn with a known tile and delay that is back soonest, or null. */
-        next(tick: number): DueSpawn | null {
+        /** The dead spawn with a known tile and delay that is back soonest, or null. `ok` refuses a spawn. */
+        next(tick: number, ok?: (sp: DueSpawn) => boolean): DueSpawn | null {
             let best: DueSpawn | null = null;
             for (const sp of spawns.values()) {
                 const respawn = sp.respawnTicks ?? byType.get(sp.id);
                 if (sp.up || sp.diedAt === undefined || !sp.spawn || respawn === undefined) continue;
                 const dueTicks = sp.diedAt + respawn - tick;
                 if (dueTicks < -NPC_RESPAWN_LATE_TICKS) continue;
-                if (!best || dueTicks < best.dueTicks) best = { index: sp.index, spawn: sp.spawn, size: sp.size, dueTicks };
+                const due = { index: sp.index, spawn: sp.spawn, size: sp.size, dueTicks };
+                if ((!best || dueTicks < best.dueTicks) && ok?.(due) !== false) best = due;
             }
             return best;
         },
@@ -140,6 +141,57 @@ export function meleeStand(s: CombatSession, due: DueSpawn | null, skip: Readonl
     const here = { x: p.worldX, z: p.worldZ, level: p.level ?? 0 };
     const step = clientStep(s.client, () => here);
     return respawnStand(due, here, skip, step && ((a, b) => step({ ...a, level: here.level }, { ...b, level: here.level })));
+}
+
+/** Ticks after which a walk that did not reach its tile marks that tile as failed. */
+const STAND_WALK_TICKS = 8;
+
+/**
+ * The walk between two kills. The weapon is not ready for 3 to 4 ticks after the killing swing, and the server refuses an attack
+ * click until the dying monster lets go, but it takes a walk. `toward` runs to the side of the next target. `toSpawn` runs to the
+ * side of the spawn that is due soonest. Each gives true when the player stands there or is on the way.
+ * Idea: github.com/UberMouse/rs-sdk (MIT), commits 8aa70493da and 6d9c29c413.
+ */
+export function killWalk(s: CombatSession, o: { spotter: NpcSpotter; inReach: (from: { x: number; z: number }, to: { x: number; z: number }) => boolean }) {
+    const failed = new Set<string>();
+    let sent: { key: string; at: number } | undefined;
+    const go = (due: DueSpawn): boolean => {
+        const p = s.sdk.getState()?.player;
+        if (!p || typeof s.direct !== 'function') return false;
+        const here = { x: p.worldX, z: p.worldZ }, { x, z } = due.spawn, far = due.size - 1;
+        const dx = Math.max(x - here.x, here.x - x - far, 0), dz = Math.max(z - here.z, here.z - z - far, 0);
+        if (dx + dz === 1) return true;
+        const stand = meleeStand(s, due, failed);
+        if (!stand) return false;
+        const key = `${stand.x},${stand.z}`;
+        if (cheb(stand, here) === 0) return true;
+        if (sent?.key === key) {
+            if (s.tick() - sent.at < STAND_WALK_TICKS) return true;
+            failed.add(key);
+            sent = undefined;
+            return false;
+        }
+        if (isInputDelayed(s, s.tick()) || !o.inReach(here, stand)) return false;
+        sent = { key, at: s.tick() };
+        void Promise.resolve(s.direct({ type: 'walkTo', x: stand.x, z: stand.z, running: true, reason: 'SDK' })).catch(() => undefined);
+        return true;
+    };
+    return {
+        toward: (n: SpotNpcView): boolean => go({ index: n.index, spawn: { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, size: n.size ?? 1, dueTicks: 0 }),
+        toSpawn: (maxTicks = Infinity): boolean => {
+            const p = s.sdk.getState()?.player;
+            if (!p) return false;
+            const here = { x: p.worldX, z: p.worldZ };
+            const due = o.spotter.next(s.tick(), sp => {
+                if (sp.dueTicks > maxTicks || cheb(sp.spawn, here) > NPC_DEATH_VIEW_TILES) return false;
+                const stand = meleeStand(s, sp, failed);
+                return !!stand && (cheb(stand, here) === 0 || o.inReach(here, stand));
+            });
+            return !!due && go(due);
+        },
+        /** A new fight or a trip: the same tile can be walked to again. */
+        reset: () => { sent = undefined; },
+    };
 }
 
 /** True when strikeOnSight can send the attack itself (attackNpcNonBlocking's direct path). */

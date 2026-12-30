@@ -1,9 +1,139 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { fallsWayOut, goOnInFalls, runWaterfall, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
+import { installHpFloor } from '../../packages/core/src/hp-floor';
+import { watchRandomEvents } from '../../packages/core/src/randomevents';
+
+test('the flee guard leaves the way out of the falls alone, and only there and only with no food', () => {
+    const at = (worldX: number, worldZ: number) => ({ player: { worldX, worldZ }, prayers: { prayerPoints: 0 } });
+    expect(fallsWayOut(at(2575, 9863), false)).toBe(true);
+    expect(fallsWayOut(at(2575, 9863), true)).toBe(false);
+    expect(fallsWayOut(at(2511, 3463), false)).toBe(false);
+    expect(fallsWayOut(at(2543, 9818), false)).toBe(false);
+    // The Moss giants on the walk from the barrel to the altar, and neither the barrel nor the altar.
+    expect(fallsWayOut(at(2550, 3396), false)).toBe(true);
+    expect(fallsWayOut(at(2550, 3396), true)).toBe(false);
+    for (const [x, z] of [[2527, 3413], [2557, 3444], [2617, 3308]] as const) expect(fallsWayOut(at(x, z), false)).toBe(false);
+});
+
+// Hosted route 52696001101 seed 14, ticks 2389-2396: the spiders took the last prayer point, a hit of 1, one bread left.
+async function spiderHit(goOn: boolean) {
+    const at = [[2572, 9875, 10, 1], [2570, 9875, 9, 1], [2568, 9875, 10, 0], [2566, 9877, 10, 0], [2564, 9879, 10, 0], [2564, 9880, 10, 0]] as const;
+    let i = 0;
+    const lines: string[] = [], sent: any[] = [], listeners = new Set<() => void>();
+    const state = () => {
+        const [worldX, worldZ, hp, bread] = at[i]!;
+        const spider = { index: 2685, id: 58, name: 'Shadow spider', combatLevel: 52, x: worldX + 1, z: worldZ, tileX: worldX + 1, tileZ: worldZ, distance: 1, reachable: true, targetIndex: i ? 32769 : -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        return {
+            tick: 2389 + i, player: { index: 1, worldX, worldZ, level: 0, hp, maxHp: 10, lifeId: 1, isDead: false, animId: -1 }, prayers: { prayerPoints: 0, prayerLevel: 47, activePrayers: [] },
+            skills: [{ name: 'Hitpoints', level: hp, baseLevel: 10 }, { name: 'Prayer', level: 0, baseLevel: 47 }],
+            inventory: bread ? [{ id: 2309, slot: 6, count: 1, name: 'Bread', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }] : [],
+            equipment: [], nearbyNpcs: [spider], nearbyPlayers: [], groundItems: [],
+        };
+    };
+    const client = { selfSlot: 1, executeBotAction(a: any) { sent.push(a); return { success: true }; } };
+    const s: any = {
+        name: 'x', bot: {}, client, tick: () => 2389 + i, sdk: { getState: state, send: () => {}, handleMessage: () => {} }, ended: new Promise(() => {}),
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); }, direct: async (a: any) => client.executeBotAction(a),
+    };
+    const floor = installHpFloor(s, { log: l => { lines.push(l); }, stop: () => {} });
+    if (goOn) goOnInFalls(s);
+    const watcher = watchRandomEvents(s, { pf: null, ifReader: null, danger: new Map(), events: false, log: l => { lines.push(l); }, flee: { hp: 0.3, plannedLowHp: () => floor.isPlannedLowHp(), onSafe: () => {} } });
+    try {
+        for (; ; i++) { for (const cb of [...listeners]) cb(); await new Promise(r => setTimeout(r, 0)); if (i === at.length - 1) break; }
+        // A guard that holds the script never answers this walk.
+        const walk = await Promise.race([s.direct({ type: 'walkTo', x: 2564, z: 9880, running: true, reason: 'SDK' }), new Promise(r => setTimeout(() => r({ success: false }), 20))]) as any;
+        return { lines, ate: sent.some(a => a.type === 'useInventoryItem'), turned: sent.some(a => a.type === 'walkTo' && a.reason !== 'SDK'), walk: walk.success as boolean };
+    } finally { watcher.stop(); floor.stop(); }
+}
+
+test('a spider hit in the falls at 0 prayer points and 10 of 10 Hitpoints eats the bread and goes on to the door', async () => {
+    const before = await spiderHit(false);
+    expect(before.lines.some(l => /^EVENT flee_guard flee t=\d+ hp=10\/10 /.test(l))).toBe(true);
+    expect(before.lines.some(l => /^HP_FLOOR escape hp=10\/10 floor=10 /.test(l))).toBe(true);
+    expect(before).toMatchObject({ turned: true, walk: false });
+    const now = await spiderHit(true);
+    expect(now.lines.filter(l => /flee_guard flee|HP_FLOOR (escape|stop|dead)/.test(l))).toEqual([]);
+    expect(now).toMatchObject({ ate: true, turned: false, walk: true });
+});
+
+// Hosted run 52698333641 seed 15: the quest is complete, and the account stands behind the fire giants at 2566,9901.
+async function leaveAfterQuest(points: number) {
+    let tick = 1, x = 2566, z = 9901, keyDoor = true;
+    const listeners = new Set<() => void>(), sent: any[] = [];
+    const skills: Record<string, number> = { Hitpoints: 10, Prayer: 47, Magic: 1, Attack: 60, Strength: 60 };
+    const state = () => ({
+        tick, player: { index: 1, name: 'x', worldX: x, worldZ: z, level: 0, hp: 10, maxHp: 10, lifeId: 1, respawnCount: 0, isDead: false, animId: -1 },
+        prayers: { prayerPoints: points, prayerLevel: 47, activePrayers: Array.from({ length: 15 }, (_, i) => i === 14 && points > 0) },
+        skills: Object.entries(skills).map(([name, level]) => ({ name, level: name === 'Prayer' ? points : level, baseLevel: level })),
+        inventory: [{ id: 298, slot: 20, count: 1, name: 'Key', optionsWithIndex: [] }], equipment: [], nearbyNpcs: [], nearbyPlayers: [], groundItems: [], gameMessages: [], combatEvents: [], recentDialogs: [],
+        nearbyLocs: keyDoor ? [{ id: 2002, x: 2568, z: 9893, distance: 1, optionsWithIndex: [] }] : [],
+    });
+    const act = (a: any) => {
+        sent.push(a);
+        if (a.type === 'useItemOnLoc' && a.locId === 2002) { keyDoor = false; x = 2568; z = 9893; }
+        if (a.type === 'walkTo') { x = a.x; z = a.z; }
+        if (a.type === 'interactLoc' && a.locId === 2000) { x = 2511; z = 3463; }
+        if (a.type === 'interactLoc' && a.locId === 2022) { x = 2527; z = 3413; }
+        return { success: true };
+    };
+    const skill = (name: string) => ({ name, level: skills[name] ?? 1, baseLevel: skills[name] ?? 1 });
+    const s: any = {
+        name: 'x', bot: {}, questFrom: 10, client: { selfSlot: 1, executeBotAction: act }, tick: () => tick, ended: new Promise(() => {}), direct: async (a: any) => act(a),
+        sdk: { getState: state, getSkill: skill, getSkillXp: () => 0, getInventory: () => state().inventory, getEquipment: () => [], getDialog: () => null, send: () => {}, handleMessage: () => {} },
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); },
+    };
+    const clock = setInterval(() => { tick++; for (const cb of [...listeners]) cb(); }, 0);
+    try {
+        const error = await runWaterfall({ session: s, keepAlive: true, exitFalls: true, cap: 200 }).then(() => undefined, e => String(e));
+        return { error, at: [x, z], sent };
+    } finally { clearInterval(clock); }
+}
+
+for (const points of [19, 2, 0]) test(`an account inside the falls after the quest leaves by the ledge exit and the barrel with ${points} prayer points`, async () => {
+    const out = await leaveAfterQuest(points);
+    expect(out.error).toBeUndefined();
+    expect(out.at).toEqual([2527, 3413]);
+    // The key door, the two walks through the giant room, the hall, the ledge exit and the barrel, in this order.
+    expect(out.sent.filter(a => ['useItemOnLoc', 'walkTo', 'interactLoc'].includes(a.type)).map(a => a.locId ?? `${a.x},${a.z}`))
+        .toEqual([2002, '2568,9891', '2565,9883', '2564,9880', '2575,9863', 2000, 2022]);
+});
+
+test('the falls hand the low Hitpoints to the script on each way in and on the way out', () => {
+    const source = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
+    for (const name of ['coverHall = (): void', 'leaveHall = async ()']) {
+        const from = source.indexOf(`const ${name}`);
+        expect(from).toBeGreaterThan(0);
+        expect(source.slice(from, from + 160)).toContain('goOnInFalls(s)');
+    }
+    // The rule stays on for the walk to the altar, and ends with the script.
+    const out = source.indexOf('const leaveHall = async ()');
+    expect(source.slice(out, source.indexOf('const reserveLow'))).not.toContain('plannedLowHp: undefined');
+    expect(source.slice(source.lastIndexOf('} finally {'))).toContain('plannedLowHp: undefined');
+});
+
+test('a hit in the tomb with no food left goes on under Protect from Melee, and stops the run anywhere else', () => {
+    const at = (worldX: number, worldZ: number, points = 30, on = true) => ({ player: { worldX, worldZ }, prayers: { prayerPoints: points, activePrayers: { 14: on } } });
+    expect(tombGoesOn(at(2543, 9818), false)).toBe(true);
+    expect(tombGoesOn(at(2543, 9818), true)).toBe(false);
+    expect(tombGoesOn(at(2543, 9818, 0), false)).toBe(false);
+    expect(tombGoesOn(at(2543, 9818, 30, false), false)).toBe(false);
+    expect(tombGoesOn(at(2575, 9880), false)).toBe(false);
+    expect(tombGoesOn(undefined, false)).toBe(false);
+    // The guard has the prayer off between attacks.
+    const guarded = { ...at(2542, 9817, 21, false), skills: [{ name: 'Prayer', level: 21, baseLevel: 47 }] };
+    expect(tombGoesOn(guarded, false)).toBe(true);
+    expect(tombGoesOn({ ...guarded, prayers: { prayerPoints: 0 } }, false)).toBe(false);
+});
+
+test('the allowance of low Hitpoints ends at the ground of the tombstone', () => {
+    const at = (worldX: number, worldZ: number) => ({ player: { worldX, worldZ }, skills: [{ name: 'Prayer', level: 30, baseLevel: 47 }], prayers: { prayerPoints: 30, activePrayers: { 14: true } } });
+    expect(tombGoesOn(at(2557, 3444), false)).toBe(true);
+    for (const [x, z] of [[2561, 9844], [2543, 9851], [2565, 3444], [2557, 3451], [2527, 3413], [2617, 3308]] as const) expect(tombGoesOn(at(x, z), false)).toBe(false);
+});
 
 test('a Waterfall interaction resolves its target on arrival, without waiting for an unsent action', async () => {
     let walks = 0;
@@ -192,18 +322,21 @@ test('a stage 5 resume needs the ledge kit in the pack or worn', () => {
     expect(waterfallLedgeMissing(kit)).toEqual([]);
     expect(waterfallLedgeMissing(kit.filter(i => i.id !== 296))).toEqual(['urn(296)x1']);
     expect(waterfallLedgeMissing(kit.map(i => i.id === 557 ? { ...i, count: 5 } : i))).toEqual(['earth(557)x6']);
+    // The runes are on the pillars from stage 8.
+    expect(waterfallLedgeMissing(kit.slice(0, 3), 8)).toEqual([]);
+    expect(waterfallPreRaftMissing([], 8)).toEqual(['rope(954)x1']);
 });
 
 test('the crossing restores prayer at the altar at both door checks, and a stage 5 resume enters by the ledge', () => {
     const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
     expect(src).not.toContain('insufficient prayer before the giant room');
-    const loop = src.slice(src.indexOf("await dash('double door'"), src.indexOf('crossing = true;', src.indexOf("await dash('double door'")));
+    const loop = src.slice(src.indexOf("await dash('double door'"), src.indexOf('crossing = !inRoom;', src.indexOf("await dash('double door'")));
     expect(loop.match(/restoreAndReturn\(\)/g)?.length).toBe(2);
     expect(loop.indexOf("'open double door'")).toBeLessThan(loop.lastIndexOf('restoreAndReturn()'));
     const entry = src.slice(src.indexOf('if (fromLedge) {'), src.indexOf('if (!resume) {'));
     expect(entry).toContain('waterfallLedgeMissing');
     expect(entry.indexOf("rechargeAtAltar('resume')")).toBeLessThan(entry.indexOf('await enterFalls()'));
-    expect(src).toContain("const fromLedge = !inFalls() && (s as { questFrom?: number }).questFrom === 5;");
+    expect(src).toContain("const fromLedge = !inFalls() && wayOn === 'ledge';");
 });
 
 // Hosted run 50663362398 s7: Almera stepped into the (2520,3498) alcove behind Chair (2520,3497) on the tick OpNpc
@@ -292,4 +425,26 @@ test('sendWaterfallDialogBurst writes RS2 continue and choice packets and respec
     } finally {
         if (prev === undefined) delete process.env.Q_BURST; else process.env.Q_BURST = prev;
     }
+});
+
+test('the chest gives a second amulet once the first is worn, and the statue gets one from the pack', async () => {
+    const { takeSpareAmulet, packAmulet } = await import('./waterfall');
+    const world = (gives: boolean) => {
+        let tick = 0; const pack = [{ id: 295, slot: 0, count: 1 }], worn: { id: number; slot: number; count: number }[] = [];
+        const s = { tick: () => tick, onTick: (cb: () => void) => { const t = setInterval(() => { tick++; cb(); }, 1); return () => clearInterval(t); }, sdk: { getState: () => ({ tick, inventory: pack }), getInventory: () => pack, getEquipment: () => worn }, bot: {
+            equipItem: async () => { worn.push(...pack.splice(0, 1)); return { success: true }; },
+            unequipItem: async () => { pack.push(...worn.splice(0, 1)); return { success: true }; } } } as never;
+        // quest_waterfall.rs2: the chest looks at the pack only.
+        const search = async () => { tick++; if (gives && !pack.some(i => i.id === 295)) pack.push({ id: 295, slot: 0, count: 1 }); };
+        return { s, search, pack, worn };
+    };
+    const w = world(true);
+    expect(await takeSpareAmulet(w.s, w.search, () => false)).toBe(true);
+    expect([w.pack.length, w.worn.length]).toEqual([1, 1]);
+    await packAmulet(w.s);
+    expect([w.pack.length, w.worn.length]).toEqual([1, 1]);
+    const empty = world(false);
+    expect(await takeSpareAmulet(empty.s, empty.search, () => false)).toBe(false);
+    await packAmulet(empty.s);
+    expect([empty.pack.length, empty.worn.length]).toEqual([1, 0]);
 });

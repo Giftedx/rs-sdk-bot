@@ -6,7 +6,9 @@ import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { MSB_SPECIAL_COST } from '../../packages/workers/src/combat/cannon';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { CANDLE_PRICE, candleCoins, prepSharks, firedArrowsKill, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { CANDLE_COINS } from '../../packages/workers/src/market/iron-arrow-supply';
+import { coinRepairStep } from '../ironman-live-run/plan-row-live';
+import { CANDLE_PRICE, candleCoins, candleLack, prepSharks, firedArrowsKill, huntRefusalStep, huntsOnInPlace, HUNT_MEALS, mealWhileWaiting, waitsForAttack, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, questRanarrs, shouldPrelootForQuest, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -25,6 +27,14 @@ test('a purse of 17 coins pays for the ikov candle, which costs 4 at most', () =
     expect(candleCoins(20, 0)).toBe(0);
     expect(candleCoins(4, 0)).toBe(0);
     expect(candleCoins(1, 2)).toBeUndefined();
+    // The arrow purchase of the row before keeps this price.
+    expect(CANDLE_COINS).toBe(CANDLE_PRICE);
+});
+
+test('a purse that does not pay for the ikov candle gets a coin farm, and the step plays again', () => {
+    const view = { skills: { Thieving: 13_034_431 }, completeQuests: new Set<string>(), coins: 3 };
+    const farm = coinRepairStep('scripts/route/frem-ikov-misc-prep.ts ikov', `RESULT fail frem-ikov-misc-prep Error: ${candleLack(3)}`, view);
+    expect(farm).toContain('thieving knights TARGET_COINS=');
 });
 
 test('the peninsula hobgoblin bounds hold every spawn, and the spot sees every spawn', () => {
@@ -316,6 +326,15 @@ test('a hobgoblin hunt takes 1 spear and 1 guam for later quests without forcing
     expect(shouldPrelootForQuest({ questComplete: true, owned: 0, freeSlots: 24, remainingRequiredSlots: 20 })).toBe(false);
 });
 
+test("the hobgoblin hunt keeps a ranarr for Eadgar's Ruse and one for Legends' Quest, and never in a slot of a root", () => {
+    const want = questRanarrs(() => false), take = (owned: number, freeSlots: number, n = want) => shouldPrelootForQuest({ questComplete: false, owned, want: n, freeSlots, remainingRequiredSlots: 20 });
+    expect(want).toBe(2);
+    expect([take(0, 24), take(1, 24), take(2, 24)]).toEqual([true, true, false]);
+    expect(take(0, 20)).toBe(false);
+    expect(questRanarrs(q => q === "Eadgar's Ruse")).toBe(1);
+    expect(take(0, 24, questRanarrs(() => true))).toBe(false);
+});
+
 test('castTeleportTo waits for bankShut after leaveBank instead of sending same-tick IfButton while modal=5', async () => {
     const makeSession = () => {
         let tick = 4830;
@@ -406,4 +425,38 @@ test('a bow hunt leaves a target once the XP of its fired arrows covers the hitp
     expect(firedArrowsKill({ hitpoints: 4, rangedXpGained: 400 })).toBe(true);
     expect(firedArrowsKill({ hitpoints: undefined, rangedXpGained: 9_999 })).toBe(false);
     expect(firedArrowsKill({ hitpoints: 0, rangedXpGained: 0 })).toBe(false);
+});
+
+test('a refused attack of the hunt ends the wait for that fight', () => {
+    const refusal = (text: string, observationId = 490, sender = '') => [{ type: sender ? 2 : 0, text, sender, tick: 362, observationId }];
+    const at = { cursor: 480, stateTick: 362, lastDamageTick: 361 };
+    // The dying hobgoblin hit at tick 361, so the game refuses each other target up to tick 369.
+    expect(huntRefusalStep({ ...at, messages: refusal("I'm already under attack!") })).toEqual({ kind: 'wait', ticks: 7 });
+    expect(huntRefusalStep({ ...at, stateTick: 375, messages: refusal("I'm already under attack!") })).toEqual({ kind: 'wait', ticks: 1 });
+    expect(huntRefusalStep({ ...at, attackerIndex: 5788, messages: refusal("I'm already under attack!") })).toEqual({ kind: 'fight-attacker', npcIndex: 5788 });
+    expect(huntRefusalStep({ ...at, messages: refusal('Someone else is fighting that.') })).toEqual({ kind: 'block', ticks: 8 });
+    // An old message, another message and the words of a player are no refusal.
+    expect(huntRefusalStep({ ...at, messages: refusal("I'm already under attack!", 480) })).toBeNull();
+    expect(huntRefusalStep({ ...at, messages: refusal('Oh dear, you are low on arrows.') })).toBeNull();
+    expect(huntRefusalStep({ ...at, messages: refusal("I'm already under attack!", 490, 'Someone') })).toBeNull();
+});
+
+test('a refused attack goes out again when the killed hobgoblin falls, not 8 ticks after its last hit', () => {
+    const at = { now: 914, until: 919, fallen: 5788 };
+    expect(waitsForAttack({ ...at, npcs: [{ index: 5788, hp: 6 }] })).toBe(true);
+    expect(waitsForAttack({ ...at, npcs: [{ index: 5788, hp: 0 }] })).toBe(false);
+    expect(waitsForAttack({ ...at, npcs: [{ index: 5790, hp: 29 }] })).toBe(false);
+    // The hit came from another NPC than a killed one: the 8 ticks hold.
+    expect(waitsForAttack({ ...at, fallen: undefined, npcs: [] })).toBe(true);
+    expect(waitsForAttack({ ...at, now: 919, npcs: [{ index: 5788, hp: 6 }] })).toBe(false);
+});
+
+test('the hunt takes four meals and eats one in a refused attack only when it heals in full', () => {
+    // 20 roots, the three runes of the teleport and one spare slot for the item of a later quest.
+    expect(28 - 20 - 3 - HUNT_MEALS).toBe(1);
+    const items = [{ id: 225, slot: 0 }, { id: 329, slot: 5 }];
+    // A salmon heals 9.
+    expect(mealWhileWaiting({ hp: 70, maxHp: 79, items })).toBe(5);
+    expect(mealWhileWaiting({ hp: 71, maxHp: 79, items })).toBeUndefined();
+    expect(mealWhileWaiting({ hp: 50, maxHp: 79, items: [{ id: 225, slot: 0 }] })).toBeUndefined();
 });

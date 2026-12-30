@@ -75,6 +75,17 @@ test('in-process mode: passes on START matching the preset and RESULT ok', async
     expect(cleaned).toEqual(made);
 });
 
+test('a start save passes when the account stands one tile off its saved tile, and no further', async () => {
+    const { proveInProcess, okPass } = await import('../src/prove');
+    const at = (start: string, startSlack?: number) => proveInProcess({ bot: 'save', script: 's.ts', runs: 1, preset: 'wc_lumbridge', pass: okPass, startSlack }, {
+        prepare: async () => {}, run: async () => ({ stdout: `START ${start}\nRESULT ok done`, exitCode: 0 }), cleanup: async () => {},
+    });
+    expect((await at('3223 3244 0')).passes).toBe(0);
+    expect((await at('3223 3244 0', 1)).passes).toBe(1);
+    expect((await at('3222 3244 0', 1)).passes).toBe(0);
+    expect((await at('3223 3244 1', 1)).passes).toBe(0);
+});
+
 test('in-process mode keeps MILESTONE and RATE lines in the tail, so step timings reach the report', async () => {
     const { proveInProcess, okPass } = await import('../src/prove');
     const out = ['START 3222 3218 0', 'noise', 'MILESTONE coins60 210', 'MILESTONE ardougne 540', 'RATE thieving 900 600', 'RESULT ok done'].join('\n');

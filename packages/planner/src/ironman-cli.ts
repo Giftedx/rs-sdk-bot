@@ -2,7 +2,7 @@
 // --public-measurements=<file> adds Slayer and Creature of Fenkenstrain using PublicIronmanMeasurements.
 // Usage: bun packages/planner/src/ironman-cli.ts [snapshotPath] [--mode=realistic|floor] [--order] [--levers] [--json]
 //        [--no-seed] [--write-seed] [--candidates] [--account <name> --keep <n> [--status <file> | --from-new] | --next]
-//        [--write-account]
+//        [--write-account] [--stored-prices] [--slayer-rate=<XP a tick>] [--live-prices]
 // The optimizer also searches the mode's stored best order (ironman-seeds.json); --no-seed leaves it out, and
 // --write-seed stores this run's best order for the mode. --candidates adds the candidate rows (ironman-candidates.json)
 // and also seeds the search with the best order found without them; it refuses --write-seed, because no stage plays a
@@ -13,13 +13,18 @@
 // Ranks: MoreHaggis, the official Iron Man, is listed only on the Iron Man boards, so with no snapshot path the ranks
 // come from the swarm's Iron Man snapshot (ironman-hiscores.json beside the all-players hiscores.json), with a second
 // table on the all-players boards, where HaggisIron and IronKilt are listed. --all-players ranks on those boards only.
+// --account and --next search on the row prices of the last whole practice route (ironman-prices.ts), from many random
+// starts. --stored-prices takes the work of ironman-boards.json, --live-prices the ticks of the live runs.
 // The objective, the board tick sum, reads no snapshot; the ranks are only its tie-break.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { defaultHiscoresPath, LIVE_HISCORES_FILE, type Mode } from './haggis';
 import { IRONMAN_HISCORES_FILE } from './ironman-hiscores';
+import { loadIronmanPrices, movedRows, newerRuns, placedRows, pricedIronmanRows, wholeRoutes, type IronmanPrices } from './ironman-prices';
 import { RELOG_PENALTY_TICKS } from './haggis/model';
 import {
+    trySimulate,
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
     withPublicIronmanActivities, ironmanTarget, type IronmanBoardId as BoardId,
     liveStartFromStatus, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail, withQuestMoves,
@@ -62,12 +67,34 @@ export function cliSnapshotPaths(args: readonly string[], allPlayersDefault: str
     return { main: iron, board: 'Iron Man', allPlayers: beside(iron) };
 }
 
+/** The search of an account's order: one random start can end thousands of board ticks above another. */
+const ACCOUNT_SEARCH = { starts: 3, kickSeeds: [12345, 1, 2, 3, 4, 5], kicks: 100, slack: 5_000 };
+
+/** What to say about the age of the prices: the whole routes on GitHub that are newer than their run. */
+export function priceAge({ run, also }: Pick<IronmanPrices, 'run' | 'also'>, list: string | null): string {
+    if (list === null) return `Row prices: run ${run}. GitHub gave no list of runs, so a newer whole route is not excluded.`;
+    const newer = newerRuns({ run, also }, wholeRoutes(JSON.parse(list) as Parameters<typeof wholeRoutes>[0]));
+    return newer.length
+        ? `WARNING: the row prices are from run ${run}, and the whole route passed later in run ${newer.join(', ')}. Store the last one first: bun tools/ironman-calibrate.ts --run <log> --practice <account> --stages <folder>`
+        : `Row prices: run ${run}, the last whole route that passed.`;
+}
+
+/**
+ * The Quest Points board of the public list. Our score closes it at the points of the routed quests, and the list moves on
+ * to the tick of the last point. `boardTickSum` is the sum of the 22 boards on that clock.
+ */
+export function publicQuestBoard(r: Pick<IronmanScheduleResult, 'order' | 'qp' | 'qpFinish' | 'boardTickSum'>): { qp: number; finish: number | null; boardTickSum: number | null } {
+    const finish = r.qpFinish === null ? null : r.order.findLast(step => step.qpGained > 0)?.end ?? null;
+    return { qp: r.qp, finish, boardTickSum: finish === null ? null : r.boardTickSum + finish - r.qpFinish! };
+}
+
 function summarize(name: string, r: IronmanScheduleResult) {
     return {
         name,
         mode: r.mode,
         overallFinish: r.overallFinish,
         qpFinish: r.qpFinish,
+        publicQuestBoard: publicQuestBoard(r),
         boardTickSum: r.boardTickSum,
         skillTickSum: r.skillTickSum,
         top21Count: r.top21Count,
@@ -100,9 +127,10 @@ if (import.meta.main) {
         return input ? withPublicIronmanActivities(base, measurements) : base;
     };
     const activities = rows(withCandidates);
-    const { maxQp, skills, boards } = ironmanTarget(new Map(activities.map(a => [a.id, a])));
+    const slayerRate = args.find(a => a.startsWith('--slayer-rate='))?.slice('--slayer-rate='.length);
+    if (slayerRate !== undefined && !(Number(slayerRate) > 0)) throw new Error('Use --slayer-rate=<XP a tick>');
+    const { skills, boards } = ironmanTarget(new Map(activities.map(a => [a.id, a])));
     const snapshot = loadFullHiscoreBoards(snapPath);
-    const guide = simulateIronmanSchedule(guideStaticOrder(activities), activities, snapshot, mode);
     const seeds = args.includes('--no-seed') ? [] : loadIronmanSeeds(mode);
     if (withCandidates) {
         const base = optimizeIronmanSchedule(rows(false), snapshot, mode, seeds);
@@ -129,9 +157,25 @@ if (import.meta.main) {
     const own = account === undefined ? undefined : loadIronmanAccountOrder(account);
     const next = account === undefined && args.includes('--next') ? loadIronmanNextOrder() : undefined;
     const cuts = next ? loadIronmanNextCuts() : loadIronmanAccountCuts(account);
+    const order = own ?? next, priced = order !== undefined && mode === 'realistic' && !input && !withCandidates && !args.includes('--stored-prices');
+    if (priced) {
+        const list = spawnSync('gh', ['run', 'list', '--workflow', 'CI', '--event', 'workflow_dispatch', '--status', 'success', '--limit', '200', '--json', 'databaseId,displayTitle,conclusion'],
+            { encoding: 'utf8', timeout: 20_000, windowsHide: true });
+        console.error(priceAge(loadIronmanPrices(), list.status === 0 ? list.stdout : null));
+    } else if (slayerRate !== undefined || args.includes('--live-prices')) throw new Error('--slayer-rate and --live-prices need --next or --account in realistic mode, without --stored-prices');
+    const atPrice = priced ? pricedIronmanRows(order!, cuts, { luck: args.includes('--live-prices') ? 'live' : 'mean', slayerXpPerTick: slayerRate === undefined ? undefined : Number(slayerRate) })
+        : order ? withQuestMoves(order, activities, cuts) : activities;
+    // A row costs what it cost only with the goods and the levels that it had. --any-place searches without that.
+    const searched = priced && !args.includes('--any-place') ? placedRows(atPrice, order!) : atPrice;
+    const { maxQp } = ironmanTarget(new Map(searched.map(a => [a.id, a])));
+    const above = searched.reduce((sum, a) => sum + (a.extraQp ?? 0), 0);
+    if (above) console.error(`The quests outside the planner rows give ${above} more Quest Points. The score closes the board at ${maxQp}, and the public list moves on to the last point.`);
+    const guideOrder = guideStaticOrder(activities);
+    const guide = simulateIronmanSchedule(guideOrder, priced ? pricedIronmanRows(guideOrder, []) : activities, snapshot, mode);
+    const wide = order ? ACCOUNT_SEARCH : undefined;
     const optimized = account !== undefined
-        ? optimizeIronmanTail(withQuestMoves(own ?? [], activities, cuts), snapshot, mode, own ?? seeds[0] ?? [], keep, seeds, live)
-        : optimizeIronmanSchedule(next ? withQuestMoves(next, activities, cuts) : activities, snapshot, mode, next ? [...seeds, next] : seeds);
+        ? optimizeIronmanTail(searched, snapshot, mode, own ?? seeds[0] ?? [], keep, seeds, live, wide)
+        : optimizeIronmanSchedule(searched, snapshot, mode, next ? [...seeds, next] : seeds, undefined, wide);
     if (args.includes('--write-seed')) {
         const order = optimized.order.map(s => s.id);
         // The shared seed has no cuts. Check that it can play without the account's unlocks.
@@ -148,7 +192,7 @@ if (import.meta.main) {
     // The same order ranked on the all-players boards: finishes do not depend on the snapshot, only the ranks.
     const allPlayers = paths.allPlayers === null ? null : (() => {
         const snap = loadFullHiscoreBoards(paths.allPlayers!);
-        return { path: paths.allPlayers!, takenAt: snap.takenAt, result: simulateIronmanSchedule(optimized.order.map(s => s.id), activities, snap, mode, live, cuts) };
+        return { path: paths.allPlayers!, takenAt: snap.takenAt, result: simulateIronmanSchedule(optimized.order.map(s => s.id), searched, snap, mode, live) };
     })();
 
     if (args.includes('--json')) {
@@ -192,6 +236,9 @@ if (import.meta.main) {
     console.log(`| ${skills.length}-Skill Tick Sum | ${fmt(guide.skillTickSum)} | ${fmt(optimized.skillTickSum)} | ${signedDelta(guide.skillTickSum, optimized.skillTickSum)} |`);
     console.log(`| Overall (${fmt(skills.length * 99)}) | ${fmt(guide.overallFinish)} (${rankStr(guide.boards.find(b => b.id === 'overall')!.projection)}) | ${fmt(optimized.overallFinish)} (${rankStr(optimized.boards.find(b => b.id === 'overall')!.projection)}) | ${signedDelta(guide.overallFinish, optimized.overallFinish)} |`);
     console.log(`| Quest Points (${maxQp} QP) | ${fmt(guide.qpFinish)} (${rankStr(guide.boards.find(b => b.id === 'questpoints')!.projection)}) | ${fmt(optimized.qpFinish)} (${rankStr(optimized.boards.find(b => b.id === 'questpoints')!.projection)}) | ${signedDelta(guide.qpFinish, optimized.qpFinish)} |`);
+    const listed = { guide: publicQuestBoard(guide), optimized: publicQuestBoard(optimized) };
+    console.log(`| Quest Points on the public list (last point, ${listed.guide.qp} and ${listed.optimized.qp} QP) | ${fmt(listed.guide.finish)} | ${fmt(listed.optimized.finish)} | ${signedDelta(listed.guide.finish, listed.optimized.finish)} |`);
+    console.log(`| ${boards.length}-Board Tick Sum with the public Quest Points | ${fmt(listed.guide.boardTickSum)} | ${fmt(listed.optimized.boardTickSum)} | ${signedDelta(listed.guide.boardTickSum, listed.optimized.boardTickSum)} |`);
     console.log(`| Boards in Top 21 | ${guide.top21Count} / ${boards.length} | **${optimized.top21Count} / ${boards.length}** | ${signed(optimized.top21Count - guide.top21Count)} |`);
     console.log(`| Region Travel / Absorbed | ${fmt(guide.travelTicks)} / ${fmt(guide.absorbedTicks)} | ${fmt(optimized.travelTicks)} / ${fmt(optimized.absorbedTicks)} | - |`);
     const ga = auditBoardRules(guide);
@@ -204,6 +251,25 @@ if (import.meta.main) {
     console.log(`| Multi-Board Steps (2+ boards) | ${ga.multiFeedSteps} | ${oa.multiFeedSteps} | ${signed(oa.multiFeedSteps - ga.multiFeedSteps)} |`);
     console.log(`| Unmeasured Steps (ESTIMATE / CODE-READ) | ${ga.unmeasured.length} | ${oa.unmeasured.length} | - |`);
     console.log(`| Steps Without a Strict Chain Run | ${ga.notStrict.length} | ${oa.notStrict.length} | - |`);
+    if (priced) {
+        // The gain of a searched order is only as good as the price of each moved row, so one row must not carry most of it.
+        const found = optimized.order.map(s => s.id), rows = movedRows(found, cuts), sum = (list: readonly string[]) => {
+            const r = trySimulate(list, new Map(atPrice.map(a => [a.id, a])), snapshot, mode, false);
+            return r.ok ? r.result.boardTickSum : null;
+        };
+        const cost = rows.map(m => {
+            const rest = found.filter(id => id !== m.row), back = sum(rest.toSpliced(rest.indexOf(m.was) + 1, 0, m.row));
+            return { ...m, cost: back === null ? null : back - optimized.boardTickSum };
+        }).sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0));
+        console.log('');
+        console.log(`## Rows in Another Place Than on Run ${loadIronmanPrices().run} (${rows.length})`);
+        console.log('');
+        console.log('Prove a row that carries more than a third of the gain with one probe in its new place first.');
+        console.log('');
+        console.log('| Row | Now behind | On the run behind | Board ticks if it goes back alone | Price from run |');
+        console.log('|---|---|---|---:|---|');
+        for (const m of cost) console.log(`| ${m.row} | ${m.behind} | ${m.was} | ${m.cost === null ? 'not possible' : signed(m.cost)} | ${m.run} |`);
+    }
     console.log('');
     console.log(`## All ${boards.length} Clocked Hiscore Boards (${paths.board})`);
     console.log('');
