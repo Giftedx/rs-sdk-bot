@@ -76,6 +76,7 @@ import {
     dargaudBuyChunkCost,
     dargaudOakSellProceeds,
     dargaudWillowSellProceeds,
+    dargaudVisitBuys,
     planDargaudArrowUpgrade,
     CAMP_REST_TICKS,
     campArrowsAtArmourVisit,
@@ -2374,7 +2375,7 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(rich.arrows).toBeGreaterThanOrEqual(campArrowsFor(295_900));
         expect(rich.arrows).toBeLessThan(campArrowsFor(295_900) + 10);
         expect(rich.plan.buys.filter(b => b.id !== 884).reduce((n, b) => n + b.qty, 0)).toBeGreaterThanOrEqual(300);
-        expect(rich.plan.arrowCoins).toBeLessThan(3_000);
+        expect(rich.plan.plannedArrowCost - (rich.funds - rich.armour.totalCost - rich.plan.arrowCoins)).toBeLessThan(3_000); // What the bows leave to the coins.
         expect(rich.funds).toBeGreaterThanOrEqual(rich.armour.totalCost + rich.plan.plannedArrowCost);
         // The bows alone pay here: those that the arrows do not need are sold too.
         const bowsOnly = visit({ [COINS_ID]: 580, [WILLOW_LONGBOW_ID]: 240, 884: 278 }, 381_000);
@@ -2386,6 +2387,49 @@ describe('dragon off-safespot loot melee protection', () => {
         const poor = visit({ [COINS_ID]: 4, [WILLOW_LONGBOW_ID]: 60 }, 397_800);
         expect(poor.arrows).toBeLessThan(campArrowsFor(397_800));
         expect(poor.arrows).toBeGreaterThan(300);
+    });
+
+    test('iron arrows stand in for a better shelf that others emptied or that holds the goods of a player', () => {
+        const xp = 295_900, STEEL = 886, MITHRIL = 888, IRON = 884;
+        const visit = (coins: number, bows: number, shelves: Record<number, number>, preferredArrow: 'iron_arrow' | 'steel_arrow' = 'iron_arrow') => {
+            const o = { stock: { 563: 95, 556: 200, 555: 100, [COINS_ID]: coins, [WILLOW_LONGBOW_ID]: bows, 884: 48 }, targetXpShort: xp, magicLevel: 94, home: 'falador' as const };
+            const armour = planRangingGuildArmourTrip({ ...o, rangedLevel: 93, defenceLevel: 99 })!;
+            const plan = planDargaudArrowUpgrade({ ...o, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
+                armourBowsToSell: armour.bowsToSell, preferredArrow })!;
+            const funds = dargaudWillowSellProceeds(plan.totalBowsToSell) + armour.coinsToWithdraw + plan.arrowCoins - armour.totalCost;
+            const buys = dargaudVisitBuys({ need: plan.need, cover: plan.cover, upgrades: plan.buys, iron: preferredArrow === 'iron_arrow', shelf: id => shelves[id] ?? 500, coins: funds });
+            const qty = (id: number) => buys.find(b => b.id === id)?.qty ?? 0;
+            return { plan, funds, qty, arrows: buys.reduce((n, b) => n + b.qty, 0), spent: buys.reduce((n, b) => n + b.estCost, 0) };
+        };
+        const full = visit(8_523, 255, {});
+        // Full shelves: the visit buys the plan, and less than one step past the target.
+        for (const b of full.plan.buys) expect(Math.abs(full.qty(b.id) - b.qty)).toBeLessThan(10);
+        const cases: Record<string, Record<number, number>> = {
+            'steel empty': { [STEEL]: 0 }, 'mithril empty': { [MITHRIL]: 0 }, 'both empty': { [STEEL]: 0, [MITHRIL]: 0 },
+            'steel above its base stock': { [STEEL]: 501 }, 'mithril above its base stock': { [MITHRIL]: 700 }, 'iron short': { [IRON]: 90 },
+        };
+        for (const [name, shelves] of Object.entries(cases)) {
+            const v = visit(8_523, 255, shelves);
+            // With both better shelves empty his 500 iron arrows are all there is.
+            const most = Math.min(v.plan.need, name === 'both empty' ? 500 : Infinity);
+            const nextSteel = dargaudBuyChunkCost(12, 500, 500 - v.qty(STEEL), 5);
+            expect([name, v.arrows >= most || (name === 'iron short' && v.funds - v.spent < nextSteel)]).toEqual([name, true]);
+            expect([name, v.arrows < v.plan.need + 5]).toEqual([name, true]);
+            expect([name, v.spent <= v.funds]).toEqual([name, true]);
+            for (const [id, count] of Object.entries(shelves)) expect([name, v.qty(+id) <= (count > 500 ? 0 : count)]).toEqual([name, true]);
+        }
+        // The coins of the bank leave COINS_AFTER_ARROWS there.
+        const both = visit(8_523, 255, cases['both empty']!);
+        expect(both.qty(IRON)).toBeGreaterThan(full.qty(IRON) + 200);
+        expect(both.plan.arrowCoins).toBeLessThanOrEqual(8_523 - 400);
+        // A poor account spends its coins: not one step more fits.
+        const poor = visit(4, 60, { [STEEL]: 0, [MITHRIL]: 0 });
+        expect(poor.arrows).toBeLessThan(poor.plan.need);
+        expect(poor.funds - poor.spent).toBeLessThan(5 * 18);
+        // ARROW=steel_arrow shoots no iron: mithril stands in for an empty steel shelf.
+        const steel = visit(20_000, 255, { [STEEL]: 0 }, 'steel_arrow');
+        expect(steel.qty(IRON)).toBe(0);
+        expect(steel.qty(MITHRIL)).toBeGreaterThan(0);
     });
 
     test('a camp held by three other players asks for a logged-out rest that the runner reads', () => {

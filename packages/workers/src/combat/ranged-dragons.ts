@@ -626,11 +626,48 @@ export const campArrowsFor = (targetXpShort: number, perKill = CAMP_FILL_ARROWS_
     targetXpShort > 0 ? Math.ceil(targetXpShort / BLUE_DRAGON_RANGED_XP) * perKill + CAMP_KILL_ARROWS : 0;
 
 /**
+ * What the visit buys at his open shop: the planned steel and mithril arrows first, then iron ones for all that is still
+ * short of `need`, then steel when the iron shelf ends. A mithril arrow costs 32 to 192 coins, so more of them than planned
+ * come only up to `cover`, the arrows short of CAMP_COVER_ARROWS_PER_KILL. `shelf` gives the live count. A shelf above its base
+ * stock holds the goods of a player, so an Iron Man buys nothing there. The upgrades spend no more than their planned cost,
+ * and never the coins of the iron arrows still short.
+ */
+export function dargaudVisitBuys(o: { need: number; cover: number; upgrades: readonly DargaudArrowBuy[]; iron: boolean; shelf: (id: number) => number; coins: number }): DargaudArrowBuy[] {
+    const STEP = 5, [mithril, steel] = DARGAUD_ARROW_TIERS;
+    const live = (t: { id: number; baseStock: number }) => { const n = o.shelf(t.id); return n > 0 && n <= t.baseStock ? n : 0; };
+    const buys = new Map<number, DargaudArrowBuy>();
+    let short = o.need, coins = o.coins;
+    type Tier = Pick<DargaudArrowBuy, 'id' | 'name' | 'baseCost' | 'baseStock'>;
+    /** One step more of `t`, when its shelf has it and it costs `most` coins at the highest. */
+    const take = (t: Tier, most: number): number => {
+        const buy = buys.get(t.id) ?? { id: t.id, name: t.name, baseCost: t.baseCost, baseStock: t.baseStock, qty: 0, estCost: 0 }, left = live(t) - buy.qty;
+        if (left < STEP) return 0;
+        const cost = dargaudBuyChunkCost(t.baseCost, t.baseStock, left, STEP);
+        if (cost > most) return 0;
+        buys.set(t.id, { ...buy, qty: buy.qty + STEP, estCost: buy.estCost + cost });
+        coins -= cost;
+        short -= STEP;
+        return cost;
+    };
+    const ironCost = (n: number) => o.iron ? dargaudBuyChunkCost(DARGAUD_IRON_ARROW.baseCost, DARGAUD_IRON_ARROW.baseStock, live(DARGAUD_IRON_ARROW), Math.min(live(DARGAUD_IRON_ARROW), Math.max(0, n))) : 0;
+    const upgrades = o.upgrades.filter(b => b.id !== DARGAUD_IRON_ARROW.id);
+    let budget = upgrades.reduce((n, b) => n + b.estCost, 0);
+    for (const b of upgrades) for (let n = 0; n + STEP <= b.qty; n += STEP) {
+        const cost = take(b, Math.min(budget, coins - ironCost(short - STEP)));
+        if (!cost) break;
+        budget -= cost;
+    }
+    for (const t of [...(o.iron ? [DARGAUD_IRON_ARROW] : []), steel]) while (short > 0 && take(t, coins));
+    while (short > o.need - o.cover && take(mithril, coins));
+    return [...buys.values()];
+}
+
+/**
  * Plans the arrows of the Dargaud's Bow & Arrows visit that `planRangingGuildArmourTrip` makes, with no extra travel.
  * First the arrows that the camp is short of (campArrowsFor): iron from the coins above COINS_AFTER_ARROWS and the surplus
  * Willow longbows, then steel when his iron shelf ends. A camp with ARROW=steel_arrow buys no iron. A camp that runs out pays 106 to 547 ticks for the refill and about
  * 260 for a second way in and out (live Haggisnt: two refills and two more trips). The bows left over buy a Mithril + Steel
- * upgrade, and each of these arrows takes the place of an iron one.
+ * upgrade, and each of these arrows takes the place of an iron one. At the open shop dargaudVisitBuys reads the live shelves.
  */
 export function planDargaudArrowUpgrade(o: {
     stock: StockMap;
@@ -644,7 +681,11 @@ export function planDargaudArrowUpgrade(o: {
 }): {
     totalBowsToSell: number;
     extraBowsToSell: number;
-    /** Coins to take from the bank for the arrows, past the coins of the armour. */
+    /** The arrows short of the camp's target before the visit. */
+    need: number;
+    /** The arrows short of CAMP_COVER_ARROWS_PER_KILL before the visit. */
+    cover: number;
+    /** Coins to take from the bank for the arrows, past the coins of the armour. The rest comes back to the bank. */
     arrowCoins: number;
     plannedArrowCost: number;
     buys: DargaudArrowBuy[];
@@ -659,7 +700,9 @@ export function planDargaudArrowUpgrade(o: {
     const qtyByTier = DARGAUD_ARROW_TIERS.map(() => 0);
     const costByTier = DARGAUD_ARROW_TIERS.map(() => 0);
 
-    let short = Math.max(0, campArrowsFor(o.targetXpShort) - campArrowStock(o.stock, o.preferredArrow));
+    const shortOf = (perKill?: number) => Math.max(0, campArrowsFor(o.targetXpShort, perKill) - campArrowStock(o.stock, o.preferredArrow));
+    const need = shortOf(), cover = shortOf(CAMP_COVER_ARROWS_PER_KILL);
+    let short = need;
     let iron = 0, ironCost = 0, spent = 0;
     const steel = DARGAUD_ARROW_TIERS.findIndex(t => t.id === DARGAUD_STEEL_ARROW.id);
     while (o.preferredArrow !== 'steel_arrow' && short > 0 && iron + CHUNK <= DARGAUD_IRON_ARROW.baseStock) {
@@ -678,7 +721,8 @@ export function planDargaudArrowUpgrade(o: {
         spent += c;
         short -= CHUNK;
     }
-    let arrowCoins = Math.min(spareCoins, spent);
+    // Priced before the upgrades take the place of iron arrows, so they pay for that iron when a better shelf is empty.
+    const arrowCoins = Math.min(spareCoins, spent);
 
     // Greedy 10-arrow chunk allocator maximizing marginal maxHit gain per gp across Mithril (+2) and Steel (+1).
     const MAX_PER_TIER = 200;
@@ -712,7 +756,6 @@ export function planDargaudArrowUpgrade(o: {
         const c = dargaudBuyChunkCost(DARGAUD_IRON_ARROW.baseCost, DARGAUD_IRON_ARROW.baseStock, DARGAUD_IRON_ARROW.baseStock - iron, CHUNK);
         ironCost -= c;
         spent -= c;
-        arrowCoins = Math.max(0, arrowCoins - c);
         short += CHUNK;
     }
 
@@ -737,6 +780,8 @@ export function planDargaudArrowUpgrade(o: {
     return {
         totalBowsToSell,
         extraBowsToSell: totalBowsToSell - o.armourBowsToSell,
+        need,
+        cover,
         arrowCoins,
         plannedArrowCost: spent,
         buys,
@@ -2190,9 +2235,12 @@ export async function runRangedDragons(
                                         if (heldBows() >= beforeBows) break;
                                     }
                                     if (arrowUpgrade && !stop()) {
-                                        const arrowBuys = [...arrowUpgrade.buys];
-                                        for (let b = 0; b < arrowBuys.length; b++) {
-                                            const buy = arrowBuys[b]!;
+                                        const shelf = (id: number) => (s.sdk.getState()?.shop.shopItems ?? []).find(i => i.id === id)?.count ?? 0;
+                                        // A second look fills what other players took from a shelf during the visit.
+                                        const visitBuys = (upgrades: readonly DargaudArrowBuy[], got = Object.values(arrowsBought).reduce((n, qty) => n + qty, 0)) => dargaudVisitBuys({
+                                            need: arrowUpgrade.need - got, cover: arrowUpgrade.cover - got, upgrades, iron: opts.arrow !== 'steel_arrow', shelf, coins: heldCount(s, COINS_ID) - armourPlan.totalCost,
+                                        });
+                                        for (let look = 0; look < 3 && !stop(); look++) for (const buy of visitBuys(look ? [] : arrowUpgrade.buys)) {
                                             let bought = 0;
                                             for (let pass = 0; pass < 20 && bought < buy.qty && !stop(); pass++) {
                                                 const row = (s.sdk.getState()?.shop.shopItems ?? []).find(i => i.id === buy.id);
@@ -2234,14 +2282,7 @@ export async function runRangedDragons(
                                                 if (gained <= 0) break;
                                                 bought += gained;
                                             }
-                                            if (bought > 0) arrowsBought[buy.id] = bought;
-                                            // Other players emptied the iron shelf: steel arrows fill the camp before the upgrade.
-                                            const rest = buy.id === DARGAUD_IRON_ARROW.id ? buy.qty - bought : 0;
-                                            if (rest > 0) {
-                                                const at = arrowBuys.findIndex(x => x.id === DARGAUD_STEEL_ARROW.id);
-                                                const steel = at < 0 ? { ...DARGAUD_STEEL_ARROW, qty: 0, estCost: 0 } : arrowBuys.splice(at, 1)[0]!;
-                                                arrowBuys.splice(b + 1, 0, { ...steel, qty: steel.qty + rest });
-                                            }
+                                            if (bought > 0) arrowsBought[buy.id] = (arrowsBought[buy.id] ?? 0) + bought;
                                         }
                                     }
                                     await s.sdk.sendCloseModal().catch(() => undefined);
