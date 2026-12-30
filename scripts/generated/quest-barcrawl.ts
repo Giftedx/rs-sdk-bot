@@ -11,7 +11,7 @@
 // (Foresters Arms), the walk back to the outpost.
 import { openQuest } from './quest-lib';
 import { questSail } from '../../packages/workers/src/quest/helpers';
-import { coalStop, horrorMealStop, horrorRuneStop, hudoStop } from '../../packages/workers/src/quest/passing-stops';
+import { coalStop, horrorMealStop, hudoStop, sarimShopsStop } from '../../packages/workers/src/quest/passing-stops';
 import { BARCRAWL_CARD, KARAMJA_BARS, SCORPION_TOUR, barcrawlCost, barcrawlCostFrom, barcrawlPostSignDelay, BARCRAWL_SHIP_FARE, readBarcrawlCard, stoppedInTeleportOrder, type BarcrawlBar, type ScorpionVisit } from '../../packages/workers/src/quest/barcrawl';
 import { onKaramja } from '../../packages/core/src/spawn-index';
 
@@ -166,7 +166,7 @@ export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise
         signedNow.add(name);
         q.milestone(`${signed} ${name}`);
         if (name === 'blurberry') await hudoStop(q, barcrawlCost(signedNow));
-        if (name === 'rustyanchor') await horrorRuneStop(q, barcrawlCost(signedNow));
+        if (name === 'rustyanchor') await sarimShopsStop(q, barcrawlCost(signedNow));
         // The ship to Ardougne still takes its fare when no teleport leaves the island.
         if (name === 'deadman') await horrorMealStop(q, barcrawlCost(signedNow) + BARCRAWL_SHIP_FARE);
     };
