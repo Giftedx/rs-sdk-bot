@@ -37,7 +37,7 @@ import { mdaughterNeeds } from './mdaughter';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
 import { bankedStage, lostItemAsks } from './resume';
-import { arenaFloor, morttonOilLost, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, withoutSpent, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, morttonOilLost, canResumeArenaOgre, caughtBeforeStart, crestExtra, crestNeeds, withExtra, withoutSpent, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, tbwtLost, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -2492,7 +2492,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 base = spearPlan.base;
                 food.clear();
                 for (const [id, n] of spearPlan.food) food.set(id, n);
-                if (tbwtMonkey && tbwtMelee(ownedAll)) base = withTbwtMonkeyKit(base, [...pack(), ...rows()], s.sdk.getEquipment(), baseLevel('Ranged'));
+                if (tbwtMonkey && !spent.includes(558) && tbwtMelee(ownedAll)) base = withTbwtMonkeyKit(base, [...pack(), ...rows()], s.sdk.getEquipment(), baseLevel('Ranged'));
             }
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             const bankWeapons = grailBankWeapons(quest, !!resumed, baseLevel('Magic'), new Map([...food, ...base]), (id) => countItems(ownedAll, id));
@@ -2687,11 +2687,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
             }
             const tbwtLate = quest === 'tbwt' ? tbwtLateTools((s as { questFrom?: number }).questFrom ?? 0, (id) => countItems(owned, id)) : undefined;
+            const tbwtBones = !!tbwtLate && tbwtLost((s as { questFrom?: number }).questFrom ?? 0, (id) => countItems(owned, id)).bones;
             if (tbwtLate) gather.tools.push(...tbwtLate.map((id) => ({ id, count: 1 })));
-            else if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
-                if (countItems(owned, 3162) === 0) gather.tools.push({ id: 946, count: 1 });
+            if (tbwtBones || (!tbwtLate && quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4)) {
+                if (!tbwtLate && countItems(owned, 3162) === 0) gather.tools.push({ id: 946, count: 1 });
                 if (countItems(owned, 3127) === 0) gather.tools.push({ id: 590, count: 1 });
-                if (countItems(owned, 3125) === 0 || tbwtOwnedSpear(owned) === undefined) {
+                if (tbwtBones ? countItems(owned, 3125) + countItems(owned, 3127) === 0 : countItems(owned, 3125) === 0 || tbwtOwnedSpear(owned) === undefined) {
                     const weapon = fireMeleeWeapon(owned, skill);
                     if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
                     if (!tbwtMelee(owned)) {

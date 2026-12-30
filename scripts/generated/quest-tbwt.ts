@@ -30,7 +30,7 @@ import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-kara
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
-import { TBWT_LATE, TBWT_MID, TBWT_PENINSULA_COINS, tbwtLubufuStage } from '../../packages/workers/src/quest/resume';
+import { TBWT_LATE, TBWT_MID, TBWT_PENINSULA_COINS, tbwtLost, tbwtLubufuStage } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 
 /**
@@ -441,9 +441,12 @@ try {
     const FROM = early ? 0 : q.stageFrom('TBWT_FROM');
     // A resume at a late step (resume.ts TBWT_LATE): Tamayu, Tiadeche's request and Lubufu are done, so steps 1-8 do
     // not run. Live HaggisIron plan-66 stopped at the Cairn Isle climb on the way to Tinsay.
-    const late = FROM >= TBWT_LATE.tinsayIntro ? FROM : 0;
+    // Tinsay writes a lost manual again for another vessel (tbwt_tinsay.rs2 opnpcu).
+    const late = FROM === TBWT_LATE.tiadecheManual && !q.has(ITEM.manual) ? TBWT_LATE.tinsayManual : FROM >= TBWT_LATE.tinsayIntro ? FROM : 0;
     // A resume at a middle step (resume.ts TBWT_MID): the pack holds what steps 1-3 make, and steps 4-6 go on inside.
     const mid = FROM >= TBWT_MID.tamayuHunt && !late ? FROM : 0;
+    // A death took the poisoned spear before Tamayu had it: steps 1-3 make another one from what the pack holds.
+    const spearLost = mid === TBWT_MID.tamayuHunt && !KP_SPEARS.some(id => q.has(id));
     const tia = /^tiadeche$/i;
     let m = 0;
     // A bench of the Cairn Isle crossing alone (aio-bench case extra:tbwt-cairn-climb): the rocks west, Tinsay, and back.
@@ -533,12 +536,7 @@ try {
     const meleeInPack = (): number[] => q.inv().filter((i: any) => fireMeleeWeapon([{ id: i.id, count: 1 }], () => 99) !== undefined).map((i: any) => i.id);
     const prayPts = () => q.st()?.prayers?.prayerPoints ?? 0;
 
-    if (FROM < 4) {
-    // Lubufu is done (the potion step's early part): the run comes from Brimhaven, so Musa Point is first.
-    if (!early && q.has(ITEM.vessel) && !q.has(ITEM.bananaRum) && tbwtBuyRumBeforeSpear({ spear: !!heldSpear() || !!heldKpSpear(), coins: q.cnt(ITEM.coins) })) await buyRumAndSlice();
-
-    // 1b. Live strict prep: 1x Jogre bones (3125) from Pothole Dungeon (100% drop), then non-bronze spear (1239/1241) from Holy Lake Hobgoblins (2791,3013).
-    if (!early && !q.has(ITEM.jogre) && !q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) {
+    const jogreBones = async () => {
         await q.walk('to tbwt pothole', [{ x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }]);
         await q.step('enter tbwt cave', () => q.opLoc(POTHOLE, 2), () => q.dialogOpen() || z() > 9000, 8, 4);
         await q.converse([/yes, i'll enter/i], () => z() > 9000, 20);
@@ -589,7 +587,148 @@ try {
         } finally {
             pfm.release();
         }
+    };
+    const burnJogreBones = async () => {
+        if (q.has(ITEM.nature)) await ensureFireStaff();
+        if (q.has(ITEM.nature) && (hasWorn(ITEM.staffFire) || q.cnt(ITEM.fire) >= 4)) {
+            await q.step('superheat jogre bones', () => q.s.direct({ type: 'spellOnItem', slot: q.slot(ITEM.jogre)!, spellComponent: SUPERHEAT, reason: 'SDK' }),
+                () => q.has(ITEM.burntJogre), 6, 4);
+        } else {
+            if (Math.max(Math.abs(x() - FIRE.x), Math.abs(z() - FIRE.z)) <= 2) {
+                await q.walk('to open burn tile', [{ x: 2786, z: 3048, tol: 0 }]);
+            }
+            const stepDirs = [[-1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-2, 0]] as const;
+            for (let attempt = 0; attempt < 6 && !q.has(ITEM.burntJogre); attempt++) {
+                await q.guard('tinderbox jogre bones');
+                const gBurnt = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8);
+                if (gBurnt) {
+                    await q.step('pickup burnt jogre', () => q.s.direct({ type: 'pickupItem', x: gBurnt.x, z: gBurnt.z, itemId: ITEM.burntJogre, reason: 'SDK' }), () => q.has(ITEM.burntJogre), 10, 3);
+                    break;
+                }
+                const gRaw = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.jogre && g.distance <= 8);
+                if (!q.has(ITEM.jogre) && gRaw) {
+                    await q.step('pickup raw jogre', () => q.s.direct({ type: 'pickupItem', x: gRaw.x, z: gRaw.z, itemId: ITEM.jogre, reason: 'SDK' }), () => q.has(ITEM.jogre), 8, 3);
+                }
+                if (q.has(ITEM.jogre) && q.has(ITEM.tinderbox)) {
+                    const cant0 = q.msgCount(/can't light a fire here/i);
+                    const catch0 = q.msgCount(/fire catches and the bones begin to burn/i);
+                    const bx = x(), bz = z();
+                    await q.useOnItem(ITEM.tinderbox, ITEM.jogre);
+                    await q.waitUntil(() => q.msgCount(/can't light a fire here/i) > cant0 || q.msgCount(/fire catches and the bones begin to burn/i) > catch0 || !!(q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8), 20);
+                    if (q.msgCount(/can't light a fire here/i) > cant0) {
+                        const [dx, dz] = stepDirs[attempt % stepDirs.length]!;
+                        await q.walk('step jogre fire', [{ x: bx + dx, z: bz + dz, tol: 0 }]);
+                        continue;
+                    }
+                    await q.waitUntil(() => !!(q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8), 70);
+                    const gDone = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8);
+                    if (gDone) await q.step('pickup burnt jogre 2', () => q.s.direct({ type: 'pickupItem', x: gDone.x, z: gDone.z, itemId: ITEM.burntJogre, reason: 'SDK' }), () => q.has(ITEM.burntJogre), 10, 3);
+                } else {
+                    await q.waitTicks(4);
+                }
+            }
+            if (!q.has(ITEM.burntJogre)) await q.fail('missing burnt jogre bones');
+        }
+        await dropIds('drop tinderbox', [ITEM.tinderbox]);
+    };
+    const marinateOnFire = async () => {
+        if (!q.has(ITEM.marinade) && !q.has(ITEM.jogrePaste) && q.has(ITEM.burntJogre) && q.has(ITEM.kji) && q.has(ITEM.pestle)) {
+            if (!q.has(ITEM.kjiPaste)) await q.step('kji paste early', () => q.useOnItem(ITEM.kji, ITEM.pestle), () => q.has(ITEM.kjiPaste), 6, 3);
+            await q.step('paste on bones early', () => q.useOnItem(ITEM.kjiPaste, ITEM.burntJogre), () => q.has(ITEM.jogrePaste), 6, 3);
+        }
+        if (!q.has(ITEM.marinade) && q.has(ITEM.jogrePaste)) {
+            if (!q.near(T.fire.x, T.fire.z, 2)) await q.walk('to fire marinate', [{ ...T.fire, tol: 2 }]);
+            await q.step('marinate early', () => q.useOnLoc(ITEM.jogrePaste, q.locAt(FIRE.x, FIRE.z) ?? FIRE), () => q.has(ITEM.marinade), 12, 4);
+            await q.converse([], () => !q.dialogOpen(), 4);
+        }
+    };
+    const monkeyCorpse = async () => {
+        const armed = () => [...q.inv(), ...(q.s.sdk.getEquipment?.() ?? [])].map((i: any) => ({ id: i.id, count: i.count ?? 1 }));
+        const shoot = rangedKit(armed()) !== null, xpOf = shoot ? 'Ranged' : 'Magic';
+        if (!shoot) await ensureFireStaff();
+        await q.walk('to monkeys', [{ ...T.monkeys, tol: 4 }]);
+        {
+            const skip = new Set<number>(), seekFrom = q.T();
+            let target = -1, tCasts = 0, tXp = q.xp(xpOf), last = -100;
+            for (let t = 0; t < 250 && !q.has(ITEM.corpse); t++) {
+                await q.guard('monkey');
+                const g = (q.st()?.groundItems ?? []).find((i: any) => i.id === ITEM.corpse && i.distance <= 12 && canLootDrop(i));
+                if (g && await tryPickup(g, () => q.has(ITEM.corpse), 12)) { break; }
+                if (q.T() - last >= 8 && !armed().some(i => shoot ? ARROWS.includes(i.id) : i.id === ITEM.mind)) await q.fail(`monkey: out of ${shoot ? 'arrows' : 'mind runes'}`);
+                const combat = (q.pos() as any)?.combat;
+                const myTarget = combat?.inCombat ? combat.targetIndex : undefined;
+                const all = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 132);
+                let n = all.find((k: any) => k.index === target);
+                if (!n && target >= 0) { target = -1; await q.waitTicks(2); continue; }
+                if (!n) { n = all.filter((k: any) => k.distance <= 10 && !skip.has(k.index) && (!k.inCombat || k.index === myTarget)).sort((a: any, b: any) => a.distance - b.distance)[0]; if (n) { target = n.index; tCasts = 0; tXp = q.xp(xpOf); } }
+                if (!n) { if (skip.size) skip.clear(); await q.waitTicks(2); continue; }
+                if (tCasts >= 3 && q.xp(xpOf) === tXp) { console.log(`NOTE monkey ${target}: ${tCasts} ${shoot ? 'shots' : 'casts'}, no xp`); skip.add(target); target = -1; continue; }
+                if (q.T() - last >= 5) {
+                    last = q.T();
+                    tCasts++;
+                    const mSp = hasFire() && q.cnt(ITEM.air) >= 2 ? FIRE_STRIKE : WIND_STRIKE;
+                    if (shoot) await q.attackNpc(n, { keepTarget: true });
+                    else await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: mSp, reason: 'SDK' });
+                }
+                await q.waitTicks(1);
+            }
+            if (!q.has(ITEM.corpse)) await q.fail('no monkey corpse');
+            console.log(`TBWT_MONKEY ${JSON.stringify({ by: shoot ? 'bow' : 'strikes', ticks: q.T() - seekFrom })}`);
+            await tbwtPutBowAway(shoot, equipMelee, ensureFireStaff);
+        }
+    };
+    const tam = /^tamayu$/i;
+    const monkeySandwich = async () => {
+        if (!q.has(ITEM.skin) && !q.has(ITEM.sandwich)) await give('tamayu skin', ITEM.corpse, tam, T.tamayu, [], () => q.has(ITEM.skin), 30);
+        if (!q.has(ITEM.sandwich)) await q.step('sandwich', () => q.useOnItem(ITEM.skin, ITEM.seaweed), () => q.has(ITEM.sandwich), 6, 3);
+    };
+    // Lubufu gives an apprentice another vessel only when the pack holds none (tbwt_lubufu.rs2 tbwt_lubufu_apprentice_dialogue):
+    // the vessels in the pack lie on the ground for that talk.
+    const askLubufuVessels = async (want: number) => {
+        const VESSELS = [ITEM.vessel, ITEM.loaded], total = () => q.cnt(ITEM.vessel) + q.cnt(ITEM.loaded);
+        await q.travel('to lubufu again', { ...T.lubufu, tol: 3 });
+        for (let i = 0; i < 3 && total() < want; i++) {
+            await dropIds('vessels down', VESSELS);
+            await q.talk('lubufu vessel again', lub, [/lost my karambwan vessel/i, /shark ate it/i], () => q.has(ITEM.vessel) && !q.dialogOpen(), T.lubufu, 60);
+            for (const g of (q.st()?.groundItems ?? []).filter((g: any) => VESSELS.includes(g.id) && g.distance <= 6)) {
+                const n = total();
+                await q.step('vessel up', () => q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }), () => total() > n, 10, 3);
+            }
+        }
+        if (total() < want) await q.fail(`vessel count ${total()} of ${want}`);
+    };
+    // A death took what the steps before made, and each of these has a second source (resume.ts tbwtLost). The order is the way
+    // south: the pothole, Lubufu, Holy Lake, the village fire, the monkeys, Tamayu.
+    const lostItems = tbwtLost(FROM, (id) => q.cnt(id));
+    if (!spearLost && Object.values(lostItems).some(Boolean)) {
+        console.log(`TBWT_LOST ${JSON.stringify({ from: FROM, tick: q.T(), ...lostItems })}`);
+        if (lostItems.bones && !q.has(ITEM.jogre) && !q.has(ITEM.burntJogre)) await jogreBones();
+        const vessels = Number(lostItems.loaded) + Number(lostItems.vessel);
+        if (vessels > 0) await askLubufuVessels(vessels + Number(!lostItems.vessel && q.has(ITEM.vessel)) + q.cnt(ITEM.loaded));
+        const bait = Number(lostItems.loaded) + Number(lostItems.bones && !q.has(ITEM.kjiPaste));
+        if (q.cnt(ITEM.kji) < bait) {
+            await q.travel('to holy lake again', { ...T.lake, tol: 3 });
+            await fishKji(bait);
+        }
+        if (lostItems.loaded) await q.step('load vessel again', () => q.useOnItem(ITEM.kji, ITEM.vessel), () => q.has(ITEM.loaded), 6, 3);
+        if (lostItems.bones) {
+            await q.travel('to fire again', { ...T.fire, tol: 2 });
+            if (!q.has(ITEM.burntJogre)) await burnJogreBones();
+            await marinateOnFire();
+        }
+        if (lostItems.corpse) {
+            await monkeyCorpse();
+            if (late) await monkeySandwich();
+        }
+        q.milestone('lost items');
     }
+
+    if (FROM < 4 || spearLost) {
+    // Lubufu is done (the potion step's early part): the run comes from Brimhaven, so Musa Point is first.
+    if (!early && q.has(ITEM.vessel) && !q.has(ITEM.bananaRum) && tbwtBuyRumBeforeSpear({ spear: !!heldSpear() || !!heldKpSpear(), coins: q.cnt(ITEM.coins) })) await buyRumAndSlice();
+
+    // 1b. Live strict prep: 1x Jogre bones (3125) from Pothole Dungeon (100% drop), then non-bronze spear (1239/1241) from Holy Lake Hobgoblins (2791,3013).
+    if (!early && !q.has(ITEM.jogre) && !q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) await jogreBones();
     // A bench of the jogre bones alone (aio-bench case extra:tbwt-jogre-sword) ends here.
     if (until === 'jogre') {
         console.log(`TBWT_JOGRE ${JSON.stringify({ tick: q.T(), bones: q.has(ITEM.jogre), worn: (q.s.sdk.getEquipment?.() ?? []).map((e: any) => e.id) })}`);
@@ -745,7 +884,7 @@ try {
             ...(!q.has(ITEM.banana) && !q.has(ITEM.bananaRum) ? [ITEM.knife] : []),
         ]);
         // A resume at 3 can come from a stop inside Lubufu's talks: his journal lines tell where they go on.
-        const lubufuAt = FROM === 3 && !q.has(ITEM.vessel) ? await readQuestJournalStage(q as never, 'tbwt', /Tai Bwo Wannai Trio/i, tbwtLubufuStage) ?? 0 : 0;
+        const lubufuAt = (FROM === 3 || spearLost) && !q.has(ITEM.vessel) ? await readQuestJournalStage(q as never, 'tbwt', /Tai Bwo Wannai Trio/i, tbwtLubufuStage) ?? 0 : 0;
         if (lubufuAt > 0) console.log(`TBWT_LUBUFU ${JSON.stringify({ from: lubufuAt })}`);
         if (!early && !q.has(ITEM.vessel)) {
             await drop('pre-lubufu trim', keepKji);
@@ -857,60 +996,10 @@ try {
         if (!q.has(ITEM.pPaste)) await q.step('poison paste', () => q.useOnItem(ITEM.poorK, ITEM.pestle), () => q.has(ITEM.pPaste), 6, 3);
         await q.step('kp spear', () => q.useOnItem(ITEM.pPaste, spId), () => !!heldKpSpear(), 6, 3);
     }
-    if (!q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) {
-        if (q.has(ITEM.nature)) await ensureFireStaff();
-        if (q.has(ITEM.nature) && (hasWorn(ITEM.staffFire) || q.cnt(ITEM.fire) >= 4)) {
-            await q.step('superheat jogre bones', () => q.s.direct({ type: 'spellOnItem', slot: q.slot(ITEM.jogre)!, spellComponent: SUPERHEAT, reason: 'SDK' }),
-                () => q.has(ITEM.burntJogre), 6, 4);
-        } else {
-            if (Math.max(Math.abs(x() - FIRE.x), Math.abs(z() - FIRE.z)) <= 2) {
-                await q.walk('to open burn tile', [{ x: 2786, z: 3048, tol: 0 }]);
-            }
-            const stepDirs = [[-1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-2, 0]] as const;
-            for (let attempt = 0; attempt < 6 && !q.has(ITEM.burntJogre); attempt++) {
-                await q.guard('tinderbox jogre bones');
-                const gBurnt = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8);
-                if (gBurnt) {
-                    await q.step('pickup burnt jogre', () => q.s.direct({ type: 'pickupItem', x: gBurnt.x, z: gBurnt.z, itemId: ITEM.burntJogre, reason: 'SDK' }), () => q.has(ITEM.burntJogre), 10, 3);
-                    break;
-                }
-                const gRaw = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.jogre && g.distance <= 8);
-                if (!q.has(ITEM.jogre) && gRaw) {
-                    await q.step('pickup raw jogre', () => q.s.direct({ type: 'pickupItem', x: gRaw.x, z: gRaw.z, itemId: ITEM.jogre, reason: 'SDK' }), () => q.has(ITEM.jogre), 8, 3);
-                }
-                if (q.has(ITEM.jogre) && q.has(ITEM.tinderbox)) {
-                    const cant0 = q.msgCount(/can't light a fire here/i);
-                    const catch0 = q.msgCount(/fire catches and the bones begin to burn/i);
-                    const bx = x(), bz = z();
-                    await q.useOnItem(ITEM.tinderbox, ITEM.jogre);
-                    await q.waitUntil(() => q.msgCount(/can't light a fire here/i) > cant0 || q.msgCount(/fire catches and the bones begin to burn/i) > catch0 || !!(q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8), 20);
-                    if (q.msgCount(/can't light a fire here/i) > cant0) {
-                        const [dx, dz] = stepDirs[attempt % stepDirs.length]!;
-                        await q.walk('step jogre fire', [{ x: bx + dx, z: bz + dz, tol: 0 }]);
-                        continue;
-                    }
-                    await q.waitUntil(() => !!(q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8), 70);
-                    const gDone = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.burntJogre && g.distance <= 8);
-                    if (gDone) await q.step('pickup burnt jogre 2', () => q.s.direct({ type: 'pickupItem', x: gDone.x, z: gDone.z, itemId: ITEM.burntJogre, reason: 'SDK' }), () => q.has(ITEM.burntJogre), 10, 3);
-                } else {
-                    await q.waitTicks(4);
-                }
-            }
-            if (!q.has(ITEM.burntJogre)) await q.fail('missing burnt jogre bones');
-        }
-        await dropIds('drop tinderbox', [ITEM.tinderbox]);
-    }
+    if (!q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) await burnJogreBones();
     // Paste and marinate the burnt jogre bones right on the village fire using the 1 karambwanji kept from Lubufu,
     // avoiding both Step 5's Holy Lake return and Step 9's post-Tiadeche village fire backtrack.
-    if (!q.has(ITEM.marinade) && !q.has(ITEM.jogrePaste) && q.has(ITEM.burntJogre) && q.has(ITEM.kji) && q.has(ITEM.pestle)) {
-        if (!q.has(ITEM.kjiPaste)) await q.step('kji paste early', () => q.useOnItem(ITEM.kji, ITEM.pestle), () => q.has(ITEM.kjiPaste), 6, 3);
-        await q.step('paste on bones early', () => q.useOnItem(ITEM.kjiPaste, ITEM.burntJogre), () => q.has(ITEM.jogrePaste), 6, 3);
-    }
-    if (!q.has(ITEM.marinade) && q.has(ITEM.jogrePaste)) {
-        if (!q.near(T.fire.x, T.fire.z, 2)) await q.walk('to fire marinate', [{ ...T.fire, tol: 2 }]);
-        await q.step('marinate early', () => q.useOnLoc(ITEM.jogrePaste, q.locAt(FIRE.x, FIRE.z) ?? FIRE), () => q.has(ITEM.marinade), 12, 4);
-        await q.converse([], () => !q.dialogOpen(), 4);
-    }
+    await marinateOnFire();
     if (q.has(ITEM.marinade)) {
         await dropIds('early marinate', tbwtMarinadeDrops(q.has(ITEM.vessel)));
     }
@@ -918,53 +1007,21 @@ try {
 
     // 3. A monkey corpse with the bow, or with Fire Strike: one locked target; 3 tries with no XP = no line of sight, next
     // monkey.
-    const armed = () => [...q.inv(), ...(q.s.sdk.getEquipment?.() ?? [])].map((i: any) => ({ id: i.id, count: i.count ?? 1 }));
-    const shoot = rangedKit(armed()) !== null, xpOf = shoot ? 'Ranged' : 'Magic';
-    if (!shoot) await ensureFireStaff();
-    await q.walk('to monkeys', [{ ...T.monkeys, tol: 4 }]);
-    {
-        const skip = new Set<number>(), seekFrom = q.T();
-        let target = -1, tCasts = 0, tXp = q.xp(xpOf), last = -100;
-        for (let t = 0; t < 250 && !q.has(ITEM.corpse); t++) {
-            await q.guard('monkey');
-            const g = (q.st()?.groundItems ?? []).find((i: any) => i.id === ITEM.corpse && i.distance <= 12 && canLootDrop(i));
-            if (g && await tryPickup(g, () => q.has(ITEM.corpse), 12)) { break; }
-            if (q.T() - last >= 8 && !armed().some(i => shoot ? ARROWS.includes(i.id) : i.id === ITEM.mind)) await q.fail(`monkey: out of ${shoot ? 'arrows' : 'mind runes'}`);
-            const combat = (q.pos() as any)?.combat;
-            const myTarget = combat?.inCombat ? combat.targetIndex : undefined;
-            const all = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 132);
-            let n = all.find((k: any) => k.index === target);
-            if (!n && target >= 0) { target = -1; await q.waitTicks(2); continue; }
-            if (!n) { n = all.filter((k: any) => k.distance <= 10 && !skip.has(k.index) && (!k.inCombat || k.index === myTarget)).sort((a: any, b: any) => a.distance - b.distance)[0]; if (n) { target = n.index; tCasts = 0; tXp = q.xp(xpOf); } }
-            if (!n) { if (skip.size) skip.clear(); await q.waitTicks(2); continue; }
-            if (tCasts >= 3 && q.xp(xpOf) === tXp) { console.log(`NOTE monkey ${target}: ${tCasts} ${shoot ? 'shots' : 'casts'}, no xp`); skip.add(target); target = -1; continue; }
-            if (q.T() - last >= 5) {
-                last = q.T();
-                tCasts++;
-                const mSp = hasFire() && q.cnt(ITEM.air) >= 2 ? FIRE_STRIKE : WIND_STRIKE;
-                if (shoot) await q.attackNpc(n, { keepTarget: true });
-                else await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: mSp, reason: 'SDK' });
-            }
-            await q.waitTicks(1);
-        }
-        if (!q.has(ITEM.corpse)) await q.fail('no monkey corpse');
-        console.log(`TBWT_MONKEY ${JSON.stringify({ by: shoot ? 'bow' : 'strikes', ticks: q.T() - seekFrom })}`);
-        await tbwtPutBowAway(shoot, equipMelee, ensureFireStaff);
-    }
+    await monkeyCorpse();
     q.milestone('corpse');
     }
 
     if (FROM < 4 || mid) {
     // 4. Tamayu: the vow, the watched hunt (cutscene), the potion, the kp spear, the killing hunt, then the skin.
-    const tam = /^tamayu$/i;
     if (!mid) {
     m = mark();
-    await q.talk('tamayu 1', tam, [], () => seen(/pitiful whining tires me|tell me more of the shaikahan/i, m) && !q.dialogOpen(), T.tamayu, 40);
+    // After the vow he answers with a menu, where the first line ends the talk.
+    await q.talk('tamayu 1', tam, [/tell me more of the shaikahan/i], () => seen(/pitiful whining tires me|tell me more of the shaikahan/i, m) && !q.dialogOpen(), T.tamayu, 40);
     m = mark();
     await watchTamayuHunt(q, () => seen(/healing too quickly|extremely sick|quite sick/i, m));
     q.milestone('hunt watched');
     }
-    if (mid <= TBWT_MID.tamayuHunt) {
+    if (mid <= TBWT_MID.tamayuArmed) {
     m = mark();
     // A resume holds the potion and the spear until Tamayu takes them.
     if (!mid || q.has(ITEM.agility)) await give('tamayu potion', ITEM.agility, tam, T.tamayu, [], () => !q.has(ITEM.agility) && seen(/not sure whether i can match|agile enough to finally match/i, m), 40);
@@ -974,8 +1031,7 @@ try {
     await watchTamayuHunt(q);
     q.milestone('tamayu');
     }
-    if (!q.has(ITEM.skin) && !q.has(ITEM.sandwich)) await give('tamayu skin', ITEM.corpse, tam, T.tamayu, [], () => q.has(ITEM.skin), 30);
-    if (!q.has(ITEM.sandwich)) await q.step('sandwich', () => q.useOnItem(ITEM.skin, ITEM.seaweed), () => q.has(ITEM.sandwich), 6, 3);
+    await monkeySandwich();
 
     // 5. Holy Lake: 21 karambwanji (one becomes paste on the burnt bones at once, so the pack holds the other 20).
     // Skipped when Step 1d already holds the 2nd vessel and Step 2 already pasted/marinated the burnt jogre bones.
@@ -1035,6 +1091,10 @@ try {
     q.milestone('tiadeche asks');
 
     // 7. Glory to Karamja; Zambo's rum with the sliced banana in it.
+    if (mid && !q.has(ITEM.bananaRum) && !q.has(ITEM.banana)) {
+        await q.travel('to banana tree again', { ...T.banana, tol: 3 });
+        await buyRumAndSlice();
+    }
     if (!q.has(ITEM.bananaRum)) {
         await gloryKaramja('glory 1');
         await q.travel('to zambo', { x: T.zambo.x + 1, z: T.zambo.z, tol: 2 });
@@ -1077,13 +1137,12 @@ try {
     }
     if (FROM < 4 || mid || late) {
     // A late resume: the quest items that the steps left need, from the bank (resume.ts tbwtHeld). A lost banana rum is
-    // made again from a picked banana (the knife: resume.ts tbwtLateTools); the others have no second source here.
+    // made again from a picked banana (the knife: resume.ts tbwtLateTools), the others at TBWT_LOST.
     if (late) {
         const want: [boolean, string][] = [
             [late <= TBWT_LATE.tinsaySandwich && !q.has(ITEM.sandwich), 'seaweed sandwich'],
             [late <= TBWT_LATE.tinsayBones && !q.has(ITEM.marinade) && !q.has(ITEM.jogrePaste), 'marinated or pasted jogre bones'],
             [late <= TBWT_LATE.tinsayManual && !q.has(ITEM.vessel), 'karambwan vessel'],
-            [late === TBWT_LATE.tiadecheManual && !q.has(ITEM.manual), 'crafting manual'],
         ];
         const lost = want.filter(([miss]) => miss).map(([, name]) => name);
         console.log(`TBWT_LATE ${JSON.stringify({ from: late, lost })}`);
@@ -1102,7 +1161,11 @@ try {
     const tin = /^tinsay$/i;
     // Tinsay takes no item between his thanks and his next request (tbwt_tinsay.rs2 opnpcu). A resume cannot tell whether
     // he has asked, so it talks first: he goes on to the request, or he asks for the item and "Yes." hands it over.
-    const tinsayAsks = (request: RegExp) => q.talk('tinsay asks', tin, [/^yes/i], () => seen(request, m) && !q.dialogOpen(), T.tinsay, 80);
+    // After the rum he thinks for p_delay(4) with the dialog shut (tbwt_tinsay_given_bananarum), as in the intro below.
+    const tinsayAsks = async (request: RegExp) => {
+        await q.talk('tinsay asks', tin, [/^yes/i], () => (seen(request, m) || seen(/i'm thinking/i, m)) && !q.dialogOpen(), T.tinsay, 80);
+        await q.converse([/^yes/i], () => seen(request, m) && !q.dialogOpen(), 16);
+    };
     if (late <= TBWT_LATE.tinsayManual) {
         await toCairn(T.tinsay);
         if (late <= TBWT_LATE.tinsayIntro) {
