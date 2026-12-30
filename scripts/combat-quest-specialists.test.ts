@@ -312,6 +312,11 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             expect(bench?.presetConfig).toEqual({});
         }
         expect(SPECIALIST_COMBAT_QUESTS_CASES.map(c => c.key)).toEqual([
+            'extra:specialist-setup',
+            'extra:specialist-three-boards',
+            'extra:specialist-swings-def1',
+            'extra:specialist-swings-def40',
+            'extra:specialist-swings-killer',
             'fighter:specialist-hp',
             'fighter:specialist-strength',
             'fighter:specialist-defence',
@@ -603,6 +608,81 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             expect(plan.combined).toEqual(MELEE_PVP_SCIM_KIT);
         }
         expect(resolveSupplierKitPlan('hp-pvp-scim')).toEqual(resolveSupplierKitPlan('hitpoints-pvp-scim'));
+    });
+
+    test('a scimitar swings normally and a Rune 2h relogs, unless SWING_MODE says otherwise', async () => {
+        const { normalSwingStyle, resolveNextBoards, resolveSwingMode } = await import('./combat-quest-specialists');
+        const { componentId } = await import('../packages/core/src/logout');
+        expect(resolveSwingMode(1333, '')).toBe('normal');
+        expect(resolveSwingMode(1319, '')).toBe('relog');
+        expect(resolveSwingMode(1319, 'normal')).toBe('normal');
+        expect(() => resolveSwingMode(1333, 'fast')).toThrow('invalid SWING_MODE');
+        expect(resolveNextBoards('strength', '')).toEqual([]);
+        expect(resolveNextBoards('strength', 'defence, hitpoints')).toEqual(['defence', 'hitpoints']);
+        expect(() => resolveNextBoards('strength', 'defence,strength')).toThrow('twice');
+        expect(() => resolveNextBoards('strength', 'magic')).toThrow('unknown board');
+        // The style of the board before stays on in one session, so Hitpoints and Attack name the accurate style.
+        expect(normalSwingStyle('strength', 1333, 83)).toBe(componentId('combat_hacksword:hack1'));
+        expect(normalSwingStyle('defence', 1333, 99)).toBe(componentId('combat_hacksword:hack3'));
+        expect(normalSwingStyle('hitpoints', 1333, 99)).toBe(componentId('combat_hacksword:hack0'));
+        expect(normalSwingStyle('attack', 1333, 83)).toBe(componentId('combat_hacksword:hack0'));
+    });
+
+    test('planSwingUpkeep keeps both prayers and both super potions up with one drink a tick', async () => {
+        const { INCREDIBLE_REFLEXES_INDEX, KEEP_POTION_KIT, ULTIMATE_STRENGTH_INDEX, planSwingUpkeep, superBoost } = await import('./combat-quest-specialists');
+        expect(superBoost(83)).toBe(17);
+        expect(superBoost(99)).toBe(19);
+        expect(kitSlotTotal(KEEP_POTION_KIT)).toBe(22);
+        const both = new Set([ULTIMATE_STRENGTH_INDEX, INCREDIBLE_REFLEXES_INDEX]);
+        const inventory = [{ id: 2434, slot: 0 }, { id: 143, slot: 1 }, { id: 2440, slot: 2 }, { id: 2436, slot: 3 }, { id: 229, slot: 4 }];
+        const full = { prayerPoints: 43, prayerBase: 43, strength: { level: 100, baseLevel: 83 }, attack: { level: 100, baseLevel: 83 }, active: both, inventory };
+        expect(planSwingUpkeep(full)).toEqual({ drinkSlot: null, prayers: [], dropSlot: 4 });
+        expect(planSwingUpkeep({ ...full, active: new Set() }).prayers).toEqual([ULTIMATE_STRENGTH_INDEX, INCREDIBLE_REFLEXES_INDEX]);
+        expect(planSwingUpkeep({ ...full, active: new Set(), prayerPoints: 0 })).toEqual({ drinkSlot: 1, prayers: [], dropSlot: null });
+        expect(planSwingUpkeep({ ...full, strength: { level: 99, baseLevel: 83 } }).drinkSlot).toBeNull();
+        expect(planSwingUpkeep({ ...full, strength: { level: 98, baseLevel: 83 }, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(2);
+        expect(planSwingUpkeep({ ...full, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(3);
+        expect(planSwingUpkeep({ ...full, inventory: [], strength: { level: 83, baseLevel: 83 } })).toEqual({ drinkSlot: null, prayers: [], dropSlot: null });
+    });
+
+    test('a tank for normal swings leaves when its food is gone or when another tank takes the swings', async () => {
+        const { stickyTank, tankWantsRebank } = await import('./combat-quest-specialists');
+        const t = { food: 12, otherTanks: 2, idleTicks: 0, holdsKit: false, hp: 90 };
+        expect(tankWantsRebank(t)).toBe(false);
+        expect(tankWantsRebank({ ...t, food: 3 })).toBe(true);
+        expect(tankWantsRebank({ ...t, food: 3, otherTanks: 0 })).toBe(false);
+        expect(tankWantsRebank({ ...t, food: 1, otherTanks: 0 })).toBe(true);
+        expect(tankWantsRebank({ ...t, idleTicks: 30 })).toBe(true);
+        expect(tankWantsRebank({ ...t, idleTicks: 30, food: 27 })).toBe(false);
+        expect(tankWantsRebank({ ...t, food: 1, holdsKit: true })).toBe(false);
+        expect(stickyTank([{ name: 'A' }, { name: 'B' }], 'b')?.name).toBe('B');
+        expect(stickyTank([{ name: 'A' }, { name: 'B' }], 'c')?.name).toBe('A');
+        expect(stickyTank([], 'b')).toBeUndefined();
+    });
+
+    test('keepStrangers names only players that are not ours and can attack at the Keep', async () => {
+        const { keepStrangers } = await import('./combat-quest-specialists');
+        const at = { x: 3156, z: 3926 };
+        const players = [
+            { name: 'Tank1', combatLevel: 101, ...at },
+            { name: 'Killer', combatLevel: 87, ...at },
+            { name: 'TooHigh', combatLevel: 126, ...at },
+            { name: 'Ardougne', combatLevel: 87, x: 2561, z: 3311 },
+            { name: 'FarOff', combatLevel: 87, x: 3190, z: 3926 },
+        ];
+        expect(keepStrangers(players, ['tank1'], 62).map(p => p.name)).toEqual(['Killer']);
+    });
+
+    test('the three-board case passes only when each board beats its live first place by 2%', () => {
+        const c = SPECIALIST_COMBAT_QUESTS_CASES.find(x => x.key === 'extra:specialist-three-boards')!;
+        const line = (a: number, b: number, h: number) => `RESULT ok strength=99@${a} defence=99@${b} hitpoints=99@${h} ticks=${h}\n`;
+        expect(c.pass!(line(4866, 7814, 16722))).toBe(true);
+        expect(c.pass!(line(4867, 7814, 16722))).toBe(false);
+        expect(c.pass!(line(4000, 7815, 16722))).toBe(false);
+        expect(c.pass!('RESULT ok strength=99@4000 ticks=4000\n')).toBe(false);
+        const swings = SPECIALIST_COMBAT_QUESTS_CASES.find(x => x.key === 'extra:specialist-swings-def1')!;
+        expect(swings.pass!('RESULT ok rate=280 restRate=1\n')).toBe(true);
+        expect(swings.pass!('RESULT ok rate=279 restRate=900\n')).toBe(false);
     });
 
     test('rankKeepRelogTanks filters Wildy 51 bracket and prefers highest pvp_xp_multiplier tier', async () => {

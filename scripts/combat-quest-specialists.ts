@@ -1136,6 +1136,266 @@ export async function runWildyPvpRelogLoop(
     throw Error(`${opts.skill} relog PvP stopped/capped at totalTicks=${totalTicks} swings=${swings}`);
 }
 
+export type MeleeBoard = 'attack' | 'strength' | 'defence' | 'hitpoints';
+export type MeleeSkill = 'Attack' | 'Strength' | 'Defence' | 'Hitpoints';
+export const MELEE_BOARD_SKILL: Readonly<Record<MeleeBoard, MeleeSkill>> = {
+    attack: 'Attack',
+    strength: 'Strength',
+    defence: 'Defence',
+    hitpoints: 'Hitpoints',
+};
+
+/**
+ * 'relog' logs out after each swing; 'normal' stays logged in and swings at the speed of the weapon.
+ * A relog adds RELOG_PENALTY_TICKS (6) to each open board, so a relog swing costs 7 ticks: the speed of the Rune 2h
+ * sword, and 3 ticks more than a scimitar swing.
+ */
+export type SwingMode = 'normal' | 'relog';
+export function resolveSwingMode(weaponId: MeleeWeaponId, raw = process.env.SWING_MODE): SwingMode {
+    const mode = raw?.trim();
+    if (!mode) return weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'normal' : 'relog';
+    if (mode === 'normal' || mode === 'relog') return mode;
+    throw Error(`invalid SWING_MODE=${raw} (expected normal|relog)`);
+}
+
+/** The boards that the same account trains after its first one, from NEXT_BOARDS (for example `defence,hitpoints`). */
+export function resolveNextBoards(first: MeleeBoard, raw = process.env.NEXT_BOARDS): MeleeBoard[] {
+    const boards = (raw ?? '').split(',').map(b => b.trim()).filter(Boolean);
+    for (const [i, b] of boards.entries()) {
+        if (!(b in MELEE_BOARD_SKILL)) throw Error(`invalid NEXT_BOARDS=${raw}: unknown board ${b}`);
+        if (b === first || boards.indexOf(b) !== i) throw Error(`invalid NEXT_BOARDS=${raw}: ${b} is there twice`);
+    }
+    return boards as MeleeBoard[];
+}
+
+export const SUPER_ATTACK_IDS = [2436, 145, 147, 149] as const;
+export const SUPER_STRENGTH_IDS = [2440, 157, 159, 161] as const;
+const VIAL_ID = 229;
+
+/** Potions that a tank trades to the specialist at the Keep: 1,088 prayer points and 12 doses of each super potion. */
+export const KEEP_POTION_KIT: readonly KitSpecItem[] = [
+    { id: 2434, name: 'Prayer potion(4)', count: 16, stackable: false },
+    { id: 2440, name: 'Super strength(4)', count: 3, stackable: false },
+    { id: 2436, name: 'Super attack(4)', count: 3, stackable: false },
+] as const;
+/** Two 15% prayers use 0.4 points a tick, so one kit lasts about 2,700 ticks. The tank brings the next one before. */
+export const KEEP_REFILL_TICKS = 2_000;
+
+/** The levels that a super potion adds (consume_effects: 5 + 15% of the base level). */
+export const superBoost = (base: number): number => 5 + Math.floor((base * 15) / 100);
+
+export interface SwingUpkeepInput {
+    readonly prayerPoints: number;
+    readonly prayerBase: number;
+    readonly strength: { readonly level: number; readonly baseLevel: number };
+    readonly attack: { readonly level: number; readonly baseLevel: number };
+    readonly active: ReadonlySet<number>;
+    readonly inventory: readonly { id: number; slot: number }[];
+}
+
+/** What to drink, drop and switch on in this tick. A potion has no delay, but it ends the attack: click again after it. */
+export function planSwingUpkeep(i: SwingUpkeepInput): { drinkSlot: number | null; prayers: number[]; dropSlot: number | null } {
+    // The lowest dose first empties a slot sooner.
+    const lowest = (ids: readonly number[]) => {
+        for (let n = ids.length - 1; n >= 0; n--) {
+            const item = i.inventory.find(it => it.id === ids[n]);
+            if (item) return item.slot;
+        }
+        return null;
+    };
+    const faded = (s: { level: number; baseLevel: number }) => s.level - s.baseLevel <= superBoost(s.baseLevel) - 2;
+    let drinkSlot: number | null = null;
+    if (i.prayerBase >= 31 && i.prayerPoints <= 12) drinkSlot = lowest(PRAYER_POT_IDS);
+    if (drinkSlot === null && faded(i.strength)) drinkSlot = lowest(SUPER_STRENGTH_IDS);
+    if (drinkSlot === null && faded(i.attack)) drinkSlot = lowest(SUPER_ATTACK_IDS);
+    const prayers: number[] = [];
+    if (i.prayerPoints > 0) {
+        if (i.prayerBase >= 31 && !i.active.has(ULTIMATE_STRENGTH_INDEX)) prayers.push(ULTIMATE_STRENGTH_INDEX);
+        if (i.prayerBase >= 34 && !i.active.has(INCREDIBLE_REFLEXES_INDEX)) prayers.push(INCREDIBLE_REFLEXES_INDEX);
+    }
+    return { drinkSlot, prayers, dropSlot: drinkSlot === null ? lowest([VIAL_ID]) : null };
+}
+
+/** The attack style for normal swings. The style stays on between boards, so each board needs its own click. */
+export function normalSwingStyle(board: MeleeBoard, weaponId: MeleeWeaponId, strengthBaseLevel: number): number {
+    return meleeStyleComponent(board, weaponId, strengthBaseLevel) ??
+        componentId(weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'combat_hacksword:hack0' : 'combat_heavysword:heavy0');
+}
+
+/** Keeps the present tank while it can take swings: a change to a tank that is not adjacent costs steps. */
+export function stickyTank<T extends { name?: string }>(ranked: readonly T[], current: string | null): T | undefined {
+    return ranked.find(t => (t.name ?? '').toLowerCase() === current) ?? ranked[0];
+}
+
+/** Players near the Keep post that are not ours and can attack this account there. */
+export function keepStrangers<T extends { name?: string; combatLevel?: number; x?: number; z?: number; worldX?: number; worldZ?: number }>(
+    players: readonly T[],
+    ownedNames: readonly string[],
+    myCombatLevel: number | undefined,
+    radius = 12,
+): T[] {
+    const owned = new Set(ownedNames.map(n => n.toLowerCase()));
+    return players.filter(p => {
+        if (owned.has((p.name ?? '').toLowerCase())) return false;
+        const at = { x: p.x ?? p.worldX ?? 0, z: p.z ?? p.worldZ ?? 0 };
+        if (at.z < 3900 || d8(at, KEEP_SPECIALIST_POST) > radius) return false;
+        return myCombatLevel === undefined || p.combatLevel === undefined || Math.abs(p.combatLevel - myCombatLevel) <= 51;
+    });
+}
+
+/** True when `name` asked for a trade in the last `within` ticks. */
+export function tradeAsked(s: Session, name: string, within = 4): boolean {
+    const re = exactNameRe(name);
+    const now = s.tick();
+    return ((s.sdk.getState()?.gameMessages ?? []) as { text?: string; sender?: string; tick?: number }[]).some(
+        m => /wishes to trade/i.test(m.text ?? '') && re.test(m.sender ?? '') && now - (m.tick ?? -99) <= within,
+    );
+}
+
+export interface SwingReport {
+    readonly skill: MeleeSkill;
+    ticks: number;
+    xp: number;
+    /** Ticks with no tank at the post. */
+    noTank: number;
+    tankChanges: number;
+    handovers: number;
+    handoverTicks: number;
+    /** Trips out through the lever because a stranger hit this account. */
+    escapes: number;
+    escapeTicks: number;
+    doses: number;
+}
+
+/** Trains one skill on the owned tanks at the Keep with normal swings, in the session that it gets. No relog. */
+export async function runWildyPvpSwings(
+    s: Session,
+    opts: {
+        board: MeleeBoard;
+        weaponId: MeleeWeaponId;
+        targetLevel: number;
+        tankNames: readonly string[];
+        /** The tank that brings KEEP_POTION_KIT. */
+        supplierName: string;
+        shouldStop: () => boolean;
+        /** Ends the stage earlier, for a measurement. */
+        until?: (r: SwingReport) => boolean;
+    },
+): Promise<SwingReport> {
+    const skill = MELEE_BOARD_SKILL[opts.board];
+    const start = s.tick();
+    const xp0 = skillInfo(s, skill).experience;
+    const r: SwingReport = { skill, ticks: 0, xp: 0, noTank: 0, tankChanges: 0, handovers: 0, handoverTicks: 0, escapes: 0, escapeTicks: 0, doses: 0 };
+    const attackRate = opts.weaponId === SCIMITAR_MELEE_WEAPON_ID ? 4 : 7;
+    const owned = [...opts.tankNames, opts.supplierName, s.name];
+    let current: string | null = null;
+    let lastClick = -99;
+    let lastHp = skillInfo(s, 'Hitpoints').level;
+    let lastLog = start;
+    let xpAtLog = xp0;
+
+    await setAutoRetaliate(s, false);
+    await equipItemById(s, opts.weaponId, opts.shouldStop, meleeWeaponName(opts.weaponId));
+    let style = normalSwingStyle(opts.board, opts.weaponId, skillInfo(s, 'Strength').baseLevel);
+    await s.direct({ type: 'clickComponent', componentId: style, reason: 'SDK' });
+
+    while (!opts.shouldStop()) {
+        const now = s.tick();
+        const stat = skillInfo(s, skill);
+        r.ticks = now - start;
+        r.xp = stat.experience - xp0;
+        if (stat.baseLevel >= opts.targetLevel || opts.until?.(r)) return r;
+        const p = posOf(s);
+        if (!p) { await waitTicks(s, 1); continue; }
+        if (p.isDead) throw Error(`${skill} swings: died at the Keep after ${r.ticks} ticks`);
+        if (now - lastLog >= 200) {
+            console.log(`SWING_PROGRESS tick=${r.ticks} ${skill}=${stat.baseLevel} xp=${stat.experience} rate=${Math.round((stat.experience - xpAtLog) / (now - lastLog))} pray=${s.sdk.getState()?.prayers?.prayerPoints ?? 0} noTank=${r.noTank}`);
+            lastLog = now;
+            xpAtLog = stat.experience;
+        }
+
+        const players = s.sdk.getState()?.nearbyPlayers ?? [];
+        const myCb = (s.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel;
+        const hp = skillInfo(s, 'Hitpoints').level;
+        // The shield of a tank (runCompanionRole) hits for 2 at most, so a larger loss is a stranger.
+        const hitByStranger = lastHp - hp > 2 && keepStrangers(players, owned, myCb).length > 0;
+        lastHp = hp;
+        if (hitByStranger && p.worldZ >= 3900) {
+            r.escapes++;
+            console.log(`SWING_ESCAPE tick=${r.ticks} hp=${hp}`);
+            if (await leaveKeepByLever(s, opts.shouldStop)) await waitTicks(s, 15);
+            r.escapeTicks += s.tick() - now;
+            current = null;
+            continue;
+        }
+        if (p.worldZ < 3800) {
+            await pullArdougneLeverToWildy(s, opts.shouldStop);
+            if (r.escapes > 0) r.escapeTicks += s.tick() - now;
+            continue;
+        }
+        if (d8({ x: p.worldX, z: p.worldZ }, KEEP_SPECIALIST_POST) > 0) {
+            await walkWaypoints(s, [{ ...KEEP_SPECIALIST_POST, tol: 0 }], 30, opts.shouldStop, 'walk to keep post');
+            continue;
+        }
+
+        if (tradeAsked(s, opts.supplierName) && 28 - s.sdk.getInventory().length >= kitSlotTotal(KEEP_POTION_KIT)) {
+            try {
+                await receiveSupplyKit(s, opts.supplierName, KEEP_POTION_KIT, opts.shouldStop, { skipWalk: true, timeoutTicks: 40 });
+                r.handovers++;
+            } catch (e) {
+                console.log(`SWING_HANDOVER_FAILED ${String(e)}`);
+            }
+            r.handoverTicks += s.tick() - now;
+            lastClick = -99;
+            continue;
+        }
+
+        // Strength 99 changes the best style of the Hitpoints board.
+        const wanted = normalSwingStyle(opts.board, opts.weaponId, skillInfo(s, 'Strength').baseLevel);
+        if (wanted !== style) {
+            style = wanted;
+            void s.direct({ type: 'clickComponent', componentId: style, reason: 'SDK' });
+        }
+        const activePrayers = (s.sdk.getState()?.prayers?.activePrayers ?? []) as readonly boolean[];
+        const upkeep = planSwingUpkeep({
+            prayerPoints: s.sdk.getState()?.prayers?.prayerPoints ?? 0,
+            prayerBase: skillInfo(s, 'Prayer').baseLevel,
+            strength: skillInfo(s, 'Strength'),
+            attack: skillInfo(s, 'Attack'),
+            active: new Set(activePrayers.flatMap((on, i) => (on ? [i] : []))),
+            inventory: s.sdk.getInventory(),
+        });
+        for (const prayerIndex of upkeep.prayers) void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
+        if (upkeep.drinkSlot !== null) {
+            r.doses++;
+            void s.direct({ type: 'useInventoryItem', slot: upkeep.drinkSlot, optionIndex: 1, reason: 'SDK' });
+        }
+        if (upkeep.dropSlot !== null) void s.direct({ type: 'dropItem', slot: upkeep.dropSlot, reason: 'SDK' });
+
+        const target = stickyTank(rankKeepRelogTanks(players, opts.tankNames, undefined, myCb), current);
+        if (!target) {
+            r.noTank++;
+            current = null;
+        } else {
+            const name = (target.name ?? '').toLowerCase();
+            const changed = name !== current;
+            if (changed && current !== null) r.tankChanges++;
+            current = name;
+            // An inventory action, a dialog (a level up) or a new tank ends the attack: click again in the same tick.
+            const interrupted = upkeep.drinkSlot !== null || upkeep.dropSlot !== null || !!s.sdk.getDialog()?.isOpen;
+            if (changed || interrupted || now - lastClick >= attackRate) {
+                lastClick = now;
+                void s.direct({ type: 'interactPlayer', playerIndex: target.index, optionIndex: 2, reason: 'SDK' });
+            }
+        }
+        await waitTicks(s, 1);
+    }
+    throw Error(`${skill} swings stopped after ${r.ticks} ticks at ${skillInfo(s, skill).experience} xp`);
+}
+
+export const formatSwingReport = (r: SwingReport): string =>
+    `${r.skill.toLowerCase()}Swings=${r.ticks} rate=${r.ticks > 0 ? Math.round(r.xp / r.ticks) : 0} noTank=${r.noTank} changes=${r.tankChanges} handovers=${r.handovers}/${r.handoverTicks}t escapes=${r.escapes}/${r.escapeTicks}t doses=${r.doses}`;
+
 export const TANK_FOOD_ITEMS = [
     { id: 391, name: 'Manta ray' },
     { id: 385, name: 'Shark' },
@@ -1171,12 +1431,19 @@ async function withdrawTankFood(s: Session, needed: number, stop: StopFn): Promi
     }
 }
 
+/** Fills the pack of a tank at an open bank: first `extra`, then food in the slots that are left. */
+async function withdrawTankPack(s: Session, extra: readonly KitSpecItem[], stop: StopFn): Promise<void> {
+    if (extra.length > 0) await depositIds(s, TANK_FOOD_ITEMS.map(f => f.id), stop);
+    for (const item of extra) await withdrawExactCount(s, item.id, item.count, stop, item.name);
+    await withdrawTankFood(s, Math.max(0, 28 - s.sdk.getInventory().length), stop);
+}
+
 /** Fast Castle Wars + Camelot Keep return requires Magic 45 and a charged Ring of dueling. */
 export function canUseFastKeepRebank(magicLevel: number, hasDuelingRing: boolean): boolean {
     return magicLevel >= 45 && hasDuelingRing;
 }
 
-async function bankAndReturnToKeep(s: Session, stop: StopFn): Promise<void> {
+async function bankAndReturnToKeep(s: Session, stop: StopFn, extra: readonly KitSpecItem[] = []): Promise<void> {
     // Fast path: teleport via Ring of dueling -> Castle Wars Chest, stock 1 Law + food, Camelot -> Lever.
     // Overland fallback: walk to Ardougne North Bank -> stock food -> Lever (works at Magic 1 with 0 rings).
     const hasInvRing = () => s.sdk.getInventory().some(i => (DUELING_RING_IDS as readonly number[]).includes(i.id));
@@ -1194,8 +1461,7 @@ async function bankAndReturnToKeep(s: Session, stop: StopFn): Promise<void> {
             await walkWaypoints(s, [{ x: ARDY_NORTH_BANK.x, z: ARDY_NORTH_BANK.z, tol: 1 }], 120, stop, 'ardougne north bank');
         }
         await openFreshBank(s, stop);
-        const freeSlots = Math.max(0, 28 - s.sdk.getInventory().length);
-        await withdrawTankFood(s, freeSlots, stop);
+        await withdrawTankPack(s, extra, stop);
         await closeBankClean(s, stop);
         await pullArdougneLeverToWildy(s, stop);
         return;
@@ -1220,8 +1486,7 @@ async function bankAndReturnToKeep(s: Session, stop: StopFn): Promise<void> {
     if (countById(s.sdk.getInventory(), 563) < 1) {
         await withdrawExactCount(s, 563, 1, stop, 'Law rune');
     }
-    const freeSlots = Math.max(0, 28 - s.sdk.getInventory().length);
-    await withdrawTankFood(s, freeSlots, stop);
+    await withdrawTankPack(s, extra, stop);
     await closeBankClean(s, stop);
     if (withdrawnRingId && s.sdk.getInventory().some(i => i.id === withdrawnRingId)) {
         await equipItemById(s, withdrawnRingId, stop, 'Ring of dueling');
@@ -1239,7 +1504,7 @@ async function bankAndReturnToKeep(s: Session, stop: StopFn): Promise<void> {
     await pullArdougneLeverToWildy(s, stop);
 }
 
-async function pullKeepLeverOutAndRebank(s: Session, stop: StopFn): Promise<boolean> {
+async function leaveKeepByLever(s: Session, stop: StopFn): Promise<boolean> {
     const outLever = (s.sdk.getState()?.nearbyLocs ?? [])
         .filter((l: any) => l.id === 1815 || (/lever/i.test(l.name ?? '') && d8(l, DESERTED_KEEP) <= 3))
         .sort((a: any, b: any) => d8(a, DESERTED_KEEP) - d8(b, DESERTED_KEEP))[0];
@@ -1250,12 +1515,14 @@ async function pullKeepLeverOutAndRebank(s: Session, stop: StopFn): Promise<bool
         const cur = posOf(s);
         return (!!cur && cur.worldZ < 3800) || stop();
     }, { timeoutTicks: 10 });
-    if (!leftWildy || stop() || (posOf(s)?.worldZ ?? 9999) >= 3800) return false;
+    return leftWildy && !stop() && (posOf(s)?.worldZ ?? 9999) < 3800;
+}
 
+async function pullKeepLeverOutAndRebank(s: Session, stop: StopFn, extra: readonly KitSpecItem[] = []): Promise<boolean> {
+    if (!await leaveKeepByLever(s, stop)) return false;
     await walkWaypoints(s, [{ x: ARDY_NORTH_BANK.x, z: ARDY_NORTH_BANK.z, tol: 1 }], 120, stop, 'ardougne north bank');
     await openFreshBank(s, stop);
-    const freeSlots = Math.max(0, 28 - s.sdk.getInventory().length);
-    await withdrawTankFood(s, freeSlots, stop);
+    await withdrawTankPack(s, extra, stop);
     await closeBankClean(s, stop);
     await pullArdougneLeverToWildy(s, stop);
     return true;
@@ -1271,6 +1538,12 @@ export async function runCompanionRole(
         postTileOffsetX?: number;
         stopFile?: string;
         cap: number;
+        /** How the specialist swings; 'normal' keeps a tank at its post until its food is gone. */
+        swingMode?: SwingMode;
+        /** Potions that this tank brings to the Keep and trades to the specialist (KEEP_POTION_KIT). */
+        keepKit?: readonly KitSpecItem[];
+        /** Our accounts at the Keep. Given, the tank shields the specialist from any other player there. */
+        ownedNames?: readonly string[];
     },
 ): Promise<{ ok: boolean; detail: string }> {
     const root = resolve(import.meta.dir, '..');
@@ -1312,7 +1585,7 @@ export async function runCompanionRole(
         if (opts.role === 'supplier') {
             return { ok: true, detail: `supplied ${opts.specialistName} in ${s.tick() - t0} ticks` };
         }
-        await bankAndReturnToKeep(s, stop);
+        await bankAndReturnToKeep(s, stop, opts.keepKit);
     } else {
         const p = posOf(s)!;
         console.log('COMPANION_READY ' + JSON.stringify({ role: opts.role, name: s.name, at: { x: p.worldX, z: p.worldZ, level: p.level } }));
@@ -1326,6 +1599,21 @@ export async function runCompanionRole(
             : { x: 3155, z: 3925, level: 0 };
     const specialistRe = exactNameRe(opts.specialistName);
     let lastEatTick = -10;
+    const normal = opts.swingMode === 'normal';
+    const keepKit = opts.keepKit ?? [];
+    const holdsKit = () => keepKit.length > 0 && keepKit.every(k => countById(s.sdk.getInventory(), k.id) >= k.count);
+    let lastHandover = -KEEP_REFILL_TICKS;
+    let lastKnock = -10;
+    let lastShield = -10;
+    let lastHp = skillInfo(s, 'Hitpoints').level;
+    let lastHit = -99;
+    const rebank = async () => {
+        const out = s.tick();
+        const extra = keepKit.length > 0 && !holdsKit() && out - lastHandover >= KEEP_REFILL_TICKS ? keepKit : [];
+        if (!await pullKeepLeverOutAndRebank(s, stop, extra)) return false;
+        console.log(`TANK_TRIP name=${s.name} ticks=${s.tick() - out} potions=${extra.length > 0 ? 1 : 0} food=${countById(s.sdk.getInventory(), 391) + countById(s.sdk.getInventory(), 385)}`);
+        return true;
+    };
     try {
         while (!stop()) {
             if (activeContinueDialog(s)) void s.sdk.sendClickDialog(0);
@@ -1336,7 +1624,7 @@ export async function runCompanionRole(
             }
             if (p.worldZ < 3800) {
                 await setAutoRetaliate(s, false);
-                await bankAndReturnToKeep(s, stop);
+                await bankAndReturnToKeep(s, stop, s.tick() - lastHandover >= KEEP_REFILL_TICKS && !holdsKit() ? keepKit : []);
                 continue;
             }
             if (d8({ x: p.worldX, z: p.worldZ }, postTile) > 0) {
@@ -1356,15 +1644,61 @@ export async function runCompanionRole(
                     await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
                 }
             }
-            if ((foodCount <= 10 && otherTanksAtPost >= 2) || (foodCount <= 5 && otherTanksAtPost >= 1) || foodCount <= 1) {
-                if (await pullKeepLeverOutAndRebank(s, stop)) continue;
+            if (hp < lastHp) lastHit = s.tick();
+            lastHp = hp;
+            const nearby = s.sdk.getState()?.nearbyPlayers ?? [];
+            const specialist = nearby.find((np: any) => specialistRe.test(np.name ?? '') && d8({ x: np.x ?? np.worldX ?? 0, z: np.z ?? np.worldZ ?? 0 }, KEEP_SPECIALIST_POST) <= 1) as any;
+            if (specialist && holdsKit()) {
+                if (s.sdk.getTradeState().isOpen) {
+                    const served = await s.bot.serveTrades({
+                        from: specialistRe,
+                        give: keepKit.map(k => ({ item: exactNameRe(k.name), amount: k.count })),
+                        accept: offer => offer.length === 0,
+                        maxTrades: 1,
+                        tradeTimeout: 15_000,
+                        timeout: 15_000,
+                        until: stop,
+                    });
+                    if (served.trades.some(t => t.success)) {
+                        lastHandover = s.tick();
+                        console.log(`TANK_HANDOVER name=${s.name} tick=${s.tick() - t0}`);
+                    }
+                    continue;
+                }
+                if (s.tick() - lastKnock >= 3) {
+                    lastKnock = s.tick();
+                    void s.direct({ type: 'interactPlayer', playerIndex: specialist.index, optionIndex: 4, reason: 'SDK' });
+                }
+            } else if (specialist && opts.ownedNames && s.tick() - lastHit < 8 && s.tick() - lastShield >= 5) {
+                // The Keep is single-way: while the tank that the specialist hits attacks it back, no stranger can attack
+                // either of them (pvp_combat.rs2 pvp_in_combat_check, 8 ticks). Wind Strike hits for 2 at most.
+                const specialistCb = (specialist as { combatLevel?: number }).combatLevel;
+                if (keepStrangers(nearby as any[], [...opts.ownedNames, opts.specialistName, s.name], specialistCb).length > 0) {
+                    lastShield = s.tick();
+                    void s.direct({ type: 'spellOnPlayer', playerIndex: specialist.index, spellComponent: SPELLS.windStrike, reason: 'SDK' });
+                }
             }
+            const wantsRebank = normal
+                ? tankWantsRebank({ food: foodCount, otherTanks: otherTanksAtPost, idleTicks: s.tick() - lastHit, holdsKit: holdsKit(), hp })
+                : (foodCount <= 10 && otherTanksAtPost >= 2) || (foodCount <= 5 && otherTanksAtPost >= 1) || foodCount <= 1;
+            if (wantsRebank && await rebank()) continue;
             await waitTicks(s, 1);
         }
     } catch (e) {
         if (!stop()) throw e;
     }
     return { ok: true, detail: `tank ${s.name} finished in ${s.tick() - t0} ticks` };
+}
+
+/**
+ * When a tank for normal swings leaves for food. The tank that takes the swings stays until its food is nearly gone,
+ * because a trip takes the same time for any amount. A tank that is not hit fills up while another one is there.
+ */
+export function tankWantsRebank(t: { food: number; otherTanks: number; idleTicks: number; holdsKit: boolean; hp: number }): boolean {
+    if (t.holdsKit) return t.food === 0 && t.hp <= 50;
+    if (t.food <= 1) return true;
+    if (t.otherTanks === 0) return false;
+    return t.food <= 3 || (t.food <= 18 && t.idleTicks >= 10);
 }
 
 function createPfmSustainer(s: Session): (want: boolean) => void {
@@ -1822,12 +2156,22 @@ export async function runMeleePvpSpecialist(
         t0: number;
         stop: StopFn;
         weaponId?: MeleeWeaponId;
+        /** Default: normal swings with a scimitar, a relog for each swing with the Rune 2h sword (SWING_MODE). */
+        swingMode?: SwingMode;
+        /** Boards that the same account trains to 99 after `board`, in this order (NEXT_BOARDS). Normal swings only. */
+        nextBoards?: readonly MeleeBoard[];
+        /** Ends at the Keep post, before the first swing, to measure the setup alone (SETUP_ONLY=1). */
+        setupOnly?: boolean;
         onRetireSession?: (sess: Session) => void;
         runWaterfallFn?: (o: { session: Session; stop: StopFn; cap: number; food: { id: number; heal: number; count: number; eatAt: number; crossAt: number }; mighty: boolean; exitFalls: boolean; keepAlive: boolean; protectMelee?: boolean; tombHoldIds?: readonly number[]; looseRailing?: boolean; superEnergy?: boolean }) => Promise<unknown>;
     },
 ): Promise<{ session: Session; message: string }> {
     const skill = opts.board === 'attack' ? 'Attack' : opts.board === 'strength' ? 'Strength' : opts.board === 'defence' ? 'Defence' : 'Hitpoints';
     const weaponId = opts.weaponId ?? resolveMeleeWeaponId();
+    const swingMode = opts.swingMode ?? resolveSwingMode(weaponId);
+    const nextBoards = opts.nextBoards ?? resolveNextBoards(opts.board);
+    const setupOnly = opts.setupOnly ?? process.env.SETUP_ONLY === '1';
+    if (nextBoards.length > 0 && swingMode !== 'normal') throw Error('NEXT_BOARDS needs normal swings (SWING_MODE=normal)');
     const kit = meleePvpCoreKit(weaponId);
     const targetTicks = SPECIALIST_TARGETS[opts.board].targetTicks;
     const elapsed = () => s.tick() - opts.t0;
@@ -1943,6 +2287,32 @@ export async function runMeleePvpSpecialist(
     await equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power');
 
     const setupTicks = elapsed();
+    const almStep = `tut${tTut}/kit${tKit - tTut}/pry${tPray - tKit}/cwa${tAlmera - tPray}`;
+    const wfStep = wfPhases
+        ? ` wfStep=a${wfPhases.alm}/h${wfPhases.had}/g${wfPhases.gol}/c${wfPhases.cw}/t${wfPhases.tomb}/p${wfPhases.pick}/f${wfPhases.falls}/e${wfPhases.exit}`
+        : '';
+    const setupDetail = `weapon=${weaponId} setup=${setupTicks} alm=${tAlmera} almStep=${almStep} wf=${tWaterfall - tAlmera}${wfStep} lev=${setupTicks - tWaterfall}`;
+    milestone('setup', setupDetail);
+    if (setupOnly) return { session: s, message: `setupOnly ticks=${setupTicks} ${setupDetail}` };
+    if (swingMode === 'normal') {
+        const done: string[] = [];
+        const reports: string[] = [];
+        for (const board of [opts.board, ...nextBoards]) {
+            const report = await runWildyPvpSwings(s, {
+                board,
+                weaponId,
+                targetLevel: 99,
+                tankNames: opts.tankNames,
+                supplierName: opts.supplierName,
+                shouldStop: opts.stop,
+            });
+            const at = elapsed();
+            done.push(`${board}=${skillInfo(s, MELEE_BOARD_SKILL[board]).baseLevel}@${at}`);
+            reports.push(formatSwingReport(report));
+            milestone(`board_${board}`, `${done.at(-1)} ${reports.at(-1)}`);
+        }
+        return { session: s, message: `${done.join(' ')} ticks=${elapsed()} ${setupDetail} ${reports.join(' ')}` };
+    }
     const {
         session: finalSess,
         totalTicks,
@@ -1971,13 +2341,9 @@ export async function runMeleePvpSpecialist(
         const sk = skillInfo(finalSess, skill);
         console.log(`MILESTONE complete tick=${totalTicks} ${opts.board}=${sk.baseLevel} xp=${sk.experience} targetTicks=${targetTicks}`);
         if (sk.baseLevel < 99) throw Error(`${skill} finished at ${sk.baseLevel} (< 99), xp=${sk.experience}`);
-        const almStep = `tut${tTut}/kit${tKit - tTut}/pry${tPray - tKit}/cwa${tAlmera - tPray}`;
-        const wfStep = wfPhases
-            ? ` wfStep=a${wfPhases.alm}/h${wfPhases.had}/g${wfPhases.gol}/c${wfPhases.cw}/t${wfPhases.tomb}/p${wfPhases.pick}/f${wfPhases.falls}/e${wfPhases.exit}`
-            : '';
         return {
             session: finalSess,
-            message: `${opts.board}=${sk.baseLevel} xp=${sk.experience} ticks=${totalTicks} liveTarget=${targetTicks} weapon=${weaponId} setup=${setupTicks} alm=${tAlmera} almStep=${almStep} wf=${tWaterfall - tAlmera}${wfStep} lev=${setupTicks - tWaterfall} pvp=${totalTicks - setupTicks} swings=${swings} nzDt=${nonZeroDtSwings}(lvl=${nzLvlCount},w=${nzWaitCount}) nz=[${nzSamples.join(';')}] to=${timeoutSwings} rec=${recenterSwings}`,
+            message: `${opts.board}=${sk.baseLevel} xp=${sk.experience} ticks=${totalTicks} liveTarget=${targetTicks} ${setupDetail} pvp=${totalTicks - setupTicks} swings=${swings} nzDt=${nonZeroDtSwings}(lvl=${nzLvlCount},w=${nzWaitCount}) nz=[${nzSamples.join(';')}] to=${timeoutSwings} rec=${recenterSwings}`,
         };
     } catch (err) {
         await logoutSession(finalSess).catch(() => {});

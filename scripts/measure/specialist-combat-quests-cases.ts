@@ -3,25 +3,39 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, relative, resolve } from 'node:path';
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { SaveConfig } from '../../packages/practice/src/presets';
+import type { Session } from '../../packages/core/src/inprocess';
 import { killTree } from '../../packages/core/src/proc';
+import { waitTicks } from '../../packages/core/src/ticks';
 import type { RehearsalReport } from '../../packages/practice/src/rehearse';
 import { playerSavePath } from '../../packages/practice/src/save-library';
 import { scoredClock } from '../../packages/practice/src/specialist-rehearsal';
 import { ATTACK_PVP_SPECIALIST_KIT } from '../attack-specialist';
 import {
     DEFENCE_SPECIALIST_KIT,
+    ARDY_LEVER,
     HP_SPECIALIST_KIT,
+    KEEP_POTION_KIT,
+    KEEP_SPECIALIST_POST,
     MELEE_PVP_SCIM_KIT,
+    SCIMITAR_MELEE_WEAPON_ID,
     SPECIALIST_TARGETS,
     STRENGTH_SPECIALIST_KIT,
+    configureSpecialistGuardEnv,
+    exactNameRe,
+    formatSwingReport,
+    pullArdougneLeverToWildy,
     runCompanionRole,
+    runWildyPvpSwings,
+    skillInfo,
     type KitSpecItem,
+    type SwingMode,
 } from '../combat-quest-specialists';
 import { HITPOINTS_PVP_SPECIALIST_KIT } from '../hp-specialist';
 import { RANGED_PVP_GLORY_KIT, RANGED_PVP_SPECIALIST_KIT } from '../ranged-specialist';
 import type { BenchCase } from './bench-case-types';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
+const SELF = 'scripts/measure/specialist-combat-quests-cases.ts';
 
 const ok = (s: string) => /^RESULT ok\b/m.test(s);
 const loggedOutOnce = (s: string) => (s.match(/^LOGOUT .*$/gm) ?? []).length === 1;
@@ -79,6 +93,17 @@ const TANK_BANK = [
     { id: 391, count: 1500 },
 ];
 
+/** A tank bank with six potion kits: enough for Strength, Defence and Hitpoints on one account. */
+const TANK_POTION_BANK = [...TANK_BANK, ...KEEP_POTION_KIT.map(k => ({ id: k.id, count: k.count * 6 }))];
+
+// The specialist of the swing probes stands where the Waterfall route ends: 83 Attack and Strength, Prayer 43.
+const SWING_PROBE_SKILLS = { Attack: 83, Strength: 83, Defence: 1, Hitpoints: 10, Prayer: 43 } as const;
+// Combat 87: within the level gap of the Keep (51) for the specialist and for each tank.
+const KILLER_SKILLS = { Attack: 80, Strength: 80, Defence: 60, Hitpoints: 80, Prayer: 1 } as const;
+const SWING_PROBE_TICKS = 600;
+const KILLER_DELAY_TICKS = 150;
+const KILLER_STAY_TICKS = 100;
+
 export function supplierPresetConfig(kit: readonly KitSpecItem[]): SaveConfig {
     return {
         position: { x: 3222, z: 3222, level: 0 },
@@ -98,7 +123,7 @@ export function tankSupplierPresetConfig(
         skills: { ...skills },
         inventory: kitToSaveInventory(kit),
         equipment: [{ id: 1381, count: 1, slot: 3 }, { id: 2552, count: 1, slot: 12 }],
-        bank: [...TANK_BANK],
+        bank: [...TANK_POTION_BANK],
     };
 }
 
@@ -120,6 +145,10 @@ export type CombatBenchMode =
     | 'attack-pvp-scim'
     | 'strength'
     | 'strength-scim'
+    | 'strength-setup'
+    | 'three-boards'
+    | 'swing-probe'
+    | 'swing-killer'
     | 'defence'
     | 'defence-scim'
     | 'ranged-pvp'
@@ -130,18 +159,24 @@ interface CombatModeSpec {
     readonly board: 'attack' | 'hitpoints' | 'strength' | 'defence' | 'ranged';
     readonly kit: readonly KitSpecItem[];
     readonly env: Readonly<Record<string, string>>;
+    /** Normal swings at the Keep, with a tank that brings KEEP_POTION_KIT. */
+    readonly swingMode?: SwingMode;
 }
 
 export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec>> = {
     hp: { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: HP_SPECIALIST_KIT, env: {} },
     'hp-pvp': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: HITPOINTS_PVP_SPECIALIST_KIT, env: { HP_MODE: 'pvp' } },
-    'hp-pvp-scim': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_KIT, env: { HP_MODE: 'pvp', WEAPON_ID: '1333' } },
+    'hp-pvp-scim': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_KIT, env: { HP_MODE: 'pvp', WEAPON_ID: '1333' }, swingMode: 'normal' },
     'attack-pvp': { script: 'scripts/attack-specialist.ts', board: 'attack', kit: ATTACK_PVP_SPECIALIST_KIT, env: { VARIANT: 'pvp' } },
-    'attack-pvp-scim': { script: 'scripts/attack-specialist.ts', board: 'attack', kit: MELEE_PVP_SCIM_KIT, env: { VARIANT: 'pvp', WEAPON_ID: '1333' } },
+    'attack-pvp-scim': { script: 'scripts/attack-specialist.ts', board: 'attack', kit: MELEE_PVP_SCIM_KIT, env: { VARIANT: 'pvp', WEAPON_ID: '1333' }, swingMode: 'normal' },
     strength: { script: 'scripts/strength-specialist.ts', board: 'strength', kit: STRENGTH_SPECIALIST_KIT, env: {} },
-    'strength-scim': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333' } },
+    'strength-scim': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333' }, swingMode: 'normal' },
+    'strength-setup': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', SETUP_ONLY: '1' }, swingMode: 'normal' },
+    'three-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000' }, swingMode: 'normal' },
+    'swing-probe': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
+    'swing-killer': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     defence: { script: 'scripts/defence-specialist.ts', board: 'defence', kit: DEFENCE_SPECIALIST_KIT, env: {} },
-    'defence-scim': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333' } },
+    'defence-scim': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333' }, swingMode: 'normal' },
     'ranged-pvp': { script: 'scripts/ranged-specialist.ts', board: 'ranged', kit: RANGED_PVP_SPECIALIST_KIT, env: { VARIANT: 'pvp' } },
     'ranged-pvp-glory': { script: 'scripts/ranged-specialist.ts', board: 'ranged', kit: RANGED_PVP_GLORY_KIT, env: { VARIANT: 'pvp-glory' } },
 };
@@ -161,7 +196,82 @@ const keepPvpCase = (key: string, mode: CombatBenchMode, statRe: RegExp, targetT
     pass: s => ok(s) && statRe.test(s) && observedTicks(s) <= targetTicks && loggedOutOnce(s),
 });
 
+const withMindRunes = (config: SaveConfig): SaveConfig => ({
+    ...config,
+    inventory: [...(config.inventory ?? []).slice(0, 27), { id: 558, count: 200 }],
+});
+
+/** The whole route of the three boards, or its setup alone, on a fresh account with normal swings. */
+const normalSwingCase = (key: string, mode: CombatBenchMode, pass: (s: string) => boolean, timeoutMs: number): BenchCase => ({
+    key,
+    script: SELF,
+    preset: 'fresh_lumbridge',
+    presetConfig: {},
+    scriptArgs: [mode, '{bot:s}', '{bot:t}', '{bot:u}'],
+    companions: [
+        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: tankSupplierPresetConfig(COMBAT_BENCH_MODES[mode].kit) },
+        { suffix: 't', preset: 'fresh_lumbridge', presetConfig: tankPostPresetConfig(0) },
+        { suffix: 'u', preset: 'fresh_lumbridge', presetConfig: tankPostPresetConfig(2) },
+    ],
+    timeoutMs,
+    pass: s => ok(s) && pass(s),
+});
+
+/** Swings only: the specialist starts at the Keep post, and its first potions come from a tank there. */
+const swingProbeCase = (key: string, tankDefence: number, mode: 'swing-probe' | 'swing-killer', minRate: number): BenchCase => {
+    const skills = { ...TANK_SKILLS, Defence: tankDefence };
+    const carrier: SaveConfig = {
+        ...tankPostPresetConfig(0, skills),
+        bank: [...TANK_POTION_BANK],
+        position: { x: 3155, z: 3923, level: 0 },
+        inventory: [...kitToSaveInventory(KEEP_POTION_KIT), { id: 558, count: 200 }, ...Array.from({ length: 5 }, () => ({ id: 391, count: 1 }))],
+    };
+    return {
+        key,
+        script: SELF,
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { ...KEEP_SPECIALIST_POST },
+            skills: { ...SWING_PROBE_SKILLS },
+            inventory: [],
+            equipment: [{ id: SCIMITAR_MELEE_WEAPON_ID, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }],
+            bank: [],
+        },
+        scriptArgs: [mode, '{bot:s}', '{bot:t}', '{bot:u}', ...(mode === 'swing-killer' ? ['{bot:k}'] : [])],
+        companions: [
+            { suffix: 's', preset: 'fresh_lumbridge', presetConfig: carrier },
+            { suffix: 't', preset: 'fresh_lumbridge', presetConfig: withMindRunes(tankPostPresetConfig(0, skills)) },
+            { suffix: 'u', preset: 'fresh_lumbridge', presetConfig: withMindRunes(tankPostPresetConfig(2, skills)) },
+            ...(mode === 'swing-killer'
+                ? [{
+                    suffix: 'k',
+                    preset: 'fresh_lumbridge' as const,
+                    presetConfig: {
+                        position: { ...ARDY_LEVER },
+                        skills: { ...KILLER_SKILLS },
+                        inventory: Array.from({ length: 20 }, () => ({ id: 385, count: 1 })),
+                        equipment: [{ id: SCIMITAR_MELEE_WEAPON_ID, count: 1, slot: 3 }],
+                        bank: [],
+                    },
+                }]
+                : []),
+        ],
+        timeoutMs: 600_000,
+        pass: s => ok(s) && Number(/\brate=(\d+)/.exec(s.match(/^RESULT .*$/m)?.[0] ?? '')?.[1] ?? 0) >= minRate,
+    };
+};
+
+const boardAt = (s: string, board: string): number => Number(new RegExp(`^RESULT .*\\b${board}=99@(\\d+)`, 'm').exec(s)?.[1] ?? Number.POSITIVE_INFINITY);
+/** 2% under the first place of each live board (4,966 / 7,974 / 17,064 ticks). */
+export const THREE_BOARD_LIMITS = { strength: 4866, defence: 7814, hitpoints: 16722 } as const;
+
 export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
+    normalSwingCase('extra:specialist-setup', 'strength-setup', s => /\bsetupOnly ticks=\d+/.test(s) && observedTicks(s) <= 1700, 600_000),
+    normalSwingCase('extra:specialist-three-boards', 'three-boards', s => Object.entries(THREE_BOARD_LIMITS).every(([b, max]) => boardAt(s, b) <= max), 2_400_000),
+    // The plan needs 316 XP a tick at Defence 1 and 286 at Defence 40 when the Strength stage starts.
+    swingProbeCase('extra:specialist-swings-def1', 1, 'swing-probe', 280),
+    swingProbeCase('extra:specialist-swings-def40', 40, 'swing-probe', 250),
+    swingProbeCase('extra:specialist-swings-killer', 1, 'swing-killer', 0),
     {
         key: 'fighter:specialist-hp',
         script: 'scripts/measure/specialist-combat-quests-cases.ts',
@@ -208,12 +318,25 @@ async function runCompanionMain(args: string[]): Promise<void> {
     if (!account || !specialist || !roleRaw || !modeRaw || !(modeRaw in COMBAT_BENCH_MODES)) {
         throw Error(`usage: --companion <account> <specialist> <supplier|supplier-tank|tank> <mode> <offsetX> <stopFile>`);
     }
-    const role = roleRaw as 'supplier' | 'supplier-tank' | 'tank';
     const spec = COMBAT_BENCH_MODES[modeRaw as CombatBenchMode];
     const s = await openBot(account);
+    if (roleRaw === 'killer') {
+        try {
+            await finish([s], true, await runKillerRole(s, specialist, stopFile));
+        } catch (e) {
+            await finish([s], false, String(e));
+        }
+        return;
+    }
+    const role = roleRaw as 'supplier' | 'supplier-tank' | 'tank';
+    const owned = (process.env.OWNED_AT_KEEP ?? '').split(',').filter(Boolean);
+    const carriesPotions = spec.swingMode === 'normal' && Number(offsetRaw ?? 0) === 1;
     try {
         const res = await runCompanionRole(s, {
             role,
+            swingMode: spec.swingMode,
+            ...(carriesPotions ? { keepKit: KEEP_POTION_KIT } : {}),
+            ...(owned.length > 0 ? { ownedNames: owned } : {}),
             specialistName: specialist,
             board: spec.board,
             kit: role === 'tank' ? undefined : spec.kit,
@@ -227,17 +350,61 @@ async function runCompanionMain(args: string[]): Promise<void> {
     }
 }
 
+/** A stranger for the bench: comes through the lever, attacks the specialist for KILLER_STAY_TICKS, then stops. */
+async function runKillerRole(s: Session, specialist: string, stopFile: string | undefined): Promise<string> {
+    const stop = () => !!stopFile && existsSync(resolve(ROOT, stopFile));
+    console.log('COMPANION_READY ' + JSON.stringify({ role: 'killer', name: s.name }));
+    for (let i = 0; i < KILLER_DELAY_TICKS && !stop(); i++) await waitTicks(s, 1);
+    await pullArdougneLeverToWildy(s, stop);
+    const re = exactNameRe(specialist);
+    let seen = 0;
+    let refused = 0;
+    for (let i = 0; i < KILLER_STAY_TICKS && !stop(); i++) {
+        const target = (s.sdk.getState()?.nearbyPlayers ?? []).find(p => re.test(p.name ?? ''));
+        if (target) {
+            seen++;
+            if (i % 4 === 0) void s.direct({ type: 'interactPlayer', playerIndex: target.index, optionIndex: 2, reason: 'SDK' });
+        }
+        if (gameMessageNow(s, /already under attack|already fighting your opponent/i)) refused++;
+        await waitTicks(s, 1);
+    }
+    return `KILLER seen=${seen} refused=${refused} attackXp=${skillInfo(s, 'Attack').experience}`;
+}
+
+const gameMessageNow = (s: Session, re: RegExp): boolean =>
+    ((s.sdk.getState()?.gameMessages ?? []) as { text?: string; tick?: number }[]).some(m => re.test(m.text ?? '') && s.tick() - (m.tick ?? -99) <= 0);
+
+/** Swings of a specialist that starts at the Keep. The rate counts from the hand-over of the potions. */
+async function runSwingProbe(bot: string): Promise<void> {
+    configureSpecialistGuardEnv();
+    const tanks = (process.env.PRACTICE_TANKS ?? '').split(',').filter(Boolean);
+    const s = await openBot(bot);
+    try {
+        const opts = { board: 'strength' as const, weaponId: SCIMITAR_MELEE_WEAPON_ID, targetLevel: 99, tankNames: tanks, supplierName: process.env.PRACTICE_SUPPLIER ?? '', shouldStop: () => s.tick() > 100_000 };
+        const first = await runWildyPvpSwings(s, { ...opts, until: r => r.handovers > 0 || r.ticks >= 120 });
+        if (first.handovers === 0) throw Error(`no potions from the tank in ${first.ticks} ticks: ${formatSwingReport(first)}`);
+        const early = await runWildyPvpSwings(s, { ...opts, until: r => r.ticks >= 200 });
+        const rest = await runWildyPvpSwings(s, { ...opts, until: r => r.ticks >= SWING_PROBE_TICKS - 200 });
+        await finish([s], true, `rate=${Math.round(early.xp / early.ticks)} restRate=${Math.round(rest.xp / rest.ticks)} str=${skillInfo(s, 'Strength').baseLevel} hp=${skillInfo(s, 'Hitpoints').baseLevel} first=[${formatSwingReport(first)}] early=[${formatSwingReport(early)}] rest=[${formatSwingReport(rest)}]`);
+    } catch (e) {
+        await finish([s], false, String(e));
+    }
+}
+
 async function runCoordinatorMain(args: string[]): Promise<void> {
-    const [bot, modeRaw, supplier, ...tanks] = args;
+    const [bot, modeRaw, supplier, ...rest] = args;
     if (!bot || !modeRaw || !supplier || !(modeRaw in COMBAT_BENCH_MODES)) {
         throw Error(`usage: specialist-combat-quests-cases.ts <bot> <${Object.keys(COMBAT_BENCH_MODES).join('|')}> <supplier> [tank...]`);
     }
     const mode = modeRaw as CombatBenchMode;
     const modeSpec = COMBAT_BENCH_MODES[mode];
     const specialistScript = modeSpec.script;
+    const isProbe = mode === 'swing-probe' || mode === 'swing-killer';
+    const killer = mode === 'swing-killer' ? rest.at(-1) : undefined;
+    const tanks = killer ? rest.slice(0, -1) : rest;
 
     // Remove the bench starter save so the specialist logs into Tutorial Island at playtime=0.
-    rmSync(playerSavePath(bot), { force: true });
+    if (!isProbe) rmSync(playerSavePath(bot), { force: true });
 
     const stopRel = `.practice/aio-bench/stop-${bot}.flag`;
     const stopAbs = resolve(ROOT, stopRel);
@@ -260,20 +427,23 @@ async function runCoordinatorMain(args: string[]): Promise<void> {
         STALL_TICKS: '0',
         DEMO_OK: '',
         COORDINATOR_RUN_ID: '',
+        ...(modeSpec.swingMode === 'normal' ? { OWNED_AT_KEEP: [bot, supplier, ...tanks].join(',') } : {}),
     };
 
-    const specs: { account: string; role: 'supplier' | 'supplier-tank' | 'tank'; offsetX: number }[] =
+    type CompanionRole = 'supplier' | 'supplier-tank' | 'tank' | 'killer';
+    const specs: { account: string; role: CompanionRole; offsetX: number }[] =
         mode === 'hp'
             ? [{ account: supplier, role: 'supplier', offsetX: 0 }]
             : [
-                { account: supplier, role: 'supplier-tank', offsetX: 1 },
+                { account: supplier, role: isProbe ? 'tank' : 'supplier-tank', offsetX: 1 },
                 ...tanks.map((t, i) => ({ account: t, role: 'tank' as const, offsetX: i === 0 ? 0 : i + 1 })),
+                ...(killer ? [{ account: killer, role: 'killer' as const, offsetX: 0 }] : []),
             ];
 
     const procs: ReturnType<typeof Bun.spawn>[] = [];
     const pumps: Promise<void>[] = [];
 
-    const spawnCompanion = (c: { account: string; role: 'supplier' | 'supplier-tank' | 'tank'; offsetX: number }): Promise<void> => {
+    const spawnCompanion = (c: { account: string; role: CompanionRole; offsetX: number }): Promise<void> => {
         const proc = Bun.spawn(
             [
                 'bun',
@@ -324,7 +494,7 @@ async function runCoordinatorMain(args: string[]): Promise<void> {
         clearTimeout(readyTimer);
 
         const tankEnv = [supplier, ...tanks].join(',');
-        specProc = Bun.spawn(['bun', resolve(ROOT, specialistScript), bot], {
+        specProc = Bun.spawn(['bun', resolve(ROOT, specialistScript), ...(isProbe ? ['--probe'] : []), bot], {
             cwd: ROOT,
             env: {
                 ...process.env,
@@ -597,6 +767,8 @@ if (import.meta.main) {
     const args = process.argv.slice(2);
     const entry = args[0] === '--companion'
         ? runCompanionMain(args.slice(1))
+        : args[0] === '--probe'
+            ? runSwingProbe(args[1]!)
         : args[1] === '--companion'
             ? runCompanionMain([args[0]!, ...args.slice(2)])
             : args[0] === '--rehearse'
