@@ -15,6 +15,8 @@ export const OFFLINE_WAIT_MAX_TICKS = 3_000;
 export const waitOfflineText = (ticks: number): string => `wait_offline=${Math.round(ticks)}`;
 /** One look at a shelf in an hour: the longest wait of `wait_restock`, and how often a step may ask for one. */
 export const RESTOCK_LOOK_TICKS = 9_000, RESTOCK_MAX_RERUNS = 12;
+/** The longest wait of `wait_restock`: 4 hours, for a shelf that gets one wait and no looks between (legends-prep.ts lundailThinWait). */
+export const RESTOCK_WAIT_MAX_TICKS = 36_000;
 /** A wait for a shelf that gives one unit in many ticks (restockWait counts it). The row has nothing better to do logged in. */
 export const waitRestockText = (ticks: number): string => `wait_restock=${Math.round(ticks)}`;
 const isRestockWait = (result: string): boolean => /(?:^|[\s(\[])wait_restock=\d/.test(result);
@@ -32,7 +34,7 @@ export function parseWaitOffline(result: string): number | null {
     const m = result.match(/(?:^|[\s(\[])wait_(?:offline|restock)=(\d+)(?=$|[\s)\],;.])/);
     if (!m) return null;
     const ticks = Number(m[1]);
-    return ticks > 0 ? Math.min(ticks, isRestockWait(result) ? RESTOCK_LOOK_TICKS : OFFLINE_WAIT_MAX_TICKS) : null;
+    return ticks > 0 ? Math.min(ticks, isRestockWait(result) ? RESTOCK_WAIT_MAX_TICKS : OFFLINE_WAIT_MAX_TICKS) : null;
 }
 
 /**
