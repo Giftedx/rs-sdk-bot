@@ -63,7 +63,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, TREASURE_COINS, TREASURE_GOODS, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -884,11 +884,6 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         }
         return airs >= telegrabAirMin(view.ownedCounts?.get(LAW_RUNE) ?? 0) ? 0 : Math.min(cost, 5 * (TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS - airs));
     }
-    // The runes of Desert Treasure are the coins of the row. With them in the bank, or with the quest started, it farms none.
-    if (row === 'fishing-contest' && planCuts().includes('desert-treasure') && view?.bankObserved) {
-        if (!stepDecision(TREASURE_GOODS[0]!, view).run) return 0;
-        return Math.min(cost, TREASURE_COINS + guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(TREASURE_GOODS[0]!.text).env)), view.guildLaws));
-    }
     if (row !== 'curse-kit') return cost;
     // The planner's cost is the staff and the thread at 1 coin each (plan-row-needs.test.ts); the thread is priced below.
     const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor((cost - CURSE_KIT_THREAD) * 102 / 100);
@@ -906,6 +901,13 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
 /** The coins that the steps still to play pay beside the quest sweeps (RowStep.coins). */
 export function openStepCoins(steps: readonly RowStep[], view: AccountView | null): number {
     return steps.reduce((sum, s) => sum + (s.coins && stepDecision(s, view).run ? s.coins : 0), 0);
+}
+
+/** The coins that `step` needs of its own (RowStep.ownCoins). For the rune store it is the price of the runes still short and the coins that it keeps. */
+export function stepOwnCoins(step: RowStep, view: AccountView | null): number {
+    if (!step.ownCoins || !view?.bankObserved || !step.text.includes('route/guild-runes.ts')) return step.ownCoins ?? 0;
+    const env = parseStep(step.text).env;
+    return Math.min(step.ownCoins, Number(env.KEEP_COINS ?? 0) + guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(env)), view.guildLaws));
 }
 
 /**
@@ -2645,6 +2647,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 continue;
             }
             if (farmDeferred && (late || i >= farmBefore)) await deferredFarm();
+            const own = stepOwnCoins(step, stepView), ownFarm = coinFarmStep(own, stepView);
+            if (ownFarm && 'error' in ownFarm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${ownFarm.error}`);
+            if (ownFarm) {
+                emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: own, supply: 0, short: ownFarm.short, step: ownFarm.text, for: step.quest })}`);
+                await runStep(ownFarm.text);
+            }
             // Ground errands of later rows whose source is near this step's place (errand-stack.ts). A failed errand
             // leaves the gather to the later row.
             errands ??= hostErrands(stage.id, stepView);

@@ -1628,9 +1628,10 @@ export async function prayBefore(
     quest: string,
     reserve?: ReadonlyMap<number, number>,
     destination?: Tile,
+    stage = 0,
 ): Promise<string | null> {
     const level = s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
-    const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1), process.env.PRAYER_GUARD !== '0');
+    const wanted = prayerWanted(quest, level, fireQuestMelee(quest, (k) => s.sdk.getSkill(k)?.baseLevel ?? 1), process.env.PRAYER_GUARD !== '0', stage);
     if (wanted === undefined) return null;
     const points = (): number => (s.sdk.getState() as any)?.prayers?.prayerPoints ?? 0;
     const before = points();

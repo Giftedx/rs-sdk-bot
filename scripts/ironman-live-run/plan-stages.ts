@@ -13,7 +13,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { ALL_BOW_STRINGS, ironmanOrderName, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, ironmanOrderName, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
 import { readyOrderKey } from '../../packages/core/src/ironman-ready-rows';
 import { FAVOUR_QUESTS } from '../../packages/workers/src/quest/favour';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
@@ -49,8 +49,8 @@ export interface RowStep {
     skipIfQuest?: string;
     /** Skips the step once this quest is started: a rerun of the row resumes inside the quest. */
     skipIfStarted?: string;
-    /** Quest journal names: the step gathers an item that only these quests use (itemConsumerQuests), so it is skipped
-     *  when every one is complete. */
+    /** Quest journal names: the step serves only these quests, such as an item that only they use (itemConsumerQuests),
+     *  so it is skipped when every one is complete. */
     skipIfQuestsDone?: readonly string[];
     /** Quest journal names: the step is optional and is skipped until every one is complete. */
     needsQuests?: readonly string[];
@@ -103,6 +103,8 @@ export interface RowStep {
     skipIfCoins?: number;
     /** The coins that a step beside the quest sweeps pays. The farm of the row adds them to the floor of its sweeps. */
     coins?: number;
+    /** The coins that the step needs beside it. Short of them the row farms right before the step, so that no board of an earlier step waits. */
+    ownCoins?: number;
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
@@ -1804,22 +1806,22 @@ export const ALMERA_WALK_STEP: RowStep = {
     text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
     needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
 };
-/** Roving Elves casts Ardougne Teleport three times, for six laws. A visit takes about 310 ticks, and each way out of Tirannwn on foot about
- *  280 more than a cast. The four laws beyond them are for the city teleports of The Golem. */
+/** Roving Elves takes six laws with the cast to its bank. From four laws on it casts Camelot Teleport for the rest, about 50 ticks more in all.
+ *  A visit to the store takes about 310 ticks, and each way out of Tirannwn on foot about 250 more than a cast. */
 const ROVING_RUNES_STEP: RowStep = {
     text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, 10, { 555: 6 }), quest: 'Roving Elves',
-    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 6,
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 4,
 };
 /** The goods that Eblis and Malak ask for in Desert Treasure, which no shop sells. Charcoal, spice, garlic and the spiked boots lie beside
  *  the way of the script. A started quest skips these steps: its goods are then in the bank, in the pack or with Eblis. */
 const TREASURE_QUEST = 'Desert Treasure';
 /** The coins that stay for the passes, the axe, the cake and the spice. */
-export const TREASURE_COINS = 1_500;
+const TREASURE_COINS = 1_500;
 /** The goods steps and the quest cast up to 30 (extra:treasure-row), and the way out of a lost fight is a teleport. */
 const TREASURE_LAWS = 32;
 export const TREASURE_GOODS: readonly RowStep[] = [
     // Fire Blast and Water Blast for the guardians (treasure.ts runesFor), Fire Bolt for the cold and the blood rune for Eblis.
-    { text: guildRunes(`ALCH=1 KEEP_COINS=${TREASURE_COINS} `, TREASURE_LAWS, { 554: 60, 555: 100, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: 170 },
+    { text: guildRunes(`ALCH=1 KEEP_COINS=${TREASURE_COINS} `, TREASURE_LAWS, { 554: 60, 555: 100, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: 170, ownCoins: 18_700 },
     // The grove step chops with what the bank holds, and the slayer sale can leave no axe there.
     { text: 'scripts/aio-market.ts shop-buy bob 600 ITEMS=^Steel.axe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 BANK_PACK=1 BANK_AT=0 FLOAT=400 COIN_RESERVE=0 MAX_SPEND=400', skipIfOwnedIds: [1359, 1357, 1355, 1361, 1353, MAGIC_LOGS] },
     { text: 'scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', skipIfOwnedIds: [MAGIC_LOGS], skipIfOwnedMin: 12 },
@@ -1828,7 +1830,7 @@ export const TREASURE_GOODS: readonly RowStep[] = [
     // Six glass and no product: with a target level the worker ends at once on an account that has the level.
     { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 MAX_MAKE=0 CAP=4000 KEEP_MOLTEN_GLASS=6', skipIfOwnedIds: [1775], skipIfOwnedMin: 6 },
     { text: 'scripts/route/morytania-prep.ts silver-bar', skipIfOwnedIds: [2355] },
-].map(step => ({ ...step, quest: TREASURE_QUEST, skipIfStarted: TREASURE_QUEST }));
+].map((step): RowStep => ({ ...step, quest: TREASURE_QUEST, skipIfStarted: TREASURE_QUEST }));
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1943,19 +1945,18 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             evidence: 'extra:cook-late-sweep (sweep cook from Varrock East bank with banked empty bucket and teleports)',
         }),
     },
+};
+
+/** The steps of each late quest (ironman-schedule.ts LATE_QUESTS). They end the row lateQuestRow in the order of the cuts. */
+export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep[]; evidence: string }>> = {
     'roving-elves': {
-        'fishing-contest': spec => ({
-            ...spec, steps: [...spec.steps, ROVING_RUNES_STEP, quester('roving', 'Roving Elves')],
-            evidence: `${spec.evidence}; Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-no-laws walks out of Tirannwn without a law rune, and extra:roving-lost-pebble goes to Golrie`,
-        }),
+        steps: [ROVING_RUNES_STEP, quester('roving', 'Roving Elves')],
+        evidence: 'Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-few-laws comes from Uzer with three law runes in the bank, extra:roving-no-laws walks out of Tirannwn without one, and extra:roving-lost-pebble goes to Golrie',
     },
-    'the-golem': { 'fishing-contest': spec => ({ ...spec, steps: [...spec.steps, quester('golem', 'The Golem')] }) },
-    'desert-treasure': {
-        'fishing-contest': spec => ({
-            ...spec, steps: [...spec.steps, ...TREASURE_GOODS, quester('treasure', TREASURE_QUEST)],
-            evidence: `${spec.evidence}; Desert Treasure: extra:treasure-full with the goods in the bank, extra:treasure-smoke, extra:treasure-ice, extra:treasure-blood and extra:treasure-shadow for each diamond, and extra:treasure-resume-9 and extra:treasure-pyramid from a stop inside it`,
-        }),
-    },
+    // The Feud ends beside Ali Morrisane, where The Golem buys its papyrus.
+    'the-feud': { steps: [quester('feud', 'The Feud')], evidence: 'The Feud: extra:feud-full and extra:feud-weak, and extra:feud-resume-join, extra:feud-resume-bare, extra:feud-resume-lost and extra:feud-resume-fight from a stop inside it' },
+    'the-golem': { steps: [quester('golem', 'The Golem')], evidence: 'The Golem: extra:golem-full, and extra:golem-resume-elissa, extra:golem-resume-turn and extra:golem-resume-lost from a stop inside it' },
+    'desert-treasure': { steps: [...TREASURE_GOODS, quester('treasure', TREASURE_QUEST)], evidence: 'Desert Treasure: extra:treasure-row from the goods of a real account, extra:treasure-live with the goods in the bank, extra:treasure-smoke, extra:treasure-ice, extra:treasure-blood, extra:treasure-shadow and extra:treasure-pyramid for each part, and extra:treasure-resume-9 and extra:treasure-resume-11 from a stop inside it' },
 };
 
 /** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */
@@ -1990,6 +1991,14 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
 /** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes and bones. */
 const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(order) && order.indexOf('qp-free-late') < order.indexOf('rc-fire-yanille');
 
+const lastRows = new Map<string, string | undefined>();
+/** lateQuestRow of `order` with the moves of its `cuts`. */
+function lastRowOf(order: readonly string[], cuts: readonly string[]): string | undefined {
+    const own = cuts.filter(cut => !Object.hasOwn(LATE_QUEST_STEPS, cut)), key = JSON.stringify([order, own]);
+    if (!lastRows.has(key)) lastRows.set(key, lateQuestRow(order, withQuestMoves(order, loadIronmanActivities(), own)));
+    return lastRows.get(key);
+}
+
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it and the changes of its `cuts`. */
 export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
     let spec = movedRowSpec(row, order, cuts);
@@ -2003,6 +2012,13 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    const ends = cuts.filter(cut => Object.hasOwn(LATE_QUEST_STEPS, cut)).map(cut => LATE_QUEST_STEPS[cut]!);
+    if (ends.length && row === lastRowOf(order, cuts)) {
+        // A stop in a late quest starts the row again. A step without an end of its own would then bank the pack of that quest.
+        const own = [...new Set(spec.steps.flatMap(step => step.quest ?? []))];
+        const steps = spec.steps.map(step => (own.length && !step.quest && !step.trains && !step.skipAtLevel ? { ...step, skipIfQuestsDone: own } : step));
+        spec = { ...spec, steps: [...steps, ...ends.flatMap(q => q.steps)], evidence: [spec.evidence, ...ends.map(q => q.evidence)].join('; ') };
+    }
     // Take the sword on the first pass through Al Kharid when the course opens the tree before the desert.
     if (cuts.includes('two-smithing-picks') && order.includes('grand-tree') && order.indexOf('grand-tree') < order.indexOf('tourist-trap')) {
         if (row === 'tourist-trap') spec = { ...spec, steps: spec.steps.filter(step => step.text !== FIRE_MELEE_WEAPON_STEP.text) };

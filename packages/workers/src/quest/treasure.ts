@@ -151,5 +151,16 @@ export function runesFor(s: TreasureState): { death: number; air: number } {
  */
 export const DAMIS_SAFESPOT = { x: 2736, z: 5107 } as const;
 export const DAMIS_SPAWN = { x: 2740, z: 5089 } as const;
+/** A run to this tile and back passes him, so that he comes to the safespot from the south again, some tiles behind. */
+export const DAMIS_AWAY = { x: 2737, z: 5094 } as const;
+/**
+ * Can a spell from the safespot reach this npc without a step? The server walks a caster to a foe out of the spell's ten tiles or
+ * behind another body (GameMap.ts isApproached), and each step off the safespot opens the way round the torch to him.
+ */
+export const damisInLine = (foe: { x: number; z: number }, others: readonly { x: number; z: number }[]): boolean => {
+    const { x, z } = DAMIS_SAFESPOT;
+    if (Math.abs(foe.x - x) + Math.abs(foe.z - z) <= 1) return true;
+    return foe.x === x && foe.z < z && z - foe.z <= 9 && !others.some(o => o.x === x && o.z > foe.z && o.z < z);
+};
 /** Entering this zone with the ring on calls him (dt_damis.rs2). */
 export const inDamisZone = (x: number, z: number): boolean => x >= 2736 && x <= 2743 && z >= 5088 && z <= 5095;

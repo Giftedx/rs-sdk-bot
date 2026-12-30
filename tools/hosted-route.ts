@@ -11,8 +11,8 @@
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { encodeGoods, goodsId, goodsOf } from '../scripts/measure/live-goods';
 import { parseHostedProbe, parseProbeArgs, unsavedSeeds } from '../scripts/measure/route-probe';
@@ -34,121 +34,50 @@ export const routeRunTitle = (route: string, seeds: string, args = '') => `CI ro
 /** A run on the order of one account has another title, so a route measurement of the shared order never reads it. */
 export const accountRunTitle = (route: string, seeds: string, args = '') => 'Rehearsal ' + routeRunTitle(route, seeds, args);
 
-// The REST limit (5000 calls an hour) is shared by every agent and tool of one GitHub user. A wait asks for the status of
-// the runs only, and all waits on this PC share the answers (ghRunWaits). So many waits cost little more than one.
-export const MIN_POLL_MS = 15_000, MAX_POLL_MS = 60_000;
-/** What a wait knows of a run. `expectedMs` is the usual time of such a run, when the list of runs shows one. */
-export interface RunState { id: number; status: string; startedAt?: number; expectedMs?: number }
-const clampPoll = (ms: number) => Math.min(MAX_POLL_MS, Math.max(MIN_POLL_MS, ms));
-/**
- * The time to the next look at a run: 60 s while it is queued, an eighth of its age while it plays, and a shorter step
- * near its usual end. The answer is always 15 to 60 s.
- */
-export function pollDelayMs(run: Pick<RunState, 'status' | 'startedAt' | 'expectedMs'>, now: number): number {
-  if (/^(?:queued|waiting|pending|requested)$/.test(run.status)) return MAX_POLL_MS;
-  const age = Math.max(0, now - (run.startedAt ?? now)), step = clampPoll(age / 8), end = run.expectedMs;
-  if (!end || age > end * 1.1) return step;
-  return age >= end * 0.9 ? Math.min(step, clampPoll(end / 60)) : Math.min(step, Math.max(MIN_POLL_MS, end * 0.9 - age));
+// The REST limit (5000 calls an hour) is shared by every agent and tool of one GitHub user. A wait spends one list
+// call a round for all its runs, asks for a run alone only when the list page does not hold it, and polls on an
+// adaptive 10 -> 20 s schedule so agents learn about finished runs within ~5-10 s without stressing the API quota.
+export const POLL_MS = 10_000;
+export const POLL_SCHEDULE_MS = [10_000, 10_000, 15_000, 15_000, 20_000] as const;
+export function pollDelayMs(round: number): number {
+  return POLL_SCHEDULE_MS[Math.min(Math.max(0, Math.trunc(round)), POLL_SCHEDULE_MS.length - 1)]!;
 }
-
-/** What a failed look at the runs means: an exhausted API limit waits for its reset (`waitMs`), and three other failures in a row end the wait (null). */
-export function afterFailedPoll(err: string, failures: number, resetMs: () => number = limitResetMs): { failures: number; waitMs: number } | null {
-  if (/rate limit/i.test(err)) return { failures, waitMs: Math.max(MIN_POLL_MS, resetMs()) };
-  return failures + 1 < 3 ? { failures: failures + 1, waitMs: 0 } : null;
-}
-
-export interface RunWaits {
-  /** The state of each run. An answer that is younger than `maxAgeMs` needs no call. */
-  states: (ids: readonly string[], maxAgeMs: number) => RunState[];
-  sleep: (ms: number) => Promise<unknown>; resetMs?: () => number; now?: () => number;
-}
-/** Waits until each run is complete. With `limitMs`, a wait that takes longer is an error; the time in the queue and an exhausted API limit do not count. */
-export async function waitForRuns(ids: readonly string[], deps: RunWaits, limitMs = Infinity): Promise<void> {
-  const now = deps.now ?? Date.now;
-  let open: readonly string[] = [...new Set(ids)], delay = MIN_POLL_MS, failures = 0, spent = 0;
-  while (open.length) {
-    let queued = false;
+type RunState = { id: number; status: string };
+export async function waitForRuns(ids: readonly string[], deps: {
+  list: () => RunState[]; one: (id: string) => RunState; sleep: (ms: number) => Promise<unknown>; resetMs?: () => number;
+}): Promise<void> {
+  const open = new Set(ids);
+  let round = 0;
+  for (;;) {
     try {
-      const states = deps.states(open, delay / 2).filter(r => r.status !== 'completed');
-      failures = 0;
-      if (!states.length) return;
-      open = states.map(r => String(r.id));
-      delay = Math.min(...states.map(r => pollDelayMs(r, now())));
-      queued = states.every(r => r.status === 'queued');
+      const seen = new Map(deps.list().map(r => [String(r.id), r.status]));
+      for (const id of [...open]) if ((seen.get(id) ?? deps.one(id).status) === 'completed') open.delete(id);
     } catch (e) {
-      const next = afterFailedPoll(String(e), failures, () => deps.resetMs?.() ?? 0);
-      if (!next) throw e;
-      failures = next.failures;
-      if (next.waitMs) {
-        console.error(`GitHub API rate limit reached; next check in ${Math.round(next.waitMs / 1000)} s`);
-        await deps.sleep(next.waitMs);
-        continue;
-      }
+      if (!/rate limit/i.test(String(e))) throw e;
+      // An exhausted limit is no failure of the runs: wait for the reset and ask again.
+      const wait = Math.max(POLL_MS, deps.resetMs?.() ?? 0);
+      console.error(`hosted-route: GitHub API rate limit reached; next check in ${Math.round(wait / 1000)} s`);
+      await deps.sleep(wait);
+      continue;
     }
-    if (spent >= limitMs) throw Error(`run ${open.join(', ')} did not end in ${Math.round(limitMs / 60_000)} minutes`);
-    await deps.sleep(delay);
-    if (!queued) spent += delay;
+    if (!open.size) return;
+    await deps.sleep(pollDelayMs(round++));
   }
 }
 
 /** The time until the core limit of GitHub starts again. The rate_limit endpoint does not count against the limit. */
 export function limitResetMs(call: (args: string[]) => string = gh): number {
-  try { return Number(JSON.parse(call(['api', 'rate_limit'])).resources.core.reset) * 1000 - Date.now() + 5_000; } catch { return MIN_POLL_MS; }
+  try { return Number(JSON.parse(call(['api', 'rate_limit'])).resources.core.reset) * 1000 - Date.now() + 5_000; } catch { return POLL_MS; }
 }
 
-interface ApiRun { id: number; status: string; conclusion?: string | null; display_title?: string; run_started_at?: string; updated_at?: string }
-/** The last answer for a run. `off` marks a run that the list page does not hold, so only a call of its own finds it. */
-type SeenRun = RunState & { at: number; off?: boolean };
-/** Runs of one kind take a similar time: a bench, a full route, a row probe or a cut sweep. */
-const runKind = (title = '') => `${/\broute=(\S+)/.exec(title)?.[1] ?? ''} ${/--probe(?:-cuts)?\b/.exec(title)?.[0] ?? ''}`;
-/** The usual time of each kind: the median of the complete runs. */
-function usualTimes(runs: readonly ApiRun[]): Map<string, number> {
-  const all = new Map<string, number[]>();
-  for (const r of runs) {
-    const ms = Date.parse(r.updated_at ?? '') - Date.parse(r.run_started_at ?? '');
-    if (r.status === 'completed' && r.conclusion !== 'cancelled' && ms > 0) all.set(runKind(r.display_title), [...all.get(runKind(r.display_title)) ?? [], ms]);
-  }
-  return new Map([...all].map(([kind, times]) => [kind, times.sort((a, b) => a - b)[times.length >> 1]!]));
-}
-
-/** A new run can be missing on the list for some seconds, so only an older one counts as off the list. */
-const NEW_RUN_MS = 10 * 60_000, KEEP_RUN_MS = 6 * 3600_000;
-/** The file where the waits of all worktrees on this PC share their answers for one repository. */
-export const sharedRunsFile = (repo: string) => join(mainCheckout(resolve(import.meta.dir, '..')), '.practice', 'hosted-bench', `runs-${repo.replace('/', '-')}.json`);
-/**
- * The waits of waitForRuns through gh. One call lists the newest 100 dispatched runs, so it answers for every wait on this
- * PC at once: the answers go to `file`, and a wait asks GitHub only when the answer there is too old for it. That
- * holds for a complete run too, because a rerun keeps its id. A run that is not on the list page costs a call of its own.
- */
-export function ghRunWaits(repo: string, call: (args: string[]) => string = gh, file = sharedRunsFile(repo), now: () => number = Date.now) {
-  const load = (): Record<string, SeenRun> => { try { return JSON.parse(readFileSync(file, 'utf8')) as Record<string, SeenRun>; } catch { return {}; } };
-  const states = (ids: readonly string[], maxAgeMs: number): RunState[] => {
-    const seen = load();
-    const old = () => ids.filter(id => !seen[id] || now() - seen[id].at >= maxAgeMs);
-    const keep = (runs: readonly ApiRun[], usual: Map<string, number>, alone: boolean) => {
-      for (const r of runs) {
-        const startedAt = Date.parse(r.run_started_at ?? ''), expectedMs = usual.get(runKind(r.display_title)) ?? seen[r.id]?.expectedMs;
-        const off = alone && now() - startedAt > NEW_RUN_MS;
-        seen[r.id] = { id: r.id, status: r.status, at: now(), ...(startedAt ? { startedAt } : {}), ...(expectedMs ? { expectedMs } : {}), ...(off ? { off } : {}) };
-      }
-    };
-    if (!old().length) return ids.map(id => seen[id]!);
-    if (old().some(id => !seen[id]?.off)) {
-      const { workflow_runs: runs } = JSON.parse(call(['api', `repos/${repo}/actions/workflows/ci.yml/runs?event=workflow_dispatch&exclude_pull_requests=true&per_page=100`])) as { workflow_runs: ApiRun[] };
-      keep(runs, usualTimes(runs), false);
-    }
-    for (const id of old()) keep([JSON.parse(call(['api', `repos/${repo}/actions/runs/${id}?exclude_pull_requests=true`])) as ApiRun], new Map(), true);
-    // Another wait can have written since the load, so the newer answer of each run stays. Old answers leave the file.
-    for (const [id, r] of Object.entries(load())) if (!seen[id] || seen[id].at < r.at) seen[id] = r;
-    try {
-      mkdirSync(dirname(file), { recursive: true });
-      const part = `${file}.${process.pid}.part`;
-      writeFileSync(part, JSON.stringify(Object.fromEntries(Object.entries(seen).filter(([, r]) => now() - r.at < KEEP_RUN_MS))));
-      renameSync(part, file);
-    } catch { /* another wait holds the file: this answer is not shared */ }
-    return ids.map(id => seen[id]!);
+// The calls waitForRuns makes through gh for one repository: the newest 100 CI runs, one run, and the core limit reset.
+export function ghRunWaits(repo: string, call: (args: string[]) => string = gh) {
+  return {
+    list: () => (JSON.parse(call(['api', `repos/${repo}/actions/workflows/ci.yml/runs?per_page=100`])) as { workflow_runs: RunState[] }).workflow_runs,
+    one: (id: string) => JSON.parse(call(['api', `repos/${repo}/actions/runs/${id}`])) as RunState,
+    sleep: (ms: number) => Bun.sleep(ms),
+    resetMs: () => limitResetMs(call),
   };
-  return { states, sleep: (ms: number) => Bun.sleep(ms), resetMs: () => limitResetMs(call) };
 }
 
 export function repoSlug(remote: string): string {

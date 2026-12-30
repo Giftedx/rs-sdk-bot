@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { TREASURE, TREASURE_ITEM as I, blastCasts, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
+import { DAMIS_SAFESPOT, TREASURE, TREASURE_ITEM as I, blastCasts, damisInLine, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const hunt = (o: Partial<TreasureState> = {}): TreasureState => ({ ...readTreasure(TREASURE.hunting, 0, 0), ...o });
@@ -79,5 +79,16 @@ describe('Desert Treasure state', () => {
         expect(spellFor(spells, 58, all)).toBe(FIRE_BOLT);
         expect(spellFor(spells, 90, id => id === 562 ? 5 : 0)).toBe(FIRE_BOLT);
         expect(spellFor(spells, 34, all)).toBeUndefined();
+    });
+
+    test('a spell at Damis leaves the player on the safespot only from its line and range, with nobody between', () => {
+        const at = (x: number, z: number) => ({ x, z }), { x, z } = DAMIS_SAFESPOT;
+        expect(damisInLine(at(x, z - 2), [])).toBe(true);
+        expect(damisInLine(at(x, z - 7), [])).toBe(true);
+        expect(damisInLine(at(x - 1, z), [])).toBe(true);
+        expect(damisInLine(at(x, z - 12), [])).toBe(false);
+        expect(damisInLine(at(x + 1, z - 6), [])).toBe(false);
+        expect(damisInLine(at(x, z - 7), [at(x, z - 2)])).toBe(false);
+        expect(damisInLine(at(x, z - 2), [at(x, z - 7)])).toBe(true);
     });
 });

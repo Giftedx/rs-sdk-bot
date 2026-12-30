@@ -505,6 +505,13 @@ export const holdSessionEater=(sdk:object):{ateAt:number;release():void}=>sessio
 export type QuestInputLock = (state: { player?: { level: number; worldX: number; worldZ: number } | null; gameMessages?: readonly { type: number; text: string; tick: number }[] }, tick: number) => boolean;
 // The longest hold of a click after a landing is 21 ticks (knowledge/landing-holds.json, landing-hold.ts).
 const HELD_CLICK_TICKS=30;
+// The poison outlives the quest that gave it: the next sustain of the session takes it over. The poison of a spider, the
+// longest, falls by one point each 30 ticks from 27.
+const POISON_MAX_TICKS=27*30;
+const poisonedAt=new WeakMap<object,number>();
+export const sessionPoisoned=(sdk:object,tick:number):boolean=>{const at=poisonedAt.get(unwrapGuarded(sdk));return at!==undefined&&tick-at<POISON_MAX_TICKS;};
+/** A poison hitsplat (hp-floor.ts): the poison of an earlier login gives no message. */
+export const noteSessionPoison=(sdk:object,tick:number):void=>{poisonedAt.set(unwrapGuarded(sdk),tick);};
 export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{success:boolean;message?:string}>},options:Omit<ComboFoodPolicy,'reserved'>&{reserved?:Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>);timeoutTicks?:number;dropRetries?:number;inputLocked?:QuestInputLock;curePoison?:boolean;onConsumed?:(effect:{id:number;hpBefore:number;hpAfter:number})=>void}){
  // `dropRetries`: how many times in a row an eat with no effect at all (the food count and the next item unchanged) is
  // sent again before the eater fails. The game drops an eat sent while the player is delayed or a window is open
@@ -518,7 +525,8 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
  const poisonCursor=messageCursor(Array.isArray(initMsgs)?initMsgs:[]);
  // The game says "You have been poisoned!" only at onset (poison.rs2), so the poison stays pending until a cure
  // message or a dose debit of the last drink shows the cure; a drink with no effect is sent again.
- let poisoned=false,lastCureTick=-Infinity,cure:{id:number;before:number}|undefined;
+ let poisoned=sessionPoisoned(s.sdk,s.tick()),lastCureTick=-Infinity,cure:{id:number;before:number}|undefined;
+ const setPoisoned=(on:boolean)=>{poisoned=on;if(on)poisonedAt.set(unwrapGuarded(s.sdk),s.tick());else poisonedAt.delete(unwrapGuarded(s.sdk));};
  const ac=new AbortController();
  const initial=s.sdk.getState()?.player,lifeId=initial?.lifeId,respawns=initial?.respawnCount??0;
  const count=(st:any,id:number)=>{
@@ -551,7 +559,8 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
     const e=p.entries[i]!;
     const debit=e.before-count(state,e.selected.item.id),next=e.selected.definition.next;
     const transformed=next===undefined||count(state,next)===e.nextBefore+1;
-    if(debit!==0||(next!==undefined&&count(state,next)!==e.nextBefore))anyChange=true;
+    // A withdrawal of the same food in these ticks hides the debit. It proves no eat, so the click counts as lost.
+    if(debit>0||(next!==undefined&&count(state,next)!==e.nextBefore))anyChange=true;
     if(!(e.accepted&&debit===1&&transformed)){
      allDone=false;
      if(next!==undefined&&!transformed)transformFail=true;
@@ -574,13 +583,14 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
   }
   if(draining)return;
   if(curePoison){
-   if(cure&&count(state,cure.id)<cure.before){poisoned=false;cure=undefined;}
+   if(!poisoned&&sessionPoisoned(s.sdk,s.tick()))poisoned=true;
+   if(cure&&count(state,cure.id)<cure.before){setPoisoned(false);cure=undefined;}
    const msgs=(state as any)?.gameMessages;
    if(Array.isArray(msgs)){
     for(const m of gameText(poisonCursor.next(msgs))){
      const txt=String(m.text??'');
-     if(/you have been poisoned/i.test(txt))poisoned=true;
-     else if(/cured|antipoison/i.test(txt)){poisoned=false;cure=undefined;}
+     if(/you have been poisoned/i.test(txt))setPoisoned(true);
+     else if(/cured|antipoison/i.test(txt)){setPoisoned(false);cure=undefined;}
     }
    }
   }
@@ -597,7 +607,8 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
    }
   }
   const reserved=typeof options.reserved==='function'?options.reserved():options.reserved;
-  if(curePoison&&poisoned&&!pending&&s.tick()-lastCureTick>=10){
+  // A window takes no click on the pack, and a lost drink would hold the next one for 10 ticks.
+  if(curePoison&&poisoned&&!pending&&!isServiceWindowOpen(state)&&s.tick()-lastCureTick>=10){
    const inv:FoodItem[]=state?.inventory??[];
    let anti:FoodItem|undefined;
    for(const id of ANTIPOISON_IDS){

@@ -6,7 +6,7 @@
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis) or start.
 import { openQuest } from './quest-lib';
 import {
-    BLOOD, DAMIS_SAFESPOT, DAMIS_SPAWN, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
+    BLOOD, DAMIS_AWAY, DAMIS_SAFESPOT, damisInLine, DAMIS_SPAWN, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
     FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
@@ -272,9 +272,10 @@ try {
     const RESTORES = [131, 129, 127, 2430, ...SUPER_RESTORES];
     const icy = () => x() >= 2816 && x() < 2944 && z() >= 3712 && z() < 3840;
     const coldBail = async () => {
-        const magic = magicNow(), fed = q.inv().some((i: any) => q.food.includes(i.id));
+        const magic = magicNow(), meals = q.inv().filter((i: any) => q.food.includes(i.id)).length, fed = meals > 0;
         // Every other fight ends the same way. Damis keeps his form (dt_damis.rs2), and for Dessous the pot is filled again.
-        if (!icy()) { if (!fed && q.hp() < 50) await leaveCold('food'); return; }
+        // The guard of the hitpoints stops the run when the last meal is gone, so it goes with that meal in hand.
+        if (!icy()) { if (meals <= 1 && q.hp() < 60 && attacker()) await leaveCold('food'); return; }
         // Without points and without a potion each blow lands: two trolls took twelve sharks in a hundred ticks.
         if (prayerLeft() === 0 && !hasPotion() && attacker()) await leaveCold('prayer');
         // Kamil leaves a super restore, and the bank can hold a restore potion: one sip is 34 levels or more of a skill at 99.
@@ -295,10 +296,13 @@ try {
             throw new Cold(why);
         }
     };
-    interface Fight { label: string; foe: () => any; over: () => boolean; spells?: readonly GuardianSpell[]; guard?: (foe: any) => number | undefined; stand?: Spot; seek?: Spot; ticks?: number }
+    interface Fight { label: string; foe: () => any; over: () => boolean; spells?: readonly GuardianSpell[]; guard?: (foe: any) => number | undefined; stand?: Spot; seek?: Spot; ticks?: number;
+        /** From the stand: may this foe be aimed at, or would the spell walk the player to him? */ open?: (foe: any) => boolean;
+        /** The foe reached the stand. One walk away from him and back leaves him behind the wall again. */ away?: Spot;
+        /** The foe fell and stood up again, so the health bar of 0 is old. */ risen?: () => boolean }
     const fight = async (f: Fight): Promise<boolean> => {
         const t0 = q.T(), hp0 = q.hp(), food0 = q.inv().filter((i: any) => q.food.includes(i.id)).length, deaths0 = held(ITEM.deathRune);
-        let casts = 0, blow = -9, gone = 0, lastCast = q.T(), stood = false;
+        let casts = 0, blow = -9, gone = 0, lastCast = q.T(), stood = false, beside = 0, resets = 0, off = 0, shutSince = -1;
         try { while (!f.over() && q.T() - t0 < (f.ticks ?? 500)) {
             await q.guard(f.label);
             await coldBail();
@@ -310,10 +314,28 @@ try {
             if (q.T() - lastCast > 25 && n) { lastCast = q.T(); note('STALL', { foe: f.label, me: [x(), z()], n: [n.name, n.x, n.z, n.hp, n.distance], attackers: attackers().map(a => `${a.name}@${a.x},${a.z}`) }); }
             // A cast can take the player off his tile to a line of sight. He casts there, and goes back while the next spell waits.
             stood ||= !f.stand || at(f.stand);
+            if (f.stand && stood && !at(f.stand) && off++ < 6) note('OFF', { me: [x(), z()], near: npcs(/./).slice(0, 5).map(a => `${a.name}@${a.x},${a.z}`) });
+            beside = f.away && stood && main && main.hp !== 0 && Math.abs(main.x - x()) + Math.abs(main.z - z()) <= 1 ? beside + 1 : 0;
+            if (f.away && beside > 1 && resets < 4 && (q.st()?.player?.runEnergy ?? 0) >= 20) {
+                resets++;
+                note('RESET', { foe: f.label, me: [x(), z()], n: [main.x, main.z], prayer: prayerLeft(), hp: q.hp() });
+                for (let k = 0; k < 14 && !at(f.away, 1); k++) {
+                    if (k % 3 === 0) await q.s.direct({ type: 'walkTo', x: f.away.x, z: f.away.z, running: true, reason: 'SDK' });
+                    await q.guard(f.label);
+                    await q.waitTicks(1);
+                }
+                beside = 0; stood = false;
+                continue;
+            }
             if (f.stand && !at(f.stand) && (!stood || q.T() < castReady)) { await q.s.direct({ type: 'walkTo', x: f.stand.x, z: f.stand.z, running: true, reason: 'SDK' }); await q.waitTicks(1); continue; }
             if (q.dialogOpen()) { await shut(); continue; }
             if (!n && f.seek && !at(f.seek, 1) && q.T() % 4 === 0) await q.s.direct({ type: 'walkTo', x: f.seek.x, z: f.seek.z, running: true, reason: 'SDK' });
-            if (!n || n.hp === 0) { await q.waitTicks(1); continue; }
+            if (!n || (n.hp === 0 && !(n === main && f.risen?.()))) { await q.waitTicks(1); continue; }
+            if (f.open && at(f.stand!) && !f.open(n)) {
+                if (shutSince < 0) shutSince = q.T();
+                if (q.T() - shutSince < 15) { await q.waitTicks(1); continue; }
+            }
+            shutSince = -1;
             const spell = ready(f.spells ?? []);
             if (spell) { if (await cast(n, spell)) { casts++; lastCast = q.T(); } else await q.waitTicks(1); continue; }
             lastCast = q.T();
@@ -684,6 +706,7 @@ try {
                 await q.step('call Damis', () => q.s.direct({ type: 'walkTo', x: 2737, z: 5089, running: true, reason: 'SDK' }), () => !!foe(), 6, 4);
             }
             await fight({ label: 'Damis', foe, over: () => state().shadow >= SHADOW.complete, spells: [FIRE_BLAST], stand: DAMIS_SAFESPOT, ticks: 700,
+                away: DAMIS_AWAY, risen: () => state().shadow === SHADOW.changed, open: n => damisInLine(n, npcs(/./).filter(o => o.index !== n.index)),
                 guard: n => !attackers().some(a => a.distance <= 2) || !n || (q.st()?.prayers?.prayerPoints ?? 0) === 0 ? undefined : PROTECT.melee });
         }
         protect(undefined);

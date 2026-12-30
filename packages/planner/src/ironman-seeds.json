@@ -972,8 +972,9 @@
       "river-reserve",
       "glass-relog",
       "small-reserve",
-      "roving-elves",
+      "the-feud",
       "the-golem",
+      "roving-elves",
       "desert-treasure"
     ],
     "HardRockCafe": [
@@ -1016,7 +1017,10 @@
       "first-quests-carry",
       "glass-relog",
       "cook-late",
-      "goblin-late"
+      "goblin-late",
+      "the-feud",
+      "the-golem",
+      "roving-elves"
     ]
   },
   "next": [
