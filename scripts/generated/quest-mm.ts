@@ -89,6 +89,7 @@ import {
     mmFillPoints,
     mmSigilAltar,
     mmSigilLost,
+    mmWayOut,
     WAYMOTTIN,
     mmReturnAltar,
     type MMReturnTo,
@@ -3104,7 +3105,13 @@ try {
         await shutDialog();
         q.milestone('sigil again');
         // The points for the demon come from the church beside a mainland bank.
-        if (q.cnt(563) > 0 && q.canCast('magic:varrock_teleport')) await varrockTele('waymottin');
+        const out = mmWayOut(c => q.canCast(c));
+        if (out) {
+            want = PFM;
+            await q.teleport('waymottin tele', out.spell, out.x, out.z);
+            want = null;
+            await setPfm(false);
+        }
     }
 
     // The atoll helpers stop here: the battle keeps its own prayer and potions.
@@ -3182,10 +3189,11 @@ try {
         try {
         for (let t = 0; t < 3000; t++) {
             await q.guard('demon');
-            if (demonRetreat({ points: points(), hp: q.hp(), canTeleport: q.cnt(563) > 0 && q.canCast('magic:varrock_teleport') })) {
+            const out = mmWayOut(c => q.canCast(c));
+            if (out && demonRetreat({ points: points(), hp: q.hp(), canTeleport: true })) {
                 console.log(`NOTE demon left at ${q.T()} points=${points()} hp=${q.hp()} blows=${blows}`);
                 setTo(PFMAGIC, points() > 0);
-                await q.teleport('demon retreat', 'magic:varrock_teleport', 3213, 3424);
+                await q.teleport('demon retreat', out.spell, out.x, out.z);
                 left = true;
                 break;
             }

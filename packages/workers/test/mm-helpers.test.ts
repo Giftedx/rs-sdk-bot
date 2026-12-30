@@ -86,6 +86,7 @@ import {
     demonRetreat,
     demonStopHolds,
     mmSigilLost,
+    mmWayOut,
     MM_SIGIL_POINTS,
     mmFillPoints,
     mmReturnAltar,
@@ -1212,6 +1213,13 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(at(0, 30, false)).toBe(false);
         // 1 point for each 10 ticks with Strength, then 1 for each 20: the longest stored fight had 497 ticks.
         expect((MM_SIGIL_POINTS - KITE_STRENGTH_POINTS) * 10 + KITE_STRENGTH_POINTS * 20).toBeGreaterThanOrEqual(460);
+    });
+
+    test('the way out before the demon takes the Lumbridge Teleport when no fire rune is left', () => {
+        const only = (...spells: string[]) => mmWayOut(c => spells.includes(c))?.spell;
+        expect(only('magic:varrock_teleport', 'magic:lumbridge_teleport')).toBe('magic:varrock_teleport');
+        expect(only('magic:lumbridge_teleport')).toBe('magic:lumbridge_teleport');
+        expect(only()).toBeUndefined();
     });
 
     test('Protect from Magic goes on at the page of Garkor, before the demon shows', () => {

@@ -1205,6 +1205,12 @@ export const DEMON_WAVE_MAX = 31;
  * Hitpoints above one wave. An escape from the arena starts the fight again, with the prayer points of the first one gone.
  */
 export const demonStopHolds = (o: { inArena: boolean; down: boolean; hp: number }): boolean => o.hp > DEMON_WAVE_MAX && (o.inArena || !o.down);
+/**
+ * The teleport to a church and a bank before the demon, or null. A resume with no fire rune carries the runes of the Lumbridge
+ * Teleport alone (hosted run 52756236650, seed 8): it stood beside Waymottin with 0 points.
+ */
+export const mmWayOut = (canCast: (spell: string) => boolean): { spell: string; x: number; z: number } | null =>
+    [{ spell: 'magic:varrock_teleport', x: 3213, z: 3424 }, { spell: 'magic:lumbridge_teleport', x: 3221, z: 3218 }].find(t => canCast(t.spell)) ?? null;
 /** The Hitpoints that a wave must leave: no hit of the demon may take the account below them. */
 export const DEMON_HP_LEFT = 20;
 /**
