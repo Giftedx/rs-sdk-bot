@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
+import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, shutInQuestIndex, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
@@ -395,6 +395,20 @@ test('a Shilo Village row that stopped during Jungle Potion goes on with Jungle 
     const wireRuns = (counts: readonly [number, number][]) => stepDecision(steps[0]!, { ...late, ownedCounts: new Map(counts), questStages: new Map([['shilo village', SHILO_STAGE.dolmen]]) }).run;
     expect(wireRuns([[WIRE, wires - 1]])).toBe(true);
     expect(wireRuns([[WIRE, wires - 1], [BEADS, 1]])).toBe(false);
+});
+
+test('a farm with no way out of the Haunted Mine gives the turn to the started quest', () => {
+    const info = planRowInfo(planStageForRow('qp-morytania-chain')!.id);
+    if (!info || 'gap' in info.spec) throw new Error('qp-morytania-chain has no row');
+    const steps = info.spec.steps, quest = steps.findIndex(s => s.text.startsWith('scripts/aio-quester.ts sweep hauntedmine'));
+    const inMine = { ...view(1_131, 2_985_027, ['Nature Spirit', 'In Search of the Myreque']), startedQuests: new Set(['haunted mine']) };
+    const noWay = 'PLAN_ROW_STEP_FAILED plan-73: scripts/aio-skiller.ts thieving knights: RESULT fail Error: travel to Ardougne from 2791,4454,0 failed: precondition no route to 2654,3283,0';
+    expect(quest).toBeGreaterThan(0);
+    expect(shutInQuestIndex(steps, inMine, noWay)).toBe(quest);
+    // Any other failure of the farm, and an account with no started quest in the row, end the row as before.
+    expect(shutInQuestIndex(steps, inMine, noWay.replace('no route to', 'no route (search over 45000 ms) to'))).toBe(-1);
+    expect(shutInQuestIndex(steps, { ...inMine, startedQuests: new Set() }, noWay)).toBe(-1);
+    expect(shutInQuestIndex(steps, null, noWay)).toBe(-1);
 });
 
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {

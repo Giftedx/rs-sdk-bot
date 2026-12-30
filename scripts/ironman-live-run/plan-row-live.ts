@@ -984,6 +984,16 @@ export function inPlaceResumeStepIndex(
 }
 
 /**
+ * The sweep step of a started quest that plays first when the row's coin farm found no way out of where the account
+ * stands, or -1. A login can put the account in an area that only the quest's own exit opens (the Haunted Mine, the
+ * Myreque caves), and the sweep takes that exit before its bank pass. A search that ran out of time is no such area.
+ */
+export function shutInQuestIndex(steps: readonly RowStep[], view: AccountView | null, failure: string): number {
+    if (!/\bno route to \d/.test(failure)) return -1;
+    return steps.findIndex(s => !!s.quest && !!view?.startedQuests?.has(s.quest.toLowerCase()) && !!sweepQuestName(s.text) && stepDecision(s, view).run);
+}
+
+/**
  * The coin floor of a started quest's sweep at its journal stage: the sweep does not stage the preset items that the
  * quest takes before that stage (QUEST_RESUME spent, sweep.ts resume), so a stage that spent the coins (995) needs no
  * preset coins. An unknown stage keeps the whole floor.
@@ -2596,7 +2606,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             emit(`PLAN_ROW_RESUME_STAGE_UNREAD ${JSON.stringify({ stage: stage.id, quest: resumeSweep, error: (error as Error).message.slice(0, 120) })}`);
         }
     }
-    const inPlaceIndex = inPlaceResumeStepIndex(info.spec.steps, resumeSweep, resumeStage, liveAt);
+    let inPlaceIndex = inPlaceResumeStepIndex(info.spec.steps, resumeSweep, resumeStage, liveAt);
     // Away from the quest's place the supply step comes first, as in any other start.
     if (behindPrep && inPlaceIndex < 0) resumeSweep = undefined;
     if (inPlaceIndex >= 0) {
@@ -2608,11 +2618,23 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             return q === resumeSweep ? resumedSweepFloor(q, resumeStage, floor, k => levelForXp(startView.skills[k] ?? 0)) : floor;
         })
         : 0;
-    const farmBefore = inPlaceIndex >= 0 ? Math.max(baseFarmBefore, inPlaceIndex + 1) : baseFarmBefore;
+    let farmBefore = inPlaceIndex >= 0 ? Math.max(baseFarmBefore, inPlaceIndex + 1) : baseFarmBefore;
     if (resumeSweep) emit(`PLAN_ROW_RESUME_FIRST ${JSON.stringify({ stage: stage.id, quest: resumeSweep, journalStage: resumeStage ?? null, before: farmBefore ? info.spec.steps[farmBefore]?.text ?? 'row end' : null })}`);
     let farmDeferred = !!farm && farmBefore > 0;
     if (farmDeferred) emit(`PLAN_ROW_FARM_DEFER ${JSON.stringify({ stage: stage.id, short: farm && !('error' in farm) ? farm.short : 0, before: info.spec.steps[farmBefore]?.text ?? null })}`);
-    else await runFarm(quote);
+    else {
+        try {
+            await runFarm(quote);
+        } catch (error) {
+            const shutIn = shutInQuestIndex(info.spec.steps, startView, (error as Error).message);
+            if (shutIn < 0) throw error;
+            inPlaceIndex = shutIn;
+            farmBefore = shutIn + 1;
+            farmDeferred = true;
+            resumeSweep = sweepQuestName(info.spec.steps[shutIn]!.text);
+            emit(`PLAN_ROW_SHUT_IN ${JSON.stringify({ stage: stage.id, quest: resumeSweep, stepIndex: shutIn })}`);
+        }
+    }
     const deferredFarm = async () => {
         farmDeferred = false;
         curView = observedView() ?? curView;
