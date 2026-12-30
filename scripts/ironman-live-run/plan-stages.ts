@@ -1846,6 +1846,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The bank stop of Tribal Totem makes room for the Karamja visit of the next quest, and the prayer comes from the church
     // on the way to the ship: the potion then needs no trip to Ardougne and back.
     'karamja-visit': { 'qp-mid-late': spec => stepSetting(spec, ' sweep totem', 'QUEST_KARAMJA_VISIT=1') },
+    // With `horror-scorpion-late` the two quests stand in one row, and no Lundail trip before it buys the runes of the second.
+    'horror-runes': { 'qp-mid-late': spec => (spec.steps.some(s => s.text.includes(' sweep horror')) ? stepSetting(spec, ' sweep scorpion', 'QUEST_HORROR_RUNES=1') : spec) },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
         'smith-superheat-shop-99': spec => ({
