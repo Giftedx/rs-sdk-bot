@@ -413,6 +413,11 @@ async function openNpcShop(q: QuestPrepHandle, npcPattern: RegExp): Promise<void
         }
         const keeper = findNearestNpc(q, (n: any) => npcPattern.test(n.name ?? ''));
         if (!keeper) { await q.waitTicks(2); continue; }
+        // A keeper can stand behind the shut door of a back room. A click with no route sends nothing, so the walk opens the door first.
+        if (keeper.reachable === false) {
+            await q.travel('to the shop keeper', { x: keeper.x, z: keeper.z, tol: 0 });
+            if (findNearestNpc(q, (n: any) => npcPattern.test(n.name ?? ''))?.reachable === false) continue;
+        }
         const tradeOp = q.opIndex(keeper, /^trade$/i);
         if (tradeOp > 0) await q.s.direct({ type: 'interactNpc', npcIndex: keeper.index, optionIndex: tradeOp, reason: 'open shop' });
         else await q.talkTo(keeper);

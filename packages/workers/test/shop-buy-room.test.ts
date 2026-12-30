@@ -102,6 +102,28 @@ test('buyFromNpcShop drops junk before the shop opens so every unit of the buy f
     expect(tick).toBeLessThan(3);
 });
 
+// Lowe walked behind the shut door of his back room (route 52823730514 seed 85): the click found no route, so nothing was
+// sent, and the row ended on 26 ticks of standing.
+test('a shop keeper behind a shut door is walked to before the click', async () => {
+    const order: string[] = [], keeper = { index: 7, name: 'Lowe', distance: 2, x: 3236, z: 3426, reachable: false, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] };
+    let open = false, bows = 0;
+    const q = {
+        s: {
+            client: { objType: () => ({ stackable: false }) },
+            direct: async (a: { type: string }) => { order.push(a.type); if (a.type === 'interactNpc' && keeper.reachable) open = true; return { success: keeper.reachable }; },
+            bot: { openShop: async () => { order.push('openShop'); }, buyFromShop: async () => { bows++; }, closeShop: async () => { open = false; } },
+        },
+        st: () => ({ shop: { isOpen: open, shopItems: [{ id: 841, name: 'Shortbow', count: 4 }] }, nearbyNpcs: [keeper] }),
+        inv: () => [], cnt: () => bows, guard: async () => {}, dialogOpen: () => false, talkTo: async () => {}, waitTicks: async () => {},
+        opIndex: () => 3, waitUntil: async (pred: () => boolean) => pred(),
+        travel: async (_label: string, to: { x: number; z: number; tol?: number }) => { order.push(`travel ${to.x},${to.z},${to.tol}`); keeper.reachable = true; },
+        fail: async (msg: string) => { throw Error(msg); },
+    } as unknown as QuestPrepHandle;
+    await buyFromNpcShop(q, /^lowe$/i, [{ id: 841, pattern: /^shortbow$/i, wantTotal: 1 }]);
+    expect(order).toEqual(['travel 3236,3426,0', 'interactNpc']);
+    expect(bows).toBe(1);
+});
+
 test('the Digsite shop kit is bought only while it is missing and the pack coins cover it', () => {
     expect(digShopKitShort([], 60)).toEqual([229, 233]);
     expect(digShopKitShort([{ id: 233, count: 1 }], 60)).toEqual([229]);
