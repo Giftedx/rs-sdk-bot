@@ -185,6 +185,8 @@ export function pocketEffect(
 
 /** A Hitpoint comes back each 100 ticks. */
 const POCKET_REST_TICKS = 110;
+/** The walks back to its site that one farm of a row makes. */
+const POCKET_RETURNS = 5;
 
 export interface PocketOptions {
     successes: number;
@@ -309,6 +311,11 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
     let eaten = 0;
     let noProgress = 0;
     let ownStunTick = -1;
+    // The NPC of the last pick, and the last damage before that pick.
+    let ownTarget = -1;
+    let damageBeforePick = -1;
+    let missed = -1;
+    let returns = 0;
     let stop = 'target';
     let failure = '';
     void s.ended.then(() => {
@@ -363,11 +370,21 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
     try {
         while (successes < o.successes && attempts < o.attempts && !over()) {
             const q = st()?.player;
-            // The damage of a failed pick shows as combat for longer than its stun. Only a later hit or a target is a fight.
-            const fight = !!q?.combat?.inCombat && !(ownStunTick >= 0 && q.combat.targetType === 'none' && q.combat.lastDamageTick <= ownStunTick);
-            if (!q || q.level !== p0.level || Math.max(Math.abs(q.worldX - p0.worldX), Math.abs(q.worldZ - p0.worldZ)) > 8 || fight) {
-                throw Error('pickpocket site/combat changed');
+            // The damage of a failed pick shows as combat for longer than its stun, and so does a pick that still follows an
+            // NPC behind a wall. Only a later hit or another target is a fight.
+            const c0 = q?.combat;
+            const ownPick = c0?.targetType === 'npc' && c0.targetIndex === ownTarget && c0.lastDamageTick <= Math.max(ownStunTick, damageBeforePick);
+            const ownStun = ownStunTick >= 0 && c0?.targetType === 'none' && c0.lastDamageTick <= ownStunTick;
+            const fight = !!c0?.inCombat && !ownPick && !ownStun;
+            const strayed = !!q && Math.max(Math.abs(q.worldX - p0.worldX), Math.abs(q.worldZ - p0.worldZ)) > 8;
+            if (!q || q.level !== p0.level || fight || (strayed && !o.rest)) throw Error('pickpocket site/combat changed');
+            if (strayed) {
+                // The targets of a long farm lead the thief off the site.
+                if (++returns > POCKET_RETURNS) throw Error('pickpocket site/combat changed');
+                await s.bot.walkTo(p0.worldX, p0.worldZ, 2);
+                continue;
             }
+            damageBeforePick = c0?.lastDamageTick ?? -1;
             if (hp() <= o.eatAt && o.food && (read().items[o.food] ?? 0) > o.foodReserve) {
                 const eatReady = s.tick() >= lastEatTick + 3;
                 if (!eatReady && hp() <= o.hpFloor + p.damage) {
@@ -410,17 +427,22 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             }
             await s.bot.dismissBlockingUI();
             if (over()) break;
-            const npc = st()
-                ?.nearbyNpcs.filter(
-                    n =>
-                        p.npcs.includes(n.id) &&
-                        n.reachable !== false &&
-                        !n.inCombat &&
-                        n.distance <= 5 &&
-                        n.optionsWithIndex.some(v => v.opIndex === 3 && /^pick.?pocket$/i.test(v.text)),
-                )
-                .sort((a, b) => a.distance - b.distance)[0];
+            // The NPC that the last pick did not reach comes last.
+            const target = () =>
+                st()
+                    ?.nearbyNpcs.filter(
+                        n =>
+                            p.npcs.includes(n.id) &&
+                            n.reachable !== false &&
+                            !n.inCombat &&
+                            n.distance <= 5 &&
+                            n.optionsWithIndex.some(v => v.opIndex === 3 && /^pick.?pocket$/i.test(v.text)),
+                    )
+                    .sort((a, b) => Number(a.index === missed) - Number(b.index === missed) || a.distance - b.distance)[0];
+            const npc = target();
             if (!npc) {
+                // A row waits for its targets to wander back.
+                if (o.rest && (await wait(() => !!target(), POCKET_REST_TICKS))) continue;
                 stop = 'target missing';
                 break;
             }
@@ -428,6 +450,8 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
             const c = cursor();
             const sendTick = s.tick();
             attempts++;
+            ownTarget = npc.index;
+            missed = -1;
             if (!(await s.sdk.sendInteractNpc(npc.index, 3)).success) throw Error('pickpocket dispatch refused');
             const event = () => {
                 const messages = (st()?.gameMessages ?? []).filter(m => (m.observationId ?? m.tick) > c).map(m => m.text);
@@ -481,7 +505,8 @@ export async function runPickpockets(s: Session, p: PocketProfile, o: PocketOpti
                 }
                 await waitExactTick(readyTick);
             } else if (effect === 'none') {
-                if (++noProgress >= Math.min(3, o.maxNoProgress)) {
+                missed = npc.index;
+                if (++noProgress >= (o.rest ? o.maxNoProgress : Math.min(3, o.maxNoProgress))) {
                     stop = 'no effect';
                     break;
                 }

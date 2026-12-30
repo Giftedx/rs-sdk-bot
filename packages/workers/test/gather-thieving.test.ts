@@ -1757,6 +1757,58 @@ for (const [initialHp, attacked] of [[30, false], [12, false], [30, true]] as co
     });
 }
 
+// A man walked behind a wall under the click. The client still names him as the target, with no new damage.
+for (const [name, hit, stray] of [['goes on with another man', false, false], ['stops when something hits the thief', true, false], ['walks back to its site', false, true]] as const) {
+    test(`a pick that does not reach its man ${name}`, async () => {
+        const p = pocketProfs.find(x => x.name === 'man')!;
+        let tick = 0, xp = 0, coins = 0, revision = 0, x = 3200, walks = 0;
+        const picks: number[] = [], messages: any[] = [], listeners = new Set<() => void>();
+        const combat = { inCombat: false, targetType: 'none', targetIndex: -1, lastDamageTick: 0 };
+        const pack = () => coins > 0 ? [{ id: 995, count: coins, slot: 1, optionsWithIndex: [] }] : [];
+        const man = (index: number, distance: number) => ({ id: p.npcs[0], index, distance, inCombat: false, reachable: true, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] });
+        const s: any = {
+            tick: () => tick,
+            ended: new Promise(() => {}),
+            onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+            sdk: {
+                getInventory: pack,
+                getSkill: (skill: string) => ({ level: skill === 'Hitpoints' ? 9 : 99, baseLevel: 99 }),
+                getSkillXp: () => xp,
+                getState: () => ({
+                    player: { lifeId: 1, worldX: x, worldZ: 3200, level: 0, combat },
+                    inventory: pack(),
+                    gameMessages: messages,
+                    nearbyNpcs: [man(4, 1), man(5, 2)],
+                }),
+                sendInteractNpc: async (index: number) => {
+                    picks.push(index);
+                    if (picks.length === 1) {
+                        Object.assign(combat, { inCombat: true, targetType: 'npc', targetIndex: index });
+                        if (hit) setTimeout(() => { combat.lastDamageTick = tick; }, 5);
+                        if (stray) x += 9;
+                    } else {
+                        xp += p.xp;
+                        coins += 3;
+                        messages.push({ text: `You pick the ${p.pocket}.`, tick, observationId: ++revision });
+                    }
+                    return { success: true };
+                },
+            },
+            bot: { dismissBlockingUI: async () => {}, walkTo: async () => { walks++; x = 3200; } },
+        };
+        const timer = setInterval(() => { tick++; for (const f of [...listeners]) f(); }, 1);
+        try {
+            const result = await runPickpockets(s, p, { ...pocketOpts, food: 0, eatAt: 3, hpFloor: 3, rest: true });
+            if (hit) expect(result).toMatchObject({ ok: false, failure: 'Error: pickpocket site/combat changed', attempts: 1 });
+            else {
+                expect(result).toMatchObject({ ok: true, successes: 1, attempts: 2 });
+                expect(picks).toEqual([4, 5]);
+            }
+            expect(walks).toBe(stray ? 1 : 0);
+        } finally { clearInterval(timer); }
+    });
+}
+
 // --- Nature chest (formerly microbot-b-nature-chest.test.ts) ---
 const natureState = (n = 0, coins = n * 3, xp = n * 25) =>
     ({

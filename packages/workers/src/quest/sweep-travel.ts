@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { clearShopItemDrained, DEFAULT_SHOP_DRAINED_COOLDOWN_MS, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
 import { sellersByDistance, sellerShelf } from '../../../core/src/shop-index';
+import { shopUnitPrice } from '../market/shop-price';
 import { waitShelfBuying } from '../../../core/src/shop-stock-wait';
 import { accountOf, sessionDied } from '../../../core/src/bot';
 import { crossesSea, landmass, SEA } from '../../../core/src/spawn-index';
@@ -3175,7 +3176,8 @@ export const mostShopPrice = (cost: number): number => Math.max(1, cost * 6);
 /**
  * The failure text when the coins held cannot pay the rest of an order, or null when they can: at any shop, or at this
  * shelf, which still holds `shelfLeft` units that the coins did not pay. The sweep then walks to no further seller. The
- * text names the coins for the rest at the highest price, and the plan row farms them (plan-row-live.ts coinRepairStep).
+ * text names the coins for the rest at the highest price and `later`, the coins of the purchases after this one, and the
+ * plan row farms them all in one trip (plan-row-live.ts coinRepairStep).
  */
 export function outOfCoinsText(
     bought: number,
@@ -3184,11 +3186,28 @@ export function outOfCoinsText(
     coins: number,
     cost: number,
     shelfLeft = 0,
+    later = 0,
 ): string | null {
     const still = (b.atLeast ?? b.count) - bought;
     const unpaid = shelfLeft > 0 && coins < mostShopPrice(cost);
     if (still <= 0 || (coins >= still * leastShopPrice(cost) && !unpaid)) return null;
-    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left), missing 995:${coins + still * mostShopPrice(cost)}`;
+    return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left), missing 995:${coins + still * mostShopPrice(cost) + later}`;
+}
+
+/** The coins of the purchases `buys` at the prices of the open shelf `open`, and at the value of an item that it does not sell. */
+export function laterBuyCoins(
+    buys: readonly Pick<Buy, 'id' | 'count' | 'atLeast'>[],
+    open: { npcId: number; items: readonly { id: number; count: number }[]; sell: number; delta: number } | null,
+): number {
+    let coins = 0;
+    for (const b of buys) {
+        const item = catalogItem(b.id), units = b.atLeast ?? b.count, row = open?.items.find(i => i.id === b.id);
+        if (!item || units <= 0) continue;
+        const base = row && open ? sellerShelf(open.npcId, item.debugname)?.stock : undefined;
+        const last = row && base !== undefined ? shopUnitPrice(item.cost ?? 1, open!.sell, open!.delta, Math.max(1, row.count - units + 1), base) : Math.max(1, item.cost ?? 1);
+        coins += units * last;
+    }
+    return coins;
 }
 
 // A seller is in reach within FAR_SELLER tiles of here or of the destination. A seller across the sea counts SEA tiles
@@ -3584,7 +3603,8 @@ export async function buyFromShops(
                     if (held(b.id) <= had && held(COINS) === coinsNow && bought?.reason !== 'out_of_stock' && afterCount > 0) break;
                 }
                 console.log(`QUEST_SWEEP_BUY ${JSON.stringify({ item: b.id, name: b.name, count: b.count, npc: c.npc, before: had0, after: held(b.id), coinsBefore, coins: held(COINS), stock })}`);
-                const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0, shelfNow(b.id));
+                const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0, shelfNow(b.id),
+                    laterBuyCoins(left, shelfNow(b.id) > 0 ? { npcId: c.npcId, items: st().shop.shopItems, sell: st().shop.shopConfig?.sellMultiplier ?? 1000, delta: st().shop.shopConfig?.haggle ?? 10 } : null));
                 if (broke) return broke;
                 const moreAtSameShop = held(b.id) >= target && left.some(x =>
                     !emptyAt.get(c.npcId)?.has(x.id)
