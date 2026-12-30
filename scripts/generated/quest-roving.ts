@@ -199,10 +199,10 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             can ??= await groundSteps();
             const way = planTirannwn(can, { x: x(), z: z() }, { x: GATE.x + 1, z: GATE.z - 1 });
             if (way === undefined) await q.fail(`${label}: no way on foot from ${x()},${z()}, and no runes for a teleport`);
-            const t0 = q.T();
+            const hp0 = q.hp(), heal0 = packHeal(), t0 = q.T();
             await walkLeg('to the gate', way!);
             await doorTo('Arandar gate', GATE, () => z() > GATE.z);
-            console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, way })}`);
+            console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, hp0, hp: q.hp(), heal0, heal: packHeal(), way })}`);
         };
         const toCamp = async () => {
             if (place() !== 'tirannwn') {
@@ -226,9 +226,9 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
                 await cast('off the ways of Isafdar', by!);
                 return toCamp();
             }
-            const t0 = q.T();
+            const hp0 = q.hp(), heal0 = packHeal(), t0 = q.T();
             await walkLeg('to the elves', way);
-            if (way) console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, way })}`);
+            if (way) console.log(`ROVING_WALK ${JSON.stringify({ ticks: q.T() - t0, hp0, hp: q.hp(), heal0, heal: packHeal(), way })}`);
         };
         const elves = async (): Promise<void> => {
             const here = () => !!q.npc(ISLWYN) && !!q.npc(ELUNED);
@@ -416,7 +416,7 @@ async function runLeg(leg: Leg): Promise<Leg | null> {
             const open = ROVING_QUESTS.filter(name => flags.length && !flags.some((f: any) => f.name === name && f.state === 'complete'));
             if (stage < ROVING.complete && (open.length || agility < ROVING_AGILITY)) await q.fail(`Roving Elves needs ${[...open, ...(agility < ROVING_AGILITY ? [`Agility ${ROVING_AGILITY}`] : [])].join(', ')}`);
         }
-        console.log(`ROVING_START ${JSON.stringify({ stage, place: place(), relogs: leg.relogs, short: rovingShort(kit(), held) })}`);
+        console.log(`ROVING_START ${JSON.stringify({ hp: q.hp(), heal: packHeal(), stage, place: place(), relogs: leg.relogs, short: rovingShort(kit(), held) })}`);
         // Eluned makes another seed only when the bank holds none.
         if (stage === ROVING.seedEnchanted && !held(ITEM.seed)) await bankStop();
         let stuck = 0;
