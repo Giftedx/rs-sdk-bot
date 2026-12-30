@@ -1804,6 +1804,12 @@ export const ALMERA_WALK_STEP: RowStep = {
     text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
     needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
 };
+/** Roving Elves casts Ardougne Teleport three times, for six laws. A visit takes about 310 ticks, and each way out of Tirannwn on foot about
+ *  280 more than a cast. The four laws beyond them are for the city teleports of The Golem. */
+const ROVING_RUNES_STEP: RowStep = {
+    text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, 10, { 555: 6 }), quest: 'Roving Elves',
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 6,
+};
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1918,6 +1924,13 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             evidence: 'extra:cook-late-sweep (sweep cook from Varrock East bank with banked empty bucket and teleports)',
         }),
     },
+    'roving-elves': {
+        'fishing-contest': spec => ({
+            ...spec, steps: [...spec.steps, ROVING_RUNES_STEP, quester('roving', 'Roving Elves')],
+            evidence: `${spec.evidence}; Roving Elves: extra:roving-full from Varrock with the goods of a late account, extra:roving-early from the end of Regicide, and extra:roving-resume-3, extra:roving-resume-tomb, extra:roving-resume-ledge, extra:roving-resume-5 and extra:roving-resume-gift from a stop inside it. extra:roving-no-laws walks out of Tirannwn without a law rune, and extra:roving-lost-pebble goes to Golrie`,
+        }),
+    },
+    'the-golem': { 'fishing-contest': spec => ({ ...spec, steps: [...spec.steps, quester('golem', 'The Golem')] }) },
 };
 
 /** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */
