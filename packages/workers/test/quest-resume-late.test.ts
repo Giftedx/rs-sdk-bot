@@ -13,6 +13,17 @@ import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
 
+// A row asks a started quest whether it goes on where the account stands (QuestResume.inPlace) before its first walk to a
+// bank, a shop or the coin farm. A quest with a closed place and no answer strands the row there: that walk finds no route.
+// These quests give no answer. Whether each has a closed place is not checked. Remove a quest when it answers, and add none.
+const NO_ANSWER = new Set(('blackknight crest death demon druid druidspirit drunkmonk eadgar elena gobdip haunted hauntedmine horror itgronigen '
+    + 'itwatchtower merlin misc murder prince routequest sheep troll trolllove').split(' '));
+
+test('a quest that resumes says where it goes on in place', () => {
+    const silent = Object.keys(QUEST_RESUME).filter((quest) => !QUEST_RESUME[quest]!.inPlace && !NO_ANSWER.has(quest));
+    expect(silent).toEqual([]);
+});
+
 // The string literals of a server journal script in source order, as the client receives them: colour tags and |
 // line breaks included.
 function literals(file: string): string[] {
