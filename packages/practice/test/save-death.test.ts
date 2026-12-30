@@ -21,6 +21,25 @@ test('an account that is dead at that tick dies at the next one with Hitpoints',
     expect(struck).toEqual([12]);
 });
 
+test('a second death comes its ticks after the first one, once', () => {
+    const struck: number[] = [];
+    armDeath('aiob_4', 10, { again: 5 });
+    for (const [at, hp] of [[10, 40], [11, 0], [14, 40], [15, 0], [16, 40], [17, 40], [40, 40]] as const) deathTick([player('aiob_4', at, hp)], p => struck.push(p.playtime));
+    expect(struck).toEqual([10, 16]);
+    expect(practiceDeath('aiob_4')?.second).toEqual({ at: 16, tile: [3200, 3201, 1] });
+    expect(() => armDeath('aiob_4', 10, { again: 0 })).toThrow('invalid death');
+});
+
+test('another player kills the account at its first tick in the Wilderness', () => {
+    const struck: number[] = [], killed: number[] = [];
+    armDeath('aiob_5', 10, { player: true });
+    for (const [at, z, level] of [[10, 3519, 0], [11, 3520, 1], [12, 3521, 0], [13, 3522, 0]] as const) {
+        deathTick([{ ...player('aiob_5', at), z, level }], p => struck.push(p.playtime), p => killed.push(p.playtime));
+    }
+    expect([struck, killed]).toEqual([[], [12]]);
+    expect(practiceDeath('aiob_5')).toMatchObject({ at: 12, tile: [3200, 3521, 0] });
+});
+
 test('a world that is no parked lockstep takes no death', async () => {
     const before = process.env.SIM_LOCKSTEP;
     delete process.env.SIM_LOCKSTEP;
