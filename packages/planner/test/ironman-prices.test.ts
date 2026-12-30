@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { routePrices, type ChainRow } from '../../../tools/ironman-calibrate';
 import practice from '../../../scripts/ironman-live-run/practice-ticks.json';
-import { SCORED_QUEST_POINTS, ironmanTarget, lateQuestPoints, loadIronmanAccountCuts, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, trySimulate, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
+import { SCORED_QUEST_POINTS, ironmanTarget, lateQuestPoints, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, simulateIronmanSchedule, trySimulate, validateIronmanActivities, withQuestMoves } from '../src/ironman-schedule';
 import { priceAge } from '../src/ironman-cli';
 import { optimizeIronmanSchedule } from '../src/ironman-model';
-import { loadIronmanPrices, newerRuns, pricedIronmanRows, wholeRoutes } from '../src/ironman-prices';
+import { loadIronmanPrices, movedRows, newerRuns, placedRows, pricedIronmanRows, wholeRoutes } from '../src/ironman-prices';
 
 const prices = loadIronmanPrices(), order = Object.keys(prices.rows), noRanks = { takenAt: 'none', boards: new Map() };
 const mean = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -56,7 +56,7 @@ test('a new whole route replaces the prices and the single rows that are older',
     const chain = (seed: number, cached = false): ChainRow[] => ['start', 'a', 'b'].map((row, i) => ({ seed, row, ticks: seed * 10 + i, logins: 0, cached }));
     const old = { ...prices, newer: [{ row: 'a', run: '5', source: 'x' }, { row: 'b', run: '20', source: 'y' }] };
     const now = routePrices(old, '10', ['camp-99'], new Map([[8, chain(8)], [7, chain(7)], [9, chain(9, true)]]), ['a', 'b']);
-    expect(now).toEqual({ run: '10', cuts: ['camp-99'], seeds: [7, 8], rows: { a: [71, 81], b: [72, 82] }, live: prices.live, newer: [{ row: 'b', run: '20', source: 'y' }] });
+    expect(now).toEqual({ run: '10', cuts: ['camp-99'], seeds: [7, 8], rows: { a: [71, 81], b: [72, 82] }, live: prices.live, needs: prices.needs, fights: prices.fights, newer: [{ row: 'b', run: '20', source: 'y' }] });
     expect(() => routePrices(old, '10', [], new Map([[7, chain(7, true)]]), ['a', 'b'])).toThrow(/no seed/);
     // A run that stopped after row b, and one that ran another order.
     expect(() => routePrices(old, '10', [], new Map([[7, chain(7)]]), ['a', 'b', 'c'])).toThrow('ran 2 of 3 rows: nothing in the place of c');
@@ -98,4 +98,19 @@ test('a newer price needs its cut, and the high seed costs more than the mean', 
 
 test('an order that plays the quests of no open skill late is valid', () => {
     expect(() => validateIronmanActivities(withQuestMoves(order, loadIronmanActivities(), prices.cuts), 'late order')).not.toThrow();
+});
+
+test('a search keeps each row behind the rows that supply it, and the played orders pass', () => {
+    const run = (list: readonly string[], cuts: readonly string[], from = list) => trySimulate(list, new Map(placedRows(pricedIronmanRows(list, cuts), from).map(row => [row.id, row])), noRanks, 'realistic', false);
+    for (const account of ['Haggisnt', 'HardRockCafe']) expect({ account, ...run(loadIronmanAccountOrder(account)!, loadIronmanAccountCuts(account)) }).toMatchObject({ account, ok: true });
+    const smith = 'smith-superheat-shop-99', rest = order.filter(row => row !== smith), place = (after: string) => rest.toSpliced(rest.indexOf(after) + 1, 0, smith);
+    // The row used 271 ore of mine-zoo-iron, and most of its Smithing XP came from the quests before it.
+    expect(run(place('monkey-madness'), prices.cuts, order)).toMatchObject({ ok: false, reason: `${smith} requires mine-zoo-iron first` });
+    expect(run(place('mine-zoo-iron'), prices.cuts, order)).toMatchObject({ ok: false, reason: expect.stringContaining(`${smith} requires smithing`) });
+    expect(movedRows(order, prices.cuts)).toEqual([]);
+    expect(movedRows(place('monkey-madness'), prices.cuts)[0]).toEqual({ row: smith, behind: 'monkey-madness', was: 'fletch-willow', run: prices.run });
+    // Ranged 30 comes before Big Chompy Bird Hunting without the cut that moves that quest, so its own need gives way.
+    const next = loadIronmanNextOrder()!, needs = (cuts: readonly string[]) => placedRows(pricedIronmanRows(next, cuts), next).find(row => row.id === 'ranged-30-unlock')!.requires ?? [];
+    expect(needs(loadIronmanNextCuts())).not.toContain('qp-frem-ikov-misc');
+    expect(needs(['chompy-late'])).toContain('qp-frem-ikov-misc');
 });

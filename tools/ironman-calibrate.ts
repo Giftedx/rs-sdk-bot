@@ -80,7 +80,7 @@ export function routePrices(before: IronmanPrices, run: string, cuts: readonly s
     return {
         run, cuts: [...cuts], seeds: whole.map(([seed]) => seed),
         rows: Object.fromEntries(order.map(row => [row, whole.map(([, list]) => list.find(r => r.row === row)!.ticks)])),
-        live: before.live, newer: before.newer.filter(n => later.has(n.run)),
+        live: before.live, needs: before.needs, fights: before.fights, newer: before.newer.filter(n => later.has(n.run)),
     };
 }
 
