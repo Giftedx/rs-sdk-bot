@@ -131,13 +131,20 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
     let walked: { ok: boolean; reason?: string; detail?: string } = { ok: false };
     const near = (q: any) => !!q?.player && q.player.level === d.at.level && cheb({ x: q.player.worldX, z: q.player.worldZ }, d.at) <= 1;
     try {
-        if (p.level === d.at.level && cheb({ x: p.worldX, z: p.worldZ }, d.at) <= NEAR_WALK) {
+        const plainWalk = async (): Promise<void> => {
+            const from = s.sdk.getState()?.player;
+            if (!from || from.level !== d.at.level || cheb({ x: from.worldX, z: from.worldZ }, d.at) > NEAR_WALK) return;
             await s.direct({ type: 'walkTo', x: d.at.x, z: d.at.z, running: true, reason: 'death-recovery' });
             if (await waitUntil(s, near, { timeoutTicks: NEAR_WALK, signal: stop.signal })) walked = { ok: true };
-        }
+        };
+        await plainWalk();
         const entered = walked.ok || stop.signal.aborted || !inEssenceMine(d.at) ? null : await enterEssenceMine(s, o, stop.signal, deadline - s.tick());
         if (entered && !entered.ok) walked = entered;
-        else if (!walked.ok && !stop.signal.aborted) walked = await o.walk(d.at, stop.signal, deadline - s.tick());
+        else if (!walked.ok && !stop.signal.aborted) {
+            walked = await o.walk(d.at, stop.signal, deadline - s.tick());
+            // The planned walk can end two tiles from its goal.
+            if (!near(s.sdk.getState()) && !stop.signal.aborted) await plainWalk();
+        }
     } finally { off(); walk = s.tick() - begin; }
     const q = s.sdk.getState()?.player;
     if (!q || q.level !== d.at.level || cheb({ x: q.worldX, z: q.worldZ }, d.at) > 1) return done('skip-walk', ` now=${q ? `${q.worldX},${q.worldZ},${q.level}` : '?'} reason=${walked.reason ?? 'not-there'}${walked.detail ? ` detail=${walked.detail.slice(0, 160)}` : ''}`);

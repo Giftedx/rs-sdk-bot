@@ -156,7 +156,8 @@ test('recovery: Aubury sends the bot into the essence mine, and the goods lie th
         return direct(a);
     };
     const result = recoverDeath(w.s, { ...death(0), at: mine }, {
-        walk: async to => { walks.push(to); w.st.player = { ...w.st.player, worldX: to.x, worldZ: to.z }; return { ok: true }; },
+        // The planned walk can end two tiles from its goal.
+        walk: async to => { walks.push(to); w.st.player = { ...w.st.player, worldX: to.x, worldZ: to.z + 2 }; return { ok: true }; },
         tables, danger: new Map(), friends: new Set(), log: l => w.lines.push(l),
     });
     for (let i = 0; i < 60 && !w.lines.length; i++) await w.run(1);
