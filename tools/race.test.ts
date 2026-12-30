@@ -453,6 +453,9 @@ test('a run names the source of its row ticks, and a run with its own order need
     });
     withRun('RaceTest', [{ row: 'cooks-assistant' }], {}, race => expect([race.runs[0]!.source, race.faults]).toEqual(['our last three runs', []]));
     withRun('RaceTest', [], {}, race => expect(race.runs[0]!.source).toBe('the plan'));
+    // HaggisLuck plays the order NextSafe, and the practice run has the name of the order.
+    expect(practice.HaggisLuck).toBeUndefined();
+    withRun('HaggisLuck', [{ row: 'restless-ghost' }], {}, race => expect([race.runs[0]!.source, race.faults]).toEqual([`practice run ${practice.NextSafe!.run}`, []]));
     // DeadHaggis has its own order in ironman-seeds.json and no practice run of it.
     expect(practice.DeadHaggis).toBeUndefined();
     withRun('DeadHaggis', [{ row: 'cooks-assistant' }], {}, race => {

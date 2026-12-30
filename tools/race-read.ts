@@ -9,7 +9,7 @@ import { prayerBonesTarget, QUEST_PRAYER_XP } from '../packages/core/src/prayer-
 import { allFoodIds } from '../packages/core/src/sustain';
 import { parseSiteToken, type ResourceSite } from '../packages/core/src/site-census';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP, QP_CATEGORY, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
-import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
+import { ironmanOrderName, loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import {
     bestRun, blockPasses, BOARD_COUNT, completeBoards, finishedRun, goldPasses, goldSplits, lostRows, overallTarget, raceRun, rowTitle,
     type OwnRate, type PlannedRow, type Race, type RightNow, type RowPass, type RowWork, type TaskPace,
@@ -445,14 +445,16 @@ export function readRace(main: string, now: number): Race {
         };
         const status = readStatus(main, r.account), session = sessionOf(status), skills = Array.isArray(status.skills) ? status.skills : [];
         const current = r.stage && r.stage.status !== 'passed' ? rowOf(r.stage.stage) : undefined;
-        const own = practice[r.account], ownOrder = loadIronmanAccountOrder(r.account);
+        // A practice run has the name of the account or of the order that the account plays.
+        const practiceName = practice[r.account] ? r.account : ironmanOrderName(r.account);
+        const own = practice[practiceName], ownOrder = loadIronmanAccountOrder(r.account);
         const expected = own ? new Map([...usual, ...ownOrderTicks(own.ticks, file.passes, usualPace)]) : usual;
         const planned = plannedRows(r.account, expected), passed = new Set(file.rows.keys());
         const closed = closedBoards(planned, file.rows);
         const { clock, stageTicks, endOf } = readClock(file.log, current, session, closed, seen);
         // The rows to play come last, in the order of play. The place of a passed row changes no number.
         const started = (row: string) => passed.has(row) || row === current;
-        const order = withPracticeRows([...planned.filter(row => started(row.id)), ...orderOfPlay(planned.filter(row => !started(row.id)))], practiceCloses[r.account]?.closes ?? {}, passed);
+        const order = withPracticeRows([...planned.filter(row => started(row.id)), ...orderOfPlay(planned.filter(row => !started(row.id)))], practiceCloses[practiceName]?.closes ?? {}, passed);
         const fault = ownOrder?.some(row => !passed.has(row)) ? practiceFault(r.account, ownOrder, own) : null;
         if (fault) faults.push(fault);
         const row = accountPlanSchedule(r.account).order.find(x => x.id === current), receipt = [...file.rows.values()].sort(inTime).at(-1)?.state ?? null;
