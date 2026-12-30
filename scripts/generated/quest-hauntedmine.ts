@@ -17,7 +17,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, takeTreusRewardKey, treusDefeated, treusReserve, treusTrackCross, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, takeTreusRewardKey, treusDefeated, treusNorthLeg, treusReserve, treusTrackCross, treusTrackFree, treusWaypoints } from '../../packages/workers/src/quest/treus';
 import { HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 type L = { id: number; x: number; z: number };
@@ -383,6 +383,7 @@ try {
         const via = async (pts: Array<[number, number]>) => {
             for (const [wx, wz] of treusWaypoints(x(), z(), pts)) {
                 if (q.near(wx, wz, 0)) continue;
+                if (treusNorthLeg(x(), z(), wx, wz)) await q.waitUntil(() => treusTrackFree((q.st()?.nearbyNpcs ?? []).find((n: any) => /treus dayth|^ghost$/i.test(n.name))), 6);
                 await q.s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
                 await q.waitUntil(() => q.near(wx, wz, 0), 7);
             }

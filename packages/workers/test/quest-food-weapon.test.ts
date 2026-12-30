@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { treusCovered, treusReserve, treusTopUp } from '../src/quest/treus';
+import { TREUS_LONG_DAMAGE, treusCovered, treusNorthLeg, treusReserve, treusTopUp, treusTrackFree } from '../src/quest/treus';
 import { equipFirstOwned, type QuestPrepHandle } from '../src/quest/prep-utils';
 
 describe('quest food and weapon lists', () => {
@@ -17,6 +17,22 @@ describe('quest food and weapon lists', () => {
         expect(treusCovered(99, [...pack, ...extra])).toBe(true);
         expect(treusTopUp(99, pack, [{ id: 2327, count: 3 }], 0)).toEqual([]);
         expect(treusTopUp(99, [{ id: 385, count: 9 }], [{ id: 2327, count: 3 }], 8)).toEqual([]);
+        // The lost fight started with 3 sharks and 8 salmon. Owned salmon in free slots carries the longer fight.
+        const lost = [{ id: 385, count: 3 }, { id: 329, count: 8 }];
+        expect(treusCovered(99, lost)).toBe(true);
+        expect(treusTopUp(99, lost, [{ id: 329, count: 40 }], 12, TREUS_LONG_DAMAGE)).toEqual([{ id: 329, count: 7 }]);
+    });
+
+    test('the north track of the Treus room is crossed right after an attack', () => {
+        expect(treusNorthLeg(2781, 4461, 2787, 4461)).toBe(true);
+        expect(treusNorthLeg(2787, 4461, 2781, 4461)).toBe(true);
+        // The way up the west side and the push recovery to 2786,4461 stay off the track or must not wait on it.
+        expect(treusNorthLeg(2781, 4457, 2781, 4461)).toBe(false);
+        expect(treusNorthLeg(2786, 4462, 2786, 4461)).toBe(false);
+        expect(treusTrackFree({ animId: -1, hp: 40 })).toBe(false);
+        expect(treusTrackFree({ animId: 1435, hp: 40 })).toBe(true);
+        expect(treusTrackFree({ animId: -1, hp: 0 })).toBe(true);
+        expect(treusTrackFree(undefined)).toBe(true);
     });
 
     test('equipFirstOwned reports a refused wield as no weapon', async () => {

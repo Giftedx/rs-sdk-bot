@@ -92,8 +92,8 @@ test('owned salmon covers the worst Treus fight, so the shark trip fishes only w
     // At 30 hitpoints the trip fishes the sharks of Treus and those of the Priest in Peril fight, not the 22 of the method's own target.
     const short = treusSharkShortfall(stock(0), 30);
     expect(short).toBeGreaterThan(0);
-    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['priest in peril']), true, 30).fallbackMealTarget).toBe(short);
-    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true, 30).fallbackMealTarget).toBeGreaterThan(short);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['priest in peril']), true, 30).fallbackMealTarget).toBe(short + 1);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true, 30).fallbackMealTarget).toBeGreaterThan(short + 1);
 });
 
 test('owned pies and a pizza cover the Treus fight that 12 salmon alone leave short', () => {

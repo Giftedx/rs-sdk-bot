@@ -102,6 +102,8 @@ const TARGET_DECENT_MEALS = 40;
  * no meal in 20 to 24 whole-route plays each. A trip to Catherby for 40 meals took 883 ticks.
  */
 const SPARE_MEALS = 5;
+/** Sharks beyond the Treus shortfall, once the account fishes for it anyway. A shark takes about 34 ticks, a lost fight about 2,000. */
+const TREUS_SPARE_SHARKS = 1;
 const EDGEVILLE_MIN_PLAIN_FOOD = 5;
 const AIR_RUNE = 556;
 const WATER_RUNE = 555;
@@ -1352,7 +1354,7 @@ export function planMorytaniaPrep(
     // chain's earlier scripted fight (Priest in Peril), because the sweep stages sharks before salmon.
     const treusShort = !hauntedDone && canSupplySharks ? treusSharkShortfall(countOf, hitpoints) : 0;
     const bossSharks = treusShort > 0
-        ? treusShort + (done?.has('priest in peril') ? 0 : fightMeals('priestperil', hitpoints))
+        ? treusShort + TREUS_SPARE_SHARKS + (done?.has('priest in peril') ? 0 : fightMeals('priestperil', hitpoints))
         : 0;
     const ordinaryShort = (!hauntedDone || !morttonDone || !myrequeDone)
         && decentMeals < (canSupplySharks ? SPARE_MEALS : TARGET_DECENT_MEALS)

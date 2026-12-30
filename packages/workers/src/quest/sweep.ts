@@ -266,7 +266,7 @@ import {
     trainFishing,
     walkFar,
 } from './sweep-travel';
-import { treusTopUp } from './treus';
+import { TREUS_LONG_DAMAGE, treusTopUp } from './treus';
 import type { SweepApiOptions } from './types';
 import { withOwnedBridgeBow, withSpareBridgeArrows } from './upass-bow';
 import { withOwnedCrestMoulds } from './sweep-needs';
@@ -2960,7 +2960,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (quest === 'hauntedmine') {
                 const left = rows().map((r) => ({ id: r.id, count: r.count - countItems(p.withdraw, r.id) }));
-                const extra = treusTopUp(baseLevel('Hitpoints'), [...pack(), ...p.withdraw], left, 28 - stays - curSlots - QUEST_PICKUP_SLOTS);
+                const extra = treusTopUp(baseLevel('Hitpoints'), [...pack(), ...p.withdraw], left, 28 - stays - curSlots - QUEST_PICKUP_SLOTS, TREUS_LONG_DAMAGE);
                 for (const food of extra) {
                     const w = p.withdraw.find((x) => x.id === food.id);
                     if (w) w.count += food.count;

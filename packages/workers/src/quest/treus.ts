@@ -115,6 +115,21 @@ export function treusTrackCross(npcs: readonly { x: number; z: number }[], north
     return north ? way : way.reverse();
 }
 
+/** The animation that the ghost plays on each attack, for one tick (hauntedmine_boss_ghost.rs2 hauntedmine_boss_timer). */
+export const TREUS_ATTACK_ANIM = 1435;
+
+/**
+ * Is this leg the way between the west end and the north cast tile? The crane blocks row 4461 there, so the run takes
+ * 2 ticks on the z 4462 cart track. A cart that catches the player rolls a hit of up to 10 on each tick, where any
+ * other attack rolls one in 5 ticks: it cost 32 and 28 Hitpoints in two of three fights (hosted run 52674523341).
+ */
+export const treusNorthLeg = (x: number, z: number, wx: number, wz: number) =>
+    z >= 4459 && z <= 4461 && wz === 4461 && (x <= 2783 && wx >= 2786 || x >= 2786 && x <= 2789 && wx <= 2783);
+
+/** The ghost attacks once in 5 ticks, so the 3 ticks after an attack are free. A dead or absent ghost sends no cart. */
+export const treusTrackFree = (ghost: { animId?: number; hp?: number | null } | undefined) =>
+    !ghost || ghost.hp === 0 || ghost.animId === TREUS_ATTACK_ANIM;
+
 // The ghost can fade on the final hit without advancing the quest. Reserve
 // healing for the walk to the east door even during a long round. The walk takes 13 to 19 ticks, and the ghost attacks
 // once in 5 ticks for 10 at most under Protect from Missiles (hauntedmine_boss_ghost.rs2), so it costs 40 at most. A
@@ -126,22 +141,24 @@ export function treusReserve(hp: number, pack: readonly {id: number; count: numb
     return { effective, leave: effective < (starting ? 155 : TREUS_EXIT_RESERVE) };
 }
 
-// The most that one Treus fight takes. Two hosted fights took 131 and 134 while the ghost lost 81 of its 100 hitpoints
-// (cut sweep 51837585403, seed 9), so about 165 to its end.
+// The damage that the owned food must cover without a trip for more. 33 won fights took 152 at most. Two hosted fights took
+// 131 and 134 while the ghost lost 81 of its 100 Hitpoints (cut sweep 51837585403, seed 9), so about 165 to its end.
 export const TREUS_WORST_DAMAGE = 165;
+/** A longer fight took 206 before the ghost was dead (hosted run 52674523341, seed 9). Owned food in a free slot is free, so the pack takes this much. */
+export const TREUS_LONG_DAMAGE = 230;
 /** Whether these meals carry the worst fight and still leave the exit reserve. */
-export const treusCovered = (hp: number, pack: readonly { id: number; count: number }[]): boolean =>
-    !treusReserve(treusReserve(hp, pack, true).effective - TREUS_WORST_DAMAGE, [], false).leave;
+export const treusCovered = (hp: number, pack: readonly { id: number; count: number }[], damage = TREUS_WORST_DAMAGE): boolean =>
+    !treusReserve(treusReserve(hp, pack, true).effective - damage, [], false).leave;
 
 /**
  * The owned food to add to a pack that does not carry the worst fight, the best healing first. A meal count alone lets a
  * pack of trout and salmon in. Pies and pizzas count here, because the script eats each food (resolveQuestFood).
  */
-export function treusTopUp(hp: number, pack: readonly { id: number; count: number }[], bank: readonly { id: number; count: number }[], slots: number): { id: number; count: number }[] {
+export function treusTopUp(hp: number, pack: readonly { id: number; count: number }[], bank: readonly { id: number; count: number }[], slots: number, damage = TREUS_WORST_DAMAGE): { id: number; count: number }[] {
     const out: { id: number; count: number }[] = [];
     const foods = bank.filter(i => i.count > 0 && foodTotalHeal(i.id) !== undefined).sort((a, b) => foodTotalHeal(b.id)! - foodTotalHeal(a.id)!);
     for (const food of foods) {
-        for (let n = 0; n < food.count && slots > 0 && !treusCovered(hp, [...pack, ...out]); n++, slots--) {
+        for (let n = 0; n < food.count && slots > 0 && !treusCovered(hp, [...pack, ...out], damage); n++, slots--) {
             const row = out.find(i => i.id === food.id);
             if (row) row.count++;
             else out.push({ id: food.id, count: 1 });
