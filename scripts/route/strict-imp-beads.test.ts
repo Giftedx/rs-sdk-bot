@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
-import { BEAD_REACH, chooseImp, fightStalled, IMP_BACK_TICKS, IMP_DEATH_TICKS, IMP_KILL_XP, ImpMemory, spawnRun, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
+import { BEAD_REACH, beadFirst, chooseImp, fightStalled, IMP_BACK_TICKS, IMP_DEATH_TICKS, IMP_KILL_XP, ImpMemory, spawnRun, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
 
 test('the hunt attacks an imp with one interaction, so the server follows it when it moves or teleports', () => {
     const imp = { index: 41, optionsWithIndex: [{ text: 'Examine', opIndex: 5 }, { text: 'Attack', opIndex: 2 }] };
@@ -159,4 +159,13 @@ test('inventory receipt ends the wait, missing receipt respects the stage deadli
         expect(s.tick()).toBe(Math.min(gain, 2));
         expect(skipped.size).toBe(gain === 1 ? 0 : 1);
     }
+});
+
+test('a needed bead comes before a walk to an imp, and ends a fight only before the bead leaves the view', () => {
+    expect(beadFirst(undefined, 12)).toBe(false);
+    expect(beadFirst({ distance: 9 }, 6)).toBe(true);
+    // Hosted run 52691955905, seed 15: the red bead lay 9 tiles away, the imp fled to the west, and at 16 tiles the bead
+    // left the list. The account passed it later at 2 tiles and took none for 490 ticks more.
+    expect(beadFirst({ distance: 9 }, 1)).toBe(false);
+    expect(beadFirst({ distance: 12 }, 2)).toBe(true);
 });

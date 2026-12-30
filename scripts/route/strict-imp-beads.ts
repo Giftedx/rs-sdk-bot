@@ -54,6 +54,15 @@ export function impExit(camp: { x: number; z: number }, target: number, coins: n
  * 100 ticks, and the walk back takes 10. The drop falls 4 to 5 ticks after the death, when the account is on its way.
  */
 export const BEAD_REACH = 20;
+/**
+ * A lying bead at this distance ends the fight. The state lists a ground item to 15 tiles, and an own drop that leaves
+ * the list after its drop window is no longer proved to be the account's own (ironman-ground.ts), so it stays there.
+ */
+export const BEAD_EDGE = 11;
+
+/** Whether a lying bead comes before the imp under attack. A fight beside the account ends first, while the bead stays in view. */
+export const beadFirst = (bead: { distance: number } | undefined, impDistance: number): boolean =>
+    !!bead && (impDistance > 2 || bead.distance >= BEAD_EDGE);
 
 export function nextBead(s: Session, needed: readonly number[], skipped: ReadonlyMap<string, number>) {
     if (!needed.length) return;
@@ -368,8 +377,7 @@ if (import.meta.main) {
                 }
                 // A hit teleported the imp away, and the account stands (imp.rs2: 1 hit in 10).
                 const moved = tiles(stood, here()) > 0;
-                // On the way to an imp a needed bead comes first. A fight beside the account ends before the walk back.
-                if (cur.distance > 2 && lyingBead()) break;
+                if (beadFirst(lyingBead(), cur.distance)) break;
                 stood = here();
                 if (st()?.player?.animId !== -1 || moved) quietFrom = ft;
                 if (!moved && fightStalled(cur.distance, ft - quietFrom, ft)) break;
