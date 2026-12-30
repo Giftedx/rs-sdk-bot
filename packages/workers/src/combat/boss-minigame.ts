@@ -49,7 +49,7 @@ const INSPECT_OP_RE = /^inspect$/i;
 const FILL_OP_RE = /^fill$/i;
 
 // ============================================================================
-// 1. Black Dragon Safe-Corridor Camp (Taverley Dungeon)
+// 1. Dragon camps from a tile that no dragon can stand beside (Taverley black dragons, King Black Dragon)
 // ============================================================================
 type CampTile = { x: number; z: number };
 
@@ -90,14 +90,61 @@ export function canShoot(tile: CampTile, sw: CampTile, range: number = BLACK_DRA
 
 export const swTile = (n: Pick<NearbyNpc, 'x' | 'z' | 'tileX' | 'tileZ'>): CampTile => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
 
-export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kills: number; stop?: () => boolean }) {
+/** What one dragon camp differs in: the target, the tile, the weapon and the rules of its fight. */
+export interface DragonCamp {
+    npc: number;
+    size: number;
+    hitpoints: number;
+    hide: number;
+    bones: number;
+    safe: CampTile;
+    /** The tiles where the account may start. */
+    entry: (p: CampTile) => boolean;
+    /** Ammunition in the quiver (13), or a thrown weapon in the hand (3). */
+    ammo: { slot: 3 | 13; ids: readonly number[] };
+    minAmmo: number;
+    aim: (sw: CampTile) => boolean;
+    /** Hold Protect from Magic while a dragon is in the fight. */
+    prayFight?: boolean;
+    /** A dragon that another player also fights is a target: several players share the lair. */
+    shared?: boolean;
+    /** Take each item of a kill, and the ammunition on other tiles while the next dragon is away. */
+    lootAll?: { respawn: number };
+    potions?: readonly CampPotion[];
+    /** A reason to end the camp at once. The prayers stay on for the way out. */
+    retreat?: (st: BotWorldState) => string | null;
+    label: string;
+}
+
+export interface CampPotion {
+    /** The dose ids, from the fullest vial to the last dose. */
+    doses: readonly number[];
+    due: (st: BotWorldState, sinceDose: number) => boolean;
+    /** The camp ends before a kill when this potion is due and no dose is left. */
+    needed?: boolean;
+}
+
+const VIAL = 229;
+
+const BLACK_CAMP: DragonCamp = {
+    ...BLACK_DRAGON,
+    entry: p => Math.abs(p.x - BLACK_DRAGON.safe.x) <= 1 && p.z <= BLACK_DRAGON.safe.z && p.z >= BLACK_DRAGON.safe.z - 3,
+    ammo: { slot: 13, ids: CAMP_ARROWS },
+    minAmmo: MIN_ARROWS,
+    aim: sw => canShoot(BLACK_DRAGON.safe, sw),
+    label: 'DRAGON_CAMP',
+};
+
+export const runBlackDragonCamp = (s: CombatSession, o: { cap: number; kills: number; stop?: () => boolean }) => runDragonCamp(s, BLACK_CAMP, o);
+
+export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap: number; kills: number; stop?: () => boolean }) {
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 20000 || !Number.isSafeInteger(o.kills) || o.kills < 1) {
         throw Error('invalid camp cap or kills');
     }
     const sess = s as Session;
     const eatHold = holdSessionEater(s.sdk);
     try {
-        const SAFE = BLACK_DRAGON.safe;
+        const SAFE = camp.safe;
         const st = () => s.sdk.getState();
         const me = () => st()?.player;
         const at = (t: CampTile) => {
@@ -109,16 +156,16 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
         const inv = () => s.sdk.getInventory();
         const eq = () => s.sdk.getEquipment();
         const held = (id: number) => countById(inv(), id);
-        const quiver = () => eq().find(i => i.slot === 13 && (CAMP_ARROWS as readonly number[]).includes(i.id));
+        const quiver = () => eq().find(i => i.slot === camp.ammo.slot && camp.ammo.ids.includes(i.id));
         const points = () => st()?.prayers?.prayerPoints ?? 0;
         const praying = () => !!st()?.prayers?.activePrayers?.[PROTECT_MAGIC];
         const own = (s.client as { selfSlot?: number } | undefined)?.selfSlot;
         const p0 = me();
-        if (!p0 || p0.level !== 0 || Math.abs(p0.worldX - SAFE.x) > 1 || p0.worldZ > SAFE.z || p0.worldZ < SAFE.z - 3) {
-            throw Error(`stage in the corridor at or south of ${SAFE.x},${SAFE.z}`);
+        if (!p0 || p0.level !== 0 || !camp.entry({ x: p0.worldX, z: p0.worldZ })) {
+            throw Error(`stage beside the camp tile ${SAFE.x},${SAFE.z}`);
         }
-        if (!eq().some(i => i.slot === 3) || (quiver()?.count ?? 0) < MIN_ARROWS) {
-            throw Error(`stage with a bow wielded and ${MIN_ARROWS} arrows in the quiver`);
+        if (!eq().some(i => i.slot === 3) || (quiver()?.count ?? 0) < camp.minAmmo) {
+            throw Error(`stage with a ranged weapon wielded and ${camp.minAmmo} of its ammunition`);
         }
         if (typeof st()?.autoRetaliateEnabled !== 'boolean') throw Error('auto-retaliate state unknown');
         const ammo = quiver()!.id;
@@ -151,13 +198,13 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
             const p = me();
             if (curHp < lastHp && hits++ < 20) {
                 console.log(
-                    `DRAGON_CAMP hit t=${s.tick() - start} hp=${lastHp}->${curHp} at=${p?.worldX},${p?.worldZ} pray=${praying() ? 1 : 0} by=${JSON.stringify((st()?.nearbyNpcs ?? []).filter(n => Number.isInteger(own) && n.targetIndex === 32768 + own!).map(n => `${n.name}@${swTile(n).x},${swTile(n).z}`))}`,
+                    `${camp.label} hit t=${s.tick() - start} hp=${lastHp}->${curHp} at=${p?.worldX},${p?.worldZ} pray=${praying() ? 1 : 0} by=${JSON.stringify((st()?.nearbyNpcs ?? []).filter(n => Number.isInteger(own) && n.targetIndex === 32768 + own!).map(n => `${n.name}@${swTile(n).x},${swTile(n).z}`))}`,
                 );
             }
             lastHp = curHp;
             hpMin = Math.min(hpMin, curHp);
         });
-        const dragons = () => (st()?.nearbyNpcs ?? []).filter(n => n.id === BLACK_DRAGON.npc && n.hp !== 0);
+        const dragons = () => (st()?.nearbyNpcs ?? []).filter(n => n.id === camp.npc && n.hp !== 0);
         const attackOp = (n: typeof dragons extends () => (infer U)[] ? U : never) => n.optionsWithIndex.find(v => ATTACK_OP_RE.test(v.text))?.opIndex;
         const backToSafe = async () => {
             if (at(SAFE)) return;
@@ -179,6 +226,30 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                 }
             }
         };
+        const potions: Record<number, number> = {};
+        const lastDose = new Map<CampPotion, number>();
+        const sinceDose = (p: CampPotion) => (lastDose.has(p) ? s.tick() - lastDose.get(p)! : Infinity);
+        const dose = (p: CampPotion) => p.doses.findLast(id => held(id) > 0);
+        const drinkDue = async () => {
+            for (const p of camp.potions ?? []) {
+                const now = st();
+                const id = dose(p);
+                if (!now || id === undefined || !alive() || !p.due(now, sinceDose(p))) continue;
+                const row = inv().find(i => i.id === id)!;
+                const before = held(id);
+                await s.sdk.sendUseItem(row.slot, row.optionsWithIndex.find(v => /^drink$/i.test(v.text))?.opIndex ?? 1);
+                if (!(await waitUntil(s, () => held(id) < before || !alive(), { timeoutTicks: 4 })) || !alive()) continue;
+                const next = p.doses[p.doses.indexOf(id) + 1] ?? VIAL;
+                potions[id] = (potions[id] ?? 0) - 1;
+                potions[next] = (potions[next] ?? 0) + 1;
+                lastDose.set(p, s.tick());
+            }
+        };
+        const drops: Record<number, number> = {};
+        const retreat = () => {
+            const now = st();
+            return now ? (camp.retreat?.(now) ?? null) : null;
+        };
         const pray = async (on: boolean) => {
             if (praying() === on || (on && points() <= 0)) return;
             await s.sdk.sendTogglePrayer(PROTECT_MAGIC);
@@ -192,10 +263,10 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
             let bestDist = Infinity;
             for (let i = 0; i < npcs.length; i++) {
                 const n = npcs[i]!;
-                if (n.id !== BLACK_DRAGON.npc || n.hp === 0) continue;
-                if (n.inCombat && !(Number.isInteger(own) && n.targetIndex === 32768 + own!)) continue;
-                if (attackOp(n) === undefined || !canShoot(SAFE, swTile(n))) continue;
-                const hpVal = n.hp ?? BLACK_DRAGON.hitpoints;
+                if (n.id !== camp.npc || n.hp === 0) continue;
+                if (n.inCombat && !camp.shared && !(Number.isInteger(own) && n.targetIndex === 32768 + own!)) continue;
+                if (attackOp(n) === undefined || !camp.aim(swTile(n))) continue;
+                const hpVal = n.hp ?? camp.hitpoints;
                 if (
                     best === undefined
                     || (n.inCombat && !bestCombat)
@@ -211,30 +282,54 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
         };
         const intruder = () =>
             (st()?.nearbyNpcs ?? []).find(
-                n => n.id !== BLACK_DRAGON.npc && n.hp !== 0 && Number.isInteger(own) && n.targetIndex === 32768 + own! && attackOp(n) !== undefined,
+                n => n.id !== camp.npc && n.hp !== 0 && Number.isInteger(own) && n.targetIndex === 32768 + own! && attackOp(n) !== undefined,
             );
         const groundKey = (g: { id: number; x: number; z: number }) => `${g.id}:${g.x}:${g.z}`;
+        // The ammunition that missed lies where the dragon stood. The next dragon is away for a known time.
+        const gatherAmmo = async (respawn: number) => {
+            const until = s.tick() + respawn;
+            const tried = new Set<string>();
+            while (!over() && !dragons().length) {
+                const p = me()!;
+                const near = (g: { x: number; z: number }) => Math.max(Math.abs(g.x - p.worldX), Math.abs(g.z - p.worldZ));
+                const g = s.sdk
+                    .getGroundItems()
+                    .filter(i => i.id === ammo && !tried.has(groundKey(i)))
+                    .sort((a, b2) => near(a) - near(b2))[0];
+                // The way to the item and back to the camp tile must end before the dragon does.
+                if (!g || s.tick() + near(g) + Math.max(Math.abs(g.x - SAFE.x), Math.abs(g.z - SAFE.z)) + 6 > until) return;
+                tried.add(groundKey(g));
+                const before = held(ammo);
+                if (!(await s.sdk.sendPickup(g.x, g.z, g.id)).success) continue;
+                await waitUntil(s, () => held(ammo) > before || dragons().length > 0 || !alive(), { timeoutTicks: near(g) + 6 });
+            }
+        };
         const fetch = async (pile: CampTile) => {
             const shieldedDash = points() > 0 && hp() >= DASH_HP;
             const maxWait = shieldedDash ? 12 : OTHER_WAIT;
             const clearDist = shieldedDash ? 2 : OTHER_CLEAR;
-            for (let t = 0; t < maxWait && !over() && dragons().some(n => footprintDistance(swTile(n), pile) <= clearDist); t++) {
+            for (let t = 0; t < maxWait && !over() && dragons().some(n => footprintDistance(swTile(n), pile, camp.size) <= clearDist); t++) {
                 await waitTicks(s, 1);
             }
             await eat(DASH_HP);
             if (over()) return;
-            if (points() <= 0 && (hp() < DASH_HP || dragons().some(n => footprintDistance(swTile(n), pile) <= 2))) {
+            if (!camp.lootAll && points() <= 0 && (hp() < DASH_HP || dragons().some(n => footprintDistance(swTile(n), pile, camp.size) <= 2))) {
                 lostPiles++;
-                console.log(`DRAGON_CAMP pile left at ${pile.x},${pile.z}: no prayer and a dragon beside it`);
+                console.log(`${camp.label} pile left at ${pile.x},${pile.z}: no prayer and a dragon beside it`);
                 return;
             }
-            await pray(true);
+            // A lone dragon is away for its respawn time, so its pile needs no prayer until it is back.
+            if (!camp.lootAll || dragons().length) await pray(true);
             try {
-                const hide0 = held(BLACK_DRAGON.hide);
-                const bones0 = held(BLACK_DRAGON.bones);
-                for (const id of [BLACK_DRAGON.hide, BLACK_DRAGON.bones, ammo]) {
+                const hide0 = held(camp.hide);
+                const bones0 = held(camp.bones);
+                const extra = camp.lootAll
+                    ? [...new Set(s.sdk.getGroundItems().filter(g => g.x === pile.x && g.z === pile.z).map(g => g.id))].filter(id => ![camp.hide, camp.bones, ammo].includes(id))
+                    : [];
+                // The rare items come first: the pack can be nearly full.
+                for (const id of [...extra, camp.hide, camp.bones, ammo]) {
                     const g = s.sdk.getGroundItems().find(i => i.id === id && i.x === pile.x && i.z === pile.z);
-                    if (!g || (id === ammo && g.count < 5) || (id !== ammo && inv().length >= 28)) continue;
+                    if (!g || (id === ammo && g.count < 5 && !camp.lootAll) || (id !== ammo && inv().length >= 28)) continue;
                     const before = held(id);
                     const onTile = at(pile);
                     const sentTick = s.tick();
@@ -250,12 +345,15 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                         if (!(await s.sdk.sendPickup(g.x, g.z, g.id)).success) continue;
                         await waitUntil(s, () => held(id) > before || !alive(), { timeoutTicks: 14 });
                     }
+                    if (id !== ammo && held(id) > before) drops[id] = (drops[id] ?? 0) + held(id) - before;
                 }
-                hides += Math.max(0, held(BLACK_DRAGON.hide) - hide0);
-                bones += Math.max(0, held(BLACK_DRAGON.bones) - bones0);
+                if (camp.lootAll) await gatherAmmo(camp.lootAll.respawn);
+                hides += Math.max(0, held(camp.hide) - hide0);
+                bones += Math.max(0, held(camp.bones) - bones0);
             } finally {
                 if (alive()) {
                     const left = !at(SAFE);
+                    if (left && camp.lootAll && dragons().length) await pray(true);
                     await backToSafe();
                     if (left) strays--;
                     await pray(false);
@@ -296,12 +394,13 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
             let idle = 0;
             while (!over() && kills < o.kills) {
                 await backToSafe();
+                if ((reason = retreat() ?? '')) break;
                 await eat(EAT_AT);
                 if (hp() < EAT_AT && !inv().some(i => (CAMP_FOOD as readonly number[]).includes(i.id))) {
                     reason = 'out of food';
                     break;
                 }
-                if ((quiver()?.count ?? 0) < MIN_ARROWS) {
+                if ((quiver()?.count ?? 0) < camp.minAmmo) {
                     reason = 'arrows low';
                     break;
                 }
@@ -309,9 +408,17 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                     reason = 'pack full';
                     break;
                 }
+                if (camp.potions?.some(p => p.needed && dose(p) === undefined && p.due(st()!, sinceDose(p)))) {
+                    reason = 'potion out';
+                    break;
+                }
                 const foe = intruder();
                 const target = foe ?? pick();
                 if (!target) {
+                    if (dragons().length) {
+                        await drinkDue();
+                        if (camp.prayFight) await pray(true);
+                    }
                     await waitTicks(s, 1);
                     idle += 1;
                     if (idle >= 400) {
@@ -321,8 +428,10 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                     continue;
                 }
                 idle = 0;
-                const ground0 = new Set(s.sdk.getGroundItems().filter(g => g.id === BLACK_DRAGON.hide).map(groundKey));
-                if (target.id === BLACK_DRAGON.npc) tryMsbSnapshotSpec();
+                await drinkDue();
+                if (camp.prayFight) await pray(true);
+                const ground0 = new Set(s.sdk.getGroundItems().filter(g => g.id === camp.hide).map(groundKey));
+                if (target.id === camp.npc) tryMsbSnapshotSpec();
                 if (!(await s.sdk.sendInteractNpc(target.index, attackOp(target)!)).success) {
                     await waitTicks(s, 1);
                     continue;
@@ -335,7 +444,7 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                     if (!at(SAFE)) {
                         const p = me();
                         const q = (st()?.nearbyNpcs ?? []).find(v => v.index === target.index);
-                        console.log(`DRAGON_CAMP stray t=${s.tick() - start} at=${p?.worldX},${p?.worldZ} target=${q ? `${swTile(q).x},${swTile(q).z}` : 'gone'} hp=${hp()}`);
+                        console.log(`${camp.label} stray t=${s.tick() - start} at=${p?.worldX},${p?.worldZ} target=${q ? `${swTile(q).x},${swTile(q).z}` : 'gone'} hp=${hp()}`);
                         break;
                     }
                     const n = (st()?.nearbyNpcs ?? []).find(v => v.index === target.index && v.id === target.id);
@@ -343,7 +452,7 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                         gone = true;
                         break;
                     }
-                    if (target.id === BLACK_DRAGON.npc && !canShoot(SAFE, swTile(n))) {
+                    if (target.id === camp.npc && !camp.aim(swTile(n))) {
                         await s.sdk.sendWalk(SAFE.x, SAFE.z);
                         break;
                     }
@@ -351,24 +460,28 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                         lastXp = xp();
                         lastHit = s.tick();
                     }
+                    if (retreat()) break;
                     if (hp() < EAT_AT) {
                         await eat(EAT_AT);
                         lastHit = s.tick() - REATTACK;
                     }
+                    if (camp.potions) await drinkDue();
+                    if (camp.prayFight) await pray(true);
                     if (!foe && intruder()) break;
-                    if (target.id === BLACK_DRAGON.npc) tryMsbSnapshotSpec();
+                    if (target.id === camp.npc) tryMsbSnapshotSpec();
                     if (s.tick() - lastHit >= REATTACK) {
-                        if (target.id === BLACK_DRAGON.npc && !canShoot(SAFE, swTile(n))) break;
+                        if (target.id === camp.npc && !camp.aim(swTile(n))) break;
                         await s.sdk.sendInteractNpc(n.index, attackOp(n) ?? attackOp(target)!);
                         lastHit = s.tick();
                     }
                 }
-                if (!gone || target.id !== BLACK_DRAGON.npc) continue;
+                if (!gone || target.id !== camp.npc) continue;
+                if (camp.prayFight) await pray(false);
                 let pile: CampTile | undefined;
                 await waitUntil(
                     s,
                     () => {
-                        const g = s.sdk.getGroundItems().find(i => i.id === BLACK_DRAGON.hide && !ground0.has(groundKey(i)));
+                        const g = s.sdk.getGroundItems().find(i => i.id === camp.hide && !ground0.has(groundKey(i)));
                         if (g) pile = { x: g.x, z: g.z };
                         return !!g || !alive();
                     },
@@ -376,7 +489,7 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
                 );
                 if (!pile) continue;
                 kills++;
-                console.log(`DRAGON_CAMP kill ${kills} t=${s.tick() - start} pile=${pile.x},${pile.z} hp=${hp()} arrows=${quiver()?.count ?? 0}`);
+                console.log(`${camp.label} kill ${kills} t=${s.tick() - start} pile=${pile.x},${pile.z} hp=${hp()} arrows=${quiver()?.count ?? 0}`);
                 await fetch(pile);
             }
             if (!reason) reason = kills >= o.kills ? 'kills met' : o.stop?.() ? 'stopped' : !alive() ? 'life lost' : 'cap';
@@ -384,7 +497,7 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
             failure = String(e);
         } finally {
             off();
-            if (alive()) {
+            if (alive() && !retreat()) {
                 try {
                     await pray(false);
                     if (st()?.autoRetaliateEnabled !== initialRetaliate) {
@@ -410,7 +523,8 @@ export async function runBlackDragonCamp(s: CombatSession, o: { cap: number; kil
             foods,
             ammo,
             ammoUsed,
-            drops: { [BLACK_DRAGON.hide]: hides, [BLACK_DRAGON.bones]: bones },
+            potions,
+            drops: camp.lootAll ? drops : { [camp.hide]: hides, [camp.bones]: bones },
             rangedXp: xp() - xp0,
             ticks: s.tick() - start,
         };
@@ -524,6 +638,98 @@ export const KBD_DROP_IDS = [536, 1747] as const;
 
 const kbdCount = (s: BotWorldState, id: number) => countById(s.inventory, id);
 const kbdHp = (s: BotWorldState) => s.skills.find(k => k.name === 'Hitpoints')?.level ?? 0;
+export const KING_BLACK_DRAGON = {
+    npc: 50,
+    size: 5,
+    hitpoints: 240,
+    hide: 1747,
+    bones: 536,
+    // The dragon is 5 tiles wide and cannot stand beside this tile, so it can only breathe fire from a distance. The
+    // rs2b0t project (MIT) found the tile from the collision map. A test of this repository finds it again.
+    safe: { x: 2717, z: 9801 } as CampTile,
+    spawn: { x: 2716, z: 9817 } as CampTile,
+    respawn: 150,
+} as const;
+
+export const KBD_ANTIFIRE = [2452, 2454, 2456, 2458] as const;
+export const KBD_RANGING = [2444, 169, 171, 173] as const;
+export const KBD_PRAYER = [2434, 139, 141, 143] as const;
+/** The thrown knives, best first. A knife leaves the other hand free for the anti-dragon shield. */
+export const KBD_KNIVES = [868, 867, 866] as const;
+const KNIFE_RANGE = 4;
+const BOW_RANGE = 7;
+/** An antifire dose works for 600 ticks (anti_fire.rs2). */
+const ANTIFIRE_TICKS = 590;
+
+export function kbdInRange(sw: CampTile, range: number): boolean {
+    const { safe, size } = KING_BLACK_DRAGON;
+    if (footprintDistance(sw, safe, size) > range) return false;
+    loadPathfinding().initPathfinding();
+    return loadRsmod().hasLineOfSight(0, safe.x, safe.z, sw.x, sw.z, 1, 1, size, size, 0);
+}
+
+/** The leave rule of bots/sam/kbd.ts in RadfordPublic/Rs-harness (Apache-2.0), changed for this camp: leave below half
+ *  of the hitpoints whatever food is left, and share the lair only with accounts of this fleet. */
+export function kbdRetreat(st: BotWorldState, mates: ReadonlySet<string>): string | null {
+    if (!inKbdLair(st)) return 'left lair';
+    const hp = st.skills.find(k => k.name === 'Hitpoints');
+    if (hp && hp.level * 2 < hp.baseLevel) return 'half hitpoints';
+    const stranger = st.nearbyPlayers.find(p => !mates.has(p.name.toLowerCase()));
+    return stranger ? 'another player entered' : null;
+}
+
+export function kbdCamp(st: BotWorldState, mates: ReadonlySet<string>): DragonCamp {
+    const thrown = st.equipment.some(i => i.slot === 3 && (KBD_KNIVES as readonly number[]).includes(i.id));
+    const shield = st.equipment.some(i => i.slot === 5 && i.id === 1540);
+    const range = thrown ? KNIFE_RANGE : BOW_RANGE;
+    const { safe } = KING_BLACK_DRAGON;
+    const level = (v: BotWorldState, name: string) => v.skills.find(k => k.name === name);
+    return {
+        ...KING_BLACK_DRAGON,
+        entry: p => Math.max(Math.abs(p.x - safe.x), Math.abs(p.z - safe.z)) <= 12 && p.z >= safe.z,
+        ammo: thrown ? { slot: 3, ids: KBD_KNIVES } : { slot: 13, ids: CAMP_ARROWS },
+        minAmmo: 100,
+        aim: sw => kbdInRange(sw, range),
+        // Antifire and the shield together stop all of the far fire. Without the shield, Protect from Magic leaves 5.
+        prayFight: !shield,
+        shared: true,
+        lootAll: { respawn: KING_BLACK_DRAGON.respawn - 20 },
+        potions: [
+            { doses: KBD_ANTIFIRE, due: (_, since) => since >= ANTIFIRE_TICKS, needed: true },
+            { doses: KBD_RANGING, due: v => (level(v, 'Ranged')?.level ?? 0) <= (level(v, 'Ranged')?.baseLevel ?? 0) + 3 },
+            { doses: KBD_PRAYER, due: v => !shield && v.prayers.prayerPoints <= 20 },
+        ],
+        retreat: v => kbdRetreat(v, mates),
+        label: 'KBD_CAMP',
+    };
+}
+
+/** King Black Dragon kills from the safe tile until the kills, the supplies or the pack end, then the teleport home. */
+export async function runKbdCamp(s: CombatSession, o: { cap: number; kills: number; stop?: () => boolean; mates?: ReadonlySet<string> }) {
+    const first = s.sdk.getState();
+    if (!first?.player || !inKbdLair(first)) throw Error('stage inside the King Black Dragon lair');
+    if ((s.sdk.getSkill('Magic')?.level ?? 0) < 25 || kbdCount(first, 563) < 1 || kbdCount(first, 556) < 3 || kbdCount(first, 554) < 1) {
+        throw Error('KBD needs Magic 25 and the runes of one Varrock teleport');
+    }
+    if (!KBD_ANTIFIRE.some(id => kbdCount(first, id) > 0)) throw Error('KBD needs an antifire potion');
+    const off = async () => {
+        const on = s.sdk.getState()?.prayers.activePrayers ?? [];
+        for (let i = 0; i < on.length; i++) if (on[i]) await s.sdk.sendTogglePrayer(i);
+    };
+    // The walk through the Wilderness ends with Protect from Melee on. The dragon cannot reach the safe tile.
+    await off();
+    const mates = o.mates ?? loadSurvMod().fleetNames();
+    const r = await runDragonCamp(s, kbdCamp(first, mates), o);
+    const alive = () => {
+        const p = s.sdk.getState()?.player;
+        return !!p && !p.isDead && p.lifeId === first.player!.lifeId;
+    };
+    const escaped = alive() && (await loadTripKitMod().varrockTeleport(s, () => !alive()));
+    if (escaped) await off();
+    const failure = r.failure || (escaped ? '' : alive() ? 'KBD teleport unobserved' : 'life lost');
+    return { ...r, ok: r.ok && escaped, escaped, failure };
+}
+
 const kbdCombatXp = (s: BotWorldState) => s.skills.filter(k => ['Attack', 'Strength', 'Defence', 'Ranged', 'Magic'].includes(k.name)).reduce((n, k) => n + k.experience, 0);
 
 export function inKbdLair(s: BotWorldState) {
@@ -857,6 +1063,13 @@ export async function runKbdCli(args: readonly string[], env: Record<string, str
     try {
         const { combatTrip } = loadTripKitMod();
         const stop = () => stopped || isStopFilePresent(name);
+        if (env.STYLE === 'camp') {
+            const kills = Number(env.KILLS ?? 7);
+            const r = await runKbdCamp(s, { cap: Number(env.TRIP_CAP ?? 5000), kills, stop });
+            console.log('KBD_CAMP_RESULT ' + JSON.stringify(r));
+            await finish([s], r.ok, `kbd-camp kills=${r.kills} ticks=${r.ticks} ammoUsed=${r.ammoUsed} foods=${r.foods} hpMin=${r.hpMin} strays=${r.strays} drops=${JSON.stringify(r.drops)} potions=${JSON.stringify(r.potions)} reason=${r.reason}${r.failure ? ' failure=' + r.failure : ''}`);
+            return;
+        }
         const result =
             env.STAGED === '1'
                 ? await runKbdOne(s, { cap, stop })
