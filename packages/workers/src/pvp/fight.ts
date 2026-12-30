@@ -9,7 +9,7 @@
 import { loadGear } from '../../../knowledge/src/gear-query';
 import { gearByDebugname, itemsById } from '../../../knowledge/src/runtime-catalog';
 import { objPack } from '../../../core/src/obj-pack';
-import { isGameText } from '../../../core/src/game-messages';
+import { isGameText, TELEPORT_REFUSED } from '../../../core/src/game-messages';
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
@@ -404,6 +404,8 @@ export type Observed = { headicons: number; worn: number[]; health: number; tota
 export const HOLD_IMPACT: readonly number[] = [179, 180, 181], SPLASH_IMPACT = 85;
 // spotanim.pack:255 stunned_shove, applied by pvp_dragon_spear.rs2 on stun impact.
 export const STUNNED_SHOVE_SPOTANIM = 254;
+// tele_block_impact, on the target of a Tele Block that landed.
+const TELE_BLOCK_IMPACT = 345;
 // The hold spell of each impact graphic (magic_combat_spells.dbrow spotanim_target): its freeze_time sets the hold.
 export const IMPACT_SPELL: Readonly<Record<number, number>> = { 179: SPELLS.entangle, 180: SPELLS.snare, 181: SPELLS.bind };
 export function observePlayer(client: unknown, index: number): Observed | null {
@@ -1063,7 +1065,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     // The bow turn's style index and the melee turn's (meleeStyle, rangedStyle); a set rangedStyle gives melee its own.
     const rangedIdx = o.rangedStyle ?? 1, meleeIdx = o.meleeStyle ?? (o.rangedStyle !== undefined ? 1 : undefined);
     let seenEvent = 0, seenMessage = 0, lastSeen = start, unattackableSince = -1, poisoned = carriedPoison(s.client, start), poisonSeenAt = start, splatUsed = carriedSplat(s.client), rapidSet = false, pjedByNpc = false;
-    let target: NearbyPlayer | undefined, rubbed = -1, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
+    let target: NearbyPlayer | undefined, rubbed = -1, teleBlocked = false, teleBlockAt = -1, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
     const predictor = new StylePredictor();
     let oppStyle: Style | null = null, oppChangedAt = start, earlyFreezes = 0;
     // A bench run (BENCH_SEED) with no mixSeed seeds its random choices from the seed and the account name, so a route
@@ -1262,6 +1264,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                 freezeReady = Math.max(freezeReady, now + 4);
                 frozenUntil = Math.max(frozenUntil, now + 4);
             }
+            if (/already being affected by this spell/i.test(m.text)) teleBlockAt = now + 100;
+            if (TELEPORT_REFUSED.test(m.text) && !teleBlocked) { teleBlocked = true; log(`PK tele blocked at HP ${me.hp}: the way out is the walk south`); }
             if (/have been poisoned/i.test(m.text)) { poisoned = true; poisonSeenAt = now; }
             if (/not earned the right to wear/i.test(m.text)) torsoLocked = true;
             if (/feel charged with magic power/i.test(m.text)) charged = true;
@@ -1296,6 +1300,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             // an impact graphic a hold, failedspell_impact a splash (of ours only within 3 ticks of our cast). The tile read
             // below cannot tell a hold from a target that stands still (SPOT_READ=0 leaves only the tile read).
             const spotRead = process.env.SPOT_READ !== '0', seenNow = observePlayer(s.client, target.index), spot = spotRead ? seenNow?.spotanim ?? -1 : -1;
+            if (spot !== lastSpot && spot === TELE_BLOCK_IMPACT) { teleBlockAt = now + 600; log('PK Tele Block holds'); }
             if (spot !== lastSpot && HOLD_IMPACT.includes(spot)) {
                 const dur = freezeDuration(IMPACT_SPELL[spot]!, protectedStyles(seenNow?.headicons).has('magic'));
                 frozenUntil = Math.max(frozenUntil, now + dur); freezeReady = Math.max(freezeReady, now + dur + 5); frozenTile = null;
@@ -1393,9 +1398,10 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const castShield = (o.kiteMelee !== undefined || o.freezeStill === true) && now <= freezeCastAt + 2 && me.hp > oppMax;
         // freezeStill: the ticks after a cast until the hold shows (the target stood: held two ticks after the cast).
         const freezeHolding = o.freezeStill === true && now <= freezeCastAt + 3 && !(now < frozenUntil && now >= freezeCastAt + 2 && !!frozenTile);
-        const wornGlory = state.equipment.find(e => e.slot === 2 && (ITEMS.glory as readonly number[]).includes(e.id));
+        // teleBlocked: no glory and no spell is a way out for the rest of the fight (500 ticks, or until the account is out).
+        const wornGlory = teleBlocked ? undefined : state.equipment.find(e => e.slot === 2 && (ITEMS.glory as readonly number[]).includes(e.id));
         // The escape spell counts only when its runes, staff and level allow a cast (escapeCastable).
-        const spellReady = o.escapeSpell !== undefined && escapeCastable(o.escapeSpell, inv, state.equipment.map(e => e.id), state.skills.find(k => k.name === 'Magic')?.level ?? 1);
+        const spellReady = !teleBlocked && o.escapeSpell !== undefined && escapeCastable(o.escapeSpell, inv, state.equipment.map(e => e.id), state.skills.find(k => k.name === 'Magic')?.level ?? 1);
         const instantSpellOut = spellReady && wildernessLevel(at.z) <= 20;
         const escaping = escapeNow(inv);
         // A worn glory needs a pack slot before it can be rubbed, unless an instant teleport spell is castable in Wild <= 20.
@@ -1564,7 +1570,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         }
         // The game rubs a glory only from the pack (amulet_of_glory.rs2 has no worn option), so a worn one comes off first:
         // the amulet that an account wears is then its way out, and its pack needs no second one.
-        const reach = slotOf(ITEMS.glory) || wornGlory ? 30 : spellReady ? 20 : 0;
+        const reach = teleBlocked ? 0 : slotOf(ITEMS.glory) || wornGlory ? 30 : spellReady ? 20 : 0;
         // No teleport at all (no glory, no escape spell): the way out is a run south, at any level, or the escape
         // stands beside its attacker until its cap (review of PR #804).
         const runSouth = () => {
@@ -1798,7 +1804,9 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             && !!seen && seen.totalHealth > 0 && seen.health > 0 && seen.health / seen.totalHealth <= o.freezeFloor;
         const smiteBurstNow = !!o.smiteBurst?.();
         const holdSpecForDrainNow = !!o.holdSpecForDrain?.();
-        const freezeWindowDue = freeze !== null && !dying && !belowFreezeFloor && (hasStyle(o.kit, 'magic') || hasFreezeRunes) && now >= freezeReady && now >= frozenUntil
+        const teleBlockDue = o.teleBlock === true && !dying && magicLevel >= 85 && now >= teleBlockAt && cheb(at, target) <= 10
+            && [ITEMS.lawRune, ITEMS.chaosRune, ITEMS.deathRune].every(id => inv.some(i => i.id === id));
+        const freezeWindowDue = teleBlockDue || freeze !== null && !dying && !belowFreezeFloor && (hasStyle(o.kit, 'magic') || hasFreezeRunes) && now >= freezeReady && now >= frozenUntil
             && (freezeRule === true || smiteBurstNow || now < fleeingUntil || (o.openFreeze === true && !hasAttacked) || (freezeRule === 'low' && earlyFreezes < (o.freezeEarlyMax ?? Infinity) && lowHealth(seen, o.freezeBelow ?? 0.62)))
             && !(o.freezeShare && o.freezeShare.clock() < o.freezeShare.until);
         const energy = special(s.client);
@@ -2155,9 +2163,13 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             void sdk.sendUseEquipmentItem(eq.slot, 1);
         }
         if (turn.style === 'magic') {
-            const spell = castFreeze ? freeze! : (o.damageSpell ?? bestDamageSpell(magicLevel, inv));
+            const spell = castFreeze ? (teleBlockDue ? SPELLS.teleBlock : freeze!) : (o.damageSpell ?? bestDamageSpell(magicLevel, inv));
             void sdk.sendSpellOnPlayer(target.index, spell);
-            if (castFreeze) {
+            if (castFreeze && teleBlockDue) {
+                // The hit rolls in the next tick; a graphic that names no result by then is a miss.
+                teleBlockAt = now + 6;
+                log(`PK Tele Block cast at distance ${cheb(at, target)}`);
+            } else if (castFreeze) {
                 log(`PK freeze cast at distance ${cheb(at, target)}, target health ${seen?.health}/${seen?.totalHealth}, target protects ${[...guarded].join('+') || 'nothing'}`);
                 result.freezes++;
                 if (now >= fleeingUntil) earlyFreezes++;

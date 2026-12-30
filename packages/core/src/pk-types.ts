@@ -1,7 +1,7 @@
 export const SPELLS = {
     fireStrike: 1158, fireBolt: 1169, fireBlast: 1181, fireWave: 1189,
     saradominStrike: 1190, clawsOfGuthix: 1191, flamesOfZamorak: 1192, charge: 1193, ibanBlast: 1539,
-    bind: 1572, snare: 1582, entangle: 1592,
+    bind: 1572, snare: 1582, entangle: 1592, teleBlock: 12445,
     // Teleports work up to Wilderness level 20 (skill_magic/scripts/spells/teleport.rs2:17); Varrock costs 1 law, 3 air, 1 fire.
     varrockTeleport: 1164, lumbridgeTeleport: 1167, faladorTeleport: 1170, camelotTeleport: 1174,
 } as const;
@@ -223,9 +223,13 @@ export type FightOptions = {
     // the dragon dagger is { kit: [dagger, shield], bar: 'combat_stabsword:specbar', cost: 250, below: 0.5 }.
     spec?: SpecConfig;
     // Out of food at or under this HP: rub an inventory amulet of glory to Edgeville (amulet_of_glory.rs2 allows it up
-    // to Wilderness level 30; there is no Teleblock in the content), or with no glory cast `escapeSpell` (level 20).
+    // to Wilderness level 30), or with no glory cast `escapeSpell` (level 20). Under Tele Block the way out is the walk
+    // south: the first refused teleport shows the block.
     escapeAt?: number;
     escapeSpell?: number;
+    // true: cast Tele Block (Magic 85; a law, a chaos and a death rune) before anything else until it holds, so a target
+    // that runs has no glory and no teleport for 500 ticks (tele_block.rs2).
+    teleBlock?: boolean;
     // false: no run after a target that flees or is out of view. An account that waits for its opponents to come to
     // it stays on its tile.
     chase?: boolean;

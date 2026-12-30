@@ -29,7 +29,7 @@
 import { isStopFilePresent } from '../stop';
 import * as os from 'node:os';
 import { FREE_FLOOR_GB, HOST_DEFERRED_EXIT } from '../../../core/src/memory';
-import { isGameText } from '../../../core/src/game-messages';
+import { isGameText, teleportRefused } from '../../../core/src/game-messages';
 import { combatEventCursor } from '../../../core/src/combat-event-cursor';
 import { isLocalServer } from '../../../core/src/localserver';
 import type { Session } from '../../../core/src/inprocess';
@@ -701,7 +701,9 @@ async function rescueRun(
             canEat: () => !s.sdk.getState()?.dialog?.isOpen && (!suppressEat || (me()?.hp ?? start.maxHp) <= 52),
         });
         helpers.push(survival);
+        const since = s.tick(), teleBlocked = () => teleportRefused(s.sdk.getState()?.gameMessages, since);
         const hasChargedGlory = () => {
+            if (teleBlocked()) return false;
             const st = s.sdk.getState(), inv = s.sdk.getInventory?.() ?? [], eq = (typeof s.sdk.getEquipment === 'function' ? s.sdk.getEquipment() : st?.equipment) ?? [];
             return [...inv, ...eq].some(i => (ITEMS.glory as readonly number[]).includes(i.id));
         };
@@ -720,7 +722,7 @@ async function rescueRun(
                 countById(invList, ITEMS.lawRune);
             let nextNormalEat = -10, castWindupUntil = -10, prevLaws = countLaws(st?.inventory ?? []);
             let eatCheckPending = false, preEatInv = 0, preEatHp = 0;
-            for (let t = 0; t < 10 && wildernessLevel(me()?.worldZ ?? 0) > 0; t++) {
+            for (let t = 0; t < 10 && wildernessLevel(me()?.worldZ ?? 0) > 0 && !teleBlocked(); t++) {
                 if (stopped()) return null;
                 const now = s.tick();
                 survival.prayStep(now);

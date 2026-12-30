@@ -11,6 +11,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isStopFilePresent } from '../stop';
+import { teleportRefused } from '../../../core/src/game-messages';
 import { openBot, settle } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { lootCapacity } from '../../../core/src/loot-policy';
@@ -176,13 +177,16 @@ export async function huntOnce(session: Session, cfg: Cfg, stopped: () => boolea
         emit({ e: 'escape', why, hp: me()?.hp, wild: me() ? wildLevel(me()!.x, me()!.z) : 0 });
         // A stop request does not end the escape: live, a stop file froze Mightyrod at level 36 and it died.
         let blocked = 0, removeTries = 0;
+        const since = session.tick();
         for (let step = 0; step < 120; step++) {
             const m = me();
             if (!m) { await sdk.waitForTicks(1); continue; }
             if (m.hp * 100 <= m.maxHp * cfg.eatAt) { const meal = bestFood(sdk.getInventory() as any); if (meal) await bot.eatFood(meal as any); }
             const glory = sdk.getInventory().find(i => GLORY.test(i.name));
             const worn = sdk.getEquipment().find(i => GLORY.test(i.name));
-            const how = escapeStep(wildLevel(m.x, m.z), { glory: !!glory || (!!worn && removeTries < 3), teleport: canTeleport() });
+            // Under Tele Block the way out is the run south.
+            const free = !teleportRefused(sdk.getState()?.gameMessages, since), has = { glory: free && (!!glory || (!!worn && removeTries < 3)), teleport: free && canTeleport() };
+            const how = escapeStep(wildLevel(m.x, m.z), has);
             if (how === 'out') { emit({ e: 'escaped', at: [m.x, m.z], hp: m.hp }); return true; }
             // The game rubs a glory only from the pack (amulet_of_glory.rs2 has no worn option): a worn one comes off
             // first, into a free slot (a full pack eats a food for one). Without this a roam with its glory worn
@@ -206,7 +210,7 @@ export async function huntOnce(session: Session, cfg: Cfg, stopped: () => boolea
                 await sdk.sendClickComponent(componentId('magic:varrock_teleport'));
                 await sdk.waitForTicks(6);
             } else {
-                const plan = planWildernessEscape(m, { glory: !!glory || (!!worn && removeTries < 3), teleport: canTeleport() });
+                const plan = planWildernessEscape(m, has);
                 const findLoc = (loc: { id: number; x: number; z: number }) => sdk.getState()?.nearbyLocs.find(l => l.id === loc.id && Math.max(Math.abs(l.x - loc.x), Math.abs(l.z - loc.z)) <= 2)
                     ?? sdk.getState()?.nearbyLocs.find(l => l.id === loc.id);
                 if ((plan.kind === 'lever' || plan.kind === 'ladder') && plan.loc) {

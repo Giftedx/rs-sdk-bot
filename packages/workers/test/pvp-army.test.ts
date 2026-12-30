@@ -8,6 +8,8 @@ test('armyEscapeMethod prefers glory up to level 30, Varrock Teleport up to 20, 
     expect(armyEscapeMethod(99, 3715, [{ name: 'Amulet of glory(4)' }, ...runes], [], 0).how).toBe('glory');
     expect(armyEscapeMethod(99, 3715, runes, [{ name: 'Amulet of glory(2)' }], 2).how).toBe('glory');
     expect(armyEscapeMethod(99, 3715, runes, [{ name: 'Amulet of glory(2)' }], 3).how).toBe('run');
+    // Under Tele Block no glory and no spell is a way out.
+    expect(armyEscapeMethod(99, 3600, [{ name: 'Amulet of glory(4)' }, ...runes], [], 0, true).how).toBe('run');
     // Level 15 Wilderness without glory: Magic 25+ with teleport runes uses Varrock Teleport; without runes runs south.
     expect(armyEscapeMethod(70, 3632, runes, [], 0).how).toBe('teleport');
     expect(armyEscapeMethod(70, 3632, [{ name: 'Law rune', count: 1 }], [{ name: 'Mystic fire staff' }], 0).how).toBe('run');

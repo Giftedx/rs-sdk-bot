@@ -10,6 +10,7 @@
 // With two or more followers on the dragon spear the army opens with the spear lock (ARMY_PROFILE army-alpha,
 // OPEN_TOGETHER=1, OPEN_RANGE=1; research/pvp-fight-loop.md finding 67) unless those settings are given.
 import { isStopFilePresent } from '../stop';
+import { teleportRefused } from '../../../core/src/game-messages';
 import { openBot, settle } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -176,10 +177,11 @@ export function armyEscapeMethod<I extends { name: string; count?: number }, E e
     inventory: readonly I[],
     equipment: readonly E[],
     removeTries: number,
+    teleBlocked = false,
 ): { how: ReturnType<typeof escapeStep>; glory: I | undefined; worn: E | undefined } {
     const glory = inventory.find(i => GLORY.test(i.name));
     const worn = equipment.find(i => GLORY.test(i.name));
-    const how = escapeStep(wildernessLevel(z), { glory: !!glory || (!!worn && removeTries < 3), teleport: hasVarrockTeleport(magic, inventory, equipment) });
+    const how = escapeStep(wildernessLevel(z), { glory: !teleBlocked && (!!glory || (!!worn && removeTries < 3)), teleport: !teleBlocked && hasVarrockTeleport(magic, inventory, equipment) });
     return { how, glory, worn };
 }
 
@@ -190,11 +192,12 @@ export function armyEscapeFood<I extends { name: string; optionsWithIndex: { tex
 
 async function leave(s: Session, walker: Awaited<ReturnType<typeof sessionWalker>>, emit: (e: object) => void): Promise<boolean> {
     let removeTries = 0;
+    const since = s.tick();
     for (let step = 0; step < 120; step++) {
         const p = s.sdk.getState()?.player;
         if (!p) { if (!await nextTick(s)) return false; continue; }
         const magic = s.sdk.getSkill('Magic')?.level ?? 1;
-        const { how, glory, worn } = armyEscapeMethod(magic, p.worldZ, s.sdk.getInventory(), s.sdk.getEquipment(), removeTries);
+        const { how, glory, worn } = armyEscapeMethod(magic, p.worldZ, s.sdk.getInventory(), s.sdk.getEquipment(), removeTries, teleportRefused(s.sdk.getState()?.gameMessages, since));
         if (how === 'out') { emit({ e: 'follower-out', name: s.name, at: [p.worldX, p.worldZ] }); return true; }
         const heal = armyEscapeFood(p.hp, p.maxHp, s.sdk.getInventory());
         if (heal) { await s.bot.eatFood(heal as any); await s.sdk.waitForTicks(1); }

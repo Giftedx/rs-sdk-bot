@@ -106,6 +106,8 @@ export const SCENARIOS: Readonly<Record<string, { a?: Profile; b?: Profile }>> =
     // wears the Zamorak cape and has the Mage Arena done).
     'escape-god': { a: GOD_HUNTER, b: { escapeAt: 60 } },
     'escape-spell-god': { a: GOD_HUNTER, b: { escapeAt: 60, escapeSpell: 1164 } },
+    // The hunter casts Tele Block first, so the runner's glory fails and its way out is the walk south.
+    'escape-teleblock': { a: { teleBlock: true }, b: { escapeAt: 60 } },
     // The runner has no glory: it runs to Wilderness level 20 and casts Varrock Teleport (scripts/pk.ts SPELLS).
     'escape-spell': { b: { escapeAt: 60, escapeSpell: 1164 } },
 };

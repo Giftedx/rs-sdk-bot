@@ -21,7 +21,7 @@ const wearKit = (cfg: SaveConfig, kit?: string): SaveConfig =>
 export const sparFixture = (
   x: number,
   z = 3555,
-  o: { food?: number; glory?: boolean; teleport?: boolean; potions?: boolean; god?: boolean; noDragonSlayer?: boolean } = {},
+  o: { food?: number; glory?: boolean; teleport?: boolean; potions?: boolean; god?: boolean; noDragonSlayer?: boolean; teleBlock?: boolean } = {},
 ): SaveConfig => ({
   position: { x, z, level: 0 },
   skills: { Attack: 99, Strength: 99, Defence: 99, Ranged: 99, Magic: 99, Prayer: 99, Hitpoints: 99 },
@@ -34,6 +34,7 @@ export const sparFixture = (
     { id: 861, count: 1 }, { id: 556, count: 500 }, { id: 565, count: 100 }, { id: 557, count: 200 }, { id: 555, count: 200 }, { id: 561, count: 100 },
     { id: 2434, count: 1 }, { id: 2434, count: 1 },
     ...(o.glory ? [{ id: 1712, count: 1 }] : []),
+    ...(o.teleBlock ? [563, 562, 560].map(id => ({ id, count: 20 })) : []),
     ...(o.teleport ? [{ id: 563, count: 2 }, { id: 554, count: 2 }] : []),
     ...(o.potions || o.god ? [{ id: 2436, count: 1 }, { id: 2440, count: 1 }, { id: 2444, count: 1 }] : []),
     ...Array.from({ length: o.food ?? (o.god ? 14 : o.potions ? 15 : 18) }, () => ({ id: 385, count: 1 })),
@@ -858,6 +859,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { ...sparFixture(3151, 3560), varps: { ...sparFixture(3151, 3560).varps, 172: 1 } } }],
       pass: s => ok(s) && /PK_SPEAR_PROOF \{"ok":true,/.test(s), timeoutMs: 90_000 },
     sparBatch('extra:spar-escape-x8', 8, sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape']),
+    // At Wilderness level 30, where the glory works at once, so the refusal and the walk south are the whole escape.
+    sparBatch('extra:spar-escape-teleblock-x8', 8, sparFixture(3125, 3755, { food: 15, teleBlock: true }), sparFixture(3127, 3755, { food: 3, glory: true }), ['SPAR_SCENARIO=escape-teleblock']),
     sparBatch('extra:spar-x8', 8, sparFixture(3094), sparFixture(3096)),
     sparBatch('extra:spar-x16', 16, sparFixture(3094), sparFixture(3096), ['SPAR_PROCS=8']),
     sparBatch('extra:spar-escape-spell-x8', 8, sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, teleport: true }), ['SPAR_SCENARIO=escape-spell']),
