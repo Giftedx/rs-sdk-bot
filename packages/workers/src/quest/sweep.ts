@@ -2,6 +2,7 @@
 import { shelfClock } from '../../../core/src/shop-memory';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { isMeal, mealCount, mealIds, mealIdsBySlot } from '../../../core/src/meals';
+import { sumCounts } from '../../../core/src/inventory-count';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -2809,7 +2810,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 shop.coins += routeShop.extraCoins;
             }
             const chainFight = fight || (jungle ? fightMeals('zombiequeen', baseLevel('Hitpoints')) : 0);
-            const chainMeals = chainMealSurplus(pack(), need, fight, chainFight), chainMealSlots = chainMeals.reduce((n, m) => n + m.count, 0);
+            // The food plan of Shilo Village counts the heal, so it can want more small meals than the fight count.
+            const chainMeals = chainMealSurplus(pack(), need, fight, chainFight && Math.max(chainFight, sumCounts([...food].filter(([id]) => isMeal(id)).map(([, count]) => ({ count })))));
+            const chainMealSlots = sumCounts(chainMeals);
             const vialTradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const vialJournal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const vialLeftover = (id: number) => vialJournal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && vialTradeable(id) === false;
