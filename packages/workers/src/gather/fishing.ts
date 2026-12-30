@@ -31,7 +31,7 @@ import { opportunisticShopDecision, SHOP_RETRY_TICKS } from '../../../core/src/s
 import { depositItemsBatchFast, dismissDialogs, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from '../bank-artisan/burst';
 import { ensureSessionBankOpen } from '../shared/bank-staging';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { clearWaits, nextWait, offlineRespawnAsk, waitOfflineText } from '../../../core/src/wait-offline';
+import { clearWaits, nextWait, offlineRespawnAsk, waitOfflineText, waitsOf } from '../../../core/src/wait-offline';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import { type PathDeps, type PathPoint, type PathTile, eatBeforeWalk, expandPath, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
@@ -5386,8 +5386,14 @@ export function gerrantWait(feathers: number, shelf: number, coins: number): num
         if (shelf + ticks >= GERRANT_SHELF) return undefined;
     }
 }
-/** The logged-out waits of a kit-only run for Gerrant's shelf. After them the fish row buys the rest. */
-const GERRANT_KIT_WAITS = 2;
+/** The coins that pay for one more login beside Gerrant: about 24 ticks with the relog, at the 19 coins a tick of the knights, twice. */
+const GERRANT_LOOK_COINS = 1_000;
+/** Ticks until Gerrant's shelf is full, or 0 when `feathers` cost less than GERRANT_LOOK_COINS more now than then. */
+export function gerrantThinWait(feathers: number, shelf: number): number {
+    return gerrantCoins(feathers, false, shelf) - gerrantCoins(feathers, false) < GERRANT_LOOK_COINS ? 0 : Math.max(0, GERRANT_SHELF - shelf);
+}
+/** The logged-out waits of a kit-only run for Gerrant's shelf. After them it takes what the shelf holds, and the fish row buys the rest. */
+const GERRANT_KIT_WAITS = 1;
 /** The two boats from Ardougne to Port Sarim, for an account west of Musa Point. */
 const RIVER_BOAT_COINS = 60;
 const boatCoins = (x: number) => (x < 2960 ? RIVER_BOAT_COINS : 0);
@@ -5537,8 +5543,9 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
 
     /**
      * Buys the rod and the feathers. A drained shelf gets one feather back each tick, so a rest that costs more ticks than
-     * another look at the shelf is a logged-out wait. Another player can keep the shelf empty: a kit-only run gives up
-     * after GERRANT_KIT_WAITS waits, and the fish row waits on as at a contested resource. Bench: extra:river-short-shelf.
+     * another look at the shelf is a logged-out wait. A kit-only run waits before it buys from a dear shelf, and until the
+     * shelf is full, because more ticks of the same wait cost no board. Another player can keep the shelf empty: that run gives
+     * up after GERRANT_KIT_WAITS waits, and the fish row waits on as at a contested resource. Bench: extra:river-short-shelf.
      */
     const kitFromGerrant = async () => {
         const { FEATHER_BUY_SEEN_TICKS, GERRANT_SHOP, burstShopBuy } = await import('./foraging');
@@ -5575,11 +5582,12 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             if (rod ? held(COINS) < gerrantCoins(0, true) : ticks === undefined) return 'coins';
             return (rod ? shelf(ROD) < 1 : drained(shown) || dear(shown) || beatsRelog(ticks!)) ? 'shelf' : undefined;
         };
-        const LOOKS = 3;
+        const LOOKS = 3, key = `${s.name}:gerrant`, waited = waitsOf(key) >= GERRANT_KIT_WAITS;
         let end: ReturnType<typeof ends>;
         for (let look = 0; look < LOOKS && !end && !over() && !complete(); look++) {
             await openShopNpc(s, /^gerrant$/i, 'fly fishing');
             if (lacks().rod) await burstShopBuy(s, /^fly fishing rod$/i, 1, over);
+            if (kitFor && !waited && s.sdk.getState()?.shop?.isOpen && gerrantThinWait(lacks().feathers, shelf(FEATHERS)) > 0) { end = 'shelf'; break; }
             if (lacks().feathers > 0) await burstShopBuy(s, /^feather$/i, want, over, leave);
             if (!lacks().rod && lacks().feathers <= 0 && (lacks().sardines ?? 0) > 0) {
                 const sardineTarget = Math.min(sardineNeed.want, held(RAW_SARDINE) + free());
@@ -5589,7 +5597,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         }
         const onShelf = { rods: shelf(ROD), feathers: shelf(FEATHERS) }, ticks = fills() ?? 0;
         await s.direct({ type: 'closeModal', reason: 'SDK' });
-        const lack = lacks(), still = `still short ${JSON.stringify(lack)}`, key = `${s.name}:gerrant`;
+        const lack = lacks(), still = `still short ${JSON.stringify(lack)}`;
         console.log(`RIVER_KIT ${JSON.stringify({ rod: held(ROD), feathers: held(FEATHERS), short: lack, onShelf, coins: held(COINS), end })}`);
         if (complete()) return clearWaits(key);
         if (over()) return;
@@ -5599,7 +5607,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         const wait = kitFor ? nextWait(key, GERRANT_KIT_WAITS) : undefined;
         if (wait === 0) return short(`Gerrant's shelf is short after ${GERRANT_KIT_WAITS} waits, ${still}`);
         // A logged-out tick costs nothing, so the shortest wait gives a rod its time and another buyer time to leave.
-        throw Error(`next acquisition: Gerrant's shelf is short, ${still}, ${wait ? `wait ${wait} of ${GERRANT_KIT_WAITS}` : 'contested'} (${waitOfflineText(Math.max(GERRANT_ROD_TICKS, ticks))})`);
+        throw Error(`next acquisition: Gerrant's shelf is short, ${still}, ${wait ? `wait ${wait} of ${GERRANT_KIT_WAITS}` : 'contested'} (${waitOfflineText(Math.max(GERRANT_ROD_TICKS, kitFor && lack.feathers > 0 ? GERRANT_SHELF - onShelf.feathers : ticks))})`);
     };
 
     /** Buys the runes of FISH_KIT_RUNES. The rows after this one walk without them, so no trouble here stops the run. */

@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BETTY_KEEP_COINS, bettyRuneCoins, bettyRunesFor, gerrantCoins, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, steelAxePays, waitPastLevelBox } from '../src/gather/fishing';
+import { BETTY_KEEP_COINS, bettyRuneCoins, bettyRunesFor, gerrantCoins, gerrantThinWait, gerrantWait, lumbridgeFinishDrops, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, sardineCoins, sardinesNeeded, steelAxePays, waitPastLevelBox } from '../src/gather/fishing';
 import { planFireTile } from '../src/gather/river-fire';
 import { isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, shouldWaitOffline } from '../../core/src/wait-offline';
 import { xpForLevel } from '../../core/src/xp-curve';
@@ -138,6 +138,20 @@ describe('the kit', () => {
         expect(gerrantCoins(298, false, 1 + ticks)).toBeLessThanOrEqual(1_400);
         expect(gerrantCoins(298, false, ticks)).toBeGreaterThan(1_400);
         expect(gerrantWait(298, 1, 1_335)).toBeUndefined();
+    });
+    test('a dear shelf at Gerrant is one logged-out wait until it is full, and a small saving is none', () => {
+        // Live routes paid 7,152 coins for 596 feathers of a drained shelf. A full shelf sells them for 4,402.
+        expect(gerrantCoins(596, false, 0)).toBe(7_152);
+        expect(gerrantCoins(596, false)).toBe(4_402);
+        expect(gerrantThinWait(596, 82)).toBe(918);
+        // The shelf holds enough, but the last ones cost 12 coins each.
+        expect(gerrantThinWait(596, 598)).toBe(402);
+        expect(gerrantThinWait(596, 0)).toBe(1_000);
+        // One more login costs more than these coins.
+        expect(gerrantThinWait(596, 950)).toBe(0);
+        expect(gerrantThinWait(50, 10)).toBe(0);
+        expect(gerrantThinWait(596, 1_200)).toBe(0);
+        expect(gerrantThinWait(0, 0)).toBe(0);
     });
 
     test('FISH_KIT_ONLY names the next place', () => {
@@ -348,44 +362,47 @@ describe('Gerrant', () => {
         expect(bettyRunesFor(137, 0, 1000)).toBe(0);
     });
 
-    test.each([300, 1, 0])('a shelf of %i feathers is bought out, and the run waits logged out for the rest', async feathers => {
+    test.each([598, 300, 1, 0])('a dear shelf of %i feathers is one logged-out wait until it is full, before the run buys', async feathers => {
         const w = atShop({ feathers });
         const first = await w.login();
-        // The feathers come back at one a tick, so a run that stands at the shelf takes 298 ticks or more.
+        // The feathers come back at one a tick, and a logged-out tick costs no board.
         expect(first.ticks).toBeLessThan(20);
-        const bought = w.held(314), wait = parseWaitOffline(first.line);
-        expect(bought).toBeGreaterThanOrEqual(feathers === 300 ? 300 : 0);
-        expect(wait).toBeGreaterThan(WANT - bought - 10);
-        expect(wait).toBeLessThanOrEqual(WANT - bought);
+        const wait = parseWaitOffline(first.line);
+        expect(w.held(314)).toBe(0);
+        expect(wait).toBeGreaterThan(1_000 - feathers - 20);
+        expect(wait).toBeLessThanOrEqual(1_000 - feathers);
         // The wait is no safe stop: a second start at once finds the same shelf.
         expect(safeStop(first.line)).toBe(false);
         w.offline(wait!);
-        const second = await w.login();
+        const purse = w.held(995), second = await w.login();
         expect(second.line).toStartWith('RESULT ok lumbridge_kit ok=true');
         expect(parseWaitOffline(second.line)).toBeNull();
         expect(second.ticks).toBeLessThan(30);
+        expect(purse - w.held(995)).toBeLessThan(gerrantCoins(WANT, false) + 100);
         expect(w.held(314)).toBeGreaterThanOrEqual(LEAST);
     });
 
-    test('a shortfall that costs fewer ticks than a relog is bought in game, and no tick goes to spare feathers', async () => {
+    test('after the one wait a shortfall that costs fewer ticks than a relog is bought in game, and no tick goes to spare feathers', async () => {
         const short = atShop({ feathers: 550 });
+        expect(parseWaitOffline((await short.login()).line)).not.toBeNull();
         const first = await short.login();
         expect(first.line).toStartWith('RESULT ok lumbridge_kit ok=true');
         expect(short.held(314)).toBeGreaterThanOrEqual(LEAST);
         expect(short.held(314)).toBeLessThan(LEAST + 5);
         const enough = atShop({ feathers: 575 });
+        expect(parseWaitOffline((await enough.login()).line)).not.toBeNull();
         const { line, ticks } = await enough.login();
         expect(line).toStartWith('RESULT ok lumbridge_kit ok=true');
         expect(ticks).toBeLessThan(30);
         expect(enough.held(314)).toBeLessThan(WANT);
     });
 
-    test('a kit-only run ends ok after two waits for a shelf that another player keeps empty, and names what is left', async () => {
+    test('a kit-only run ends ok after one wait for a shelf that another player keeps empty, and names what is left', async () => {
         const logins = await atShop({ feathers: 0, rival: true }).play();
-        expect(logins.map(l => parseWaitOffline(l.line) !== null)).toEqual([true, true, false]);
-        const end = logins[2]!.line;
+        expect(logins.map(l => parseWaitOffline(l.line) !== null)).toEqual([true, false]);
+        const end = logins[1]!.line;
         expect(end).toStartWith('RESULT ok lumbridge_kit ok=true');
-        expect(end).toContain(`unmet=Gerrant's shelf is short after 2 waits, still short {"rod":false,"feathers":598}`);
+        expect(end).toContain(`unmet=Gerrant's shelf is short after 1 waits, still short {"rod":false,"feathers":598}`);
         expect(isContestedWait(end)).toBe(false);
         for (const l of logins) expect(l.ticks).toBeLessThan(12);
     });
