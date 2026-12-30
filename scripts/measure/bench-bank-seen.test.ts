@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { parseStatusView } from '../ironman-live-run/plan-row-live';
-import { accountSeenRow, bankSeenRow, startPreset } from './bench-exec';
+import { accountSeenRow, bankSeenRow, passedOffline, startPreset } from './bench-exec';
 
 test('a bank-seen status row holds the preset bank with names, on the bench server, seen at its write time', () => {
     const row = bankSeenRow('aiobx1', '127.0.0.1:8890', [{ id: 995, count: 200 }, { id: 1351, count: 1 }, { id: 2357, count: 0 }], 1_000);
@@ -22,4 +22,12 @@ test('a save from before the new map has no fixed start tile, and a later save m
     expect(startPreset({ position, vars: {} })).toEqual({});
     expect(startPreset({ position, vars: { 1004: 1 } })).toEqual({ position });
     expect(startPreset()).toEqual({});
+});
+
+test('a row passes without a login only when it skipped every step and its receipt passed', () => {
+    const row = 'PLAN_ROW_OFFLINE {"stage":"plan-31-wc-36-unlock","skipped":1}\n', done = 'RESULT ok live scripts/ironman-live-run/plan-row-live.ts complete offline\n';
+    expect(passedOffline(row + done)).toBe(true);
+    expect(passedOffline(row + 'RESULT fail Error: outputs not met: qp 0 < 147\n')).toBe(false);
+    expect(passedOffline('START 3245 3245 0\n' + row + done)).toBe(false);
+    expect(passedOffline(done)).toBe(false);
 });

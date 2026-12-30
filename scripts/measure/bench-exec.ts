@@ -501,6 +501,10 @@ function pinLoopbackToIpv4(envPath: string, enginePort = 8888) {
   if (next !== text) writeFileSync(envPath, next);
 }
 
+/** A plan row that skipped every step and passed its receipt: it logged nobody in, so it has no START line and its save stays as it was. */
+export const passedOffline = (out: string): boolean =>
+  /^PLAN_ROW_OFFLINE \{/m.test(out) && /^RESULT ok .* complete offline\r?$/m.test(out) && !/^(?:START|LOGOUT|LEDGER) /m.test(out);
+
 const WORLD_EDITION = 1004;
 /**
  * The start tile that a save must show at its login. The first login on a new map moves an account whose tile is blocked there, once
@@ -547,7 +551,7 @@ export async function runBenchCase(
   const presetName = start ? `start:${c.key}` : c.presetConfig ? `bench:${c.key}` : c.preset;
   if (start) opts.presets[presetName] = startPreset(startState);
   else if (c.presetConfig) opts.presets[presetName] = c.presetConfig;
-  let saved: { playtime: number; fingerprint: string; settled: boolean } | undefined;
+  let saved: { playtime: number; fingerprint: string; settled: boolean } | undefined, offline = false;
   const r = await proveInProcess(
     {
       bot, script: c.script, runs: opts.runs, preset: presetName, scriptArgs: c.scriptArgs, pass: c.pass, timeoutMs: c.timeoutMs ?? opts.timeout,
@@ -617,7 +621,8 @@ export async function runBenchCase(
           mkdirSync(opts.outputDir, { recursive: true });
           writeFileSync(join(opts.outputDir, `${c.key.replace(/[^a-z0-9-]/gi, '_')}.log`), out + err);
           if (opts.endSave && seenMains.has(name)) {
-            const minPlaytime = exitCode === 0 ? minEndPlaytime(startPlaytime, out + err, name) : startPlaytime + 1;
+            offline = !!startState && opts.runs === 1 && exitCode === 0 && passedOffline(out) && c.pass(`${out}\nLOGOUT logged-out\n`);
+            const minPlaytime = offline ? startPlaytime : exitCode === 0 ? minEndPlaytime(startPlaytime, out + err, name) : startPlaytime + 1;
             try { saved = await keepEndSave(name, opts.endSave, startPlaytime, minPlaytime); }
             catch (error) { console.log(`AIO_BENCH_END_SAVE none: ${String(error)}`); }
             if (exitCode === 0 && saved?.settled && c.key.startsWith('extra:route:ironman-plan-stages:') &&
@@ -639,7 +644,7 @@ export async function runBenchCase(
     },
   );
   const elapsedMs = Date.now() - t0;
-  const ok = r.passes === opts.runs;
+  const ok = r.passes === opts.runs || offline;
   const tail = r.results.map(x => x.tail).join('\n---\n');
   const ledgerTicks = [...tail.matchAll(/^LEDGER ticks=(\d+)/gm)].map(x => Number(x[1]));
   const xpGains = [...tail.matchAll(/^LEDGER .*? xpGain=(\d+)/gm)].map(x => Number(x[1]));
