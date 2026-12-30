@@ -8,7 +8,7 @@ import { getWorld } from '../../packages/core/src/bot';
 import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { fightNeeds, mealTakes } from '../../packages/workers/src/quest/favour';
-import { fightRefusal, openQuest } from './quest-lib';
+import { openQuest } from './quest-lib';
 import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, LEATHER_GLOVES, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
@@ -252,17 +252,15 @@ try {
     };
 
     /** The leader calls his fighter, who follows one player and leaves after 500 ticks or 17 tiles. */
-    let recovered = false;
     const duel = async (leader: RegExp, at: Spot, foe: RegExp, after: number) => {
         await shut();
-        if (!recovered && feudWeak(strength()) && q.canCast('magic:lumbridge_teleport')) {
-            recovered = true;
+        if (feudWeak(strength()) && q.canCast('magic:lumbridge_teleport')) {
             await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
             await pray();
             await supplies();
         }
-        const refusal = strength().points < 10 ? fightRefusal(q.hp(), maxHp(), !!q.meal()) : undefined;
-        if (refusal) await q.fail(`too weak for ${foe.source}: ${refusal}`);
+        // A stop leaves the account alive, and the next start tries the altar and the bank again.
+        if (feudWeak(strength())) await q.fail(`too weak for ${foe.source}: ${JSON.stringify(strength())}`);
         await holdBlade();
         // The guard lets a blow under a tenth of the hitpoints through (choice.ts WORTH_PART), and the Tough Guy hits 7. The
         // prayer stays on instead: the row takes the same ticks and Roving Elves, which comes later, starts with more hitpoints.
