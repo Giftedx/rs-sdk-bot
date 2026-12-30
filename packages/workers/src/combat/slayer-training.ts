@@ -14,6 +14,7 @@ import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { poisonSplat } from '../../../core/src/own-hitsplats';
 import { wornWeaponStyle } from '../../../core/src/opponent';
 import { accountServer } from '../../../core/src/quest-complete';
+import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
 import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site-census';
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { createProtectPulse, hasSessionPrayerGuard, holdSessionPrayer, prayerLevelOf, PROTECT, protectSessionPrayer, swungNpcs } from '../../../core/src/prayer-guard';
@@ -36,6 +37,7 @@ import { CHAELDAR_TILE, inZanarisRealm } from '../../../core/src/zanaris';
 import { PROFILES } from '../market/preflight';
 import { KNIGHT_SPOT, pickKnightCoins } from '../gather/thieving';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
+import { shopUnitPrice } from '../market/shop-price';
 import { AEMAD_NPC, AEMAD_SHOP, amuletSpec, AMULET_MOULD, ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, lastArdougneRubyOpen, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, RUBY, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
 import { prayerRobes, reconcileCombatLoadout } from './gear';
@@ -451,23 +453,31 @@ export function lawReloadDue(name: string, left: number, pack: Stock, bank: Stoc
     return magic >= 45 && held < slayerTaskLaws(name, left) && teleportCasts([...pack, ...bank]) >= held + 2;
 }
 
-/** Coins for `units` of a 4-coin rune (affordableRunes). */
-const runeCost = (units: number): number => Math.ceil(4 * units + 0.02 * units * units);
+/** Elemental runes on a full shelf (varrock.inv runeshop, magic_guild.inv magicguildshop). */
+const AUBURY_SHELF = 2_000, GUILD_SHELF = 3_000;
+/** Coins for `units` of a 4-coin rune from a shelf of `stock` at Aubury (affordableRunes). */
+function runeCost(units: number, stock: number): number {
+    let sum = 0;
+    for (let n = 0; n < units; n++) sum += shopUnitPrice(4, 1000, 10, stock - n, AUBURY_SHELF);
+    return sum;
+}
 /** A purse that pays less than this many air runes is filled at the knights first. */
 const LEAST_AIRS = 100;
 /** The purse, pack and bank, that a low air rune stock needs, or 0 when the coins of the pack do. One purse trip takes about 270 ticks
- *  with the store, and each task with no teleports about 350 more (SLAYER_LAW_MIN_XP). Case extra:slayer-airs-no-coins. */
-export function airPurseGoal(remainingXp: number, laws: number, airs: number, packCoins: number, bankCoins: number, ownsMirror: boolean): number {
+ *  with the store, and each task with no teleports about 350 more (SLAYER_LAW_MIN_XP). Case extra:slayer-airs-no-coins.
+ *  `shelf`: the air runes at Aubury by the last look at his shop. */
+export function airPurseGoal(remainingXp: number, laws: number, airs: number, packCoins: number, bankCoins: number, ownsMirror: boolean, shelf = AUBURY_SHELF): number {
     if (remainingXp < 50_000 || laws < 8 || airs >= SLAYER_LOW_AIRS) return 0;
     const want = Math.min(250, laws * 5 - airs + 15), floor = Math.max(runeCoinFloor(ownsMirror, 0, bankCoins, airs), 1_500) + 200;
-    return packCoins >= floor + runeCost(Math.min(want, LEAST_AIRS)) ? 0 : floor + runeCost(want) + bankCoins;
+    return packCoins >= floor + runeCost(Math.min(want, LEAST_AIRS), shelf) ? 0 : floor + runeCost(want, shelf) + bankCoins;
 }
 
-/** The units of a 4-coin rune that `coins` buy. Each unit lifts the price by 1% of the cost (shop_delta 10 at Aubury and in the Magic Guild). */
-export function affordableRunes(want: number, stock: number, price: number, coins: number): number {
+/** The units of a 4-coin rune that `coins` buy from a shelf of `stock` that holds `full`. Each unit below `full` lifts the price by 1%
+ *  of the cost, to 24 coins at 500 below (shop_delta 10). The price that the client gives is the one of a full shelf. */
+export function affordableRunes(want: number, stock: number, full: number, coins: number): number {
     let n = 0;
-    for (let left = coins; price > 0 && n < Math.min(want, stock); n++) {
-        left -= price + 0.04 * n;
+    for (let left = coins; n < Math.min(want, stock); n++) {
+        left -= shopUnitPrice(4, 1000, 10, stock - n, full);
         if (left < 0) break;
     }
     return n;
@@ -672,7 +682,8 @@ export function readSlayerTask(text: string): Task | 'unassigned' | 'open' | und
     const first = /start you off hunting ([a-z ]+), you'll need to kill (\d+) of them/.exec(line);
     const next = /your new task is to kill (\d+) ([a-z ]+)\./.exec(line);
     const resume = /currently assigned to kill ([a-z ]+); only (\d+) more to go/.exec(line);
-    const name = first?.[1] ?? next?.[2] ?? resume?.[1];
+    // The pinned server says "Moss Giant", and an open upstream change says "Moss Giants".
+    const name = (first?.[1] ?? next?.[2] ?? resume?.[1])?.replace(/^moss giants$/, 'moss giant');
     if (!name) return;
     const left = Number(first?.[2] ?? next?.[1] ?? resume?.[2]);
     if ((!Object.hasOwn(ALL_SLAYER_CAMPS, name) && !SKIPPABLE_SLAYER_TASKS.has(name)) || !Number.isSafeInteger(left) || left < 1) {
@@ -2654,7 +2665,7 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = countById(s.sdk.getInventory(), 995);
             if (!item || item.count <= 0 || item.buyPrice <= 0) continue;
-            const buyQty = affordableRunes(want, item.count, item.buyPrice, cash - minReserve);
+            const buyQty = affordableRunes(want, item.count, inGuild ? GUILD_SHELF : AUBURY_SHELF, cash - minReserve);
             if (buyQty <= 0) continue;
             const before = countById(s.sdk.getInventory(), id);
             await s.bot.buyFromShop(item, buyQty);
@@ -3629,7 +3640,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (!atCamp && airsOwned < SLAYER_LOW_AIRS && lawsOwned >= 8) {
             const pack = s.sdk.getInventory(), bank = s.bankView?.() ?? [];
             const goal = airPurseGoal(remainingXp, lawsOwned, airsOwned, countById(pack, 995), countById(bank, 995),
-                countById([...pack, ...bank, ...s.sdk.getEquipment()], MIRROR_SHIELD) > 0);
+                countById([...pack, ...bank, ...s.sdk.getEquipment()], MIRROR_SHIELD) > 0,
+                shelfNow(readShopSeenFor(s.name, "Aubury's Rune Shop"), 556, { stock: AUBURY_SHELF, refillTicks: 10 }) ?? undefined);
             const purse = goal > 0 && airPurses < 2;
             logReload(s, 'airs', purse ? 'purse' : 'store', { goal });
             if (purse) { airPurses++; await fillPurse(s, walk, stop, true, goal); }

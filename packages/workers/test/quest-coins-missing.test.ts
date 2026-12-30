@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { coinRepairStep, lostNailSteps } from '../../../scripts/ironman-live-run/plan-row-live';
-import { planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
+import { coinRepairStep, ironBarStep, lostNailSteps } from '../../../scripts/ironman-live-run/plan-row-live';
+import { FAVOUR_RUNECRAFT_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
 import { coinsMissing } from '../src/quest/prep-utils';
 
 const DIR = join(import.meta.dir, '../../../scripts/generated');
@@ -27,6 +27,34 @@ test('a lost Elvarg fight plays the nail step of the row again, and no other que
     expect(lostNailSteps(supply[0]!.text, 'RESULT fail quest-sweep dragon missing 1539:12', spec.steps)).toEqual([]);
     const merlin = planRowSpec('merlins-crystal', []) as { steps: RowStep[] };
     expect(lostNailSteps(merlin.steps[0]!.text, 'RESULT fail quest-sweep merlin missing 1539:12', merlin.steps)).toEqual([]);
+});
+
+test('a quest that uses an iron bar gets one first when the account has none', () => {
+    const view = (bars: number, started: string[] = [], done: string[] = []) => ({
+        bankObserved: true, ownedCounts: new Map([[2351, bars]]), startedQuests: new Set(started), completeQuests: new Set(done),
+    }) as any;
+    const make = 'scripts/route/smith-unlock.ts', steps: Record<string, string> = {
+        'Death Plateau': 'scripts/aio-quester.ts sweep death', 'Troll Romance': 'scripts/aio-quester.ts sweep trolllove',
+        'One Small Favour': FAVOUR_RUNECRAFT_STEP, 'Throne of Miscellania': 'scripts/aio-quester.ts sweep misc MISC_EXIT=boat',
+    };
+    for (const { quest } of IRON_BAR_QUESTS) {
+        const step = steps[quest]!, name = quest.toLowerCase();
+        expect(ironBarStep(step, view(0))).toBe(make);
+        expect(ironBarStep(step, view(1))).toBeNull();
+        expect(ironBarStep(step, view(0, [], [name]))).toBeNull();
+        // A quest that is under way may have used its bar: only its own failure asks for a new one.
+        expect(ironBarStep(step, view(0, [name]))).toBeNull();
+        expect(ironBarStep(step, view(0, [name]), 'RESULT fail step talk to the king')).toBeNull();
+    }
+    expect(ironBarStep(steps['Troll Romance']!, view(0, ['troll romance']), 'RESULT fail quest-sweep trolllove missing 954:1,2351:1')).toBe(make);
+    // The parts of the weather vane stay in the pack for the next try.
+    const mend = ironBarStep(FAVOUR_RUNECRAFT_STEP, view(0, ['one small favour']), 'RESULT fail step mend the pillar  xp=strength=38200');
+    expect(mend).toMatch(/^scripts\/route\/smith-unlock\.ts PACK_KEEP=/);
+    for (const part of [4430, 4432, 4433]) expect(mend).toContain(`${part}:1`);
+    expect(ironBarStep(FAVOUR_RUNECRAFT_STEP, view(1, ['one small favour']), 'RESULT fail step mend the pillar')).toBeNull();
+    // Desert Treasure has a bar step of its own, and an unread bank proves nothing.
+    expect(ironBarStep('scripts/aio-quester.ts sweep treasure', view(0))).toBeNull();
+    expect(ironBarStep(steps['Death Plateau']!, { ...view(0), bankObserved: false })).toBeNull();
 });
 
 test('no quest writes a text of its own for missing coins: coinsMissing has the words that the runner reads', () => {

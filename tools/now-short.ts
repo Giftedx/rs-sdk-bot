@@ -110,7 +110,7 @@ function subjectLines(i: ShortInput, now: number): string[] {
     const { facts, control, heavy, prs, progress: p } = i, { host, page } = facts, out = raceLines(i), saved = facts.saves?.goodAt;
     out.push(control ? `control ${[...control.map(c => c.up === null ? `${c.name} DOWN` : `${c.name} up ${age(c.up)}`), page ? `dashboard ${page === 'up' ? 'answers' : page === 'slow' ? 'SLOW' : 'DOWN'}` : ''].filter(Boolean).join(', ')}${saved ? `; fleet data saved ${age(now - saved)} ago` : ''}`
         : 'control not known: the process scan failed');
-    if (host?.freeGB != null && host.floorGB != null) out.push(`host    free ${host.freeGB.toFixed(1)} GiB, ${Math.max(0, host.freeGB - host.floorGB).toFixed(1)} above the floor; cpu ${Math.round(host.cpu ?? 0)}%; ${host.drive ? `drive ${host.drive.name} ${Math.round(host.drive.freeGB)} GiB free; ` : ''}up ${age(i.up)}`);
+    if (host?.freeGB != null && host.floorGB != null) out.push(`host    free ${host.freeGB.toFixed(1)} GiB, ${Math.max(0, host.freeGB - host.floorGB).toFixed(1)} above the floor${host.commitGB == null ? '' : `, commit ${host.commitGB.toFixed(1)} GiB free`}; cpu ${Math.round(host.cpu ?? 0)}%; ${host.drive ? `drive ${host.drive.name} ${Math.round(host.drive.freeGB)} GiB free; ` : ''}up ${age(i.up)}`);
     const unsaved = unsavedLine(i.unsaved);
     if (unsaved) out.push(unsaved);
     out.push(heavy ? `heavy   ${heavy.map(([name, count]) => `${name} ${count}`).join(', ') || 'none'}` : 'heavy   not known: the process scan failed. Do not start a heavy job.');

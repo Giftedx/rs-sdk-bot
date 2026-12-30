@@ -8,7 +8,12 @@ import { inProcessSdkConfig, type Session } from '../../../core/src/inprocess';
 import { baseId, objPack } from '../../../core/src/obj-pack';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { gameDialAddress, LIVE_BASE } from '../../../core/src/websocket-proxy';
+import { isLocalServer } from '../../../core/src/localserver';
 import { marketGet, marketItem, marketPages, type MarketGet } from '../../../core/src/market-cache';
+import { shopSellers } from '../../../core/src/shop-index';
+import { readShopSeen, shelfNow, type ShopSeen } from '../../../core/src/shop-seen';
+import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { MarketClient } from '../../../../vendor/rs-sdk/sdk/market';
 import { runMarketBankProfile } from './bank-runner';
@@ -25,6 +30,7 @@ import {
     validateGETrip,
 } from './preflight';
 import { maximumUnitCost } from './shop-buy';
+import { shopRules, shopUnitPrice } from './shop-price';
 import type {
     BankSellerJournal,
     BankSellerPolicy,
@@ -41,6 +47,8 @@ import type {
     Quote,
     SaleJournal,
     SaleRequest,
+    ShopProfile,
+    ShopRule,
     ShopToBidConfig,
 } from './types';
 import { productionStopRequested, walkTargetPersist } from './walk';
@@ -1259,14 +1267,61 @@ export const trickleOnly = (bought: number, probe: boolean, wait: number) => !pr
 export const chunkTooDear = (spent: number, bought: number, bid: number, minNet: number) => bought > 0 && spent / bought > netPerUnit(bid) - minNet;
 export const netPerUnit = (bid: number) => bid - bid / 20;
 
-export function bidPlan(o: { quote: Quote; unitCost: number; coins: number; reserve: number; maxUnits: number; minNet: number }): { units: number; refusal?: string } {
-    const q = o.quote;
+/**
+ * The fewest units that open bids of `price` or more must want. The API shows the best bid B, the units Q and the coins V
+ * of all bids. Units under `price` pay `price` - 1 at most and the others B at most, so V <= x * B + (Q - x) * (price - 1).
+ * The best bid itself wants one unit or more. With no V on record, that one unit is all that is sure.
+ */
+export function sureUnits(q: Quote, price: number): number {
+    if (!q.bid || q.buyQuantity <= 0 || price > q.bid) return 0;
+    if (q.buyValue === undefined) return 1;
+    return Math.min(q.buyQuantity, Math.max(1, Math.ceil((q.buyValue - q.buyQuantity * (price - 1)) / (q.bid - price + 1))));
+}
+
+/** Prices tried between the lowest one that pays and the best bid. */
+const PRICE_STEPS = 2000;
+
+/**
+ * The coins for the first n units of a shelf that holds `stock` units, at index n. A unit gets dearer as the stock falls:
+ * at the 1,000 death runes of Betty the last 500 cost six times the first (shop.rs2 calc_shop_value).
+ */
+export function shelfCosts(cost: number, rule: Pick<ShopRule, 'sell' | 'delta'>, base: number, stock: number): number[] {
+    const out = [0];
+    for (let n = 0; n < stock; n++) out.push(out[n]! + shopUnitPrice(cost, rule.sell, rule.delta, stock - n, base));
+    return out;
+}
+
+export interface BidPlan { units: number; price?: number; profit?: number; refusal?: string }
+/**
+ * The units to buy, and the exchange price at which the open bids surely take them for the most profit. `shelf` is the
+ * shelfCosts of the shop; without it each unit costs `unitCost`. No unit of the plan earns less than `minNet`.
+ */
+export function bidPlan(o: { quote: Quote; unitCost: number; shelf?: readonly number[]; coins: number; reserve: number; maxUnits: number; minNet: number }): BidPlan {
+    const q = o.quote, shelf = o.shelf;
     if (!q.bid || q.buyQuantity <= 0) return { units: 0, refusal: 'no open bid' };
-    const margin = netPerUnit(q.bid) - o.unitCost;
+    if (shelf && shelf.length < 2) return { units: 0, refusal: 'the shelf is empty' };
+    const total = (n: number) => shelf ? shelf[n]! : n * o.unitCost;
+    const first = total(1), margin = netPerUnit(q.bid) - first;
     if (margin < o.minNet) return { units: 0, refusal: `margin ${Math.floor(margin)} is under MIN_NET ${o.minNet}` };
-    const afford = Math.floor(Math.max(0, o.coins - o.reserve) / Math.max(1, o.unitCost));
-    const units = Math.min(o.maxUnits, q.buyQuantity, afford);
-    return units > 0 ? { units } : { units: 0, refusal: 'no coins above the reserve' };
+    // The largest n up to `max` for which `fits` holds; it holds for every smaller n too.
+    const most = (max: number, fits: (n: number) => boolean) => {
+        let low = 0, high = max;
+        while (low < high) { const n = Math.ceil((low + high) / 2); if (fits(n)) low = n; else high = n - 1; }
+        return low;
+    };
+    const purse = Math.max(0, o.coins - o.reserve);
+    const cap = most(Math.min(o.maxUnits, q.buyQuantity, shelf ? shelf.length - 1 : Infinity), n => total(n) <= purse);
+    if (cap <= 0) return { units: 0, refusal: 'no coins above the reserve' };
+    const lowest = Math.min(q.bid, Math.max(1, Math.ceil((first + o.minNet) / netPerUnit(1))));
+    const step = Math.max(1, Math.ceil((q.bid - lowest) / PRICE_STEPS));
+    let best = { units: 0, price: q.bid, profit: -Infinity };
+    for (let price = q.bid; price >= lowest; price -= step) {
+        const net = netPerUnit(price);
+        const units = most(Math.min(cap, sureUnits(q, price)), n => net - (total(n) - total(n - 1)) >= o.minNet - 1e-9);
+        const profit = units * net - total(units);
+        if (units > 0 && profit > best.profit) best = { units, price, profit };
+    }
+    return { ...best, profit: Math.floor(best.profit) };
 }
 
 export const floatNeed = (packCoins: number, reserve: number, maxSpend: number) => Math.max(0, reserve + maxSpend - packCoins);
@@ -1283,23 +1338,58 @@ export function parseItems(arg: string): number[] | null {
 
 const exactly = (re: RegExp) => new RegExp(re.source.replace(/^\^?/, '^').replace(/\$?$/, '$'), re.flags);
 
-export function lotValue(items: readonly { re: RegExp }[], quotes: readonly Quote[], cap = 5000): number {
+/** The shelfCosts of an item in a profile's shop, or undefined with no shop data. */
+export type ShelfCosts = (profile: string, q: Quote) => readonly number[] | undefined;
+
+/** What a lot surely earns, for at most `cap` units: at the prices of the shelf, or at the base price with no shelf. */
+export function lotValue(items: readonly { re: RegExp }[], quotes: readonly Quote[], cap = 5000, shelf: (q: Quote) => readonly number[] | undefined = () => undefined): number {
     let total = 0;
-    for (const q of quotes) if (q.bid && items.some(({ re }) => exactly(re).test(q.name))) total += Math.max(0, netPerUnit(q.bid) - q.basePrice) * Math.min(cap, q.buyQuantity);
-    return Math.floor(total);
+    for (const q of quotes) {
+        if (!items.some(({ re }) => exactly(re).test(q.name))) continue;
+        total += bidPlan({ quote: q, unitCost: q.basePrice, shelf: shelf(q), coins: Number.MAX_SAFE_INTEGER, reserve: 0, maxUnits: cap, minNet: 0 }).profit ?? 0;
+    }
+    return total;
 }
 
-export function scanProfiles(profiles: Record<string, { items: { re: RegExp }[] }>, market: readonly Quote[], minNet: number) {
-    const out: { profile: string; id: number; name: string; bid: number; want: number; margin: number }[] = [];
+/** The looks at a shelf that say how full it gets, and the fewest that say it. */
+const SHELF_LOOKS = 5, MIN_SHELF_LOOKS = 3;
+
+/**
+ * The shelves of the live shops now: the last count that an account saw plus the restock since then, or the default stock
+ * with no look on record. Other buyers empty some shelves as fast as they fill, so a shelf holds no more than the best of
+ * its last SHELF_LOOKS looks. The count is still an upper limit.
+ */
+export function profileShelf(profiles: Record<string, Pick<ShopProfile, 'npc' | 'npcSpot'>>, now = Date.now(), seen: (title: string) => readonly ShopSeen[] = title => readShopSeen('live', title)): ShelfCosts {
+    const byId = new Map((loadItems() as readonly { id: number; debugname: string; cost?: number }[]).map(i => [i.id, i]));
+    return (profile, q) => {
+        const conf = profiles[profile], item = byId.get(q.id);
+        const rules = conf ? shopRules(conf.npc, conf.npcSpot) : [];
+        if (!item || !rules.length) return undefined;
+        const rule = rules.find(r => r.stock.has(item.debugname));
+        // Items share names: the shop sells another Dragonhide body than the one with this bid.
+        if (!rule) return [0];
+        const base = rule.stock.get(item.debugname)!;
+        const seller = shopSellers().get(item.debugname)?.find(x => x.shop === rule.inv);
+        const looks = seller?.title ? seen(seller.title) : [];
+        const known = seller?.restockTicks ? shelfNow(looks, q.id, { stock: base, refillTicks: seller.restockTicks, now }) : null;
+        const last = looks.slice(-SHELF_LOOKS).map(r => r.items.find(i => i.id === q.id)?.count ?? 0);
+        const most = last.length >= MIN_SHELF_LOOKS ? Math.max(...last) : Infinity;
+        return shelfCosts(item.cost ?? q.basePrice, rule, base, Math.min(known ?? base, most));
+    };
+}
+
+export function scanProfiles(profiles: Record<string, { items: { re: RegExp }[] }>, market: readonly Quote[], minNet: number, shelf: ShelfCosts = () => undefined) {
+    const out: { profile: string; id: number; name: string; bid: number; want: number; price: number; units: number; margin: number; profit: number }[] = [];
     for (const [profile, conf] of Object.entries(profiles)) {
         for (const { re } of conf.items) {
             for (const q of market.filter(m => exactly(re).test(m.name))) {
-                if (!bidPlan({ quote: q, unitCost: q.basePrice, coins: Number.MAX_SAFE_INTEGER, reserve: 0, maxUnits: Number.MAX_SAFE_INTEGER, minNet }).units) continue;
-                out.push({ profile, id: q.id, name: q.name, bid: q.bid!, want: q.buyQuantity, margin: Math.floor(netPerUnit(q.bid!) - q.basePrice) });
+                const plan = bidPlan({ quote: q, unitCost: q.basePrice, shelf: shelf(profile, q), coins: Number.MAX_SAFE_INTEGER, reserve: 0, maxUnits: Number.MAX_SAFE_INTEGER, minNet });
+                if (!plan.units) continue;
+                out.push({ profile, id: q.id, name: q.name, bid: q.bid!, want: q.buyQuantity, price: plan.price!, units: plan.units, margin: Math.floor(plan.profit! / plan.units), profit: plan.profit! });
             }
         }
     }
-    return out.sort((a, b) => b.margin * b.want - a.margin * a.want);
+    return out.sort((a, b) => b.profit - a.profit);
 }
 
 type Get = MarketGet;
@@ -1309,6 +1399,7 @@ const toQuote = (j: any): Quote => ({
     basePrice: j.basePrice,
     bid: Number.isSafeInteger(j.bid) && j.bid > 0 ? j.bid : null,
     buyQuantity: Number.isSafeInteger(j.buyQuantity) ? j.buyQuantity : 0,
+    ...(Number.isSafeInteger(j.buyValue) && j.buyValue >= 0 ? { buyValue: j.buyValue } : {}),
 });
 
 export async function fetchQuote(item: number, get: Get = marketGet): Promise<Quote> {
@@ -1321,14 +1412,60 @@ export async function fetchMarket(get: Get = marketGet, pause = (ms: number) => 
     return (await marketPages(get, pause)).filter((i: any) => Number.isSafeInteger(i?.id) && typeof i.name === 'string' && Number.isSafeInteger(i.basePrice)).map(toQuote);
 }
 
+const DAY_MS = 86_400_000;
+/** One day of an item's fills (GET /api/market/items/<id>/history?interval=<ms>). */
+export interface MarketDay { time: number; volume: number; vwap: number }
+export async function fetchDays(item: number, get: Get = marketGet): Promise<MarketDay[]> {
+    const j = await get(gameDialAddress(`${LIVE_BASE}/api/market/items/${item}/history?interval=${DAY_MS}`));
+    if (j?.item !== item || !Array.isArray(j.history)) throw Error(`invalid market history for ${item}`);
+    return j.history.filter((d: any) => Number.isSafeInteger(d?.volume) && d.volume > 0 && Number.isFinite(d.vwap) && d.vwap > 0)
+        .map((d: any) => ({ time: d.time, volume: d.volume, vwap: d.vwap }));
+}
+
+/** Days with fills that a resting price needs, and the days it reads. */
+export const REST_MIN_DAYS = 3;
+export const REST_WINDOW_DAYS = 7;
+/** The most a resting price moves from the last one. */
+export const REST_STEP = 0.1;
+
+/**
+ * The price of an offer that rests on the exchange. The base is the median of the daily prices, so one odd trade, or one
+ * partner's many trades of a day, moves it little. Under 2 days of own stock it is 5% higher, over 3 days 5% lower. It
+ * stays within REST_STEP of the last price. Null with fewer than REST_MIN_DAYS days of fills.
+ */
+export function restingPrice(o: { days: readonly MarketDay[]; stock: number; last?: number; now?: number }): { price: number; base: number; stockDays: number } | null {
+    const from = (o.now ?? Date.now()) - (REST_WINDOW_DAYS + 1) * DAY_MS;
+    const days = o.days.filter(d => d.time >= from);
+    if (days.length < REST_MIN_DAYS) return null;
+    const prices = days.map(d => d.vwap).sort((a, b) => a - b), mid = prices.length >> 1;
+    const base = prices.length % 2 ? prices[mid]! : (prices[mid - 1]! + prices[mid]!) / 2;
+    const stockDays = o.stock / (days.reduce((sum, d) => sum + d.volume, 0) / REST_WINDOW_DAYS);
+    let price = base * (stockDays < 2 ? 1.05 : stockDays > 3 ? 0.95 : 1);
+    if (o.last) price = Math.min(o.last * (1 + REST_STEP), Math.max(o.last * (1 - REST_STEP), price));
+    return { price: Math.max(1, Math.round(price)), base, stockDays };
+}
+
 export { tickPackets };
+
+/** A lot is one pack: of an item that does not stack, 27 units fit beside the coins. */
+export function packShelf(id: number, shelf: readonly number[] | undefined): readonly number[] | undefined {
+    const item = (loadItems() as readonly { id: number; stackable?: boolean }[]).find(i => i.id === id);
+    return item?.stackable === false ? shelf?.slice(0, 28) : shelf;
+}
+
+function shownShelf(conf: ShopProfile, q: Quote, count: number): number[] | undefined {
+    const item = (loadItems() as readonly { id: number; debugname: string; cost?: number }[]).find(i => i.id === q.id);
+    const rules = shopRules(conf.npc, conf.npcSpot), rule = item && rules.find(r => r.stock.has(item.debugname));
+    if (!rules.length) return undefined;
+    return rule && item ? shelfCosts(item.cost ?? q.basePrice, rule, rule.stock.get(item.debugname)!, count) : [0];
+}
 
 const invHeld = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const invCoins = (s: Session) => invHeld(s, 995);
 
 async function tickBuy(s: Session, q: Quote, want: number, reserve: number, spendLeft: number): Promise<{ bought: number; spent: number }> {
     const shop = s.sdk.getState()?.shop;
-    const item = shop?.shopItems.find(i => i.name.toLowerCase() === q.name.toLowerCase());
+    const item = shop?.shopItems.find(i => i.id === q.id);
     if (!shop?.isOpen || !item || item.count <= 0) return { bought: 0, spent: 0 };
     const unit = maximumUnitCost(item, shop.shopConfig);
     const wallet = invCoins(s);
@@ -1359,6 +1496,7 @@ export async function runShopToBid(
     const lotsWanted = Math.max(1, cfg.lots ?? 1);
     const profiles = cfg.profiles;
     const items = cfg.itemIds;
+    const shelf = isLocalServer(server) ? () => undefined : profileShelf(PROFILES);
 
     const quotesNow = async (log: boolean) => {
         if (log === false && quotes?.length) return quotes;
@@ -1366,7 +1504,7 @@ export async function runShopToBid(
         for (const id of items) {
             const q = await fetchQuote(id);
             const pre = bidPlan({ quote: q, unitCost: q.basePrice, coins: Number.MAX_SAFE_INTEGER, reserve: 0, maxUnits, minNet });
-            if (log) console.log(`QUOTE ${id} ${q.name} bid=${q.bid} want=${q.buyQuantity} base=${q.basePrice}${pre.units ? '' : ` skip: ${pre.refusal}`}`);
+            if (log) console.log(`QUOTE ${id} ${q.name} bid=${q.bid} want=${q.buyQuantity} base=${q.basePrice}${pre.units ? ` sure=${pre.units} at ${pre.price}` : ` skip: ${pre.refusal}`}`);
             if (pre.units) out.push(q);
         }
         return out;
@@ -1394,9 +1532,12 @@ export async function runShopToBid(
         const open = await s.bot.openShop(conf.npc);
         if (!open.success) throw Error(`shop-to-bid: openShop failed: ${open.message}`);
         let spent = 0;
-        const sells = new Set(s.sdk.getState()?.shop?.shopItems.map(i => i.name.toLowerCase()) ?? []);
-        for (const q of lotQuotes.filter(quote => sells.has(quote.name.toLowerCase()))) {
-            const plan = bidPlan({ quote: q, unitCost: q.basePrice, coins: invCoins(s), reserve, maxUnits, minNet });
+        const sells = new Set(s.sdk.getState()?.shop?.shopItems.map(i => i.id) ?? []);
+        for (const q of lotQuotes.filter(quote => sells.has(quote.id))) {
+            const shown = s.sdk.getState()?.shop?.shopItems.find(i => i.id === q.id);
+            const costs = shownShelf(conf, q, shown?.count ?? 0);
+            // With WAIT_TICKS the run also takes units that restock while it stands there, so the shelf is no limit.
+            const plan = bidPlan({ quote: q, unitCost: q.basePrice, shelf: wait > 0 ? undefined : costs, coins: invCoins(s), reserve, maxUnits, minNet });
             const lot = { q, startHeld: invHeld(s, q.id), bought: 0, spent: 0 };
             lots.push(lot);
             let cap = plan.units;
@@ -1413,7 +1554,7 @@ export async function runShopToBid(
                         cap = Math.min(cap, lot.bought + Math.max(0, 26 - s.sdk.getInventory().length));
                     }
                 }
-                if (chunkTooDear(b.spent, b.bought, q.bid!, minNet)) {
+                if (chunkTooDear(b.spent, b.bought, plan.price!, minNet)) {
                     console.log(`DEAR ${q.name} at ${(b.spent / b.bought).toFixed(1)} a unit`);
                     break;
                 }
@@ -1444,18 +1585,19 @@ export async function runShopToBid(
                 console.log(`KEPT ${units} ${q.name}: ${sell.refusal}`);
                 continue;
             }
+            if (sell.units < units) console.log(`KEPT ${units - sell.units} ${q.name}: no sure bid at ${sell.price}`);
             const goal = `bid-${q.id}-${Date.now()}`;
             const paths = orderPaths(server, s.name, 'sell-' + goal);
             mkdirSync(paths.base, { recursive: true });
             const sale = await runOwnedSale(
                 s,
-                { actor: s.name, server, goal, item: q.id, quantity: sell.units, price: q.bid!, floor: q.bid!, reserveItems: 0, deadline: Date.now() + 120_000 },
+                { actor: s.name, server, goal, item: q.id, quantity: sell.units, price: sell.price!, floor: sell.price!, reserveItems: 0, deadline: Date.now() + 120_000 },
                 paths.journal,
                 stop,
             );
             const filled = sale.journal?.progress?.filled ?? 0;
             sold += filled;
-            console.log(`SHOP_TO_BID ${JSON.stringify({ item: q.id, name: q.name, profile: key, bought: lot.bought, spent: lot.spent, sold: filled, bid: q.bid, ok: sale.ok, error: sale.ok ? undefined : sale.error })}`);
+            console.log(`SHOP_TO_BID ${JSON.stringify({ item: q.id, name: q.name, profile: key, bought: lot.bought, spent: lot.spent, sold: filled, bid: q.bid, price: sell.price, ok: sale.ok, error: sale.ok ? undefined : sale.error })}`);
             if (!sale.ok) errors.push(`${q.name}: ${sale.error}`);
         }
         return { gain: invCoins(s) - startCoins, sold, errors };
@@ -1471,9 +1613,10 @@ export async function runShopToBid(
             console.log('LOT_STOP no item clears MIN_NET');
             break;
         }
-        const value = lotValue(PROFILES[key]!.items, qList, maxUnits);
+        // With WAIT_TICKS the run waits for the restock, so an empty shelf is no reason to skip the shop.
+        const value = lotValue(PROFILES[key]!.items, qList, maxUnits, q => wait > 0 ? undefined : packShelf(q.id, shelf(key, q)));
         if (value < minLot) {
-            console.log(`LOT_SKIP ${key}: at most ${value} coins at the base price, under MIN_LOT ${minLot}`);
+            console.log(`LOT_SKIP ${key}: at most ${value} coins, under MIN_LOT ${minLot}`);
             empty++;
             if (empty >= profiles.length) {
                 console.log('LOT_STOP every shop sold nothing');

@@ -72,6 +72,9 @@ export interface RowStep {
     /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
      *  (bank, pack and gear counts of the last status; default 1). */
     skipIfOwnedMin?: number;
+    /** With skipIfOwnedMin: the quest fails with fewer, so a run that ends short is played again while it adds some, and then ends the
+     *  row before its next steps. Not for a step that a low shelf can end short, as a rune visit. */
+    needsAll?: true;
     /** With skipIfOwnedMin: each output is spent with one of this item, so the step is also skipped when the account owns
      *  outputs for all but `spare` of the partner it holds. */
     skipIfOwnedCovers?: { id: number; spare: number };
@@ -235,12 +238,14 @@ const SUPERHEAT_RESERVE_BARS = 119;
 /** The iron bars that a quest takes from the bank, by the worker of its step: the spikes of Death Plateau, the sled of Troll
  *  Romance, the weather vane of One Small Favour and the pen nib of Throne of Miscellania. No shop sells a bar. Desert
  *  Treasure and The Knight's Sword smelt their own (smith-unlock.ts). */
-const IRON_BAR_QUESTS: readonly { step: RegExp; quest: string; bars: number }[] = [
+export const IRON_BAR_QUESTS: readonly { step: RegExp; quest: string; bars: number }[] = [
     { step: / sweep death\b/, quest: 'Death Plateau', bars: 1 },
     { step: / sweep trolllove\b/, quest: 'Troll Romance', bars: 1 },
     { step: /\/quest-favour\.ts\b/, quest: 'One Small Favour', bars: 1 },
     { step: / sweep misc\b/, quest: 'Throne of Miscellania', bars: 1 },
 ];
+/** Mines iron ore and smelts two bars, for an account whose bank holds none. */
+export const IRON_BAR_STEP = 'scripts/route/smith-unlock.ts';
 /** The bars that the Smithing row banks in an order that ends Magic with its quests and so smiths no splash kit. */
 const QUEST_IRON_BARS = IRON_BAR_QUESTS.reduce((n, q) => n + q.bars, 0);
 /** The iron bars that `row` and the rows after it in the order still take for quests. `done` holds quest names in lower case. */
@@ -1993,14 +1998,14 @@ const ROVING_RUNES_STEP: RowStep = {
 };
 /** The goods that Eblis and Malak ask for in Desert Treasure, which no shop sells. Charcoal, spice, garlic and the spiked boots lie beside
  *  the way of the script. A started quest skips these steps: its goods are then in the bank, in the pack or with Eblis. */
-const TREASURE_QUEST = 'Desert Treasure';
+export const TREASURE_QUEST = 'Desert Treasure';
 /** The coins that stay for the passes, the axe, the cake and the spice. */
 const TREASURE_COINS = 1_500;
 /** The goods steps and the quest cast up to 30 (extra:treasure-row), and the way out of a lost fight is a teleport. */
 const TREASURE_LAWS = 32, TREASURE_MIN_LAWS = 26;
 /** The blasts that last for the guardians and the trolls, and the bolts for all of them when the store has no death rune (treasure.ts boltsFor). */
 const TREASURE_BLASTS = 170, TREASURE_BOLTS = 280;
-export const TREASURE_GOODS: readonly RowStep[] = [
+const TREASURE_KIT: readonly RowStep[] = [
     // Fire Blast and Water Blast for the guardians (treasure.ts runesFor), Fire Bolt for the cold and the blood rune for Eblis.
     { text: guildRunes(`ALCH=1 NEED_ALL=1 LAW_SPARE=${TREASURE_LAWS} KEEP_COINS=${TREASURE_COINS} `, TREASURE_LAWS, { 554: 60, 555: 100, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: TREASURE_BLASTS, ownCoins: 18_700 },
     // The shelf of death runes was empty on more than half of the live looks (live-shelves.json), and the one of chaos runes on less than a third.
@@ -2009,15 +2014,16 @@ export const TREASURE_GOODS: readonly RowStep[] = [
     { text: `scripts/route/rc-body-loop.ts -- LAW_STOCK=${TREASURE_LAWS} CAP=6000`, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: TREASURE_MIN_LAWS, needsLevel: { skill: 'Runecraft', level: 54 } },
     // The grove step chops with what the bank holds, and the slayer sale can leave no axe there.
     { text: 'scripts/aio-market.ts shop-buy bob 600 ITEMS=^Steel.axe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 BANK_PACK=1 BANK_AT=0 FLOAT=400 COIN_RESERVE=0 MAX_SPEND=400', skipIfOwnedIds: [1359, 1357, 1355, 1361, 1353, MAGIC_LOGS] },
-    { text: 'scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', skipIfOwnedIds: [MAGIC_LOGS], skipIfOwnedMin: 12 },
+    { text: 'scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', skipIfOwnedIds: [MAGIC_LOGS], skipIfOwnedMin: 12, needsAll: true },
     { text: 'scripts/route/morytania-prep.ts meals 20', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 14 },
-    { text: 'scripts/route/steel-nails.ts 12 -- BARS_ONLY=1', skipIfOwnedIds: [2353], skipIfOwnedMin: 6 },
+    { text: 'scripts/route/steel-nails.ts 12 -- BARS_ONLY=1', skipIfOwnedIds: [2353], skipIfOwnedMin: 6, needsAll: true },
     // Dunstan puts an iron bar on the climbing boots, and no shop sells one.
-    { text: 'scripts/route/smith-unlock.ts', skipIfOwnedIds: [2351, 3107] },
+    { text: IRON_BAR_STEP, skipIfOwnedIds: [2351, 3107] },
     // Six glass and no product: with a target level the worker ends at once on an account that has the level.
-    { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 MAX_MAKE=0 CAP=4000 KEEP_MOLTEN_GLASS=6', skipIfOwnedIds: [1775], skipIfOwnedMin: 6 },
+    { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 MAX_MAKE=0 CAP=4000 KEEP_MOLTEN_GLASS=6', skipIfOwnedIds: [1775], skipIfOwnedMin: 6, needsAll: true },
     { text: 'scripts/route/morytania-prep.ts silver-bar', skipIfOwnedIds: [2355] },
-].map((step): RowStep => ({ ...step, quest: TREASURE_QUEST, skipIfStarted: TREASURE_QUEST }));
+];
+export const TREASURE_GOODS: readonly RowStep[] = TREASURE_KIT.map(step => ({ ...step, quest: TREASURE_QUEST, skipIfStarted: TREASURE_QUEST }));
 /** What a late quest takes from the stock: law runes, coins, other runes and the hitpoints of meals that its fights can take. */
 interface LateStock { laws: number; coins: number; heal: number; runes?: Readonly<Record<number, number>> }
 /** Casts that the router of a walk or a second try can take. */
@@ -2340,12 +2346,12 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
 /** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes and bones. */
 const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(order) && order.indexOf('qp-free-late') < order.indexOf('rc-fire-yanille');
 
-/** Cut quest-again: a quest that stops (a death, low hitpoints) runs once more and goes on from the journal stage, in a sweep and
- *  in a run of its own (questResumable). A row
- *  with a partner keeps one try, because the partner is staged for one meeting. A Lundail trip has three tries: a death there
- *  costs the coins of the trip, and without the trip the later rows buy at the Guild and train Magic by Curse. */
+/** Cut quest-again: a quest that stops (a death, low hitpoints) runs once more and goes on from the journal stage, in a sweep,
+ *  in a cook-job and in a run of its own (questResumable). A row with a partner keeps one try, because the partner is staged for
+ *  one meeting. A Lundail trip has three tries: a death there costs the coins of the trip, and without the trip the later rows
+ *  buy at the Guild and train Magic by Curse. */
 const questsAgain = (spec: StepRow): StepRow => spec.needsAlt ? spec : {
-    ...spec, steps: spec.steps.map(s => s.text.startsWith('scripts/route/lundail-laws.ts ') ? { ...s, tries: 3 } : questResumable(/^scripts\/aio-quester\.ts (?:sweep )?(\S+)/.exec(s.text)?.[1] ?? '') ? { ...s, tries: 2, mustPass: true } : s),
+    ...spec, steps: spec.steps.map(s => s.text.startsWith('scripts/route/lundail-laws.ts ') ? { ...s, tries: 3 } : questResumable(/^scripts\/aio-quester\.ts (?:sweep |cook-job )?(\S+)/.exec(s.text)?.[1] ?? '') ? { ...s, tries: 2, mustPass: true } : s),
 };
 const lastRows = new Map<string, string | undefined>();
 /** lateQuestRow of `order` with the moves of its `cuts`. */

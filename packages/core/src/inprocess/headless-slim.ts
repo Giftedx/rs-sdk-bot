@@ -4402,7 +4402,9 @@ export class BotStateCollector implements ScanProvider {`,
             modalOpen: mainModalId !== -1,
             modalInterface: mainModalId,
             prayers: eagerPrayer ? _tagSc({ activePrayers: this._prayerCache!.activePrayers.slice(), prayerPoints: prayerPts, prayerLevel: prayerLvl }, this._prayerTok) : (null as unknown as PrayerState),
-            isSkulled: (c.var?.[78] ?? 0) > 0,
+            // The head icon 0 of the own player (headicon.constant). The server does not send its varp 78 (pk_skull has no
+            // transmit), so that varp always reads 0. Undefined before the appearance of the own player came.
+            isSkulled: c.localPlayer?.ready ? ((c.localPlayer.headicons ?? 0) & 1) !== 0 : undefined,
             autoRetaliateEnabled: (c.var?.[172] ?? 1) === 0,
             specialEnergy: specialEnergyPercent(c.var),
             specialActive: specialAttackActive(c.var),

@@ -297,6 +297,8 @@ if (import.meta.main) {
         for (let i = 0; !run && i < 10; i++) { await Bun.sleep(1000); run = dispatchedRunId(gh(['run', 'list', '--workflow', 'CI', '--event', 'workflow_dispatch', '--branch', workflowRef, '-L', '5', '--json', 'databaseId,createdAt']).out, dispatchedAt); }
         if (!run) { console.error('hosted-bench: the run started and its id was not found: see gh run list --workflow CI'); process.exit(2); }
         console.log(`hosted-bench: run ${run}, ${plan.length} ${plan.length === 1 ? 'runner' : 'runners'} (${patternCount * seedCount} pairs), code ${ref}`);
+        const {branchOverlap} = await import('./branch-overlap');
+        for (const line of await branchOverlap({ref: refCommit(ref, gitCommit) ?? ref, branch: ref})) console.log(line);
         if (!wait) process.exit(0);
     } else if (argv.length) {
         console.error(`hosted-bench: unexpected arguments with --run: ${argv.join(' ')}`);

@@ -340,3 +340,11 @@ test('a probe is refused before the start when the saved run has the logins of a
   expect(wrongOrder('1', saved, three, ['b'])).toBeUndefined();
   expect(wrongOrder('1', saved, { stages: plan.stages, logins: ['a', 'b', 'd'] }, ['c', 'd'])).toBeUndefined();
 });
+
+test('the tool without arguments prints its usage and starts nothing', () => {
+  for (const args of [[], ['--help']]) {
+    // A call that goes on finds no git, no gh and no valid token, so it starts no run either.
+    const run = Bun.spawnSync([process.execPath, join(import.meta.dir, 'hosted-route.ts'), ...args], { env: { ...process.env, PATH: '', Path: '', GH_TOKEN: 'none' }, cwd: tmpdir(), windowsHide: true });
+    expect([args, run.exitCode, run.stdout.toString().split('\n')[0]]).toEqual([args, args.length ? 0 : 2, 'Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]']);
+  }
+});

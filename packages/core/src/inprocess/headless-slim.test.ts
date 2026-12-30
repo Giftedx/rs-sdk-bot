@@ -715,6 +715,23 @@ test('slimmed StateCollector and SceneLite lazily materialize nearbyLocs, memoiz
         const st4 = collector.collectState(4, true);
         expect(st4.gameMessages.map((m: any) => m.text)).toEqual(['Welcome', 'You swing your pick at the rock.']);
 
+        // The skull is a head icon in the appearance of the own player. The server does not send the varp pk_skull (78).
+        const { default: ClientPlayer } = await import(vendor('server/webclient/src/dash3d/ClientPlayer.ts'));
+        const { default: Packet } = await import(vendor('server/webclient/src/io/Packet.ts'));
+        const own: any = new (ClientPlayer as any)();
+        const skull = (icons?: number) => {
+            if (icons !== undefined) own.setAppearance(new (Packet as any)(Uint8Array.of(0, icons, ...new Array(48).fill(0))));
+            Object.assign(client.localPlayer, { ready: own.ready, headicons: own.headicons });
+            return collector.collectState(4, true).isSkulled;
+        };
+        expect(skull()).toBeUndefined();
+        expect(skull(0)).toBe(false);
+        expect(skull(0b1000)).toBe(false);
+        expect(skull(0b1001)).toBe(true);
+        client.var[78] = 2000;
+        expect(skull(0)).toBe(false);
+        client.var[78] = 0;
+
         // Fenkenstrain's table has no base name. Use a synthetic hidden state and op2
         // to check the visible menu while retaining the scene ID for OpLocHandler.
         locDefs[5182] = { id: 5182, name: null, width: 4, length: 2, multivarbit: -1, multivarp: 399, multiloc: Int32Array.of(5180, -1, 5180, 5181) };

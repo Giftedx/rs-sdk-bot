@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { addWorld, emptyWorld, gapsOf, logsOfSeeds, stageScores, stepScores, stepTicksOf } from './live-parity';
+import { addWorld, emptyWorld, gapsOf, logsOfSeeds, stageScores, stepScores, stepTicksOf, streaksOf, streakTable } from './live-parity';
 
 const line = (t: number, parts: string) => `{"k":"s","t":${t},"d":{"tick":${t},${parts}}}`;
 const said = (text: string, tick: number) => `"gameMessages":[{"type":0,"text":"${text}","sender":"","tick":${tick}}]`;
@@ -48,4 +48,42 @@ test('a step counts when it is whole and both games finished it', () => {
 test('a log that a run keeps in two artifacts counts once', () => {
     const files = ['probe-s8/seed-8/02-a.log', 'route-s8/seed-8/02-a.log', 'route-s8/seed-8/02-a.bench.log', 'route-s8/seed-8/output/x.log', 'route-s9\\seed-9\\02-a.log'];
     expect([...logsOfSeeds(files)]).toEqual([['seed-8', [files[0]!]], ['seed-9', [files[4]!]]]);
+});
+
+const REFUSAL = "I'm already under attack!";
+const xp = (n: number) => `"skills":[{"name":"Attack","level":1,"experience":${n}}]`;
+const pack = (n: number) => `"inventory":[${[333, 440].map((id, slot) => `{"slot":${slot},"id":${id},"name":"x","count":${id === 440 ? n : 1},"optionsWithIndex":[{"text":"Use","opIndex":1}]}`).join(',')}]`;
+
+test('a refused attack costs the ticks to the next XP, also when it came once', () => {
+    const lines = ['{"k":"meta","v":1,"row":"plan-3-hunt"}', line(1, xp(10)), line(4, said(REFUSAL, 4)), line(6, said(REFUSAL, 6)), line(7, pack(1)), line(15, xp(14)), line(20, said(REFUSAL, 20)), line(28, xp(18))];
+    expect(streaksOf(lines).map(s => [s.stage, s.text, s.count, s.from, s.lost])).toEqual([['hunt', REFUSAL, 2, 4, 11], ['hunt', REFUSAL, 1, 20, 8]]);
+    expect(streakTable(streaksOf(lines).map(s => ({ ...s, file: 'a' })), 5)[0]).toContain('19 t      3 messages in    2 streaks');
+});
+
+test('another message is a streak from its second time, and a gained item or a silence ends it', () => {
+    const wait = "You can't reach that!";
+    const lines = [line(1, pack(1)), line(2, said(wait, 2)), line(5, said(wait, 5)), line(9, pack(2)), line(10, said(wait, 10)), line(12, xp(1)), line(13, xp(2)), line(20, said(wait, 20)), line(22, said(wait, 22)), line(60, xp(2))];
+    expect(streaksOf(lines).map(s => [s.count, s.from, s.lost, s.open ?? false])).toEqual([[2, 2, 7, false], [2, 20, 2, true]]);
+});
+
+test('a refused attack costs nothing more once the account has left the place', () => {
+    const stand = (x: number) => `"player":{"worldX":${x},"worldZ":50}`;
+    const lines = [line(1, `${xp(1)},${stand(100)}`), line(4, said(REFUSAL, 4)), line(6, stand(108)), line(8, stand(111)), line(300, xp(2))];
+    expect(streaksOf(lines).map(s => [s.at, s.lost])).toEqual([['100,50', 4]]);
+});
+
+test('a streak names the step of the row that it started in', () => {
+    const lines = ['{"k":"m","t":1,"row":"plan-3-hunt","step":"scripts/route/prep.ts"}', line(1, xp(1)), line(4, said(REFUSAL, 4)), line(9, xp(2))];
+    expect(streaksOf(lines).map(s => [s.stage, s.step])).toEqual([['hunt', 'scripts/route/prep.ts']]);
+});
+
+test('a message that stays in the list counts once', () => {
+    expect(streaksOf([line(1, xp(1)), line(4, said(REFUSAL, 4)), line(5, said(REFUSAL, 4)), line(9, xp(2))]).map(s => [s.count, s.lost])).toEqual([[1, 5]]);
+});
+
+test('one publication with several messages gives each of them, and the next snapshot gives none again', () => {
+    const told = (...texts: string[]) => `"gameMessages":[${texts.map(t => `{"type":0,"text":"${t}","sender":"","tick":4,"observationId":7}`).join(',')}]`;
+    const both = told('You swing your sword.', REFUSAL), twice = told(REFUSAL, REFUSAL);
+    expect(streaksOf([line(1, xp(1)), line(4, both), line(5, both), line(9, xp(2))]).map(s => [s.text, s.count, s.lost])).toEqual([[REFUSAL, 1, 5]]);
+    expect(streaksOf([line(1, xp(1)), line(4, twice), line(5, twice), line(9, xp(2))]).map(s => [s.text, s.count])).toEqual([[REFUSAL, 2]]);
 });

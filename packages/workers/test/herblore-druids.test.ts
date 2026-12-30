@@ -458,6 +458,19 @@ describe('herblore-druids planner & site selection', () => {
         expect(cleanDropJunkItems([{ id: 203, slot: 0 }, { id: 253, slot: 1 }, { id: 253, slot: 2 }], 0).map(i => [i.id, i.slot])).toEqual([[253, 2]]);
     });
 
+    test('HERB_RESERVE is read at each use, so each bot of a host has its own', () => {
+        const before = process.env.HERB_RESERVE;
+        try {
+            process.env.HERB_RESERVE = '249:2';
+            expect([...herbReserveShort(() => 0)]).toEqual([[249, 2]]);
+            process.env.HERB_RESERVE = '251:1';
+            expect([...herbReserveShort(() => 0)]).toEqual([[251, 1]]);
+        } finally {
+            if (before === undefined) delete process.env.HERB_RESERVE;
+            else process.env.HERB_RESERVE = before;
+        }
+    });
+
     test('HERB_RESERVE keeps the herbs of a later quest, counts the bank and the pack, and drops the rest', () => {
         const reserve = parseHerbReserve('249:2,251:1,255:1');
         expect([...parseHerbReserve(undefined)]).toEqual([]);

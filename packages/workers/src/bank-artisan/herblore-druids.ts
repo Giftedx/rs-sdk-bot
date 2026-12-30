@@ -189,10 +189,11 @@ export function parseHerbReserve(value: string | undefined): ReadonlyMap<number,
     }
     return out;
 }
-const HERB_RESERVE = parseHerbReserve(process.argv.find(a => a.startsWith('HERB_RESERVE='))?.slice(13) ?? process.env.HERB_RESERVE);
+// Read at each use: a host gives each bot its own process.env, but loads this module once for all of them.
+const herbReserve = () => parseHerbReserve(process.env.HERB_RESERVE);
 const cleanHerbId = (id: number): number => HERB_CLEAN_BY_DIRTY.get(id)?.clean ?? id;
 /** The reserved herbs, clean or not, that `counts` does not hold yet. */
-export function herbReserveShort(counts: (id: number) => number, reserve = HERB_RESERVE): Map<number, number> {
+export function herbReserveShort(counts: (id: number) => number, reserve = herbReserve()): Map<number, number> {
     return new Map([...reserve].map(([clean, want]) => [clean, Math.max(0, want - counts(clean) - (counts(HERB_CLEAN_SPECS.find(h => h.clean === clean)!.dirty)))]));
 }
 /** Says for each pack herb in turn whether the reserve still takes it. */
@@ -4464,6 +4465,8 @@ export async function runHerbloreDruidsCli(
 ): Promise<void> {
     const [account, ...rest] = argv;
     if (!account) throw Error(`Usage: bun scripts/route/${defaultTarget <= 34 ? 'herb-34-unlock' : 'herb-druids'}.ts <account> [targetLevel=${defaultTarget}]`);
+    const reserve = rest.find(a => a.startsWith('HERB_RESERVE='));
+    if (reserve) process.env.HERB_RESERVE = reserve.slice(13);
     const opts = parseHerbloreDruidsOptions(herbloreDruidsCliArgs(defaultTarget, rest, env), env);
     if (opts.sites) {
         const census = await liveDruidSiteCensus(account, opts.sites, accountServer(account));
@@ -4479,7 +4482,7 @@ export async function runHerbloreDruidsCli(
     try {
         const result = await runHerbloreDruids(s, { ...opts, stop: () => stopped });
         console.log('HERBLORE_DRUIDS_RESULT ' + JSON.stringify(result));
-        if (HERB_RESERVE.size) console.log(`HERB_RESERVE_SHORT ${JSON.stringify(Object.fromEntries(herbReserveShort(id => (CACHED_BANK_BY_SESSION.get(s.sdk)?.[id] ?? 0) + held(s, id))))}`);
+        if (herbReserve().size) console.log(`HERB_RESERVE_SHORT ${JSON.stringify(Object.fromEntries(herbReserveShort(id => (CACHED_BANK_BY_SESSION.get(s.sdk)?.[id] ?? 0) + held(s, id))))}`);
         await finish(
             [s],
             result.ok,

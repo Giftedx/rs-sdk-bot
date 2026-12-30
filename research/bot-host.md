@@ -356,9 +356,47 @@ idle step, 3 runs: 3 processes and 284-285 MB (supervise 97, chain 99, step 88-8
 Gap: the supervisor stays its own process, because the swarm starts it detached and adopts it again after a swarm
 restart. No live run has the lean env yet; GC pause times under a full session heap are not measured.
 
+## 6. Eight bots in one host
+
+`scripts/measure/host-size.ts` ran one host of 4 bots and one of 8 bots, three rounds in turn, on a clean hosted Linux
+runner beside a practice server with the live tick of 400 ms. Each bot picked the pockets of the Ardougne knights
+(`aio-skiller gather thieving knights`, preset `goldfarm_knights`, 220 ticks). The lag is how late a 10 ms timer of the
+host fires after the first 20 s: that is how late the host can read a game tick.
+
+| Round | Bots | Private MB mean (peak) | CPU % of one core | Lag ms p95, p99, max | Coins per tick for each bot |
+|---|---|---|---|---|---|
+| 1 | 4 | 117 (131) | 3.2 | 0.2, 1.0, 8.5 | 21.1 |
+| 2 | 4 | 122 (137) | 3.1 | 0.2, 0.9, 8.5 | 20.5 |
+| 3 | 4 | 121 (145) | 3.3 | 0.2, 1.0, 8.7 | 20.1 |
+| 1 | 8 | 139 (167) | 4.6 | 0.2, 1.1, 8.5 | 20.9 |
+| 2 | 8 | 145 (166) | 4.7 | 0.2, 1.3, 9.8 | 19.6 |
+| 3 | 8 | 143 (167) | 4.8 | 0.2, 1.2, 9.9 | 21.7 |
+
+Four more bots cost 22 MB and 1.5% of one core, and the lag stays under 10 ms of a 400 ms tick. All 36 bots ended with
+`RESULT ok`. Gap: Linux and not the Windows PC (its numbers are higher, section 3), one light worker, 88 s of play, no
+long walks. A route search blocks every bot of its host, and one blocked loop then costs 8 bots their ticks and not 4.
+`POOL_MAX_BOTS` (`packages/fleet/src/swarm.ts`) stays 4. The owner decides.
+
+## 7. A supervisor that dies in play
+
+The same script kills the supervisor (`supervise.ts`) of a run in play and then the worker.
+
+| Case | Result | Evidence |
+|---|---|---|
+| Windows, supervisor killed | the worker stops at once, with no exit handler and no logout | local probe of `runWorker` with a small child: no line in 9 s, also with no pipe; a child with `detached: true` goes on |
+| Linux, supervisor killed | the worker plays on with no supervisor: tick 38 at the kill, tick 66 after 12 s | hosted practice run, one sample |
+| Worker killed in play, then the next run of the account | logged in and done with 21 ticks of play 10 s after the kill | hosted practice run, one sample |
+
+So on the PC a dead supervisor ends its live run without a logout. `packages/fleet/src/worker-stop.ts` states this rule,
+and the swarm finds the dead run by its process ID (`adoptedRunAlive`). The release gate then holds new live starts for
+`LOST_SESSION_DROP_MS` (200 s). It is rare: the newest 242 stored live login attempts hold no session that ended without
+a logout record. A detached worker would play on unseen while the swarm starts a second run, so the spawn stays as it is.
+
+Gap: no live supervisor was killed. The practice login does not prove that the live server takes a new login at once.
+
 ## Open
 
-- More than 4 bots per host not measured. CPU per host not measured.
+- More than 8 bots per host not measured, and 8 bots not measured on the Windows PC or with long walks.
 - Swarm host jobs exist (section 3c) with per-account env and chain steps (section 3d); the live farmers are not
   moved yet (owner switch: the proposed `swarm.json` host jobs are in the PR that added section 3d).
 - Live runs not done (practice only).
@@ -390,3 +428,28 @@ Source -> consumer -> decision -> check: `delivery-cli.ts` import discovery and 
 On Windows with Bun 1.3.14, three matched warm-cache batches of ten controller hashes take 1,046.6922 / 851.7524 / 813.7771 ms with separate reads and 739.5350 / 731.8383 / 598.1209 ms with shared reads. The closure has 90 files totaling 28,778,617 bytes. The owned-bank-observation delivery closure has 269 files totaling 33,451,145 bytes; its ten-hash batches take 2,035.7578 / 2,024.8443 / 1,933.2808 ms and 1,689.7260 / 1,691.0489 / 1,659.2583 ms. Both conditions use identical source bytes in one process and alternate order. `.practice/shared-work-cost/source-timing.json` retains the raw times and source hashes. These measure hashing work, not game progress or a complete coordinator pass.
 
 Source -> consumer -> decision -> check: dashboard `OBJS` and its examine/icon builders -> state collection -> reuse tables for the immutable catalogue's process lifetime, with a fresh visible-item projection per state -> exact sibling-item identity and account-order regressions. Three matched batches of 300 table operations take 605.4404 / 628.0035 / 712.8223 ms with repeated construction and 8.3302 / 8.1925 / 8.0524 ms with prebuilt tables. The pinned catalogue has 2,659 named items and the projection has 131 visible identities. `.practice/shared-work-cost/dashboard-timing.json` retains the conditions and exact-output check. These measure table work, not a complete dashboard refresh.
+
+## Silences of the live game line
+
+**Claim:** a live line that is silent for more than 5.2 s does not come back. A script can stop its wait at 12 s with no false alarm in our records.
+
+**Conditions:** 811,990 ticks in 625 live sessions, nearly all of Iron Man accounts. The server clock is exact: 400.0 ms a tick, with at most 0.7 s of error in a whole session.
+
+| Silence of at least | Events | Came back | False alarms for each million ticks at this limit |
+|---|---:|---:|---:|
+| 2 s | 13 | 10 | 12.3 |
+| 4 s | 5 | 2 | 2.5 |
+| 6 s | 3 | 0 | 0 (at most 3.7 at 95%) |
+| 10 s | 3 | 0 | 0 |
+| 15 s | 3 | 0 | 0 |
+| 45 s | 0 | 0 | 0 |
+
+- The late ticks come at once after the silence. The events at 5.2 s, at 3.6 s and one at 3.2 s match a block of our own event loop (`.practice/live/loop-lag.jsonl`), so they are no fault of the line.
+- Two of the three lost lines are a restart of the server: 26.4 and 27.3 s of silence, then a logout of every player. An earlier login does not help there. The third (19.8 s, `disconnected`) is a silent line.
+- The public server had one tick of 8.2 s in a wave of takeovers (`vendor/rs-sdk/docs/server-performance-2026-10-11.json`). One longer pause would end the step of every bot at once, so the limit is 12 s and not 6 or 9 s.
+- A limit of 12 s in place of 15 s saves about 7 ticks for each silent line, and one occurred in 811,990 ticks.
+- A blocked event loop reads no tick. Live workers had blocks of up to 16.3 s, so the limit counts only the time in which the loop ran (`quietClock` in `packages/core/src/tick-stream.ts`).
+
+**Evidence:** `bun tools/measure/tick-gaps.ts`.
+
+**Gap:** a wait of the script ended each session after 15 s, so a line that comes back later than that is seldom seen. A silence that ends with state changes in each late tick is not counted. No record exists for the days when the VPN changed.
