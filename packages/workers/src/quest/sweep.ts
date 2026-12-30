@@ -236,6 +236,7 @@ import {
     talkOpener,
     heckelIO,
     inputSlots,
+    leaveFishingContest,
     leaveFortress,
     leaveHazeelCave,
     leaveKeepLeFaye,
@@ -1763,7 +1764,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     await s.bot?.dismissBlockingUI?.().catch(() => undefined);
                     await waitUntil(s, () => !s.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
                 }
-                const stage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
+                const readStage = () => readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
+                let stage = await readStage();
                 if (arenaCover && canResumeArenaOgre(stage, arenaFloor(st()?.player),
                     [...(st()?.inventory ?? []), ...s.sdk.getEquipment()], prayerCovers('arena', st()?.prayers?.prayerPoints ?? 0, true, true))) {
                     console.log(`QUEST_SWEEP_RESUME ${JSON.stringify({ quest, stage, from: stage, inArena: true })}`);
@@ -1776,7 +1778,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 const p = st()?.player;
                 const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id) } : undefined;
-                const start = resumeStart(r, questName, stage, at);
+                let start = resumeStart(r, questName, stage, at);
+                if (quest === 'fishingcompo' && !(start.kind === 'resume' && start.inPlace)) {
+                    const contest = await leaveFishingContest(s);
+                    if (!contest.ok) return fail(contest.detail!);
+                    if (contest.moved) start = resumeStart(r, questName, stage = await readStage(), at && { ...at, here: { x: 2643, z: 3442, level: 0 } });
+                }
                 const logged = start.kind === 'resume'
                     ? { quest, stage, spent: start.spent, from: start.from, held: start.held, extra: start.extra, ...(start.inPlace ? { inPlace: true, at: at?.here } : {}) }
                     : { quest, stage, kind: start.kind, reason: start.reason };

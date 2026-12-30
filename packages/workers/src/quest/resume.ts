@@ -1333,9 +1333,10 @@ export function grandtreeInPlace(stage: number, here: { x: number; z: number; le
         || (away === 'roots' && (stage === 140 || stage === 150)) ? stage : undefined;
 }
 
-// Fishing Contest: %fishingcompo (quest_fishingcompo.constant; complete 5). At 2 and 3 the account is in the contest:
-// Morris's gate opens Bonzo's "calling it quits" choice from inside (quest_fishingcompo.rs2:22-29), which the sweep's
-// walk to the start tile does not answer, so those stages go on in place or refuse.
+// Fishing Contest: %fishingcompo (quest_fishingcompo.constant; complete 5). At 2 and 3 the account has entered the
+// contest. Morris lets a pass in again at each stage (quest_fishingcompo.rs2:35-44), and the server keeps the paid fee, the
+// catches and the garlic, so a run outside the fence goes on through the gate. From inside, the gate opens Bonzo's "calling
+// it quits" choice (:22-29), which no walk answers: leaveFishingContest (sweep-travel.ts) takes a run without its kit out.
 export function fishingcompoJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 5;
@@ -1347,16 +1348,22 @@ export function fishingcompoJournalStage(body: string): number | undefined {
     return undefined;
 }
 export function fishingcompoFrom(stage: number): number | undefined {
-    return stage === 1 || stage === 4 ? stage : undefined;
+    return stage >= 1 && stage <= 4 ? stage : undefined;
 }
+/** The ground of the contest, from Morris's gate at 2642,3442 to the pipes. */
+export const inFishingContest = (here: { x: number; z: number; level: number }): boolean =>
+    here.level === 0 && here.x >= 2632 && here.x <= 2642 && here.z >= 3436 && here.z <= 3446;
+const RED_VINE_WORM = 25, GIANT_CARP = 338;
+/** The worm that catches the giant carp, or the carp. */
+export const contestCatch = (held: (id: number) => number): number[] => [RED_VINE_WORM, GIANT_CARP].filter((id) => held(id) > 0);
 /**
- * A stop inside the contest goes on where it stands, between Bonzo and the pipes. The server keeps the paid fee, the
- * catches and the garlic in the pipe. The run needs the rod, and the vine worm or the giant carp that it caught.
+ * A stop inside the contest goes on where it stands. The run needs the rod, and the vine worm or the giant carp that it
+ * caught; before the entry it also needs the garlic and Bonzo's fee.
  */
 export function fishingcompoInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
-    if (stage !== 2 && stage !== 3) return undefined;
-    const inside = here.level === 0 && here.x >= 2632 && here.x <= 2642 && here.z >= 3436 && here.z <= 3446;
-    return inside && held(307) > 0 && (held(25) > 0 || held(338) > 0) && (stage === 3 || held(1550) > 0) ? stage : undefined;
+    if (stage < 1 || stage > 3 || !inFishingContest(here) || held(307) === 0) return undefined;
+    if (stage === 1) return held(RED_VINE_WORM) > 0 && held(1550) > 0 && held(995) >= 5 ? 1 : undefined;
+    return contestCatch(held).length > 0 && (stage === 3 || held(1550) > 0) ? stage : undefined;
 }
 
 // Monk's Friend: %drunkmonkquest (quest_drunkmonk.constant: Omad 10, blanket 20, Cedric 30, water 40, given water 50,
@@ -2499,13 +2506,15 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'drunkmonk', title: /Monk's Friend/i, stage: drunkmonkJournalStage, complete: 80, spent: drunkmonkSpent,
         held: (stage) => (stage === 10 ? [DRUNKMONK_BLANKET] : []),
     },
-    // The pass for Morris's gate at 1, and the red vine worm of a run that dug it; the trophy for the dwarf at 4, where the
-    // contest kit stays in the bank. At 1 the dwarf has nothing more to say: the run goes on outside the loose railing.
+    // The pass for Morris's gate at 1 to 3, and the red vine worm of a run that dug it or its giant carp; the trophy for the
+    // dwarf at 4, where the contest kit stays in the bank. From 1 the dwarf has nothing more to say: the run goes on outside
+    // the loose railing, or in the contest with its worm or carp outside the gate. Practice: extra:fishing-contest-resume-2,
+    // extra:fishing-contest-resume-3, extra:fishing-contest-resume-3-no-kit.
     fishingcompo: {
         key: 'fishingcompo', title: /Fishing Contest/i, stage: fishingcompoJournalStage, complete: 5, from: fishingcompoFrom,
-        spent: (stage) => (stage >= 4 ? [952, 307, 313, 1550, 995] : []),
-        held: (stage, count) => (stage === 1 ? [27, ...(count && count(25) > 0 ? [25] : [])] : stage === 4 ? [26] : []),
-        start: (stage) => (stage === 1 ? { x: 2660, z: 3505, level: 0 } : undefined),
+        spent: (stage, count) => (stage >= 4 ? [952, 307, 313, 1550, 995] : stage >= 2 ? [995, ...(count && contestCatch(count).length ? [952] : []), ...(stage === 3 ? [1550] : [])] : []),
+        held: (stage, count) => (stage === 1 ? [27, ...(count && count(RED_VINE_WORM) > 0 ? [RED_VINE_WORM] : [])] : stage === 4 ? [26] : stage >= 2 ? [27, ...(count ? contestCatch(count) : [])] : []),
+        start: (stage, held) => (stage < 1 || stage > 3 ? undefined : stage >= 2 && contestCatch(held).length ? { x: 2645, z: 3459, level: 0 } : { x: 2660, z: 3505, level: 0 }),
         inPlace: fishingcompoInPlace,
     },
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion

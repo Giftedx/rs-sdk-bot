@@ -5211,3 +5211,26 @@ test('the Tourist Trap takes its feathers from the bank and from Shantay, not fr
     expect(buy({ quest: 'tree' }).buys).toEqual([]);
     expect(buy({ need: new Map([[2349, 3]]) }).buys).toEqual([]);
 });
+
+test('a run inside the fishing contest without its kit leaves by the gate and calls it quits', async () => {
+    const { leaveFishingContest } = await import('../src/quest/sweep');
+    let player = { worldX: 2638, worldZ: 3446, level: 0 }, tick = 0, asked = false;
+    const sent: any[] = [], clicked: string[] = [];
+    const s: any = {
+        tick: () => tick,
+        waitTicks: async (n: number) => { tick += n; },
+        onTick: (cb: () => void) => { const t = setInterval(() => { tick++; cb(); }, 1); return () => clearInterval(t); },
+        direct: async (a: any) => { sent.push(a); asked = true; return { success: true }; },
+        sdk: {
+            getState: () => ({ player, tick }),
+            getDialog: () => (asked ? { isOpen: true, isWaiting: false, options: [{ text: "Yes I'll compete again another day." }, { text: "Actually I'll go back and catch some more." }] } : { isOpen: false }),
+            sendClickDialog: async () => undefined,
+            clickDialogByText: async (re: RegExp) => { clicked.push(String(re)); asked = false; player = { worldX: 2643, worldZ: 3442, level: 0 }; },
+        },
+    };
+    const approach = async (to: { x: number; z: number; level: number }) => { player = { worldX: to.x, worldZ: to.z, level: to.level }; return { ok: true }; };
+    expect(await leaveFishingContest(s, approach)).toEqual({ ok: true, moved: true });
+    expect(sent).toEqual([{ type: 'interactLoc', x: 2642, z: 3442, locId: 47, optionIndex: 1, reason: 'SDK' }]);
+    expect(clicked).toEqual(['/compete again another day/i']);
+    expect(await leaveFishingContest(s, approach)).toEqual({ ok: true, moved: false });
+});

@@ -9,6 +9,7 @@
 import { openQuest } from './quest-lib';
 import { CAMELOT_CAST, returnFishingContestTrophy } from '../../packages/workers/src/quest/helpers';
 import { castRunes } from '../../packages/workers/src/quest/barcrawl';
+import { contestCatch, inFishingContest } from '../../packages/workers/src/quest/resume';
 
 const DWARF = { x: 2820, z: 3487 };
 const RAILING = { id: 51, x: 2662, z: 3500 };              // mcgruborlooserailing (west wall of its tile)
@@ -25,9 +26,12 @@ try {
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const dwarf = /^mountain dwarf$/i;
     // FC_FROM, or the quest sweep's start for a started journal (packages/workers/src/quest/resume.ts), beside the dwarf:
-    // 1 has the pass (the contest from McGrubor's Wood on), 4 has the trophy (the dwarf alone). 2 and 3 stand inside the
-    // contest: 2 has the place beside the willow, 3 the place beside the pipes.
+    // 1 has the pass (the contest from McGrubor's Wood on), 4 has the trophy (the dwarf alone). 2 and 3 are in the contest,
+    // 2 with the place beside the willow and 3 beside the pipes: a run outside the fence goes back in through the gate.
     const FROM = q.stageFrom('FC_FROM');
+    const inside = () => { const p = q.pos(); return !!p && inFishingContest({ x: p.worldX, z: p.worldZ, level: p.level }); };
+    // The worm, or in the contest the giant carp that it caught.
+    const bait = () => q.has(ITEM.worm) || (FROM >= 2 && contestCatch(id => (q.has(id) ? 1 : 0)).length > 0);
     // The trophy leg saves more ticks than the way to the wood, so a pack with one set keeps it.
     q.keepForQuest(castRunes([CAMELOT_CAST.comp]));
 
@@ -45,7 +49,7 @@ try {
         if (!q.blockDoor(0, 2649, 3469) || !q.blockDoor(0, 2650, 3469)) console.log('WARN mcgrubor gate not blocked');
     }
     // A run that goes on at 1 starts outside the railing (resume.ts), and one that holds the worm has nothing left in the wood.
-    if (FROM < 2 && !q.has(ITEM.worm)) {
+    if (FROM < 4 && !inside() && !bait()) {
         if (FROM < 1) await q.spareCast('camelot teleport wood', CAMELOT_CAST.comp, CAMELOT_CAST, { x: 2731, z: 3484 });
         await q.walk('to railing', [...(FROM < 1 ? [{ x: 2731, z: 3484, tol: 3 }, { x: 2690, z: 3499, tol: 3 }, { x: 2681, z: 3508, tol: 2 }] : []), { x: 2660, z: 3505, tol: 1 }, { x: RAILING.x - 1, z: RAILING.z, tol: 0 }]);
         const inWood = () => (q.pos()?.worldX ?? 0) >= RAILING.x;
@@ -57,9 +61,10 @@ try {
         await q.step('railing out', () => q.opLoc(q.locAt(RAILING.x, RAILING.z) ?? RAILING, 1), () => !inWood(), 8, 4);
     }
 
-    if (FROM < 2) {
+    if (FROM < 4 && !inside()) {
         // 3. Hemenster: Morris lets the pass through the gate (quest_fishingcompo.rs2:22-44); Bonzo's fee (stage 1, then 2).
-        await q.walk('to gate', [{ x: 2660, z: 3505, tol: 2 }, { x: 2683, z: 3502, tol: 2 }, { x: 2679, z: 3472, tol: 2 }, { x: 2666, z: 3462, tol: 2 }, { x: 2645, z: 3459, tol: 2 }, { x: GATE.x + 1, z: GATE.z, tol: 0 }]);
+        const wood = q.near(2645, 3459, 12) ? [] : [{ x: 2660, z: 3505, tol: 2 }, { x: 2683, z: 3502, tol: 2 }, { x: 2679, z: 3472, tol: 2 }, { x: 2666, z: 3462, tol: 2 }];
+        await q.walk('to gate', [...wood, { x: 2645, z: 3459, tol: 2 }, { x: GATE.x + 1, z: GATE.z, tol: 0 }]);
         const inComp = () => (q.pos()?.worldX ?? 9999) <= GATE.x;
         // Morris's pages (pass shown, "Move on through.") must be clicked through before the teleport through the gate.
         for (let i = 0; i < 4 && !inComp(); i++) {
@@ -71,6 +76,9 @@ try {
         if (!inComp()) await q.fail('gate');
         await q.converse([], () => !q.dialogOpen(), 10);
         q.milestone('gate');
+    }
+
+    if (FROM < 2) {
         await q.talk('bonzo', /^bonzo$/i, [/i'll enter the competition please/i], () => q.sawText(/spot is beside the willow|spot is now beside the pipes/i), BONZO, 60);
         q.milestone(2);
     }

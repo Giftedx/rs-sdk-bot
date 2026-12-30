@@ -2711,6 +2711,16 @@ export function buildQuestSweepCases(): BenchCase[] {
           { id: 554, count: 40 }, { id: 555, count: 40 }, { id: 995, count: coins + 1000 }, { id: 329, count: 40 }] },
         pass: s => ok(s) && /^MILESTONE (6|100) /m.test(s) };
     })),
+    // A restart of Fishing Contest at each stage inside the contest (varps 11 to 13: the journal, the fee and the catches, the
+    // garlic in the pipe): at 2 in Camelot with the kit in the pack, at 3 in Camelot with the carp caught, and at 3 beside the
+    // pipes with the whole kit in the bank, where the run leaves by the gate and enters again.
+    ...([['2', 2, 1, 0, [27, 307, 313, 313, 25, 1550]], ['3', 3, 2, 1, [27, 307, 313, 313, 338]], ['3-no-kit', 3, 1, 1, []]] as const).map(([name, journal, comp, garlic, pack]): BenchCase => {
+      const { inventory = [], ...preset } = PRESETS.quest_fishingcompo!, inside = pack.length === 0;
+      return { key: `extra:fishing-contest-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_fishingcompo', scriptArgs: ['sweep', 'fishingcompo'], timeoutMs: 600_000,
+        presetConfig: { ...preset, position: inside ? { x: 2638, z: 3446, level: 0 } : { x: 2757, z: 3478, level: 0 }, varps: { ...preset.varps, 11: journal, 12: comp, 13: garlic }, coins: 0,
+          inventory: pack.map(id => ({ id, count: 1 })), bank: [...inventory.filter(i => i.id !== 563 && i.id !== 556), ...(inside ? [{ id: 27, count: 1 }] : []), { id: 563, count: 8 }, { id: 556, count: 200 }, { id: 995, count: 1000 }, { id: 329, count: 40 }] },
+        pass: s => ok(s) && /^MILESTONE 100 /m.test(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${inside ? 1 : journal},`, 'm').test(s) };
+    }),
     ...FAVOUR_CASES,
   ];
 }
