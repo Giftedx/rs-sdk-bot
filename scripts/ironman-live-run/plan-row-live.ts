@@ -1000,13 +1000,27 @@ const tutabOrderCoins = (want: number, laws: number): number => tutabLawPlan({ w
 const TUTAB_KEPT_COINS = MM_MEAL_COINS + MM_VARROCK_CASTS * MM_GLIDER_TOLL;
 
 /**
- * The knight farm after a death in Monkey Madness, or null. The death takes the coins for Tutab's laws, and purchaseCost
+ * The seed coins of a second Lundail trip, or null. A death there takes the purse, and the willow longbows that are left in the
+ * bank pay for the trip only after the first nature runes. The practice route with run 52784710388 went back with 35 coins:
+ * no cast, no law, and Magic 99 came 58,709 ticks later.
+ */
+function lundailSeedFarm(row: string, view: AccountView): string | null {
+    const trip = row === 'magic-alch-lundail' ? lundailTrip(view) : null;
+    const farm = trip?.selfFund.eligible ? coinFarmStep(trip.staff + trip.selfFund.seedCoins, view) : null;
+    return farm && !('error' in farm) ? farm.text : null;
+}
+
+/**
+ * The knight farm after a death in Monkey Madness or at Lundail, or null. The death takes the coins for Tutab's laws, and purchaseCost
  * prices no laws for a started quest. The milestones of the failed try say if his shop is still ahead (quest-mm.ts: 120 is
  * the sigil).
  */
 export function deathLawFarm(row: string, result: string, view: AccountView | null): string | null {
+    if (!view?.bankObserved || !view.ownedCounts) return null;
+    const seed = lundailSeedFarm(row, view);
+    if (seed) return seed;
     const want = tutabOrder(row);
-    if (!want || !view?.bankObserved || !view.ownedCounts || /\bmilestones=[^=]*\b(?:120|past tutab|battle|140|150)\b/.test(result)) return null;
+    if (!want || /\bmilestones=[^=]*\b(?:120|past tutab|battle|140|150)\b/.test(result)) return null;
     const laws = tutabOrderCoins(want, view.ownedCounts.get(LAW_RUNE) ?? 0);
     const farm = laws ? coinFarmStep(TUTAB_KEPT_COINS + laws, view) : null;
     // The wool, the bananas and the laws of the quest need free slots.
@@ -1021,6 +1035,32 @@ function mmKitCost(cost: number, view: AccountView | null): number {
         || (magic >= xpForLevel(31) && mmLumbridgeCasts(have) >= MM_VARROCK_CASTS))) return cost;
     const plan = mmBankMeals(levelForXp(view.skills.Hitpoints ?? 0), have);
     return plan ? Math.min(cost, plan.coins) : cost;
+}
+
+/** What the trip of the alchemy row costs: the staff, the self-fund plan of its casts, and the shelf price when they do not pay. */
+function lundailTrip(view: AccountView) {
+    const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    // The Lundail step buys the same lines as lundail-laws.ts: natures, the Family Crest and Biohazard preset runes
+    // (hosted run 50020056635 bought 228 of 250 natures when only the natures were priced), the laws short and the
+    // 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws).
+    const step = alchLundailStep();
+    const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
+    const magicXp = (view.skills.Magic ?? 0) + pendingQuestMagicXp(q => view.completeQuests.has(q.toLowerCase()), step.late);
+    const natures = Math.max(0, lundailAlchCasts(magicXp, step.toLevel) - have(NATURE_RUNE));
+    const lines = step.held ? Object.entries(step.held).map(([id, n]) => [Number(id), n] as const) : [...lundailPresetRunes(QUEST_PRESETS as any)];
+    const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
+    const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
+    const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
+    const ownedRecord: Record<number, number> = {};
+    for (const [id, count] of view.ownedCounts ?? []) ownedRecord[id] = count;
+    const selfFund = lundailSelfFundPlan({
+        magicXp,
+        toLevel: step.toLevel,
+        bank: ownedRecord,
+        otherRunesCost: presets + laws,
+        fireStaffOwned: true,
+    });
+    return { staff, selfFund, shelf: lundailShelfCost(NATURE_RUNE, natures) + presets + laws };
 }
 
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
@@ -1101,29 +1141,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // runes as coins.cost; with the bank observed, this sum replaces both. HaggisIron reaches it with the rows before it farmed to their
         // own cost: the staff buy would wait offline, and the natures it cannot buy move Magic XP to a Curse row at a
         // third of the XP a tick (ironman-boards.json: 311 against 107).
-        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-        // The Lundail step buys the same lines as lundail-laws.ts: natures, the Family Crest and Biohazard preset runes
-        // (hosted run 50020056635 bought 228 of 250 natures when only the natures were priced), the laws short and the
-        // 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws).
-        const step = alchLundailStep();
-        const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
-        const magicXp = (view.skills.Magic ?? 0) + pendingQuestMagicXp(q => view.completeQuests.has(q.toLowerCase()), step.late);
-        const natures = Math.max(0, lundailAlchCasts(magicXp, step.toLevel) - have(NATURE_RUNE));
-        const lines = step.held ? Object.entries(step.held).map(([id, n]) => [Number(id), n] as const) : [...lundailPresetRunes(QUEST_PRESETS as any)];
-        const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
-        const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
-        const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
-        const ownedRecord: Record<number, number> = {};
-        for (const [id, count] of view.ownedCounts ?? []) ownedRecord[id] = count;
-        const selfFund = lundailSelfFundPlan({
-            magicXp,
-            toLevel: step.toLevel,
-            bank: ownedRecord,
-            otherRunesCost: presets + laws,
-            fireStaffOwned: true,
-        });
-        if (selfFund.eligible) return staff + selfFund.seedCoins;
-        return staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
+        const { staff, selfFund, shelf } = lundailTrip(view);
+        return staff + (selfFund.eligible ? selfFund.seedCoins : shelf);
     }
     // A rerun of the Heroes' row after quest-hero.ts stopped part way holds the prep's buys (hero-prep.ts skips its
     // bank pass then): only the ship fares are left. plan-39-heroes-quest stopped in the mansion with 161 coins against
@@ -3078,7 +3097,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             if (meals) await heal(meals, died);
             const lawFarm = died && !lawsFarmed ? deathLawFarm(row, result, observedView()) : null;
             if (lawFarm) {
-                emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: lawFarm, for: 'laws after a death' })}`);
+                emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, step: lawFarm, for: 'coins after a death' })}`);
                 lawsFarmed = true;
                 await runStep(lawFarm, null, COIN_FARMS);
             }
