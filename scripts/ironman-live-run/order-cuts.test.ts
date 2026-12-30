@@ -336,11 +336,11 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => laws('dwarf-cannon', []))).toEqual(cannon);
     });
 
-    test('nature-wait lets the alch row of the next account wait six hours for natures, and changes no other row', () => {
+    test('nature-wait lets the alch row of the next account wait for natures on each look that the runner allows, and changes no other row', () => {
         const cuts = loadIronmanAccountCuts('NextSafe').filter(cut => cut !== 'nature-wait');
         const env = (own: string[]) => (planRowSpec('magic-alch-lundail', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text)).find(s => s.script.endsWith('/lundail-laws.ts'))!.env;
         const { NATURE_WAIT, ...rest } = env([...cuts, 'nature-wait']);
-        expect(NATURE_WAIT).toBe('54000');
+        expect(NATURE_WAIT).toBe('108000');
         expect(rest).toEqual(env(cuts));
         expect(planRowSpec('lundail-runes', NEXT, [...cuts, 'nature-wait'])).toEqual(planRowSpec('lundail-runes', NEXT, cuts)!);
         expect(loadIronmanNextCuts()).toContain('nature-wait');

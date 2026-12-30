@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { firstLook, firstLookLines, holdFirstLook, buyDown, fixedShelves, nextBuyer, shelfBuyers, shelfRandom, SHELVES_FILE, shelvesOn, type ShelfInventory, type Shelves } from '../src/live-shelves';
+import { firstLook, firstLookLines, heldShelves, holdFirstLook, buyDown, fixedShelves, nextBuyer, shelfBuyers, shelfRandom, SHELVES_FILE, shelvesOn, type ShelfInventory, type Shelves } from '../src/live-shelves';
 import { engineCommand } from '../src/stack';
 
 const NATURE = 561, FIRE = 554, FULL = 1000;
@@ -129,7 +129,9 @@ test('first1:0 empties the shelves of one-seller items until a player opens the 
     const items: ({ id: number; count: number } | null)[] = [{ id: 175, count: 10 }, { id: 954, count: 10 }];
     const inv: ShelfInventory = { type: 0, items, set: (slot, item) => { items[slot] = item; } };
     let open = false;
-    const hold = holdFirstLook(lines, 0, i => types[i]!.debugname, () => open);
+    expect(heldShelves('1,junglestore:175:0')).toEqual(new Map([['junglestore:175', 0]]));
+    expect(fixedShelves('1,junglestore:175:0')).toEqual({});
+    const hold = holdFirstLook(new Map([...lines].map(line => [line, 0])), i => types[i]!.debugname, () => open);
     hold(new Set([inv]));
     expect(items.map(i => i!.count)).toEqual([0, 10]);
     open = true;
