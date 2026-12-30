@@ -158,11 +158,16 @@ export function observeSpecialAttackInputDelay(s: SpecObservableSession, now?: n
  return st.delayedUntilInputTick;
 }
 
+/** More than the longest delay of an item or a special attack (opHeldActionInputDelay) with the carry of its tick. */
+const MAX_INPUT_DELAY_TICKS=10;
 export function isInputDelayed(s:SpecObservableSession,now?:number):boolean{
  const t=now??(typeof s.tick==='function'?s.tick():undefined);
  if(t===undefined)return false;
  observeSpecialAttackInputDelay(s,t);
- return t<getDelayedUntilInputTick(s);
+ const left=getDelayedUntilInputTick(s)-t;
+ // No item holds the player this long, so the record is wrong. It must not hold back the inputs of the session.
+ if(left>MAX_INPUT_DELAY_TICKS){getOrCreateDelayState(s).delayedUntilInputTick=-Infinity;return false;}
+ return left>0;
 }
 
 export function recordOpHeldInputDelay(s:object,now:number,delayTicks:number):number{
