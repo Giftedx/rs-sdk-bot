@@ -101,6 +101,9 @@ const NPC = {
     bandit: /^bandit$/i, iceTroll: /^ice troll$/i, iceBlock: /^(ice block|troll_block_[12])$/i, azzanadra: /^azzanadra$/i, stranger: /^stranger$/i,
 };
 const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM.lawRune, ITEM.deathRune, FIRE_BOLT.key];
+/** Three locks at 50.2% each open the chest of Laheeb in 12.6% of the tries (dt_rasool.rs2 dt_bandit_lock), and a try with its lockpick
+ *  takes about 85 ticks. One account in 1,300 needs more than this. */
+const CHEST_TICKS = 4_500;
 /** The coins that each kit holds. A Shantay pass costs 5. */
 const PURSE = 100;
 /** The bolts take a few more air runes than the blasts in their place, and each way home takes 5. */
@@ -129,7 +132,7 @@ if (only && !ONLY_LEGS[only]) throw Error(`ONLY=${only} is not one of ${Object.k
 const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-treasure';
-const q = await openQuest({ cap: 14_000, eatAt: 50, burst: true, lowHpPlanned: true, lumbridgeOk: true });
+const q = await openQuest({ cap: 20_000, eatAt: 50, burst: true, lowHpPlanned: true, lumbridgeOk: true });
 const p = prepHandle(q);
 try {
     const word = (n: number): number => (q.s.client as { var?: number[] } | undefined)?.var?.[n] ?? 0;
@@ -702,7 +705,7 @@ try {
         if (!south()) await load('camp kit', [{ ids: [ITEM.lockpick], count: 25 }, { ids: ANTIPOISON, count: 1 }, ...diamondTakes(), ...desertKit()], 7, SHANTAY_BANK);
         await go('Laheeb chest', { x: 3169, z: 2968, tol: 1 });
         let tries = 0, pockets = 0;
-        for (const t0 = q.T(); !held(ITEM.cross) && q.T() - t0 < 1500;) {
+        for (const t0 = q.T(); !held(ITEM.cross) && q.T() - t0 < CHEST_TICKS;) {
             await q.guard('Laheeb chest');
             // The pockets hurt, and bad luck lasts longer than the food. He walks to the bank and comes back with a new kit.
             if (q.hp() < 60 && !q.inv().some((i: any) => q.food.includes(i.id)) && ++campTrips <= 8) {
@@ -1007,7 +1010,7 @@ try {
             await q.step('pyramid door', () => q.opLoc(PYRAMID_DOOR, 1), inside, 8, 4);
         }
         const complete = () => state().stage >= TREASURE.complete;
-        for (let last = '', still = 0, falls = 0; !complete() && q.T() < 13_000;) {
+        for (let last = '', still = 0, falls = 0; !complete() && q.T() < 19_000;) {
             await q.guard('pyramid');
             if (q.dialogOpen()) { await q.converse([], () => complete() || !q.dialogOpen(), 60); continue; }
             const here = `${x()},${z()},${q.lvl()}`, moving = here !== last;
