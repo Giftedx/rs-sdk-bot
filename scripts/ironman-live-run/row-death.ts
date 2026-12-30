@@ -60,7 +60,7 @@ export async function playRowEntry<T>(play: (deaths: RowDeaths, again: boolean) 
 }
 
 const WILD_SITES = (Object.keys(RESOURCE_SITES) as ResourceSite[]).filter(site => (RESOURCE_SITES[site] as SiteBox).wildLevel !== undefined);
-/** The census that holds a login after a player killed the account at this tile, or null where no census counts players. */
+/** The census that holds a login after a death at this tile, or null where no census counts players. */
 export function hunterWait(record: RowDeathRecord): string | null {
     // The census needs the combat level.
     if (!record.combat) return null;
@@ -82,9 +82,10 @@ export type DeathVerdict = { again: true; wait: string | null } | { again: false
 export function afterDeath(o: { first: RowDeath | null; record: RowDeathRecord | undefined; partner: boolean }): DeathVerdict {
     if (o.first) return { again: false, why: `the second death of this entry, after ${o.first.step.slice(0, 60)}` };
     if (o.partner) return { again: false, why: 'the partner is staged for one meeting' };
-    if (!killedByPlayer(o.record)) return { again: true, wait: null };
-    const wait = hunterWait(o.record!);
-    return wait ? { again: true, wait } : { again: false, why: `killed by ${o.record!.by}, and no census watches that place` };
+    // `by` can name a monster, or a banker that faced the account, when a player did the kill. The wait costs no logged-in tick.
+    const wait = o.record ? hunterWait(o.record) : null;
+    if (wait || !killedByPlayer(o.record)) return { again: true, wait };
+    return { again: false, why: `killed by ${o.record!.by}, and no census watches that place` };
 }
 
 /** Item counts of `had` that `now` does not hold any more. */

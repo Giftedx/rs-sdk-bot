@@ -117,6 +117,16 @@ test('a bank trip that is short of a tool names it by its id', () => {
     expect(lostTool('RESULT fail bank withdraw short on item 590  xp= at=2945,3368,0 ticks=529')).toBe('tinderbox');
     expect(lostTool('RESULT fail river trout: no item 590  xp= at=2615,3332,0 ticks=48')).toBe('tinderbox');
     expect(lostTool('RESULT fail bank withdraw short on item 12650')).toBeUndefined();
+    // The two wordings of the fishing trips. The knife of their three-tick reset is the start tool that they take from the bank.
+    const ids: [file: string, text: string][] = [
+        ['packages/workers/src/gather/fishing.ts', 'missing owned stock ${id}'],
+        ['packages/workers/src/gather/fishing.ts', 'next acquisition: item ${id} needs ${n}, bank holds ${bankCount(id)}'],
+    ];
+    for (const [file, text] of ids) {
+        expect([file, readFileSync(join(import.meta.dir, '../../..', file), 'utf8').includes(text)]).toEqual([file, true]);
+        const says = (id: number) => 'RESULT fail Error: ' + text.replaceAll('${id}', String(id));
+        expect([text, lostTool(says(946)), lostTool(says(1265)), lostTool(says(9460))]).toEqual([text, 'knife', 'pickaxe', undefined]);
+    }
     // The quest sweep names each item that it lacks and cannot buy.
     expect(lostTool('RESULT fail quest-sweep merlin missing 1893:2,590:1 (unsold; others in shops)')).toBe('tinderbox');
     expect(lostTool('RESULT fail quest-sweep horror missing 4587:1 (unsold; others in shops)')).toBeUndefined();
