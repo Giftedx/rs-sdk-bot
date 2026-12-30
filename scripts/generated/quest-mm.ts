@@ -94,6 +94,7 @@ import {
     type MMJournal,
     type MMPlace,
     restockTripFits,
+    tunnelFoodShort,
     type PatrolGuardState,
     templeGuardToClear,
     DRAGON_SCIMITAR,
@@ -1982,7 +1983,7 @@ try {
         if (northSide()) await q.fail(`${label}: bridge`);
         if (z() < 6400) {
             // A jail on the way eats the food of the second tunnel walk. This is the last place to turn back for more.
-            if (label === 'zooknock2' && !greegree() && canReturnViaVarrock(q, freeAlKharidToll()) && restockTripFits(meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS)) {
+            if (label === 'zooknock2' && !greegree() && canReturnViaVarrock(q, freeAlKharidToll()) && tunnelFoodShort(q.hp(), meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS)) {
                 await returnToAtollViaVarrock('zooknock2 landing restock', 'tunnel');
             }
             if (!greegree()) { want = PFM; await setPfm(true); }

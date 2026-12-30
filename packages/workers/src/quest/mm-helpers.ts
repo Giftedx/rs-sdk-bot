@@ -500,6 +500,10 @@ export const TEMPLE_POCKET_TICKS = 20;
  *  no room buys none and ends the quest at the crossing, so it goes on with the meals it has, as an account with no runes. */
 export const restockTripFits = (meals: number, room: number): boolean => meals < 8 && room >= 8 - meals;
 
+/** Whether the food at the landing is too little for the second tunnel walk. 27 practice walks took 19 to 83 damage from here
+ *  to Zooknock. Hitpoints and meals of 9 worth 110 leave a margin after the worst one, and a trip for food takes about 260 ticks. */
+export const tunnelFoodShort = (hp: number, meals: number, room: number): boolean => hp + 9 * meals < 110 && restockTripFits(meals, room);
+
 /** Keep one law for the final return from Ape Atoll. */
 export function canReturnViaVarrock(q: { cnt(id: number): number; canCast(spell: string): boolean }, freeToll = false): boolean {
     return q.cnt(563) >= 2 && (q.canCast('magic:varrock_teleport') || (q.canCast('magic:lumbridge_teleport') && (freeToll || q.cnt(995) >= MM_GLIDER_TOLL)));

@@ -89,6 +89,7 @@ import {
     mmCastsLeft,
     mmPackWeapon,
     restockTripFits,
+    tunnelFoodShort,
     templeEscapePath,
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
@@ -174,6 +175,16 @@ describe('Monkey Madness pure helpers', () => {
         expect(restockTripFits(7, -4)).toBe(false);
         expect(restockTripFits(3, 4)).toBe(false);
         expect(restockTripFits(8, 10)).toBe(false);
+    });
+
+    // bun tools/hosted-bench.ts '^extra:mm-village-food$' --seeds 7,8,9,10,11,12 plays this walk from the return with 8 meals.
+    test('the landing turns back for food only when the second tunnel walk can use it all up', () => {
+        // Rehearsal seed 32: two archers and a jail left 49 Hitpoints and 6 meals, and the walk ended with no meal.
+        expect(tunnelFoodShort(49, 6, 16)).toBe(true);
+        // Seed 33 with a full pack behind it: 123 worth of food and Hitpoints against 83 damage at most.
+        expect(tunnelFoodShort(60, 7, 15)).toBe(false);
+        expect(tunnelFoodShort(20, 8, 15)).toBe(false);
+        expect(tunnelFoodShort(49, 3, 4)).toBe(false);
     });
 
     test('the backpack timer can interrupt Waydar and Lumdo before their first page', () => {
