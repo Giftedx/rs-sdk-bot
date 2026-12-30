@@ -66,6 +66,12 @@ test('another message is a streak from its second time, and a gained item or a s
     expect(streaksOf(lines).map(s => [s.count, s.from, s.lost, s.open ?? false])).toEqual([[2, 2, 7, false], [2, 20, 2, true]]);
 });
 
+test('a refused attack costs nothing more once the account has left the place', () => {
+    const stand = (x: number) => `"player":{"worldX":${x},"worldZ":50}`;
+    const lines = [line(1, `${xp(1)},${stand(100)}`), line(4, said(REFUSAL, 4)), line(6, stand(108)), line(8, stand(111)), line(300, xp(2))];
+    expect(streaksOf(lines).map(s => [s.at, s.lost])).toEqual([['100,50', 4]]);
+});
+
 test('a streak names the step of the row that it started in', () => {
     const lines = ['{"k":"m","t":1,"row":"plan-3-hunt","step":"scripts/route/prep.ts"}', line(1, xp(1)), line(4, said(REFUSAL, 4)), line(9, xp(2))];
     expect(streaksOf(lines).map(s => [s.stage, s.step])).toEqual([['hunt', 'scripts/route/prep.ts']]);

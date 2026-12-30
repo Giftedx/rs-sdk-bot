@@ -56,11 +56,13 @@ const OBSERVED = /"text":"((?:[^"\\]|\\.)*)","sender":"","tick":(\d+)(?:,"observ
 const REFUSED = /already under attack|someone else is fighting/i;
 /** Ticks without the message after which a repeat of any other message is a new streak. */
 export const STREAK_QUIET = 25;
+/** Tiles from the refused attack at which the account has left the fight: it does something else, which costs nothing. */
+export const STREAK_LEFT = 10;
 export interface Streak { stage: string; step: string; text: string; count: number; from: number; lost: number; at: string; open?: true }
 
 /**
  * The streaks of one server message in a record: from the first message to the next useful action. For a refused attack that
- * is the next XP. For another message it is the next XP or a gained item, and the message must come twice or more. A streak that
+ * is the next XP, or the tick at which the account is more than STREAK_LEFT tiles away. For another message it is the next XP or a gained item, and the message must come twice or more. A streak that
  * the record ends, or that falls silent, counts to its last message.
  */
 export function streaksOf(lines: Iterable<string>): Streak[] {
@@ -75,7 +77,13 @@ export function streaksOf(lines: Iterable<string>): Streak[] {
         if (/^\{"k":"m(eta)?"/.test(line)) { stage = stageName(/"row":"([^"]+)"/.exec(line)?.[1] ?? stage); step = /"step":"((?:[^"\\]|\\.)*)"/.exec(line)?.[1] ?? ''; continue; }
         if (line[6] !== 's' && line[6] !== 'p') continue;
         const tick = Number(/"t":(\d+)/.exec(line)?.[1] ?? -1), stand = /"worldX":(\d+),"worldZ":(\d+)/.exec(line);
-        if (stand) at = `${stand[1]},${stand[2]}`;
+        if (stand) {
+            at = `${stand[1]},${stand[2]}`;
+            for (const [key, s] of open) {
+                const [x, z] = s.at.split(',').map(Number);
+                if (REFUSED.test(s.text) && Math.max(Math.abs(x! - Number(stand[1])), Math.abs(z! - Number(stand[2]))) > STREAK_LEFT) close(key, tick);
+            }
+        }
         for (const [key, s] of open) if (!REFUSED.test(s.text) && tick - s.last > STREAK_QUIET) close(key, tick, true);
         let gained = false, trained = false;
         const skills = /"skills":\[(.*?)\]/.exec(line)?.[1];
@@ -193,7 +201,7 @@ if (import.meta.main) {
         const all: (Streak & { file: string })[] = [];
         for (const f of files) try { for (const s of streaksOf(linesOf(f))) if (`${s.stage} ${s.step}`.includes(values.row)) all.push({ ...s, file: f.split(/[\\/]/).slice(-2).join('/') }); } catch (e) { console.error(`${f}: ${String(e).slice(0, 100)}`); }
         const refused = all.filter(s => REFUSED.test(s.text));
-        console.log(`${files.length} records. Refused attacks: ${refused.reduce((n, s) => n + s.count, 0)} messages, ${refused.reduce((n, s) => n + s.lost, 0)} ticks until the next XP.`);
+        console.log(`${files.length} records. Refused attacks: ${refused.reduce((n, s) => n + s.count, 0)} messages, ${refused.reduce((n, s) => n + s.lost, 0)} ticks until the next XP or until the account left the place.`);
         for (const l of streakTable(all, Number(values.top))) console.log(l);
         process.exit(0);
     }
