@@ -820,6 +820,8 @@ export interface WildLaps {
     run?: (n: number) => Promise<{ ok: boolean; detail: string }>;
     /** The players now who can reach the course and attack (site-census.ts watchSite). The laps stop for them. */
     hunters?: () => readonly string[];
+    /** The combat level of the account: it says who can attack here. */
+    combat?: () => number | undefined;
 }
 
 /** The ground between the log and the rocks: its skeletons (m46_61.jm2 npc 92) attack, and an attack holds the logout. */
@@ -874,7 +876,7 @@ async function pullOnlyWhenOpen(q: QuestPrepHandle, inward: boolean, guard?: Lun
  * over the ridge. The pack holds the slash item and food, because Gundai banked the rest. Laps that fail end here: the
  * trip goes on without them.
  */
-export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters }: WildLaps): Promise<void> {
+export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters, combat }: WildLaps): Promise<void> {
     const onLaps = () => onCourse('wilderness', q.pos()!) || z(q) > 10000;
     const lapsOf = run ?? (async (n: number) => (await import('../agility/runner')).runAgilitySession(q.s,
         { course: 'wilderness', targetLevel: 99, maxLaps: n, stopOnMaxLaps: true, maxTicks: 400 + 150 * n, env: {}, ...(hunters ? { stop: () => hunters().length > 0 && !bySkeletons(q.pos()!) } : {}) }));
@@ -893,7 +895,7 @@ export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters }:
     // The course holds the account until it is logged out: a hunter follows a player who walks on, and the ridge and the way
     // to the lever take longer than his way here.
     const near = hunters?.() ?? [];
-    if (near.length && left(1) > 0) await q.fail(wildHunterError(near));
+    if (near.length && left(1) > 0) await q.fail(wildHunterError(near, combat?.()));
     // The gate on the north side runs the player over the ridge to the door south of it (open_course_gates). A slip ends
     // in the wolf pit, which is open to the east.
     if (onCourse('wilderness', q.pos()!)) {

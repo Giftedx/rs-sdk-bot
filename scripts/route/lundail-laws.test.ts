@@ -645,9 +645,10 @@ test('an element rune of a preset starts no trip; one that the step orders does'
 test('laps stop for a hunter: the step asks for the logged-out wait at the course, and goes on when laps are done', async () => {
     const world = lundailWorld(2535, 4719, RUNE_SCIMITAR), lap = fakeLaps(world, 4);
     let near: string[] = [];
-    const laps = { ...lap, hunters: () => near, run: async () => { await lap.run(1); near = ['Goondelf']; return { ok: false, detail: 'session interrupted' }; } };
+    const laps = { ...lap, hunters: () => near, combat: () => 90, run: async () => { await lap.run(1); near = ['Goondelf']; return { ok: false, detail: 'session interrupted' }; } };
     const text = await lundailWayOut(world.q, RUNE_SCIMITAR, laps).then(() => '', (e) => String(e));
     expect(text).toContain('Goondelf');
+    expect(text).toContain('combat=90');
     expect(parseSiteToken(text)).toBe('wild-course');
     expect(shouldWaitOffline(text, 0)).toBe(75);
     // The account stays on the course: the ridge and the way to the lever are open to the hunter.
