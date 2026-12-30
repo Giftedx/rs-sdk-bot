@@ -14,6 +14,7 @@ import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { poisonSplat } from '../../../core/src/own-hitsplats';
 import { wornWeaponStyle } from '../../../core/src/opponent';
 import { accountServer } from '../../../core/src/quest-complete';
+import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
 import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site-census';
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { createProtectPulse, hasSessionPrayerGuard, holdSessionPrayer, prayerLevelOf, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
@@ -452,20 +453,25 @@ export function lawReloadDue(name: string, left: number, pack: Stock, bank: Stoc
     return magic >= 45 && held < slayerTaskLaws(name, left) && teleportCasts([...pack, ...bank]) >= held + 2;
 }
 
-/** Coins for `units` of a 4-coin rune from a full shelf (affordableRunes). */
-const runeCost = (units: number): number => Math.ceil(4 * units + 0.02 * units * units);
+/** Elemental runes on a full shelf (varrock.inv runeshop, magic_guild.inv magicguildshop). */
+const AUBURY_SHELF = 2_000, GUILD_SHELF = 3_000;
+/** Coins for `units` of a 4-coin rune from a shelf of `stock` at Aubury (affordableRunes). */
+function runeCost(units: number, stock: number): number {
+    let sum = 0;
+    for (let n = 0; n < units; n++) sum += shopUnitPrice(4, 1000, 10, stock - n, AUBURY_SHELF);
+    return sum;
+}
 /** A purse that pays less than this many air runes is filled at the knights first. */
 const LEAST_AIRS = 100;
 /** The purse, pack and bank, that a low air rune stock needs, or 0 when the coins of the pack do. One purse trip takes about 270 ticks
- *  with the store, and each task with no teleports about 350 more (SLAYER_LAW_MIN_XP). Case extra:slayer-airs-no-coins. */
-export function airPurseGoal(remainingXp: number, laws: number, airs: number, packCoins: number, bankCoins: number, ownsMirror: boolean): number {
+ *  with the store, and each task with no teleports about 350 more (SLAYER_LAW_MIN_XP). Case extra:slayer-airs-no-coins.
+ *  `shelf`: the air runes at Aubury by the last look at his shop. */
+export function airPurseGoal(remainingXp: number, laws: number, airs: number, packCoins: number, bankCoins: number, ownsMirror: boolean, shelf = AUBURY_SHELF): number {
     if (remainingXp < 50_000 || laws < 8 || airs >= SLAYER_LOW_AIRS) return 0;
     const want = Math.min(250, laws * 5 - airs + 15), floor = Math.max(runeCoinFloor(ownsMirror, 0, bankCoins, airs), 1_500) + 200;
-    return packCoins >= floor + runeCost(Math.min(want, LEAST_AIRS)) ? 0 : floor + runeCost(want) + bankCoins;
+    return packCoins >= floor + runeCost(Math.min(want, LEAST_AIRS), shelf) ? 0 : floor + runeCost(want, shelf) + bankCoins;
 }
 
-/** Elemental runes on a full shelf (varrock.inv runeshop, magic_guild.inv magicguildshop). */
-const AUBURY_SHELF = 2_000, GUILD_SHELF = 3_000;
 /** The units of a 4-coin rune that `coins` buy from a shelf of `stock` that holds `full`. Each unit below `full` lifts the price by 1%
  *  of the cost, to 24 coins at 500 below (shop_delta 10). The price that the client gives is the one of a full shelf. */
 export function affordableRunes(want: number, stock: number, full: number, coins: number): number {
@@ -3624,7 +3630,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (!atCamp && airsOwned < SLAYER_LOW_AIRS && lawsOwned >= 8) {
             const pack = s.sdk.getInventory(), bank = s.bankView?.() ?? [];
             const goal = airPurseGoal(remainingXp, lawsOwned, airsOwned, countById(pack, 995), countById(bank, 995),
-                countById([...pack, ...bank, ...s.sdk.getEquipment()], MIRROR_SHIELD) > 0);
+                countById([...pack, ...bank, ...s.sdk.getEquipment()], MIRROR_SHIELD) > 0,
+                shelfNow(readShopSeenFor(s.name, "Aubury's Rune Shop"), 556, { stock: AUBURY_SHELF, refillTicks: 10 }) ?? undefined);
             const purse = goal > 0 && airPurses < 2;
             logReload(s, 'airs', purse ? 'purse' : 'store', { goal });
             if (purse) { airPurses++; await fillPurse(s, walk, stop, true, goal); }

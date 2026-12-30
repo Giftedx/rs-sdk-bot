@@ -2223,11 +2223,14 @@ test('a shelf that others emptied sells fewer runes for the same coins', async (
 
 test('a purse that pays no air runes is filled at the knights', async () => {
     const { airPurseGoal } = await import('../src/combat/slayer-training');
-    // 73 laws and 43 airs: 250 airs cost 2,250 above the floor of 3,500 without a mirror shield.
-    expect(airPurseGoal(430_000, 73, 43, 3_400, 0, false)).toBe(5_750);
-    expect(airPurseGoal(430_000, 73, 43, 3_400, 200, false)).toBe(5_950);
+    // 73 laws and 43 airs: 250 airs cost 2,125 above the floor of 3,500 without a mirror shield.
+    expect(airPurseGoal(430_000, 73, 43, 3_400, 0, false)).toBe(5_625);
+    expect(airPurseGoal(430_000, 73, 43, 3_400, 200, false)).toBe(5_825);
     expect(airPurseGoal(430_000, 73, 43, 4_100, 0, false)).toBe(0);
-    expect(airPurseGoal(430_000, 73, 43, 1_000, 0, true)).toBe(3_950);
+    expect(airPurseGoal(430_000, 73, 43, 1_000, 0, true)).toBe(3_825);
+    // The last look at Aubury's shelf: with 600 runes missing each one costs 24 coins, and with 200 missing 12 and more.
+    expect([airPurseGoal(430_000, 73, 43, 4_100, 0, false, 1_400), airPurseGoal(430_000, 73, 43, 5_900, 0, false, 1_400)]).toEqual([9_500, 0]);
+    expect(airPurseGoal(430_000, 73, 43, 4_100, 0, false, 1_800)).toBeGreaterThan(5_625);
     // Enough airs, too few laws and the end of the row need no purse.
     expect(airPurseGoal(430_000, 73, 60, 0, 0, false)).toBe(0);
     expect(airPurseGoal(430_000, 7, 0, 0, 0, false)).toBe(0);
