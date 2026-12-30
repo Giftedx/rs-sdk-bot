@@ -755,7 +755,7 @@ test('a law shelf below LAWS_MIN gets logged-out looks before the purchase, unti
 });
 
 test('a trip that emptied the nature shelf waits logged out for the natures of the Smithing rows, and a trip that got them does not', () => {
-    const wait = (key: string, short: number, found: number | undefined, bought: number, maxTicks: number | undefined = 12_600) => lundailHeldWait(key, { short, found, bought, maxTicks });
+    const wait = (key: string, short: number, found: number | undefined, bought: number, maxTicks: number | undefined = 12_600, coins = 5_000) => lundailHeldWait(key, { short, found, bought, coins, maxTicks });
     // Hosted run 52737741183 seed 49 found 2 of 21.
     expect(wait('Thin', 19, 2, 2)).toBe(19 * 300);
     expect(wait('Thin', 0, 19, 19)).toBe(0);
@@ -765,12 +765,16 @@ test('a trip that emptied the nature shelf waits logged out for the natures of t
     expect(wait('Slow', 16, 5, 5)).toBe(4_800);
     expect(wait('Slow', 12, 4, 4)).toBe(1_500);
     expect(wait('Slow', 11, 1, 1)).toBe(0);
+    // Players on the way out send the trip back into the cellar: the ended wait does not start again.
+    expect(wait('Slow', 9, 2, 2)).toBe(0);
+    // Another player took one of the 3 natures between the look and the purchase. The account still has coins.
+    expect(wait('Raced', 19, 3, 2)).toBe(5_700);
     expect(wait('Camped', 21, 0, 0)).toBe(6_300);
     expect(wait('Camped', 21, 0, 0)).toBe(0);
     // The coins ended before the shelf did, no shop was seen, or the row asks for no wait.
-    expect(wait('Poor', 11, 40, 10)).toBe(0);
+    expect(wait('Poor', 11, 40, 10, 12_600, 119)).toBe(0);
     expect(wait('Unseen', 21, undefined, 0)).toBe(0);
-    expect(lundailHeldWait('Now', { short: 19, found: 2, bought: 2, maxTicks: 0 })).toBe(0);
+    expect(lundailHeldWait('Now', { short: 19, found: 2, bought: 2, coins: 5_000, maxTicks: 0 })).toBe(0);
 });
 
 test('a thin nature shelf gets one hour offline at a time, until the natures are there, another player buys, or the limit ends', () => {
