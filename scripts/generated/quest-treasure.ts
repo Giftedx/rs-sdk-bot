@@ -6,8 +6,8 @@
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis), chest or start.
 import { openQuest } from './quest-lib';
 import {
-    BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
-    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type GuardianSpell, type Leg,
+    BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteStep, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST, WATER_BOLT, boltsFor, deathsKept, runesLast,
+    FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type Guardian, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { lightFire, takeAshes } from '../../packages/workers/src/gather/foraging';
@@ -458,6 +458,11 @@ try {
         const need = runesFor(state());
         return [{ ids: [ITEM.deathRune], count: need.death }, { ids: [ITEM.airRune], count: Math.max(need.air, 60) }, { ids: [staff], count: 1, must: true }];
     };
+    const chaosFor = () => boltsFor(state(), owned(ITEM.deathRune));
+    const bolts = (g: 'fareed' | 'kamil' | 'damis', spare = 0): Take[] => { const count = chaosFor()[g] + spare; return count ? [{ ids: [FIRE_BOLT.key], count }] : []; };
+    /** The blast while the later fights keep their death runes, else the bolt. */
+    const thrifty = (g: Guardian, blast: GuardianSpell, bolt: GuardianSpell) => owned(ITEM.deathRune) > deathsKept(state(), g) ? [blast, bolt] : [bolt, blast];
+    const trollSpells = () => owned(ITEM.deathRune) > deathsKept(state(), 'trolls') ? [FIRE_BLAST, FIRE_BOLT] : held(FIRE_BOLT.key) > chaosFor().kamil + FIRE_BOLT_CHAOS ? [FIRE_BOLT] : [];
     const desertKit = (): Take[] => [{ ids: [ITEM.coins], count: 700 }, { ids: WATERSKINS, count: 2 }, { ids: [ITEM.shantayPass], count: 1 }];
 
     // ---- Goods beside the way, for an account whose bank does not hold them.
@@ -529,8 +534,8 @@ try {
     };
     const bootGoods = (): Take[] => [{ ids: [CLIMBING_BOOTS], count: 1, must: true }, { ids: [IRON_BAR], count: 1, must: true }];
     const iceKit = (): Take[] => [...(owned(ITEM.spikedBoots) ? [{ ids: [ITEM.spikedBoots], count: 1, must: true }] : bootGoods()), { ids: RESTORES, count: 1 },
-        ...(state().ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), { ids: [FIRE_BOLT.key], count: FIRE_BOLT_CHAOS }, { ids: PRAYER_DOSES, count: 2 }];
-    const shadowKit = (): Take[] => [...spells(ITEM.staffFire), { ids: PRAYER_DOSES, count: 2 }];
+        ...(state().ice < ICE.treat ? [{ ids: SWEETS, count: 1, must: true }] : []), ...spells(ITEM.staffFire), ...bolts('kamil', FIRE_BOLT_CHAOS), { ids: PRAYER_DOSES, count: 2 }];
+    const shadowKit = (): Take[] => [...spells(ITEM.staffFire), ...bolts('damis'), { ids: PRAYER_DOSES, count: 2 }];
     // Rasool stands in a pocket of the hills with no bank within 150 ticks. The bank of Seers lies beside the Camelot Teleport on the
     // way to him, so he is visited with the kit of the fight that comes after: the ice is a Trollheim Teleport away, Damis a ladder.
     const kitForRasool = async (label: string, takes: Take[], meals: number) => {
@@ -554,6 +559,8 @@ try {
         if (s.stage === TREASURE.notStarted) {
             await market();
             await load('desert start', desertKit(), 4, SHANTAY_BANK);
+            // A guardian without a spell is a fight that nobody measured. Before the first talk a stop costs nothing, and the goods steps run again.
+            if (!runesLast(state(), owned(ITEM.deathRune), owned(FIRE_BOLT.key))) await q.fail(`the runes do not last: ${owned(ITEM.deathRune)} death, ${owned(FIRE_BOLT.key)} chaos`);
             return talk('archaeologist', NPC.archaeologist, ARCHAEOLOGIST, [/^Do you have any quests/i, /^Yes, I'll help you/i], () => state().stage >= TREASURE.etchings);
         }
         if (s.stage < TREASURE.translation) {
@@ -591,7 +598,7 @@ try {
 
     // ---- The Diamond of Smoke.
     const smokeKit = (): Take[] => state().fareedDead ? [{ ids: MASKS, count: 1, must: true }]
-        : [{ ids: MASKS, count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }, { ids: PRAYER_POTIONS, count: 1 }, { ids: [ITEM.waterRune], count: 75 }, ...spells(ITEM.staffWater)];
+        : [{ ids: MASKS, count: 1, must: true }, { ids: [ITEM.tinderbox], count: 1, must: true }, { ids: PRAYER_POTIONS, count: 1 }, { ids: [ITEM.waterRune], count: 75 }, ...spells(ITEM.staffWater), ...bolts('fareed')];
     const inSmoke = () => z() >= 9344 && z() < 9408 && x() >= 3200 && x() < 3328;
     const smoke = async () => {
         if (!inSmoke()) {
@@ -629,7 +636,7 @@ try {
             }
             if (state().fareedDead) {
                 await takeDrop(ITEM.smokeDiamond, { x: 3316, z: 9377 });
-            } else await fight({ label: 'Fareed', foe: () => npcs(/^fareed$/i)[0], over: () => held(ITEM.smokeDiamond) > 0, spells: [WATER_BLAST], guard: () => PROTECT.melee });
+            } else await fight({ label: 'Fareed', foe: () => npcs(/^fareed$/i)[0], over: () => held(ITEM.smokeDiamond) > 0, get spells() { return thrifty('fareed', WATER_BLAST, WATER_BOLT); }, guard: () => PROTECT.melee });
         }
         protect(undefined);
         if (!held(ITEM.smokeDiamond)) await q.fail('no Diamond of Smoke');
@@ -746,7 +753,7 @@ try {
                 await within('hall edge', { x: 2737, z: 5086, tol: 1 });
                 await q.step('call Damis', () => q.s.direct({ type: 'walkTo', x: 2737, z: 5089, running: true, reason: 'SDK' }), () => !!foe(), 6, 4);
             }
-            await fight({ label: 'Damis', foe, over: () => state().shadow >= SHADOW.complete, spells: [FIRE_BLAST], room: DAMIS_HALL, ticks: 700,
+            await fight({ label: 'Damis', foe, over: () => state().shadow >= SHADOW.complete, spells: [FIRE_BLAST, FIRE_BOLT], room: DAMIS_HALL, ticks: 700,
                 risen: () => state().shadow === SHADOW.changed,
                 guard: n => !attackers().some(a => a.distance <= 3) || !n || (q.st()?.prayers?.prayerPoints ?? 0) === 0 ? undefined : PROTECT.melee });
         }
@@ -807,8 +814,8 @@ try {
                 if (!n) {
                     if (!at(TROLL_FIELD, 1)) await q.s.direct({ type: 'walkTo', x: TROLL_FIELD.x, z: TROLL_FIELD.z, running: true, reason: 'SDK' });
                     await q.waitTicks(2);
-                } else if (ready([FIRE_BLAST, FIRE_BOLT])) {
-                    if (await cast(n, ready([FIRE_BLAST, FIRE_BOLT])!)) casts++; else await q.waitTicks(1);
+                } else if (ready(trollSpells())) {
+                    if (await cast(n, ready(trollSpells())!)) casts++; else await q.waitTicks(1);
                 } else {
                     const dead = state().trolls;
                     await fight({ label: 'ice troll', foe: pick, over: () => state().trolls > dead, guard: () => PROTECT.melee, ticks: 120 });
@@ -839,7 +846,7 @@ try {
             }
             // Under Protect from Magic he comes beside the player and casts no more (dt_kamil.rs2 kamil_attack); his blows then
             // want Protect from Melee, which leaves one cast in three, of 5.
-            await fight({ label: 'Kamil', foe: kamil, over: () => state().kamilDead, spells: [FIRE_BLAST, FIRE_BOLT], seek: KAMIL_REACH, guard: n => !n ? (attacker() ? PROTECT.melee : undefined) : n.distance > 1 ? PROTECT.magic : PROTECT.melee, ticks: 300 });
+            await fight({ label: 'Kamil', foe: kamil, over: () => state().kamilDead, get spells() { return thrifty('kamil', FIRE_BLAST, FIRE_BOLT); }, seek: KAMIL_REACH, guard: n => !n ? (attacker() ? PROTECT.melee : undefined) : n.distance > 1 ? PROTECT.magic : PROTECT.melee, ticks: 300 });
         }
         if (!state().kamilDead) await q.fail('Kamil stands');
         await pages(() => true, 15);

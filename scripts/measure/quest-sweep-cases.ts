@@ -3042,6 +3042,10 @@ const TREASURE_CASES: BenchCase[] = [
   treasureCase('extra:treasure-live', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), {
     inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),
     bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[560, 185], [562, 30], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
+  // The rune store had no death rune: the bolts of chaos runes take the place of the blasts in every fight.
+  treasureCase('extra:treasure-bolts', [0, 0, 0], [2809, 3440, 0], [], treasureEnd(15), {
+    inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),
+    bank: [...FAVOUR_LIVE.bank.filter(i => i.id !== 560), ...treasureItems([[562, 180], [565, 1], [556, 900], [1513, 12], [2353, 6], [1775, 6], [2355, 1], [385, 20]])] }),
   // The same goods with the diamonds of smoke and ice placed: blood, the chest, the ring, Damis and the pyramid are left.
   treasureCase('extra:treasure-resume-11', [TREASURE_HUNT | (1 << 15) | (1 << 17), TREASURE_GIVEN, 3 | (1 << 9) | (5 << 19) | (2 << 24)], [2725, 3491, 0], [], treasureEnd(15), {
     inventory: treasureItems([[995, 1500], [563, 24], [554, 60], [555, 100], [557, 20]]),

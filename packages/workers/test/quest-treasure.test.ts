@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DAMIS_HALL, TREASURE, TREASURE_ITEM as I, blastCasts, kiteStep, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
+import { DAMIS_HALL, TREASURE, TREASURE_ITEM as I, blastCasts, boltsFor, deathsKept, runesLast, kiteStep, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const hunt = (o: Partial<TreasureState> = {}): TreasureState => ({ ...readTreasure(TREASURE.hunting, 0, 0), ...o });
@@ -73,6 +73,13 @@ describe('Desert Treasure state', () => {
         expect(fresh.air).toBe(4 * fresh.death);
         expect(runesFor(hunt({ fareedDead: true, kamilDead: true, shadow: 5 }))).toEqual({ death: 0, air: 0 });
         expect(runesFor(hunt({ fareedDead: true, shadow: 5, trolls: 5 })).death).toBeLessThan(runesFor(hunt({ fareedDead: true, shadow: 5, trolls: 0 })).death);
+        // Without death runes the bolts do the same damage. A short stock goes to Damis first, then to Kamil.
+        const kept = deathsKept(hunt(), 'trolls');
+        expect(boltsFor(hunt(), kept)).toEqual({ fareed: 0, kamil: 0, damis: 0 });
+        expect(boltsFor(hunt(), 80)).toEqual({ fareed: 40, kamil: 0, damis: 0 });
+        expect(boltsFor(hunt(), 0)).toEqual({ fareed: 40, kamil: 34, damis: 74 });
+        expect([deathsKept(hunt(), 'damis'), deathsKept(hunt(), 'kamil'), deathsKept(hunt(), 'fareed'), kept]).toEqual([0, 55, 80, 108]);
+        expect([runesLast(hunt(), 0, 180), runesLast(hunt(), kept, 0), runesLast(hunt(), 40, 30)]).toEqual([true, true, false]);
         // The cold drains Magic: the bolt goes on below 59, and nothing below 35.
         const spells = [FIRE_BLAST, FIRE_BOLT], all = () => 5;
         expect(spellFor(spells, 59, all)).toBe(FIRE_BLAST);

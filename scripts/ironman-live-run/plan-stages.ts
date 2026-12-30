@@ -1834,9 +1834,13 @@ const TREASURE_QUEST = 'Desert Treasure';
 const TREASURE_COINS = 1_500;
 /** The goods steps and the quest cast up to 30 (extra:treasure-row), and the way out of a lost fight is a teleport. */
 const TREASURE_LAWS = 32, TREASURE_MIN_LAWS = 26;
+/** The blasts that last for the three guardians with the 30 chaos runes of the cold, and the bolts for all when the store has no death rune (treasure.ts boltsFor). */
+const TREASURE_BLASTS = 88, TREASURE_BOLTS = 180;
 export const TREASURE_GOODS: readonly RowStep[] = [
     // Fire Blast and Water Blast for the guardians (treasure.ts runesFor), Fire Bolt for the cold and the blood rune for Eblis.
     { text: guildRunes(`ALCH=1 NEED_ALL=1 LAW_SPARE=${TREASURE_LAWS} KEEP_COINS=${TREASURE_COINS} `, TREASURE_LAWS, { 554: 60, 555: 100, 556: 900, 557: 20, 560: 185, 562: 30, 565: 1 }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: 170, ownCoins: 18_700 },
+    // The shelf of death runes was empty on more than half of the live looks (live-shelves.json), and the one of chaos runes on less than a third.
+    { text: guildRunes(`ALCH=1 NEED_ALL=1 KEEP_COINS=${TREASURE_COINS} `, 0, { 562: TREASURE_BOLTS }), needsLevel: GUILD_DOOR, skipIfOwnedIds: [560], skipIfOwnedMin: TREASURE_BLASTS, ownCoins: 24_000 },
     // Other players empty the law shelf of the store. The way out of the ice and of a lost fight is a teleport, so the laws that it lacks come from the altar.
     { text: `scripts/route/rc-body-loop.ts -- LAW_STOCK=${TREASURE_LAWS} CAP=6000`, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: TREASURE_MIN_LAWS, needsLevel: { skill: 'Runecraft', level: 54 } },
     // The grove step chops with what the bank holds, and the slayer sale can leave no axe there.
@@ -1844,6 +1848,8 @@ export const TREASURE_GOODS: readonly RowStep[] = [
     { text: 'scripts/aio-skiller.ts woodcutting yews 3000 12 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', skipIfOwnedIds: [MAGIC_LOGS], skipIfOwnedMin: 12 },
     { text: 'scripts/route/morytania-prep.ts meals 20', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 14 },
     { text: 'scripts/route/steel-nails.ts 12 -- BARS_ONLY=1', skipIfOwnedIds: [2353], skipIfOwnedMin: 6 },
+    // Dunstan puts an iron bar on the climbing boots, and no shop sells one.
+    { text: 'scripts/route/smith-unlock.ts', skipIfOwnedIds: [2351, 3107] },
     // Six glass and no product: with a target level the worker ends at once on an account that has the level.
     { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 MAX_MAKE=0 CAP=4000 KEEP_MOLTEN_GLASS=6', skipIfOwnedIds: [1775], skipIfOwnedMin: 6 },
     { text: 'scripts/route/morytania-prep.ts silver-bar', skipIfOwnedIds: [2355] },
@@ -2050,7 +2056,7 @@ export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep
     },
     // Two Lumbridge Teleports and one to Varrock. Papyrus, jugs of water and two passes.
     'the-golem': { steps: [quester('golem', 'The Golem')], stock: { laws: 3, coins: 200, heal: 0, runes: { 554: 1, 556: 9, 557: 2 } }, evidence: 'The Golem: extra:golem-full, and extra:golem-resume-elissa, extra:golem-resume-turn and extra:golem-resume-lost from a stop inside it' },
-    'desert-treasure': { steps: [...TREASURE_GOODS, quester('treasure', TREASURE_QUEST)], stock: { laws: 0, coins: 0, heal: 0 }, evidence: 'Desert Treasure: extra:treasure-row from the goods of a real account, extra:treasure-live with the goods in the bank, extra:treasure-smoke, extra:treasure-ice, extra:treasure-blood, extra:treasure-shadow and extra:treasure-pyramid for each part, extra:treasure-hungry without a meal in the bank, and extra:treasure-resume-9 and extra:treasure-resume-11 from a stop inside it' },
+    'desert-treasure': { steps: [...TREASURE_GOODS, quester('treasure', TREASURE_QUEST)], stock: { laws: 0, coins: 0, heal: 0 }, evidence: 'Desert Treasure: extra:treasure-row from the goods of a real account, extra:treasure-live with the goods in the bank, extra:treasure-smoke, extra:treasure-ice, extra:treasure-blood, extra:treasure-shadow and extra:treasure-pyramid for each part, extra:treasure-hungry without a meal in the bank, extra:treasure-bolts without a death rune, and extra:treasure-resume-9 and extra:treasure-resume-11 from a stop inside it' },
 };
 
 /** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */

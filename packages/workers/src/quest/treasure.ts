@@ -126,6 +126,7 @@ export const FIRE_BLAST: GuardianSpell = { comp: 'magic:fire_blast', level: 59, 
 /** For the ice, whose cold takes a level of Magic in ten ticks: it goes on where Fire Blast ends. */
 export const FIRE_BOLT: GuardianSpell = { comp: 'magic:fire_bolt', level: 35, maxHit: 12, key: 562, runes: [[554, 4], [556, 3], [562, 1]] };
 export const FIRE_BOLT_CHAOS = 30;
+export const WATER_BOLT: GuardianSpell = { comp: 'magic:water_bolt', level: 23, maxHit: 10, key: 562, runes: [[555, 2], [556, 2], [562, 1]] };
 /** The first spell that the Magic level of now and the runes allow. */
 export const spellFor = (spells: readonly GuardianSpell[], magic: number, held: Counts): GuardianSpell | undefined => spells.find(sp => magic >= sp.level && held(sp.key) > 0);
 const GUARDIAN_HP = { fareed: 130, kamil: 130, damis: 90, damisBare: 200, iceTroll: 80 } as const;
@@ -134,15 +135,43 @@ export const ICE_TROLLS = 5;
 /** The casts for `hp` hitpoints: 0 to maxHit evenly, one in ten splashes, and a third more for bad luck. */
 export const blastCasts = (hp: number, maxHit: number): number => Math.ceil((hp / (maxHit / 2 * 0.9)) * 4 / 3);
 
+export type Guardian = 'fareed' | 'kamil' | 'damis' | 'trolls';
+/** The blasts for each guardian that is left. */
+export function blastsFor(s: TreasureState): Record<Guardian, number> {
+    return {
+        damis: (s.shadow < SHADOW.changed ? blastCasts(GUARDIAN_HP.damis, FIRE_BLAST.maxHit) : 0) + (s.shadow < SHADOW.complete ? blastCasts(GUARDIAN_HP.damisBare, FIRE_BLAST.maxHit) : 0),
+        kamil: s.kamilDead ? 0 : blastCasts(GUARDIAN_HP.kamil, FIRE_BLAST.maxHit),
+        fareed: s.fareedDead ? 0 : blastCasts(GUARDIAN_HP.fareed, WATER_BLAST.maxHit),
+        trolls: !s.kamilDead && s.trolls < ICE_TROLLS ? blastCasts((ICE_TROLLS - s.trolls) * GUARDIAN_HP.iceTroll, FIRE_BLAST.maxHit) : 0,
+    };
+}
+
 /** The death and air runes for the guardians that are left, with the staff of the element in the hand. */
 export function runesFor(s: TreasureState): { death: number; air: number } {
-    let death = 0;
-    if (!s.fareedDead) death += blastCasts(GUARDIAN_HP.fareed, WATER_BLAST.maxHit);
-    if (!s.kamilDead) death += blastCasts(GUARDIAN_HP.kamil, FIRE_BLAST.maxHit);
-    if (!s.kamilDead && s.trolls < ICE_TROLLS) death += blastCasts((ICE_TROLLS - s.trolls) * GUARDIAN_HP.iceTroll, FIRE_BLAST.maxHit);
-    if (s.shadow < SHADOW.changed) death += blastCasts(GUARDIAN_HP.damis, FIRE_BLAST.maxHit);
-    if (s.shadow < SHADOW.complete) death += blastCasts(GUARDIAN_HP.damisBare, FIRE_BLAST.maxHit);
+    const death = Object.values(blastsFor(s)).reduce((a, b) => a + b, 0);
     return { death, air: 4 * death };
+}
+
+/** Other players empty the shelf of death runes. A bolt then takes the place of a blast: the longest fight keeps the blasts, and the trolls get the dagger. */
+const BLAST_ORDER = ['damis', 'kamil', 'fareed'] as const;
+/** The chaos runes for the bolts of each guardian that `deaths` death runes leave without blasts. */
+export function boltsFor(s: TreasureState, deaths: number): Record<'fareed' | 'kamil' | 'damis', number> {
+    const blasts = blastsFor(s), out = { fareed: 0, kamil: 0, damis: 0 };
+    for (const g of BLAST_ORDER) {
+        const got = Math.min(deaths, blasts[g]), blast = g === 'fareed' ? WATER_BLAST : FIRE_BLAST, bolt = g === 'fareed' ? WATER_BOLT : FIRE_BOLT;
+        deaths -= got;
+        out[g] = Math.ceil((blasts[g] - got) * blast.maxHit / bolt.maxHit);
+    }
+    return out;
+}
+/** The death runes that stay for the guardians in front of `g` in BLAST_ORDER. */
+export function deathsKept(s: TreasureState, g: Guardian): number {
+    const blasts = blastsFor(s), at = BLAST_ORDER.indexOf(g as never);
+    return BLAST_ORDER.slice(0, at < 0 ? undefined : at).reduce((n, k) => n + blasts[k], 0);
+}
+/** Do the runes last for the three guardians? The casts hold a third for bad luck, so a fifth less still does. */
+export function runesLast(s: TreasureState, deaths: number, chaos: number): boolean {
+    return chaos >= 0.8 * Object.values(boltsFor(s, deaths)).reduce((a, b) => a + b, 0);
 }
 
 export const DAMIS_SPAWN = { x: 2740, z: 5089 } as const;

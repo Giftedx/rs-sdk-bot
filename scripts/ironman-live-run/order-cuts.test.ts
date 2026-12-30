@@ -810,10 +810,22 @@ describe('the cuts of an account order', () => {
             expect(coins(['desert-treasure'])).toBe(coins([]));
         });
         const own = (owned: [number, number][]) => stepOwnCoins(goods[0]!, view({}, owned));
-        expect(goods.map(step => stepOwnCoins(step, view({})) > 0)).toEqual(goods.map((_, i) => i === 0));
+        expect(goods.map(step => stepOwnCoins(step, view({})) > 0)).toEqual(goods.map((_, i) => i < 2));
         expect(own([])).toBe(18_700);
         expect(own([[560, 100], [556, 900]])).toBeLessThan(12_000);
         expect(own([[554, 60], [555, 100], [556, 900], [557, 20], [560, 185], [562, 30], [563, 32], [565, 1]])).toBe(1_500);
+    });
+
+    test('no order plays Desert Treasure before its last step to Slayer 99', () => {
+        const holders = Object.entries(seeds.cuts).filter(([, cuts]) => cuts.includes('desert-treasure')).map(([name]) => name);
+        expect(holders).toContain('$next');
+        for (const name of holders) asAccount(name, () => {
+            const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, spec = planRowSpec(row, order, planCuts())!;
+            expect(order.indexOf(row)).toBeGreaterThanOrEqual(order.indexOf('slayer-99'));
+            const steps = 'steps' in spec ? spec.steps : [], first = steps.findIndex(step => step.quest === 'Desert Treasure');
+            expect(first).toBeGreaterThan(steps.findLastIndex(step => step.trains || step.skipAtLevel));
+            expect(steps.slice(first).every(step => step.quest === 'Desert Treasure')).toBe(true);
+        });
     });
 
     test('the next account plays every planner row once', () => {
