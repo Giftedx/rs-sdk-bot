@@ -273,6 +273,32 @@ export function fireMeleeWeapon(
     return best?.id;
 }
 
+// The magic shortbow with iron arrows for the seven kills of Underground Pass (quest-upass.ts fights with the bow when the
+// pack holds a stack of iron arrows), when it does more damage in a tick than the best owned melee weapon. Its bridge shot
+// takes the same bow, so the shop shortbow stays out. The arrows come from a stack that stays large enough for later rows.
+const PASS_BOW = 861, PASS_ARROW = 884, PASS_SHOTS = 220, PASS_ARROWS_OWNED = 300;
+// The demons (upass.npc): Defence 77, no bonus against melee or arrows.
+const passDamage = (level: number, attack: number, strength: number, rate: number): number => {
+    const eff = level + 8, roll = eff * (attack + 64), def = (77 + 9) * 64;
+    const hit = roll > def ? 1 - (def + 2) / (2 * (roll + 1)) : roll / (2 * (def + 1));
+    return (hit * Math.floor(0.5 + (eff * (strength + 64)) / 640)) / 2 / rate;
+};
+export function withPassBow(base: ReadonlyMap<number, number>, owned: readonly Item[], level: (skill: string) => number): Map<number, number> {
+    const out = new Map(base);
+    if (level('Ranged') < 50 || countItems(owned, PASS_BOW) === 0 || countItems(owned, PASS_ARROW) < PASS_ARROWS_OWNED) return out;
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    const bow = gearById.get(PASS_BOW), arrow = gearById.get(PASS_ARROW);
+    if (!bow || !arrow) return out;
+    const id = fireMeleeWeapon(owned, level), g = id === undefined ? undefined : gearById.get(id);
+    const melee = g ? passDamage(Math.min(level('Attack'), level('Strength')), Math.max(g.bonuses.stabAttack, g.bonuses.slashAttack, g.bonuses.crushAttack), g.bonuses.strength, g.attackRate ?? 4) : 0;
+    // Rapid shoots one tick sooner than the rate of the bow.
+    if (passDamage(level('Ranged'), bow.bonuses.rangeAttack, arrow.bonuses.rangeStrength, (bow.attackRate ?? 4) - 1) <= melee) return out;
+    out.delete(841);
+    out.set(PASS_BOW, 1);
+    out.set(PASS_ARROW, PASS_SHOTS);
+    return out;
+}
+
 /** Whether the item is a weapon that slashes a web (Gear.slashes, from param slashattack_anim; slash_checker.rs2). */
 export function slashesWeb(id: number): boolean {
     gearById ??= new Map(loadGear().map((g) => [g.id, g]));
@@ -1012,6 +1038,8 @@ export const fightMeals = (quest: string, maxHp: number): number => {
 // Kilron's ladder on foot; a failed walk there left accounts at 2546,3325 with no route out.
 export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly Item[]; optional?: boolean }> = {
     biohazard: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }] },
+    // From the place where Iban's death throws the account out to King Lathas: about 150 ticks on foot.
+    upass: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }], optional: true },
     zanaris: { magic: 31, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }] },
     regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
     // Falador Teleport from the Observatory, whose hill has no way down but the dungeon: two live runs walked 177 ticks to
