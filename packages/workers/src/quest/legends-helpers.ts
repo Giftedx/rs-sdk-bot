@@ -869,9 +869,6 @@ export const LEGENDS_BLESS_KEEP_DOSES = 2;
 export const legendsDoses = (count: (id: number) => number): number =>
     LEGENDS_PRAYER_POTS.reduce((sum, id, index) => sum + (4 - index) * count(id), 0);
 
-/** The Hitpoints that the account and its food have together when it goes back for the last fight. */
-export const LEGENDS_FINAL_HEAL = 100;
-
 export function shouldBurnLegendsBlessPrayer(points: number): boolean {
     return points > LEGENDS_BLESS_MAX_PRAYER;
 }
