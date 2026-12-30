@@ -60,6 +60,8 @@ export interface PrayerGuardStats {
     // Prayer points the state showed going down.
     spent: number;
     manual: boolean; yielded: boolean;
+    /** How many times the guard chose the prayers again after a script chose them. */
+    takenBack: number;
 }
 
 export type Action = { type: string; [k: string]: unknown };
