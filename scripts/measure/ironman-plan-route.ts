@@ -9,7 +9,7 @@
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { sessionGroups } from '../ironman-live-run/session-plan';
 import type { StageDef } from '../ironman-live-run/stage-receipt';
-import { cutPassed } from './cut-row';
+import { cutPassed, dropsPassed } from './cut-row';
 import { PLAN_ROW_SCRIPT, STAGED_HELPER, assertStageGuards, assertStageProfile, planGaps, planRowInfo, planStages, stageProfile } from '../ironman-live-run/plan-stages';
 
 export interface PlanRouteSegment {
@@ -87,9 +87,10 @@ const timeoutFor = (row: string) => (planRowInfo(row)?.train?.level === 99 ? 2_4
  * plays the session edges of the live run. `perRow` gives one segment and one login for each row: the independent
  * stage audit and the stage probe of route-chain.ts replay single rows. `staged` gives the partner rows the staged
  * partner presets of the session rehearsal. `cut` plays each row in two entries with a logout or a crash at `tick` between
- * them (cut-row.ts), for the stage probe.
+ * them (cut-row.ts), for the stage probe. `drops` plays each login of a chain with lost connections at random ticks
+ * (cut-row.ts --drops, PRACTICE_DROPS): a row that failed and passed in its second entry leaves the chain not green.
  */
-export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: string; to?: string; cut?: RowCut };
+export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: string; to?: string; cut?: RowCut; drops?: string };
 /** `live`: the failed tries of this live account in place of one cut (cut-row.ts --cut-live). */
 export type RowCut = { tick: number; tasks: number; crash?: true; live?: string };
 
@@ -112,6 +113,10 @@ function cutSegment(seg: PlanRouteSegment, cut: RowCut): PlanRouteSegment {
         // A second entry that ends after its Slayer tasks leaves the row open.
         ...(checkSaves && !cut.tasks ? { checkSaves } : {}),
     };
+}
+
+function dropSegment(seg: PlanRouteSegment, drops: string): PlanRouteSegment {
+    return { ...seg, script: 'scripts/measure/cut-row.ts', args: ['--drops', drops, ...seg.args], pass: s => dropsPassed(s, seg.pass) };
 }
 
 export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment[] {
@@ -153,7 +158,7 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
     const from = rowIndex(opts.from, '--from');
     if (perRow) return opts.cut ? segments.map(s => cutSegment(s, opts.cut!)) : segments;
     const byRow = new Map(segments.map(s => [s.id, s]));
-    return sessionGroups(stages, from > 0 ? [stages[from]!.id] : []).map(group => {
+    const logins = sessionGroups(stages, from > 0 ? [stages[from]!.id] : []).map(group => {
         const rows = group.map(s => byRow.get(s.args![1]!)!);
         const first = rows[0]!;
         if (rows.length === 1) return first;
@@ -180,4 +185,5 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
             timeoutMs: rows.reduce((n, r) => n + r.timeoutMs, 0),
         };
     });
+    return opts.drops ? logins.map(l => dropSegment(l, opts.drops!)) : logins;
 }

@@ -801,6 +801,8 @@ export async function playEntry(args: string[], onSession?: (s: Session) => void
         if (process.env.SIM_LOCKSTEP === '1' && process.env.BENCH_START_SAVE) {
             console.error('RESULT fail ' + String(err).split(/\r?\n/, 1)[0]);
         }
-        process.exit(1);
+        return 1;
     }
 }
+
+if (import.meta.main) process.exit(await playEntry(process.argv.slice(2)));

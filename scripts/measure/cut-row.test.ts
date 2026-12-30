@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import { minEndPlaytime } from './bench-exec';
-import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
+import { argsFrom, dropPlan, dropRule, dropsPassed, earlierEntryLine, liveDropRate, rowAfter, CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, dangerTicks, firstEntryLine, threatTicks, withDrop, nextStop, parseCutArgs, passGap, raiseStop, standAlone} from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
+import { readLiveStages } from './live-goods';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 
 const bench = { SIM_LOCKSTEP: '1', BENCH_START_SAVE: 'start.sav', BENCH_SNAPSHOT_PORT: '8892' };
@@ -186,4 +187,64 @@ test('a lost connection at a tick keeps the live tries before it and drops the l
     const tries = { stops: [{ at: 100, how: 'stop' as const, gap: 9 }, { at: 300, how: 'drop' as const, gap: 31 }], attacks: [] };
     expect(withDrop(tries, 200, 25).stops).toEqual([tries.stops[0]!, { at: 200, how: 'drop', gap: 25 }]);
     expect(withDrop(undefined, 200, 25)).toEqual({ stops: [{ at: 200, how: 'drop', gap: 25 }], attacks: [] });
+});
+
+describe('the lost connections of a whole route', () => {
+    const live = { every: 100_000, gaps: [23, 88, 655] }, rows = ['waterfall', 'qp-free-early', 'heroes-quest', 'rune-axe'];
+    const receipt = (row: string, pass = true) => `STAGE_RECEIPT {"stage":"plan-04-${row}","pass":${pass}}`;
+
+    test('the same rule and route seed give the same ticks, at the asked rate and with live gaps', () => {
+        const plan = dropPlan(dropRule('3:5000'), '7', live);
+        expect(plan).toEqual(dropPlan(dropRule('3:5000'), '7', live));
+        expect(plan).not.toEqual(dropPlan(dropRule('3:5000'), '8', live));
+        expect(plan).not.toEqual(dropPlan(dropRule('4:5000'), '7', live));
+        expect(plan.length).toBeGreaterThan(90);
+        expect(plan.length).toBeLessThan(150);
+        expect(new Set(plan.map(d => d.gap))).toEqual(new Set(live.gaps));
+        expect(plan.every((d, i) => d.at > (plan[i - 1]?.at ?? 0))).toBe(true);
+        expect(dropPlan(dropRule('3'), '7', live).length).toBeLessThan(20);
+        for (const text of ['', 'x', '3:', '3:9']) expect(() => dropRule(text)).toThrow('Expected <seed>');
+    });
+
+    test('the live records give the rate and the gaps', () => {
+        const { every, gaps } = liveDropRate(readLiveStages());
+        expect(gaps.length).toBeGreaterThan(5);
+        expect(every).toBeGreaterThan(50_000);
+        expect(liveDropRate({ A: { x: { ticks: 900, tries: { stops: [{ at: 5, how: 'drop', gap: 40 }, { at: 9, how: 'stop', gap: 7 }], attacks: [] } }, y: { ticks: 100 } } } as never)).toEqual({ every: 1000, gaps: [40] });
+    });
+
+    test('the next entry plays from the first row without a receipt, with the partners of the rows that are left', () => {
+        expect(rowAfter([receipt('waterfall'), receipt('qp-free-early', false)], rows, 'waterfall')).toBe('qp-free-early');
+        expect(rowAfter([], rows, 'heroes-quest')).toBe('heroes-quest');
+        expect(rowAfter(rows.map(r => receipt(r)), rows, 'waterfall')).toBe('rune-axe');
+        const helpers = { 'qp-free-early': 'arrav', 'heroes-quest': 'hero' };
+        const module = ['--script', 'x.ts', '--row', 'waterfall', '--session-end', 'rune-axe', '--partners', 'qp-free-early=p,heroes-quest=q', '--staged-helper', 'arrav,hero'];
+        expect(argsFrom(module, rows, 'waterfall', helpers)).toEqual(module);
+        expect(argsFrom(module, rows, 'heroes-quest', helpers)).toEqual(['--script', 'x.ts', '--row', 'heroes-quest', '--session-end', 'rune-axe', '--partners', 'heroes-quest=q', '--staged-helper', 'hero']);
+        expect(argsFrom(module, rows, 'rune-axe', helpers)).toEqual(['--script', 'x.ts', '--row', 'rune-axe', '--session-end', 'rune-axe']);
+    });
+
+    test('the receipt check sees the rows that an earlier entry completed, and every death', () => {
+        const line = (text: string) => earlierEntryLine(text, rows, 'heroes-quest');
+        for (const kept of [receipt('waterfall'), 'PLAN_ROW_DONE {"stage":"plan-13-qp-free-early","ran":1}', 'DEATH at=2531,9844,0 taken=10', 'LEDGER ticks=9 bot=aiob_7'])
+            expect(line(kept)).toBe(kept);
+        for (const hidden of ['PLAN_ROW_START {"stage":"plan-20-heroes-quest"}', receipt('heroes-quest'), 'IRONMAN_STAGE_GUARDS {}', 'LOGOUT logged-out'])
+            expect(line(hidden)).toBe('CUT1| ' + hidden);
+    });
+
+    test('a row that failed and passed in its next entry leaves the route not green', () => {
+        expect(dropsPassed('ROUTE_DROP {"how":"drop","row":"waterfall"}\n', () => true)).toBe(true);
+        expect(dropsPassed('ROUTE_DROP {"how":"failed","row":"waterfall"}\n', () => true)).toBe(false);
+        expect(dropsPassed('', () => false)).toBe(false);
+    });
+
+    test('PRACTICE_DROPS plays each login of the chain with the drops, and the row audit without them', () => {
+        const env = { IRONMAN_SESSION_CHAIN: '1' }, plain = chainRoute(IRONMAN_PLAN_STAGES, {}, env).segments;
+        const drops = chainRoute(IRONMAN_PLAN_STAGES, {}, { ...env, PRACTICE_DROPS: '3:20000' }).segments;
+        expect(drops.map(s => s.args)).toEqual(plain.map(s => ['--drops', '3:20000', ...s.args]));
+        expect(new Set(drops.map(s => s.script))).toEqual(new Set(['scripts/measure/cut-row.ts']));
+        expect(chainRoute(IRONMAN_PLAN_STAGES, {}, { IRONMAN_AUDIT_SAVES: '1', PRACTICE_DROPS: '3' }).segments.some(s => s.args.includes('--drops'))).toBe(false);
+        expect(parseCutArgs(['aiob_7', '--drops', '3:20000', ...row], bench)).toMatchObject({ drops: { seed: 3, every: 20000 }, module: row });
+        expect(() => parseCutArgs(['aiob_7', '--first-entry', '--drops', '3', ...row], bench)).toThrow('--cut-tick');
+    });
 });
