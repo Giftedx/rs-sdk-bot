@@ -1860,7 +1860,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // waits logged out for one restock and buys then.
     ...([['', 31, 51, ''], ['-crowd', 34, 10, '10'], ['-crowd-leaves', 31, 51, '10,0'], ['-shelf', 31, 51, '']] as const).map(([name, left, target, crowd]): BenchCase => ({
       key: 'extra:slayer-hellhounds' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: [String(target), 'CAP=4800', ...(crowd ? ['CROWD=hellhounds:' + crowd] : [])], timeoutMs: 120_000, ...(name === '-shelf' ? { engineEnv: { SIM_LIVE_SHELVES: 'junglestore:175=0' } } : {}),
+      scriptArgs: [String(target), 'CAP=4800', ...(crowd ? ['CROWD=hellhounds:' + crowd] : [])], timeoutMs: 120_000, ...(name === '-shelf' ? { offlineWait: true, engineEnv: { SIM_LIVE_SHELVES: 'junglestore:175=0' } } : {}),
       pass: (s: string) => ok(s) && (name !== '-shelf' || /SLAYER_SHELF_WAIT .*"waited":true[\s\S]*SHOP_BUY .*"id":175,/.test(s)) && (name !== '-crowd-leaves' || /SLAYER_CROWD_WAIT .*"end":"clear","looks":3,"others":0/.test(s)) && (name === '-crowd'
         ? /MILESTONE slayer skip=hellhounds left=34 others=10/.test(s) && !/SLAYER_CROWD_WAIT/.test(s) && !/slayer task=hellhounds/.test(s)
         : s.split(/\r?\n/).includes('MILESTONE slayer task=hellhounds credited=31 xp=35960')),
