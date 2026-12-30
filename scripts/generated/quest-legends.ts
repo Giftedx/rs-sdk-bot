@@ -12,6 +12,7 @@
 //  D 20->45  Viyeldi stabbed, Nezikchened again, sacred water, out, yommi tree, totem, heroes, final Nezikchened, gilded totem.
 //  E 45->end Camelot teleport, Radimus, the training, quest complete.
 import { openQuest } from './quest-lib';
+import { mealCount, mealForRoom, mealHeal, mealIds } from '../../packages/core/src/meals';
 import { inferWeaponSpeedTicks } from '../../packages/core/src/weapon-speed';
 import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
@@ -20,11 +21,9 @@ import {
     LEGENDS_BLESS_KEEP_DOSES,
     LEGENDS_BLESS_MAX_PRAYER,
     LEGENDS_DRIVE_POST_DIALOG_TICKS,
-    LEGENDS_FOOD_PRIORITY,
-    LEGENDS_MEALS,
+    LEGENDS_KIT_HEAL,
     legendsGateWing,
     legendsLeavesFinal,
-    legendsRoomMeal,
     LEGENDS_PRAYER_POTS,
     LEGENDS_RUNE_WALL,
     LEGENDS_SUPER_STRENGTH as SUPER_STR,
@@ -122,7 +121,7 @@ const SOIL = { x: 2778, z: 2916 };
 
 type Q = Awaited<ReturnType<typeof openQuest>>;
 const helpers: Q[] = [];
-const q: Q = await openQuest({ cap: 12000, eatAt: 55, food: [...LEGENDS_MEALS], burst: true, others: () => helpers.map(h => h.s) });
+const q: Q = await openQuest({ cap: 12000, eatAt: 55, food: [...mealIds()], burst: true, others: () => helpers.map(h => h.s) });
 try {
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
@@ -175,7 +174,7 @@ try {
         for (let k = 0; k < 12 && free() < n; k++) {
             if (q.has(ITEM.coins)) await dropIds([ITEM.coins]);
             else {
-                const fid = legendsRoomMeal(q.cnt);
+                const fid = mealForRoom(q.inv());
                 if (fid !== undefined) { await held1(fid); await q.waitTicks(3); }
             }
         }
@@ -183,7 +182,7 @@ try {
     };
     const topUp = async (hpFrac: number, prFrac: number) => {
         for (let k = 0; k < 10; k++) {
-            const fid = LEGENDS_MEALS.find(id => q.has(id));
+            const fid = mealIds().find(id => q.has(id));
             if (q.hp() < hpMax() * hpFrac && fid !== undefined) await held1(fid);
             else if (prayer() < prMax() * prFrac && pots()) await drinkPrayer();
             else return;
@@ -619,9 +618,9 @@ try {
     };
     // LEG_B2=1 (with LEG_FROM=B): a run stopped after the book (stage 11, Nezikchened summoned) restocks at Shilo and goes
     // back through the fire wall to summon him again.
-    const foodCount = () => LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0);
+    const kitFed = () => mealHeal(q.inv()) >= LEGENDS_KIT_HEAL;
     const bowlHeld = () => q.has(ITEM.bowlPure) || q.has(ITEM.bowlBless);
-    const fireReady = () => summonPlan('fire').covered && (pots() > 0 || foodCount() >= 10);
+    const fireReady = () => summonPlan('fire').covered && (pots() > 0 || kitFed());
     const segBFight = async () => {
         // A run that stopped in front of the shaman with its supplies goes on there.
         if (AT && q.has(ITEM.book) && bowlHeld() && fireReady()) {
@@ -1307,7 +1306,7 @@ try {
         }
         // The heroes that fell stay down (quest_legends.rs2 legends_bits), so a second visit goes on where the first one ended.
         for (let visit = 0; visit < 4; visit++) {
-            if (SOLO && (visit > 0 || foodCount() < 10 || !pots() || !summonPlan('final').covered)) {
+            if (SOLO && (visit > 0 || !kitFed() || !pots() || !summonPlan('final').covered)) {
                 await shut();
                 await (await loadPrep()).soloRestockE(q as any, () => beltNorth('out final'));
             }
@@ -1319,7 +1318,7 @@ try {
             await withPfm(async () => {
                 await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
                 await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], won, 1500, { boost: true, summonMark: m5,
-                    leave: () => SOLO && legendsLeavesFinal(q.hp(), hpMax(), LEGENDS_MEALS.reduce((n, id) => n + q.cnt(id), 0), q.canCast('magic:ardougne_teleport') || q.canCast('magic:camelot_teleport')) });
+                    leave: () => SOLO && legendsLeavesFinal(q.hp(), hpMax(), mealCount(q.inv()), q.canCast('magic:ardougne_teleport') || q.canCast('magic:camelot_teleport')) });
             }, 'steady');
             if (won()) return;
             console.log(`LEGENDS_FINAL_LEFT ${JSON.stringify({ visit, hp: q.hp(), points: prayer() })}`);

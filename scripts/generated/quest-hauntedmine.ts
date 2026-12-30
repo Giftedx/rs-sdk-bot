@@ -16,8 +16,9 @@
 // A fungus crumbles when its carrier crawls out to the surface (hauntedmine_fungus.rs2:38-52), and the fungus area
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest, readQuestJournalStage } from './quest-lib';
+import { mealIds } from '../../packages/core/src/meals';
 import { componentId } from '../../packages/core/src/logout';
-import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, takeTreusRewardKey, treusDefeated, treusNorthLeg, treusReserve, treusSteadyPrayer, treusTrackCross, treusTrackFree, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, runMineLane, takeTreusRewardKey, treusDefeated, treusNorthLeg, treusReserve, treusSteadyPrayer, treusTrackCross, treusTrackFree, treusWaypoints } from '../../packages/workers/src/quest/treus';
 import { HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 type L = { id: number; x: number; z: number };
@@ -67,7 +68,7 @@ const COM: Record<number, [string, boolean]> = {
 };
 const ITEM = { liftKey: 4078, rewardKey: 4077, fungus: 4075, chisel: 1755, shard: 4082 };
 
-const food = MINE_FOOD;
+const food = [...mealIds()];
 const q = await openQuest({ cap: 4500, eatAt: 55, food, burst: true });
 try {
     let questDone = false;

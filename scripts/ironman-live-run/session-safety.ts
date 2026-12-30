@@ -2,6 +2,8 @@
 // and process shutdown hooks.
 
 import { existsSync, readFileSync } from 'node:fs';
+import { mealIds } from '../../packages/core/src/meals';
+import { resolveQuestFood } from '../../packages/core/src/sustain';
 import { join, resolve } from 'node:path';
 import { isRelogEnded, settle, type OpenBotOptions } from '../../packages/core/src/bot';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
@@ -16,7 +18,6 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { stopBorrower } from '../../packages/core/src/worker-execution';
 import { npcAttackStyles, type AttackStyle } from '../../packages/knowledge/src/npc-attack-styles';
 import { countWhere } from '../../packages/core/src/inventory-count';
-import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { abortFlagPath } from './live-flags';
 
 export type OpenQuestFn = typeof import('../../scripts/generated/quest-lib')['openQuest'];
@@ -43,23 +44,6 @@ export interface RunnerContext {
     presetUtil: unknown;
 }
 
-const PLAIN_FOOD_IDS: readonly number[] = [
-    385,  // Shark
-    373,  // Swordfish
-    379,  // Lobster
-    361,  // Tuna
-    333,  // Trout
-    329,  // Salmon
-    1891, // Cake
-    1893, // 2/3 cake
-    1895, // Slice of cake
-    1901, // Chocolate slice
-    2309, // Bread
-    315,  // Shrimps
-    1963, // Banana
-    // The rest of the shared plain fish (eat-guard PLAIN_FOOD), bass among them, which the quest sweep stages.
-    ...PLAIN_FOOD.filter(id => ![385, 373, 379, 361, 333, 329, 315].includes(id)),
-];
 
 const DUELING_IDS: readonly number[] = [2566, 2564, 2562, 2560, 2558, 2556, 2554, 2552];
 const GAMES_IDS: readonly number[] = [3867, 3865, 3863, 3861, 3859, 3857, 3855, 3853];
@@ -275,6 +259,49 @@ function chooseEmergencyProtectionPrayer(st: any, selfSlot?: number): number | n
     return desired;
 }
 
+/** Casts the first town teleport that the account has the level and the runes for. True when nothing is left to escape from. */
+export async function castAway(s: Session): Promise<boolean> {
+    for (const tele of EMERGENCY_TELES) {
+        const curSt = s.sdk.getState();
+        const pos0 = curSt?.player;
+        if (!curSt || !pos0 || pos0.isDead) return true;
+        const plan = resolveEmergencyTeleCast(curSt, tele);
+        if (!plan.canCast) continue;
+        try {
+            if (plan.staffToEquip) {
+                const op = (plan.staffToEquip.optionsWithIndex ?? []).find((o: any) => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
+                await s.direct({
+                    type: 'useInventoryItem',
+                    slot: plan.staffToEquip.slot,
+                    optionIndex: op,
+                    reason: 'SDK safeEscapeCombat equip staff',
+                });
+                const equipped = await waitUntil(
+                    s,
+                    stNow => wornItemIds(stNow).has(plan.staffToEquip.id),
+                    { timeoutTicks: 3 },
+                );
+                if (!equipped) continue;
+            }
+            await s.direct({ type: 'clickComponent', componentId: componentId(tele.comp), reason: 'SDK safeEscapeCombat tele' });
+            const jumped = await waitUntil(
+                s,
+                () => {
+                    const stNow = s.sdk.getState();
+                    const np = stNow?.player;
+                    if (!np || np.isDead) return true;
+                    return np.level !== pos0.level || Math.max(Math.abs(np.worldX - pos0.worldX), Math.abs(np.worldZ - pos0.worldZ)) > 20;
+                },
+                { timeoutTicks: 6 },
+            );
+            if (jumped) return true;
+        } catch {
+            // Try next castable teleport
+        }
+    }
+    return false;
+}
+
 /**
  * Escapes active combat safely before session teardown or failure logout. An account that was hit and has no attacker near
  * any more stays where it is: the logout presses until the 16 ticks after the hit are over (logout.rs2), and a new attacker
@@ -355,44 +382,7 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
     }
 
     if (!inDeepWildy) {
-        for (const tele of EMERGENCY_TELES) {
-            const curSt = s.sdk.getState();
-            const pos0 = curSt?.player;
-            if (!curSt || !pos0 || pos0.isDead) return;
-            const plan = resolveEmergencyTeleCast(curSt, tele);
-            if (!plan.canCast) continue;
-            try {
-                if (plan.staffToEquip) {
-                    const op = (plan.staffToEquip.optionsWithIndex ?? []).find((o: any) => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
-                    await s.direct({
-                        type: 'useInventoryItem',
-                        slot: plan.staffToEquip.slot,
-                        optionIndex: op,
-                        reason: 'SDK safeEscapeCombat equip staff',
-                    });
-                    const equipped = await waitUntil(
-                        s,
-                        stNow => wornItemIds(stNow).has(plan.staffToEquip.id),
-                        { timeoutTicks: 3 },
-                    );
-                    if (!equipped) continue;
-                }
-                await s.direct({ type: 'clickComponent', componentId: componentId(tele.comp), reason: 'SDK safeEscapeCombat tele' });
-                const jumped = await waitUntil(
-                    s,
-                    () => {
-                        const stNow = s.sdk.getState();
-                        const np = stNow?.player;
-                        if (!np || np.isDead) return true;
-                        return np.level !== pos0.level || Math.max(Math.abs(np.worldX - pos0.worldX), Math.abs(np.worldZ - pos0.worldZ)) > 20;
-                    },
-                    { timeoutTicks: 6 },
-                );
-                if (jumped) return;
-            } catch {
-                // Try next castable teleport
-            }
-        }
+        if (await castAway(s)) return;
     }
 
     const stRing = s.sdk.getState();
@@ -427,9 +417,9 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
     const eatAt = opts.eatAt ?? Math.max(15, Math.ceil(maxHp * 0.45));
     const leaveFn = opts.leaveFn ?? leaveCombat;
     const runLeave = async () => {
-        const foodPool = (opts.food ?? [...PLAIN_FOOD_IDS]).filter(id => !(opts.reserved && (opts.reserved[id] ?? 0) > 0));
+        const foodPool = (opts.food ?? resolveQuestFood(mealIds())).filter(id => !(opts.reserved && (opts.reserved[id] ?? 0) > 0));
         return await leaveFn(s, {
-            food: foodPool.length > 0 ? foodPool : [...PLAIN_FOOD_IDS],
+            food: foodPool.length > 0 ? foodPool : resolveQuestFood(mealIds()),
             eatAt,
             moves: 3,
             targeted: () => targetedByAttacker(s),

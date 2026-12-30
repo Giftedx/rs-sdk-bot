@@ -4,6 +4,7 @@
 // Usage: bun scripts/route/bone-yard.ts <account> [prayer level] [CAP=<ticks>] [KEEP_BONES=<count>]
 // KEEP_BONES: the plain bones that the pack holds at the end, for a later quest.
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
+import { mealIds } from '../../packages/core/src/meals';
 import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
 import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { inWilderness } from '../../packages/core/src/danger';
@@ -22,7 +23,6 @@ import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, un
 import { connectRadar, Radar } from '../../packages/workers/src/pvp/wild-rules';
 import { openQuest } from '../generated/quest-lib';
 
-const FOOD = [379, 373, 385, 361, 365, 329, 333] as const;
 const FOOD_PACK = 10;
 const VARROCK_RUNES = [{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 }];
 const YARD_ENTRY = { x: 3229, z: 3741, tol: 6 };
@@ -56,7 +56,7 @@ async function goToYard(q: QuestPrepHandle): Promise<void> {
     const owned = bankCounts(s);
     const teleport = VARROCK_RUNES.every(r => (owned[r.id] ?? 0) >= r.amount);
     const runes = teleport ? VARROCK_RUNES : [];
-    const meals = yardMeals(owned, FOOD, FOOD_PACK);
+    const meals = yardMeals(owned, mealIds(), FOOD_PACK);
     await withdrawIdsChecked(q, [...runes, ...meals]);
     console.log(`BONE_YARD_KIT ${JSON.stringify({ meals, teleport, bank: Object.keys(bank).length })}`);
     await fromBank(q, async () => {
@@ -117,7 +117,7 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
         const i = nextYardBone(xp() < targetXp ? spawns : plain, watch.due, at(), s.tick(), (q.st()?.player?.runEnergy ?? 0) > 5 ? 2 : 1);
         const spawn = spawns[i];
         if (!spawn) await q.fail('no bone spawns in the server maps');
-        const spare = mealToDrop(q.inv(), FOOD, PACK_SLOTS);
+        const spare = mealToDrop(q.inv(), mealIds(), PACK_SLOTS);
         if (spare && up(i)) await s.direct({ type: 'dropItem', slot: spare.slot, reason: 'SDK' });
         if (up(i)) {
             const had = q.cnt(spawn!.id), got = () => q.cnt(spawn!.id) > had;
@@ -160,7 +160,7 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     });
     while (!result.stop && result.trips < MAX_TRIPS) {
         result.trips++;
-        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: 40, food: [...FOOD], stop: () => hunters.length > 0 });
+        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: 40, food: [...mealIds()], stop: () => hunters.length > 0 });
         try {
             await yardTrip(prepHandle(q), targetXp, keep, start + cap, result, yardClear);
         } catch (e) {

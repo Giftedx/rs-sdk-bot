@@ -27,6 +27,7 @@ import { loadTransports, type Account, type Tile, type World } from '../../../co
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
+import { FORTRESS_WEST_DOORS, fortressRoom, fortressWay } from './fortress';
 import { inFishingContest } from './resume';
 import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
@@ -586,8 +587,26 @@ export async function leaveFortress(
         return p ? `${p.worldX},${p.worldZ},${p.level}` : 'unknown';
     };
     const p = pos();
-    if (!p || !inBoxRoom(p)) return { ok: true };
+    const room = () => { const p = pos(); return p ? fortressRoom({ x: p.worldX, z: p.worldZ, level: p.level }) : undefined; };
     const log = (step: string, ok: boolean) => console.log(`QUEST_SWEEP_FORTRESS ${JSON.stringify({ step, ok, at: where() })}`);
+    // The rooms behind the first secret wall: the route service knows no way through it.
+    const from = room();
+    if (from && !['out', 'entry', 'hall', 'corridor', 'hole'].includes(from)) {
+        for (let tries = 0; tries < 24 && room() !== 'entry'; tries++) {
+            const next = fortressWay(room()!, 'entry')[0];
+            if (!next) break;
+            for (const d of room() === 'west' ? FORTRESS_WEST_DOORS : []) {
+                const shut = s.sdk.getState()?.nearbyLocs?.find((l) => l.x === d.x && l.z === d.z && l.optionsWithIndex.some((o) => /^open$/i.test(o.text)));
+                if (!shut) continue;
+                await s.direct({ type: 'interactLoc', x: d.x, z: d.z, locId: shut.id, optionIndex: 1, reason: 'SDK' });
+                await waitTicks(s, 3);
+            }
+            await s.direct({ type: 'interactLoc', x: next.loc.x, z: next.loc.z, locId: next.loc.id, optionIndex: 1, reason: 'SDK' });
+            log(next.name, await waitUntil(s, () => room() === next.to, { timeoutTicks: 12 }));
+        }
+        return room() === 'entry' ? { ok: true } : { ok: false, detail: `no way out of the fortress from ${where()}` };
+    }
+    if (!p || !inBoxRoom(p)) return { ok: true };
     if (!(await approach([{ x: 3030, z: 3509, level: 1 }])).ok || !at(3030, 3509, 1)) {
         log('wall tile', false);
         return { ok: false, detail: `fortress secret wall tile 3030,3509,1 unobserved at ${where()}` };

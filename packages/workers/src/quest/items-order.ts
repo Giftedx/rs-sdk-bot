@@ -15,6 +15,7 @@ import { COWS } from '../../../core/src/gather';
 import { FAR_WALK_TILES, goTo, sessionWalker, walkPath, walkRoute, withoutTeleports, type PathPoint } from '../../../core/src/walk';
 import type { Leg } from '../../../core/src/world';
 import { questSpec, savedQuest } from './order';
+import { coinsMissing } from './prep-utils';
 
 type Item = { id: number; count: number };
 type Save = PracticeSave;
@@ -63,6 +64,10 @@ export function itemEntry(key: string, save: Save) {
     return null;
 }
 
+/** The price of the last eye of newt on Betty's shelf (lastUnitPrice). A full shelf of 300 asks 3, and 222 asks 5. The client's
+ *  buyPrice shows 3 at each shelf. */
+export const HETTY_EYE_MAX = 11;
+
 export function itemSaveChecks(key: string, before: Save, after: Save, travel: HettyTravelDebit[] = []) {
     const r = itemRecipe(key);
     const spec = questSpec(key);
@@ -71,7 +76,7 @@ export function itemSaveChecks(key: string, before: Save, after: Save, travel: H
         const assets = (s: Save, id: number) => total(s.inventories[93], id) + total(s.inventories[95], id);
         const meat = [2146, 2142, 2132].find((id) => assets(before, id) > 0);
         const ids = new Set([before, after].flatMap((s) => [...(s.inventories[93] ?? []), ...(s.inventories[95] ?? [])].map((i) => i.id)));
-        const coins = (assets(before, 221) ? 0 : 3) + (meat ? 0 : 1);
+        const paid = assets(before, 995) - assets(after, 995) - travel.reduce((n, d) => n + d.coins, 0) - (meat ? 0 : 1);
         return {
             pack: r.items.every((id) => total(pack, id) === 1) && pack.every((i) => [1957, 221, 2146, 300, 995].includes(i.id)),
             quest: savedQuest(after, spec).progress === savedQuest(before, spec).progress && savedQuest(after, spec).qp === savedQuest(before, spec).qp,
@@ -80,7 +85,7 @@ export function itemSaveChecks(key: string, before: Save, after: Save, travel: H
                 assets(after, 2146) === Math.max(1, assets(before, 2146)) &&
                 [2132, 2142].every((id) => assets(after, id) === assets(before, id) - (meat === id ? 1 : 0)),
             travel: hettyTravelChecks(travel),
-            coins: assets(after, 995) === assets(before, 995) - coins - travel.reduce((n, d) => n + d.coins, 0),
+            coins: assets(before, 221) ? paid === 0 : paid >= 1 && paid <= HETTY_EYE_MAX,
             assets: [...ids].filter((id) => ![1957, 221, 2146, 2142, 2132, 995].includes(id)).every((id) => assets(before, id) === assets(after, id)),
             equipment: JSON.stringify(before.inventories[94] ?? []) === JSON.stringify(after.inventories[94] ?? []),
             alive: (after.skills.find((s) => s.index === 3)?.level ?? 0) > 0,
@@ -283,7 +288,7 @@ export function canGatherHettyFromPack(
     const hasEye = total(pack, 221) >= 1;
     const hasMeat = total(pack, 2146) >= 1 || total(pack, 2142) >= 1 || total(pack, 2132) >= 1;
     const hasTail = total(pack, 300) >= 1;
-    const needCoins = (hasEye ? 0 : 3) + (hasMeat ? 0 : 1);
+    const needCoins = (hasEye ? 0 : HETTY_EYE_MAX) + (hasMeat ? 0 : 1);
     const hasCoins = total(pack, 995) >= needCoins;
     const needSlots = (hasEye ? 0 : 1) + (hasMeat ? 0 : 1) + (hasTail ? 0 : 1);
     return hasTool && hasOnion && hasCoins && 28 - pack.length >= needSlots;
@@ -618,8 +623,8 @@ export async function gatherQuestItems(
                 if (retained !== undefined && cnt(retained) === 0 && total(equip(), retained) === 0 && total(s.bankObservation?.()?.items, retained) > 0) reqs.push({ id: retained, amount: 1 });
                 const hasMeat = cnt(2146) > 0 || cnt(2142) > 0 || cnt(2132) > 0 || reqs.some((x) => x.id === 2146 || x.id === 2142 || x.id === 2132);
                 const hasEye = cnt(221) > 0 || reqs.some((x) => x.id === 221);
-                const budget = (!hasMeat ? 1 : 0) + (!hasEye ? 3 : 0);
-                if (budget > 0) reqs.push({ id: 995, amount: budget });
+                const budget = (!hasMeat ? 1 : 0) + (!hasEye ? HETTY_EYE_MAX : 0);
+                if (budget > 0) reqs.push({ id: 995, amount: Math.min(budget, Math.max(1, total(bankItems, 995))) });
             } else if (key === 'cook') {
                 const hasMilk = cnt(1927) > 0 || reqs.some((x) => x.id === 1927);
                 const hasFlour = cnt(1933) > 0 || reqs.some((x) => x.id === 1933);
@@ -684,10 +689,10 @@ export async function gatherQuestItems(
                     }
                     const coins = cnt(995);
                     const held = cnt(id);
-                    const price = shelf.buyPrice;
-                    await s.bot.buyFromShop(shelf, 1);
-                    await observe(() => cnt(id) === held + 1 && cnt(995) === coins - price, `purchase ${id}`);
-                    purchases.push({ id, coins: price });
+                    const sale = await s.bot.buyFromShop(shelf, 1);
+                    if (sale?.success === false && cnt(id) === held && coins < limit) throw Error(coinsMissing(`Hetty purchase ${id}`, coins, limit));
+                    await observe(() => cnt(id) === held + 1 && cnt(995) < coins && cnt(995) >= coins - limit, `purchase ${id}`);
+                    purchases.push({ id, coins: coins - cnt(995) });
                     bought = true;
                     console.log('QUEST_HETTY_PURCHASE ' + JSON.stringify(purchases.at(-1)));
                 } finally {
@@ -699,7 +704,7 @@ export async function gatherQuestItems(
                 }
             };
             // Each shop walk is one planned HP-safe leg from the current tile; fixed waypoints cost more tiles.
-            if (eye) await buy(221, /^betty$/i, 3013, 3258, 3);
+            if (eye) await buy(221, /^betty$/i, 3013, 3258, HETTY_EYE_MAX);
             if (meat) await buy(2132, /^wydin$/i, 3015, 3206, 1);
             if (!cnt(1957)) {
                 await walk(2950, 3255);
