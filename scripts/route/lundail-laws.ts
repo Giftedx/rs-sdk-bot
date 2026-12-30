@@ -33,17 +33,17 @@ import {
     unequipAll,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { canSlashLundail, acquireCosmicRunes, cellarTeleportKnown, inLundailCellar, lundailExitLaws, lundailStartBank, lundailTravelLaws, lundailWayOpen, onLundailWay, onWildLapsWay, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes, cellarTeleportKnown, inLundailCellar, lundailExitLaws, lundailStartBank, lundailMayGoOn, lundailMayStart, lundailTravelLaws, onLundailWay, onWildLapsWay, wildHunterError, type LundailGuard } from '../../packages/workers/src/quest/legends-prep';
 import { pendingQuestAgilityXp, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { accountServer } from '../../packages/core/src/quest-complete';
-import { censusExclude, playersIn, playersInView, siteBox, type RosterRow } from '../../packages/core/src/site-census';
+import { censusExclude, LUNDAIL_WAY_WORD, playersIn, playersInView, siteBox, type Mover, type RosterRow } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { inWilderness } from '../../packages/core/src/danger';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { connectRadar, planWildernessEscape, Radar, slashWebThrough } from '../../packages/workers/src/pvp/wild-rules';
-import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
+import { isLiveWorld, LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { shelfShortSinceSeen } from '../../packages/workers/src/quest/sweep-plan';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
@@ -325,14 +325,26 @@ if (import.meta.main) {
         const box = siteBox('wild-course', me()?.combatLevel), seen = new Set<string>();
         return rows.filter((r) => !seen.has(r[1]) && seen.add(r[1]) && playersIn([r], box, exclude).length > 0);
     };
-    const guard: LundailGuard = { inward: true, blocked: (at) => {
-        const near = hunters();
-        return lundailWayOpen(at, guard.inward, near.map(([, , x, z]) => ({ x, z }))) ? undefined : wildHunterError(near.map((r) => r[1]), me()?.combatLevel);
-    } };
+    /** Each hunter with his heading, and the age of his tile in ticks. One in view is on his tile now. */
+    const movers = () => {
+        const view = new Set(playersInView(q?.st() as any).map((r) => r[1])), age = Math.ceil((Date.now() - radar.at) / LIVE_TICK_MS);
+        return hunters().map(([, name, x, z]): Mover & { name: string; age: number } => {
+            const t = radar.tracks.get(name.toLowerCase());
+            return { name, x, z, ...(t && radar.fresh() ? { vx: t.vx, vz: t.vz } : {}), age: view.has(name) ? 0 : age };
+        });
+    };
+    /** The error that names the hunters who close the way for `may`, with a line of their tiles, headings and ages. */
+    const closedBy = (at: { x: number; z: number }, may: typeof lundailMayGoOn): string | undefined => {
+        const near = movers().filter((h) => !may(at, guard.inward, [h]));
+        if (!near.length) return undefined;
+        console.log(`LUNDAIL_HUNTERS ${JSON.stringify({ at, inward: guard.inward, near })}`);
+        return `${wildHunterError(near.map((h) => h.name), me()?.combatLevel)}${lapsTo !== undefined ? '' : ` ${LUNDAIL_WAY_WORD}`}`;
+    };
+    const guard: LundailGuard = { inward: true, blocked: (at) => closedBy(at, lundailMayStart) };
     // On the way the trip logs out before the first hit. An attack holds the logout, and then lundailEscape takes over.
     const leave = (): string | boolean => {
         const p = me();
-        return !!p && onLundailWay(p) && !p.combat?.inCombat && (guard.blocked({ x: p.worldX, z: p.worldZ }) ?? false);
+        return !!p && onLundailWay(p) && !p.combat?.inCombat && (closedBy({ x: p.worldX, z: p.worldZ }, lundailMayGoOn) ?? false);
     };
     q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [...mealIds()], strictFood: true, name: parsed.account, stop: leave, wildernessThreat: true,
         escapeThreat: async (_threat, s) => {

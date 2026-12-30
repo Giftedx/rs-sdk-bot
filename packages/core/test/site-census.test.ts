@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { RosterRow } from '../src/roster-feed';
-import { censusExclude, gateRerunLogin, gateSiteOf, KILLER_FEED_ERRORS, KILLER_GATE_MAX_MS, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, siteBox, siteToken, waitSiteClear, watchSite } from '../src/site-census';
+import { censusExclude, gateRerunLogin, gateSiteOf, hunterComes, hunterTooNear, lundailWayOf, KILLER_FEED_ERRORS, KILLER_GATE_MAX_MS, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, siteBox, siteToken, waitSiteClear, watchSite } from '../src/site-census';
 import { LIVE_SERVER } from '../src/websocket-proxy';
 
 const row = (name: string, x: number, z: number, level = 0): RosterRow => [1, name, x, z, level, 126];
@@ -92,6 +92,41 @@ test('killers at a Wilderness site hold the login for hours, and one failed cens
 
     const down = await waitSiteClear({ site: 'wild-course', exclude: new Set(), read: async () => { throw Error('feed down'); }, ...clock() });
     expect(down).toMatchObject({ end: 'feed-error', samples: 0, waitedMs: (KILLER_FEED_ERRORS - 1) * 30_000 });
+});
+
+test('a hunter counts by his distance and his heading: near always, far only while he comes nearer', () => {
+    const way = [{ x: 3125, z: 3954 }, { x: 3090, z: 3956 }];
+    // 80 tiles away and running off: he can turn in one tick.
+    expect(hunterComes({ x: 3125, z: 3874, vx: 0, vz: -2 }, way)).toBe(true);
+    // 115 tiles away: the one who comes counts, and so does one with no known heading. One who stands, passes or leaves does not.
+    const far = { x: 3125, z: 3839 };
+    expect([{ ...far, vx: 0, vz: 2 }, far, { ...far, vx: 0, vz: 0 }, { ...far, vx: 2, vz: 0 }, { ...far, vx: 1, vz: -2 }].map(h => hunterComes(h, way))).toEqual([true, true, false, false, false]);
+    expect(hunterComes({ x: 3125, z: 3759, vx: 0, vz: 2 }, way)).toBe(false);
+});
+
+test('an account on the way logs out while the hunter still needs longer than the logout, also with an old tile and at a lever', () => {
+    const at = { x: 3109, z: 3956 };
+    expect([26, 27].map(d => hunterTooNear({ x: at.x, z: at.z - d }, at, 0))).toEqual([true, false]);
+    expect([46, 47].map(d => hunterTooNear({ x: at.x, z: at.z - d }, at, 10))).toEqual([true, false]);
+    expect([62, 63].map(d => hunterTooNear({ x: at.x, z: at.z - d }, at, 10, 8))).toEqual([true, false]);
+});
+
+test('the login of a trip that stopped on the Lundail way waits for the hunters who come, not for each player of the box', async () => {
+    const result = (word: string) => `RESULT fail lundail: Goondelf near the Wilderness course wait_offline=75 contested ${siteToken('wild-course')} combat=80${word}  xp= at=2535,4718,0 ticks=10`;
+    expect([lundailWayOf(result('')), lundailWayOf('RESULT fail')]).toEqual([undefined, undefined]);
+    const gate = async (word: string, tiles: [number, number][]) => {
+        let i = 0;
+        const r = await gateRerunLogin({ result: result(word), account: 'Own', server: LIVE_SERVER, owned: () => [], sides: () => [], read: async () => [row('Goondelf', ...tiles[Math.min(i++, tiles.length - 1)]!)], ...clock() });
+        return [r!.end, r!.samples, r!.seen];
+    };
+    // He runs away to the south: his heading is known at the second look.
+    expect(await gate(' lundail-way', [[3050, 3850], [3050, 3835], [3050, 3820]])).toEqual(['clear', 4, ['Goondelf 3050,3820 0.0,0.0']]);
+    // At the same height 80 tiles from the first lever of the way, he holds it.
+    expect((await gate(' lundail-way', [[3125, 3845]]))[0]).toBe('timeout');
+    // He stands 60 tiles from the way: the login waits.
+    expect((await gate(' lundail-way', [[3125, 3890]]))[0]).toBe('timeout');
+    // A trip with laps does not name the way, and each player of the box holds it.
+    expect((await gate('', [[3125, 3835]]))[0]).toBe('timeout');
 });
 
 test('a feed failure ends the gate at once', async () => {
