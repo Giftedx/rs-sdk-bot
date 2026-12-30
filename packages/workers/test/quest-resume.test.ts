@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre, leavesFallsAfterQuest, tombWayOut, waterfallWayOn } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { crestExtra, crestNeeds, withExtra, dragonLost, dragonNeedsKey, mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
+import { crestExtra, crestNeeds, withExtra, dragonLost, dragonNeedsKey, mournerHqRoom, arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, hettyPotionWaits, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLubufuStage, tbwtLateTools, tbwtLost, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_ENTRIES, UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -999,7 +999,9 @@ describe('tbwt resume', () => {
         for (const at of [{ x: 2965, z: 3380, level: 0 }, { x: 2852, z: 2955, level: 0 }]) expect(tbwtInPlace(TBWT_MID.tiadeche, at, held(...pack))).toBeUndefined();
         expect(tbwtInPlace(TBWT_MID.tiadecheVessel, stones, held(3130, 3164, 3157, 3168))).toBeUndefined();
         expect(tbwtInPlace(TBWT_MID.tiadecheTalk, stones, held(3130, 3164, 3157, 3168))).toBe(TBWT_MID.tiadecheTalk);
-        expect(tbwtInPlace(TBWT_MID.tamayuHunt, stones, held(3130, 3164, 3157, 3159, 3166, 401))).toBe(TBWT_MID.tamayuHunt);
+        expect(tbwtInPlace(TBWT_MID.tamayuArmed, stones, held(3130, 3164, 3157, 3159, 3166, 401))).toBe(TBWT_MID.tamayuArmed);
+        expect(tbwtInPlace(TBWT_MID.tamayuHunt, stones, held(3130, 3164, 3157, 3159, 3166, 401, 3171))).toBe(TBWT_MID.tamayuHunt);
+        expect(tbwtInPlace(TBWT_MID.tamayuHunt, stones, held(3130, 3164, 3157, 3159, 3166, 401))).toBeUndefined();
         // Stage 3 goes on in place only when the village fire is done: the raw kit still needs its bank pass.
         const kit = [3142, 233, 1239, 3032, 303, 3125, 401, 3159, 3157, 556, 558];
         expect(tbwtInPlace(3, stones, held(...kit))).toBeUndefined();
@@ -1041,11 +1043,38 @@ describe('tbwt resume', () => {
         expect(tbwtSpent(TBWT_LATE.tinsayIntro)).not.toContain(3162);
         expect(tbwtSpent(TBWT_LATE.tinsayRum)).not.toContain(3162);
         expect(tbwtSpent(TBWT_LATE.tinsaySandwich)).toContain(3162);
-        expect(tbwtHeld(TBWT_LATE.tinsayIntro)).toEqual([3164, 3168, 3130, 3128, 3157]);
-        expect(tbwtHeld(TBWT_LATE.tinsayRum)).toEqual([3164, 3168, 3130, 3128, 3157]);
-        expect(tbwtHeld(TBWT_LATE.tinsayBones)).toEqual([3130, 3128, 3157]);
-        expect(tbwtHeld(TBWT_LATE.tiadecheManual)).toEqual([3161]);
+        // A stop while a lost item is made again leaves the corpse, the skin or the burnt bones.
+        expect(tbwtHeld(TBWT_LATE.tinsayIntro)).toEqual([3164, 3168, 3166, 3167, 3130, 3128, 3127, 3157]);
+        expect(tbwtHeld(TBWT_LATE.tinsayRum)).toEqual([3164, 3168, 3166, 3167, 3130, 3128, 3127, 3157]);
+        expect(tbwtHeld(TBWT_LATE.tinsayBones)).toEqual([3130, 3128, 3127, 3157]);
+        expect(tbwtHeld(TBWT_LATE.tiadecheManual, id => Number(id === 3161))).toEqual([3161]);
+        expect(tbwtHeld(TBWT_LATE.tiadecheManual)).toEqual([3161, 3157]);
         expect(tbwtHeld(3)).toEqual(expect.arrayContaining([3142, 3159, 3157, 3150, 3130, 3164, 3166, 3171]));
+    });
+
+    test('a death after Tamayu\'s part leaves the kit that makes the lost items again', () => {
+        const held = (...ids: number[]) => (id: number) => Number(ids.includes(id));
+        const all = held(3168, 3130, 3157, 3159, 3161, 3171);
+        for (const stage of [...Object.values(TBWT_MID), ...Object.values(TBWT_LATE)]) {
+            expect([stage, tbwtLost(stage, all)]).toEqual([stage, { corpse: false, bones: false, loaded: false, vessel: false }]);
+            expect(tbwtSpent(stage, all)).toEqual(expect.arrayContaining([233, 303, 401, 554, 556, 558, 561, 3125]));
+        }
+        // Practice deaths of qp-mid-late: at 83% Tiadeche is next, at 85% Tinsay takes the bones.
+        expect(tbwtLost(TBWT_MID.tiadeche, held())).toEqual({ corpse: true, bones: true, loaded: true, vessel: true });
+        for (const id of [233, 303, 401, 554, 556, 558, 561, 3125]) expect(tbwtSpent(TBWT_MID.tiadeche, held())).not.toContain(id);
+        expect(tbwtLost(TBWT_LATE.tinsayBones, held())).toEqual({ corpse: false, bones: true, loaded: false, vessel: true });
+        for (const id of [233, 303, 3125]) expect(tbwtSpent(TBWT_LATE.tinsayBones, held())).not.toContain(id);
+        for (const id of [401, 554, 556, 558, 561]) expect(tbwtSpent(TBWT_LATE.tinsayBones, held())).toContain(id);
+        // A corpse or a skin still needs the seaweed, and no other monkey.
+        expect(tbwtSpent(TBWT_LATE.tinsayIntro, held(3167))).not.toContain(401);
+        expect(tbwtSpent(TBWT_LATE.tinsayIntro, held(3167))).toContain(558);
+        expect(tbwtLost(TBWT_LATE.tiadecheManual, held())).toEqual({ corpse: false, bones: false, loaded: false, vessel: true });
+        // Tamayu waits for the spear and a death took it: the kit of stage 3, without the potion that its own row makes.
+        expect(tbwtSpent(TBWT_MID.tamayuHunt, held(3130))).toEqual([3032, 3125, 233, 303, 561]);
+        expect(tbwtHeld(TBWT_MID.tamayuHunt, held(3130))).toEqual([3032, ...tbwtHeld(3, held(3130))]);
+        expect(tbwtLateTools(TBWT_MID.tamayuHunt, held())).toBeUndefined();
+        expect(tbwtLateTools(TBWT_MID.tamayuArmed, held())).toEqual([946]);
+        expect(tbwtLost(3, held())).toEqual({ corpse: false, bones: false, loaded: false, vessel: false });
     });
 
     test('takes a knife only when a step before the rum must slice a banana for a lost rum', () => {

@@ -1216,6 +1216,21 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 324: 31 },
         bank: [[3157, 2], [3142, 1], [401, 1], [3032, 1], [995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [554, 80], [556, 220], [558, 15], [562, 10], [563, 30], [561, 5]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":3,/m.test(s) },
+    // Deaths after Tamayu's part (varps 321 Tiadeche, 322 Tinsay, 323 Tamayu): the quest items are gone, and the bank holds the
+    // tools. Tiadeche not met, Tinsay asked for the bones, and the manual lost on the way to Tiadeche. -spear: Tamayu has the
+    // potion (varp 325, bits 3 to 5) and waits for the spear. -vow and -thinking: a stop in a talk, before Tamayu's first
+    // hunt and before Tinsay asks for the sandwich. -corpse and -skin: a stop before the sandwich was made again.
+    ...([
+      ['tamayu', 4, 0, 0, 30, [], /^TBWT_LOST /m], ['tinsay', 4, 4, 6, 43, [], /^TBWT_LOST /m], ['manual', 4, 5, 7, 45, [], /^TBWT_LOST /m],
+      ['spear', 3, 0, 0, 20, [], /^TBWT_MONKEY /m], ['vow', 2, 0, 0, 3, [3032], /^TBWT_MONKEY /m],
+      ['thinking', 4, 4, 3, 42, [3168, 3130, 3157], /^TBWT_LATE \{"from":42,"lost":\[\]\}/m],
+      ['corpse', 4, 4, 4, 42, [3166, 3130, 3157], /^TBWT_LATE \{"from":42,/m], ['skin', 4, 4, 4, 42, [3167, 3130, 3157], /^TBWT_LATE \{"from":42,/m],
+    ] as const).map(([name, tamayu, tiadeche, tinsay, from, banked, line]) => ({ key: `extra:tbwt-lost-${name}`,
+      script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 900_000, scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2808, z: 3193, level: 0 }, coins: 370, inventory: [], equipment: [{ id: 2402, count: 1, slot: 3 }],
+        varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 321: tiadeche, 322: tinsay, 323: tamayu, 324: 31, ...(name === 'spear' ? { 325: 4 << 3 } : {}) },
+        bank: [[995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [946, 1], [590, 1], [1333, 1], [401, 1], [554, 80], [556, 220], [558, 15], [561, 1], [841, 1], [884, 93], ...banked.map(id => [id, 1])].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) && line.test(s) } as BenchCase)),
     // A stop inside Lubufu's talks (%tbwt_lubufu, varp 324): met without a journal line, 10 of his 20 karambwanji given, one
     // of his three questions asked, and an apprentice without a vessel. The sweep goes on at 3 and the script in his talks.
     ...([['met', 1, 0, 20], ['half', 15, 5, 20], ['asked', 26, 25, 3], ['lost', 31, 30, 3]] as const).map(([name, lubufu, from, fish]) => ({ key: `extra:tbwt-lubufu-${name}`,
