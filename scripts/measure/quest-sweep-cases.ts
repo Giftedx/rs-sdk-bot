@@ -3137,6 +3137,9 @@ export function buildQuestSweepCases(): BenchCase[] {
     ...([
         ['10-remains', 10, [3396, 3396, 3396, 3396, 3396], []],
         ['25-remains', 25, [3396, 3396], []],
+        // A death took the remains before Ulsquire saw one.
+        ['45-lost', 45, [], []],
+        ['45-one', 45, [3396], []],
         ['55-temple', 55, [], []],
         ['65-sacred', 65, [], [3432, 3396]],
         ['75-relog', 75, [], [3438, 3396]],
