@@ -451,7 +451,7 @@ export function seenStart(save: string, seed: number, out = join(OUT_ROOT, 'prob
   mkdirSync(out, { recursive: true });
   writeFileSync(copy, raw);
   writeSeenGoods(copy, { ...goods, quests: questsOfSave(raw) });
-  if (existsSync(shops)) writeFileSync(copy + '.shops.json', readFileSync(shops));
+  if (existsSync(shops)) writeFileSync(copy + '.shops.json', JSON.stringify({ ...JSON.parse(readFileSync(shops, 'utf8')), sha256: new Bun.CryptoHasher('sha256').update(raw).digest('hex') }));
   return copy;
 }
 
