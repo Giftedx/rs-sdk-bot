@@ -183,7 +183,6 @@ import {
     crestAntipoisonNeeds,
     squirePieNeeds,
     demonBankBoneNeeds,
-    demonRunesForBones,
     scorpionAntipoisonNeeds,
     digOpalKitNeeds,
     scorpionShopBeforeBank,
@@ -3065,13 +3064,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     console.log(`QUEST_SWEEP_TELE_TRIM ${JSON.stringify({ quest, left: trimmed })}`);
                     capacity = await reserve(true);
                 }
-            }
-            const boneRunes = capacity?.startsWith('input capacity short') ? demonRunesForBones(quest, need, inputRows()) : [];
-            if (boneRunes.length) {
-                for (const id of boneRunes) need.delete(id);
-                p.withdraw = p.withdraw.filter((w) => !boneRunes.includes(w.id));
-                console.log(`QUEST_SWEEP_BONE_ROOM ${JSON.stringify({ quest, left: boneRunes })}`);
-                capacity = await reserve(true);
             }
             // The weapon is already planned for the kill. Wear it before the first purchase
             // rather than spending an inventory slot needed for the shop's coin stack.
