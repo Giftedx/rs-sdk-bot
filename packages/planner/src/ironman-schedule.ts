@@ -1693,8 +1693,8 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     'the-golem': { quest: 'golem', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
     // From Fenkenstrain's castle to the reward with the kit from the shops and fields: 2,268, 2,341 and 2,376 ticks (extra:ahoy-gather, hosted run 52651242720).
     'ghosts-ahoy': { quest: 'ahoy', qp: 2, ticks: 2_330, xp: { prayer: 60_000, agility: 2_250 } },
-    // From Catherby to the reward, the kit from the spawns included: 2,147, 2,178 and 2,159 ticks (extra:mdaughter-gather, hosted run 52648709448).
-    'mountain-daughter': { quest: 'mdaughter', qp: 2, ticks: 2_160, xp: { prayer: 50_000, attack: 25_000 } },
+    // From Catherby to the reward, the kit from the shop and the spawn included: 1,919, 1,927 and 1,910 ticks (extra:mdaughter-gather, hosted run 52655670847).
+    'mountain-daughter': { quest: 'mdaughter', qp: 2, ticks: 1_919, xp: { prayer: 50_000, attack: 25_000 } },
 };
 /** The points of the late quests that `cuts` name. */
 export const lateQuestPoints = (cuts: readonly string[]): number => cuts.reduce((sum, cut) => sum + (LATE_QUESTS[cut]?.qp ?? 0), 0);

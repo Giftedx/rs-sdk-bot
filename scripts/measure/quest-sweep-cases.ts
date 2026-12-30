@@ -2920,7 +2920,7 @@ AHOY_CASES.push(noStrength(ahoyCase('extra:ahoy-full'), 'extra:ahoy-weak'), noSt
     bank: [...ahoyCase('extra:ahoy-gather').presetConfig!.bank!, { id: 552, count: 1 }] },
 });
 
-/** Without strict sources: the spawns of a rope and an axe are 300 ticks farther than the shelf of Aemad. */
+/** Without strict sources: the spawns of a rope and an axe cost about 240 ticks more than the shelf of Aemad. */
 const SHOP_SWEEP_ENV = STRICT_SWEEP_CASE_ENV.filter(e => e !== 'QUEST_SWEEP_STRICT_SOURCES=1');
 // Mountain Daughter with the goods of a late strict solo account: the whole quest from the Camelot Teleport with the kit in the bank and
 // without it, then a start beside the tent of the Ancient Rock with half of it in the pack, on the north shore of the pool with the
