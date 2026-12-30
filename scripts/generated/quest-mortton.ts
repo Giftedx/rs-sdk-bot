@@ -270,17 +270,69 @@ try {
         console.log(`MORTTON_HERB_AGAIN ${JSON.stringify({ kills: dead, ticks: q.T() - t0, herb: q.cnt(herb) > had })}`);
         if (q.cnt(herb) <= had) await q.fail(`no tarromin from ${dead} Afflicted`);
     };
+    // The tarromin and the vials of water that `need` brews of serum 207 still lack.
+    const brewSupplies = async (need: number) => {
+        // The one-use table beside the diary gives two unidentified tarromin and a rogue's purse
+        // (quest_mortton.rs2, oploc5). Search only for doses missing from the pack.
+        if (q.cnt(ITEM.tarromin) < need) {
+            const dirty = 203, purse = 1533;
+            if (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) {
+                if (q.inv().length > 25) await q.fail('Mortton table needs three free slots');
+                const before = q.cnt(dirty), other = q.cnt(purse), bare0 = q.msgCount(/search the table but find nothing/i);
+                const bare = () => q.msgCount(/search the table but find nothing/i) > bare0;
+                await q.step('herb table', () => q.opLoc({ id: 4064, x: 3482, z: 3278 }, 5),
+                    () => (q.cnt(dirty) >= before + 2 && q.cnt(purse) > other) || bare(), 8, 2);
+                await shut();
+                if (bare()) {
+                    while (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) await herbFromAfflicted();
+                } else await q.step('free table slot', () => q.s.direct({ type: 'dropItem', slot: q.slot(purse)!, reason: 'SDK' }),
+                    () => q.cnt(purse) === other, 4, 2);
+            }
+            while (q.cnt(ITEM.tarromin) < need) {
+                const clean = q.cnt(ITEM.tarromin);
+                await q.step('clean tarromin', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(dirty)!, optionIndex: 1, reason: 'SDK' }),
+                    () => q.cnt(ITEM.tarromin) > clean, 5, 2);
+            }
+            console.log(`MORTTON_TABLE clean=${q.cnt(ITEM.tarromin)}`);
+        }
+        // 2a. The vials of water the pack lacks: the sweep withdraws banked ones and buys none (sweep-plan.ts QUEST_FINDS),
+        // because live vial shelves read 0 on most visits. Two empty vials spawn in this house (maps/m54_51.jm2 OBJ
+        // "0 25 14" and "0 25 15": 229) and the Mort'ton sink fills them (loc mortton_sink 4063 at 3495,3288,
+        // water_sources.loc category watersource; water_sources.rs2 fill_container_water).
+        const vialsShort = () => Math.max(0, Math.min(need, q.cnt(ITEM.tarromin), q.cnt(ITEM.ashes)) - q.cnt(ITEM.vial));
+        if (vialsShort() > 0) {
+            const blocked = new Set<string>();
+            for (let i = 0; i < 40 && q.cnt(VIAL_EMPTY) < vialsShort(); i++) {
+                await q.guard('vial spawn');
+                const g = (q.st()?.groundItems ?? [])
+                    .filter((it: any) => it.id === VIAL_EMPTY && it.distance <= 12 && !blocked.has(`${it.x},${it.z}`) && canSessionLootGroundItem(q.s, it))
+                    .sort((a: any, b: any) => a.distance - b.distance)[0];
+                if (!g) {
+                    if (q.cheb(VIAL_SPAWN.x, VIAL_SPAWN.z) > 3) await q.walk('vial spawn', [{ x: VIAL_SPAWN.x, z: VIAL_SPAWN.z, tol: 2 }]);
+                    await q.waitTicks(1);
+                    continue;
+                }
+                const e0 = q.cnt(VIAL_EMPTY);
+                await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
+                if (!(await q.waitUntil(() => q.cnt(VIAL_EMPTY) > e0, 6))) blocked.add(`${g.x},${g.z}`);
+            }
+            // The sink stands in Ulsquire's house: walk to the tile open() uses for his talk.
+            if (q.has(VIAL_EMPTY)) await q.walk('sink', [{ x: ULSQUIRE.x, z: ULSQUIRE.z + 1, tol: 3 }]);
+            for (let i = 0; i < 6 && q.has(VIAL_EMPTY) && vialsShort() > 0; i++) {
+                const sink = q.locAt(SINK.x, SINK.z) ?? q.findLoc((l: any) => l.id === SINK.id);
+                if (!sink) { await q.waitTicks(1); continue; }
+                const w0 = q.cnt(ITEM.vial);
+                await q.useOnLoc(VIAL_EMPTY, sink);
+                // fill_container_water changes the item before p_delay(0) releases the next input.
+                if (await q.waitUntil(() => q.cnt(ITEM.vial) > w0, 8)) await q.waitTicks(1);
+            }
+            console.log(`VIALS ${q.T()} water=${q.cnt(ITEM.vial)} empty=${q.cnt(VIAL_EMPTY)} short=${vialsShort()}`);
+        }
+    };
     // A resumed quest with too few doses for the store and the last talk brews once more (sweep-plan.ts morttonBrewKit).
-    if (STAGE >= 10 && morttonDoses(id => q.cnt(id)) < morttonDosesNeeded(STAGE, morttonOilLost(STAGE, id => q.cnt(id))) && q.has(ITEM.ashes) && (q.has(ITEM.tarromin) || q.has(203)) && (q.has(ITEM.vial) || q.has(VIAL_EMPTY))) {
+    if (STAGE >= 10 && morttonDoses(id => q.cnt(id)) < morttonDosesNeeded(STAGE, morttonOilLost(STAGE, id => q.cnt(id))) && q.has(ITEM.ashes)) {
         const d0 = morttonDoses(id => q.cnt(id));
-        if (!q.has(ITEM.tarromin)) {
-            await q.step('clean tarromin', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(203)!, optionIndex: 1, reason: 'SDK' }), () => q.has(ITEM.tarromin), 5, 2);
-        }
-        if (!q.has(ITEM.vial)) {
-            await q.walk('sink', [{ x: ULSQUIRE.x, z: ULSQUIRE.z + 1, tol: 3 }]);
-            await q.step('fill vial', () => q.useOnLoc(VIAL_EMPTY, q.locAt(SINK.x, SINK.z) ?? q.findLoc((l: any) => l.id === SINK.id)), () => q.has(ITEM.vial), 8, 4);
-            await q.waitTicks(1);
-        }
+        await brewSupplies(1);
         await q.step('unf', () => q.useOnItem(ITEM.tarromin, ITEM.vial), () => q.has(ITEM.unf), 8, 3);
         await shut();
         await q.step('serum', () => q.useOnItem(ITEM.ashes, ITEM.unf), () => morttonDoses(id => q.cnt(id)) > d0, 8, 3);
@@ -300,63 +352,7 @@ try {
             q.milestone(5);
         }
         if (STAGE < 10) {
-            // The one-use table beside the diary gives two unidentified tarromin and a rogue's purse
-            // (quest_mortton.rs2, oploc5). Search only for doses missing from the pack.
-            const need = Math.max(0, 2 - q.cnt(3410));
-            if (q.cnt(ITEM.tarromin) < need) {
-                const dirty = 203, purse = 1533;
-                if (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) {
-                    if (q.inv().length > 25) await q.fail('Mortton table needs three free slots');
-                    const before = q.cnt(dirty), other = q.cnt(purse), bare0 = q.msgCount(/search the table but find nothing/i);
-                    const bare = () => q.msgCount(/search the table but find nothing/i) > bare0;
-                    await q.step('herb table', () => q.opLoc({ id: 4064, x: 3482, z: 3278 }, 5),
-                        () => (q.cnt(dirty) >= before + 2 && q.cnt(purse) > other) || bare(), 8, 2);
-                    await shut();
-                    if (bare()) {
-                        while (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) await herbFromAfflicted();
-                    } else await q.step('free table slot', () => q.s.direct({ type: 'dropItem', slot: q.slot(purse)!, reason: 'SDK' }),
-                        () => q.cnt(purse) === other, 4, 2);
-                }
-                while (q.cnt(ITEM.tarromin) < need) {
-                    const clean = q.cnt(ITEM.tarromin);
-                    await q.step('clean tarromin', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(dirty)!, optionIndex: 1, reason: 'SDK' }),
-                        () => q.cnt(ITEM.tarromin) > clean, 5, 2);
-                }
-                console.log(`MORTTON_TABLE clean=${q.cnt(ITEM.tarromin)}`);
-            }
-            // 2a. The vials of water the pack lacks: the sweep withdraws banked ones and buys none (sweep-plan.ts QUEST_FINDS),
-            // because live vial shelves read 0 on most visits. Two empty vials spawn in this house (maps/m54_51.jm2 OBJ
-            // "0 25 14" and "0 25 15": 229) and the Mort'ton sink fills them (loc mortton_sink 4063 at 3495,3288,
-            // water_sources.loc category watersource; water_sources.rs2 fill_container_water).
-            const vialsShort = () => Math.max(0, Math.min(2 - q.cnt(3410), q.cnt(ITEM.tarromin), q.cnt(ITEM.ashes)) - q.cnt(ITEM.vial));
-            if (vialsShort() > 0) {
-                const blocked = new Set<string>();
-                for (let i = 0; i < 40 && q.cnt(VIAL_EMPTY) < vialsShort(); i++) {
-                    await q.guard('vial spawn');
-                    const g = (q.st()?.groundItems ?? [])
-                        .filter((it: any) => it.id === VIAL_EMPTY && it.distance <= 12 && !blocked.has(`${it.x},${it.z}`) && canSessionLootGroundItem(q.s, it))
-                        .sort((a: any, b: any) => a.distance - b.distance)[0];
-                    if (!g) {
-                        if (q.cheb(VIAL_SPAWN.x, VIAL_SPAWN.z) > 3) await q.walk('vial spawn', [{ x: VIAL_SPAWN.x, z: VIAL_SPAWN.z, tol: 2 }]);
-                        await q.waitTicks(1);
-                        continue;
-                    }
-                    const e0 = q.cnt(VIAL_EMPTY);
-                    await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
-                    if (!(await q.waitUntil(() => q.cnt(VIAL_EMPTY) > e0, 6))) blocked.add(`${g.x},${g.z}`);
-                }
-                // The sink stands in Ulsquire's house: walk to the tile open() uses for his talk.
-                if (q.has(VIAL_EMPTY)) await q.walk('sink', [{ x: ULSQUIRE.x, z: ULSQUIRE.z + 1, tol: 3 }]);
-                for (let i = 0; i < 6 && q.has(VIAL_EMPTY) && vialsShort() > 0; i++) {
-                    const sink = q.locAt(SINK.x, SINK.z) ?? q.findLoc((l: any) => l.id === SINK.id);
-                    if (!sink) { await q.waitTicks(1); continue; }
-                    const w0 = q.cnt(ITEM.vial);
-                    await q.useOnLoc(VIAL_EMPTY, sink);
-                    // fill_container_water changes the item before p_delay(0) releases the next input.
-                    if (await q.waitUntil(() => q.cnt(ITEM.vial) > w0, 8)) await q.waitTicks(1);
-                }
-                console.log(`VIALS ${q.T()} water=${q.cnt(ITEM.vial)} empty=${q.cnt(VIAL_EMPTY)} short=${vialsShort()}`);
-            }
+            await brewSupplies(Math.max(0, 2 - q.cnt(3410)));
             // 2. Serum 207: tarromin into the water, then the ashes (10, brew_potion.struct:286-300, herblore.rs2:16-17).
             // Only a brew at stage 5 sets stage 10. A held or banked serum does not, and below 10 a serum turns Razmire for
             // one tick only (razmire_keelgan.rs2:35-39), so brew one even when the pack already holds two.

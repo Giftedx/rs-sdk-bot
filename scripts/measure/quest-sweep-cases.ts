@@ -758,7 +758,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     // A stop at the later stages. -tomb: in the tomb with the urn, the runes gone from the ground. -pebble: outside with
     // the pebble alone. -pillars: in the pillar room with nine runes placed. -raised: in front of the chalice. -raised-out:
     // washed out at 8, when the statue has the amulet. -death: at the respawn with an empty pack and coins in the bank.
+    // -almera: beside the raft before Hudon. -island: on Hudon's island after his talk. -book: upstairs with the unread book.
     ...([
+        ['1-almera', 1, 0, { x: 2522, z: 3494, level: 0 }, [954], 6],
+        ['1-death', 1, 0, { x: 3222, z: 3218, level: 0 }, [], 0],
+        ['2-island', 2, 0, { x: 2512, z: 3480, level: 0 }, [954], 6],
+        ['2-book', 2, 0, { x: 2519, z: 3427, level: 1 }, [292, 954], 6],
+        ['2-death', 2, 0, { x: 3222, z: 3218, level: 0 }, [], 0],
         ['4-tomb', 4, 0, { x: 2542, z: 9812, level: 0 }, [294, 296, 954], 0],
         ['4-pebble', 4, 0, { x: 2557, z: 3444, level: 0 }, [294, 954], 0],
         ['4-death', 4, 0, { x: 3222, z: 3218, level: 0 }, [], 0],
@@ -769,7 +775,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       preset: 'quest_waterfall_falls', timeoutMs: 900_000, scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_waterfall_falls!, position, skills: { Prayer: 47, Hitpoints: 60 }, varps: { 65: stage, ...(pillars ? { 66: pillars } : {}) },
         inventory: [...items.map(id => ({ id, count: 1 })), ...(runes ? [556, 557, 555].map(id => ({ id, count: runes })) : [])],
-        bank: name === '4-death' ? [{ id: 995, count: 1_000 }] : [556, 557, 555].map(id => ({ id, count: 6 })) },
+        bank: name.endsWith('-death') ? [{ id: 995, count: 1_000 }] : [556, 557, 555].map(id => ({ id, count: 6 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"stage":${stage},.*"from":${stage},`, 'm').test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s) } as BenchCase)),
     // A forced loss of Hitpoints in the tomb, in the whole row `waterfall` (tomb-hit.ts): -hit leaves 1 to 5 of 10 and
     // the visit goes on, -death needs the second try. -death-poor: Betty's shelves of runes are low, so the 18 runes cost
@@ -1528,6 +1534,10 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_murder!, varps: { ...PRESETS.quest_murder!.varps, 192: 1, 193: poison, 194: evidence, 195: sus },
         bank: bank.map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":1,/m.test(s) } as BenchCase)),
+    // Pirate's Treasure stopped between the back room of Wydin and Frank: %hunt 1 with the rum in the pack.
+    { key: 'extra:sweep-hunt-resume-rum', script: 'scripts/aio-quester.ts', preset: 'quest_hunt', timeoutMs: 600_000, scriptArgs: ['sweep', 'hunt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_hunt!, varps: { ...PRESETS.quest_hunt!.varps, 71: 1 }, inventory: [...PRESETS.quest_hunt!.inventory!.filter(i => i.id !== 1963), { id: 431, count: 1 }] },
+      pass: (s: string) => ok(s) && /^NOTE pirate's treasure resumed at chest: rum false, key true/m.test(s) } as BenchCase,
     { key: 'extra:sweep-druid-resume-s2',script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...PRESETS.quest_druid!.inventory!.filter(i => i.id !== 379), { id: 379, count: 10 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
@@ -1954,6 +1964,10 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['80-low', 80, 90, [3897]],
         ['80-flowers', 80, 52, [], [{ id: 3898, count: 1 }, { id: 995, count: 2700 }]],
         ['90-weed', 90, 90, []],
+        // A death took the item that the last peace talk gave: both anthems at 50 and 60, the treaty at 70.
+        ['50-lost', 50, 96, []],
+        ['60-lost', 60, 96, []],
+        ['70-lost', 70, 96, []],
         // Stops inside the courting (varp 363: flowers bit 25, first answer 16; kiss 28, first answer of set 3 bit 22).
         ['court-1', 10, 96, [], [{ id: 841, count: 1 }, { id: 1635, count: 1 }], 12, (1 << 25) | (1 << 16)],
         ['court-3', 10, 96, [], [{ id: 1635, count: 1 }], 32, (1 << 28) | (1 << 22)],
@@ -3072,6 +3086,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_mortton!.inventory!, ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && !/^QUEST_SWEEP_DEPOSIT .*"id":(3408|3410|3412|3414|3396),/m.test(s) } as BenchCase)),
+    // A death took each serum, and the account owns no part of one more: the sweep burns logs to ashes, an Afflicted drops
+    // the herb, and the empty vial lies in the diary's house.
+    ...([['15-dry', 15], ['55-dry', 55]] as const).map(([name, stage]) => ({ key: `extra:sweep-mortton-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_mortton!, varps: { ...PRESETS.quest_mortton!.varps, 339: stage, 340: 1 << 8 },
+        inventory: PRESETS.quest_mortton!.inventory!.filter(i => ![253, 227, 592, 3410].includes(i.id)), bank: [{ id: 1511, count: 2 }] },
+      pass: (s: string) => ok(s) && /^MORTTON_BREW doses=0->3 /m.test(s) } as BenchCase)),
     // A death took the herbs of the table, which gives them once (%morttonmulti 340, bit 8): an Afflicted drops another one.
     { key: 'extra:sweep-mortton-bare-table', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],

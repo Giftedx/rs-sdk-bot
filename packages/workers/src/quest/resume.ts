@@ -456,6 +456,14 @@ export function miscHeld(stage: number): readonly number[] {
     const quest = stage - (stage % 10);
     return quest === 50 ? [3894] : quest === 60 ? [3895] : quest === 70 ? [3896] : quest === 80 ? [3897, 3898] : [];
 }
+/** The peace talks that a journal stage still needs. A death can take the item that a talk gave: Prince Brand composes the
+ * anthem again at 50 and 60 when the pack holds neither one (prince_brand.rs2), Advisor Ghrim corrects a second copy at 60
+ * (advisor_ghrim.rs2 lostanthem), and Queen Sigrid writes the treaty again at 70 (queen_sigrid.rs2). */
+export function miscPeaceTalks(stage: number, held: (id: number) => number): { brand: boolean; ghrim: boolean; treaty: boolean } {
+    const quest = stage - (stage % 10), lost = (id: number) => held(id) === 0;
+    const ghrim = quest < 60 || (quest === 60 && lost(3895));
+    return { brand: quest < 50 || (ghrim && lost(3894)), ghrim, treaty: quest < 70 || (quest === 70 && lost(3896)) };
+}
 
 // Witch's House: %ballquest (varp 226), quests/quest_ball/configs/quest_ball.constant:1-6 and quest.constant:5. The
 // active lines of ball_journal.rs2, from the highest stage down. Stages 3 and 5 (the diary read after the mouse) show
@@ -1126,12 +1134,18 @@ export function morttonJournalStage(body: string): number | undefined {
 // (mortton_pyre.rs2 add_logs_to_funeral_pyre), so a resume at 75 makes pyre logs again when it holds none.
 // Until the pyre is lit, a lost sacred oil is made again at the altar, and a cold altar takes the hammer first.
 // The pyre logs take two doses (mortton_pyre.rs2), so one dose (3436) is no oil.
+// The town has the herb and the vial of one more serum, but no ashes: they stay a need while the doses are too few.
 const MORTTON_OIL = [3432, 3430, 3434, 3438];
 export const morttonOilLost = (stage: number, count: (id: number) => number): boolean =>
     stage >= 60 && stage < 80 && !MORTTON_OIL.some((id) => count(id) > 0);
+/** The doses in the four vials of Serum 207. */
+export const morttonDoses = (held: (id: number) => number): number => held(3414) + 2 * held(3412) + 3 * held(3410) + 4 * held(3408);
+/** The doses that the quest still takes from a stage: one for the store until the temple stands or for new olive oil (`oilLost`), one for Ulsquire's last talk. */
+export const morttonDosesNeeded = (stage: number, oilLost = false): number => (stage < 60 || (stage < 80 && oilLost) ? 2 : 1);
 export function morttonSpent(stage: number, count?: (id: number) => number): readonly number[] {
-    const hammer = count && morttonOilLost(stage, count) ? [] : [2347];
-    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [...hammer, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
+    const oilLost = !!count && morttonOilLost(stage, count), hammer = oilLost ? [] : [2347];
+    const brews = !!count && stage < 85 && morttonDoses(count) < morttonDosesNeeded(stage, oilLost);
+    return [...(stage >= 10 ? [253, 227, ...(brews ? [] : [592])] : []), ...(stage >= 60 ? [...hammer, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
         ...(stage >= 80 ? [1511, 590] : [])];
 }
 // A serum 207 opens each talk with the afflicted Razmire and Ulsquire (razmire_keelgan.rs2:30-48,
@@ -2577,15 +2591,16 @@ export const WATERFALL_COMPLETE = 10;
 export const leavesFallsAfterQuest = (slug: string, complete: boolean, here: { x: number; z: number } | undefined): boolean =>
     slug === 'waterfall' && complete && !!here && inTiles(here, [2550, 9855, 2610, 9925]);
 
-export type WaterfallWayOn = 'puzzle' | 'raised' | 'ledge' | 'tomb' | 'golrie';
+export type WaterfallWayOn = 'book' | 'puzzle' | 'raised' | 'ledge' | 'tomb' | 'golrie';
 /**
- * Where a started quest goes on, from %waterfall_quest (3 the book, 4 in the tomb, 5 in the falls, 6 in the pillar room,
+ * Where a started quest goes on, from %waterfall_quest (1 Almera, 2 Hudon, 3 the book, 4 in the tomb, 5 in the falls, 6 in the pillar room,
  * 8 the floor raised), the tile and the items. The ledge door asks for the amulet at every stage, and the statue took it
  * at 8. The chest of the tomb gives another one, the coffin another urn, and Golrie another pebble
  * (quest_waterfall.rs2, golrie.rs2 test only the pack).
  */
 export function waterfallWayOn(stage: number | undefined, at: { x: number; z: number } | undefined, held: (id: number) => number): WaterfallWayOn | undefined {
-    if (stage === undefined || stage < 3) return undefined;
+    if (stage === undefined || stage < 2) return undefined;
+    if (stage === 2) return 'book';
     if (at && stage === 6 && inTiles(at, WATERFALL_PUZZLE_ROOM)) return 'puzzle';
     if (at && stage === 8 && inTiles(at, WATERFALL_RAISED_ROOM)) return 'raised';
     if (held(WATERFALL_AMULET) > 0 && held(WATERFALL_URN) > 0) return 'ledge';
@@ -2770,7 +2785,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
             if (/I found a Chalice within Baxtorian Falls/i.test(text)) return 6;
             if (/used it to enter Baxtorian Falls/i.test(text)) return 5;
             if (/I have managed to enter the tomb of Glarial/i.test(text)) return 4;
-            return /Glarial's pebble was hidden in a cave under the Tree Gnome Village/i.test(text) ? 3 : undefined;
+            if (/Glarial's pebble was hidden in a cave under the Tree Gnome Village/i.test(text)) return 3;
+            if (/I found Hudon a short raft ride/i.test(text)) return 2;
+            return /I spoke to Almera in a house/i.test(text) ? 1 : undefined;
         },
         start: (_stage, _held, here) => here,
         held: stage => [...(stage === 8 ? [] : [WATERFALL_AMULET]), WATERFALL_URN, WATERFALL_PEBBLE, WATERFALL_KEY],

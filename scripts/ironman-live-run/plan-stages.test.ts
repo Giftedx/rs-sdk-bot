@@ -1699,6 +1699,13 @@ describe('the row runner rules', () => {
         expect(purchaseCost('magic-alch-lundail', fixed, selfView)).toBe(FIRE_STAFF_PRICE + sf.seedCoins);
         selfView.ownedCounts!.set(1387, 1);
         expect(purchaseCost('magic-alch-lundail', fixed, selfView)).toBe(sf.seedCoins);
+        // A death in the cellar takes the purse. The next try farms the seed, or it buys no nature rune for the bows of the bank (run 52784710388).
+        const { deathLawFarm } = await import('./plan-row-live');
+        const again = (coins: number, bows: number) => deathLawFarm('magic-alch-lundail', 'RESULT fail died=true milestones=', { ...selfView, coins, ownedCounts: new Map(selfView.ownedCounts!).set(995, coins).set(847, bows) });
+        expect(again(35, 401)).toStartWith(`scripts/aio-skiller.ts thieving knights TARGET_COINS=${sf.seedCoins - 35} `);
+        expect(again(sf.seedCoins, 401)).toBeNull();
+        // Too few bows for the casts: no farm for the whole shelf.
+        expect(again(35, 20)).toBeNull();
         // After cellar self-fund spends all 250 natures, ALCH_ALLOW_EMPTY=1 willow_longbow step skips cleanly once
         // the bank observation confirms 0 natures remain (avoids 74t empty-supply bank trip), while running with natures or no self-fund.
         const { shouldSkipPostSelfFundAlch } = await import('./plan-row-live');

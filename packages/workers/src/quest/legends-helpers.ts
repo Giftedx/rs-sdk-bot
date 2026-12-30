@@ -785,14 +785,13 @@ export function shiloSwapLoadout(
         return out;
     }
     if (seg === 'C') {
-        const bowlId = (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0 ? LEGENDS_ITEMS.bowlPure : LEGENDS_ITEMS.bowlBless;
+        const bowlId = bestBowl(bank);
         addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
-        const bowl = (bank[bowlId] ?? 0) > 0;
-        addIfAvail(out, bank, bowlId, 1);
-        if (!bowl) out.push(...bowlGold(bank));
+        const bowl = bowlId !== undefined;
+        out.push(...(bowl ? [{ id: bowlId, amount: 1 }] : bowlGold(bank)));
         addIfAvail(out, bank, LEGENDS_ITEMS.seedsGerm, 3);
         addIfAvail(out, bank, LEGENDS_ITEMS.lockpick, 1);
         addIfAvail(out, bank, pickId, 1);
@@ -820,9 +819,8 @@ export function shiloSwapLoadout(
     // Seg B fight (LEG_B2=1): carry the altar fare only if the bank cannot cover the fire summon.
     if (seg === 'B_FIGHT') {
         addIfAvail(out, bank, LEGENDS_ITEMS.book, 1);
-        const bowl = (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0 ? LEGENDS_ITEMS.bowlPure : LEGENDS_ITEMS.bowlBless;
-        addIfAvail(out, bank, bowl, 1);
-        if (!bank[bowl]) out.push(...bowlGold(bank));
+        const bowl = bestBowl(bank);
+        out.push(...(bowl ? [{ id: bowl, amount: 1 }] : bowlGold(bank)));
         addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
@@ -839,7 +837,7 @@ export function shiloSwapLoadout(
     }
     // The Yommi tree after a death (soloSwapTree): the kit of the last fight, with the seeds and the bowl in place of the totem.
     if (seg === 'TREE') {
-        const bowl = [LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.bowlBless].find(id => (bank[id] ?? 0) > 0);
+        const bowl = bestBowl(bank);
         out.push(...(bowl ? [{ id: bowl, amount: 1 }] : bowlGold(bank)));
         addIfAvail(out, bank, LEGENDS_ITEMS.seedsGerm, 3);
         addIfAvail(out, bank, LEGENDS_ITEMS.seeds, 3);
@@ -867,6 +865,9 @@ export function shiloSwapLoadout(
     return out;
 }
 const LEGENDS_RUNE_STACKS: ReadonlySet<number> = new Set([LEGENDS_ITEMS.law, LEGENDS_ITEMS.air, LEGENDS_ITEMS.water, LEGENDS_ITEMS.coins]);
+/** The bowl that needs the least work. A stop between the anvil and the blessing leaves an unblessed one in the bank. */
+const bestBowl = (bank: Readonly<Record<number, number>>): number | undefined =>
+    [LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowl].find(id => (bank[id] ?? 0) > 0);
 /** A death can take the bowl: the account makes another one on the way. */
 const bowlGold = (bank: Readonly<Record<number, number>>): ItemAmount[] =>
     shiloSwapLoadout('B_BOWL', { ...bank, [LEGENDS_ITEMS.bar]: Math.min(4, bank[LEGENDS_ITEMS.bar] ?? 0) });

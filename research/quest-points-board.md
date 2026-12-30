@@ -1188,6 +1188,10 @@ Findings:
   loop of 8 spawn points. Shades never attack a player above combat 80 (`vislevel` 40 x 2, `Npc.ts:1011`).
 - Swamp paste does not stack, so a trip carries 2 sets (1 plank, 1 limestone brick, 5 paste each, `:274-278`); the
   proof runs used 3-4 trips (6-8 sets) for 152-156 Repairs at Crafting 99 (7-70 resources a build, `:94-118`).
+- A death can take every serum. The herb table gives its herbs once, so a resume with too few doses burns logs to ashes,
+  kills the Afflicted for a tarromin and fills an empty vial from the diary's house (`extra:sweep-mortton-resume-15-dry`
+  and `extra:sweep-mortton-resume-55-dry`: 1,798-2,171 ticks for the rest of the quest, run 52788310448, seeds 7 and 8).
+  An account that owns the herb, the ashes and a vial brews from its bank and skips the hunt.
 - Helper items (tradeable): hammer, tinderbox, logs, tarromin, vial of water, ashes, serum 207, coins. The diary and the
   shade remains are quest items.
 
@@ -2229,6 +2233,16 @@ The clock starts at Ardougne South Bank. It excludes supply collection.
 **Claim:** the Slagilith needs the Smash style of a pickaxe. Its Crush defence is 5 and its Stab defence is 50 (`quest_favour.npc`). The server drops a style click while the scroll holds the player, so the script sets the style before the scroll and again in the fight. With Spike, 0 prayer points and no meal, 105 ticks took 78 hitpoints and left the Slagilith 2 of 60 (MEASURED live, one run). With the altar of the Ardougne church, meals from the north bank and Smash, the errand from Varrock at 22 hitpoints takes 172, 186 and 201 ticks and the fight costs no hitpoints. The gang of Hammerspike costs at most 11 hitpoints without prayer. Evidence: `extra:favour-resume-150-hurt`, `extra:favour-fight-again`, `extra:favour-gang-bare` (hosted run 52619364107) and `extra:favour-full-bare` (52618895454), seeds 7, 8, 9.
 
 **Gap:** no practice case has other players at the druids, so a crowd is a unit test only.
+
+### Throne of Miscellania after a death
+
+**Claim:** a resume at 50, 60 or 70 asks again for the anthem or the treaty that a death took, 426-478 ticks to the end of the quest from the throne room.
+Prince Brand composes the anthem again when the pack holds neither one, Advisor Ghrim corrects it, and Queen Sigrid writes the treaty again (`prince_brand.rs2`,
+`advisor_ghrim.rs2` lostanthem, `queen_sigrid.rs2`). At 80 Derrik makes a second nib from a new iron bar.
+
+**Evidence:** `extra:sweep-misc-resume-50-lost`, `extra:sweep-misc-resume-60-lost` and `extra:sweep-misc-resume-70-lost`, hosted run 52788310448, seeds 7 and 8; a death in the row at 70, run 52788422589.
+
+**Gap:** no live death on Miscellania.
 
 ### Roving Elves
 

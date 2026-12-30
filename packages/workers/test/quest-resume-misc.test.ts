@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { miscCourted, miscJournalStage, miscNeeds, QUEST_RESUME, questEntry, resumeStart } from '../src/quest/resume';
+import { miscCourted, miscJournalStage, miscNeeds, QUEST_RESUME, miscPeaceTalks, questEntry, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const DIR = 'vendor/rs-sdk/server/content/scripts/quests/quest_misc';
@@ -126,4 +126,10 @@ describe('Throne of Miscellania resume', () => {
         expect(spent(21, 'misc_s2_give')).toEqual([2472, 841]);
         expect(spent(34)).toEqual([2472, 841]);
     });
+});
+
+test('Throne of Miscellania asks again for the anthem and the treaty that a death took', () => {
+    const talks = (stage: number, ...ids: number[]) => Object.entries(miscPeaceTalks(stage, id => (ids.includes(id) ? 1 : 0))).filter(([, on]) => on).map(([k]) => k).join();
+    expect([talks(41), talks(51), talks(51, 3894), talks(61), talks(61, 3894), talks(61, 3895), talks(71), talks(71, 3896), talks(81), talks(91)])
+        .toEqual(['brand,ghrim,treaty', 'brand,ghrim,treaty', 'ghrim,treaty', 'brand,ghrim,treaty', 'ghrim,treaty', 'treaty', 'treaty', '', '', '']);
 });

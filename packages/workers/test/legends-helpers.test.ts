@@ -572,6 +572,16 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         expect(legendsTrialGoodsLost('TREE', count({}))).toEqual({ lockpick: false, bars: 2, axe: true, orb: false, charge: false, soul: 0, mind: 0 });
     });
 
+    test('an unblessed bowl in the bank goes along, and no gold for a second one', () => {
+        const bank = { [LEGENDS_ITEMS.bowl]: 1, [LEGENDS_ITEMS.bar]: 1, [LEGENDS_ITEMS.shark]: 20 };
+        for (const seg of ['TREE', 'B_FIGHT', 'C'] as const) {
+            const out = shiloSwapLoadout(seg, bank);
+            expect(out).toContainEqual({ id: LEGENDS_ITEMS.bowl, amount: 1 });
+            expect(out.some(item => item.id === LEGENDS_ITEMS.bar)).toBe(false);
+            expect(shiloSwapLoadout(seg, { ...bank, [LEGENDS_ITEMS.bowlBless]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.bowlBless, amount: 1 });
+        }
+    });
+
     test('the kit of the Yommi tree has the seeds and the bowl, or the gold of one, with slots for the reed and the totem', () => {
         const bank = { [LEGENDS_ITEMS.comp]: 1, [LEGENDS_ITEMS.bull]: 1, [LEGENDS_ITEMS.axe]: 1, [LEGENDS_ITEMS.machete]: 1, [LEGENDS_ITEMS.seedsGerm]: 3, [LEGENDS_ITEMS.seeds]: 3,
             [LEGENDS_ITEMS.hammer]: 1, [LEGENDS_ITEMS.bar]: 9, [LEGENDS_ITEMS.law]: 20, [LEGENDS_ITEMS.air]: 90, [LEGENDS_ITEMS.coins]: 900, [LEGENDS_ITEMS.shark]: 99, 2434: 4 };
