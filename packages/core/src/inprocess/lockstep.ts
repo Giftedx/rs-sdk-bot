@@ -5,6 +5,7 @@ import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/Cl
 import { onRouteWorkDone, pendingRouteWork } from '../route-plan';
 import { tickWaits } from '../tick-stream';
 import { fineTimers } from '../timer-resolution';
+import { loginHoldLeft, stepHoldLeft } from '../login-hold';
 import { transportParts } from './transport';
 import type { ClientLike } from './types';
 import { LIVE_TICK_MS } from '../websocket-proxy';
@@ -330,10 +331,12 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             // A script that ended after its last tick wait leaves no wait: SIM_SCRIPT_MS (500) bounds that hold.
             const limitMs = routeBusy ? routeHoldMs : scriptTick ? scriptMs : busyMs;
             const elapsed = performance.now() - since;
-            if (busy && elapsed < limitMs) {
+            // A partner that logs in, or a row between two steps: no tick passes until it is ready (login-hold.ts).
+            const loginBusy = loginHoldLeft() > 0 || stepHoldLeft(tickWaits.active > 0 || selfWait || anySessionWaiting()) > 0;
+            if (loginBusy || (busy && elapsed < limitMs)) {
                 if (turns++ < 20) {
                     setImmediate(check);
-                } else if (routeBusy) {
+                } else if (routeBusy && !loginBusy) {
                     // Wake immediately when off-thread route work finishes instead of spinning 1 ms timers, with a
                     // bounded fallback timer so hung routes or non-route state changes still honor limitMs.
                     const wake = () => { cancelAckWait?.(); cancelAckWait = null; setImmediate(check); };

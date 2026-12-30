@@ -43,6 +43,9 @@ export function bankMeals(bank: readonly { id: number; count: number }[], pack: 
     return stagingFoodPlan(bank, hp + held, want, 28 - pack.length, entryMeals()).map(({ id, n }) => ({ id, amount: n }));
 }
 
+/** True when the bank walk failed for want of a route, or refused a danger that the food of the pack does not cover. */
+export const teleportsFrom = (detail: string): boolean => /no route|walk danger/.test(detail);
+
 export async function eatToFull(s: Session, target?: number): Promise<{ ok: boolean; eaten: number; hp: number; detail: string }> {
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0, base = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const want = Math.min(target ?? base(), base());
@@ -74,9 +77,10 @@ if (import.meta.main) {
             if (bankMeals([{ id: mealIds()[0]!, count: 28 }], s.sdk.getInventory(), hp?.level ?? want, want + carry).length) {
                 const { inspectFundingBank } = await import('./ironman-live-run/plan-row-live');
                 const { castAway } = await import('./ironman-live-run/session-safety');
-                // A lost fight can end where no way leads to a bank, as in the Kharazi Jungle.
+                // A lost fight can end where no way leads to a bank, as in the Kharazi Jungle, or with one Hitpoint and no
+                // food on the wrong side of a pack of wolves.
                 await inspectFundingBank(s).catch(async e => {
-                    if (!/no route/.test(String(e)) || !(await castAway(s))) throw e;
+                    if (!teleportsFrom(String(e)) || !(await castAway(s))) throw e;
                     await inspectFundingBank(s);
                 });
                 // A pack with little room holds too few meals for one trip: he eats beside the bank and takes the next ones.

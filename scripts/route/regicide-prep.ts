@@ -102,6 +102,9 @@ async function climbLadder(q: QuestPrepHandle, label: string, dir: 'down' | 'up'
 }
 
 
+/** The coins in the bank from which a Lundail trip for `short` laws goes. */
+export const lundailLawCoins = (bank: Readonly<Record<number, number>>, short: number): number => (short + lundailTravelLaws(bank)) * 100;
+
 // The law runes short come from Lundail first when the bank holds a slash item for the webs and the coins: one trip
 // through the Ardougne lever (about 220 ticks from the Ardougne bank) against about 1,650 ticks of Taverley druid kills
 // for 5 laws. A Lundail shelf at 0 sells nothing, and the druids make up the rest. The buy also replaces the laws that
@@ -111,7 +114,7 @@ export function lundailLawTrip(bank: Readonly<Record<number, number>>, want: num
     // Any banked weapon that slashes opens the Lundail trip (bench extra:regicide-prep-lundail-sword: the adamant sword).
     if (short <= 0 || !canSlashLundail(bank)) return 0;
     // A law rune's value is 40; a shop sells at up to about twice its value, and the trip keeps a margin.
-    return (bank[REGICIDE_PREP_ITEMS.coins] ?? 0) >= (short + lundailTravelLaws(bank)) * 100 ? short : 0;
+    return (bank[REGICIDE_PREP_ITEMS.coins] ?? 0) >= lundailLawCoins(bank, short) ? short : 0;
 }
 
 /** The laws Regicide keeps in the bank: 1 Falador and 2 Ardougne Teleports (quest-regicide.ts). */

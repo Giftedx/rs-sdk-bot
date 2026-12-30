@@ -232,6 +232,8 @@ test('the Guild order buys the laws first and refuses cosmic runes', () => {
     // The Runecraft loop cannot start without the staff and the air runes, and it makes its own laws.
     const loop = guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '556:560' });
     expect(guildRunesShort(owned({ 563: 6, 556: 60 }), loop)).toEqual([{ id: 1383, short: 1 }, { id: 556, short: 500 }, { id: 563, short: 30 }]);
+    // Desert Treasure cannot go on without its one blood rune, and the piles in front of it took the last coins.
+    expect(guildRunesShort(owned({}), { laws: 0, held: { 560: 185, 562: 30, 565: 1 } })).toEqual([{ id: 565, short: 1 }, { id: 560, short: 185 }, { id: 562, short: 30 }]);
     expect(guildRunesCost([{ id: 1383, short: 1 }])).toBe(1500);
     // Water and earth runes at the low shelf that a live visit found, not at the full one.
     expect(guildRunesCost([{ id: 555, short: 27 }])).toBe(27 * 24);

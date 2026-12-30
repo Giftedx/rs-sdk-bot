@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
 import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, emptySteps, inputsLeaveFirst, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
-import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
+import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS, sellerLocked } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
 
@@ -1271,4 +1271,25 @@ test('druid preset trims meals to four lobsters so knights-sword PACK_KEEP skips
     expect(food.get(379)).toBe(4);
     expect(foodShort(food, [{ id: 329, count: 4 }])).toBe(false);
     expect(foodShort(food, [{ id: 329, count: 3 }])).toBe(true);
+});
+
+test('buyFromShops asks no Fremennik seller before The Fremennik Trials is complete', async () => {
+    resetDrainedShopsForTest();
+    const shops = deathRuneShops({ 583: 9 });
+    try {
+        // Sigmund comes first in the order and stands nowhere near his tile here.
+        const sigmund = { npc: 'Sigmund The Merchant', npcId: 1282, tile: DEATH_BUY.tile };
+        const { npc, npcId, tile } = DEATH_BUY;
+        expect(await buyFromShops(shops.s, shops.world, [{ ...DEATH_BUY, ...sigmund, alts: [{ npc, npcId, tile }] }])).toBeNull();
+        expect(shops.opened).toEqual([583]);
+        expect(shops.death()).toBe(9);
+    } finally {
+        shops.stop();
+        resetDrainedShopsForTest();
+    }
+    const flags = (state: string) => [{ name: 'The Fremennik Trials', state }] as never;
+    expect(sellerLocked(1282, flags('started'))).toBe(true);
+    expect(sellerLocked(1282, flags('complete'))).toBe(false);
+    expect(sellerLocked(873, flags('complete'))).toBe(true);
+    expect(sellerLocked(571, null)).toBe(false);
 });

@@ -44,7 +44,7 @@ import { shelfShortSinceSeen } from '../../packages/workers/src/quest/sweep-plan
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { mealIds } from '../../packages/core/src/meals';
-import { lundailLawTrip } from './regicide-prep';
+import { lundailLawCoins, lundailLawTrip } from './regicide-prep';
 import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld, type LundailLine } from '../../packages/workers/src/quest/lundail-runes';
 
 export { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld };
@@ -69,6 +69,12 @@ export const onlySlashInPack = (bank: Readonly<Record<number, number>>, worn: re
 /** Law runes to buy on a Lundail trip: full shortfall when cellar self-fund pays, else coin-gated lundailLawTrip. */
 export function lundailTripLawShort(bank: Readonly<Record<number, number>>, want: number, selfFundEligible: boolean): number {
     return selfFundEligible ? lundailRawLawShort(bank, want) : lundailLawTrip(bank, want);
+}
+
+/** The end text of a trip that bought no laws for lack of coins: what the bank holds, and what the trip needs. */
+export function lundailCoinsShort(bank: Readonly<Record<number, number>>, want: number, selfFundEligible: boolean): string {
+    const short = lundailRawLawShort(bank, want);
+    return short > 0 && !lundailTripLawShort(bank, want, selfFundEligible) ? ` coins=${bank[995] ?? 0} need=${lundailLawCoins(bank, short)}` : '';
 }
 
 /** The runes other than laws that the presets need beyond the bank, each a Lundail stock line; none without a slash item. */
@@ -442,7 +448,7 @@ if (import.meta.main) {
             await openBankChecked(handle, 'lundail laws pack', ARDOUGNE_NORTH_BANK);
         }
         await withdrawPackKeep(q.s as any, packKeep);
-        await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}${laws.short ? ` short=${laws.short}` : ''}`);
+        await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}${laws.short ? ` short=${laws.short}${lundailCoinsShort(stock, parsed.want, Boolean(selfFund?.eligible))}` : ''}`);
     } catch (e) { await q.fail(String(e)); }
     finally { closeRadar?.(); }
 }

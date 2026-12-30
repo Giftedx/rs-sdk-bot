@@ -90,17 +90,17 @@ export async function bankForCakes(s: Session, want: number): Promise<boolean> {
 const GUARD_TICKS = 30;
 /** World ticks that the guards get to walk on. They cost no board, because the account is logged out. */
 const GUARD_WAIT_TICKS = 40;
-/** Logs out until the guards have moved, and gives the new session. The old one when the server refused the logout or the bench has no clock. */
-async function relogPastGuard(s: Session): Promise<Session> {
+/** Logs out for `ticks` world ticks and gives the new session. The old one when the server refused the logout or the bench has no clock. */
+export async function relogAfter(s: Session, ticks: number): Promise<Session> {
     const clock = offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => s.tick() });
     if (!clock) return s;
     const bank = s.bankView?.() ?? null;
     let next: Session;
     try {
-        next = await relogSession(s, { beforeLogin: () => clock.wait(Math.max(0, GUARD_WAIT_TICKS - clock.elapsed())) });
+        next = await relogSession(s, { beforeLogin: () => clock.wait(Math.max(0, ticks - clock.elapsed())) });
     } catch (error) {
         if (isRelogEnded(borrowedFrom(s) ?? s)) throw error;
-        console.log(`STALL_CAKES_RELOG refused ${String(error).slice(0, 160)}`);
+        console.log(`RELOG_WAIT refused ${String(error).slice(0, 160)}`);
         return s;
     }
     const view = next.bankView;
@@ -117,7 +117,7 @@ export function cakesBeside(want: number, rows: readonly { id: number; count: nu
 /** Steals until the pack holds `want` cakes. At the cap it ends with what it has: `short` names the rest, and the step after it decides by its own need. */
 export async function stallCakes(first: Session, want = 6, cap = 1200, deps: Partial<StallDeps> = {}) {
     let s = first;
-    const { steal, leave, eat, buy, relog } = { steal: stealAtBakerTuck, leave: leaveCombat, eat: eatBeforeWalk, buy: questCakes, relog: relogPastGuard, ...deps };
+    const { steal, leave, eat, buy, relog } = { steal: stealAtBakerTuck, leave: leaveCombat, eat: eatBeforeWalk, buy: questCakes, relog: (t: Session) => relogAfter(t, GUARD_WAIT_TICKS), ...deps };
     if (cakes(s) >= want) return { cakes: cakes(s), stolen: 0, refused: 0, ticks: 0 };
     const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
     if (cakeSource(thieving) === 'buy') {

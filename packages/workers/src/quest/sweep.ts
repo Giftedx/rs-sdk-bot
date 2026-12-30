@@ -33,7 +33,6 @@ import { QUEST_NAMES } from './chain';
 import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl';
 import { ahoyNeeds } from './ahoy';
 import { mdaughterNeeds } from './mdaughter';
-import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
 import { arenaFloor, canResumeArenaOgre, caughtBeforeStart, openerFirst, miscNeeds, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, leavesFallsAfterQuest, WATERFALL_COMPLETE, type QuestJournalState, type QuestResume } from './resume';
@@ -250,17 +249,12 @@ import {
     heckelIO,
     inputSlots,
     leaveFishingContest,
-    leaveFortress,
-    leaveHazeelCave,
-    leaveKeepLeFaye,
-    leaveKoscheiArena,
-    leaveLighthouse,
+    leaveQuestGround,
+    leaveBelowStairs,
     leaveMorytania,
     onMorytaniaSurface,
     leaveStronghold,
-    leaveTrollStronghold,
     lightAtBank,
-    leaveWestArdougne,
     lowShelfTake,
     manorIO,
     planStageTeleportRunes,
@@ -273,6 +267,7 @@ import {
     startBehindDoor,
     recoverLowHpInRellekka,
     reserveInputSlots,
+    sellerLocked,
     trainFishing,
     walkFar,
 } from './sweep-travel';
@@ -288,10 +283,6 @@ export * from './sweep-travel';
 export type { SweepApiOptions };
 
 type Item = { id: number; count: number };
-// Fremennik market NPCs refuse trade until The Fremennik Trials is complete (viking.npc / shops).
-const VIKING_LOCKED_SHOPS = new Set([1282, 1300, 1301, 1303, 1315, 1316]);
-// Gu'Tanoth ogre shops require Watchtower completion to pass the city gate (ogre.npc / watchtower).
-const WATCHTOWER_LOCKED_SHOPS = new Set([873, 874]);
 
 export type ApiSweepDeps = {
     open: typeof openBot;
@@ -1928,7 +1919,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         for (const i of gateItems) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
         if (gateItems.length) console.log(`QUEST_SWEEP_TRAVEL_ITEMS ${JSON.stringify({ quest, at: atTile(s), items: gateItems })}`);
         // A quest script's own fight: meals for the live account's hitpoints, not the all-99 preset's (QUEST_FIGHT_DAMAGE).
-        const fight = fightMeals(quest, baseLevel('Hitpoints'));
+        // Treus Dayth is dead from stage 9 (resume.ts hauntedmineJournalStage), so the way back needs no meals for him.
+        const treusDead = quest === 'hauntedmine' && (resumed?.stage ?? 0) >= 9;
+        const fight = treusDead ? 0 : fightMeals(quest, baseLevel('Hitpoints'));
         const zombiequeenRawMeals = (quest === 'zombiequeen' || jungle)
             ? new Map([...withFightMeals(food, 'zombiequeen', baseLevel('Hitpoints'))].filter(([id]) => isMeal(id)))
             : undefined;
@@ -2106,22 +2099,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             return p ? { x: p.worldX, z: p.worldZ, level: p.level } : { x: 0, z: 0, level: -1 };
         };
         const world = await getWorld();
-        const fortress = await leaveFortress(s);
-        if (!fortress.ok) return fail(fortress.detail!);
-        const cave = await leaveHazeelCave(s);
-        if (!cave.ok) return fail(cave.detail!);
-        const westArdougne = await leaveWestArdougne(s);
-        if (!westArdougne.ok) return fail(westArdougne.detail!);
-        const lighthouse = await leaveLighthouse(s);
-        if (!lighthouse.ok) return fail(lighthouse.detail!);
-        const koscheiArena = await leaveKoscheiArena(s);
-        if (!koscheiArena.ok) return fail(koscheiArena.detail!);
+        const ground = await leaveQuestGround(s);
+        if (!ground.ok) return fail(ground.detail!);
         const rellekkaHp = await recoverLowHpInRellekka(s);
         if (!rellekkaHp.ok) return fail(rellekkaHp.detail!);
-        const trollStronghold = await leaveTrollStronghold(s);
-        if (!trollStronghold.ok) return fail(trollStronghold.detail!);
-        const fenkCavern = await leaveExperimentCavern(s);
-        if (!fenkCavern.ok) return fail(fenkCavern.detail!);
         const pack = (): Item[] => (st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count }));
         const heldMissing = (): number[] => held.filter((id) => countItems(pack(), id) === 0 && !s.sdk.getEquipment().some((e) => e.id === id));
         const priestPerilComplete = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.priestperil)?.state === 'complete';
@@ -2151,8 +2132,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         if ((st()?.player?.level ?? 0) > 0) return fail(`no observed descent from ${JSON.stringify(here())}`);
         // After the descent: a run that ended upstairs in Keep Le Faye (Sir Mordred is on level 2) comes down inside it.
-        const keep = await leaveKeepLeFaye(s);
-        if (!keep.ok) return fail(keep.detail!);
+        // One that stopped on the top floor of the lighthouse comes down inside that.
+        const below = await leaveBelowStairs(s);
+        if (!below.ok) return fail(below.detail!);
         if (quest === 'blackknight') {
             const state = () => questFlags(s.client)?.find((f) => f.name === "Black Knight's Fortress")?.state ?? 'unknown';
             if (!(await waitUntil(s, () => state() !== 'unknown', { timeoutTicks: 20 }))) return fail('Black Knight journal state unavailable');
@@ -2487,6 +2469,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             const bankWeapons = grailBankWeapons(quest, !!resumed, baseLevel('Magic'), new Map([...food, ...base]), (id) => countItems(ownedAll, id));
             for (const id of bankWeapons) base.delete(id);
+            // The teleport out of the mine casts 3 air runes (hauntedMineExitTelePlan). Without them the way out is a walk.
+            if (treusDead && countItems(ownedAll, 556) > 0) base.set(556, Math.min(3, countItems(ownedAll, 556)));
             if (quest === 'hauntedmine' && base.has(565)) {
                 const n = base.get(565)!;
                 // A rune whose every seller the shop memory marks drained, or the world's open record shows camped, has
@@ -2541,7 +2525,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);
             p.withdraw.push(...meal);
             const counted = fightMealsShort(fight, pack(), p.withdraw, need);
-            const fightShort = quest === 'hauntedmine' ? treusMealsShort(counted, baseLevel('Hitpoints'), [...pack(), ...p.withdraw]) : counted;
+            const fightShort = quest === 'hauntedmine' && !treusDead ? treusMealsShort(counted, baseLevel('Hitpoints'), [...pack(), ...p.withdraw]) : counted;
             if (fightShort) {
                 if (viewRows) {
                     dropView('food short');
@@ -2563,8 +2547,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (held.length) console.log(`QUEST_SWEEP_HELD ${JSON.stringify({ held, missing: heldMissing(), banked: heldMissing().filter((id) => countItems(rows(), id) > 0) })}`);
             if (seekGhostSkull && retainedGhostBankSkull(ghostState(), pack(), s.sdk.getEquipment(), rows())) p.withdraw.push({ id: 553, count: 1 });
             const flags = questFlags(s.client);
-            const vikingComplete = flags?.find((f) => f.name === QUEST_NAMES.viking)?.state === 'complete';
-            const watchtowerComplete = flags?.find((f) => f.name === QUEST_NAMES.watchtower)?.state === 'complete';
             // With a count, a seller whose last seen shelf was short of it (shelfShortSinceSeen) goes after the others: live
             // IronKilt plan-70 planned 44 chaos from Aubury and Betty, both seen at 0 chaos, before the Magic Guild.
             const rankedMeta = (d: string, at: Tile, count?: number) => {
@@ -2572,7 +2554,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const id = itemIdOf(d);
                 const stocked = (n: { title?: string }) => (id === undefined ? 1 : sellerStockChance(account, n.title, id));
                 const list = sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s), stocked)
-                    .filter((n) => (vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId)) && (watchtowerComplete || !WATCHTOWER_LOCKED_SHOPS.has(n.npcId)));
+                    .filter((n) => !sellerLocked(n.npcId, flags));
                 const short = (n: (typeof list)[number]) => count !== undefined && id !== undefined && shelfShortSinceSeen(account, n.title, id, count, n.restockTicks);
                 return [...list.filter((n) => !short(n)), ...list.filter(short)]
                     .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title, stock: n.stock, short: short(n) }));
@@ -3038,7 +3020,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     curSlots = requiredSlots();
                 }
             }
-            if (quest === 'hauntedmine') {
+            if (quest === 'hauntedmine' && !treusDead) {
                 const left = rows().map((r) => ({ id: r.id, count: r.count - countItems(p.withdraw, r.id) }));
                 const extra = treusTopUp(baseLevel('Hitpoints'), [...pack(), ...p.withdraw], left, 28 - stays - curSlots - QUEST_PICKUP_SLOTS, TREUS_LONG_DAMAGE);
                 for (const food of extra) {

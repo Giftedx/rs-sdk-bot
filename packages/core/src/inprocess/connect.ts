@@ -17,6 +17,7 @@ import type { RecoveryConnectionAdmission } from '../session-recovery-permit';
 import { installShopBuyBatch, installShopBuyRecord, installShopTradeResend } from '../shop-open';
 import { isActiveSpecialist } from '../specialist-boards';
 import { loginWaitOf } from '../relog-chain';
+import { endLoginHold, holdForLogin } from '../login-hold';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
 import { tickIdleFor } from '../tick-stream';
 import { assertVendorRewritesApplied } from '../vendor-rewrite';
@@ -227,7 +228,11 @@ export async function startInProcessSession(
             await loginWaitOf(opts.name)?.();
             await deps.beforeConnect?.(); // A stop or expired permit can land during the Git call or the wait.
             if (trade && tradeClaim) trade.prepare(tradeClaim);
-        } else await loginWaitOf(opts.name)?.();
+        } else {
+            const wait = loginWaitOf(opts.name);
+            // The wait counts game ticks, so the world runs in it.
+            if (wait) { endLoginHold(opts.name); await wait(); holdForLogin(opts.name); }
+        }
         const claim = sharedClaim ?? tradeClaim;
         const lifecycle = claim ? {
             ...deps.lifecycle,
@@ -244,6 +249,7 @@ export async function startInProcessSession(
     } catch (error) {
         // No call to startSession has run. A failed release leaves the shared hold in place.
         leave();
+        endLoginHold(opts.name);
         try {
             await tradeClaim?.release();
             await sharedClaim?.abortBeforeNetwork();
@@ -303,6 +309,7 @@ export async function startInProcessSession(
         attempt.record('connect-failed', connectFailedDetail(e, http.rows));
         await releaseConfirmed();
         leave();
+        endLoginHold(opts.name);
         throw connectFailure(e);
     } finally { http.restore(); }
     // The bootstrap callback runs before startSession returns.
