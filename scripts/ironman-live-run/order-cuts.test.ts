@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
 import { ALL_BOW_STRINGS, LATE_QUESTS, ORDER_CUTS, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-loop';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
@@ -28,7 +29,7 @@ function asAccount<T>(account: string, read: () => T): T {
 }
 
 /** `cuts` without the late quests and their stock. */
-const noLate = (cuts: readonly string[]) => cuts.filter(cut => cut !== 'late-stock' && cut !== 'lundail-stock' && !Object.hasOwn(LATE_QUESTS, cut));
+const noLate = (cuts: readonly string[]) => cuts.filter(cut => cut !== 'late-stock' && cut !== 'lundail-stock' && cut !== 'law-batch' && !Object.hasOwn(LATE_QUESTS, cut));
 
 /** What a run reads of one row: its stage, steps, needs, prices, holds and place in the schedule. A step's functions do not count. */
 function rowDigest(row: string, qpAtLeast?: number): string {
@@ -73,7 +74,7 @@ describe('the cuts of an account order', () => {
         'magic-66-curse': 'a68e1c3f0328',
         'magic-curse-99': '08c6c801628e',
         'qp-early-late': 'fc7381d5300a',
-        'qp-fenkenstrain': 'caf3d65dfad9',
+        'qp-fenkenstrain': '909104227d1c',
         'qp-free-late': 'decccc8ccc32',
         'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
@@ -692,6 +693,12 @@ describe('the cuts of an account order', () => {
                 ...['feud', 'golem', 'dwarfrock', 'roving'].map(quest => `scripts/aio-quester.ts ${quest}`)]);
             // Without the second cut no step crosses the Wilderness.
             expect(steps('late-stock', ...names).slice(steps().length)).toEqual(late.toSpliced(2, 1));
+            // With the law batch the Law altar gives the laws, so the knights pay for the quests alone. The Guild step stays for an account without the level.
+            const batch = steps('late-stock', 'law-batch', ...names).slice(steps().length);
+            expect(batch.toSpliced(2, 1).slice(1)).toEqual(late.toSpliced(2, 1).slice(1));
+            expect(batch[0]).toEqual({ ...late[0]!, text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=4850 TICKS=2000', skipIfCoins: 4_850 });
+            expect(batch[2]).toMatchObject({ text: 'scripts/route/rc-body-loop.ts -- LAW_STOCK=15 CAP=6000', skipIfStarted: 'The Feud', skipIfOwnedIds: [563], skipIfOwnedMin: 15, extra: true });
+            for (const held of [2, 7, 14]) expect(lawBatchEssence(xpForLevel(99), held, xpForLevel(99), 15)).toBe(25);
             const lundail = parseStep(late[2]!.text), { env } = parseStep(late[3]!.text), stocks = names.map(name => LATE_QUEST_STEPS[name]!.stock);
             expect(env).toMatchObject({ NEED_ALL: '1', LAW_SPARE: '4', KEEP_COINS: '4850', LAWS: '23', RUNES_HELD: '554:1,555:9,556:62,557:5' });
             expect(lundail.env).toMatchObject({ RUNES_HELD: env.RUNES_HELD, PACK_KEEP: env.CARRY });
