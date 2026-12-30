@@ -18,12 +18,14 @@ import { pointBotAt } from '../../packages/practice/src/rehearse/env';
 
 if (process.env.GITHUB_ACTIONS !== 'true') throw Error('launch-rehearsal.ts edits its checkout: run it on a clean hosted runner');
 const root = resolve(import.meta.dir, '..', '..'), arg = (flag: string, other: string) => { const i = process.argv.indexOf(flag); return i < 0 ? other : process.argv[i + 1]!; };
-type Act = 'cut' | 'stop' | 'kill';
-interface Part { minutes: number; from?: string; save?: string; acts?: readonly (readonly [row: string, seconds: number, act: Act])[] }
+type Act = 'cut' | 'stop' | 'kill' | `silent ${number}`;
+interface Part { stage?: string; steps?: string; shelves?: string; minutes: number; from?: string; save?: string; acts?: readonly (readonly [row: string, seconds: number, act: Act])[] }
 const LAST = 'plan-17', PARTS: Record<string, Part> = {
-    1: { minutes: 160 },
-    2: { minutes: 110, from: 'plan-08-thieve-knights', save: 'scripts/measure/launch-saves/row-07.sav' },
-    3: { minutes: 160, acts: [['plan-02', 60, 'cut'], ['plan-05', 150, 'stop'], ['plan-06', 120, 'cut'], ['plan-08', 300, 'stop'], ['plan-09', 100, 'cut'], ['plan-12', 400, 'stop'], ['plan-12', 1000, 'cut'], ['plan-14', 240, 'kill']] },
+    // Zaff has no staff at the first look: the shop step names its own wait, and the stock-staff step gets the one of the runner.
+    1: { minutes: 40, stage: 'plan-74-curse-kit', save: 'scripts/measure/launch-saves/row-07.sav', shelves: '1,staffshop:1385:0,memberstaffshop:1385:0' },
+    2: { minutes: 40, stage: 'plan-69-witchs-potion', steps: "[{ text: 'scripts/route/stock-staff.ts 1530' }]", save: 'scripts/measure/launch-saves/row-07.sav', shelves: '1,staffshop:1387:0,memberstaffshop:1387:0' },
+    // The connection stays open and brings no tick: shorter than the live limit of a wait, longer, and longer than both limits.
+    3: { minutes: 30, acts: [['plan-02', 40, 'silent 8'], ['plan-02', 90, 'silent 16'], ['plan-04', 60, 'silent 8'], ['plan-04', 120, 'silent 16'], ['plan-05', 60, 'silent 30']] },
 };
 const ORDER = 'NextSafe', tickMs = 400, part = PARTS[arg('--seed', '')]!, seed = arg('--seed', '');
 if (!part) throw Error('no such part');
@@ -42,6 +44,9 @@ edit('scripts/ironman-live-run/ready-rows.json', t => {
     j.orders[ORDER] = { practice: 'rehearsal', cuts: (JSON.parse(readFileSync(join(root, 'packages/planner/src/ironman-seeds.json'), 'utf8')) as { cuts: Record<string, string[]> }).cuts[ORDER] };
     return JSON.stringify(j, null, 1) + '\n';
 });
+if (part.steps) edit('scripts/ironman-live-run/plan-stages.ts', t => t.replace(/('witchs-potion': \{\s+steps: )\[.*\],/, `$1${part.steps},`));
+// A practice world has longer limits for a silent connection. This one gets the live ones.
+edit('packages/core/src/tick-stream.ts', t => t.replace('isLocalServer(server) ? undefined : LIVE_TICK_IDLE_MS', '(isLocalServer(server), LIVE_TICK_IDLE_MS)'));
 say('registered', name);
 const out = join(root, '.practice', 'route-chain', 'ironman-plan-stages', `seed-${seed}`, 'launch');
 mkdirSync(out, { recursive: true });
@@ -51,17 +56,22 @@ mkdirSync(join(root, '.practice', 'live', 'status'), { recursive: true });
 for (const k of ['IRONMAN_PLAN_ACCOUNT', 'IRONMAN_PUBLIC_PLAN', 'ROUTE_CHAIN_HYDRATE_FROM', 'ROUTE_CHAIN_GUESS_JOBS', 'BENCH_SKIP_PLANNERS']) delete process.env[k];
 process.env.RANDOM_EVENTS = '0';
 const stack = await startStack({ tickMs, xpRate: 25, gateway: false, ports: { engine: ISOLATED.engine, gateway: ISOLATED.gateway }, readyTimeoutMs: 300_000, engineEnv: ISOLATED_ENGINE_ENV, instance: 'launch',
-    enginePreload: { module: join(root, 'scripts/measure/launch-world.ts'), env: { SIM_ENGINE_LIVE_SHELVES: '1', SIM_ENGINE_LIVE_CROWD: '1', SIM_EVENT_FILE: join(out, 'world-events.json'), LAUNCH_TICKS: join(out, 'ticks.txt') } } });
+    enginePreload: { module: join(root, 'scripts/measure/launch-world.ts'), env: { SIM_ENGINE_LIVE_SHELVES: part.shelves ?? '1', SIM_ENGINE_LIVE_CROWD: '1', SIM_EVENT_FILE: join(out, 'world-events.json'), LAUNCH_TICKS: join(out, 'ticks.txt') } } });
 for (const k of ['RANDOM_EVENTS', 'GITHUB_ACTIONS', 'CI']) delete process.env[k];
 const world = readFileSync(stack.logs.engine, 'utf8').split(/\r?\n/).filter(l => /^(SIM_LIVE_|LAUNCH_WORLD)/.test(l));
 say('world', world);
 // The relay: a cut closes each connection and refuses new ones for 20 s.
 const PORT = 8950, pairs = new Set<Socket>();
-let closedUntil = 0;
+let closedUntil = 0, silentUntil = 0;
+const engineSide = new Set<Socket>();
+const speak = () => { if (Date.now() >= silentUntil) for (const b of engineSide) b.resume(); };
 const relay = createServer(a => {
     if (Date.now() < closedUntil) { a.destroy(); return; }
     const b = connect(ISOLATED.engine, '127.0.0.1');
     for (const [x, y] of [[a, b], [b, a]] as const) { pairs.add(x); x.setNoDelay(true); x.on('error', () => y.destroy()); x.on('close', () => { pairs.delete(x); y.destroy(); }); x.pipe(y); }
+    engineSide.add(b);
+    b.on('close', () => engineSide.delete(b));
+    if (Date.now() < silentUntil) b.pause();
 });
 await new Promise<void>(ok => relay.listen(PORT, '127.0.0.1', ok));
 try {
@@ -73,10 +83,10 @@ try {
         writeFileSync(join(players, `${low}.sav`), readFileSync(join(root, part.save)));
     }
     const stops = [liveStopFile(name), simStopFile(name)], acts = [...(part.acts ?? [])], end = t0 + part.minutes * 60_000;
-    let over = '', begin = part.from ? ['--from', part.from] : ['--resume'];
+    let over = '', begin = part.stage ? ['--stage', part.stage] : part.from ? ['--from', part.from] : ['--resume'];
     for (let start = 1; start <= 14 && !over; start++) {
         const job: Job = { account: name, script: 'scripts/ironman-live-run/live-runner.ts', role: 'rehearsal', goal: 'launch rehearsal', maxRestarts: 0, enabled: true, repeat: false,
-            args: ['--account', name, '--alt', 'Mightyrod', '--arrav-alt', 'ThirdLeg', '--plan', 'optimized', ...begin, '--ready-only'] };
+            args: ['--account', name, '--alt', 'Mightyrod', '--arrav-alt', 'ThirdLeg', '--plan', 'optimized', ...begin, ...(part.steps ? [] : ['--ready-only'])] };
         const parsed = parseJob(job);
         if ('error' in parsed) throw Error(parsed.error);
         // openBot reads the practice stop file for a practice account, and the supervisor reads the live one.
@@ -101,6 +111,7 @@ try {
             acts.shift();
             say('act', next);
             if (next[2] === 'cut') { cut = true; closedUntil = Date.now() + 20_000; for (const s of pairs) s.destroy(); }
+            else if (next[2].startsWith('silent')) { const ms = Number(next[2].split(' ')[1]) * 1000; cut = true; silentUntil = Date.now() + ms; for (const b of engineSide) b.pause(); setTimeout(speak, ms + 20); }
             else if (next[2] === 'stop') { planned = true; stop('in the middle of a row'); }
             else { planned = true; Bun.spawnSync(['pkill', '-9', '-f', 'live-runner.ts']); }
         }, 1_000);
@@ -109,8 +120,8 @@ try {
         closeSync(fd);
         const text = readFileSync(log, 'utf8').split(/\r?\n/);
         say(`end ${start}`, { code, row, rowSec: Math.round((Date.now() - since) / 1000), planned, cut, afterStopSec: asked ? (Date.now() - asked) / 1000 : null });
-        for (const l of text.filter(l => /^\[live-runner\] (?!Receipt)|IRONMAN_ROUTE_READY|^RESULT|^SUPERVISE|REFUSED|_FAILED|^STAGE_LEDGER|^PLAN_ROW_(?!STEP_START|PROVISIONED|DONE)|^LOGOUT|DEATH|Error:/.test(l))) console.log('  ' + l.slice(0, 230));
-        if (part.from && !planned && !cut && !over) over = 'the part ended by itself';
+        for (const l of text.filter(l => /^\[live-runner\] (?!Receipt)|IRONMAN_ROUTE_READY|^RESULT|^SUPERVISE|REFUSED|_FAILED|STALL|stalled|^LEDGER|^STAGE_LEDGER|^PLAN_ROW_(?!STEP_START|PROVISIONED|DONE)|^LOGOUT|DEATH|Error:/.test(l))) console.log('  ' + l.slice(0, 230));
+        if ((part.from || part.stage) && !planned && !cut && !over) over = 'the part ended by itself';
         begin = ['--resume'];
         if (!over) await Bun.sleep(5_000);
     }
