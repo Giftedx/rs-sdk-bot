@@ -100,6 +100,11 @@ describe('Banked mining profiles (coal, gold, heroes-runite)', () => {
         expect(resolveOreArea('gold', { craftingLevel: 40, hasBrownApron: true })).toEqual(ORE_AREAS['gold-crafting']);
         expect(resolveOreArea('gold', { siteOverride: 'alkharid' })).toEqual(ORE_AREAS['gold-alkharid']);
         expect(resolveOreArea('heroes-runite')).toEqual(ORE_AREAS['heroes-runite']);
+        expect(resolveOreArea('gold', { siteOverride: 'Rimmington' })).toEqual(ORE_AREAS.gold);
+        expect(() => resolveOreArea('gold', { siteOverride: 'gold-alkharid' })).toThrow('ORE_SITE=gold-alkharid is no gold site: alkharid, al-kharid, rimmington, crafting-guild');
+        expect(() => resolveOreArea('coal', { siteOverride: 'alkharid' })).toThrow('ORE_SITE=alkharid is no coal site: barbarian, mining-guild, falador');
+        expect(() => resolveOreArea('mixed', { siteOverride: 'alkharid' })).toThrow('ORE_SITE=alkharid is no mixed site: none');
+        expect(resolveOreArea('mixed', { siteOverride: '' })).toEqual(ORE_AREAS.mixed);
 
         const coalRock = { id: 2096, name: 'Rocks', x: 3032, z: 9737, level: 0, distance: 1, options: ['Mine'], optionsWithIndex: [{ opIndex: 1, text: 'Mine' }] };
         const goldRock = { id: 2098, name: 'Rocks', x: 2977, z: 3233, level: 0, distance: 1, options: ['Mine'], optionsWithIndex: [{ opIndex: 1, text: 'Mine' }] };
