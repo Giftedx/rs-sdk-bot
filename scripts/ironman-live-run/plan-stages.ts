@@ -1958,7 +1958,7 @@ export const LATE_QUEST_STEPS: Readonly<Record<string, { steps: readonly RowStep
     // the colours of the flag, so the sweep after them fetches only the dyes that it takes. It ends outside Port Phasmatys.
     'ghosts-ahoy': {
         steps: [AHOY_TALKS_STEP, strictSweep('ahoy', GHOSTS_AHOY)],
-        evidence: 'Ghosts Ahoy: extra:ahoy-gather from the castle of Fenkenstrain with the goods of a late account, extra:ahoy-full with the kit in the bank, extra:ahoy-far from Varrock, extra:ahoy-weak and extra:ahoy-wreck-weak with half of the hitpoints, and extra:ahoy-wreck, extra:ahoy-island and extra:ahoy-petition from a stop inside it',
+        evidence: 'Ghosts Ahoy: extra:ahoy-gather from the castle of Fenkenstrain with the goods of a late account, extra:ahoy-full with the kit in the bank, extra:ahoy-far from Varrock, extra:ahoy-no-bones there without bones or tokens, extra:ahoy-weak and extra:ahoy-wreck-weak with half of the hitpoints, and extra:ahoy-wreck, extra:ahoy-island and extra:ahoy-petition from a stop inside it',
     },
     // Ghosts Ahoy ends with a Camelot Teleport beside the bank of Seers' Village, where this sweep starts.
     'mountain-daughter': {
