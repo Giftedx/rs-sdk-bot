@@ -134,11 +134,12 @@ export function cutFailure(log: string): { step: string | null; line: string | n
 /** A row with no work left logs in nothing, so the bench finds no end save and calls it failed. Live takes 0 to 3 ticks there. */
 const endedOffline = (log: string | null): boolean => !!log && /^PLAN_ROW_IDLE \{/m.test(log) && /^RESULT ok live \S+ complete offline\r?$/m.test(log) && !/^(?:START|LOGOUT|LEDGER) /m.test(log);
 
-/** Deaths, second tries of a step and the lowest Hitpoints of a row log, in few words. */
+/** Deaths, failed steps, second tries of a step and the lowest Hitpoints of a row log, in few words. A row can pass after a failed step. */
 export function troubleOf(log: string): string {
     const deaths = [...log.matchAll(/^(?:CUT1\| )?DEATH at=(\S+).*? by=(\S+)/gm)].map(m => `death ${m[1]} ${m[2]}`);
     const again = [...log.matchAll(/^(?:CUT1\| )?PLAN_ROW_STEP_AGAIN /gm)].length, low = [...log.matchAll(/^(?:CUT1\| )?RESULT .*?\bhpMin=(\d+)/gm)].map(m => Number(m[1]));
-    return [...deaths, ...(again ? [`again ${again}`] : []), ...(low.length ? [`hpMin ${Math.min(...low)}`] : [])].join(', ');
+    const failed = [...log.matchAll(/^(?:CUT1\| )?PLAN_ROW_STEP \{.*"result":"RESULT fail/gm)].length;
+    return [...deaths, ...(failed ? [`failed steps ${failed}`] : []), ...(again ? [`again ${again}`] : []), ...(low.length ? [`hpMin ${Math.min(...low)}`] : [])].join(', ');
 }
 
 /** Reads one `route-chain.ts --probe <row> --cut-tick <n>` run: its AUDIT_STAGE line and the worker log. */
