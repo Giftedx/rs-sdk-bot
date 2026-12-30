@@ -474,15 +474,18 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         lost = null;
         const a = l?.pending.action;
         if (!l || !a || stopped || l.at !== s.tick() || sentAt !== l.at || sent === 0) return;
-        if (a.type !== 'interactNpc' && a.type !== 'interactLoc' && a.type !== 'useItemOnLoc') return;
+        const onNpc = a.type === 'interactNpc' || a.type === 'useItemOnNpc';
+        if (!onNpc && a.type !== 'interactLoc' && a.type !== 'useItemOnLoc') return;
+        // An item used on an NPC has the same walk and the same input cost as a click on it.
+        const like = onNpc ? { ...a, type: 'interactNpc' } : a;
         const st = s.sdk.getState();
         if (st?.player?.delayed) return;
-        if (targetDistance(a, st) <= (a.type === 'interactNpc' ? 1 : 2)) {
+        if (targetDistance(like, st) <= (onNpc ? 1 : 2)) {
             const p = st?.player;
-            if (a.type !== 'interactNpc' && p) watch = { pending: l.pending, at: l.at, x: p.worldX, z: p.worldZ, level: p.level, still: 0 };
+            if (!onNpc && p) watch = { pending: l.pending, at: l.at, x: p.worldX, z: p.worldZ, level: p.level, still: 0 };
             return;
         }
-        if (sent + actionInputCost(a, st) > TICK_INPUTS) return;
+        if (sent + actionInputCost(like, st) > TICK_INPUTS) return;
         send({ ...a });
         stats.resends++;
         pending = { ...l.pending, still: 0 };

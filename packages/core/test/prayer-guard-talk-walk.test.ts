@@ -30,7 +30,7 @@ function walkWorld() {
                     if (interaction) { interaction = null; cleared++; }
                     active[a.prayerIndex] = !active[a.prayerIndex];
                     if (active[a.prayerIndex]) for (const i of [12, 13, 14]) if (i !== a.prayerIndex) active[i] = false;
-                } else if (a.type === 'interactNpc') interaction = `interactNpc:${a.npcIndex}`;
+                } else if (a.type === 'interactNpc' || a.type === 'useItemOnNpc') interaction = `interactNpc:${a.npcIndex}`;
             }
             // The player runs 2 tiles a tick toward the NPC it interacts with, and stops next to it.
             const target = interaction ? npcs.find(n => `interactNpc:${n.index}` === interaction) : undefined;
@@ -43,12 +43,12 @@ function walkWorld() {
     return { npcs, client, s, advance, setAnim, setDialog, active, get interaction() { return interaction; }, get cleared() { return cleared; } };
 }
 
-test('a protect toggle during a walk to talk sends the talk again after the toggle', () => {
+for (const click of [{ type: 'interactNpc', optionIndex: 1 }, { type: 'useItemOnNpc', itemSlot: 4 }]) test(`a protect toggle during a walk sends the ${click.type} again after the toggle`, () => {
     const w = walkWorld();
     const guard = startPrayerGuard(w.s);
     w.npcs.push({ index: 5, id: 4000, name: 'Waydar', x: 3214, z: 3200, distance: 14, targetIndex: -1, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] });
     w.advance(2);
-    w.client.executeBotAction({ type: 'interactNpc', npcIndex: 5, optionIndex: 1 });
+    w.client.executeBotAction({ ...click, npcIndex: 5 });
     w.advance(1);
     w.npcs.push({ index: 6, id: 4001, name: 'Scorpion', x: 3203, z: 3200, distance: 3, hp: 10, targetIndex: 32768 + 7, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
     w.advance(3);
