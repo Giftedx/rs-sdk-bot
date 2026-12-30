@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { coinRepairStep, ironBarStep, lostNailSteps } from '../../../scripts/ironman-live-run/plan-row-live';
-import { FAVOUR_RUNECRAFT_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
+import { coinRepairStep, ironBarStep, lostLoopSteps, lostNailSteps } from '../../../scripts/ironman-live-run/plan-row-live';
+import { BODY_TALISMAN_STEP, FAVOUR_RUNECRAFT_STEP, IRON_BAR_QUESTS, planRowSpec, type RowStep } from '../../../scripts/ironman-live-run/plan-stages';
+import { loadIronmanNextCuts, loadIronmanNextOrder } from '../../planner/src/ironman-schedule';
 import { coinsMissing } from '../src/quest/prep-utils';
 
 const DIR = join(import.meta.dir, '../../../scripts/generated');
@@ -74,4 +75,18 @@ test('no quest writes a text of its own for missing coins: coinsMissing has the 
     const built = ['scripts/generated', 'scripts/route'].flatMap(d => readdirSync(join(DIR, '../..', d)).filter(f => /\.ts$/.test(f) && !/(?:\.test|-owned)\.ts$/.test(f))
         .filter(f => /['`][^'`\n]*\b(?:short of|not enough|too few) coins\b/.test(readFileSync(join(DIR, '../..', d, f), 'utf8').replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, ''))));
     expect(built).toEqual([]);
+});
+
+test('a Runecraft loop with no talisman gets one from the guards, and the runes of the row again', () => {
+    const spec = planRowSpec('rc-fire-yanille', loadIronmanNextOrder()!, loadIronmanNextCuts());
+    if (!spec || !('steps' in spec)) throw Error('no steps');
+    const [guild, loop, quest] = spec.steps, no = (what: string) => `RESULT fail rc-body-loop {"trips":0,"failure":"Error: the bank has no ${what}  xp= at=3011,3355,0"}`;
+    const texts = (what: string, text = loop!.text) => lostLoopSteps(text, no(what), spec.steps).map(s => s.text);
+    expect(texts('talisman 1446')).toEqual([BODY_TALISMAN_STEP.text, guild!.text]);
+    expect(texts('talisman 1446, rune 556')).toEqual([BODY_TALISMAN_STEP.text, guild!.text]);
+    expect(texts('rune 556')).toEqual([guild!.text]);
+    // A death, the air talisman of the levels below 20 and another step have no such way back.
+    expect(texts('talisman 1438')).toEqual([]);
+    expect(texts('talisman 1446', quest!.text)).toEqual([]);
+    expect(lostLoopSteps(loop!.text, 'RESULT fail rc-body-loop {"failure":"stopped at mine: died"}', spec.steps)).toEqual([]);
 });

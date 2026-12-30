@@ -43,8 +43,14 @@ export function snapshot(st: any): DeathSnapshot | null {
     };
 }
 
-/** True when a run in a straight line from `at` cannot reach the death tile in `left` ticks. */
-export const outOfReach = (d: Tile, at: { x: number; z: number }, left: number): boolean => left <= 0 || cheb(at, d) > left * RUN_TILES_PER_TICK;
+/** The rune essence mine. Only a wizard's teleport goes in, to one of 22 tiles (essence_mine.rs2:25), so no walk plan ends there. */
+const inEssenceMine = (t: { x: number; z: number }): boolean => t.x >= 2880 && t.x <= 2943 && t.z >= 4800 && t.z <= 4863;
+/** Aubury's shop in Varrock, the nearest of those wizards to the respawn: 239 tiles. */
+const AUBURY = { x: 3253, z: 3401, level: 0 };
+
+/** True when a run in a straight line from `at` cannot reach the death tile, or the way into its mine, in `left` ticks. */
+export const outOfReach = (d: Tile, at: { x: number; z: number }, left: number): boolean =>
+    left <= 0 || cheb(at, inEssenceMine(d) && !inEssenceMine(at) ? AUBURY : d) > left * RUN_TILES_PER_TICK;
 
 // Null when the bot can go back, else the reason it cannot.
 export function deathPlan(d: DeathSnapshot, now: number, at: { x: number; z: number; level: number }): string | null {
@@ -85,6 +91,21 @@ async function wearBack(s: RecoverySession, worn: readonly number[]): Promise<nu
     return n;
 }
 
+/** From the respawn through Aubury's teleport into the essence mine. */
+async function enterEssenceMine(s: RecoverySession, o: RecoveryOptions, signal: AbortSignal, ticks: number): Promise<{ ok: boolean; reason?: string; detail?: string }> {
+    const inside = (st: any) => !!st?.player && inEssenceMine({ x: st.player.worldX, z: st.player.worldZ });
+    if (inside(s.sdk.getState())) return { ok: true };
+    const walked = await o.walk(AUBURY, signal, ticks);
+    if (!walked.ok) return walked;
+    for (let i = 0; i < 3 && !signal.aborted; i++) {
+        const npc = (s.sdk.getState()?.nearbyNpcs ?? []).find((n: any) => /^aubury$/i.test(n.name ?? ''));
+        const op = npc?.optionsWithIndex?.find((x: any) => /teleport/i.test(x.text ?? ''));
+        if (npc && op) await s.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: op.opIndex, reason: 'death-recovery' });
+        if (await waitUntil(s, inside, { timeoutTicks: 12, signal })) return { ok: true };
+    }
+    return { ok: false, reason: 'no-mine-teleport' };
+}
+
 // Runs the recovery and returns its result line (also logged).
 export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: RecoveryOptions): Promise<string> {
     const begin = s.tick();
@@ -112,7 +133,9 @@ export async function recoverDeath(s: RecoverySession, d: DeathSnapshot, o: Reco
             await s.direct({ type: 'walkTo', x: d.at.x, z: d.at.z, running: true, reason: 'death-recovery' });
             if (await waitUntil(s, near, { timeoutTicks: NEAR_WALK, signal: stop.signal })) walked = { ok: true };
         }
-        if (!walked.ok && !stop.signal.aborted) walked = await o.walk(d.at, stop.signal, deadline - s.tick());
+        const entered = walked.ok || stop.signal.aborted || !inEssenceMine(d.at) ? null : await enterEssenceMine(s, o, stop.signal, deadline - s.tick());
+        if (entered && !entered.ok) walked = entered;
+        else if (!walked.ok && !stop.signal.aborted) walked = await o.walk(d.at, stop.signal, deadline - s.tick());
     } finally { off(); walk = s.tick() - begin; }
     const q = s.sdk.getState()?.player;
     if (!q || q.level !== d.at.level || cheb({ x: q.worldX, z: q.worldZ }, d.at) > 1) return done('skip-walk', ` now=${q ? `${q.worldX},${q.worldZ},${q.level}` : '?'} reason=${walked.reason ?? 'not-there'}${walked.detail ? ` detail=${walked.detail.slice(0, 160)}` : ''}`);

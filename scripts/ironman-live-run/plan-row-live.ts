@@ -75,7 +75,7 @@ import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
+import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
 import { MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
@@ -1284,6 +1284,16 @@ export function lostNailSteps(text: string, result: string, steps: readonly RowS
     const at = steps.findIndex(s => sweepQuestName(s.text) === sweepQuestName(text)), quest = steps[at]?.quest;
     const supply = quest ? steps.slice(0, at).filter(s => s.quest === quest && !sweepQuestName(s.text)) : [];
     return supply.some(s => s.text.startsWith(STEEL_NAIL_SCRIPT)) ? supply : [];
+}
+/**
+ * The steps that give the Runecraft loop its goods again after a death took them (rc-body-loop.ts takeKit): the guards of
+ * Ardougne for the body talisman, because no shop or spawn has one, and the Guild visit of the row for the runes.
+ */
+export function lostLoopSteps(text: string, result: string, steps: readonly RowStep[]): RowStep[] {
+    const lost = text.startsWith('scripts/route/rc-body-loop.ts 99 ') ? /\bthe bank has no ((?:(?:pickaxe|talisman \d+|rune \d+)(?:, )?)+)/.exec(result)?.[1] : undefined;
+    const talisman = !!lost && /\btalisman 1446\b/.test(lost);
+    if (!talisman && !/\brune \d/.test(lost ?? '')) return [];
+    return [...(talisman ? [BODY_TALISMAN_STEP] : []), ...steps.filter(s => s.text.startsWith('scripts/route/guild-runes.ts '))];
 }
 /**
  * The step that makes an iron bar before a quest that uses one up (IRON_BAR_QUESTS), or null. No shop sells a bar, so a
@@ -2736,11 +2746,14 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             await runStep(farm, null, COIN_FARMS);
             return runStep(repeatedText(text), step, farms + 1, attempt);
         }
-        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : lostNailSteps(text, result, 'steps' in info.spec ? info.spec.steps : []);
+        const nails = stepResultOk(step, result) || nailTries >= FIGHT_TRIES ? [] : [lostNailSteps, lostLoopSteps].flatMap(lost => lost(text, result, 'steps' in info.spec ? info.spec.steps : []));
         if (nails.length) {
             nailTries++;
-            emit(`PLAN_ROW_NAILS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
-            for (const supply of nails) if (stepDecision(supply, observedView()).run) await runStep(supply.text, supply);
+            emit(`PLAN_ROW_GOODS_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: nailTries, steps: nails.map(s => s.text) })}`);
+            for (const lost of nails) {
+                const view = observedView(), supply = runecraftGuildStep(lost, view);
+                if (stepDecision(supply, view).run) await runStep(supply.text, supply);
+            }
             return runStep(text, step, farms, attempt);
         }
         // A death took a tool of the start kit. When no source has a new one, the step's own failure stands.

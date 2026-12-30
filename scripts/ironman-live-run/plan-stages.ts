@@ -472,6 +472,8 @@ export const ALL_THREAD = 1 + CURSE_KIT_THREAD + FENK_THREAD;
 const CURSE_SUPPLY_DONE = { skill: 'Magic', level: 99 };
 /** The body talisman takes the Runecraft loop to 99 (rc-fire-yanille). */
 const RUNECRAFT_SUPPLY_DONE = { skill: 'Runecraft', level: 99 };
+/** guard.rs2 drops the talisman on 3 of 128 kills: 300 kills miss it in 1 of 1,200 runs, 500 kills in 1 of 140,000. */
+export const BODY_TALISMAN_STEP: RowStep = { text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=500 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE };
 /** The Superheat row's natures and staff speed up only Smithing XP: at Smithing 99 (IronKilt's order) they buy nothing. */
 const SUPERHEAT_SUPPLY_DONE = { skill: 'Smithing', level: 99 };
 export const threadOrder = (count: number): RowStep => ({
@@ -1423,9 +1425,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         items: ['Staff of earth', 'Thread'], evidence: 'extra:zaff-staff-earth',
     },
-    // guard.rs2 drops the talisman on 3 of 128 kills: 300 kills miss it in 1 of 1,200 runs, 500 kills in 1 of 140,000.
     'body-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=500 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE }], items: ['Body talisman'],
+        steps: [BODY_TALISMAN_STEP], items: ['Body talisman'],
         evidence: 'fighter:ardougne_guard hosted run 47449909718',
     },
     'magic-66-curse': {
@@ -2365,10 +2366,10 @@ const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(
 
 /** Cut quest-again: a quest that stops (a death, low hitpoints) runs once more and goes on from the journal stage, in a sweep,
  *  in a cook-job and in a run of its own (questResumable). A row with a partner keeps one try, because the partner is staged for
- *  one meeting. A Lundail trip has three tries: a death there costs the coins of the trip, and without the trip the later rows
+ *  one meeting. The Runecraft loop goes on from the pack or the bank after a death. A Lundail trip has three tries: a death there costs the coins of the trip, and without the trip the later rows
  *  buy at the Guild and train Magic by Curse. */
 const questsAgain = (spec: StepRow): StepRow => spec.needsAlt ? spec : {
-    ...spec, steps: spec.steps.map(s => s.text.startsWith('scripts/route/lundail-laws.ts ') ? { ...s, tries: 3 } : questResumable(/^scripts\/aio-quester\.ts (?:sweep |cook-job )?(\S+)/.exec(s.text)?.[1] ?? '') ? { ...s, tries: 2, mustPass: true } : s),
+    ...spec, steps: spec.steps.map(s => s.text.startsWith('scripts/route/lundail-laws.ts ') ? { ...s, tries: 3 } : s.text.startsWith('scripts/route/rc-body-loop.ts 99 ') || questResumable(/^scripts\/aio-quester\.ts (?:sweep |cook-job )?(\S+)/.exec(s.text)?.[1] ?? '') ? { ...s, tries: 2, mustPass: true } : s),
 };
 const lastRows = new Map<string, string | undefined>();
 /** lateQuestRow of `order` with the moves of its `cuts`. */

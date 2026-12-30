@@ -528,6 +528,7 @@ describe('the cuts of an account order', () => {
             if (!spec || !('steps' in spec)) continue;
             for (const s of spec.steps.filter(s => s.mustPass)) {
                 expect(spec.needsAlt).toBeFalsy();
+                if (row === 'rc-fire-yanille') continue;
                 expect(questResumable(/^scripts\/aio-quester\.ts (?:sweep |cook-job )?(\S+)/.exec(s.text)![1]!)).toBe(true);
             }
         }
@@ -543,6 +544,12 @@ describe('the cuts of an account order', () => {
         // A quest with no resume stage and the supply steps of a quest keep one try.
         for (const quest of ['arrav', 'hero', 'watchtower-prep']) expect(afterFailure(step(quest), 1)).toBe('stop');
         expect(played.map(s => s.text)).toEqual(steps(without).map(s => s.text));
+    });
+    test('quest-again gives the Runecraft loop a second try after a death', () => {
+        const loops = (own: string[]) => (planRowSpec('rc-fire-yanille', NEXT, own) as { steps: RowStep[] }).steps.filter(s => s.text.startsWith('scripts/route/rc-body-loop.ts 99 '));
+        const again = loops(['favour-runecraft', 'quest-again']);
+        expect(again.map(s => [afterFailure(s, 1), afterFailure(s, 2)])).toEqual([['again', 'stop'], ['again', 'stop']]);
+        expect(again.map(s => s.text)).toEqual(loops(['favour-runecraft']).map(s => s.text));
     });
     test('quest-again gives each Lundail trip three tries, and then the row goes on without it', () => {
         const rows = NEXT.filter(row => { const spec = planRowSpec(row, NEXT, ['quest-again']); return spec && 'steps' in spec && spec.steps.some(s => s.text.startsWith('scripts/route/lundail-laws.ts ')); });
