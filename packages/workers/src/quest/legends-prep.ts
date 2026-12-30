@@ -1175,6 +1175,8 @@ export async function acquireCosmicRunes(
                 const natRow = shopItems.find((si) => si.id === NATURE_RUNE || /^nature rune$/i.test(si.name ?? ''));
                 stock = natRow?.count ?? 0;
                 firstStock ??= stock;
+                // A rune or two came back during the casts: they wait with the rest.
+                if (opts.natureWait && round && stock < NATURE_WAIT_LEAST && selfFund.totalNatures - naturesBought >= NATURE_WAIT_LEAST) break;
                 const chunk = natRow ? lundailMaxAffordableNatures(q.cnt(995), natRow.count, selfFund.totalNatures - naturesBought) : 0;
                 if (chunk > 0) {
                     const before = q.cnt(NATURE_RUNE);
@@ -1193,7 +1195,7 @@ export async function acquireCosmicRunes(
             naturesBought += boughtNow;
             await castNatures();
         }
-        const missing = magicLvl() < selfFund.toLevel && stock <= 0 && firstStock !== undefined ? selfFund.totalNatures - naturesBought : 0;
+        const missing = magicLvl() < selfFund.toLevel && stock < NATURE_WAIT_LEAST && firstStock !== undefined ? selfFund.totalNatures - naturesBought : 0;
         const wait = opts.natureWait && missing >= NATURE_WAIT_LEAST
             ? restockWait(`${q.s.name}:lundail-natures`, { missing, found: firstStock!, left: Math.max(0, stock), every: LUNDAIL_RESTOCK_TICKS, maxTicks: opts.natureWait }) : 0;
         if (wait) await q.fail(`Lundail's nature shelf is drained: found ${firstStock}, ${missing} missing after ${alchCasts} casts (${waitRestockText(wait)})`);
