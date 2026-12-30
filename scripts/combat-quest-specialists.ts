@@ -1260,6 +1260,22 @@ export function facing<T extends { index: number }>(strangers: readonly T[], cli
 /** Ticks that swings lost: a tank is hit on multiples of the weapon speed, so the rest of a gap is a delay. */
 export const lostSwingTicks = (gap: number, attackRate: number): number => (gap > 0 ? gap % attackRate : 0);
 
+/**
+ * The slots to drop so that a potion kit of `need` slots fits: first what is no potion, then the open super potions, then
+ * the open prayer potions, then the full ones. Without the room the tank keeps the kit, and the prayers run out.
+ */
+export function handoverDrops(inventory: readonly { id: number; slot: number }[], need: number): number[] {
+    const excess = inventory.length + need - 28;
+    if (excess <= 0) return [];
+    const supers: readonly number[] = [...SUPER_ATTACK_IDS, ...SUPER_STRENGTH_IDS];
+    const prayer: readonly number[] = PRAYER_POT_IDS;
+    const rank = (id: number) =>
+        supers.includes(id) ? (id === SUPER_ATTACK_IDS[0] || id === SUPER_STRENGTH_IDS[0] ? 3 : 1)
+            : prayer.includes(id) ? (id === PRAYER_POT_IDS[0] ? 4 : 2)
+                : 0;
+    return [...inventory].sort((a, b) => rank(a.id) - rank(b.id)).slice(0, excess).map(i => i.slot);
+}
+
 /** A drink shows in the state one tick later, so the same kind is not taken twice in a row. */
 export const DRINK_GAP_TICKS = 3;
 
@@ -1375,8 +1391,11 @@ export async function runWildyPvpSwings(
             continue;
         }
 
-        if (tradeAsked(s, opts.supplierName) && 28 - s.sdk.getInventory().length >= kitSlotTotal(KEEP_POTION_KIT)) {
+        if (tradeAsked(s, opts.supplierName)) {
             try {
+                const drops = handoverDrops(s.sdk.getInventory(), kitSlotTotal(KEEP_POTION_KIT));
+                for (const slot of drops) void s.direct({ type: 'dropItem', slot, reason: 'SDK' });
+                if (drops.length > 0) await waitTicks(s, 1);
                 await receiveSupplyKit(s, opts.supplierName, KEEP_POTION_KIT, opts.shouldStop, { skipWalk: true, timeoutTicks: 40 });
                 r.handovers++;
             } catch (e) {
@@ -1404,13 +1423,16 @@ export async function runWildyPvpSwings(
             inventory: s.sdk.getInventory(),
         });
         for (const prayerIndex of upkeep.prayers) void s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' });
-        const drinks = upkeep.drinkSlot !== null && now - lastDrink >= DRINK_GAP_TICKS;
+        // An inventory action ends the attack. Right after a swing the next one is still 3 ticks away, so it costs nothing.
+        const phase = lastXpTick === null ? 0 : (now - lastXpTick) % attackRate;
+        const drinks = upkeep.drinkSlot !== null && phase <= 1 && now - lastDrink >= DRINK_GAP_TICKS;
+        const drops = upkeep.dropSlot !== null && phase <= 1;
         if (drinks) {
             r.doses++;
             lastDrink = now;
             void s.direct({ type: 'useInventoryItem', slot: upkeep.drinkSlot!, optionIndex: 1, reason: 'SDK' });
         }
-        if (upkeep.dropSlot !== null) void s.direct({ type: 'dropItem', slot: upkeep.dropSlot, reason: 'SDK' });
+        if (drops) void s.direct({ type: 'dropItem', slot: upkeep.dropSlot!, reason: 'SDK' });
 
         const target = stickyTank(rankKeepRelogTanks(players, opts.tankNames, undefined, myCb), current);
         if (!target) {
@@ -1422,7 +1444,7 @@ export async function runWildyPvpSwings(
             if (changed && current !== null) r.tankChanges++;
             current = name;
             // An inventory action, a dialog (a level up) or a new tank ends the attack: click again in the same tick.
-            const interrupted = drinks || upkeep.dropSlot !== null || !!s.sdk.getDialog()?.isOpen;
+            const interrupted = drinks || drops || !!s.sdk.getDialog()?.isOpen;
             if (changed || interrupted || now - lastClick >= attackRate) {
                 lastClick = now;
                 void s.direct({ type: 'interactPlayer', playerIndex: target.index, optionIndex: 2, reason: 'SDK' });
@@ -1723,7 +1745,7 @@ export async function runCompanionRole(
                 }
             }
             const wantsRebank = normal
-                ? tankWantsRebank({ food: foodCount, otherTanks: otherTanksAtPost, idleTicks: s.tick() - lastHit, holdsKit: holdsKit(), hp })
+                ? tankWantsRebank({ food: foodCount, otherTanks: otherTanksAtPost, idleTicks: s.tick() - lastHit, holdsKit: holdsKit() })
                 : (foodCount <= 10 && otherTanksAtPost >= 2) || (foodCount <= 5 && otherTanksAtPost >= 1) || foodCount <= 1;
             if (wantsRebank && await rebank()) continue;
             await waitTicks(s, 1);
@@ -1738,9 +1760,9 @@ export async function runCompanionRole(
  * When a tank for normal swings leaves for food. The tank that takes the swings stays until its food is nearly gone,
  * because a trip takes the same time for any amount. A tank that is not hit fills up while another one is there.
  */
-export function tankWantsRebank(t: { food: number; otherTanks: number; idleTicks: number; holdsKit: boolean; hp: number }): boolean {
-    if (t.holdsKit) return t.food === 0 && t.hp <= 50;
+export function tankWantsRebank(t: { food: number; otherTanks: number; idleTicks: number; holdsKit: boolean }): boolean {
     if (t.food <= 1) return true;
+    if (t.holdsKit) return false;
     if (t.otherTanks === 0) return false;
     return t.food <= 3 || (t.food <= 18 && t.idleTicks >= 10);
 }

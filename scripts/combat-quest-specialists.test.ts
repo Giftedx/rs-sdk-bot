@@ -314,6 +314,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(SPECIALIST_COMBAT_QUESTS_CASES.map(c => c.key)).toEqual([
             'extra:specialist-setup',
             'extra:specialist-three-boards',
+            'extra:specialist-three-boards-def40',
             'extra:specialist-swings-def1',
             'extra:specialist-swings-def40',
             'extra:specialist-swings-killer',
@@ -645,16 +646,26 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(planSwingUpkeep({ ...full, inventory: [], strength: { level: 83, baseLevel: 83 } })).toEqual({ drinkSlot: null, prayers: [], dropSlot: null });
     });
 
+    test('handoverDrops makes the room that the next potion kit needs', async () => {
+        const { handoverDrops } = await import('./combat-quest-specialists');
+        const inv = [2434, 2436, 145, 143, 385, 2440, 2552, 159].map((id, slot) => ({ id, slot }));
+        expect(handoverDrops(inv, 20)).toEqual([]);
+        expect(handoverDrops(inv, 22)).toEqual([4, 6]);
+        expect(handoverDrops(inv, 25)).toEqual([4, 6, 2, 7, 3]);
+        expect(handoverDrops(inv, 28)).toEqual([4, 6, 2, 7, 3, 1, 5, 0]);
+    });
+
     test('a tank for normal swings leaves when its food is gone or when another tank takes the swings', async () => {
         const { stickyTank, tankWantsRebank } = await import('./combat-quest-specialists');
-        const t = { food: 12, otherTanks: 2, idleTicks: 0, holdsKit: false, hp: 90 };
+        const t = { food: 12, otherTanks: 2, idleTicks: 0, holdsKit: false };
         expect(tankWantsRebank(t)).toBe(false);
         expect(tankWantsRebank({ ...t, food: 3 })).toBe(true);
         expect(tankWantsRebank({ ...t, food: 3, otherTanks: 0 })).toBe(false);
         expect(tankWantsRebank({ ...t, food: 1, otherTanks: 0 })).toBe(true);
         expect(tankWantsRebank({ ...t, idleTicks: 30 })).toBe(true);
         expect(tankWantsRebank({ ...t, idleTicks: 30, food: 27 })).toBe(false);
-        expect(tankWantsRebank({ ...t, food: 1, holdsKit: true })).toBe(false);
+        expect(tankWantsRebank({ ...t, food: 3, holdsKit: true })).toBe(false);
+        expect(tankWantsRebank({ ...t, food: 1, holdsKit: true })).toBe(true);
         expect(stickyTank([{ name: 'A' }, { name: 'B' }], 'b')?.name).toBe('B');
         expect(stickyTank([{ name: 'A' }, { name: 'B' }], 'c')?.name).toBe('A');
         expect(stickyTank([], 'b')).toBeUndefined();

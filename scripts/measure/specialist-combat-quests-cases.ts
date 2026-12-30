@@ -203,16 +203,16 @@ const withMindRunes = (config: SaveConfig): SaveConfig => ({
 });
 
 /** The whole route of the three boards, or its setup alone, on a fresh account with normal swings. */
-const normalSwingCase = (key: string, mode: CombatBenchMode, pass: (s: string) => boolean, timeoutMs: number): BenchCase => ({
+const normalSwingCase = (key: string, mode: CombatBenchMode, pass: (s: string) => boolean, timeoutMs: number, tankSkills: SaveConfig['skills'] = { ...TANK_SKILLS }): BenchCase => ({
     key,
     script: SELF,
     preset: 'fresh_lumbridge',
     presetConfig: {},
     scriptArgs: [mode, '{bot:s}', '{bot:t}', '{bot:u}'],
     companions: [
-        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: tankSupplierPresetConfig(COMBAT_BENCH_MODES[mode].kit) },
-        { suffix: 't', preset: 'fresh_lumbridge', presetConfig: tankPostPresetConfig(0) },
-        { suffix: 'u', preset: 'fresh_lumbridge', presetConfig: tankPostPresetConfig(2) },
+        { suffix: 's', preset: 'fresh_lumbridge', presetConfig: tankSupplierPresetConfig(COMBAT_BENCH_MODES[mode].kit, tankSkills) },
+        { suffix: 't', preset: 'fresh_lumbridge', presetConfig: tankPostPresetConfig(0, tankSkills) },
+        { suffix: 'u', preset: 'fresh_lumbridge', presetConfig: tankPostPresetConfig(2, tankSkills) },
     ],
     timeoutMs,
     pass: s => ok(s) && pass(s),
@@ -266,9 +266,12 @@ const boardAt = (s: string, board: string): number => Number(new RegExp(`^RESULT
 /** 2% under the first place of each live board (4,966 / 7,974 / 17,064 ticks). */
 export const THREE_BOARD_LIMITS = { strength: 4866, defence: 7814, hitpoints: 16722 } as const;
 
+const beatsThreeBoards = (s: string): boolean => Object.entries(THREE_BOARD_LIMITS).every(([b, max]) => boardAt(s, b) <= max);
+
 export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     normalSwingCase('extra:specialist-setup', 'strength-setup', s => /\bsetupOnly ticks=\d+/.test(s) && observedTicks(s) <= 1700, 600_000),
-    normalSwingCase('extra:specialist-three-boards', 'three-boards', s => Object.entries(THREE_BOARD_LIMITS).every(([b, max]) => boardAt(s, b) <= max), 2_400_000),
+    normalSwingCase('extra:specialist-three-boards', 'three-boards', beatsThreeBoards, 900_000),
+    normalSwingCase('extra:specialist-three-boards-def40', 'three-boards', beatsThreeBoards, 900_000, { ...TANK_SKILLS, Defence: 40 }),
     // The plan needs 316 XP a tick at Defence 1 and 286 at Defence 40 when the Strength stage starts.
     swingProbeCase('extra:specialist-swings-def1', 1, 'swing-probe', 280),
     swingProbeCase('extra:specialist-swings-def40', 40, 'swing-probe', 250),
