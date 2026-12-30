@@ -3,6 +3,7 @@
 //
 // Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
 //          [--account <name> [--live-goods]] [--fast-sim] [--run <id>] [--no-wait]
+//   No arguments: print this text. The route name alone plays the whole route on seed 7.
 //   --args "--probe <stage> --hydrate-run <id>" replays one stage. Use <first>..<last> for consecutive stages in one login.
 //   --account plays the plan order of that live account (ironman-seeds.json), not the shared order. A probe takes the
 //           account of the run that it hydrates from, and only the seeds that this run played. Exit code 2 when the
@@ -448,6 +449,12 @@ export function formatSeeds(rows: { seed: number; segments: Segment[]; result?: 
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
+  // A whole route costs a runner for each seed, so a call with no arguments starts none.
+  if (!argv.length || argv.includes('--help') || argv.includes('-h')) {
+    const head = readFileSync(import.meta.path, 'utf8').split(/\r?\n/), from = head.findIndex(l => l.startsWith('// Usage:'));
+    console.log(head.slice(from, head.findIndex(l => l.startsWith('import '))).map(l => l.slice(3)).join('\n'));
+    process.exit(argv.length ? 0 : 2);
+  }
   const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
   const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
   const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
