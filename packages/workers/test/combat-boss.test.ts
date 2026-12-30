@@ -479,6 +479,13 @@ test('knives with the shield need no prayer, a bow does, and an antifire dose la
     const bow = kbdCamp(lair({ equipment: [{ id: 861, count: 1, slot: 3 }, { id: 890, count: 500, slot: 13 }] }), new Set());
     expect(bow.ammo.slot).toBe(13);
     expect(bow.prayFight).toBe(true);
+    // The hitpoint floor of the session stands back only under a dose, with the shield or the prayer.
+    const praying = lair({ equipment: [], prayers: { prayerPoints: 40, activePrayers: Array.from({ length: 15 }, (_, i) => i === 12) } });
+    expect(knives.covered!(lair(), () => 10)).toBe(true);
+    expect(knives.covered!(lair(), () => 600)).toBe(false);
+    expect(bow.covered!(praying, () => 10)).toBe(true);
+    expect(bow.covered!(lair(), () => 10)).toBe(false);
+    expect(bow.bowSpecial).toBeUndefined();
     const [antifire, ranging, prayer] = knives.potions!;
     expect(antifire!.due(lair(), 500)).toBe(false);
     expect(antifire!.due(lair(), 595)).toBe(true);

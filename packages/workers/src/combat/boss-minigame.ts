@@ -6,6 +6,7 @@ import { isGameText } from '../../../core/src/game-messages';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
+import { hpFloorOf } from '../../../core/src/hp-floor';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -104,6 +105,8 @@ export interface DragonCamp {
     ammo: { slot: 3 | 13; ids: readonly number[] };
     minAmmo: number;
     aim: (sw: CampTile) => boolean;
+    /** Use the special attack of the magic shortbow. It can step to the target, so only where a step does no harm. */
+    bowSpecial?: boolean;
     /** Hold Protect from Magic while a dragon is in the fight. */
     prayFight?: boolean;
     /** A dragon that another player also fights is a target: several players share the lair. */
@@ -111,6 +114,9 @@ export interface DragonCamp {
     /** Take each item of a kill, and the ammunition on other tiles while the next dragon is away. */
     lootAll?: { respawn: number };
     potions?: readonly CampPotion[];
+    /** True while the potions and the prayers of the camp stop almost all of the damage. The hitpoint floor of the
+     *  session knows no antifire dose: without this it eats all the food at full hitpoints and then teleports. */
+    covered?: (st: BotWorldState, sinceDose: (doses: readonly number[]) => number) => boolean;
     /** A reason to end the camp at once. The prayers stay on for the way out. */
     retreat?: (st: BotWorldState) => string | null;
     label: string;
@@ -132,6 +138,7 @@ const BLACK_CAMP: DragonCamp = {
     ammo: { slot: 13, ids: CAMP_ARROWS },
     minAmmo: MIN_ARROWS,
     aim: sw => canShoot(BLACK_DRAGON.safe, sw),
+    bowSpecial: true,
     label: 'DRAGON_CAMP',
 };
 
@@ -373,13 +380,24 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         };
         let specAt = -99;
         const tryMsbSnapshotSpec = () => {
-            if (!eq().some(i => i.slot === 3 && i.id === 861) || s.tick() - specAt < 3) return;
+            if (!camp.bowSpecial || !eq().some(i => i.slot === 3 && i.id === 861) || s.tick() - specAt < 3) return;
             const vars = (s.client as { var?: Record<number, number> } | undefined)?.var;
             if ((vars?.[300] ?? 0) >= 350 && (vars?.[301] ?? 0) === 0 && typeof s.sdk.sendClickComponent === 'function') {
                 specAt = s.tick();
                 void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
             }
         };
+        const floor = camp.covered ? hpFloorOf(s) : undefined;
+        const sinceDoses = (doses: readonly number[]) => {
+            const p = camp.potions?.find(v => v.doses === doses);
+            return p ? sinceDose(p) : Infinity;
+        };
+        floor?.configure({
+            plannedLowHp: () => {
+                const now = st();
+                return !!now && !retreat() && camp.covered!(now, sinceDoses);
+            },
+        });
         try {
             // A lone dragon breathes at the arrival: the potion and the prayer come before the settings.
             if (camp.lootAll) {
@@ -502,6 +520,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             failure = String(e);
         } finally {
             off();
+            floor?.configure({ plannedLowHp: undefined });
             if (alive() && !retreat()) {
                 try {
                     await pray(false);
@@ -704,6 +723,8 @@ export function kbdCamp(st: BotWorldState, mates: ReadonlySet<string>): DragonCa
             { doses: KBD_RANGING, due: v => (level(v, 'Ranged')?.level ?? 0) <= (level(v, 'Ranged')?.baseLevel ?? 0) + 3 },
             { doses: KBD_PRAYER, due: v => !shield && v.prayers.prayerPoints <= 20 },
         ],
+        // The far fire then hits 5 at most, and the camp itself leaves below half of the hitpoints.
+        covered: (v, since) => since(KBD_ANTIFIRE) < ANTIFIRE_TICKS && (shield || (v.prayers.prayerPoints > 0 && !!v.prayers.activePrayers[PROTECT_MAGIC])),
         retreat: v => kbdRetreat(v, mates),
         label: 'KBD_CAMP',
     };
