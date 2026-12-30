@@ -2837,8 +2837,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "Quest Points very much HAS a clock limit!!!! ... mistakes like that are unacceptable", source: "owner, 1 messages on 0 days; owner-ideas audit" }],
         words: ["Quest Points board has a clock", "specialists-hiscores"],
         scope: "Every plan, doc and planner that treats Quest Points.",
-        served: "`packages/planner/src/haggis.ts` (QP deadline); `packages/planner/src/ironman-model.ts` (questpoints board); test `packages/planner/test/haggis.test.ts`; `research/boards-special.md`.",
-        modules: ["packages/planner/src/haggis.ts", "packages/planner/src/ironman-model.ts", "packages/planner/test/haggis.test.ts", "research/boards-special.md"],
+        served: "`packages/planner/src/haggis.ts` (QP deadline); `packages/planner/src/ironman-model.ts` (questpoints board); the two times of the board, 147 points of our score and the last point of the public list: `packages/planner/src/ironman-cli.ts` (`publicQuestBoard`) and `scripts/ironman-live-run/stage-table.ts` (`questFinishes`), from the QUEST_POINTS line of `packages/core/src/bot/monitors.ts` and the quest clock of `packages/practice/src/save-endpoint.ts`; test `packages/planner/test/haggis.test.ts`; `research/boards-special.md`.",
+        modules: ["packages/planner/src/haggis.ts", "packages/planner/src/ironman-model.ts", "packages/planner/src/ironman-cli.ts", "scripts/ironman-live-run/stage-table.ts", "packages/planner/test/haggis.test.ts", "research/boards-special.md"],
         places: [
             { place: "research/owner-requests.md row 56 still says haggis-run.md and gap-closers.md are wrong, but both now state the deadline (stale register row)", kind: "need-kind", files: [] },
         ],

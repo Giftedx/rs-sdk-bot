@@ -25,13 +25,23 @@ export interface NewerPrice {
 export interface IronmanPrices {
     /** The hosted run of the whole route. */
     run: string;
+    /** The run of another whole route whose seeds stand in the rows that both orders play first. */
+    also?: string;
     /** The cuts of its order. */
     cuts: string[];
     seeds: number[];
-    /** The logged-in ticks of each row on each seed, in the order that the route played. */
+    /** The logged-in ticks of each row on each seed, in the order that the route played. A row can also have the seeds of another
+     *  whole route behind them (tools/ironman-calibrate.ts --also). */
     rows: Record<string, number[]>;
-    /** The logged-in ticks of a row in the newest live run that finished it. */
+    /** The row that reached the 147 points of the score, and its ticks after that point on each seed. The later quests of the
+     *  row delay the next rows and not the board. */
+    scored?: { row: string; after: number[] };
+    /** The live ticks to expect of a row: the route plus what the newest live run that finished the row took above the route
+     *  of its own code. */
     live: Record<string, number>;
+    /** What a row takes live above the route when a later measurement is better than the last live run: `ticks`, or a `share` of the row.
+     *  Each new route sets `live` from it. */
+    liveGaps?: { row: string; ticks?: number; share?: number; source: string }[];
     /** `row` used goods or XP that `after` left, so its price holds only behind that row. */
     needs: { row: string; after: string; why: string }[];
     /** The quest rows with a fight, and the least combat levels at which an order that was played started each one: those of
@@ -48,7 +58,7 @@ export const loadIronmanPrices = (): IronmanPrices => JSON.parse(readFileSync(IR
 const NO_RANKS: FullHiscoreSnapshot = { takenAt: 'none', boards: new Map() };
 const mean = (xs: readonly number[]) => xs.reduce((sum, x) => sum + x, 0) / xs.length;
 /** From this many ticks a row shows its own pace of live against practice. */
-const LONG_ROW = 10_000;
+export const LONG_ROW = 10_000;
 /** The nature runes that the run bought at Lundail above the plan's shelf. Without them Magic stays 5 casts below 99. */
 const MORE_NATURES = 10;
 
@@ -69,8 +79,9 @@ const allXp = 998_458;
 
 /** The ticks of a row beside its work: travel, coin farm and the relogs of the farm. */
 type Beside = ReadonlyMap<string, number>;
-/** Rounds until the farm of each row fits the coins that the priced rows before it leave. */
-const PRICE_ROUNDS = 6;
+/** Rounds until the farm of each row fits the coins that the priced rows before it leave. A trip of 200 ticks can change its row
+ *  until round 7 (the NextSafe route). */
+const PRICE_ROUNDS = 8;
 
 /**
  * The rows of `order` with `cuts` at the measured ticks. The run gives the work of a row as its ticks less what the plan
@@ -118,10 +129,18 @@ function priceRows(
     const played = bare(withQuestMoves(runOrder, activities, prices.cuts)), byId = new Map(played.map(row => [row.id, row]));
     const usual = usualPace(prices, luck);
     const steps = new Map<string, PlacedIronmanStep>(simulateIronmanSchedule(runOrder, played, NO_RANKS, 'realistic').order.map(step => [step.id, step]));
-    return asMoved(bare(withQuestMoves(order, activities, cuts)).map(row => {
+    const { scored } = prices, pointsBefore = (rows: readonly IronmanActivity[], list: readonly string[]) => {
+        const qp = new Map(rows.map(row => [row.id, row.qp ?? 0]));
+        return list.slice(0, list.indexOf(scored!.row)).reduce((sum, id) => sum + (qp.get(id) ?? 0), 0);
+    };
+    const own = bare(withQuestMoves(order, activities, cuts));
+    // The point falls at the same place of the row only when the row starts with the points that it had on the run.
+    const closes = scored && order.includes(scored.row) && pointsBefore(own, order) === pointsBefore(played, runOrder);
+    return asMoved(own.map(row => {
         const seeds = prices.rows[row.id], ran = byId.get(row.id), step = steps.get(row.id);
         const gate = late && row.id === 'qp-free-late' ? 'herb-druids' : !late && row.id === 'herb-druids' ? 'qp-free-late' : undefined;
         const out: IronmanActivity = gate ? { ...row, requires: [...row.requires ?? [], gate] } : { ...row };
+        if (closes && ran && row.id === scored.row) out.lateTicks = Math.max(0, Math.round(mean(scored.after)) + (row.lateTicks ?? 0) - (ran.lateTicks ?? 0));
         const shelves = [out.coins?.shelf ?? []].flat();
         if (shelves.length) out.coins = { ...out.coins!, shelf: shelves.map(s => s.id === 'lundail-nature' && s.stock ? { ...s, stock: s.stock + MORE_NATURES } : s) };
         if (!seeds || !ran || !step) return out;
@@ -153,13 +172,15 @@ function priceRows(
         const wasSetup = ran.setupTicks?.realistic ?? 0, setup = Math.max(0, Math.round(wasSetup * factor + (row.setupTicks?.realistic ?? 0) - wasSetup));
         if (row.setupTicks) out.setupTicks = { ...row.setupTicks, floor: setup, realistic: setup };
         if (row.spare) out.calibration = {
-            factor: { floor: factor, realistic: factor }, run: prices.run, seeds: prices.seeds, ticks: seeds,
+            factor: { floor: factor, realistic: factor }, run: prices.run, seeds: prices.seeds, ticks: seeds.slice(0, prices.seeds.length),
             travel: { floor: beside.get(row.id) ?? 0, realistic: beside.get(row.id) ?? 0 }, planWork: { floor: step.workTicks, realistic: step.workTicks },
         };
         return out;
     }));
 }
 
+/** Less XP than this changes the goods of a training row by about 1 %. */
+const GOODS_XP = 10_000;
 /** The highest start level that a gate asks for: fitIronmanSeed counts less shelf XP than the simulation and has to pass too. */
 const TOP_START = 95;
 
@@ -167,24 +188,31 @@ const TOP_START = 95;
  * The rows with gates that keep each one where its price holds. A row that trains to 99 starts no lower than on the route or
  * in `order`, the stored order of the search: smith-superheat-shop-99 took 2,592 ticks from 750,810 Smithing XP and 5,146
  * from 634,560 (runs 52378149396 and 52646147917). The start counts the XP of `rows`, because a cut can move XP to another
- * quest. An order search needs the gates. An order that was played does not.
+ * quest. A row that trains and leaves goods starts no higher than on the route either: with more XP it ends sooner, and the goods
+ * are short. Temple of Ikov gives 204,163 Fletching XP, and in front of the bows it leaves about 100 of the 474 longbows unmade. So
+ * a row that gave this XP behind it stays there. An order search needs the gates. An order that was played does not.
  */
 export function placedRows(rows: readonly IronmanActivity[], order: readonly string[], prices: IronmanPrices = loadIronmanPrices()): IronmanActivity[] {
-    const byId = new Map(rows.map(row => [row.id, row])), start = new Map<string, number>();
-    for (const played of [Object.keys(prices.rows), order].map(list => list.filter(id => byId.has(id)))) {
+    const byId = new Map(rows.map(row => [row.id, row])), start = new Map<string, number>(), behind = new Map<string, string[]>();
+    const leavesGoods = new Set(prices.needs.map(n => n.after));
+    for (const [route, played] of [Object.keys(prices.rows), order].map(list => list.filter(id => byId.has(id))).entries()) {
+        const makers: { id: string; skill: Skill }[] = [];
         const xp = createStartingXp(), at = new Map(played.map((id, i) => [id, i]));
         const free = asMoved(rows.map(({ minLevel: _, minQp: __, minCombat: ___, ...row }): IronmanActivity => (
             { ...row, requires: (row.requires ?? []).filter(need => at.get(need)! < at.get(row.id)!) })));
         for (const step of simulateIronmanSchedule(played, free, NO_RANKS, 'realistic').order) {
             const train = byId.get(step.id)!.train;
             if (train?.toLevel === 99) start.set(step.id, Math.min(start.get(step.id) ?? TOP_START, levelForXp(xp[train.skill])));
+            for (const maker of route === 0 ? makers : []) if ((step.xpGained[maker.skill] ?? 0) > GOODS_XP) behind.set(step.id, [...behind.get(step.id) ?? [], maker.id]);
+            // The Magic row buys the runes that it leaves.
+            if (train && train.skill !== 'magic' && leavesGoods.has(step.id)) makers.push({ id: step.id, skill: train.skill });
             for (const [skill, n] of Object.entries(step.xpGained) as [Skill, number][]) xp[skill] += n;
         }
     }
     // A row never waits for one that itself waits for it: Big Chompy Bird Hunting needs Ranged 30 in an order without chompy-late.
     const waitsFor = (id: string, target: string, seen = new Set<string>()): boolean => id === target || (byId.get(id)?.requires ?? []).some(need => !seen.has(need) && waitsFor(need, target, seen.add(need)));
     return asMoved(rows.map(row => {
-        const after = prices.needs.filter(n => n.row === row.id && byId.has(n.after) && !waitsFor(n.after, row.id)).map(n => n.after), minLevel = { ...row.minLevel };
+        const after = [...prices.needs.filter(n => n.row === row.id).map(n => n.after), ...behind.get(row.id) ?? []].filter(id => byId.has(id) && !waitsFor(id, row.id)), minLevel = { ...row.minLevel };
         const least = start.has(row.id) ? { [row.train!.skill]: start.get(row.id)! } : prices.fights[row.id] ?? {};
         for (const [skill, level] of Object.entries(least) as [Skill, number][]) if (level > 1) minLevel[skill] = Math.max(minLevel[skill] ?? 1, level);
         return { ...row, ...(after.length ? { requires: [...new Set([...row.requires ?? [], ...after])] } : {}), ...(Object.keys(minLevel).length ? { minLevel } : {}) };
@@ -200,8 +228,8 @@ export function movedRows(order: readonly string[], cuts: readonly string[], pri
     }));
 }
 
-/** The runs in `later` that are newer than the run of the prices. The ids of GitHub runs only grow. */
-export const newerRuns = (prices: Pick<IronmanPrices, 'run'>, later: readonly string[]): string[] => later.filter(run => BigInt(run) > BigInt(prices.run));
+/** The runs in `later` that are newer than the run of the prices and not in them. The ids of GitHub runs only grow. */
+export const newerRuns = (prices: Pick<IronmanPrices, 'run' | 'also'>, later: readonly string[]): string[] => later.filter(run => run !== prices.also && BigInt(run) > BigInt(prices.run));
 
 /** The runs in a `gh run list --json databaseId,displayTitle,conclusion` that played the whole Ironman route and passed. */
 export const wholeRoutes = (runs: readonly { databaseId: number; displayTitle: string; conclusion: string }[]): string[] =>

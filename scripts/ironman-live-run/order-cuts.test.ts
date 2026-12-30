@@ -4,14 +4,15 @@ import { readFileSync } from 'node:fs';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
 import { ALL_BOW_STRINGS, LATE_QUESTS, ORDER_CUTS, SCIMITAR_EXTRA_COINS, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { lawBatchEssence } from '../../packages/workers/src/runecraft/teleport-loop';
 import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { SLAYER_DAGGER_COINS, type AccountView, afterFailure, alchLundailStep, coinRepairStep, repeatedText, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, runecraftGuildStep, stepDecision, stepResultOk, stepsToFund, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     FIRE_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
+    LATE_OWNED_LAWS, LATE_QUEST_STEPS, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { parseStep } from '../../packages/core/src/chain-step';
@@ -31,7 +32,7 @@ function asAccount<T>(account: string, read: () => T): T {
 }
 
 /** `cuts` without the late quests and their stock. */
-const noLate = (cuts: readonly string[]) => cuts.filter(cut => cut !== 'late-stock' && cut !== 'lundail-stock' && !Object.hasOwn(LATE_QUESTS, cut));
+const noLate = (cuts: readonly string[]) => cuts.filter(cut => cut !== 'late-stock' && cut !== 'lundail-stock' && cut !== 'law-batch' && !Object.hasOwn(LATE_QUESTS, cut));
 
 /** What a run reads of one row: its stage, steps, needs, prices, holds and place in the schedule. A step's functions do not count. */
 function rowDigest(row: string, qpAtLeast?: number): string {
@@ -75,8 +76,8 @@ describe('the cuts of an account order', () => {
         'fishing-contest': 'c575b53ce24e',
         'magic-66-curse': 'a68e1c3f0328',
         'magic-curse-99': '08c6c801628e',
-        'qp-early-late': 'b59b807a247f',
-        'qp-fenkenstrain': '88f74156c0c8',
+        'qp-early-late': 'fc7381d5300a',
+        'qp-fenkenstrain': '54b10bbeee51',
         'qp-free-late': 'decccc8ccc32',
         'qp-mid-late': '3eaa459d9d66',
         'ranged-30-unlock': 'a7fefa8c62a0',
@@ -336,11 +337,20 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', () => laws('dwarf-cannon', []))).toEqual(cannon);
     });
 
-    test('nature-wait lets the alch row of the next account wait six hours for natures, and changes no other row', () => {
+    test('knight-food gives both knight rows of the next account the wait for the bakery, and the second no bank trip', () => {
+        const step = (row: string, own: string[]) => (planRowSpec(row, NEXT, own) as { steps: RowStep[] }).steps.map(s => s.text).find(t => t.includes('thieving knights'))!;
+        expect(step('knight-coins', ['knight-food'])).toBe(step('knight-coins', []).replace(/"$/, ' KNIGHT_SHOP_WAITS=3"'));
+        expect(step('thieve-knights', ['knight-food'])).toBe(step('thieve-knights', []).replace(/"$/, ' KNIGHT_SHOP_WAITS=3 KNIGHT_BANK_FIRST=0"'));
+        expect(step('knight-coins', ['first-quests-carry', 'knight-food'])).toContain('KNIGHT_SHOP_WAITS=3');
+        expect(loadIronmanNextCuts()).toContain('knight-food');
+        expect(loadIronmanAccountCuts('Haggisnt')).not.toContain('knight-food');
+    });
+
+    test('nature-wait lets the alch row of the next account wait for natures on each look that the runner allows, and changes no other row', () => {
         const cuts = loadIronmanAccountCuts('NextSafe').filter(cut => cut !== 'nature-wait');
         const env = (own: string[]) => (planRowSpec('magic-alch-lundail', NEXT, own) as { steps: RowStep[] }).steps.map(s => parseStep(s.text)).find(s => s.script.endsWith('/lundail-laws.ts'))!.env;
         const { NATURE_WAIT, ...rest } = env([...cuts, 'nature-wait']);
-        expect(NATURE_WAIT).toBe('54000');
+        expect(NATURE_WAIT).toBe('108000');
         expect(rest).toEqual(env(cuts));
         expect(planRowSpec('lundail-runes', NEXT, [...cuts, 'nature-wait'])).toEqual(planRowSpec('lundail-runes', NEXT, cuts)!);
         expect(loadIronmanNextCuts()).toContain('nature-wait');
@@ -795,7 +805,8 @@ describe('the cuts of an account order', () => {
                 expect(accounts[name]).toEqual(accounts[run]!);
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass']);
+                // Its laws of Lundail and Tutab reach the last quests, so it makes no batch at the Law altar in front of them.
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), ...(name === 'NextQuests' ? ['favour-at-batch'] : []), 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'toad-legs-pass', 'knight-food']);
             }
         });
 
@@ -955,6 +966,12 @@ describe('the cuts of an account order', () => {
                 ...['feud', 'golem', 'dwarfrock', 'roving'].map(quest => `scripts/aio-quester.ts ${quest}`)]);
             // Without the second cut no step crosses the Wilderness.
             expect(steps('late-stock', ...names).slice(steps().length)).toEqual(late.toSpliced(2, 1));
+            // With the law batch the Law altar gives the laws, so the knights pay for the quests alone. The Guild step stays for an account without the level.
+            const batch = steps('late-stock', 'law-batch', ...names).slice(steps().length);
+            expect(batch.toSpliced(2, 1).slice(1)).toEqual(late.toSpliced(2, 1).slice(1));
+            expect(batch[0]).toEqual({ ...late[0]!, text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=4850 TICKS=2000', skipIfCoins: 4_850 });
+            expect(batch[2]).toMatchObject({ text: 'scripts/route/rc-body-loop.ts -- LAW_STOCK=15 CAP=6000', skipIfStarted: 'The Feud', skipIfOwnedIds: [563], skipIfOwnedMin: 15, extra: true });
+            for (const held of [2, 7, 14]) expect(lawBatchEssence(xpForLevel(99), held, xpForLevel(99), 15)).toBe(25);
             const lundail = parseStep(late[2]!.text), { env } = parseStep(late[3]!.text), stocks = names.map(name => LATE_QUEST_STEPS[name]!.stock);
             expect(env).toMatchObject({ NEED_ALL: '1', LAW_SPARE: '4', KEEP_COINS: '4850', LAWS: '23', RUNES_HELD: '554:1,555:9,556:62,557:5' });
             expect(lundail.env).toMatchObject({ RUNES_HELD: env.RUNES_HELD, PACK_KEEP: env.CARRY });
@@ -967,6 +984,33 @@ describe('the cuts of an account order', () => {
             expect(run({ coins: 8_000, ownedCounts: new Map([[563, 19]]) })).toBe(6);
             expect(run({ coins: 1_598, startedQuests: new Set(['the feud']) })).toBe(4);
             expect(run({ coins: 1_598, completeQuests: new Set(['the feud']) })).toBe(3);
+        });
+    });
+
+    test('the law batch opens the last quests, and makes no trip with the laws in stock or inside the row', () => {
+        asAccount('Haggisnt', () => {
+            const order = planOrder(), cuts = planCuts(), steps = (names: readonly string[]) => (planRowSpec('qp-early-late', order, [...names]) as { steps: RowStep[] }).steps;
+            const [batch, ...rest] = steps(cuts);
+            expect(rest).toEqual(steps(cuts.filter(cut => cut !== 'law-batch')));
+            expect(parseStep(batch!.text).args).toEqual([`LAW_STOCK=${LATE_OWNED_LAWS}`, 'CAP=6000']);
+            const rc = { Runecraft: xpForLevel(99) };
+            const runs = (over: Partial<AccountView>, skills = rc) => stepDecision(batch!, { ...view(skills), ...over } as AccountView).run;
+            expect(runs({ ownedCounts: new Map([[563, LATE_OWNED_LAWS - 1]]) })).toBe(true);
+            expect(runs({ ownedCounts: new Map([[563, LATE_OWNED_LAWS]]) })).toBe(false);
+            expect(runs({ startedQuests: new Set(['hazeel cult']) })).toBe(false);
+            expect(runs({ completeQuests: new Set(['hazeel cult']) })).toBe(false);
+            expect(runs({}, { Runecraft: xpForLevel(53) })).toBe(false);
+        });
+    });
+
+    test('the farm at the start of the row leaves the quests behind its own farm out', () => {
+        asAccount('Haggisnt', () => {
+            const order = planOrder(), row = lateQuestRow(order, loadIronmanActivities())!, { steps } = planRowSpec(row, order, planCuts()) as { steps: RowStep[] };
+            const farm = steps.findIndex(step => step.fundsRest), poor = { ...view({ Magic: xpForLevel(99) }), coins: 1_378 } as AccountView;
+            expect(farm).toBeGreaterThan(0);
+            expect(stepsToFund(steps, poor)).toEqual(steps.slice(0, farm));
+            // With the farm done the coins of the quests behind it count again.
+            expect(stepsToFund(steps, { ...poor, coins: 9_500 })).toEqual(steps);
         });
     });
 

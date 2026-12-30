@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BOARD_COUNT, formatStageTable, openBoards, parseStageFile, stageTable, XP_99 } from './stage-table';
+import { BOARD_COUNT, formatQuestFinishes, formatStageTable, questFinishes, openBoards, parseStageFile, stageTable, XP_99 } from './stage-table';
 import hiscores from '../../packages/planner/src/public-hiscores.json';
 
 const skills = (at99: number) => Object.fromEntries(Array.from({ length: 19 }, (_, i) => [`S${i}`, i < at99 ? XP_99 : 0]));
@@ -54,6 +54,22 @@ describe('stage table', () => {
         expect(formatStageTable(rows).split('\n')[0]).toBe('3 stages, 3912 ticks + 6 x 1 relog = 3918 on the board clock. 1 row is an estimate, so the clock is one too');
         // Another account's folder has no part in the table.
         expect(stageTable([{ file: 'IrnBru/plan-01-a.log', text: text['plan-01-a'].join('\n') }], { account: 'IronHaggis' })).toEqual([]);
+    });
+
+    test('the Quest Points board has the tick of the 147 points and that of the last point', () => {
+        const points = (before: number, qp: number, tick: number, bot = 'IronHaggis') => `QUEST_POINTS ${JSON.stringify({ bot, before, qp, tick })}`;
+        const a = [header('2026-12-09T10:00:00.000Z', 'plan-01-a'), 'START 1 2 0', points(144, 145, 40), points(9, 200, 45, 'Helper'), ledger(100, 0, ms('2026-12-09T10:01:00Z')), receipt('plan-01-a', '2026-12-09T10:01:00.000Z', 5, 145)];
+        const b = [header('2026-12-09T10:02:00.000Z', 'plan-02-b'), 'START 1 2 0', points(145, 147, 50), points(147, 149, 80), ledger(90, 0, ms('2026-12-09T10:03:00Z')), receipt('plan-02-b', '2026-12-09T10:03:00.000Z', 5, 149)];
+        const files = (...logs: string[][]) => logs.map((lines, i) => ({ file: `IronHaggis/plan-0${i + 1}-${'ab'[i]}.log`, text: lines.join('\n') }));
+        // The second login costs 6 ticks.
+        const exact = questFinishes(files(a, b), 'IronHaggis');
+        expect(exact).toEqual({ scored: { qp: 147, clock: 156, exact: true, stage: 'plan-02-b' }, last: { qp: 149, clock: 186, exact: true, stage: 'plan-02-b' } });
+        expect(formatQuestFinishes(exact)).toBe('Quest Points on our score (147): at 156 in plan-02-b. On the public list: 149 points at 186 in plan-02-b.');
+        // A log with no such line tells the points only at the end of a stage.
+        const old = questFinishes(files(a, b.filter(line => !line.startsWith('QUEST_POINTS'))), 'IronHaggis');
+        expect(formatQuestFinishes(old)).toBe('Quest Points on our score (147): no later than 196, the end of plan-02-b. On the public list: 149 points no later than 196, the end of plan-02-b.');
+        expect(formatQuestFinishes(questFinishes(files(a), 'IronHaggis'))).toBe('Quest Points on our score (147): open. On the public list: 145 points at 40 in plan-01-a.');
+        expect(formatQuestFinishes(questFinishes(files(a), 'IrnBru'))).toBe('Quest Points on our score (147): open. On the public list: no point yet.');
     });
 
     test('a session that ends at a new login with no LEDGER line counts its RESULT ticks', () => {

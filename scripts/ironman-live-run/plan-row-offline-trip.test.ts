@@ -140,7 +140,7 @@ test('a needed item that a shelf ran out of is bought at the same counter after 
     const fail = 'RESULT fail crest-prep Jiminua sold 1 antipoison too few  xp=magic=1 died=false msgs=You pay the 30 coins...';
     const ask = (result = fail, step: Parameters<typeof shelfWait>[1] = { text: 'scripts/route/crest-prep.ts' }, since = 900) => shelfWait('ThinShelf', step, result, since);
     const first = ask()!;
-    expect(first.buy).toBe('scripts/route/shelf-buy.ts SHOP=jiminuas-jungle-store ITEM=175 COUNT=1');
+    expect(first.buy).toBe('scripts/route/shelf-buy.ts SHELF_SHOP=jiminuas-jungle-store SHELF_ITEM=175 SHELF_COUNT=1');
     expect(parseWaitOffline(first.result)).toBe(152);
     expect(shouldWaitOffline(first.result, SHELF_LOOKS - 1)).toBe(152);
     // A useful item, short coins, a death, an own wait and a shelf of an earlier step ask for nothing.

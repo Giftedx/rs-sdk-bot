@@ -121,7 +121,9 @@ import {
     KEEP_FREE,
     knightPaceSlow,
     knightStallDue,
+    BAKERY_WAIT_TICKS,
     knightBakeryWaitBeforeStall,
+    knightStartsWithoutBank,
     knightRetryRest,
     knightEmptyTrips,
     knightSuccessesLeft,
@@ -729,7 +731,7 @@ test('a live knight farm steals at the stall when another account empties the ba
     expect(knightBakeryWaitBeforeStall(1)).toBe(false);
     const source = readFileSync(resolve(import.meta.dir, '../src/gather/thieving.ts'), 'utf8');
     const branch = source.slice(source.indexOf('const need = foodNeed();'), source.indexOf('await stallTrip(heldHeal() + need);'));
-    expect(branch).toContain('if (waitForBakery() && knightBakeryWaitBeforeStall(bought)) noSupply();');
+    expect(branch).toContain('if (!shopWaits && waitForBakery() && knightBakeryWaitBeforeStall(bought)) noSupply();');
     // A bench case sets the live stage with an IRONMAN_LIVE_STAGE=1 argument: bench 50287068533 read "next pick
     // requires HP > 6" with the argument, since the farm read the live stage from the process environment only.
     expect(source).toContain("const liveStage = resolveSetting(cfg, 'IRONMAN_LIVE_STAGE') === '1' || process.env.IRONMAN_LIVE_STAGE === '1';");
@@ -2841,7 +2843,7 @@ test('runPickpockets rests with no food when the caller asks for it, and stops w
 // opts.bankCoins starts the bank with coins the run can withdraw; opts.noted adds a noted lobster, which sends the run
 // to the bank first.
 // opts.pace is the ticks between two answers of the server: a crowd that takes the knight.
-function makeKnightSession(initialLevel: number, opts: { bankCoins?: number; noted?: boolean; packCoins?: number; emptyReads?: number; pace?: number } = {}) {
+function makeKnightSession(initialLevel: number, opts: { bankCoins?: number; noted?: boolean; noFood?: boolean; packCoins?: number; emptyReads?: number; pace?: number } = {}) {
     let tick = 0;
     let thievingLevel = initialLevel;
     let xp = 200_000;
@@ -2850,7 +2852,7 @@ function makeKnightSession(initialLevel: number, opts: { bankCoins?: number; not
     const canWithdraw = bankCoins > 0;
     let bankGen = 1;
     const player = { worldX: 2653, worldZ: 3302, level: 0, lifeId: 1, respawnCount: 0, isDead: false, animId: -1, spotanimId: -1, combat: { inCombat: false } };
-    const inv: any[] = [{ id: 379, name: 'Lobster', count: 5, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+    const inv: any[] = opts.noFood ? [] : [{ id: 379, name: 'Lobster', count: 5, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
     if (opts.noted) inv.push({ id: 380, name: 'Lobster', count: 10, slot: 1, optionsWithIndex: [] });
     if (opts.packCoins) inv.push({ id: 995, name: 'Coins', count: opts.packCoins, slot: inv.length, optionsWithIndex: [] });
     // The first reads of a fresh login can see an empty pack before the inventory arrives.
@@ -2968,6 +2970,41 @@ function makeKnightSession(initialLevel: number, opts: { bankCoins?: number; not
     };
     return { s, player, stop: () => clearInterval(timer), getTicks: () => tick };
 }
+
+test('KNIGHT_SHOP_WAITS waits logged out for the bakery before the stall, and at no extra relog when a stun relogs anyway', () => {
+    const source = readFileSync(resolve(import.meta.dir, '../src/gather/thieving.ts'), 'utf8');
+    const farm = source.slice(source.indexOf('export async function runGoldfarmKnights('), source.indexOf('export async function runGoldfarmStableSession('));
+    // Route chain 52682246344 seed 15: 3 pieces bought, an empty shelf, and then 704 ticks in four stall trips.
+    const due = farm.slice(farm.indexOf('const need = foodNeed();'), farm.indexOf('await stallTrip(heldHeal() + need);'));
+    expect(due.indexOf('nextWait(shopWaitKey, shopWaits)')).toBeGreaterThan(0);
+    expect(due.indexOf('relogNow(BAKERY_WAIT_TICKS)')).toBeGreaterThan(due.indexOf('nextWait('));
+    expect(farm).toContain('await relogNow(shelfWait ? BAKERY_WAIT_TICKS : 0)');
+    // The baker does not trade after a steal, in any session shorter than the lock.
+    expect(farm).toContain('const canWaitForShelf = () => shopWaits > 0 && canRelog(s) && coins() >= 12 && !bakerLock() && shelfClock() !== null;');
+    // A single loaf leaves the count as it is: other players keep that shelf empty.
+    expect(farm).toContain('shopRetryAt = clock() + 100;\n            else clearWaits(shopWaitKey);');
+    expect(BAKERY_WAIT_TICKS).toBeGreaterThanOrEqual(10 * 100);
+});
+
+test('KNIGHT_BANK_FIRST=0 starts a thief at the market with no bank trip, and only when the trip has no use', async () => {
+    const at = { bankFirst: '0', atMarket: true, packLength: 5, coins: 1_831, bankAt: 25_000, errand: false };
+    expect(knightStartsWithoutBank(at)).toBe(true);
+    for (const other of [{ bankFirst: undefined }, { atMarket: false }, { packLength: 26 }, { coins: 100 }, { coins: 25_000 }, { errand: true }]) {
+        expect(knightStartsWithoutBank({ ...at, ...other })).toBe(false);
+    }
+    const trips = async (env: Record<string, string>) => {
+        const k = makeKnightSession(98, { noFood: true, packCoins: 1_831 });
+        try {
+            const out = await runGoldfarmKnights(k.s, normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '300', TARGET_LEVEL: '99', ...env } }), () => false);
+            expect(out.ok).toBe(true);
+            return /bankTrips=(\d+)/.exec(out.detail ?? '')?.[1];
+        } finally {
+            k.stop();
+        }
+    };
+    expect(await trips({})).toBe('1');
+    expect(await trips({ KNIGHT_BANK_FIRST: '0' })).toBe('0');
+});
 
 test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnights and runGoldfarmStableSession at TARGET_LEVEL', async () => {
     expect(parseGoldfarmTargetLevel(normalizeGatherConfig({ skill: 'thieving', method: 'knights' }))).toBeUndefined();
