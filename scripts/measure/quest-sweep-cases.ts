@@ -678,7 +678,9 @@ export function buildQuestSweepCases(): BenchCase[] {
     // the visit goes on, -death needs the second try.
     ...(['hit', 'death'] as const).map(mode => ({ key: `extra:waterfall-tomb-${mode}`, script: 'scripts/measure/tomb-hit.ts', preset: 'quest_waterfall', timeoutMs: 900_000,
       scriptArgs: [mode], presetConfig: { ...PRESETS.quest_waterfall!, varps: { 29: 2, 31: 100, 107: 5 }, skills: { Prayer: 47 },
-        inventory: [...[954, 954, mode === 'death' ? 2398 : 3146].map(id => ({ id, count: 1 })), ...[556, 557, 555].map(id => ({ id, count: 6 }))] },
+        inventory: [...[954, 954, mode === 'death' ? 2398 : 3146].map(id => ({ id, count: 1 })), { id: 995, count: 48 }, ...[556, 557, 555].map(id => ({ id, count: 6 }))],
+        // The death takes the pack. The coins that the walk to Almera left at Seers' Village pay for the next runes.
+        bank: [{ id: 995, count: 150 }] },
       pass: (s: string) => /^TOMB_HIT mode=/m.test(s) && /^PLAN_ROW_DONE /m.test(s) && /^RESULT ok attackXp=343750 /m.test(s)
         && (mode === 'hit') === !/^PLAN_ROW_STEP_AGAIN /m.test(s) } as BenchCase)),
     // The same tomb with no prayer point and no food at 10 Hitpoints: out by the ladder, the altar, and back in.
