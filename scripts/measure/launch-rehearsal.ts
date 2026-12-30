@@ -22,12 +22,12 @@ type Act = 'cut' | 'stop' | 'kill' | `silent ${number}`;
 interface Part { after?: readonly [line: string, ms: number, seconds: number]; stage?: string; steps?: string; shelves?: string; minutes: number; from?: string; save?: string; acts?: readonly (readonly [row: string, seconds: number, act: Act])[] }
 const LAST = 'plan-17', PARTS: Record<string, Part> = {
     // Zaff has no staff at the first look: the shop step names its own wait, and the stock-staff step gets the one of the runner.
-    1: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 0, 30] },
-    2: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 300, 30] },
-    3: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 600, 30] },
-    4: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 900, 30] },
-    5: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 1300, 30] },
-    6: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM', 2000, 30] },
+    1: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM 0', 400, 30] },
+    2: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM 0', 700, 30] },
+    3: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM 0', 1000, 30] },
+    4: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM 0', 1300, 30] },
+    5: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM 0', 1700, 30] },
+    6: { minutes: 5, from: 'plan-05-fight-arena', save: 'scripts/measure/launch-saves/row-04.sav', after: ['^ARENA_FROM 0', 2200, 30] },
 };
 const ORDER = 'NextSafe', tickMs = 400, part = PARTS[arg('--seed', '')]!, seed = arg('--seed', '');
 if (!part) throw Error('no such part');
@@ -57,7 +57,11 @@ mkdirSync(join(root, '.practice', 'live', 'status'), { recursive: true });
 const spin = `require('node:fs').appendFileSync(${JSON.stringify(join(out, 'spin.txt'))}, new Date().toISOString() + `;
 edit('packages/core/src/worker-execution.ts', t => t.replace("? new Promise(() => {}) : direct(action)", `? (${spin} ' PARKED direct ' + String(controller.signal.reason) + ' | ' + String(executionContext.getStore()?.signal.reason) + new Error().stack + '\\n'), new Promise(() => {})) : direct(action)`));
 edit('scripts/ironman-live-run/plan-row-live.ts', t => t.replace("executionContext.getStore()?.signal.aborted) return never;", `executionContext.getStore()?.signal.aborted) { ${spin} ' NEVER_OPEN ' + JSON.stringify({ finished, own: String(inst.execution.signal.reason), caller: String(executionContext.getStore()?.signal.reason) }) + new Error().stack + '\\n'); return never; }`)
-    .replace("        route.pending ??= { end, s, detail };", `        ${spin} ' PENDING_STOP ' + detail + '\\n');\n        route.pending ??= { end, s, detail };`));
+    .replace("        route.pending ??= { end, s, detail };", `        ${spin} ' PENDING_STOP ' + detail + '\\n');\n        route.pending ??= { end, s, detail };`)
+    .replace("        const step = await resolveInProcessStep(text,", `        ${spin} ' ONCE_A ' + text.slice(0, 60) + '\\n');\n        const step = await resolveInProcessStep(text,`)
+    .replace("                const release = adoptStopRoute(real, openOpts);", `                ${spin} ' OPEN_A dialog=' + JSON.stringify(real.sdk?.getDialog?.()).slice(0, 200) + '\\n');\n                const release = adoptStopRoute(real, openOpts);`)
+    .replace("                await releaseSpentBait(real);", `                ${spin} ' OPEN_B' + '\\n');\n                await releaseSpentBait(real);\n                ${spin} ' OPEN_C' + '\\n');`)
+    .replace("                return handle.session;", `                ${spin} ' OPEN_D' + '\\n');\n                return handle.session;`));
 // Prints the stack of a loop that keeps the event loop busy, and the waits that are open while nothing else moves.
 edit('packages/core/src/bot/open.ts', t => t.replace('    const status = startStatus(', `    {
         const file = ${JSON.stringify(join(out, 'spin.txt'))}, put = (x: unknown) => require('node:fs').appendFileSync(file, new Date().toISOString() + ' ' + (typeof x === 'string' ? x : JSON.stringify(x)) + '\\n');
@@ -70,7 +74,7 @@ edit('packages/core/src/bot/open.ts', t => t.replace('    const status = startSt
         any.onTick = function (...a: unknown[]) { const k = ++key; open.set(k, String(new Error().stack)); const off = on.apply(this, a); return () => { open.delete(k); return off?.(); }; };
         setInterval(() => { const t = performance.now(), gap = t - b.t; b.t = t; b.n = 0; if (gap > 4000) put('GAP ' + Math.round(gap));
             if (++b.beats % 40 === 0) put({ tick: tick.call(any), open: open.size, stopping });
-            if (b.beats % 40 === 0 && b.last === tick.call(any)) for (const w of [...open.values()].slice(-4)) put('WAIT ' + w); if (b.beats % 40 === 0) b.last = tick.call(any); }, 250);
+            if (b.beats % 80 === 0) for (const w of [...open.values()].slice(-4)) put('WAIT ' + w); if (b.beats % 40 === 0) b.last = tick.call(any); }, 250);
     }
     const status = startStatus(`));
 // The job on the PC has no plan account and no setting of a practice world.
