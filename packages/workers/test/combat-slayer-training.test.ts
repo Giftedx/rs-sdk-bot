@@ -2067,22 +2067,13 @@ test('a low air rune stock is filled again, and the pack takes a law for each ca
     expect(slayerWithdrawals([], bank, 99, 90)).toMatchObject([{ id: 563, amount: 88 }, { id: 556, amount: 264 }, { id: 557, amount: 25 }]);
 });
 
-test('the Strength prayer follows the worn kit, and a cheap altar pays for more of its points', async () => {
-    const { slayerStrengthBoost, slayerBoostTrips } = await import('../src/combat/slayer-training');
-    const kit = [1231, 1725, 776, 3105];
-    // The dagger, the amulet of strength, the gauntlets and the climbing boots: 20 with no prayer, then 21, 22 and 23.
-    expect(slayerStrengthBoost(kit, 99, 99)).toEqual({ prayer: 4, maxHit: 22 });
-    // Without the gauntlets and the boots Superhuman Strength gives 21 and Ultimate Strength 22.
-    expect(slayerStrengthBoost([1231, 1725], 99, 99).maxHit).toBeGreaterThan(20);
-    // A cheap altar pays the double drain of Ultimate Strength. The way out of the hellhound chambers does not.
-    expect(slayerStrengthBoost(kit, 99, 99, 30)).toEqual({ prayer: 10, maxHit: 23 });
-    // Prayer 20 has Superhuman Strength (13) and not Ultimate Strength (31), and an unknown weapon keeps the old choice.
-    expect(slayerStrengthBoost(kit, 99, 20, 30).prayer).toBe(4);
-    expect(slayerStrengthBoost([9999], 99, 99)).toEqual({ prayer: 10, maxHit: 0 });
+test('each swing at the trolls gets the Strength prayer when a law pays the way out and laws are left over', async () => {
+    const { boostsEachSwing } = await import('../src/combat/slayer-training');
     const rich = { task: 'trolls', laws: 120, remainingXp: 600_000, canCast: true };
-    expect(slayerBoostTrips(rich)).toBe(30);
-    expect(slayerBoostTrips({ ...rich, task: 'hellhounds' })).toBeUndefined();
-    expect(slayerBoostTrips({ ...rich, task: 'pyrefiends' })).toBeUndefined();
-    expect(slayerBoostTrips({ ...rich, laws: 80 })).toBeUndefined();
-    expect(slayerBoostTrips({ ...rich, canCast: false })).toBeUndefined();
+    expect(boostsEachSwing(rich)).toBe(true);
+    // The altar trips of these camps take more ticks than the higher max hit saves.
+    expect(['hellhounds', 'fire giants', 'lesser demons', 'pyrefiends', 'cockatrice', 'blue dragons'].filter(task => boostsEachSwing({ ...rich, task }))).toEqual([]);
+    // 600,000 XP take 83 laws, and 10 stay over.
+    expect([92, 93].map(laws => boostsEachSwing({ ...rich, laws }))).toEqual([false, true]);
+    expect(boostsEachSwing({ ...rich, canCast: false })).toBe(false);
 });
