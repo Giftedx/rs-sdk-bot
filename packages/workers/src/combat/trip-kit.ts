@@ -107,7 +107,7 @@ export function blueBowKit(arrow: string = 'bronze_arrow', arrows = 500, sharks 
 /** The King Black Dragon camp (runKbdCamp). The bow needs both hands, so Protect from Magic takes the
  *  place of the shield, on the ticks of the breath only. An antifire dose lasts for more than one kill. At Ranged 99 a
  *  mithril arrow hits for 14 and an iron arrow for 12. Lowe in Varrock sells both. */
-export function kbdKit(arrow: string = 'mithril_arrow', arrows = 500): CombatKit[] {
+export function kbdKit(arrow: string = 'iron_arrow', arrows = 500): CombatKit[] {
     if (!(BLACK_ARROWS as readonly string[]).includes(arrow) || !Number.isSafeInteger(arrows) || arrows < 100 || arrows > 5000) {
         throw Error('King Black Dragon kit: an arrow of ' + BLACK_ARROWS.join(', ') + ' and 100 to 5000 of it');
     }

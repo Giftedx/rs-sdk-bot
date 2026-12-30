@@ -579,11 +579,11 @@ test('one stay takes two kills, the rare item, the knives on other tiles, then t
 
 /** One dragon at the bow camp. `arriveAt`: it comes into view at that tick, with the prayer off. `hurtAt`: one hit leaves
  *  49 hitpoints between two breaths. */
-const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number } = {}) => {
+const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number; dosedAt?: number } = {}) => {
     // Values of the server: a button works in the tick after it goes out, and the dragon reads the prayer as it breathes.
     const PERIOD = 18;
     let tick = 0;
-    let praying = false, queued = false, engaged = -1, xp = 0, onTicks = 0;
+    let praying = false, queued = false, engaged = -1, xp = 0, onTicks = 0, landAt = -1;
     const hp = () => o.hurtAt !== undefined && tick >= o.hurtAt ? 49 : 99;
     const onTick = new Set<() => void>();
     const breaths: { tick: number; protectedNow: boolean }[] = [];
@@ -602,7 +602,7 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number } = {}) => {
         name: 'Helper', client: { selfSlot: 1 }, tick: () => tick, ended: new Promise(() => {}), bot: {},
         onTick: (f: () => void) => { onTick.add(f); return () => onTick.delete(f); },
         direct: async (a: any) => {
-            if (a.type === 'clickComponent' && a.componentId === componentId('magic:varrock_teleport')) { inventory.find(i => i.id === 563).count--; player.worldX = 3213; player.worldZ = 3424; }
+            if (a.type === 'clickComponent' && a.componentId === componentId('magic:varrock_teleport')) { inventory.find(i => i.id === 563).count--; landAt = tick + 4; }
             return { success: true };
         },
         sdk: Object.create({
@@ -616,6 +616,7 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number } = {}) => {
     };
     const step = () => {
         tick++;
+        if (tick === landAt) { player.worldX = 3213; player.worldZ = 3424; }
         if (queued) { praying = !praying; queued = false; }
         if (o.arriveAt && tick === o.arriveAt - 2) praying = false;
         if (praying) onTicks++;
@@ -634,7 +635,7 @@ const playBowCamp = async (o: { arriveAt?: number; hurtAt?: number } = {}) => {
     const uncovered: number[] = [];
     s[Symbol.for('rs-sdk.hpFloor')] = { configure: (c: { plannedLowHp?: () => boolean }) => { plan = c.plannedLowHp; } };
     let running = true;
-    const run = runKbdCamp(s, { cap: 400, kills: 1, mates: new Set() }).finally(() => { running = false; });
+    const run = runKbdCamp(s, { cap: 400, kills: 1, mates: new Set(), ...(o.dosedAt === undefined ? {} : { primed: { tick: o.dosedAt, potions: {} } }) }).finally(() => { running = false; });
     // One tick at a time: the camp ends its work for a tick before the next one.
     while (running && tick < 600) {
         step();
@@ -657,6 +658,10 @@ test('the bow camp prays on the ticks of the breath and not between them', async
 
 test('the floor eats no food as the next dragon comes into view', async () => {
     expect((await playBowCamp({ arriveAt: 40 })).uncovered).toEqual([]);
+});
+
+test('a dose that ends while the dragon is away is drunk before it comes back', async () => {
+    expect((await playBowCamp({ arriveAt: 40, dosedAt: -570 })).uncovered).toEqual([]);
 });
 
 test('below half of the hitpoints the camp teleports itself and the floor stands back', async () => {

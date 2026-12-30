@@ -257,6 +257,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         const potions: Record<number, number> = {};
         const lastDose = new Map<CampPotion, number>();
         let poisonAt = -1;
+        let killedAt = -Infinity;
         let lastSplat = 0;
         for (const p of camp.potions ?? []) if (p.doses === o.dosed?.doses) lastDose.set(p, o.dosed.tick);
         const sinceDose = (p: CampPotion) => (lastDose.has(p) ? s.tick() - lastDose.get(p)! : Infinity);
@@ -409,6 +410,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         let breathing = false;
         /** The pulse has the prayer for a fight. */
         let guarding = false;
+        let leaving = false;
         /** A prayer button went out: it ends the attack. */
         let cut = false;
         let dragonAt = -1;
@@ -439,7 +441,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             },
             // One tick of margin for an input that arrives late.
             rate: () => Math.max(1, (period ?? 5) - 1),
-            careful: () => !timed(),
+            careful: () => leaving || !timed(),
             toggle: () => s.sdk.sendTogglePrayer(PROTECT_MAGIC),
             hold: () => holdSessionPrayer(s.sdk),
             prayer: PROTECT_MAGIC,
@@ -513,10 +515,10 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                 const foe = intruder();
                 const target = foe ?? pick();
                 if (!target) {
-                    if (dragons().length) {
-                        await drinkDue();
-                        await guardBreath();
-                    }
+                    // The next dragon breathes in the tick in which it comes into view: a dose that ended while it was
+                    // away is due before that.
+                    if (dragons().length || (camp.lootAll && s.tick() - killedAt >= camp.lootAll.respawn)) await drinkDue();
+                    if (dragons().length) await guardBreath();
                     await waitTicks(s, 1);
                     idle += 1;
                     if (idle >= 400) {
@@ -592,6 +594,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
                 );
                 if (!pile) continue;
                 kills++;
+                killedAt = s.tick();
                 console.log(`${camp.label} kill ${kills} t=${s.tick() - start} pile=${pile.x},${pile.z} hp=${hp()} arrows=${quiver()?.count ?? 0}`);
                 await fetch(pile);
             }
@@ -601,9 +604,14 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
         } finally {
             off();
             offBreath?.();
-            endGuard(!!retreat());
-            // The pulse has the prayer off between two breaths, and the teleport takes some ticks.
-            if (camp.prayFight && alive() && retreat() && dragons().length && !praying() && points() > 0) void s.sdk.sendTogglePrayer(PROTECT_MAGIC);
+            // A dragon that is left breathes while the teleport is under way, and the pulse has the prayer off between two
+            // breaths.
+            const chased = camp.prayFight && !!camp.lootAll && alive() && dragons().length > 0;
+            if (chased) {
+                leaving = true;
+                pulse?.tick();
+            }
+            endGuard(chased || !!retreat());
             // The floor still counts the last hit of the dragon while the account teleports and walks to the bank.
             const ended = s.tick();
             floor?.configure({
@@ -611,7 +619,7 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             });
             if (alive() && !retreat()) {
                 try {
-                    await pray(false);
+                    if (!chased) await pray(false);
                     if (st()?.autoRetaliateEnabled !== initialRetaliate) {
                         await s.direct({ type: 'clickComponent', componentId: initialRetaliate ? 150 : 151, reason: 'restore camp auto-retaliate' });
                         await waitUntil(s, () => st()?.autoRetaliateEnabled === initialRetaliate, { timeoutTicks: 8 });
@@ -1215,7 +1223,7 @@ export async function runKbd(s: CombatSession, o: { cap: number; kills?: number;
     return combatTrip(s, 'kbd', tripStop => runKbdCamp(s, { cap: tripCap, kills, stop: () => tripStop() || o.stop(), ...(primed ? { primed } : {}) }), {
         cap: tripCap,
         stop: o.stop,
-        kit: kbdKit(env.ARROW ?? 'mithril_arrow', Number(env.ARROWS ?? 500)),
+        kit: kbdKit(env.ARROW ?? 'iron_arrow', Number(env.ARROWS ?? 500)),
         prime: async () => {
             primed = await primeKbd(s);
         },
