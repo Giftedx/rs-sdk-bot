@@ -30,8 +30,6 @@ export const FALADOR_TELEPORT_TILE = { x: 2965, z: 3378, level: 0 };
 // nativeSmeltStands({ id: 2781, x: 2975, z: 3368, level: 0 }): the west side of the Falador furnace.
 export const FALADOR_FURNACE_STAND = { x: 2974, z: 3369, level: 0 };
 export const COPPER_ORE = 436, TIN_ORE = 438, IRON_ORE = 440, BRONZE_BAR = 2349, IRON_BAR = 2351, KNIFE = 946, NORMAL_LOG = 1511;
-/** The axe of the tutorial. */
-const BRONZE_AXE = 1351;
 const AIR_RUNE = 556, WATER_RUNE = 555, LAW_RUNE = 563, COINS = 995;
 /** The runes of one Falador Teleport. */
 export const FALADOR_TELEPORT_RUNES = [{ id: LAW_RUNE, amount: 1 }, { id: AIR_RUNE, amount: 3 }, { id: WATER_RUNE, amount: 1 }] as const;
@@ -330,9 +328,7 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
             && banked(BUCKET) + held(s, BUCKET) + banked(BUCKET_OF_WATER) + held(s, BUCKET_OF_WATER) === 0
             && banked(COINS) >= 10,
         );
-        // The mining reset needs a log. With none owned, the starter axe cuts one beside the bank where the walk starts.
-        const axe = [KNIFE, NORMAL_LOG].map(id => held(s, id) + banked(id)).every((n, i) => (i === 0 ? n > 0 : n === 0)) ? banked(BRONZE_AXE) : 0;
-        const tools = [...(axe ? [BRONZE_AXE] : []), ...(pickaxe() ? [] : [PICKAXES.find(id => banked(id) > 0) ?? 0]), ...[KNIFE, NORMAL_LOG].filter(id => held(s, id) === 0)];
+        const tools = [...(pickaxe() ? [] : [PICKAXES.find(id => banked(id) > 0) ?? 0]), ...[KNIFE, NORMAL_LOG].filter(id => held(s, id) === 0)];
         if (!lacks) {
             await withdrawManyFast(s as any, [
                 ...tools.filter(id => banked(id) > 0).map(id => ({ id, amount: 1 })),
@@ -355,11 +351,6 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
                     await buyBucket(s).catch(err => console.log(`SMITH_BUCKET ${JSON.stringify({ err: String(err) })}`));
                 }
             }
-        }
-        if (axe) {
-            await leaveBank(s);
-            await bankShut(s);
-            await cutMiningLog(s, 'SMITH_LOG').catch(err => console.log('SMITH_LOG ' + String(err)));
         }
     }
     const made = casts();
@@ -451,7 +442,7 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
         if (logRow) await s.bot.withdrawItem(logRow, 1);
         else if (!startAtVarrock && bronzeBarsFor(s.sdk.getSkillXp('Smithing') ?? 0) > 0) {
             // The starter axe works at level 1. Return it for the Firemaking row and free the iron ore slot.
-            const axe = s.sdk.getState()?.bank?.items.find(i => i.id === BRONZE_AXE);
+            const axe = s.sdk.getState()?.bank?.items.find(i => i.id === 1351);
             if (axe && (await withdrawFast(s, axe, 1)).success) {
                 await leaveBank(s);
                 await cutMiningLog(s, 'SMITH_LOG').catch(err => console.log('SMITH_LOG ' + String(err)));

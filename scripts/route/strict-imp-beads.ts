@@ -29,8 +29,6 @@ const LOOP_SIZE = 4;
 // (3009-3015,3307-3314), the spot of the live Master Guide run (scripts/ironman-live-run sweep3-live.ts IMP_SPOTS).
 const MODE = process.env.STRICT_IMP_MODE === 'camp' ? 'camp' : 'loop';
 const CAMP_RADIUS = 15;
-// The spawns whose imps the hunt can meet from the camp: the two north of the East Ardougne camp are 16 and 26 tiles away.
-const WATCH_RADIUS = 30;
 // The camp lies within this many tiles of the start: the imps west of Ardougne are 623 tiles away, past White Wolf Mountain.
 const CAMP_REACH = 320;
 // STRICT_IMP_CAMP=x,z: the camp is the mainland spawn nearest this tile, whatever the start (a route that reaches Imp
@@ -100,81 +98,6 @@ export function settleDeaths(dying: Map<number, number>, seen: ReadonlySet<numbe
     return n;
 }
 
-type Spot = { x: number; z: number };
-type SeenImp = Spot & { index: number; hp: number | null; maxHp: number | null };
-const apart = (a: Spot, b: Spot) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
-/** The client shows an NPC within this many tiles. */
-const VIEW = 15;
-/** all.npc [imp] respawnrate, and the tick of its first sight. More players online make it shorter (71 live). */
-const IMP_RESPAWN = 101;
-/** An imp that left the view alive walks and teleports, so its last tile is worth a visit for this long. */
-const LAST_SEEN_TICKS = 60;
-
-/**
- * Where the imps of the camp are when none is in view. An imp comes back on its spawn tile a fixed time after its death,
- * and the server numbers the imps of a map square in the order of its spawns (killSpawns). So one respawn in view gives the
- * tile of each other imp too.
- */
-export class ImpWatch {
-    private readonly last = new Map<number, Spot & { tick: number }>();
-    private readonly dead = new Map<number, number>();
-    /** NPC index of the first spawn, from the first respawn seen on its tile. */
-    private first: number | undefined;
-    private respawn = IMP_RESPAWN;
-    private readonly skipped = new Map<number, number>();
-    constructor(private readonly spawns: readonly Spot[]) {}
-
-    home(index: number): Spot | undefined {
-        return this.first === undefined ? undefined : this.spawns[index - this.first];
-    }
-
-    observe(imps: readonly SeenImp[], here: Spot, tick: number): void {
-        const seen = new Set(imps.map(i => i.index));
-        for (const imp of imps) {
-            if (impDown(imp)) {
-                if (!this.dead.has(imp.index)) this.dead.set(imp.index, tick);
-                this.last.delete(imp.index);
-                continue;
-            }
-            const died = this.dead.get(imp.index);
-            // The body can show other Hitpoints for a tick; a respawn is never this soon.
-            if (died !== undefined && tick - died < IMP_RESPAWN / 2) continue;
-            if (died !== undefined) {
-                const at = this.spawns.findIndex(t => apart(t, imp) === 0);
-                if (at >= 0 && apart(here, imp) < VIEW) {
-                    this.first ??= imp.index - at;
-                    if (this.spawns[imp.index - this.first] === this.spawns[at]) this.respawn = Math.min(this.respawn, tick - died);
-                }
-                this.dead.delete(imp.index);
-            }
-            this.last.set(imp.index, { x: imp.x, z: imp.z, tick });
-        }
-        // Its last tile is in view and it is not there: it walked on or teleported.
-        for (const [index, at] of this.last) {
-            if (!seen.has(index) && (tick - at.tick > LAST_SEEN_TICKS || apart(here, at) < VIEW - 3)) this.last.delete(index);
-        }
-    }
-
-    /** No visit to this imp for LAST_SEEN_TICKS: no way leads to it. */
-    skip(index: number, tick: number): void { this.skipped.set(index, tick + LAST_SEEN_TICKS); }
-
-    /** The place that shows an imp first: a run covers two tiles a tick. */
-    next(here: Spot, tick: number): (Spot & { index: number; ready: number }) | undefined {
-        const places: (Spot & { index: number; ready: number })[] = [...this.last].map(([index, at]) => ({ index, x: at.x, z: at.z, ready: tick }));
-        for (const [index, died] of this.dead) {
-            const home = this.home(index);
-            if (home) places.push({ index, x: home.x, z: home.z, ready: died + this.respawn });
-        }
-        const at = (p: Spot & { ready: number }) => Math.max(tick + Math.ceil(apart(here, p) / 2), p.ready);
-        return places.filter(p => (this.skipped.get(p.index) ?? 0) <= tick).sort((a, b) => at(a) - at(b) || apart(here, a) - apart(here, b))[0];
-    }
-}
-
-/** A closer imp than the one that the account runs after: the hunt changes to it when the way is this much shorter. */
-const CLOSER_BY = 4;
-export const closerImp = (chased: { distance: number; inCombat?: boolean }, other: { distance: number } | undefined): boolean =>
-    !chased.inCombat && !!other && other.distance + CLOSER_BY <= chased.distance;
-
 if (import.meta.main) {
     const [account] = process.argv.slice(2);
     if (!account) { console.log('RESULT fail usage: bun scripts/route/strict-imp-beads.ts <account>'); process.exit(2); }
@@ -227,9 +150,7 @@ if (import.meta.main) {
         // The imps seen at 0 hitpoints. The hunt goes to its next imp at once; each counts as a kill when it leaves the
         // scene, and its drop lies on the tile (the bead check below takes it).
         const dying = new Map<number, number>();
-        const watch = new ImpWatch(campSpawns.length ? killSpawns(BEADS[0]!).filter(t => t.level === at.level && apart(t, camp) <= WATCH_RADIUS) : []);
         const offDying = s.onTick(() => {
-            watch.observe((st()?.nearbyNpcs ?? []).filter((n: any) => n.id === IMP), here(), s.tick());
             if (dying.size) kills += settleDeaths(dying, new Set((st()?.nearbyNpcs ?? []).map((n: any) => n.index)), s.tick());
         });
         const lyingBead = () => nextBead(s, need(), skipGround);
@@ -269,14 +190,8 @@ if (import.meta.main) {
                     await waitUntil(s, () => !!freeImp() || !!lyingBead(), { timeoutTicks: 15 });
                     continue;
                 }
-                const known = MODE === 'loop' ? watch.next(here(), s.tick()) : undefined;
-                if (known && apart(here(), known) <= 2) {
-                    if (known.ready <= s.tick()) watch.skip(known.index, s.tick());
-                    await waitUntil(s, () => !!freeImp() || !!lyingBead(), { timeoutTicks: Math.min(15, Math.max(1, known.ready - s.tick())) });
-                    continue;
-                }
-                let to = known ? { x: known.x, z: known.z, level: at.level } : loop[stop++ % loop.length]!;
-                if (!known) for (let tries = 0; tries < loop.length && Math.max(Math.abs(here().x - to.x), Math.abs(here().z - to.z)) <= 4; tries++) {
+                let to = loop[stop++ % loop.length]!;
+                for (let tries = 0; tries < loop.length && Math.max(Math.abs(here().x - to.x), Math.abs(here().z - to.z)) <= 4; tries++) {
                     to = loop[stop++ % loop.length]!;
                 }
                 const ac = new AbortController();
@@ -292,7 +207,6 @@ if (import.meta.main) {
                     off();
                 }
                 walks++;
-                if (known && !r.ok && !ac.signal.aborted) watch.skip(known.index, s.tick());
                 if (!r.ok && !ac.signal.aborted) console.log(`STRICT_IMP_WALK ${JSON.stringify({ to: [to.x, to.z], detail: r.detail ?? r.reason })}`);
                 if (s.tick() === startTick && !freeImp() && !lyingBead()) await waitTicks(s, 1);
                 continue;
@@ -324,7 +238,6 @@ if (import.meta.main) {
                     justKilled = true;
                     break;
                 }
-                if (cur.distance > CLOSER_BY && closerImp(cur, freeImp())) break;
                 if (ft >= 2 && (cur.reachable === false || (!cur.inCombat && st()?.player?.targetIndex !== imp.index && cur.distance > 2))) {
                     if (++brokenIdle >= 2) break;
                 } else {
