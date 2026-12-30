@@ -1337,6 +1337,14 @@ describe('the row runner rules', () => {
         const lawsAt = (n: number) => view({ skills: { Magic: xpForLevel(80) }, ownedCounts: new Map([[563, n]]), ownedIds: new Set([563]) });
         expect(stepDecision(ALCH_GUILD_STEP, lawsAt(82)).run).toBe(true);
         expect(stepDecision(ALCH_GUILD_STEP, lawsAt(83)).run).toBe(false);
+        // Six of eight hosted visits had 1 to 66 coins and nothing to cast: 204 to 289 ticks for no law.
+        const guildAt = (coins: number, own: [number, number][] = [], text = ALCH_GUILD_STEP.text) => stepDecision({ ...ALCH_GUILD_STEP, text },
+            { ...lawsAt(80), coins, bankObserved: true, ownedCounts: new Map([[563, 80], [995, coins], ...own]) });
+        expect(guildAt(66)).toEqual({ run: false, why: '66 coins buy 1 of 27 laws at the Magic Guild, and there is nothing to cast' });
+        expect(guildAt(1_000).run).toBe(true);
+        // Willow longbows with a staff of fire and one nature rune pay by themselves, and an order that must be whole asks for its coins.
+        expect(guildAt(66, [[847, 30], [1387, 1], [561, 1]]).run).toBe(true);
+        expect(guildAt(66, [], `${ALCH_GUILD_STEP.text} NEED_ALL=1`).run).toBe(true);
         expect(TUTAB_LAW_STEP.text).toBe(`scripts/route/tutab-runes.ts LAWS=${ALCH_TRIP_LAWS + SLAYER_ROW_LAWS + LATE_QUEST_LAWS} RUNES_HELD=554:70,555:100,556:200,557:15`);
         expect(stepDecision(TUTAB_LAW_STEP, lawsAt(20)).run).toBe(true);
         expect(stepDecision(TUTAB_LAW_STEP, lawsAt(83)).run).toBe(false);

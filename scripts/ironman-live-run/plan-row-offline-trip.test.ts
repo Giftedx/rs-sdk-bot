@@ -4,7 +4,7 @@ import { productionBankWalkFailure } from '../../packages/workers/src/bank-artis
 import { healStep, mealDeath, mealFlee, inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, observedAccountView, parseStatusView, playPastWaits, playWithShelf, shelfWait, stepDecision, withOfflineTrip } from './plan-row-live';
 import { noteShelf } from '../../packages/core/src/shop-seen';
 import { staffDetail } from '../../packages/workers/src/market/stock-staff';
-import { OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, RESTOCK_MAX_RERUNS, shelfText, SHELF_LOOKS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
@@ -178,6 +178,19 @@ test('a contested step that still gains goes on past the cap of its reruns, and 
     };
     expect(await waits(play => Math.floor(play / 20))).toBe(100);
     expect(await waits(() => 1)).toBe(OFFLINE_CONTESTED_MAX_RERUNS);
+});
+
+test('each shelf of a step has its own count of restock waits, and a shelf that comes again does not start a new one', async () => {
+    const waits = async (shelfOf: (play: number) => string) => {
+        let plays = 0, n = 0;
+        await playPastWaits({ account: 'Cellar', rest: async () => { n++; return () => {}; },
+            play: async () => `RESULT fail Lundail is short: ${shelfText(shelfOf(plays))} found ${plays++} (wait_restock=9000)` });
+        return n;
+    };
+    expect(await waits(() => 'nature')).toBe(RESTOCK_MAX_RERUNS);
+    // Eight looks for natures and then the laws: hosted run 52740753915 ended at 12 with one law short of the row.
+    expect(await waits(play => play < 8 ? 'nature' : 'law')).toBe(8 + RESTOCK_MAX_RERUNS);
+    expect(await waits(play => play % 2 ? 'nature' : 'law')).toBeLessThanOrEqual(2 * RESTOCK_MAX_RERUNS);
 });
 
 describe('a step that only an empty shelf ended', () => {

@@ -56,7 +56,7 @@ import { setLoginWait } from '../../packages/core/src/relog-chain';
 import { LIVE_SERVER, isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { gateRerunLogin, parseSiteToken, RESOURCE_SITES, SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
-import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { clearShelfWaits, contestedProgress, isContestedWait, offlineWaitMs, parseWaitOffline, practiceOfflineWait, SHELF_LOOKS, shelfWaitText, shouldWaitOffline, waitedShelf } from '../../packages/core/src/wait-offline';
 import { isFleeStop } from '../../packages/practice/src/supervise';
 import { emptyShelfOf, shopSlug } from '../../packages/core/src/shop-seen';
 import { restockTicksAt } from '../../packages/core/src/shop-index';
@@ -91,7 +91,7 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { mostShopPrice, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
-import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
+import { guildElementShelfOf, guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildCoinsTooFew, guildRunesShort, pickaxeSaleNear, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { onCourse } from '../../packages/workers/src/agility/courses';
 import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { buysAtHickton, campArrowsAtArmourVisit, inBlueDragonRoom, startsAtSeers } from '../../packages/workers/src/combat/ranged-dragons';
@@ -585,6 +585,8 @@ export async function playPastWaits(o: {
 }): Promise<string> {
     const from = Date.now();
     let result = await o.play(), previous: string | undefined;
+    // Each shelf has its own count, and starts it once.
+    const shelves = new Set([waitedShelf(result)]);
     const still = (reruns: number) => reruns < SHELF_REPLAYS && !!emptyShelfOf(o.account, whyOf(result), from);
     for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; reruns++, wait = shouldWaitOffline(result, reruns, still(reruns) ? undefined : previous)) {
         const endHold = await o.rest(result, wait, reruns + 1);
@@ -594,7 +596,9 @@ export async function playPastWaits(o: {
             result = await o.play();
         } finally { endHold(); }
         if (previous.trim() === result.trim()) o.noProgress?.(reruns + 1);
-        if (contestedProgress(result, previous)) reruns = -1;
+        const next = waitedShelf(result);
+        if (contestedProgress(result, previous) || (next !== undefined && !shelves.has(next))) reruns = -1;
+        if (next !== undefined) shelves.add(next);
     }
     return result;
 }
@@ -763,6 +767,10 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     } else {
         const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
         if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
+    }
+    if (step.skipIfGuildTooDear && view.bankObserved && view.ownedCounts) {
+        const few = guildCoinsTooFew(guildRunesOrder(parseStep(step.text).env), { ...view, ownedCounts: view.ownedCounts });
+        if (few) return { run: false, why: `${view.coins} coins buy ${few.buys} of ${few.short} laws at the Magic Guild, and there is nothing to cast` };
     }
     if (step.guildLaws && view.guildLaws !== undefined && view.ownedCounts) {
         const laws = view.ownedCounts.get(LAW_RUNE) ?? 0, airs = view.ownedCounts.get(556) ?? 0;
