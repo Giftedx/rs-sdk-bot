@@ -9,9 +9,9 @@
 import { openQuest } from './quest-lib';
 import {
     FAVOUR, FAVOUR_COMPLETE, FAVOUR_ITEM as ITEM, FAVOUR_LEVELS, FAVOUR_MULTI_VARP, FAVOUR_QUESTS, FAVOUR_VARP, LAMP_MIN_LEVEL, TEA_CUPS,
-    favourKit, favourUnpaid, fightLost, fightNeeds, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
+    favourKit, favourUnpaid, fightLost, fightNeeds, LIGHT_GEM_COINS, lightGemGoal, mealTakes, kitShort, kitWithdraw, supplyStopDue, lampsLeft, lightsLeft, pickaxeTakes, teaHerbsLeft, vanePartsLeft, type KitNeed,
 } from '../../packages/workers/src/quest/favour';
-import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { buyFromNpcShop, closeBankChecked, coinsMissing, depositAllExcept, openBankChecked, pickupGroundItem, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { druidCrowdWatch, liveDruidSiteCensus } from '../../packages/workers/src/bank-artisan/druid-site-census';
 import { LEGENDS_DRUID_SITES, type LegendsDruidSite } from '../../packages/workers/src/quest/legends-helpers';
 import { acquireHerbsAtArdyDruidTower, acquireHerbsAtBestPlace } from '../../packages/workers/src/quest/watchtower-prep';
@@ -19,6 +19,7 @@ import { accountServer } from '../../packages/core/src/quest-complete';
 import { bankStock, itemName } from '../../packages/core/src/trip';
 import { exitShiloVillage } from '../../packages/workers/src/quest/legends-prep';
 import { runMiningSession } from '../../packages/workers/src/gather/mining';
+import { KNIGHT_SPOT, pickKnightCoins } from '../../packages/workers/src/gather/thieving';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { MINING_PICKAXES_DESC, usablePickaxe } from '../../packages/workers/src/gather/tools';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -80,6 +81,7 @@ const CROMPERTY_TOOLS: Spot = { x: 2683, z: 3318 };             // a chisel, and
 const RUNES = [554, 555, 556, 557, 563];
 const PFM = 14;
 const LOCKPICK = 1523;
+const KNIGHT_LEVEL = 55;
 const QUEST_IDS = new Set<number>([...Object.values(ITEM).filter(id => id >= 4415), ...TEA_CUPS]);
 const PICKS = new Set<number>(MINING_PICKAXES_DESC);
 
@@ -387,13 +389,28 @@ try {
         }
     };
 
+    // The chisel can smash an opal, a jade or a red topaz (uncut_gem.rs2), and Gnormadium sells a new one for coins only. The
+    // first bank stop took all coins of an account with few, so they come from the knights of Ardougne, one teleport away.
+    const gemCoins = async () => {
+        const goal = lightGemGoal(multi(), held(ITEM.coins));
+        if (goal === null) return;
+        const from = held(ITEM.coins), t0 = q.T();
+        if ((bank?.[ITEM.coins] ?? 0) + from >= LIGHT_GEM_COINS) await bankStop('favour gem coins', []);
+        if (held(ITEM.coins) < LIGHT_GEM_COINS && skillLevel('Thieving') >= KNIGHT_LEVEL) {
+            await go('knights of Ardougne', { ...KNIGHT_SPOT, tol: 3 });
+            await pickKnightCoins(q.s, goal, to => go('knight', { ...to, tol: 2 }), () => false);
+        }
+        console.log(`FAVOUR_GEM_COINS ${JSON.stringify({ lost: lightsLeft(multi()).length, from, to: held(ITEM.coins), goal, ticks: q.T() - t0 })}`);
+        if (held(ITEM.coins) < LIGHT_GEM_COINS) await q.fail(coinsMissing('The new gem of the landing lights', held(ITEM.coins), goal));
+    };
     const lights = async () => {
         await fromBank('chisel');
         if (short('chisel').length) await pickupGroundItem(p, 'chisel', ITEM.chisel, CROMPERTY_TOOLS, 1, 60);
-        for (let k = 0; k < 24 && fav() === FAVOUR.lights; k++) {
+        for (let k = 0; k < 48 && fav() === FAVOUR.lights; k++) {
             const left = lightsLeft(multi());
             const light = left.find(l => !l.searched || held(l.cut) > 0 || held(l.uncut) > 0);
             if (!light) {
+                await gemCoins();
                 await talk('Gnormadium gem', /^Gnormadium/i, GNORMADIUM, [/^I need a new gem/i, /^Ok, here's 500 gold/i], () => left.some(l => held(l.uncut) > 0));
                 continue;
             }

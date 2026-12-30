@@ -49,6 +49,15 @@ export function lightsLeft(multi: number): LandingLight[] {
     }));
 }
 
+/** Gnormadium sells one new gem for this sum (favour_gnormadium.rs2 `favour_gnormadium_gem`). */
+export const LIGHT_GEM_COINS = 500;
+/**
+ * The coins that the pack must hold for the new gems, or null when it pays for the next one. He sells a gem only when each
+ * light that is left has lost its own, so every light left counts, and one more gem can break under the chisel.
+ */
+export const lightGemGoal = (multi: number, coins: number): number | null =>
+    coins >= LIGHT_GEM_COINS ? null : LIGHT_GEM_COINS * (lightsLeft(multi).length + 1);
+
 export interface VanePart { name: string; broken: number; fixed: number; bar: number }
 const VANE_PARTS: readonly (VanePart & { bit: number })[] = [
     { name: 'ornament', broken: I.ornamentBroken, fixed: I.ornamentFixed, bar: I.bronze, bit: 22 },

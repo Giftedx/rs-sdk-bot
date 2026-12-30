@@ -527,8 +527,8 @@ describe('the cuts of an account order', () => {
         // Its quests are done before the row, so the last step runs only after a quest that gave no lamp.
         for (const r of ['rune-mysteries', 'druidic-ritual', 'shilo-village']) expect(NEXT.indexOf(r)).toBeLessThan(NEXT.indexOf('rc-fire-yanille'));
         expect(stepDecision(rest!, view({ Runecraft: XP_99 })).run).toBe(false);
-        // A quest that fails twice does not stop the row: the last step trains to 99, and the Slayer row plays the quest then.
-        expect([afterFailure(quest!, 1), afterFailure(quest!, 2), afterFailure(loop!, 1), afterFailure(null, 1)]).toEqual(['again', 'on', 'stop', 'stop']);
+        // A quest that fails twice stops the row: its points are an output of the row, so the last loop could not end it.
+        expect([afterFailure(quest!, 1), afterFailure(quest!, 2), afterFailure(loop!, 1), afterFailure(null, 1)]).toEqual(['again', 'stop', 'stop', 'stop']);
         const late = spec('slayer-99', cuts).steps.find(s => s.text.includes('quest-favour.ts'))!, favourQuests = quest!.needsQuests!;
         const done = (quests: readonly string[]) => ({ ...view({ Slayer: 0 }), completeQuests: new Set(quests.map(q => q.toLowerCase())) });
         expect(stepDecision(late, done(favourQuests)).run).toBe(true);
