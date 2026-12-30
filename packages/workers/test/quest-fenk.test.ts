@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
-import { acquireExperiment, castleDoorsBetween, castleStairs, clickPastDoor, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, type CastleIO, type FrontDoorsIO } from '../src/quest/fenk';
+import { acquireExperiment, castleDoorsBetween, castleStairs, clickPastDoor, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, throughCastle, type CastleIO, type FrontDoorsIO } from '../src/quest/fenk';
 import { fenkRuneHolds, stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
 import { stageQuestTeleRunes } from '../src/quest/sweep-plan';
 import { freeExperiment, mausoleumKeyAfter } from '../src/quest/fenk';
@@ -125,6 +125,14 @@ test('two doors that shut in front of the bot open again, the near one first', a
         expect(here().level).toBe(1);
         expect(log.filter(l => l.startsWith('open'))).toEqual([...opened]);
     }
+});
+
+test('the passage opens for a doctor who walked into the hall before it shut', async () => {
+    const path = [[3550, 3550], [3548, 3551], [3548, 3552], [3549, 3554]] as const;
+    const { io, log, here } = castleSim(path, 0, { '3548,3551': { open: true, shutsAt: 0 } });
+    const doctor = { x: 3550, z: 3550 }, beside = () => here().z === 3554;
+    await throughCastle(io, () => { doctor.z = 3554; return doctor; }, beside, ok => io.walk({ x: 3549, z: 3554 }, ok));
+    expect(log).toEqual(['open 3548,3551', 'walk 3549,3554']);
 });
 
 test('the way through the castle names each door in walking order', () => {

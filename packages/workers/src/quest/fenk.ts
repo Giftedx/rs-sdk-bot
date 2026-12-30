@@ -237,9 +237,10 @@ export type CastleIO = {
  * Clicks a target on the level of the bot. The server shuts each door 500 ticks after it opened, so doors that were
  * opened one after the other also shut one after the other in front of the bot (hosted run 52683589079 seed 9: the hall
  * door, then the stairwell door behind it). Each shut door on the way ends the click, and the nearest one opens first.
+ * `to` is a function for a target that walks.
  */
-export async function throughCastle(io: CastleIO, to: Tile, done: () => boolean, click: (ok: () => boolean) => Promise<void>) {
-    const shut = () => castleDoorsBetween(io.here(), to, io.here().level).find(d => io.shutAt(d.x, d.z));
+export async function throughCastle(io: CastleIO, to: Tile | (() => Tile), done: () => boolean, click: (ok: () => boolean) => Promise<void>) {
+    const shut = () => castleDoorsBetween(io.here(), typeof to === 'function' ? to() : to, io.here().level).find(d => io.shutAt(d.x, d.z));
     await clickPastDoor({
         done,
         cutOff: () => !!shut(),

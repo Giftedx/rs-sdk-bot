@@ -288,8 +288,9 @@ try {
     }
     if (stage() === 5) { await tower(); q.milestone(6); }
     if (stage() === 6) {
-        // The doctor walks about in the laboratory.
-        await throughCastle(castleIO, lab, () => stage() === 8 && q.has(4202) && journal() === 'complete', ok => q.step('pickpocket Ring of Charos', () => {
+        // The doctor walks about: through the open passage he also gets into the hall.
+        const doctor = () => { const n = q.npc(doc); return n ? { x: n.x, z: n.z } : lab; };
+        await throughCastle(castleIO, doctor, () => stage() === 8 && q.has(4202) && journal() === 'complete', ok => q.step('pickpocket Ring of Charos', () => {
             const n = q.npc(doc);
             if (n) return q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: 3, reason: 'SDK' });
         }, ok));
