@@ -129,10 +129,11 @@ export function waterfallLedgeMissing(held: readonly { id: number; count?: numbe
     return missing;
 }
 
-// The tomb takes up to this many points with 10 Hitpoints. The altar comes after it, so that the falls start with full
-// points: two or three spider attacks halve them, and the crate trip and both crossings take 15 more.
-export const WATERFALL_TOMB_PRAYER = 24;
-export const WATERFALL_FALLS_PRAYER = 43;
+// The tomb takes 9 to 11 points. The East Ardougne altar is on the way to it, and from the tomb it is a trip of its own.
+// So the points of the tomb and of the crate trip come from the stop before the tomb. In the falls three spider attacks and
+// the steady prayer of the crate trip leave 4 of 47 points and 2 of 34, and the crossing prays again in both cases.
+export const WATERFALL_TOMB_PRAYER = 43;
+export const WATERFALL_FALLS_PRAYER = 32;
 // The prayer points that the crossing keeps in reserve: below this the fire giant room is not entered.
 export const WATERFALL_CROSS_PRAYER = 8;
 // Each shadow spider attack takes half the prayer points, hit or miss (shadow_spider.rs2 shadow_spider_drain:
