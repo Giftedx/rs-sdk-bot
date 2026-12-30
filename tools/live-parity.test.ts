@@ -80,3 +80,10 @@ test('a streak names the step of the row that it started in', () => {
 test('a message that stays in the list counts once', () => {
     expect(streaksOf([line(1, xp(1)), line(4, said(REFUSAL, 4)), line(5, said(REFUSAL, 4)), line(9, xp(2))]).map(s => [s.count, s.lost])).toEqual([[1, 5]]);
 });
+
+test('one publication with several messages gives each of them, and the next snapshot gives none again', () => {
+    const told = (...texts: string[]) => `"gameMessages":[${texts.map(t => `{"type":0,"text":"${t}","sender":"","tick":4,"observationId":7}`).join(',')}]`;
+    const both = told('You swing your sword.', REFUSAL), twice = told(REFUSAL, REFUSAL);
+    expect(streaksOf([line(1, xp(1)), line(4, both), line(5, both), line(9, xp(2))]).map(s => [s.text, s.count, s.lost])).toEqual([[REFUSAL, 1, 5]]);
+    expect(streaksOf([line(1, xp(1)), line(4, twice), line(5, twice), line(9, xp(2))]).map(s => [s.text, s.count])).toEqual([[REFUSAL, 2]]);
+});

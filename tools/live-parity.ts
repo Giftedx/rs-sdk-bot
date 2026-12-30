@@ -67,7 +67,7 @@ export interface Streak { stage: string; step: string; text: string; count: numb
  * the record ends, or that falls silent, counts to its last message.
  */
 export function streaksOf(lines: Iterable<string>): Streak[] {
-    const out: Streak[] = [], open = new Map<string, Streak & { last: number }>(), told = new Set<string>();
+    const out: Streak[] = [], open = new Map<string, Streak & { last: number }>(), told = new Map<string, number>();
     let stage = '', step = '', at = '', xp = -1, held = new Map<string, number>();
     const close = (key: string, until: number, cut = false) => {
         const { last, ...s } = open.get(key)!;
@@ -101,10 +101,13 @@ export function streaksOf(lines: Iterable<string>): Streak[] {
             gained = [...now].some(([id, n]) => n > (held.get(id) ?? 0));
             held = now;
         }
+        // One publication can hold several messages, so a message is new by its place in its group (message-tally.ts).
+        const nth = new Map<string, number>();
         if (line.includes('"gameMessages":[')) for (const [, raw, when, id] of line.matchAll(OBSERVED)) {
-            const seen = id ?? `${when} ${raw}`;
-            if (told.has(seen)) continue;
-            told.add(seen);
+            const group = id ? `o${id}` : `t${when}`, place = (nth.get(group) ?? 0) + 1;
+            nth.set(group, place);
+            if (place <= (told.get(group) ?? 0)) continue;
+            told.set(group, place);
             const text = raw!.replace(/\d[\d,]*/g, '#').slice(0, 70), s = open.get(text);
             if (s) { s.count++; s.last = Number(when); }
             else open.set(text, { stage, step, text, count: 1, from: Number(when), last: Number(when), lost: 0, at });
