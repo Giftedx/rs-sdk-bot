@@ -146,7 +146,7 @@ test('openBot records a cut only for a session that nobody asked to end',async()
     for(const [reason,settling,stopping,cut] of [['disconnected',false,false,'disconnected'],['logged-out',false,false,null],
         ['disconnected',true,false,null],['disconnected',false,true,null]] as const){
         const written:string[]=[];
-        watchUnexpectedEnd({ended:Promise.resolve({reason}),lifecycle:{record:(kind,detail)=>{written.push(`${kind} ${detail}`);return true;}}} as never,
+        watchUnexpectedEnd({ended:Promise.resolve({reason}),lifecycle:{record:(kind:string,detail?:string)=>{written.push(`${kind} ${detail}`);return true;}}} as never,
             ()=>settling,()=>stopping,async()=>{});
         await Bun.sleep(0);
         expect(written).toEqual(cut?[`cut ${cut}`]:[]);
