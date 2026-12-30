@@ -5380,6 +5380,21 @@ test('Dragon Slayer buys the ship before the Duke only from the maze door, or wi
     expect(dragonShipFirst(outside, false, true)).toBe(false);
 });
 
+test('a login on Crandor or in the lair goes on to Elvarg and does not sail again', async () => {
+    const { elvargEntryShort, onCrandor } = await import('../src/quest/sweep-plan');
+    // The crash, and three tiles of the way round the north to the hole.
+    for (const [x, z] of [[2851, 3235], [2831, 3303], [2846, 3296], [2820, 3292]] as const) expect(onCrandor({ x, z })).toBe(true);
+    // The west, east, south and north edge.
+    for (const [x, z] of [[2814, 3269], [2864, 3290], [2825, 3232], [2851, 3310]] as const) expect(onCrandor({ x, z })).toBe(true);
+    // Lumbridge after a death, Karamja with its north coast, the lair and the ship at Port Sarim.
+    for (const [x, z] of [[3222, 3218], [2856, 3167], [2850, 3206], [2849, 9638], [3047, 9640]] as const) expect(onCrandor({ x, z })).toBe(false);
+    expect(elvargEntryShort({ inLair: true, effective: 248, prayer: 0 })).toBe(false);
+    expect(elvargEntryShort({ inLair: true, effective: 119, prayer: 40 })).toBe(true);
+    expect(elvargEntryShort({ inLair: false, effective: 248, prayer: 0 })).toBe(true);
+    expect(elvargEntryShort({ inLair: false, effective: 209, prayer: 40 })).toBe(true);
+    expect(elvargEntryShort({ inLair: false, effective: 210, prayer: 1 })).toBe(false);
+});
+
 test('a start tile behind a shut door asks for a walk in; an open way, a far tile and an unknown scene do not', () => {
     const start = { x: 2715, z: 3481, level: 0 }, outside = { x: 2714, z: 3483, level: 0 };
     expect(startBehindDoor(() => false, outside, start)).toBe(true);

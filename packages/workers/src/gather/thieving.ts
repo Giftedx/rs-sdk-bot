@@ -2932,10 +2932,13 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const heatOrder = resolveSetting(cfg, 'STUN_SUPERHEAT_IRON');
     const FOOD_FROM = resolveSetting(cfg, 'FOOD_FROM')?.trim() || '';
     const plateauDone = () => questFlags(s.client)?.some(f => f.name === 'Death Plateau' && f.state === 'complete') === true;
+    // MAX_FOOD caps the food of one bank trip, for a pack that must stay free for the step after the farm.
+    const MAX_FOOD = Number(resolveSetting(cfg, 'MAX_FOOD') ?? 28);
+    if (!Number.isSafeInteger(MAX_FOOD) || MAX_FOOD < 1) throw Error('MAX_FOOD must be a whole number of meals');
     const bankFood = (room: number) => {
         const find = (re: RegExp) => s.sdk.findBankItem(re);
         const keep = plateauDone() ? new Map<number, number>() : TENZING_TROUT;
-        return farmFood(find, room, TARGET_COINS > 0 && thievingBaseLevel() >= 99 ? keepFish(find, keep) : keep);
+        return farmFood(find, Math.min(room, MAX_FOOD), TARGET_COINS > 0 && thievingBaseLevel() >= 99 ? keepFish(find, keep) : keep);
     };
     const STALL_FILL = Number(resolveSetting(cfg, 'STALL_FILL') ?? 10);
     const STALL_SIGHT = resolveSetting(cfg, 'STALL_SIGHT') !== '0';

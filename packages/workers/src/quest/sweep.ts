@@ -85,6 +85,7 @@ import {
     QUEST_CASTS,
     QUEST_ALT_PACK,
     QUEST_FINDS,
+    optionalFinds,
     QUEST_KEEP,
     QUEST_PICKUPS,
     STACKS,
@@ -1891,12 +1892,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         // A Prayer level that covers the fights needs no potion: prayBefore restores drained points at the altar.
         if (prayerCovers(quest, baseLevel('Prayer'), fireQuestMelee(quest, baseLevel), process.env.PRAYER_GUARD !== '0')) for (const id of PRAYER_POTIONS) base.delete(id);
-        for (const id of [...ANTIPOISONS, ...(QUEST_FINDS[quest] ?? [])]) {
-            if (base.has(id)) {
-                food.set(id, (food.get(id) ?? 0) + base.get(id)!);
-                base.delete(id);
-            }
-        }
+        optionalFinds(base, food, [...ANTIPOISONS, ...(QUEST_FINDS[quest] ?? [])], extra);
         // A prior visit can consume the one-use table. Take both herbs when available.
         if (quest === 'mortton') food.set(253, 2);
         for (const i of QUEST_ALT_PACK[quest] ?? []) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));

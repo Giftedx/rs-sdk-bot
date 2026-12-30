@@ -163,7 +163,7 @@ test('a started Horror from the Deep or Dragon Slayer whose journal stage spent 
     // sweep takes it back (extra:sweep-horror-bridge-banked). Only a journal with the repaired bridge ends the need.
     const pack = (...ids: number[]) => ({ sdk: { getInventory: () => ids.map((id, slot) => ({ id, slot, count: 1 })) } }) as unknown as Parameters<typeof spentAt>[0];
     expect([[], [3848, 960, 960], [3848, 960], [3848]].map((ids) => nailsSpent(spentAt(pack(...ids), QUEST_RESUME.horror!, 1)))).toEqual([false, false, true, false]);
-    const repaired = QUEST_RESUME.horror!.stage('@dbl@Larrissa is very worried about her boyfriend Jossik.|@str@I need to repair the bridge leading to Rellekka.|')!;
+    const repaired = QUEST_RESUME.horror!.stage('@dbl@Larrissa is very worried about her boyfriend Jossik.|@str@@bla@I need to repair the bridge leading to Rellekka.|')!;
     expect(nailsSpent(spentAt(pack(3848), QUEST_RESUME.horror!, repaired))).toBe(true);
 });
 

@@ -975,7 +975,8 @@ async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepO
     let next = 0, clicked = '', stale = 0;
     for (let t = 0; t < 60 && held(g.id) < before + r.yields; t++) {
         const dlg: any = s.sdk.getDialog();
-        if (dlg?.isOpen && !dlg.isWaiting) {
+        if (r.button && s.sdk.getState()?.interface?.isOpen) await s.sdk.sendClickComponent(componentId(r.button));
+        else if (dlg?.isOpen && !dlg.isWaiting) {
             const opts: any[] = dlg.options ?? [], sig = opts.map(o => o.text).join(' | ');
             const idx = sig && sig === clicked ? undefined : [next, ...Array.from({ length: next }, (_, i) => next - 1 - i)].find(i => i < r.choices.length && opts.some(o => r.choices[i]!.test(o.text)));
             if (idx !== undefined) { await s.sdk.clickDialogByText(r.choices[idx]!); next = idx + 1; clicked = sig; stale = 0; }

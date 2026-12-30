@@ -3193,6 +3193,20 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_viking_peer!, position, varps: { ...PRESETS.quest_viking_peer!.varps, 348: PRESETS.quest_viking_peer!.varps![348]! | (peer << 18) },
         inventory: pack.map(id => ({ id, count: 1 })), bank: [{ id: 995, count: 12_000 }, { id: 3689, count: 1 }] },
       pass: (s: string) => ok(s) && !/^QUEST_SWEEP_SHOP_PLAN .*"buys":\[\{/m.test(s) } as BenchCase)),
+||||||| e146cdead2
+    // The west half of the bridge stands, and a death put the key of Gunnjorn and a new kit in the bank.
+    { key: 'extra:sweep-horror-bridge-banked', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_horror!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_horror!.varps, 351: 1 + (1 << 12) + (1 << 14) },
+        inventory: PRESETS.quest_horror!.inventory!.filter(i => ![960, 1539, 2347].includes(i.id)), bank: [{ id: 3848, count: 1 }, { id: 960, count: 2 }, { id: 1539, count: 8 }, { id: 2347, count: 1 }, { id: 995, count: 1000 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_HELD .*"banked":\[3848\]/m.test(s) && /^QUEST_SWEEP_WITHDRAW \{"id":960,"count":2,.*"observed":true/m.test(s) && /^MILESTONE bridge /m.test(s) && !/^MILESTONE key /m.test(s) },
+    // The key of Gunnjorn is in the bank. -banked: the west half of the bridge stands, and a new kit lies in the bank.
+    // -stands: both halves stand, and the pack holds a plank too many.
+    ...([['banked', 1, [], [{ id: 960, count: 2 }, { id: 1539, count: 8 }, { id: 2347, count: 1 }], /^QUEST_SWEEP_WITHDRAW \{"id":960,"count":2,.*"observed":true/m],
+      ['stands', 3, [960], [], /^QUEST_SWEEP_RESUME .*"stage":1\.5,"spent":\[960,1539,2347\]/m]] as const).map(([name, halves, pack, bank, seen]): BenchCase => ({ key: `extra:sweep-horror-bridge-${name}`,
+      script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_horror!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_horror!.varps, 351: 1 + (halves << 12) + (1 << 14) },
+        inventory: [...PRESETS.quest_horror!.inventory!.filter(i => ![960, 1539, 2347].includes(i.id)), ...pack.map(id => ({ id, count: 1 }))], bank: [{ id: 3848, count: 1 }, ...bank, { id: 995, count: 1000 }] },
+      pass: (s: string) => ok(s) && seen.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[3848\]/m.test(s) && /^MILESTONE bridge /m.test(s) && !/^MILESTONE key /m.test(s) })),
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
     // Elemental Workshop from a started journal (resume.ts elementalJournalStage), %elemental_workshop_bits is varp 299
@@ -3210,6 +3224,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: (PRESETS.quest_elemental!.inventory ?? []).filter(i => !(spent as readonly number[]).includes(i.id)),
         bank: [2886, 2887, ...bank].map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+    // Elemental Workshop after a death inside that took the kit: the box of the leather and the box of the needle are empty
+    // (bits 1, 2, 13, 14, 15). A cow, the tanner and a crafting shop give them again.
+    { key: 'extra:sweep-elemental-lost-leather', script: 'scripts/aio-quester.ts', preset: 'quest_elemental', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'elemental', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_elemental!, position: { x: 3222, z: 3218, level: 0 }, varps: { ...PRESETS.quest_elemental!.varps, 299: 57_350 },
+        inventory: (PRESETS.quest_elemental!.inventory ?? []).filter(i => ![1741, 1733].includes(i.id)), bank: [{ id: 995, count: 500 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_NPC \{"item":1741,.*"held":1/m.test(s) },
     // The Tourist Trap sweep from the Shantay Pass with no hammer (IronHaggis stage 13): the nearest hammer spawns
     // (2989,3061 and 2963,3058) have no route, and the gather takes the hammer at 2975,3368,1. The live stage ran with
     // QUEST_SWEEP_STRICT_SOURCES=1 and 645 coins.
