@@ -773,7 +773,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: s => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s) && /^QUEST_COOK_JOB_MORYTANIA_EXIT .*"ok":true/m.test(s) },
     // Witch's Potion from Barbarian Village, where the live run starts it: with the runes of two Lumbridge Teleports, and without a law rune.
     ...([['cast', 2], ['walk', 0]] as const).map(([name, laws]) => ({
-      key: `extra:hetty-village-${name}`, solo: true, script: 'scripts/aio-quester.ts', preset: 'quest_fenk', timeoutMs: 300_000,
+      key: `extra:hetty-village-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_fenk', timeoutMs: 300_000,
       scriptArgs: ['cook-job', 'hetty', 'CAP=6000'],
       presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3151, z: 3411, level: 0 },
         inventory: [{ id: 995, count: 60 }, { id: 556, count: 9 }, { id: 557, count: 3 }, ...(laws ? [{ id: 563, count: laws }] : [])], bank: [{ id: 995, count: 10_000 }] },
