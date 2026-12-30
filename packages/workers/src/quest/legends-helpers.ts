@@ -839,6 +839,9 @@ export function shiloSwapLoadout(
 
 export const LEGENDS_BLESS_MAX_PRAYER = 57;
 
+/** The ticks that the quest keeps between its steps. A session counts its ticks from its login, so a relog needs a new clock. */
+export const legendsClock = () => ({ lastHit: -100, lastSwing: -100, gujuoAt: -1, ignoredUntil: new Map<number, number>() });
+
 // gujuo_bless_bowl closes the interface for six p_delay(2) calls.
 // A fresh ritual can follow a failed roll in the same conversation.
 export function watchGujuoMeditation(texts: readonly string[]) {

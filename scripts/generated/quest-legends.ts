@@ -56,6 +56,7 @@ import {
     inLegendsOctagram,
     legendsCaveDepth,
     legendsCaveEscapeStep,
+    legendsClock,
     legendsKitHeld,
     legendsOrbSpell,
     legendsJournalEntry,
@@ -145,13 +146,13 @@ try {
     const pfmOn = () => !!q.st()?.prayers?.activePrayers?.[PFM];
     // Page text and game messages with a mark: a later step must not match an earlier page.
     const texts: string[] = [];
-    let lastText = '', lastHit = -100, hp0 = q.hp(), questDone = false;
+    let lastText = '', clock = legendsClock(), hp0 = q.hp(), questDone = false;
     const watchTexts = () => q.s.onTick(() => {
         const d: any = q.s.sdk.getDialog();
         const t = d?.isOpen ? [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' ') : '';
         lastText = recordLegendsDialogPage(texts, lastText, t);
         for (const m of (q.st()?.gameMessages ?? []).slice(-4)) { const k = `#${m.tick}:${m.text}`; if (!texts.slice(-40).includes(k)) texts.push(k); }
-        const h = q.hp(); if (h < hp0) lastHit = tick(); hp0 = h;
+        const h = q.hp(); if (h < hp0) clock.lastHit = tick(); hp0 = h;
         if (q.msgCount(/quest complete|completed the.*legends/i) > 0) questDone = true;
     });
     watchTexts();
@@ -162,7 +163,7 @@ try {
         await old.dispose().catch(() => undefined);
         handle = await openLegends(session);
         login.swap(Object.assign(handle, { relogWait: waitLoggedOut }));
-        lastHit = -100;
+        clock = legendsClock();
         hp0 = q.hp();
         watchTexts();
         relogs++;
@@ -265,18 +266,17 @@ try {
         const slot = (q.s as any).client?.selfSlot;
         return Number.isSafeInteger(slot) ? 32768 + (slot as number) : -1;
     };
-    const attackers = () => npcsOf(ANIMALS).filter(n => n.hp !== 0 && (ignoredUntil.get(n.index) ?? 0) <= tick()
+    const attackers = () => npcsOf(ANIMALS).filter(n => n.hp !== 0 && (clock.ignoredUntil.get(n.index) ?? 0) <= tick()
         && ((selfTarget() >= 0 && n.targetIndex === selfTarget() && n.distance <= 3) ||
-            (n.distance <= 1 && n.targetIndex === -1 && tick() - lastHit < 6)));
-    const ignoredUntil = new Map<number, number>();
+            (n.distance <= 1 && n.targetIndex === -1 && tick() - clock.lastHit < 6)));
     const fightOff = async (label: string) => {
         let last = -100, xp0 = q.xp('Hitpoints'), progress = tick();
         for (let j = 0; j < 200 && !open(); j++) {
             await q.guard(label);
             const a = attackers()[0];
-            if (!a && tick() - lastHit >= 6) break;
-            if (q.xp('Hitpoints') !== xp0 || lastHit === tick()) { xp0 = q.xp('Hitpoints'); progress = tick(); }
-            if (a && tick() - progress >= 20) { ignoredUntil.set(a.index, tick() + 8); break; }
+            if (!a && tick() - clock.lastHit >= 6) break;
+            if (q.xp('Hitpoints') !== xp0 || clock.lastHit === tick()) { xp0 = q.xp('Hitpoints'); progress = tick(); }
+            if (a && tick() - progress >= 20) { clock.ignoredUntil.set(a.index, tick() + 8); break; }
             if (a && tick() - last >= 4) { last = tick(); await attack(a); }
             await q.waitTicks(1);
         }
@@ -452,21 +452,20 @@ try {
     };
     // The swing: every oomlie bird, savage and wolf within 10 tiles rolls 1/6 to take a dislike, then 5/6 Gujuo. A swing within 8
     // ticks of a hit or an eat is "too busy". Gujuo walks up and opens the talk himself; a click during his walk sets both walking.
-    let lastSwing = -100, gujuoAt = -1;
     const gujuo = async (label: string, pats: RegExp[], ok: () => boolean, ticks: number) => {
         await walk(`${label} spot`, GUJUO_SPOT, 0);
         const meditating = label === 'bless' ? watchGujuoMeditation(texts) : undefined;
         const start = async () => {
             const a = attackers()[0];
             if (a) return fightOff(label);
-            if (meditating?.(tick()) || tick() - lastHit < 13) return;
+            if (meditating?.(tick()) || tick() - clock.lastHit < 13) return;
             const g = npcsOf([NPC.gujuo])[0];
-            if (!g) gujuoAt = -1; else if (gujuoAt < 0) gujuoAt = tick();
-            if (g && (g.distance <= 2 || tick() - gujuoAt >= 9)) return talkTo(g);
+            if (!g) clock.gujuoAt = -1; else if (clock.gujuoAt < 0) clock.gujuoAt = tick();
+            if (g && (g.distance <= 2 || tick() - clock.gujuoAt >= 9)) return talkTo(g);
             if (g) return;
             const spot = quietBullroarerSpot(npcsOf(ANIMALS));
             if (!q.near(spot.x, spot.z, 0)) return q.s.direct({ type: 'walkTo', x: spot.x, z: spot.z, running: true, reason: 'SDK' });
-            if (tick() - lastSwing >= 10) { lastSwing = tick(); return held1(ITEM.bull); }
+            if (tick() - clock.lastSwing >= 10) { clock.lastSwing = tick(); return held1(ITEM.bull); }
         };
         await must(label, drive(label, pats, ok, ticks, start, 3));
     };
