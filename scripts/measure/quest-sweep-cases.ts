@@ -2576,6 +2576,16 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:priestperil-paterdomus-resume', script: 'scripts/aio-quester.ts', preset: 'quest_priestperil', scriptArgs: ['priestperil'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_priestperil!, position: { x: 3408, z: 3485, level: 0 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 1 } },
       pass: s => ok(s) && s.includes('NOTE priest in peril resumed at stage 1') && s.includes('qp=1') },
+    // The iron key in the bank: the monument gives no second one (monuments.rs2), so the script takes it from the bank.
+    { key: 'extra:priestperil-key-in-bank', script: 'scripts/aio-quester.ts', preset: 'quest_priestperil', scriptArgs: ['sweep', 'priestperil'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_priestperil!, varps: { ...PRESETS.quest_priestperil!.varps, 302: 5 },
+        bank: [...(PRESETS.quest_priestperil!.bank ?? []), { id: 2945, count: 1 }, { id: 385, count: 5 }] },
+      pass: s => ok(s) && s.includes('NOTE priest in peril resumed at stage 5') && s.includes('NOTE the iron key is in the bank') && s.includes('qp=1') },
+    // Another player gets the kill of the temple guardian: the journal stays at stage 2 and the script fights again.
+    { key: 'extra:priestperil-dog-rival', script: 'scripts/measure/guardian-rival.ts', preset: 'quest_priestperil', scriptArgs: ['{bot:b}'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_priestperil!, position: { x: 3405, z: 9906, level: 0 }, skills: { ...PRESETS.quest_priestperil!.skills, Strength: 1 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 2 } },
+      companions: [{ suffix: 'b', preset: 'quest_priestperil', presetConfig: { ...PRESETS.quest_priestperil!, inventory: [], equipment: [], skills: { ...PRESETS.quest_priestperil!.skills, Strength: 10 }, position: { x: 3405, z: 9903, level: 0 }, varps: { ...PRESETS.quest_priestperil!.varps, 302: 2 } } }],
+      pass: s => ok(s) && s.includes('MILESTONE rival kill') && s.includes('NOTE another player is near the temple guardian') && s.includes('qp=1') },
     { key: 'extra:zanaris-shamus-resume', script: 'scripts/aio-quester.ts', preset: 'quest_zanaris', scriptArgs: ['zanaris'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_zanaris!, varps: { ...PRESETS.quest_zanaris!.varps, 147: 1 } },
       pass: s => ok(s) && s.includes('NOTE lost city resumed at stage 1') && s.includes('qp=3') },
