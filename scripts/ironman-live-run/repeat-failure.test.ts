@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
-    REPEAT_FAILURE_LIMIT, RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, normalizeFailure, repeatFailureBlock, repeatFailureResult,
+    REPEAT_FAILURE_LIMIT, RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, nextStallCount, normalizeFailure, repeatFailureBlock, repeatFailureResult,
     stageFailureText,
 } from './repeat-failure';
 
@@ -201,4 +201,25 @@ test('a stop file is no fault, so two stops in one step do not block the stage',
     const door = nextFailureStreak(undefined, 'door shut', 'r', 't1');
     const stopped = nextFailureStreak(door, stageFailureText(`${step}stop file`, ''), 'r', 't2');
     expect(isRepeatFailure(nextFailureStreak(stopped, 'door shut', 'r', 't3'))).toBe(true);
+});
+
+describe('a row that meets more than one silence of the server', () => {
+    const stall = '[run-module] Stage failed: PLAN_ROW_STALLED plan-73-slayer-99: tick stream stalled: no new game tick for 12000ms';
+    const play = (logs: string[], allowed = 2): boolean[] => {
+        let count: ReturnType<typeof nextStallCount> | undefined;
+        return logs.map(log => (count = nextStallCount(count, allowed, log)).again);
+    };
+    test('a silence after XP is the first one again', () => {
+        const worked = `LEDGER ticks=20000 xpGain=1340161 idle=1\n${stall}`;
+        expect(play([worked, worked, worked, worked, worked])).toEqual([true, true, true, true, true]);
+    });
+    test('three silences with no work between them hold the row', () => {
+        expect(play([stall, stall, stall])).toEqual([true, true, false]);
+        // A prep step that each login plays again is no work.
+        const prep = `PLAN_ROW_STEP {"step":"bank-all","result":"RESULT ok"}\n${stall}`;
+        expect(play([prep, prep, prep])).toEqual([true, true, false]);
+    });
+    test('a stand of the script keeps its one rerun', () => {
+        expect(play([`LEDGER ticks=900 xpGain=50\n${stall}`, `LEDGER ticks=900 xpGain=50\n${stall}`], 1)).toEqual([true, false]);
+    });
 });

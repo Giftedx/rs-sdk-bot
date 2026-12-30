@@ -86,6 +86,20 @@ export function attemptProgress(
     return { progressed: evidence.length > 0, evidence, ...(steps.length ? { steps } : {}) };
 }
 
+/** The reruns of one row after a fault of the server (stage-receipt.ts stallRerunsOf). */
+export interface StallCount { reruns: number; again: boolean; state?: StageState; steps?: string[] }
+
+/**
+ * The count after one more fault of a row that may run again `allowed` times. An attempt that made progress starts the count
+ * anew: a row of 60,000 ticks meets more than two silences, and none of them needs a person. A stand of the script has one
+ * rerun (`allowed` 1) and no new count.
+ */
+export function nextStallCount(prev: StallCount | undefined, allowed: number, log: string, state?: StageState | null): StallCount {
+    const now = attemptProgress(log, state, prev?.state, prev?.steps);
+    const reruns = allowed > 1 && now.progressed ? 0 : prev?.reruns ?? 0;
+    return { reruns: reruns + 1, again: reruns < allowed, state: state ?? prev?.state, steps: now.steps ?? prev?.steps };
+}
+
 /** The failure text with volatile numbers (counts, ticks, tiles) replaced, so one cause gives one signature. */
 export function normalizeFailure(text: string): string {
     return text
