@@ -1857,6 +1857,12 @@ export const CURSE_START_STEP: RowStep = {
     text: 'scripts/aio-skiller.ts magic splash 43 400 SPLASH_SITE=ardougne-pack', extra: true,
     skipAtLevel: { skill: 'Magic', level: 43 }, needsOwnedId: 559,
 };
+/** Attack ends Tree Gnome Village about 25,000 XP below 99, and the next quest that pays it is The Grand Tree. The imp hunt
+ *  gave it before. */
+export const CURSE_ATTACK_STEP: RowStep = {
+    text: 'scripts/aio-fighter.ts ardougne_guard TRAIN_SKILL=Attack TARGET_LEVEL=99 UNTIL_ITEM= MAX_KILLS=40 CAP=1200', extra: true,
+    skipAtLevel: { skill: 'Attack', level: 99 },
+};
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1913,8 +1919,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // the way to Morytania: only the late boards are open there. The Grand Tree closes Attack.
     'curse-start': {
         'knight-coins': ({ items: _items, ...spec }) => ({ ...spec, steps: spec.steps.filter(s => !s.text.includes('strict-imp-beads.ts')) }),
-        // Aemad sells the ropes, and also the wool that Monkey Madness needs.
-        'thieve-knights': spec => ({ ...spec, steps: spec.steps.map(s => (s === DIG_ROPE_STEP ? { text: 'scripts/route/aemad-stop.ts' } : s)) }),
+        // The market guards stand beside the knights. Aemad sells the ropes, and also the wool that Monkey Madness needs.
+        'thieve-knights': spec => ({ ...spec, steps: spec.steps.flatMap(s => (s === DIG_ROPE_STEP ? [CURSE_ATTACK_STEP, { text: 'scripts/route/aemad-stop.ts' }] : [s])) }),
         'lundail-runes': spec => ({
             ...spec,
             steps: [...spec.steps.map(s => ({ ...s, text: `${s.text.replace(/ RUNES_HELD=.*$/, '')} RUNES_HELD=${heldText(lundailRowBuy(['early-lundail', 'curse-start']).held)} PACK_KEEP=563:1,556:5,555:${CURSE_START_RUNES[555]! + 1},557:${CURSE_START_RUNES[557]},559:${CURSE_START_RUNES[559]},558:2,995:70` })), CURSE_START_STEP],

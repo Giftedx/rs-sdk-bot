@@ -533,6 +533,9 @@ describe('the cuts of an account order', () => {
         // Without the body runes the row ends with the trip, and the Smithing row takes the furnace.
         expect(stepDecision(splash, view({ Magic: 0 }, [])).run).toBe(false);
         expect(stepDecision(splash, view({ Magic: 0 }, [[559, 44]])).run).toBe(true);
+        // The imp hunt gave the last Attack XP before. Now the market guards beside the knights give it, before the way to Aemad.
+        expect(lines('thieve-knights').at(-2)).toContain('ardougne_guard TRAIN_SKILL=Attack TARGET_LEVEL=99');
+        expect(lines('thieve-knights').at(-1)).toContain('aemad-stop.ts');
         // The Rowdy Guards of The Tourist Trap attack up to combat level 86. The fights before it train Defence.
         for (const [id, sweep] of [['sea-slug', 'seaslug'], ['knights-sword', 'squire'], ['witchs-house', 'ball']] as const) expect(lines(id).find(t => t.includes(` sweep ${sweep}`))).toContain('REWARDED_LATER=Attack');
         expect(lines('witchs-house', plain).join()).not.toContain('REWARDED_LATER');

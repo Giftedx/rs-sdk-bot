@@ -273,6 +273,10 @@
       "run": "52644549592",
       "saves": 393,
       "source": "The Fremennik Trials with the Draugen on the way of the trades, seeds 7, 8 and 9: 2,383 to 1,990 ticks"
-    }
+    },
+    {"row": "knight-coins", "cut": "curse-start", "run": "52653063092", "ticks": 283, "source": "the pickpockets with no imp hunt before them, seeds 7 to 12: 240, 356, 283, 251, 284 and 286 ticks"},
+    {"row": "lundail-runes", "cut": "curse-start", "run": "52653063092", "ticks": 676, "source": "the trip with the longer buy and the casts to Magic 43, seeds 8, 9 and 11: 686, 665 and 678 ticks"},
+    {"row": "imp-catcher", "cut": "curse-start", "run": "52653063092", "ticks": 1024, "source": "160 ticks of the hand-in, and the hunt late: 1,461, 1,027 and 975 ticks on seeds 8, 9 and 11, with 373 to 1,455 on seeds 7 to 12 of 52643806479"},
+    {"row": "fish-3t-shilo", "cut": "curse-start", "run": "52653063092", "saves": -156, "source": "the row gets its own rod and feathers (kitTicks=156, seed 8)"}
   ]
 }
