@@ -22,6 +22,7 @@ import {
     MIND,
     QUIET_STOP,
     SPLASH_SITES,
+    siteSpells,
     SPLASH_SPELLS,
     SPLASH_TILE,
     TELEPORTS,
@@ -566,6 +567,13 @@ test('the coop site casts from the starter pack: the best spell the pack pays fo
     expect(splashSite('coop')).toMatchObject({ bank: false, size: 1, hpFloor: 5 });
     expect(splashSite('coop').target({ id: 41, name: 'Chicken' })).toBe(true);
     expect(splashSite('coop').target({ id: 81, name: 'Cow' })).toBe(false);
+    // The Lundail trip leaves the runes in the pack: no bank, and each cow takes the three lowering spells in turn.
+    expect(splashSite('ardougne-pack')).toMatchObject({ tile: splashSite().tile, bank: false, debuffs: true });
+    const pack = [{ id: BODY, count: 9 }, { id: WATER, count: 30 }, { id: EARTH, count: 30 }];
+    expect(siteSpells(splashSite('ardougne-pack'), 19, pack).map(x => x.component)).toEqual(['magic:curse', 'magic:weaken', 'magic:confuse']);
+    expect(siteSpells(splashSite('ardougne-pack'), 1, starter).map(x => x.component)).toEqual(['magic:wind_strike']);
+    expect(siteSpells(splashSite('ardougne-pack'), 19, [])).toEqual([]);
+    expect(siteSpells(splashSite('coop'), 19, pack).map(x => x.component)).toEqual(['magic:curse']);
     expect(() => splashSite('varrock')).toThrow('SPLASH_SITE');
 });
 

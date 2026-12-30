@@ -662,11 +662,15 @@ export interface SplashSite {
     target: (n: { id: number; name: string }) => boolean;
     size: number;
     bank: boolean;
+    /** Each target takes Curse, Weaken and Confuse in turn. A site with a bank always does this. */
+    debuffs?: true;
     hpFloor?: number;
 }
 
 export const SPLASH_SITES: Readonly<Record<string, SplashSite>> = {
     ardougne: { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: true },
+    // The runes are in the pack (lundail-laws.ts PACK_KEEP), so the run goes to no bank before or after the casts.
+    'ardougne-pack': { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: false, debuffs: true },
     coop: { tile: { x: 3229, z: 3292 }, target: n => /^chicken$/i.test(n.name), size: 1, bank: false, hpFloor: 5 },
 };
 
@@ -695,6 +699,13 @@ export const bankedSplashSpells = (level: number, pack: readonly ItemCount[], fr
     const debuffs = splashDebuffSpells(level, pack, freeRunes);
     const strike = splashSpell(level);
     return debuffs.length || !hasSpellRunes(strike, pack, freeRunes) ? debuffs : [strike];
+};
+
+/** The spells of the next cast at a site, best first. None when the pack pays for no spell. */
+export const siteSpells = (site: SplashSite, level: number, pack: readonly ItemCount[], freeRunes?: ReadonlySet<number>): readonly (typeof SPLASH_SPELLS)[number][] => {
+    if (site.bank || site.debuffs) return bankedSplashSpells(level, pack, freeRunes);
+    const spell = packSpell(level, pack, freeRunes);
+    return hasSpellRunes(spell, pack, freeRunes) ? [spell] : [];
 };
 
 export function pickSplashTarget<T extends { index: number; distance: number }>(
@@ -969,9 +980,8 @@ export async function runSplash(
     const runeIds = new Set<number>(SPLASH_RUNES);
     const eq = () => s.sdk.getEquipment?.() ?? st()?.equipment ?? [];
     const activeFreeRunes = () => freeRunesFromEquipment(eq());
-    const spellNow = () => (site.bank ? splashSpell(level()) : packSpell(level(), inv(), activeFreeRunes()));
-    const affordable = () =>
-        site.bank ? bankedSplashSpells(level(), inv(), activeFreeRunes()).length > 0 : hasSpellRunes(spellNow(), inv(), activeFreeRunes());
+    const spellsNow = () => siteSpells(site, level(), inv(), activeFreeRunes());
+    const affordable = () => spellsNow().length > 0;
     const runesHeld = () => SPLASH_RUNES.reduce((n, id) => n + countItems(inv(), id), 0);
     const onTile = () => {
         const p = st()?.player;
@@ -1155,8 +1165,7 @@ export async function runSplash(
                 throw Error(`splash: fence tile ${TILE.x},${TILE.z} not reached`);
             }
             const inReach = (st()?.nearbyNpcs ?? []).filter(n => site.target(n) && n.hp !== 0 && reach(n));
-            const spells = site.bank ? bankedSplashSpells(level(), inv(), activeFreeRunes()) : [spellNow()];
-            const pick = pickSplashTarget(inReach, spells, rest, s.tick());
+            const pick = pickSplashTarget(inReach, spellsNow(), rest, s.tick());
             if (!pick) {
                 waited++;
                 await waitTicks(s, 1);

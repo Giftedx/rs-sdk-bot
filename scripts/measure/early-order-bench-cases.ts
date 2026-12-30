@@ -26,6 +26,12 @@ const SEASLUG = 'scripts/aio-quester.ts sweep seaslug';
  * unlock's teleport, and coins for the two boats of Imp Catcher (60) and for a bucket.
  */
 const LUNDAIL_FIRST = 'scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:30,556:219,557:10,564:4,561:21 PACK_KEEP=563:1,556:3,555:1,995:70';
+/**
+ * The same trip with the 34 casts from Magic 1 to 44 (magic.ts splashPlan) and one Curse to spare, in the pack beside the
+ * runes of the unlock's teleport. The trip ends in Ardougne, 50 tiles from the cows.
+ */
+const LUNDAIL_CURSE = 'scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:102,556:219,557:103,564:4,561:21,559:33,558:2 PACK_KEEP=563:1,556:5,555:73,557:93,559:33,558:2,995:70';
+const CURSE_44 = 'scripts/aio-skiller.ts magic splash 44 400 SPLASH_SITE=ardougne-pack';
 /** The runes that The Knight's Sword casts, and a Falador Teleport from the castle to the east bank after it. */
 const QUEST_RUNES = { [LAW]: 6, [AIR]: 18, [FIRE]: 2, [WATER]: 5 };
 const UNLOCK_SUPERHEAT = `${UNLOCK} UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1 UNLOCK_BUCKET=1 PACK_KEEP=${Object.entries(QUEST_RUNES).map(([id, n]) => `${id}:${n}`).join(',')}`;
@@ -220,6 +226,8 @@ function orderCases(): BenchCase[] {
         lundail, ...stoppedAt(lundail, [75, 150, 225], kept),
         chain('extra:early-order-live', [IMP, UNLOCK, SQUIRE, NAILS, BALL], start),
         chain('extra:early-order-lundail-first', [LUNDAIL_FIRST, IMP, UNLOCK_SUPERHEAT, SQUIRE, NAILS_NEW, BALL], start),
+        // Magic 44 from casts in place of Imp Catcher: the beads and the quest then wait for a place with fewer open boards.
+        chain('extra:early-order-curse', [LUNDAIL_CURSE, CURSE_44, UNLOCK_SUPERHEAT, SQUIRE, NAILS_NEW, BALL], start, s => line(s, /RESULT ok mode=splash level=44 /)),
         chain('extra:early-order-all', [LUNDAIL_FIRST, IMP, UNLOCK_SUPERHEAT, SQUIRE_STOPS, `${NAILS_NEW} ${NAILS_KEEP}`, DRUID, BALL], start),
         // The first trip leaves 95 laws on the shelf, as live HaggisBTW found it. The second one has the coins of `start` and
         // pays up to 240 for a law: it can lack laws, but not the natures and fires of the Superheat casts.
