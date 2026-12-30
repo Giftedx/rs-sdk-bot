@@ -455,8 +455,8 @@ export async function runDragonCamp(s: CombatSession, camp: DragonCamp, o: { cap
             }
             breathing = on;
             trail.push(`${s.tick() - start}:${praying() ? 'P' : '-'}${guarding ? 'g' : '-'}@${me()?.worldZ}/${n ? `${swTile(n).z}a${n.animId}` : 'none'}`);
-            if (trail.length > 12) trail.shift();
-            if (on && breathAt === s.tick() && !praying() && camp.prayFight) console.log(`${camp.label} breath without the prayer t=${s.tick() - start} period=${period} points=${points()}`);
+            if (trail.length > 20) trail.shift();
+            if (on && breathAt === s.tick() && !praying() && camp.prayFight) console.log(`${camp.label} breath without the prayer t=${s.tick() - start} period=${period} points=${points()} trail ${trail.join(' ')}`);
             // On each tick, also while the fight loop eats or drinks.
             if (guarding && pulse?.tick()) cut = true;
         });
