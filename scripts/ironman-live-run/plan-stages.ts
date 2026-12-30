@@ -14,6 +14,7 @@ import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { ALL_BOW_STRINGS, ironmanOrderName, lateQuestRow, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextCuts, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
+import { isProtectedIronmanName } from '../../packages/core/src/ironman-accounts';
 import { readyOrderKey } from '../../packages/core/src/ironman-ready-rows';
 import { FAVOUR_COINS, FAVOUR_QUESTS, LAMPS_XP } from '../../packages/workers/src/quest/favour';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
@@ -1541,10 +1542,24 @@ export function planCuts(): string[] {
 }
 
 /**
+ * Why a strict run of `account` must not start: the seeds file has no order for it, so it would play the shared order
+ * without cuts, whose rows are all in the ready list. The names are exact: another spelling has no order. A run is
+ * strict with --ready-only, and always for a protected Iron Man account. Null when the run may start.
+ */
+export function orderRefusal(account: string, readyOnly: boolean): string | null {
+    if (!readyOnly && !isProtectedIronmanName(account)) return null;
+    if (loadIronmanAccountOrder(account)) return null;
+    return `${account} has no order of its own: add ${account} to IRONMAN_ORDER_OF (packages/planner/src/ironman-schedule.ts) `
+        + 'or to "accounts" of packages/planner/src/ironman-seeds.json. Without the entry it would play the shared order without cuts';
+}
+
+/**
  * The own order of IRONMAN_PLAN_ACCOUNT for the ready gate (ready-gate.ts), when it has cuts: its key in the ready list and
  * the rows whose steps are not those of the stored realistic order, by a cut or by the place of the row.
  */
 export function cutOrder(): { key: string; rows: ReadonlySet<string> } | undefined {
+    const refusal = process.env[PLAN_ACCOUNT_ENV] && orderRefusal(process.env[PLAN_ACCOUNT_ENV]!, true);
+    if (refusal) throw Error(refusal);
     const account = process.env[PLAN_ACCOUNT_ENV], cuts = planCuts(), order = planOrder(), base = loadIronmanSeeds('realistic')[0];
     if (!account || !cuts.length || !base) return undefined;
     const steps = (row: string, of: readonly string[], by: readonly string[]) => JSON.stringify(planRowSpec(row, of, by));
