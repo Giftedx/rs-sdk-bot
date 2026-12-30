@@ -188,6 +188,16 @@ export const treusOwnGhost = () => ownNpc(OWN_NPCS.treus);
 export const onTreusFloor = (at: { x: number; z: number; level?: number }): boolean =>
     (at.level ?? 0) === 0 && (at.x >= 2775 && at.x < 2799 && at.z >= 4450 && at.z <= 4463 || at.x >= 2799 && at.x <= 2812 && at.z >= 4450 && at.z <= 4460);
 
+/** The rooms of the last part of the mine. The reward side reaches x 2776 south of the cart track, beside the boss room. */
+export type MineEndRoom = 'flooded' | 'boss' | 'reward-side' | 'crystals';
+export function mineEndRoom(at: { x: number; z: number; level?: number }): MineEndRoom | undefined {
+    if ((at.level ?? 0) !== 0) return undefined;
+    if (at.x >= 2688 && at.x <= 2751 && at.z >= 4416 && at.z <= 4470) return 'flooded';
+    if (at.x >= 2752 && at.x <= 2776 && at.z >= 4450 && at.z <= 4456) return 'reward-side';
+    if (at.x >= 2772 && at.x <= 2812 && at.z >= 4416 && at.z < 4450) return 'crystals';
+    return onTreusFloor(at) ? 'boss' : undefined;
+}
+
 export type TreusBossNpc = { hp?: number; maxHp?: number } | null | undefined;
 
 // A dying Treus Dayth remains in nearbyNpcs for ~npc_death's npc_delay(2) (3 ticks) at hp=0

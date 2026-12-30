@@ -31,6 +31,7 @@ import {
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { markRecords } from '../../packages/core/src/tick-record';
 import type { Session } from '../../packages/core/src/inprocess';
+import { endStepHold, holdForStepChange } from '../../packages/core/src/login-hold';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { packObserved } from '../../packages/core/src/container-observation';
 import { readLogoutProof, type LogoutProof } from '../../packages/core/src/session-lifecycle';
@@ -77,7 +78,7 @@ import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContest
 import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS } from '../../packages/workers/src/quest/mm-helpers';
-import { SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
+import { MORYTANIA_EXIT_STEP, SCIMITAR_TRIP_LAWS, SLAYER_SCIMITAR_STEP, TREASURE_QUEST } from './plan-stages';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
@@ -631,6 +632,13 @@ export function kitRunesStep(step: RowStep, view: AccountView | null): RowStep {
 
 /** The units of a step's items that the account owns. */
 export const countOwned = (step: RowStep, view: AccountView | null): number => (step.skipIfOwnedIds ?? []).reduce((n, id) => n + (view?.ownedCounts?.get(id) ?? 0), 0);
+/** What a step that has run still lacks of its count (skipIfOwnedMin), or null. Null also with no bank read, and when skipIfOwnedCovers holds. */
+export function stepShort(step: RowStep, view: AccountView | null): { have: number; of: number } | null {
+    if (step.skipIfOwnedMin === undefined || !view?.bankObserved || !view.ownedCounts) return null;
+    const have = countOwned(step, view), covers = step.skipIfOwnedCovers;
+    if (covers && have >= (view.ownedCounts.get(covers.id) ?? 0) - covers.spare) return null;
+    return have < step.skipIfOwnedMin ? { have, of: step.skipIfOwnedMin } : null;
+}
 /** What Eblis still wants, from the varps of a login. */
 export function eblisWants(word: (varp: number) => number | undefined): ReadonlyMap<number, number> | undefined {
     const [main, a, b] = [word(TREASURE_VARPS.main), word(TREASURE_VARPS.bits), word(TREASURE_VARPS.bits2)];
@@ -883,11 +891,12 @@ function visitArrows(view: AccountView, step: RowStep): number {
     });
 }
 
-/** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). */
-function arrowSupplyCoins(view: AccountView, goal: number, sellsBows = false): number {
+/** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). Its own step names the goal. */
+function arrowSupplyCoins(view: AccountView, planned: number, sellsBows = false): number {
     const spec = sellsBows ? planRowSpec('arrows-own', planOrder(), planCuts()) : undefined;
     const shop = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('arrows-own.ts')) : undefined;
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    const goal = shop ? Number(parseStep(shop.text).args[0]) : planned;
     const need = shop ? Number(parseStep(shop.text).env.ARROWS_NEED ?? IRON_ARROW_NEED) : IRON_ARROW_NEED;
     const price = ironArrowSupplyCoins(goal, need, { arrows: have(884), tips: have(40), headless: have(53), feathers: have(314), shafts: have(52) }, view.coins,
         shop ? BOW_FLOOR_COINS * saleBows(view, shop) : 0);
@@ -1172,12 +1181,17 @@ export function inPlaceBehindPrep(steps: readonly RowStep[], view: AccountView |
     return quest && QUEST_RESUME[quest]?.inPlace ? quest : undefined;
 }
 
-/** The order of a row's steps: an in-place resume runs its quest first and the supply steps before it next. */
+/**
+ * The order of a row's steps: an in-place resume runs its quest first and the supply steps before it next. The teleport
+ * out of Morytania that follows the quest stays with it, since the supply steps look in a bank: from the mine that is a
+ * walk of 272 ticks to Canifis, and the teleport lands beside a Varrock bank.
+ */
 export function inPlaceStepOrder(steps: readonly RowStep[], inPlaceIndex: number): number[] {
     const all = steps.map((_, i) => i);
     if (inPlaceIndex < 0) return all;
     const late = all.filter(i => i < inPlaceIndex && steps[i]!.afterInPlace);
-    return [...all.filter(i => i <= inPlaceIndex && !late.includes(i)), ...late, ...all.filter(i => i > inPlaceIndex)];
+    const last = steps[inPlaceIndex + 1]?.text === MORYTANIA_EXIT_STEP ? inPlaceIndex + 1 : inPlaceIndex;
+    return [...all.filter(i => i <= last && !late.includes(i)), ...late, ...all.filter(i => i > last)];
 }
 
 /**
@@ -2119,6 +2133,7 @@ export async function runStepInProcess(opts: {
         },
         async openBot(botName, o) {
             if (finished || inst.execution.signal.aborted || executionContext.getStore()?.signal.aborted) return never;
+            endStepHold(opts.account);
             if (opts.profile) assertStageProfile(opts.profile, inst.env, opts.step.script);
             const runOpen = async () => {
                 const s = await opts.open(botName, {
@@ -2177,6 +2192,7 @@ export async function runStepInProcess(opts: {
         async finish(sessions, ok, detail) {
             if (finished) return never;
             finished = true;
+            holdForStepChange(opts.account);
             const pending = [...inst.openings];
             inst.execution.stop(new Error(`worker finished: ${detail}`));
             const final = await inst.execution.cleanup(async () => {
@@ -2228,6 +2244,7 @@ export async function runStepInProcess(opts: {
 
     try {
         const url = `${scriptAbs.replace(/\\/g, '/')}?${SCRIPT_FN_Q}=1`;
+        holdForStepChange(opts.account);
         void import(url)
             .then(mod => (mod as { __runHost: (host: StepHostInstance) => Promise<void> }).__runHost(inst))
             .then(
@@ -2254,6 +2271,7 @@ export async function runStepInProcess(opts: {
         const result = inst.result || lastResult(output);
         return { code, result, output };
     } finally {
+        holdForStepChange(opts.account);
         if (activeStepInst === inst) activeStepInst = undefined;
         finishHooks.set = origFinishSet;
         if (opts.cancel) opts.cancel.removeEventListener('abort', onCancel);
@@ -2872,8 +2890,12 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         emit(`PLAN_ROW_EBLIS_WANTS ${JSON.stringify({ stage: stage.id, left: [...(observedView()?.eblisWants ?? [])] })}`);
         return true;
     };
-    /** Plays a needsAll step again while each run adds some, and ends the row at a run that adds none. */
+    /** Plays a needsAll step again while each run adds some, and ends the row at a run that adds none. Any other step that ends short is reported. */
     const finishCount = async (i: number, before: AccountView | null): Promise<void> => {
+        if (!rowSteps[i]!.needsAll && rowSteps[i]!.skipIfOwnedMin !== undefined) {
+            const { step, stepView } = decideStep(i), short = stepShort(step, stepView);
+            if (short) emit(`PLAN_ROW_STEP_SHORT ${JSON.stringify({ stage: stage.id, step: step.text, ...short })}`);
+        }
         for (let had = countOwned(rowSteps[i]!, before); rowSteps[i]!.needsAll && activeSession && !activeEnded;) {
             const next = decideStep(i), have = countOwned(next.step, next.stepView);
             if (!next.run || !next.stepView?.bankObserved) return;
@@ -3163,7 +3185,8 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
                 emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why })}`);
                 continue;
             }
-            if (farmDeferred && (late || i >= farmBefore)) await deferredFarm();
+            // The farm waits for the teleport out of Morytania that stays with the quest (inPlaceStepOrder).
+            if (farmDeferred && (late || i >= farmBefore) && !(i === inPlaceIndex + 1 && info.spec.steps[i]!.text === MORYTANIA_EXIT_STEP)) await deferredFarm();
             const own = stepOwnCoins(step, stepView), ownFarm = coinFarmStep(own, stepView);
             if (ownFarm && 'error' in ownFarm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${ownFarm.error}`);
             if (ownFarm) {

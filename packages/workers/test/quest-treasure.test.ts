@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BLOOD, DAMIS_HALL, SHADOW, TREASURE, TREASURE_ITEM as I, banked, blastCasts, boltsFor, deathsKept, runesLast, kiteStep, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
+import { BLOOD, DAMIS_HALL, SHADOW, TREASURE, TREASURE_ITEM as I, banked, blastCasts, boltsFor, damisHp, deathsKept, firePower, runesLast, kiteStep, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const hunt = (o: Partial<TreasureState> = {}): TreasureState => ({ ...readTreasure(TREASURE.hunting, 0, 0), ...o });
@@ -123,5 +123,16 @@ describe('Desert Treasure state', () => {
         const order = kiteStep({ x: 2737, z: 5089 }, { x: 2740, z: 5089 }, DAMIS_HALL, 3, 0);
         expect(order.cast || !order.running).toBe(true);
         expect(kiteStep({ x: 2737, z: 5080 }, { x: 2737, z: 5087 }, DAMIS_HALL, 0, 0).cast).toBe(true);
+    });
+
+    test('the runes that are left tell whether Damis can fall', () => {
+        const fresh = damisHp(hunt({ shadow: SHADOW.ring }));
+        expect([fresh, damisHp(hunt({ shadow: SHADOW.changed })), damisHp(hunt({ shadow: SHADOW.complete }))]).toEqual([290, 200, 0]);
+        expect(firePower(63, 6, 280)).toBeGreaterThan(1.15 * fresh);
+        // Two bench accounts called him with 41 death runes and 22 air runes, or with none left, and died.
+        expect(firePower(41, 19, 22)).toBeLessThan(fresh);
+        expect(firePower(0, 0, 900)).toBe(0);
+        // A blast takes the air first, and the bolts get what is left.
+        expect(firePower(2, 10, 11)).toBeCloseTo(0.9 * (2 * 8 + 1 * 6));
     });
 });

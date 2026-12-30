@@ -186,6 +186,15 @@ export function runesLast(s: TreasureState, deaths: number, chaos: number): bool
     return chaos >= 0.8 * Object.values(boltsFor(s, deaths)).reduce((a, b) => a + b, 0);
 }
 
+/** The hitpoints that these runes take with fire spells, one cast in ten a splash. An account that calls Damis
+ *  without them dies among his hounds. */
+export function firePower(deaths: number, chaos: number, airs: number): number {
+    const blasts = Math.min(deaths, Math.floor(airs / 4)), bolts = Math.min(chaos, Math.floor((airs - 4 * blasts) / 3));
+    return 0.9 * (blasts * FIRE_BLAST.maxHit + bolts * FIRE_BOLT.maxHit) / 2;
+}
+/** The hitpoints that Damis has left in both of his forms. */
+export const damisHp = (s: TreasureState): number => s.shadow >= SHADOW.complete ? 0 : GUARDIAN_HP.damisBare + (s.shadow < SHADOW.changed ? GUARDIAN_HP.damis : 0);
+
 export const DAMIS_SPAWN = { x: 2740, z: 5089 } as const;
 /** The open floor of his hall. No tile there hides the player from Damis and still gives a line for a spell, so the fight is a run. */
 export const DAMIS_HALL = { x0: 2734, x1: 2747, z0: 5074, z1: 5094 } as const;
