@@ -1,8 +1,8 @@
 # Catch ledger
 
-Each fault that a fix repairs, who found it, and the check that holds it now. A fault with no check can come back without a red test.
+Each fault that a fix repairs, who found it, and the check that holds it now. A fault with no check can come back without a red test. The PR is the one that brought the repair to master.
 
-`bun tools/fail-loops.ts --fixes` reads both tables. It adds the state of each fix from the live stage logs and from the release that each stage played on: `confirmed live`, `pending`, `not live yet` or `back again`. It also names each merged change of worker code that has no row here.
+`bun tools/fail-loops.ts --fixes` reads the table. It adds the state of each fix from the live stage logs and from the release that each stage played on: `confirmed live`, `pending`, `not live yet` or `back again`. It also names each merged change of worker code that has no row here.
 
 - **Live failure:** the text by which the stage log names the failure. `none` when no live stage failed: the fault cost ticks only, or it showed in practice. Such a fault stays `pending`.
 - **Found by:** `live` (a live run lost ticks or stopped), `practice` (a hosted or local run) or `review`.
@@ -10,6 +10,43 @@ Each fault that a fix repairs, who found it, and the check that holds it now. A 
 
 | PR | Fault | Found by | Live failure | Check that holds it now |
 |---|---|---|---|---|
+| #4078 | The server rule for the name of a Slayer task can change, and the row then stops. | review | none | `combat-slayer-training.test.ts` |
+| #4048 | The strike at a druid spends the mind rune that the rune wall of Legends' Quest needs. | practice | none | `quest-lib.test.ts` |
+| #4048 | An account under Tele Block rubs its glory until it dies. | practice | none | `pk-escape.test.ts` |
+| #4048 | The new map has no cooking fire beside the Lumbridge river, so the row does not start. | practice | none | `lumbridge-river.test.ts` |
+| #4048 | The box of a new Woodcutting level holds the light of a fire, and the log is lost. | practice | none | `lumbridge-river.test.ts` |
+| #4048 | The hobgoblin hunt does not read a refused attack, and stands still for about 23 ticks. | practice | none | `frem-ikov-misc-prep.test.ts` |
+| #4048 | The prayer is off when a dead hero of Legends' Quest starts the next summon. | practice | none | `legends-helpers.test.ts` |
+| #4048 | Glass has a new menu, so each click does nothing. | practice | none | `bank-artisan-production.test.ts` |
+| #4048 | The watch tower spot, the cheese of Witch's House and the Seers' wheel are one tile away on the new map. | practice | none | none |
+| #4048 | A row probe has no bank view, so it plans other steps than the run. | practice | none | `live-goods.test.ts` |
+| #4048 | The dragon camp starts with too few arrows and goes back to the shop. | live | none | `ranged-dragons.test.ts` |
+| #4048 | The account stays logged in while a crowd holds the dragons. | live | none | `site-census.test.ts` |
+| #4048 | The Digsite Quest needs a vial that Jatix often lacks. | live | none | `passing-stops.test.ts` |
+| #4048 | A pickaxe that the Mining level cannot use comes from the bank. | practice | none | `quest-favour.test.ts` |
+| #4048 | The runes that a walk casts count as a loss, and the rune batch fails. | practice | none | `teleport-loop.test.ts` |
+| #4048 | The Runecraft loop drops its air talisman, and a failed quest then leaves it with no air runes. | practice | none | `teleport-loop.test.ts` |
+| #4048 | The bank choice inside a rune altar reads the raw tile, and takes a bank far away. | live | none | `bank-pick-floors.test.ts` |
+| #4048 | The altar with the words of Merlin's Crystal is at another place on the new map. | practice | none | `quest-merlin.test.ts` |
+| #4048 | A second Lundail trip goes for natures that the shelf cannot hold yet. | live | none | `lundail-laws.test.ts` |
+| #4048 | The order plans 94 laws from Lundail, and the live shelf has 19. | live | none | `order-cuts.test.ts` |
+| #3934 | A new path goes through the monster that blocks the walk. | practice | none | `walkpath.test.ts` |
+| #3915 | A player who sells to a shelf in the tick of a buy can end the Iron Man status. | review | none | `ironman-shop-guard.test.ts` |
+| #3915 | The Slayer row buys air runes once, so its later altar trips go on foot. | practice | none | `combat-slayer-training.test.ts` |
+| #3915 | The way back from Uzer casts the laws that the exit of Tirannwn needs. | practice | none | `quest-roving.test.ts` |
+| #3915 | A Slayer row with no fish and few coins stops, because nothing pays the meals. | practice | none | `combat-slayer-training.test.ts` |
+| #3915 | Under attack the page of the Slayer gem stays shut, and nobody asks a master. | practice | none | `combat-slayer-training.test.ts` |
+| #3915 | The trip for a new dose starts after the last dose ends, and the account walks poisoned. | practice | none | `combat-slayer-training.test.ts` |
+| #3915 | The server drops a prayer button in the delay of a door, and the guard turns the prayer the wrong way. | practice | none | `prayer-guard.test.ts` |
+| #3915 | Arrg hits for up to 38 between two expected attacks, while the prayer is off. | practice | none | `prayer-guard.test.ts` |
+| #3915 | The quests fight Elvarg, the four forms of Witch's House and the Mercenary Captain with bare hands. | practice | none | `quest-sweep.test.ts` |
+| #3915 | The account comes back to Ape Atoll with no prayer points, and the archers deal over 50. | practice | none | `mm-helpers.test.ts` |
+| #3915 | A prayer takes points in each tick, so the account has none at Waterfall. | practice | none | `prayer-guard.test.ts` |
+| #3915 | A poisoned account with 55 of 99 Hitpoints starts the next quest, and its last meals go into the bank. | practice | none | `entry-check.test.ts` |
+| #3915 | A dose that is sent while the bank is open is lost, and the eater of the sweep stops. | practice | none | `quest-sustain.test.ts` |
+| #3915 | A login with an old poison does not know of it. | practice | none | `quest-sustain.test.ts` |
+| #3915 | The Black Demon fight of The Grand Tree ends with no prayer points. | practice | none | `pray-at-church.test.ts` |
+| #3915 | The tunnel of Monkey Madness spends the points that the skeletons need. | practice | none | `mm-helpers.test.ts` |
 | #3866 | A hellhound task with no antipoison and an empty purse stops the Slayer row. | practice | none | `combat-slayer-training.test.ts` |
 | #3866 | The planner refuses the way out of the troll camp to an account that is hurt and has no food. | practice | none | `combat-slayer-training.test.ts` |
 | #3866 | The laws of the Slayer row end, and the account walks to each camp. | practice | none | `plan-stages.test.ts` |
@@ -48,47 +85,3 @@ Each fault that a fix repairs, who found it, and the check that holds it now. A 
 | #3822 | The bank window is open while Superheat casts. | practice | none | `smith-unlock.test.ts` |
 | #3822 | A full pack gets no rock sample at The Dig Site. | practice | none | `quest-sweep.test.ts` |
 | #3822 | One eat that the server drops ends all eating of a sweep. | practice | none | `sweep-order-fixes.test.ts` |
-
-## Not merged
-
-Each fault has its repair on an open pull request or a branch, so its state is `pending`. The check comes with the merge.
-
-| PR | Fault | Found by | Live failure | Check that holds it now |
-|---|---|---|---|---|
-| #3896 | The strike at a druid spends the mind rune that the rune wall of Legends' Quest needs. | practice | none | `quest-lib.test.ts` |
-| #3891 | A player who sells to a shelf in the tick of a buy can end the Iron Man status. | review | none | `ironman-shop-guard.test.ts` |
-| #3889 | The server rule for the name of a Slayer task can change, and the row then stops. | review | none | `combat-slayer-training.test.ts` |
-| #3886 | The Slayer row buys air runes once, so its later altar trips go on foot. | practice | none | `combat-slayer-training.test.ts` |
-| #3884 | The way back from Uzer casts the laws that the exit of Tirannwn needs. | practice | none | `quest-roving.test.ts` |
-| #3883 | An account under Tele Block rubs its glory until it dies. | practice | none | `pk-escape.test.ts` |
-| #3877 | The new map has no cooking fire beside the Lumbridge river, so the row does not start. | practice | none | `lumbridge-river.test.ts` |
-| #3877 | The box of a new Woodcutting level holds the light of a fire, and the log is lost. | practice | none | `lumbridge-river.test.ts` |
-| #3876 | A Slayer row with no fish and few coins stops, because nothing pays the meals. | practice | none | `combat-slayer-training.test.ts` |
-| #3876 | Under attack the page of the Slayer gem stays shut, and nobody asks a master. | practice | none | `combat-slayer-training.test.ts` |
-| #3876 | The trip for a new dose starts after the last dose ends, and the account walks poisoned. | practice | none | `combat-slayer-training.test.ts` |
-| #3873 | The hobgoblin hunt does not read a refused attack, and stands still for about 23 ticks. | practice | none | `frem-ikov-misc-prep.test.ts` |
-| #3870 | The server drops a prayer button in the delay of a door, and the guard turns the prayer the wrong way. | practice | none | `prayer-guard.test.ts` |
-| #3870 | Arrg hits for up to 38 between two expected attacks, while the prayer is off. | practice | none | `prayer-guard.test.ts` |
-| #3870 | The prayer is off when a dead hero of Legends' Quest starts the next summon. | practice | none | `legends-helpers.test.ts` |
-| #3870 | Glass has a new menu, so each click does nothing. | practice | none | `bank-artisan-production.test.ts` |
-| #3870 | The watch tower spot, the cheese of Witch's House and the Seers' wheel are one tile away on the new map. | practice | none | none |
-| #3869 | The quests fight Elvarg, the four forms of Witch's House and the Mercenary Captain with bare hands. | practice | none | `quest-sweep.test.ts` |
-| #3868 | The account comes back to Ape Atoll with no prayer points, and the archers deal over 50. | practice | none | `mm-helpers.test.ts` |
-| #3867 | A row probe has no bank view, so it plans other steps than the run. | practice | none | `live-goods.test.ts` |
-| #3864 | A new path goes through the monster that blocks the walk. | practice | none | `walkpath.test.ts` |
-| #3863 | A prayer takes points in each tick, so the account has none at Waterfall. | practice | none | `prayer-guard.test.ts` |
-| #3861 | The dragon camp starts with too few arrows and goes back to the shop. | live | none | `ranged-dragons.test.ts` |
-| #3861 | The account stays logged in while a crowd holds the dragons. | live | none | `site-census.test.ts` |
-| #3860 | The Digsite Quest needs a vial that Jatix often lacks. | live | none | `passing-stops.test.ts` |
-| #3859 | A pickaxe that the Mining level cannot use comes from the bank. | practice | none | `quest-favour.test.ts` |
-| #3859 | The runes that a walk casts count as a loss, and the rune batch fails. | practice | none | `teleport-loop.test.ts` |
-| #3859 | The Runecraft loop drops its air talisman, and a failed quest then leaves it with no air runes. | practice | none | `teleport-loop.test.ts` |
-| #3858 | The bank choice inside a rune altar reads the raw tile, and takes a bank far away. | live | none | `bank-pick-floors.test.ts` |
-| #3856 | The altar with the words of Merlin's Crystal is at another place on the new map. | practice | none | `quest-merlin.test.ts` |
-| #3855 | A second Lundail trip goes for natures that the shelf cannot hold yet. | live | none | `lundail-laws.test.ts` |
-| #3854 | The order plans 94 laws from Lundail, and the live shelf has 19. | live | none | `order-cuts.test.ts` |
-| `claude/quest-entry-check` | A poisoned account with 55 of 99 Hitpoints starts the next quest, and its last meals go into the bank. | practice | none | `entry-check.test.ts` |
-| `claude/quest-entry-check` | A dose that is sent while the bank is open is lost, and the eater of the sweep stops. | practice | none | `quest-sustain.test.ts` |
-| `claude/quest-entry-check` | A login with an old poison does not know of it. | practice | none | `quest-sustain.test.ts` |
-| `claude/quest-entry-check` | The Black Demon fight of The Grand Tree ends with no prayer points. | practice | none | `pray-at-church.test.ts` |
-| `claude/quest-entry-check` | The tunnel of Monkey Madness spends the points that the skeletons need. | practice | none | `mm-helpers.test.ts` |
