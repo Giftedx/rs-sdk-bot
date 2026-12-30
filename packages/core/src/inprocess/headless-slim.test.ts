@@ -7,6 +7,7 @@ import {
     SLIM_TRANSFORMS,
     installHeadlessClientSlim,
     releaseSessionClient,
+    slimActionsSource,
     slimCacheSource,
     slimClientEntitySource,
     slimClientStreamSource,
@@ -55,6 +56,7 @@ test('every headless-slim transform matches its pinned vendor source and falls b
         ['server/webclient/src/lite/interfaces.ts', slimInterfacesSource],
         ['server/webclient/src/lite/LiteClient.ts', slimLiteClientSource],
         ['server/webclient/src/bot/reach.ts', slimReachSource],
+        ['server/webclient/src/lite/actions.ts', slimActionsSource],
         ['server/webclient/src/bot/StateCollector.ts', slimStateCollectorSource],
         ['server/webclient/src/lite/world/LocIndex.ts', slimLocIndexSource],
         ['server/webclient/src/lite/world/SceneLite.ts', slimSceneLiteSource],
@@ -81,6 +83,35 @@ test('every headless-slim transform matches its pinned vendor source and falls b
         expect(warns.filter(w => w.includes('HEADLESS_SLIM_MISS')).length).toBe(cases.length);
     } finally {
         console.warn = origWarn;
+    }
+});
+
+test('an offer from a trade view with no item list yet carries the id of the inventory slot', async () => {
+    installHeadlessClientSlim();
+    await import(vendor('server/webclient/src/lite/dom-shim.ts'));
+    const IfType = (await import(vendor('server/webclient/src/config/IfType.ts'))).default as any;
+    const ObjType = (await import(vendor('server/webclient/src/config/ObjType.ts'))).default as any;
+    const { clickInterfaceIop } = await import(vendor('server/webclient/src/lite/actions.ts'));
+    const list = IfType.list, obj = ObjType.list;
+    try {
+        IfType.list = [];
+        IfType.list[3214] = { linkObjType: new Int32Array([1437, 0]) };
+        IfType.list[3322] = { linkObjType: null };
+        IfType.list[2006] = { linkObjType: null };
+        ObjType.list = (id: number) => ({ id });
+        const sent = (componentId: number, slot: number) => {
+            const out: number[] = [];
+            expect(clickInterfaceIop({ isInGame: () => true, writeOpcode: () => {}, out: { p2: (v: number) => out.push(v) } } as any, componentId, 4, slot)).toBe(true);
+            return out;
+        };
+        expect(sent(3322, 0)).toEqual([1436, 0, 3322]);
+        expect(sent(3322, 1)).toEqual([0, 1, 3322]);
+        expect(sent(2006, 0)).toEqual([0, 0, 2006]);
+        IfType.list[3322].linkObjType = new Int32Array([564, 0]);
+        expect(sent(3322, 0)).toEqual([563, 0, 3322]);
+    } finally {
+        IfType.list = list;
+        ObjType.list = obj;
     }
 });
 
