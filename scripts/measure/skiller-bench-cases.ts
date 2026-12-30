@@ -1348,6 +1348,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: 'extra:thieve-knights-empty-bakery', timeoutMs: 1_200_000,
       presetConfig: { position: { x: 2657, z: 3309, level: 0 }, skills: { Thieving: 68, Hitpoints: 50 }, current: { Hitpoints: 21 }, coins: 950, bank: [{ id: 995, count: 1500 }] },
       pass: (s: string) => ok(s) && /^KNIGHT_RESERVE no packed food, next pick requires HP > 18$/m.test(s) && /^STALL trip=\d+ .*stolen=[1-9]/m.test(s) && !/wait_offline=/.test(s) },
+    // The same thief at a baker who trades but whose shelf stays empty, with 1,831 coins from knight-coins. The wait case looks
+    // three times logged out and then steals; the plain case steals first.
+    ...(['wait', 'plain'] as const).map(mode => ({
+      ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_LEVEL=99', 'TICKS=20000', 'IRONMAN_LIVE_STAGE=1', 'IRONMAN_ELIGIBLE=1', ...(mode === 'wait' ? ['KNIGHT_SHOP_WAITS=3', 'KNIGHT_BANK_FIRST=0'] : [])], { output: /ticks=(\d+)/ }),
+      key: `extra:thieve-knights-shelf-${mode}`, timeoutMs: 1_200_000, offlineWait: true,
+      engineEnv: { SIM_LIVE_SHELVES: 'bakery:2309=0,bakery:1891=0,bakery:1901=0' },
+      presetConfig: { position: { x: 2657, z: 3309, level: 0 }, skills: { Thieving: 68, Hitpoints: 50 }, current: { Hitpoints: 21 }, coins: 1831 },
+      pass: (s: string) => ok(s) && /^STALL trip=\d+ .*stolen=[1-9]/m.test(s) && !/wait_offline=/.test(s)
+        && (mode === 'plain' || (/^BAKERY_WAIT .* by=shelf look=3 /m.test(s) && /^KNIGHT_BANK_SKIPPED /m.test(s))),
+    })),
     skiller('foraging', 'flax', 'gather_flax', ['1500'], { output: /banked=(\d+)/ }),
     skiller('foraging', 'grapes', 'grapes_cooksguild'),
     { key: 'fighter:chicken', script: 'scripts/aio-fighter.ts', preset: 'bank_draynor', presetConfig: CHICKEN_FIXTURE, scriptArgs: ['chicken', 'TARGET_LEVEL=25', 'CAP=1500'], pass: s => ok(s) && s.includes('chicken-qualification'), timeoutMs: 300_000 },
