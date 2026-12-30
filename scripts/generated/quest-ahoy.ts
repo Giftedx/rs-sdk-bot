@@ -5,6 +5,7 @@
 // buckets when the account has too few ectotokens for the tolls, the boat and the signatures.
 // A run in walking order: tea on the way to the temple, Velorina and Necrovarus, the crone, the shipwreck with the rocks
 // behind it, the town, Dragontooth Island, the temple, the crone, Necrovarus and Velorina.
+import { questErrands, type Spot } from './quest-errands';
 import { openQuest } from './quest-lib';
 import {
     AHOY, AHOY_FINDS, AHOY_FLAG_VARP, AHOY_ITEM as I, AHOY_VARP, ahoyKit, ahoyMove, ahoyState, BOAT, BOW, dyesLeft, FLAG_DYE, FLAG_PARTS, inPhasmatys,
@@ -19,7 +20,6 @@ import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { worshipWithPack } from '../route/ectofuntus';
 
-type Spot = { x: number; z: number; level?: number; tol?: number };
 const TEMPLE: Spot = { x: 3654, z: 3519 };
 const VELORINA: Spot = { x: 3678, z: 3509 }, NECROVARUS: Spot = { x: 3660, z: 3515, tol: 3 }, DISCIPLE: Spot = { x: 3656, z: 3516, tol: 3 };
 const GRAVINGAS: Spot = { x: 3660, z: 3500, tol: 3 }, AK_HARANU: Spot = { x: 3689, z: 3494 };
@@ -31,6 +31,7 @@ const CRONE_DOOR = { x: 3461, z: 3555 }, CRONE: Spot = { x: 3461, z: 3557 };
 /** Nettles on the road from Canifis to the temple. */
 const NETTLES: Spot[] = [{ x: 3529, z: 3491 }, { x: 3546, z: 3505 }, { x: 3592, z: 3482 }, { x: 3622, z: 3512 }];
 const HULL: Spot = { x: 3617, z: 3543 }, DECK: Spot = { x: 3614, z: 3543, level: 1, tol: 1 }, CABIN_DOOR = { x: 3615, z: 3543 }, CABIN = { x: 3617, z: 3543 };
+const CHEST_SHUT = 5272, CHEST_OPEN = 5273;
 const LOBSTER_CHEST = { x: 3618, z: 3542 }, CAPTAIN_CHEST = { id: 5270, x: 3619, z: 3545 }, ROCKS_CHEST = { x: 3606, z: 3564 };
 /** ahoy_rocks: the jumps from the shore to the chest. A jump starts only on the tile opposite to the landing. */
 const ROCK = 5269;
@@ -57,37 +58,11 @@ try {
     const state = () => ahoyState(word(AHOY_VARP), word(AHOY_FLAG_VARP));
     const stage = () => state().stage;
     const board = () => runeDraw(word(RUNEDRAW_VARPS[0]), word(RUNEDRAW_VARPS[1]));
-    const worn = (id: number) => q.s.sdk.getEquipment().some((i: any) => i.id === id && i.count > 0);
-    const held = (id: number) => q.cnt(id) + (worn(id) ? 1 : 0);
-    const here = () => ({ x: q.pos()?.worldX ?? 0, z: q.pos()?.worldZ ?? 0, level: q.lvl() ?? 0 });
+    const { held, here, worn, modal, shut, wear, takeOff, use, click, talk, pickUp } = questErrands(q, (label, to) => go(label, to));
     const inTown = () => inPhasmatys(here());
     const onIsland = () => onDragontooth(here());
-    const modal = () => (q.s.client as any)?.mainModalId ?? -1;
     const journal = () => questFlags(q.s.client)?.find(f => f.name === 'Ghosts Ahoy')?.state;
 
-    // An open page or window ends with the next click in the world, but an item click needs it shut.
-    const shut = async () => {
-        if (!q.dialogOpen() && modal() === -1) return;
-        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
-        await q.waitUntil(() => !q.dialogOpen() && modal() === -1, 3);
-    };
-    const wear = async (id: number) => {
-        if (worn(id)) return;
-        await shut();
-        await q.step(`wear ${id}`, () => { const item = q.inv().find((i: any) => i.id === id); return item && q.s.bot.equipItem(item as any); }, () => worn(id), 4);
-    };
-    const takeOff = async (id: number) => {
-        await shut();
-        await q.step(`take off ${id}`, () => { const item = q.s.sdk.getEquipment().find((i: any) => i.id === id); return item && q.s.bot.unequipItem(item as any); }, () => !worn(id), 4);
-    };
-    const use = async (label: string, a: number, b: number, done: () => boolean, ticks = 5) => {
-        await shut();
-        await q.step(label, () => q.useOnItem(a, b), done, ticks);
-    };
-    const click = async (label: string, id: number, done: () => boolean, ticks = 6) => {
-        await shut();
-        await q.step(label, () => { const item = q.inv().find((i: any) => i.id === id); return item && q.s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' }); }, done, ticks);
-    };
     const amulet = async () => {
         if (!worn(I.amulet) && !worn(I.amuletEnchanted)) await wear(q.has(I.amuletEnchanted) ? I.amuletEnchanted : I.amulet);
     };
@@ -133,6 +108,12 @@ try {
         await q.openDoor('cabin door', CABIN_DOOR.x, CABIN_DOOR.z);
         await q.dash('out of the cabin', DECK.x, DECK.z, 1);
     };
+    const inCroneHouse = () => here().level === 0 && here().x >= 3459 && here().x <= 3466 && here().z >= 3555 && here().z <= 3560;
+    const outOfCroneHouse = async () => {
+        if (!inCroneHouse()) return;
+        await q.openDoor('crone door', CRONE_DOOR.x, CRONE_DOOR.z);
+        await q.dash('out of the house', CRONE_DOOR.x, CRONE_DOOR.z - 1, 0);
+    };
     const inCoffinRoom = () => here().level === 1 && here().x >= 3656 && here().x <= 3662 && here().z >= 3511 && here().z <= 3514;
     const outOfCoffinRoom = async () => {
         if (inCoffinRoom()) await q.step('out of the coffin room', () => q.opLoc(TEMPLE_DOOR, 1), () => !inCoffinRoom(), 12);
@@ -144,6 +125,7 @@ try {
         await outOfCabin();
         await offRocks();
         await outOfCoffinRoom();
+        await outOfCroneHouse();
         if (onIsland() && !onDragontooth(to)) await sailBack();
         if (inTown() && !town) await leaveTown();
         if (!inTown() && town) await enterTown();
@@ -159,13 +141,6 @@ try {
         }
         if (innSide(to)) await q.dash(label, to.x, to.z, to.tol ?? 2);
         else await q.travel(label, { x: to.x, z: to.z, level: to.level ?? 0, tol: to.tol ?? 2 });
-    };
-    const talk = async (label: string, re: RegExp, at: Spot, pats: RegExp[], ok: () => boolean, max = 80) => {
-        if (ok()) return;
-        const n = q.npc(re);
-        if (!n || q.lvl() !== (at.level ?? 0) || n.distance > 5 || n.reachable === false) await go(label, at);
-        await shut();
-        await q.talk(label, re, pats, ok, { x: at.x, z: at.z }, max, true);
     };
     const attacker = (re: RegExp) => ((q.st()?.nearbyNpcs ?? []) as any[]).filter(n => re.test(n.name) && n.hp !== 0 && n.optionsWithIndex?.some((o: any) => /^attack$/i.test(o.text))).sort((a, b) => a.distance - b.distance)[0];
 
@@ -231,7 +206,7 @@ try {
         if (stage() <= AHOY.refused && !tokens && held(I.amulet) && held(I.tokens) && here().x > 3640) return;
         await shut();
         if (!inMorytania(q.pos()!)) await reachStart(q.s, await getWorld(), CANIFIS_BANK);
-        else { await outOfCabin(); await offRocks(); await outOfCoffinRoom(); if (inTown()) await leaveTown(); }
+        else { await outOfCabin(); await offRocks(); await outOfCoffinRoom(); await outOfCroneHouse(); if (inTown()) await leaveTown(); }
         await bankStop('Canifis bank', CANIFIS_BANK);
     };
     const collectTokens = async () => {
@@ -342,9 +317,13 @@ try {
         rocks: async () => {
             if (!onRocks(here())) await go('to the rocks', { ...JUMPS[0]![0], tol: 1 });
             while (rockOf(here()) < 5) { const [from, to] = JUMPS[rockOf(here())]!; await jump(from, to); }
-            const chest = () => q.findLoc((l: any) => l.x === ROCKS_CHEST.x && l.z === ROCKS_CHEST.z && /chest/i.test(l.name ?? ''));
-            await q.step('open the chest', () => { const c = chest(); return c && q.opLoc(c, 1); }, () => q.has(I.scrap3) || /^open/i.test(chest()?.name ?? ''), 15);
-            await q.step('search the chest', () => { const c = chest(); return c && q.opLoc(c, 1); }, () => q.has(I.scrap3), 8, 5);
+            // The chest stands on a bridge tile, so the map holds it one level up and the client can leave it out of its list.
+            const near = () => q.findLoc((l: any) => l.x === ROCKS_CHEST.x && l.z === ROCKS_CHEST.z && /chest/i.test(l.name ?? ''));
+            for (let k = 0; k < 8 && !q.has(I.scrap3); k++) {
+                await q.opLoc(near() ?? { ...ROCKS_CHEST, id: k % 2 ? CHEST_OPEN : CHEST_SHUT }, 1);
+                await q.waitUntil(() => q.has(I.scrap3) || q.dialogOpen(), k ? 4 : 8);
+            }
+            if (!q.has(I.scrap3)) await q.fail(`no map scrap behind the rocks ${JSON.stringify(((q.st()?.nearbyLocs ?? []) as any[]).filter(l => l.distance < 8).map(l => [l.id, l.x, l.z]))}`);
         },
         join: () => use('join the map', I.scrap1, I.scrap2, () => q.has(I.map)),
         slime: async () => {
@@ -402,8 +381,7 @@ try {
             await go('to Necrovarus', NECROVARUS);
             const key = () => ((q.st()?.groundItems ?? []) as any[]).find(g => g.id === I.boneKey);
             await talk('Necrovarus: petition', /^necrovarus$/i, NECROVARUS, [], () => state().signatures === PETITION.burnt && (!!key() || q.has(I.boneKey)));
-            await shut();
-            await q.step('take the bone key', () => { const g = key(); return g && q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); }, () => q.has(I.boneKey), 10, 4);
+            await pickUp('take the bone key', I.boneKey, () => q.has(I.boneKey));
         },
         door: async () => {
             await go('to the coffin room', TEMPLE_DOOR_SIDE);
@@ -433,7 +411,7 @@ try {
         await q.dash('into the cabin', CABIN.x, CABIN.z, 1);
     };
     const atCrone = async () => {
-        if (here().level === 0 && Math.abs(here().x - CRONE.x) <= 3 && here().z >= CRONE_DOOR.z && here().z <= CRONE_DOOR.z + 6) return;
+        if (inCroneHouse()) return;
         await go('to the crone', { x: CRONE_DOOR.x, z: CRONE_DOOR.z - 1, tol: 1 });
         await q.openDoor('crone door', CRONE_DOOR.x, CRONE_DOOR.z);
         await q.dash('to the crone', CRONE.x, CRONE.z, 1);

@@ -168,7 +168,8 @@ export function ahoyNeeds(base: ReadonlyMap<number, number>, vars: ArrayLike<num
     const finds = [...AHOY_FINDS, ...MIXED, I.slime];
     const held: Counts = id => finds.includes(id) ? count(id) : 0;
     const s = ahoyState(vars?.[AHOY_VARP] ?? 0, vars?.[AHOY_FLAG_VARP] ?? 0);
-    for (const n of ahoyKit(s, held)) need.set(n.id, n.count);
+    // The worn kit of the sweep puts an owned amulet on.
+    for (const n of ahoyKit(s, held)) if (n.key !== 'amulet' || !count(I.amulet)) need.set(n.id, n.count);
     if (s.stage < AHOY.complete) for (const id of finds) if (count(id) > 0) need.set(id, 1);
     return need;
 }

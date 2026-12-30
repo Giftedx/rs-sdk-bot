@@ -30,6 +30,7 @@ const ROW_QUESTS: Readonly<Record<string, readonly string[]>> = {
 const DONE_INSIDE: Readonly<Record<string, string | null>> = {
     barcrawl: 'scorpion', // packages/workers/src/quest/sweep.ts scorpionBarcrawlNeeds
     magearena: null, // no quest points
+    ahoy: null, // the cut ghosts-ahoy puts it into qp-fenkenstrain (ironman-schedule.ts ORDER_CUTS)
 };
 
 const cost = { source: 'gate test', coins: 50, relogs: { floor: 0, realistic: 0 } };
