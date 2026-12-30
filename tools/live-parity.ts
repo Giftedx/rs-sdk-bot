@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { segmentRowPieces } from './ironman-stage-review';
 import { linesOf } from './live-crowd';
+import { sumCounts } from '../packages/core/src/inventory-count';
 
 const MESSAGE = /"text":"((?:[^"\\]|\\.)*)","sender":"","tick":(\d+)/g, LOC = /\{"id":(\d+),"name":"([^"]*)","x":(\d+),"z":(\d+),"level":\d+,"distance":(\d+)/g;
 const STOCK = /^(?:Rocks|Tree|Willow|Oak|Maple|Yew|Baker's stall|Tree stump|Market stall)/;
@@ -201,7 +202,7 @@ if (import.meta.main) {
         const all: (Streak & { file: string })[] = [];
         for (const f of files) try { for (const s of streaksOf(linesOf(f))) if (`${s.stage} ${s.step}`.includes(values.row)) all.push({ ...s, file: f.split(/[\\/]/).slice(-2).join('/') }); } catch (e) { console.error(`${f}: ${String(e).slice(0, 100)}`); }
         const refused = all.filter(s => REFUSED.test(s.text));
-        console.log(`${files.length} records. Refused attacks: ${refused.reduce((n, s) => n + s.count, 0)} messages, ${refused.reduce((n, s) => n + s.lost, 0)} ticks until the next XP or until the account left the place.`);
+        console.log(`${files.length} records. Refused attacks: ${sumCounts(refused)} messages, ${refused.reduce((n, s) => n + s.lost, 0)} ticks until the next XP or until the account left the place.`);
         for (const l of streakTable(all, Number(values.top))) console.log(l);
         process.exit(0);
     }
