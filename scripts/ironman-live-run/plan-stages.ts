@@ -363,7 +363,7 @@ export const FIRE_STAVES = [1387, 1393, 1401];
 /** The scimitar of the cut slayer-scimitar. From Slayer 85 the XP left does not pay for its coins and the trip. */
 export const SLAYER_SCIMITAR_STEP: RowStep = {
     text: 'scripts/route/tutab-runes.ts LAWS=0 SCIMITAR=1', extra: true, skipIfOwnedIds: [DRAGON_SCIMITAR, 1215, 1231, 5698], needsCoins: DRAGON_SCIMITAR_COINS,
-    needsQuests: ['Monkey Madness'], skipAtLevel: { skill: 'Slayer', level: 85 },
+    needsQuests: ['Monkey Madness'], needsLevel: { skill: 'Attack', level: 60 }, skipAtLevel: { skill: 'Slayer', level: 85 },
 };
 /** One weapon poison for the dragon dagger of the Slayer row: extra, so the row passes without it. */
 export const WEAPON_POISON_STEP: RowStep = {

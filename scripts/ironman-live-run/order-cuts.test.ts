@@ -234,10 +234,12 @@ describe('the cuts of an account order', () => {
         const trip = 'scripts/route/tutab-runes.ts LAWS=0 SCIMITAR=1';
         expect(steps([]).map(s => s.text)).not.toContain(trip);
         expect(steps(['slayer-scimitar'])[0]!.text).toBe(trip);
-        const rich = (slayer: number, items: [number, number][]): AccountView => ({ ...view({ Slayer: slayer }, items), coins: 120_000, completeQuests: new Set(['monkey madness']) });
+        const rich = (slayer: number, items: [number, number][]): AccountView => ({ ...view({ Slayer: slayer, Attack: xpForLevel(99) }, items), coins: 120_000, completeQuests: new Set(['monkey madness']) });
         const [buy, poison] = steps(['slayer-scimitar']);
         const runs = (step: RowStep, at: AccountView) => stepDecision(step, at).run;
         expect([runs(buy!, rich(0, [])), runs(buy!, { ...rich(0, []), coins: 99_999 }), runs(buy!, { ...rich(0, []), completeQuests: new Set() })]).toEqual([true, false, false]);
+        const weak = { ...rich(0, []), skills: { Slayer: 0, Attack: xpForLevel(59) } };
+        expect(runs(buy!, weak)).toBe(false);
         expect([runs(buy!, rich(0, [[4587, 1]])), runs(buy!, rich(0, [[1215, 1]])), runs(buy!, rich(xpForLevel(85), []))]).toEqual([false, false, false]);
         expect([runs(poison!, { ...rich(0, [[4587, 1]]), skills: { Slayer: 0, Herblore: xpForLevel(99) } }), runs(poison!, { ...rich(0, []), skills: { Slayer: 0, Herblore: xpForLevel(99) } })]).toEqual([false, true]);
         const price = (at: AccountView, scimitar: boolean) => purchaseCost('slayer-99', 999_999, at, scimitar);
@@ -246,6 +248,7 @@ describe('the cuts of an account order', () => {
         // A grind that is nearly done, or an account without the quest, still prices the dagger.
         expect(price(rich(xpForLevel(85), []), true)).toBe(price(rich(xpForLevel(85), []), false));
         expect(price({ ...rich(0, []), completeQuests: new Set() }, true)).toBe(price(rich(0, []), false));
+        expect(price(weak, true)).toBe(price(rich(0, []), false));
     });
 
     test('the last quests of the order buy the laws of their teleports at the Magic Guild', () => {

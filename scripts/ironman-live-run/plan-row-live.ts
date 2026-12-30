@@ -753,8 +753,9 @@ export const SLAYER_RESUME_LAWS = 10;
 export const SLAYER_DAGGER_COINS = 30_500, SLAYER_DAGGER_XP = 150_000;
 /** The scimitar step of the row still runs once the coins are there. */
 const scimitarPays = (view: AccountView): boolean => stepDecision(SLAYER_SCIMITAR_STEP, { ...view, coins: DRAGON_SCIMITAR_COINS }).run;
-/** The coins a tick below which the farm for the scimitar costs what the scimitar saves: 69,500 coins against 10,450 ticks less the trip. */
-export const SCIMITAR_MIN_PACE = 7;
+/** The coins a tick below which the farm for the scimitar costs what the scimitar saves: 69,500 coins against 10,450 ticks less the trip.
+ *  A bench case sets SCIMITAR_MIN_PACE to force the dagger. */
+export const SCIMITAR_MIN_PACE = Number(process.env.SCIMITAR_MIN_PACE ?? 7);
 /** A law rune from a Magic Guild shelf below half of its stock (shopUnitPrice: six times the cost of 40). */
 const EMPTY_SHELF_LAW_COINS = 240;
 
