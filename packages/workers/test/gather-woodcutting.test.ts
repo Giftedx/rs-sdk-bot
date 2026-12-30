@@ -5,6 +5,9 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { respawnWatch } from '../../core/src/wait-offline';
 import type { Session } from '../../core/src/inprocess';
 import * as cargo from '../../core/src/cargo';
+import * as proxy from '../../core/src/websocket-proxy';
+import * as questComplete from '../../core/src/quest-complete';
+import * as siteCensus from '../../core/src/site-census';
 import * as walking from '../../core/src/walk';
 import { at, fakeSession } from '../../core/test/fake';
 import {
@@ -507,6 +510,60 @@ describe('the camped Seers magic grove', () => {
         // 400 * (4000 - 1000) / 4000 = 300 ticks from tick 30, and 2 ticks of margin.
         expect(magicGroveWait(watch, 1_000, 60)).toBe('wait_offline=272');
         expect(magicGroveWait(watch, 1_000, 320)).toBeNull();
+    });
+
+    /** Live lines: `chops=1 banked=1 held=0 bankTrips=1` ended `yews 3000 12 ... MAX_TRIPS=1` with ok, and the quest then lacked 11 logs. */
+    const trip = async (o: { held: number; logs: number }) => {
+        let tick = 0, logs = o.logs, bankOpen = false;
+        const listeners = new Set<() => void>();
+        const timer = setInterval(() => { tick++; for (const fn of [...listeners]) fn(); }, 1);
+        const LOG = { id: 1513, name: 'Magic logs', count: 1 };
+        const pos = { worldX: 2692, worldZ: 3425, level: 0, isDead: false, lifeId: 1, respawnCount: 0, combatLevel: 100 };
+        const pack: any[] = [{ id: 1359, name: 'Rune axe', count: 1 }, ...Array.from({ length: o.held }, () => ({ ...LOG }))], bank: any[] = [];
+        const skill = (name: string) => ({ name, level: 99, baseLevel: 99, xp: 0 });
+        const s: any = {
+            name: 'MagicTrip', tick: () => tick, ended: new Promise(() => {}),
+            onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+            bankObservation: () => null, direct: async () => ({ success: true }),
+            sdk: {
+                getState: () => ({
+                    player: pos, inventory: pack, equipment: [], bank: { isOpen: bankOpen, items: bank }, nearbyLocs: grove(logs > 0, false, false),
+                    nearbyPlayers: [], dialog: { isOpen: false, options: [] }, interface: { isOpen: false }, modalOpen: false, skills: [skill('Woodcutting'), skill('Attack')],
+                }),
+                getInventory: () => pack, getEquipment: () => [], getSkill: skill, getSkillXp: () => 0,
+                sendInteractLoc: async () => { if (logs > 0) { logs--; pack.push({ ...LOG }); } return { success: true }; },
+            },
+            bot: {
+                openBank: async () => { bankOpen = true; return { success: true }; }, closeInterface: async () => { bankOpen = false; return { success: true }; },
+                depositItem: async (re: RegExp | string) => {
+                    for (let i = pack.length - 1; i >= 0; i--) if (typeof re === 'string' ? pack[i].name === re : re.test(pack[i].name)) bank.push(...pack.splice(i, 1));
+                    return { success: true };
+                },
+            },
+        };
+        const spies = [
+            spyOn(cargo, 'bankCargo').mockResolvedValue(), spyOn(questComplete, 'accountServer').mockReturnValue('rs2b2t.com' as any), spyOn(proxy, 'isLiveWorld').mockReturnValue(true),
+            spyOn(siteCensus, 'readWorldRoster').mockResolvedValue([]),
+            spyOn(walking, 'walkPath').mockImplementation(async (_w: any, to: readonly { x: number; z: number }[]) => { pos.worldX = to[0]!.x; pos.worldZ = to[0]!.z; return { ok: true } as any; }),
+        ];
+        try {
+            const r = await runYewsGather(s as Session, normalizeGatherConfig({
+                skill: 'woodcutting', method: 'yews', args: ['3000', '12'], env: { TREE: 'magic', WOOD_GROVE: 'seers-magic', WC_BURY: '0', WC_KNIFE: '0', MAX_TRIPS: '1' },
+            }), () => tick > 2_000);
+            const count = (rows: any[]) => rows.filter(i => i.id === LOG.id).length;
+            return { r, held: count(pack), banked: count(bank) };
+        } finally { clearInterval(timer); for (const spy of spies) spy.mockRestore(); }
+    };
+    test('a trip with 1 of 12 logs is not ok: it asks for the wait and keeps the log in the pack', async () => {
+        const { r, held, banked } = await trip({ held: 0, logs: 1 });
+        expect(r.ok).toBe(false);
+        expect(r.resultLine).toMatch(/ chops=1 banked=0 held=1 .* wanted=12 contested magic grove wait_offline=\d+$/);
+        expect([held, banked]).toEqual([1, 0]);
+    });
+    test('the next login cuts only the rest and banks all 12', async () => {
+        const { r, held, banked } = await trip({ held: 5, logs: 20 });
+        expect(r.ok).toBe(true);
+        expect([held, banked]).toEqual([0, 12]);
     });
 
     test('a tree out of view is no stump, so a login that has not drawn the grove yet does not leave', () => {

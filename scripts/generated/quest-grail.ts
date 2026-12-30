@@ -28,11 +28,11 @@ import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { clientReach } from '../../packages/core/src/reach';
 import type { Session } from '../../packages/core/src/inprocess';
 import { grailBellTile, grailTitanProgress, questSail } from '../../packages/workers/src/quest/helpers';
-import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
+
 import { bartenderStop, entranaGlassStop, outpostPlankStop, passingStopsOn, woadStop } from '../../packages/workers/src/quest/passing-stops';
-import { closeBankChecked, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { closeBankChecked, coinsMissing, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { grailPlace } from '../../packages/workers/src/quest/resume';
-import { STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
+import { GRAIL_WEAPONS, STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
 
 const ARTHUR = { x: 2764, z: 3515 };
 const MERLIN_DOOR = { x: 2764, z: 3503 };                 // level 1, merlinworkshop 24 (maps/m43_54.jm2 1 12 47)
@@ -52,7 +52,8 @@ const FISHER_KING = { x: 2762, z: 4688 };                 // level 1, maps/m43_7
 const SACKS = { x: 2960, z: 3507 };                       // percy_sacks 23 (maps/m46_54.jm2 0 16 51)
 const LADY = { x: 2924, z: 3405 };                        // ladyofthelake 250 (maps/m45_53.jm2 0 44 13)
 const FALADOR = { x: 2965, z: 3378 }, CAMELOT = { x: 2757, z: 3478 }; // the landings of the two teleports
-const FALADOR_BANK = { x: 2946, z: 3368, level: 0 };
+const LUMBRIDGE = { x: 3222, z: 3218 };                    // nearer to the manor gate than Falador: the park fence has no gate in the west
+const FALADOR_BANK = { x: 2946, z: 3368, level: 0 }, SEERS_BANK = { x: 2725, z: 3491, level: 0 };
 const ITEM = { excalibur: 35, scimitar: 1333, napkin: 15, whistle: 16, bell: 17, grail: 19, coins: 995, food: 379 };
 // RS2-verified inline burst plan from [oploc2,percy_sacks] -> @percival_found -> @percival_father -> @percival_told_that
 // (quest_grail.rs2:22, sir_percival.rs2:14-48): 11 tokens ending on inv_del(magic_whistle, 1).
@@ -67,46 +68,6 @@ export const GRAIL_MELEE_WEAPONS = [1333, 1331, 1329] as const;
 export const GRAIL_EXCALIBUR_SWITCH_HP = 21;
 export function grailMainWeapon(has: (id: number) => boolean): number | undefined {
     return GRAIL_MELEE_WEAPONS.find(has);
-}
-
-export interface GrailTitanPrayerInput {
-    protectOn: boolean;
-    activeOffence: readonly number[];
-    offence: readonly number[];
-    points: number;
-    needFlick: boolean;
-}
-
-/**
- * Tick-exact zero-drain 3-prayer melee toggles for the Black Knight Titan (<= 4 toggles/tick so +1 attack fits the
- * 5-input cap, never leaves Protect from Melee (14) off at tick end, and clears prayer_drain when all active prayers
- * hit 0 in prayer.rs2:30-44).
- */
-export function grailTitanPrayerOps(i: GrailTitanPrayerInput): { toggles: number[]; flicked: boolean } {
-    if (i.points <= 0) return { toggles: [], flicked: false };
-    if (!i.protectOn) return { toggles: [PFM], flicked: false };
-    const canOffence = i.points > 4 && i.offence.length > 0;
-    if (i.needFlick) {
-        if (i.activeOffence.length === 0) {
-            const add = canOffence ? i.offence : [];
-            return { toggles: [PFM, PFM, ...add], flicked: true };
-        }
-        return { toggles: [...i.activeOffence, PFM, PFM], flicked: true };
-    }
-    if (!canOffence) {
-        return i.activeOffence.length > 0 ? { toggles: [...i.activeOffence], flicked: false } : { toggles: [], flicked: false };
-    }
-    return { toggles: i.offence.filter(p => !i.activeOffence.includes(p)), flicked: false };
-}
-
-/** Whether toggles + optional Excalibur wield + Attack stay within the server's 5-input/tick cap. */
-export function grailTitanAttackCapOk(toggleCount: number, wieldExcalibur: boolean): boolean {
-    return toggleCount + (wieldExcalibur ? 1 : 0) <= 4;
-}
-
-/** Zero-drain 3-prayer flicking requires Protect from Melee (Prayer >= 43), unlocked offence prayers, and > 4 points. */
-export function grailCanFlick(prayerLevel: number, offenceCount: number, points: number): boolean {
-    return prayerLevel >= 43 && offenceCount > 0 && points > 4;
 }
 
 /**
@@ -276,10 +237,26 @@ try {
             await closeBankChecked(bank);
             if (q.has(ITEM.excalibur)) return;
         }
-        if (q.cnt(ITEM.coins) < 560) await q.fail(`excalibur lost: the Lady of the Lake takes 500 coins and the ships 60, the pack holds ${q.cnt(ITEM.coins)}`);
+        // The Lady of the Lake takes 500 coins and the ships 60.
+        if (q.cnt(ITEM.coins) < 560) await q.fail(coinsMissing('Excalibur is lost: the account', q.cnt(ITEM.coins), 560));
         await teleOrTravel('falador teleport excalibur', 'magic:falador_teleport', FALADOR, { x: LADY.x, z: LADY.z - 1, tol: 2 });
         await q.talk('lady', /^(the )?lady of the lake$/i, [/seek the sword excalibur/i], () => q.has(ITEM.excalibur), LADY, 40);
         q.milestone('excalibur again');
+    };
+
+    // The sweep leaves the weapons in the bank (sweep-plan.ts grailBankWeapons): Camelot Teleport works on Entrana, and the
+    // Seers bank lies on the way to Galahad.
+    const weaponsInBank = (): number[] => {
+        if (q.has(ITEM.excalibur) || worn(ITEM.excalibur) || !q.canCast('magic:camelot_teleport')) return [];
+        const banked = new Set((q.s.bankView?.() ?? []).filter((i: any) => i.count > 0).map((i: any) => i.id));
+        return banked.has(ITEM.excalibur) ? GRAIL_WEAPONS.filter(id => banked.has(id)).slice(0, 2) : [];
+    };
+    const takeBankWeapons = async (ids: readonly number[]): Promise<void> => {
+        await q.teleport('camelot teleport weapons', 'magic:camelot_teleport', CAMELOT.x, CAMELOT.z);
+        const bank = prepHandle(q);
+        await openBankChecked(bank, 'grail weapons', SEERS_BANK);
+        await withdrawIdsChecked(bank, ids.map(id => ({ id, amount: 1 })));
+        await closeBankChecked(bank);
     };
 
     // A stop on a ship: the gangplank comes first.
@@ -346,9 +323,13 @@ try {
         }
         // The dropped weapons lie 300 ticks (drop.rs2); the last glass leg, the dock and the ship take up to 60. After a
         // stop on Entrana the time of the drop is not known: the account goes straight back.
-        if (droppedAt !== undefined) await entranaGlassStop(q, droppedAt + 220);
-        await q.walk('to entrana monks', [{ x: ENTRANA_MONK.x, z: ENTRANA_MONK.z + 2, tol: 2 }]);
-        await sail('leave entrana', /^monk of entrana$/i, [/yes,? i'm ready to go/i], ENTRANA_MONK, { x: 3048, z: 3231 });
+        const banked = dropped.length ? [] : weaponsInBank();
+        if (droppedAt !== undefined) await entranaGlassStop(q, banked.length ? Infinity : droppedAt + 220);
+        if (banked.length) await takeBankWeapons(banked);
+        else {
+            await q.walk('to entrana monks', [{ x: ENTRANA_MONK.x, z: ENTRANA_MONK.z + 2, tol: 2 }]);
+            await sail('leave entrana', /^monk of entrana$/i, [/yes,? i'm ready to go/i], ENTRANA_MONK, { x: 3048, z: 3231 });
+        }
         for (const id of dropped) {
             if (!ground(id)) await q.walk(`to ${id}`, [{ x: dropAt.x, z: dropAt.z, tol: 3 }]);
             // A dropped scimitar is public after 100 ticks: when another player took it, Excalibur fights the titan.
@@ -376,6 +357,7 @@ try {
     }
     // 5. Draynor Manor level 2: the whistle door spawns two whistles while the napkin is in the pack.
     if (FROM < 5 && q.cnt(ITEM.whistle) < 2) {
+        if (FROM < 4 && (q.has(ITEM.excalibur) || worn(ITEM.excalibur))) await tele('lumbridge teleport manor', 'magic:lumbridge_teleport', LUMBRIDGE, MANOR_DOOR);
         if (FROM < 4) await tele('falador teleport 2', 'magic:falador_teleport', FALADOR, MANOR_DOOR);
         await excaliburAgain(true);
         await manorWhistles(2);
@@ -397,75 +379,23 @@ try {
         const titanPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         const titan = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === NPC.titan);
         const beaten = () => q.msgCount(/defeated the black knight titan/i) > 0;
-        const prayerLevel = q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.baseLevel ?? 1;
-        const titanOffence = demonOffencePrayers(prayerLevel);
-        const points = () => q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.level ?? 0;
-        const meleeXp = (): number => (q.st()?.skills ?? [])
-            .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
-            .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
         try {
             await q.walk('to titan', [{ x: TITAN.x + 2, z: TITAN.z, tol: 1 }]);
             const progressing = grailTitanProgress(), started = q.s.tick();
-            const titanHold = grailCanFlick(prayerLevel, titanOffence.length, points()) ? holdSessionPrayer(q.s.sdk) : undefined;
-            let lastFlick = q.T() - 3;
-            let lastHitTick: number | undefined;
-            let prevXp = meleeXp();
-            try {
-                for (let t = 0; !beaten(); t++) {
-                    const hp = titan()?.hp, elapsed = q.s.tick() - started;
-                    if (!progressing(elapsed, hp)) {
-                        console.log(`TITAN_STOP tick=${elapsed} hp=${hp ?? 'unknown'} excalibur=${worn(ITEM.excalibur)}`);
-                        break;
-                    }
-                    await q.guard('titan');
-                    const curXp = meleeXp();
-                    if (curXp > prevXp) { prevXp = curXp; lastHitTick = q.T(); }
-                    const n = titan();
-                    const needExcalibur = !!n && typeof n.hp === 'number' && n.hp <= GRAIL_EXCALIBUR_SWITCH_HP && !worn(ITEM.excalibur) && q.has(ITEM.excalibur);
-                    if (titanHold) {
-                        const active = q.st()?.prayers?.activePrayers;
-                        const activeOffence = titanOffence.filter(p => !!active?.[p]);
-                        const sinceFlick = q.T() - lastFlick;
-                        const swingTicks = worn(ITEM.excalibur) ? 5 : 4;
-                        const onSwingTick = lastHitTick !== undefined && (q.T() - lastHitTick) % swingTicks === 0;
-                        const needFlick = sinceFlick >= 4 || (sinceFlick >= 3 && !onSwingTick);
-                        const ops = grailTitanPrayerOps({
-                            protectOn: !!active?.[PFM],
-                            activeOffence,
-                            offence: titanOffence,
-                            points: points(),
-                            needFlick: !q.dialogOpen() && needFlick,
-                        });
-                        let sentToggles = 0;
-                        if (ops.toggles.length > 0 && (!q.dialogOpen() || !active?.[PFM])) {
-                            for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
-                            sentToggles = ops.toggles.length;
-                            if (ops.flicked) lastFlick = q.T();
-                        }
-                        if (needExcalibur && !q.dialogOpen()) {
-                            void q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.excalibur)!, optionIndex: 2, reason: 'SDK' });
-                        }
-                        if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
-                        else if (n && grailTitanAttackCapOk(sentToggles, needExcalibur) && (sentToggles > 0 || needExcalibur || (t % 4 === 0 && q.pos()?.combat?.targetIndex !== n.index))) {
-                            const op = n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
-                            void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op, reason: 'SDK' });
-                        }
-                    } else {
-                        if (needExcalibur) await wield(ITEM.excalibur);
-                        if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
-                        else if (n && t % 4 === 0 && q.pos()?.combat?.targetIndex !== n.index) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
-                    }
-                    if (process.env.HG_DEBUG && t % 5 === 0) console.log(`TITAN t=${t} hp=${n?.hp} d=${n?.distance} tgt=${q.pos()?.combat?.targetIndex} exc=${worn(ITEM.excalibur)} anim=${q.pos()?.animId ?? ''} me=${q.pos()?.worldX},${q.pos()?.worldZ} pray=${[PFM, 10, 11].map(prayOn).join('/')}`);
-                    await q.waitTicks(1);
+            for (let t = 0; !beaten(); t++) {
+                const hp = titan()?.hp, elapsed = q.s.tick() - started;
+                if (!progressing(elapsed, hp)) {
+                    console.log(`TITAN_STOP tick=${elapsed} hp=${hp ?? 'unknown'} excalibur=${worn(ITEM.excalibur)}`);
+                    break;
                 }
-            } finally {
-                if (titanHold) {
-                    const active = q.st()?.prayers?.activePrayers;
-                    for (const idx of titanOffence) {
-                        if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
-                    }
-                    titanHold.release();
-                }
+                await q.guard('titan');
+                const n = titan();
+                const needExcalibur = !!n && typeof n.hp === 'number' && n.hp <= GRAIL_EXCALIBUR_SWITCH_HP && !worn(ITEM.excalibur) && q.has(ITEM.excalibur);
+                if (needExcalibur) await wield(ITEM.excalibur);
+                if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
+                else if (n && (needExcalibur || (t % 4 === 0 && q.pos()?.combat?.targetIndex !== n.index))) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+                if (process.env.HG_DEBUG && t % 5 === 0) console.log(`TITAN t=${t} hp=${n?.hp} d=${n?.distance} tgt=${q.pos()?.combat?.targetIndex} exc=${worn(ITEM.excalibur)}`);
+                await q.waitTicks(1);
             }
             if (!beaten()) await q.fail('titan');
         } finally {

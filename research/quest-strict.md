@@ -37,6 +37,11 @@ is not measured.
 quests' shops. **Conditions:** `scripts/route/strict-start.ts` (tutorial skip). **Evidence:** the start save's bank and
 the R&J sweep's `WALK_FARE_FLOAT took 995x21`. **Gap:** none.
 
+**Claim:** when Demon Slayer still kills for its bones with a weapon from the bank, the 25 bones, the weapon, the coins and the
+law and fire rune need 29 slots. The sweep then leaves the runes in the bank (`demonRunesForBones` in `sweep-plan.ts`), and
+the runner takes them at the Draynor bank. **Evidence:** seed 11 of 52652066903 stops with `input capacity short: free 22,
+required 23`. **Cases:** `extra:sweep-demon-no-bones`, `extra:sweep-demon-20-bones`.
+
 **Claim:** Demon Slayer at combat 3 needs a ranged answer to the dark wizards. Eleven dark wizards (levels 7 and 20,
 huntrange 3 and 5) stand within about 5 tiles of Delrith; at combat 3 they attack, and single-way combat then refuses
 Delrith ("I'm already under attack!"). Bare-handed chickens leave Strength 1 (melee max hit 1). The script buys Fire
@@ -99,8 +104,30 @@ on three spider attacks on the crate trip. Hosted run 50276079427, seeds 7, 8, 9
 `WATERFALL_RECHARGE points=47 tick=83 why=resume`. **Gap:** no practice run met a spider drain at the door, so the
 altar trip of the second door check is proved by the source test only.
 
+## waterfall: the guardians of Glarial's tomb
+
+**Claim:** Protect from Melee cannot stop each attack of a guardian, so a visit can kill an account with 10 Hitpoints and Defence 1. A plain walk has a chance of about 1.2 to 1.3% a visit, and the walk of the route about 0.5%. From 15 Hitpoints one hit cannot kill.
+
+- **Script:** three guardians (npc 1681) stand on 2528,9843, 2541,9845 and 2542,9819. When the melee roll of a guardian fails, a second roll against Magic defence decides, and no prayer stops its damage (`roving_tomb.rs2`). The rolls let 3.1% of the attacks through. The damage is 0 to 14, each value equally likely, so one attack kills at 10 Hitpoints in 1.04% of the cases. More crush defence makes the second roll more frequent.
+- **Shield:** no NPC takes a new target for 8 ticks after a blow on the player, also a blow of 0. The prayer stops the skeletons and zombies of the tomb, so their blows keep the guardians off. The route goes to a skeleton within 5 tiles, or stands beside it, before it comes within 2 tiles of a guardian, and waits 14 ticks a visit at most (`packages/workers/src/quest/tomb-shield.ts`).
+- **Measured:** about 2,000 visits of each walk with 30 Hitpoints (`extra:tomb-visits-strict-far`, `-near` and `-shield`, seeds 7 to 76, hosted run 52723226410). A hit of 10 or more counts as a death of the route's account.
+
+| Walk | Visits | Ticks | Attacks a visit | Hits of 10 or more | Of all attacks |
+|---|---|---|---|---|---|
+| Coffin from the far side | 2,030 | 72.2 | 1.16 | 24 | 1.02% |
+| Coffin from the near side (2543,9812) | 2,100 | 68.2 | 1.29 | 27 | 1.00% |
+| Near side with the shield | 1,944 | 74.6 | 0.52 | 14 | 1.38% (error 0.37) |
+
+- **Price:** the row with a death took about 990 ticks more than without one (two deaths against three rows, hosted runs 52715480471 and 52720644631). So one attack costs about 10 ticks, and the three walks cost about 84, 82 and 80 ticks.
+- **No effect:** the corridor is 3 tiles wide, so no path goes round the guardians.
+- **Live:** each swing shows effect 339, which only `roving_tomb.rs2` plays. The public repository of the live server holds the script (1567ee552). Two live records hold 11 swings at Defence 99 with Protect from Melee on, and all did 0 damage (`.practice/ticks/quest-roving/haggisnt-1798617633988` and `.practice/ticks/aio-skiller/haggisnt-1798587282168`). Practice records of the same fight have 186 hits in 775 swings (24%), so 11 swings without a hit have a chance of about 5%.
+- **Gap:** no live record shows a hit through the prayer, so the second roll is not proved there.
+
 ## legends-quest: a stop at the rune wall
 
+**Claim:** the druids of the preparation can spend the mind rune of the wall, because the quest attack casts a strike when
+the pack holds its runes. The runes that `keepForQuest` names are no ammunition for it. **Conditions:** the run buys the wall
+runes at the Magic Guild and holds 3 or more fire runes. **Evidence:** `extra:legends-wall-runes-bought`.
 **Claim:** a Legends run that stops in the Kharazi trial cave before the Book of Binding resumes at the rune wall in
 1273-1297 ticks to the end of segment B when the bank holds the 2 wall laws, and in 1644-1792 ticks when it holds none
 (the Lundail trip). **Conditions:** bench cases `extra:legends-wall-resume` and `extra:legends-wall-resume-laws` start at
@@ -194,9 +221,12 @@ What a strict account meets on this route, and what the route does about it:
   It checks that the worker cuts a log near Falador west bank, uses the knife to reset mining and banks both bars.
   `extra:smith-15-banked-ore` starts with both ores in the bank. The bank must close before the casts, because the server
   refuses a spell on an item while the bank is open (52301258235 failed, 52302122863 passes).
-- **Meals of Horror from the Deep:** an account with 3 meals or fewer buys 2 swordfish and 3 lobsters from Alfonse on the
-  Barcrawl (`horrorMealStop` in `passing-stops.ts`). The bank held no meal at that quest in 6 of 33 practice routes, and the
-  poisoned one lost the fight. Cases: `extra:sweep-scorpion-meals-short` buys, `extra:sweep-scorpion-meals-owned` does not.
+- **Meals of Horror from the Deep:** an account that owns less than 100 Hitpoints in meals buys up to 2 swordfish, 3 lobsters
+  and 4 tuna from Alfonse on the Barcrawl (`horrorMealStop` in `passing-stops.ts`). The bank held no meal at that quest in 6
+  of 33 practice routes, and the poisoned one lost the fight. Five meals went into the poison of one spider in hosted run
+  52670623080 seed 14, and that account died too. So with the cut `horror-meals` an account that ends Scorpion Catcher hurt,
+  or poisoned with no dose, steals cakes first (`stall-cakes.ts hurtCakes`), and the quest eats to 75 before Jossik calls the
+  daughter. Cases: `extra:sweep-scorpion-meals-short` buys, `extra:sweep-scorpion-meals-owned` does not.
 - The prayer altar search gives each altar a share of its budget: a far altar that ranked first spent the whole
   budget, and tree-gnome-village failed "no reachable safe prayer altar" (`packages/core/src/altar-catalog.ts`).
 - The Tourist Trap's Rowdy Guards (huntmode=cowardly, huntrange=1) attack a player within 1 tile. Three wander by the

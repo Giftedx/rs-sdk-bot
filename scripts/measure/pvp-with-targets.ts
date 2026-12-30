@@ -4,8 +4,16 @@
 // this script prints one RESULT with the child's verdict and detail, so a bench case passes only when the route does.
 // Usage: bun scripts/measure/pvp-with-targets.ts <bot> <target,target,...> <mode> [arg ...] [KEY=value ...]
 // The mode and its arguments are those of scripts/aio-pvp.ts; `{targets}` in an argument becomes the first target.
+// A mode that is a script (scripts/route/lundail-laws.ts) is a worker that the targets hunt (TARGET_PROFILE, TARGET_SIGHT).
+// It runs by the rules of a plan row: a wait it asks for passes logged out, and the hunters go. After another failure it runs
+// again, TARGET_TRIES=<n> times in all. HUNTED counts the kills, the failed tries, the waits and the logged-in ticks with 6 for each relog.
 import { resolve } from 'node:path';
-import { finish, openBot } from '../../packages/core/src/bot';
+import { finish, openBot, settle } from '../../packages/core/src/bot';
+import { isOwnDamage } from '../../packages/core/src/combat-event-cursor';
+import { parseStep } from '../../packages/core/src/chain-step';
+import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
+import { runChild } from '../../packages/core/src/run-child';
+import { practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { tickWaits } from '../../packages/core/src/tick-stream';
 import { nextTick } from '../../packages/workers/src/pvp/fight';
 
@@ -23,7 +31,7 @@ if (process.env.TARGET_PRAYER_GUARD !== '1') process.env.PRAYER_GUARD = '0';
 tickWaits.active++;
 const targets = await Promise.all(names.map(n => openBot(n, { onStop: async () => {} })));
 tickWaits.active--;
-let done = false;
+let done = false, kills = 0;
 // TARGET_PROFILE=<profile of scripts/pk-spar.ts>: a target that takes a hit from a player fights that player with the
 // fight loop on that profile (its kit read from what it wears and carries), as a real target does: it eats, prays,
 // hits back and leaves by its glory when the profile says so. With no TARGET_PROFILE a target stands and hits back by
@@ -36,7 +44,7 @@ const defend = targetProfile ? await (async () => {
     const sawAt = new Map<typeof targets[number], number>();
     return async (t: typeof targets[number]) => {
         const st = t.sdk.getState();
-        const hit = (st?.combatEvents ?? []).find(e => e.type === 'damage_taken' && e.sourceType === 'other_player');
+        const hit = (st?.combatEvents ?? []).find(e => isOwnDamage(e) && e.sourceType === 'other_player');
         // TARGET_SIGHT=<tiles>: a target also takes the nearest other player within that many tiles for its attacker
         // before any hit (a wary target that leaves on sight, with TARGET_OPTS={"flee":true}).
         const sight = Number(process.env.TARGET_SIGHT ?? 0), mates = new Set(names.map(n => n.toLowerCase()));
@@ -49,6 +57,7 @@ const defend = targetProfile ? await (async () => {
         const o = sparOptions(targetProfile, process.env.TARGET_OPTS, kitFrom(t.sdk.getEquipment(), t.sdk.getInventory()), 900);
         const r = await fightPlayer(t, by.name, { ...o, stop: () => done, log: l => console.log(`[${t.name}] ${l}`) });
         console.log(`TARGET ${t.name} ${r.outcome}`);
+        if (r.outcome === 'kill') kills++;
         return r.outcome === 'died' || r.outcome === 'escaped';
     };
 })() : null;
@@ -56,6 +65,27 @@ const idle = targets.map(t => (async () => {
     while (!done && await nextTick(t)) { if (defend && await defend(t)) break; }
 })());
 const root = resolve(import.meta.dir, '..', '..');
+if (mode.endsWith('.ts')) {
+    const step = parseStep([mode, ...rest].join(' ')), port = Number(process.env.BENCH_SNAPSHOT_PORT), tries = Number(process.env.TARGET_TRIES ?? 1);
+    let failed = 0, waits = 0, ticks = 0, result = '', previous: string | undefined;
+    for (;;) {
+        result = await runChild([step.script, bot, ...step.args], { ...childEnv, ...step.env });
+        ticks += Number(/\bticks=(\d+)/.exec(result)?.[1] ?? 0);
+        const wait = shouldWaitOffline(result, waits, previous);
+        console.log(`HUNTED_TRY ${JSON.stringify({ kills, wait, result: result.slice(0, 400) })}`);
+        previous = result;
+        if (wait === null) {
+            if (/^RESULT ok(?: |$)/.test(result) || ++failed >= tries) break;
+            continue;
+        }
+        waits++;
+        if (!done) { done = true; await settle(targets, true, 'the target logged out'); }
+        await practiceOfflineWait(port, wait);
+    }
+    done = true;
+    console.log(`HUNTED ${JSON.stringify({ kills, failed, waits, ticks: ticks + RELOG_PENALTY_TICKS * (Math.min(failed, tries - 1) + waits) })}`);
+    await finish(targets, /^RESULT ok(?: |$)/.test(result), `hunted ${step.script} ${result.replace(/^RESULT (ok|fail) ?/, '')}`);
+}
 const child = Bun.spawn(['bun', resolve(root, 'scripts/aio-pvp.ts'), bot, mode, ...rest.map(a => a.replaceAll('{targets}', names[0]!))],
     { cwd: root, env: childEnv, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
 let last: string | null = null;

@@ -122,6 +122,8 @@ export function classifyDoor(loc: string, category: string | undefined, t: Trigg
     if(loc==='mcannondoor'&&/%mcannon\s*<\s*\^mcannon_tasked_with_speaking_to_nulodion/.test(body))return {kind:'quest',need:{varp:'mcannon',minimum:9},trigger:src};
     if(loc==='mcannondoor1'&&/%mcannon\s*>=\s*\^mcannon_tasked_with_fixing_cannon/.test(body))return {kind:'quest',need:{varp:'mcannon',minimum:6},trigger:src};
     if(/^herodoor_[lr]$/.test(loc)&&/%heroquest\s*>=\s*\^hero_complete/.test(body))return {kind:'quest',need:{varp:'heroquest',minimum:15},trigger:src};
+    // Paterdomus temple (temple_doors.rs2): the way in opens from ^priestperil_return_to_drezel (4), and an altar stands behind it.
+    if(/^priestperiltempledoor[lr]$/.test(loc)&&/%priestperil\s*<\s*\^priestperil_return_to_drezel/.test(body))return {kind:'quest',need:{varp:'priestperil',minimum:constants?.get('priestperil_return_to_drezel')?.value??4},trigger:src};
     if(/^legendsguilddoor[lr]$/.test(loc)&&/%legendsquest\s*>=\s*\^legends_returned_to_radimus/.test(body))return {kind:'quest',need:{varp:'legendsquest',minimum:50},trigger:src};
     if(/^legendsguildgate[lr]$/.test(loc)&&/%legendsquest\s*>\s*\^legends_not_started/.test(body)&&/if\s*\(\$entering = false\)/.test(body))return {kind:'quest',need:{varp:'legendsquest',minimum:1,whenAxis:true},trigger:src};
     // Varrock SE gate (east_gate.rs2) only searches during Biohazard and still opens for every members player.

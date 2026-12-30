@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { BRIDGE_ARROWS, bridgeBow, ibanCollapse, ROPE_MISS_RE, shootBridge, SURE_PASS_ROLL_LEVEL, templeSpace, withOwnedBridgeBow, withSpareBridgeArrows } from '../src/quest/upass-bow';
+import { withExitRunes, withPassBow } from '../src/quest/sweep-plan';
 
 test('only the confirmed Iban cutscene locks temple inputs, ending immediately on landing', () => {
     const player = { worldX: 2140, worldZ: 4647, level: 1 };
@@ -65,4 +66,26 @@ test('each miss of the bridge rope lights a new arrow', async () => {
     expect(await shootBridge(ops)).toBe(3);
     expect(seen).toEqual(['light 1', 'shoot', 'light 2', 'shoot', 'light 3', 'shoot']);
     expect(await shootBridge(ops)).toBe(0);
+});
+
+test('the magic shortbow does the kills of the pass when the account owns no strong melee weapon', () => {
+    const base = new Map([[841, 1], [884, 5], [590, 1]]);
+    const level = (l: Record<string, number>) => (k: string) => l[k] ?? 1;
+    // The account of the next run at this row: Attack 81, Strength 80, Ranged 73, a mithril scimitar.
+    const next = level({ Attack: 81, Strength: 80, Defence: 78, Ranged: 73 });
+    const owned = [{ id: 861, count: 1 }, { id: 884, count: 789 }, { id: 1329, count: 1 }];
+    expect(Object.fromEntries(withPassBow(base, owned, next))).toEqual({ 861: 1, 884: 220, 590: 1 });
+    // A rune scimitar does more damage. A small stack stays for the later rows.
+    expect(withPassBow(base, [...owned, { id: 1333, count: 1 }], next)).toEqual(base);
+    expect(withPassBow(base, [owned[0]!, { id: 884, count: 189 }, owned[2]!], next)).toEqual(base);
+    // The dragon camp left 230 iron arrows in one of six hosted rows. The bow takes 140, and 50 keep it in the hand.
+    for (const [count, kit] of [[230, 220], [190, 190]] as const) expect(withPassBow(base, [owned[0]!, { id: 884, count }, owned[2]!], next).get(884)).toBe(kit);
+    expect(withPassBow(base, owned, level({ Attack: 81, Strength: 80, Ranged: 49 }))).toEqual(base);
+});
+
+test('Underground Pass takes the runes of the Ardougne Teleport from the bank, and never needs them', () => {
+    const base = new Map([[884, 5]]), exit = withExitRunes(base, new Map(), 'upass', 51);
+    expect(exit.base).toEqual(base);
+    expect(Object.fromEntries(exit.food)).toEqual({ 563: 2, 555: 2 });
+    expect(withExitRunes(base, new Map(), 'upass', 50).food.size).toBe(0);
 });

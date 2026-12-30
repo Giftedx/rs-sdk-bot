@@ -17,8 +17,18 @@ import { PROTECT } from './choice';
 
 /** An NPC that does not attack for this many ticks after its next attack is due has given up or cannot reach the player. */
 export const PULSE_OVERDUE_TICKS = 12;
+/** An NPC with this max hit keeps the prayer on: an attack one tick early (Arrg hits after 3, 4 or 5 ticks) costs 4 fish or
+ *  more, and the prayer between two attacks costs less than a point. */
+export const HARD_HIT = 25;
+/** After a lost button, no reader counts on the pulse for the time of two attacks. */
+export const LOST_COVER_TICKS = 8;
 /** The most ticks that the prayer goes on before the attack, for a client whose inputs arrive late. */
 export const PULSE_MAX_LEAD = 2;
+/** After this many buttons in a row that work in the next tick, the prayer goes on one tick later again. The server also drops
+ *  the buttons of a delayed player (a summon, a door), which looks like a late button until the delay ends. */
+const PULSE_PROMPT_BUTTONS = 4;
+/** This many attacks at a longer time than the learned one, and not longer than the param, correct a learned attack rate. */
+const PULSE_SLOWER_ATTACKS = 3;
 /** A button that the view does not show after this many ticks did not arrive. */
 const PULSE_ECHO_TICKS = 2;
 
@@ -30,9 +40,14 @@ export interface PulseView {
     victim?: PulseAttacker;
     /** An attack on the player landed in this tick, with its damage (0 for a block). Poison is no attack. */
     hits: readonly { tick: number; damage: number }[];
+    /** The NPCs in view that swing at the player in this tick (threats.ts swungNpcs), in reach or not. Without one, the hit
+     *  goes by the attackers of this tick and the last one. */
+    swung?: readonly number[];
     protectOn: boolean;
     points: number;
     dialogOpen: boolean;
+    /** The server takes no button now, in the delay of a meal or a door. A prayer that stays off then is no late button. */
+    held?: boolean;
 }
 export interface PulseOptions {
     /** Ticks between two attacks of an NPC type (param attackrate). */
@@ -79,7 +94,7 @@ export function protectPulse(o: PulseOptions) {
     const next = new Map<number, number>(), since = new Map<number, number>(), last = new Map<number, number>();
     const rates = new Map<number, number>();
     const stats: PulseStats = { attacks: 0, missed: 0, damage: 0, toggles: 0, onTicks: 0, ticks: 0, lead: 0 };
-    let seen = -Infinity, misses = 0, asked = false;
+    let seen = -Infinity, misses = 0, asked = false, prompt = 0, slower = 0, askedAt: number | undefined;
     const rateOf = (id: number) => rates.get(id) ?? Math.max(1, o.rate(id));
     // A hit does not name its NPC. With more than one attacker it belongs to the one that is due, then to one without a
     // phase, then to the one that is overdue the longest. A wrong choice swaps two phases, and the prayer is on for both.
@@ -94,9 +109,16 @@ export function protectPulse(o: PulseOptions) {
     const decide = (now: number, v: PulseView): boolean => {
         stats.ticks++;
         if (v.protectOn) stats.onTicks++;
+        if (v.protectOn && askedAt !== undefined) {
+            prompt = now - askedAt <= 1 ? prompt + 1 : 0;
+            askedAt = undefined;
+            if (prompt >= PULSE_PROMPT_BUTTONS) { prompt = misses = 0; if (stats.lead > 0) stats.lead--; }
+        }
         const { victim } = v;
         const attackers = victim && !v.attackers.some(a => a.index === victim.index) ? [...v.attackers, victim] : v.attackers;
         const gone = [...since.keys()].filter(index => !attackers.some(a => a.index === index));
+        // Without swing data: the player can outrun an NPC in the tick of its attack, so its hit is not that of a new one.
+        let parting = v.swung?.length ? 0 : gone.filter(index => !next.has(index) || next.get(index) === now).length;
         // The phases of several attackers can be swapped, so the ones that stay start again without a phase.
         if (gone.length && since.size > 1) { since.clear(); next.clear(); last.clear(); }
         for (const index of gone) { since.delete(index); next.delete(index); last.delete(index); }
@@ -106,11 +128,17 @@ export function protectPulse(o: PulseOptions) {
             if (h.tick <= seen) continue;
             stats.attacks++;
             stats.damage += h.damage;
-            const by = owner(h.tick, attackers);
+            // The player can outrun an NPC in the tick of its attack. That hit names no time for the NPCs that are in reach.
+            const by = owner(h.tick, h.tick === now && v.swung?.length ? attackers.filter(a => v.swung!.includes(a.index)) : attackers);
             if (!by) continue;
+            if (parting > 0 && since.get(by.index) === now) { parting--; continue; }
             const before = last.get(by.index);
-            // The script of an NPC can attack sooner than its param.
-            if (single && before !== undefined && h.tick - before >= 2 && h.tick - before < rateOf(by.id)) rates.set(by.id, h.tick - before);
+            // The script of an NPC can attack sooner than its param. A hit of another NPC looks the same, but then the next
+            // attacks come at the longer time again.
+            const gap = before === undefined ? 0 : h.tick - before, rate = rateOf(by.id);
+            if (single && gap >= 2 && gap < rate) { rates.set(by.id, gap); slower = 0; }
+            else if (single && gap > rate && gap <= o.rate(by.id)) { if (++slower >= PULSE_SLOWER_ATTACKS) { rates.set(by.id, gap); slower = 0; } }
+            else if (gap === rate) slower = 0;
             if (h.tick === now && !v.protectOn && next.has(by.index)) {
                 stats.missed++;
                 // Late only when the last tick asked for the prayer. An attack at another tick than expected has a new
@@ -126,8 +154,15 @@ export function protectPulse(o: PulseOptions) {
     };
     return {
         stats: (): PulseStats => ({ ...stats }),
-        // `decide` reads what the last tick asked for before this tick replaces it.
-        want: (now: number, v: PulseView): boolean => (asked = decide(now, v)),
+        want: (now: number, v: PulseView): boolean => {
+            // `decide` reads what the last tick asked for before this tick replaces it.
+            const on = decide(now, v);
+            if (!on) askedAt = undefined;
+            else if (v.held) askedAt = undefined;
+            else if (!asked && !v.protectOn) askedAt = now;
+            asked = on && !v.held;
+            return on;
+        },
         toggled(): void { stats.toggles++; },
     };
 }

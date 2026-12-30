@@ -128,6 +128,19 @@ describe('a script holds the stop of its session', () => {
         expect(stopWaits(g.s, 'died')).toBe(false);
     });
 
+    test('a hold of a closed room asks the Hitpoints floor for the limit of such a room', () => {
+        const f = session(), asked: unknown[] = [];
+        f.s[Symbol.for('rs-sdk.hpFloor')] = { safe: (o?: { closed?: boolean }) => { asked.push(o?.closed); return o?.closed === true; } };
+        const fight = holdSessionStop(f.s.sdk, { closed: true });
+        expect(stopWaits(f.s, STOP)).toBe(true);
+        expect(asked).toEqual([true]);
+        fight.release();
+        const g = session();
+        g.s[Symbol.for('rs-sdk.hpFloor')] = f.s[Symbol.for('rs-sdk.hpFloor')];
+        holdSessionStop(g.s.sdk);
+        expect(stopWaits(g.s, STOP)).toBe(false);
+    });
+
     test('a session with no Hitpoints floor, no tick clock or a loan does not wait', () => {
         const { s } = session();
         holdSessionStop(s.sdk);

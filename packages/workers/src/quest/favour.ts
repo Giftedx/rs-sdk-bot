@@ -2,6 +2,8 @@
 // left. The server transmits %onesmallfavour (varp 416) and %onesmallfavourmulti (417), so the numbers come from the
 // client and a new login resumes from them.
 
+import { usablePickaxe } from '../gather/tools';
+
 export const FAVOUR_VARP = 416;
 export const FAVOUR_MULTI_VARP = 417;
 export const FAVOUR_COMPLETE = 285;
@@ -47,6 +49,15 @@ export function lightsLeft(multi: number): LandingLight[] {
     }));
 }
 
+/** Gnormadium sells one new gem for this sum (favour_gnormadium.rs2 `favour_gnormadium_gem`). */
+export const LIGHT_GEM_COINS = 500;
+/**
+ * The coins that the pack must hold for the new gems, or null when it pays for the next one. He sells a gem only when each
+ * light that is left has lost its own, so every light left counts, and one more gem can break under the chisel.
+ */
+export const lightGemGoal = (multi: number, coins: number): number | null =>
+    coins >= LIGHT_GEM_COINS ? null : LIGHT_GEM_COINS * (lightsLeft(multi).length + 1);
+
 export interface VanePart { name: string; broken: number; fixed: number; bar: number }
 const VANE_PARTS: readonly (VanePart & { bit: number })[] = [
     { name: 'ornament', broken: I.ornamentBroken, fixed: I.ornamentFixed, bar: I.bronze, bit: 22 },
@@ -68,6 +79,9 @@ export function teaHerbsLeft(cup: number): number[] | undefined {
     return left[cup];
 }
 export const TEA_CUPS: readonly number[] = [4478, 4480, 4482, 4470, 4472, 4474, 4476, 4464, 4466, 4468, I.cupHot];
+
+/** The items that only the quest gives: a bank stop in the middle of the quest leaves them in the pack. */
+export const FAVOUR_QUEST_ITEMS: readonly number[] = [...Object.values(I).filter(id => id >= I.axeBlunt), ...TEA_CUPS];
 
 export interface KitNeed { key: string; ids: readonly number[]; count: number }
 /**
@@ -135,6 +149,14 @@ export function fightNeeds(o: FightState): { pray: boolean; heal: number } {
     return { pray: o.points < Math.min(o.level, FIGHT_POINTS), heal: Math.max(0, want - o.heal) };
 }
 
+/** The pickaxes to take from the bank. The ore of the steel bars needs one that the Mining level can use. The Slagilith only asks
+ *  for one in hand (favour_petra.rs2), so there the Attack level counts. */
+export function pickaxeTakes(o: { held: (id: number) => number; stock: (id: number) => number; mine: boolean; fight: boolean; mining: number; attack: number }): number[] {
+    const tool = o.mine && usablePickaxe(o.held, { mining: o.mining }) === undefined ? usablePickaxe(o.stock, { mining: o.mining }) : undefined;
+    const owned = (id: number) => o.held(id) + Number(id === tool);
+    const weapon = o.fight && usablePickaxe(owned, { attack: o.attack }) === undefined ? usablePickaxe(o.stock, { attack: o.attack }) : undefined;
+    return [tool, weapon].filter(id => id !== undefined);
+}
 /** Leaves the fight one hit before quest-lib retreats at a quarter of the hitpoints: with no prayer and no meal it is lost. */
 export const fightLost = (o: Pick<FightState, 'points' | 'hp' | 'maxHp' | 'heal'>): boolean =>
     o.points <= 0 && o.heal <= 0 && o.hp <= Math.ceil(o.maxHp * 0.25) + SLAGILITH_MAX_HIT;
@@ -152,8 +174,20 @@ export function mealTakes(heal: number, free: number, foods: readonly { id: numb
     return out;
 }
 
+/** The coins to start with: Yohnus takes 20 for the smithy (yohnus.rs2). The rest pays the fares and a new mattress of Tindel (100) for a lost one. */
+export const FAVOUR_COINS = 300;
+/** A quest with fewer does not start: the smithy and the ship of 30 to Brimhaven. */
+export const FAVOUR_COINS_LEAST = 50;
+/** Why a new quest does not start, in the words that the farm repair of a plan row reads (plan-row-live.ts coinRepairStep). */
+export const favourUnpaid = (stage: number, coins: number): string | null =>
+    stage === 0 && coins < FAVOUR_COINS_LEAST ? `One Small Favour has ${coins} coins: missing 995:${FAVOUR_COINS}` : null;
+
 /** The quests that Yanni Salika asks for (favour_yanni.rs2) and the levels of the journal. */
 export const FAVOUR_QUESTS: readonly string[] = ['Rune Mysteries Quest', 'Druidic Ritual', 'Shilo Village'];
 export const FAVOUR_LEVELS: Readonly<Record<string, number>> = { Crafting: 25, Herblore: 18, Agility: 36, Smithing: 30 };
 /** favour_lamps.rs2: a lamp refuses a skill whose base level is under 30. */
 export const LAMP_MIN_LEVEL = 30;
+/** The XP of both lamps on a skill at the server rate of 25: 250,000 a lamp (extra:favour-lamps-runecraft). Slayer has rate 10. */
+export const LAMPS_XP = 500_000;
+/** The Runecraft XP that the lamps still bring: both before the end of the quest, and after it those that are not used. */
+export const lampXpToCome = (stage: number, multi: number): number => (stage < FAVOUR_COMPLETE ? 2 : lampsLeft(stage, multi)) * LAMPS_XP / 2;

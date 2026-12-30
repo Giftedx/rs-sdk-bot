@@ -186,11 +186,13 @@ export type TuckOptions = {
     walkTo?: (t: typeof BAKER_TUCK_TILE) => Promise<unknown>;
     /** Line of sight. Default: the client collision map, else the stalls as blockers. */
     sight?: StallSight;
+    /** Ends the visit with `guard` after a guard kept the stall shut for that many ticks in a row. Default: wait for him in game. */
+    maxWatched?: number;
     /** Runs in the tick callback that shows the loot of each steal. */
     onSteal?: () => void;
 };
 
-export type TuckResult = { stolen: number; refused: number; guardTicks: number; ticks: number; why: TuckAction | 'deadline' | 'combat' };
+export type TuckResult = { stolen: number; refused: number; guardTicks: number; ticks: number; why: TuckAction | 'deadline' | 'combat' | 'guard' };
 
 const at = (s: Session) => {
     const p = s.sdk.getState()?.player;
@@ -214,7 +216,7 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
     const extra = () => s.sdk.getInventory().find(i => isLoot(i.id) && !keep(i.id));
     let activeTile: { x: number; z: number; level: number } = BAKER_TUCK_TILE;
     let stolen = 0, refused = 0, guardTicks = 0, walks = 0;
-    let ownerBlockedTicks = 0, consecRefused = 0, combatTicks = 0;
+    let ownerBlockedTicks = 0, consecRefused = 0, combatTicks = 0, watched = 0;
     let msgCursor = Math.max(-1, ...(s.sdk.getState()?.gameMessages ?? []).map((m: any) => m.observationId ?? m.tick ?? -1));
     // The click in flight outlives one wait: a wait can time out in the tick that sends a click.
     let pending: TuckPending | null = null;
@@ -262,6 +264,7 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
         }
         let combatExit = false;
         let reposition = false;
+        let shut = false;
         // act === 'steal': one look a tick, each in the tick callback, with no await between the look and the click.
         await waitUntil(
             s,
@@ -292,6 +295,8 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
                 const guard = !halt && !combat.inCombat && !!stall && tileWatchedNextTick(activeTile, npcs, { ...recipe, owners: [] }, sight, 0);
                 const owner = !halt && !combat.inCombat && !!stall && bakerSeesTile(activeTile, npcs, ownerSight);
                 if (guard) guardTicks++;
+                // A bare stall says nothing about the guard, so the count goes on when the stall shows again.
+                watched = guard ? watched + 1 : stall ? 0 : watched;
                 if (guard || owner) plannedWait(s);
                 const step = tuckTick({ pending, tick: s.tick(), loot: loot(), stallUp: !!stall, guard: guard || owner || combat.inCombat || halt });
                 if (step.result === 'stolen') {
@@ -314,6 +319,7 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
                 // A refusal settles the old click. Choose a stand before committing the proposed retry.
                 pending = step.click ? null : step.pending;
                 if (halt || s.sdk.getInventory().length >= 28) return !pending;
+                if (!pending && o.maxWatched !== undefined && watched >= o.maxWatched) return (shut = true);
                 if (!combat.inCombat && !pending) {
                     const onAlt = activeTile.x !== BAKER_TUCK_TILE.x || activeTile.z !== BAKER_TUCK_TILE.z;
                     if (
@@ -350,6 +356,7 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
             { timeoutTicks: Math.max(1, Math.min(20, o.deadline - s.tick())) },
         );
         if (combatExit) return finish('combat');
+        if (shut) return finish('guard');
         if (reposition) {
             reposition = false;
             continue;

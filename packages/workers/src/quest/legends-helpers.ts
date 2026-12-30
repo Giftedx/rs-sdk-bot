@@ -1,11 +1,13 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { mealIds, mealsToTake } from '../../../core/src/meals';
 import { KNIFE } from '../gather/knife-reset';
 import { fireMeleeWeapon } from './sweep-plan';
 import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
 import { journalText } from '../../../core/src/quest-journal';
-import { findAttackerNpc } from '../../../core/src/prayer-guard';
+import { fightReserve, findAttackerNpc } from '../../../core/src/prayer-guard';
 import { censusTicksPerHerb, CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
+export { LEGENDS_NOT_YOURS_IGNORE_TICKS, LEGENDS_CONTESTED_IGNORE_TICKS, classifyLegendsFightRefusal } from './own-npc';
 
 export const LEGENDS_ITEMS = {
     map: 714,
@@ -83,16 +85,60 @@ export const LEGENDS_ITEMS = {
 
 export const LEGENDS_PRAYER_POTS = [2434, 139, 141, 143] as const;
 export type LegendsSummon = 'fire' | 'water' | 'final';
+// The three heroes of the final fight took 32 to 45 points with the prayer on at each hit (hosted probe legends-quest,
+// 3 seeds). The held prayer of legendsHoldPrayer adds about 25 points (estimate: 130 ticks, 1 point for 5 ticks).
+export const LEGENDS_HEROES_PRAYER = 70;
+
+// A dead hero starts the next summon, which delays the player for about 18 ticks. The server drops each prayer button in
+// that time, so the prayer has to be on before the hero dies. No summon comes after Nezikchened himself (`last`).
+export function legendsHoldPrayer(npc: { healthPercent?: number | null } | undefined, summoning: boolean, last = false): boolean {
+    return !npc || summoning || (!last && (npc.healthPercent ?? 100) <= 25);
+}
+
+/**
+ * nezikchened.rs2: a thrown dagger returns before the attack delay is set, so the demon strikes again on the next tick, on a
+ * hit and on a dodge. The flicked protection is off on that tick, so the guard asks this and holds it.
+ */
+export const legendsDaggerThrown = (st: { tick?: number; gameMessages?: readonly { tick: number; text: string }[] } | null | undefined): boolean =>
+    (st?.gameMessages ?? []).some(m => (st?.tick ?? 0) - m.tick <= 1 && /takes out a dark dagger/i.test(m.text));
+
+// The points that the protection took at worst, and those for the way to the next refill (3 hosted seeds). The caves have no
+// altar: after the three heroes comes the summon of the water, with a drain of 18, then its fight and a way out past the death
+// wings, with no food left. The fight of the water starts with 21 to 28 points and keeps them all for that. The last
+// summon drains the points to 0, so the heroes of the final fight keep nothing for later. A fight drinks a dose below 6 points,
+// and the doses are for after the drains, so each `after` but the last one is 8 or more.
+type LegendsFoe = 'nez' | 'san' | 'irvig' | 'ranalph';
+const LEGENDS_BOOST: Record<'first' | 'hero' | 'water' | 'final', Partial<Record<LegendsFoe, readonly [protect: number, after: number]>>> = {
+    first: { nez: [9, 8] },
+    hero: { san: [7, 67], irvig: [15, 52], ranalph: [9, 43] },
+    water: {},
+    final: { san: [20, 57], irvig: [29, 28], ranalph: [20, 8], nez: [12, 3] },
+};
+/** The points that the boost of a Legends fight leaves for the protection. */
+export function legendsBoostReserve(fight: string, foe: string | undefined, healthPercent: number | null | undefined): number {
+    const table = LEGENDS_BOOST[fight === 'final' ? 'final' : fight === 'nezikchened water' ? 'water' : fight.startsWith('hero') ? 'hero' : 'first'];
+    const [protect, after] = table[foe as LegendsFoe] ?? [0, Infinity];
+    return fightReserve(protect, after, healthPercent);
+}
 
 // PlayerOps.STAT_SUB uses base level for the percentages in ungadulu.rs2 and nezikchened.rs2.
 // Echned removes 18 points. The potion effect in consume_effects.dbrow restores 7 + 25% of base.
 export function legendsSummonPrayer(fight: LegendsSummon, base: number, points: number, count: (id: number) => number) {
     const drain = fight === 'water' ? 18 : Math.floor(base * (fight === 'fire' ? 90 : 75) / 100);
-    // Leave a margin for the summoning dialogue. The final challenge can include three heroes before the drain.
-    const target = Math.min(base, drain + (fight === 'final' ? 15 : 4));
-    const doses = LEGENDS_PRAYER_POTS.reduce((sum, id, index) => sum + (4 - index) * count(id), 0);
-    const needed = Math.max(0, Math.ceil((target - points) / (7 + Math.floor(base / 4))));
-    return { drain, target, doses, needed, covered: doses >= needed };
+    const doses = legendsDoses(count);
+    const sips = (want: number) => Math.max(0, Math.ceil((want - points) / (7 + Math.floor(base / 4))));
+    // The drain of `fire` and `final` takes more points than a dose gives, so the cheapest dose is the one after the
+    // drain. Before it, only the three heroes of the final fight need points.
+    if (fight !== 'water') {
+        const target = fight === 'final' ? Math.min(base, LEGENDS_HEROES_PRAYER) : 0, needed = sips(target);
+        if (doses > needed) return { drain, target, doses, needed, covered: true, after: true };
+        // The heroes leave fewer points than the final drain takes, from any start: without a dose for after it, Nezikchened
+        // fights an account with no prayer. The last dose stays for that.
+        if (fight === 'final') return { drain, target, doses, needed: Math.min(needed, Math.max(0, doses - 1)), covered: false, after: doses > 0 };
+    }
+    // Leave a margin for the summoning dialogue.
+    const target = Math.min(base, drain + 4), needed = sips(target);
+    return { drain, target, doses, needed, covered: doses >= needed, after: false };
 }
 
 // Echned drains 18 Prayer flat (echned_zekin.rs2:69), and Phase C+D (jungle, trials, 3 Ancient Heroes,
@@ -111,7 +157,24 @@ export function needsLegendsCavesAltarRecharge(
     return !water.covered || effectivePoints < Math.min(base, LEGENDS_CAVES_MIN_PRAYER);
 }
 export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as const;
-export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
+/** The meals of a full kit heal this: 10 salmon. */
+export const LEGENDS_KIT_HEAL = 90;
+/** Hitpoints beyond a full bar that the pack holds at the start of the last fight. */
+export const LEGENDS_FINAL_HEAL = 30;
+/** Under this part of the Hitpoints, with no meal left, the last fight goes on after a trip. The flee guard ends the run at 0.3. */
+export const LEGENDS_LEAVE_PART = 0.45;
+export const legendsLeavesFinal = (hp: number, maxHp: number, meals: number, canTeleport: boolean): boolean =>
+    canTeleport && meals === 0 && hp > 0 && hp <= maxHp * LEGENDS_LEAVE_PART;
+
+/**
+ * The Death wing to kill at the strength gate, or undefined when the gate is free. Each hit of a wing closes the pages of
+ * the gate, so the wings that hunt the player (`self`) and those beside it die first. A wing farther off that hunts nobody
+ * is left alone: a walk to it costs a fight of about 60 ticks.
+ */
+export function legendsGateWing<W extends { index: number; z: number; distance: number; targetIndex?: number }>(wings: readonly W[], self: number, current: number): W | undefined {
+    const near = wings.filter(w => w.z < 9314 && w.distance <= 5 && (w.targetIndex === self || w.distance <= 2));
+    return near.find(w => w.index === current) ?? near[0];
+}
 export const LEGENDS_SUPER_STRENGTH = [161, 159, 157, 2440];
 
 // The runes the cave wall takes, in its order (quest_legends.rs2 [oplocu,lgancientwalldoor]: soul, mind, earth, then
@@ -575,7 +638,7 @@ export function missingLegendsSupplies(owned: Readonly<Record<number, number>>):
     const needCharcoal = cnt(LEGENDS_ITEMS.comp) > 0 ? 0 : Math.max(0, 5 - cnt(LEGENDS_ITEMS.charcoal));
     const needGoldBars = hasBowl ? 0 : Math.max(0, 2 - cnt(LEGENDS_ITEMS.bar));
     const missingGems = LEGENDS_GEM_PAIRS.filter(([cutId]) => cnt(cutId) === 0).map(([cutId]) => cutId);
-    const foodCount = LEGENDS_FOOD_PRIORITY.reduce((sum, id) => sum + cnt(id), 0);
+    const foodCount = mealIds().reduce((sum, id) => sum + cnt(id), 0);
     return {
         coinsShort: Math.max(0, (needPickaxe ? 35_000 : 1_500) - cnt(LEGENDS_ITEMS.coins)),
         needPapyrus,
@@ -609,16 +672,7 @@ function addIfAvail(out: ItemAmount[], counts: Readonly<Record<number, number>>,
 }
 
 function addFood(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {
-    let rem = wantCount;
-    for (const fid of LEGENDS_FOOD_PRIORITY) {
-        if (rem <= 0) break;
-        const avail = counts[fid] ?? 0;
-        if (avail > 0) {
-            const take = Math.min(avail, rem);
-            out.push({ id: fid, amount: take });
-            rem -= take;
-        }
-    }
+    out.push(...mealsToTake(counts, Infinity, wantCount));
 }
 
 function addPrayerPot(out: ItemAmount[], counts: Readonly<Record<number, number>>, wantCount: number) {
@@ -785,6 +839,9 @@ export function shiloSwapLoadout(
 
 export const LEGENDS_BLESS_MAX_PRAYER = 57;
 
+/** The ticks that the quest keeps between its steps. A session counts its ticks from its login, so a relog needs a new clock. */
+export const legendsClock = () => ({ lastHit: -100, lastSwing: -100, gujuoAt: -1, ignoredUntil: new Map<number, number>() });
+
 // gujuo_bless_bowl closes the interface for six p_delay(2) calls.
 // A fresh ritual can follow a failed roll in the same conversation.
 export function watchGujuoMeditation(texts: readonly string[]) {
@@ -843,21 +900,20 @@ export function quietBullroarerSpot(animals: readonly { x: number; z: number; ti
     return { x: best, z: 2935 };
 }
 
+/**
+ * The doses that the blessing leaves in the pack: one for after the drain of each of the two summons. A failed blessing takes
+ * 5 points and about 23 ticks, and works 1 time in 3 at 45 points (gujuo.rs2 stat_random(prayer, 80, 250)).
+ */
+export const LEGENDS_BLESS_KEEP_DOSES = 2;
+export const legendsDoses = (count: (id: number) => number): number =>
+    LEGENDS_PRAYER_POTS.reduce((sum, id, index) => sum + (4 - index) * count(id), 0);
+
 export function shouldBurnLegendsBlessPrayer(points: number): boolean {
     return points > LEGENDS_BLESS_MAX_PRAYER;
 }
 
 export const LEGENDS_FIRE_SUMMON_RE = /Your faith will help you little here|sense of hopelessness fills your body/i;
 export const LEGENDS_WATER_SUMMON_RE = /Now I am revealed to you|rock is motionless and impossible to budge/i;
-export const LEGENDS_NOT_YOURS_IGNORE_TICKS = 600;
-export const LEGENDS_CONTESTED_IGNORE_TICKS = 8;
-
-/** Returns how long to ignore an attacked NPC instance after a multi-player refusal message, or null. */
-export function classifyLegendsFightRefusal(text: string): number | null {
-    if (/It's not after you/i.test(text)) return LEGENDS_NOT_YOURS_IGNORE_TICKS;
-    if (/Someone else is fighting that/i.test(text)) return LEGENDS_CONTESTED_IGNORE_TICKS;
-    return null;
-}
 
 // The caller supplies only the current fight's NPCs, nearest first. Single combat refuses a
 // different instance while the aggressor keeps hitting us (player_combat.rs2 player_in_combat_check).

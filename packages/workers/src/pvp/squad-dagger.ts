@@ -223,8 +223,8 @@ export function createDaggerWatch(options: DaggerOptions, forgetTicks = 100) {
 }
 export type DaggerWatch = ReturnType<typeof createDaggerWatch>;
 
-// The ticks from the first prayer on to 0 points (prayer.rs2 prayer_drain): the timer fires each 5 ticks, the counter
-// gains `effects` x 5 (the sum of prayers.enum prayer_drain_effects of the prayers on), and a point goes for each
+// The ticks from the first prayer on to 0 points (prayer.rs2 prayer_drain): the timer fires in each tick and the
+// counter gains `effects`, counted here in steps of 5 ticks (the sum of prayers.enum prayer_drain_effects of the prayers on), and a point goes for each
 // 60 + 2 x `prayerBonus` of the counter. The gang kit (monk robes: prayer bonus 6 + 5) in a fight with Protect Item, Steel
 // Skin and an overhead (2 + 12 + 12) drains 99 points in 315 ticks.
 export function drainTicks(points: number, effects: number, prayerBonus: number): number {

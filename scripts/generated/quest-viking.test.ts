@@ -4,7 +4,6 @@ import {
     VIKING_DRAUGEN_FIGHT_TICKS,
     VIKING_DRAUGEN_PHASE_TICKS,
     VIKING_DRAUGEN_SPAWNS,
-    VIKING_FOOD_IDS,
     VIKING_LOCATE_STEPS,
     VIKING_RESERVED_FOOD,
     VIKING_SPOTS,
@@ -14,12 +13,15 @@ import {
     decideKoscheiAttack,
     vikingMeleePrayerOps,
     KOSCHEI_PROTECT_HP,
+    KOSCHEI_PROTECT_HP_SLOW,
+    koscheiProtectHp,
     koscheiEatBelow,
-    locateRepeats,
+    lastHunted,
+    trackedButterfly,
+    openTileNear,
     vikingTrials,
     vikingChainBackFrom,
     VIKING_CHAIN_BACK,
-    DRAUGEN_CYCLE_REPEATS,
     VIKING_CAMELOT_DEST,
     shouldVikingCamelotTele,
     SEER_HEAD_HOLES,
@@ -34,12 +36,9 @@ describe('The Fremennik Trials quest script', () => {
     });
 
     test('meal acceptance supports live sweep food while keeping all edible quest ingredients reserved', () => {
-        for (const reservedId of Object.keys(VIKING_RESERVED_FOOD).map(Number)) {
-            expect((VIKING_FOOD_IDS as readonly number[]).includes(reservedId)).toBe(false);
-        }
-        expect(VIKING_FOOD_IDS).toContain(385);
-        expect(VIKING_FOOD_IDS).toContain(379);
-        expect(VIKING_FOOD_IDS).toContain(373);
+        // The eater keeps the reserved count of an item, also of one that is a meal.
+        expect(readFileSync('scripts/generated/quest-viking.ts', 'utf8')).toContain('food: [...mealIds()], reservedFood: VIKING_RESERVED_FOOD');
+        for (const count of Object.values(VIKING_RESERVED_FOOD)) expect(count).toBeGreaterThan(0);
     });
 
     test('shouldAttackDraugen refreshes combat cleanly before the 6-tick prayer-offence grace expires', () => {
@@ -58,8 +57,7 @@ describe('The Fremennik Trials quest script', () => {
         const source = readFileSync('scripts/generated/quest-viking.ts', 'utf8');
         expect(source).toContain('await q.attack(cur);');
         expect(source).not.toContain('q.s.bot.attack');
-        expect(source).toContain('msgs(/moved elsewhere/i) > moved0');
-        expect(source).toContain("if (!up()) await q.walk('to arena ladder', [{ x: 2671, z: 10098, tol: 3 }]);");
+            expect(source).toContain("if (!up()) await q.walk('to arena ladder', [{ x: 2671, z: 10098, tol: 3 }]);");
     });
 
     test('every NPC and loc anchor in quest-viking stays strictly outside the Wilderness', () => {
@@ -80,12 +78,30 @@ test('the text of a head without its disk is told from the head that still has i
     }
 });
 
-test('a Draugen search that walks back and forth along a fence counts as stuck', () => {
-    // The locate tiles of a search held at x=2664 west of the Seers forest.
-    const fence = ['2665,3596', '2663,3588', '2664,3585', '2664,3585', '2664,3585', '2665,3593', '2664,3597', '2664,3597', '2664,3597'];
-    expect(locateRepeats(fence)).toBeGreaterThanOrEqual(DRAUGEN_CYCLE_REPEATS);
-    // A search that moves to a new tile at each locate is not stuck.
-    expect(locateRepeats(['2660,3590', '2672,3592', '2684,3594', '2696,3596', '2700,3600', '2704,3604', '2708,3608', '2712,3612'])).toBe(0);
+test('the Locate tests the last NPC that the server scans, not the butterfly', () => {
+    const at = { x: 2646, z: 3661 };
+    // Zones go from east to west, and in a column from north to south (ScriptIterators.ts): the guard at 2634,3651 is last.
+    const guards = [{ x: 2650, z: 3652 }, { x: 2634, z: 3667 }, { x: 2634, z: 3651 }, { x: 2640, z: 3651 }];
+    expect(lastHunted(at, guards)).toEqual([{ x: 2634, z: 3651 }]);
+    // An NPC 16 tiles away is not scanned, and two in one zone can come in either order.
+    expect(lastHunted(at, [...guards.slice(0, 2), { x: 2630, z: 3651 }, { x: 2632, z: 3664 }])).toEqual([{ x: 2634, z: 3667 }, { x: 2632, z: 3664 }]);
+    expect(lastHunted(at, [])).toEqual([]);
+    const server = readFileSync('vendor/rs-sdk/server/content/scripts/quests/quest_viking/scripts/viking_sigil.rs2', 'utf8').split('[proc,draugen_locate]')[1]!;
+    expect(server.indexOf('npc_huntall(coord, 15, 0)')).toBeLessThan(server.indexOf('distance(coord, npc_coord) < 4'));
+});
+
+test('the tracked butterfly is the one on the side that the talisman points to', () => {
+    const at = { x: 2665, z: 3587 };
+    expect(trackedButterfly(at, [1, -1], [{ x: 2664, z: 3588 }, { x: 2674, z: 3580 }, { x: 2670, z: 3584 }])).toEqual({ x: 2670, z: 3584 });
+    expect(trackedButterfly(at, [1, 0], [{ x: 2670, z: 3587 }])).toEqual({ x: 2670, z: 3587 });
+    expect(trackedButterfly(at, [1, -1], [{ x: 2664, z: 3588 }])).toBeUndefined();
+});
+
+test('the hunt walks to an open tile by its goal, not to a tree', () => {
+    const goal = { x: 2676, z: 3581 }, from = { x: 2665, z: 3587 };
+    expect(openTileNear(goal, from, 3, () => true)).toEqual(goal);
+    expect(openTileNear(goal, from, 3, t => t.x !== 2676)).toEqual({ x: 2675, z: 3582 });
+    expect(openTileNear(goal, from, 3, () => false)).toBeUndefined();
 });
 
 // Lines of viking_journal.rs2, joined as readQuestJournalStage joins the journal components.
@@ -149,8 +165,15 @@ test('Koschei forms 1 to 3 above the Hitpoints floor take the offence prayers wi
     // At the floor the protected flick takes over: Protect from Melee first.
     expect(vikingMeleePrayerOps({ ...off, protect: true, protectOn: false, activeOffence: [10, 11], needFlick: true })).toEqual({ toggles: [14], flicked: false });
     // Form 3 (strength 60, no bonus) hits at most 7.
-    expect(KOSCHEI_PROTECT_HP).toBeGreaterThanOrEqual(5 * 7);
-    expect(koscheiEatBelow(47)).toBe(KOSCHEI_PROTECT_HP + 10);
+    expect(KOSCHEI_PROTECT_HP).toBeGreaterThan(3 * 7);
+    expect(KOSCHEI_PROTECT_HP_SLOW).toBeGreaterThanOrEqual(5 * 7);
+    expect([koscheiProtectHp(99, 99), koscheiProtectHp(7, 99), koscheiProtectHp(99, 60)]).toEqual([KOSCHEI_PROTECT_HP, KOSCHEI_PROTECT_HP_SLOW, KOSCHEI_PROTECT_HP_SLOW]);
+    expect(koscheiEatBelow(47)).toBe(KOSCHEI_PROTECT_HP_SLOW + 10);
+    // Few points left: Protect from Melee cannot hold the floor. The offence prayers stop with points to spare for it.
+    expect(koscheiEatBelow(20, KOSCHEI_PROTECT_HP)).toBe(80);
+    expect(vikingMeleePrayerOps({ ...off, points: 20, reserve: 20, protectOn: false, activeOffence: [10, 11], needFlick: true })).toEqual({ toggles: [10, 11], flicked: false });
+    expect(vikingMeleePrayerOps({ ...off, protect: true, points: 20, reserve: 20, protectOn: false, activeOffence: [], needFlick: true })).toEqual({ toggles: [14], flicked: false });
+    expect(koscheiEatBelow(99, koscheiProtectHp(99, 99))).toBe(KOSCHEI_PROTECT_HP + 10);
     expect(koscheiEatBelow(42)).toBe(80);
 });
 

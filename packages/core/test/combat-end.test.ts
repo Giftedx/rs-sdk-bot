@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { loadRoamers, parseRoamer } from '../src/danger';
 import { LOGOUT_QUIET_TICKS, combatEndText, combatSquares, confirmedLogout, finishCombat, leaveCombat, nearestSafeTile, outside, safeCandidates, type CombatLeave } from '../src/combat-end';
 import { wildernessExit } from '../src/combat-leave';
@@ -324,4 +324,32 @@ test.each([[Infinity, 1, 12], [40, 2, 44]])('an account that a player hunts in t
 test('the way out of the Wilderness is the south edge, or the gate below Edgeville for the dungeon', () => {
     expect(wildernessExit({ x: 3004, z: 3937, level: 0 })).toEqual({ x: 3004, z: 3514, level: 0 });
     expect(wildernessExit({ x: 3120, z: 9950, level: 0 })).toEqual({ x: 3132, z: 9912, level: 0 });
+});
+
+describe('the logout window after a fall of the hitpoints that no attacker caused', () => {
+    // A fake session at tick 100 with no monster near. `fall` changes the state on tick 103. The splat type is 1 for a hit and 2 for poison.
+    const quietSession = (o: { boosted?: boolean; splat?: number; hitBefore?: number }) => {
+        let tick = 100, hp = o.boosted ? 62 : 60, damageAt = o.hitBefore ?? 88, end = 0, combatUntil = 101;
+        const callbacks = new Set<() => void>();
+        const s: any = { name: 'Fixture', tick: () => tick, onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; }, ended: new Promise(() => {}),
+            client: { localPlayer: { get damageTypes() { return [o.splat ?? 0, 0, 0, 0]; }, get damageCycles() { return [end, 0, 0, 0]; } }, getClientCycle: () => tick * 20 }, direct: async () => ({ success: true }),
+            sdk: { getState: () => ({ tick, player: { worldX: 3200, worldZ: 3200, level: 0, combat: { inCombat: tick < combatUntil, targetType: 'none', lastDamageTick: damageAt } },
+                skills: [{ name: 'Hitpoints', level: hp, baseLevel: 60 }], nearbyNpcs: [], inventory: [] }) } };
+        const timer = setInterval(() => { tick++; if (tick === 103) { hp--; if (o.splat) { damageAt = tick; end = tick * 20 + 70; combatUntil = tick + 20; } } for (const cb of [...callbacks]) cb(); }, 1);
+        return { s, stop: () => clearInterval(timer) };
+    };
+    const ticksOf = async (o: Parameters<typeof quietSession>[0]) => { const f = quietSession(o); try { return (await leaveCombat(f.s, { log: () => {}, walk: async () => true, pathLength: straight })).ticks; } finally { f.stop(); } };
+
+    // The last hit was on tick 88, so the window opens on tick 105.
+    test('a poison hit does not start the window again', async () => { expect(await ticksOf({ splat: 2 })).toBeLessThanOrEqual(7); });
+    test('a boost that ends does not start the window again', async () => { expect(await ticksOf({ boosted: true })).toBeLessThanOrEqual(7); });
+    test('a hit of an attacker starts it again', async () => { expect(await ticksOf({ splat: 1 })).toBeGreaterThanOrEqual(LOGOUT_QUIET_TICKS); });
+    test('a fall with no splat from normal hitpoints counts as a hit', async () => { expect(await ticksOf({})).toBeGreaterThanOrEqual(LOGOUT_QUIET_TICKS); });
+
+    test('poison before the leave step: the floor knows the last hit of an attacker', async () => {
+        const f = quietSession({ hitBefore: 98 });
+        try {
+            expect(await leaveCombat(f.s, { log: () => {}, attackerHitAt: () => 40 })).toMatchObject({ underAttack: false, quiet: true, ticks: 0 });
+        } finally { f.stop(); }
+    });
 });

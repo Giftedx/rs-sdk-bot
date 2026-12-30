@@ -16,6 +16,7 @@ import {
  killSettled,
  ownItems, spareSlots,
  converseDialogue,
+ plainWalkAllowed,
  createDialogueBurster,
  createQuestEngagement,
  fightForDrop,
@@ -1478,6 +1479,54 @@ test.each(['fresh', 'stale', 'refused'])('a step clicks only an actionable messa
  }
 });
 
+test('a step opens the shut door in front of a loc that the client clicked without a route', async () => {
+ const { openQuest } = await import('./quest-lib');
+ // Creature of Fenkenstrain, hosted run 52683589079 seed 9: the client reported success with data.routed false for the
+ // stairwell door behind the shut hall door, and each retry sent the same click.
+ let tick = 0, hallOpen = false, stairsOpen = false;
+ const sent: string[] = [];
+ const callbacks = new Set<() => void>();
+ const shut = (x: number, reachable: boolean) => ({ id: 1530, name: 'Door', x, z: 3555, level: 0, distance: 3545 - x, reachable, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] });
+ const session: any = {
+  name: 'DoorBot',
+  tick: () => tick,
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  onMessage: () => () => {},
+  dispose: async () => {},
+  client: { var: [] },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { worldX: 3545, worldZ: 3555, level: 0, hp: 50, maxHp: 50, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50, xp: 101333 }],
+    inventory: [], equipment: [], nearbyNpcs: [], groundItems: [], gameMessages: [], varps: {},
+    nearbyLocs: [...(hallOpen ? [] : [shut(3545, true)]), ...(stairsOpen ? [] : [shut(3540, hallOpen)])],
+    dialog: { isOpen: false, text: '', options: [] },
+   }),
+   getInventory: () => [],
+   getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+   getSkill: () => ({ level: 50, baseLevel: 50 }),
+   getSkillXp: () => 0,
+  },
+  direct: async (a: any) => {
+   if (a.type === 'interactLoc') sent.push(`${a.x}`);
+   const routed = a.x === 3545 || hallOpen;
+   if (a.x === 3545) hallOpen = true;
+   else if (routed) stairsOpen = true;
+   return { success: true, data: { routed } };
+  },
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  await q.step('stairwell door', () => q.opLoc({ id: 1530, x: 3540, z: 3555 }), () => stairsOpen, 6, 3);
+  expect(sent).toEqual(['3540', '3545', '3540']);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
 test('a step sends again at once after "I can\'t reach that!", not at the end of its wait', async () => {
  const { openQuest } = await import('./quest-lib');
  // Tourist Trap, Ana in the mine cart (route chain 50226565062): the use sent in the last tick of the walk got "I can't
@@ -2804,6 +2853,15 @@ test('an attack with a bow and an empty quiver takes the arrows of the pack, els
  equipment = []; inventory = [bow, arrows]; sent.length = 0;
  await q.attackNpc(ghast);
  expect(sent[0]).toBe('equip 841');
+ // A strike takes no rune that the quest keeps for a later step: with the mind rune kept, the blow is the weapon's.
+ const runes = [{ id: 558, count: 1, slot: 0 }, { id: 554, count: 4, slot: 1 }, { id: 556, count: 12, slot: 2 }];
+ combat = { inCombat: false }; equipment = [worn]; inventory = runes; sent.length = 0; tick += 10;
+ q.keepForQuest(new Map([[558, 1]]));
+ await q.attackNpc(ghast);
+ expect(sent).toEqual(['interactNpc 2']);
+ q.keepForQuest(); sent.length = 0;
+ await q.attackNpc(ghast);
+ expect(sent).toEqual(['spellOnNpc undefined']);
  // The ghast hits back, so the client keeps it as the target: only an empty bow asks for a new click.
  combat = { inCombat: true, targetType: 'npc', targetIndex: 9 };
  for (const [kit, fights] of [[[bow, worn], true], [[], true], [[bow], false]] as const) {
@@ -2860,4 +2918,43 @@ for (const burst of [false, true]) test(`no step takes the box of a kitten for t
  } finally {
   clearInterval(timer);
  }
+});
+
+// The server swings only while no chat is open (Player.ts canAccess). The foe goes on, so the client still shows a fight.
+test('an open chat ends the fight for a loop, and a refused NPC of another player is no own one', async () => {
+ let tick = 10, chat = false;
+ const messages: any[] = [];
+ const npc = (index: number, distance: number) => ({ index, id: 4, name: 'Chompy bird', x: 2478, z: 3463, distance, targetIndex: -1, hp: null, optionsWithIndex: [] });
+ const state = () => ({ tick, player: { lifeId: 1, respawnCount: 0, worldX: 2478, worldZ: 3463, level: 1, combat: { inCombat: true, targetType: 'npc', targetIndex: 1, lastDamageTick: tick } },
+  inventory: [], recentDialogs: [], gameMessages: messages, nearbyNpcs: [npc(1, 1), npc(5, 3)], combatEvents: [] });
+ const session: any = {
+  name: 'SharedBot', tick: () => tick, ended: new Promise(() => {}), onTick: () => () => {},
+  client: { selfSlot: 7, writeOpcode: () => {}, out: { p2: () => {} } },
+  sdk: { getState: state, getInventory: () => [], getEquipment: () => [], getDialog: () => ({ isOpen: chat }), getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }), clickDialogByText: async () => ({ success: true }) },
+  direct: async () => ({ success: true }),
+ };
+ const { openQuest } = await import('./quest-lib');
+ const q = await openQuest({ session, preserveAutoRetaliate: true });
+ try {
+  // The first look at a foe only starts its contact clock (createQuestEngagement).
+  q.engaged({ index: 1 } as any);
+  expect([q.fighting({ index: 1 }), q.engaged({ index: 1 } as any)]).toEqual([true, true]);
+  chat = true;
+  expect([q.fighting({ index: 1 }), q.engaged({ index: 1 } as any)]).toEqual([false, false]);
+  const bird = q.ownNpc({ is: n => n.name === 'Chompy bird', shared: true });
+  expect(bird.find().index).toBe(1);
+  await q.attack(bird.find());
+  tick++;
+  messages.push({ type: 0, text: 'This is not your Chompy Bird to shoot.', tick, observationId: 1 });
+  expect(bird.find().index).toBe(5);
+ } finally { await q.dispose(); }
+});
+
+test('a travel without a route never walks from the surface toward an underground tile', () => {
+ // From 3112,3289 toward the cellar at 3112,9688 the plain walk went to 3178,3966, deep in the Wilderness.
+ expect(plainWalkAllowed({z:3289},{z:9688})).toBe(false);
+ expect(plainWalkAllowed({z:9688},{z:3289})).toBe(false);
+ expect(plainWalkAllowed({z:3289},{z:3400})).toBe(true);
+ expect(plainWalkAllowed({z:9688},{z:9650})).toBe(true);
 });

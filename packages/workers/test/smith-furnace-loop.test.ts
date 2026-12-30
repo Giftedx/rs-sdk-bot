@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { planSteelKit, steelKitFromEnv, bankedKitWithdrawals, IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planFirstBankedStandardTeleport, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { planSteelKit, steelKitFromEnv, bankedKitWithdrawals, irksolRubyRing, irksolRubyRingBound, IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planFirstBankedStandardTeleport, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine, miningProfiles, sideOreGoal } from '../src/gather/mining';
 import { siteTiles } from '../src/gather/mining-rotation';
 import { xpForLevel } from '../../core/src/xp-curve';
@@ -234,9 +234,17 @@ test('forgingRingsPlan sizes Irksol ruby rings and Lvl-3 Enchant eligibility saf
         diamondsHave: 5,
         coinsHave: 5000,
     };
-    expect(irksolRubyRingCost(4)).toBe(4170);
-    expect(IRKSOL_RUBY_RING_BOUND).toBe(1093);
-    expect(forgingRingsPlan(base)).toEqual({
+    // Irksol's sell multiplier in lostcity.npc is 500. Upstream pull request 142 makes it 1000.
+    const ring = irksolRubyRing(), at = (sell: number) => ({ ...ring, rule: { ...ring.rule, sell } });
+    expect(irksolRubyRing([ring.rule])).toEqual(ring);
+    expect(ring.rule.stock.get('ruby_ring')).toBe(IRKSOL_RUBY_RING_STOCK);
+    expect(irksolRubyRingCost(4, at(500))).toBe(4170);
+    expect(irksolRubyRingBound(at(500))).toBe(1093);
+    expect(irksolRubyRingCost(4, at(1000))).toBe(8220);
+    expect(irksolRubyRingBound(at(1000))).toBe(2106);
+    expect(forgingRingsPlan({ ...base, coinsHave: 9000 }, at(1000))).toMatchObject({ use: true, buyRubyRings: 4, irksolCoins: 8220, irksolSpendCap: 4 * 2106 + 200 });
+    expect(forgingRingsPlan({ ...base, coinsHave: 4 * 2106 + 199 }, at(1000)).use).toBe(false);
+    expect(forgingRingsPlan(base, at(500))).toEqual({
         use: true,
         ringsNeeded: 4,
         buyRubyRings: 4,
@@ -256,7 +264,7 @@ test('forgingRingsPlan sizes Irksol ruby rings and Lvl-3 Enchant eligibility saf
     expect(forgingRingsPlan({ ...base, dramenStaffHave: 0 }).use).toBe(false);
     expect(forgingRingsPlan({ ...base, diamondsHave: 1 }).use).toBe(false);
     expect(forgingRingsPlan({ ...base, cosmicsHave: 3 }).use).toBe(false);
-    expect(forgingRingsPlan({ ...base, coinsHave: 4 * 1093 + 199 }).use).toBe(false);
+    expect(forgingRingsPlan({ ...base, coinsHave: 4 * 1093 + 199 }, at(500)).use).toBe(false);
     expect(forgingRingsPlan({ ...base, barType: 'steel' }).use).toBe(false);
     expect(forgingRingsPlan({ ...base, members: false }).use).toBe(false);
 });

@@ -4,7 +4,7 @@ import * as owner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import {setEquipmentObserved} from '../../core/src/container-observation';
 import * as hetty from '../../../scripts/generated/quest-hetty';
-import {cookEndsAtKitchen,cookJobRuntime,hettyJobChecks,cookJobChecks,leaveMorytaniaFirst,parseCookJobArgs,pickCookPenSheep,questEntryHitpoints,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
+import {cookEndsAtKitchen,cookJobRuntime,hettyDrinkChecks,hettyJobChecks,cookJobChecks,leaveMorytaniaFirst,parseCookJobArgs,pickCookPenSheep,questEntryHitpoints,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
 
 const snapshot=(overrides:Partial<CookJobSnapshot>={}):CookJobSnapshot=>({
  account:'helper1',position:{x:3092,z:3242,level:0},hp:49,lifeId:0,respawns:0,
@@ -251,6 +251,11 @@ test('Cook caller requires the bounded starter before quest entry or acquisition
  }finally{for(const spy of [open,starter,gather,complete,settle])spy.mockRestore();}
 });
 
+test('the drink after an earlier hand-in takes no item and no coin',()=>{
+ const b=snapshot({magicXp:0,quest:'started',pack:[{id:995,count:20}]}),a=snapshot({...b,quest:'complete',qp:1,magicXp:8125});
+ expect(Object.values(hettyDrinkChecks(b,a)).every(Boolean)).toBe(true);
+ for(const change of [{magicXp:0},{qp:0},{quest:'started' as const},{lifeId:1},{pack:[]}])expect(Object.values(hettyDrinkChecks(b,{...a,...change})).every(Boolean)).toBe(false);
+});
 test('Hetty checks exact price-limited purchases, reward, inputs, assets and life',()=>{
  const b=snapshot({magicXp:0,pack:[{id:1277,count:1}],bank:[{id:995,count:25}]});
  const a=snapshot({...b,quest:'complete',qp:1,magicXp:8125,bank:[{id:995,count:21}],bankGeneration:2});
@@ -260,6 +265,10 @@ test('Hetty checks exact price-limited purchases, reward, inputs, assets and lif
   expect(Object.values(hettyJobChecks(b,{...a,...change},prices)).every(Boolean)).toBe(false);
  }
  expect(hettyJobChecks(b,a,[...prices,prices[0]!]).purchases).toBe(false);
+ // A cast on the way takes its own runes and gives its own Magic XP, and nothing else.
+ const mage={...b,pack:[...b.pack,{id:563,count:2}]},landed={...a,magicXp:8125+410,pack:[...a.pack,{id:563,count:1}]},cast=[{runes:{563:1},magicXp:410}];
+ expect(Object.values(hettyJobChecks(mage,landed,prices,[],true,cast)).every(Boolean)).toBe(true);
+ expect(hettyJobChecks(mage,landed,prices)).toMatchObject({assets:false,reward:false});
  const travel=[{id:'npc:captain_barnaby:brimhaven@2679,3275',coins:30,packBefore:80,packAfter:50},
   {id:'npc:customs_officer:port-sarim@2953,3147',coins:30,packBefore:50,packAfter:20}];
  const western=snapshot({...b,pack:[{id:995,count:80},{id:1933,count:3}],bank:[{id:995,count:19895}]});
@@ -383,6 +392,8 @@ test('planned walk refuses a fare or bank-stop route and an unplannable one, and
   expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('no HP-safe route 3222,3218 -> 3092,3243');
   expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('unsupported route 3222,3218 -> 3092,3243');
   expect((await walkPlanned(s,to,{deadline:100,stop:()=>false})).detail).toBe('unsupported route 3222,3218 -> 3092,3243');
+  // The plan never sees the runes of the pack: a teleport would only be refused.
+  for(const call of plan.mock.calls)expect((call as any)[2]).toMatchObject({coins:0,counts:{lawrune:0}});
   plans.push({cost:1,legs:[{kind:'walk',to}]});
   expect(await walkPlanned(s,to,{deadline:100,stop:()=>true})).toEqual({ok:false,detail:'stopped'});
   expect(route).not.toHaveBeenCalled();

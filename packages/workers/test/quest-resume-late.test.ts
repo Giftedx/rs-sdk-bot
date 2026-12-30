@@ -1,17 +1,57 @@
+import { caughtBeforeStart } from '../src/quest/resume';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    DIG_STAGES, digFrom, digHeld, digJournalStage, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
+    DIG_STAGES, digFrom, digHeld, digInPlace, digJournalStage, digSpent, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
     trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
 } from '../src/quest/resume';
+import { questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
+
+// A row asks a started quest whether it goes on where the account stands (QuestResume.inPlace) before its first walk to a
+// bank, a shop or the coin farm. A quest with a closed place and no answer strands the row there: that walk finds no route.
+// These quests give no answer. Whether each has a closed place is not checked. Remove a quest when it answers, and add none.
+const NO_ANSWER = new Set(('blackknight crest death demon druid druidspirit drunkmonk eadgar gobdip hauntedmine horror itgronigen '
+    + 'itwatchtower merlin misc murder prince routequest sheep troll trolllove').split(' '));
+
+test('a quest that resumes says where it goes on in place', () => {
+    const silent = Object.keys(QUEST_RESUME).filter((quest) => !QUEST_RESUME[quest]!.inPlace && !NO_ANSWER.has(quest));
+    expect(silent).toEqual([]);
+});
+
+// Practice run 52693546069, seed 7: a lost connection at these tiles, then "kilron ladder unobserved at 2556,3267,0" and
+// "manor fish food travel to 3111,3331 failed: precondition no route".
+test('a login in West Ardougne, its sewer or the manor cellar goes on with the quest', () => {
+    const start = (quest: 'elena' | 'haunted', name: string, stage: number, x: number, z: number, ids: number[], level = 0) => {
+        const r = resumeStart(QUEST_RESUME[quest]!, name, stage, { here: { x, z, level }, held: id => (ids.includes(id) ? 1 : 0), varp: () => undefined });
+        return r.kind === 'resume' && r.inPlace === true ? r.from : 'bank pass';
+    };
+    const cure = [1975, 1927, 231], elena = (stage: number, x: number, z: number, ids: number[], level = 0) => start('elena', 'Plague City', stage, x, z, ids, level);
+    expect(elena(10, 2529, 3304, [1506, 1510, ...cure])).toBe(10);
+    expect(elena(23, 2541, 3313, [1506, ...cure])).toBe(23);
+    expect(elena(9, 2534, 9715, [1506, 1510, ...cure])).toBe(9);
+    expect(elena(22, 2527, 3331, [1506, ...cure], 1)).toBe(22);
+    expect(elena(27, 2538, 9671, [1506, 1503])).toBe(27);
+    expect(elena(28, 2541, 9672, [])).toBe(28);
+    // Outside, or without what the next stage takes, the sweep fetches it first.
+    expect(elena(10, 2568, 3334, [1506, 1510, ...cure])).toBe('bank pass');
+    expect(elena(23, 2541, 3313, [1506])).toBe('bank pass');
+    expect(elena(9, 2534, 9715, [1510, ...cure])).toBe('bank pass');
+    const ernest = (stage: number, x: number, z: number, ids: number[], level = 0) => start('haunted', 'Ernest the Chicken', stage, x, z, ids, level);
+    expect(ernest(1, 3102, 9757, [271, 276])).toBe(1);
+    expect(ernest(1, 3092, 3361, [271, 276, 277])).toBe(1);
+    expect(ernest(1, 3107, 3360, [271, 275])).toBe(1);
+    expect(ernest(30, 3104, 3361, [271, 276, 277], 1)).toBe(30);
+    expect(ernest(1, 3107, 3360, [271])).toBe('bank pass');
+    expect(ernest(1, 3110, 3331, [271, 276])).toBe('bank pass');
+});
 
 // The string literals of a server journal script in source order, as the client receives them: colour tags and |
 // line breaks included.
@@ -37,6 +77,20 @@ function scriptStages(slug: string, name = 'STAGES'): string[] {
     if (!m) throw Error(`quest-${slug}.ts has no ${name}`);
     return [...m[1]!.matchAll(/'([^']*)'/g)].map((x) => x[1]!);
 }
+
+test('the bank pass before the start keeps a parrot that is caught already', () => {
+    const o = { journal: 'not started', wanted: () => false, tradeable: () => false };
+    expect(questLeftover('eadgar', 3266, { ...o, held: [3266] })).toBe(false);
+    expect(questLeftover('eadgar', 3266, { ...o, held: [] })).toBe(true);
+});
+
+test('a parrot that was caught before Eadgar\'s Ruse starts stays with the account', () => {
+    // The server makes no alco-chunks while the pack or the bank holds the parrot (eadgar_zoo_keeper_aviary.rs2:49-53).
+    const owns = (id: number) => (id === 3266 ? 1 : 0);
+    expect(caughtBeforeStart('eadgar', owns)).toEqual({ held: [3266], spent: [2116, 2015], start: { x: 2899, z: 3429, level: 0 } });
+    expect(caughtBeforeStart('eadgar', () => 0)).toBeUndefined();
+    expect(caughtBeforeStart('troll', owns)).toBeUndefined();
+});
 
 describe('regicide resume', () => {
     const F = 'quest_regicide/scripts/regicide_journal.rs2';
@@ -187,10 +241,10 @@ describe("eadgar's ruse resume", () => {
         expect(eadgarJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
         expect(eadgarJournalStage('@red@QUEST COMPLETE!')).toBe(110);
     });
-    test('each stage maps to its start, spent and held items; 15 and 71 refuse', () => {
+    test('each stage maps to its start, spent and held items', () => {
         expect(scriptStages('eadgar')).toEqual([...EADGAR_STAGES]);
-        for (const s of [10, 20, 30, 50, 60, 70, 71, 80, 85, 86, 87, 90, 100, 101]) expect(EADGAR_STAGES[eadgarFrom(s)!] as string).toBe(`j${s}`);
-        expect([0, 15, 110].map(eadgarFrom)).toEqual([undefined, undefined, undefined]);
+        for (const s of [10, 15, 20, 30, 50, 60, 70, 71, 80, 85, 86, 87, 90, 100, 101]) expect(EADGAR_STAGES[eadgarFrom(s)!] as string).toBe(`j${s}`);
+        expect([0, 110].map(eadgarFrom)).toEqual([undefined, undefined]);
         // At 71 Eadgar still owes part of the grain or the chickens, so the sweep stages them.
         expect([0, 10, 70, 71, 80].map(s => eadgarSpent(s))).toEqual([[], [2116, 2015], [2116, 2015, 1947, 2138], [2116, 2015], [2116, 2015, 1947, 2138]]);
         // A death took the parrot: the chunks and the vodka catch a new one, until Eadgar has seen it.
@@ -230,12 +284,22 @@ describe('fishing contest resume', () => {
         expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313, 25]))).toEqual({ ...inPlace, from: 3 });
         expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313, 338]))).toEqual({ ...inPlace, from: 3 });
         expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25, 1550]))).toEqual({ ...inPlace, from: 2 });
-        // Without the worm and the carp the contest cannot be won, and outside the fence Morris stands in the way.
-        expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313])).kind).toBe('refuse');
-        expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25])).kind).toBe('refuse');
-        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 25])).kind).toBe('refuse');
+        // Behind the gate and not entered: the fee, the worm, the rod and the garlic are all that the contest asks for.
+        const entered = { here: { x: 2642, z: 3442, level: 0 }, held: (id: number) => (id === 995 ? 5 : [307, 313, 25, 1550].includes(id) ? 1 : 0) };
+        expect(resumeStart(fc, 'Fishing Contest', 1, entered)).toEqual({ ...inPlace, from: 1 });
+        expect(resumeStart(fc, 'Fishing Contest', 1, at(2642, 3442, [307, 313, 25, 1550]))).toMatchObject({ kind: 'resume', from: 1, held: [27, 25] });
+    });
+    test('a stop outside the contest, or in it without the kit, goes back in through the gate', () => {
+        const fc = QUEST_RESUME.fishingcompo!;
+        const at = (x: number, z: number, ids: readonly number[]) => ({ here: { x, z, level: 0 }, held: (id: number) => (ids.includes(id) ? 1 : 0) });
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 25]))).toEqual({ kind: 'resume', from: 3, spent: [995, 952, 1550], held: [27, 25], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 338]))).toEqual({ kind: 'resume', from: 3, spent: [995, 952, 1550], held: [27, 338], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 2, at(3222, 3218, []))).toEqual({ kind: 'resume', from: 2, spent: [995], held: [27], extra: [] });
+        expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25]))).toMatchObject({ kind: 'resume', from: 2 });
+        // With the worm or the carp the run goes to the gate, without them to the loose railing.
+        expect([25, 338, 0].map(id => fc.start!(3, n => (n === id ? 1 : 0)))).toEqual([{ x: 2645, z: 3459, level: 0 }, { x: 2645, z: 3459, level: 0 }, { x: 2660, z: 3505, level: 0 }]);
         const src = readFileSync('scripts/generated/quest-fishingcompo.ts', 'utf8');
-        const order = ["if (FROM < 2 && !q.has(ITEM.worm)) {", "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
+        const order = ['if (FROM < 4 && !inside() && !bait()) {', "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
         expect(order.map((text) => src.lastIndexOf(text)).every((at, i, all) => at > 0 && (i === 0 || at > all[i - 1]!))).toBe(true);
     });
     test('a stage item that the way to the bank used makes the sweep read the journal again', () => {
@@ -249,7 +313,7 @@ describe('fishing contest resume', () => {
         expect(moved).toBeGreaterThan(0);
         expect(start).toBeGreaterThan(moved);
     });
-    test('each %fishingcompo journal names its stage; 2 and 3 have no start outside the contest', () => {
+    test('each %fishingcompo journal names its stage, and each started stage has a way on', () => {
         const pre = journal(F, '@str@The Dwarves will let me');
         expect(fishingcompoJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
         expect(fishingcompoJournalStage(pre + journal(F, 'Fishing Contest Pass@dbl@'))).toBe(1);
@@ -257,7 +321,7 @@ describe('fishing contest resume', () => {
         expect(fishingcompoJournalStage(pre + journal(F, 'next to the pipes'))).toBe(3);
         expect(fishingcompoJournalStage(pre + journal(F, '@str@I easily won', 'I should take the @dre@Trophy'))).toBe(4);
         expect(fishingcompoJournalStage(journal(F, 'I scared away a vampire', 'QUEST COMPLETE!'))).toBe(5);
-        expect([1, 2, 3, 4].map(fishingcompoFrom)).toEqual([1, undefined, undefined, 4]);
+        expect([1, 2, 3, 4].map(fishingcompoFrom)).toEqual([1, 2, 3, 4]);
         const fc = QUEST_RESUME.fishingcompo!;
         expect(resumeStart(fc, 'Fishing Contest', 1)).toEqual({ kind: 'resume', from: 1, spent: [], held: [27], extra: [] });
         // At 1 the run goes on outside the loose railing of McGrubor's Wood, with the worm that it dug.
@@ -303,11 +367,33 @@ describe('dig site resume', () => {
         expect(digJournalStage(pre + journal(F, '|@str@I need to ignite', '|@dbl@I should look for an interesting'))).toBe(8);
         expect(digJournalStage(pre + journal(F, '|@str@I need a find from the site'))).toBeUndefined();
     });
-    test('stages 1-5 start at their block; the cave stages refuse', () => {
+    test('each stage starts at its block (benches: extra:sweep-dig-resume-*)', () => {
         expect(scriptStages('dig', 'ORDER')).toEqual([...DIG_STAGES]);
-        expect([1, 2, 3, 4, 5].map((s) => DIG_STAGES[digFrom(s)!])).toEqual(['', 'errands', 'e2', 'e3', 'talisman']);
-        expect([0, 6, 7, 8, 9].map(digFrom)).toEqual([undefined, undefined, undefined, undefined, undefined]);
-        expect([1, 5, 6].map(digHeld)).toEqual([[682, 683, 669], [669, 670, 676, 681, 696, 702, 703, 704], []]);
+        expect([1, 2, 3, 4, 5, 6, 7, 8].map((s) => DIG_STAGES[digFrom(s)!])).toEqual(['', 'errands', 'e2', 'e3', 'talisman', 'cave', 'ignite', 'tablet']);
+        expect([0, 9].map(digFrom)).toEqual([undefined, undefined]);
+        expect([1, 5, 8].map(digHeld)).toEqual([[682, 683, 669], [669, 670, 676, 681, 696, 702, 703, 704], [699]]);
+    });
+    const pack = (...ids: number[]) => (id: number) => ids.filter((i) => i === id).length;
+    test('the caves need only the rope, the vial and the charcoal that the pack has not used', () => {
+        const kit = [954, 229, 973, 233, 590];
+        const need = (stage: number, ...ids: number[]) => kit.filter((id) => !digSpent(stage, pack(...ids)).includes(id));
+        expect(digSpent(5, pack())).toEqual([]);
+        // A death took the pack: everything again.
+        expect(need(6)).toEqual(kit);
+        expect(need(6, 954, 703, 704, 590)).toEqual([590]);
+        expect(need(6, 954, 954, 702)).toEqual([973, 233, 590]);
+        expect(need(6, 707)).toEqual([590]);
+        expect([need(7), need(8)]).toEqual([[590], []]);
+    });
+    test('a stop in a cave goes on there with what the rest of it takes', () => {
+        const dug = { x: 3353, z: 9818 }, bricks = { x: 3379, z: 9826 }, blown = { x: 3368, z: 9767 }, examiner = { x: 3361, z: 3341 };
+        expect(digInPlace(6, dug, pack(590, 703))).toBe(5);
+        expect(digInPlace(6, dug, pack(590))).toBeUndefined();
+        expect(digInPlace(7, bricks, pack(590))).toBe(6);
+        expect(digInPlace(7, bricks, pack())).toBeUndefined();
+        expect(digInPlace(8, blown, pack())).toBe(7);
+        expect(digInPlace(5, dug, pack(590, 703))).toBeUndefined();
+        expect(digInPlace(8, examiner, pack(699))).toBeUndefined();
     });
 });
 
@@ -357,4 +443,16 @@ describe('the journal stage for a prep', () => {
         expect(await questPrepStage(handle(0xf8f800), 'regicide', unread)).toBe(1);
         expect(await questPrepStage(handle(0xf80000), 'regicide', unread)).toBe(0);
     });
+});
+
+test('Troll Stronghold goes on in place from the first rocks to the arena', () => {
+    const boots = (id: number) => (id === 3105 ? 1 : 0), resume = QUEST_RESUME.troll!;
+    const start = (stage: number, x: number, z: number, held = boots) => resumeStart(resume, 'Troll Stronghold', stage, { here: { x, z, level: 0 }, held });
+    // Before the first rocks, on the pass above them, and in the arena.
+    for (const [x, z] of [[2880, 3596], [2856, 3611], [2856, 3613], [2877, 3622], [2864, 3621], [2896, 3618], [2912, 3618]] as const) {
+        expect(start(10, x, z)).toMatchObject({ kind: 'resume', from: trollFrom(10)!, inPlace: true });
+    }
+    expect(start(41, 2877, 3622)).not.toHaveProperty('inPlace');
+    expect(start(10, 2877, 3622, () => 0)).not.toHaveProperty('inPlace');
+    expect(start(10, 2880, 3594)).not.toHaveProperty('inPlace');
 });
