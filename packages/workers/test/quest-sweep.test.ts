@@ -2061,7 +2061,7 @@ test('a walk refused for harm names the waypoint that a Protect from Melee retry
  const {refusedLegPrayer}=await import('../src/quest/sweep-plan');
  expect(refusedLegPrayer(detail)).toEqual(PROTECT_MELEE);
  // hosted run 52801140732: 42 hitpoints and no food below the Troll Stronghold
- expect(refusedLegPrayer('walk danger from 2880,3593,0: route danger to 2921,3570,0: Thrower Troll 2870,3600 needs 15 heal of food (expected damage 3.2)')).toEqual({index:13,level:40});
+ expect(refusedLegPrayer('walk danger from 2880,3593,0: route danger to 2921,3570,0: Thrower Troll 2870,3600 needs 15 heal of food (expected damage 3.2)')).toEqual({index:13,level:40,points:20});
 });
 
 test('the edible part of a preset\'s needs is reserved for the eaters',async()=>{

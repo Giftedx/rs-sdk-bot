@@ -2298,7 +2298,7 @@ async function prayPastRefusal(s: Session, world: World, refused: Walked, signal
     const protection = refusedLegPrayer(refused.ok ? undefined : refused.detail);
     const acct = accountOf(s);
     const prayers = s.sdk.getState()?.prayers;
-    if (!leg || (acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1) < protection.level || (prayers?.prayerPoints ?? 0) < 1) return false;
+    if (!leg || (acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1) < protection.level || (prayers?.prayerPoints ?? 0) < (protection.points ?? 1)) return false;
     const on = () => s.sdk.getState()?.prayers?.activePrayers?.[protection.index] === true;
     if (process.env.PRAYER_GUARD !== '0') {
         const scope = protectSessionPrayer(s.sdk, protection.index, 'steady');
