@@ -1,6 +1,8 @@
 import { expect, spyOn, test } from 'bun:test';
 import type { Session } from '../../core/src/inprocess';
 import { registerSessionPrayer } from '../../core/src/prayer-guard/hold';
+import * as bankTrip from '../../core/src/bank-trip';
+import * as deposits from '../../core/src/deposit';
 import * as walking from '../../core/src/walk';
 import { woolBridgePlan } from '../src/gather/foraging';
 
@@ -714,6 +716,44 @@ for (const [label, pack, balls, sheared, spun] of [
         }
     });
 }
+
+// A coin farm after a death leaves 24 fish in a pack of 27 items (route 52799224842 seed 7).
+test('runWool banks the meals of a coin farm for the wool and the shears, and keeps the quest goods', async () => {
+    const TROUT = { id: 333, name: 'Trout' }, GOODS = [{ id: 4006, name: 'Gold bar' }, { id: 995, name: 'Coins' }, { id: 1963, name: 'Banana' }];
+    const f = finiteWool({ inventory: [SHEARS, ...GOODS, ...Array.from({ length: 24 }, () => TROUT)] });
+    const banked: number[] = [];
+    let generation = 1;
+    f.s.bankObservation = () => ({ generation, items: [] });
+    f.s.bot.openBank = async () => { generation++; f.state.bank = { isOpen: true, items: [] }; return { success: true }; };
+    f.s.bot.closeBank = async () => { delete f.state.bank; return { success: true }; };
+    const open = spyOn(bankTrip, 'openBankOrChest').mockImplementation(async () => f.s.bot.openBank());
+    const drop = spyOn(deposits, 'depositPack').mockImplementation(async (_s, keep: any) => {
+        for (const i of f.state.inventory) if (!keep(i)) banked.push(i.id);
+        f.state.inventory = f.state.inventory.filter((i: any) => keep(i));
+        return 1;
+    });
+    try {
+        const res = await runWool(f.s, { cap: 400, questBalls: 1, returnToFred: false });
+        expect(res).toMatchObject({ ok: true, spun: 1 });
+        expect(new Set(banked)).toEqual(new Set([333]));
+        for (const i of GOODS) expect(f.held(i.id)).toBe(1);
+        expect(f.state.bank).toBeUndefined();
+    } finally {
+        open.mockRestore();
+        drop.mockRestore();
+        f.restore();
+    }
+});
+
+test('runWool stops when the pack has no meal to bank for the wool', async () => {
+    const f = finiteWool({ inventory: [SHEARS, ...Array.from({ length: 27 }, () => ({ id: 1351, name: 'Bronze axe' }))] });
+    try {
+        await expect(runWool(f.s, { cap: 200, questBalls: 1 })).rejects.toThrow('finite wool target will not fit');
+        expect(f.walks).toEqual([]);
+    } finally {
+        f.restore();
+    }
+});
 
 test('runWool starting underground routes via goTo instead of raw walkPath', async () => {
     let tick = 0;
