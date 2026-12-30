@@ -619,7 +619,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: DUEL_DEFENCE_ENV,
         suppliers: () => duelSuppliers('duel-defence'),
         defaultSeed: 7,
-        planTicks: 5675,
+        planTicks: 5745,
         planSource: 'hosted-bench extra:specialist-duel-defence 5713/5695/5749t (<=6855t vs #1 6995t)',
         targetCap: 6855,
     },
