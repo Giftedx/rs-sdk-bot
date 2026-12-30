@@ -3,7 +3,7 @@
 import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { freemem } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { getSpecialistCampaignSpec, isReservedSpecialistAccount } from '../packages/brain/src/campaigns/specialists';
 import { writeAtomicFile } from '../packages/core/src/atomic-file';
 import { loadOwners } from '../packages/core/src/fleet';
@@ -21,7 +21,7 @@ import {
 } from '../packages/core/src/specialist-launch';
 import { capabilityRevision, releaseFiles, workerEntries } from '../packages/core/src/worker-release';
 import { FLEET } from '../scripts/fleet';
-import { isPlainRecord, type ItemEntry, normalizeItemRows, sumItemId, loadHolderBankSnapshot, type CompanionJob, planLaunchCompanions } from '../scripts/specialist-companions';
+import { isPlainRecord, toRepoRel, type ItemEntry, normalizeItemRows, sumItemId, loadHolderBankSnapshot, type CompanionJob, planLaunchCompanions } from '../scripts/specialist-companions';
 
 const HOUR_MS = 3_600_000;
 const REHEARSAL_MAX_AGE_MS = 7 * 86_400_000;
@@ -152,10 +152,6 @@ export function parseSpecialistLaunchArgs(argv: readonly string[]): SpecialistLa
         deliveryPath,
         runId,
     };
-}
-
-function toRepoRel(root: string, filePath: string): string {
-    return relative(root, resolve(root, filePath)).replaceAll('\\', '/');
 }
 
 function bindRepoFile(root: string, relPath: string): Binding {

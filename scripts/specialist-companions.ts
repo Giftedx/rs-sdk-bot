@@ -2,7 +2,7 @@
 // tools/specialist-launch.ts writes them to swarm.json, and the launch cases of the bench start them on practice.
 import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { FREE_FLOOR_GB } from '../packages/core/src/memory';
 import { START_BUDGET_GB } from '../packages/fleet/src/swarm';
 import { resolveSupplierKitPlan, SPECIALIST_KITS } from '../packages/workers/src/logistics/specialist-supply';
@@ -14,6 +14,10 @@ const HOUR_MS = 3_600_000;
 
 export function isPlainRecord(v: unknown): v is Record<string, unknown> {
     return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+export function toRepoRel(root: string, filePath: string): string {
+    return relative(root, resolve(root, filePath)).replaceAll('\\', '/');
 }
 
 export interface ItemEntry {
