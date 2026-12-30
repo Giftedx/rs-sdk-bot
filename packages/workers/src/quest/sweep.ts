@@ -30,6 +30,7 @@ import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
 import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl';
 import { ahoyNeeds } from './ahoy';
+import { mdaughterNeeds } from './mdaughter';
 import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
@@ -1872,6 +1873,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
         if (quest === 'squire') base = squirePieNeeds(base, st()?.inventory ?? [], null);
         if (quest === 'ahoy') base = ahoyNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...(st()?.inventory ?? []), ...s.sdk.getEquipment()]);
+        if (quest === 'mdaughter') base = mdaughterNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...(st()?.inventory ?? []), ...s.sdk.getEquipment()]);
         if (quest === 'zombiequeen' || jungle) base = zombiequeenLightNeeds(base, st()?.inventory ?? [], []);
         // An owned elemental staff in place of the runes it stands in for (cast-staff.ts): the script wields it for the cast.
         const castStaff = (bank: readonly { id: number; count: number }[], log = false) => {
@@ -2340,6 +2342,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
             if (quest === 'ahoy') base = ahoyNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...pack(), ...rows(), ...s.sdk.getEquipment()]);
+            if (quest === 'mdaughter') base = mdaughterNeeds(base, (s.client as { var?: number[] } | undefined)?.var, [...pack(), ...rows(), ...s.sdk.getEquipment()]);
             if (quest === 'demon') base = princeKitNeeds(demonBankBoneNeeds(base, pack(), rows(), baseLevel('Magic'), spendableLaws), pack(), rows(), upcomingQuests);
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food,
                 quest === 'fenk' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }

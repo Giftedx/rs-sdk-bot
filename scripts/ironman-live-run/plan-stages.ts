@@ -1957,6 +1957,13 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             evidence: `${spec.evidence}; Ghosts Ahoy: extra:ahoy-gather from the castle of Fenkenstrain with the goods of a late account, extra:ahoy-full with the kit in the bank, and extra:ahoy-wreck, extra:ahoy-island and extra:ahoy-petition from a stop inside it`,
         }),
     },
+    // Fishing Contest ends beside White Wolf Mountain, one Camelot Teleport from the camp.
+    'mountain-daughter': {
+        'fishing-contest': spec => ({
+            ...spec, steps: [...spec.steps, strictSweep('mdaughter', 'Mountain Daughter')],
+            evidence: `${spec.evidence}; Mountain Daughter: extra:mdaughter-full with the kit in the bank, extra:mdaughter-gather without it, and extra:mdaughter-rock, extra:mdaughter-cave and extra:mdaughter-grave from a stop inside it`,
+        }),
+    },
     'the-golem': { 'fishing-contest': spec => ({ ...spec, steps: [...spec.steps, quester('golem', 'The Golem')] }) },
 };
 

@@ -23,6 +23,7 @@ import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_CARD, BARCRAWL_FULL_COST, SCORPION_CASTS, barcrawlCost, castRunes, type BarcrawlBar } from './barcrawl';
 import { antipoisonRequired } from './scorpion-poison';
 import { AHOY_FINDS } from './ahoy';
+import { MDAUGHTER_FINDS } from './mdaughter';
 import { conductorRunes } from './fenk';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
@@ -702,6 +703,7 @@ export const QUEST_KEEP: Record<string, number[]> = {
     druidspirit: [2952],
     fenk: [4183, 4184, 4185, 4186, 4187, 4188, 4189, 4190, 4191, 4192, 4193, 4194, 4195, 4196, 4197, 4198, 4199, 4200, 4201],
     ahoy: [...AHOY_FINDS],
+    mdaughter: [...MDAUGHTER_FINDS],
     routequest: [2957, 2958],
     hauntedmine: [2958], // A filled druid pouch protects the staged food on the swamp crossing.
     zanaris: [771, 772],

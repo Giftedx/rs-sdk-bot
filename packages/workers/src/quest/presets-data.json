@@ -1,4 +1,112 @@
 {
+ "quest_mdaughter": {
+  "position": {
+   "level": 0,
+   "x": 2757,
+   "z": 3478
+  },
+  "skills": {
+   "Attack": 99,
+   "Strength": 99,
+   "Defence": 99,
+   "Hitpoints": 99,
+   "Ranged": 99,
+   "Prayer": 99,
+   "Magic": 99,
+   "Cooking": 99,
+   "Woodcutting": 99,
+   "Fletching": 99,
+   "Fishing": 99,
+   "Firemaking": 99,
+   "Crafting": 99,
+   "Smithing": 99,
+   "Mining": 99,
+   "Herblore": 99,
+   "Agility": 99,
+   "Thieving": 99,
+   "Runecraft": 99
+  },
+  "equipment": [
+   {
+    "id": 1163,
+    "count": 1,
+    "slot": 0
+   },
+   {
+    "id": 1333,
+    "count": 1,
+    "slot": 3
+   },
+   {
+    "id": 1127,
+    "count": 1,
+    "slot": 4
+   },
+   {
+    "id": 1079,
+    "count": 1,
+    "slot": 7
+   }
+  ],
+  "varps": {
+   "0": 11,
+   "14": 7,
+   "29": 2,
+   "32": 3,
+   "60": 3,
+   "62": 6,
+   "65": 10,
+   "80": 4,
+   "111": 9,
+   "130": 4,
+   "131": 9,
+   "144": 100,
+   "148": 11,
+   "150": 160,
+   "159": 12,
+   "176": 10,
+   "226": 7,
+   "273": 110
+  },
+  "inventory": [
+   {
+    "id": 954,
+    "count": 1
+   },
+   {
+    "id": 960,
+    "count": 1
+   },
+   {
+    "id": 1359,
+    "count": 1
+   },
+   {
+    "id": 1275,
+    "count": 1
+   },
+   {
+    "id": 1059,
+    "count": 1
+   },
+   {
+    "id": 563,
+    "count": 3
+   },
+   {
+    "id": 556,
+    "count": 15
+   },
+   {
+    "id": 379,
+    "count": 1
+   },
+   {
+    "id": 379,
+    "count": 1
+   }
+  ]
+ },
  "quest_ahoy": {
   "position": {
    "level": 0,

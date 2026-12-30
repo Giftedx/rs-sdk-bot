@@ -12,6 +12,7 @@ import { regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { ahoyJournalStage, ahoyResumeInPlace } from './ahoy';
+import { mdaughterJournalStage, mdaughterResumeInPlace } from './mdaughter';
 import { BARCRAWL_CARD, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlCostFrom, barcrawlDoneByCage, castRunes } from './barcrawl';
 
 export type QuestJournalState = 'not started' | 'started' | 'complete' | 'unknown';
@@ -2449,6 +2450,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     // The script reads each finer step from the varps, and the sweep's kit comes from them too (ahoy.ts ahoyNeeds).
     ahoy: { key: 'ahoy', title: /Ghosts Ahoy/i, stage: ahoyJournalStage, complete: 8, inPlace: ahoyResumeInPlace },
+    mdaughter: { key: 'mdaughter', title: /Mountain Daughter/i, stage: mdaughterJournalStage, complete: 70, inPlace: mdaughterResumeInPlace },
     hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld },
     // The candles and Excalibur are tradeable=no (quest_arthur.obj:16,63,94): an earlier run at stage 4 can have made
     // the candle (candle_maker.rs2:11) or got Excalibur (beggar.rs2:122), and the sweep withdraws a banked one. A banked

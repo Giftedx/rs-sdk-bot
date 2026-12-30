@@ -1686,6 +1686,7 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     'roving-elves': { quest: 'roving', row: 'fishing-contest', qp: 1, ticks: 1_732, xp: { strength: 250_000 } },
     // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
     'ghosts-ahoy': { quest: 'ahoy', row: 'qp-fenkenstrain', qp: 2, ticks: 2_400, xp: { prayer: 60_000, agility: 2_250 } },
+    'mountain-daughter': { quest: 'mdaughter', row: 'fishing-contest', qp: 2, ticks: 1_500, xp: { prayer: 50_000, attack: 25_000 } },
     'the-golem': { quest: 'golem', row: 'fishing-contest', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
 };
 /** The points of the late quests that `cuts` name. */

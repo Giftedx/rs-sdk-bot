@@ -122,6 +122,8 @@ export const QUEST_SCRIPT_ALIAS: Readonly<Record<string, string>> = {
     'creature of fenkenstrain': 'scripts/generated/quest-fenk.ts',
     ghostsahoy: 'scripts/generated/quest-ahoy.ts',
     'ghosts ahoy': 'scripts/generated/quest-ahoy.ts',
+    mountaindaughter: 'scripts/generated/quest-mdaughter.ts',
+    'mountain daughter': 'scripts/generated/quest-mdaughter.ts',
 };
 
 export function scriptRelPath(...parts: string[]): string {

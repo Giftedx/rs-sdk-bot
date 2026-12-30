@@ -657,6 +657,19 @@ describe('the cuts of an account order', () => {
         for (const account of ['Haggisnt', 'HardRockCafe']) expect(loadIronmanAccountCuts(account)).not.toContain('ghosts-ahoy');
     });
 
+    test('mountain-daughter sweeps Mountain Daughter right after Fishing Contest', () => {
+        const cuts = loadIronmanNextCuts();
+        expect(cuts.indexOf('mountain-daughter')).toBeLessThan(cuts.indexOf('roving-elves'));
+        const plain = planRowSpec('fishing-contest', planOrder())!, camp = planRowSpec('fishing-contest', planOrder(), ['mountain-daughter'])!;
+        if (!('steps' in plain) || !('steps' in camp)) throw Error('fishing-contest plays steps');
+        expect(camp.steps.slice(0, plain.steps.length)).toEqual(plain.steps);
+        expect(camp.steps.slice(plain.steps.length).map(s => [s.text.split(' ').slice(0, 3).join(' '), s.quest])).toEqual([['scripts/aio-quester.ts sweep mdaughter', 'Mountain Daughter']]);
+        const row = (of: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), of).find(r => r.id === 'fishing-contest')!;
+        expect(row(['mountain-daughter']).qp! - row([]).qp!).toBe(2);
+        expect(row(['mountain-daughter']).xp).toMatchObject({ prayer: 50_000, attack: 25_000 });
+        for (const account of ['Haggisnt', 'HardRockCafe']) expect(loadIronmanAccountCuts(account)).not.toContain('mountain-daughter');
+    });
+
     test('the next account plays every planner row once', () => {
         const order = loadIronmanAccountOrder('HardRockCafe')!;
         expect([...order].sort()).toEqual([...loadIronmanAccountOrder('HaggisNew')!].sort());

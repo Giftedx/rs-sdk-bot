@@ -2694,6 +2694,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
     ...FAVOUR_CASES,
     ...AHOY_CASES,
+    ...MDAUGHTER_CASES,
     ...ROVING_CASES,
     ...DESERT_QUEST_CASES,
   ];
@@ -2887,6 +2888,26 @@ const AHOY_CASES: BenchCase[] = ([
     inventory: [...FAVOUR_LIVE.runes.filter(i => !one || one === 40 || i.id === 563 || i.id === 556), ...pack.map(id => ({ id, count: 1 })), ...stacks.map(([id, count]) => ({ id, count }))].filter(i => !one || one === 40 || i.id !== 995 || i.count < 1_000),
     bank: [...FAVOUR_LIVE.bank, ...(one === 40 ? [] : [{ id: 526, count: 9 }]), ...(one ? [] : AHOY_KIT.map(id => ({ id, count: 1 }))), { id: 995, count: 20_000 }]
       .reduce<{ id: number; count: number }[]>((all, i) => { const row = all.find(r => r.id === i.id); if (row) row.count += i.count; else all.push({ ...i }); return all; }, []) },
+} as BenchCase));
+
+// Mountain Daughter with the goods of a late strict solo account: the whole quest from the Camelot Teleport with the kit in the bank and
+// without it, then a start beside the tent of the Ancient Rock with half of it in the pack, on the north shore of the pool with the
+// cave ahead, and on the island with a grave and three rocks. Varp 423 holds the state (quest_mdaughter.varbit).
+const MDAUGHTER_TASKS_DONE = (1 << 8) | (60 << 9) | (20 << 15) | (1 << 22);
+const MDAUGHTER_RUNES = [{ id: 563, count: 12 }, { id: 556, count: 60 }];
+const MDAUGHTER_CASES: BenchCase[] = ([
+  ['extra:mdaughter-full', 0, 2757, 3478, [], [954, 960, 1359, 1275, 1059]],
+  ['extra:mdaughter-gather', 0, 2820, 3486, [], []],
+  ['extra:mdaughter-rock', 20 | (1 << 8) | (40 << 9) | (10 << 15), 2799, 3666, [4487, 4494, 960, 1059, 1275, 1359], []],
+  ['extra:mdaughter-cave', 30 | MDAUGHTER_TASKS_DONE, 2774, 3698, [4494, 960, 1359], []],
+  ['extra:mdaughter-grave', (60 | MDAUGHTER_TASKS_DONE | (1 << 29)) >>> 0, 2783, 3692, [4494, 960, 4502, 4492, 4492, 4492], []],
+] as const).map(([key, word, x, z, pack, bank]) => ({
+  key, script: 'scripts/aio-quester.ts', scriptArgs: ['sweep', 'mdaughter', ...STRICT_SWEEP_CASE_ENV], preset: 'quest_mdaughter', timeoutMs: 1_200_000,
+  pass: (s: string) => ok(s) && /^RESULT ok Mountain Daughter /m.test(s),
+  presetConfig: { ...PRESETS.quest_mdaughter!, position: { x, z, level: 0 }, coins: 0, skills: { ...FAVOUR_LIVE.skills, Slayer: 75 },
+    varps: { ...PRESETS.quest_mdaughter!.varps, 423: word }, equipment: FAVOUR_LIVE.equipment,
+    inventory: [...MDAUGHTER_RUNES, ...pack.map(id => ({ id, count: 1 }))],
+    bank: [...FAVOUR_LIVE.bank, ...bank.map(id => ({ id, count: 1 })), { id: 385, count: 20 }, { id: 995, count: 20_000 }] },
 } as BenchCase));
 
 export const RIVAL_QUEST_TICKS: Readonly<Record<string, number>> = {
