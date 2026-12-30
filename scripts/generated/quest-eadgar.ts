@@ -16,7 +16,7 @@ import { trollLocationStep } from '../../packages/workers/src/quest/troll-rocks'
 import { mealIds } from '../../packages/core/src/meals';
 import { openQuest } from './quest-lib';
 import { expandPath, sessionWalker, walkPath } from '../../packages/core/src/walk';
-import { storeroomLanding } from '../../packages/workers/src/quest/eadgar-store';
+import { eadgarGivesAgain, storeroomLanding } from '../../packages/workers/src/quest/eadgar-store';
 import { takeGiven } from '../../packages/workers/src/quest/overflow-pickup';
 
 const SGUARDS = new Set([1142, 1143, 1144, 1145, 1146, 1147, 1148, 1149]);
@@ -306,22 +306,25 @@ try {
     // to level 1. The robe stage (70) talks to Tegid from Falador, and 101 takes the goutweed straight to Sanfew.
     // A death drops the parrot: Pete's aviary has a new one until Eadgar has seen it, and then Eadgar has caught it
     // (quest_eadgar.rs2 eadgar_lost_parrot, eadgar_zoo_keeper_aviary.rs2 eadgar_catch_parrot).
-    const parrotLost = !q.has(ITEM.parrot) && R > 0 && R <= 50;
+    // A fake man that was lost before Burntmeat took it also comes from Eadgar again. Burntmeat takes only one in the pack.
+    // Bench extra:sweep-eadgar-lost-fake-man.
+    const again = eadgarGivesAgain(R, q.cnt);
     if (R) {
-        if (parrotLost && R < 50) await catchParrot();
+        if (R < 50 && !q.has(ITEM.parrot)) await catchParrot();
         await falador(R === 70 ? TEGID : SANFEW_STAIRS);
         if (R !== 70 && R !== 101) {
             await q.walk('to sanfew stairs', [{ x: SANFEW_STAIRS.x + 1, z: SANFEW_STAIRS.z + 1, tol: 1 }]);
             await toStronghold();
         }
-        if (R === 60 || R === 71 || R === 80 || R === 86 || (parrotLost && R === 50)) {
+        if (R === 60 || R === 71 || R === 80 || R === 86 || again !== undefined) {
             await l0ToL1();
             await l1Out();
             if (R === 80 && !q.has(ITEM.ground)) await thistle();
             await toEadgar();
-            if (R === 50) {
-                await q.overflow.makeRoom('eadgar parrot');
-                await eadgar('eadgar parrot', [], () => q.has(ITEM.parrot));
+            if (again !== undefined) {
+                // With a full pack Eadgar keeps the parrot and drops the fake man on the ground.
+                await q.overflow.makeRoom(`eadgar again ${again}`);
+                await eadgar(`eadgar again ${again}`, [], () => q.has(again));
             }
         }
         if (R === 100) await l0ToL1();

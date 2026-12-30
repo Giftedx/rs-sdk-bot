@@ -11,6 +11,7 @@ import {
 } from '../src/quest/resume';
 import { morttonDosesNeeded, questLeftover } from '../src/quest/sweep-plan';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
+import { eadgarGivesAgain } from '../src/quest/eadgar-store';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
@@ -260,6 +261,10 @@ describe("eadgar's ruse resume", () => {
         // A death took the parrot: the chunks and the vodka catch a new one, until Eadgar has seen it.
         expect([10, 20, 30, 50, 60].map(s => eadgarSpent(s, () => 0))).toEqual([[], [], [], [2116, 2015], [2116, 2015]]);
         expect([10, 20, 30].map(s => eadgarSpent(s, id => id === 3266 ? 1 : 0))).toEqual([[2116, 2015], [2116, 2015], [2116, 2015]]);
+        // Eadgar has caught the lost parrot at 50, and he has another fake man at 87. Burntmeat takes only one in the pack.
+        const none = () => 0, owned = () => 1;
+        expect([10, 30, 50, 60, 86, 87, 90].map(s => eadgarGivesAgain(s, none))).toEqual([undefined, undefined, 3266, undefined, undefined, 3268, undefined]);
+        expect([50, 87].map(s => eadgarGivesAgain(s, owned))).toEqual([undefined, undefined]);
         expect(eadgarHeld(71)).toEqual([3264, 3267]);
         expect([10, 60, 80, 86, 87, 90, 100, 101].map(eadgarHeld)).toEqual([[3266, 3264], [3264, 3267], [3264, 3265], [3266], [3268], [3269, 2146], [], [3261]]);
     });
