@@ -6,7 +6,7 @@
 // ONLY=<leg> plays one leg and ends: smoke, ice, blood, shadow (Rasool, the chest, the ring and Damis) or start.
 import { openQuest } from './quest-lib';
 import {
-    BLOOD, DAMIS_HALL, DAMIS_SPAWN, bodyBetween, kiteMove, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
+    BLOOD, DAMIS_HALL, DAMIS_SPAWN, kiteMove, FIRE_BLAST, ICE, OBELISKS, POT_IDS, SHADOW, TREASURE, TREASURE_ITEM as ITEM, TREASURE_VARPS, WATER_BLAST,
     FIRE_BOLT, FIRE_BOLT_CHAOS, bestPot, blastCasts, inDamisZone, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, type Diamond, type GuardianSpell, type Leg,
 } from '../../packages/workers/src/quest/treasure';
 import { buyFromNpcShop, closeBankChecked, depositAllExcept, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
@@ -317,7 +317,7 @@ try {
             if (f.room && main) {
                 const me = { x: x(), z: z() }, far = Math.max(Math.abs(main.x - me.x), Math.abs(main.z - me.z)), wait = castReady - q.T();
                 if (Math.abs(main.x - me.x) + Math.abs(main.z - me.z) <= 1) beside++;
-                const clear = far >= 2 && far <= 9 && !bodyBetween(me, main, npcs(/./).filter(o => o.index !== main.index));
+                const clear = far >= 2 && far <= 9;
                 if (ready(f.spells ?? []) && (wait > 0 || !(clear || q.T() - lastCast > 40))) {
                     const to = kiteMove(me, main, f.room, Math.max(1, wait), q.st()?.player?.runEnergy ?? 0);
                     if (to.x !== me.x || to.z !== me.z) await q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: to.running, reason: 'SDK' });
@@ -678,7 +678,8 @@ try {
     const damis = async () => {
         if (!inShadow()) {
             await load('shadow kit', shadowKit(), 10);
-            if (state().shadow < SHADOW.complete) await pray(!hasPotion());
+            // The skeletons and hounds of his hall join in, and only Protect from Melee stops them all.
+            if (state().shadow < SHADOW.complete) await pray(true);
             await go('shadow ladder', { x: 2546, z: 3420, tol: 1 });
             await wear(ITEM.ring);
             await q.step('shadow ladder', () => q.opLoc(SHADOW_LADDER, 1), inShadow, 8, 5);

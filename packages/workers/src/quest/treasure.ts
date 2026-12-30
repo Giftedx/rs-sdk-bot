@@ -180,13 +180,5 @@ export function kiteMove(me: Tile, foe: Tile, room: { x0: number; x1: number; z0
     const best = first.map(o => ({ ...o, total: o.score + later(o.r) })).sort((a, b) => b.total - a.total)[0]!;
     return { ...best.to, running: best.speed === 2 };
 }
-/** The server lets no spell pass another body (GameMap.ts isApproached). It walks the caster on, and that is a step to the foe. */
-export function bodyBetween(me: Tile, foe: Tile, others: readonly Tile[]): boolean {
-    const long = gap(me, foe), dx = foe.x - me.x, dz = foe.z - me.z;
-    return others.some(o => {
-        const ox = o.x - me.x, oz = o.z - me.z, along = Math.max(Math.abs(ox), Math.abs(oz));
-        return along > 0 && along < long && Math.abs(ox - dx * along / long) < 1 && Math.abs(oz - dz * along / long) < 1;
-    });
-}
 /** Entering this zone with the ring on calls him (dt_damis.rs2). */
 export const inDamisZone = (x: number, z: number): boolean => x >= 2736 && x <= 2743 && z >= 5088 && z <= 5095;

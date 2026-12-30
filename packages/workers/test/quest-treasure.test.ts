@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DAMIS_HALL, TREASURE, TREASURE_ITEM as I, blastCasts, bodyBetween, kiteMove, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
+import { DAMIS_HALL, TREASURE, TREASURE_ITEM as I, blastCasts, kiteMove, diamondsHeld, ingredientsLeft, nextLeg, potStep, readTreasure, runesFor, spellFor, FIRE_BLAST, FIRE_BOLT, type TreasureState } from '../src/quest/treasure';
 
 const pack = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 const hunt = (o: Partial<TreasureState> = {}): TreasureState => ({ ...readTreasure(TREASURE.hunting, 0, 0), ...o });
@@ -102,12 +102,5 @@ describe('Desert Treasure state', () => {
         expect(tick).toBeLessThan(260);
         expect(beside).toBeLessThan(15);
         expect(energy).toBeGreaterThan(0);
-    });
-
-    test('a body on the line stops a spell, one beside or behind it does not', () => {
-        const me = { x: 10, z: 10 }, foe = { x: 10, z: 16 };
-        expect(bodyBetween(me, foe, [{ x: 10, z: 13 }])).toBe(true);
-        expect(bodyBetween(me, foe, [{ x: 12, z: 13 }, { x: 10, z: 17 }, { x: 10, z: 9 }])).toBe(false);
-        expect(bodyBetween(me, { x: 14, z: 14 }, [{ x: 12, z: 12 }])).toBe(true);
     });
 });
