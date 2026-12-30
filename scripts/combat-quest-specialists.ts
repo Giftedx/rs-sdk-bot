@@ -153,7 +153,7 @@ export function meleePvpCoreKit(weaponId: MeleeWeaponId = DEFAULT_MELEE_WEAPON_I
         { id: 2552, name: 'Ring of dueling(8)', count: 1, stackable: false },
         { id: 954, name: 'Rope', count: 1, stackable: false },
         { id: 2434, name: 'Prayer potion(4)', count: 2, stackable: false },
-        { id: 385, name: 'Shark', count: 1, stackable: false },
+        { id: 385, name: 'Shark', count: weaponId === SCIMITAR_MELEE_WEAPON_ID ? 3 : 1, stackable: false },
         { id: 536, name: 'Dragon bones', count: 11, stackable: false },
     ] as const;
 }
@@ -1767,8 +1767,10 @@ export function tankWantsRebank(t: { food: number; otherTanks: number; idleTicks
     return t.food <= 3 || (t.food <= 18 && t.idleTicks >= 10);
 }
 
-function createPfmSustainer(s: Session): (want: boolean) => void {
+export function createPfmSustainer(s: Session): (want: boolean) => void {
     let lastPrayDrink = -10;
+    let sentTick = -10;
+    let sentWant: boolean | null = null;
     return (want: boolean) => {
         const st = s.sdk.getState();
         const pts = st?.prayers?.prayerPoints ?? 0;
@@ -1780,7 +1782,10 @@ function createPfmSustainer(s: Session): (want: boolean) => void {
             }
         }
         const on = !!st?.prayers?.activePrayers?.[PROTECT_MELEE_INDEX];
-        if (want !== on && (!want || pts > 0)) {
+        // The state shows a toggle one tick later. A second toggle before that switches the prayer back.
+        if (want !== on && (!want || pts > 0) && !(want === sentWant && s.tick() - sentTick < 3)) {
+            sentTick = s.tick();
+            sentWant = want;
             void s.direct({ type: 'togglePrayer', prayerIndex: PROTECT_MELEE_INDEX, reason: 'SDK' });
         }
     };

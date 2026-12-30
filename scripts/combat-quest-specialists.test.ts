@@ -593,7 +593,9 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(meleePvpCoreKit(1319)).toEqual(MELEE_PVP_CORE_KIT);
         expect(MELEE_PVP_SCIM_KIT.find(i => i.id === SCIMITAR_MELEE_WEAPON_ID)?.name).toBe('Rune scimitar');
         expect(MELEE_PVP_SCIM_KIT.some(i => i.id === 1319)).toBe(false);
-        expect(kitSlotTotal(MELEE_PVP_SCIM_KIT)).toBe(21);
+        // Three sharks: at 10 Hitpoints the session floor ends the route when the last food is gone.
+        expect(MELEE_PVP_SCIM_KIT.find(i => i.id === 385)?.count).toBe(3);
+        expect(kitSlotTotal(MELEE_PVP_SCIM_KIT)).toBe(23);
 
         expect(meleeStyleComponent('attack', 1319, 83)).toBeNull();
         expect(meleeStyleComponent('attack', 1333, 83)).toBeNull();
@@ -644,6 +646,33 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(planSwingUpkeep({ ...full, strength: { level: 98, baseLevel: 83 }, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(2);
         expect(planSwingUpkeep({ ...full, attack: { level: 83, baseLevel: 83 } }).drinkSlot).toBe(3);
         expect(planSwingUpkeep({ ...full, inventory: [], strength: { level: 83, baseLevel: 83 } })).toEqual({ drinkSlot: null, prayers: [], dropSlot: null });
+    });
+
+    test('the prayer sustainer does not switch Protect from Melee off again before the state shows it on', async () => {
+        const { PROTECT_MELEE_INDEX, createPfmSustainer } = await import('./combat-quest-specialists');
+        let tick = 10;
+        const active: boolean[] = [];
+        const sent: string[] = [];
+        const sync = createPfmSustainer({
+            tick: () => tick,
+            direct: async (a: { type: string }) => { sent.push(`${tick}:${a.type}`); },
+            sdk: { getState: () => ({ prayers: { prayerPoints: 43, activePrayers: active } }), getInventory: () => [] },
+        } as never);
+        sync(true);
+        sync(true);
+        tick = 11;
+        sync(true);
+        expect(sent).toEqual(['10:togglePrayer']);
+        active[PROTECT_MELEE_INDEX] = true;
+        sync(true);
+        sync(false);
+        expect(sent).toEqual(['10:togglePrayer', '11:togglePrayer']);
+        active[PROTECT_MELEE_INDEX] = false;
+        tick = 20;
+        sync(true);
+        tick = 23;
+        sync(true);
+        expect(sent.slice(2)).toEqual(['20:togglePrayer', '23:togglePrayer']);
     });
 
     test('handoverDrops makes the room that the next potion kit needs', async () => {
