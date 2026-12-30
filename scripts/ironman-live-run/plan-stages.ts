@@ -2149,7 +2149,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // The Superheat casts of the Smithing rows take the 21 natures of lundail-runes. With 2 the Smithing unlock went to the furnace: 939
     // ticks against 445 (hosted run 52737741183, seeds 49 and 48).
     'nature-wait': {
-        'lundail-runes': spec => stepSetting(spec, 'lundail-laws.ts', `HELD_WAIT=${HELD_NATURE_WAIT_TICKS} THIN_WAIT=${THIN_LAW_WAIT_TICKS}`),
+        'lundail-runes': spec => stepSetting(spec, 'lundail-laws.ts', `HELD_WAIT=${HELD_NATURE_WAIT_TICKS}`),
         'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', `NATURE_WAIT=${NATURE_WAIT_TICKS}`),
     },
     // The knight farm waits logged out for a thin bakery shelf, up to three looks, before it steals at the stall, and
