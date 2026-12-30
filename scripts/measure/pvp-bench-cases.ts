@@ -349,15 +349,18 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     };
   };
 
-  const teamCase = (key: string, kitA: string, kitB: string, groups: number, at: { x: number; z: number }, size = 2, args: string[] = [], sizeB = size): BenchCase => {
+  const teamCase = (key: string, kitA: string, kitB: string, groups: number, at: { x: number; z: number }, size = 2, args: string[] = [], sizeB = size,
+    // Members that start at another tile: the first `n` of one side.
+    guards?: { side: 'a' | 'b'; n: number; at: { x: number; z: number } }): BenchCase => {
     const one = 'bcdefghijklmnopqrstuvwxyz0123456789'.split(''), two = one.flatMap(p => one.map(s => p + s));
     const group = size + sizeB, letters = [...one, ...two].slice(0, groups * group - 1);
     const sideA = (i: number) => i % group < size;
+    const spot = (side: 'a' | 'b', member: number) => guards && guards.side === side && member < guards.n ? guards.at : { x: at.x + (side === 'a' ? 2 : 0), z: at.z };
     const kitOf = (kits: string, member: number) => { const list = kits.split('+'); return list[member % list.length]!; };
     return {
-      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: kitFixture(kitOf(kitA, 0), at.x + 2, at.z), output: /wins=(\d+)/,
+      key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: kitFixture(kitOf(kitA, 0), spot('a', 0).x, spot('a', 0).z), output: /wins=(\d+)/,
       scriptArgs: ['team', ...letters.map(l => `{bot:${l}}`), '900', `SPAR_TEAM=${size}`, ...(sizeB !== size ? [`SPAR_TEAM_B=${sizeB}`] : []), `SPAR_KITS=${kitA}:${kitB}`, ...args],
-      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: sideA(i + 1) ? kitFixture(kitOf(kitA, (i + 1) % group), at.x + 2, at.z) : kitFixture(kitOf(kitB, (i + 1) % group - size), at.x, at.z) })),
+      companions: letters.map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: sideA(i + 1) ? kitFixture(kitOf(kitA, (i + 1) % group), spot('a', (i + 1) % group).x, spot('a', (i + 1) % group).z) : kitFixture(kitOf(kitB, (i + 1) % group - size), spot('b', (i + 1) % group - size).x, spot('b', (i + 1) % group - size).z) })),
     };
   };
 
@@ -558,6 +561,19 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     teamCase('extra:team-3v3-gang-rune-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, GANKER_POST, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200']),
     teamCase('extra:team-3v3-gang-addy-x2', 'live-walker-iron-snare-nopot', 'ganker-dds', 2, GANKER_POST, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200']),
     teamCase('extra:team-2v3-gang-rune-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, GANKER_POST, 2, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_A_PICK=pair', 'SPAR_B_PICK=pair', 'SPAR_CAP=1200'], 3),
+    // Two of the five wait on the only path out of the Lava Maze while three chase the runners from the rune rocks: at its end (single-way land) or
+    // at the west bend (multi-way land). `block`: the two carry Tele Block, which stops the glory at level 30.
+    ...([['none', null, false], ['exit', { x: 3028, z: 3795 }, false], ['exitblock', { x: 3028, z: 3795 }, true], ['west', { x: 3022, z: 3870 }, false], ['westblock', { x: 3022, z: 3870 }, true]] as const).flatMap(([arm, guard, block]) => {
+      const five = Array.from({ length: 5 }, (_, i) => `late-whip-dagger-rune-boots${block && i < 2 ? '-block' : ''}`).join('+'), three = 'late-whip-dagger', rocks = { x: 3058, z: 3883 };
+      const args = (side: 'A' | 'B') => ['SPAR_A=champion', 'SPAR_B=champion', `SPAR_${side === 'A' ? 'B' : 'A'}_OPTS={"flee":true}`, 'SPAR_TEAM_WAIT=600', ...(block ? [`SPAR_${side}_BLOCKERS=2`] : [])];
+      const guards = (side: 'a' | 'b') => guard ? { side, n: 2, at: guard } : undefined;
+      return [teamCase(`extra:team-5v3-guard-${arm}-x3`, five, three, 3, rocks, 5, args('A'), 3, guards('a')), teamCase(`extra:team-3v5-guard-${arm}-x3`, three, five, 3, rocks, 3, args('B'), 5, guards('b'))];
+    }),
+    // The run out on foot from the places above level 30 where accounts stand: three run from the first tick with five after them. `straight` clicks
+    // south, `route` follows the computed path.
+    ...([['rocks', 3058, 3883], ['temple', 2950, 3821], ['dragons', 3092, 3808], ['ruins', 3288, 3886], ['pit', 3233, 3945]] as const).flatMap(([place, x, z]) => (['straight', 'route'] as const).map(how =>
+      teamCase(`extra:escape-${place}-${how}-x3`, 'late-whip-dagger-rune-boots', 'late-whip-dagger', 3, { x, z }, 5,
+        ['SPAR_A=champion', 'SPAR_B=champion', `SPAR_B_OPTS=${how === 'route' ? '{"flee":true}' : '{"flee":true,"escapeRoute":false}'}`], 3))),
     teamCase('extra:team-3v3-gang-rune-multi-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, { x: 3150, z: 3560 }, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200']),
     teamCase('extra:team-3v3-gang-rune-west-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, { x: 3066, z: 3640 }, 3, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200']),
     teamCase('extra:team-2v3-gang-rune-west-x2', 'live-walker-iron-snare-rune-nopot', 'ganker-dds', 2, { x: 3066, z: 3640 }, 2, ['SPAR_A=gang-hunter', 'SPAR_B=ganker-live', 'SPAR_CAP=1200'], 3),

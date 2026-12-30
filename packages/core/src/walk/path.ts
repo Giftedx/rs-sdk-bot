@@ -81,6 +81,11 @@ export interface PathResult { ok: boolean; ticks: number; still: number; clicks:
 
 interface HunterSquare { x: number; z: number; r: number }
 
+/** Where a run out of the Wilderness on foot goes: south to the level where a teleport works (glory 30, spell 20, none 0). A run keeps the goal of
+ *  its first tile. A goal a few tiles south of each new tile sends the plan back and forth between two dead ends. A walk may stop 2 tiles short.
+ *  West of x 2958 and east of 3330 the south edge ends at the mountain and the river, north of the safe land. */
+export const wildEscapeGoal = (from: PathTile, reach: number): PathTile => ({ x: Math.min(3330, Math.max(2958, from.x)), z: 3517 + 8 * reach });
+
 export const DEFAULT_RUN_THRESHOLD = 20;
 const RUN_TOGGLE_COOLDOWN = 2;
 const DETOUR = 15, HOLD = 30, SHORT = 4;

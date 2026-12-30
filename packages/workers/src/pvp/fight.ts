@@ -20,9 +20,10 @@ import { decodeHeadicons, weaponNameStyle } from '../../../core/src/opponent';
 import { loadPathfinding } from '../../../core/src/pathcache';
 import { believedPrayers, holdSessionPrayer, intendToggle, type PrayerIntent } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
+import { offThreadRouteWanted } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { tickWaits } from '../../../core/src/tick-stream';
-import { expandPath } from '../../../core/src/walk';
+import { expandPath, sessionWalker, wildEscapeGoal } from '../../../core/src/walk';
 import { checkKillFeed, killFeed, settleKillFeed } from './pk-kill-feed';
 import { armourDefence, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
 import { castable } from '../quest/teleport-runes';
@@ -927,20 +928,31 @@ export function pickFrozenKiteTile(opts: {
     }
     return null;
 }
-/** The path of a run out of the Wilderness on foot, kept from click to click. */
-export type EscapeRoute = { goalZ?: number; tiles?: { x: number; z: number }[] };
-/** The tile of the next click on the way to `goalZ`, 20 tiles on. Clicks straight south seldom leave the
- *  Lava Maze in practice. Null when there is no path. */
-export function escapeStep(at: { x: number; z: number }, goalZ: number, route: EscapeRoute, find: (from: { x: number; z: number }, to: { x: number; z: number }) => { x: number; z: number }[]): { x: number; z: number } | null {
-    const nearest = () => (route.tiles ?? []).reduce((best, t, i) => { const d = cheb(at, t); return d <= best.d ? { d, i } : best; }, { d: Infinity, i: -1 });
-    let near = nearest();
-    if (route.goalZ !== goalZ || near.d > 3) {
-        const corners = find(at, { x: at.x, z: goalZ });
-        route.goalZ = goalZ;
-        route.tiles = corners.length && corners.at(-1)!.z <= goalZ + 8 ? [{ x: at.x, z: at.z }, ...expandPath(at, corners)] : [];
-        near = nearest();
+/** The path of a run out of the Wilderness on foot, kept from click to click. No tiles: there is no path to `goalZ`. */
+export type EscapeRoute = { goalZ?: number; tiles?: { x: number; z: number }[]; plannedAt?: number };
+/** The tile of the next click on the way to `goalZ`, 20 tiles on. A click straight south ends at a wall that the way out goes round
+ *  (research/pvp-fight-loop.md, finding 104). Null when the route has no such tile; `plan` is called when it needs a new path. */
+export function escapeTile(at: { x: number; z: number }, goalZ: number, route: EscapeRoute, now: number, plan: () => void): { x: number; z: number } | null {
+    const tiles = route.goalZ === goalZ ? route.tiles ?? [] : [];
+    const near = tiles.reduce((best, t, i) => { const d = cheb(at, t); return d <= best.d ? { d, i } : best; }, { d: Infinity, i: -1 });
+    if (near.d > 3) {
+        if (route.goalZ !== goalZ || tiles.length > 0 || now - (route.plannedAt ?? -100) >= 10) plan();
+        return null;
     }
-    return route.tiles?.[Math.min(near.i + 20, route.tiles.length - 1)] ?? null;
+    return near.i === tiles.length - 1 ? null : tiles[Math.min(near.i + 20, tiles.length - 1)]!;
+}
+/** The closed door or gate on the next 20 tiles of the path: the client refuses a walk click behind it, so the run opens it. The search starts
+ *  4 tiles back: beside a closed door the nearest path tile can lie behind the wall. A door is asked at most 8 times. */
+export function escapeDoor(at: { x: number; z: number }, route: EscapeRoute, locs: readonly { id: number; x: number; z: number; optionsWithIndex: readonly { text: string; opIndex: number }[] }[], tries: Map<string, number>): { x: number; z: number; id: number; op: number } | null {
+    const tiles = route.tiles ?? [], near = tiles.reduce((best, t, i) => { const d = cheb(at, t); return d <= best.d ? { d, i } : best; }, { d: 4, i: -1 }).i;
+    if (near < 0) return null;
+    for (const t of tiles.slice(Math.max(0, near - 4), near + 21)) for (const l of locs) {
+        const op = l.x === t.x && l.z === t.z ? l.optionsWithIndex.find(o => /^open$/i.test(o.text)) : undefined, key = `${l.x},${l.z}`;
+        if (!op || (tries.get(key) ?? 0) >= 8) continue;
+        tries.set(key, (tries.get(key) ?? 0) + 1);
+        return { x: l.x, z: l.z, id: l.id, op: op.opIndex };
+    }
+    return null;
 }
 let kitePaths: typeof import('../../../../vendor/rs-sdk/sdk/pathfinding') | null = null;
 let kiteLos: typeof import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') | null = null;
@@ -1098,12 +1110,24 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
     const rangedIdx = o.rangedStyle ?? 1, meleeIdx = o.meleeStyle ?? (o.rangedStyle !== undefined ? 1 : undefined);
     let seenEvent = 0, seenMessage = 0, lastSeen = start, unattackableSince = -1, poisoned = carriedPoison(s.client, start), poisonSeenAt = start, splatUsed = carriedSplat(s.client), rapidSet = false, pjedByNpc = false;
     let target: NearbyPlayer | undefined, rubbed = -1, teleBlocked = false, teleBlockAt = -1, teleBlockCastAt = -10, gloryOffAt = -10, ranAt = -10, prevSelf: { x: number; z: number } | null = null;
-    // Above level 30 no teleport works, so a fight that may end in an escape loads the paths at its start: the load can take 2 s.
-    const escapeRoute: EscapeRoute = {};
-    let deepPaths: NonNullable<typeof kitePaths> | null = null;
+    // The path of an escape on foot. The walker plans it, in the route service where the fleet runs one, and the run goes straight until it is there.
+    const escapeRoute: EscapeRoute = {}, doorTries = new Map<string, number>();
+    // Rubs in a row with no way out, and the tick until which the run goes on before the next rub.
+    let rubs = 0, runOnUntil = -1;
+    let escapeWalker: ReturnType<typeof sessionWalker> | undefined, escapePlanning = false;
+    const planEscape = (at: { x: number; z: number }, level: number, reach: number) => {
+        if (escapePlanning || o.escapeRoute === false) return;
+        escapePlanning = true;
+        const goal = wildEscapeGoal(at, reach);
+        void (escapeWalker ??= sessionWalker(s)).then(w => w.planAsync ? w.planAsync(level, at, goal) : w.plan(level, at, goal))
+            .then(corners => { escapeRoute.tiles = corners.length ? [at, ...expandPath(at, corners)] : []; }, () => { escapeRoute.tiles = []; })
+            .finally(() => { escapeRoute.goalZ = goal.z; escapeRoute.plannedAt = s.tick(); escapePlanning = false; });
+    };
     const startAt = sdk.getState()?.player;
-    if (startAt && wildernessLevel(startAt.worldZ) > 30 && (o.flee || o.escapeAt !== undefined || o.escapeOutnumbered !== undefined)) {
-        void loadPathfinding().then(async () => { kitePaths ??= await import('../../../../vendor/rs-sdk/sdk/pathfinding'); kitePaths.initPathfinding(); deepPaths = kitePaths; })
+    if (startAt && wildernessLevel(startAt.worldZ) > 30 && o.escapeRoute !== false && (o.flee || o.escapeAt !== undefined || o.escapeOutnumbered !== undefined)) {
+        // Above level 30 no teleport works. Without the route service the first load of the map can take 2 s, so it comes at the start of the fight.
+        escapeWalker = sessionWalker(s);
+        if (!offThreadRouteWanted()) void loadPathfinding().then(async () => { (await import('../../../../vendor/rs-sdk/sdk/pathfinding')).initPathfinding(); })
             .catch(error => log(`PK no paths for the escape: ${error instanceof Error ? error.message : String(error)}`));
     }
     const predictor = new StylePredictor();
@@ -1414,8 +1438,13 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         };
         // A click on the way to the Wilderness level `reach`, else to `straight`.
         const walkOut = (reach: number, straight: { x: number; z: number }): boolean => {
-            const to = (deepPaths && escapeStep(at, 3519 + 8 * reach, escapeRoute, (a, b) => deepPaths!.findLongPath(me.level ?? 0, a.x, a.z, b.x, b.z))) || straight;
-            return walk(to.x, to.z);
+            const to = escapeTile(at, wildEscapeGoal(at, reach).z, escapeRoute, now, () => planEscape({ x: at.x, z: at.z }, me.level ?? 0, reach)) ?? straight;
+            const door = to !== straight ? escapeDoor(at, escapeRoute, state.nearbyLocs ?? [], doorTries) : null;
+            if (!door) return walk(to.x, to.z);
+            if (sentEvents >= 5) return false;
+            void sdk.sendInteractLoc(door.x, door.z, door.id, door.op);
+            sentEvents++;
+            return true;
         };
         const use = (item: { slot: number; optionsWithIndex: { text: string; opIndex: number }[] }, verb: RegExp): boolean => {
             const op = item.optionsWithIndex.find(x => verb.test(x.text));
@@ -1616,7 +1645,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         if (gloryRoom && ateThisTick) continue;
         // Deeper than the teleports reach (glory 30, spells 20): run south first.
         if (o.escapeWalk !== undefined && escaping && wildernessLevel(at.z) <= o.escapeWalk) {
-            if (now >= delayedUntil && now - ranAt > 2 && walk(at.x, Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2))) {
+            if (now >= delayedUntil && now - ranAt > 2 && walkOut(0, { x: at.x, z: Math.max(at.z - 20, at.z - 8 * wildernessLevel(at.z) - 2) })) {
                 if (ranAt < 0) log(`PK walks out of the Wilderness at HP ${me.hp}`);
                 ranAt = now;
             }
@@ -1653,9 +1682,15 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     sentEvents++;
                     rubbed = now;
                 } else if (glory && (rubbed < 0 || now - rubbed >= 2) && !state.dialog?.isOpen) {
+                } else if (glory && now < runOnUntil && !state.dialog?.isOpen) {
+                    runSouth();
+                } else if (glory && rubs >= 4 && now - rubbed >= 2 && !state.dialog?.isOpen) {
+                    log(`PK glory gives no way out after ${rubs} rubs: runs on at HP ${me.hp}`);
+                    rubs = 0; runOnUntil = now + 12;
+                    runSouth();
                     if (use(glory, /^Rub$/i)) {
                         log(`PK rub glory at HP ${me.hp}`);
-                        rubbed = now;
+                        rubbed = now; rubs++;
                     }
                 } else if (!glory && wornGlory && inv.length < 28 && typeof sdk.sendUseEquipmentItem === 'function') {
                     if (now - gloryOffAt > 2) {
