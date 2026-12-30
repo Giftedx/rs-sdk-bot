@@ -394,13 +394,15 @@ async function runCase(
 
 async function main() {
   const [
-    { startStack, stopStack, simStatFile },
+    { startStack, stopStack, simStatFile, eventFile },
     { runTracker },
     { benchCoverage, rivalTicks, BENCH_JOB_FILES },
+    { watchEvents },
   ] = await Promise.all([
     import('../../packages/practice/src/stack'),
     import('./bench-stop'),
     import('./aio-bench-cases'),
+    import('../../packages/practice/src/world-events'),
   ]);
   const tracker = runTracker(proc => { void killTree(proc.pid); });
   const prevRandom = process.env.RANDOM_EVENTS, prevLoot = process.env.LOOT_WATCH, prevDeath = process.env.DEATH_RECOVERY, prevGuard = process.env.VALUE_GUARD, prevFlee = process.env.FLEE_GUARD;
@@ -554,11 +556,13 @@ async function main() {
             // A run name is the base, `x` and 5 characters (runBotName), and a companion adds its suffix: at most 12 in all.
             const room = Math.max(1, ...(c.companions ?? []).map(k => k.suffix.length));
             const base = (FRESH ? 'aiobf' : `aiob${i}`).slice(0, Math.max(4, 6 - room));
+            const events = watchEvents(c.key, eventFile(FRESH ? instanceOf(slot) : undefined));
             const { row, phase } = await runCase(c, base, FRESH ? slotPort(slot) : 8888, profile ? ackFile : undefined, tracker, rivalTicks);
             if (profile) {
               const ack = parseAckStats(readSince(ackFile, 0)), sim = parseSimStat(readSince(statFile, statFrom));
               console.log(`AIO_BENCH_PROFILE ${JSON.stringify({ case: c.key, wallMs: row.elapsedMs, engineStartMs, ...phase, engine: sim, client: ack, cappedCostMs: ack.cappedMs })}`);
             }
+            for (const line of events()) console.log(line);
             recordElapsed(c.key, Date.now() - engineAt);
             // One line for each case that ran: the time to start the engine, to write the account, to run the worker
             // script (login to logout) and to delete the account; `otherMs` is the rest of the case.
