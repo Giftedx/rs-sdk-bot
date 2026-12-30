@@ -81,7 +81,7 @@ import { spellRunes } from '../../packages/workers/src/quest/teleport-runes';
 import type { RunnerContext } from './session-safety';
 import { boardGapStep } from './board-gap';
 import { deathAtLogin, afterStepDeath, deathBefore, deathReport, endStepDeath, isDeath, playRowEntry, recordOfLine, RowDeathAgain, stepDied, type DeathEnd, type LastSeen, type RowDeathRecord, type RowDeaths } from './row-death';
-import { ROW_DEATH_ENV } from './repeat-failure';
+import { isStopFileEnd, ROW_DEATH_ENV } from './repeat-failure';
 import { clearSiteWait, DEFER_SITE_ENV, leavesLostRace, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, BODY_TALISMAN_STEP, BOW_STRING_STEP, CURSE_KIT_THREAD, CUT_MAGIC_BOW_STEP, FIRE_MELEE_WEAPON_STEP, MAGIC_LOG_STEP, CURSE_TALISMAN_STEPS, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, HERO_LAW_STEP, LAMP_GUILD_STEP, LAMP_ROW_AIRS, LAMP_ROW_COINS, LAMP_ROW_EARTHS, IRON_ARROW_GOAL, IRON_BAR_QUESTS, IRON_BAR_STEP, IRON_ARROW_NEED, LAW_TOPUP_STEP, LEGENDS_PICK_XP, lundailRowBuy, PICKAXE_SALE_NATURES, RUNECRAFT_AIRS, RUNECRAFT_GUILD_STEP, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, STEEL_NAILS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, laterIronBars, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep, SLAYER_LAW_STEP, TUTAB_QUEST_LAWS } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
@@ -569,6 +569,13 @@ export const afterFailure = (step: RowStep | null, attempt: number): 'again' | '
  */
 export const stalledRow = (stage: string, text: string, result: string): Error | null =>
     isServerStall(1, result) ? new Error(`PLAN_ROW_STALLED ${stage}: PLAN_ROW_STEP_FAILED ${stage}: ${text}: ${result.slice(0, 200)}`) : null;
+/**
+ * The end of the row when `result` says that a stop file ended the step, or null. A new try or the next step would log the
+ * account in again: a relog, and ticks that it plays after the stop. As in stalledRow, no optional step takes the message
+ * for its own failure.
+ */
+export const stoppedRow = (stage: string, text: string, result: string): Error | null =>
+    isStopFileEnd(result) ? new Error(`PLAN_ROW_STOPPED ${stage}: PLAN_ROW_STEP_FAILED ${stage}: ${text}: ${result.slice(0, 200)}`) : null;
 /** How often a step plays again for a shelf that nobody could buy from in between. */
 export const SHELF_REPLAYS = 3;
 /** The failure of a result without the readings that finish() adds. */
@@ -3125,6 +3132,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
         if (!away && deaths.first && text === deaths.first.step && stepResultOk(step, result)) reportDeath('passed');
         const died = !!away || stepDied(result, { ok: stepResultOk(step, result), ending: !!activeSession && !activeEnded && !!deathRecoveryOf(activeSession), record: activeSession ? deathRecordOf(activeSession) : undefined, before: recordBefore, dead: activeSession?.sdk.getState()?.player?.isDead });
         const cut = planCuts().includes('quest-again');
+        const stopped = stepResultOk(step, result) ? null : stoppedRow(stage.id, text, result);
         const follows = afterStepDeath({ cut, ok: stepResultOk(step, result), meal: !away && mealDeath(text, result), failure: afterFailure(step, attempt) });
         if (died && cut) {
             const login = activeSession;
@@ -3152,7 +3160,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             // This death counts already, also when its record came in the logout.
             lastLogin = null;
             // The meals of a wait start on the login that finds the death of the step before them: that step decides.
-            if (follows === 'row') {
+            if (follows === 'row' && !stopped) {
                 emit(`PLAN_ROW_DEATH_AGAIN ${JSON.stringify({ stage: stage.id, step: away?.step ?? text })}`);
                 throw new RowDeathAgain(stage.id, away?.step ?? text);
             }
@@ -3162,6 +3170,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions, deaths: RowDe
             activeSession = null;
             activeEnded = false;
         }
+        if (stopped) throw stopped;
         const stalled = stepResultOk(step, result) ? null : stalledRow(stage.id, text, result);
         if (stalled) throw stalled;
         // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
