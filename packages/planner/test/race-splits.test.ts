@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { boardIdOf, boardMax, ironmanBoards, type IronSnapshot } from '../src/ironman-hiscores';
-import { bestRun, blockPasses, BOARD_COUNT, costWithoutLuck, finishedRun, goldPasses, goldSplits, lostRows, overallRival, overallTarget, overallWords, raceRun, rowTitle, usualMiss, type DropHunt, type PlannedRow, type RowPass, type RunInput } from '../src/race-splits';
+import { bestRun, blockPasses, BOARD_COUNT, costWithoutLuck, finishedRun, goldPasses, goldSplits, lostRows, overallRival, overallTarget, overallWords, raceRun, rowTicksLeft, rowTitle, usualMiss, type DropHunt, type PlannedRow, type RowPass, type RunInput } from '../src/race-splits';
 
 const ids = ironmanBoards().map(b => boardIdOf(b.category)!);
 /** A snapshot where `done` maps an account to its finished boards by id. An account in `others` is not on the Iron Man boards. */
@@ -138,6 +138,18 @@ describe('race splits', () => {
         const last = raceRun(input({ current: { row: 'b', ticks: 900, idlePct: null, xpLeft: 0 } }), snapshot({}), null);
         expect(split(last, second).ticks).toBe(150);
         expect(split(last, 'questpoints').ticks).toBe(450);
+    });
+
+    test('the own pace of the run moves the ticks that are left, the more the longer it has played', () => {
+        const left = (ticks: number, share: number) => rowTicksLeft(60_000, { ticks: 0, xpLeft: 0.5, own: { ticks, share } });
+        expect(left(0, 0)).toBeCloseTo(30_000);
+        // On the planned pace, then at half the pace for a tenth and for a half of the XP.
+        expect(left(6_000, 0.1)).toBeCloseTo(30_000);
+        expect(Math.round(left(12_000, 0.1))).toBe(32_093);
+        expect(Math.round(left(60_000, 0.5))).toBe(38_182);
+        const stage = raceRun(input({ current: { row: 'b', ticks: 120, idlePct: null, xpLeft: 0.5 } }), snapshot({}), null).stage!;
+        expect(stage.forecast).toBe(220);
+        expect(raceRun(input({ current: { row: 'b', ticks: 120, idlePct: null } }), snapshot({}), null).stage!.forecast).toBeNull();
     });
 
     test('a board of a passed row counts as done before the hiscores show it, then the hiscore time wins', () => {
