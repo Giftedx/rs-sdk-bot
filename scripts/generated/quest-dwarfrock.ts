@@ -103,7 +103,7 @@ try {
         // Every cast from here on is one of the script: the router must not spend its law runes on a shorter way.
         q.keepForQuest(new Map([[563, 99]]));
     };
-    // One full bar lasts from the first trip to the end of the avatar, and the altar of Seers' Village stands beside the bank.
+    // These points last from the first trip to the end of the avatar, and the altar of Seers' Village stands beside the bank.
     let prayed = false;
     const pray = async () => {
         if (prayed || river() !== 'out' || state().stage >= ROCK.defeated) return;
