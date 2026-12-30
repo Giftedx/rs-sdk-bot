@@ -477,6 +477,16 @@ test('a walk goes on after a flee, with no trip for the meals of a fight', () =>
     expect(fightAgain('scripts/aio-logistics.ts restore-prayer', fled, false, 0)).toBeNull();
 });
 
+test('a flee from the demon at the totem pole waits logged out for the demon and leaves the meals to the quest', () => {
+    const legends = 'scripts/aio-quester.ts legends solo LEG_SOLO=1';
+    const fled = (at: string) => `RESULT fail fled at low hitpoints: flee_guard id=934 at=${at} ticks=26`;
+    expect(fightAgain(legends, fled('2776,2893'), false, 0)).toEqual({ prep: null, feed: false, wait: 500 });
+    expect(fightAgain(legends, fled('2776,2893'), false, FIGHT_TRIES)).toBeNull();
+    // In the caves he is another fight, and another monster in the jungle stays no 500 ticks.
+    expect(fightAgain(legends, fled('2389,4688'), false, 0)).toEqual({ prep: null });
+    expect(fightAgain(legends, 'RESULT fail fled at low hitpoints: flee_guard id=504 at=2776,2893 ticks=9', false, 0)).toEqual({ prep: null });
+});
+
 test('each quest step plays again after a flee, at most twice in a row, and never after a death', () => {
     // Forced losses of the last Legends fight (hosted run 52682258593, seeds 8 and 9).
     const floor = 'RESULT fail stop=hp-floor hp=60/99 floor=60 maxHit=30 food=0 by=unseen escape=teleport at=2756,3479,0 ticks=20';

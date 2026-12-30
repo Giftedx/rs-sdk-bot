@@ -373,10 +373,10 @@ async function ensureCleanTarrominAtOpenBank(s: Session, reopenBank: { x: number
     return bankCount(s, CLEAN_TARROMIN) >= TARGET_TARROMIN;
 }
 
-// The chain enters Morytania through Priest in Peril. Before first access the
-// one-use herb table beside the diary is intact. Keep bank recovery on resumes.
-export function morttonTableAvailable(done?: ReadonlySet<string>): boolean {
-    return !!done && !done.has('priest in peril') && !done.has('shades of mortton');
+// The one-use herb table stands beside the diary, and quest-mortton.ts reads the diary first. So the table is intact while
+// the journal shows the quest as not started (`unopened`: serum_book.rs2 starts it), and before the first way into Morytania.
+export function morttonTableAvailable(done?: ReadonlySet<string>, unopened = false): boolean {
+    return !!done && (unopened || !done.has('priest in peril')) && !done.has('shades of mortton');
 }
 
 export function tarrominTrip(s: Session, remaining: number, initialBanked: number) {
@@ -1267,8 +1267,9 @@ const MORTTON_TEMPLE_STAGE = 55;
 export const morttonSerumMade = (countOf: (id: number) => number, started: boolean): boolean =>
     started && (morttonDoses(countOf) >= morttonDosesNeeded(MORTTON_TEMPLE_STAGE)
         || (morttonDoses(countOf) > 0 && morttonBrewKit(MORTTON_TEMPLE_STAGE, countOf, () => 0).length > 0));
-const morttonStarted = (s: Session): boolean =>
-    questFlags(s.client)?.some(f => f.name === 'Shades of Mortton' && f.state === 'started') === true;
+const morttonFlag = (s: Session) => questFlags(s.client)?.find(f => f.name === 'Shades of Mortton')?.state;
+const morttonStarted = (s: Session): boolean => morttonFlag(s) === 'started';
+const morttonUnopened = (s: Session): boolean => morttonFlag(s) === 'not started';
 
 export interface MorytaniaPrepPlan {
     coins: number;
@@ -1334,6 +1335,7 @@ export function planMorytaniaPrep(
     canSupplySharks = false,
     hitpoints = 99,
     morttonStarted = false,
+    morttonUnopened = false,
 ): MorytaniaPrepPlan {
     const natureDone = done?.has('nature spirit') ?? false;
     const morttonDone = done?.has('shades of mortton') ?? false;
@@ -1391,7 +1393,7 @@ export function planMorytaniaPrep(
     const decentMeals = (canSupplySharks ? mealIds() : QUEST_MEAL_IDS).reduce((n, id) => n + countOf(id), 0);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const plainFood = PLAIN_FOOD.reduce((n, id) => n + countOf(id), 0);
-    const needTarromin = !morttonDone && !serumMade && !morttonTableAvailable(done) && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
+    const needTarromin = !morttonDone && !serumMade && !morttonTableAvailable(done, morttonUnopened) && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
     // Treus can force several rounds without a bank, and the boss pack holds a fixed meal count. Owned cooked food
     // goes first: the trip fishes only the sharks that the worst measured fight still lacks, plus the meals of the
     // chain's earlier scripted fight (Priest in Peril), because the sweep stages sharks before salmon.
@@ -1507,6 +1509,7 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
         (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
         morttonStarted(s),
+        morttonUnopened(s),
     );
     let work = mode === 'fenk-bar' || mode === 'silver-bar' ? [] : morytaniaPrepTrip(plan);
     if (bank === CANIFIS_BANK && work.length === 1 && work[0] === 'meals' && MORYTANIA_PREP_QUESTS.slice(0, 3).every(q => journal.names.has(q))
@@ -1567,7 +1570,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
         return { craftedSickle: false, smelted: silver.smelts, ticks: s.tick() - start };
     }
     console.log(`MORYTANIA_PREP_DONE ${JSON.stringify({ source: journal.source, done: MORYTANIA_PREP_QUESTS.filter(q => done.has(q)) })}`);
-    let tarrominReady = done.has('shades of mortton') || morttonTableAvailable(done)
+    let tarrominReady = done.has('shades of mortton') || morttonTableAvailable(done, morttonUnopened(s))
         || morttonSerumMade(id => bankCount(s, id), morttonStarted(s))
         || await ensureCleanTarrominAtOpenBank(s, activeBank);
 
@@ -1579,6 +1582,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
         (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
         morttonStarted(s),
+        morttonUnopened(s),
     );
     const {
         haveSickle, needSickleMould, needNails,
