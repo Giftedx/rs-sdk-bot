@@ -648,7 +648,7 @@ try {
     const damis = async () => {
         if (!inShadow()) {
             await load('shadow kit', shadowKit(), 10);
-            if (state().shadow < SHADOW.complete) await pray();
+            if (state().shadow < SHADOW.complete) await pray(!hasPotion());
             await go('shadow ladder', { x: 2546, z: 3420, tol: 1 });
             await wear(ITEM.ring);
             await q.step('shadow ladder', () => q.opLoc(SHADOW_LADDER, 1), inShadow, 8, 5);
