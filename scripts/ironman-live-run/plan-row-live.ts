@@ -997,6 +997,16 @@ export function startedSweepIndex(steps: readonly RowStep[], view: AccountView |
     return steps.findIndex(s => !!s.quest && !!view?.startedQuests?.has(s.quest.toLowerCase()) && !!sweepQuestName(s.text) && stepDecision(s, view).run);
 }
 
+/**
+ * Logs a login out after its hitpoint floor escaped and tells if it did. From the escape to the logout the floor refuses
+ * each move of a script (packages/core/src/hp-floor.ts), so a step that starts on this login ends with `Stuck at`.
+ */
+export async function endFledLogin(s: Session, logout: () => Promise<void>, floor = hpFloorOf): Promise<boolean> {
+    if (!floor(s)?.escaping()) return false;
+    await logout();
+    return true;
+}
+
 /** The new tries of Haunted Mine in one row after a lost Treus fight. */
 export const TREUS_RETRIES = 2;
 /**
@@ -2349,6 +2359,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
         if (retry) {
             treusTries++;
             emit(`PLAN_ROW_FIGHT_AGAIN ${JSON.stringify({ stage: stage.id, step: text, retry: treusTries, ...retry })}`);
+            const fled = activeEnded ? null : activeSession;
+            if (fled && await endFledLogin(fled, () => settleForOfflineWait(ctx, fled, stage.id))) {
+                activeSession = null;
+                activeEnded = false;
+            }
             await runStep(retry.prep);
             if (retry.meals) await runStep(retry.meals);
             return runStep(text, step);
