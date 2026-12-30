@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { canReachLocal, canStepLocal, clientBlocked, clientReach } from '../src/reach';
+import { canReachLocal, canStepLocal, clientBlocked, clientReach, clientSteps } from '../src/reach';
 
 // A 10x10 open scene with a wall on the east side of column x=4 (blocks moves between x=4 and x=5).
 const W_E = 0x8, W_W = 0x80, SOLID = 0x200000;
@@ -45,6 +45,17 @@ test('the client probe reads the scene at the build base and refuses tiles outsi
     expect(reach({ x: 3200, z: 3001, level: 0 })).toBeNull();
     expect(reach({ x: 3003, z: 3001, level: 1 })).toBeNull();
     expect(clientReach({}, () => null)).toBeNull();
+});
+
+test('the step count of a scene goes round a wall, and names no tile behind a closed one', () => {
+    const flags = new Int32Array(104 * 104);
+    for (let z = 0; z < 104; z++) if (z !== 9) { flags[4 * 104 + z] = W_E; flags[5 * 104 + z] = W_W; }
+    const client = { collision: [{ flags }], minusedlevel: 0, mapBuildBaseX: 3000, mapBuildBaseZ: 3000 }, from = { x: 3004, z: 3004, level: 0 };
+    const steps = clientSteps(client, from, 40)!;
+    expect([steps(from), steps({ x: 3001, z: 3002 }), steps({ x: 3005, z: 3004 })]).toEqual([0, 3, 11]);
+    expect(steps({ x: 3200, z: 3004 })).toBeNull();
+    expect(clientSteps(client, from, 5)!({ x: 3005, z: 3004 })).toBeNull();
+    expect(clientSteps({}, from, 40)).toBeNull();
 });
 
 test('stamp-reused BFS and out-of-scene slow fallback match exact reachability across repeated queries', () => {
