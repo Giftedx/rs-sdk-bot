@@ -47,6 +47,14 @@ describe("The Knight's Sword resume", () => {
         expect(start(7, HUT, KIT)).toBe('refuse');
     });
 
+    test('the sweep takes the banked portrait, ore and sword along', () => {
+        const held = (stage: number) => {
+            const r = resumeStart(QUEST_RESUME.squire!, NAME, stage, { here: BANK_ROOF, held: count([]) });
+            return r.kind === 'resume' ? r.held : [];
+        };
+        expect([1, 4, 5, 6].map(held)).toEqual([[BLURITE], [BLURITE], [BLURITE, PORTRAIT], [BLURITE, SWORD]]);
+    });
+
     test('Thurgo keeps the bars that the sword took', () => {
         const spent = QUEST_RESUME.squire!.spent!;
         expect(spent(6, count([SWORD]))).toEqual([PIE, BAR]);
