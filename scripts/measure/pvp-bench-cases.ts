@@ -865,6 +865,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...['late-scimitar', 'late-whip', 'late-whip-dagger', 'late-karil', 'late-crystal'].map(kit => sparMatrix(`extra:spar-gear-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['tribrid-dragon-sara-sharks', kit] : [kit, 'tribrid-dragon-sara-sharks']) as [string, string]))),
     // The hold by Ice Blitz and by Ice Barrage against the hold by Entangle, on the whip kit.
     ...['late-whip-ice-blitz', 'late-whip-ice-barrage'].map(kit => sparMatrix(`extra:spar-gear-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
+    // Ice Barrage as an attack: side A casts it at each chance, and not once before the target runs.
+    sparMatrix('extra:spar-ice-barrage-often-x8', Array.from({ length: 8 }, () => ['late-whip-ice-barrage', 'late-whip-dagger'] as [string, string]),
+      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_CAP=900', 'SPAR_A_OPTS={"freeze":true,"freezeEarlyMax":null}']),
     sparCase('extra:spar-gap', sparFixture(3088), sparFixture(3100)),
     sparCase('extra:spar-trees', sparFixture(3099, 3536), sparFixture(3105, 3536)),
     sparCase('extra:spar-escape', sparFixture(3125, 3790), sparFixture(3127, 3790, { food: 3, glory: true }), ['SPAR_SCENARIO=escape']),
