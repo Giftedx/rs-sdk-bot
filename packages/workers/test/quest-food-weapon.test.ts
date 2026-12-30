@@ -4,7 +4,7 @@ import { equipFirstOwned, type QuestPrepHandle } from '../src/quest/prep-utils';
 
 describe('quest food and weapon lists', () => {
     test('the Treus reserve counts the bass and cake that the sweep stages', () => {
-        // Bass heals 13 and a whole cake 12 (three bites of 4). MINE_FOOD names neither.
+        // Bass heals 13 and a whole cake 12 (three bites of 4).
         const pack = [{ id: 365, count: 2 }, { id: 1891, count: 1 }];
         expect(treusReserve(50, pack, true).effective).toBe(50 + 2 * 13 + 12);
     });

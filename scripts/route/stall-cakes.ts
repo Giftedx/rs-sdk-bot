@@ -19,7 +19,7 @@ import { ANTIPOISON_IDS, sessionPoisoned } from '../../packages/core/src/sustain
 import { ENTRY_HP, mealHp } from '../../packages/workers/src/quest/entry-check';
 
 export const CAKE = 1891;
-const CAKES = [1891, 1893, 1895];
+export const CAKES = [1891, 1893, 1895];
 const STALL_THIEVING = 5;
 const BANK = { x: 2618, z: 3332, level: 0 };
 const cakes = (s: Session) => countWhere(s.sdk.getInventory(), i => CAKES.includes(i.id));

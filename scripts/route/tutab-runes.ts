@@ -9,7 +9,7 @@ import { chainTick, latestSession } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { bankCounts, depositAllExcept, openBankChecked, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
-import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS, MM_BANK_FOODS, TUTAB_RUNES } from '../../packages/workers/src/quest/mm-helpers';
+import { DRAGON_SCIMITAR, DRAGON_SCIMITAR_COINS, mmBankFoods, TUTAB_RUNES } from '../../packages/workers/src/quest/mm-helpers';
 import { guildRunesOrder, guildRunesShort, type GuildRunesOrder } from '../../packages/workers/src/market/spare-alch';
 import { openQuest } from '../generated/quest-lib';
 import { runQuestMM } from '../generated/quest-mm';
@@ -71,7 +71,7 @@ if (import.meta.main) {
                 await q.end(true, `tutab-runes skipped ${JSON.stringify({ lines, coins, missing: kit.filter(id => own(id) < 1) })}`);
             } else {
                 let room = TRIP_MEALS;
-                const meals = MM_BANK_FOODS.flatMap(f => { const n = Math.min(room, own(f.id)); room -= n; return n > 0 ? [{ id: f.id, amount: n }] : []; });
+                const meals = mmBankFoods().flatMap(f => { const n = Math.min(room, own(f.id)); room -= n; return n > 0 ? [{ id: f.id, amount: n }] : []; });
                 await withdrawIdsChecked(handle, [...(coins > 0 ? [{ id: COINS, amount: coins }] : []), ...kit.map(id => ({ id, amount: 1 })), ...meals,
                     { id: LAW, amount: Math.min(own(LAW), 3) }, { id: AIR, amount: Math.min(own(AIR), 15) }, { id: 554, amount: Math.min(own(554), 3) }]);
                 await q.s.bot.closeBank();

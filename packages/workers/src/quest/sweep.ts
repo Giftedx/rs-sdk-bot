@@ -1,5 +1,6 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
+import { isMeal, mealCount, mealIds, mealIdsBySlot } from '../../../core/src/meals';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -74,7 +75,6 @@ import {
     HECKEL_DUST,
     MANOR_FOOD,
     MANOR_POISON,
-    MEALS,
     MIN_PICKUP_SLOTS,
     PRAYER_POTIONS,
     QUEST_ARROWS,
@@ -1074,8 +1074,6 @@ export function hauntedMineCastRunes(
  * without being blocked by PLAN_ROW_RESERVE's late-game optional-walk float (28 laws).
  */
 export const HAUNTED_EXIT_KEEP_LAWS = 8;
-/** Trout, salmon, tuna, lobster, bass, swordfish, shark: the smallest heal first. */
-const HAUNTED_MEALS_BY_HEAL: readonly number[] = [333, 329, 361, 379, 365, 373, 385];
 /** The meals that the exit teleport's Law rune may displace, and the meals that must stay. */
 const HAUNTED_EXIT_MAX_MEAL_CUT = 2;
 export const HAUNTED_EXIT_MIN_MEALS = 14;
@@ -1111,8 +1109,8 @@ export function hauntedMineExitTelePlan(opts: {
     const over = usedPack + addedSlots + MIN_PICKUP_SLOTS - 28;
     if (over <= 0) return { addLaw: true, depositCoins };
     // The meal plan fills the free slots, so the rune takes the slot of the smallest meal. The walk out costs about 400 ticks.
-    const meals = [...pack, ...withdraw].reduce((n, i) => n + (HAUNTED_MEALS_BY_HEAL.includes(i.id) ? i.count : 0), 0);
-    const cut = HAUNTED_MEALS_BY_HEAL.find((id) => countItems(withdraw, id) >= over);
+    const meals = mealCount([...pack, ...withdraw]);
+    const cut = [...mealIdsBySlot()].reverse().find((id) => countItems(withdraw, id) >= over);
     if (over > HAUNTED_EXIT_MAX_MEAL_CUT || cut === undefined || meals - over < HAUNTED_EXIT_MIN_MEALS) return { addLaw: false, depositCoins: false };
     return { addLaw: true, depositCoins, cutMeal: cut, cutCount: over };
 }
@@ -1133,7 +1131,7 @@ export function leavePickupSlots(
     withdraw: Item[],
     opts: { resumed: boolean; fight: number; free: number; need: ReadonlyMap<number, number> },
 ): Item[] {
-    const meals = MEALS.filter((id) => !opts.need.has(id)).reverse();
+    const meals = mealIds().filter((id) => !opts.need.has(id)).reverse();
     let cut = Math.min(MIN_PICKUP_SLOTS - opts.free, meals.reduce((n, id) => n + countItems(withdraw, id), 0) - 1);
     if (!opts.resumed || opts.fight > 0 || cut <= 0) return withdraw;
     const rows = withdraw.map((w) => ({ ...w }));
@@ -1843,7 +1841,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (base.has(id) && baseLevel('Hitpoints') >= STURDY && baseLevel('Defence') >= STURDY) {
                 food.set(id, base.get(id)!);
                 base.delete(id);
-                const meal = [...food.keys()].find((f) => MEALS.includes(f));
+                const meal = [...food.keys()].find((f) => isMeal(f));
                 if (meal !== undefined) food.set(meal, Math.max(food.get(meal)!, STURDY_MEALS));
             }
         }
@@ -1879,7 +1877,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             food.delete(id);
         }
         if (build.length) {
-            const meal = [...food.keys()].find((f) => MEALS.includes(f));
+            const meal = [...food.keys()].find((f) => isMeal(f));
             if (meal !== undefined && BUILD_MEALS[quest] !== undefined) food.set(meal, BUILD_MEALS[quest]!);
             console.log(`QUEST_SWEEP_BUILD_PACK ${JSON.stringify({ quest, pack: build, meals: BUILD_MEALS[quest] })}`);
         }
@@ -1890,7 +1888,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         // A quest script's own fight: meals for the live account's hitpoints, not the all-99 preset's (QUEST_FIGHT_DAMAGE).
         const fight = fightMeals(quest, baseLevel('Hitpoints'));
         const zombiequeenRawMeals = (quest === 'zombiequeen' || jungle)
-            ? new Map([...withFightMeals(food, 'zombiequeen', baseLevel('Hitpoints'))].filter(([id]) => MEALS.includes(id)))
+            ? new Map([...withFightMeals(food, 'zombiequeen', baseLevel('Hitpoints'))].filter(([id]) => isMeal(id)))
             : undefined;
         dropSpareMeals(food, jungle ? 'zombiequeen' : quest, baseLevel('Hitpoints'), st()?.inventory ?? [], [], base);
         if (fight) {
@@ -1925,7 +1923,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         // The entry check (entry-check.ts) lifts the eat line, so the account eats on its walk to the start.
         let entryEatTo: number | null = null;
         let entryCheckDone: EntryCheck | null = null;
-        const fed = () => (st()?.player?.hp ?? 0) >= (entryEatTo ?? 0) || !pack().some((i) => MEALS.includes(i.id) && i.count > (reservedEdible(need)[i.id] ?? 0));
+        const fed = () => (st()?.player?.hp ?? 0) >= (entryEatTo ?? 0) || !pack().some((i) => isMeal(i.id) && i.count > (reservedEdible(need)[i.id] ?? 0));
         const startSustain = () => startQuestSustain(
             {
                 sdk: s.sdk,
@@ -2966,12 +2964,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             let curSlots = requiredSlots();
             let lowFoodFiller = false;
             if ((quest === 'upass' || quest === 'horror') && 28 - stays - curSlots > 1) {
-                const highMeals = [385, 373, 379, 365].reduce((n, id) => n + countItems(pack(), id) + countItems(rows(), id), 0);
+                const highIds = mealIds().filter((id) => (questFoodDefinitions().get(id)?.heal ?? 0) >= 12);
+                const highMeals = highIds.reduce((n, id) => n + countItems(pack(), id) + countItems(rows(), id), 0);
                 const minHighMeals = quest === 'upass' ? 14 : 12;
                 if (highMeals < minHighMeals) {
                     lowFoodFiller = true;
                     let wantExtra = Math.min(10, Math.max(0, 28 - stays - curSlots - 1));
-                    for (const mid of [329, 333, 361, 1891, 2309]) {
+                    for (const mid of mealIds().filter((id) => !highIds.includes(id))) {
                         if (wantExtra <= 0) break;
                         const planned = p.withdraw.find((w) => w.id === mid)?.count ?? 0;
                         const avail = countItems(rows(), mid) - planned;

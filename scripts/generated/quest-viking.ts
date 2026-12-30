@@ -13,6 +13,7 @@
 // bot passes (viking_honour_death, viking_thorvald.rs2:386-423).
 // VK_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
+import { mealIds } from '../../packages/core/src/meals';
 import { componentId } from '../../packages/core/src/logout';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { clientBlocked, clientReach } from '../../packages/core/src/reach';
@@ -156,7 +157,6 @@ export function vikingChainBackFrom(has: (id: number) => boolean): number {
 }
 
 // Ordinary meals acceptable in live quest sweeps without touching edible quest ingredients.
-export const VIKING_FOOD_IDS = [385, 373, 379, 365, 361, 329, 333] as const;
 export const VIKING_RESERVED_FOOD: Readonly<Record<number, number>> = {
     [ITEM.beer]: 1,
     [ITEM.cabbage]: 1,
@@ -352,7 +352,7 @@ export function shouldVikingCamelotTele(o: {
 }
 
 export async function runQuestViking(): Promise<void> {
-const q = await openQuest({ cap: 24000, eatAt: 40, food: [...VIKING_FOOD_IDS], reservedFood: VIKING_RESERVED_FOOD, burst: true });
+const q = await openQuest({ cap: 24000, eatAt: 40, food: [...mealIds()], reservedFood: VIKING_RESERVED_FOOD, burst: true });
 const FROM = q.stageName('VK_FROM', STAGES);
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {

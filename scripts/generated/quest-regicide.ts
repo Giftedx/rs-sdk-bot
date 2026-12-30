@@ -19,6 +19,7 @@
 // from a planner that keeps every shortest path between two waypoints off those tiles (scratchpad up/tir.ts).
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest, resolveQuestFood } from './quest-lib';
+import { isMeal, mealIds, mealsToTake } from '../../packages/core/src/meals';
 import { foodTotalHeal, oneBiteFood, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -93,22 +94,19 @@ export const LEG = {
 const COAL_PLAN = '1110001010101000';
 
 
-export const REGICIDE_FOOD: readonly number[] = [385, 379, 373, 365, 361, 329, 333, 2309, 2003];
 // quest_regicide.rs2:513-528 takes ~3t approach + p_delay(0) + forcewalk2 + 2*p_delay(1) + forcewalk2 + p_delay(0)
 // (~17t) before inv_del(regicide_barrel_lid_fused), and :594-597 runs p_teleport(2183,3185) + p_delay(3) (4 delayed ticks).
 export const REGICIDE_CATAPULT_WAIT_TICKS = 24;
 export const REGICIDE_CATAPULT_POST_TELEPORT_TICKS = 4;
 
-/** The bank food of a refill: the fish list, then cakes and a meat pizza. */
-const RETURN_BANK_FOOD = [...REGICIDE_FOOD, 1891, 2293, 1893, 1895];
 // Refill after the still frees the coal slots. Keep room for cloth, orbs and badges.
 export const QUICKLIME_RESERVE = 45 + 8 + 1;
 export function returnMeals(hp: number, pack: readonly {id: number; count: number}[], bank: Record<number, number>, target = RETURN_SUPPLY) {
     // Supply counts every meal the eater takes, cakes and bread included.
-    const supply = hp + totalAvailableHeal(pack, resolveQuestFood(REGICIDE_FOOD));
+    const supply = hp + totalAvailableHeal(pack, resolveQuestFood());
     let short = target - supply, free = 28 - pack.length - 5;
     const requests: { id: number; amount: number }[] = [];
-    for (const id of RETURN_BANK_FOOD) {
+    for (const id of mealIds()) {
         const heal = foodTotalHeal(id);
         if (!heal || short <= 0 || free <= 0) continue;
         const amount = Math.min(free, bank[id] ?? 0, Math.ceil(short / heal));
@@ -133,7 +131,7 @@ export const RETURN_FLOOR = 140;
 const BAKER_RESTOCK_WAIT = 300;
 // The items of the second pass, the catapult and the last teleport.
 const RETURN_KIT = new Set([ITEM.fused, ITEM.rabbit, ITEM.rope, ITEM.spade, ITEM.bow, ITEM.arrow, ITEM.unlit, ITEM.lit, ITEM.tinderbox, 555, 563, 995]);
-export const keepForReturn = (id: number) => RETURN_KIT.has(id) || (id !== ITEM.rawRabbit && resolveQuestFood(REGICIDE_FOOD).includes(id));
+export const keepForReturn = (id: number) => RETURN_KIT.has(id) || (id !== ITEM.rawRabbit && resolveQuestFood().includes(id));
 /** Coins for the Baker's meals below. */
 const BAKER_COINS = 400;
 const STALL_THIEVING = 5, STALL_CAP = 300;
@@ -175,8 +173,8 @@ export function regicideBankWithdrawals(hasCookedRabbit: boolean, needCoal = tru
 export const regicideBombReady = (journalStage: number, has: (id: number) => boolean): boolean =>
     journalStage === 11 && has(ITEM.fused) && has(ITEM.rabbit);
 
-const FALADOR_DEPOSITS = new Set([385, 379, 373, 365, 361, 329, 333, 2309, 2003, ITEM.pestle, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]);
-export const keepForRegicide = (id: number) => !FALADOR_DEPOSITS.has(id);
+const FALADOR_DEPOSITS = new Set([ITEM.pestle, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]);
+export const keepForRegicide = (id: number) => !FALADOR_DEPOSITS.has(id) && !isMeal(id);
 
 // idris.rs2 releases the player and deletes both scouts together, after the last page closes.
 export function ambushBusy(npcs: readonly { id: number }[], finalPage: boolean): boolean {
@@ -197,7 +195,7 @@ const PART_BLOCK = (part: RegicidePart, r: number): string => ({
     castle: 'start', 'pass 1': 'start', 'tirannwn 1': r >= 8 ? 't8' : 'tir1', falador: 'falador', 'pass 2': r === 12 ? 'home' : 'up2', 'tirannwn 2': 'tir2', home: 'home',
 })[part];
 
-const q = await openQuest({ cap: 12000, eatAt: EAT_AT, food: [...REGICIDE_FOOD], burst: true });
+const q = await openQuest({ cap: 12000, eatAt: EAT_AT, food: [...mealIds()], burst: true });
 const START = q.stageName('RG_FROM', STAGES);
 // The journal stage of a jN start, else 0; done(n): the journal shows stage n reached.
 const R = START.startsWith('j') ? Number(START.slice(1)) : 0;
@@ -731,15 +729,11 @@ try {
             bankBread = countById(q.st()?.bank?.items ?? [], BREAD);
             const loaves = deathAhead() ? chadwellBread(bankBread + q.cnt(BREAD), 0, BREAD_COINS)?.count ?? 0 : 0;
             if (loaves && q.cnt(COINS) < BREAD_COINS) await q.s.bot.withdrawItem(/^coins$/i, BREAD_COINS - q.cnt(COINS));
-            const bankSet = new Set((q.st()?.bank?.items ?? []).filter((b: any) => b.count > 0).map((b: any) => (b.name ?? '').toLowerCase()));
             // A run that crosses next uses up no coal and no bomb part, so nothing frees the slots of the crossing.
             const free = () => 28 - q.inv().length - loaves - (loaves && crossNext ? CROSSING_SLOTS : 0);
-            for (const [name, re] of [['shark', /^shark$/i], ['lobster', /^lobster$/i], ['swordfish', /^swordfish$/i], ['bass', /^bass$/i], ['tuna', /^tuna$/i], ['salmon', /^salmon$/i], ['trout', /^trout$/i]] as const) {
-                if (!bankSet.has(name)) continue;
-                const n = free();
-                if (n <= 0) break;
-                await q.s.bot.withdrawItem(re, n).catch(() => {});
-            }
+            const stock = Object.fromEntries((q.st()?.bank?.items ?? []).map((b: any) => [b.id, b.count]));
+            // Bread stays: it is the kit of Death Plateau.
+            await withdrawIdsChecked(prepHandle(q), mealsToTake(stock, Infinity, free(), { [BREAD]: Infinity }));
             await closeBankChecked(prepHandle(q));
             if (q.st()?.bank?.isOpen) await q.fail('Falador bank stayed open');
         }

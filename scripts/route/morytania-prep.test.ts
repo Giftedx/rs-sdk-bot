@@ -86,7 +86,7 @@ test('owned salmon covers the worst Treus fight, so the shark trip fishes only w
     expect(fightMeals('hauntedmine', 99)).toBe(9);
     expect(treusSharkShortfall(stock(0, 0, 0), 99)).toBe(9);
     expect(treusSharkShortfall(id => (id === 373 ? 6 : 0), 99)).toBe(3);
-    // The Treus script eats a cake after its MINE_FOOD (openQuest resolveQuestFood), so cakes count at 12 a cake.
+    // The Treus script eats a cake too (openQuest resolveQuestFood), so cakes count at 12 a cake.
     expect(treusSharkShortfall(id => (id === 1891 ? 200 : 0), 99)).toBe(0);
     expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true).needFallbackSharks).toBe(false);
     // At 30 hitpoints the trip fishes the sharks of Treus and those of the Priest in Peril fight, not the 22 of the method's own target.
