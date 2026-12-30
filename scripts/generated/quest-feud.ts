@@ -14,7 +14,6 @@ import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, F
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop } from '../../packages/workers/src/quest/prep-utils';
-import { shouldFireSlayerSpec } from '../../packages/workers/src/combat/slayer-training';
 import { componentId } from '../../packages/core/src/logout';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
@@ -38,7 +37,7 @@ const PICTURE = { id: 6276, x: 3374, z: 2974, level: 1 };
 const TABLE = { id: 6246, x: 3356, z: 2957 };
 const FRESH_HEAP = 6257;
 const SAFE = 'the_feud_safe', CODE = ['over_model1', 'over_model1', 'overstate_model2', 'overstate_model3', 'overstate_model5', 'overstate_model8'];
-const HANDS = 9, WEAPON = 3;
+const HANDS = 9;
 const NPC = {
     ali: /^Ali Morrisane$/i, shantay: /^Shantay$/i, drunk: /^Drunken Ali$/i, barman: /^Ali The barman$/i, thug: /^Menaphite Thug$/i, operator: /^Ali the Operator$/i, bandit: /^Bandit$/i,
     camel: /^Ali the Camel Man$/i, kebab: /^Ali the Kebab seller$/i, market: /^Market seller$/i, urchin: /^Street urchin$/i, villager: /^Villager$/i, hag: /^Ali the Hag$/i, snake: /^Desert snake$/i,
@@ -68,7 +67,7 @@ try {
     const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
     const maxHp = () => q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const strength = () => ({ points: q.st()?.prayers?.prayerPoints ?? 0, level: q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1, hp: q.hp(), maxHp: maxHp(), heal: totalAvailableHeal(q.inv() as { id: number; count: number }[], q.food) });
-    /** The altar beside the Lumbridge landing, on the way to Ali Morrisane. */
+    /** The altar beside the Lumbridge landing. The sweep fills the points before the quest, so this is for a start in the middle. */
     const pray = async () => {
         if (!fightNeeds(strength()).pray || !q.near(LUMBRIDGE.x, LUMBRIDGE.z, 60)) return;
         await shut();
@@ -83,7 +82,6 @@ try {
         if (inDesert() || (stage() > 0 && !n.disguise && !n.pass)) return;
         if (stage() === 0 || n.disguise) {
             await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
-            await pray();
             await go('Ali Morrisane', { ...ALI, tol: 3 });
             const pats = stage() === 0
                 ? [/^If you are, then why are you still selling/i, /^I'd like to help you but/i, /^I'll find you your help/i, /^Okay\.$/i]
@@ -187,7 +185,7 @@ try {
         let waited = 0, next = 0;
         const victim = () => {
             const known = (q.st()?.nearbyNpcs ?? []).map((n: any) => ({ index: n.index, x: n.x, z: n.z, name: n.name ?? '', live: n }));
-            const at = q.pos()!, open = known.filter((n: any) => NPC.villager.test(n.name) && n.live.reachable !== false && n.live.distance <= 14 && q.T() - (seen.get(n.index) ?? -99) > 5);
+            const at = q.pos()!, open = known.filter((n: any) => NPC.villager.test(n.name) && n.live.reachable !== false && n.live.distance <= 14 && q.T() - (seen.get(n.index) ?? -99) > 2);
             return quietVillagers(open, known, { x: at.worldX, z: at.worldZ }, inSight)[0] as { npc: any; crowd: number } | undefined;
         };
         const crowdOf = (index: number) => {
@@ -267,22 +265,11 @@ try {
         const refusal = strength().points < 10 ? fightRefusal(q.hp(), maxHp(), !!q.meal()) : undefined;
         if (refusal) await q.fail(`too weak for ${foe.source}: ${refusal}`);
         await holdBlade();
-        // The special of a dragon dagger hits twice for a quarter of the energy.
-        let lastSpecial = -9;
-        const special = async () => {
-            const weapon = q.s.sdk.getEquipment().find((e: any) => e.slot === WEAPON)?.id;
-            const bar = shouldFireSlayerSpec(weapon, q.st()?.specialEnergy, q.st()?.specialActive, undefined, q.T(), lastSpecial);
-            if (!bar) return;
-            lastSpecial = q.T();
-            console.log(`FEUD_SPECIAL ${JSON.stringify({ t: q.T(), energy: q.st()?.specialEnergy })}`);
-            await q.s.direct({ type: 'clickComponent', componentId: componentId(bar), reason: 'SDK' });
-        };
         const guard = q.protectPrayer(PROTECT_FROM_MELEE);
         try {
             while (stage() < after) {
                 const n = npcs(foe)[0];
                 if (!n) { await talk(`${foe.source}`, leader, at, [], () => npcs(foe).length > 0 || stage() >= after); await shut(); continue; }
-                await special();
                 await q.attackNpc(n, { keepTarget: true });
                 await q.waitTicks(1);
             }

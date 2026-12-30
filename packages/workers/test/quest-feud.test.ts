@@ -92,11 +92,14 @@ test('a witness behind a wall does not count, and of two quiet villagers the nea
     expect(order(wall)).toEqual([[1, 0], [2, 0]]);
 });
 
-test('the two fights wait for prayer points, and for food only with low hitpoints', () => {
+test('the two fights wait for prayer points or for the hitpoints that they cost without prayer', () => {
     const me = { points: 94, level: 99, hp: 99, maxHp: 99, heal: 0 };
     expect(feudWeak(me)).toBe(false);
-    expect(feudWeak({ ...me, points: 0 })).toBe(true);
+    // The second fight starts with what the first left, and a trip to an altar costs more than it gives.
+    expect(feudWeak({ ...me, points: 36 })).toBe(false);
+    expect(feudWeak({ ...me, points: 0 })).toBe(false);
+    expect(feudWeak({ ...me, points: 0, hp: 47 })).toBe(true);
+    expect(feudWeak({ ...me, points: 0, hp: 47, heal: 54 })).toBe(false);
     expect(feudWeak({ ...me, hp: 47 })).toBe(true);
-    expect(feudWeak({ ...me, hp: 47, heal: 70 })).toBe(false);
-    expect(feudWeak({ ...me, points: 0, hp: 47, heal: 70 })).toBe(true);
+    expect(feudWeak({ ...me, hp: 60 })).toBe(false);
 });

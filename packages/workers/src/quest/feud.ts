@@ -1,7 +1,7 @@
 // The Feud (vendor/rs-sdk quest_feud): what the state of the quest says about the next step and the goods it still uses.
 // The server transmits %main_feud_var (varp 435) and %feud_var_multi (436), so a new login resumes from them.
 
-import { fightNeeds, type FightState } from './favour';
+import type { FightState } from './favour';
 
 export const FEUD_VARP = 435;
 export const FEUD_MULTI_VARP = 436;
@@ -112,8 +112,9 @@ export function urchinToHire<T extends Seen & { distance: number; reachable?: bo
     return urchins.filter(u => u.reachable !== false && !refused.has(u.index) && sees(u)).sort((a, b) => a.distance - b.distance)[0];
 }
 
-/** True when the two fights need an altar or meals first: too few prayer points, or low hitpoints with too little food. */
-export function feudWeak(o: FightState): boolean {
-    const need = fightNeeds(o);
-    return need.pray || (o.hp < Math.ceil(o.maxHp * 0.7) && need.heal > 0);
-}
+/** The points for one fight under a flicked Protect from Melee: the two fights use 32 to 44 together. */
+const FIGHT_POINTS = 20;
+/** Without prayer the two fights took up to 70 hitpoints, and quest-lib retreats at a quarter of the level. With prayer a fight took under 20. */
+const BARE_HP = 95, GUARDED_HP = 50;
+/** True when an account must not start one of the two fights as it is. The check of the sweep at the start of the quest is in sweep-travel.ts. */
+export const feudWeak = (o: Pick<FightState, 'points' | 'hp' | 'heal'>): boolean => o.hp + o.heal < (o.points < FIGHT_POINTS ? BARE_HP : GUARDED_HP);
