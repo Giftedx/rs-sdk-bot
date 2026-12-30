@@ -264,7 +264,8 @@ try {
         const refusal = strength().points < 10 ? fightRefusal(q.hp(), maxHp(), !!q.meal()) : undefined;
         if (refusal) await q.fail(`too weak for ${foe.source}: ${refusal}`);
         await holdBlade();
-        // A prayer pulse misses half of the blows of the Tough Guy, so the prayer stays on.
+        // The guard lets a blow under a tenth of the hitpoints through (choice.ts WORTH_PART), and the Tough Guy hits 7. The
+        // prayer stays on instead: the row takes the same ticks and Roving Elves, which comes later, starts with more hitpoints.
         const protect = q.protectPrayer as (prayer: number, mode?: 'steady') => { release(): void };
         const guard = protect(PROTECT_FROM_MELEE, 'steady');
         try {

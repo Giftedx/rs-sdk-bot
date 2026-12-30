@@ -1684,9 +1684,9 @@ export interface LateQuest { /** The worker's key (quest/chain.ts). */ quest: st
 export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     // From Varrock to the reward and out of Tirannwn: 1,732, 1,758 and 1,706 ticks (extra:roving-full, hosted run 52644050771, seeds 7, 8, 9).
     'roving-elves': { quest: 'roving', row: 'fishing-contest', qp: 1, ticks: 1_732, xp: { strength: 250_000 } },
-    // From the shore of Karamja to Ali Morrisane: @@F@@.
+    // From the shore of Karamja to Ali Morrisane: 936, 993 and 1,057 ticks (extra:feud-full, hosted run 52650142009, seeds 7, 8, 9).
     // Its Thieving XP saves 573 ticks of thieve-knights. Before Thieving 99 the rest would cost each open board.
-    'the-feud': { quest: 'feud', row: 'fishing-contest', qp: 1, ticks: 1_000, xp: { thieving: 375_000 } },
+    'the-feud': { quest: 'feud', row: 'fishing-contest', qp: 1, ticks: 993, xp: { thieving: 375_000 } },
     // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
     'the-golem': { quest: 'golem', row: 'fishing-contest', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 } },
 };

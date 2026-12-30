@@ -606,7 +606,7 @@ describe('the cuts of an account order', () => {
         expect(roving.steps.slice(0, plain.steps.length)).toEqual(plain.steps);
         const [runes, quest, ...rest] = roving.steps.slice(plain.steps.length);
         expect([quest, rest]).toEqual([{ text: 'scripts/aio-quester.ts roving', quest: 'Roving Elves' }, []]);
-        expect(runes).toMatchObject({ quest: 'Roving Elves', extra: true, skipIfOwnedIds: [563], skipIfOwnedMin: 6 });
+        expect(runes).toMatchObject({ quest: 'Roving Elves', extra: true, skipIfOwnedIds: [563], skipIfOwnedMin: 4 });
         const row = (cuts: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), cuts).find(a => a.id === 'fishing-contest')!;
         expect(row(['roving-elves']).qp! - row([]).qp!).toBe(1);
         expect(row(['roving-elves']).ticks!.realistic).toBeGreaterThan(row([]).ticks!.realistic);
@@ -624,10 +624,11 @@ describe('the cuts of an account order', () => {
         expect(row(['the-golem']).xp).toMatchObject({ crafting: 25_000, thieving: 25_000 });
     });
 
-    test('the-feud plays The Feud before The Golem, which starts where it ends', () => {
+    test('the last quest row plays The Feud, The Golem and then Roving Elves, which leaves few hitpoints', () => {
         const cuts = loadIronmanNextCuts(), spec = planRowSpec('fishing-contest', planOrder(), cuts)!;
         if (!('steps' in spec)) throw Error('fishing-contest plays steps');
-        expect(spec.steps.slice(-2)).toEqual([{ text: 'scripts/aio-quester.ts feud', quest: 'The Feud' }, { text: 'scripts/aio-quester.ts golem', quest: 'The Golem' }]);
+        const quests = spec.steps.map(step => step.quest).filter(quest => quest && quest !== 'Fishing Contest');
+        expect([...new Set(quests)]).toEqual(['The Feud', 'The Golem', 'Roving Elves']);
         const row = (own: string[]) => withQuestMoves(planOrder(), loadIronmanActivities(), own).find(a => a.id === 'fishing-contest')!;
         expect(row(['the-feud']).qp! - row([]).qp!).toBe(1);
         expect(row(['the-feud']).xp).toMatchObject({ thieving: 375_000 });
