@@ -168,11 +168,15 @@ export function tombGoesOn(state: any, food: boolean): boolean {
 
 /**
  * On the way out of the falls at 0 prayer points the flee guard counts each spider at its full hit, and its stop ended a
- * row at 10 of 10 Hitpoints, one tick before the ledge exit. The way out is the escape, so nothing cuts it off.
+ * row at 10 of 10 Hitpoints, one tick before the ledge exit. The way out is the escape, so nothing cuts it off. The walk
+ * from the barrel to the altar passes four Moss giants, and the last point can run out beside them (hosted run 52697460848
+ * seed 13, tick 1214). The box goes on past them for the 16 ticks that the HP floor acts after a hit.
  */
 export function fallsWayOut(state: any, food: boolean): boolean {
     const p = state?.player;
-    return !food && !!p && p.worldX >= 2550 && p.worldX <= 2610 && p.worldZ >= 9855 && p.worldZ <= 9925;
+    if (food || !p) return false;
+    const { worldX: x, worldZ: z } = p;
+    return (x >= 2550 && x <= 2610 && z >= 9855 && z <= 9925) || (x >= 2535 && x <= 2600 && z >= 3350 && z <= 3420);
 }
 /**
  * The guards leave the falls to this script when the pack has nothing left that the HP floor eats. With 10 Hitpoints the
@@ -1195,10 +1199,8 @@ try {
     // direct client path across the hall and leave before opening the door if low.
     const leaveHall = async () => {
         goOnInFalls(s);
-        try {
-            await dash('return to ledge exit', [[2575,9863]]);
-            await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
-        } finally { hpFloorOf(s)?.configure({ plannedLowHp: undefined }); }
+        await dash('return to ledge exit', [[2575,9863]]);
+        await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
         giantCover?.release();
         giantCover = undefined;
         await step('return barrel', () => opLoc(LOC.barrel), () => near(2527,3413,4), 15, 4);
