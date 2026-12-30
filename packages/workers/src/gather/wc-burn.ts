@@ -143,6 +143,12 @@ export function shouldCollectQuestAsh(o: {
     return o.burnNeed <= Math.max(50, o.packSize * 2);
 }
 
+/** Whether the row looks for a quest ash now: after a burn pass by shouldCollectQuestAsh, and between two logs once the
+ *  last pass is burnt. Most fires of the last pass are still alive when it ends, and their ashes fall beside the trees. */
+export function questAshMoment(o: { afterBurn: boolean; saveAsh: boolean; ashTaken: number; burnNeed: number; packSize: number; packHeld: number }): boolean {
+    return o.packHeld < 26 && (o.afterBurn || o.burnNeed <= 0) && shouldCollectQuestAsh(o);
+}
+
 // Skip the pre-Lumbridge site bank visit when an existing bank observation already proves the bank holds neither a
 // knife nor an axe of steel+ tier and the account already carries 200+ coins to buy a steel axe at Bob's: go straight
 // to Lumbridge (knife + Bob) and visit the site bank once afterwards to deposit clutter and take the tinderbox.
