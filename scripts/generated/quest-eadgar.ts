@@ -371,7 +371,7 @@ try {
     if (from('items')) {
         // 5. Eadgar takes the logs, 10 grain and 5 chickens (70); the robe is still missing. At 71 he owes part of them
         // and takes only that part (quest_eadgar.rs2 eadgar_scarecrow_items), so the talk ends on his line for the
-        // items that are left, not on an empty grain stack. Bench: extra:sweep-eadgar-resume-71.
+        // items that are left, not on an empty grain stack. Bench: extra:sweep-eadgar-resume-71, extra:sweep-eadgar-resume-15.
         await eadgar('eadgar items', [], () => q.sawText(/you now need no logs,\s+no chickens,\s+no grain/i));
         q.milestone(70);
         await falador(TEGID);

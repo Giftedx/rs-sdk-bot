@@ -804,6 +804,9 @@ try {
     // A sweep resume can stand outside the falls (the live MoreHaggis run left by the ledge exit to 2527,3413 with 6
     // prayer points): with the amulet and the urn it skips steps 1-5 and goes back in by the ledge door.
     const from = (s as { questFrom?: number }).questFrom;
+    // Bench: extra:sweep-waterfall-resume-4-tomb, extra:sweep-waterfall-resume-4-pebble, extra:sweep-waterfall-resume-4-death,
+    // extra:sweep-waterfall-resume-6-pillars, extra:sweep-waterfall-resume-8-raised, extra:sweep-waterfall-resume-8-raised-out.
+    // A hit and a death in the tomb in the row itself: extra:waterfall-tomb-hit, extra:waterfall-tomb-death.
     const wayOn = waterfallWayOn(from, p0 && { x: p0.worldX, z: p0.worldZ }, id => cnt(id) + s.sdk.getEquipment().filter((i: any) => i.id === id).length);
     const fromLedge = !inFalls() && wayOn === 'ledge';
     const inRoom = wayOn === 'puzzle' || wayOn === 'raised';

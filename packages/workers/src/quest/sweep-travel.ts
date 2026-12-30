@@ -1715,7 +1715,7 @@ function goToReserved(
 /**
  * Out of Glarial's tomb by its ladder. A stopped Waterfall Quest logs in between the giants, and with 10 Hitpoints and no
  * prayer point the danger check of the trip planner refuses each walk: it finds "no route" to any bank. The walk to the
- * ladder is the escape, so the danger check and the HP floor leave it alone.
+ * ladder is the escape, so the danger check and the HP floor leave it alone. Bench: extra:sweep-waterfall-resume-4-tomb-empty.
  */
 export async function leaveGlarialsTomb(s: Session, to: Tile, signal?: AbortSignal): Promise<Walked> {
     const inside = () => inGlarialsTomb(atTile(s));
