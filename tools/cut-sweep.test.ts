@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, dropResult, dropTable, liveCuts, liveScore, LIVE_SETS, parseSweepArgs, readCut, recut, rescaled, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -138,6 +138,7 @@ describe('a live row', () => {
         const world = { ...args, sets: [...LIVE_SETS, 'SIM_LIVE_DOORS=hard', 'SIM_LATE_CLICKS=0.04'] };
         expect(parseSweepArgs(sweepRouteArgs(world))).toEqual(world);
         expect(() => parseSweepArgs(sweepRouteArgs({ ...args, sets: ['SIM_LIVE_DOORS=2'] }))).toThrow('--probe-cuts');
+        expect(parseSweepArgs(sweepRouteArgs({ ...args, alone: 25 }))).toEqual({ ...args, alone: 25 });
         expect(() => parseSweepArgs(sweepRouteArgs({ ...args, crash: true }))).toThrow('--probe-cuts');
     });
     test('has no cut, and its ticks stand beside the live ticks', () => {
@@ -146,4 +147,14 @@ describe('a live row', () => {
         const played = (ticks: number, ok = true) => ({ ...readCut(cut!, 7, `AUDIT_STAGE ${JSON.stringify({ ok, ticks })}`, null, 1) });
         expect(liveScore([played(1_090), played(700), played(0, false)])).toBe('LIVE_SCORE {"rows":2,"near":1,"live":2000,"practice":1790,"failed":1}');
     });
+});
+
+test('a lost connection at a dangerous tick reads its own drop, and a death comes first in the table', () => {
+    const tries = (low: number) => `ROW_TRY {"at":412,"how":"drop","position":[2604,3167,0],"stood":25,"hp":10,"low":${low}}\n`
+        + `ROW_TRIES {"stops":[{"at":100,"how":"drop","stood":23,"hp":30,"low":28},{"at":412,"how":"drop","stood":25,"hp":10,"low":${low}}],"of":2,"attacks":[],"armed":0}`;
+    const cut = { row: 'fight-arena', at: 0, tick: 0, tasks: 0, uncut: 722 };
+    const drop = (low: number) => dropResult({ at: 387, hp: 11, loss: 9 }, readCut(cut, 7, 'AUDIT_STAGE {"i":5,"ok":true,"ticks":800}', tries(low), 1), tries(low));
+    expect(drop(0)).toMatchObject({ at: 387, hp: 10, low: 0, stood: 25, position: [2604, 3167, 0], ok: true });
+    const row = { ...readCut(cut, 7, 'AUDIT_STAGE {"i":5,"ok":true,"ticks":700}', '', 1), drops: [drop(4), drop(0)] };
+    expect(dropTable([row]).split('\n').map(l => l.slice(0, 5))).toEqual(['DEATH', 'lives']);
 });
