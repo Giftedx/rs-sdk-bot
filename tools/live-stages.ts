@@ -162,11 +162,12 @@ export function sessionOf(lines: Iterable<string>): Session {
         frames.push({ t, ...me, players, cover, stageTick: part.ticks });
         if (frames.length > 400) frames.shift();
         if (/"(?:combatEvents|gameMessages)":/.test(line)) {
-            const d = (JSON.parse(line) as { d: { combatEvents?: { tick: number; type: string; damage: number }[]; gameMessages?: { text: string; tick: number }[] } }).d;
+            const d = (JSON.parse(line) as { d: { combatEvents?: { tick: number; type: string; damage: number; targetType?: string }[]; gameMessages?: { text: string; tick: number }[] } }).d;
             // Each state repeats the last events, and two hits of one tick can be equal.
             const inLine = new Map<string, number>();
             for (const c of d.combatEvents ?? []) {
-                if (c.type !== 'damage_taken') continue;
+                // A hit of another player on a monster is `damage_taken` too, with the monster as its target.
+                if (c.type !== 'damage_taken' || c.targetType !== 'player') continue;
                 const same = `${c.tick} ${c.damage}`, nth = (inLine.get(same) ?? 0) + 1, key = `${same} ${nth}`;
                 inLine.set(same, nth);
                 if (told.has(key)) continue;
