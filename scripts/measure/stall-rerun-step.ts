@@ -1,5 +1,5 @@
 // Practice only: the step of scripts/measure/stall-rerun.ts. It talks to the Cook. With `stand` it then never answers his
-// first page, as the live script before the boss of Haunted Mine did; with `answer` it ends the talk.
+// first page, as the live script before the boss of Haunted Mine did; with `answer` it goes on to the next page.
 // Usage: bun scripts/measure/stall-rerun-step.ts <bot> stand|answer
 import { finish, openBot } from '../../packages/core/src/bot';
 import { waitTicks } from '../../packages/core/src/ticks';
@@ -14,5 +14,7 @@ await s.direct({ type: 'interactNpc', npcIndex: cook!.index, optionIndex: talk!.
 for (let i = 0; i < 20 && !open(); i++) await waitTicks(s, 1);
 if (!open()) await finish([s], false, 'the Cook opened no page');
 if (mode === 'stand') { console.log(`MILESTONE stand from ${s.tick()}`); for (let i = 1; ; i++) { await waitTicks(s, 1); if (i % 25 === 0) console.log(`MILESTONE stand ${i} ticks at ${Math.round(performance.now())} ms`); } }
-for (let i = 0; i < 60 && open(); i++) { if (!s.sdk.getDialog()?.isWaiting) void s.sdk.sendClickDialog(0); await waitTicks(s, 1); }
-await finish([s], !open(), 'the page is answered');
+const words = () => JSON.stringify(s.sdk.getState()?.dialog?.allComponents?.map((c: { text?: string }) => c.text) ?? null), first = words();
+void s.sdk.sendClickDialog(0);
+for (let i = 0; i < 10 && words() === first; i++) await waitTicks(s, 1);
+await finish([s], words() !== first, 'the first page is answered');
