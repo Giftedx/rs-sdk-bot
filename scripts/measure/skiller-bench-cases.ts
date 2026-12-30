@@ -2692,8 +2692,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 92 }, { id: 1590, count: 1 },
           { id: 536, count: 27 }, { id: 385, count: 60 }, { id: 563, count: 24 }, { id: 556, count: 90 }, { id: 555, count: 20 }, { id: 995, count: 13_000 }] },
     },
-    // The last kills on a shelf that other players keep at 40 arrows, with the live crowd at the camp: 100 arrows give about 8 of 12 kills, a refill leaves about 70
-    // arrows, which are enough for the kills that are left (campMinArrows). The output is the ticks of the whole step.
+    // The last kills on a shelf that other players keep at 40 arrows, with the live crowd at the camp: 100 arrows give about 8 of
+    // 12 kills, and each refill buys a few. A trip that starts with fewer arrows than campMinArrows asks can end with no kill.
     {
       key: 'extra:ranged-dragons-last-kills', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow'],
