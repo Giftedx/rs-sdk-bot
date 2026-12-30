@@ -10,7 +10,6 @@ import { finishCombat, RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/com
 import { npcId, objId } from '../../../core/src/content-facts';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
-import { sessionFeeds } from '../../../core/src/hp-floor';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -252,13 +251,6 @@ export function combatFoodWanted(conf: { requireTelegrab?: boolean; food?: numbe
 export const combatFoodHeld = (inventory: readonly { id: number; count: number }[]): number =>
     inventory.reduce((n, i) => n + (PLAIN_FOOD.includes(i.id) ? i.count : 0), 0);
 
-// The food that keeps the run in the fight. With none of PLAIN_FOOD it is 1 while a guard of the session eats from the pack
-// (hp-floor.ts sessionFeeds): the Hitpoints floor eats bread and cakes too. A bank trip counts PLAIN_FOOD alone.
-export const combatFoodFor = (s: { sdk: { getInventory(): readonly { id: number; count: number }[] } }): number => {
-    const pack = s.sdk.getInventory();
-    return combatFoodHeld(pack) || Number(sessionFeeds(s, pack));
-};
-
 // PLAIN_FOOD ids, the highest heal first: the order in which a bank trip withdraws them.
 let combatFoodOrder: number[] | undefined;
 export function combatFoodByHeal(): readonly number[] {
@@ -326,7 +318,7 @@ export async function withdrawCombatFood(s: CombatSession, want: number): Promis
         if (requests.length) {
             await withdrawFastOrBot(s, requests, { timeoutTicks: 6 });
         }
-        return combatFoodFor(s);
+        return held();
     }
     for (const id of combatFoodByHeal()) {
         const before = held();
@@ -337,7 +329,7 @@ export async function withdrawCombatFood(s: CombatSession, want: number): Promis
         if (!(await s.bot.withdrawItem(row, Math.min(need, row.count), { asNote: false })).success) continue;
         await waitUntil(s, () => held() > before, { timeoutTicks: 6 });
     }
-    return combatFoodFor(s);
+    return held();
 }
 
 export async function bankCombatLoot(s: CombatSession, drops: RegExp, extraIds: readonly number[] = []) {
@@ -3137,7 +3129,7 @@ async function engageGenericCombatTarget(
             break;
         }
         if (
-            (ctx.foodWant > 0 && combatOutOfFood(ctx.hp(), ctx.maxHp(), combatFoodFor(s)))
+            (ctx.foodWant > 0 && combatOutOfFood(ctx.hp(), ctx.maxHp(), combatFoodHeld(s.sdk.getInventory())))
             || combatPrayerShort(ctx.targetKey, ctx.prayer(), ctx.prayerFloor, 'leave')
         ) {
             break;
@@ -3473,7 +3465,7 @@ export async function runGenericCombatSession(
         };
         // A run at its eat level with no food, or one that cannot enter for its Prayer points, refuses before the
         // potion cleanup owns a bank return.
-        const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodFor(s), foodWant);
+        const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodHeld(s.sdk.getInventory()), foodWant);
         if (noFood0) throw Error(noFood0);
         let needInitLoadoutBank = false;
         if (!opts.walk && dungeonGiant && bankPack && allowBury && prayerGoal === 99 && !untilTargets) {
@@ -3564,7 +3556,7 @@ export async function runGenericCombatSession(
             }
             // No food left (or below target resupply floor after a fight): bank before crowdDanger trips. When the bank has
             // none either, the run fights on while its Hitpoints alone cover the fight.
-            const heldFood = combatFoodFor(s);
+            const heldFood = combatFoodHeld(s.sdk.getInventory());
             if (foodWant > 0 && !(foodless && admissionGuard?.foodOptional()) && (heldFood === 0 || (!justBanked && targetConf.resupplyFood !== undefined && heldFood <= targetConf.resupplyFood))) {
                 await bankUntil();
                 continue;
@@ -4116,7 +4108,7 @@ export async function runMeleeGatherCli(
 
         // A run at its eat level with no food, or one that cannot enter for its Prayer points, refuses before the
         // potion cleanup owns a bank return.
-        const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodFor(s), foodWant);
+        const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodHeld(s.sdk.getInventory()), foodWant);
         if (noFood0) throw Error(noFood0);
         let needInitLoadoutBank = false;
         if (loadoutOn() && !cowStop.stop() && !lifeDied()) {
@@ -4212,7 +4204,7 @@ export async function runMeleeGatherCli(
             }
             // No food left (or below target resupply floor after a fight): bank before crowdDanger trips. When the bank has
             // none either, the run fights on while its Hitpoints alone cover the fight.
-            const heldFood = combatFoodFor(s);
+            const heldFood = combatFoodHeld(s.sdk.getInventory());
             if (foodWant > 0 && !(foodless && admissionGuard?.foodOptional()) && (heldFood === 0 || (!justBanked && targetConf.resupplyFood !== undefined && heldFood <= targetConf.resupplyFood))) {
                 await bankUntil();
                 continue;

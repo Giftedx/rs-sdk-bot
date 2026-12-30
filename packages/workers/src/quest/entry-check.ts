@@ -10,9 +10,9 @@ export const ENTRY_HP = 0.75;
 /** The hitpoints of extra meals for an account that goes on with a poison and owns no dose. */
 export const POISON_MEAL_HP = 30;
 
-/** The part of the hitpoints level that an account eats to when the kit of the quest leaves no slot for a meal. */
+/** The part of the hitpoints level that an account eats to when the kit of the quest leaves too few slots for its meals. */
 export const NO_SLOT_HP = 0.9;
-const CAKE = 1891;
+const CAKE = 1891, SALMON_HP = 9;
 
 /** The pack slots that a bank pass leaves for meals: the slots free now and after the deposits, less those of the kit. */
 export function mealSlots(o: { pack: readonly Item[]; deposits: readonly Item[]; required: number }): number {
@@ -24,12 +24,14 @@ export function mealSlots(o: { pack: readonly Item[]; deposits: readonly Item[];
 }
 
 /**
- * The hitpoints to eat to before the kit goes into the pack, or null. Eadgar's Ruse fills the pack: an account put ten salmon
+ * The hitpoints to eat to before the kit goes into the pack, or null when salmon in the free slots lift the account to
+ * ENTRY_HP. Eadgar's Ruse fills the pack: an account put ten salmon
  * into the bank at 66 of 99, left with none and lost 68 hitpoints to trolls that Protect from Melee lets through
  * (extra:sweep-eadgar-hurt). `below` is the part of the level under which the eat starts.
  */
 export function eatFirst(o: { quest: string; hp: number; maxHp: number; slots: number; below: number }): number | null {
-    return o.slots > 0 || NO_FIGHT_QUESTS.has(o.quest) || o.hp >= Math.ceil(o.maxHp * o.below) ? null : Math.ceil(o.maxHp * NO_SLOT_HP);
+    const room = o.slots > 0 && o.hp + o.slots * SALMON_HP >= Math.ceil(o.maxHp * ENTRY_HP);
+    return room || NO_FIGHT_QUESTS.has(o.quest) || o.hp >= Math.ceil(o.maxHp * o.below) ? null : Math.ceil(o.maxHp * NO_SLOT_HP);
 }
 
 /** The meals of the bank for that eat, cake last. */

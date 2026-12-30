@@ -27,7 +27,7 @@ import {
     pickupFastOrBot,
     weaveCooldownTick,
 } from '../combat/tick-combat';
-import { combatEntryNoFood, combatFoodFor, createYanilleTravel, inYanilleDungeon, runGenericCombatSession, withdrawCombatFood } from '../combat/melee-gather';
+import { combatEntryNoFood, combatFoodHeld, createYanilleTravel, inYanilleDungeon, runGenericCombatSession, withdrawCombatFood } from '../combat/melee-gather';
 import { createEdgevilleTravel, fleetNames } from '../combat/survivability';
 import { ARDY_DRUID_STAND, ardyDruidRoomWalk, pickpocketProfiles, runPickpockets } from '../gather/thieving';
 import { depositItemsBatchFast, hasDirectChannel, tryDirectBankOpen, trySingleTickBankTurnaround, withdrawItemsBatchFast } from './burst';
@@ -1216,7 +1216,7 @@ export async function prepareSecondaryBank(
     // The combat guard checks the pack before its own bank trip. Goutweed can leave HP below the eat level.
     const refusal = () => {
         const hp = s.sdk.getSkill('Hitpoints');
-        return combatEntryNoFood(target, hp?.level ?? 0, hp?.baseLevel ?? 0, combatFoodFor(s), 1);
+        return combatEntryNoFood(target, hp?.level ?? 0, hp?.baseLevel ?? 0, combatFoodHeld(s.sdk.getInventory()), 1);
     };
     const deposit = held(s, STAFF_OF_WATER_ID) > 0;
     if (stop() || (!deposit && !refusal())) return;
