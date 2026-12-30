@@ -1158,6 +1158,12 @@ export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView
     return all && 'error' in all ? row : all;
 }
 
+/**
+ * The knight farm that waited for the end of a row (resumeBeforeFarm). Each step has run, so the coin cost of the row is
+ * spent, and only the coins of the later quests that the row funds (`supplyFloor`) can be short.
+ */
+export const rowEndFarm = (supplyFloor: number, view: AccountView | null): ReturnType<typeof coinFarmStep> => rowCoinFarm(0, supplyFloor, view);
+
 /** The short knight visit that pays the first nature rune of a gear sale, when the sale lacks only those coins. */
 export function spareAlchFirstFarm(view: AccountView | null, farm: ReturnType<typeof coinFarmStep>): { text: string; short: number } | null {
     if (!view?.bankObserved || !farm || 'error' in farm) return null;
@@ -3154,10 +3160,11 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             emit(`PLAN_ROW_SHUT_IN ${JSON.stringify({ stage: stage.id, quest: resumeSweep, stepIndex: shutIn })}`);
         }
     }
-    const deferredFarm = async () => {
+    const deferredFarm = async (rowEnd = false) => {
         farmDeferred = false;
         curView = observedView() ?? curView;
-        const q = price(curView);
+        const priced = price(curView);
+        const q = rowEnd ? { ...priced, farm: rowEndFarm(priced.supply?.coins.floor ?? 0, curView) } : priced;
         if (q.supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...q.supply })}`);
         if (q.farm && 'error' in q.farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${q.farm.error}`);
         await runFarm(q);
@@ -3239,7 +3246,7 @@ async function runRow(ctx: RunnerContext, opts: PlanRowRunOptions): Promise<Plan
             }
         }
         // The started quest's steps were the row's last: the farm still funds the batch (price above).
-        if (farmDeferred) await deferredFarm();
+        if (farmDeferred) await deferredFarm(true);
     }
     emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped, workers, profile })}`);
     // Reuse the active session from the final worker to emit STAGE_STATE right before logout. A row that skipped every
