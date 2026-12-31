@@ -136,8 +136,7 @@ export async function sellPack(s: Session, keep: ReadonlySet<number>, stop: Stop
             kinds.add(i.id);
             // The store pays nothing for a rune after the sixth.
             if (round > 0 && i.count > 1) continue;
-            const n = s.sdk.getInventory().filter(q => q.id === i.id).reduce((sum, q) => sum + q.count, 0);
-            clicks.push({ type: 'shopSell', slot: i.slot, amount: n > 1 ? 10 : 1 });
+            clicks.push({ type: 'shopSell', slot: i.slot, amount: held(s, i.id) > 1 ? 10 : 1 });
         }
         if (!clicks.length) break;
         for (let k = 0; k < clicks.length; k += 5) {
