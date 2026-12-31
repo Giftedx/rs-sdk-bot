@@ -35,7 +35,7 @@ const GUARD_KEYS = ['PRAYER_GUARD', 'EAT_GUARD', 'RANDOM_EVENTS'] as const;
 const CUT_GRACE_MS = 45_000;
 
 /** The time offline after a flight, and the most flights of one leg. The board clock does not run offline. */
-const FLIGHT_MS = 90_000, FLIGHTS = 40;
+const FLIGHT_MS = 3_000, FLIGHTS = 1;
 
 /** The tiles past a line from which the account still runs back over it. From further north the way south leads to the hunter. */
 const BACK_TILES = 24;
