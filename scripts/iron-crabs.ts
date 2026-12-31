@@ -7,7 +7,7 @@ import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { ensureRangedRapidStyle } from '../packages/workers/src/combat/ranged-dragons';
 import { eatToFull } from './eat-to-full';
-import { CATHERBY_PEOPLE, CRAB_BEACH, IdleZones, shootCrabs, WOLF_ROAD_HITPOINTS } from '../packages/workers/src/combat/rock-crabs';
+import { roadAhead, CATHERBY_PEOPLE, CRAB_BEACH, IdleZones, shootCrabs, WOLF_ROAD_HITPOINTS } from '../packages/workers/src/combat/rock-crabs';
 
 /** The best first: a shortbow takes iron arrows at Ranged 1. */
 const ARROWS = [884, 882], BOWS = [853, 849, 843, 841];
@@ -38,10 +38,15 @@ try {
         const t = s.tick(), camp = await shootCrabs(s, { arrows: ARROWS, goal: () => hpLevel() >= WOLF_ROAD_HITPOINTS, stop: over, field: CATHERBY_PEOPLE });
         console.log(`CRABS_ROAD ${JSON.stringify({ ticks: s.tick() - t, walk: road.ticks, hp: hp(), max: hpLevel(), ranged: level(), arrows: arrows(), why: camp.why })}`);
     }
-    // The walk goes round each hunter that the Hitpoints of the moment do not hold: with 7 of 13 it went back and forth in front of the wolves.
     const toCrabs = async () => {
-        if ((s.sdk.getState()?.player?.worldZ ?? 0) < 3600) await eatToFull(s);
-        return walkPath(await sessionWalker(s), [{ x: CRAB_BEACH.x, z: CRAB_BEACH.z, tol: 4 }], { stop: over });
+        const p = s.sdk.getState()?.player;
+        let last: Awaited<ReturnType<typeof walkPath>> | undefined;
+        for (const part of roadAhead({ x: p?.worldX ?? 0, z: p?.worldZ ?? 0 })) {
+            if ((s.sdk.getState()?.player?.worldZ ?? 0) < 3600) await eatToFull(s);
+            last = await walkPath(await sessionWalker(s), [part], { stop: over });
+            if (!last.ok) break;
+        }
+        return last!;
     };
     let way = await toCrabs();
     if (!way.ok && !over()) { console.log(`CRABS_WAY_AGAIN ${way.detail ?? ''}`); way = await toCrabs(); }

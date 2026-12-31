@@ -9,6 +9,13 @@ import { equipBatchFastOrBot } from './tick-combat';
  * at most, and an account with 10 Hitpoints can start here.
  */
 export const CRAB_BEACH = { x: 2706, z: 3720, level: 0 };
+/** The only road from Catherby to the beach, in parts: before the wolf, past it, round the water, the beach. With the beach as the one goal, the walker
+ *  turned from the wolf toward the road at 2756,3578, which ends at 2693,3596, and ran back and forth between the two. */
+export const CRAB_ROAD: readonly { x: number; z: number; tol: number }[] = [
+    { x: 2668, z: 3568, tol: 3 }, { x: 2657, z: 3606, tol: 4 }, { x: 2689, z: 3642, tol: 3 }, { ...CRAB_BEACH, tol: 4 },
+];
+/** The parts of the road that are still ahead of a tile. */
+export const roadAhead = (t: { x: number; z: number }): typeof CRAB_ROAD => CRAB_ROAD.slice(t.z < 3572 ? 0 : t.z < 3606 ? 1 : t.z < 3642 ? 2 : 3);
 /** The road from Catherby to the beach has four tiles in reach of a wolf that hits up to 6, with walls on the other side. The walk guard wants more than
  *  12 Hitpoints for it. So a new account first shoots the people beside the arrow shop: 7 Hitpoints each, hits up to 1, and none attacks first. */
 export const CATHERBY_PEOPLE: CrabField = { ids: new Set([1, 2, 3, 4, 5, 6]), at: { x: 2816, z: 3440 }, holds: t => far(t, { x: 2810, z: 3436 }) <= 14 };
