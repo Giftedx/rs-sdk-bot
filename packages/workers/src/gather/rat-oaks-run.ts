@@ -6,7 +6,7 @@ import { RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { KNIFE, NORMAL_LOGS, OAK_LOGS } from './knife-reset';
 import {
-    FARM_TREES, FIELD_DOOR, FIELD_GATE, idOf, inMap, NO_RAT, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, RAT_DOOR, RAT_SPAWN, RAT_SWING, ratTick,
+    FARM_TREES, FIELD_DOOR, FIELD_GATE, idOf, inMap, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, RAT_DOOR, RAT_SPAWN, RAT_SWING, ratTick,
     SHOT_STAND, steelChance, steelWorth, stepToTree, tileOf, type RatBeat, type RatInput, type Tile,
 } from './rat-oaks';
 
@@ -199,7 +199,7 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
             // The server refuses the click on a tree that fell in this tick. The close then ends the queued cut, which takes the log.
             if (input.knife) acts.push({ type: 'closeModal' });
         }
-        if (input.move !== undefined) { const to = tileOf(input.move); res.moves++; acts.push({ type: 'walkTo', x: to[0], z: to[1], running: runs && far(at, to) > 1 }); }
+        if (input.move !== undefined) { const to = tileOf(input.move); res.moves++; acts.push({ type: 'walkTo', x: to[0], z: to[1], running: runs && !oneStep(idOf(...at), input.move) }); }
         if (!acts.length && (st.dialog?.isOpen || st.modalOpen || now - levelAt <= 1)) acts.push({ type: 'closeModal' });
         if (now - begin < (o.trace ?? 0)) console.log(`RAT t=${now - begin} at=${at.join(',')} rat=${rat ? `${rat.at.join(',')}/hp${rat.npc.hp}/${rat.npc.targetIndex}` : '-'} lvl=${lvl} due=${due} delay=${delay} chop=${chop}${hit ? ' HIT' : ''} rolls=${res.rolls} in=${JSON.stringify(input.move === undefined ? input : { ...input, move: tileOf(input.move).join(',') })} up=${up.map(u => (u ? 1 : 0)).join('')} e=${st.player!.runEnergy} inv=${inv.length} off=${off} ${(st.gameMessages ?? []).filter(m => m.tick === now && !/You swing/i.test(m.text)).map(m => m.text).join('|')}`);
         sent = { t: now + 1, input };

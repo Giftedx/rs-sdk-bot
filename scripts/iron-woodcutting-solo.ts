@@ -8,7 +8,7 @@ import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import {
-    BRONZE_AXE, chopLogs, cutBows, held, LONGBOW_LOGS, LONGBOW_U, longbowsFor, openShop, sellPack, SHAFT_LOGS, SHORTBOW_LOGS, STEEL_AXE, STEEL_AXE_PRICE, STORE_KEEPER, storePays,
+    BRONZE_AXE, chopLogs, clearPack, cutBows, held, LONGBOW_LOGS, LONGBOW_U, longbowsFor, openShop, sellPack, SHAFT_LOGS, SHORTBOW_LOGS, STEEL_AXE, STEEL_AXE_PRICE, STORE_KEEPER, storePays,
 } from '../packages/workers/src/gather/bow-money';
 import { KNIFE, NORMAL_LOGS } from '../packages/workers/src/gather/knife-reset';
 import { readyBow, runRatOaks, takeRat } from '../packages/workers/src/gather/rat-oaks-run';
@@ -40,6 +40,7 @@ try {
     initPathfinding();
     await skipTutorialFast(s, stop);
     mark('tutorial');
+    clearPack(s);
     await walkWaypointsSafe(s, [[KNIFE_AT.x, KNIFE_AT.z, 1]], stop);
     for (let i = 0; i < 40 && !held(s, KNIFE) && !stop(); i++) {
         const g = s.sdk.findGroundItem(/^knife$/i);

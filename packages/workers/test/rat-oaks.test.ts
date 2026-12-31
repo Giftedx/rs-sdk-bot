@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { longbowsFor, storePays, treeSteps } from '../src/gather/bow-money';
-import { FARM_TREES, idOf, keepsRat, NO_RAT, OPEN_LEAVES, planLure, planRatBeat, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelWorth, tileOf, type Gate, type RatBeat, type Tile } from '../src/gather/rat-oaks';
+import { FARM_TREES, idOf, keepsRat, NO_RAT, oneStep, OPEN_LEAVES, planLure, planRatBeat, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelWorth, tileOf, type Gate, type RatBeat, type Tile } from '../src/gather/rat-oaks';
 
 beforeAll(() => { initPathfinding(); });
 const steps = (path: readonly Tile[]) => path.slice(1).map((p, i) => Math.max(Math.abs(p[0] - path[i]![0]), Math.abs(p[1] - path[i]![1])));
@@ -40,6 +40,10 @@ describe('the beat of the rolls', () => {
         expect(rate({ ...stand, rat: idOf(3004, 3312), due: 0 }, true)).toBeLessThan(2.56);
         expect(rate({ ...stand, rat: idOf(3004, 3312), due: 0 }, false)).toBeLessThan(2.75);
         expect(rate({ ...stand, rat: idOf(3003, 3312), due: NO_RAT }, true)).toBeCloseTo(3, 0);
+    });
+    test('a tile round the corner of a tree needs a run', () => {
+        expect(oneStep(idOf(3004, 3312), idOf(3005, 3312))).toBe(true);
+        expect(oneStep(idOf(3004, 3312), idOf(3005, 3311))).toBe(false);
     });
     test('a hit sets the timer only for a player with no open interaction and no path', () => {
         const b: RatBeat = { me: idOf(3003, 3312), rat: idOf(3004, 3312), due: 0, delay: -1, chop: -1 };

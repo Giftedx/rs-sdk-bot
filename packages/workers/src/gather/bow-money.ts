@@ -126,6 +126,17 @@ export async function openShop(s: Session, keeper: RegExp, stop: Stop): Promise<
     if (!stop() && !s.sdk.getState()?.shop?.isOpen) throw Error(`the shop of ${keeper.source} did not open`);
 }
 
+/** Starter items for which each store pays 0 gp. */
+const WORTHLESS = [1265, 1925, 1931, 590], ARROWS = 882;
+/** Make room for the logs in one tick: wear the arrows and drop what no store pays for. */
+export function clearPack(s: Session): void {
+    for (const i of s.sdk.getInventory()) {
+        const wear = i.id === ARROWS ? i.optionsWithIndex.find(o => /^(wield|wear)$/i.test(o.text))?.opIndex : undefined;
+        if (wear !== undefined) void send(s, { type: 'useInventoryItem', slot: i.slot, optionIndex: wear }).catch(() => undefined);
+        else if (WORTHLESS.includes(i.id)) void send(s, { type: 'dropItem', slot: i.slot }).catch(() => undefined);
+    }
+}
+
 /** Sell each item that is not in `keep`, 5 clicks a tick. A click of 10 sells all units of one kind. */
 export async function sellPack(s: Session, keep: ReadonlySet<number>, stop: Stop): Promise<number> {
     const before = held(s, COINS);

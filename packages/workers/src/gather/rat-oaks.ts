@@ -91,6 +91,8 @@ export function ratStep(rat: number, me: number, gate: Gate = 'shut'): number {
 }
 
 const next = (rat: number, me: number): boolean => { const [x, z] = tileOf(rat), [a, b] = tileOf(me); return Math.abs(x - a) + Math.abs(z - b) === 1; };
+/** One walked step brings the player there. A corner of a tree can put a tile beside the player 2 steps away, which needs a run. */
+export const oneStep = (from: number, to: number): boolean => theFarm().near[from]!.includes(to);
 export function keepsRat(x: number, z: number): boolean {
     const dx = Math.abs(x - RAT_SPAWN[0]), dz = Math.abs(z - RAT_SPAWN[1]);
     return Math.max(dx, dz) <= RAT_RANGE && !(dx === RAT_RANGE && dz === RAT_RANGE);
