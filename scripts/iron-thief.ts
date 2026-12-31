@@ -270,6 +270,8 @@ if (import.meta.main) {
         ok = buy || level() >= goal || limit();
         phase('end');
     } catch (error) {
+        // Without a login the lines below have no session to read, and their own error would hide this one.
+        if (!main) throw error;
         detail = `${String((error as Error)?.stack ?? error).slice(0, 600)} `;
     }
     over = true;
