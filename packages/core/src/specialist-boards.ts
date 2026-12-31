@@ -54,7 +54,7 @@ export const CRAFTING_EDGE_KITS = {
     '206': { diamond: 107, dragonstone: 206, planTicks: 120 },
     '190': { diamond: 125, dragonstone: 190, planTicks: 121 },
     '173': { diamond: 145, dragonstone: 173, planTicks: 122 },
-    '160': { diamond: 164, dragonstone: 160, planTicks: 123 },
+    '160': { diamond: 164, dragonstone: 160, planTicks: 122 },
 } as const;
 export type CraftingStones = keyof typeof CRAFTING_EDGE_KITS;
 
