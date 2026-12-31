@@ -6,7 +6,7 @@ import { finish, openBot } from '../packages/core/src/bot';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { ensureRangedRapidStyle } from '../packages/workers/src/combat/ranged-dragons';
-import { CRAB_BEACH, IdleZones, shootCrabs } from '../packages/workers/src/combat/rock-crabs';
+import { CRAB_BEACH, HIGHWAYMEN, IdleZones, shootCrabs, WOLF_ROAD_HITPOINTS } from '../packages/workers/src/combat/rock-crabs';
 
 /** The best first: a shortbow takes iron arrows at Ranged 1. */
 const ARROWS = [884, 882], BOWS = [853, 849, 843, 841];
@@ -29,6 +29,14 @@ try {
     if (!bow || !arrow) throw Error('no bow or no arrows');
     const wear = [bow, arrow].filter(id => !s.sdk.getEquipment().some(e => e.id === id));
     if (wear.length) await equipBatchFastOrBot(s as any, wear, { timeoutTicks: 6, stackIds: new Set([arrow]) });
+    const at = s.sdk.getState()?.player, hpLevel = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 1;
+    if (at && at.worldZ < 3560 && hpLevel() < WOLF_ROAD_HITPOINTS) {
+        const road = await walkPath(await sessionWalker(s), [{ ...HIGHWAYMEN.at, tol: 3 }], { stop: over });
+        if (!road.ok) throw Error(`the way to the highwaymen failed: ${road.detail ?? ''}`);
+        if (!await ensureRangedRapidStyle(s)) throw Error('Rapid is not set');
+        const t = s.tick(), camp = await shootCrabs(s, { arrows: ARROWS, goal: () => hpLevel() >= WOLF_ROAD_HITPOINTS, stop: over, field: HIGHWAYMEN });
+        console.log(`CRABS_ROAD ${JSON.stringify({ ticks: s.tick() - t, walk: road.ticks, hp: hp(), max: hpLevel(), ranged: level(), arrows: arrows(), why: camp.why })}`);
+    }
     const way = await walkPath(await sessionWalker(s), [{ x: CRAB_BEACH.x, z: CRAB_BEACH.z, tol: 4 }], { stop: over });
     if (!way.ok) throw Error(`the way to the crabs failed: ${way.detail ?? ''}`);
     if (!await ensureRangedRapidStyle(s)) throw Error('Rapid is not set');

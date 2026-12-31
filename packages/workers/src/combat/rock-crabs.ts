@@ -9,6 +9,11 @@ import { equipBatchFastOrBot } from './tick-combat';
  * at most, and an account with 10 Hitpoints can start here.
  */
 export const CRAB_BEACH = { x: 2706, z: 3720, level: 0 };
+/** Highwaymen (hits up to 1) stand on the road from Catherby to the beach. Past them that road has four tiles in reach of a wolf that hits up to 6, with
+ *  walls on the other side. The walk guard wants more than 12 Hitpoints for it, so a new account shoots here first. */
+export const HIGHWAYMEN: CrabField = { ids: new Set([180]), at: { x: 2742, z: 3519 }, holds: t => far(t, { x: 2742, z: 3521 }) <= 14 };
+export const WOLF_ROAD_HITPOINTS = 13;
+export interface CrabField { ids: ReadonlySet<number>; at: CrabTile; holds: (t: CrabTile) => boolean }
 export const CRABS: ReadonlySet<number> = new Set([1265, 1267]), CRAB_ROCKS: ReadonlySet<number> = new Set([1266, 1268]);
 export interface CrabTile { x: number; z: number }
 /** The rocks of the field and three tiles south of it: the way out of the idle zones. */
@@ -49,6 +54,8 @@ export interface CrabSeen {
     dead: ReadonlySet<number>;
     /** The tile outside the idle zones, when the rocks stop waking soon. */
     leave?: CrabTile;
+    /** Where the archer waits (default CRAB_BEACH). */
+    home?: CrabTile;
 }
 export type CrabStep = { do: 'shoot'; index: number } | { do: 'take'; x: number; z: number; id: number } | { do: 'wake'; index: number; x: number; z: number } | { do: 'back'; x: number; z: number } | { do: 'wait' };
 
@@ -64,7 +71,7 @@ const nearest = <T extends CrabTile>(me: CrabTile, list: readonly T[], most = In
 
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 export function crabStep(seen: CrabSeen): CrabStep {
-    const { me, crabs } = seen, target = crabs.find(c => c.index === seen.target);
+    const { me, crabs, home = CRAB_BEACH } = seen, target = crabs.find(c => c.index === seen.target);
     const rocks = seen.rocks.filter(r => !seen.dead.has(r.index)), worth = (p: { count: number } & CrabTile) => p.count > 1 || far(p, me) <= 1;
     if (target) {
         if (seen.sinceShot < FREE_TICKS) {
@@ -87,7 +94,7 @@ export function crabStep(seen: CrabSeen): CrabStep {
     const awake = nearest(me, crabs, SHOOT_FROM);
     if (awake) return { do: 'shoot', index: awake.index };
     const rock = nearest(me, rocks);
-    return rock ? { do: 'wake', index: rock.index, x: rock.x, z: rock.z } : far(me, CRAB_BEACH) > 3 ? { do: 'back', x: CRAB_BEACH.x, z: CRAB_BEACH.z } : { do: 'wait' };
+    return rock ? { do: 'wake', index: rock.index, x: rock.x, z: rock.z } : far(me, home) > 3 ? { do: 'back', x: home.x, z: home.z } : { do: 'wait' };
 }
 
 export interface CrabCamp { kills: number; shots: number; taken: number; ticks: number; idle: number; /** Ticks past the 3 of the bow: in a fight, and from the last shot at a crab to the first at the next. */ lateInFight: number; lateBetween: number; why: 'goal' | 'stop' | 'arrows' | 'ended' }
@@ -106,7 +113,8 @@ const DEAD_ROCK_TICKS = 40, WAKE_TICKS = 5, LOW_QUIVER = 15;
 const LEAVE_ZONES_AT = 850, DEAD_ROCKS = 3;
 
 /** Shoots crabs until `goal` or `stop`, or until no arrow is left. The session's guard eats. */
-export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean; kite?: boolean; defence?: CrabDefence; zones?: IdleZones }): Promise<CrabCamp> {
+export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean; kite?: boolean; defence?: CrabDefence; zones?: IdleZones; field?: CrabField }): Promise<CrabCamp> {
+    const field = o.field ?? { ids: CRABS, at: CRAB_BEACH, holds: inCrabField };
     const zones = o.zones ?? new IdleZones(), shut = new Set<CrabTile>();
     let leave: CrabTile | undefined;
     const start = s.tick(), dead = new Map<number, number>();
@@ -137,8 +145,8 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         const gained = s.sdk.getSkillXp('Ranged') ?? 0;
         if (gained > xp) { xp = gained; xpAt = now; }
         const npcs = (state.nearbyNpcs ?? []).map(n => ({ index: n.index, id: n.id, hp: n.hp, x: n.tileX ?? n.x, z: n.tileZ ?? n.z }));
-        const crabs = npcs.filter(n => CRABS.has(n.id) && n.hp !== 0 && inCrabField(n)), rocks = npcs.filter(n => CRAB_ROCKS.has(n.id) && inCrabField(n));
-        const piles = (state.groundItems ?? []).filter(g => o.arrows.includes(g.id) && inCrabField(g)).map(g => ({ id: g.id, x: g.x, z: g.z, count: g.count ?? 1 }));
+        const crabs = npcs.filter(n => field.ids.has(n.id) && n.hp !== 0 && field.holds(n)), rocks = npcs.filter(n => CRAB_ROCKS.has(n.id) && inCrabField(n));
+        const piles = (state.groundItems ?? []).filter(g => o.arrows.includes(g.id) && field.holds(g)).map(g => ({ id: g.id, x: g.x, z: g.z, count: g.count ?? 1 }));
         if (target !== undefined && !crabs.some(c => c.index === target)) { out.kills++; target = undefined; last = ''; }
         const spare = pack();
         if (spare && (count < LOW_QUIVER || (target === undefined && spare.count > 20))) {
@@ -150,8 +158,8 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         for (const [index, at] of dead) if (now - at > DEAD_ROCK_TICKS) dead.delete(index);
         if (!o.zones) zones.see(me);
         if (leave && zones.inside(leave, 1)) { leave = undefined; dead.clear(); }
-        if (target === undefined && (zones.ticks >= LEAVE_ZONES_AT || dead.size >= DEAD_ROCKS)) leave ??= zones.way(me, CRAB_SPOTS.filter(t => !shut.has(t)));
-        const step = crabStep({ me, leave, crabs, rocks, piles, target, sinceShot: now - shotAt, kite: o.kite, dead: new Set(dead.keys()) });
+        if (!o.field && target === undefined && (zones.ticks >= LEAVE_ZONES_AT || dead.size >= DEAD_ROCKS)) leave ??= zones.way(me, CRAB_SPOTS.filter(t => !shut.has(t)));
+        const step = crabStep({ me, leave, home: field.at, crabs, rocks, piles, target, sinceShot: now - shotAt, kite: o.kite, dead: new Set(dead.keys()) });
         if (now - xpAt > 20 && target !== undefined) { last = ''; xpAt = now; }
         const key = step.do === 'shoot' || step.do === 'wake' ? `${step.do} ${step.index}` : step.do === 'wait' ? 'wait' : `${step.do} ${step.x},${step.z}`;
         const here = `${me.x},${me.z}`;
