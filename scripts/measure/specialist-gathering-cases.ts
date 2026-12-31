@@ -7,7 +7,7 @@ import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
 import { MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
 import { THIEVING_SPECIALIST_SUPPLIES, THIEVING_SPECIALIST_LIVE_SUPPLIES } from '../thieving-specialist';
-import { KNOCKOUT_THIEF_KIT } from '../thieving-knockout-specialist';
+import { KNOCKOUT_THIEF_KIT, SUPPLIER_CAST_KIT } from '../thieving-knockout-specialist';
 import { WOODCUTTING_SPECIALIST_SUPPLIES } from '../woodcutting-specialist';
 
 const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 995, 1996]);
@@ -188,12 +188,17 @@ const knockoutCase = (key: string, feud = FEUD_POCKETS, blackjack = 4599): Bench
     timeoutMs: 600_000,
     output: /\bperTick=([\d.]+)/,
 });
-/** The whole route: the thief, the supplier in Lumbridge (b), four helpers for the bandits (c to f) and four for the thugs (g to j). */
+const marketFighter = (i: number): SaveConfig => ({
+    position: { x: 2660 + 4 * i, z: 3307, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 173: 1 },
+    equipment: [{ id: 4151, count: 1, slot: 3 }], inventory: Array.from({ length: 5 }, () => ({ id: 385, count: 1 })),
+});
+/** The whole route: two fighters in the market (k and l), the thief, the supplier in Lumbridge (b), four helpers for the bandits (c to f) and four for the thugs (g to j). */
 const routeCase = (key: string, presetConfig: SaveConfig, extra: string[] = []): BenchCase => ({
     key, script: 'scripts/thieving-knockout-specialist.ts', preset: 'fresh_lumbridge', presetConfig,
-    scriptArgs: ['{bot:b}', 'BANDITS={bot:c},{bot:d},{bot:e},{bot:f}', 'THUGS={bot:g},{bot:h},{bot:i},{bot:j}', 'KNOCKOUT_TRACE=1', ...extra],
+    scriptArgs: ['{bot:b}', 'GUARDS={bot:k},{bot:l}', 'BANDITS={bot:c},{bot:d},{bot:e},{bot:f}', 'THUGS={bot:g},{bot:h},{bot:i},{bot:j}', 'KNOCKOUT_TRACE=1', ...extra],
     companions: [
-        { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(KNOCKOUT_THIEF_KIT) },
+        { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { ...helperBesideLumbridge({ ...KNOCKOUT_THIEF_KIT, ...SUPPLIER_CAST_KIT }), skills: { Magic: 99, Hitpoints: 99 } } },
+        ...['k', 'l'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge' as const, presetConfig: marketFighter(i) })),
         ...[...BANDIT_HELPERS, ...KNOCKOUT_HELPERS.slice(0, 4)].map(([x, z], i) => ({ suffix: 'cdefghij'[i]!, preset: 'fresh_lumbridge' as const, presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
     ],
     pass: specialistPass, timeoutMs: 1_200_000, output: /\bscored=(\d+)/,
@@ -217,10 +222,7 @@ export const KNOCKOUT_CASES: BenchCase[] = [
         key: 'extra:thieving-market', script: 'scripts/measure/market-steals.ts', preset: 'fresh_lumbridge',
         presetConfig: { position: { x: 2662, z: 3306, level: 0 }, skills: { Thieving: 5, Hitpoints: 10 }, varps: { 173: 1 }, inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) },
         scriptArgs: ['{bot:b}', '{bot:c}', 'GOAL=45', 'TRACE=1'],
-        companions: ['b', 'c'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: {
-            position: { x: 2660 + 4 * i, z: 3307, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 173: 1 },
-            equipment: [{ id: 4151, count: 1, slot: 3 }], inventory: Array.from({ length: 5 }, () => ({ id: 385, count: 1 })),
-        } })),
+        companions: ['b', 'c'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: marketFighter(i) })),
         pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 600_000, output: /\bticks=(\d+)/,
     },
     routeCase('extra:thieving-knockout-route', FRESH_TUTORIAL_START),

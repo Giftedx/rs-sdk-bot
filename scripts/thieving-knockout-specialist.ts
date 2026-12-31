@@ -1,35 +1,43 @@
-// Thieving 1 to 99 for a new account with eight helpers: the stalls of Ardougne to level 45, The Feud until the second pocket, the
+// Thieving 1 to 99 for a new account with helpers: Teleother to Camelot, the stalls of Ardougne to level 45 while two fighters hold the guards, The Feud until the second pocket, the
 // bandits of Pollnivneach to level 65 and the Menaphite Thugs to level 99, both asleep under the blackjacks of the helpers
 // (scripts/thieving-knockout-lib.ts).
-// Usage: bun scripts/thieving-knockout-specialist.ts <thief> <supplier> BANDITS=<4 names> THUGS=<4 names> [CAP=1900] [FROM=quest]
+// Usage: bun scripts/thieving-knockout-specialist.ts <thief> <supplier> GUARDS=<2 names> BANDITS=<4 names> THUGS=<4 names> [CAP=1900] [FROM=quest]
+// The supplier has the kit of the thief, Magic 90 and the runes of one Teleother Camelot (SUPPLIER_CAST_KIT).
 // FROM=quest starts a thief of level 45 at the Duel Arena with the kit in its pack.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
 import {
-    closeWithin, dropTutorialJunk, externalSupplierName, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
+    closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
     rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
 import { BANDIT_DEN, KnockoutCrew, MENAPHITE_DEN, passCurtain, pickSleepers, type Den } from './thieving-knockout-lib';
-import { runArdougneStunRelogThieving, THIEVING_DIRECT_CWARS_WAYPOINTS, walkDirectNoDetour } from './thieving-specialist';
+import { MarketWatch, stealMarket } from './thieving-market-lib';
+import { runArdougneStunRelogThieving, walkDirectNoDetour } from './thieving-specialist';
 
 const BEER = 1917, SHANTAY_PASS = 1854, WATERSKIN_4 = 1823;
 /** The kit of the thief: 15 places. A drink from a waterskin is the only thing that stops the thirst (up to 10 hitpoints a time). The camels cost 500, the rest of the quest under 60. */
 export const KNOCKOUT_THIEF_KIT: Readonly<Record<number, number>> = {
     [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [BEER]: 3, [WATERSKIN_4]: 3, [OBJ_SHARK]: 6,
 };
+/** Two casts of Teleother Camelot: 2 soul runes and 1 law rune each. */
+export const SUPPLIER_CAST_KIT: Readonly<Record<number, number>> = { 566: 4, 563: 2 };
+const TELEOTHER_CAMELOT = 12455, TELEOTHER_OFFER = 12468, TELEOTHER_ACCEPT = 12566, ACCEPT_AID_ON = 12464;
+/** The corners of the shortest way from Camelot to the market of East Ardougne: 209 tiles. */
+const CAMELOT_WAY: [number, number, number][] = ([[2753, 3473], [2752, 3472], [2752, 3461], [2749, 3458], [2742, 3458], [2735, 3451], [2735, 3443], [2723, 3431], [2723, 3420], [2720, 3413], [2720, 3402], [2718, 3395], [2718, 3372],
+    [2714, 3369], [2710, 3363], [2706, 3358], [2705, 3347], [2704, 3330], [2703, 3325], [2694, 3315], [2693, 3309], [2690, 3306], [2677, 3306], [2668, 3305], [2666, 3308]] as [number, number][]).map(([x, z]) => [x, z, 2]);
 const LEVEL_BANDITS = 45, LEVEL_THUGS = 65;
 /** The logged-in ticks that the board adds for one relog. */
 const RELOG_TICKS = 6;
 
-export interface KnockoutArgs { account: string; supplier: string; bandits: string[]; thugs: string[]; cap: number; fromQuest: boolean }
+export interface KnockoutArgs { account: string; supplier: string; guards: string[]; bandits: string[]; thugs: string[]; cap: number; fromQuest: boolean }
 export function parseKnockoutArgs(argv: readonly string[]): KnockoutArgs {
     const names = argv.filter(a => !a.includes('=') && !a.startsWith('-'));
     const opt = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1);
     const list = (key: string) => (opt(key) ?? '').split(',').map(n => n.trim()).filter(Boolean);
-    const args = { account: names[0] ?? '', supplier: names[1] ?? '', bandits: list('BANDITS'), thugs: list('THUGS'), cap: Number(opt('CAP') ?? 1900), fromQuest: opt('FROM') === 'quest' };
+    const args = { account: names[0] ?? '', supplier: names[1] ?? '', guards: list('GUARDS'), bandits: list('BANDITS'), thugs: list('THUGS'), cap: Number(opt('CAP') ?? 1900), fromQuest: opt('FROM') === 'quest' };
     if (!args.account || args.bandits.length < 4 || args.thugs.length < 4) throw Error('usage: <thief> <supplier> BANDITS=<4 names> THUGS=<4 names>');
-    const all = [args.account, ...args.bandits, ...args.thugs].map(n => n.toLowerCase());
+    const all = [args.account, ...args.guards, ...args.bandits, ...args.thugs].map(n => n.toLowerCase());
     if (new Set(all).size !== all.length) throw Error('each account has one part');
     return args;
 }
@@ -38,7 +46,7 @@ if (import.meta.main) {
     process.env.EAT_GUARD ??= '0';
     process.env.FLEE_GUARD ??= '0';
     process.env.PRAYER_GUARD ??= '0';
-    const { account, supplier: supplierName, bandits, thugs, cap, fromQuest } = parseKnockoutArgs(process.argv.slice(2));
+    const { account, supplier: supplierName, guards, bandits, thugs, cap, fromQuest } = parseKnockoutArgs(process.argv.slice(2));
     let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0;
     let main!: Session;
     const helpers: Session[] = [];
@@ -85,10 +93,34 @@ if (import.meta.main) {
         console.log(`CREW ${JSON.stringify(crew.stats)}`);
     };
 
+    /** The supplier casts Teleother Camelot on the thief, who accepts it. */
+    const teleotherCamelot = async (mage: Session) => {
+        const there = () => { const p = main.sdk.getState()?.player; return !!p && p.worldX >= 2740 && p.worldX <= 2775 && p.worldZ >= 3465 && p.worldZ <= 3490; };
+        const same = (n: string | undefined) => (n ?? '').replace(/[_\s\u00a0-]+/g, ' ').toLowerCase() === main.name.replace(/[_\s\u00a0-]+/g, ' ').toLowerCase();
+        let cast = -99, casts = 0, answered = -99;
+        await waitUntil(main, () => {
+            if (stopped() || there()) return true;
+            const t = main.tick(), modal = (main.client as unknown as { mainModalId?: number }).mainModalId;
+            if (modal === TELEOTHER_OFFER && t - answered >= 3) { answered = t; void main.direct({ type: 'clickComponent', componentId: TELEOTHER_ACCEPT, reason: 'SDK' }); return false; }
+            if (t - answered < 6 || t - cast < 11 || casts >= 2) return false;
+            const seen = (mage.sdk.getState() as any)?.nearbyPlayers?.find((n: any) => same(n.name));
+            if (seen) { cast = t; casts++; void mage.direct({ type: 'spellOnPlayer', playerIndex: seen.index, spellComponent: TELEOTHER_CAMELOT, reason: 'SDK' }); }
+            return false;
+        }, { timeoutTicks: 40 });
+        if (!there()) throw Error(`no Teleother to Camelot: casts=${casts}`);
+    };
+
     let ok = false, detail = '';
-    const inProcess = fromQuest || externalSupplierName() ? undefined : await openBot(supplierName);
+    const inProcess = fromQuest ? undefined : await openBot(supplierName);
     let supplierDone: Promise<void> | undefined;
+    const settleSupplier = () => supplierDone ??= settleHelper(inProcess).catch(err => { console.log(`WARN supplier settle: ${String(err)}`); });
     try {
+        const fighters: Session[] = [];
+        if (!fromQuest) for (const name of guards) fighters.push(await openBot(name));
+        helpers.push(...fighters);
+        for (const h of fighters) void waitUntil(h, () => over, { timeoutTicks: 2 * cap }).catch(() => {});
+        const watch = new MarketWatch(fighters);
+        watch.start();
         const banditCrew = await openCrew(BANDIT_DEN, bandits);
         const thugCrew = await openCrew(MENAPHITE_DEN, thugs);
         main = await openMain();
@@ -103,7 +135,7 @@ if (import.meta.main) {
                 ready = true;
                 await receiveTradeFast(main, inProcess, KNOCKOUT_THIEF_KIT, stopped, arm);
             } finally { arm.close(); }
-            supplierDone = settleHelper(inProcess).catch(err => { console.log(`WARN supplier settle: ${String(err)}`); });
+            void main.direct({ type: 'clickComponent', componentId: ACCEPT_AID_ON, reason: 'SDK' });
             phase('kit');
             const steal = async (goalLevel: number) => {
                 const r = await runArdougneStunRelogThieving({ main, cap, initialTicks: elapsed(), goalLevel, dropLoot: true, isStopped: () => stopFlag, relogSession });
@@ -112,11 +144,16 @@ if (import.meta.main) {
             };
             await steal(5);
             phase('men');
-            await rubTeleport(main, RING_OF_DUELING_IDS, /castle wars/i, p => p.level === 0 && p.worldX >= 2430 && p.worldX <= 2455 && p.worldZ >= 3075 && p.worldZ <= 3105, stopped);
+            await teleotherCamelot(inProcess!);
+            void settleSupplier();
+            phase('camelot');
             banditCrew.start();
-            await walkDirectNoDetour(main, THIEVING_DIRECT_CWARS_WAYPOINTS, stopped);
+            await walkDirectNoDetour(main, CAMELOT_WAY, stopped);
             check(); phase('ardougne');
-            await steal(LEVEL_BANDITS);
+            const market = await stealMarket(main, LEVEL_BANDITS, stopped, !!process.env.KNOCKOUT_TRACE);
+            watch.stop();
+            console.log(`MARKET_DONE kills=${watch.kills} ${JSON.stringify(market)}`);
+            if (!market.ok) throw Error(`level ${LEVEL_BANDITS} not reached`);
             phase('stalls');
             await rubTeleport(main, RING_OF_DUELING_IDS, /duel arena/i, p => p.level === 0 && p.worldX >= 3300 && p.worldX <= 3330 && p.worldZ >= 3220 && p.worldZ <= 3250, stopped);
         }
@@ -151,6 +188,6 @@ if (import.meta.main) {
     detail += `level=${level()} xp=${main.sdk.getSkillXp('Thieving') ?? 0} totalTicks=${totalTicks} relogs=${relogs} scored=${totalTicks + RELOG_TICKS * relogs} food=${main.sdk.getInventory().filter(i => i.id === OBJ_SHARK).length}`;
     const out = await logoutSession(main).catch(String);
     console.log(`THIEF_LOGOUT ${out}`);
-    await supplierDone;
+    if (!fromQuest) await settleSupplier();
     await finish([main, ...helpers], ok, detail);
 }
