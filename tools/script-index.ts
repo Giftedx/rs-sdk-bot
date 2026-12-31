@@ -44,6 +44,7 @@ export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
  'scripts/ironman-cooking-specialist.ts': 'Iron Man route: the one step of the order CookOnly (scripts/ironman-live-run/plan-stages.ts), a new account to Cooking 99',
  'scripts/iron-fishing-specialist.ts': 'the Fishing board route of a new Iron Man account; the launch order FishOnly plays it',
  'scripts/iron-thief.ts': 'Iron Man order SneakOnly: the live-runner starts it as the row thieve-knights, for a new account alone',
+ 'scripts/iron-woodcutting-solo.ts': 'Iron Man order WoodOnly: the live-runner starts it as the row wc-3t-draynor, for a new account alone',
  'scripts/monitor.ts': 'fleet control: the watchdog of the machine and the swarm',
  'scripts/provision-readiness.ts': 'fleet control: checks the crew of an account provision',
  'scripts/companion-tank.ts': 'specialist route: holds one Deserted Keep post, or takes duels at the Duel Arena, for a combat specialist; tools/specialist-launch.ts --tanks starts it',

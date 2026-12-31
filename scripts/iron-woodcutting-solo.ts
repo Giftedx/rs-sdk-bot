@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
 import { finish, openBot } from '../packages/core/src/bot';
-import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
+import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { RETALIATE_OFF } from '../packages/core/src/retaliate';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/core/src/xp-curve';

@@ -1,5 +1,7 @@
 // The oaks south of Falador with one rat that sets the rolls, played by one account. The rule is in packages/workers/src/gather/rat-oaks.ts.
 // Usage: bun scripts/measure/rat-oaks.ts <account> [ROLLS=n] [CAP=ticks] [BEAT_TRACE=ticks] [LURE_LIMITS=ticks,ticks]
+// Bench: extra:rat-oaks-short, extra:rat-oaks-short-late with late clicks, extra:rat-oaks-short-retry with a first lure that fails, and
+// extra:rat-oaks-short-alone without the rat.
 import { finish, openBot } from '../../packages/core/src/bot';
 import { readyBow, runRatOaks, takeRat } from '../../packages/workers/src/gather/rat-oaks-run';
 

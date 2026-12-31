@@ -74,7 +74,8 @@ export const FIREMAKING_JOGRE_CASES: BenchCase[] = [
     },
 ];
 
-export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
+// One Iron Man account alone at the oaks south of Falador.
+export const IRON_WOOD_CASES: BenchCase[] = [
     ...(['', '-late', '-retry', '-alone'] as const).map((kind): BenchCase => ({
         // "-retry" ends the first lure after 20 ticks and "-alone" both, as when another player kills the rat.
         // Oaks south of Falador, played by one Iron Man with a rat that sets the rolls (rat-oaks.ts): the lure and 150 rolls from Woodcutting 50.
@@ -109,6 +110,9 @@ export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\bticks=(\d+)/,
     })),
+];
+
+export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     {
         key: 'skiller:fletching:specialist',
         script: 'scripts/aio-skiller.ts',
