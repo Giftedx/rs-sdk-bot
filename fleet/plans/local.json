@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798722122022,
+ "at": 1798724053033,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -324,38 +324,39 @@
    "account": "Shaftsinker",
    "script": "scripts/companion-tank.ts",
    "args": [
-    "haggisstr",
+    "haggismaxed",
     "0",
-    "13500"
+    "150000"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggisstr-1798685474",
+    "FLEET_RUN_ID": "specialist-haggismaxed-1798723480",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
-    "STALL_TICKS": "3000"
+    "STALL_TICKS": "12000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
-   "goal": "Hitpoints specialist haggisstr: duel tank 0",
+   "goal": "Overall specialist haggismaxed: duel tank 0",
    "role": "specialist-tank"
   },
   {
    "account": "YewGotWood",
    "script": "scripts/companion-tank.ts",
    "args": [
-    "haggisstr",
+    "haggismaxed",
     "1",
-    "13500"
+    "150000"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggisstr-1798685474",
+    "FLEET_RUN_ID": "specialist-haggismaxed-1798723480",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
-    "STALL_TICKS": "3000"
+    "STALL_TICKS": "12000",
+    "TANK_KIT": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "Hitpoints specialist haggisstr: duel tank 1",
+   "goal": "Overall specialist haggismaxed: duel tank 1",
    "role": "specialist-tank"
   },
   {
@@ -776,6 +777,126 @@
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 8 of 8",
    "role": "specialist-supplier"
+  },
+  {
+   "account": "Porksword",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "specialist-supplier",
+    "haggismaxed",
+    "--kit=runecraft",
+    "--role=runner",
+    "--bank-x=3094",
+    "--bank-z=3491",
+    "50000"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "12000",
+    "FLEET_RUN_ID": "specialist-haggismaxed-1798723480"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "Overall specialist haggismaxed: supplier 2 of 6",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "RearEntry",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "specialist-supplier",
+    "haggismaxed",
+    "--kit=runecraft",
+    "--role=runner",
+    "--bank-x=3094",
+    "--bank-z=3491",
+    "50000"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "12000",
+    "FLEET_RUN_ID": "specialist-haggismaxed-1798723480"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "Overall specialist haggismaxed: supplier 3 of 6",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "Nockitoff",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "specialist-supplier",
+    "haggismaxed",
+    "--kit=runecraft",
+    "--role=runner",
+    "--bank-x=3094",
+    "--bank-z=3491",
+    "50000"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "12000",
+    "FLEET_RUN_ID": "specialist-haggismaxed-1798723480"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "Overall specialist haggismaxed: supplier 4 of 6",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "Ballspinner",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "specialist-supplier",
+    "haggismaxed",
+    "--kit=runecraft",
+    "--role=runner",
+    "--bank-x=3094",
+    "--bank-z=3491",
+    "50000"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "12000",
+    "FLEET_RUN_ID": "specialist-haggismaxed-1798723480"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "Overall specialist haggismaxed: supplier 5 of 6",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "Pocketrocket",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "specialist-supplier",
+    "haggismaxed",
+    "--kit=runecraft",
+    "--role=runner",
+    "--bank-x=3094",
+    "--bank-z=3491",
+    "50000"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "12000",
+    "FLEET_RUN_ID": "specialist-haggismaxed-1798723480"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "Overall specialist haggismaxed: supplier 6 of 6",
+   "role": "specialist-supplier"
   }
  ],
  "army": [
@@ -789,7 +910,6 @@
   "Knightstick",
   "Deeppockets",
   "UnderMyKilt",
-  "ballspinner",
   "bigpackage",
   "bowbeforeme",
   "dipstick",
@@ -806,7 +926,6 @@
   "pickpockdick",
   "pocketpool",
   "pocketpython",
-  "pocketrocket",
   "quickhandjob",
   "sausagefest",
   "sporrandip",
