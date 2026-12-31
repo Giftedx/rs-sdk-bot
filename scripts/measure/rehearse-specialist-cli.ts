@@ -450,7 +450,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: { CAP: '1350' },
         suppliers: smithingSuppliers,
         planTicks: 1015,
-        planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1008/1011/1007t, logout 1013/1016/1012t (<=1056t vs #1 1078t)',
+        planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1005/1005/1019t, logout 1010/1010/1024t (<=1056t vs #1 1078t)',
         targetCap: 1056,
     },
     {
@@ -706,7 +706,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: { CAP: '1350' },
         suppliers: smithingSuppliers,
         planTicks: 1015,
-        planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1008/1011/1007t, logout 1013/1016/1012t (<=1056t vs #1 1078t)',
+        planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1005/1005/1019t, logout 1010/1010/1024t (<=1056t vs #1 1078t)',
         targetCap: 1056,
     },
 ];
