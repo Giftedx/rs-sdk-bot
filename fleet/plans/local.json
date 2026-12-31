@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798727759955,
+ "at": 1798728377152,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -897,22 +897,6 @@
    "repeat": false,
    "goal": "Overall specialist haggismaxed: supplier 6 of 6",
    "role": "specialist-supplier"
-  },
-  {
-   "account": "Woodpecker",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=12 -- fishing fishcook",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=1000 -- fire-giant"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
   }
  ],
  "army": [
@@ -947,6 +931,7 @@
   "sporrandip",
   "swordinhand",
   "thefullmonty",
+  "woodpecker",
   "yewfirst"
  ],
  "builds": {
