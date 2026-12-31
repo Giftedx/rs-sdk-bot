@@ -316,7 +316,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     // `delay` is the tick on which %action_delay lets a click roll. A click goes out one tick before.
     let delay = -Infinity, last = begin, clickAt = Infinity, walkEnd = -Infinity, first = -1;
     let made = 0, damage = 0, misses = 0, pairs = 0, minHp = 99, flips = 0;
-    let silent = 0, silentAt = -Infinity, early = -1, cutAt = -1, cutFor = -1, earlies = 0, dry = 0;
+    let silent = 0, silentAt = -Infinity, early = -1, cutAt = -1, cutFor = -1, earlies = 0, dry = 0, blank = false;
     /** The tick of the last roll without ore, and the tick on which a swing that goes on rolls. */
     let rolled = -1, waitSwing = -1, aimed = -1;
     let left: { tick: number; at: Spot } | undefined;
@@ -364,6 +364,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         if (xp > lastXp) {
             ore = true;
             dry = 0;
+            blank = false;
             waitSwing = -1;
             made++;
             if (first < 0) first = n;
@@ -376,9 +377,11 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
             const swung = st.gameMessages?.some(m => (m.tick === n || (early === n && m.tick === n - 1)) && /swing your pick/i.test(m.text));
             const gem = st.gameMessages?.some(m => m.tick === n && /you just found/i.test(m.text)), waited = waitSwing === n;
             // A swing without ore was a roll without luck, or one of the gem rolls (1 of 256), of which 70 of 128 give nothing and no message. The
-            // knife goes out at once, before the next swing starts its long timer. A click without a swing has started that timer, and the knife
-            // changes nothing while it runs. So does a row of swings that is longer than bad luck. Then only the swing itself brings the ore.
-            const late = o.swing !== undefined && !gem && aimed >= 0 && !!locs[aimed] && (waited || !swung || dry >= ((s.sdk.getSkill('Mining')?.baseLevel ?? 1) >= SURE_LEVEL ? 2 : 7));
+            // knife goes out at once, before the next swing starts its long timer. A click without a swing was late, and then the server plays this
+            // knife after it, or it has started the long timer, in which the knife changes nothing. The next swing tells: without ore it waits for
+            // its own roll. So does a row of swings that is longer than bad luck.
+            const late = o.swing !== undefined && !gem && aimed >= 0 && !!locs[aimed] && (waited || (swung && blank) || dry >= ((s.sdk.getSkill('Mining')?.baseLevel ?? 1) >= SURE_LEVEL ? 3 : 7));
+            blank = !swung && !late;
             failed = o.swing === undefined || late;
             if (late) { delay = waitSwing = n + o.swing! + 2; }
             else if (o.swing !== undefined) { delay = n; rolled = n; waitSwing = -1; }

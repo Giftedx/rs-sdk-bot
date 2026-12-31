@@ -7,6 +7,7 @@ import { initPathfinding, isTileWalkable } from '../vendor/rs-sdk/sdk/pathfindin
 import { disembark, sail } from '../packages/core/src/boat';
 import { finish, openBot } from '../packages/core/src/bot';
 import { countById } from '../packages/core/src/inventory-count';
+import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { runIronBeat } from '../packages/workers/src/gather/iron-beat-run';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
@@ -30,6 +31,7 @@ if (!account) throw Error('usage: bun scripts/iron-mining-solo.ts <account>');
 const args = Object.fromEntries(process.argv.slice(3).filter(a => a.includes('=')).map(a => a.split('=') as [string, string]));
 const CAP = Number(args.CAP ?? 4600), TRACE = Number(args.TRACE ?? 0);
 const s = await openBot(account);
+attachOwnKillLootGuard(s, { log: l => console.log(l) });
 const guard = attachIronmanShopGuard(s, { account });
 const t0 = s.tick(), over = () => s.tick() - t0 >= CAP || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
 const held = (id: number) => countById(s.sdk.getInventory(), id);
@@ -109,7 +111,7 @@ try {
     await walk([KNIFE_AT.x, KNIFE_AT.z, 1]);
     for (let i = 0; i < 100 && !held(KNIFE) && !over(); i++) {
         const knife = s.sdk.findGroundItem(/^knife$/i);
-        if (knife) await s.bot.pickupItem(knife); else await waitTicks(s, 1);
+        if (!knife || !(await s.bot.pickupItem(knife)).success) await waitTicks(s, 1);
     }
     if (!held(KNIFE)) throw Error('no knife');
     // The shelf of the first store can hold the same items of other players, and then it pays less.
