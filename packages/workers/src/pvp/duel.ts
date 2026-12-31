@@ -159,10 +159,11 @@ const wearKit = (s: Session, plan: DuelPlan) => useAll(s, () => {
 }, 6);
 
 async function openChest(s: Session): Promise<string | null> {
-    const me = s.sdk.getState()?.player;
-    if (me && Math.max(Math.abs(me.worldX - DUEL_POST.x), Math.abs(me.worldZ - DUEL_POST.z)) > 3) {
+    // The opener has a short tick budget and the way round the wall is long, so the account stands on the tile first.
+    const there = (p: { worldX: number; worldZ: number } | null | undefined) => p?.worldX === DUEL_POST.x && p.worldZ === DUEL_POST.z;
+    for (let attempt = 0; attempt < 3 && !there(s.sdk.getState()?.player); attempt++) {
         void s.sdk.sendWalk(DUEL_POST.x, DUEL_POST.z, true);
-        await waitUntil(s, st => Math.max(Math.abs(st.player.worldX - DUEL_POST.x), Math.abs(st.player.worldZ - DUEL_POST.z)) <= 3, { timeoutTicks: 45 });
+        await waitUntil(s, st => there(st.player), { timeoutTicks: 25 });
     }
     const opened = await openBankOrChest(s as unknown as ChestBankSession);
     return opened.success ? null : `bank not open: ${opened.message ?? 'no reason'}`;

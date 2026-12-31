@@ -17,8 +17,8 @@ export const NOTHING_STAKED = 'Absolutely nothing!';
 const RETURN_AREA = { x1: 3355, x2: 3379, z1: 3267, z2: 3279 } as const;
 export const inReturnArea = (p: { x: number; z: number }): boolean =>
     p.x >= RETURN_AREA.x1 && p.x <= RETURN_AREA.x2 && p.z >= RETURN_AREA.z1 && p.z <= RETURN_AREA.z2;
-/** The tile beside the bank chest at (3381, 3268), inside the challenge area. */
-export const DUEL_POST = { x: 3380, z: 3269 } as const;
+/** The one tile that the bank chest at (3381, 3269) opens from: its other sides are shut. */
+export const DUEL_POST = { x: 3381, z: 3268 } as const;
 
 const plain = (text: string) => text.trim().toLowerCase().replace(/[_\u00a0]/g, ' ');
 
