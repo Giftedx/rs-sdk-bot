@@ -13,7 +13,8 @@ export interface HolderPlan {
     /** Items of the rehearsed save that are not supply lines, such as the runes of a caster. */
     readonly extras: readonly { readonly id: number; readonly count: number }[];
     readonly skills: Readonly<Record<string, number>>;
-    readonly job: CompanionJob;
+    /** Undefined when the worker of the specialist opens this account itself (packages/practice/src/rehearse/types.ts). */
+    readonly job?: CompanionJob;
 }
 
 const strings = (raw: unknown): Record<string, string> =>
@@ -26,6 +27,9 @@ function rehearsedSuppliers(path: string): Record<string, unknown>[] {
     const raw = existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as unknown) : undefined;
     return isPlainRecord(raw) && Array.isArray(raw.suppliers) ? raw.suppliers.filter(isPlainRecord) : [];
 }
+
+const skillsOf = (save: Record<string, unknown>): Record<string, number> =>
+    isPlainRecord(save.skills) ? Object.fromEntries(Object.entries(save.skills).filter((e): e is [string, number] => typeof e[1] === 'number')) : {};
 
 /** All items that a rehearsed supplier owned at its start, in its pack and its bank. */
 function partOf(supplier: Record<string, unknown>): Map<number, number> {
@@ -66,15 +70,32 @@ export function holderPlans(o: {
         throw Error(`the rehearsal of ${o.account} had ${suppliers.length} suppliers, and --holder names ${o.holders.length}`);
     }
     const lineOf = new Map(o.requirements.map((r) => [r.itemId, r.item]));
+    // Suppliers that the worker opens can bring spare items. The first ones bring the supply lines, and what is left is an extra.
+    const left = new Map(o.requirements.map((r) => [r.itemId, r.count]));
     const plans = suppliers.map((s, i): HolderPlan => {
         const name = o.holders[i]!, save = isPlainRecord(s.save) ? s.save : {};
         const owned = partOf(s);
+        if (s.openedBy === 'worker') {
+            const lines: SupplyRequirement[] = [];
+            for (const [itemId, count] of owned) {
+                const take = Math.min(count, left.get(itemId) ?? 0);
+                if (take === 0) continue;
+                left.set(itemId, left.get(itemId)! - take);
+                lines.push({ item: lineOf.get(itemId)!, itemId, count: take });
+            }
+            return {
+                name, lines,
+                // The whole count of an item with a spare part: the lines alone would hide a missing spare.
+                extras: [...owned].filter(([id, count]) => lines.find((l) => l.itemId === id)?.count !== count).map(([id, count]) => ({ id, count })),
+                skills: skillsOf(save),
+            };
+        }
         if (typeof s.script !== 'string' || !Array.isArray(s.args)) throw Error(`the rehearsed supplier ${i} of ${o.account} has no script or arguments`);
         return {
             name,
             lines: [...owned].filter(([id]) => lineOf.has(id)).map(([itemId, count]) => ({ item: lineOf.get(itemId)!, itemId, count })),
             extras: [...owned].filter(([id]) => !lineOf.has(id)).map(([id, count]) => ({ id, count })),
-            skills: isPlainRecord(save.skills) ? Object.fromEntries(Object.entries(save.skills).filter((e): e is [string, number] => typeof e[1] === 'number')) : {},
+            skills: skillsOf(save),
             job: {
                 account: name,
                 script: s.script,

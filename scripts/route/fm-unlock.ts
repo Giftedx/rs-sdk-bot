@@ -21,7 +21,7 @@
 // to Tree Gnome Village, and a start after a stop: extra:fm-30-resume-chop, extra:fm-30-resume-burn.
 // Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn),
 //   FM_UNLOCK_SPARE_LOGS=6, FM_UNLOCK_KEEP=946,1265,1511,995 (logistics/stage-kit.ts STAGE_KEEP), FM_UNLOCK_WATERFALL=1,
-//   FM_UNLOCK_CHEESE=1.
+//   FM_UNLOCK_CHEESE=1. Level 1 cuts the spare logs and lights no fire.
 import { withdrawManyFast } from '../../packages/core/src/bank-fast';
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
@@ -70,7 +70,7 @@ const draynorTreeSafe = (t: { x: number; z: number }) => t.x <= 3095 || (t.x <= 
 const ROUNDS = 3;
 
 export interface ChopZone {
-    name: 'lumbridge-west' | 'draynor';
+    name: 'lumbridge-west' | 'lumbridge-south' | 'draynor' | 'knife-log';
     stand: { x: number; z: number; level: number };
     allowsTree: (t: { x: number; z: number }) => boolean;
     primaryTree: (t: { x: number; z: number }) => boolean;
@@ -79,6 +79,17 @@ export interface ChopZone {
 
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) =>
     Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+// Twelve normal trees between the graveyard of Lumbridge and the swamp, for a new account that goes on to the swamp. Each is 15
+// tiles or more from the goblins (3183..3197, 3244..3250), who took 6 of 10 hitpoints at LUMBRIDGE_WEST_TREES (route chain
+// 52923710648 seed 8), 11 or more from the giant spiders, and out of the reach of the bear (x 3182 and lower).
+export const LUMBRIDGE_SOUTH_TREES: ChopZone = {
+    name: 'lumbridge-south',
+    stand: { x: 3194, z: 3225, level: 0 },
+    primaryTree: t => t.x >= 3185 && t.x <= 3196 && t.z >= 3213 && t.z <= 3229,
+    allowsTree: t => t.x >= 3185 && t.x <= 3196 && t.z >= 3213 && t.z <= 3229,
+    scoreTree: t => t.distance,
+};
 
 // When starting east of Draynor (e.g. Lumbridge graveyard after The Restless Ghost), chop on the direct road west
 // instead of walking past Draynor Bank and wandering north of Draynor for 8 sparse trees.
@@ -287,12 +298,11 @@ async function prepare(s: Session, level: number, goalFor: () => number, kit: Fm
 // Chops normal logs until `want` are held. A felled tree stands as a stump a while; the next one takes over.
 // Each early log is a Woodcutting level, and the level-up dialog stops the chop, so the loop closes the dialog in the
 // tick it opens and clicks the tree again (bot.chopTree waits 30 s for a log that the open dialog stops).
-export async function chop(s: Session, want: number) {
+export async function chop(s: Session, want: number, zone = selectChopZone(s.sdk.getState()?.player)) {
     if (held(s, LOGS.normal.id) >= want) return;
     const p0 = s.sdk.getState()?.player;
-    const zone = selectChopZone(p0);
     if (!p0 || p0.level !== zone.stand.level || cheb({ x: p0.worldX, z: p0.worldZ }, zone.stand) > 10) {
-        await walk(s, zone.stand, zone.name === 'lumbridge-west' ? 'Lumbridge west trees' : 'Draynor trees');
+        await walk(s, zone.stand, zone.name === 'lumbridge-west' ? 'Lumbridge west trees' : zone.name === 'lumbridge-south' ? 'Lumbridge south trees' : zone.name === 'knife-log' ? 'trees for a knife log' : 'Draynor trees');
     }
     const nextTree = () => pickChopTree(s.sdk.getState()?.nearbyLocs ?? [], zone, s.sdk.getState()?.player);
     let misses = 0;
@@ -326,10 +336,28 @@ export async function chop(s: Session, want: number) {
     }
 }
 
+/** From the trees to the burn line beside the Draynor bank, north of the jail guards. */
+async function toDraynor(s: Session): Promise<void> {
+    const p = s.sdk.getState()?.player;
+    if (!p || p.level === DRAYNOR_BURN_START.level && cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) <= 16) return;
+    if (p.level === 0 && p.worldX >= 3130 && p.worldZ >= 3220 && p.worldZ <= 3275) {
+        const walked = await walkPath(await sessionWalker(s), [...DRAYNOR_NORTH_BURN_ROUTE], { maxTicks: 180 });
+        if (walked.ok) return;
+    }
+    await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
+}
+
 export async function fmUnlock(s: Session, level = 30, cap = 2000, settings = fmUnlockKit()) {
     const start = s.tick(), xp0 = fmXp(s), q = routeHandle(s);
     const kit = montaiWantsLogs(q) ? settings : { ...settings, spareLogs: 0 };
     let burnt = 0;
+    // Level 1 asks for no fire: the row then cuts the spare logs on the road and goes on to the bank.
+    const logsOnly = level <= 1 && held(s, LOGS.normal.id) < kit.spareLogs;
+    if (logsOnly) {
+        await prepare(s, level, () => kit.spareLogs, kit);
+        await chop(s, kit.spareLogs);
+        await toDraynor(s);
+    }
     for (let round = 0; round < ROUNDS && logsFor(fmXp(s), level) > 0; round++) {
         // Spare logs in the bank come out at the stop after the burn (bankKit).
         const spare = kit.spareLogs - (kit.keep ? countById(s.bankView?.() ?? [], LOGS.normal.id) : 0);
@@ -339,21 +367,13 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000, settings = fm
         if (want <= 0) break;
         const goal = goalFor();
         await chop(s, goal);
-        const p = s.sdk.getState()?.player;
-        if (p && (p.level !== DRAYNOR_BURN_START.level || cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) > 16)) {
-            if (p.level === 0 && p.worldX >= 3130 && p.worldZ >= 3220 && p.worldZ <= 3275) {
-                const walked = await walkPath(await sessionWalker(s), [...DRAYNOR_NORTH_BURN_ROUTE], { maxTicks: 180 });
-                if (!walked.ok) await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
-            } else {
-                await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
-            }
-        }
+        await toDraynor(s);
         const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: String(cap), ...(kit.spareLogs ? { MAX_LOGS: String(want), KEEP_LOGS: '1' } : {}) });
         const r = await runFiremaking(s, o, DRAYNOR_SITE);
         burnt += r.logsBurnt ?? 0;
         console.log(`FM_UNLOCK_BURN ${JSON.stringify({ round, want, ok: r.ok, stop: r.stop, level: r.level, logs: r.logsBurnt, failure: r.failure, refused: r.refused })}`);
     }
-    if (kit.keep && burnt > 0) await bankKit(s, kit.keep, kit.spareLogs, kit.waterfall ? bettyPurse(q) : []);
+    if (kit.keep && (burnt > 0 || logsOnly)) await bankKit(s, kit.keep, kit.spareLogs, kit.waterfall ? bettyPurse(q) : []);
     const lvl = s.sdk.getSkill('Firemaking')?.baseLevel ?? 0;
     if (kit.waterfall && lvl >= level) await waterfallKitStop(q, kit.cheese);
     return { ok: lvl >= level, firemaking: lvl, xp: fmXp(s) - xp0, logsBurnt: burnt, ticks: s.tick() - start };

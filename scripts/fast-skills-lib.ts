@@ -747,6 +747,8 @@ export interface FastExternalReceiveOpts {
  returnIds?: readonly number[];
  dropUnwanted?: ReadonlySet<number>;
  minFreeSlots?: number;
+ /** Send the first accept with the last own offer, before the partner's offer is complete. The confirm still needs all of it. */
+ acceptWithLastOffer?: boolean;
  allowSingleModal?: boolean;
  maxDistance?: number;
  cooldownTicks?: number;
@@ -949,12 +951,13 @@ export async function fastTradeExternalReceive(
   for (const offer of sOffers) {
    acts.push(spec.direct({ type: 'clickComponentWithOption', componentId: TRADE_OFFER_INV, optionIndex: offer.op, slot: offer.slot, reason: 'SDK' }));
   }
-  const canAccept = myOfferComplete && opts.acceptOffer(st.theirOffer);
+  const theirsComplete = opts.acceptOffer(st.theirOffer);
+  const canAccept = myOfferComplete && (theirsComplete || (!!opts.acceptWithLastOffer && sOffers.length > 0));
   if (canAccept && sOffers.length <= 4) {
    if (!st.myAccepted) {
     acts.push(spec.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
    }
-   if (st.partnerAccepted && sOffers.length <= 3) {
+   if (theirsComplete && sOffers.length <= 3 && (st.partnerAccepted || (!!opts.acceptWithLastOffer && st.myAccepted))) {
     sawConfirm = true;
     acts.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
    }
@@ -977,6 +980,47 @@ export async function fastTradeExternalReceive(
   await waitTicks(spec, 1);
  }
  throw Error(`fastTradeExternalReceive(${supplierNames.join(',')}) exceeded cap`);
+}
+
+/** Rub a jewellery item and choose its destination. With `immediateChoice` the choice goes in the tick of the rub. */
+export async function rubChainedTeleport(
+ spec: Session,
+ itemIds: readonly number[],
+ choiceRe: RegExp,
+ componentId: number,
+ arrived: () => boolean,
+ deadline: number,
+ immediateChoice = false,
+ beforeRub?: () => Promise<void>,
+): Promise<void> {
+ let lastRubTick = -10;
+ while (spec.tick() < deadline) {
+  if (arrived()) return;
+  const st = spec.sdk.getState();
+  const d = spec.sdk.getDialog();
+  const opt = d?.isOpen && !d.isWaiting ? d.options.find((o: any) => choiceRe.test(o.text)) : undefined;
+  if (opt) {
+   await spec.direct({ type: 'clickDialogOption', optionIndex: opt.index, reason: 'SDK' });
+  } else {
+   const item = spec.sdk.getInventory().find(i => itemIds.includes(i.id));
+   const age = spec.tick() - lastRubTick;
+   if (item && age >= 4) {
+    lastRubTick = spec.tick();
+    await beforeRub?.();
+    await spec.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 4, reason: 'SDK' });
+    if (immediateChoice) {
+     await spec.direct({ type: 'clickComponent', componentId, reason: 'SDK' });
+    }
+   } else if (!immediateChoice && age === 2) {
+    // Games necklace has p_delay(1) before opening p_choice2_header; avoid re-rubbing while delay resolves.
+    await spec.direct({ type: 'clickComponent', componentId, reason: 'SDK' });
+   } else if (d?.isOpen || st?.interface?.isOpen) {
+    await spec.direct({ type: 'closeModal', reason: 'SDK' });
+   }
+  }
+  await waitTicks(spec, 1);
+ }
+ throw Error(`rubChainedTeleport(${componentId}) exceeded cap`);
 }
 
 // Re-export curve helpers so specialist scripts import from one boundary.

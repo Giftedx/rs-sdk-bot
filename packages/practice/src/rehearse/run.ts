@@ -13,7 +13,7 @@ import { runBotName } from '../prove';
 import { addEntry, captureSave, loadSnapshot, onlineState, playerSavePath, rsSdkRevision, summarize, type SaveSummary } from '../save-library';
 import { SPECIALIST_TICK_MS } from '../specialist-rehearsal';
 import type { Stack } from '../stack';
-import { pointBotAt, rehearsalChildEnv, rehearseLockstep, startIsolatedStack, stopHelperProcs, waitForSuppliersOnline } from './env';
+import { checkPassed, pointBotAt, rehearsalChildEnv, rehearseLockstep, startIsolatedStack, stopHelperProcs, waitForSuppliersOnline } from './env';
 import { supplierDigest, writeSpecialistReceipt } from './receipt';
 import { ISOLATED, REHEARSE_ROOT, SUPPLIER_ONLINE_TIMEOUT_MS, type RehearsalReport, type ScoredRun, type Segment, type SupplierSpec } from './types';
 import { checkExpect, checkSpecialistSegment, findSegment, resolveSegmentSuppliers, TickWindow } from './validate';
@@ -53,20 +53,26 @@ async function spawnSuppliers(
         pointBotAt(helperEnvPath, endpoints.engine, endpoints.gateway, endpoints.host);
         await applyPreset(helper, sup.save);
     }));
+    const spawned: string[] = [], jobs: {args: readonly string[]; log: string}[] = [];
     for (let i = 0; i < supplierSpecs.length; i++) {
         const sup = supplierSpecs[i]!;
         const helper = helpers[i]!;
+        if (sup.openedBy === 'worker') continue;
+        spawned.push(helper);
         const helperArgs = (sup.args ?? []).map(a => a === '{ACTOR}' ? account : a);
         const helperEnv = rehearsalChildEnv(process.env, sup.env, {scored: !!opts.scored, role: 'supplier', ackFile: opts.ackFile});
         const logSuffix = supplierSpecs.length === 1 ? 'supplier' : `supplier-${i + 1}`;
+        const helperLog = join(opts.out, `${seg.id}.${logSuffix}.log`);
+        jobs.push({args: helperArgs, log: helperLog});
         helperProcs.push(Bun.spawn(['bun', sup.script, helper, ...helperArgs], {
             cwd: REHEARSE_ROOT, env: helperEnv,
-            stdout: Bun.file(join(opts.out, `${seg.id}.${logSuffix}.log`)),
+            stdout: Bun.file(helperLog),
             stderr: Bun.file(join(opts.out, `${seg.id}.${logSuffix}.err`)),
             windowsHide: true,
         }));
     }
-    await waitForSuppliersOnline(helpers, helperProcs, async h => (await onlineState(h, endpoints.port)).online, SUPPLIER_ONLINE_TIMEOUT_MS);
+    await waitForSuppliersOnline(spawned, helperProcs, async h => (await onlineState(h, endpoints.port)).online, SUPPLIER_ONLINE_TIMEOUT_MS, undefined,
+        i => checkPassed(jobs[i]!.args, readFileSync(jobs[i]!.log, 'utf8')));
     return helpers;
 }
 

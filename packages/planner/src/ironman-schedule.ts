@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1800,6 +1800,11 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
     // The nails and the axe from the mine under the Grand Tree in place of the Mining Guild.
     'gnome-mine': {},
+    // An account for the Attack board alone: Fight Arena comes last, because its fights end at the XP that its reward lacks.
+    'attack-board': { rows: {
+        waterfall: ({ coins: _, minLevel: _levels, ...row }) => row,
+        'fight-arena': row => ({ ...row, xp: { ...row.xp, attack: 352_000 } }),
+    } },
     // An account for the Thieving board alone: one script from the tutorial to Thieving 99 (extra:iron-thief-route).
     'thieving-board': { rows: {
         'thieve-knights': ({ minLevel: _levels, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], coins: { ...row.coins!, cost: 0 }, train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 460, realistic: 420 } } }),
@@ -1819,6 +1824,16 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'merlins-crystal': ({ coins: _, minLevel: _levels, ...row }) => row,
         'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
         'pray-finish': row => ({ ...row, requires: ['holy-grail'], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 31, realistic: 31 } } }),
+    } },
+    // An account for the Cooking board alone: one script from the tutorial to Cooking 99 (scripts/ironman-cooking-specialist.ts).
+    'cooking-board': { rows: {
+        'cook-catherby': ({ coins: _, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 167, realistic: 160 } } }),
+    } },
+    // An account for the Fishing board alone: one script from the tutorial to Fishing 99 (extra:specialist-iron-fishing).
+    'fishing-board': { rows: {
+        'fish-3t-shilo': ({ minLevel: _levels, coins: _coins, calibration: _calibration, strict: _strict, setupTicks: _setup, train, ...row }) => ({
+            ...row, requires: [], train: { skill: 'fishing', toLevel: 99, xpPerTick: { ...train!.xpPerTick, floor: 303, realistic: 293 } },
+        }),
     } },
     // An account for the Smithing board alone: the two lamps of One Small Favour and its weather vane in place of the iron
     // (plan-stages.ts smith-lamps). The rate is the XP that is left after the two desert picks over the ticks of the row.

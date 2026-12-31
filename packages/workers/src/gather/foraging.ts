@@ -1122,6 +1122,8 @@ function chickenSpawns(): { x: number; z: number; level: number }[] {
  * player can see it. Live IronKilt plan-41 swept at 140 and kept 3.7 feathers per kill of the 5 that a chicken drops.
  */
 export const FEATHER_SWEEP_AGE = 90;
+/** The own-kill guard of an Iron Man forgets a kill after 90 ticks (own-kill.ts), and each walk of a sweep takes ticks of that. */
+export const IRON_FEATHER_SWEEP_AGE = 60;
 /** The ticks the Gerrant buyer waits to see a burst of feather buys land before it takes the shelf as done. */
 export const FEATHER_BUY_SEEN_TICKS = 4;
 /** Gerrant's Fishy Business at Port Sarim: the fly fishing rod, and 1,000 feathers of which one comes back each tick (port_sarim.inv fishingshop). */
@@ -1239,7 +1241,7 @@ export async function runFeathers(
     const deadUntil = new Map<number, number>();
     // An Iron Man stage takes only the piles of its own kills (the session's own-kill loot guard): a pile from another
     // player's kill ends Iron Man status.
-    const ownOnly = ironmanGroundRules();
+    const ownOnly = ironmanGroundRules(), sweepAge = ownOnly ? IRON_FEATHER_SWEEP_AGE : FEATHER_SWEEP_AGE;
     let foreignSkipped = 0;
     let sweepingBatch = false;
     let nextAttackTick = 0;
@@ -1303,7 +1305,7 @@ export async function runFeathers(
         const op = c?.optionsWithIndex?.find(o => /^attack$/i.test(o.text))?.opIndex;
         const enoughGround = countItems(s, FEATHER) + groundFeathers >= TARGET;
         if (piles.length === 0) sweepingBatch = false;
-        else if (enoughGround || piles.length >= 14 || oldestAge >= FEATHER_SWEEP_AGE || (!c && piles.length >= 6)) sweepingBatch = true;
+        else if (enoughGround || piles.length >= 14 || oldestAge >= sweepAge || (!c && piles.length >= 6)) sweepingBatch = true;
         const cooldownLeft = Math.max(0, nextAttackTick - tickNow);
         const adjCooldownLoot = !sweepingBatch && cooldownLeft >= 2 && piles.length > 0 && piles[0]!.distance === 0;
         const idleNearbyLoot = !sweepingBatch && !c && piles.length > 0 && piles[0]!.distance <= 5;
@@ -1415,6 +1417,44 @@ export async function runFeathers(
     const got = held - f0;
     const ok = featherRunOk(got, held, TARGET);
     return { ok, feathers: held, gained: got, kills, idle, lostRaces, ticks: s.tick() - start };
+}
+
+/** The two chicken pens beside Lumbridge: ten spawns east of the river road, and five at the farm to the west of it. */
+export const LUMBRIDGE_PENS = ['3229,3298', '3188,3278'] as const;
+/** One look at a pen that another player shares. A free pen gave 95 to 145 feathers in its first 400 ticks, at Strength 1. */
+const PEN_LOOK_TICKS = 250, PEN_LOOK_FEATHERS = 50;
+/** Whether a look at a pen ends with a move to the other one: only another player in the pen makes a low count a reason to go. */
+export function penBusy(o: { ticks: number; gained: number; rivalTicks: number }): boolean {
+    return o.ticks >= PEN_LOOK_TICKS && o.gained < PEN_LOOK_FEATHERS && o.rivalTicks * 2 >= o.ticks;
+}
+
+/** Kills chickens until the pack holds `target` feathers, and goes to the next pen when other players take the chickens of this one. */
+export async function runFeathersAtPens(
+    s: Session,
+    o: { target: number; ticks: number; pens?: readonly string[]; stop?: () => boolean; guard?: () => Promise<void>; deps?: GatherExternalDeps },
+): Promise<void> {
+    const pens = o.pens ?? LUMBRIDGE_PENS, start = s.tick(), have = () => countItems(s, /^feather$/i);
+    const left = () => o.ticks - (s.tick() - start);
+    for (let i = 0; !o.stop?.() && left() > 0 && have() < o.target; i++) {
+        const pen = pens[i % pens.length]!, at = parsePen(pen);
+        let since: number | undefined, had = 0, rivalTicks = 0, seen = -1, busy = false;
+        const look = () => {
+            const st = s.sdk.getState(), me = st?.player, t = s.tick();
+            if (pens.length < 2 || busy || !me || t === seen) return busy;
+            seen = t;
+            if (since === undefined) {
+                if (Math.max(Math.abs(me.worldX - at.x), Math.abs(me.worldZ - at.z)) > 10) return false;
+                since = t; had = have();
+            }
+            if (st.nearbyPlayers.some(q => Math.max(Math.abs(q.x - at.x), Math.abs(q.z - at.z)) <= 8)) rivalTicks++;
+            if (t - since < PEN_LOOK_TICKS) return false;
+            busy = penBusy({ ticks: t - since, gained: have() - had, rivalTicks });
+            if (busy) console.log(`FEATHER_PEN_BUSY pen=${pen} gained=${have() - had} rivalTicks=${rivalTicks} ticks=${t - since}`);
+            since = t; had = have(); rivalTicks = 0;
+            return busy;
+        };
+        await runFeathers(s, { pen, target: o.target, ticks: left(), stop: () => !!o.stop?.() || look(), guard: o.guard, deps: o.deps });
+    }
 }
 
 // ---------------------------------------------------------------------------
