@@ -348,8 +348,10 @@ export function tutabTravelBudget(meals: number, coins: number): number {
 }
 
 /** Daga's shelf on Ape Atoll (mm_scimitar_shop2, after Monkey Madness): four dragon scimitars at 100,000 coins, 2,000 more for each
- *  one short, so the last one costs 106,000. One comes back in 500 world ticks. */
-export const DRAGON_SCIMITAR = 4587, DRAGON_SCIMITAR_COINS = 106_000, SCIMITAR_RESTOCK_TICKS = 500, SCIMITAR_RESTOCK_WAITS = 30;
+ *  one short, so the last one costs 106,000. One comes back in 500 world ticks. DRAGON_SCIMITAR_COINS is the price of the second one:
+ *  the trip takes all coins of the bank, about 10,000 more than it needs, and they pay the rest at an emptier shelf. The full 106,000 left
+ *  4,300 to 7,100 coins unused at Slayer 99 (hosted run 52870521267, 3 seeds), and 4,000 coins are about 200 ticks of knights. */
+export const DRAGON_SCIMITAR = 4587, DRAGON_SCIMITAR_COINS = 102_000, SCIMITAR_RESTOCK_TICKS = 500, SCIMITAR_RESTOCK_WAITS = 30;
 /** The logged-out wait before look `waits + 1`: one restock four times, then three. Each login costs 6 ticks on each open board. */
 export const scimitarWaitTicks = (waits: number): number => (waits < 4 ? 1 : 3) * SCIMITAR_RESTOCK_TICKS;
 /** The looks at the shelf while the release gate or a failed logout keeps the account online, 50 ticks apart.
