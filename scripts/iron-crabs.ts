@@ -174,6 +174,9 @@ if (import.meta.main) {
         offAreas(); swings.dispose(); hold?.release();
         ok = done();
         phase('end');
+        // A logout beside crabs waits for the fight to end, and with few hitpoints the flee guard then ran for 20 ticks (seed 11 of hosted run
+        // 52944022046). So the walk out of their reach comes first.
+        if (ok && skill === 'Strength') await goTo(s, await getWorld(), { ...REST_SPOT, level: 0 }, accountOf(s));
     } catch (error) { detail = `${String((error as Error)?.stack ?? error).slice(0, 500)} `; }
     const spent = elapsed() - stageStart, gained = xp() - stageXp;
     detail += `${skill} level=${level()} xp=${xp()} ticks=${elapsed()} fightTicks=${spent} xpPerTick=${(gained / Math.max(1, spent)).toFixed(1)} kills=${kills} woken=${woken} clicks=${clicks} eaten=${eaten} rests=${rests} lowestHp=${lowest} hp=${hp()}${ended ? ` ended=${ended}` : ''}`;
