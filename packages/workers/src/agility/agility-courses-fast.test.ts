@@ -3,6 +3,7 @@
 // B3 alignment & nearest alt locs, B4 OBSTACLE_SETTLE + pit/ledge recovery, B5 Brimhaven ping-pong + entry food batching.
 import { describe, expect, test } from 'bun:test';
 import type { Session } from '../../../core/src/inprocess';
+import { stopStays } from '../../../core/src/stop-hold';
 import { ENDED_WAIT_MS } from '../../../core/src/ticks';
 import {
     COURSES,
@@ -1109,11 +1110,15 @@ describe('the ground of the skeletons on the Wilderness course', () => {
     const course = (x: number, z: number, o: { onInput?: (a: any, move: (x: number, z: number) => void) => void; carried?: [number, number][] } = {}) => {
         let tick = 0, at = { worldX: x, worldZ: z, level: 0 };
         const inputs: any[] = [], listeners = new Set<() => void>(), carried = [...(o.carried ?? [])];
+        const input = (a: any) => { inputs.push(a); o.onInput?.(a, (nx, nz) => { at = { worldX: nx, worldZ: nz, level: 0 }; }); return { success: true }; };
+        // The lite client sends no packet for a walkTo to the own tile (bank-trip.ts ownTileWalk writes it).
+        let out: number[] = [];
         const s = {
             tick: () => tick, ended: new Promise(() => {}),
+            client: { writeOpcode: () => { out = []; }, out: { p1: () => {}, p2: (v: number) => { out.push(v); } }, flush: () => { input({ type: 'raw walk', x: out[0], z: out[1] }); } },
             onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
             sdk: { getState: () => ({ tick, player: at }) },
-            direct: async (a: any) => { inputs.push(a); o.onInput?.(a, (nx, nz) => { at = { worldX: nx, worldZ: nz, level: 0 }; }); return { success: true }; },
+            direct: async (a: any) => input(a),
         };
         const timer = setInterval(() => {
             tick++;
@@ -1133,18 +1138,19 @@ describe('the ground of the skeletons on the Wilderness course', () => {
     test('a click on the log that is still pending is dropped where the laps end', async () => {
         const c = course(3002, 3945);
         try { expect(await leaveSkeletons(c.s)).toBe(true); } finally { c.end(); }
-        expect(c.inputs).toEqual([expect.objectContaining({ type: 'walkTo', x: 3003, z: 3945 })]);
+        expect(c.inputs).toEqual([{ type: 'raw walk', x: 3002, z: 3945 }]);
+        // The logout step waits there. Its walk away from monsters led over the ridge to the wolves.
+        expect(stopStays(c.s.sdk)).toBe(true);
     });
 
-    test('a walk to the log goes on until a walk to another tile ends it', async () => {
-        // The server goes on with the click after a walk to the own tile (extra:lundail-laps-landing-stones, seed 7).
+    test('a walk to the log ends at a raw walk packet, and not at walkTo to the own tile', async () => {
         const carried: [number, number][] = [[2995, 3957], [2995, 3955], [2997, 3953], [2999, 3951], [3001, 3949], [3001, 3947], [3001, 3945], [2997, 3945], [2994, 3945]];
         const c = course(2995, 3959, {
             carried,
-            onInput: (a, move) => { if (a.type === 'walkTo' && (a.x !== c.at()[0] || a.z !== c.at()[1])) { c.drop(); move(a.x, a.z); } },
+            onInput: a => { if (a.type === 'raw walk') c.drop(); },
         });
         try { expect(await leaveSkeletons(c.s)).toBe(true); await Bun.sleep(20); } finally { c.end(); }
-        expect(c.at()).toEqual([2996, 3959]);
+        expect(c.at()).toEqual([2995, 3959]);
     });
 
     test('an account that the log carries over leaves by the rocks', async () => {
