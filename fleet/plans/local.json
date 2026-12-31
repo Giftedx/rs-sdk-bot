@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798720884682,
+ "at": 1798721502738,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -650,7 +650,7 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
    },
    "enabled": false,
    "repeat": false,
@@ -670,7 +670,7 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
    },
    "enabled": false,
    "repeat": false,
@@ -690,7 +690,7 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
    },
    "enabled": false,
    "repeat": false,
@@ -710,7 +710,7 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
    },
    "enabled": false,
    "repeat": false,
@@ -730,7 +730,7 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
    },
    "enabled": false,
    "repeat": false,
@@ -750,7 +750,7 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
    },
    "enabled": false,
    "repeat": false,
@@ -770,12 +770,27 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
    },
    "enabled": false,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 8 of 8",
    "role": "specialist-supplier"
+  },
+  {
+   "account": "Familyjewel",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=40 --",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=campaign:haggismaxxed:item:377 BATCH_UNITS=27 -- fishing cage cage"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggismaxxed:item:377",
+   "role": "auto"
   }
  ],
  "army": [
