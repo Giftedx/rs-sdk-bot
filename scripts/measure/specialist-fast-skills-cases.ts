@@ -1,7 +1,7 @@
 // BenchCase definitions for the 6 fresh-clock fast-skill specialist Rank #1 winners.
 import type { SaveConfig } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { CRAFTING_CW_BATCH, CRAFTING_CW_NOTED_SUPPLIES } from '../crafting-specialist';
-import { MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED } from '../../packages/workers/src/logistics/specialist-supply';
+import { DEFAULT_STAGE_BANK as STAGE_SPOT, MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED } from '../../packages/workers/src/logistics/specialist-supply';
 import { ITEM_IDS } from '../fast-skills-lib';
 import {
  HERBLORE_KIT_BATCH,
@@ -10,7 +10,7 @@ import {
 import { LUMBRIDGE_SAFE_SPOT, MAGIC_BATCHES } from '../magic-specialist';
 import { PRAYER_RUNNER_COUNT } from '../prayer-specialist';
 import { BODY_RUNNER_COUNT } from '../runecraft-specialist';
-import { CASTER_INDEX, CASTER_RUNES, deliveryOf, helperTotals, parseSmithStock, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from '../../packages/workers/src/logistics/smithing-relay';
+import { CASTER_INDEX, CASTER_RUNES, deliveryOf, helperTotals, parseSmithStock, relayTotals, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from '../../packages/workers/src/logistics/smithing-relay';
 import type { BenchCase } from './bench-case-types';
 
 const SUFFIXES = 'bcdefghijklmnopqrstuvwxyz0123456789';
@@ -187,6 +187,20 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
   companions: MAGIC_BATCHES.map((batch, i) =>
    staticCompanion(i, i === 0 ? { x: 3222, z: 3223, level: 0 } : LUMBRIDGE_SAFE_SPOT, batch.give),
   ),
+ },
+];
+
+export const STAGE_HOLDER_CASES: readonly BenchCase[] = [
+ {
+  // tools/stage-holder.ts moves each part of the smithing rehearsal from the donor to one holder.
+  key: 'extra:stage-holder-parts',
+  script: 'scripts/measure/stage-holder-proof.ts',
+  preset: 'fresh_lumbridge',
+  presetConfig: { position: { ...STAGE_SPOT }, inventory: [], bank: [...relayTotals(smithLoads()), ...CASTER_RUNES].map(i => ({ ...i })) },
+  scriptArgs: ['{bot:b}', '{bot:c}'],
+  pass: stdout => /^RESULT ok staged 2 parts\b/m.test(stdout),
+  timeoutMs: 600_000,
+  companions: ['b', 'c'].map(suffix => ({ suffix, preset: 'fresh_lumbridge', presetConfig: { position: { ...STAGE_SPOT }, inventory: [], bank: [] } })),
  },
 ];
 
