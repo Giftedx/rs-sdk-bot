@@ -13,11 +13,14 @@ export const EDGE_GEMS: readonly { id: number; certId?: number; level: number; x
  { id: ITEM_IDS.uncut_emerald, level: 27, xp: 1687.5, count: 2 },
  { id: ITEM_IDS.uncut_ruby, certId: 1620, level: 34, xp: 2125, count: 5 },
  { id: ITEM_IDS.uncut_diamond, certId: 1618, level: 43, xp: 2687.5, count: 10 },
- { id: ITEM_IDS.uncut_dragonstone, certId: 1632, level: 55, xp: 3437.5, count: 277 },
+ { id: ITEM_IDS.uncut_dragonstone, certId: 1632, level: 55, xp: 3437.5, count: 278 },
 ];
-/** Opals start at level 1 and half of them break. The noted reserve is for a run that needs more than the usual number. */
+/**
+ * Opals start at level 1 and half of them break. The noted reserve is for a run that needs more than the usual number. Seven
+ * fit in the pack with the chisel and all gems below dragonstone.
+ */
 export const EDGE_OPALS = 13;
-export const EDGE_RESERVE_OPALS = 8;
+export const EDGE_RESERVE_OPALS = 7;
 const OPAL_CERT = 1626;
 
 /** What the supplier hands over: 9 item types in 24 slots. */
@@ -303,6 +306,7 @@ export async function craftAtEdgevilleBank(
 
   const gems = [...held.map(h => h.xp), ...Array.from({ length: banked }, () => DRAGONSTONE.xp)];
   const plan = planEdgeCuts(xp, goal, gems, held.length, boxes);
+  if (!Number.isFinite(plan.ticks)) throw Error(`crafting: ${gems.length} gems left at ${xp} xp, too few for ${goal} xp`);
   const now = held.slice(0, plan.cuts);
   console.log(`EDGE_TICK ${spec.tick()} lvl=${skillLevel(spec, 'Crafting')} xp=${xp} held=${held.length} banked=${banked} boxes=${boxes} dlg=${st?.dialog?.isOpen ? 1 : 0} plan=${plan.cuts}${plan.bank ? '+bank' : ''} left=${plan.ticks} inv=${inv.length}`);
   await cut(spec, chisel, now.map(h => h.slot));
