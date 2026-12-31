@@ -36,6 +36,8 @@ export const MEATS: readonly Prey[] = [
 const KAQEMEEX = { x: 2924, z: 3484 }, BETTY = { x: 3012, z: 3259 }, TRUFITUS = { x: 2809, z: 3086 };
 /** The way after the ritual casts no spell. */
 const SPARE_RUNES = [AIR, WATER, EARTH, MIND, BODY];
+/** The minds that stay for Betty: with all 15 cast, the runes that were left gave 22 to 28 coins, and the boat costs 30. */
+const MINDS_FOR_BETTY = 4;
 const HUNT_TICKS = 500;
 
 type Quest = Awaited<ReturnType<typeof openQuest>>;
@@ -83,7 +85,7 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
         }
         if (foe.index !== target) { target = foe.index; clicked = -99; }
         const at = tile(foe), size = foe.size ?? 1, ready = Math.max(0, lastShot + speed - 1 - now);
-        const strike = prey.cast ? strikeFor(level('Magic'), held) : undefined;
+        const strike = prey.cast && held(MIND) > MINDS_FOR_BETTY ? strikeFor(level('Magic'), held) : undefined;
         const shoot = async () => {
             if (strike) await s.direct({ type: 'spellOnNpc', npcIndex: foe.index, spellComponent: componentId(strike.spell), reason: 'SDK' });
             else await s.direct({ type: 'interactNpc', npcIndex: foe.index, optionIndex: (foe.optionsWithIndex ?? []).find(o => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
