@@ -6,6 +6,7 @@ import { componentId } from '../packages/core/src/logout';
 import {
     assertCatalogItems,
     countItem,
+    currentDialogText,
     fastTradeExternalReceive,
     goalXp,
     ITEM_IDS,
@@ -149,24 +150,6 @@ function findPlayerRef(s: Session, name: string): PlayerRef | undefined {
         z: (p as { worldZ?: number; z: number }).worldZ ?? p.z,
         distance: p.distance,
     };
-}
-
-function currentDialogText(s: Session): string {
-    const c = (s as { client?: { getDialogText?: () => string[]; chatModalId?: number } }).client;
-    if (typeof c?.getDialogText === 'function') {
-        const lines = c.getDialogText();
-        if (Array.isArray(lines) && lines.length) return lines.join(' ');
-    }
-    const st = s.sdk.getState();
-    if (typeof st?.dialog?.text === 'string' && st.dialog.text) return st.dialog.text;
-    const recent: readonly { text?: readonly string[]; tick?: number; interfaceId?: number }[] = st?.recentDialogs ?? [];
-    const modalId = typeof c?.chatModalId === 'number' ? c.chatModalId : undefined;
-    let newest: (typeof recent)[number] | undefined;
-    for (const entry of recent) {
-        if (modalId !== undefined && typeof entry.interfaceId === 'number' && entry.interfaceId !== modalId) continue;
-        if (!newest || (entry.tick ?? -1) > (newest.tick ?? -1)) newest = entry;
-    }
-    return Array.isArray(newest?.text) ? newest.text.join(' ') : '';
 }
 
 function sawGloryTeleportAck(s: Session, sinceObsId: number, sinceTick: number): boolean {
@@ -327,7 +310,7 @@ async function skipTutorialEdgevilleFast(spec: Session, deadline: number, bankSi
                 modalInterface: st?.modalInterface ?? -1,
                 dialogOpen: !!d?.isOpen,
                 dialogWaiting: !!d?.isWaiting,
-                dialogText: currentDialogText(spec),
+                dialogText: currentDialogText((spec as { client?: any }).client, st),
                 dialogHasYesSkip: !!d?.options?.some((o: { text?: string }) => /yes please/i.test(o.text ?? '')),
                 chatModalId: typeof client?.chatModalId === 'number' ? client.chatModalId : undefined,
                 guideNpcIndex: guide?.index,
