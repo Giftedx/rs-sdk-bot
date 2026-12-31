@@ -18,7 +18,7 @@ import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { DUEL_RANGED_ENV } from '../packages/planner/src/specialists';
 import { withdrawItemsBatchFast } from '../packages/workers/src/bank-artisan/burst';
 import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
-import { wildDragonThreat } from '../packages/workers/src/combat/survivability';
+import { wildDragonThreat, wildLevel } from '../packages/workers/src/combat/survivability';
 import { MAXED_BANK_TRADES, MAXED_CHICKEN_PEN, MAXED_START_KIT, type MaxedKitRow } from '../packages/workers/src/logistics/maxed-kit';
 import { fastTradeExternalReceive, GLORY_IDS, parseExternalSuppliers, skillLevel } from './fast-skills-lib';
 import { rubTeleport, skipTutorialFast, dropTutorialJunk, walkWaypointsSafe } from './gathering-specialist-lib';
@@ -195,7 +195,9 @@ async function sessionLeg(account: string, name: string, cap: number, play: Play
 
 /** A player of another owner who can attack us in the Wilderness. */
 function danger(s: Session): string | null {
-    const state = s.sdk.getState(), other = state ? wildDragonThreat(state) : null;
+    const state = s.sdk.getState(), at = state?.player;
+    // wildDragonThreat reads only z, and the altars and dungeons have a high z too.
+    const other = at && wildLevel(at.worldX, at.worldZ) > 0 ? wildDragonThreat(state) : null;
     return other && `${other.name} (combat ${other.combatLevel}) at ${other.x},${other.z}`;
 }
 
