@@ -31,7 +31,7 @@ try {
     const gained = xp() - x0, ticks = main.tick() - t1;
     over = true;
     crew.stop(); thief.stop();
-    const { log: _log, ...stats } = crew.stats;
+    const stats = crew.stats;
     console.log(`RATE thieving ${gained} ${ticks}`);
     const seen = (main.sdk.getState() as any)?.nearbyNpcs?.filter((n: any) => /menaphite/i.test(n.name)).map((n: any) => `${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}/${n.animId}`).join(' ');
     await finish(all, both && gained / ticks >= 1400, `setup=${setup} both=${both} gained=${gained} ticks=${ticks} perTick=${(gained / Math.max(1, ticks)).toFixed(1)} picksInWindow=${crew.stats.picks - p0} bothAsleep=${asleepTicks} ${JSON.stringify(stats)} thugs=${seen}`);
