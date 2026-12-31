@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798707667687,
+ "at": 1798709523937,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -591,21 +591,16 @@
    "script": "scripts/aio-logistics.ts",
    "args": [
     "specialist-supplier",
-    "haggissmith",
-    "--kit=smithing",
-    "--runner=0/2",
-    "2000"
+    "haggisminer",
+    "--kit=mining-beat"
    ],
    "env": {
-    "LOOT_WATCH": "0",
-    "PRAYER_GUARD": "0",
-    "EAT_GUARD": "0",
-    "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggissmith-1798700008"
+    "FLEET_RUN_ID": "specialist-haggisminer-1798709235",
+    "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
-   "goal": "Smithing specialist haggissmith: supplier 1 of 2",
+   "goal": "Mining specialist haggisminer: hand over the mining-beat kit",
    "role": "specialist-supplier"
   },
   {
@@ -624,6 +619,21 @@
    "repeat": false,
    "goal": "Woodcutting specialist haggiswood: hand over the woodcutting-oaks kit",
    "role": "specialist-supplier"
+  },
+  {
+   "account": "Woodpecker",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=94 PRODUCT_TARGET=94 -- fishing cage cage",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=94 MAX_MAKE=94 CAP=1500 STALL_TICKS=255 -- cooking food"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:379",
+   "role": "army"
   }
  ],
  "army": [
@@ -645,7 +655,6 @@
   "fingerblastr",
   "fingersmith",
   "hocuspokeus",
-  "knightrider",
   "mineyourbiz",
   "mmtha0205",
   "mmthv2350",
@@ -660,7 +669,6 @@
   "sporrandip",
   "swordinhand",
   "thefullmonty",
-  "woodpecker",
   "yewfirst"
  ],
  "builds": {
