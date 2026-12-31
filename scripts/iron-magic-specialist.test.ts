@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { GEAR, runePrice, runesShort, SHELF_DEPTH, shelfWait, SPARE_CASTS, UNIT_TICKS, visitBuy, WAIT_DEPTH, WATER_PER_CAST, XP_PER_CAST } from './iron-magic-specialist';
+import { GEAR, runePrice, runesShort, rushPays, SHELF_DEPTH, shelfWait, SPARE_CASTS, UNIT_TICKS, visitBuy, WAIT_DEPTH, WATER_PER_CAST, XP_PER_CAST } from './iron-magic-specialist';
 
 test('a rune gets dearer by 1% for each unit that is gone, up to six times the base price', () => {
     expect([1_000, 900, 750, 500, 0].map(stock => runePrice(4, 1_000, stock))).toEqual([4, 8, 14, 24, 24]);
@@ -17,6 +17,15 @@ test('a visit stops at the depth, at the need, at the shelf and at the purse', (
     // With no patience left the depth is the whole shelf.
     expect(visitBuy({ ...full, stock: 40, depth: 1_000 })).toBe(40);
     expect(visitBuy({ ...full, coins: 11 })).toBe(2);
+});
+
+test('a rush takes the shelf only when the coins pay for all that is short', () => {
+    const water = { cost: 4, base: 1_000, stock: 1_000, want: 3 }, body = { cost: 3, base: 1_000, stock: 1_000, want: 1 };
+    // 3 for the body rune, then 4 for each of the three water runes.
+    expect(rushPays([body, water], 15)).toBe(true);
+    expect(rushPays([body, water], 14)).toBe(false);
+    expect(rushPays([{ ...water, stock: 2 }], 100_000)).toBe(false);
+    expect(rushPays([{ ...water, want: 0 }], 0)).toBe(true);
 });
 
 test('the runes short cover the way to 99 with some casts to spare, and end there', () => {

@@ -10,7 +10,8 @@
 // Usage: bun scripts/iron-magic-specialist.ts <account>
 // Env: CAP (default 14795): the board ticks over all logins at which the run stops, 6 for each login after the first.
 //   DONE_TICKS: the board ticks of the rows before this one, when no clock file exists (default 0).
-//   SHELF_WAIT (default 27000): the logged-out ticks at the shelves, 3 hours. After them the account buys at any price.
+//   SHELF_WAIT (default 27000): the logged-out ticks at the shelves, 3 hours. After them the account buys at any price, if
+//   its coins pay all that is still short. If not, it goes on with cheap visits until SHELF_WAIT_MAX (default 42000).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { accountOf, finish, getWorld, openBot, relogSession } from '../packages/core/src/bot';
 import { disembark, sail } from '../packages/core/src/boat';
@@ -56,7 +57,7 @@ export const WAIT_DEPTH = 150;
 /** Ticks until a rune shop gets one unit of a rune back (port_sarim.inv). */
 export const UNIT_TICKS = 10;
 /** The Magic XP of a mean cast at the zoo, and its water runes: nearly all casts are Curse, the others Weaken. */
-export const XP_PER_CAST = 700, WATER_PER_CAST = 2.15;
+export const XP_PER_CAST = 685, WATER_PER_CAST = 2.18;
 /** Casts to buy above the mean: a second trip for runes costs about 900 ticks. */
 export const SPARE_CASTS = 25;
 /** The coins that no shelf gets: two ships to the zoo, two back and two more after one more purchase. */
@@ -75,6 +76,15 @@ export function visitBuy(o: { cost: number; base: number; stock: number; want: n
     }
     return n;
 }
+/** True when the coins pay for all that is still short at the price of the shelves now. */
+export function rushPays(lines: readonly { cost: number; base: number; stock: number; want: number }[], coins: number): boolean {
+    let left = coins;
+    for (const line of lines) {
+        if (visitBuy({ ...line, coins: left, depth: line.base }) < line.want) return false;
+        for (let n = 0; n < line.want; n++) left -= runePrice(line.cost, line.base, line.stock - n);
+    }
+    return true;
+}
 /** The body and water runes still to buy for 99 with the staff of earth worn. */
 export function runesShort(xp: number, held: { water: number; body: number }): { water: number; body: number } {
     const left = Math.max(0, xpForLevel(99) - xp), casts = left && Math.ceil(left / XP_PER_CAST) + SPARE_CASTS;
@@ -86,7 +96,7 @@ export const shelfWait = (short: { water: number; body: number }, depth = WAIT_D
 
 /** Opens the account, plays the route to 99 or to the board cap, and ends the login. */
 export async function playIronMagic(account: string, opened: (s: Session) => void = () => {}): Promise<void> {
-    const cap = Number(process.env.CAP ?? 14_795), maxWait = Number(process.env.SHELF_WAIT ?? 27_000);
+    const cap = Number(process.env.CAP ?? 14_795), maxWait = Number(process.env.SHELF_WAIT ?? 27_000), lastWait = Number(process.env.SHELF_WAIT_MAX ?? 42_000);
     const clockFile = `.practice/iron-magic-${account.toLowerCase()}.json`;
     let stopFlag = false, over = false;
     let s = await openBot(account, {
@@ -173,10 +183,16 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
             await waitUntil(s, () => worn(id), { timeoutTicks: 3 });
         }
     };
-    /** One visit at a rune shop. The runes with the longest way to go come first when the coins are short. */
-    const visit = async (shop: RuneShop, depth: number) => {
+    /**
+     * One visit at a rune shop. The runes with the longest way to go come first when the coins are short. `rush` buys below
+     * the depth: 'paid' only if the coins then reach for all that is short, 'any' always.
+     */
+    const visit = async (shop: RuneShop, shelfDepth: number, rush?: 'paid' | 'any') => {
         await openShopNpc(s, shop.npc, shop.name);
         await waitUntil(s, () => !!shelf(ID.body), { timeoutTicks: 3 });
+        const need = short(), line = (id: number, cost: number, want: number) => ({ cost, base: BASE[shop.name]![id]!, stock: shelf(id)?.count ?? 0, want });
+        const deep = rush === 'any' || (rush === 'paid' && rushPays([line(ID.body, 3, need.body), line(ID.water, 4, need.water)], held(ID.coins) - SHIP_COINS));
+        const depth = deep ? 1_000 : shelfDepth;
         for (const [id, cost] of [[ID.body, 3], [ID.water, 4]] as const) {
             const row = shelf(id), want = short()[id === ID.body ? 'body' : 'water'];
             if (!row || want < 1) continue;
@@ -255,8 +271,8 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
     const buyRunes = async () => {
         await go(BETTY.at, 'Betty');
         for (let visits = 0; ; visits++) {
-            const before = held(ID.water) + held(ID.body), patient = waited < maxWait;
-            await visit(BETTY, !patient ? 1_000 : visits ? WAIT_DEPTH : SHELF_DEPTH);
+            const before = held(ID.water) + held(ID.body), patient = waited < lastWait;
+            await visit(BETTY, visits ? WAIT_DEPTH : SHELF_DEPTH, !patient ? 'any' : waited >= maxWait ? 'paid' : undefined);
             if (enough() || held(ID.coins) < SHIP_COINS + 24) return;
             // The patience is over and this visit bought what the shelf had: cast with it and come back.
             if (!patient && held(ID.body) >= 100 && held(ID.water) >= 200) return;
