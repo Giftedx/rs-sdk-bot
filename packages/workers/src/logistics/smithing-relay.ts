@@ -148,11 +148,26 @@ const CAMELOT_TO_SEERS: readonly Corner[] = [{ x: 2741, z: 3478, tol: 2 }, { x: 
 const BANK_DOOR: Corner = { x: 2725, z: 3486, tol: 1 };
 const ANVIL_TO_BANK: readonly Corner[] = [{ x: 2709, z: 3491, tol: 0 }, { x: 2708, z: 3491, tol: 0 }, { x: 2708, z: 3489, tol: 0 }, { x: 2710, z: 3486, tol: 1 }, BANK_DOOR];
 
+// Walk `way` with no game: the first click ends it. It reads the map and the doors of the way from the disk.
+async function dryWalk(from: { x: number; z: number }, way: readonly Corner[]): Promise<void> {
+    let clicked = false;
+    const state = { tick: 1, inGame: true, player: { worldX: from.x, worldZ: from.z, level: 0 }, inventory: [], equipment: [], skills: [], nearbyLocs: [], nearbyNpcs: [], nearbyPlayers: [], gameMessages: [], prayers: {} };
+    const w = await sessionWalker({
+        sdk: { getState: () => state, getInventory: () => [], getSkill: () => null },
+        client: { var: [] },
+        onTick: cb => { const timer = setInterval(cb, 1); return () => clearInterval(timer); },
+        direct: async a => { clicked ||= a.type === 'walkTo'; },
+    });
+    await walkPath(w, [...way], { maxTicks: 5, stop: () => clicked });
+}
+
 /** Load the path data before the login. The first walk would load it otherwise and hold a tick for 150 to 550 ms. */
 export async function preloadRelay(): Promise<void> {
     await Promise.all([
         loadPathfinding(), import('../../../core/src/danger'), import('../../../core/src/reach'), import('../../../core/src/route-service-client'),
     ]);
+    await dryWalk(CAMELOT_LANDING, [...CAMELOT_TO_SEERS, BANK_DOOR, { ...SEERS_BANK_SPOT, tol: 0 }]);
+    await dryWalk(SEERS_BANK_SPOT, [BANK_DOOR, ...SMITHY_DOOR_WAY, { ...SEERS_SMITH_STAND, tol: 0 }]);
 }
 
 async function runWay(s: Session, way: readonly Corner[], to: { x: number; z: number }, stop: () => boolean): Promise<void> {
