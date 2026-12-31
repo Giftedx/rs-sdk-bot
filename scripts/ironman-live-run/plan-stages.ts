@@ -2042,6 +2042,10 @@ const LAMP_COINS = 3_000;
 const RUNE_BOARD_LAWS = 130;
 /** The quests that `first-quests-carry` and its like put beside Rune Mysteries. A one-board account plays them after its board. */
 const LATE_FREE_QUESTS: readonly RowStep[] = [sweep('hunt', "Pirate's Treasure"), sweep('gobdip', 'Goblin Diplomacy'), sweep('haunted', 'Ernest the Chicken'), sweep('blackknight', "Black Knight's Fortress")];
+const BODY_TALISMAN = 1446;
+const BODY_TALISMAN_CAKES: readonly RowStep[] = [
+    { text: 'scripts/route/stall-cakes.ts 10', skipIfOwnedIds: [BODY_TALISMAN] }, { text: 'scripts/eat-to-full.ts AT=45', skipIfOwnedIds: [BODY_TALISMAN] },
+];
 const SLAY_CAKES_STEP: RowStep = { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 20, skipAtLevel: { skill: 'Slayer', level: 30 } };
 /** The nails, the axe and the wire serve quests that an account for one board does not play. */
 const withoutNailKit = (spec: StepRow): StepRow => ({ ...spec, steps: spec.steps.filter(s => !s.text.includes('gnome-mine.ts')) });
@@ -2406,8 +2410,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // An account for the Runecraft board alone (ORDER_CUTS rune-board). Plague City, 51 Magic and the body talisman open the
     // teleport loop, the two troll quests give the law talisman for its laws, and both lamps of One Small Favour replace half of the trips.
     'rune-board': {
-        // The guards of Ardougne stand beside the baker's stall. The account came with 27 of 50 Hitpoints and no fish.
-        'body-talisman': spec => ({ ...spec, steps: [{ text: 'scripts/route/stall-cakes.ts 10', skipIfOwnedIds: [1446] }, { text: 'scripts/eat-to-full.ts AT=45', skipIfOwnedIds: [1446] }, ...spec.steps] }),
+        // The account comes with half its Hitpoints and no fish, and the fight counts fish alone as food. The guards stand
+        // beside the baker's stall, so each try steals cakes, eats to full and fights until the Hitpoints are low.
+        'body-talisman': spec => ({ ...spec, steps: [1, 2, 3, 4, 5].flatMap((_, i, all) => [...BODY_TALISMAN_CAKES,
+            ...spec.steps.map(s => ({ ...s, skipIfOwnedIds: [BODY_TALISMAN], ...(i < all.length - 1 && { tries: 1 }) }))]) }),
         'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
         'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),

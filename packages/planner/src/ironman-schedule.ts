@@ -1811,7 +1811,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // An account for the Smithing board alone: the two lamps of One Small Favour and its weather vane in place of the iron
     // (plan-stages.ts smith-lamps). The rate is the XP that is left after the two desert picks over the ticks of the row.
     'smith-lamps': { rows: {
-        'smith-iron-furnace': ({ side: _side, setupTicks: _setup, ...row }) => ({ ...row, train: { ...row.train!, xpPerTick: { floor: 40, realistic: 38, evidence: 'ESTIMATE',
+        'smith-iron-furnace': ({ setupTicks: _setup, ...row }) => ({ ...row, train: { ...row.train!, xpPerTick: { floor: 40, realistic: 38, evidence: 'ESTIMATE',
             source: 'extra:favour-iron-smith (hosted run 52912554287): 4,957 to 6,380 ticks for the quest, and about 6,000 on paper for the quests that open it' } } }),
     } },
     // An account for the Runecraft board alone (plan-stages.ts rune-board). The rate is the XP over the ticks of the row with its quests.
