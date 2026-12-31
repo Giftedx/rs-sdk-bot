@@ -418,8 +418,11 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         for (let i = 0; i < 4 && !q.has(ID.plans); i++) {
             await act('siad', { talk: true,
                 send: talk(/^captain siad$/i), plan: PLAN.siad, wait: 5,
-                pats: [/wanted to have a chat/i, /you seem to have a lot of books/i, /interested in sailing/i, /cut of your jib/i], ok: () => /looks quite distracted/i.test(page()),
+                pats: [/wanted to have a chat/i, /you seem to have a lot of books/i, /interested in sailing/i, /cut of your jib/i],
+                // The plans of the last try can come one tick late, and then he does not talk to the player any more.
+                ok: () => q.has(ID.plans) || /looks quite distracted/i.test(page()),
             });
+            if (q.has(ID.plans)) break;
             const spotted = q.msgCount(/spots you before you manage/i);
             await act('chest', { send: () => opLoc({ id: 2677, x: 3292, z: 3033 }, 1), mash: MASH, ok: () => q.has(ID.plans) || q.msgCount(/spots you before you manage/i) > spotted });
         }
