@@ -203,7 +203,7 @@ async function runLegs(account: string): Promise<void> {
     const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
     const done = readDone(account).slice(), held = holdAccount(account, { danger });
     await warmSlayerTrips();
-    for (const coins of [60_000, 1_000]) await warmRoutePlans(LONG_WALKS.map(([a, b]) => [tile(a), tile(b)] as const), [], coins);
+    for (const who of [{ hitpoints: 80, combatLevel: 80, coins: 0 }, { hitpoints: 80, combatLevel: 80 }, { hitpoints: 95, combatLevel: 100 }]) await warmRoutePlans(LONG_WALKS.map(([a, b]) => [tile(a), tile(b)] as const), [], who);
     let total = 0;
     for (const leg of MAXED_LEGS.slice(MAXED_LEGS.findIndex(l => l.name === from)).filter(l => !done.includes(l.name))) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');

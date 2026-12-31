@@ -13,6 +13,7 @@ import { depositPack } from '../packages/core/src/deposit';
 import type { Session } from '../packages/core/src/inprocess';
 import { countById } from '../packages/core/src/inventory-count';
 import { hasStopFile } from '../packages/core/src/practice-paths';
+import { routeDangerAccountKey } from '../packages/core/src/danger';
 import { WARM_HUBS, warmRoutePlans } from '../packages/core/src/route-plan';
 import { formatStep } from '../packages/core/src/chain-step';
 import { runChild } from '../packages/core/src/run-child';
@@ -185,13 +186,21 @@ export function childOf(leg: SlayerLeg, account: string): { args: string[]; env:
 
 /** Plans the walks to all camps before the login. */
 export async function warmSlayerTrips(): Promise<void> {
-    await warmRoutePlans();
     // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
-    const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!, turael];
-    await warmRoutePlans(starts.map(from => [from, turael] as const).slice(0, -1));
-    await warmRoutePlans([...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].flatMap(c => starts.map(from => [from, { x: c.x, z: c.z, level: c.level }] as const)));
-    // The fares of the ships and gliders that a small purse pays make other ways out of Turael's village.
-    for (const coins of [0, 100, 1_000, 5_000, 15_000]) await warmRoutePlans(Object.values(ALL_SLAYER_CAMPS).map(c => [turael, { x: c.x, z: c.z, level: c.level }] as const), coins === 15_000 ? ['dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'] : [], coins);
+    const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!];
+    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].map(c => ({ x: c.x, z: c.z, level: c.level }));
+    const purse = ['dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'];
+    // One pair of levels for each set of deadly monsters, from the last tasks back to the end of the duels.
+    const groups = new Map<string, { hitpoints: number; combatLevel: number }>();
+    for (let combatLevel = 126; combatLevel >= 81; combatLevel -= 3) for (let hitpoints = 99; hitpoints >= 45; hitpoints -= 3) {
+        const key = routeDangerAccountKey({ skills: { magic: 60, prayer: 90, hitpoints }, combatLevel, varps: {}, items: [] });
+        if (!groups.has(key)) groups.set(key, { hitpoints, combatLevel });
+    }
+    for (const who of groups.values()) {
+        await warmRoutePlans([...WARM_HUBS.map(to => [turael, to] as const), ...starts.map(from => [from, turael] as const), ...camps.map(to => [turael, to] as const)], purse, { ...who, coins: 15_000 });
+        await warmRoutePlans(starts.flatMap(from => camps.map(to => [from, to] as const)), purse, { ...who, coins: 15_000 });
+    }
+    await warmRoutePlans();
 }
 
 /** Plays the legs that the account still lacks on one login. */
