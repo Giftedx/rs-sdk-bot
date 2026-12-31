@@ -54,11 +54,21 @@ export async function runYardRound(
         const x0 = xp(), t0 = s.tick(), d = distance(at(), spot);
         const blocked = () => (s.sdk.getState()?.gameMessages ?? []).some(m => m.tick >= t0 && /can't light a fire here/i.test(m.text));
         const over = () => xp() > x0 || !logAt(spot) || blocked();
+        const off = opts.log ? s.onTick(() => { const g = s.sdk.getState(); opts.log!(`YARD_AT ${spot.join(',')} t=${s.tick() - t0} at=${at().join(',')} anim=${g?.player?.animId} ${(g?.gameMessages ?? []).filter(m => m.tick === s.tick()).map(m => m.text).join('|')}`); }) : () => {};
+        let walked = false;
         while (!over() && !opts.stop() && s.tick() - t0 < SPOT_LIMIT_TICKS) {
+            // The click did not bring the player there: a plain walk to the tile, then the click again.
+            if (s.tick() > t0 && distance(at(), spot) > 0 && !walked) {
+                walked = true;
+                await s.direct({ type: 'walkTo', x: spot[0], z: spot[1], running: true, reason: 'SDK' });
+                await waitUntil(s, () => distance(at(), spot) === 0, { timeoutTicks: 8 });
+                opts.log?.(`YARD walk ${spot.join(',')} ended at ${at().join(',')}`);
+            }
             const result = await s.direct({ type: 'interactGroundItem', x: spot[0], z: spot[1], itemId: YARD_LOGS, optionIndex: 4, reason: 'SDK' });
             if (result && (result as { success?: boolean }).success === false) { opts.log?.(`YARD click ${spot.join(',')} refused: ${JSON.stringify(result).slice(0, 200)}`); break; }
             await waitUntil(s, over, { timeoutTicks: RESEND_TICKS });
         }
+        off();
         if (xp() > x0) {
             fires++;
             opts.log?.(`YARD fire ${spot.join(',')} from=${d} gap=${s.tick() - last} click=${s.tick() - t0}`);
