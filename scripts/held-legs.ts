@@ -9,6 +9,7 @@ import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import type { Session } from '../packages/core/src/inprocess';
 import { indentWriter } from '../packages/core/src/run-child';
+import { tickWaits } from '../packages/core/src/tick-stream';
 import { waitTicks } from '../packages/core/src/ticks';
 import { executionContext } from '../vendor/rs-sdk/sdk/execution-context';
 import { awaitServerAnswer, CUT_RETURNS, readServerHost } from './combat-quest-specialists';
@@ -51,11 +52,19 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => Dange
     const watch = (real: Session): void => {
         let reason: Danger | null = null;
         const here = () => live === real && !ended;
+        /** A death is no flight: the run then ends with its DEATH line, and nobody walks back in by himself. */
+        const life = () => (real.sdk.getState()?.player as { respawnCount?: number; hp: number } | undefined);
         const leave = async (why: Danger) => {
-            while (here()) {
-                if (await logoutSession(real).catch(() => null) === 'logged-out') { fled = why; return; }
-                if (here()) await Promise.race([waitTicks(real, 1), real.ended]);
-            }
+            const lives = life()?.respawnCount ?? 0, alive = () => (life()?.respawnCount ?? 0) === lives && (life()?.hp ?? 1) > 0;
+            // The leg gave up its tick waits, and a lockstep engine holds the tick of an account with no waiter.
+            tickWaits.active++;
+            try {
+                while (here()) {
+                    if (await logoutSession(real).catch(() => null) === 'logged-out') { if (alive()) fled = why; return; }
+                    if (here()) await Promise.race([waitTicks(real, 1), real.ended]);
+                }
+            } finally { tickWaits.active--; }
+            if ((await real.ended)?.reason === 'logged-out' && alive()) fled = why;
         };
         const off = real.onTick(() => {
             if (!here()) { off(); return; }
