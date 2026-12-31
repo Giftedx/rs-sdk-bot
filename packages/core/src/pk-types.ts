@@ -3,7 +3,7 @@ export const SPELLS = {
     saradominStrike: 1190, clawsOfGuthix: 1191, flamesOfZamorak: 1192, charge: 1193, ibanBlast: 1539,
     bind: 1572, snare: 1582, entangle: 1592, teleBlock: 12445,
     // Ancient Magicks: the server takes them only with the ancient book open (magic_zaros:com_15 and com_35).
-    iceBlitz: 12871, iceBarrage: 12891,
+    iceBlitz: 12871, iceBarrage: 12891, bloodBarrage: 12929,
     // Teleports work up to Wilderness level 20 (skill_magic/scripts/spells/teleport.rs2:17); Varrock costs 1 law, 3 air, 1 fire.
     varrockTeleport: 1164, lumbridgeTeleport: 1167, faladorTeleport: 1170, camelotTeleport: 1174,
 } as const;

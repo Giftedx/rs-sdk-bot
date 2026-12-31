@@ -14,6 +14,7 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
+import { transportParts } from '../../../core/src/inprocess/transport';
 import { depositAllFast, withdrawManyFast, type BankFastSession } from '../../../core/src/bank-fast';
 import { leaveBank, openBankOrChest, type ChestBankSession } from '../../../core/src/bank-trip';
 import { isGameText } from '../../../core/src/game-messages';
@@ -387,8 +388,8 @@ export async function runDuelCli(argv: readonly string[], env: Record<string, st
 
 /** Practice only: closes the partner's connection with no logout, as a lost network does. */
 function cutSession(s: Session): void {
-    const stream = (s.client as unknown as { stream?: { close?: () => void } | null }).stream;
-    if (typeof stream?.close !== 'function') throw Error('duel: the connection of the partner is not in reach');
+    const socket = transportParts(s.client).socket as { close?: () => void } | undefined;
+    if (typeof socket?.close !== 'function') throw Error('duel: the connection of the partner is not in reach');
     console.log(`DUEL_CUT ${s.name}`);
-    stream.close();
+    socket.close();
 }

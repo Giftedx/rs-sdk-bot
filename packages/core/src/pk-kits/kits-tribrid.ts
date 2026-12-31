@@ -48,6 +48,21 @@ const duel = (worn: Partial<KitSpec['worn']> = {}, staff = true, pots: string[] 
         options: { rotation: ['ranged', 'melee'], spec: { ...WHIP_SPEC, kit: [itemId('dragon_dagger_p'), itemId(all.shield)] } } };
 };
 
+// A whole Barrows set with its own two-handed weapon, so no shield: the set effect needs all four pieces (barrows_gear_sets.rs2).
+const duelSet = (brother: 'verac' | 'guthan' | 'dharok', carried: string[] = [], more: KitSpec['options'] = {}): KitSpec => {
+    const { shield: _shield, ...worn } = DUEL, weapon = `barrows_${brother}_weapon`;
+    return { worn: { ...worn, hat: `barrows_${brother}_head`, torso: `barrows_${brother}_body`, legs: `barrows_${brother}_legs`, weapon },
+        carried: ['magic_shortbow', 'dragon_dagger_p', ...FREEZE, ...PRAYER_POTS, ...carried], food: 20 - carried.length, foodItem: 'mantaray',
+        switches: { ranged: ['magic_shortbow'], melee: [weapon] }, options: { rotation: ['ranged', 'melee'], spec: { ...WHIP_SPEC, kit: [itemId('dragon_dagger_p')] }, ...more } };
+};
+// The robe build of the late game: Ancient Magicks with the staff, the bow and the whip.
+const duelRobes = (damageSpell: number, worn: Partial<KitSpec['worn']> = {}): KitSpec => ({
+    worn: { ...DUEL, hat: 'barrows_ahrim_head', torso: 'barrows_ahrim_body', legs: 'barrows_ahrim_legs', ...worn },
+    carried: ['staff_of_zaros', 'magic_shortbow', 'dragon_dagger_p', ...ICE, ...PRAYER_POTS], food: 19, foodItem: 'mantaray',
+    switches: { magic: ['staff_of_zaros'], ranged: ['magic_shortbow'], melee: ['abyssal_whip', 'dragon_sq_shield'] },
+    options: { rotation: ['magic', 'ranged', 'melee'], damageSpell, iceFreeze: 'barrage', castArmour: 'keep', spec: { ...WHIP_SPEC, kit: [...WHIP_SPEC.kit] } }, varps: { 439: 1 },
+});
+
 export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     'duel-plate': duel(),
     'duel-plate-nostaff': duel({}, false),
@@ -56,6 +71,12 @@ export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     'duel-plate-vamb': duel({ hands: 'black_dragon_vambraces' }, false),
     'duel-karil': duel({ torso: 'barrows_karil_body', hands: 'black_dragon_vambraces' }),
     'duel-dhide': duel({ torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces' }),
+    'duel-verac': duelSet('verac'),
+    'duel-guthan': duelSet('guthan'),
+    'duel-dharok': duelSet('dharok'),
+    'duel-robes-ice': duelRobes(SPELLS.iceBarrage),
+    'duel-robes-blood': duelRobes(SPELLS.bloodBarrage),
+    'duel-hide-ice': duelRobes(SPELLS.iceBarrage, { torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces', hat: 'barrows_torag_head' }),
     // The same for an account with neither Legends' Quest (shield) nor the Mage Arena (cape).
     'duel-plate-open': duel({ shield: 'rune_kiteshield', cape: 'black_cape' }, false),
     'duel-dhide-open': duel({ torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces', shield: 'rune_kiteshield', cape: 'black_cape' }),
