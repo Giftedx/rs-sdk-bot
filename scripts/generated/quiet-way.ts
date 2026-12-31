@@ -2,7 +2,7 @@
 // account that their monsters attack.
 import { canStepLocal } from '../../packages/core/src/reach';
 import { type CanStep, type KiteTile } from '../../packages/workers/src/quest/kite';
-import { quietClick, quietPath, quietUnsafe } from '../../packages/workers/src/quest/quiet-walk';
+import { quietClick, quietPath, quietUnsafe, type QuietFoe } from '../../packages/workers/src/quest/quiet-walk';
 import type { openQuest } from './quest-lib';
 
 /** huntrange of the monsters by npc id: the jungle spider, the hobgoblin, the jogre and the tribesman. */
@@ -10,7 +10,7 @@ const HUNTERS: Readonly<Record<number, number>> = { 62: 1, 122: 1, 113: 2, 191: 
 const SCENE = 104;
 /** The ticks that one walk may stand for a monster to pass. */
 const HOLD_TICKS = 12;
-type QuietQuest = Pick<Awaited<ReturnType<typeof openQuest>>, 's' | 'pos' | 'st' | 'waitTicks' | 'fail'>;
+type QuietQuest = Pick<Awaited<ReturnType<typeof openQuest>>, 's' | 'pos' | 'waitTicks' | 'fail'>;
 
 export async function quietWay(q: QuietQuest, label: string, points: readonly KiteTile[], tol = 0): Promise<void> {
     const s = q.s, start = s.tick();
@@ -19,8 +19,8 @@ export async function quietWay(q: QuietQuest, label: string, points: readonly Ki
         const flags = (lx: number, lz: number): number | null => lx >= 0 && lz >= 0 && lx < SCENE && lz < SCENE ? map?.flags?.[lx * SCENE + lz] ?? null : null;
         return canStepLocal(flags, x - c.mapBuildBaseX, z - c.mapBuildBaseZ, dx, dz);
     };
-    const foes = () => (q.st()?.nearbyNpcs ?? []).filter(n => HUNTERS[n.id] !== undefined && n.healthPercent !== 0)
-        .map(n => ({ x: (n as any).tileX ?? n.x, z: (n as any).tileZ ?? n.z, range: HUNTERS[n.id]! }));
+    const foes = (): QuietFoe[] => (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => HUNTERS[n.id] !== undefined && n.healthPercent !== 0)
+        .map(n => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z, range: HUNTERS[n.id]! }));
     let held = 0, stuck = 0, unsafe = 0;
     for (const [i, point] of points.entries()) {
         for (;;) {

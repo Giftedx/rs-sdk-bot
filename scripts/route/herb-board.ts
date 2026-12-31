@@ -51,10 +51,10 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
         const flags = (lx: number, lz: number): number | null => lx >= 0 && lz >= 0 && lx < SCENE && lz < SCENE ? map?.flags?.[lx * SCENE + lz] ?? null : null;
         return canStepLocal(flags, x - c.mapBuildBaseX, z - c.mapBuildBaseZ, dx, dz);
     };
-    const npcs = () => (q.st()?.nearbyNpcs ?? []).filter(n => prey.npcs.includes(n.id) && n.healthPercent !== 0);
+    const npcs = () => (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => prey.npcs.includes(n.id) && n.healthPercent !== 0);
     const tile = (n: { x: number; z: number; tileX?: number; tileZ?: number }) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
     const me = () => { const p = q.pos()!; return { x: p.worldX, z: p.worldZ }; };
-    const arrowsNear = () => (q.st()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 6).sort((g, h) => g.distance - h.distance)[0];
+    const arrowsNear = () => (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 6).sort((g, h) => g.distance - h.distance)[0];
     const quiver = async () => { const a = s.sdk.getInventory().find(i => i.id === ARROWS); if (a) await s.bot.equipItem(a); };
     await quiver();
     const ammo = () => (s.sdk.getEquipment?.() ?? []).filter(Boolean).find(i => i.id === ARROWS)?.count ?? 0;
@@ -70,7 +70,7 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
         const a = ammo(), m = held(MIND);
         if (a < arrows || m < minds) { lastShot = now; speed = m < minds ? SPELL_TICKS : BOW_TICKS; shots++; }
         arrows = a; minds = m;
-        const meat = (q.st()?.groundItems ?? []).filter(g => g.id === prey.drop).sort((g, h) => g.distance - h.distance)[0];
+        const meat = (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === prey.drop).sort((g, h) => g.distance - h.distance)[0];
         if (meat) {
             if (now - clicked >= 3) { clicked = now; await s.direct({ type: 'pickupItem', x: meat.x, z: meat.z, itemId: meat.id, reason: 'SDK' }); }
             await q.waitTicks(1);
@@ -85,7 +85,7 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
         }
         if (foe.index !== target) { target = foe.index; clicked = -99; }
         const at = tile(foe), size = foe.size ?? 1, ready = Math.max(0, lastShot + speed - 1 - now);
-        const pile = (q.st()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 10).sort((g, h) => g.distance - h.distance)[0];
+        const pile = (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 10).sort((g, h) => g.distance - h.distance)[0];
         const strike = prey.cast && (held(MIND) > MINDS_FOR_BETTY || (a === 0 && !held(ARROWS) && !pile)) ? strikeFor(level('Magic'), held) : undefined;
         // An empty quiver turns the next click into a punch beside the animal. The arrows of the pack go on first, then
         // those on the ground: the bear stands on most of them.
