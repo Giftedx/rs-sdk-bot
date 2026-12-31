@@ -110,6 +110,7 @@ class Caster {
   const potion = inv.find(i => POTION_IDS.includes(i.id));
   if (potion && spec.tick() - this.lastDrink >= 3 && doseOpensSpell(skillLevel(spec, 'Magic'), boosted(spec), inv, opts.arena === true)) {
    this.lastDrink = spec.tick();
+   if (process.env.MAGE_TRACE === '1') console.log(`DRINK id=${potion.id} slot=${potion.slot} lvl=${boosted(spec)}`);
    return [spec.direct({ type: 'useInventoryItem', slot: potion.slot, optionIndex: 1, reason: 'SDK' })];
   }
   const spell = bestItemSpell(inv, boosted(spec));
@@ -292,6 +293,11 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
     // One slot stays free for the coins of low alchemy.
     ...withdraw(spec, ITEM_IDS.dragonstone_ring, free - 4),
    ], true);
+   // Kolodion hits 10 on 10 Hitpoints, so the prayer and the dose come before the talk.
+   await keepProtection(spec);
+   const potion = pack(spec).find(i => POTION_IDS.includes(i.id));
+   if (potion) await spec.direct({ type: 'useInventoryItem', slot: potion.slot, optionIndex: 1, reason: 'SDK' });
+   await waitTicks(spec, 1);
    return;
   }
   await sendBankClicks(spec, [...withdraw(spec, 3040, 1), ...withdraw(spec, ITEM_IDS.diamond_ring, Math.min(free - 2, missing()))], true);
@@ -300,6 +306,16 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
    await waitTicks(spec, 1);
   }
  }
+}
+
+const lastToggle = new WeakMap<Session, number>();
+
+/** The button switches the prayer on and off, and the state shows it some ticks later, so a second press waits 4 ticks. */
+async function keepProtection(spec: Session): Promise<void> {
+ if (spec.sdk.getState()?.prayers?.activePrayers?.[PROTECT_FROM_MAGIC_INDEX]) return;
+ if (spec.tick() - (lastToggle.get(spec) ?? -99) < 4) return;
+ lastToggle.set(spec, spec.tick());
+ await spec.direct({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MAGIC_INDEX, reason: 'SDK' });
 }
 
 const FORM_IDS: readonly number[] = [907, 908, 909, 910, 911];
@@ -320,7 +336,7 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
    const pot = inv.find(i => PRAYER_POTION_IDS.includes(i.id));
    if (pot) { lastPray = spec.tick(); acts.push(spec.direct({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' })); }
   }
-  if (!prayers?.activePrayers?.[PROTECT_FROM_MAGIC_INDEX]) acts.push(spec.direct({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MAGIC_INDEX, reason: 'SDK' }));
+  acts.push(keepProtection(spec));
   const boss = spec.sdk.getNearbyNpcs().find(n => FORM_IDS.includes(n.id));
   const since = spec.tick() - lastWave;
   if (boss && since >= 4) {
@@ -350,7 +366,7 @@ function traceTicks(spec: Session, start: number): () => void {
   if (!p) return;
   const m = spec.sdk.getSkill('Magic');
   const boss = spec.sdk.getNearbyNpcs().find(n => FORM_IDS.includes(n.id));
-  const line = `${p.worldX},${p.worldZ} m${m?.level}/${skillLevel(spec, 'Magic')} xp${skillXp(spec, 'Magic')} hp${spec.sdk.getSkill('Hitpoints')?.level} pr${s?.prayers?.prayerPoints} en${Math.round(p.runEnergy ?? -1)} d${(p as { delayed?: boolean }).delayed ? 1 : 0} dlg${s?.dialog?.isOpen ? 1 : 0} bank${s?.bank?.isOpen ? 1 : 0} boss${boss ? `${boss.id}:${boss.healthPercent ?? '?'}` : 0} inv${pack(spec).length}`;
+  const line = `${p.worldX},${p.worldZ} m${m?.level}/${skillLevel(spec, 'Magic')} xp${skillXp(spec, 'Magic')} hp${spec.sdk.getSkill('Hitpoints')?.level} pr${s?.prayers?.prayerPoints} en${Math.round(p.runEnergy ?? -1)} d${(p as { delayed?: boolean }).delayed ? 1 : 0} dlg${s?.dialog?.isOpen ? 1 : 0} bank${s?.bank?.isOpen ? 1 : 0} pp${s?.prayers?.activePrayers?.[PROTECT_FROM_MAGIC_INDEX] ? 1 : 0} boss${boss ? `${boss.id}:${boss.healthPercent ?? '?'}` : 0} inv${pack(spec).length}`;
   console.log(`TT ${spec.tick() - start} ${line === last ? '=' : line}`);
   last = line;
  });
