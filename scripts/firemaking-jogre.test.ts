@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { levelForXp } from '../packages/planner/src/curve';
 import { SPECIALIST_SPECS_BY_ACCOUNT } from '../packages/planner/src/specialists';
 import { JOGRE_XP, OBJ_JOGRE_BONES } from './firemaking-cadence';
-import { buildJogreHelperSaves, buildJogreRoute, JOGRE_FM_HELPERS, JOGRE_FM_PATH, JOGRE_PLAN, jogreLoads, missingItems, parseStartLimit } from './firemaking-jogre';
+import { buildJogreHelperSaves, buildJogreRoute, jogreClock, JOGRE_FM_HELPERS, JOGRE_FM_PATH, JOGRE_PLAN, jogreLoads, missingItems, parseStartLimit } from './firemaking-jogre';
 import { FIREMAKING_TIERS } from './firemaking-specialist';
 
 const route = buildJogreRoute();
@@ -75,6 +75,14 @@ describe('Jogre bone route of Firemaking', () => {
         const ids = [1513, 1513, OBJ_JOGRE_BONES];
         expect(missingItems(ids, [{ id: 1513, count: 1 }, { id: 1513, count: 1 }, { id: OBJ_JOGRE_BONES, count: 1 }])).toEqual([]);
         expect(missingItems(ids, [{ id: 1513, count: 1 }])).toEqual(['1x1513', '1x3125']);
+    });
+
+    test('a helper that first sees the player on a later tile gets the same clock', () => {
+        const route = buildJogreRoute(), first = route.tiles[0]!, later = route.tiles.find(t => t.tick > 100)!;
+        expect(jogreClock(route, first)).toBe(0);
+        // 30 ticks are the expected failed rolls.
+        expect(jogreClock(route, later)).toBe(Math.round(later.tick + 30));
+        expect(jogreClock(route, { x: 3222, z: 3218 })).toBeUndefined();
     });
 
     test('the planner bill is the bill of the route', () => {

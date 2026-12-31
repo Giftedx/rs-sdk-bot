@@ -308,6 +308,13 @@ export async function giveJogreLoad(s: Session, mainName: string, trade: JogreTr
     return false;
 }
 
+/** The tick of the route when the player stands on this tile. A helper far up the line does not see the player on the first tile. */
+export function jogreClock(route: JogreRoute, p: Tile): number | undefined {
+    if (p.x === JOGRE_FM_PATH[0]!.x && p.z === JOGRE_FM_PATH[0]!.z) return 0;
+    const t = route.tiles.find(q => q.x === p.x && q.z === p.z);
+    return t && Math.round(useTick(t));
+}
+
 /** One helper: lays its load at its drop tick, then a second load from the bank. The clock starts when the player stands on the line.
  * A helper after the layers hands its load to the player.
  * `go` says that the first items can go to the ground. They last 300 ticks, so the helper stands and waits for it. */
@@ -318,7 +325,10 @@ export async function serveJogreLoad(s: Session, mainName: string, n: number, st
     let zero: number | undefined;
     const seen = () => {
         const p = (s.sdk.getState()?.nearbyPlayers ?? []).find(q => q.name.toLowerCase() === mainName.toLowerCase());
-        if (zero === undefined && p && p.worldX === JOGRE_FM_PATH[0]!.x && p.worldZ === JOGRE_FM_PATH[0]!.z) zero = s.tick();
+        if (zero === undefined && p) {
+            const t = jogreClock(route, { x: p.worldX!, z: p.worldZ! });
+            if (t !== undefined) zero = s.tick() - t;
+        }
         return zero !== undefined;
     };
     const until = async (ok: () => boolean) => { while (!ok() && !stop()) { seen(); await waitTicks(s, 1); } };
