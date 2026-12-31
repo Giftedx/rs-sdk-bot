@@ -216,7 +216,7 @@ export class PlayerOrder {
 
 /** KNOCKOUT_TRACE=1 prints the steps of the helpers and, for each tick, what the thief sees. */
 const TRACE = process.env.KNOCKOUT_TRACE === '1' || process.argv.includes('KNOCKOUT_TRACE=1');
-const TRACE_LINES = 4000;
+const TRACE_LINES = 6000;
 /** A curtain goes back to its first state after so many ticks (misc_locs.rs2). */
 const CURTAIN_TICKS = 200;
 /** A thug beside his leader is in the house after about 5 ticks. */
@@ -547,7 +547,7 @@ export class KnockoutCrew {
             const evictor = this.worker(this.helpers.length - 1), porter = this.worker(2);
             if (inDen(den, me())) this.outsiders.delete(i);
             if (TRACE) {
-                const line = `at ${me().x},${me().z} thug ${this.thugs[i as 0 | 1]} lead=${this.leading} evict=${this.evict} door=${curtain()?.id}`;
+                const line = `at ${me().x},${me().z} thug ${this.thugs[i as 0 | 1]} lead=${this.leading} evict=${this.evict} door=${curtain()?.id}${i === porter ? ` ${seen.filter(n => far(npcTile(n), den.curtain) <= 5).map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}`).join(' ')}` : ''}`;
                 if (line !== shown) say(line);
                 shown = line;
             }
@@ -770,6 +770,7 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
                 if (raced === last) { crew.order.lost(raced); raced = -99; }
             }
         }
+        if (TRACE && asked === t) crew.note(`t=${t} asked: ${(state.gameMessages ?? []).slice(-3).map((m: any) => m.text).join(' / ')} dialog=${s.sdk.getDialog()?.isOpen}`);
         const me = { x: state.player.worldX, z: state.player.worldZ };
         if (near.some(n => inDen(crew.den, npcTile(n)))) crew.note(`t=${t} thief ${me.x},${me.z} last=${last} sent=${sent}:${target} ${near.map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}/${n.animId}/${crew.sleep.until(n.index) ?? '-'}`).join(' ')}`);
         // A pocket from a thug who is awake can cost 5 hitpoints.

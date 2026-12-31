@@ -25,6 +25,8 @@ const GLORY_4 = 1712, GLORY_IDS = [1712, 1710, 1708, 1706], RUN_ON = 153, RUN_VA
 export const KNOCKOUT_THIEF_KIT: Readonly<Record<number, number>> = {
     [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [BEER]: 3, [WATERSKIN_4]: 3, [OBJ_SHARK]: 3, [GLORY_4]: 1,
 };
+/** Kangai Mau. A walk of the quest to him first looks for a way with teleports, and that search can hold the thief for 1.5 seconds. */
+const KANGAI: [number, number, number][] = [[2791, 3182, 3]];
 const DEPOT_TO_MARKET: [number, number, number][] = [[2648, 3274, 2], [2656, 3274, 2], [2660, 3278, 2], [2660, 3288, 2], [2663, 3293, 2], [2662, 3306, 2], [2666, 3310, 1]];
 /** KNOCKOUT_TRACE=1 prints the tile of the thief in each tick. */
 const TRACE = process.env.KNOCKOUT_TRACE === '1' || process.argv.includes('KNOCKOUT_TRACE=1');
@@ -153,6 +155,7 @@ if (import.meta.main) {
         phase('karamja');
         const q = await openQuest({ session: main, cap: 1000, eatAt: 6, burst: true, keepAlive: true });
         try {
+            await walkDirectNoDetour(main, KANGAI, stopped);
             await completeTotem(q, undefined, {
                 stage: 0,
                 train: async () => {
@@ -163,7 +166,7 @@ if (import.meta.main) {
                     check();
                     phase('stalls');
                 },
-                home: async () => { phase('totem'); await karamja(); },
+                home: async () => { phase('totem'); await karamja(); await walkDirectNoDetour(main, KANGAI, stopped); },
             });
         } finally { await q.dispose(); }
         phase('reward');
