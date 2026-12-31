@@ -396,7 +396,8 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         };
         const clear = () => {
             input = 'clear';
-            drink(15);
+            // A drink holds the player for 3 ticks. With no tree up, that costs nothing.
+            drink(target && tree ? 15 : 26);
             drop(3);
             // No script takes an axe on a rune, so the server only ends the interaction.
             if (acts.length === 0) acts.push({ type: 'useItemOnItem', sourceSlot: slotOfId(s, OBJ_RUNE_AXE)!, targetSlot: slotOfId(s, OBJ_AIR_RUNE)!, reason: 'SDK' });
