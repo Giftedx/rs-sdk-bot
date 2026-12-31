@@ -53,7 +53,7 @@ const FIRST_NAMES: Readonly<Record<string, {name:string; category:number}>> = {
  * release. The plan (packages/planner/src/specialists.ts) and the rehearsal (scripts/measure/rehearse-specialist-cli.ts) copy the row of the
  * first account.
  */
-export const SECOND_NAMES = { haggistimber: 'haggiswood', haggispick: 'haggisminer', haggisrunner: 'haggisagile', haggisgems: 'haggiscraft', haggisslays: 'haggisslayer', haggisswipe: 'haggisthief', haggismaxxed: 'haggismaxed' } as const;
+export const SECOND_NAMES = { haggistimber: 'haggiswood', haggispick: 'haggisminer', haggisrunner: 'haggisagile', haggisgems: 'haggiscraft', haggisslays: 'haggisslayer', haggisswipe: 'haggisthief', haggismaxxed: 'haggismaxed', haggisprayer: 'bigboner', haggisbones: 'bigboner', haggisbury: 'bigboner' } as const;
 
 /** Adds a copy of the row of each first account under its second name. */
 export function withSecondNames<T extends { readonly account: string }>(rows: readonly T[], rename: (row: T, second: string) => T): T[] {
@@ -68,6 +68,12 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     ...FIRST_NAMES,
     ...Object.fromEntries(Object.entries(SECOND_NAMES).map(([second, first]) => [second, FIRST_NAMES[first]!])),
 };
+
+/**
+ * The ticks by which a route must beat a rank 1 at the top level before it starts: 2 % of the record. The owner set 1 tick for
+ * Prayer alone (31 December 2026): burying 555 bones leaves no route 2 % under the record.
+ */
+export const recordMargin = (board: string, leaderTicks: number): number => board === 'Prayer' ? 1 : Math.ceil(leaderTicks * 0.02);
 
 /** The skills that the board Overall counts. */
 export const BOARD_SKILLS: readonly string[] = [...new Set(Object.values(SPECIALIST_BOARDS).map(b => b.name))].filter(name => name !== 'Overall');

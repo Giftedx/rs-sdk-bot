@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import { isProtectedIronmanName } from '../src/ironman-accounts';
 import { NAMES, pickName } from '../src/names';
-import { RECYCLED_SPECIALISTS, RESERVED_ACCOUNTS, SECOND_NAMES, SPECIALIST_BOARDS, isActiveSpecialist, withSecondNames } from '../src/specialist-boards';
+import { RECYCLED_SPECIALISTS, RESERVED_ACCOUNTS, SECOND_NAMES, SPECIALIST_BOARDS, isActiveSpecialist, recordMargin, withSecondNames } from '../src/specialist-boards';
 import { SPECIALIST_BOARDS as LAUNCH_BOARDS } from '../src/specialist-launch';
 
 test('the launch gate reads the same specialist registry', () => {
@@ -24,7 +24,7 @@ test('each skill board has a specialist, and each specialist a name from the nam
 test('the reserved list is the main account and every specialist that has never logged in', () => {
     expect([...RESERVED_ACCOUNTS].sort()).toEqual([
         'bigboner', 'bigswinger', 'castmyload', 'cutmyjewels', 'fullblooded',
-        'grindmyherb', 'haggis', 'haggisagile', 'haggiscraft', 'haggisfire', 'haggisflame', 'haggisgems', 'haggisherb', 'haggismage', 'haggismaxed', 'haggismaxxed', 'haggisminer', 'haggispick', 'haggisrunner', 'haggisslayer', 'haggisslays', 'haggissmith', 'haggisswipe', 'haggisthief', 'haggistimber', 'haggiswood',
+        'grindmyherb', 'haggis', 'haggisagile', 'haggisbones', 'haggisbury', 'haggiscraft', 'haggisfire', 'haggisflame', 'haggisgems', 'haggisherb', 'haggismage', 'haggismaxed', 'haggismaxxed', 'haggisminer', 'haggispick', 'haggisprayer', 'haggisrunner', 'haggisslayer', 'haggisslays', 'haggissmith', 'haggisswipe', 'haggisthief', 'haggistimber', 'haggiswood',
         'morningwood', 'polevaulter', 'pouchstuffed', 'rocksolid',
         'saltysausage', 'steelrod', 'stickyfinger', 'tipmyshaft',
     ]);
@@ -56,4 +56,9 @@ test('an ordinary account never receives a specialist name', () => {
     const used = NAMES.combat.filter(n => !Object.hasOwn(SPECIALIST_BOARDS, n.toLowerCase()));
     expect(() => pickName('combat', used)).toThrow(/no names left/);
     expect(pickName('ranged', [])).not.toBe('Shaftshooter');
+});
+
+test('Prayer alone may start with a margin of 1 tick, and each other board needs 2 %', () => {
+    expect(recordMargin('Prayer', 1149)).toBe(1);
+    for (const { name } of Object.values(SPECIALIST_BOARDS)) if (name !== 'Prayer') expect([name, recordMargin(name, 1149)]).toEqual([name, 23]);
 });

@@ -2320,7 +2320,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
                 before += spec.tick() - t0 + RELOG_TICKS;
                 relogs++;
                 let waited = false;
-                spec = await relogSession(spec, { beforeLogin: async () => { if (!waited) await watch!.clear(combat, undefined, undefined, undefined, true); waited = true; } });
+                spec = await relogSession(spec, { beforeLogin: async () => { if (!waited) await watch!.clear(combat); waited = true; } });
                 armSoloGuards(spec);
                 t0 = spec.tick();
             }
