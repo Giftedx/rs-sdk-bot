@@ -1232,7 +1232,8 @@ try {
             await guard(label);
             noteDrain(label);
             const now = s.tick(), me = pos()!, age = now - lastHit(), there = near(to.x, to.z, 0);
-            if (age >= 7 || (there && age <= 1)) break;
+            // Few points left: no more slow steps beside the spiders (a death at 2577,9876 in a bench play).
+            if (age >= 7 || (there && age <= 1) || prayerPoints() < WATERFALL_CROSS_PRAYER) break;
             const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
             const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
             still = was === `${me.worldX},${me.worldZ}` && gap <= 1 ? still + 1 : 0;
@@ -1258,13 +1259,13 @@ try {
         const rat: any = (st()?.nearbyNpcs ?? []).filter((n: any) => /^rat$/i.test(n.name) && x(n) >= 2580 && z(n) <= 9884 && away(n) <= 6).sort((a: any, b: any) => away(a) - away(b))[0];
         if (rat) {
             let sent = -99;
-            while (lastHit() < 0 && !died && s.tick() - from < 10) {
+            while (lastHit() < 0 && !died && s.tick() - from < 10 && prayerPoints() >= WATERFALL_CROSS_PRAYER) {
                 await guard('rat shield back');
                 noteDrain('rat shield back');
                 if (s.tick() - sent >= 5) { sent = s.tick(); await attackRat(rat); }
                 await waitTicks(s, 1);
             }
-            if (lastHit() >= 0) await leadRat('hall back', rat.index, { x: 2573, z: 9875 }, x => ({ x: x - 1, z: x - 1 >= 2577 ? 9876 : 9875 }), lastHit);
+            if (lastHit() >= 0 && prayerPoints() >= WATERFALL_CROSS_PRAYER) await leadRat('hall back', rat.index, { x: 2573, z: 9875 }, x => ({ x: x - 1, z: x - 1 >= 2577 ? 9876 : 9875 }), lastHit);
         }
         console.log(`WATERFALL_RAT_BACK rat=${rat ? `${x(rat)},${z(rat)}` : 'none'} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
     };
