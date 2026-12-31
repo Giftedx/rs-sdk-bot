@@ -7,15 +7,16 @@
 import { openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
+import { countById } from '../packages/core/src/inventory-count';
+import { isMeal } from '../packages/core/src/meals';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 
 const MIND_RUNE = 558, BLOOD_RUNE = 565, FIRE_STAFF = 1387;
-const FOOD: readonly number[] = [385, 379, 373];
 export const CAMP_RUNES = { air: 556, mind: MIND_RUNE, blood: BLOOD_RUNE, fireStaff: FIRE_STAFF } as const;
 
 const posOf = (s: Session) => s.sdk.getState()?.player;
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
-const count = (s: Session, id: number) => (s.sdk.getState()?.inventory ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const count = (s: Session, id: number) => countById(s.sdk.getState()?.inventory ?? [], id);
 
 /** Auto retaliate off (controls:com_3): a hit back with the staff would kill the captain too early. */
 async function retaliateOff(s: Session): Promise<void> {
@@ -89,7 +90,7 @@ abstract class CampHelper {
         if (!st || !p) return false;
         const hp = st.skills?.find(k => k.name === 'Hitpoints');
         if (hp && hp.level <= hp.baseLevel * 0.5 && s.tick() - this.lastEat >= 3) {
-            const food = st.inventory.find(i => FOOD.includes(i.id));
+            const food = st.inventory.find(i => isMeal(i.id));
             if (food) {
                 this.lastEat = s.tick();
                 await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
@@ -145,6 +146,7 @@ export class CaptainHelper extends CampHelper {
     private readonly target = new TargetHp();
     private hits = 0;
     private fireAt: number | null = null;
+    private left = false;
 
     constructor(name: string) { super(name, { x: 3269, z: 3032 }); }
 
@@ -157,6 +159,14 @@ export class CaptainHelper extends CampHelper {
 
     /** The fewest hitpoints that the captain can have, or null before the first hit. */
     get hp(): number | null { return this.session ? this.target.low(this.session.tick()) : null; }
+
+    /** The helper leaves the captain, for good. Its session stays open. */
+    async leave(): Promise<Session> {
+        this.left = true;
+        await this.task?.catch(() => {});
+        if (!this.session || this.stopFlag) throw this.lastError() ?? Error(`${this.name} has no session`);
+        return this.session;
+    }
 
     /** Casts the last spell now. True when the server took it: the blood rune is gone. */
     async finish(): Promise<boolean> {
@@ -171,7 +181,7 @@ export class CaptainHelper extends CampHelper {
 
     protected async work(s: Session): Promise<void> {
         await retaliateOff(s);
-        while (!this.stopFlag) {
+        while (!this.stopFlag && !this.left) {
             const n = npcAt(s, /^mercenary captain$/i, CAPTAIN_SPAWN, 10);
             if (!n) { this.target.reset(); this.hits = 0; }
             else if (this.hits > 0) this.target.see(n.hp, s.tick(), this.lastHit(n.index));

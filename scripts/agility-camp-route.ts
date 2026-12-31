@@ -3,13 +3,22 @@
 // scripts/agility-camp-helpers.ts at the desert mining camp.
 import { openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
+import { mealIds } from '../packages/core/src/meals';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { CaptainHelper, MercenaryKiller } from './agility-camp-helpers';
 import { challengeCaptain, freeSlave } from './agility-camp-player';
-import type { AGILITY_TOOLS, SupplyEntry } from './agility-specialist';
-import type { PlanToken } from './generated/quest-lib';
+import type { openQuest, PlanToken } from './generated/quest-lib';
 
-type Tools = typeof AGILITY_TOOLS;
+interface SupplyEntry { id: number; name: string; count: number }
+/** The parts of scripts/agility-specialist.ts that the route uses. It gives them, because it also starts this route. */
+export interface Tools {
+    openQuest: typeof openQuest;
+    agilityBurstTradeHost: (s: Session, helper: Session, opts: { giveIds?: readonly number[]; giveCounts?: ReadonlyMap<number, number>; deadlineTick: number }) => Promise<void>;
+    ensureRunOn: (s: Session) => Promise<void>;
+    restockAtBank: (s: Session, bankSpot: { x: number; z: number }, withdraw: readonly SupplyEntry[]) => Promise<void>;
+    rubGlory: (s: Session, destRe: RegExp, target: { x: number; z: number }, maxTicks?: number) => Promise<void>;
+    walkNear: (s: Session, target: { x: number; z: number; level?: number }, tol?: number, maxTicks?: number, opts?: { ignoreHunters?: boolean; stop?: () => boolean; quick?: boolean }) => Promise<void>;
+}
 type Quest = Awaited<ReturnType<Tools['openQuest']>>;
 type Tile = { x: number; z: number };
 
@@ -37,7 +46,10 @@ export const CAMP_TRADE_2: readonly SupplyEntry[] = [
 export const CAMP_TRADE_3: readonly SupplyEntry[] = [
     entry(3032, 'Agility potion(4)', 6), entry(1897, 'Chocolate cake', 3), entry(2434, 'Prayer potion(4)', 1), entry(3016, 'Super energy(4)', 2),
 ];
+/** Nine tries more for 1 account of 70 that spoils the nine bars of the second trade. The captain helper brings them to the tent. */
+export const SPARE_BARS: readonly SupplyEntry[] = [entry(ID.bar, 'Bronze bar', 9)];
 export const LUMBRIDGE_POST = { x: 3222, z: 3219 }, ANVIL_POST = { x: 2920, z: 3573 }, EDGEVILLE_POST = { x: 3087, z: 3495 };
+const TENT_POST = { x: 3169, z: 3043 };
 const EDGEVILLE = { x: 3087, z: 3496 }, AL_KHARID = { x: 3293, z: 3163 }, GAMES_ROOM = { x: 2207, z: 4940 };
 const ANVIL = { id: 2783, x: 2918, z: 3573 };
 
@@ -56,6 +68,8 @@ export class CampCrew {
     readonly guards: MercenaryKiller;
     /** Supplier A is at Edgeville with the third kit. */
     aReady: Promise<void> = Promise.resolve();
+    /** The captain helper beside the tent with SPARE_BARS. */
+    tent: Promise<Session> | null = null;
     private halfway = false;
     private stopped = false;
 
@@ -87,9 +101,19 @@ export class CampCrew {
     }
     atHalfway(): void { this.halfway = true; }
 
+    /** After the metal key: the captain helper goes to the tent with the anvil of the Bedabin. */
+    sendToTent(): void {
+        this.tent = (async () => {
+            const h = await this.captain.leave();
+            await this.tools.walkNear(h, TENT_POST, 1, 250, { ignoreHunters: true });
+            return h;
+        })();
+        this.tent.catch(() => {});
+    }
+
     async close(): Promise<void> {
         this.stopped = true;
-        await Promise.all([this.captain.close(), this.guards.close(), this.aReady.catch(() => {})]);
+        await Promise.all([this.captain.close(), this.guards.close(), this.aReady.catch(() => {}), this.tent?.catch(() => {})]);
         await Promise.all([this.a, this.b].filter(Boolean).map(s => settle([s], true, 'supplier complete', { log: line => { if (!/^START |^RELEASE |^LOGOUT |^RESULT /.test(line)) console.log(`${s.name} ${line}`); } })));
     }
 }
@@ -156,7 +180,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
     await give(crew.a, CAMP_TRADE_1, 200);
     step('trade 1');
     crew.sendToEdgeville();
-    const q: Quest = await tools.openQuest({ session: s, burst: true, cap, eatAt: 4, food: [385, 1897, 1899, 1901], lumbridgeOk: true, stop });
+    const q: Quest = await tools.openQuest({ session: s, burst: true, cap, eatAt: 4, food: [...mealIds()], lumbridgeOk: true, stop });
     const questMsg0 = q.msgCount(/quest complete/i);
     let questDone = false, drank = -99;
     const off = s.onTick(() => {
@@ -277,7 +301,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         if (lvl('Smithing') < 20) await q.fail(`smithing ${lvl('Smithing')}`);
         step('smithing');
         await teleport('al kharid', ID.glory, 2497, AL_KHARID);
-        const keep = new Set<number>([...ID.glory, ID.hammer, ID.bar, ID.feather, ID.pass, 1823, 1825, 1827, 1829, 3016, 3018, 3020, 3022, 2434, 139, 141, 143, 1897, 1899, 1901]);
+        const keep = new Set<number>([...ID.glory, ID.hammer, ID.bar, ID.feather, ID.pass, 1823, 1825, 1827, 1829, 3016, 3018, 3020, 3022, 2434, 139, 141, 143, ...mealIds()]);
         const rubbish = () => inv().map(i => i.id).filter(id => !keep.has(id));
         drop(rubbish(), 5);
 
@@ -300,6 +324,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         step('metal key');
         // Each guard comes back 100 ticks after its death. The kills take about as long as the way to the slave.
         crew.guards.startKills();
+        crew.sendToTent();
         q.milestone(4);
         const gateIn = () => act('gate in', { send: () => opLoc(GATE, 1), ok: () => me().x >= 3274, at: GATE });
         const gateOut = async () => {
@@ -370,8 +395,17 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
             send: talk(SHABIM), plan: PLAN.shabimPlans, pats: [/yes, i'm very interested/i, /kind of curious/i],
             ok: () => q.sawText(/bring me the item when it is finished/i) && !q.dialogOpen(),
         });
-        await act('tent', { send: () => opLoc({ id: 2700, x: 3169, z: 3046 }, 1), mash: MASH, ok: () => me().z >= 3046, wait: 4 });
-        for (let i = 0; i < 16 && !q.has(ID.dartTip) && q.has(ID.bar); i++) {
+        const intoTent = () => act('tent', { send: () => opLoc({ id: 2700, x: 3169, z: 3046 }, 1), mash: MASH, ok: () => me().z >= 3046, wait: 4 });
+        await intoTent();
+        for (let more = true; !q.has(ID.dartTip); ) {
+            if (!q.has(ID.bar)) {
+                if (!more || !crew.tent) break;
+                more = false;
+                await act('tent out', { send: () => opLoc({ id: 2700, x: 3169, z: 3046 }, 1), ok: () => me().z <= 3045, wait: 4 });
+                await give(await crew.tent, SPARE_BARS, 60);
+                step('spare bars');
+                await intoTent();
+            }
             const bars = q.cnt(ID.bar), waste = q.msgCount(/waste the bronze bar/i);
             // The bar goes at the start of a try and the message of a fail comes 6 ticks later; a good try takes 6 ticks more.
             await act('dart tip', {

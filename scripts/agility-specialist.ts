@@ -27,7 +27,7 @@ import { fireSpell } from '../packages/workers/src/quest/fire-spells';
 import { fastTradeExternalReceive } from './fast-skills-lib';
 import { openQuest } from './generated/quest-lib';
 import { leaveRuneStarter } from './rune-starter';
-import type { CampCrew } from './agility-camp-route';
+import type { CampCrew, Tools as CampTools } from './agility-camp-route';
 import { WildWatch } from './agility-wild-watch';
 import { countById, exactNameRe } from '../packages/workers/src/logistics';
 import { resumeStep, weaveWhileRunning, type AgilityWeaveState } from '../packages/workers/src/agility';
@@ -2219,7 +2219,7 @@ async function agilityBurstTradeHost(
 }
 
 /** The steps that scripts/agility-camp-route.ts takes from this file; it cannot import a script that still runs. */
-export const AGILITY_TOOLS = { agilityBurstTradeHost, ensureRunOn, openQuest, restockAtBank, rubGlory, walkNear } as const;
+export const AGILITY_TOOLS: CampTools = { agilityBurstTradeHost, ensureRunOn, openQuest, restockAtBank, rubGlory, walkNear };
 
 /** The hiscores count this many ticks for a logout and a login. */
 const RELOG_TICKS = 6;

@@ -6,7 +6,7 @@ import { runAgilitySpecialist } from '../agility-specialist';
 const [bot, hunter] = process.argv.slice(2);
 if (!bot || !hunter) throw Error('usage: agility-hunter-case.ts <bot> <hunter>');
 void (async () => {
-    await Bun.sleep(20_000);
+    await Bun.sleep(4_000);
     const h = await openBot(hunter);
     await waitTicks(h, 15);
     console.log(`HUNTER_LEAVES ${await logoutSession(h)}`);

@@ -18,7 +18,7 @@ import {
   questKeepsBuild, questSlug, rivalTicks,
 } from './quest-sweep-cases';
 import { BENCH_JOB_FILES, buildSkillerAndWorkerCases, combatEndLeft } from './skiller-bench-cases';
-import { SPECIALIST_AGILITY_CASES } from './specialist-agility-cases';
+import { AGILITY_PART_CASES, SPECIALIST_AGILITY_CASES } from './specialist-agility-cases';
 import { SPECIALIST_COMBAT_QUESTS_CASES } from './specialist-combat-quests-cases';
 import { SPECIALIST_FAST_SKILLS_CASES, SPECIALIST_FAST_SKILLS_EXTERNAL_CASES } from './specialist-fast-skills-cases';
 import { SPECIALIST_GATHERING_CASES, SPECIALIST_GATHERING_EXTERNAL_CASES } from './specialist-gathering-cases';
@@ -112,6 +112,7 @@ export function benchCases(): BenchCase[] {
       ...SPECIALIST_COMBAT_QUESTS_CASES,
       ...SUPPLY_BENCH_CASES,
       ...SPECIALIST_AGILITY_CASES,
+      ...AGILITY_PART_CASES,
       ...routeCases(),
     ];
     cachedEnvSig = sig;
