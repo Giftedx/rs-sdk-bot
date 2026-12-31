@@ -222,8 +222,7 @@ function slayerSuppliers(): readonly SpecialistSupplierDef[] {
 
 /** The holder of the kit maxed at the chicken pen of Lumbridge, and the runners of the Body altar. */
 function maxedSuppliers(): readonly SpecialistSupplierDef[] {
-    const { MAXED_BANK_KIT, MAXED_ALTAR_KIT, MAXED_START_KIT, MAXED_CHICKEN_PEN } = loadMod<typeof import('../../packages/workers/src/logistics/maxed-kit')>('../../packages/workers/src/logistics/maxed-kit');
-    const { BODY_RUNNER_COUNT } = loadMod<typeof import('../runecraft-specialist')>('../runecraft-specialist');
+    const { MAXED_RUNNERS, MAXED_BANK_KIT, MAXED_ALTAR_KIT, MAXED_START_KIT, MAXED_CHICKEN_PEN } = loadMod<typeof import('../../packages/workers/src/logistics/maxed-kit')>('../../packages/workers/src/logistics/maxed-kit');
     const ITEM_IDS = getItemIds();
     return [{
         script: 'scripts/aio-logistics.ts',
@@ -233,7 +232,7 @@ function maxedSuppliers(): readonly SpecialistSupplierDef[] {
             inventory: MAXED_START_KIT.map(k => ({ id: k.id, count: k.count })),
             bank: [...MAXED_ALTAR_KIT, ...MAXED_BANK_KIT].map(k => ({ id: k.id, count: k.count })),
         }),
-    }, ...Array.from({ length: BODY_RUNNER_COUNT }, (): SpecialistSupplierDef => ({
+    }, ...Array.from({ length: MAXED_RUNNERS }, (): SpecialistSupplierDef => ({
         script: 'scripts/aio-logistics.ts',
         args: ['specialist-supplier', '{ACTOR}', '--kit=runecraft', '--role=runner', '--bank-x=3094', '--bank-z=3491', '12000'],
         save: () => ({

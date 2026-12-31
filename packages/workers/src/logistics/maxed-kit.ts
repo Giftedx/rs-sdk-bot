@@ -130,3 +130,6 @@ export const MAXED_BANK_KIT: readonly MaxedKitRow[] = [
 export const MAXED_BANK_TRADES: readonly (readonly MaxedKitRow[])[] =
     Array.from({ length: Math.ceil(MAXED_BANK_KIT.length / 28) }, (_, i) => MAXED_BANK_KIT.slice(i * 28, (i + 1) * 28));
 export const MAXED_CHICKEN_PEN = { x: 3229, z: 3298, level: 0 } as const;
+
+/** The runners that bring essence to the Body altar. */
+export const MAXED_RUNNERS = 5;

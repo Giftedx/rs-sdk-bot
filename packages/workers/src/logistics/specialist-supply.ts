@@ -1692,7 +1692,8 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
                     await moveGroundTo(s, BODY_ALTAR_STAND, 0, stop);
                     const batchCount = Math.min(26, countById(s.sdk.getInventory(), SPECIALIST_ITEM_IDS.blankrune));
                     const res = await serveFastBatch(s, specialist, [invSpec(SPECIALIST_ITEM_IDS.blankrune, batchCount)], t0, CAP, stop, {
-                        exitAfterAbsenceTicks: 120, insideCheck: insideBody, primeOnArrival: trips > 0,
+                        // The specialist can be offline while the runners bank (RC_BURSTS).
+                        exitAfterAbsenceTicks: 600, insideCheck: insideBody, primeOnArrival: trips > 0,
                     });
                     if (res === 'ok') { sawSpecialist = true; trips++; await exitPortal(s, stop, insideBody); }
                     else if (res === 'finished') { sawSpecialist = true; break; }

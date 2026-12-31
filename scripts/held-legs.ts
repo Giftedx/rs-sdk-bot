@@ -42,7 +42,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
     // The START, LOGOUT and RESULT lines of the run and its tick record are those of the script that holds the login.
     const record = { script: process.argv[1]!, argv: process.argv.slice(2), env: { ...process.env } };
     const log = (line: string) => { process.stdout.write(line + '\n'); };
-    let live: Session | null = null, ended = false, cut = false, legCancel: AbortController | null = null, fled = '';
+    let live: Session | null = null, ended = false, cut = false, legCancel: AbortController | null = null, fled = '', past = 0;
     const watch = (real: Session): void => {
         let leaving = false;
         const off = real.onTick(() => {
@@ -72,6 +72,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
             const real = live && !ended ? live : await openRoutedSession(
                 routed => login(name, routed), options as OpenBotOptions);
             if (live !== real) {
+                past += live?.tick() ?? 0;
                 live = real;
                 ended = cut = false;
                 fled = '';
@@ -131,5 +132,5 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
         if (!online) console.log(`RESULT ${ok ? 'ok' : 'fail'} ${detail}`);
         process.exit(final ? 0 : 1);
     };
-    return { run, end, tick: () => live?.tick() ?? 0 };
+    return { run, end, tick: () => past + (live?.tick() ?? 0) };
 }

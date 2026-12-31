@@ -20,11 +20,10 @@ import { DUEL_RANGED_ENV } from '../packages/planner/src/specialists';
 import { withdrawItemsBatchFast } from '../packages/workers/src/bank-artisan/burst';
 import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { wildDragonThreat, wildLevel } from '../packages/workers/src/combat/survivability';
-import { MAXED_BANK_TRADES, MAXED_CHICKEN_PEN, MAXED_START_KIT, type MaxedKitRow } from '../packages/workers/src/logistics/maxed-kit';
+import { MAXED_RUNNERS, MAXED_BANK_TRADES, MAXED_CHICKEN_PEN, MAXED_START_KIT, type MaxedKitRow } from '../packages/workers/src/logistics/maxed-kit';
 import { fastTradeExternalReceive, GLORY_IDS, parseExternalSuppliers, skillLevel } from './fast-skills-lib';
 import { rubTeleport, skipTutorialFast, dropTutorialJunk, walkWaypointsSafe } from './gathering-specialist-lib';
 import { holdAccount } from './held-legs';
-import { BODY_RUNNER_COUNT } from './runecraft-specialist';
 import { resolveInProcessStep } from './ironman-live-run/plan-row-live';
 import { MAXED_RINGS, maxedBars, maxedGems, maxedHerbs } from './maxed-stock';
 import { runFletch99 } from './measure/haggis-first-five';
@@ -142,7 +141,7 @@ const opening = (step: OpeningStep): Leg => ({ name: step, cap: 4_000, play: (s,
 
 export const MAXED_LEGS: readonly Leg[] = [
     { name: 'start', cap: 2_000, play: start },
-    worker('altars', 'scripts/runecraft-specialist.ts', [], { CAP: '6000' }),
+    worker('altars', 'scripts/runecraft-specialist.ts', [], { CAP: '6000', RC_BURSTS: '1' }),
     { name: 'kit', cap: 2_500, play: kit },
     { name: 'bows', cap: 200, play: bows },
     worker('ranged', 'scripts/ranged-specialist.ts', [], { ...DUEL_RANGED_ENV, CAP: '7000' }),
@@ -205,8 +204,8 @@ function danger(s: Session): string | null {
 /** The suppliers of a leg: the tanks for the duels, else the holder and the runners. */
 function helpersOf(leg: string): Record<string, string> {
     const practice = !!process.env.PRACTICE_SUPPLIER, all = parseExternalSuppliers();
-    const tanks = practice ? all.slice(1 + BODY_RUNNER_COUNT) : (process.env.TANKS ?? '').split(',').map(t => t.trim()).filter(Boolean);
-    const names = (leg === 'ranged' ? tanks : all.slice(0, 1 + BODY_RUNNER_COUNT)).join(','), key = practice ? 'PRACTICE_' : '';
+    const tanks = practice ? all.slice(1 + MAXED_RUNNERS) : (process.env.TANKS ?? '').split(',').map(t => t.trim()).filter(Boolean);
+    const names = (leg === 'ranged' ? tanks : all.slice(0, 1 + MAXED_RUNNERS)).join(','), key = practice ? 'PRACTICE_' : '';
     return { [key + 'SUPPLIER']: names, [key + 'TANKS']: tanks.join(',') };
 }
 

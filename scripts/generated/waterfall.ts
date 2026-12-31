@@ -1168,6 +1168,12 @@ try {
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
         tombCover?.release();
         console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: T() - tombFrom, points: prayerPoints(), hp: hp(), waited: shield.waited() })}`);
+        // The urn and the amulets can fill the pack. Then food makes room for the runes, because the pillars need each stack.
+        const crowded = inv().length + tombHoldIds.filter(id => !has(id)).length - 28;
+        if (crowded > 0) {
+            for (const f of inv().filter(x => x.id === FOOD.id).slice(0, Math.min(5, crowded))) void s.direct({ type: 'dropItem', slot: f.slot, reason: 'SDK' });
+            await waitUntil(s, () => inv().length + tombHoldIds.filter(id => !has(id)).length <= 28 || died, { timeoutTicks: 4 });
+        }
         // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
             await guard('pick runes');
