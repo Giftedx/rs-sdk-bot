@@ -54,8 +54,8 @@ if (import.meta.main) {
             onStop: async () => { if (mine === token) stopFlag = true; },
             onSessionEnd: async (_s, detail) => { if (!relogging && !over) { stopFlag = true; console.log(`WARN thief session ended: ${detail}`); } },
         });
-        // The loops eat before the next failure could end the hitpoints, and a failure costs a fixed number of them.
-        hpFloorOf(s)?.configure({ plannedLowHp: () => planned });
+        // The loops eat before the next failure could end the hitpoints. Without a meal the floor of the session guards them as usual.
+        hpFloorOf(s)?.configure({ plannedLowHp: () => planned && mealsLeft(s) > 0 });
         return s;
     };
     const owner: ThiefOwner = {
