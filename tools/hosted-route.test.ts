@@ -68,6 +68,10 @@ describe('hosted route', () => {
     expect(routeArgsError('ironman-plan-stages', '--from 01-fm-30-unlock', routes)).toContain('bare segment id fm-30-unlock');
     expect(routeArgsError('ironman-plan-stages', '--to nope', routes)).toContain('segments: start, fm-30-unlock, druidic-ritual');
     expect(routeArgsError('ironman-plan-stages', '--to', routes)).toContain('--to needs a segment id');
+    // A plan row inside a login ends that login (route-chain.ts ROUTE_CHAIN_TO).
+    const login = { 'ironman-plan-stages': { segments: [{ id: 'start', rows: ['start', 'magic-curse-99', 'restless-ghost'] }] } };
+    expect(routeArgsError('ironman-plan-stages', '--to magic-curse-99', login)).toBeNull();
+    expect(routeArgsError('ironman-plan-stages', '--to magic', login)).toContain('has no segment magic');
     expect(routeArgsError('ironman-plan-stages', '--from=start', routes)).toContain('with a space');
     // The real route table: every route name passes, and a typo lists the names.
     for (const name of Object.keys(ROUTES)) expect(routeArgsError(name, '', ROUTES)).toBeNull();
