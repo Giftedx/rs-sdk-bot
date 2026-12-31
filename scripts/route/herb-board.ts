@@ -1,6 +1,7 @@
 // The two ways of a new account that plays for the Herblore board alone (plan-stages.ts herb-board).
-//   meats: the rat and the bear west of Lumbridge, the chicken and the cow south of Falador, then Kaqemeex in Taverley. The
-//          bear (level 21) beats an account of 10 Hitpoints, so the account shoots it and steps away between the shots.
+//   meats: the rat west of Lumbridge, the chicken and the cow south of Falador, the bear under the Ice Mountain, then
+//          Kaqemeex in Taverley. The bear (level 19) beats an account of 10 Hitpoints, so the account shoots it from behind
+//          a tree or steps away between the shots. It comes last, with the Ranged level of the three others.
 //   coast: the runes that are left go to Betty for the boat, then by boat to Trufitus on Karamja.
 // Usage: bun scripts/route/herb-board.ts <account> <meats|coast>
 import { countById } from '../../packages/core/src/inventory-count';
@@ -25,12 +26,12 @@ export const strikeFor = (magic: number, held: (id: number) => number) =>
     STRIKES.find(s => s.level <= magic && Object.entries(s.runes).every(([id, n]) => held(Number(id)) >= n));
 
 interface Prey { drop: number; npcs: readonly number[]; at: { x: number; z: number }; kite?: true; cast?: true }
-/** maps/m49_50.jm2 (rats and bears), m47_51.jm2 (chickens and cows): each stands beside the walk to Taverley. */
+/** maps/m49_50.jm2 (rats), m47_51.jm2 (chickens and cows), m46_54.jm2 (bears): each stands beside the walk to Taverley. */
 export const MEATS: readonly Prey[] = [
     { drop: 2134, npcs: [86, 87, 446], at: { x: 3197, z: 3205 } },
-    { drop: 2136, npcs: [105, 106], at: { x: 3176, z: 3226 }, kite: true, cast: true },
     { drop: 2138, npcs: [41, 1017], at: { x: 3019, z: 3287 } },
     { drop: 2132, npcs: [81], at: { x: 3031, z: 3305 } },
+    { drop: 2136, npcs: [105, 106], at: { x: 2967, z: 3462 }, kite: true, cast: true },
 ];
 const KAQEMEEX = { x: 2924, z: 3484 }, BETTY = { x: 3012, z: 3259 }, TRUFITUS = { x: 2809, z: 3086 };
 /** The way after the ritual casts no spell. */
@@ -51,6 +52,9 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
     const npcs = () => (q.st()?.nearbyNpcs ?? []).filter(n => prey.npcs.includes(n.id) && n.healthPercent !== 0);
     const tile = (n: { x: number; z: number; tileX?: number; tileZ?: number }) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
     const me = () => { const p = q.pos()!; return { x: p.worldX, z: p.worldZ }; };
+    const arrowsNear = () => (q.st()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 6).sort((g, h) => g.distance - h.distance)[0];
+    const quiver = async () => { const a = s.sdk.getInventory().find(i => i.id === ARROWS); if (a) await s.bot.equipItem(a); };
+    await quiver();
     const ammo = () => (s.sdk.getEquipment?.() ?? []).filter(Boolean).find(i => i.id === ARROWS)?.count ?? 0;
     await q.walk(`to ${prey.drop}`, [{ ...prey.at, tol: 6 }]);
     let target = -1, lastShot = -99, speed = BOW_TICKS, arrows = ammo(), minds = held(MIND), clicked = -99, shots = 0, hpMin = 99;
@@ -59,6 +63,8 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
         const now = s.tick();
         if (now - start > HUNT_TICKS) await q.fail(`no ${prey.drop} in ${HUNT_TICKS} ticks`);
         hpMin = Math.min(hpMin, level('Hitpoints'));
+        // The page of a new level holds the next shot back, and the click then walks up to the animal.
+        if (q.dialogOpen()) await s.direct({ type: 'closeModal', reason: 'SDK' });
         const a = ammo(), m = held(MIND);
         if (a < arrows || m < minds) { lastShot = now; speed = m < minds ? SPELL_TICKS : BOW_TICKS; shots++; }
         arrows = a; minds = m;
@@ -76,14 +82,14 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
             continue;
         }
         if (foe.index !== target) { target = foe.index; clicked = -99; }
-        const at = tile(foe), size = foe.size ?? 1, ready = Math.max(0, lastShot + speed - now);
+        const at = tile(foe), size = foe.size ?? 1, ready = Math.max(0, lastShot + speed - 1 - now);
         const strike = prey.cast ? strikeFor(level('Magic'), held) : undefined;
         const shoot = async () => {
             if (strike) await s.direct({ type: 'spellOnNpc', npcIndex: foe.index, spellComponent: componentId(strike.spell), reason: 'SDK' });
             else await s.direct({ type: 'interactNpc', npcIndex: foe.index, optionIndex: (foe.optionsWithIndex ?? []).find(o => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
         };
         if (!prey.kite) {
-            if (now - clicked >= 6 || clicked < 0) { clicked = now; await shoot(); }
+            if (ready <= 0 && now - Math.max(clicked, lastShot) >= BOW_TICKS + 1) { clicked = now; await shoot(); }
         } else if (ready <= 0 && (shots === 0 || kiteShotSafe({ me: here, foe: at, size, canStep }) || kiteGap(here, at, size) > BOW_RANGE)) {
             await shoot();
         } else {
@@ -94,7 +100,14 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
         if (process.env.HUNT_TRACE) console.log(`HUNT_T ${now} me=${here.x},${here.z} foe=${at.x},${at.z} gap=${kiteGap(here, at, size)} ready=${ready} hp=${level('Hitpoints')} foeHp=${foe.hp} ${strike?.spell ?? 'bow'} shots=${shots}`);
         await q.waitTicks(1);
     }
-    console.log(`HUNT ${JSON.stringify({ drop: prey.drop, ticks: s.tick() - start, shots, moves, hpMin, ranged: level('Ranged'), magic: level('Magic'), hitpoints: level('Hitpoints') })}`);
+    // Four of five arrows lie where the animal stood. The next fight needs them.
+    for (let t = 0; t < 12; t++) {
+        const pile = arrowsNear();
+        if (!pile || prey === MEATS.at(-1)) break;
+        if (t % 3 === 0) await s.direct({ type: 'pickupItem', x: pile.x, z: pile.z, itemId: ARROWS, reason: 'SDK' });
+        await q.waitTicks(1);
+    }
+    console.log(`HUNT ${JSON.stringify({ drop: prey.drop, ticks: s.tick() - start, shots, moves, arrows: ammo() + held(ARROWS), hpMin, ranged: level('Ranged'), magic: level('Magic'), hitpoints: level('Hitpoints') })}`);
 }
 
 if (import.meta.main) {
