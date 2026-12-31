@@ -345,6 +345,8 @@ export function planLaunchCompanions(o: {
     readonly holder?: string;
     /** The jobs of several holders (scripts/specialist-holders.ts), in place of the one job of `holder`. */
     readonly holderJobs?: readonly CompanionJob[];
+    /** Holders that the worker of the specialist opens itself. They get no job, and no other job may run on them. */
+    readonly opened?: readonly string[];
     readonly tanks?: string;
     readonly requirements: readonly SupplyRequirement[];
     readonly env: Readonly<Record<string, string>>;
@@ -353,14 +355,14 @@ export function planLaunchCompanions(o: {
     readonly now: number;
 }): CompanionJob[] {
     const { root, account, board, tanks, runId } = o;
-    const holderJobs = o.holderJobs ?? [];
+    const holderJobs = o.holderJobs ?? [], opened = o.opened ?? [];
     const tankNames = tanks ? tanks.toLowerCase().split(',') : [];
     const both = holderJobs.find((j) => tankNames.includes(j.account.toLowerCase()));
     if (both) throw Error(`holder ${both.account} cannot also be a tank: one account runs one job`);
     const companions = [...holderJobs, ...companionJobs({
         account,
         board,
-        holder: holderJobs.length > 0 ? undefined : o.holder,
+        holder: holderJobs.length + opened.length > 0 ? undefined : o.holder,
         tanks,
         requirements: o.requirements,
         runId,
@@ -374,17 +376,17 @@ export function planLaunchCompanions(o: {
     const swarm = existsSync(swarmPath)
         ? (JSON.parse(readFileSync(swarmPath, 'utf8')) as { maxBots?: number; minFreeGB?: number; jobs?: Array<Record<string, unknown>> })
         : undefined;
-    assertLaunchMemory(1 + companions.length, o.freeGB, swarm?.minFreeGB);
+    assertLaunchMemory(1 + companions.length + opened.length, o.freeGB, swarm?.minFreeGB);
     const partners = ironmanPartners(swarm);
-    for (const c of companions) {
+    for (const name of [...companions.map((c) => c.account), ...opened]) {
         // The swarm starts no job on such an account (packages/fleet/src/swarm.ts holdCandidates).
-        const runs = partners.get(c.account.toLowerCase());
-        if (runs?.length) throw Error(`companion ${c.account} is the Iron Man partner of ${runs.join(', ')}: name another account`);
+        const runs = partners.get(name.toLowerCase());
+        if (runs?.length) throw Error(`companion ${name} is the Iron Man partner of ${runs.join(', ')}: name another account`);
         const other = (swarm?.jobs ?? []).find(
-            (j) => typeof j.account === 'string' && j.account.toLowerCase() === c.account.toLowerCase() && j.enabled === true
+            (j) => typeof j.account === 'string' && j.account.toLowerCase() === name.toLowerCase() && j.enabled === true
                 && !(isPlainRecord(j.env) && j.env.FLEET_RUN_ID === runId),
         );
-        if (other) throw Error(`companion ${c.account} already has an enabled swarm.json job (${String(other.script)})`);
+        if (other) throw Error(`companion ${name} already has an enabled swarm.json job (${String(other.script)})`);
     }
     return companions;
 }
