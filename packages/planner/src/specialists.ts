@@ -572,7 +572,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/hp-specialist.ts',
         defaultEnv: DUEL_MELEE_WHIP_ENV,
-        planTicks: 10900,
+        planTicks: 10240,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_SCIM_WHIP_SPECIALIST_SUPPLIES('Hitpoints'),

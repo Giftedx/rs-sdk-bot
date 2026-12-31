@@ -622,8 +622,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: DUEL_MELEE_WHIP_ENV,
         suppliers: () => duelSuppliers('duel-hitpoints-whip'),
         defaultSeed: 7,
-        planTicks: 10900,
-        planSource: 'ESTIMATE from the live run of HaggisMelee (Strength 3890t, then 8657t with the scimitar) and the max hits 23 to 29 (<=12296t vs #1 12547t)',
+        planTicks: 10240,
+        planSource: 'hosted rehearsals: board 10031/10113/10304t, logout 10133/10197/10405t, Strength 3444/3463/3530t on the way (<=12296t vs #1 12547t)',
         targetCap: 12296,
     },
     {
