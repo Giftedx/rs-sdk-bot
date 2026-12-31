@@ -2,8 +2,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
-import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
-import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV, OAK_BEAT_ENV } from '../../packages/planner/src/specialists';
+import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS, withSecondNames } from '../../packages/core/src/specialist-boards';
+import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, MAXED_PLAN_TICKS, MAXED_RUN_ENV, SLAYER_RUN_ENV, SLAYER_PLAN_TICKS, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV, OAK_BEAT_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -52,9 +52,19 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisFire',
     'HaggisCraft',
     'HaggisHerb',
+    'HaggisSlayer',
     'HaggisSmith',
+    'HaggisThief',
+    'HaggisMaxed',
     'HaggisWood',
     'HaggisAgile',
+    'HaggisTimber',
+    'HaggisPick',
+    'HaggisRunner',
+    'HaggisGems',
+    'HaggisSlays',
+    'HaggisSwipe',
+    'HaggisMaxxed',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -130,7 +140,7 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
 }
 
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/agility-camp-route.ts' | 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
+    readonly script: 'scripts/agility-camp-route.ts' | 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts' | 'scripts/thieving-knockout-specialist.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
     readonly save: () => SaveConfig;
@@ -223,6 +233,54 @@ function duelSuppliers(mode: 'duel-hitpoints' | 'duel-hitpoints-whip' | 'duel-de
     }));
 }
 
+/** Two duel tanks with no kit for the specialist. */
+function plainDuelTanks(mode: 'slayer-melee' | 'ranged-duel'): SpecialistSupplierDef[] {
+    const tanks = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases').duelTankSaves([]);
+    return tanks.map((save, i): SpecialistSupplierDef => ({
+        script: 'scripts/measure/specialist-combat-quests-cases.ts',
+        args: ['--companion', '{ACTOR}', 'tank', mode, String(1 - i)],
+        env: PVP_COMPANION_GUARD_ENV,
+        save: () => ({ ...save, position: { ...tanks[1]!.position! }, inventory: [...tanks[1]!.inventory!] }),
+    }));
+}
+
+/** The holder of both kits, with the second one in the bank, and the two duel tanks. */
+function slayerSuppliers(): readonly SpecialistSupplierDef[] {
+    const kits = getLogisticsKits();
+    return [{
+        script: 'scripts/aio-logistics.ts',
+        args: ['specialist-supplier', '{ACTOR}', '--kit=slayer-run', '40000'],
+        save: () => ({
+            position: { x: 3223, z: 3222, level: 0 },
+            inventory: expandKitToSave(kits.SLAYER_MELEE_KIT),
+            bank: kits.SLAYER_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        }),
+    }, ...plainDuelTanks('slayer-melee')];
+}
+
+/** The holder of the kit maxed at the chicken pen of Lumbridge, and the runners of the Body altar. */
+function maxedSuppliers(): readonly SpecialistSupplierDef[] {
+    const { MAXED_RUNNERS, MAXED_BANK_KIT, MAXED_ALTAR_KIT, MAXED_START_KIT, MAXED_CHICKEN_PEN } = loadMod<typeof import('../../packages/workers/src/logistics/maxed-kit')>('../../packages/workers/src/logistics/maxed-kit');
+    const ITEM_IDS = getItemIds();
+    return [{
+        script: 'scripts/aio-logistics.ts',
+        args: ['specialist-supplier', '{ACTOR}', '--kit=maxed', '50000'],
+        save: () => ({
+            position: { ...MAXED_CHICKEN_PEN },
+            inventory: MAXED_START_KIT.map(k => ({ id: k.id, count: k.count })),
+            bank: [...MAXED_ALTAR_KIT, ...MAXED_BANK_KIT].map(k => ({ id: k.id, count: k.count })),
+        }),
+    }, ...Array.from({ length: MAXED_RUNNERS }, (): SpecialistSupplierDef => ({
+        script: 'scripts/aio-logistics.ts',
+        args: ['specialist-supplier', '{ACTOR}', '--kit=runecraft', '--role=runner', '--bank-x=3094', '--bank-z=3491', '50000'],
+        save: () => ({
+            position: { x: 3050, z: 3442, level: 0 },
+            inventory: expandKitToSave([{ id: ITEM_IDS.body_talisman, count: 1 }, { id: ITEM_IDS.blankrune, count: 26 }]),
+            bank: [{ id: ITEM_IDS.blankrune, count: 1_100 }],
+        }),
+    })), ...plainDuelTanks('ranged-duel')];
+}
+
 interface SpecialistSpecDefinition {
     readonly account: ReadySpecialistAccount;
     readonly id: string;
@@ -265,7 +323,13 @@ const herbloreSuppliers = (): readonly SpecialistSupplierDef[] => [{
     }),
 }];
 
-const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
+// The worker logs all of them in itself: the supplier, two fighters for the market, four helpers for the bandits and four for the thugs.
+const knockoutSuppliers = (): readonly SpecialistSupplierDef[] => {
+    const saves = () => loadMod<typeof import('./specialist-gathering-cases')>('./specialist-gathering-cases').knockoutHelperSaves();
+    return saves().map((_, i) => ({ script: 'scripts/thieving-knockout-specialist.ts', args: [], openedBy: 'worker', save: () => saves()[i]! }));
+};
+
+const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = withSecondNames<SpecialistSpecDefinition>([
     {
         account: 'StickyFinger',
         id: 'stickyfinger-thieving',
@@ -328,8 +392,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             args: ['{ACTOR}', '--supplier', `--load=${n}`],
             save: () => save,
         })),
-        planTicks: 592,
-        planSource: 'hosted-bench skiller:firemaking:jogre mean 591.5t, median 592t, 568-628t over 48 seeds without late clicks (Jogre bone fires between the log fires)',
+        planTicks: 578,
+        planSource: 'hosted-bench skiller:firemaking:jogre mean 578.1t, median 573t, 93 of 96 seeds at most 617t without late clicks (Jogre bone fires between the log fires, 4 trades)',
         targetCap: 618,
     },
     {
@@ -343,8 +407,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             args: ['{ACTOR}', '--supplier', `--load=${n}`],
             save: () => save,
         })),
-        planTicks: 592,
-        planSource: 'hosted-bench skiller:firemaking:jogre mean 591.5t, median 592t, 568-628t over 48 seeds without late clicks (Jogre bone fires between the log fires)',
+        planTicks: 578,
+        planSource: 'hosted-bench skiller:firemaking:jogre mean 578.1t, median 573t, 93 of 96 seeds at most 617t without late clicks (Jogre bone fires between the log fires, 4 trades)',
         targetCap: 618,
     },
     {
@@ -658,6 +722,17 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         targetCap: 6855,
     },
     {
+        account: 'HaggisSlayer',
+        id: 'haggisslayer-slayer',
+        script: 'scripts/slayer-specialist.ts',
+        env: SLAYER_RUN_ENV,
+        suppliers: slayerSuppliers,
+        defaultSeed: 9,
+        planTicks: SLAYER_PLAN_TICKS,
+        planSource: 'mean of 11 hosted runs, 5 of fighter:specialist-slayer and 6 of rehearse-specialist-cli: 55401-65875t (<=78645t vs #1 80250t)',
+        targetCap: 78_645,
+    },
+    {
         account: 'HaggisRange',
         id: 'haggisrange-ranged',
         script: 'scripts/ranged-specialist.ts',
@@ -817,7 +892,31 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1005/1005/1019t, logout 1010/1010/1024t (<=1056t vs #1 1078t)',
         targetCap: 1056,
     },
-];
+    {
+        account: 'HaggisThief',
+        id: 'haggisthief-thieving',
+        script: 'scripts/thieving-knockout-specialist.ts',
+        env: { CAP: '1900' },
+        suppliers: knockoutSuppliers,
+        planTicks: 1416,
+        planSource: 'mean of all 24 hosted runs of extra:thieving-knockout-route on this code, board ticks with relogs: seeds 7-18 1371-1451t (52939153130), seeds 7-18 with late clicks 1352-1522t (52939156097); #1 1490t',
+        targetCap: 1460,
+    },
+    {
+        account: 'HaggisMaxed',
+        id: 'haggismaxed-overall',
+        script: 'scripts/maxed-specialist.ts',
+        env: MAXED_RUN_ENV,
+        suppliers: maxedSuppliers,
+        planTicks: MAXED_PLAN_TICKS,
+        planSource: 'mean of 12 whole hosted practice runs of this route (#4283); limit 90892t, #1 92749t',
+        targetCap: 90_892,
+    },
+], (row, second) => {
+    const account = READY_SPECIALIST_ACCOUNTS.find(n => n.toLowerCase() === second);
+    if (!account) throw Error(`${second} is missing in READY_SPECIALIST_ACCOUNTS`);
+    return { ...row, account, id: row.id.replace(row.account.toLowerCase(), second) };
+});
 
 const BY_ACCOUNT = new Map<string, SpecialistSpecDefinition>(
     SPECIALIST_DEFINITIONS.map(def => [def.account.toLowerCase(), def]),
@@ -1007,7 +1106,7 @@ function readJsonIfExists<T>(path: string): T | null {
 
 function tailLines(path: string, maxLines = 80): string {
     if (!existsSync(path)) return '';
-    return readFileSync(path, 'utf8').split(/\r?\n/).slice(-maxLines).join('\n').trim();
+    return readFileSync(path, 'utf8').split(/\r?\n/).filter(l => !/DEPOSIT_RECEIPT|LEDGER /.test(l)).slice(-maxLines).join('\n').trim();
 }
 
 export function collectRehearsalSummary(outDir: string, seg: SpecialistSegmentSpec): RehearsalSummary {
@@ -1094,6 +1193,12 @@ async function runSingleSeedRehearsal(
     const seedOk = exitCode === 0 && summary.ok && summary.wholeClock && targetOk;
     log(`HOSTED_REHEARSAL_SUMMARY ${JSON.stringify({ ...(seed !== undefined ? { seed } : {}), ...summary, targetOk })}`);
 
+    const workerLog = join(outAbs, `${seg.id}.log`);
+    // The clock of each leg of a long route.
+    if (existsSync(workerLog)) for (const line of readFileSync(workerLog, 'utf8').split(/\r?\n/)) if (/^(?:[A-Z]+_LEG|HELD_RETURN) /.test(line)) log(line);
+    // A receipt needs each held tick at or under 400 ms, so the slowest ones show what held them.
+    const acks = join(outAbs, `${seg.id}.ack.log`), held = (line: string) => Number(/\bheld=([\d.]+)ms/.exec(line)?.[1] ?? 0);
+    if (existsSync(acks)) for (const line of readFileSync(acks, 'utf8').split(/\r?\n/).filter(l => held(l) > 250).sort((a, b) => held(b) - held(a)).slice(0, 8)) log(`SLOW_${line.slice(0, 400)}`);
     if (!seedOk) {
         const exts = ['log', 'err'];
         if (seg.suppliers && seg.suppliers.length > 1) {

@@ -716,6 +716,9 @@ try {
                 await bankStop('favour tea again', ['guam', 'marentill', 'harralander', 'bowl', 'cup']);
                 await tea();
             }
+            // A big wolf stands beside the glider, and the herb fights of the tea can leave the account at half its Hitpoints: seed 12 of
+            // hosted run 52927596465 came at 36 of 64 with no meal and fled twice.
+            if (q.hp() < Math.ceil(maxHp() * 0.8) && !q.meal() && meals.some(f => (bank?.[f.id] ?? 0) > 0)) await bankStop('favour wolf meals', ['meals']);
             await talk('pilot start', NPC.pilot, PILOT, [/special tea here/i, /^How was that tea/i, /^Ok, I'll go and get you some/i], () => at() >= F.arhein, 80);
         }],
         [F.arhein, 'arhein', () => talk('Arhein start', NPC.arhein, ARHEIN, [/talk T\.R\.A\.S\.H/i, /^Yes, Ok, I'll do it/i], worked(F.arhein), 80)],

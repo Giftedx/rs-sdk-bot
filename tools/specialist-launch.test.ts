@@ -152,6 +152,7 @@ function writeHiscoresFixture(
         board?: string;
         category?: number;
         leaderTicks?: number;
+        leaderLevel?: number;
         takenAt?: number;
         relPath?: string;
     } = {},
@@ -169,7 +170,7 @@ function writeHiscoresFixture(
             {
                 board,
                 category,
-                rows: [{ rank: 1, name: 'nickarrowz', level: 99, ticks: leaderTicks }],
+                rows: [{ rank: 1, name: 'nickarrowz', level: opts.leaderLevel ?? 99, ticks: leaderTicks }],
             },
         ],
         profiles: [{ name: account, status: 404, at: takenAt }],
@@ -260,6 +261,16 @@ describe('tools/specialist-launch CLI', () => {
         const liveRes = validateHiscoreSnapshot(tempRoot, 'tipmyshaft', NOW);
         expect(liveRes.snapshotPath).toBe('.practice/live/specialist-launch/hiscores.json');
         expect(liveRes.leader.ticks).toBe(50);
+    });
+
+    test('the board Overall allows the total of all skills as the best level, and each other board only 99', () => {
+        const overall = { account: 'haggismaxed', board: 'Overall', category: 0, leaderTicks: 92_749 };
+        writeHiscoresFixture(tempRoot, { ...overall, leaderLevel: 20 * 99 });
+        expect(() => validateHiscoreSnapshot(tempRoot, 'haggismaxed', NOW)).not.toThrow();
+        writeHiscoresFixture(tempRoot, { ...overall, leaderLevel: 20 * 99 + 1 });
+        expect(() => validateHiscoreSnapshot(tempRoot, 'haggismaxed', NOW)).toThrow('missing valid #1 record for Overall');
+        writeHiscoresFixture(tempRoot, { leaderLevel: 100 });
+        expect(() => validateHiscoreSnapshot(tempRoot, 'tipmyshaft', NOW)).toThrow('missing valid #1 record for Fletching');
     });
 
     test('end-to-end: refreshes hiscores, validates receipt against WORKER_RELEASE & 2% margin, builds staging, writes <acct>.json + .go.json', () => {

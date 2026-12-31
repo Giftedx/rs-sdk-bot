@@ -57,7 +57,7 @@ test('actual gathered endpoint uses the northern corridor then crosses the kitch
     expect(f.routes[0]).toContainEqual({ x: 3140, z: 3270, tol: 2 });
     expect(f.calls.slice(0, 5)).toEqual(['cook northern approach', 'cook kitchen door approach',
         'cook kitchen north door', 'cook kitchen entry', 'cook 1']);
-    expect(f.routes.at(-1)).toEqual([{ x: 3207, z: 3216, tol: 0 }, { x: 3208, z: 3214, tol: 0 }]);
+    expect(f.routes.at(-1)).toEqual([{ x: 3207, z: 3216, tol: 0 }, { x: 3208, z: 3214, tol: 1 }]);
     expect([...f.pack.values()]).toEqual([0, 0, 0]);
 });
 

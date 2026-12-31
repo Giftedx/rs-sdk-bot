@@ -549,6 +549,12 @@ export const RANGED_30_ARROW_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Bronze.arrow$ STOCK_TARGET=${RANGED_30_ARROWS} STOP_AT_TARGET=1 MAX_ITEMS=${RANGED_30_ARROWS} MAX_SPEND=150 FLOAT=150 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:archeryshop 600`,
     skipIfOwnedIds: [882], skipIfOwnedMin: RANGED_30_ARROWS, skipAtLevel: { skill: 'Ranged', level: 30 },
 };
+/** The cakes and the arrows of a new account at the rock crabs (cut `ranged-board`). Hickton in Catherby sells both kinds of arrow. */
+const CRAB_CAKES = 3, COW_ARROWS = 150, CRAB_IRON_ARROWS = 120, CRAB_BRONZE_ARROWS = 400;
+const crabArrows = (id: number, count: number, shop = 'hicktons-archery-emporium'): RowStep => ({
+    text: `scripts/route/shelf-buy.ts SHELF_SHOP=${shop} SHELF_ITEM=${id} SHELF_COUNT=${count}`,
+    trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [id], skipIfOwnedMin: count,
+});
 /**
  * Superheat bars from Smithing 87 (434,374 XP; HaggisIron's live status reads 447,422 before its Superheat row) to 99
  * with the 119 bars kept and the arrows-own tips made: planSmithFurnaceLoop gives 684 bars, one nature rune each.
@@ -885,6 +891,9 @@ export const SECOND_MELEE_WEAPON_STEP: RowStep = {
     text: FIRE_MELEE_WEAPON_STEP.text.replace(' -- ', ' SECOND=^Steel.scimitar$ -- '),
     skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS, STEEL_SCIMITAR],
 };
+
+/** Mining 1 to 99 alone, from the tutorial or from where the account stands. */
+const MINING_BOARD_STEP: RowStep = { text: 'scripts/iron-mining-solo.ts -- CAP=4095', trains: { skill: 'Mining', level: 99 }, tries: 4, mustPass: true };
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -1934,6 +1943,8 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
     }
 }
 
+/** The coins for the staff, the set, the runes and the two ships of the Magic board, and what a first visit at the rune shop leaves of them. */
+const MAGIC_BOARD_COINS = 35_000, MAGIC_BOARD_COINS_LEFT = 31_000, STAFF_OF_EARTH = 1385;
 type StepRow = Extract<RowSpec, { steps: RowStep[] }>;
 /** The air runes of the teleports of the Fremennik Trials and Throne of Miscellania after the Slayer row. */
 export const LATE_TRIALS_AIRS = 40;
@@ -2037,20 +2048,34 @@ export const AGILITY_25_STEP: RowStep = {
 export const AGILITY_36_STEP: RowStep = {
     text: 'scripts/aio-skiller.ts agility order gnome 36 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 36 },
 };
+/** The course to Agility 60 before Shilo Village. The bridge and the rocks there refuse 46% of the tries at 36 and 30% at 60
+ *  (quest_zombiequeen.rs2 stat_random 75,250), and a fall from the bridge costs 30% of the Hitpoints level. */
+const AGILITY_60_STEP: RowStep = {
+    text: 'scripts/aio-skiller.ts agility order gnome 60 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 60 },
+};
 /** The coins of One Small Favour at Crafting 25 to 40: the fares, and the landing lights whose gems break at 500 coins each. */
 const LAMP_COINS = 3_000;
-/** The laws of the Runecraft board: about 60 casts to Magic 51, the trips below Runecraft 54 and the teleports of the quests. */
-const RUNE_BOARD_LAWS = 130;
 /** The quests that `first-quests-carry` and its like put beside Rune Mysteries. A one-board account plays them after its board. */
 const LATE_FREE_QUESTS: readonly RowStep[] = [sweep('hunt', "Pirate's Treasure"), sweep('gobdip', 'Goblin Diplomacy'), sweep('haunted', 'Ernest the Chicken'), sweep('blackknight', "Black Knight's Fortress")];
 const BODY_TALISMAN = 1446;
 /** The pickaxe costs 32,000 coins. The rod, the feathers, the staff of water and the supplies of the lamp quest take the rest. */
 const RUNE_BOARD_COINS = 38_000;
-/** Death Plateau takes 10 trout that no shop sells. The other fish feed the fights. */
-const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 10 14', skipIfOwnedIds: [333], skipIfOwnedMin: 10 };
-const BODY_TALISMAN_CAKES: readonly RowStep[] = [
-    { text: 'scripts/route/stall-cakes.ts 10', skipIfOwnedIds: [BODY_TALISMAN] }, { text: 'scripts/eat-to-full.ts AT=45', skipIfOwnedIds: [BODY_TALISMAN] },
-];
+/** The fish for the guards and for Shilo Village, of which few must be trout, because a fire burns trout below Cooking 49. */
+const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 4 20', skipIfOwnedIds: [333, 329], skipIfOwnedMin: 12 };
+/** The Defence style: with Strength the account stayed at Defence 26, ate all its fish on the guards (seed 8 of hosted run 52927593011)
+ *  and lost to a wolf in the lamp quest (seed 12 of run 52927596465). */
+const RUNE_GUARDS = 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 COMBAT_FOOD=12 COMBAT_STYLE=defence';
+/** Lobsters of Catherby, where no other account of the plan waits for a stall. A failed trip does not stop the row. */
+const runeMeals = (count: number): RowStep => ({ text: `scripts/route/morytania-prep.ts meals ${count}`, tries: 1 });
+/** Ten tries for the talisman: 3 kills of 128 drop it, and a try ends when the food does. The row plays a text once after it passed,
+ *  so each try has its own numbers. */
+const RUNE_TALISMAN_STEPS: readonly RowStep[] = Array.from({ length: 10 }).flatMap((_, i, all): RowStep[] => [
+    ...(i ? [runeMeals(12 + i)] : []), { text: `scripts/eat-to-full.ts AT=${45 + i} BANK=1` },
+    { text: `${RUNE_GUARDS} MAX_KILLS=500 "UNTIL_ITEM=body talisman"`, ...(i < all.length - 1 && { tries: 1 }) },
+].map(s => ({ ...s, skipIfOwnedIds: [BODY_TALISMAN] })));
+/** A guard gives about 700 Hitpoints XP and 2,200 Defence XP in 28 ticks. Shilo Village stopped accounts of 49 to 53 Hitpoints. */
+const RUNE_HITPOINTS_STEPS: readonly RowStep[] = Array.from({ length: 5 }, (_, i) => (
+    { text: `${RUNE_GUARDS} MAX_KILLS=${15 + i} UNTIL_ITEM=`, skipAtLevel: { skill: 'Hitpoints', level: 60 }, tries: 1 }));
 const SLAY_CAKES_STEP: RowStep = { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 20, skipAtLevel: { skill: 'Slayer', level: 30 } };
 /** The nails, the axe and the wire serve quests that an account for one board does not play. */
 const withoutNailKit = (spec: StepRow): StepRow => ({ ...spec, steps: spec.steps.filter(s => !s.text.includes('gnome-mine.ts')) });
@@ -2240,6 +2265,25 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         ] }),
         'fight-arena': spec => stepSetting(spec, ' sweep arena', `ARENA_ATTACK_XP=${ARENA_LAST_XP}`),
     },
+    // A new account that plays for Ranged 99 alone. Hazeel Cult pays 2,005 coins and Thieving 5 for the cake
+    // stall. The coins buy the arrows that the crabs break, and the starting bow is enough for them.
+    'ranged-board': {
+        'ranged-dragons': spec => ({ ...spec, stockBank: undefined, steps: [
+            // Betty pays the two boats for the runes of the start. The evil side has no fight for the 10 Hitpoints of a new account, and
+            // its Thieving XP opens the cake stall.
+            { text: 'scripts/route/sell-goods.ts betty', quest: 'Hazeel Cult', skipIfOwnedIds: [557], skipIfOwnedMin: 6, fundsRest: true },
+            sweep('hazeelcult', 'Hazeel Cult', ['HAZEEL_SIDE=evil']),
+            { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES}`, trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: CRAB_CAKES },
+            // The wolf on the road to the crabs is deadly below Hitpoints 43: the cows beside the market give them.
+            { text: 'scripts/aio-logistics.ts walk-to 2614 3293 0', trains: { skill: 'Hitpoints', level: 43 }, skipIfOwnedIds: [882], skipIfOwnedMin: COW_ARROWS },
+            { ...crabArrows(882, COW_ARROWS, 'aemads-adventuring-supplies'), trains: { skill: 'Hitpoints', level: 43 } },
+            { text: 'scripts/iron-ranged-crabs.ts COWS=43 CRABS=0', trains: { skill: 'Hitpoints', level: 43 } },
+            // One visit to Hickton with the coins in the pack: the shop buyer goes to the bank after each 50 arrows.
+            { text: 'scripts/aio-logistics.ts walk-to 2822 3442 0', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [882], skipIfOwnedMin: CRAB_BRONZE_ARROWS },
+            crabArrows(884, CRAB_IRON_ARROWS), crabArrows(882, CRAB_BRONZE_ARROWS),
+            { text: 'scripts/iron-ranged-crabs.ts DEFENCE=30 CAP=12000', trains: { skill: 'Ranged', level: 99 } },
+        ], evidence: 'extra:iron-ranged-crabs-full-def30-cows' }),
+    },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
     // Thieving 5 for the cake stall, Betty the coins and the earth runes of Waterfall Quest, and Aemad the coins of Holy Grail.
     // The steel armour cuts the hits of the yard from 261 to about 165, so 15 cakes carry 30 Hitpoints through it.
@@ -2265,6 +2309,21 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // connection repeats no part, and its CAP counts the ticks of all tries.
     'fishing-board': {
         'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: 'scripts/iron-fishing-specialist.ts CAP=4067', trains: { skill: 'Fishing', level: 99 }, tries: 4, mustPass: true }], evidence: 'extra:specialist-iron-fishing' }),
+    },
+    // A new account that plays for Magic 99 alone. The knights pay for the runes, and the last script goes on from what the
+    // account holds. DONE_TICKS is the most that the two steps before it take, so that its CAP covers the whole board.
+    'magic-board': {
+        'magic-curse-99': spec => ({ ...spec, steps: [
+            { text: 'scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500 SELL_KIT=1', trains: { skill: 'Thieving', level: 55 } },
+            { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${MAGIC_BOARD_COINS} TICKS=4000`, trains: { skill: 'Magic', level: 19 }, skipIfCoins: MAGIC_BOARD_COINS_LEFT, skipIfOwnedIds: [STAFF_OF_EARTH] },
+            { text: 'scripts/iron-magic-specialist.ts CAP=14795 DONE_TICKS=4700', trains: { skill: 'Magic', level: 99 }, tries: 4, mustPass: true },
+        ], evidence: 'extra:iron-magic-coins, then extra:specialist-iron-magic' }),
+    },
+    // A new account that plays for Mining 99 alone. The script skips the tutorial itself, so the start stage plays the whole run in one login.
+    // The row plays the same script for an account that lost its connection: it goes on from the place and the items of the account.
+    'mining-board': {
+        [START_ROW]: spec => ({ ...spec, steps: [MINING_BOARD_STEP], evidence: 'extra:iron-mining-solo' }),
+        'mine-zoo-iron': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [MINING_BOARD_STEP], evidence: 'extra:iron-mining-solo' }),
     },
     // An account that plays for Smithing 99 alone: the quests that open One Small Favour, then both of its lamps, in place of the
     // iron. Sheep Shearer and its wool give Crafting 25, Druidic Ritual gives Herblore 28, and the gnome course gives Agility 36.
@@ -2465,32 +2524,49 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             checkSaves: stringCheck(ALL_BOW_STRINGS),
         }),
     },
-    // An account for the Runecraft board alone (ORDER_CUTS rune-board). Plague City, 51 Magic and the body talisman open the
-    // teleport loop, the two troll quests give the law talisman for its laws, and both lamps of One Small Favour replace half of the trips.
+    // An account for the Runecraft board alone (ORDER_CUTS rune-board). The body talisman opens the
+    // batches at the Body altar, and both lamps of One Small Favour give half of the XP. The law talisman of the troll quests would save some ticks, but the Troll General killed
+    // seed 9 of hosted run 52920206479 there.
     'rune-board': {
-        // Plague City ends beside the knights. One farm pays the rune pickaxe, the rod, the talks of the troll quests and the staff.
+        // Plague City ends beside the knights. One farm pays the rune pickaxe, the rod, the staff and the lamp quest.
         'plague-city': spec => ({ ...spec, steps: [...spec.steps, { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${RUNE_BOARD_COINS} TICKS=6000`, skipIfOwnedIds: [1275], skipIfCoins: RUNE_BOARD_COINS }] }),
-        // The fish of the river feed the fight. Without them each try steals cakes, eats to full and fights until the Hitpoints are low.
-        'body-talisman': spec => ({ ...spec, steps: [0, 1, 2, 3, 4].flatMap((_, i, all) => [...(i ? BODY_TALISMAN_CAKES : []),
-            ...spec.steps.map(s => ({ ...s, skipIfOwnedIds: [BODY_TALISMAN], ...(i < all.length - 1 && { tries: 1 }) }))]) }),
+        // The river lies on the way to Ardougne. Without fish the entry check refused the guards on five of nine seeds of hosted run
+        // 52925518334, and the account entered Shilo Village too weak on seeds 7 and 10 of runs 52926370217 and 52926373365.
+        'body-talisman': spec => ({ ...spec, steps: [...(PLAN_ROWS['sheep-shearer'] as StepRow).steps, RUNE_RIVER_STEP, ...RUNE_TALISMAN_STEPS, ...RUNE_HITPOINTS_STEPS] }),
         'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
         'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
         'shilo-village': spec => ({ ...spec, steps: [
-            ...(PLAN_ROWS['sheep-shearer'] as StepRow).steps,
-            // The river lies on the way to the gnome course. Two of three accounts without fish died in the Shilo Village fight.
-            { ...RUNE_RIVER_STEP, quest: 'Shilo Village' },
-            { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_36_STEP.trains }, AGILITY_36_STEP, ...spec.steps] }),
-        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${RUNE_BOARD_LAWS}`), skipIfOwnedMin: RUNE_BOARD_LAWS })) }),
+            // Two of three accounts without food died in the Shilo Village fight. The guards left one at 17 of 64 Hitpoints with 21 fish in
+            // the bank, and the course refused it (seed 18 of hosted run 52929676668).
+            { text: 'scripts/eat-to-full.ts AT=58 BANK=1', quest: 'Shilo Village' },
+            { ...runeMeals(12), skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 16, quest: 'Shilo Village' },
+            { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_60_STEP.trains }, AGILITY_60_STEP,
+            // Shilo Village fills the prayer points in Ardougne first: two boats.
+            ...stepSetting(spec, ' sweep junglepotion ', 'QUEST_SPARE_COINS=60').steps] }),
         'rc-fire-yanille': spec => ({ ...spec, fundingBank: 'nearest', steps: [
-            { text: 'scripts/aio-skiller.ts magic teleport varrock 40 900 MEMBERS=1 TELEPORT_TO_LEVEL=37', skipAtLevel: { skill: 'Magic', level: 37 } },
-            { text: 'scripts/aio-skiller.ts magic teleport falador 80 900 MEMBERS=1 TELEPORT_TO_LEVEL=51', skipAtLevel: { skill: 'Magic', level: 51 } },
-            { ...RUNE_RIVER_STEP, quest: 'Death Plateau' },
-            sweep('death', 'Death Plateau'), sweep('troll', 'Troll Stronghold'),
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.water$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: [1383, 1395, 1403] },
-            // No later row of this account needs laws: the batch makes those of the trips and of the quest alone.
-            ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS}`) })),
+            // This order has no visit to Lundail before the row: player killers stand on that way, and other accounts empty his law shelf.
+            // Without laws the loop makes batches from the bank, which cost about 5,000 ticks more in all (hosted run 52932027346).
+            ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS} BODY_BATCH=1`) })),
         ] }),
+    },
+    // An account for the Herblore board alone (ORDER_CUTS herb-board). It ends at the wall on the tick of Herblore 99.
+    // The quest stops at the purse stage, where the wall opens, so the row does not promise the quest.
+    'herb-board': {
+        'druidic-ritual': spec => ({ ...spec, steps: [
+            { text: 'scripts/route/herb-board.ts meats', quest: 'Druidic Ritual' },
+            { text: 'scripts/generated/quest-druid.ts DRUID_CABBAGES=8', quest: 'Druidic Ritual' },
+        ] }),
+        'herb-druids': spec => ({ ...spec, steps: [
+            { text: 'scripts/route/herb-board.ts coast', skipIfQuest: 'Jungle Potion' },
+            { text: 'scripts/generated/quest-junglepotion.ts JP_LOW_COMBAT=1 JP_STOP=purse', skipIfQuest: 'Jungle Potion' },
+            { text: `${HERB_PURSE_STEP} EXIT=stay`, trains: { skill: 'Herblore', level: 99 } },
+        ] }),
+    },
+    // An account for the Woodcutting board alone (ORDER_CUTS wood-board), from its first login after the tutorial. It banks no logs.
+    'wood-board': {
+        'wc-3t-draynor': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [{ text: 'scripts/iron-woodcutting-solo.ts -- CAP=5600', trains: { skill: 'Woodcutting', level: 99 } }] }),
     },
     // An account for the Slayer board alone (ORDER_CUTS slay-board): Lost City opens Chaeldar, whose tasks are the longest.
     'slay-board': {

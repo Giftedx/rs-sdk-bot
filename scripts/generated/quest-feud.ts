@@ -15,7 +15,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { openQuest } from './quest-lib';
 import { mealsLeft, Table } from '../iron-thief-lib';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
-import { BEERS, FEUD_BLACKJACK, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudArmed, feudNeeds, feudState, feudStep, feudWeak, openBandit, quietVillagers, urchinToHire, villagerLook, wantsDung as townDung, wantsSnake as townSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
+import { BEERS, FEUD_BLACKJACK, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudArmed, feudNeeds, feudState, feudStep, feudWeak, openBandit, openThug, quietVillagers, urchinToHire, villagerLook, wantsDung as townDung, wantsSnake as townSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, coinsMissing } from '../../packages/workers/src/quest/prep-utils';
@@ -32,7 +32,7 @@ const SHANTAY: Spot = { x: 3304, z: 3123 };
 const SHANTAY_CHEST = { x: 3309, z: 3120, level: 0 };
 const DRUNK: Spot = { x: 3359, z: 2957 }, BARMAN: Spot = { x: 3360, z: 2956 }, BOWL = { id: 6230, x: 3355, z: 2953 };
 const THUG: Spot = { x: 3350, z: 2952 }, OPERATOR: Spot = { x: 3335, z: 2950 }, THUG_LEADER: Spot = { x: 3335, z: 2955 };
-const BANDIT: Spot = { x: 3356, z: 2988 }, BANDIT_LEADER: Spot = { x: 3354, z: 3000 };
+const BANDIT_LEADER: Spot = { x: 3354, z: 3000 };
 const CAMEL_MAN: Spot = { x: 3350, z: 2966 }, KEBAB: Spot = { x: 3353, z: 2974 }, MARKET: Spot = { x: 3359, z: 2986 };
 const TROUGH = { id: 6256, x: 3342, z: 2960 }, HEAP: Spot = { x: 3343, z: 2964 }, SNAKES: Spot = { x: 3331, z: 2957 };
 const HAG: Spot = { x: 3346, z: 2986 }, MAYOR: Spot = { x: 3360, z: 2970 };
@@ -61,7 +61,8 @@ const NPC = {
 const BLADE = /scimitar|dagger|sword|whip|axe|mace|maul|spear/i;
 const PROTECT_FROM_MELEE = 14;
 
-const handoff = globalThis as { QUEST_SCRIPT_ID?: string; QUEST_SESSION?: Session };
+/** FEUD_ON_ARRIVAL runs once where the desert way passes the house of the bandits. A thief empties their pockets there before the town part. */
+const handoff = globalThis as { QUEST_SCRIPT_ID?: string; QUEST_SESSION?: Session; FEUD_ON_ARRIVAL?: () => Promise<void>; FEUD_BANDIT?: () => { x: number; z: number } | undefined };
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-feud';
 // A thief can have 10 hitpoints, and the line of the later fights would make it eat all its food.
@@ -86,8 +87,10 @@ try {
     const shopOpen = () => !!q.st()?.shop?.isOpen;
     const gloved = () => k.worn().some(i => i.slot === HANDS && /glove|gauntlet/i.test((i as { name?: string }).name ?? ''));
     const npcs = (re: RegExp): any[] => (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name ?? '')).sort((a: any, b: any) => a.distance - b.distance);
+    // The helpers of a thief shut the curtain of this house (thieving-knockout-lib.ts MENAPHITE_DEN), and he must not be in there then.
+    const inThugHouse = (n: { x: number; z: number }) => UNTIL_POCKETS && n.x >= 3348 && n.x <= 3351 && n.z >= 2947 && n.z <= 2957;
     // Some villagers stand behind a closed door, and a click on such a one sends nothing.
-    const villagers = (look = 0) => npcs(NPC.villager).filter(n => n.reachable !== false).filter(n => !look || villagerLook(n.id) === look);
+    const villagers = (look = 0) => npcs(NPC.villager).filter(n => n.reachable !== false && !inThugHouse(n)).filter(n => !look || villagerLook(n.id) === look);
 
     const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
     const maxHp = () => q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
@@ -118,11 +121,14 @@ try {
             await q.opLoc(q.findLoc((l: any) => l.id === PASS_GATE.id) ?? PASS_GATE);
             await q.converse([/^Yeah, that poster/i], inDesert, 40);
         }
+        q.milestone('gate');
         if (!inDesert()) await q.fail('the gate of Shantay stays shut');
         // The way round the wolves and the scorpions of the desert led to and fro for 2,000 ticks: this walk goes straight on, corner by corner.
         const deps = { ...await sessionWalker(q.s), hunters: () => [], danger: undefined, dangerAsync: undefined, prepare: undefined, planAsync: undefined, plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to] };
-        const walked = await walkPath(deps, DESERT_WAY.map(([x, z]) => ({ x, z, tol: 3 })), { maxTicks: 200, reclickAt: 10, look: 22 });
-        console.log(`DESERT ${JSON.stringify(walked)}`);
+        const along = async (way: readonly (readonly [number, number])[]) => console.log(`DESERT ${JSON.stringify(await walkPath(deps, way.map(([x, z]) => ({ x, z, tol: 3 })), { maxTicks: 200, reclickAt: 10, look: 22 }))}`);
+        const stop = handoff.FEUD_ON_ARRIVAL ? DESERT_WAY.findIndex(([x, z]) => x === 3353 && z === 2998) + 1 : 0;
+        if (stop) { await along(DESERT_WAY.slice(0, stop)); await handoff.FEUD_ON_ARRIVAL!(); }
+        await along(DESERT_WAY.slice(stop));
         q.milestone('town');
     };
 
@@ -208,6 +214,8 @@ try {
     };
 
     const operator = (label: string, ok: () => boolean, pats: RegExp[] = []) => talk(label, NPC.operator, OPERATOR, pats, ok);
+    /** Beside the bandit whom a helper leads (FEUD_BANDIT), else beside the nearest one. */
+    const bandit = (): Spot => { const led = handoff.FEUD_BANDIT?.(); return led ? { ...led, tol: 1 } : openBandit(npcs(NPC.bandit)); };
     /** A villager of this look (0: any), walking his town to find one. */
     const findVillager = async (look = 0) => {
         for (const at of [undefined, ...VILLAGERS]) {
@@ -218,7 +226,14 @@ try {
     };
     const pocket = async (label: string, look: number, ok: () => boolean) => {
         await findVillager(look);
-        await k.npcOp(label, n => NPC.villager.test(n.name ?? '') && (!look || villagerLook(n.id) === look), /^pickpocket$/i, ok, 24, 6);
+        // The map knows no curtain, so a villager behind one looks near. The next click then goes to another villager.
+        const clicks = new Map<number, number>(), tries = (n: any) => clicks.get(n.index) ?? 0;
+        await q.step(label, () => {
+            const n = villagers(look).sort((a, b) => tries(a) - tries(b) || a.distance - b.distance)[0], op = n?.optionsWithIndex?.find((o: any) => /^pickpocket$/i.test(o.text));
+            if (!op) return { success: false, message: 'no villager in reach' };
+            clicks.set(n.index, tries(n) + 1);
+            return q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op.opIndex, reason: 'SDK' });
+        }, ok, 14, 10);
     };
 
     let blade: number | undefined;
@@ -358,19 +373,20 @@ try {
             }
             await charmKit();
         },
-        'ask menaphite': () => talk('ask a Menaphite', NPC.thug, THUG, [], () => (state().asked & 2) > 0 || stage() > 2),
-        'ask bandit': () => talk('ask a bandit', NPC.bandit, openBandit(npcs(NPC.bandit)), [], () => stage() > 2),
+        'ask menaphite': () => talk('ask a Menaphite', NPC.thug, openThug(npcs(NPC.thug), THUG), [], () => (state().asked & 2) > 0 || stage() > 2),
+        'ask bandit': () => talk('ask a bandit', NPC.bandit, bandit(), [], () => stage() > 2),
         camels: () => talk('camel man', NPC.camel, CAMEL_MAN, [/^Are those camels around the side/i, /^What price do you want/i, /^Would 500 gold/i], () => stage() > 3),
         // Its own label: the recorded clicks of 'camel man' (talk-plans.json) buy the camels, and here they answer "I decided to get rid of the camels".
         'lost receipt': () => talk('camel man, lost receipt', NPC.camel, CAMEL_MAN, [/I've lost the receipt/i], () => held(I.receipt) > 0),
-        'receipt bandit': () => talk('receipt for the bandits', NPC.bandit, openBandit(npcs(NPC.bandit)), [], () => (state().paid & 1) > 0 || stage() > 4),
+        'receipt bandit': () => talk('receipt for the bandits', NPC.bandit, bandit(), [], () => (state().paid & 1) > 0 || stage() > 4),
         'receipt menaphite': async () => { await pour(); await operator('receipt for the Menaphites', () => stage() > 4, [/^Yes, of course, those bandits/i]); },
         join: async () => { await operator('join', () => stage() > 5, [/^Yes, of course, those bandits/i]); await snake(); await dung(); },
         'first pocket': () => pocket('first pocket', 0, () => stage() > 6),
         urchin: async () => {
             // An urchin looks 10 tiles around for a villager in his sight, and refuses the job without one.
             const refused = new Set<number>();
-            const hire = () => urchinToHire(npcs(NPC.urchin), npcs(NPC.villager), refused);
+            initPathfinding();
+            const hire = () => urchinToHire(npcs(NPC.urchin), npcs(NPC.villager), refused, inSight);
             for (let i = 0; i < 3 * URCHINS.length && stage() === 7; i++) {
                 if (!hire()) {
                     refused.clear();

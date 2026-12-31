@@ -6,7 +6,7 @@ import { finish, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { miningProfiles, MINING_SITES, incidentalMiningGems, runRotationMining, siteTiles } from '../packages/workers/src/gather';
 import { enterMine, IronBeatCaster, leaveCaster, leaveMine, localCaster, MEET, readyMiner, runIronBeat, warmPlan, watchTurn, type CasterLink } from '../packages/workers/src/gather/iron-beat-run';
-import { wearCasterArmour } from './companion-caster';
+import { casterFault, wearCasterArmour } from './companion-caster';
 import {
     companionName,
     externalSupplierName,
@@ -207,8 +207,7 @@ if (import.meta.main) {
         const casterName = companionName('CASTER');
         if (!casterName) throw Error('the iron mine needs a helper that casts: name it in CASTER or TANKS');
         process.env.STALL_TICKS ??= '3000';
-        caster = await openCompanion(casterName, () => { halted = true; });
-        await wearCasterArmour(caster);
+        caster = await openCompanion(casterName, () => { halted = true; }, async s => { await wearCasterArmour(s); return casterFault(s); });
     }
     const { main, helper, stopped } = await openHelperAndMain(account, helperName);
     const t0 = main.tick();

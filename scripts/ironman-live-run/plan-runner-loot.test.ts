@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { executionContext, executionWait } from '../../vendor/rs-sdk/sdk/execution-context';
-import { assertStageGuards, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePlanAccount } from './plan-stages';
+import { gateSoloWorker } from '../../packages/core/src/ironman-ground';
+import { assertStageGuards, assertStageProfile, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePlanAccount } from './plan-stages';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
 import { forceOut, openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
@@ -1676,6 +1677,14 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         expect(normalEnv.IRONMAN_LIVE_STAGE).toBe('1');
         expect(normalEnv.STALL_TICKS).toBe('450');
 
+        // A worker that gates itself (iron-thief.ts, iron-crabs.ts) must pass the profile check of its login.
+        const thief = planStageForRow('thieve-knights')!, liveEnv = liveStageEnv(thief, {}, 'rel-1', 'disc.jsonl');
+        const workerEnv = { ...liveEnv }, alone: Record<string, string | undefined> = {};
+        // Without a value the stage reads the Iron Man status of the account before its login (markLegacyIronman).
+        expect(liveEnv.IRONMAN_ELIGIBLE).toBeUndefined();
+        gateSoloWorker(workerEnv); gateSoloWorker(alone);
+        expect(alone.IRONMAN_ELIGIBLE).toBe('1');
+        expect(() => assertStageProfile(stageProfile(thief, liveEnv), workerEnv, 'iron-thief')).not.toThrow();
         const overrideFleeOff = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: '0', STALL_TICKS: '1800' }, 'rel-1', 'disc.jsonl');
         expect(overrideFleeOff.FLEE_GUARD).toBe('0');
         expect(() => assertStageGuards(overrideFleeOff)).toThrow('FLEE_GUARD');

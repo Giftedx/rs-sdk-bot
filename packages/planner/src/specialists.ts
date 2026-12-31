@@ -1,7 +1,7 @@
 // Canonical specialist specifications shared across planner reporting and fleet campaigns.
 // Keeps solo specialist variants (schedule with sacrificed other boards, pvp-relog-combat disabled)
 // explicitly distinct from Haggis Overall route variants (scheduleOverall with full trick/lever graph).
-import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS, withSecondNames } from '../../core/src/specialist-boards';
 import { levelForXp, xpForLevel } from './curve';
 import {
     haggisActivities,
@@ -30,7 +30,8 @@ export interface SpecialistSpec {
     readonly account: string;
     readonly board: string;
     readonly category: number;
-    readonly skill: Skill;
+    /** `overall` is the board of all skills together. */
+    readonly skill: Skill | 'overall';
     readonly protectedClock: true;
     readonly status: 'reserved' | 'retired';
     readonly variant: 'solo';
@@ -52,12 +53,12 @@ function supply(itemId: number, itemName: string, count: number, stage: string):
 /** The items of scripts/firemaking-jogre.ts. Its test compares this bill with the built route. */
 const FIREMAKING_JOGRE_SUPPLIES: readonly SpecialistSupplyItem[] = [
     supply(1511, 'Logs', 2, 'Firemaking'),
-    supply(1513, 'Magic logs', 118, 'Firemaking'),
-    supply(1515, 'Yew logs', 30, 'Firemaking'),
+    supply(1513, 'Magic logs', 130, 'Firemaking'),
+    supply(1515, 'Yew logs', 33, 'Firemaking'),
     supply(1517, 'Maple logs', 16, 'Firemaking'),
     supply(1519, 'Willow logs', 9, 'Firemaking'),
     supply(1521, 'Oak logs', 4, 'Firemaking'),
-    supply(3125, 'Jogre bones', 96, 'Firemaking'),
+    supply(3125, 'Jogre bones', 126, 'Firemaking'),
 ];
 
 export const MELEE_PVP_SPECIALIST_SUPPLIES = (stage: string): readonly SpecialistSupplyItem[] => [
@@ -97,6 +98,46 @@ export const DUEL_MELEE_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength', CAP: '155
 /** Strength with the scimitar, then Hitpoints with the whip. */
 export const DUEL_MELEE_WHIP_ENV = { ...DUEL_MELEE_ENV, NEXT_WEAPON_ID: '4151', CAP: '13500' } as const;
 export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, WEAPON_ID: '4151', CAP: '7500' } as const;
+/** The opening of the Slayer run: Waterfall, then Defence and Hitpoints from the duels to Defence 60. */
+export const SLAYER_MELEE_ENV = { ...DUEL_DEFENCE_ENV, SWING_TARGET: '60', MELEE_KIT: 'slayer' } as const;
+/** The settings of the whole Slayer run. The melee leg gets its own CAP back (scripts/slayer-specialist.ts childOf). */
+export const SLAYER_RUN_ENV = { ...SLAYER_MELEE_ENV, CAP: '150000', SLAYER_PLAN_AHEAD: '1' } as const;
+/** The mean of the 11 hosted runs with Prayer potions, 55,401 to 65,875 ticks. The tasks that the masters give make the difference. */
+export const SLAYER_PLAN_TICKS = 60_705;
+/** The kit slayer-run of packages/workers/src/logistics/specialist-supply.ts. */
+const SLAYER_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
+    [385, 'Shark', 123], [536, 'Dragon bones', 301], [554, 'Fire rune', 250], [555, 'Water rune', 280], [556, 'Air rune', 1_400], [557, 'Earth rune', 350],
+    [558, 'Mind rune', 80], [563, 'Law rune', 250], [564, 'Cosmic rune', 40], [946, 'Knife', 1], [954, 'Rope', 1], [995, 'Coins', 60_000], [1359, 'Rune axe', 1],
+    [145, 'Super attack(3)', 24], [379, 'Lobster', 6], [1540, 'Anti-dragon shield', 1], [1623, 'Uncut sapphire', 9],
+    [1625, 'Uncut opal', 18], [1627, 'Uncut jade', 6], [1637, 'Sapphire ring', 12], [1639, 'Emerald ring', 20], [1725, 'Amulet of strength', 1], [1755, 'Chisel', 1],
+    [2434, 'Prayer potion(4)', 62], [2440, 'Super strength(4)', 20], [2552, 'Ring of dueling(8)', 1], [3853, 'Games necklace(8)', 8], [4151, 'Abyssal whip', 1],
+] as const).map(([id, name, count]) => supply(id, name, count, 'Slayer'));
+/** What the holder brings to scripts/maxed-specialist.ts (packages/workers/src/logistics/maxed-kit.ts). */
+export const MAXED_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
+    [39, 'Bronze arrowtips', 60], [40, 'Iron arrowtips', 90], [41, 'Steel arrowtips', 135], [42, 'Mithril arrowtips', 240], [43, 'Adamant arrowtips', 1870],
+    [44, 'Rune arrowtips', 1500], [53, 'Headless arrow', 3895], [95, 'Unfinished potion', 197], [101, 'Unfinished potion', 190], [105, 'Unfinished potion', 40],
+    [145, 'Super attack(3)', 14], [221, 'Eye of newt', 190], [225, 'Limpwurt root', 237], [241, 'Dragon scale dust', 40],
+    [301, 'Lobster pot', 1], [309, 'Fly fishing rod', 1], [311, 'Harpoon', 1], [314, 'Feather', 840], [359, 'Raw tuna', 14],
+    [371, 'Raw swordfish', 110], [377, 'Raw lobster', 12], [379, 'Lobster', 94], [383, 'Raw shark', 210], [385, 'Shark', 83], [434, 'Clay', 6],
+    [436, 'Copper ore', 16], [438, 'Tin ore', 12], [440, 'Iron ore', 260], [536, 'Dragon bones', 560], [554, 'Fire rune', 2402], [555, 'Water rune', 133],
+    [556, 'Air rune', 3351], [557, 'Earth rune', 932], [558, 'Mind rune', 5], [561, 'Nature rune', 500], [562, 'Chaos rune', 50], [563, 'Law rune', 127],
+    [564, 'Cosmic rune', 60], [565, 'Blood rune', 570], [590, 'Tinderbox', 1], [841, 'Shortbow', 1], [857, 'Yew shortbow', 1], [861, 'Magic shortbow', 1],
+    [884, 'Iron arrow', 500], [892, 'Rune arrow', 1500], [946, 'Knife', 3], [954, 'Rope', 2], [995, 'Coins', 15030], [1059, 'Leather gloves', 1], [1169, 'Coif', 1],
+    [1275, 'Rune pickaxe', 1], [1333, 'Rune scimitar', 1], [1351, 'Bronze axe', 1], [1359, 'Rune axe', 1], [1381, 'Staff of air', 1], [1387, 'Staff of fire', 1],
+    [1436, 'Rune essence', 25], [1438, 'Air talisman', 1], [1446, 'Body talisman', 1], [1511, 'Logs', 40], [1513, 'Magic logs', 115], [1515, 'Yew logs', 30],
+    [1517, 'Maple logs', 15], [1519, 'Willow logs', 12], [1521, 'Oak logs', 10], [1540, 'Anti-dragon shield', 1], [1550, 'Garlic', 1], [1619, 'Uncut ruby', 18],
+    [1621, 'Uncut emerald', 80], [1623, 'Uncut sapphire', 680], [1625, 'Uncut opal', 17], [1627, 'Uncut jade', 10], [1637, 'Sapphire ring', 12], [1639, 'Emerald ring', 16],
+    [1712, 'Amulet of glory(4)', 3], [1725, 'Amulet of strength', 1], [1731, 'Amulet of power', 1],
+    [1755, 'Chisel', 1], [1823, 'Waterskin(4)', 2], [1833, 'Desert shirt', 1], [1835, 'Desert robe', 1], [1837, 'Desert boots', 1], [1854, 'Shantay pass', 1],
+    [1917, 'Beer', 1], [1927, 'Bucket of milk', 1], [1933, 'Pot of flour', 1], [1941, 'Swamp paste', 1], [1944, 'Egg', 1], [1985, 'Cheese', 1], [2132, 'Raw beef', 1],
+    [2134, 'Raw rat meat', 1], [2136, 'Raw bear meat', 1], [2138, 'Raw chicken', 1], [2347, 'Hammer', 2], [2349, 'Bronze bar', 60], [2351, 'Iron bar', 920],
+    [2353, 'Steel bar', 400], [2434, 'Prayer potion(4)', 70], [2440, 'Super strength(4)', 18], [2483, 'Unfinished potion', 40],
+    [2491, 'Dragon vambraces', 1], [2497, 'Dragonhide chaps', 1], [2503, 'Dragonhide body', 1], [2552, 'Ring of dueling(8)', 2], [3853, 'Games necklace(8)', 8],
+    [4151, 'Abyssal whip', 1],
+] as const).map(([id, name, count]) => supply(id, name, count, 'Maxed'));
+/** Sweeps take quest items only from their strict sources. */
+export const MAXED_RUN_ENV = { QUEST_SWEEP_STRICT_SOURCES: '1', CAP: '150000', SLAYER_PLAN_AHEAD: '1' } as const;
+export const MAXED_PLAN_TICKS = 86_900;
 /** One supplier with notes and the Castle Wars chest (scripts/magic-specialist.ts). */
 export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
 /** One supplier, casts on the walk to the Mage Arena, and Gundai's bank (scripts/mage-specialist.ts). */
@@ -164,7 +205,7 @@ const AGILITY_CAMP = {
     ],
 } satisfies Omit<SpecialistSpec, 'account' | 'board' | 'category'>;
 
-export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
+export const SPECIALIST_SPECS: readonly SpecialistSpec[] = withSecondNames<SpecialistSpec>([
     {
         account: 'hiltsdeep',
         board: SPECIALIST_BOARDS.hiltsdeep!.name,
@@ -411,7 +452,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/firemaking-jogre.ts',
         defaultEnv: { CAP: '900' },
-        planTicks: 592,
+        planTicks: 578,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: FIREMAKING_JOGRE_SUPPLIES,
@@ -425,8 +466,8 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         status: 'reserved',
         variant: 'solo',
         script: 'scripts/firemaking-jogre.ts',
-        defaultEnv: { CAP: '900' },
-        planTicks: 592,
+        defaultEnv: { CAP: '900', START_LIMIT: '5:85' },
+        planTicks: 578,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: FIREMAKING_JOGRE_SUPPLIES,
@@ -617,6 +658,30 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         ],
     },
     {
+        account: 'haggisthief',
+        board: SPECIALIST_BOARDS.haggisthief!.name,
+        category: SPECIALIST_BOARDS.haggisthief!.category,
+        skill: 'thieving',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        // Besides the supplier it needs GUARDS and CREW: the names of four and four helpers who stand in their places. At most five helpers are online at one time.
+        script: 'scripts/thieving-knockout-specialist.ts',
+        defaultEnv: { CAP: '1900' },
+        planTicks: 1416,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: [
+            supply(385, 'Shark', 3, 'Thieving'),
+            supply(995, 'Coins', 1000, 'Thieving'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Thieving'),
+            supply(1823, 'Waterskin(4)', 3, 'Thieving'),
+            supply(1854, 'Shantay pass', 1, 'Thieving'),
+            supply(1917, 'Beer', 3, 'Thieving'),
+            supply(2552, 'Ring of dueling(8)', 1, 'Thieving'),
+        ],
+    },
+    {
         account: 'pouchstuffed',
         board: SPECIALIST_BOARDS.pouchstuffed!.name,
         category: SPECIALIST_BOARDS.pouchstuffed!.category,
@@ -764,6 +829,36 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         requiredSupplies: MELEE_WHIP_SPECIALIST_SUPPLIES('Defence'),
     },
     {
+        account: 'haggisslayer',
+        board: SPECIALIST_BOARDS.haggisslayer!.name,
+        category: SPECIALIST_BOARDS.haggisslayer!.category,
+        skill: 'slayer',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/slayer-specialist.ts',
+        defaultEnv: SLAYER_RUN_ENV,
+        planTicks: SLAYER_PLAN_TICKS,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: SLAYER_SPECIALIST_SUPPLIES,
+    },
+    {
+        account: 'haggismaxed',
+        board: SPECIALIST_BOARDS.haggismaxed!.name,
+        category: SPECIALIST_BOARDS.haggismaxed!.category,
+        skill: 'overall',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/maxed-specialist.ts',
+        defaultEnv: MAXED_RUN_ENV,
+        planTicks: MAXED_PLAN_TICKS,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: MAXED_SPECIALIST_SUPPLIES,
+    },
+    {
         account: 'haggisrange',
         board: SPECIALIST_BOARDS.haggisrange!.name,
         category: SPECIALIST_BOARDS.haggisrange!.category,
@@ -857,7 +952,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(2552, 'Ring of dueling(8)', 1, 'Magic'),
         ],
     },
-];
+], (row, account) => ({ ...row, account }));
 
 export const SPECIALIST_SPECS_BY_ACCOUNT: ReadonlyMap<string, SpecialistSpec> = new Map(
     SPECIALIST_SPECS.map(spec => [spec.account, spec]),

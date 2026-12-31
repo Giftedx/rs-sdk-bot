@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisIronSt: 'StrengthOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisIronSt: 'StrengthOnly', HaggisFeWood: 'WoodOnly', HaggisFeMine: 'MineOnly', HaggisIronMa: 'MagicOnly', HaggisIronRa: 'RangeOnly', HaggisIronHe: 'HerbOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1800,6 +1800,13 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
     // The nails and the axe from the mine under the Grand Tree in place of the Mining Guild.
     'gnome-mine': {},
+    // An account for the Ranged board alone: Hazeel Cult pays the arrows, the cows give Hitpoints 43, and the rock crabs give the rest (extra:iron-ranged-crabs-full-def30-cows).
+    'ranged-board': { rows: {
+        // The row after the crabs. The job of the account ends before it.
+        'knight-coins': ({ coins: _, minLevel: _levels, ...row }) => ({ ...row, requires: [] }),
+        waterfall: ({ coins: _, minLevel: _levels, ...row }) => row,
+        'ranged-dragons': ({ minLevel: _levels, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 125, realistic: 115 } } }),
+    } },
     // An account for the Attack board alone: Fight Arena comes last, because its fights end at the XP that its reward lacks.
     'attack-board': { rows: {
         waterfall: ({ coins: _, minLevel: _levels, ...row }) => row,
@@ -1843,6 +1850,18 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             ...row, requires: [], train: { skill: 'fishing', toLevel: 99, xpPerTick: { ...train!.xpPerTick, floor: 303, realistic: 293 } },
         }),
     } },
+    // An account for the Magic board alone: the knights pay for Curse from 1 to 99 (extra:specialist-iron-magic).
+    'magic-board': { rows: {
+        'magic-curse-99': ({ minLevel: _levels, coins: _coins, calibration: _calibration, strict: _strict, setupTicks: _setup, train, ...row }) => ({
+            ...row, requires: [], train: { skill: 'magic', toLevel: 99, xpPerTick: { ...train!.xpPerTick, floor: 76, realistic: 72 } },
+        }),
+    } },
+    // An account for the Mining board alone: one script from the tutorial to Mining 99 (extra:iron-mining-solo).
+    'mining-board': { rows: {
+        'mine-zoo-iron': ({ minLevel: _levels, coins: _coins, calibration: _calibration, strict: _strict, setupTicks: _setup, train, ...row }) => ({
+            ...row, requires: [], train: { skill: 'mining', toLevel: 99, xpPerTick: { ...train!.xpPerTick, floor: 254, realistic: 250 } },
+        }),
+    } },
     // An account for the Smithing board alone: the two lamps of One Small Favour and its weather vane in place of the iron
     // (plan-stages.ts smith-lamps). The rate is the XP that is left after the two desert picks over the ticks of the row.
     'smith-lamps': { rows: {
@@ -1857,7 +1876,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         // Level 21 guards against an account with Defence 1 and food.
         'body-talisman': ({ minLevel: _, ...row }) => row,
         'rc-fire-yanille': ({ minLevel: _, ...row }) => ({
-            ...row, requires: ['rune-mysteries', 'rune-pickaxe', 'body-talisman', 'plague-city', 'lundail-runes', 'shilo-village', 'knights-sword'],
+            ...row, requires: ['rune-mysteries', 'rune-pickaxe', 'body-talisman', 'plague-city', 'shilo-village', 'knights-sword'],
             train: { ...row.train!, xpPerTick: { floor: 34, realistic: 33, evidence: 'ESTIMATE', source: 'extra:rc-row (hosted run 52634466204) with 2,000 ticks for the troll quests, 1,000 for Magic 51 and 3,000 for low levels' } },
         }),
     } },
@@ -1867,6 +1886,16 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'rune-mysteries': row => ({ ...row, qp: 1, ticks: { ...row.ticks!, floor: 460, realistic: 500 } }),
         'family-crest': row => work(SLAY_LATE_QUEST_TICKS)({ ...row, qp: (row.qp ?? 0) + 14 }),
         'slayer-99': row => ({ ...setup(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
+    } },
+    // An account for the Herblore board alone (plan-stages.ts herb-board): Druidic Ritual, Jungle Potion, then the wall.
+    'herb-board': { rows: {
+        'herb-druids': row => ({ ...row, requires: ['druidic-ritual'], setupTicks: { floor: 700, realistic: 900, evidence: 'ESTIMATE', source: 'Jungle Potion with the boat; the wall gives 62.3 XP a tick to a new account (hosted run 52924703032)' } }),
+    } },
+    // An account for the Woodcutting board alone (plan-stages.ts wood-board): the first row takes it from level 1 to 99, and it sells
+    // bows for its axe. The rate is the XP over the ticks of the row.
+    'wood-board': { rows: {
+        'wc-3t-draynor': ({ coins: _, minLevel: _levels, strict: _strict, ...row }) => ({ ...row, requires: [], train: { skill: 'woodcutting', toLevel: 99, xpPerTick: {
+            floor: 210, realistic: 205, evidence: 'ESTIMATE', source: 'extra:iron-woodcutting-solo' } } }),
     } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),
