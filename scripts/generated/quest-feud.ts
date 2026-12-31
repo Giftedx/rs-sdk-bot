@@ -1,6 +1,7 @@
 // The Feud from any state of the quest: 1 QP and 375,000 Thieving XP at the server rate. Thieving 30, no quest.
 // %main_feud_var and %feud_var_multi (varps 435 and 436, transmitted) pick the next step. packages/workers/src/quest/feud.ts
 // names the steps and the goods. Two one-to-one fights: a Tough Guy (level 75) and the Bandit champion (level 70).
+// UNTIL=blackjack ends after the second pocket with the blackjack of the Operator in hand. From there the account can lure and knock out.
 // The snake, the basket and the camel dung have no stage of their own, so the town trips before the hag collect them.
 import { initPathfinding } from '../../vendor/rs-sdk/sdk/pathfinding';
 import { hasLineOfSight } from '../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
@@ -10,7 +11,7 @@ import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { fightNeeds, mealTakes } from '../../packages/workers/src/quest/favour';
 import { openQuest } from './quest-lib';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
-import { BEERS, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
+import { BEERS, FEUD_BLACKJACK, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudArmed, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, coinsMissing } from '../../packages/workers/src/quest/prep-utils';
@@ -39,7 +40,6 @@ const TABLE = { id: 6246, x: 3356, z: 2957 };
 const FRESH_HEAP = 6257;
 const SAFE = 'the_feud_safe', CODE = ['over_model1', 'over_model1', 'overstate_model2', 'overstate_model3', 'overstate_model5', 'overstate_model8'];
 const HANDS = 9;
-/** UNTIL=blackjack ends after the second pocket with the blackjack of the Operator in hand: the account can then lure and knock out. */
 const UNTIL_BLACKJACK = process.argv.includes('UNTIL=blackjack');
 const NPC = {
     ali: /^Ali Morrisane$/i, shantay: /^Shantay$/i, drunk: /^Drunken Ali$/i, barman: /^Ali The barman$/i, thug: /^Menaphite Thug$/i, operator: /^Ali the Operator$/i, bandit: /^Bandit$/i,
@@ -387,16 +387,16 @@ try {
     if (step() !== 'done' && (q.s.sdk.getSkill('Thieving')?.level ?? 0) < FEUD_THIEVING) await q.fail(`The Feud needs Thieving ${FEUD_THIEVING}`);
     console.log(`FEUD_START ${JSON.stringify({ step: step(), ...state(), needs: needs() })}`);
     const key = () => { const s = state(); return `${step()} s${s.stage} g${s.asked}${s.paid} d${s.drinks} v${s.villager}`; };
-    const armed = () => UNTIL_BLACKJACK && stage() >= 9 && (k.wearing(I.oakBlackjack) || k.wearing(I.willowBlackjack));
-    await k.run(key, () => step() === 'done' || armed(), async () => {
-        if (UNTIL_BLACKJACK && stage() >= 9) { await holdBlackjack(); await shut(); q.milestone('blackjack'); return; }
+    const armed = () => UNTIL_BLACKJACK && feudArmed(state(), id => k.wearing(id));
+    await k.run(key, () => step() === 'done' && !UNTIL_BLACKJACK || armed(), async () => {
+        if (UNTIL_BLACKJACK && stage() >= FEUD_BLACKJACK) { await holdBlackjack(); q.milestone('blackjack'); return; }
         const next = step() as Exclude<FeudStep, 'done'>;
         if (next !== 'finish') await supplies();
         await errands[next]();
         q.milestone(next);
     });
     await shut();
-    await q.end(stage() >= FEUD_COMPLETE || armed(), `The Feud ${stage()}${UNTIL_BLACKJACK ? ` blackjack=${armed()}` : ''}`);
+    await q.end(UNTIL_BLACKJACK ? armed() : stage() >= FEUD_COMPLETE, `The Feud ${stage()}${UNTIL_BLACKJACK ? ` blackjack=${armed()}` : ''}`);
 } finally {
     if (prevQuestId === undefined) delete handoff.QUEST_SCRIPT_ID; else handoff.QUEST_SCRIPT_ID = prevQuestId;
     await q.dispose();
