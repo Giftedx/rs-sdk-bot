@@ -567,7 +567,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
-            supply(385, 'Shark', 2, 'Attack'),
+            supply(385, 'Shark', 1, 'Attack'),
             supply(536, 'Dragon bones', 11, 'Attack'),
             supply(555, 'Water rune', 6, 'Attack'),
             supply(556, 'Air rune', 6, 'Attack'),
@@ -575,7 +575,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(954, 'Rope', 1, 'Attack'),
             supply(995, 'Coins', 10, 'Attack'),
             supply(1511, 'Logs', 6, 'Attack'),
-            supply(2434, 'Prayer potion(4)', 2, 'Attack'),
+            supply(2434, 'Prayer potion(4)', 3, 'Attack'),
             supply(2552, 'Ring of dueling(8)', 1, 'Attack'),
             supply(4151, 'Abyssal whip', 1, 'Attack'),
         ],

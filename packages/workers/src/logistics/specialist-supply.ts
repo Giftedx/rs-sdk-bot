@@ -326,8 +326,8 @@ export const ATTACK_QUESTS_KIT: readonly KitSpecItem[] = [
     { id: 4151, name: 'Abyssal whip', count: 1, stackable: false },
     { id: 2552, name: 'Ring of dueling(8)', count: 1, stackable: false },
     { id: 954, name: 'Rope', count: 1, stackable: false },
-    { id: 2434, name: 'Prayer potion(4)', count: 2, stackable: false },
-    { id: 385, name: 'Shark', count: 2, stackable: false },
+    { id: 2434, name: 'Prayer potion(4)', count: 3, stackable: false },
+    { id: 385, name: 'Shark', count: 1, stackable: false },
     { id: 536, name: 'Dragon bones', count: 11, stackable: false },
     { id: 1511, name: 'Logs', count: 6, stackable: false },
 ];

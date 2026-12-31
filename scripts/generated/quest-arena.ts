@@ -78,7 +78,7 @@ export type ArenaFight = 'ogre' | 'scorpion' | 'bouncer';
 const STEADY_POINTS = 32;
 export const arenaSteady = (fight: ArenaFight, points: number): boolean => fight === 'ogre' && points > STEADY_POINTS;
 
-export async function runQuestArena(opts: { session?: Session; cap?: number; stop?: () => boolean; burst?: boolean } = {}): Promise<{ ok: boolean; detail: string }> {
+export async function runQuestArena(opts: { session?: Session; cap?: number; stop?: () => boolean; burst?: boolean; /** Attack XP to have before the reward: Khazard and the guards of the way out give it. */ attackXp?: number } = {}): Promise<{ ok: boolean; detail: string }> {
 const g = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevScriptId = g.QUEST_SCRIPT_ID;
 g.QUEST_SCRIPT_ID = 'quest-arena';
@@ -509,6 +509,26 @@ try {
         q.milestone(12);
     }
 
+    // Khazard attacks now, and four guards stand beside the way out: with a goal for Attack XP their damage is the XP.
+    const xpShort = (): boolean => q.xp('Attack') < (opts.attackXp ?? 0);
+    const slay = async (label: string, re: RegExp, reach: number): Promise<void> => {
+        const t0 = q.T(), blows0 = blows;
+        let gone = 0, prey = -1;
+        for (let t = 0; t < 200 && xpShort() && gone < 3; t++) {
+            await q.guard(label);
+            await keepPrayer();
+            const all: any[] = (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name) && !npcDead(n, q.st()) && n.distance <= reach);
+            const n = all.find(x => x.index === prey) ?? all.sort((a, b) => a.distance - b.distance)[0];
+            if (!n) { gone++; await q.waitTicks(1); continue; }
+            gone = 0; prey = n.index;
+            if (q.dialogOpen()) { const d = q.s.sdk.getDialog(); if (d && !d.isWaiting) void q.s.sdk.sendClickDialog(0); }
+            if (await q.fireBlow(n)) blows++;
+            await q.waitTicks(1);
+        }
+        console.log(`NOTE ${label} ${q.T() - t0} ticks melee=${blows - blows0} prayer=${points()} hp=${q.hp()} attackXp=${q.xp('Attack')}`);
+    };
+    if (inArena() && xpShort()) await slay('khazard', /^general khazard$/i, 20);
+
     // Out by the arena door (from the inside it opens and moves the player out, quest_arena.rs2:125-136), north to Servil.
     // A run resumed at 12 from the start tile is outside already and needs no prayer.
     if ((q.pos()?.worldZ ?? 9999) <= DOOR_N.z) await setPfm(true);
@@ -527,8 +547,11 @@ try {
     if ((q.pos()?.worldZ ?? 0) <= DOOR_N.z) {
         if ((q.pos()?.worldX ?? 0) < 2616) {
             await q.openDoor('door 2613,3150', 2613, 3150);
+            if (xpShort()) await slay('door guard', /^khazard guard$/i, 6);
             await q.dash('to corridor', 2617, 3151, 0, 30);
         }
+        if (xpShort()) await q.dash('to corridor guards', 2617, 3160, 1, 30);
+        if (xpShort()) await slay('corridor guards', /^khazard guard$/i, 9);
         await q.dash('corridor north', DOOR_N.x, DOOR_N.z, 0, 30);
         await doorThrough('north door out', DOOR_N, () => (q.pos()?.worldZ ?? 0) > DOOR_N.z);
     }

@@ -935,6 +935,9 @@ async function fromStage<T>(env: 'TREE_FROM' | 'ARENA_FROM', stage: number, run:
     }
 }
 
+/** 99 Attack (998,458 XP) without the Fight Arena reward (304,375 XP). */
+const ATTACK_BEFORE_ARENA_REWARD = 694_083;
+
 const QUEST_RUN_JUNK = new Set([1601, 2357, 299, 297, 298, 292, 293, 294, 295, 296, 229, 954]);
 
 /**
@@ -978,7 +981,9 @@ function questRun(s: Session, cap: () => number, stop: StopFn, milestone: (step:
             milestone(`tree_gnome_village ${xpNow()}`);
             await exitMazeAndClearArenaGear(s, stop);
             await topUpPrayer(s, 32, stop);
-            await guarded(() => runQuestArena({ session: s, cap: cap(), stop, burst: true }));
+            await guarded(() => runQuestArena({ session: s, cap: cap(), stop, burst: true, attackXp: ATTACK_BEFORE_ARENA_REWARD }));
+            // The reward comes a tick after the last page.
+            await waitUntil(s, () => skillInfo(s, 'Attack').baseLevel >= 99 || stop(), { timeoutTicks: 6 });
             milestone(`fight_arena ${xpNow()}`);
             const attack = skillInfo(s, 'Attack');
             if (attack.baseLevel < 99) throw Error(`Attack ended at ${attack.baseLevel}, xp=${attack.experience} ${detail}`);
