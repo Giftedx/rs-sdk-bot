@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { BODY, EARTH, WATER, runSplash, type CombatSession } from '../src/combat';
+import { LoweredTargets, MISS_TICKS, REGEN_TICKS } from '../src/combat/magic';
 import { xpForLevel } from '../src/combat/xp';
 
 test('runSplash uses fast banker open, batched deposit/withdraw, and zero post-close wait when direct bank is available', async () => {
@@ -299,4 +300,31 @@ test('runSplash reads the nearest bank for a covering staff before any walk to V
     } finally {
         clearInterval(timer);
     }
+});
+
+test('a target whose stat needs two regen points is left alone for two periods once a refusal has shown it', () => {
+    const held = new LoweredTargets();
+    held.lowered(1, 'magic:curse', 0);
+    expect(held.ready(1, 'magic:curse', REGEN_TICKS)).toBe(1);
+    // Still lowered after a full period: the second point comes back in the next period.
+    held.refused(1, 'magic:curse', 110);
+    expect(held.ready(1, 'magic:curse', 111)).toBeLessThan(0.05);
+    expect(held.ready(1, 'magic:curse', 2 * REGEN_TICKS)).toBe(1);
+    held.lowered(1, 'magic:curse', 200);
+    expect(held.ready(1, 'magic:curse', 300)).toBe(0);
+    expect(held.ready(1, 'magic:curse', 400)).toBe(1);
+    // The other spells and targets keep the one-point rule.
+    held.lowered(1, 'magic:weaken', 200);
+    expect(held.ready(1, 'magic:weaken', 300)).toBe(1);
+});
+
+test('a target that never answers rests longer each time, and an answer ends that', () => {
+    const held = new LoweredTargets();
+    held.missed(1, 0);
+    expect([held.ready(1, 'magic:curse', MISS_TICKS - 1), held.ready(1, 'magic:curse', MISS_TICKS)]).toEqual([0, 1]);
+    held.missed(1, 10);
+    expect(held.ready(1, 'magic:curse', 10 + MISS_TICKS)).toBe(0);
+    held.splashed(1);
+    held.missed(1, 100);
+    expect(held.ready(1, 'magic:curse', 100 + MISS_TICKS)).toBe(1);
 });

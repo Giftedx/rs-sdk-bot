@@ -311,6 +311,35 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     },
     {
+        // The coins of the Magic order from the tutorial: Thieving 55, then the knights.
+        key: 'extra:iron-magic-coins',
+        script: 'scripts/chain.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500', 'scripts/aio-skiller.ts thieving knights TARGET_COINS=36000 TICKS=4000'],
+        solo: true,
+        offlineWait: true,
+        pass: stdout => /ok=2 failed=0/.test(stdout),
+        timeoutMs: 900_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        // Magic 1 to 99 from the coins of the knights: the ships, the staff, the rune shelves and the jail.
+        key: 'extra:specialist-iron-magic',
+        script: 'scripts/iron-magic-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 2654, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 10 },
+            inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }], bank: [{ id: 995, count: 36_000 }],
+        },
+        scriptArgs: [],
+        solo: true,
+        offlineWait: true,
+        pass: specialistPass,
+        timeoutMs: 1_200_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
         // Fishing 99 of a new Iron Man account from the tutorial, without any helper.
         key: 'extra:specialist-iron-fishing',
         script: 'scripts/iron-fishing-specialist.ts',

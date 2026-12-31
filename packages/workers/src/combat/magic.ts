@@ -674,7 +674,8 @@ export const SPLASH_SITES: Readonly<Record<string, SplashSite>> = {
     ardougne: { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: true },
     coop: { tile: { x: 3229, z: 3292 }, target: n => /^chicken$/i.test(n.name), size: 1, bank: false, hpFloor: 5 },
     // The corridor of the Port Sarim jail: the prisoners and the rats stand behind bars, 70 tiles from the rune shop.
-    jail: { tile: { x: 3012, z: 3188 }, target: n => /^(rat|thief|mugger|black knight|pirate|wormbrain)$/i.test(n.name), size: 1, bank: false, hpFloor: 5, debuffs: true },
+    // Wormbrain is not in the list: only a player in Dragon Slayer may attack him.
+    jail: { tile: { x: 3012, z: 3188 }, target: n => /^(rat|thief|mugger|black knight|pirate)$/i.test(n.name), size: 1, bank: false, hpFloor: 5, debuffs: true },
     // Between the cages of the Ardougne zoo. Most of its monkeys only talk.
     zoo: { tile: { x: 2608, z: 3276 }, target: n => ZOO_CAGED.includes(n.id), size: 1, bank: false, hpFloor: 5, debuffs: true },
 };
@@ -721,32 +722,51 @@ export const siteSpells = (site: SplashSite, level: number, pack: readonly ItemC
 /**
  * Which targets a lowering spell still holds. The server refuses a spell while its stat is lowered, and an NPC gets a
  * point of all its stats back at one tick in each REGEN_TICKS (engine Npc.ts regenClock), a tick that no view shows. So the
- * chance that a stat is back grows with the ticks since it was last known to be lowered.
+ * chance that a stat is back grows with the ticks since it was last known to be lowered. A spell takes 1 point and 5% of
+ * the stat, so a strong NPC needs two or more such ticks. A refusal after a full period shows that, and the target keeps it.
  */
 export class LoweredTargets {
     /** By target and spell: the cast that lowered the stat, and the last tick at which it was still lowered. */
     private readonly held = new Map<number, Map<string, { cast: number; seen: number }>>();
     private readonly missedUntil = new Map<number, number>();
+    private readonly misses = new Map<number, number>();
+    /** By target and spell: the points that one cast takes, as far as refusals have shown. */
+    private readonly points = new Map<string, number>();
 
     /** The spell worked. A stat that it lowered before is back, and so is each stat that was lowered before that moment. */
     lowered(index: number, spell: string, tick: number): void {
         const own = this.held.get(index) ?? new Map<string, { cast: number; seen: number }>();
         const before = own.get(spell);
         if (before) for (const [k, h] of own) if (h.cast <= before.seen) own.delete(k);
-        own.set(spell, { cast: tick, seen: tick });
+        const wait = ((this.points.get(`${index} ${spell}`) ?? 1) - 1) * REGEN_TICKS;
+        own.set(spell, { cast: tick + wait, seen: tick + wait });
         this.held.set(index, own);
+        this.misses.delete(index);
     }
 
     /** The server refused the spell: no stat lowered since that cast is back. */
     refused(index: number, spell: string, tick: number): void {
         const own = this.held.get(index) ?? new Map<string, { cast: number; seen: number }>();
-        const first = own.get(spell)?.cast ?? tick;
-        own.set(spell, { cast: first, seen: tick });
+        let first = own.get(spell)?.cast ?? tick;
+        while (tick >= first + REGEN_TICKS) {
+            first += REGEN_TICKS;
+            const key = `${index} ${spell}`;
+            this.points.set(key, (this.points.get(key) ?? 1) + 1);
+        }
+        own.set(spell, { cast: first, seen: Math.max(first, tick) });
         for (const h of own.values()) if (h.cast >= first) h.seen = Math.max(h.seen, tick);
         this.held.set(index, own);
     }
 
-    missed(index: number, tick: number): void { this.missedUntil.set(index, tick + MISS_TICKS); }
+    /** The server gave no answer. A target that misses again and again rests twice as long each time. */
+    missed(index: number, tick: number): void {
+        const n = this.misses.get(index) ?? 0;
+        this.misses.set(index, n + 1);
+        this.missedUntil.set(index, tick + MISS_TICKS * 2 ** Math.min(n, 6));
+    }
+
+    /** The server took a cast that lowered nothing. */
+    splashed(index: number): void { this.misses.delete(index); }
 
     /** The chance, 0 to 1, that the server takes the spell on this target. */
     ready(index: number, spell: string, tick: number): number {
@@ -1249,7 +1269,8 @@ export async function runSplash(
                     await waitTicks(s, 1);
                     look();
                 }
-                if (!splashed && spell.component !== 'magic:wind_strike') held.lowered(cow.index, spell.component, castTick);
+                if (splashed) held.splashed(cow.index);
+                else if (spell.component !== 'magic:wind_strike') held.lowered(cow.index, spell.component, castTick);
             } else if (refusals() > said) {
                 refused++;
                 held.refused(cow.index, spell.component, s.tick());
