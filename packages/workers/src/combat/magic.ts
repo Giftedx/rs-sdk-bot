@@ -1263,7 +1263,7 @@ export async function runSplash(
             const before = xp();
             const runes = runesHeld();
             const said = refusals();
-            await s.direct({ type: 'spellOnNpc', npcIndex: cow.index, spellComponent: componentId(spell.component), reason: 'SDK' });
+            const reply = await s.direct({ type: 'spellOnNpc', npcIndex: cow.index, spellComponent: componentId(spell.component), reason: 'SDK' });
             await waitUntil(s, () => xp() > before || runesHeld() < runes || refusals() > said || ended, { timeoutTicks: CAST_WAIT });
             if (xp() > before || runesHeld() < runes) {
                 casts++;
@@ -1291,7 +1291,7 @@ export async function runSplash(
                 held.missed(cow.index, s.tick());
                 if (missed <= 40) {
                     const now = (st()?.nearbyNpcs ?? []).find(n => n.index === cow.index), me = st()?.player, said = (st()?.gameMessages ?? []).at(-1);
-                    console.log(`SPLASH_MISS ${JSON.stringify({ tick: s.tick(), sent: castTick, npc: cow.name, id: cow.id, spell: spell.component, from: `${cow.tileX ?? cow.x},${cow.tileZ ?? cow.z}`, to: now ? `${now.tileX ?? now.x},${now.tileZ ?? now.z}` : null, me: `${me?.worldX},${me?.worldZ}`, said: said && said.tick >= castTick ? said.text.slice(0, 60) : '' })}`);
+                    console.log(`SPLASH_MISS ${JSON.stringify({ reply, tick: s.tick(), sent: castTick, npc: cow.name, id: cow.id, spell: spell.component, from: `${cow.tileX ?? cow.x},${cow.tileZ ?? cow.z}`, to: now ? `${now.tileX ?? now.x},${now.tileZ ?? now.z}` : null, me: `${me?.worldX},${me?.worldZ}`, said: said && said.tick >= castTick ? said.text.slice(0, 60) : '' })}`);
                 }
             }
         }

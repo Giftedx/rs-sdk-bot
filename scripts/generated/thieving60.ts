@@ -18,6 +18,8 @@ import { walkPath, sessionWalker } from '../../packages/core/src/walk';
 import { approach } from '../../packages/workers/src/logistics';
 import { isSafePickpocketLowHp } from '../../packages/workers/src/gather/thieving';
 import { countById } from '../../packages/core/src/inventory-count';
+import { hasIronmanLossGate } from '../../packages/core/src/ironman-loss-gate';
+import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironman-shop-guard';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
 const MARKET = { x: 2654, z: 3304 };
@@ -54,6 +56,8 @@ const KNIGHTS: Target = { name: 'knight', re: /^knight of ardougne$/i, dmg: 3, s
 // A login failure must still print one RESULT line, or the proof sees no output at all.
 console.log(`ERR-TRACE opening ${process.argv[2]}`);
 const s = await openBot(process.argv[2]!).catch(e => finish([], false, `login: ${String(e)}`));
+// Without the guard's approval the loss gate of a solo run refuses each purchase at the baker.
+if (hasIronmanLossGate(s.client)) attachIronmanShopGuard(s, { account: s.name });
 const now = () => s.tick();
 try {
     // A new live account starts on Tutorial Island (seen: START 3094 3106 0 on the demo server). Skip it first.
@@ -267,8 +271,18 @@ try {
         return true;
     };
 
-    // Waits for Hitpoints to regenerate when no food and no coins: pickpocketing could kill the bot.
-    const rest = async () => { waits++; await waitTicks(s, 10); };
+    // Eats the food of the tutorial, or waits for Hitpoints to regenerate: pickpocketing could kill the bot.
+    const STARTER_FOOD = /^(bread|shrimps)$/i;
+    const rest = async () => {
+        if (hp() <= (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 3 && countItems(s, STARTER_FOOD) > 0 && (await s.bot.eatFood(STARTER_FOOD)).success) {
+            eaten++;
+            lastEatTick = now();
+            await waitTicks(s, 3);
+            return;
+        }
+        waits++;
+        await waitTicks(s, 10);
+    };
 
     // A resumed live account is already in Ardougne (seen: it started the walk to Port Sarim from there).
     const p1 = pos();
@@ -364,7 +378,7 @@ try {
         // A hit on the way closes the road too. One Hitpoint comes back each 100 ticks.
         for (let rests = 0; !r.ok && /no route/.test(r.detail) && hp() < boatHp() && rests < 9 && !died && left() > 0; rests++) {
             const low = hp();
-            await waitUntil(s, () => died || hp() !== low, { timeoutTicks: 110 });
+            while (hp() <= low && !died && left() > 0) await rest();
             r = await approach(s, { ...BRIMHAVEN_DOCK, level: 0 }, () => died || left() <= 0);
         }
         if (!r.ok) await end(false, `walk to Brimhaven: ${r.reason} ${r.detail}`);

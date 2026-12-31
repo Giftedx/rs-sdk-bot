@@ -21,7 +21,7 @@ import { hasIronmanLossGate } from '../packages/core/src/ironman-loss-gate';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { offlineClock } from '../packages/core/src/wait-offline';
-import { goTo } from '../packages/core/src/walk';
+import { goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import { DRAYNOR_ENTRY } from '../packages/workers/src/agility/entry';
 import { openShopNpc } from '../packages/workers/src/bank-artisan/amulet-trip';
@@ -37,6 +37,9 @@ const ARDOUGNE_BANK: Spot = { x: 2655, z: 3283 }, BARNABY: Spot = { x: 2683, z: 
 const BRIMHAVEN_DECK: Spot = { x: 2775, z: 3234 }, SARIM_DECK: Spot = { x: 3032, z: 3217 };
 const BETTY = { npc: /^betty$/i, name: 'Betty', at: { x: 3013, z: 3258 } }, AUBURY = { npc: /^aubury$/i, name: 'Aubury', at: { x: 3253, z: 3401 } };
 type RuneShop = { npc: RegExp; name: string; at: Spot };
+const ZOO = SPLASH_SITES.zoo!.tile, ZOO_NORTH: Spot = { x: 2608, z: 3296 };
+/** Between the cage of the monkeys and the wolves, then to the casting tile. */
+const ZOO_WALK = [{ x: 2605, z: 3290, tol: 1 }, { x: 2605, z: 3286, tol: 1 }, { x: 2608, z: 3283, tol: 1 }, { x: 2608, z: 3277, tol: 0 }, { ...ZOO, tol: 0 }];
 /** The full shelf of each shop (port_sarim.inv, varrock.inv). */
 const BASE: Readonly<Record<string, Readonly<Record<number, number>>>> = { Betty: { [ID.water]: 1_000, [ID.body]: 1_000 }, Aubury: { [ID.water]: 2_000, [ID.body]: 1_000 } };
 /** The one-piece purchases of the round trip, in the order of the way. Only the staff is worth a stop of the run. */
@@ -134,6 +137,16 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
         const g = await disembark(s, { stop, attempts: 6, missTicks: 1 });
         if (!g.ok) throw Error(`${what} gangplank: ${g.detail}`);
         mark(what);
+    };
+    /**
+     * The last tiles go by fixed points: the danger guard closes the zoo for 10 hitpoints, because it does not know that
+     * the wolves and the scorpions are in cages.
+     */
+    const toZoo = async () => {
+        const at = () => Math.max(Math.abs(pos().worldX - ZOO.x), Math.abs(pos().worldZ - ZOO.z));
+        if (at() > 12) await go(ZOO_NORTH, 'zoo');
+        if (at() > 0) await walkPath(await sessionWalker(s), ZOO_WALK.map(q => ({ ...q })), { maxTicks: 60, stop });
+        if (at() > 0) throw Error(`zoo: at ${pos().worldX},${pos().worldZ}`);
     };
     const shelf = (id: number) => (s.sdk.getState()?.shop?.shopItems ?? []).find((i: { id: number }) => i.id === id);
     const closeShop = async () => { await s.direct({ type: 'closeShop', reason: 'SDK' }); await waitUntil(s, () => !s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 3 }); };
@@ -265,7 +278,7 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
                 if (held(ID.coins) >= SHIP_COINS + 24) await buyRunes();
                 if (dry()) throw Error(`no coins for runes at Magic ${level()}`);
             }
-            await go(SPLASH_SITES.zoo!.tile, 'zoo');
+            await toZoo();
             mark('zoo');
             const r = await runSplash(s, { target: 99, cap: Math.max(50, cap - elapsed()), stop, site: SPLASH_SITES.zoo });
             console.log(`IRON_MAGIC_CASTS ${JSON.stringify(r)}`);
