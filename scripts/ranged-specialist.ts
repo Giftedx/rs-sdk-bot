@@ -965,7 +965,8 @@ export async function runSpiderGrind(
         protectIndex: PROTECT_MELEE,
         style: 'ranged',
         mode: '1t',
-        includeDefence: true,
+        // Each prayer drains on every tick (prayer.rs2 prayer_drain): Protect from Melee costs 1 point in 5 ticks, with Steel Skin 2.
+        includeDefence: false,
         holdExternalGuard: true,
         tracker: spiderSwing,
         allowWhenGuardDisabled: true,
@@ -1052,7 +1053,7 @@ export async function runSpiderGrind(
                 }
             }
 
-            // Keep Auto-Retaliate, Rapid style, and Protect from Melee (zero-drain flick) active within the remaining tick budget.
+            // Keep Auto-Retaliate, Rapid style, and Protect from Melee active within the remaining tick budget.
             if (st()?.autoRetaliateEnabled === false && spiderBudget.consume(1)) {
                 void sendDirect({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' });
             }

@@ -8,7 +8,7 @@ import {
 } from '../../../core/src/bank-trip';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { isGameText } from '../../../core/src/game-messages';
-import { rechargePrayerNearest } from '../../../core/src/altar';
+import { rechargePrayerNearest, type RechargePrayerOptions } from '../../../core/src/altar';
 import { getWorld, randomEventsOf } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult, sharedLootTables, unitValue, pileValue, type LootTables } from '../../../core/src/loot';
@@ -1314,6 +1314,8 @@ export async function rechargeCombatAltarIfLow(
     opts: {
         threshold?: number;
         maxCost?: number;
+        /** The altars to choose from. Default: all of them, with a route search for each near one. */
+        altars?: RechargePrayerOptions['altars'];
         legTimeoutTicks?: number;
         deadlineMs?: number;
         stop?: () => boolean;
@@ -1346,6 +1348,7 @@ export async function rechargeCombatAltarIfLow(
         const res = await (deps.recharge ?? rechargePrayerNearest)(s as any, world, {
             minMissing: Math.max(1, base - points),
             ...(Number.isFinite(maxCost) ? { maxCost } : {}),
+            ...(opts.altars ? { altars: opts.altars } : {}),
             ...(legTimeoutTicks !== undefined ? { legTimeoutTicks } : {}),
             signal: ac?.signal,
             routeOpts: { deadline: performance.now() + deadlineMs },

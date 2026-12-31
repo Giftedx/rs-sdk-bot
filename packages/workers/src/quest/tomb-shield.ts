@@ -23,7 +23,8 @@ const far = (a: TombTile, b: TombTile): number => Math.max(Math.abs(a.x - b.x), 
 
 /**
  * The step of one tick in the tomb of Glarial. Protect from Melee stops the skeletons and zombies, but not each attack of
- * a guardian. A blow of a skeleton keeps the guardians off for 8 ticks, so the walk past one of them waits for it.
+ * a guardian. A blow of a skeleton keeps the guardians off for 8 ticks, so the walk past one of them waits for it. With no
+ * skeleton in reach the walk waits, inside the limit of the visit, until the guardian has moved away from it.
  * `ahead` is the plain walk, one tile for each of the next ticks.
  */
 export function tombStep(seen: TombSeen, ahead: readonly TombTile[], steps: (to: TombTile) => number | null): 'go' | 'hold' | TombTile {
@@ -38,7 +39,7 @@ export function tombStep(seen: TombSeen, ahead: readonly TombTile[], steps: (to:
         const n = steps(t);
         if (n !== null && n < least) { best = t; least = n; }
     }
-    return best ?? 'go';
+    return best ?? 'hold';
 }
 
 type Path = (from: TombTile, to: TombTile) => TombTile[] | null;

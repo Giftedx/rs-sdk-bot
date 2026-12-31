@@ -21,7 +21,7 @@
 // to Tree Gnome Village, and a start after a stop: extra:fm-30-resume-chop, extra:fm-30-resume-burn.
 // Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn),
 //   FM_UNLOCK_SPARE_LOGS=6, FM_UNLOCK_KEEP=946,1265,1511,995 (logistics/stage-kit.ts STAGE_KEEP), FM_UNLOCK_WATERFALL=1,
-//   FM_UNLOCK_CHEESE=1.
+//   FM_UNLOCK_CHEESE=1. Level 1 cuts the spare logs and lights no fire.
 import { withdrawManyFast } from '../../packages/core/src/bank-fast';
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
@@ -336,10 +336,28 @@ export async function chop(s: Session, want: number, zone = selectChopZone(s.sdk
     }
 }
 
+/** From the trees to the burn line beside the Draynor bank, north of the jail guards. */
+async function toDraynor(s: Session): Promise<void> {
+    const p = s.sdk.getState()?.player;
+    if (!p || p.level === DRAYNOR_BURN_START.level && cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) <= 16) return;
+    if (p.level === 0 && p.worldX >= 3130 && p.worldZ >= 3220 && p.worldZ <= 3275) {
+        const walked = await walkPath(await sessionWalker(s), [...DRAYNOR_NORTH_BURN_ROUTE], { maxTicks: 180 });
+        if (walked.ok) return;
+    }
+    await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
+}
+
 export async function fmUnlock(s: Session, level = 30, cap = 2000, settings = fmUnlockKit()) {
     const start = s.tick(), xp0 = fmXp(s), q = routeHandle(s);
     const kit = montaiWantsLogs(q) ? settings : { ...settings, spareLogs: 0 };
     let burnt = 0;
+    // Level 1 asks for no fire: the row then cuts the spare logs on the road and goes on to the bank.
+    const logsOnly = level <= 1 && held(s, LOGS.normal.id) < kit.spareLogs;
+    if (logsOnly) {
+        await prepare(s, level, () => kit.spareLogs, kit);
+        await chop(s, kit.spareLogs);
+        await toDraynor(s);
+    }
     for (let round = 0; round < ROUNDS && logsFor(fmXp(s), level) > 0; round++) {
         // Spare logs in the bank come out at the stop after the burn (bankKit).
         const spare = kit.spareLogs - (kit.keep ? countById(s.bankView?.() ?? [], LOGS.normal.id) : 0);
@@ -349,21 +367,13 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000, settings = fm
         if (want <= 0) break;
         const goal = goalFor();
         await chop(s, goal);
-        const p = s.sdk.getState()?.player;
-        if (p && (p.level !== DRAYNOR_BURN_START.level || cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) > 16)) {
-            if (p.level === 0 && p.worldX >= 3130 && p.worldZ >= 3220 && p.worldZ <= 3275) {
-                const walked = await walkPath(await sessionWalker(s), [...DRAYNOR_NORTH_BURN_ROUTE], { maxTicks: 180 });
-                if (!walked.ok) await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
-            } else {
-                await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
-            }
-        }
+        await toDraynor(s);
         const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: String(cap), ...(kit.spareLogs ? { MAX_LOGS: String(want), KEEP_LOGS: '1' } : {}) });
         const r = await runFiremaking(s, o, DRAYNOR_SITE);
         burnt += r.logsBurnt ?? 0;
         console.log(`FM_UNLOCK_BURN ${JSON.stringify({ round, want, ok: r.ok, stop: r.stop, level: r.level, logs: r.logsBurnt, failure: r.failure, refused: r.refused })}`);
     }
-    if (kit.keep && burnt > 0) await bankKit(s, kit.keep, kit.spareLogs, kit.waterfall ? bettyPurse(q) : []);
+    if (kit.keep && (burnt > 0 || logsOnly)) await bankKit(s, kit.keep, kit.spareLogs, kit.waterfall ? bettyPurse(q) : []);
     const lvl = s.sdk.getSkill('Firemaking')?.baseLevel ?? 0;
     if (kit.waterfall && lvl >= level) await waterfallKitStop(q, kit.cheese);
     return { ok: lvl >= level, firemaking: lvl, xp: fmXp(s) - xp0, logsBurnt: burnt, ticks: s.tick() - start };

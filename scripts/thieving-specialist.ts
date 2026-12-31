@@ -256,6 +256,8 @@ export async function runArdougneStunRelogThieving(opts: {
     cap: number;
     initialTicks?: number;
     goalLevel?: number;
+    /** Drops the goods of the stalls when the pack is almost full, in the tick of the next steal, for a pack that holds a kit. */
+    dropLoot?: boolean;
     refill?: (session: Session, stop: () => boolean) => Promise<boolean>;
     relogSession: (current: Session) => Promise<Session>;
     isStopped: () => boolean;
@@ -460,6 +462,9 @@ export async function runArdougneStunRelogThieving(opts: {
                         if (op) {
                             lastPickTick = main.tick();
                             attempts++;
+                            const pack = main.sdk.getInventory();
+                            const loot = opts.dropLoot && pack.length >= 25 ? pack.find(i => MARKET_STALLS.some(m => m.lootIds.includes(i.id))) : undefined;
+                            if (loot) void main.direct({ type: 'dropItem', slot: loot.slot, reason: 'SDK' });
                             await main.direct({ type: 'interactLoc', x: pickTile.loc.x, z: pickTile.loc.z, locId: pickTile.loc.id, optionIndex: op.opIndex, reason: 'SDK' });
                         }
                     }
@@ -520,7 +525,7 @@ export async function runArdougneStunRelogThieving(opts: {
     };
 }
 
-async function walkDirectNoDetour(
+export async function walkDirectNoDetour(
     main: Session,
     points: readonly [number, number, number][],
     stop: () => boolean,

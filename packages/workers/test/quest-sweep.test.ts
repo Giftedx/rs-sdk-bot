@@ -5501,3 +5501,12 @@ test('the exit from the fishing contest closes the last chat page, because an op
     expect(await leaveFishingContest(s, async () => ({ ok: true }))).toEqual({ ok: true, moved: true });
     expect(open).toBe(false);
 });
+
+test('a run can take spare meals of the kind that the quest already takes', async () => {
+ const {withSpareMeals,presetFor} = await import('../src/quest/sweep-plan'), {needs} = await import('../src/quest/sweep-needs');
+ const trap=needs(presetFor('desertrescue'),true,'desertrescue');
+ expect(trap.get(385)).toBe(6);
+ expect(withSpareMeals(trap,0)).toEqual(trap);
+ expect(withSpareMeals(trap,3)).toEqual(new Map([...trap,[385,9]]));
+ expect(withSpareMeals(new Map([[563,2]]),3)).toEqual(new Map([[563,2]]));
+});

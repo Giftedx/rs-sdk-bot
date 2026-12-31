@@ -7,7 +7,8 @@ import { missionSignature } from '../packages/core/src/session-admission';
 import { assertSpecialistLogin, specialistContext, specialistTokenPath } from '../packages/core/src/specialist-launch';
 import { capabilityRevision, workerEntries } from '../packages/core/src/worker-release';
 import { START_BUDGET_GB } from '../packages/fleet/src/swarm';
-import { assertLaunchMemory, assertSwingTanks, companionJobs, supplierKitFor } from '../scripts/specialist-companions';
+import { assertKitCoins, assertLaunchMemory, assertSwingTanks, companionJobs, supplierKitFor } from '../scripts/specialist-companions';
+import { resolveSupplierKitPlan } from '../packages/workers/src/logistics/specialist-supply';
 import {
     assertMatchesMasterWorkerRelease,
     parseSpecialistLaunchArgs,
@@ -152,6 +153,7 @@ function writeHiscoresFixture(
         board?: string;
         category?: number;
         leaderTicks?: number;
+        leaderLevel?: number;
         takenAt?: number;
         relPath?: string;
     } = {},
@@ -169,7 +171,7 @@ function writeHiscoresFixture(
             {
                 board,
                 category,
-                rows: [{ rank: 1, name: 'nickarrowz', level: 99, ticks: leaderTicks }],
+                rows: [{ rank: 1, name: 'nickarrowz', level: opts.leaderLevel ?? 99, ticks: leaderTicks }],
             },
         ],
         profiles: [{ name: account, status: 404, at: takenAt }],
@@ -260,6 +262,16 @@ describe('tools/specialist-launch CLI', () => {
         const liveRes = validateHiscoreSnapshot(tempRoot, 'tipmyshaft', NOW);
         expect(liveRes.snapshotPath).toBe('.practice/live/specialist-launch/hiscores.json');
         expect(liveRes.leader.ticks).toBe(50);
+    });
+
+    test('the board Overall allows the total of all skills as the best level, and each other board only 99', () => {
+        const overall = { account: 'haggismaxed', board: 'Overall', category: 0, leaderTicks: 92_749 };
+        writeHiscoresFixture(tempRoot, { ...overall, leaderLevel: 20 * 99 });
+        expect(() => validateHiscoreSnapshot(tempRoot, 'haggismaxed', NOW)).not.toThrow();
+        writeHiscoresFixture(tempRoot, { ...overall, leaderLevel: 20 * 99 + 1 });
+        expect(() => validateHiscoreSnapshot(tempRoot, 'haggismaxed', NOW)).toThrow('missing valid #1 record for Overall');
+        writeHiscoresFixture(tempRoot, { leaderLevel: 100 });
+        expect(() => validateHiscoreSnapshot(tempRoot, 'tipmyshaft', NOW)).toThrow('missing valid #1 record for Fletching');
     });
 
     test('end-to-end: refreshes hiscores, validates receipt against WORKER_RELEASE & 2% margin, builds staging, writes <acct>.json + .go.json', () => {
@@ -863,6 +875,33 @@ describe('specialist launch companions', () => {
         expect(supplierKitFor('Strength', MELEE_KIT_LINES)).toBe('strength');
         expect(supplierKitFor('Defence', MELEE_KIT_LINES)).toBe('defence');
         expect(() => supplierKitFor('Strength', MELEE_KIT_LINES.slice(1))).toThrow(/no supplier kit matches the 9 rehearsed supply lines of Strength/);
+    });
+
+    test('the holder of the Slayer run gets its job from the supply lines of a real receipt', () => {
+        // The external supplies of the hosted receipt of seed 51. The holder paid 10 of its 60,000 coins at the gate of Al Kharid.
+        const requirements = ([
+            ['Super attack(3)', 145, 24], ['Lobster', 379, 6], ['Shark', 385, 123], ['Dragon bones', 536, 301], ['Fire rune', 554, 250],
+            ['Water rune', 555, 280], ['Air rune', 556, 1400], ['Earth rune', 557, 350], ['Mind rune', 558, 80], ['Law rune', 563, 250],
+            ['Cosmic rune', 564, 40], ['Knife', 946, 1], ['Rope', 954, 1], ['Coins', 995, 59990], ['Rune axe', 1359, 1],
+            ['Anti-dragon shield', 1540, 1], ['Uncut sapphire', 1623, 9], ['Uncut opal', 1625, 18], ['Uncut jade', 1627, 6], ['Sapphire ring', 1637, 12],
+            ['Emerald ring', 1639, 20], ['Amulet of strength', 1725, 1], ['Chisel', 1755, 1], ['Prayer potion(4)', 2434, 62], ['Super strength(4)', 2440, 20],
+            ['Ring of dueling(8)', 2552, 1], ['Games necklace(8)', 3853, 8], ['Abyssal whip', 4151, 1],
+        ] as const).map(([item, itemId, count]) => ({ item, itemId, count }));
+        const jobsWith = (coins: number) => companionJobs({
+            account: 'HaggisSlayer', board: 'Slayer', holder: 'Woodenstaff', tanks: 'Shaftsinker,Spitroaster', runId: 'r', cap: '150000',
+            requirements: requirements.map((r) => (r.itemId === 995 ? { ...r, count: coins } : r)),
+            swingEnv: { WEAPON_ID: '4151', SWING_MODE: 'normal', SWING_PLACE: 'duel' },
+        });
+        expect(jobsWith(59_990).map((j) => [j.account, ...j.args])).toEqual([
+            ['Woodenstaff', 'specialist-supplier', 'HaggisSlayer', '--kit=slayer-run'],
+            ['Shaftsinker', 'HaggisSlayer', '0', '150000'],
+            ['Spitroaster', 'HaggisSlayer', '1', '150000'],
+        ]);
+        for (const coins of [59_980, 59_989, 59_991, 60_000]) expect(() => jobsWith(coins)).toThrow(/no supplier kit matches/);
+        // The holder still takes all 60,000 from its bank, so the toll does not come out of what the player gets.
+        expect(resolveSupplierKitPlan('slayer-run').legs.flatMap((l) => l.kit).filter((k) => k.id === 995).map((k) => k.count)).toEqual([60_000]);
+        expect(() => assertKitCoins('Woodenstaff', 'slayer-run', [{ id: 995, count: 59_999 }])).toThrow(/holder Woodenstaff has 59999 of the 60000 coins/);
+        assertKitCoins('Woodenstaff', 'slayer-run', [{ id: 995, count: 60_000 }]);
     });
 
     test('the holder hands over the kit and each tank holds one Keep post for the specialist cap', () => {

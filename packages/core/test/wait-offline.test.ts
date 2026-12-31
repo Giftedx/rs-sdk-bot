@@ -179,6 +179,17 @@ test('offlineClock runs on the wall clock live and on the save port in a lockste
     expect(offlineClock({ live: false, tick: () => 0, env: { ...env, SIM_NPC_NEAR: '96' } })).toBeNull();
 });
 
+test('a shared practice world runs on the ticks of the other accounts', async () => {
+    let tick = 100;
+    const reads: string[] = [];
+    const fetchFn = (async (url: string) => { reads.push(url); return Response.json({ tick: tick++ }); }) as unknown as typeof fetch;
+    const clock = offlineClock({ live: false, tick: () => 0, env: { SIM_LOCKSTEP: '1', PRACTICE_TICK_PORT: '8912' }, fetchFn, sleep: async () => {} })!;
+    await clock.wait(10);
+    expect(clock.elapsed()).toBe(10);
+    expect(tick).toBe(111);
+    expect(new Set(reads)).toEqual(new Set(['http://127.0.0.1:8912/tick']));
+});
+
 test('a step with another way counts its logged-out waits over its reruns, by account and resource', () => {
     expect([1, 2, 3, 4, 5].map(() => nextWait('A:rock', 3))).toEqual([1, 2, 3, 0, 1]);
     expect(nextWait('B:rock', 3)).toBe(1);

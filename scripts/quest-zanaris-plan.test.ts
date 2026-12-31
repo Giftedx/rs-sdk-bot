@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
-import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, ENTRANA_VIAL_MAX_PACK, entranaAltarWanted, lostCityRoute, wantsEntranaVial } from './quest-zanaris-plan';
+import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, ENTRANA_VIAL_MAX_PACK, entranaAltarWanted, lostCityRoute, wantsEntranaVial, zombieTarget } from './quest-zanaris-plan';
 
 test('Lost City takes the Entrana vial only for an open Hero\'s Quest with no vial and pack room', () => {
     expect(wantsEntranaVial('not started', 0, 10)).toBe(true);
@@ -52,4 +52,14 @@ test('the Prayer 1 route preserves 40 casts for the spirit', () => {
         food: 385, eatAt: 32, windBolt: { axeCasts: 80, spiritCasts: 40, sharks: 21 },
     });
     expect(() => lostCityRoute('unknown')).toThrow('Invalid LOST_CITY_ROUTE');
+});
+
+test('Lost City attacks the zombie that hits the account before a nearer one', () => {
+    const near = { index: 1, distance: 1, targetIndex: -1 }, mine = { index: 2, distance: 2, targetIndex: 32768 + 7 }, other = { index: 3, distance: 1, targetIndex: 32768 + 9 };
+    expect(zombieTarget([near, mine, other], 7)).toBe(mine);
+    expect(zombieTarget([mine, near], 9)).toBe(near);
+    expect(zombieTarget([near, mine], undefined)).toBe(mine);
+    expect(zombieTarget([], 7)).toBeUndefined();
+    const loop = readFileSync('scripts/generated/quest-zanaris.ts', 'utf8');
+    expect(loop).not.toContain('const n = q.npc(/^zombie$/i);');
 });

@@ -1,3 +1,4 @@
+import { KNOCKOUT_THIEF_KIT } from '../thieving-knockout-specialist';
 import { expect, test } from 'bun:test';
 import { buildJogreRoute } from '../firemaking-jogre';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,6 +26,8 @@ import {
     MELEE_PVP_SCIM_KIT,
     MELEE_PVP_SCIM_WHIP_KIT,
     MELEE_PVP_WHIP_KIT,
+    SLAYER_MELEE_KIT,
+    MAXED_KIT,
     MAGIC_ARENA_SPECIALIST_KIT,
     MAGIC_BANK_SPECIALIST_KIT,
     SMITHING_SPECIALIST_KIT,
@@ -89,9 +92,19 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisFire',
         'HaggisCraft',
         'HaggisHerb',
+        'HaggisSlayer',
         'HaggisSmith',
+        'HaggisThief',
+        'HaggisMaxed',
         'HaggisWood',
         'HaggisAgile',
+        'HaggisTimber',
+        'HaggisPick',
+        'HaggisRunner',
+        'HaggisGems',
+        'HaggisSlays',
+        'HaggisSwipe',
+        'HaggisMaxxed',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -128,7 +141,17 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisFire: Object.entries(buildJogreRoute().counts).map(([id, count]) => ({ id: Number(id), count })),
         HaggisCraft: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
+        HaggisSlayer: SLAYER_MELEE_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisSlays: SLAYER_MELEE_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisSmith: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisMaxed: MAXED_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisMaxxed: MAXED_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisTimber: WOODCUTTING_OAK_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisPick: MINING_BEAT_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisRunner: [...CAMP_TRADE_1, ...CAMP_TRADE_2, ...CAMP_TRADE_3, ...SPARE_BARS].map(k => ({ id: k.id, count: k.count })),
+        HaggisGems: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
+        HaggisThief: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
+        HaggisSwipe: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
     };
 
     const expectedTargets: Record<string, number> = {
@@ -165,7 +188,17 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisFire: 618,
         HaggisCraft: 122,
         HaggisHerb: 372,
+        HaggisSlayer: 78_645,
+        HaggisSlays: 78_645,
         HaggisSmith: 1056,
+        HaggisMaxed: 90_892,
+        HaggisMaxxed: 90_892,
+        HaggisTimber: 2791,
+        HaggisPick: 3557,
+        HaggisRunner: 5321,
+        HaggisGems: 122,
+        HaggisThief: 1460,
+        HaggisSwipe: 1460,
     };
 
     const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisDef', 'HaggisRange']);
@@ -196,15 +229,24 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toContain('{ACTOR}');
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
-            } else if (account === 'HaggisWood' && sup === sups[1]) {
+            } else if (['HaggisSlayer', 'HaggisSlays'].includes(account) && sup !== sups[0]) {
+                expect(sup.args).toEqual(['--companion', '{ACTOR}', 'tank', 'slayer-melee', sup === sups[1] ? '1' : '0']);
+                expect(sup.env?.FLEE_GUARD).toBe('0');
+                expect(sup.env?.DEATH_RECOVERY).toBe('0');
+            } else if (['HaggisMaxed', 'HaggisMaxxed'].includes(account) && sup.args?.includes('--companion')) {
+                expect(sup.args).toContain('ranged-duel');
+            } else if (['HaggisWood', 'HaggisTimber'].includes(account) && sup === sups[1]) {
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-thrower.ts', ['--check']]);
             } else if (account === 'HaggisFlame' || account === 'HaggisFire') {
                 expect(sup.script).toBe('scripts/firemaking-jogre.ts');
                 expect(sup.args).toEqual(['{ACTOR}', '--supplier', `--load=${sups.indexOf(sup)}`]);
-            } else if (['HaggisMining', 'HaggisMiner'].includes(account) && sup === sups[1]) {
+            } else if (['HaggisMining', 'HaggisMiner', 'HaggisPick'].includes(account) && sup === sups[1]) {
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['--check']]);
-            } else if (['Polevaulter', 'HaggisAgile'].includes(account)) {
+            } else if (['Polevaulter', 'HaggisAgile', 'HaggisRunner'].includes(account)) {
                 expect(sup).toEqual({ script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: sup.save });
+            } else if (['HaggisThief', 'HaggisSwipe'].includes(account)) {
+                // The worker logs all nine in itself.
+                expect([sup.script, sup.openedBy, sups.length]).toEqual(['scripts/thieving-knockout-specialist.ts', 'worker', 9]);
             } else {
                 expect(sup.script).toBe('scripts/aio-logistics.ts');
                 expect(['specialist-supplier', 'gathering-supplier']).toContain(sup.args?.[0] ?? '');

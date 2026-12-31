@@ -237,7 +237,7 @@ async function castWindStrikeToLevel7(spec: Session, deadline: number): Promise<
  }
 }
 
-async function enchantHeldRings(spec: Session, target: number, deadline: number, label = 'enchant'): Promise<void> {
+export async function enchantHeldRings(spec: Session, target: number, deadline: number, label = 'enchant'): Promise<void> {
  const begin = spec.tick();
  let casts = 0;
  let misses = 0;

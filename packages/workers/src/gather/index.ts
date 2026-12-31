@@ -236,6 +236,7 @@ export {
     foodBiteHeal,
     foodReserve,
     foodTripDue,
+    thiefStarves,
     foodWaitLimit,
     guardHit,
     healOf,

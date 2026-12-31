@@ -1985,6 +1985,12 @@ export const FRAIL_FLOOR = 2;
 export const foodReserve = (maxHp: number) => (maxHp < FRAIL_HP ? FRAIL_RESERVE : FRAIL_FLOOR);
 export const foodTripDue = (v: { low: boolean; bankEmpty: boolean; tradeOnly: boolean; rested: boolean; shopOk: boolean; emptyTrips: number }) =>
     !v.tradeOnly && v.low && v.bankEmpty && v.rested && (v.shopOk || v.emptyTrips < 3);
+/**
+ * True when a thief with less than FRAIL_FLOOR food ends the farm. A frail one does so only when the baker sells it nothing and
+ * three stall trips gave nothing. Before that it goes for food, or it waits out the rest after a guard fight.
+ */
+export const thiefStarves = (v: { tradeOnly: boolean; frail: boolean; shopOk: boolean; emptyTrips: number }) =>
+    v.tradeOnly || (v.frail && !v.shopOk && v.emptyTrips >= 3);
 export const guardHit = (before: number, after: number, picked: boolean) => after < before && !picked;
 
 // The knight farm keeps Hitpoints above KNIGHT_HP_FLOOR. It eats one stun of damage above the floor, so each bite
@@ -3912,7 +3918,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 if (!canSkipKnightReturnWalk(s, randomEventsOf(s)?.avoid().npcs, banned, spot)) await walk(spot, 3);
                 continue;
             }
-            if (l < FRAIL_FLOOR && bankEmpty && (FOOD_ONLY_TRADE || frail())) {
+            if (l < FRAIL_FLOOR && bankEmpty && thiefStarves({ tradeOnly: FOOD_ONLY_TRADE, frail: frail(), shopOk: shopOk(), emptyTrips: stallEmptyTrips })) {
                 if (FOOD_FROM && lastTradeOk && (await foodByTrade())) {
                     if (!canSkipKnightReturnWalk(s, randomEventsOf(s)?.avoid().npcs, banned, spot)) await walk(spot, 3);
                     continue;

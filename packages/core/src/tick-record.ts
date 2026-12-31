@@ -447,7 +447,8 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
         // Long local route traces use the streaming reader. Count compressed output
         // and outstanding input against the same limit. Regular replay and live
         // records must still fit in memory as one uncompressed document.
-        const trace = !!env.BENCH_TRACE && !!env.TICK_RECORD_DIR && isLocalServer(meta.server);
+        // TICK_RECORD=stream: a scored rehearsal of many hours. Its reader streams too (specialist-rehearsal.ts confirmLivingSession).
+        const trace = isLocalServer(meta.server) && (env.TICK_RECORD === 'stream' || (!!env.BENCH_TRACE && !!env.TICK_RECORD_DIR));
         const maxRaw = Math.min(RECORD_MAX_RAW_BYTES, opts.maxBytes ?? RECORD_MAX_RAW_BYTES);
         // Batch into 256 KB independent RFC 1952 gzip members compressed off-thread via zlib.gzip
         // (capped concurrency to keep RSS flat) and written directly to fd in strict FIFO order.

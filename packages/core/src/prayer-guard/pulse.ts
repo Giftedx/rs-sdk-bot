@@ -71,6 +71,8 @@ export interface PulseBoost {
     view(): { on: boolean; engaged: boolean; swung: boolean };
     /** Whether the points allow it. */
     spare(points: number): boolean;
+    /** A second prayer for the same swings, as Incredible Reflexes beside Ultimate Strength, with its own rule for the points. */
+    second?: { prayer: number; on(): boolean; spare(points: number): boolean };
 }
 
 /** Decides for each tick whether the boost has to be on in the next tick. */
@@ -213,6 +215,11 @@ export function createProtectPulse(io: ProtectPulseIO) {
                     send(boost.prayer, due);
                     toggled = true;
                 }
+                const second = boost.second, also = due && !!second?.spare(v.points);
+                if (second && isOn(second.prayer, second.on()) !== also && !v.dialogOpen) {
+                    send(second.prayer, also);
+                    toggled = true;
+                }
             }
             return toggled;
         },
@@ -223,9 +230,11 @@ export function createProtectPulse(io: ProtectPulseIO) {
             if (off) send(prayer, false);
             const boosted = !!v && !!boost && isOn(boost.prayer, boost.view().on);
             if (boosted) send(boost.prayer, false);
+            const second = v && boost?.second && isOn(boost.second.prayer, boost.second.on()) ? boost.second : undefined;
+            if (second) send(second.prayer, false);
             hold.release();
             hold = undefined;
-            return off || boosted;
+            return off || boosted || !!second;
         },
     };
 }

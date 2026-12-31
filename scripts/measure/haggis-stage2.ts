@@ -28,7 +28,8 @@ import {
 import { planOf } from '../../packages/practice/src/floor-fm-line';
 import { band, dialogOpen, inv, level, meter, send, tick, xp } from '../../packages/practice/src/floor-lib';
 
-export const FM_NORTH_ROWS = '3306,3211,3182;3307,3185,3171;3311,3176,3098;3312,3103,3071';
+// The map of April 2005 has a loc on 3155,3311 (hosted run 52914592135). tools/measure/fm-line-search.ts gave these rows.
+export const FM_NORTH_ROWS = '3305,3211,3181;3307,3188,3171;3312,3178,3129;3311,3136,3125;3312,3126,3071';
 export const STAGE2_PACK = 26; // tinderbox + Glory(4) + 26 first logs fill all 28 inventory slots
 export const STAGE2_CHUNK = 28;
 export const STAGE2_HELPER_SUFFIXES = 'bcdef';
@@ -347,6 +348,9 @@ export async function runHaggisStage2(
         };
     } catch (error) {
         stopFlag = true;
+        // The close below ends the process with a text that hides the cause.
+        const p = main.sdk.getState()?.player;
+        console.log(`STAGE2_FAIL ${String(error)} ticks=${main.tick() - t0} fm=${level(main, 'Firemaking')} at=${p?.worldX},${p?.worldZ} inv=${JSON.stringify(inv(main).map(i => i.id))} msgs=${JSON.stringify((main.sdk.getState()?.gameMessages ?? []).slice(-4).map(m => m.text))}`);
         await closeWithin([main, ...helpers], 3000).catch(() => {});
         throw error;
     }

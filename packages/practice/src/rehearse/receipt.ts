@@ -53,7 +53,7 @@ export async function writeSpecialistReceipt(seg: Segment, scored: ScoredRun, ac
     const save = readFileSync(savePath), {endPlaytime, boardTick} = scoredClock(save, scored.board);
     const planTicks = seg.plan!.ticks;
     if (Math.abs(boardTick - planTicks) > planTicks * .02 || endPlaytime > planTicks + Math.max(planTicks * .02, MAX_LOGOUT_DRAIN_TICKS))
-        throw Error('saved specialist clocks differ from the plan by more than 2%');
+        throw Error(`saved specialist clocks differ from the plan by more than 2% (board ${boardTick}, play time ${endPlaytime}, plan ${planTicks})`);
     if (capabilityRevision(workerEntries(seg.script, seg.args ?? [], REHEARSE_ROOT), REHEARSE_ROOT) !== scored.source)
         throw Error('worker source changed during specialist rehearsal');
     const suppliers = supplierDigest(seg, REHEARSE_ROOT);

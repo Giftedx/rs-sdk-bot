@@ -123,6 +123,68 @@ async function withdrawStage4Pack(main: Session, featherCount: number): Promise<
     await waitUntil(main, () => !main.sdk.getState()?.bank?.isOpen, { timeoutTicks: 8 });
 }
 
+/** Ardougne south bank, Sea Slug and fly fishing to 99 on the caller's session. */
+export async function seaSlugAndFly(main: Session, isStopped: () => boolean, cap: number, featherCount: number): Promise<Stage4Phases> {
+    const t0 = main.tick(), m = meter(main, 'Fishing');
+    await tick(main, 3);
+    const walkBankStart = main.tick();
+    const bankWalk = await walkPath(
+        await sessionWalker(main),
+        [{ ...ARDOUGNE_SOUTH_BANK, tol: 2 }],
+        { maxTicks: 40, stop: isStopped },
+    );
+    if (!bankWalk.ok) throw Error(`haggis-stage4: walk to Ardougne south bank failed: ${bankWalk.detail ?? 'unknown'}`);
+    const toBankTicks = main.tick() - walkBankStart;
+
+    const bankStart = main.tick();
+    await withdrawStage4Pack(main, featherCount);
+    const bankTicks = main.tick() - bankStart;
+
+    const seaSlugStart = main.tick();
+    const questDone = await runSeaSlugQuest(main, {
+        keepAlive: true,
+        cap: Math.max(400, cap - (main.tick() - t0)),
+        stop: isStopped,
+    });
+    if (!questDone) throw Error('haggis-stage4: Sea Slug did not finish');
+    const seaSlugTicks = main.tick() - seaSlugStart;
+    const fishingAfterSeaSlug = level(main, 'Fishing');
+    if (fishingAfterSeaSlug < 70) {
+        throw Error(`haggis-stage4: Fishing after Sea Slug too low (${fishingAfterSeaSlug} < 70)`);
+    }
+
+    const travelStart = main.tick();
+    if (dialogOpen(main)) await send(main, m, { type: 'closeModal' });
+    await rubTeleport(
+        main,
+        FISHING_GLORY_IDS,
+        1,
+        p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515,
+        isStopped,
+    );
+    await walkWaypointsSafe(main, BARBARIAN_WAYPOINTS, isStopped);
+    const toBarbarianTicks = main.tick() - travelStart;
+
+    const flyStart = main.tick();
+    const driver = createFishingDriver(main, isStopped);
+    await runStagedFishing(driver, {
+        method: 'fly',
+        amount: 3000,
+        untilLevel: 99,
+        cap: Math.max(200, cap - (main.tick() - t0)),
+        maxAttempts: 2500,
+        progressTicks: 420,
+        xpRate: 25,
+        knife: { make1: SKILL_MULTI3_MAKE1_A, drop: true },
+    });
+    const flyFishingTicks = main.tick() - flyStart;
+
+    const fishingLevel = level(main, 'Fishing');
+    const fishingXp = xp(main, 'Fishing');
+    const totalElapsedTicks = main.tick() - t0;
+    return { toBankTicks, bankTicks, seaSlugTicks, fishingAfterSeaSlug, toBarbarianTicks, flyFishingTicks, fishingLevel, fishingXp, totalElapsedTicks };
+}
+
 /** Runs Stage 4 on an already-staged practice account: Ardougne bank -> Sea Slug -> Edgeville -> Barbarian fly 99. */
 export async function runHaggisStage4(
     mainName: string,
@@ -141,65 +203,10 @@ export async function runHaggisStage4(
     });
     const t0 = main.tick();
     const isStopped = () => stopFlag || main.tick() - t0 >= cap;
-    const m = meter(main, 'Fishing');
 
     try {
-        await tick(main, 3);
-        const walkBankStart = main.tick();
-        const bankWalk = await walkPath(
-            await sessionWalker(main),
-            [{ ...ARDOUGNE_SOUTH_BANK, tol: 2 }],
-            { maxTicks: 40, stop: isStopped },
-        );
-        if (!bankWalk.ok) throw Error(`haggis-stage4: walk to Ardougne south bank failed: ${bankWalk.detail ?? 'unknown'}`);
-        const toBankTicks = main.tick() - walkBankStart;
-
-        const bankStart = main.tick();
-        await withdrawStage4Pack(main, featherCount);
-        const bankTicks = main.tick() - bankStart;
-
-        const seaSlugStart = main.tick();
-        const questDone = await runSeaSlugQuest(main, {
-            keepAlive: true,
-            cap: Math.max(400, cap - (main.tick() - t0)),
-            stop: isStopped,
-        });
-        if (!questDone) throw Error('haggis-stage4: Sea Slug did not finish');
-        const seaSlugTicks = main.tick() - seaSlugStart;
-        const fishingAfterSeaSlug = level(main, 'Fishing');
-        if (fishingAfterSeaSlug < 70) {
-            throw Error(`haggis-stage4: Fishing after Sea Slug too low (${fishingAfterSeaSlug} < 70)`);
-        }
-
-        const travelStart = main.tick();
-        if (dialogOpen(main)) await send(main, m, { type: 'closeModal' });
-        await rubTeleport(
-            main,
-            FISHING_GLORY_IDS,
-            1,
-            p => p.level === 0 && p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515,
-            isStopped,
-        );
-        await walkWaypointsSafe(main, BARBARIAN_WAYPOINTS, isStopped);
-        const toBarbarianTicks = main.tick() - travelStart;
-
-        const flyStart = main.tick();
-        const driver = createFishingDriver(main, isStopped);
-        await runStagedFishing(driver, {
-            method: 'fly',
-            amount: 3000,
-            untilLevel: 99,
-            cap: Math.max(200, cap - (main.tick() - t0)),
-            maxAttempts: 2500,
-            progressTicks: 420,
-            xpRate: 25,
-            knife: { make1: SKILL_MULTI3_MAKE1_A, drop: true },
-        });
-        const flyFishingTicks = main.tick() - flyStart;
-
-        const fishingLevel = level(main, 'Fishing');
-        const fishingXp = xp(main, 'Fishing');
-        const totalElapsedTicks = main.tick() - t0;
+        const phases = await seaSlugAndFly(main, isStopped, cap, featherCount);
+        const { seaSlugTicks, flyFishingTicks, fishingLevel, fishingXp, totalElapsedTicks } = phases;
         const passed = fishingLevel >= 99 && fishingXp >= xpForLevel(99) && totalElapsedTicks <= cap;
         settling = true;
         const ok = await settle(
@@ -210,19 +217,7 @@ export async function runHaggisStage4(
         if (!ok) {
             throw Error(`haggis-stage4 failed end checks: fishing=${fishingLevel} xp=${fishingXp} total=${totalElapsedTicks}`);
         }
-        return {
-            phases: {
-                toBankTicks,
-                bankTicks,
-                seaSlugTicks,
-                fishingAfterSeaSlug,
-                toBarbarianTicks,
-                flyFishingTicks,
-                fishingLevel,
-                fishingXp,
-                totalElapsedTicks,
-            },
-        };
+        return { phases };
     } catch (error) {
         stopFlag = true;
         settling = true;

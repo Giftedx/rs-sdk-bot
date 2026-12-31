@@ -408,7 +408,7 @@ function selectCutGemBatch<T extends { id: number; slot: number }>(
 }
 
 /** Cut gems at 5/tick across deterministic tier boundaries; optionally pre-request next helper or open bank on final <5 tick. */
-async function cutUnlockedGems(
+export async function cutUnlockedGems(
  spec: Session,
  target: number,
  deadlineTick: number,

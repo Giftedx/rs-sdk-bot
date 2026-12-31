@@ -2,7 +2,7 @@
 // and 2x perfect gold bars (2365) from Witchaven Dungeon for sweep('crest', 'Family Crest').
 // Usage: bun scripts/route/crest-prep.ts <account>
 import { gameTextWatch } from '../../packages/core/src/game-messages';
-import { mealIds } from '../../packages/core/src/meals';
+import { isMeal, mealIds } from '../../packages/core/src/meals';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { isShopItemDrained, shelfClock } from '../../packages/core/src/shop-memory';
@@ -30,6 +30,7 @@ import { ARDOUGNE_GEM_MERCHANT, ARDOUGNE_GEM_MERCHANT_NPC, ardougneRubyGone, las
 import { XP_RATE } from '../../packages/core/src/content-facts';
 import { componentId } from '../../packages/core/src/logout';
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
+import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { mineItem, runMiningSession } from '../../packages/workers/src/gather/mining';
@@ -574,7 +575,32 @@ export async function leaveGoldRooms(q: QuestPrepHandle): Promise<void> {
     }
 }
 
+/**
+ * The slots to drop so that `want` ores have room: a click on a rock with a full pack opens a window and mines nothing. A raw fish goes
+ * when the pack holds its cooked fish, then the junk fish of the big net, then a meal of which the pack holds another, then the fishing gear.
+ */
+export function goldRoomDrops(pack: readonly { id: number; slot: number }[], want: number): number[] {
+    const I = CREST_PREP_ITEMS, has = (id: number) => pack.some(i => i.id === id);
+    // The harpoon gives either fish, so only these two leave spare raw ones.
+    const raw = new Map<number, number>([[I.rawTuna, I.tuna], [I.rawSwordfish, I.swordfish]]);
+    const gear = new Set<number>([I.smallNet, I.bigNet, I.harpoon]);
+    const rank = (i: { id: number; slot: number }): number => {
+        const cooked = raw.get(i.id);
+        if (cooked !== undefined) return has(cooked) ? 0 : -1;
+        if (JUNK_NET_DROPS.has(i.id)) return 1;
+        if (isMeal(i.id)) return pack.find(x => x.id === i.id) !== i ? 2 : -1;
+        return gear.has(i.id) ? 3 : -1;
+    };
+    return pack.map(i => ({ slot: i.slot, rank: rank(i) })).filter(i => i.rank >= 0).sort((x, y) => x.rank - y.rank)
+        .slice(0, Math.max(0, want - (28 - pack.length))).map(i => i.slot);
+}
+
 async function minePerfectOre(q: QuestPrepHandle, want: number): Promise<void> {
+    const drops = goldRoomDrops(q.inv() as { id: number; slot: number }[], want - q.cnt(CREST_PREP_ITEMS.perfectOre)), held = q.inv().length;
+    if (drops.length) {
+        await dropSlotsBurst((a) => q.s.direct(a), drops, { step: () => q.waitTicks(1), reason: 'room for the ore' });
+        await q.waitUntil(() => q.inv().length <= held - drops.length, 4);
+    }
     await q.walk('to perfect gold rocks', [{ x: 2737, z: 9687, tol: 2 }]);
     const deadline = q.s.tick() + 240;
     await mineItem(q.s, {

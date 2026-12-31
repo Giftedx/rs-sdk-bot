@@ -1,7 +1,7 @@
 // Run the fresh-clock Attack 99 specialist route from Tutorial Island through Waterfall Quest, Tree Gnome Village, Fight Arena, and Vampire Slayer.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { finish, getWorld, openBot, serverFromEnv, warmStaticBotTables } from '../packages/core/src/bot';
+import { finish, openBot, serverFromEnv } from '../packages/core/src/bot';
 import { protectedFromMelee } from '../packages/core/src/danger';
 import { withDoorPolicy } from '../packages/core/src/door-policy';
 import type { Session } from '../packages/core/src/inprocess';
@@ -13,7 +13,7 @@ import { questFlags } from '../packages/core/src/quest-status';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { applyKnownDoorBlocks, sessionWalker, walkPath } from '../packages/core/src/walk';
 import { runQuestArena } from './generated/quest-arena';
-import { warmLastPages } from './generated/last-page';
+import { warmQuestWalks } from './quest-warm';
 import { runQuestTree } from './generated/quest-tree';
 import {
     configureSpecialistGuardEnv,
@@ -993,13 +993,6 @@ function questRun(s: Session, cap: () => number, stop: StopFn, milestone: (step:
     };
 }
 
-/** The first quest walk loads the world graph and the talk pages (0.7 s). Before the login that costs no tick. */
-async function warmQuestWalks(): Promise<void> {
-    const [world, { sweepPlan }] = await Promise.all([getWorld(), import('../packages/workers/src/quest/sweep-travel'), warmStaticBotTables()]);
-    warmLastPages();
-    await sweepPlan(world, { x: 2542, z: 3169, level: 0 }, { x: 2504, z: 3192, level: 0 }, { skills: {}, varps: {}, items: [] }, 10_000).catch(() => null);
-}
-
 async function main(): Promise<void> {
     const bot = process.argv[2] ?? '';
     const capArg = process.argv.slice(3).find(a => /^\d+$/.test(a));
@@ -1027,7 +1020,7 @@ async function main(): Promise<void> {
         let ended = false;
         let stopRequested = false;
         try {
-            if (quests) await warmQuestWalks();
+            if (quests) await warmQuestWalks({ x: 2542, z: 3169 }, { x: 2504, z: 3192 });
             await awaitHolderBeforeLogin({ root, bot, supplierName, stop: () => existsSync(join(root, '.practice', `stop-${bot}`)) });
         } catch (e) {
             await finish([], false, String(e));

@@ -738,6 +738,8 @@ export function waterfallKitShort(flags: Flags, owned: CountOf, pack: CountOf): 
 /** The most that the pack holds at the start of Doric's Quest: with one item more its sweep banks the rope of Waterfall Quest
  *  (hosted run 51767230945). So runes that Betty did not take are dropped. */
 const DORIC_PACK = 14;
+/** Ned's rope, bought on the way past Draynor. */
+export const nedRopeStop = (q: StopHandle): Promise<void> => logged('ned', q, ROPE, () => gatherNear(q, [{ id: ROPE, count: 1, how: 'npc' }], NED, 4));
 /**
  * From the Draynor bank to the clay of Doric's Quest at Rimmington: Ned's rope and Betty's two earth runes, 46 tiles more
  * than the plain way. Waterfall Quest then needs no shop, and the account can go on from Doric straight to Almera
@@ -750,7 +752,7 @@ const DORIC_PACK = 14;
  * extra:kitchen-to-waterfall-walk-dear beside extra:kitchen-to-waterfall-live-low).
  */
 export async function waterfallKitStop(q: StopHandle, cheese = false, visit = {
-    ned: () => logged('ned', q, ROPE, () => gatherNear(q, [{ id: ROPE, count: 1, how: 'npc' }], NED, 4)),
+    ned: () => nedRopeStop(q),
     betty: (earth: number) => atShop(q, 'betty', EARTH_RUNE, BETTY, /^betty$/i, () => bettyTrade(q, earth)),
 }): Promise<void> {
     const short = () => waterfallKitShort(flagsOf(q), id => owned(q, id), q.cnt), purse = bettyPurse(q);

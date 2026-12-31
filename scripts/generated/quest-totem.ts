@@ -80,14 +80,24 @@ export async function totemBoat(q: Pick<Quest,'s'|'walk'|'guard'|'cnt'|'lvl'|'ne
     console.log('TOTEM_BOAT '+JSON.stringify({id,coins:t.coins,before,after:q.cnt(995)}));
 }
 
-export async function completeTotem(q: Quest, boat = totemBoat) {
+/** What a route does in place of a part of the quest. */
+export interface TotemHooks {
+    /** The stage that the caller knows: 0 for an account that has just left the tutorial. Without it the journal is read. */
+    stage?: number;
+    /** Brings the account to Thieving 21 between the depot and Wizard Cromperty. Without it the level is needed at the start. */
+    train?: () => Promise<void>;
+    /** Brings the account from the mansion to Karamja. Without it Captain Barnaby does. */
+    home?: () => Promise<void>;
+}
+export async function completeTotem(q: Quest, boat = totemBoat, hooks: TotemHooks = {}) {
     const state = () => questFlags(q.s.client)?.find(f => f.name === 'Tribal Totem')?.state ?? 'unknown';
     if (!await q.waitUntil(() => state() !== 'unknown' && !!q.pos() && Array.isArray(q.st()?.inventory),20))
         throw Error('Totem entry state unobserved');
     if (state() === 'complete') throw Error('Tribal Totem already complete');
-    let stage = await readTotemStage(q);
+    let stage = hooks.stage ?? await readTotemStage(q);
     if (stage === 5) throw Error('Tribal Totem already complete');
-    if ((q.s.sdk.getSkill('Thieving')?.level ?? 0) < 21) throw Error('Totem requires Thieving 21');
+    const skilled = () => (q.s.sdk.getSkill('Thieving')?.level ?? 0) >= 21;
+    if (!skilled() && !hooks.train) throw Error('Totem requires Thieving 21');
     const magic = q.s.sdk.getSkill('Magic')?.level ?? 0, law = q.cnt(563);
     const plagueCity = questFlags(q.s.client)?.find(f => f.name === 'Plague City')?.state ?? 'unknown';
     const position = q.pos();
@@ -166,6 +176,9 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
         q.milestone(3);
     }
 
+    if (!skilled()) await hooks.train?.();
+    if (!skilled()) throw Error('Totem requires Thieving 21');
+
     // 3. Wizard Cromperty: "So what have you invented?", "Can I be teleported please?", "Yes, that sounds good."
     const runeMysteries = questFlags(q.s.client)?.find(f => f.name === 'Rune Mysteries Quest')?.state ?? 'unknown';
     await q.walk('to cromperty', [{ x: CROMPERTY.x, z: CROMPERTY.z - 1, tol: 2 }]);
@@ -211,6 +224,8 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
     await itemMessage('take totem', () => { const g = dropped(ITEM.totem); if (g) return q.s.bot.pickupItem(g); const c = chest(); return c ? q.opLoc(c, 1) : q.waitTicks(1); }, () => q.has(ITEM.totem), 8, 5);
     q.milestone('totem');
 
+    if (hooks.home) await hooks.home();
+    else {
     // 6. Out: the stairs down, the totem door opens from inside (quest_totem.rs2:1-6); Captain Barnaby to Brimhaven.
     await q.walk('to stairs top', [{ x: STAIRSTOP.x, z: STAIRSTOP.z - 1, tol: 1 }]);
     await q.step('stairs down', () => q.opLoc(q.locAt(STAIRSTOP.x, STAIRSTOP.z) ?? STAIRSTOP, 1), () => lv() === 0, 10, 4);
@@ -218,6 +233,7 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
     await q.dash('hall', 2635, 3322, 0);
     await q.openDoor('totem door', 2635, 3321);
     await boat(q, 'npc:captain_barnaby:brimhaven@2679,3275');
+    }
     }
 
     // 7. Kangai Mau takes the totem.

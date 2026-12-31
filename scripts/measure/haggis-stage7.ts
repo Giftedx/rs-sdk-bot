@@ -405,9 +405,9 @@ async function gamesRoomExit(main: Session, isStopped: () => boolean) {
     }
 }
 
-export async function finishHerblore(main: Session, hm: Meter, drops = false) {
-    const herbJobs: Job[] = [];
-    const steps = drops ? HERB_DROPS.map(({ band, count }) => ({ band, actions: count }))
+export async function finishHerblore(main: Session, hm: Meter, drops = false, jobs?: Job[]) {
+    const herbJobs: Job[] = jobs ? [...jobs] : [];
+    const steps = jobs ? [] : drops ? HERB_DROPS.map(({ band, count }) => ({ band, actions: count }))
         : ladder(HERBLORE, level(main, 'Herblore')).filter(s => s.band.out);
     for (const st of steps) {
         const [unf, sec] = Object.keys(st.band.inputs);
@@ -424,7 +424,7 @@ export async function finishHerblore(main: Session, hm: Meter, drops = false) {
     });
     if (!herbOk) throw Error('haggis-stage7: Herblore bankProduction failed');
     if (level(main, 'Herblore') < 99 || xp(main, 'Herblore') < xpForLevel(99)) {
-        if (drops) throw Error('Dropped herbs did not reach Herblore 99');
+        if (drops || jobs) throw Error('The herbs did not reach Herblore 99');
         const topUp: Job[] = Array.from({ length: 2 }, () => ({
             use: 111,
             on: 247,

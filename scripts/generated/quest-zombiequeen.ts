@@ -125,7 +125,7 @@ try {
     const PAGE_CUTS_MAX = 4;
     const DELAYED_PAGE_ACT = new Set(['gallows']);
     const NO_UNDEAD_ACT = new Set(['sacks', 'ivory beads', 'dead beads', 'bone key', 'gate', 'rocks down', 'rocks up', 'gate out', 'exit', 'remains on dolmen']);
-    const act = async (label: string, send: () => unknown, pats: RegExp[], ok: () => boolean, ticks = 25, tries = 5, onChoice?: () => void, started?: () => boolean) => {
+    const act = async (label: string, send: () => unknown, pats: RegExp[], ok: () => boolean, ticks = 25, tries = 5, onChoice?: () => void, started?: () => boolean, stepBack?: () => Promise<void>): Promise<void> => {
         for (let i = 0, cuts = 0; i < tries && !ok(); i++) {
             await q.guard(label);
             const plan = i === 0 ? q.planFor(label) : undefined;
@@ -149,6 +149,10 @@ try {
             if (!ok() && q.dialogOpen()) await answer(pats, ok, Math.max(1, ticks - (q.T() - sentAt)), onChoice, planState);
         }
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8);
+        if (!ok() && stepBack) {
+            await stepBack();
+            return act(label, send, pats, ok, ticks, tries, onChoice, started);
+        }
         if (!ok()) await q.fail(label);
     };
     const drop = async (label: string, ids: number[]) => {
@@ -342,8 +346,12 @@ try {
         }
         // The scrolls are read outside: here a hit can close the page.
         if (needsRemains()) {
-            await q.walk('to gallows', [{ x: GALLOWS.x - 1, z: GALLOWS.z, tol: 2 }]);
-            await act('gallows', () => q.opLoc(loc(GALLOWS), 2), [/yes, i may find something/i], () => q.has(ITEM.zbones), 25, 4);
+            const toGallows = () => q.walk('to gallows', [{ x: GALLOWS.x - 1, z: GALLOWS.z, tol: 2 }]);
+            await toGallows();
+            // An undead that the session does not see hit seed 12 of hosted run 52926373365 every 4 ticks and closed each page. The
+            // walk to the sacks and back leaves it behind, or brings it into view.
+            await act('gallows', () => q.opLoc(loc(GALLOWS), 2), [/yes, i may find something/i], () => q.has(ITEM.zbones), 25, 4, undefined, undefined,
+                async () => { await q.walk('to sacks', [{ x: SACKS.x - 1, z: SACKS.z, tol: 2 }]); await clearUndead('gallows'); await toGallows(); });
         }
         if (needsSacks()) {
             await q.walk('to sacks', [{ x: SACKS.x - 1, z: SACKS.z, tol: 2 }]);

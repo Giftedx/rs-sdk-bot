@@ -293,7 +293,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     const acknowledgeTick = () => {
         cancelAckWait?.();
         cancelAckWait = null;
-        const generation = ++ackGeneration, since = performance.now();
+        const generation = ++ackGeneration, since = performance.now(), cpu0 = process.cpuUsage(), faults0 = process.resourceUsage().majorPageFault;
         let turns = 0;
         const check = () => {
             cancelAckWait?.();
@@ -352,6 +352,11 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             ackStat.ticks++; if (scriptTick) ackStat.scriptTicks++;
             if (busy) { ackStat.capped++; ackStat.cappedMs += held; }
             if (held > 2) { ackStat.held++; ackStat.heldMs += held; }
+            // A hold over 400 ms fails a scored rehearsal. CPU near the hold is work or a garbage collection, much less is a wait.
+            if (held > 400) {
+                const cpu = process.cpuUsage(cpu0), memory = process.memoryUsage();
+                console.log('SLOW_TICK ' + JSON.stringify({ tick: state.getTick(), ms: Math.round(held), userMs: Math.round(cpu.user / 1000), systemMs: Math.round(cpu.system / 1000), faults: process.resourceUsage().majorPageFault - faults0, rssMb: Math.round(memory.rss / 2 ** 20), heapMb: Math.round(memory.heapUsed / 2 ** 20), routes }));
+            }
             if (ackFile && held > 2) {
                 let sdkLabel = '-';
                 if (inFlight.size > 0) {

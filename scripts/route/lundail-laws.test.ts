@@ -407,6 +407,8 @@ test('the alch row runs the laps that the quests to Troll Romance leave to Agili
     expect(pendingQuestAgilityXp(() => true)).toBe(0);
     expect(parseLapsToAgility(undefined)).toBeUndefined();
     expect(parseLapsToAgility('99')).toBe(99);
+    expect(parseLapsToAgility('99', '1')).toBeUndefined();
+    expect(parseLapsToAgility('99', '0')).toBe(99);
     expect(() => parseLapsToAgility('40')).toThrow('LAPS_TO_AGILITY');
     expect([...parseLateQuests('Horror from the Deep, The Fremennik Trials')]).toEqual(['Horror from the Deep', 'The Fremennik Trials']);
     expect(pendingQuestMagicXp(() => false, parseLateQuests('Horror from the Deep'))).toBe(pendingQuestMagicXp(() => false) - 116_550);

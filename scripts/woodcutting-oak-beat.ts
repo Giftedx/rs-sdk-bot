@@ -10,10 +10,10 @@ import { waitTicks } from '../packages/core/src/ticks';
 import { expandPath, type PathTile } from '../packages/core/src/walk';
 import { xpForLevel } from '../packages/planner/src/curve';
 import { KnifeThrower, PRAYER_GEAR, readyChopper, readyThrower, runOakBeat, stopThrower } from '../packages/workers/src/gather/oak-beat';
-import { OAK_START, onOakGround } from '../packages/workers/src/gather/oak-plan';
+import { OAK_START, onOakGround, throwerFault } from '../packages/workers/src/gather/oak-plan';
 import { WOODCUTTING_OAK_KIT } from '../packages/workers/src/logistics/specialist-supply';
 import { findLongPath, initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
-import { companionName, externalSupplierName, openCompanion, openHelperAndMain, receiveTradeFast, rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm } from './gathering-specialist-lib';
+import { companionName, externalSupplierName, itemQty, openCompanion, openHelperAndMain, receiveTradeFast, rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm } from './gathering-specialist-lib';
 
 export const GLORY_IDS = [1712, 1710, 1708, 1706] as const;
 const EDGEVILLE: PathTile = { x: 3087, z: 3496 };
@@ -73,6 +73,16 @@ export async function runToOaks(s: Session, path: readonly PathTile[], stop: () 
     throw Error(`the way to the oaks ended at ${last?.x},${last?.z}`);
 }
 
+export const KNIVES = 864;
+/** What the helper that throws lacks, from its own state in the game, or undefined. */
+export const throwerFaultOf = (s: Session): string | undefined => {
+    const st = s.sdk.getState(), p = st?.player;
+    return throwerFault({
+        skills: Object.fromEntries(['Ranged', 'Attack', 'Strength', 'Defence', 'Magic', 'Prayer'].map(k => [k, s.sdk.getSkill(k)?.baseLevel ?? 1])),
+        knives: itemQty(s, KNIVES) + (st?.equipment.find(i => i?.id === KNIVES)?.count ?? 0), at: p ? { x: p.worldX, z: p.worldZ } : undefined,
+    });
+};
+
 export async function runOakRoute(account: string, helperName: string, cap: number): Promise<void> {
     // The helper stands still until the woodcutter comes.
     process.env.STALL_TICKS ??= '3000';
@@ -80,7 +90,7 @@ export async function runOakRoute(account: string, helperName: string, cap: numb
     if (!helperAccount) throw Error('the oak route needs a helper that throws: name it in THROWER or TANKS');
     const path = oakPath();
     let halted = false;
-    const second = await openCompanion(helperAccount, () => { halted = true; });
+    const second = await openCompanion(helperAccount, () => { halted = true; }, throwerFaultOf);
     await readyThrower(second);
     const { main, helper, stopped } = await openHelperAndMain(account, helperName);
     const t0 = main.tick();

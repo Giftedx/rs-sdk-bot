@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { prayerWanted } from '../src/quest/sweep-plan';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_VARP, feudArmed, feudNeeds, feudState, feudStep, feudWords, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudState, urchinToHire, feudWeak } from '../src/quest/feud';
+import { FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_VARP, feudArmed, feudNeeds, feudState, feudStep, feudWords, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudState, urchinToHire, feudWeak, openBandit, BANDIT_STREET } from '../src/quest/feud';
 
 const at = (stage: number, over: Partial<FeudState> = {}): FeudState => ({ ...feudState(stage, 0), ...over });
 const holds = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -132,4 +132,13 @@ test('the two fights wait for prayer points or for the hitpoints that they cost 
 
 test('the sweep fills the prayer points for the two fights', () => {
     expect(prayerWanted('feud', 99, false, true)).toBeGreaterThanOrEqual(50);
+});
+
+test('the talk with a bandit goes past the two in the closed house', () => {
+    const shut = [{ x: 3358, z: 2984, reachable: false }, { x: 3360, z: 2985 }];
+    expect(openBandit([...shut, { x: 3355, z: 2997, reachable: true }, { x: 3350, z: 3001 }])).toEqual({ x: 3355, z: 2997, tol: 1 });
+    // One behind another curtain does not count, and the tile of a walking npc comes before its place on the screen.
+    expect(openBandit([...shut, { x: 3357, z: 3002, reachable: false }, { x: 3354.5, z: 2998.5, tileX: 3354, tileZ: 2998 }])).toEqual({ x: 3354, z: 2998, tol: 1 });
+    expect(openBandit(shut)).toEqual(BANDIT_STREET);
+    expect(openBandit([])).toEqual(BANDIT_STREET);
 });

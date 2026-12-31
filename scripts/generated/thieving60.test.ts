@@ -28,4 +28,8 @@ test('the Brimhaven leg uses the shared walker, a spot with no path ends the run
     expect(source).toContain('const moved = await s.bot.walkTo(t.spot.x, t.spot.z, 3);');
     expect(source).toMatch(/!moved\.success && \/\^no path to\/i\.test\(moved\.message/);
     expect(source).toContain('while (hp() < boatHp() && !died && left() > 0) await rest();');
+    // At 9 of 10 Hitpoints a Scorpion (combat 14) is deadly ground and the walker has no route.
+    const body = /const boatHp = \(\) => ([^;]+);/.exec(source)![1]!;
+    const boatHp = (base: number) => new Function('s', `return ${body};`)({ sdk: { getSkill: () => ({ baseLevel: base }) } });
+    expect([boatHp(10), boatHp(11), boatHp(50)]).toEqual([10, 10, 48]);
 });

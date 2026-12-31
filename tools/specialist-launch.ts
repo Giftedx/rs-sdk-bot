@@ -17,6 +17,7 @@ import {
     isActiveSpecialist,
     MAX_SPECIALIST_RUN_MS,
     SPECIALIST_BOARDS,
+    topLevel,
     specialistContext,
     specialistTokenPath,
 } from '../packages/core/src/specialist-launch';
@@ -220,7 +221,7 @@ export function validateHiscoreSnapshot(
         Number(leader.ticks) <= 0 ||
         !Number.isSafeInteger(leader.level) ||
         Number(leader.level) <= 0 ||
-        Number(leader.level) > 99 ||
+        Number(leader.level) > topLevel(board.name) ||
         typeof leader.name !== 'string' ||
         !leader.name
     ) {
@@ -308,7 +309,7 @@ export function assertMatchesMasterWorkerRelease(
  * The environment of the live job. The launch token holds its hash, so the job and the hash both take it from here.
  * TICK_RECORD=1 keeps the ticks of the live run, as every rehearsal does. The recorder takes about 0.3 ms a tick.
  */
-function liveJobEnv(
+export function liveJobEnv(
     env: Readonly<Record<string, string>>,
     o: { holder?: string; tanks?: string; runId: string },
 ): Record<string, string> {
@@ -425,7 +426,7 @@ export function validateHostedRehearsalReceipt(
         ? receipt.planTicks
         : (spec.planTicks ?? boardTicks);
 
-    const marginRequired = leader.level === 99 ? Math.ceil(leader.ticks * 0.02) : 1;
+    const marginRequired = leader.level === topLevel(board.name) ? Math.ceil(leader.ticks * 0.02) : 1;
     const marginObserved = leader.ticks - Math.max(planTicks, boardTicks);
     if (marginObserved < marginRequired) {
         throw Error(

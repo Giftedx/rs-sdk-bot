@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { packReady } from '../../../scripts/route/rc-body-loop';
-import { lawTalismanSource, airBatchEssence, airTalismanSpent, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, runTeleportLoop, tripRunes } from '../src/runecraft/teleport-loop';
+import { lawTalismanSource, airBatchEssence, airTalismanSpent, bodyBatchEssence, laterBatchEssence, lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, runTeleportLoop, tripRunes } from '../src/runecraft/teleport-loop';
 
 const goal = xpForLevel(99);
 
@@ -35,6 +35,13 @@ describe('Runecraft teleport loop', () => {
             expect(xpForLevel(from) + n * xp).toBeGreaterThanOrEqual(xpForLevel(to));
             expect(xpForLevel(from) + (n - 1) * xp).toBeLessThan(xpForLevel(to));
         }
+    });
+    test('with no Law altar one body batch reaches the goal, and it ends below the XP of the lamps', () => {
+        const early = goal - 500_000, xp = 121_000, n = bodyBatchEssence(xp, early);
+        expect(xp + n * 187.5).toBeGreaterThanOrEqual(early);
+        expect(xp + (n - 1) * 187.5).toBeLessThan(early);
+        expect(bodyBatchEssence(early, early)).toBe(0);
+        expect(bodyBatchEssence(0, early)).toBe(lowBatchEssence(0) + bodyBatchEssence(xpForLevel(20), early));
     });
     test('one stay at the essence bank mines for the body batch and the law batch', () => {
         const low = lowBatchEssence(xpForLevel(20)), law = lawBatchEssence(xpForLevel(54), 0, goal, 100);

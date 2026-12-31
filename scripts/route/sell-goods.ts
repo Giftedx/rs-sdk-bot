@@ -1,12 +1,14 @@
 // Sells spare goods of a young account at a store on its way, and buys what the next quest takes from the same store.
-// Usage: bun scripts/route/sell-goods.ts <account> <aemad|betty>
+// Usage: bun scripts/route/sell-goods.ts <account> <aemad|betty> [rope]
 //   aemad: the Waterfall Quest rewards (diamonds, gold bars) in East Ardougne, before the cake stall.
 //   betty: the runes of a new account that Waterfall does not take, for the two boats to Ardougne. Buys the earth runes.
+//   rope: buys Ned's rope between the Draynor bank and Betty, so the quest does not send the account back to Draynor (110 ticks).
 import { withdrawManyFast } from '../../packages/core/src/bank-fast';
 import { ensureBankOpen, walkFromBank } from '../../packages/core/src/bank-trip';
 import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
+import { nedRopeStop, routeHandle } from '../../packages/workers/src/quest/passing-stops';
 import { walk } from './smith-unlock';
 
 const COINS = 995, DRAYNOR_BANK = { x: 3093, z: 3243, level: 0 };
@@ -31,6 +33,7 @@ if (import.meta.main) {
         const amount = countById(s.sdk.getState()?.bank?.items ?? [], COINS);
         if (amount) await withdrawManyFast(s, [{ id: COINS, amount }]);
     }
+    if (process.argv[4] === 'rope' && !held(954)) await walkFromBank(s, () => nedRopeStop(routeHandle(s)));
     const coins = held(COINS);
     await walkFromBank(s, () => walk(s, store.tile, 'store'));
     const open = await s.bot.openShop(store.npc);

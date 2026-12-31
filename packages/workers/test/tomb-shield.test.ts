@@ -13,13 +13,13 @@ test('the walk in the tomb goes to a skeleton before it passes a guardian, and w
     expect(seen({ others: [{ x: 2544, z: 9827 }], sinceBlow: 4 })).toBe('hold');
 });
 
-test('the walk in the tomb goes on when no skeleton is near, no guardian is on the way, or one can hunt already', () => {
-    expect(seen({})).toBe('go');
-    expect(seen({ others: [{ x: 2553, z: 9826 }] })).toBe('go');
+test('the walk in the tomb waits with no skeleton near, and goes on when no guardian is on the way or one can hunt already', () => {
+    expect(seen({})).toBe('hold');
+    expect(seen({ others: [{ x: 2553, z: 9826 }] })).toBe('hold');
     expect(seen({ others: [{ x: 2544, z: 9827 }], giants: [{ x: 2536, z: 9819 }] })).toBe('go');
     expect(seen({ others: [{ x: 2544, z: 9827 }], giants: [{ x: 2542, z: 9824 }] })).toBe('go');
     // A skeleton whose side tiles are in the reach of the guardian does not help.
-    expect(seen({ others: [{ x: 2543, z: 9820 }] })).toBe('go');
+    expect(seen({ others: [{ x: 2543, z: 9820 }] })).toBe('hold');
 });
 
 /** A corridor with a guardian that never leaves the way, and a skeleton beside the start that never strikes. */

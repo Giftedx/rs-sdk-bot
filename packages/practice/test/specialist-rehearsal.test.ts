@@ -8,6 +8,8 @@ import {capabilityRevision, workerEntries} from '../../core/src/worker-release';
 import {missionSignature} from '../../core/src/session-admission';
 import {RELOG_SAVE_BYTES, RELOG_SAVE_TAG, withIronmanBlock} from '../../core/src/player-save';
 import {xpForLevel} from '../../planner/src/curve';
+import {BOARD_SKILLS} from '../../core/src/specialist-boards';
+import {SKILLS} from '../src/save-library';
 import {checkExpect, checkPassed, checkSpecialistSegment, ISOLATED_ENGINE_ENV, isolatedStackOptions, rehearsalChildEnv, rehearseLockstep, resolveSegmentSuppliers, stopHelperProcs, SUPPLIER_ONLINE_TIMEOUT_MS, TickWindow, waitForSuppliersOnline, type HelperProcHandle, type Segment} from '../src/rehearse';
 import {computeSuppliersDigest, confirmLivingSession, observedSupplies, parseAckEvidence, scoredClock, SPECIALIST_TICK_MS, successfulWorkerLog} from '../src/specialist-rehearsal';
 
@@ -33,6 +35,29 @@ test('takes the final board and whole clocks from a current-rate level 99 engine
     expect(() => scoredClock(engineSave(305, 306), 'Ranged')).toThrow(/clock/);
     const corrupt = engineSave(); corrupt[24] ^= 1;
     expect(() => scoredClock(corrupt, 'Ranged')).toThrow(/CRC/);
+});
+
+/** A save with a level for each skill of the board Overall. Skill i reached its level at tick 100 + i. */
+function maxedSave(low?: string) {
+    const bytes = engineSave();
+    SKILLS.forEach((name, i) => {
+        if (!BOARD_SKILLS.includes(name)) return;
+        const level = name === low ? 98 : 99;
+        bytes.writeInt32BE(xpForLevel(level) * 10, 28 + i * 5);
+        bytes.writeUInt8(level, 32 + i * 5);
+        bytes.writeInt32BE(100 + i, 150 + i * 4);
+        bytes.writeBigUInt64BE(BigInt((100 + i) * 400), 150 + 21 * 4 + (1 + i) * 8);
+    });
+    bytes.writeUInt32BE(Bun.hash.crc32(bytes.subarray(0, -4)) >>> 0, bytes.length - 4);
+    return bytes;
+}
+
+test('the board Overall takes the time of the last skill and refuses a save without level 99 in all skills', () => {
+    const last = Math.max(...BOARD_SKILLS.map(name => SKILLS.indexOf(name)));
+    expect(BOARD_SKILLS).toHaveLength(20);
+    expect(scoredClock(maxedSave(), 'Overall')).toEqual({endPlaytime: 305, boardTick: 100 + last});
+    for (const name of BOARD_SKILLS) expect(() => scoredClock(maxedSave(name), 'Overall')).toThrow('level 99 in all skills');
+    expect(() => scoredClock(engineSave(), 'Overall')).toThrow('level 99 in all skills');
 });
 
 function taggedSave(relogs: number, boardRelogs: number, tickMs = 400) {

@@ -32,6 +32,7 @@ import {
  withSpecialistFleet,
  type SupplyEntry,
 } from './fast-skills-lib';
+import { relogWait } from '../packages/workers/src/quest/prep-utils';
 
 // Walkable exit_coord tiles adjacent to Air (2452) and Body (2457) Mysterious Ruins.
 export const AIR_RUINS = { x: 2983, z: 3288, level: 0 } as const;
@@ -49,6 +50,8 @@ export const MEMBERS_RC_ALTARS = {
     law: { altarId: 2485, ruinsId: 2459, talismanId: 1458, crafter: LAW_ALTAR_CRAFTER, stand: LAW_ALTAR_STAND },
 } as const;
 export const BODY_RUNNER_COUNT = 22;
+/** One trip of a runner from its trade to the bank of Edgeville and back to the altar. */
+const RUNNER_TRIP_TICKS = 135;
 
 export const RUNECRAFT_SUPPLY_BILL: readonly SupplyEntry[] = [
  { itemId: ITEM_IDS.amulet_of_glory_4, item: 'Amulet of glory(4)', count: 1 },
@@ -424,7 +427,7 @@ export async function runRunecraftSpecialist(
  export async function runRunecraftExternal(
  spec: Session,
  supplierNames: readonly string[],
- opts: { cap: number; target?: number; altar?: keyof typeof MEMBERS_RC_ALTARS },
+ opts: { cap: number; target?: number; altar?: keyof typeof MEMBERS_RC_ALTARS; bursts?: boolean },
 ): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
  assertCatalogItems(RUNECRAFT_SUPPLY_BILL);
  if (!supplierNames.length) throw Error('runecraft external mode requires at least 1 supplier');
@@ -434,15 +437,17 @@ export async function runRunecraftSpecialist(
   opts.altar ?? (envAltar === 'law' || envAltar === 'nature' ? envAltar : 'body');
  const activeAltar = MEMBERS_RC_ALTARS[altarKey];
  const start = spec.tick();
- const deadline = start + opts.cap;
+ let deadline = start + opts.cap, spent = 0;
 
  await skipTutorialFast(spec, deadline);
- await dropItemsFast(spec, new Set(), deadline);
-
  const glorySet = new Set<number>(GLORY_IDS);
- await fastTradeExternalReceive(spec, supplierNames, {
+ // A longer run brings its own glory, and it can start this leg again behind an altar trade.
+ await dropItemsFast(spec, new Set([...GLORY_IDS, ITEM_IDS.air_talisman, ITEM_IDS.body_talisman, ITEM_IDS.blankrune]), deadline);
+ const holds = (id: number) => countItem(spec.sdk.getInventory(), id) > 0;
+ const glory = spec.sdk.getInventory().some(i => glorySet.has(i.id));
+ if (!glory || !holds(ITEM_IDS.body_talisman)) await fastTradeExternalReceive(spec, supplierNames, {
   acceptOffer: offer =>
-   offer.some(o => glorySet.has(o.id)) && offer.some(o => o.id === activeAltar.talismanId || o.id === ITEM_IDS.body_talisman),
+   (glory || offer.some(o => glorySet.has(o.id))) && offer.some(o => o.id === activeAltar.talismanId || o.id === ITEM_IDS.body_talisman),
   deadlineTick: deadline,
  });
 
@@ -510,7 +515,33 @@ export async function runRunecraftSpecialist(
 
  const runnerCooldowns = new Map<string, number>();
  const runnerLastTraded = new Map<string, number>();
+ const atStand = (p: { x: number; z: number; worldX?: number; worldZ?: number }) =>
+  Math.max(Math.abs((p.worldX ?? p.x) - activeAltar.stand.x), Math.abs((p.worldZ ?? p.z) - activeAltar.stand.z)) <= 3;
+ const names = new Set(supplierNames.map(n => n.toLowerCase()));
+ const ready = () => spec.sdk.getNearbyPlayers().filter(p => names.has(p.name.toLowerCase()) && atStand(p)
+  && (runnerCooldowns.get(p.name.toLowerCase()) ?? -Infinity) <= spec.tick()).length;
+ // A few runners cannot feed the altar without a break. The account logs out while they bank, and a login costs less than the wait.
+ let away = RUNNER_TRIP_TICKS, crew = 0, trades = 0, breaks = 0, lastTrade = spec.tick();
+ const pause = async () => {
+  crew = Math.max(crew, trades);
+  const old: Session = spec, at = old.tick(), next = await relogWait(old, 'body runners', Math.max(20, away - (at - lastTrade)));
+  if (!next) return false;
+  spec = next;
+  breaks++;
+  // The clock of the old session can go on after its logout.
+  spent += at;
+  deadline -= at;
+  runnerCooldowns.clear();
+  runnerLastTraded.clear();
+  trades = 0;
+  await waitUntil(spec, () => ready() > 0, { timeoutTicks: 8 });
+  const back = ready();
+  away = Math.min(400, Math.max(60, away + (back < crew ? 12 : -2)));
+  console.log(`RC_BREAK n=${breaks} back=${back}/${crew} next=${away} rc=${skillLevel(spec, 'Runecraft')}`);
+  return true;
+ };
  while (skillLevel(spec, 'Runecraft') < target && spec.tick() < deadline) {
+  if (opts.bursts && trades > 0 && !await waitUntil(spec, () => ready() > 0, { timeoutTicks: 2 })) await pause();
   await fastTradeExternalReceive(spec, supplierNames, {
    acceptOffer: offer => offer.some(o => o.id === ITEM_IDS.blankrune) && offer.every(o => o.id === ITEM_IDS.blankrune),
    deadlineTick: deadline,
@@ -518,18 +549,20 @@ export async function runRunecraftSpecialist(
    cooldownTicks: 45,
    cooldowns: runnerCooldowns,
    lastTradedTick: runnerLastTraded,
-   canStand: p => Math.max(Math.abs((p.worldX ?? p.x) - activeAltar.stand.x), Math.abs((p.worldZ ?? p.z) - activeAltar.stand.z)) <= 3,
+   canStand: atStand,
   });
+  trades++;
+  lastTrade = spec.tick();
   await craftAtAltar(spec, activeAltar.altarId, deadline);
  }
 
  const level = skillLevel(spec, 'Runecraft');
  const xp = skillXp(spec, 'Runecraft');
  const ok = level >= target && xp >= (target === 99 ? goalXp() : 0);
- const ticks = spec.tick() - start;
+ const ticks = spent + spec.tick() - start;
  return {
   ok,
-  detail: `skill=runecraft level=${level} xp=${xp} ticks=${ticks}`,
+  detail: `skill=runecraft level=${level} xp=${xp} ticks=${ticks}${breaks ? ` breaks=${breaks}` : ''}`,
   ticks,
   level,
   xp,
@@ -545,7 +578,7 @@ if (import.meta.main) {
  const externalSuppliers = parseExternalSuppliers(cfg.env);
  if (externalSuppliers.length > 0) {
   await withSingleSpecialist(cfg.account, spec =>
-   runRunecraftExternal(spec, externalSuppliers, { cap: cfg.cap, target: cfg.target }),
+   runRunecraftExternal(spec, externalSuppliers, { cap: cfg.cap, target: cfg.target, bursts: cfg.env.RC_BURSTS === '1' }),
   );
  } else {
   await withSpecialistFleet(cfg.account, cfg.helpers, (spec, helpers) =>
