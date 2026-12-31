@@ -1,4 +1,6 @@
 // The choices of the rock crab trainer (scripts/iron-crabs.ts): which crab next, where to stand to wake one, when to eat.
+import { xpForLevel } from '../packages/core/src/xp-curve';
+
 export interface CrabNpc {
     index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; hp: number | null;
     targetIndex: number; inCombat: boolean; optionsWithIndex?: readonly { text: string; opIndex: number }[];
@@ -15,12 +17,37 @@ const ZONE = 21;
  * (hosted run 52929857929). */
 export const AREA_SPOTS: readonly Spot[] = [{ x: 2706, z: 3700 }, { x: 2690, z: 3698 }, { x: 2726, z: 3704 }];
 /** Out of the reach of the crabs, to rest without a meal. */
-/** Burst of Strength (5%): index 1, a point each 20 ticks. */
-export const BURST = { index: 1, factor: 1.05 };
+/** The prayers for Strength. `cost`: the points for one tick, which the server takes for each tick that a prayer is on (prayer.rs2). */
+export const STRENGTH_PRAYERS = [{ index: 1, level: 4, factor: 1.05, cost: 3 / 60 }, { index: 4, level: 13, factor: 1.1, cost: 6 / 60 }, { index: 10, level: 31, factor: 1.15, cost: 12 / 60 }] as const;
 /** The highest hit with an aggressive style (combat formula of the server: level + 3 + 8, bonus + 64, over 640). */
 export const maxHit = (level: number, bonus: number, factor = 1): number => Math.floor(0.5 + (Math.floor(level * factor) + 11) * (bonus + 64) / 640);
-/** True where the prayer lifts the highest hit by one. At the other levels its points buy nothing. */
-export const burstPays = (level: number, bonus: number): boolean => maxHit(level, bonus, BURST.factor) > maxHit(level, bonus);
+/**
+ * The prayer for the swings at the present level, or undefined to save the points: they go first to the levels where one point adds
+ * the most damage up to the goal. A prayer is on for one tick a swing.
+ */
+export function swingPrayer(level: number, goal: number, points: number, prayerLevel: number, bonus: number): number | undefined {
+    const steps: { level: number; index: number; rate: number; cost: number }[] = [];
+    for (let at = level; at < goal; at++) {
+        const base = maxHit(at, bonus);
+        const swings = (xpForLevel(at + 1) - xpForLevel(at)) / 100 / (base / 2);
+        let gain = 0, cost = 0;
+        for (;;) {
+            const next = STRENGTH_PRAYERS.filter(p => prayerLevel >= p.level && p.cost > cost && maxHit(at, bonus, p.factor) - base > gain)
+                .map(p => ({ p, rate: (maxHit(at, bonus, p.factor) - base - gain) / (p.cost - cost) })).sort((a, b) => b.rate - a.rate)[0];
+            if (!next) break;
+            steps.push({ level: at, index: next.p.index, rate: next.rate, cost: swings * (next.p.cost - cost) });
+            gain = maxHit(at, bonus, next.p.factor) - base; cost = next.p.cost;
+        }
+    }
+    steps.sort((a, b) => b.rate - a.rate || a.level - b.level);
+    let left = points, found: number | undefined;
+    for (const step of steps) {
+        if (left <= 0) break;
+        left -= step.cost;
+        if (step.level === level) found = step.index;
+    }
+    return found;
+}
 export const REST_SPOT: Spot = { x: 2690, z: 3698 };
 /**
  * A rock wakes only for a player who came into a new area in the last 1,000 ticks (engine Player.ts updateAfkZones): the two last areas

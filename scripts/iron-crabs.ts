@@ -15,9 +15,9 @@ import { mealIds } from '../packages/core/src/meals';
 import { setCombatStyleSeen } from '../packages/core/src/open-board-style';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { prayAtAltar } from '../packages/workers/src/logistics/recover';
-import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
+import { createCombatSwingTracker, equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { giantStyle } from '../packages/workers/src/combat/melee-gather';
-import { AREA_SPOTS, Areas, attackOp, bestWeapon, BURST, burstPays, weaponStrength, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { AREA_SPOTS, Areas, attackOp, bestWeapon, STRENGTH_PRAYERS, swingPrayer, weaponStrength, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
 
 /** The walk to a new area starts here at the first gap between two crabs, and here in any case (the rule: 1,000). */
 const AREA_TICKS = 880, AREA_LAST = 960;
@@ -63,8 +63,10 @@ if (import.meta.main) {
         hpFloorOf(s)?.configure({ plannedLowHp: () => meals().length > 0 || hp() > 5 });
         const weapon = bestWeapon([...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => i.id));
         if (weapon && !s.sdk.getEquipment().some(i => i.id === weapon)) await equipBatchFastOrBot(s, [weapon], { timeoutTicks: 6, stop: over });
+        // For Strength the altar pays for its short stop: each point is 1 to 5 stronger swings.
+        const roadPrayer = skill === 'Strength' ? (st()?.prayers?.prayerLevel ?? 1) - 10 : ROAD_PRAYER;
         if (!inField(at())) {
-            if (!inField(at(), 60) && (st()?.prayers?.prayerPoints ?? 0) < ROAD_PRAYER) console.log(`CRAB_ALTAR ${JSON.stringify(await prayAtAltar(s, SEERS_ALTAR))} tick=${elapsed()}`);
+            if (!inField(at(), 60) && (st()?.prayers?.prayerPoints ?? 0) < roadPrayer) console.log(`CRAB_ALTAR ${JSON.stringify(await prayAtAltar(s, SEERS_ALTAR))} tick=${elapsed()}`);
             const there = await goTo(s, await getWorld(), { ...CRAB_EDGE, level: 0 }, accountOf(s));
             if (!there.ok && !inField(at(), 12)) throw Error(`no way to the crabs: ${JSON.stringify(there).slice(0, 200)}`);
         }
@@ -80,19 +82,23 @@ if (import.meta.main) {
         stageStart = elapsed(); stageXp = xp();
         let target = -1, clickedAt = -99, struckAt = s.tick(), lastXp = xp(), nextLog = 500;
         const areas = new Areas(), offAreas = s.onTick(() => { areas.age(at(), s.tick()); });
-        // The points left from the road buy Burst of Strength at the levels where it lifts the highest hit. Crabs hit 1, so no prayer
-        // protects him here.
+        // The points left from the road buy a Strength prayer that is on for the tick of a swing. Crabs hit 1, so no prayer protects him here.
         const bonus = weaponStrength(bestWeapon(s.sdk.getEquipment().map(i => i.id)));
-        let toggledAt = -99, burstTicks = 0;
-        const burst = async (now: number): Promise<void> => {
-            if (skill !== 'Strength') return;
-            const prayers = st()?.prayers, on = !!prayers?.activePrayers?.[BURST.index];
-            if (on) burstTicks++;
-            const want = !shielding && (prayers?.prayerPoints ?? 0) > 0 && burstPays(level(), bonus);
-            if (on === want || now - toggledAt < 4) return;
-            toggledAt = now;
-            console.log(`CRAB_BURST ${want ? 'on' : 'off'} tick=${elapsed()} level=${level()} points=${prayers?.prayerPoints} ticks=${burstTicks}`);
-            await s.direct({ type: 'togglePrayer', prayerIndex: BURST.index, reason: 'SDK' });
+        const swings = createCombatSwingTracker(s);
+        let sentAt = -99, prayed = 0, said = -2;
+        const pray = async (now: number, close: boolean): Promise<void> => {
+            if (skill !== 'Strength' || now - sentAt < 1) return;
+            const prayers = st()?.prayers, points = prayers?.prayerPoints ?? 0;
+            const on = STRENGTH_PRAYERS.find(p => prayers?.activePrayers?.[p.index])?.index;
+            const due = close && !shielding && points > 0 && swings.lastSwingTick() >= 0 && swings.cooldownRemaining(now) === 1;
+            const want = due ? swingPrayer(level(), goal, points, prayers?.prayerLevel ?? 1, bonus) : undefined;
+            if (due && (want ?? -1) !== said) { said = want ?? -1; console.log(`CRAB_PRAYER ${said} tick=${elapsed()} level=${level()} points=${points} swings=${prayed}`); }
+            // The state can be a tick late: a second input for the same prayer would turn it back on, so each one waits for the state.
+            const send = on ?? want;
+            if (send === undefined || (on !== undefined && on === want)) return;
+            if (on === undefined) prayed++;
+            sentAt = now;
+            await s.direct({ type: 'togglePrayer', prayerIndex: send, reason: 'SDK' });
         };
         let moves = 0, movedAt = s.tick(), stalls = 0;
         const done = () => level() >= goal || elapsed() - stageStart >= limit;
@@ -101,9 +107,9 @@ if (import.meta.main) {
             const now = s.tick(), npcs = crabs(), me = at();
             lowest = Math.min(lowest, hp());
             if (xp() > lastXp) { lastXp = xp(); struckAt = now; }
-            await burst(now);
             const age = areas.age(me, now);
             const current = npcs.find(n => n.index === target && attackOp(n) !== undefined && n.hp !== 0);
+            await pray(now, !!current && current.distance <= 2);
             if (target >= 0 && !current) { kills++; target = -1; }
             const near = npcs.filter(n => attackOp(n) !== undefined && n.hp !== 0 && n.distance <= 3).length;
             const food = hp() <= eatLine(near, maxHp()) ? meals()[0] : undefined;
@@ -147,7 +153,7 @@ if (import.meta.main) {
             if (elapsed() - stageStart >= nextLog) { nextLog += 500; phase('fight'); }
             await waitTicks(s, 1);
         }
-        offAreas();
+        offAreas(); swings.dispose();
         ok = done();
         phase('end');
     } catch (error) { detail = `${String((error as Error)?.stack ?? error).slice(0, 500)} `; }
