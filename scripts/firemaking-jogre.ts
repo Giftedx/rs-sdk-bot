@@ -12,7 +12,8 @@ import { type FmOp, JOGRE_XP, OBJ_JOGRE_BONES, runFmOps, TINDERBOX } from './fir
 import { FIREMAKING_TIERS } from './firemaking-specialist';
 import { externalSupplierName, skipTutorialFast, slotOfId } from './gathering-specialist-lib';
 
-export const JOGRE_MIN_LEVEL = 43;
+/** The level that starts the timer, and the level where each roll of a fire succeeds (stat_random(firemaking, 64, 512)). */
+export const JOGRE_ARM_LEVEL = 30, JOGRE_MIN_LEVEL = 43;
 const PACK_ROOM = 27, LOAD = 28, SPARE_LOGS = 4;
 export const JOGRE_FM_HELPERS = 8;
 
@@ -68,13 +69,14 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
             continue;
         }
         if (c === 'a') {
-            if (--packBones < 0 || levelForXp(xp) < JOGRE_MIN_LEVEL) throw Error('Jogre plan: no bone or level for the timer');
+            if (--packBones < 0 || levelForXp(xp) < JOGRE_ARM_LEVEL) throw Error('Jogre plan: no bone or level for the timer');
             ops.push({ op: 'arm', x: t.x, z: t.z });
             continue;
         }
         t.tick = tick;
         n++;
         if (c === 'J') {
+            if (levelForXp(xp) < JOGRE_MIN_LEVEL) throw Error('Jogre plan: this fire can fail');
             t.ids.push(OBJ_JOGRE_BONES);
             ops.push({ op: 'jogre', x: t.x, z: t.z });
             xp += JOGRE_XP; jogres++;
