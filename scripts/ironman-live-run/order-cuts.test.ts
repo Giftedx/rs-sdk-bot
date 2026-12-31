@@ -893,39 +893,18 @@ describe('the cuts of an account order', () => {
         expect(['knights-sword', 'grand-tree'].flatMap(row => texts(row, cuts)).filter(t => t.includes('gnome-mine.ts'))).toEqual([]);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('slay-board')).map(([name]) => name)).toEqual(['SlayOnly']);
     });
-    test('rune-board fishes for its fights, and repeats the guard fight with fish until it owns the talisman', () => {
+    test('rune-board fishes for its fights, and repeats the guard fight with cakes until it owns the talisman', () => {
         const cuts = loadIronmanAccountCuts('RuneOnly'), steps = (planRowSpec('body-talisman', loadIronmanAccountOrder('RuneOnly')!, cuts) as { steps: RowStep[] }).steps;
         const fights = steps.filter(s => s.text.includes('ardougne_guard'));
-        const talisman = fights.filter(s => s.text.includes('UNTIL_ITEM=body talisman'));
-        expect(talisman.every(s => s.skipIfOwnedIds?.includes(1446))).toBe(true);
-        expect(talisman.map(s => s.tries)).toEqual([...Array(9).fill(1), undefined]);
-        // The entry check counts fish alone as cover, so the river comes first and each fight takes 12.
-        expect(steps.findIndex(s => s.text.includes('river-trout.ts'))).toBeLessThan(steps.indexOf(fights[0]!));
-        expect(fights.every(s => s.text.includes('COMBAT_FOOD=12 COMBAT_STYLE=defence'))).toBe(true);
-        // Then short fights to Hitpoints 60, before Shilo Village.
-        const train = fights.filter(s => !talisman.includes(s));
-        expect(train.length).toBeGreaterThan(0);
-        expect(train.every(s => s.skipAtLevel?.skill === 'Hitpoints' && s.tries === 1)).toBe(true);
-        // The row plays a text once after it passed: equal texts gave one fight of five on seed 9 of hosted run 52929663863.
-        expect(new Set(train.map(s => s.text)).size).toBe(train.length);
-        const between = steps.filter(s => /eat-to-full|morytania-prep/.test(s.text)).map(s => s.text);
-        expect(new Set(between).size).toBe(between.length);
-        const order = loadIronmanAccountOrder('RuneOnly')!;
-        expect(order.indexOf('rune-pickaxe')).toBeLessThan(order.indexOf('body-talisman'));
-        expect(order.indexOf('body-talisman')).toBeLessThan(order.indexOf('shilo-village'));
-        // Player killers stand on the way to Lundail, so the account ends before that row.
-        expect(order.indexOf('lundail-runes')).toBeGreaterThan(order.indexOf('rc-fire-yanille'));
-        expect(texts('rc-fire-yanille', cuts).some(t => t.includes('magic teleport'))).toBe(false);
-        expect(texts('shilo-village', cuts).some(t => t.includes('agility order gnome 60'))).toBe(true);
+        expect(steps.every(s => s.skipIfOwnedIds?.includes(1446))).toBe(true);
+        expect(fights.map(s => s.tries)).toEqual([1, 1, 1, 1, undefined]);
+        // The first fight eats the fish of the river trip, and each later one the cakes of the step before it.
+        expect(steps[0]).toBe(fights[0]!);
+        fights.slice(1).forEach(fight => expect(steps[steps.indexOf(fight) - 2]!.text).toContain('stall-cakes.ts'));
         const shilo = texts('shilo-village', cuts);
-        // It eats from the bank before the course. The baker's stall belongs to other accounts at that time.
-        const first = (part: string) => shilo.findIndex(t => t.includes(part));
-        expect(first('eat-to-full.ts AT=58 BANK=1')).toBeLessThan(first('agility order gnome 60'));
-        expect(first('morytania-prep.ts meals')).toBeLessThan(first('sweep zombiequeen'));
-        expect(['body-talisman', 'shilo-village', 'rc-fire-yanille'].flatMap(row => texts(row, cuts)).some(t => t.includes('stall-cakes.ts'))).toBe(false);
+        expect(shilo.findIndex(t => t.includes('river-trout.ts'))).toBeLessThan(shilo.findIndex(t => t.includes('sweep zombiequeen')));
         const loop = texts('rc-fire-yanille', cuts);
-        expect(loop.filter(t => t.includes('rc-body-loop.ts')).every(t => t.includes('BODY_BATCH=1'))).toBe(true);
-        expect(loop.some(t => /sweep (death|troll)/.test(t))).toBe(false);
+        expect(loop.findIndex(t => t.includes('sweep death'))).toBeLessThan(loop.findIndex(t => t.includes('sweep troll')));
         expect(loop.some(t => t.includes('LAMP_SKILL=runecraft'))).toBe(true);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('rune-board')).map(([name]) => name)).toEqual(['RuneOnly']);
     });

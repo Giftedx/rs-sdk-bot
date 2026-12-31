@@ -142,7 +142,6 @@ import {
     TOOL_HANDED_QUESTS,
     zombiequeenLightNeeds,
     noTollBank,
-    spareCoins,
     sweepCarry,
     carryGathers,
     behindKharidToll,
@@ -2774,7 +2773,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     quest === 'scorpion' ? shop.buys : [],
                 ) +
                 gatherFare +
-                spareCoins() +
                 jungleFare(quest, here(), preset.position) +
                 (quest === 'itgronigen' && eastOfPass(here(), sweepAcct) ? BOAT_FARES : 0) +
                 teleportWalkFare(quest, baseLevel('Magic'), countItems(pack(), 563) + countItems(rows(), 563));

@@ -1,7 +1,7 @@
 // The weapon kit of a fight loop that reconciles its loadout: a bow when every melee board is complete and the Ranged
 // board is open (packages/core/src/open-board-style.ts), else melee. The loop then sets the style with
 // applyOpenBoardStyle, which keeps Accurate or Rapid on the bow.
-import { applyOpenBoardStyle, openBoardFocus, type StylePolicy } from '../../../core/src/open-board-style';
+import { applyOpenBoardStyle, openBoardFocus } from '../../../core/src/open-board-style';
 import { waitUntil, type TickSource } from '../../../core/src/ticks';
 import { isRangedWeapon, normalizeSkills, selectCombatLoadout, type GearCount, type GearSkillLevels, type QuestInput } from './gear';
 
@@ -34,9 +34,6 @@ export function openBoardLoadoutStyle(
 /** The arrows of a kind that last a whole hunt at 4 to 5 arrows a kill. A smaller stack of better arrows costs a bank visit. */
 export const HUNT_AMMO_STACK = 200;
 
-/** COMBAT_STYLE=defence trains Defence in the fight, although another melee board is open. */
-export const stylePolicy = (env: Readonly<Record<string, string | undefined>>): StylePolicy => env.COMBAT_STYLE === 'defence' ? 'defence' : 'keep-open';
-
 /** COMBAT_STYLE=ranged asks for the bow with no open Ranged board, for its speed. The bank that has no bow kit gives melee. */
 export const asksForBow = (env: Readonly<Record<string, string | undefined>>): boolean => env.COMBAT_STYLE === 'ranged';
 
@@ -55,14 +52,14 @@ type KitStyleSdk = Parameters<typeof applyOpenBoardStyle>[0];
 
 // The open-board style for the weapon now wielded. The combat tab follows a weapon change a tick or more later, and the
 // style indices of a bow and a sword differ, so it waits until the tab names the wielded weapon first.
-export async function applyOpenBoardKitStyle(s: Omit<TickSource, 'sdk'> & { sdk: KitStyleSdk }, reason: string, policy: StylePolicy = 'keep-open'): Promise<number | undefined> {
+export async function applyOpenBoardKitStyle(s: Omit<TickSource, 'sdk'> & { sdk: KitStyleSdk }, reason: string): Promise<number | undefined> {
     const wielded = () => ((s.sdk.getState() as { equipment?: readonly { slot: number; name?: string }[] } | null | undefined)?.equipment ?? []).find(i => i.slot === 3)?.name || 'Unarmed';
     if (!s.sdk.getState()?.combatStyle) return undefined;
     await waitUntil(s, () => {
         const tab = s.sdk.getState()?.combatStyle as { known?: boolean; weaponName?: string } | null | undefined;
         return !!tab?.known && tab.weaponName === wielded();
     }, { timeoutTicks: 8 });
-    return applyOpenBoardStyle(s.sdk, reason, policy);
+    return applyOpenBoardStyle(s.sdk, reason);
 }
 
 // Ammunition left to fire: the quiver (wearpos 13), else a stack of thrown weapons; 0 for a bow with an empty quiver.

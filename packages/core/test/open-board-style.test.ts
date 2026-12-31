@@ -104,11 +104,3 @@ test('openBoardFocus: a closed board or no kit falls back to melee', () => {
     expect(openBoardFocus(levels({ Attack: 99, Strength: 99, Defence: 99, Ranged: 50, Magic: 50 }), {})).toBe('melee');
     expect(openBoardFocus(levels({ Attack: 99, Strength: 99, Defence: 99, Ranged: 99, Magic: 99 }), { ranged: true, magic: true })).toBe('melee');
 });
-
-test('the defence policy takes the Defence style although Strength is open, until Defence is 99', () => {
-    const weak = levels({ Attack: 99, Strength: 76, Defence: 26 });
-    expect(openBoardStyle(sword(1), weak)).toBeUndefined();
-    expect(openBoardStyle(sword(1), weak, 'defence')).toBe(3);
-    expect(openBoardStyle(sword(3), weak, 'defence')).toBeUndefined();
-    expect(openBoardStyle(sword(3), levels({ Attack: 99, Strength: 76, Defence: 99 }), 'defence')).toBe(1);
-});
