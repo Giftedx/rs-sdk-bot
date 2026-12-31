@@ -1279,6 +1279,12 @@ export function withExitRunes(base: ReadonlyMap<number, number>, food: ReadonlyM
     }
     return { base: b, food: f };
 }
+/** The food plan with more of the preset's meal, for a run whose bank holds more than the preset asks (QUEST_SPARE_MEALS). */
+export function withSpareMeals(food: ReadonlyMap<number, number>, spare = Number(process.env.QUEST_SPARE_MEALS ?? 0)): Map<number, number> {
+    const out = new Map(food), meal = [...out.keys()].find((id) => isMeal(id));
+    if (meal !== undefined && spare > 0) out.set(meal, out.get(meal)! + spare);
+    return out;
+}
 // The food plan with the fight's meals: the preset's meal raised to fightMeals, or lobsters for a preset with none
 // (mealPlan withdraws other meals for a short one).
 export function withFightMeals(food: ReadonlyMap<number, number>, quest: string, maxHp: number): Map<number, number> {

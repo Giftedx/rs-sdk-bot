@@ -18,7 +18,7 @@ export interface Tools {
     ensureRunOn: (s: Session) => Promise<void>;
     restockAtBank: (s: Session, bankSpot: { x: number; z: number }, withdraw: readonly SupplyEntry[]) => Promise<void>;
     rubGlory: (s: Session, destRe: RegExp, target: { x: number; z: number }, maxTicks?: number) => Promise<void>;
-    walkNear: (s: Session, target: { x: number; z: number; level?: number }, tol?: number, maxTicks?: number, opts?: { ignoreHunters?: boolean; stop?: () => boolean; quick?: boolean }) => Promise<void>;
+    walkNear: (s: Session, target: { x: number; z: number; level?: number }, tol?: number, maxTicks?: number, opts?: { ignoreHunters?: boolean; stop?: () => boolean; quick?: boolean; keepKit?: boolean }) => Promise<void>;
 }
 type Quest = Awaited<ReturnType<Tools['openQuest']>>;
 type Tile = { x: number; z: number };
@@ -45,8 +45,10 @@ export const CAMP_TRADE_2: readonly SupplyEntry[] = [
     entry(ID.hammer, 'Hammer', 1), entry(ID.bar, 'Bronze bar', 19), entry(ID.feather, 'Feather', 300),
     entry(ID.pass, 'Shantay pass', 1), entry(1823, 'Waterskin(4)', 1),
 ];
+/** No agility potion: nobody sells one, and no source on the server gives toadflax (knowledge of the planner). Their slots hold
+ *  food and prayer: a live run of HaggisAgile ended one lap before level 99 without both. */
 export const CAMP_TRADE_3: readonly SupplyEntry[] = [
-    entry(3032, 'Agility potion(4)', 6), entry(1897, 'Chocolate cake', 3), entry(2434, 'Prayer potion(4)', 1),
+    entry(385, 'Shark', 8), entry(1897, 'Chocolate cake', 2), entry(2434, 'Prayer potion(4)', 2),
 ];
 /** What supplier A holds for the first trade: the trade and the glory for its own way to Edgeville. */
 const SUPPLIER_A_PACK: readonly SupplyEntry[] = CAMP_TRADE_1.map(e => e.id === 1712 ? { ...e, count: 2 } : e);
@@ -96,7 +98,7 @@ export class CampCrew {
     /** A launch proves the kit in the bank of the supplier. A supplier that already holds its kit only walks to its post. */
     private async outfit(s: Session, kit: readonly SupplyEntry[], bank: Tile, post: Tile): Promise<void> {
         if (!kit.every(k => countById(s.sdk.getState()?.inventory ?? [], k.id) >= k.count)) await this.tools.restockAtBank(s, bank, kit);
-        await this.tools.walkNear(s, post, 0, 500);
+        await this.tools.walkNear(s, post, 0, 500, { keepKit: true });
     }
 
     sendToEdgeville(): void {
@@ -108,7 +110,7 @@ export class CampCrew {
             await waitUntil(a, () => this.stopped || this.halfway || a.tick() - t0 > 600, { timeoutTicks: 700 });
             if (this.stopped) return;
             await tools.restockAtBank(a, { x: 3094, z: 3491 }, CAMP_TRADE_3);
-            await tools.walkNear(a, EDGEVILLE_POST, 0, 30);
+            await tools.walkNear(a, EDGEVILLE_POST, 0, 30, { keepKit: true });
         })();
         this.aReady.catch(() => {});
     }

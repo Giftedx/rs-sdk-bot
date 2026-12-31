@@ -35,6 +35,15 @@ describe('camp helpers', () => {
         }
         expect(lockTries("Yeah I'll give it another go.", lockClicks("Yeah I'll give it another go.", 9))).toBe(2);
     });
+    test('a talk after a hit goes to the next try or to the trade in one batch', () => {
+        const again = 'Hello again, do you want to try and unlock my chains?';
+        expect(lockClicks(again, 1)).toEqual(['R', 2461, 'R', 'R', 'R']);
+        expect(lockTries(again, lockClicks(again, 9))).toBe(1);
+        expect(lockClicks(again, 0)).toEqual([]);
+        expect(lockTries(again, [])).toBe(0);
+        expect(lockClicks("You hear a satisfying 'click' as you tumble the lock mechanism.", 9)).toEqual(['R', 'R', 2461, 'R', 'R']);
+        for (const page of ['Do you want to trade clothes now?', 'Do you have the Desert Clothes yet?', "I'll trade you for my slaves clothes again.. Do you want to trade?"]) expect(lockClicks(page, 9)).toEqual(['R', 2461, 'R', 'R', 'R']);
+    });
     test('the names of the helpers come from the bench, a rehearsal or a launch', () => {
         expect(crewNames(['AGI_CREW=a,b,c,g'], { PRACTICE_SUPPLIER: 'x' })).toEqual(['a', 'b', 'c', 'g']);
         expect(crewNames([], { PRACTICE_SUPPLIER: 'a,b,c,g', PRACTICE_TANKS: 'a,b,c,g' })).toEqual(['a', 'b', 'c', 'g']);

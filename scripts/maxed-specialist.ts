@@ -177,7 +177,7 @@ export const MAXED_LEGS: readonly Leg[] = [
     { name: 'knight-pack', cap: 320, play: knightPackLeg },
     worker('knights', 'scripts/aio-skiller.ts', ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=6000', 'STUN_RELOG=0', 'STUN_SUPERHEAT_IRON=to80']),
     { name: 'charge', cap: 1_600, play: (s, stop, cap) => chargeLeg(s, stop, s.tick() + cap, banked => chargePack(s.sdk.getSkillXp('Magic') ?? 0, banked(BLOOD_RUNE))) },
-    quest('desertrescue', { TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1' }),
+    quest('desertrescue', { TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1', QUEST_SPARE_MEALS: '3' }),
     quest('waterfall'),
     worker('mine', 'scripts/route/zoo-iron.ts', ['99']),
     { name: 'fish', cap: 4_500, play: async (s, stop, cap) => JSON.stringify(await seaSlugAndFly(s, stop, cap, 800)) },
@@ -189,7 +189,7 @@ export const MAXED_LEGS: readonly Leg[] = [
     { name: 'slayer-pack', cap: 400, play: slayerPackLeg },
     worker('dusty-key', 'scripts/aio-quester.ts', ['dusty-key']),
     { name: 'pray', cap: 300, play: prayAtVarrock },
-    worker('slayer', 'scripts/route/slayer-training.ts', ['99', 'CAP=150000'], { SLAYER_VIALS_FIRST: '1' }),
+    worker('slayer', 'scripts/route/slayer-training.ts', ['99', 'CAP=150000'], { SLAYER_VIALS_FIRST: '1', SLAYER_GROWN_DRAGONS: '1' }),
 ];
 
 const progressFile = (account: string) => join(ROOT, '.practice', 'maxed-specialist', `${account.toLowerCase()}.json`);

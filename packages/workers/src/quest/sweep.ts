@@ -195,6 +195,7 @@ import {
     reservedEdible,
     returnToAmik,
     withFightMeals,
+    withSpareMeals,
     chainMealSurplus,
     keepsFightMeal,
     fullFightWithdrawal,
@@ -1728,7 +1729,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     const jungle = jungleChainNeeds(quest, process.env.QUEST_CHAIN_NEXT);
     let base = needs(preset, false, quest);
     if (jungle) for (const [id, count] of jungle.kit) base.set(id, (base.get(id) ?? 0) + count);
-    const food = jungle?.food ?? needs(preset, true, quest);
+    const food = jungle?.food ?? withSpareMeals(needs(preset, true, quest));
     const s: Session = existingSession ?? (await openBot(account));
     // A standalone sweep gathers and buys before openQuest. The stage runner installs both guards itself.
     if (guardGatedSession(s)) {
