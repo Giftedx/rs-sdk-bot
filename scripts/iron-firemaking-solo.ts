@@ -13,8 +13,9 @@ import { CASTLE_LEVEL, CASTLE_ROUND, CASTLE_WAIT_TICKS, roundOrder, runCastleRou
 import { skipTutorialFast } from './gathering-specialist-lib';
 
 const TINDERBOX = 590, RELOG_TICKS = 6, GOAL = 99;
-/** The north staircase of Lumbridge castle. */
+/** The north staircase of Lumbridge castle (stairs.loc): spiralstairs on the ground floor, spiralstairsmiddle above it, each with its Climb-up option. */
 const STAIRS = { x: 3204, z: 3229 };
+const CLIMB_UP = [{ locId: 1738, optionIndex: 1 }, { locId: 1739, optionIndex: 2 }] as const;
 /** A round with no fire means that somebody else burns these logs. After this many in a row the run stops. */
 const EMPTY_LIMIT = 40;
 
@@ -41,21 +42,18 @@ const level = () => s.sdk.getSkill('Firemaking')?.baseLevel ?? 1;
 const xp = () => s.sdk.getSkillXp('Firemaking') ?? 0;
 const at = (): Tile => { const p = s.sdk.getState()?.player; lowest = Math.min(lowest, p?.hp ?? 99); return [p?.worldX ?? 0, p?.worldZ ?? 0]; };
 
-/** Walks into the castle and climbs both flights. A start on the top floor, as after a lost login, does nothing. */
+/**
+ * Climbs both flights of the castle with one click on each staircase: the click walks there, so the way is one run with no stop.
+ * A start on the top floor, as after a lost login, does nothing.
+ */
 async function climbToTop(): Promise<void> {
     const floor = () => s.sdk.getState()?.player?.level ?? 0;
-    for (let i = 0; i < 12 && floor() < CASTLE_LEVEL && !stop(); i++) {
-        const from = floor();
-        const stairs = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.x === STAIRS.x && l.z === STAIRS.z && /staircase/i.test(l.name));
-        const op = stairs?.optionsWithIndex?.find(o => /^climb-up$/i.test(o.text))?.opIndex;
-        // Out of sight of the stairs: one click toward them, and the next look a tick later.
-        if (!stairs || op === undefined) {
-            console.log(`MARK stairs-not-in-sight t=${elapsed()} at=${at().join(',')}`);
-            await s.bot.walkTo(STAIRS.x + 2, STAIRS.z - 1, 1);
-            continue;
-        }
-        await s.direct({ type: 'interactLoc', x: stairs.x, z: stairs.z, locId: stairs.id, optionIndex: op, reason: 'SDK' });
-        await waitUntil(s, () => floor() > from, { timeoutTicks: 20 });
+    for (let i = 0; i < 6 && floor() < CASTLE_LEVEL && !stop(); i++) {
+        const from = floor(), stairs = CLIMB_UP[from]!;
+        await s.direct({ type: 'interactLoc', x: STAIRS.x, z: STAIRS.z, ...stairs, reason: 'SDK' });
+        await waitUntil(s, () => floor() > from, { timeoutTicks: 30 });
+        // A click from too far away for the client: walk up to the stairs, then click again.
+        if (floor() === from) await s.bot.walkTo(STAIRS.x + 2, STAIRS.z - 1, 1);
         console.log(`MARK floor=${floor()} t=${elapsed()} at=${at().join(',')}`);
     }
     if (floor() !== CASTLE_LEVEL) throw Error(`no way to the top floor of the castle: at ${at().join(',')} level ${floor()}`);
