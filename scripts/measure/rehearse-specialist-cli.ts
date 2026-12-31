@@ -372,21 +372,21 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         account: 'CutMyJewels',
         id: 'cutmyjewels-crafting',
         script: 'scripts/crafting-specialist.ts',
-        env: { CAP: '2500', CRAFTING_MODE: 'cw' },
+        env: { CAP: '2500', CRAFTING_MODE: 'edge' },
         suppliers: () => {
-            const batch = loadMod<typeof import('../crafting-specialist')>('../crafting-specialist').CRAFTING_CW_BATCH;
+            const { EDGE_GIVE } = loadMod<typeof import('../crafting-edge-route')>('../crafting-edge-route');
             return [{
                 script: 'scripts/aio-logistics.ts',
-                args: ['specialist-supplier', '{ACTOR}', '--kit=crafting-cw', '3000'],
+                args: ['specialist-supplier', '{ACTOR}', '--kit=crafting-edge', '3000'],
                 save: () => ({
                     position: { x: 3223, z: 3222, level: 0 },
-                    inventory: expandKitToSave(batch.give),
+                    inventory: expandKitToSave(EDGE_GIVE),
                 }),
             }];
         },
-        planTicks: 132,
-        planSource: 'hosted rehearsal CutMyJewels 131-134t whole-clock / 130-133t board across seeds 7,8,9 (<=134t vs #1 137t)',
-        targetCap: 134,
+        planTicks: 120,
+        planSource: 'hosted specialist rehearsals of the Edgeville route: 117-123t, mean 120t, in 15 runs (vs #1 125t)',
+        targetCap: 122,
     },
     {
         account: 'GrindMyHerb',

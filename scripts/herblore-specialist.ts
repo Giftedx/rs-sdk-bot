@@ -23,6 +23,7 @@ import {
  parseExternalSuppliers,
  parseSpecialistArgs,
  playerPos,
+ rubChainedTeleport,
  skillLevel,
  skillXp,
  TRADE_CONFIRM_ACCEPT,
@@ -362,46 +363,6 @@ async function walkDirect(
   }
   await waitTicks(spec, 1);
  }
-}
-
-async function rubChainedTeleport(
- spec: Session,
- itemIds: readonly number[],
- choiceRe: RegExp,
- componentId: number,
- arrived: () => boolean,
- deadline: number,
- immediateChoice = false,
- beforeRub?: () => Promise<void>,
-): Promise<void> {
- let lastRubTick = -10;
- while (spec.tick() < deadline) {
-  if (arrived()) return;
-  const st = spec.sdk.getState();
-  const d = spec.sdk.getDialog();
-  const opt = d?.isOpen && !d.isWaiting ? d.options.find((o: any) => choiceRe.test(o.text)) : undefined;
-  if (opt) {
-   await spec.direct({ type: 'clickDialogOption', optionIndex: opt.index, reason: 'SDK' });
-  } else {
-   const item = spec.sdk.getInventory().find(i => itemIds.includes(i.id));
-   const age = spec.tick() - lastRubTick;
-   if (item && age >= 4) {
-    lastRubTick = spec.tick();
-    await beforeRub?.();
-    await spec.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 4, reason: 'SDK' });
-    if (immediateChoice) {
-     await spec.direct({ type: 'clickComponent', componentId, reason: 'SDK' });
-    }
-   } else if (!immediateChoice && age === 2) {
-    // Games necklace has p_delay(1) before opening p_choice2_header; avoid re-rubbing while delay resolves.
-    await spec.direct({ type: 'clickComponent', componentId, reason: 'SDK' });
-   } else if (d?.isOpen || st?.interface?.isOpen) {
-    await spec.direct({ type: 'closeModal', reason: 'SDK' });
-   }
-  }
-  await waitTicks(spec, 1);
- }
- throw Error(`rubChainedTeleport(${componentId}) exceeded cap`);
 }
 
 async function completeDruidicRitual(spec: Session, start: number, deadline: number): Promise<string> {

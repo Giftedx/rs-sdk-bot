@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
 import { SPECIALIST_SPECS_BY_ACCOUNT } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, resolveSegmentSuppliers } from '../../packages/practice/src/rehearse';
-import { CRAFTING_SUPPLY_BILL } from '../crafting-specialist';
+import { CRAFTING_EDGE_SUPPLY_BILL } from '../crafting-specialist';
 import { HERBLORE_SUPPLY_BILL } from '../herblore-specialist';
 import { MAGIC_SUPPLY_BILL } from '../magic-specialist';
 import { PRAYER_RUNNER_COUNT, PRAYER_SUPPLY_BILL } from '../prayer-specialist';
@@ -95,7 +95,7 @@ test('all ready specialists construct valid --specialist segments matching board
         Lochnessrod: FISHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         Shaftshooter: RANGED_PVP_GLORY_KIT.map(k => ({ id: k.id, count: k.count })),
         PouchStuffed: RUNECRAFT_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
-        CutMyJewels: CRAFTING_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
+        CutMyJewels: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         GrindMyHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         CastMyLoad: MAGIC_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         BigBoner: PRAYER_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
@@ -127,7 +127,7 @@ test('all ready specialists construct valid --specialist segments matching board
         Lochnessrod: 2924,
         Shaftshooter: 1663,
         PouchStuffed: 1845,
-        CutMyJewels: 134,
+        CutMyJewels: 122,
         GrindMyHerb: 372,
         CastMyLoad: 1236,
         BigBoner: 1143,
@@ -219,7 +219,7 @@ test('all ready specialists construct valid --specialist segments matching board
 
     const crafting = resolveSpecialistSegment('CutMyJewels');
     expect(crafting.suppliers).toHaveLength(1);
-    expect(crafting.suppliers![0]!.args).toContain('--kit=crafting-cw');
+    expect(crafting.suppliers![0]!.args).toContain('--kit=crafting-edge');
 
     for (const account of ['GrindMyHerb', 'HaggisHerb']) {
         const herb = resolveSpecialistSegment(account);
