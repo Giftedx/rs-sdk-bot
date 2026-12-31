@@ -155,10 +155,19 @@ async function runWay(s: Session, way: readonly Corner[], to: { x: number; z: nu
     for (let tries = 0; tries < 3 && !at(s, to) && !stop(); tries++) await walkPath(w, tries ? [end] : [...way, end], { maxTicks: 120, stop });
     if (!at(s, to) && !stop()) throw Error(`no way to ${to.x},${to.z}`);
 }
-export const walkCamelotToAnvil = (s: Session, stop: () => boolean) => runWay(s, [...CAMELOT_TO_SEERS, ...SMITHY_DOOR_WAY], SEERS_SMITH_STAND, stop);
 
 // The server reads 5 of these packets from one player in a tick. The sixth waits for the next tick.
 const PACKETS_PER_TICK = 5;
+// A new account holds 18 starter items, and the server closes a trade whose items do not fit. A drop does not stop a walk.
+const dropSome = (s: Session, count: number) => { for (const i of s.sdk.getInventory().slice(0, count)) send(s, { type: 'dropItem', slot: i.slot }); };
+
+/** Smith side: run from the teleport to the anvil and drop the last starter items on the way. */
+export async function walkCamelotToAnvil(s: Session, stop: () => boolean): Promise<void> {
+    let walking = true;
+    const walk = runWay(s, [...CAMELOT_TO_SEERS, ...SMITHY_DOOR_WAY], SEERS_SMITH_STAND, stop).finally(() => { walking = false; });
+    while ((walking || s.sdk.getInventory().length > 0) && !stop()) { dropSome(s, PACKETS_PER_TICK - 1); await waitTicks(s, 1); }
+    await walk;
+}
 
 /** Smith side: turn Accept Aid on (its default is off), drop the starter items and accept the teleport offer. */
 export async function acceptTeleother(s: Session, deadline: number): Promise<void> {
@@ -173,7 +182,7 @@ export async function acceptTeleother(s: Session, deadline: number): Promise<voi
         else {
             let left = PACKETS_PER_TICK;
             if (s.tick() - aidAt >= 6) { aidAt = s.tick(); for (const c of aid) { send(s, { type: 'clickComponent', componentId: c }); left--; } }
-            for (const i of s.sdk.getInventory().slice(0, left)) send(s, { type: 'dropItem', slot: i.slot });
+            dropSome(s, left);
         }
         await waitTicks(s, 1);
     }
