@@ -8,6 +8,7 @@ import { hasStopFile } from '../packages/core/src/practice-paths';
 import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import type { Session } from '../packages/core/src/inprocess';
+import { holdPartResults } from '../packages/core/src/status';
 import { indentWriter } from '../packages/core/src/run-child';
 import { executionContext } from '../vendor/rs-sdk/sdk/execution-context';
 import { awaitServerAnswer, CUT_RETURNS, readServerHost } from './combat-quest-specialists';
@@ -30,14 +31,14 @@ const GUARD_KEYS = ['PRAYER_GUARD', 'EAT_GUARD', 'RANDOM_EVENTS'] as const;
 const CUT_GRACE_MS = 45_000;
 
 /** The time offline after a flight, and the most flights of one leg. The board clock does not run offline. */
-const FLIGHT_MS = 90_000, FLIGHTS = 20;
+const FLIGHT_MS = 90_000, FLIGHTS = 40;
 
 /**
  * `danger` gives the reason to leave the world now, or null. Then the account logs out, waits and plays the same leg again.
- * The server refuses a logout in combat, so the watch asks again on each tick.
+ * The server refuses a logout in combat, so the watch asks again on each tick. `clear` waits offline until the danger is gone.
  */
-export function holdAccount(account: string, o: { danger?: (s: Session) => string | null } = {}): HeldAccount {
-    const key = account.toLowerCase();
+export function holdAccount(account: string, o: { danger?: (s: Session) => string | null; clear?: () => Promise<void> } = {}): HeldAccount {
+    const key = account.toLowerCase(), parts = holdPartResults(account);
     const write = indentWriter(text => process.stdout.write(text));
     // The START, LOGOUT and RESULT lines of the run and its tick record are those of the script that holds the login.
     const record = { script: process.argv[1]!, argv: process.argv.slice(2), env: { ...process.env } };
@@ -123,7 +124,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
             await Promise.race([live?.ended ?? Promise.resolve(), Bun.sleep(1_000)]);
             if (fled && flights < FLIGHTS && !hasStopFile(account)) {
                 console.log(`HELD_FLIGHT n=${++flights} ${fled}`);
-                await Bun.sleep(FLIGHT_MS);
+                await (o.clear?.() ?? Bun.sleep(FLIGHT_MS));
                 returns--;
                 continue;
             }
@@ -136,6 +137,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
         // finish() would leave the process running, because the steps made it a bot host.
         // settle() prints the RESULT line and ends the session, so what is online must be read before it.
         const online = live && !ended ? live : null;
+        parts.end();
         const final = online ? await settle([online], ok, detail) : ok;
         if (!online) console.log(`RESULT ${ok ? 'ok' : 'fail'} ${detail}`);
         process.exit(final ? 0 : 1);

@@ -17,6 +17,11 @@ import { hasStopFile } from '../packages/core/src/practice-paths';
 import { warmRoutePlans } from '../packages/core/src/route-plan';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/planner/src/curve';
+import { accountServer } from '../packages/core/src/quest-complete';
+import { followWorldRoster } from '../packages/core/src/roster-feed';
+import { censusExclude } from '../packages/core/src/site-census';
+import { ownedAccounts } from '../packages/core/src/tradeguard';
+import { isLiveWorld } from '../packages/core/src/websocket-proxy';
 import { rechargePrayerNearest } from '../packages/core/src/altar';
 import { PRAYER_ALTARS } from '../packages/core/src/altar-catalog';
 import { getWorld } from '../packages/core/src/bot';
@@ -25,6 +30,8 @@ import { withdrawItemsBatchFast } from '../packages/workers/src/bank-artisan/bur
 import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { wildDragonThreat, wildLevel } from '../packages/workers/src/combat/survivability';
 import { MAXED_RUNNERS, MAXED_BANK_TRADES, MAXED_CHICKEN_PEN, MAXED_START_KIT, type MaxedKitRow } from '../packages/workers/src/logistics/maxed-kit';
+import { onCourseWay, WildWatch } from './agility-wild-watch';
+import { eatToFull } from './eat-to-full';
 import { fastTradeExternalReceive, GLORY_IDS, parseExternalSuppliers, skillLevel } from './fast-skills-lib';
 import { rubTeleport, skipTutorialFast, dropTutorialJunk, walkWaypointsSafe } from './gathering-specialist-lib';
 import { holdAccount } from './held-legs';
@@ -131,9 +138,19 @@ const fromArena: Play = async (s, stop) => {
     if (!(await equipBatchFastOrBot(s, [1381], { stop })).ok) throw Error('Missing air staff');
 };
 const toCourse: Play = async (s, stop) => {
-    await walkWaypointsSafe(s, [[3094, 3491, 2]], stop);
-    await packFromBank(s, MAXED_WILD_FOOD, stop);
-    await walkWaypointsSafe(s, TO_RIDGE, stop);
+    const player = s.sdk.getState()?.player;
+    // After a flight on the way in, the account goes on from its tile and does not walk back to the bank.
+    if (!player || !onCourseWay(player) || countById(s.sdk.getInventory(), 385) < 6) {
+        await walkWaypointsSafe(s, [[3094, 3491, 2]], stop);
+        await packFromBank(s, MAXED_WILD_FOOD, stop);
+        // HaggisMaxed went in with 54 of 89 Hitpoints and died: two special attacks of a dragon dagger take more.
+        const meal = await eatToFull(s);
+        if (meal.eaten) await packFromBank(s, MAXED_WILD_FOOD, stop);
+        console.log(`WILD_FOOD hp=${meal.hp} eaten=${meal.eaten}`);
+        await walkWaypointsSafe(s, TO_RIDGE, stop);
+        return;
+    }
+    await walkWaypointsSafe(s, TO_RIDGE.filter(([, z]) => z > player.worldZ), stop);
 };
 
 /** The bank trades. A trade that is in the bank already does not come again. */
@@ -202,9 +219,19 @@ function writeDone(account: string, done: readonly string[]): void {
     writeFileSync(progressFile(account), JSON.stringify({ done }) + '\n');
 }
 
-/** A player of another owner who can attack us in the Wilderness. */
+/** The feed of the live world shows a killer about 16 seconds before it is near the course. */
+let feedWatch: WildWatch | undefined, fledAt = 90;
+function startFeedWatch(account: string): void {
+    const server = accountServer(account);
+    if (isLiveWorld(server)) feedWatch = new WildWatch(censusExclude({ site: 'wild-laps', account, owned: ownedAccounts(server!) }), followWorldRoster);
+}
+/** A player of another owner who can attack us in the Wilderness, or who comes to the course or to the way there. */
 function danger(s: Session): string | null {
     const state = s.sdk.getState(), at = state?.player;
+    if (feedWatch && at && onCourseWay(at)) {
+        const names = feedWatch.wayHunters(state as never, at.combatLevel);
+        if (names.length) { fledAt = at.combatLevel; return `${names.join()} comes to ${at.worldX},${at.worldZ}`; }
+    }
     // wildDragonThreat reads only z, and the altars and dungeons have a high z too.
     const other = at && wildLevel(at.worldX, at.worldZ) > 0 ? wildDragonThreat(state) : null;
     return other && `${other.name} (combat ${other.combatLevel}) at ${other.x},${other.z}`;
@@ -222,7 +249,7 @@ export async function helpersOf(leg: string, env: Readonly<Record<string, string
 async function runLegs(account: string): Promise<void> {
     for (const key of ['CAP', 'TARGET']) delete process.env[key];
     const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
-    const done = readDone(account).slice(), held = holdAccount(account, { danger });
+    const done = readDone(account).slice(), held = (startFeedWatch(account), holdAccount(account, { danger, clear: () => feedWatch ? feedWatch.clear(fledAt, 45_000, undefined, undefined, true) : Bun.sleep(90_000) }));
     await warmSlayerTrips(LATE, ['rope', 'glarials_amulet_waterfall_quest', 'dusty_key']);
     const walks = LONG_WALKS.map(([a, b]) => [tile(a), tile(b)] as const);
     // The key trip ends with no Prayer points. Combat 80 to 90 with Hitpoints 60 to 96: the levels from the end of the Ranged leg to the first Slayer task.
