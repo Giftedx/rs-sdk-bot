@@ -65,16 +65,25 @@ export function crabStep(seen: CrabSeen): CrabStep {
 }
 
 export interface CrabCamp { kills: number; shots: number; taken: number; ticks: number; idle: number; /** Ticks past the 3 of the bow: in a fight, and from the last shot at a crab to the first at the next. */ lateInFight: number; lateBetween: number; why: 'goal' | 'stop' | 'arrows' | 'ended' }
+/**
+ * Longrange gives half of the XP to Defence and shoots each 4 ticks. A few levels of Defence cut the crab's hits by more than half,
+ * and each saved Hitpoint is about one tick at the cake stall. `from` is the Ranged level where it starts: an early shot earns less.
+ */
+export interface CrabDefence { from: number; to: number }
+export const crabStyle = (level: { ranged: number; defence: number }, d?: CrabDefence): number =>
+    d && level.ranged >= d.from && level.defence < d.to ? LONGRANGE : RAPID;
+const RAPID = 1, LONGRANGE = 2;
+
 /** A rock counts as dead after this many ticks beside it with no crab, or without a step on the way to it: water shuts some rocks in. */
 const DEAD_ROCK_TICKS = 40, WAKE_TICKS = 5, LOW_QUIVER = 15;
 
 /** Shoots crabs until `goal` or `stop`, or until no arrow is left. The session's guard eats. */
-export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean; kite?: boolean }): Promise<CrabCamp> {
+export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean; kite?: boolean; defence?: CrabDefence }): Promise<CrabCamp> {
     const start = s.tick(), dead = new Map<number, number>();
     const worn = () => s.sdk.getEquipment().find(i => i.slot === 13 && o.arrows.includes(i.id))?.count ?? 0;
     const pack = () => s.sdk.getInventory().find(i => o.arrows.includes(i.id));
     const out: CrabCamp = { kills: 0, shots: 0, taken: 0, ticks: 0, idle: 0, lateInFight: 0, lateBetween: 0, why: 'stop' };
-    let target: number | undefined, last = '', sentAt = -99, quiver = worn(), shotAt = -99, shotTarget: number | undefined, xp = s.sdk.getSkillXp('Ranged') ?? 0, xpAt = s.tick(), still = 0, was = '', life: number | undefined;
+    let target: number | undefined, last = '', sentAt = -99, quiver = worn(), shotAt = -99, shotTarget: number | undefined, xp = s.sdk.getSkillXp('Ranged') ?? 0, xpAt = s.tick(), still = 0, was = '', life: number | undefined, styleAt = -99;
     for (;; await waitTicks(s, 1)) {
         const state = s.sdk.getState(), p = state?.player, now = s.tick();
         out.ticks = now - start;
@@ -83,9 +92,14 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         if (p.isDead || p.lifeId !== life) { out.why = 'ended'; return out; }
         if (o.goal()) { out.why = 'goal'; return out; }
         if (o.stop()) return out;
+        const style = crabStyle({ ranged: s.sdk.getSkill('Ranged')?.baseLevel ?? 1, defence: s.sdk.getSkill('Defence')?.baseLevel ?? 1 }, o.defence);
+        if (state.combatStyle && state.combatStyle.currentStyle !== style && now - styleAt > 5) {
+            styleAt = now; last = '';
+            await s.direct({ type: 'setCombatStyle', style, reason: 'SDK' });
+        }
         const count = worn(), me = { x: p.worldX, z: p.worldZ };
         if (count === quiver - 1) {
-            if (out.shots++) out[shotTarget === target ? 'lateInFight' : 'lateBetween'] += Math.max(0, now - shotAt - 3);
+            if (out.shots++) out[shotTarget === target ? 'lateInFight' : 'lateBetween'] += Math.max(0, now - shotAt - (style === LONGRANGE ? 4 : 3));
             shotAt = now; shotTarget = target;
         }
         quiver = count;

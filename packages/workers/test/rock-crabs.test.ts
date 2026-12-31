@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { crabStep, type CrabSeen } from '../src/combat/rock-crabs';
+import { crabStep, crabStyle, type CrabSeen } from '../src/combat/rock-crabs';
 
 const seen = (o: Partial<CrabSeen>) => crabStep({ me: { x: 10, z: 10 }, crabs: [], rocks: [], piles: [], sinceShot: 99, dead: new Set(), ...o });
 const crab = { index: 1, x: 11, z: 10 }, rock = { index: 2, x: 14, z: 10 }, pile = { id: 884, x: 11, z: 10, count: 3 };
@@ -24,4 +24,9 @@ test('after a kill the archer shoots a crab that is awake, or takes the arrows, 
     expect(seen({ crabs: [crab], rocks: [rock] })).toEqual({ do: 'shoot', index: 1 });
     expect(seen({ rocks: [rock, { index: 3, x: 20, z: 10 }] })).toEqual({ do: 'wake', index: 2, x: 14, z: 10 });
     expect(seen({ rocks: [rock], dead: new Set([2]) })).toEqual({ do: 'wait' });
+});
+
+test('Longrange trains Defence from its Ranged level on, and Rapid does the rest', () => {
+    const d = { from: 30, to: 20 };
+    expect([crabStyle({ ranged: 29, defence: 1 }, d), crabStyle({ ranged: 30, defence: 19 }, d), crabStyle({ ranged: 40, defence: 20 }, d), crabStyle({ ranged: 40, defence: 1 })]).toEqual([1, 2, 1, 1]);
 });
