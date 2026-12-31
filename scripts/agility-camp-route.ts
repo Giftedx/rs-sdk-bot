@@ -26,8 +26,8 @@ const entry = (id: number, name: string, count: number): SupplyEntry => ({ id, n
 export const CAMP_TRADE_1: readonly SupplyEntry[] = [
     entry(ID.bones, 'Dragon bones', 11), entry(ID.heads, 'Headless arrow', 50), entry(ID.tips, 'Bronze arrowtips', 50),
     entry(ID.shirt, 'Desert shirt', 1), entry(ID.robe, 'Desert robe', 1), entry(ID.boots, 'Desert boots', 1),
-    entry(1712, 'Amulet of glory(4)', 1), entry(3853, 'Games necklace(8)', 1), entry(3016, 'Super energy(4)', 3),
-    entry(2434, 'Prayer potion(4)', 1), entry(385, 'Shark', 1),
+    entry(1712, 'Amulet of glory(4)', 1), entry(3853, 'Games necklace(8)', 1), entry(3016, 'Super energy(4)', 1),
+    entry(2434, 'Prayer potion(4)', 1), entry(385, 'Shark', 3),
 ];
 /** 10 bars for Smithing 20 and 9 for the dart tip: each try at the tip works 37.9% of the time (quest_desertrescue.rs2:627). */
 export const CAMP_TRADE_2: readonly SupplyEntry[] = [
@@ -109,6 +109,8 @@ const PLAN = {
     driver: ['R', 2472, 'R', 'R', 'R', 'R', 2472, 'R', 'R', 'R', 2461, 'R', 'R', 'R', 2473, 'R', 'R', 2473, 'R', 'R', 'R', 'R', 'R', 2473, 'R', 'R', 2461, 'R', 'R', 'R', 'R', 2462, 'R', 'R'],
 } as const satisfies Record<string, readonly PlanToken[]>;
 const MASH: readonly PlanToken[] = ['R', 'R', 'R', 'R', 'R'];
+/** Irena's last talk and the choice of the skill, two times: Agility is the second of four. */
+const AGILITY_REWARD: readonly PlanToken[] = ['R', 'R', 2483, 'R', 'R'];
 
 interface Act {
     /** The click. The server walks the player to the target. */
@@ -117,9 +119,11 @@ interface Act {
     plan?: readonly PlanToken[];
     /** Choices for a talk that leaves its plan. */
     pats?: RegExp[];
-    /** Every page of this talk is a continue page: click five in each tick until ok. */
-    mash?: boolean;
+    /** The same clicks in each tick until ok: for pages that only continue, or that have one choice to take. */
+    mash?: readonly PlanToken[];
     max?: number;
+    /** The server does not see a target of a far click. So the click goes out again when the player comes near this tile. */
+    at?: Tile;
     /** A hit closes the page of a talk: click the NPC again in the same tick, before the next hit. */
     talk?: boolean;
     /** Ticks that the player stands still before the click goes out again. */
@@ -154,34 +158,45 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
     crew.sendToEdgeville();
     const q: Quest = await tools.openQuest({ session: s, burst: true, cap, eatAt: 4, food: [385, 1897, 1899, 1901], lumbridgeOk: true, stop });
     const questMsg0 = q.msgCount(/quest complete/i);
-    let questDone = false;
+    let questDone = false, drank = -99;
     const off = s.onTick(() => {
         if (q.msgCount(/quest complete/i) > questMsg0 && lvl('Agility') >= 77) questDone = true;
         void tools.ensureRunOn(s);
+        if ((st()?.player?.runEnergy ?? 100) < 25 && s.tick() - drank > 5) {
+            const energy = find(3016, 3018, 3020, 3022);
+            if (energy) { drank = s.tick(); send({ type: 'useInventoryItem', slot: energy.slot, optionIndex: 1, reason: 'SDK' }); }
+        }
     });
     const act = async (label: string, o: Act): Promise<void> => {
         const wait = o.wait ?? 3, max = o.max ?? 60;
-        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '', opened = false;
+        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '', opened = false, near = false, retried = false;
         for (let t = 0; t < max; t++) {
             await q.guard(label);
             if (o.ok()) return step(label);
             const p = me(), key = `${p.x},${p.z},${p.level}`, now = page();
+            if (key !== last) retried = false;
             still = key === last ? still + 1 : 0;
             last = key;
+            const click = () => { before = now; shut = !now; sent = s.tick(); planned = false; still = 0; opened = false; o.send(); };
+            const scripted = !!(o.mash || o.plan || o.pats);
             if (!q.dialogOpen()) shut = true;
             if (q.dialogOpen() && sent >= 0 && s.tick() > sent && (shut || now !== before)) {
                 still = 0;
                 opened = true;
-                if (o.mash) q.sendPlan(MASH);
+                if (!scripted) { closePage(); click(); }
+                else if (o.mash) q.sendPlan(o.mash);
                 else if (o.plan && !planned) {
                     planned = true;
                     await q.waitUntil(() => o.ok() || !!o.talk && !q.dialogOpen(), q.sendPlan(o.plan));
                     continue;
                 } else { await q.converse(o.pats ?? [], () => o.ok() || !q.dialogOpen(), 30); continue; }
-            } else if (sent < 0 || still >= wait || o.talk && opened && !q.dialogOpen()) {
-                opened = false;
-                before = now; shut = !now; sent = s.tick(); planned = false; still = 0;
-                o.send();
+            } else if (o.at && sent >= 0 && !near && !q.dialogOpen() && cheb(p, o.at) <= 3) {
+                near = true;
+                click();
+            } else if (sent < 0 || still >= wait || o.at && still === 1 && !retried || o.talk && opened && !q.dialogOpen()) {
+                // The first tick in which the player stands: a click that the server lost goes out again. It drops one in a delay.
+                if (still === 1) retried = true;
+                click();
             }
             await waitTicks(s, 1);
         }
@@ -208,10 +223,22 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         if (lvl('Prayer') < 43 || lvl('Fletching') < 10) await q.fail(`setup levels prayer=${lvl('Prayer')} fletching=${lvl('Fletching')}`);
         step('prayer and fletching');
 
-        const teleport = async (label: string, ids: readonly number[], choice: PlanToken, to: Tile) => act(label, {
-            send: () => { closePage(); const j = find(...ids); if (j) send({ type: 'useInventoryItem', slot: j.slot, optionIndex: 4, reason: 'SDK' }); else takeOff(ids); },
-            ok: () => cheb(me(), to) <= 8, plan: [choice], wait: 4, max: 40,
-        });
+        const teleport = async (label: string, ids: readonly number[], choice: number, to: Tile): Promise<void> => {
+            const RUB = /^you rub the/i, rubs = q.msgCount(RUB);
+            let rubbed = -1;
+            for (let t = 0; t < 45; t++) {
+                await q.guard(label);
+                if (cheb(me(), to) <= 8) return step(label);
+                if (rubbed < 0 && q.msgCount(RUB) > rubs) rubbed = s.tick();
+                const jewel = find(...ids);
+                // The rub fails while the account still smiths or reads a new level, so it goes out in each tick until it works.
+                if (rubbed >= 0 && s.tick() - rubbed < 10) { if (q.dialogOpen()) q.sendPlan([choice]); }
+                else if (jewel) { closePage(); send({ type: 'useInventoryItem', slot: jewel.slot, optionIndex: 4, reason: 'SDK' }); }
+                else { closePage(); takeOff(ids); }
+                await waitTicks(s, 1);
+            }
+            await q.fail(`teleport ${label}`);
+        };
         await teleport('games room', ID.games, 2461, GAMES_ROOM);
         const junk = [...ID.games, ID.arrow, ID.heads, ID.tips];
         await act('stairs up', { send: () => opLoc({ id: 4622, x: 2207, z: 4935 }, 1), ok: () => me().level === 1 });
@@ -259,13 +286,13 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         console.log(`CAPTAIN_TALKS ${await challengeCaptain(s, q, crew.captain)}`);
         step('metal key');
         q.milestone(4);
-        const gateIn = () => act('gate in', { send: () => opLoc(GATE, 1), ok: () => me().x >= 3274 });
+        const gateIn = () => act('gate in', { send: () => opLoc(GATE, 1), ok: () => me().x >= 3274, at: GATE });
         const gateOut = async () => {
-            await act('gate out', { send: () => { takeOff(ID.slave); drop([ID.vial, ID.disclaimer], 1); opLoc(GATE, 1); }, ok: () => me().x <= 3273 });
+            await act('gate out', { send: () => { takeOff(ID.slave); drop([ID.vial, ID.disclaimer], 1); opLoc(GATE, 1); }, ok: () => me().x <= 3273, at: GATE });
             wear(ID.slave);
         };
         const mineIn = async () => {
-            await act('mine doors', { send: () => { wear(ID.slave); opLoc({ id: 2675, x: 3301, z: 3036 }, 1); }, ok: () => me().z > 9000, max: 70 });
+            await act('mine doors', { send: () => { wear(ID.slave); opLoc({ id: 2675, x: 3301, z: 3036 }, 1); }, ok: () => me().z > 9000, max: 70, at: { x: 3301, z: 3036 } });
             await act('mine entrance', { send: () => { closePage(); send({ type: 'walkTo', x: 3278, z: 9430, running: true, reason: 'SDK' }); }, ok: () => me().z >= 9427, max: 12 });
             for (const x of [3278, 3279]) (s.sdk as any).blockDoorTemporarily?.(0, x, 9426, 3_600_000);
             await run(3275, 9459, 2, 60);
@@ -273,7 +300,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         const CAVE_GUARD = /^mercenary$/i;
         const caveGuard = () => (st()?.nearbyNpcs ?? []).filter((n: any) => CAVE_GUARD.test(n.name) && cheb({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, { x: 3279, z: 9415 }) <= 3)[0];
         const toCaveGuard = () => run(3279, 9417, 2, 80, () => !!caveGuard() && me().z < 9425);
-        const mineOut = () => act('mine exit', { send: () => opLoc({ id: 2690, x: 3278, z: 9426 }, 1), ok: () => me().z < 4000, max: 90 });
+        const mineOut = () => act('mine exit', { send: () => opLoc({ id: 2690, x: 3278, z: 9426 }, 1), ok: () => me().z < 4000, max: 90, at: { x: 3278, z: 9426 } });
         await gateIn();
         await freeSlave(s, q);
         step('slave clothes');
@@ -317,7 +344,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
                 pats: [/wanted to have a chat/i, /you seem to have a lot of books/i, /interested in sailing/i, /cut of your jib/i], ok: () => /looks quite distracted/i.test(page()),
             });
             const spotted = q.msgCount(/spots you before you manage/i);
-            await act('chest', { send: () => opLoc({ id: 2677, x: 3292, z: 3033 }, 1), mash: true, ok: () => q.has(ID.plans) || q.msgCount(/spots you before you manage/i) > spotted });
+            await act('chest', { send: () => opLoc({ id: 2677, x: 3292, z: 3033 }, 1), mash: MASH, ok: () => q.has(ID.plans) || q.msgCount(/spots you before you manage/i) > spotted });
         }
         if (!q.has(ID.plans)) await q.fail('no plans');
         await act('ladder down', { send: () => opLoc({ id: 1746, x: 3290, z: 3036 }, 1), ok: () => me().level === 0 });
@@ -328,7 +355,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
             send: talk(SHABIM), plan: PLAN.shabimPlans, pats: [/yes, i'm very interested/i, /kind of curious/i],
             ok: () => q.sawText(/bring me the item when it is finished/i) && !q.dialogOpen(),
         });
-        await act('tent', { send: () => opLoc({ id: 2700, x: 3169, z: 3046 }, 1), mash: true, ok: () => me().z >= 3046, wait: 4 });
+        await act('tent', { send: () => opLoc({ id: 2700, x: 3169, z: 3046 }, 1), mash: MASH, ok: () => me().z >= 3046, wait: 4 });
         for (let i = 0; i < 16 && !q.has(ID.dartTip) && q.has(ID.bar); i++) {
             const bars = q.cnt(ID.bar), waste = q.msgCount(/waste the bronze bar/i);
             // The bar goes at the start of a try and the message of a fail comes 6 ticks later; a good try takes 6 ticks more.
@@ -350,7 +377,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         step('dart');
         await act('tent out', { send: () => { drop([ID.hammer, ID.bar, ID.vial], 3); opLoc({ id: 2700, x: 3169, z: 3046 }, 1); }, ok: () => me().z <= 3045, wait: 4 });
         await toShabim();
-        await act('shabim dart', { send: () => { const n = q.npc(SHABIM); if (n) void q.useOnNpc(ID.dart, n); }, mash: true, ok: () => q.has(ID.pineapple), wait: 5 });
+        await act('shabim dart', { send: () => { const n = q.npc(SHABIM); if (n) void q.useOnNpc(ID.dart, n); }, mash: MASH, ok: () => q.has(ID.pineapple), wait: 5 });
         q.milestone(16);
 
         // Ana: down to her in the mine cart, and up again on the lift and the cart of the driver.
@@ -359,7 +386,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         await mineIn();
         await toCaveGuard();
         step('run to the cave guard');
-        await act('pineapple', { talk: true, send: () => { const n = caveGuard(); if (n) void q.talkTo(n); }, mash: true, ok: () => !q.has(ID.pineapple) });
+        await act('pineapple', { talk: true, send: () => { const n = caveGuard(); if (n) void q.talkTo(n); }, mash: MASH, ok: () => !q.has(ID.pineapple) });
         await act('cave east', { send: () => opLoc({ id: 2699, x: 3281, z: 9415 }, 1), ok: () => me().x >= 3285, wait: 4 });
         const LOW_CART = { id: 2684, x: 3303, z: 9417 }, ANA_CART = { id: 2684, x: 3318, z: 9430 };
         const lowBarrel = () => q.findLoc((l: any) => l.id === 2681 && cheb(l, { x: 3303, z: 9417 }) <= 3);
@@ -375,35 +402,31 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
             if (!ok()) await q.fail(`step ${label}`);
             step(label);
         };
-        await act('empty barrel', { send: () => { const b = lowBarrel(); if (b) opLoc(b, 2); else send({ type: 'walkTo', x: 3302, z: 9418, running: true, reason: 'SDK' }); }, plan: ['R', 2461, 'R'], pats: [/yeah, cool/i], ok: () => q.has(ID.barrel) });
+        await act('empty barrel', { send: () => { const b = lowBarrel(); if (b) opLoc(b, 2); else send({ type: 'walkTo', x: 3302, z: 9418, running: true, reason: 'SDK' }); }, plan: ['R', 2461, 'R'], pats: [/yeah, cool/i], ok: () => q.has(ID.barrel), at: { x: 3303, z: 9418 } });
         await squeeze('low cart', LOW_CART, () => me().z >= 9428 && me().x >= 3310);
         const ANA = /^ana$/i;
         await run(3302, 9464, 2, 60, () => { const n = q.npc(ANA); return !!n && n.distance <= 8; });
         step('run to ana');
-        await act('ana', { send: () => { const n = q.npc(ANA); if (n) void q.useOnNpc(ID.barrel, n); }, mash: true, ok: () => q.has(ID.ana), max: 200 });
+        await act('ana', { send: () => { const n = q.npc(ANA); if (n) void q.useOnNpc(ID.barrel, n); }, mash: MASH, ok: () => q.has(ID.ana), max: 200 });
         await run(3318, 9432, 3, 60);
         await act('ana in the cart', { send: () => useOnLoc(ID.ana, ANA_CART), ok: () => !q.has(ID.ana), wait: 6 });
         await squeeze('cart back', ANA_CART, () => me().z <= 9420);
-        await act('ana barrel', { send: () => { const b = lowBarrel(); if (b) opLoc(b, 2); }, mash: true, ok: () => q.has(ID.ana) });
+        await act('ana barrel', { send: () => { const b = lowBarrel(); if (b) opLoc(b, 2); }, mash: MASH, ok: () => q.has(ID.ana) });
         await act('lift', { send: () => useOnLoc(ID.ana, { id: 2668, x: 3292, z: 9423 }), plan: PLAN.lift, pats: [/yes please/i, /very gregarious/i], ok: () => !q.has(ID.ana) });
         await act('cave west', { send: () => opLoc({ id: 2698, x: 3283, z: 9415 }, 1), ok: () => me().x <= 3279, wait: 4 });
         await mineOut();
-        await act('winch', { send: () => opLoc({ id: 2667, x: 3279, z: 3017 }, 2), ok: () => /barrel coming to the surface|get me out of here/i.test(page()), wait: 6 });
-        await act('upper barrel', { send: () => opLoc({ id: 2680, x: 3278, z: 3017 }, 2), mash: true, ok: () => q.has(ID.ana) });
+        await act('winch', { send: () => opLoc({ id: 2667, x: 3279, z: 3017 }, 2), ok: () => /barrel coming to the surface|get me out of here/i.test(page()) || q.msgCount(/pull on the winch and a heavy barrel/i) > 0, wait: 6 });
+        await act('upper barrel', { send: () => opLoc({ id: 2680, x: 3278, z: 3017 }, 2), mash: MASH, ok: () => q.has(ID.ana) });
         const CART = { id: 2682, x: 3287, z: 3023 };
         await act('ana on the wagon', { send: () => useOnLoc(ID.ana, CART), ok: () => !q.has(ID.ana) });
         await act('driver', { talk: true,
             send: talk(/^mine cart driver$/i), plan: PLAN.driver, ok: () => q.sawText(/jump in the cart then|get in the cart or i'll go without you/i),
             pats: [/^nice cart/i, /one wagon wheel/i, /one good turn/i, /fired\.\.\. no, shot/i, /in for a penny/i, /it's like this/i, /prison riot/i, /you can't leave me here/i],
         });
-        await act('ride out', { send: () => opLoc(CART, 2), plan: ['R', 2471, 'R'], pats: [/yes, i'll get on/i], ok: () => q.has(ID.ana) && me().x < 3270 });
+        await act('ride out', { send: () => { takeOff(ID.glory); opLoc(CART, 2); }, plan: ['R', 2471, 'R'], pats: [/yes, i'll get on/i], ok: () => q.has(ID.ana) && me().x < 3270 });
         await run(3303, 3110, 2, 90, () => { const n = q.npc(/^irena$/i); return !!n && n.distance <= 10; });
         step('run to irena');
-        await q.talk('irena end', /^irena$/i, [/^agility/i], () => questDone, { x: 3303, z: 3113 }, 60);
-        await q.converse([/^agility/i], () => questDone, 20);
-        await q.waitUntil(() => questDone, 10);
-        if (!questDone) await q.fail('quest not complete');
-        step('quest complete');
+        await act('quest complete', { send: talk(/^irena$/i), mash: AGILITY_REWARD, ok: () => questDone, wait: 9 });
 
         await teleport('edgeville', ID.glory, 2494, EDGEVILLE);
         const old = () => inv().map(i => i.id).filter(id => !ID.glory.includes(id as never) && ![3016, 3018, 3020, 3022].includes(id));
