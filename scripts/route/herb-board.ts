@@ -6,7 +6,7 @@
 // Usage: bun scripts/route/herb-board.ts <account> <meats|coast>
 import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
-import { isOwnKillLootBlockedResult } from '../../packages/core/src/loot/own-kill';
+import { isOwnKillLootBlockedResult } from '../../packages/core/src/loot';
 import { targetsMe } from '../../packages/core/src/randomevents';
 import { canStepLocal } from '../../packages/core/src/reach';
 import { KARAMJA_SHIP_FARE } from '../../packages/core/src/walk';
