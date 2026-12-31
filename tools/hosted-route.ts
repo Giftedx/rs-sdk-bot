@@ -254,7 +254,8 @@ export function routeArgsError(route: string, args: string, routes: Readonly<Rec
     if (i < 0) continue;
     const v = tokens[i + 1];
     if (!v || v.startsWith('--')) return `${flag} needs a segment id; segments of ${route}: ${ids.join(', ')}`;
-    if (ids.includes(v)) continue;
+    // A login of the Ironman plan route holds many rows, and route-chain.ts bounds the span by a row (ironman-plan-route.ts).
+    if (ids.includes(v) || r.segments.some(seg => (seg as { rows?: string[] }).rows?.includes(v))) continue;
     const bare = /^\d+-(.+)$/.exec(v)?.[1];
     if (bare && ids.includes(bare)) return `${flag} ${v}: give the bare segment id ${bare}, with no NN- prefix`;
     return `route ${route} has no segment ${v}; segments: ${ids.join(', ')}`;
