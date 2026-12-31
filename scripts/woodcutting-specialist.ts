@@ -275,7 +275,7 @@ interface ChopStats { rolls: number; hits: number; tags: number; moves: number; 
 
 /** Chop to 99 beside the jail, then at the willows. A monster that swings each 5 ticks and the knife give 2 rolls in 5 ticks. */
 async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Promise<void> {
-    const willowFrom = Number(process.env.WC_WILLOW_FROM ?? 45);
+    const willowFrom = Number(process.env.WC_WILLOW_FROM ?? 42);
     let wood: { x0: number; x1: number; z0: number; z1: number } = JAIL_WOOD;
     const trace = Number(process.env.WC_TRACE ?? 0);
     const start = s.tick();
