@@ -316,7 +316,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     let made = 0, damage = 0, misses = 0, pairs = 0, minHp = 99, flips = 0;
     let silent = 0, silentAt = -Infinity, early = -1, cutAt = -1, cutFor = -1, earlies = 0, dry = 0;
     /** The tick of the last roll without ore, and the tick on which a swing that goes on rolls. */
-    let rolled = -1, waitSwing = -1;
+    let rolled = -1, waitSwing = -1, aimed = -1;
     let left: { tick: number; at: Spot } | undefined;
     /** The tick of the next cast in the plan. */
     let castAt: number | undefined;
@@ -352,7 +352,12 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         const xp = s.sdk.getSkillXp('Mining') ?? 0;
         let ore = false, failed = false;
         // The walk and the knife go out together. No step on the next tick: both reach the server one tick late.
-        if (left && n === left.tick + 1 && cheb(at, left.at) === 0) { delay++; walkEnd++; }
+        if (left && n === left.tick + 1 && cheb(at, left.at) === 0) {
+            delay++;
+            walkEnd++;
+            // The window of a new level can take both inputs away, so they go out again.
+            if (o.swing !== undefined && st.gameMessages?.some(m => m.tick >= n - 1 && /advanced a mining level/i.test(m.text))) { delay = n; rolled = n; }
+        }
         left = undefined;
         if (xp > lastXp) {
             ore = true;
@@ -366,15 +371,15 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         } else if (n >= clickAt) {
             misses++;
             dry++;
-            // A roll without luck, or a gem in place of the ore: the knife goes out at once, before the next swing starts its long timer. So it does
-            // when no swing came: the click is late, and the server plays the knife after it. A swing without ore at a level that cannot fail means
-            // a late knife: the ore comes on the next tick, and an input would only end the swing.
             const swung = st.gameMessages?.some(m => (m.tick === n || (early === n && m.tick === n - 1)) && /swing your pick/i.test(m.text));
-            const gem = st.gameMessages?.some(m => m.tick === n && /you just found/i.test(m.text));
-            const late = o.swing !== undefined && ((swung && !gem && (s.sdk.getSkill('Mining')?.baseLevel ?? 1) >= SURE_LEVEL) || dry >= 4);
+            const gem = st.gameMessages?.some(m => m.tick === n && /you just found/i.test(m.text)), waited = waitSwing === n;
+            // A swing without ore was a roll without luck, or one of the gem rolls (1 of 256), of which 70 of 128 give nothing and no message. The
+            // knife goes out at once, before the next swing starts its long timer. A click without a swing has started that timer, and the knife
+            // changes nothing while it runs. So does a row of swings that is longer than bad luck. Then only the swing itself brings the ore.
+            const late = o.swing !== undefined && !gem && aimed >= 0 && !!locs[aimed] && (waited || !swung || dry >= ((s.sdk.getSkill('Mining')?.baseLevel ?? 1) >= SURE_LEVEL ? 2 : 7));
             failed = o.swing === undefined || late;
-            if (late) { delay = n + o.swing; waitSwing = n + o.swing; dry = 0; }
-            else if (o.swing !== undefined) { delay = n; rolled = n; }
+            if (late) { delay = waitSwing = n + o.swing! + 2; }
+            else if (o.swing !== undefined) { delay = n; rolled = n; waitSwing = -1; }
             else
             // The swing goes on after a miss, and the knife changes nothing while its delay runs (cut_logs.rs2). A swing without ore was a roll
             // without luck, or the knife was late and the ore comes on the next tick. Without a swing the delay was over, or the click is late.
@@ -420,12 +425,14 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         if (waitSwing > n) note = ' swing';
         else if (ahead !== undefined) {
             mine(locs[ahead]!);
+            aimed = ahead;
             early = clickAt = n + 2;
             earlies++;
             note = ` early ${ROCKS[ahead]!.x},${ROCKS[ahead]!.z}`;
         } else if (delay === n + 1 && n >= walkEnd) {
             const i = oldest();
             if (i !== undefined) {
+                aimed = i;
                 const loc = locs[i]!, open = st.modalOpen || st.dialog?.isOpen;
                 if (early !== n + 1 || open) {
                     if (pack.length >= 26) drop(1);
