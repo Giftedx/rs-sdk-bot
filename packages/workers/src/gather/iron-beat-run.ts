@@ -127,6 +127,10 @@ export class IronBeatCaster {
     tell: (tick: number, ago: number) => void = () => {};
     private inbox?: { tick: number; cast: boolean };
     private wake?: () => void;
+    /** The tick of the last step without a signal. */
+    private unheard = -1;
+    /** The tick count of the helper minus the tick count of the miner. */
+    private ahead?: number;
     /** Ticks without a signal since the last one. Infinity: the miner sent none. */
     private quiet = Infinity;
 
@@ -145,9 +149,10 @@ export class IronBeatCaster {
     }
 
     signal(tick: number, cast: boolean): void {
-        this.inbox = { tick, cast };
-        // After a tick without a signal this one is late: it counts at once and not for the next tick.
-        if (this.quiet > 0 && this.quiet < 3 && !this.wake) this.answer();
+        // A signal that waits keeps its cast: a late cast is better than none.
+        this.inbox = { tick, cast: cast || !!this.inbox?.cast };
+        // The step of this tick ended without a signal, so this one belongs to it. Kept for the next tick, it would make each later one a tick late.
+        if (this.unheard === this.s.tick() && !this.wake) { this.unheard = -1; this.answer(); this.quiet = 0; }
         this.wake?.();
     }
 
@@ -155,6 +160,7 @@ export class IronBeatCaster {
         const got = this.inbox;
         if (!got) return false;
         this.inbox = undefined;
+        this.ahead ??= this.s.tick() - got.tick;
         if (got.cast) this.cast();
         this.tell(got.tick, this.s.tick() + 1 - this.castTick);
         return true;
@@ -162,15 +168,20 @@ export class IronBeatCaster {
 
     /** True when the miner sent the signal of this tick. */
     private async heard(): Promise<boolean> {
-        if (!this.inbox && this.quiet < 3) {
+        const n = this.s.tick(), due = () => !!this.inbox && (this.ahead === undefined || this.inbox.tick + this.ahead >= n);
+        this.unheard = -1;
+        if (!due() && this.quiet < 3) {
             await new Promise<void>(ok => {
                 const timer = setTimeout(ok, SIGNAL_MS);
-                this.wake = () => { clearTimeout(timer); ok(); };
+                this.wake = () => { if (due()) { clearTimeout(timer); ok(); } };
             });
             this.wake = undefined;
         }
-        const got = this.answer();
+        const fresh = due(), got = this.answer();
+        // Only old signals: the two tick counts moved apart, so learn the distance again.
+        if (!fresh) this.ahead = undefined;
         this.quiet = got ? 0 : this.quiet + 1;
+        if (!got) this.unheard = n;
         return got;
     }
 

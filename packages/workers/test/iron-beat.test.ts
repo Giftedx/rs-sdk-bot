@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { CAST_TICKS, IronBeatPlan, LOCK_TICKS } from '../src/gather/iron-beat';
+import { CAST_FROM, IronBeatCaster } from '../src/gather/iron-beat-run';
 
 // The hobgoblin mine, maps/m48_58.jm2.
 const ROCKS = [[3099, 3765], [3099, 3766], [3099, 3767], [3099, 3768], [3100, 3765], [3100, 3766], [3101, 3765], [3101, 3768]]
@@ -43,4 +44,52 @@ test.each([1, 2] as const)('with hits at lead %d an ore takes less than 2.9 tick
 
 test('a step around a rock corner counts as two steps', () => {
     expect(new IronBeatPlan(ROCKS, 13).stepsFrom({ x: 3100, z: 3767 }).get('3101,3766')).toBe(2);
+});
+
+/** A helper that stands at its tile, 5 tiles from the miner. */
+function fakeHelper() {
+    const sent: number[] = [];
+    let tick = 100;
+    const s = {
+        tick: () => tick,
+        direct: async (a: { type: string }) => { if (a.type === 'spellOnPlayer') sent.push(tick); return {}; },
+        sdk: {
+            getState: () => ({ player: { worldX: CAST_FROM.x, worldZ: CAST_FROM.z }, nearbyPlayers: [{ name: 'miner', index: 3, x: 3100, z: 3767 }] }),
+            getSkillXp: () => sent.length,
+            getSkill: () => ({ level: 10, baseLevel: 10 }),
+            getInventory: () => [],
+        },
+    };
+    return { caster: new IronBeatCaster(s as never, 'miner'), sent, next: () => { tick++; } };
+}
+
+test('a signal that comes after the step of the helper counts for the same tick', async () => {
+    const { caster, sent, next } = fakeHelper();
+    const told: [number, number][] = [];
+    caster.tell = (tick, ago) => { told.push([tick, ago]); };
+    // The helper alone sends its own casts, one each 5 ticks. Then the miner starts, and its signals come late in the tick.
+    for (let i = 0; i < 8; i++) { await caster.step(); next(); }
+    const from = sent.length;
+    for (let m = 40; m < 60; m++) {
+        const step = caster.step();
+        if (m > 40) await new Promise(ok => setTimeout(ok, 1));
+        else await step;
+        caster.signal(m, m === 50 || m === 57);
+        await step;
+        next();
+    }
+    expect(sent.slice(from).filter(t => t >= 114)).toEqual([118, 125]);
+    expect(told.filter(([m, ago]) => m > 45 && ago === 0).map(([m]) => m)).toEqual([50, 57]);
+});
+
+test('a lost signal does not make the next ones late', async () => {
+    const { caster, sent, next } = fakeHelper();
+    for (let m = 0; m < 40; m++) {
+        // Signal 12 comes with signal 13.
+        if (m === 13) caster.signal(12, false);
+        if (m !== 12) caster.signal(m, m % 6 === 0);
+        await caster.step();
+        next();
+    }
+    expect(sent.filter(t => t >= 114).map(t => t - 100)).toEqual([18, 24, 30, 36]);
 });
