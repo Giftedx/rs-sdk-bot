@@ -53,7 +53,11 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
         await q.openDoor(`${label} shed door`, 3247, 3193);
         const shut = () => q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
         const open = () => q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)));
-        if (!open()) await q.step(`${label} coffin`, () => { const c = shut(); return c ? q.opLoc(c, q.opIndex(c, /^open$/i)) : q.waitTicks(1); }, () => !!open(), 12, 4);
+        if (!open()) return q.step(`${label} coffin`, () => { const c = shut(); return c ? q.opLoc(c, q.opIndex(c, /^open$/i)) : q.waitTicks(1); }, () => !!open(), 12, 4);
+        // An opened coffin stays 300 ticks and the ghost 100, so a coffin that another player opened can stand there with
+        // no ghost. The other click on the coffin calls the ghost too (quest_priest.rs2, check_restlessghost_spawn).
+        const ghostHere = () => !!q.npc(/^restless ghost$/i);
+        if (label === 'ghost' && !ghostHere()) await q.step('ghost call', () => { const c = open() ?? shut(); return c ? q.opLoc(c, q.opIndex(c, /^(open|close)$/i)) : q.waitTicks(1); }, ghostHere, 12, 4);
     };
     if (options.onionFirst && !q.has(ONION)) {
         await q.walk('onion field', [FRED_ONIONS]);
