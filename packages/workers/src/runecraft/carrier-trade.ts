@@ -473,8 +473,10 @@ export async function tickTransfer(
             }
             if (st.dialog?.isOpen) {
                 if (!st.dialog.allComponents?.some(c => RUNE_LEVEL_DIALOG.test(c.text))) throw Error('carrier trade preserves unrelated dialogs');
-                fire(s, { type: 'closeModal', reason: 'SDK' });
-                counts.closes++;
+                // The trade request and the altar click close this window in the tick that reads them. A close packet closes
+                // the windows of the player's own turn, which can be the trade window that opened in that tick.
+                const asks = (ess(s, itemId) === 0 && index(s, h.name) !== undefined) || (ess(s, itemId) === amount && ess(h, itemId) === 0);
+                if (!asks) { fire(s, { type: 'closeModal', reason: 'SDK' }); counts.closes++; }
             }
             if (ess(s, itemId) === amount && ess(h, itemId) === 0) {
                 craftAt = s.tick();
