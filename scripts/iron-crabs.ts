@@ -6,6 +6,7 @@ import { finish, openBot } from '../packages/core/src/bot';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { ensureRangedRapidStyle } from '../packages/workers/src/combat/ranged-dragons';
+import { eatToFull } from './eat-to-full';
 import { CATHERBY_PEOPLE, CRAB_BEACH, IdleZones, shootCrabs, WOLF_ROAD_HITPOINTS } from '../packages/workers/src/combat/rock-crabs';
 
 /** The best first: a shortbow takes iron arrows at Ranged 1. */
@@ -37,7 +38,13 @@ try {
         const t = s.tick(), camp = await shootCrabs(s, { arrows: ARROWS, goal: () => hpLevel() >= WOLF_ROAD_HITPOINTS, stop: over, field: CATHERBY_PEOPLE });
         console.log(`CRABS_ROAD ${JSON.stringify({ ticks: s.tick() - t, walk: road.ticks, hp: hp(), max: hpLevel(), ranged: level(), arrows: arrows(), why: camp.why })}`);
     }
-    const way = await walkPath(await sessionWalker(s), [{ x: CRAB_BEACH.x, z: CRAB_BEACH.z, tol: 4 }], { stop: over });
+    // The walk goes round each hunter that the Hitpoints of the moment do not hold: with 7 of 13 it went back and forth in front of the wolves.
+    const toCrabs = async () => {
+        if ((s.sdk.getState()?.player?.worldZ ?? 0) < 3600) await eatToFull(s);
+        return walkPath(await sessionWalker(s), [{ x: CRAB_BEACH.x, z: CRAB_BEACH.z, tol: 4 }], { stop: over });
+    };
+    let way = await toCrabs();
+    if (!way.ok && !over()) { console.log(`CRABS_WAY_AGAIN ${way.detail ?? ''}`); way = await toCrabs(); }
     if (!way.ok) throw Error(`the way to the crabs failed: ${way.detail ?? ''}`);
     if (!await ensureRangedRapidStyle(s)) throw Error('Rapid is not set');
     console.log(`CRABS_WAY ${JSON.stringify({ ticks: s.tick() - start, hp: hp(), arrows: arrows() })}`);
