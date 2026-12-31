@@ -175,12 +175,13 @@ export function skeletonWalkGoesOn({ ticks, points, age, there }: { ticks: numbe
     return ticks < SKELETON_WALK && points >= WATERFALL_CROSS_PRAYER && (there ? age > 1 && age < 7 : age < 7);
 }
 /**
- * Whether the account takes the next step of that walk. A skeleton hits every 4 ticks when it is one tile away. With a step at each tick it
- * stayed two or three tiles behind after the corner of the hall, and the last hit was 6 ticks old in the four plays of hosted runs
- * 52964527360 and 52964531677 that then paid for the altar. So the account stands still when the next hit is due.
+ * The next move of that walk. A skeleton hits every 4 ticks when it is one tile away. A rat, a spider or the door can hold it up behind the
+ * corner of the hall: the account stood two tiles away until the last hit was 7 ticks old, and four of six plays of hosted run 52965806652
+ * then paid for the altar. So with the next hit due it goes back beside the skeleton.
  */
-export function skeletonWalkSteps(gap: number, age: number): boolean {
-    return gap <= 2 && age < 4;
+export function skeletonWalkMove(gap: number, age: number): 'on' | 'wait' | 'back' {
+    if (age >= 4) return gap > 1 ? 'back' : 'wait';
+    return gap <= 2 ? 'on' : 'wait';
 }
 /** One step on the way from the crate in the east to the hall, for a walk with a skeleton beside the player. */
 export function crateWayStep(x: number, z: number): { x: number; z: number } {
@@ -1595,16 +1596,19 @@ try {
         const led = age() <= 4;
         // A tile off the line has no way on by single steps, and each hit starts the 8 ticks again: a play of hosted run 52963521649 stood
         // there for 153 ticks until its points and its Hitpoints were gone. So the walk has an end, a floor of points, and a way back to the line.
-        let was = '', still = 0;
+        // After a way back the account runs on the hit that it got there, from the door of the hall: a further walk would lose the skeleton again.
+        let was = '', still = 0, back = false;
         for (const start = s.tick(); led && !died;) {
             await guard('hall from the east');
             noteDrain('hall from the east');
-            const there = near(2579, 9876, 0), next = skeletons()[0];
+            const next = skeletons()[0], there = near(2579, 9876, 0) || (back && pos()!.worldX <= 2584 && pos()!.worldZ <= 9877);
             if (!skeletonWalkGoesOn({ ticks: s.tick() - start, points: prayerPoints(), age: age(), there })) break;
             const here = `${pos()!.worldX},${pos()!.worldZ}`;
             still = here === was && age() < 4 ? still + 1 : 0;
             was = here;
-            if (!there && next && skeletonWalkSteps(gapTo(next), age())) { const to = still >= 2 ? { x: 2584, z: 9876 } : crateWayStep(pos()!.worldX, pos()!.worldZ); await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }); }
+            const move = next ? skeletonWalkMove(gapTo(next), age()) : 'wait';
+            if (move === 'back') { back = true; await s.direct({ type: 'walkTo', x: pos()!.worldX + Math.sign(next.x - pos()!.worldX), z: pos()!.worldZ + Math.sign(next.z - pos()!.worldZ), running: true, reason: 'SDK' }); }
+            if (!there && move === 'on') { const to = still >= 2 ? { x: 2584, z: 9876 } : crateWayStep(pos()!.worldX, pos()!.worldZ); await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }); }
             await waitTicks(s, 1);
         }
         console.log(`WATERFALL_SKELETON_LEAD ${led ? 'led' : 'none'} ticks=${s.tick() - from} hit=${hit() - from} points=${points}->${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ} hp=${hp()}`);

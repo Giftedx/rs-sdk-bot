@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { skeletonWalkGoesOn, skeletonWalkSteps, fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, crateWayStep, waterfallLoneRat, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { skeletonWalkGoesOn, skeletonWalkMove, fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, crateWayStep, waterfallLoneRat, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
@@ -554,20 +554,20 @@ test('the walk with the skeleton ends, also when each hit starts the cover again
     expect([0, 1, 2, 6, 7].map(age => skeletonWalkGoesOn({ ticks: 3, points: 20, age, there: true }))).toEqual([false, false, true, true, false]);
 });
 
-test('the skeleton comes up for each hit on the walk through the hall', () => {
-    // It walks a tile a tick, stands still in the tick of its hit, and starts 3 tiles behind as after the corner of the hall.
-    const walk = (steps: (gap: number, age: number) => boolean) => {
-        let me = 0, it = -3, hit = 0, oldest = 0;
+test('the account goes back to a skeleton that is held up, and gets its next hit in time', () => {
+    // Tiles west of the crate way. The skeleton walks a tile a tick, stands still in the tick of its hit, and something holds it at tile 5.
+    const walk = (move: (gap: number, age: number) => 'on' | 'wait' | 'back') => {
+        let me = 2, it = 1, hit = 0, oldest = 0;
         for (let tick = 1; tick <= 24; tick++) {
+            if (me - it > 1) it = Math.min(5, it + 1); else if (tick - hit >= 4) hit = tick;
             oldest = Math.max(oldest, tick - hit);
-            if (me - it > 1) it++; else if (tick - hit >= 4) hit = tick;
-            if (steps(me - it, tick - hit)) me++;
+            const next = move(me - it, tick - hit);
+            me += next === 'on' ? 1 : next === 'back' ? -1 : 0;
         }
-        return { me, oldest };
+        return oldest;
     };
-    const now = walk(skeletonWalkSteps);
-    expect(now.oldest).toBeLessThan(8);
-    expect(now.me).toBeGreaterThanOrEqual(8);
-    // The rule before.
-    expect(walk(gap => gap <= 2).oldest).toBeGreaterThanOrEqual(8);
+    expect(walk(skeletonWalkMove)).toBeLessThan(8);
+    // The two rules before: a step at each tick, and a stop when the hit is due.
+    expect(walk(gap => gap <= 2 ? 'on' : 'wait')).toBeGreaterThanOrEqual(8);
+    expect(walk((gap, age) => gap <= 2 && age < 4 ? 'on' : 'wait')).toBeGreaterThanOrEqual(8);
 });
