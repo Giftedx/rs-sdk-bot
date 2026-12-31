@@ -25,7 +25,8 @@ import { countById, exactNameRe } from '../packages/workers/src/logistics';
 import { resumeStep, weaveWhileRunning, type AgilityWeaveState } from '../packages/workers/src/agility';
 import { countById as countRowsById, countWhere } from '../packages/core/src/inventory-count';
 
-export type AgilityRoute = 'tourist' | 'monkeybars' | 'gnome';
+/** 'laps' starts south of the pipe with a kit and runs only the Wilderness course, for the bench. */
+export type AgilityRoute = 'tourist' | 'monkeybars' | 'gnome' | 'laps';
 
 export interface AgilityRouteConfig {
     route: AgilityRoute;
@@ -219,7 +220,7 @@ export function resolveAgilityRouteConfig(
     }
     const get = (key: string, fallback?: string) => kv.get(key) ?? env[key] ?? fallback;
     const rawRoute = (get('AGI_ROUTE', pos.find(p => /^(tourist|monkeybars|gnome)$/i.test(p)) ?? 'monkeybars') ?? 'monkeybars').toLowerCase();
-    const route: AgilityRoute = rawRoute === 'tourist' || rawRoute === 'gnome' ? rawRoute : 'monkeybars';
+    const route: AgilityRoute = rawRoute === 'tourist' || rawRoute === 'gnome' || rawRoute === 'laps' ? rawRoute : 'monkeybars';
     const supplierEnv = (env.PRACTICE_SUPPLIER ?? env.SUPPLIER ?? '').trim();
     const supplierArg = pos.find(p => !/^(tourist|monkeybars|gnome|\d+)$/i.test(p));
     const capArg = pos.find(p => /^\d+$/.test(p));
@@ -267,7 +268,7 @@ export function nextWildernessProgress(progress: number, stepName: string): numb
 export function startedWildernessObstacle(name: string, p: { worldX: number; worldZ: number }): boolean {
     switch (name) {
         case 'pipe': return p.worldX === 3004 && p.worldZ >= 3940 && p.worldZ <= 3950;
-        case 'ropeswing': return p.worldX === 3005 && p.worldZ >= 3953 && p.worldZ <= 3958;
+        case 'ropeswing': return p.worldX === 3005 && p.worldZ >= 3954 && p.worldZ <= 3958;
         case 'stones': return p.worldZ === 3960 && p.worldX >= 2996 && p.worldX <= 3001;
         case 'log': return p.worldZ === 3945 && p.worldX >= 2994 && p.worldX <= 3000;
         case 'rocks': return p.worldX >= 2993 && p.worldX <= 2995 && p.worldZ >= 3933 && p.worldZ <= 3936;
@@ -1820,7 +1821,6 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
     let i = 0, prog = 0, laps = 0, fails = 0, preClicks = 0, closes = 0, energyMin = 100;
     let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = false, pitClicked = false, preBlock = -1, sentTick = -1;
     let lastPotTick = -10;
-    let preClickedIdx = -1;
     const allowWeave = process.env.AGI_WEAVE !== '0';
     const alchIds = process.env.AGI_ALCH_IDS ? process.env.AGI_ALCH_IDS.split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) : undefined;
     const weave: AgilityWeaveState = { alchReadyAt: -Infinity, needsReclick: false, fletches: 0, alchs: 0 };
@@ -1851,17 +1851,34 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
         return !!seenLoc && seenLoc.reachable !== false;
     };
 
+    // Sends without a wait: an input that waits for its effect costs the ticks in which the next one could go out.
+    const send = (a: Parameters<Session['direct']>[0]) => {
+        const t = s.tick();
+        void Promise.resolve(s.direct(a)).then(
+            () => { if (TRACE_TICKS && s.tick() > t) trace(s, `late ${(a as { type: string }).type} from ${t}`); },
+            () => {},
+        );
+    };
+
     const clickStep = async (step: WildyStep) => {
+        const me = posOf(s);
+        // The swing starts at once only from its start tile, and the pipe only from the tile south of it.
+        const start = step.name === 'ropeswing' ? { x: 3005, z: 3953 } : { x: 3004, z: 3937 };
+        if (me && me.worldZ < 9000 && (step.name === 'ropeswing' ? me.worldZ <= 3953 && cheb(me, start) > 0
+            : step.name === 'pipe' && cfg.alignPipe && !(me.worldZ <= 3937 && me.worldX <= 3004 && cheb(me, start) <= 2))) {
+            sentTick = s.tick();
+            if (s.sdk.getState()?.dialog?.isOpen) { send({ type: 'closeModal', reason: 'SDK' }); closes++; }
+            send({ type: 'walkTo', x: start.x, z: start.z, running: true, reason: 'SDK' });
+            return;
+        }
         const { st, c, seenLoc } = nearestLocForStep(step);
         const op = seenLoc?.optionsWithIndex?.[0]?.opIndex ?? 1;
         sentTick = s.tick();
-        const acts: Promise<unknown>[] = [];
         if (st?.dialog?.isOpen) {
-            acts.push(s.direct({ type: 'closeModal', reason: 'SDK' }));
+            send({ type: 'closeModal', reason: 'SDK' });
             closes++;
         }
-        acts.push(s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op, reason: 'SDK' }));
-        await Promise.all(acts);
+        send({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op, reason: 'SDK' });
     };
 
     try {
@@ -1920,7 +1937,6 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 if (gained >= 4989 * 2.2) laps++;
                 prog = nextWildernessProgress(prog, WILDERNESS_STEPS[i]!.name);
                 i = (i + 1) % WILDERNESS_STEPS.length;
-                preClickedIdx = -1;
                 weave.needsReclick = false;
                 if (i === 0) {
                     await sipAgilityPot();
@@ -1938,12 +1954,12 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
 
             const step = WILDERNESS_STEPS[i]!;
             if (step.name === 'rocks') {
-                const atEnd = p.worldZ <= 3933 && p.worldZ < 9000;
+                // The bonus of a full lap comes up to two ticks after the landing.
+                const atEnd = p.worldZ <= 3933 && still >= (prog === 4 ? 3 : 1);
                 if (atEnd) {
                     prog = nextWildernessProgress(prog, 'rocks');
                     i = 0;
-                    preClickedIdx = -1;
-                    weave.needsReclick = false;
+                        weave.needsReclick = false;
                     stepXp = skillXp(s, 'Agility');
                     await sipAgilityPot();
                     await maintainEnergy(s, 78);
@@ -1977,7 +1993,6 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 let nextI = resumeStep('wilderness', p as any);
                 if (wasInPit && WILDERNESS_STEPS[nextI]?.name === 'stones') nextI = LOG_IDX;
                 i = nextI;
-                preClickedIdx = -1;
                 stepXp = skillXp(s, 'Agility');
                 await syncPrayer(i);
                 await maybeEat();
@@ -1990,15 +2005,10 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             // false interactLoc holds, then pre-click next obstacle once on finishing tiles once reachable.
             if (preBlock < 0 && startedWildernessObstacle(step.name, p)) {
                 const nextIdx = (i + 1) % WILDERNESS_STEPS.length;
-                const readyToPreClick = step.name === 'ropeswing' || canPreClickNextObstacle(step.name, p);
-                if (readyToPreClick && sentTick !== s.tick() && preClickedIdx !== i) {
-                    if (nextIdx === 0 && cfg.alignPipe) {
+                // The server drops an input while the obstacle holds the player, so send it on each of its last ticks.
+                if (canPreClickNextObstacle(step.name, p) && sentTick !== s.tick()) {
+                    if (nextIdx <= 1 || canReachStep(WILDERNESS_STEPS[nextIdx]!)) {
                         preClicks++;
-                        preClickedIdx = i;
-                        await s.direct({ type: 'walkTo', x: 3004, z: 3937, running: true, reason: 'SDK' });
-                    } else if (canReachStep(WILDERNESS_STEPS[nextIdx]!)) {
-                        preClicks++;
-                        preClickedIdx = i;
                         await syncPrayer(nextIdx);
                         await maybeEat();
                         await clickStep(WILDERNESS_STEPS[nextIdx]!);
@@ -2007,16 +2017,9 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 continue;
             }
 
-            if (i === 0 && cfg.alignPipe) {
-                if (p.worldX === 3004 && p.worldZ === 3937) {
-                    await syncPrayer(0);
-                    await maybeEat();
-                    await clickStep(step);
-                    still = 0;
-                } else if (still >= 1) {
-                    await s.direct({ type: 'walkTo', x: 3004, z: 3937, running: true, reason: 'SDK' });
-                    still = 0;
-                }
+            if ((i === 0 && cfg.alignPipe && p.worldZ <= 3937) || (i === 1 && p.worldZ <= 3953)) {
+                const near = i === 0 ? cheb(p, { x: 3004, z: 3937 }) <= 2 : cheb(p, { x: 3005, z: 3953 }) === 0;
+                if (near || still >= 1) await clickStep(step);
                 continue;
             }
 
@@ -2184,7 +2187,8 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         const supplierEnv = (process.env.PRACTICE_SUPPLIER ?? process.env.SUPPLIER ?? '').trim();
         const useBuiltInSupplier = process.env.SUPPLIER_EXTERNAL !== '1'
             && !supplierEnv
-            && existsSync(resolveBotEnvPath(cfg.supplier, ROOT));
+            && existsSync(resolveBotEnvPath(cfg.supplier, ROOT))
+            && cfg.route !== 'laps';
         const trade1 = trade1ForConfig(cfg);
         if (useBuiltInSupplier) {
             supplier = new SupplierAgent(cfg.supplier);
@@ -2195,6 +2199,11 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         }
 
         const t0 = spec.tick();
+        if (cfg.route === 'laps') {
+            const lapStats = await runWildernessCourseTo99(spec, cfg, stop);
+            return await finish([spec], !stop() && skillLvl(spec, 'Agility') >= 99, `route=laps agility=${skillLvl(spec, 'Agility')} xp=${skillXp(spec, 'Agility')} ` +
+                `ticks=${spec.tick() - t0} laps=${lapStats.laps} fails=${lapStats.fails} doses=${lapStats.doses} preClicks=${lapStats.preClicks} closes=${lapStats.closes}`);
+        }
         await leaveRuneStarter(spec, stop);
         const tutorialTicks = spec.tick() - t0;
 
