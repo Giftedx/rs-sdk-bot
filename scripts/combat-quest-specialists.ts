@@ -145,6 +145,15 @@ export function resolveMeleeWeaponId(raw = process.env.WEAPON_ID): MeleeWeaponId
     throw Error(`invalid WEAPON_ID=${raw} (expected 1319|1333|4151)`);
 }
 
+/** The weapon of the boards after Strength, from NEXT_WEAPON_ID. The whip has no Strength style, and it hits harder than the scimitar. */
+export function resolveNextWeaponId(raw = process.env.NEXT_WEAPON_ID): MeleeWeaponId | null {
+    return raw?.trim() ? resolveMeleeWeaponId(raw) : null;
+}
+
+/** The weapon that trains a board: Strength keeps the first one. */
+export const boardWeapon = (board: MeleeBoard, first: MeleeWeaponId, next: MeleeWeaponId | null): MeleeWeaponId =>
+    next === null || board === 'strength' ? first : next;
+
 export function meleeWeaponName(weaponId: MeleeWeaponId): string {
     return weaponId === WHIP_MELEE_WEAPON_ID ? 'Abyssal whip' : weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'Rune scimitar' : 'Rune 2h sword';
 }
@@ -170,6 +179,19 @@ export function meleePvpCoreKit(weaponId: MeleeWeaponId = DEFAULT_MELEE_WEAPON_I
 export const MELEE_PVP_CORE_KIT: readonly KitSpecItem[] = meleePvpCoreKit(DEFAULT_MELEE_WEAPON_ID);
 export const MELEE_PVP_SCIM_KIT: readonly KitSpecItem[] = meleePvpCoreKit(SCIMITAR_MELEE_WEAPON_ID);
 export const MELEE_PVP_WHIP_KIT: readonly KitSpecItem[] = meleePvpCoreKit(WHIP_MELEE_WEAPON_ID);
+/** Strength with the scimitar, then the other boards with the whip. 28 slots, so a shark gives its slot to a potion:
+ *  two live duel runs ended with all three sharks. */
+export const MELEE_PVP_SCIM_WHIP_KIT: readonly KitSpecItem[] = [
+    ...MELEE_PVP_SCIM_KIT.map(k => (k.id === 385 ? { ...k, count: 2 } : k)),
+    { id: WHIP_MELEE_WEAPON_ID, name: meleeWeaponName(WHIP_MELEE_WEAPON_ID), count: 1, stackable: false },
+    { id: 2440, name: 'Super strength(4)', count: 5, stackable: false },
+];
+/** The kit of a melee run: the two-weapon kit when NEXT_WEAPON_ID names the whip. */
+export function meleeRunKit(first: MeleeWeaponId, next: MeleeWeaponId | null): readonly KitSpecItem[] {
+    if (next === null || next === first) return meleePvpCoreKit(first);
+    if (first === SCIMITAR_MELEE_WEAPON_ID && next === WHIP_MELEE_WEAPON_ID) return MELEE_PVP_SCIM_WHIP_KIT;
+    throw Error(`no kit holds the weapons ${first} and ${next}`);
+}
 
 export const MELEE_PVP_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_CORE_KIT;
 
@@ -2882,13 +2904,15 @@ export async function runMeleePvpSpecialist(
     assertNoIronmanAtKeep([s.name, opts.supplierName, ...opts.tankNames]);
     const skill = opts.board === 'attack' ? 'Attack' : opts.board === 'strength' ? 'Strength' : opts.board === 'defence' ? 'Defence' : 'Hitpoints';
     const weaponId = opts.weaponId ?? resolveMeleeWeaponId();
+    const nextWeaponId = resolveNextWeaponId();
     const swingMode = opts.swingMode ?? resolveSwingMode(weaponId);
     const boards = opts.boards ?? resolveBoardOrder(opts.board);
     const setupOnly = opts.setupOnly ?? process.env.SETUP_ONLY === '1';
     const place = opts.place ?? resolveSwingPlace();
     if (place === 'duel' && swingMode !== 'normal') throw Error('SWING_PLACE=duel needs normal swings (SWING_MODE=normal)');
     if (boards.length > 1 && swingMode !== 'normal') throw Error('FIRST_BOARDS and NEXT_BOARDS need normal swings (SWING_MODE=normal)');
-    const kit = opts.kit ?? meleePvpCoreKit(weaponId);
+    if (nextWeaponId !== null && swingMode !== 'normal') throw Error('NEXT_WEAPON_ID needs normal swings (SWING_MODE=normal)');
+    const kit = opts.kit ?? meleeRunKit(weaponId, nextWeaponId);
     const targetTicks = SPECIALIST_TARGETS[opts.board].targetTicks;
     const elapsed = () => s.tick() - opts.t0;
     const milestone = (step: string, extra = '') => {
@@ -2914,7 +2938,7 @@ export async function runMeleePvpSpecialist(
             for (const board of boards) {
                 const report = await runWildyPvpSwings(s, {
                     board,
-                    weaponId,
+                    weaponId: boardWeapon(board, weaponId, nextWeaponId),
                     targetLevel: 99,
                     tankNames: opts.tankNames,
                     supplierName: potionCarrier(opts.supplierName, opts.tankNames),
@@ -2931,7 +2955,7 @@ export async function runMeleePvpSpecialist(
             // The server refuses a logout during a duel (logout.rs2), so fight the last one out. All boards are complete.
             if (place === 'duel') {
                 await runWildyPvpSwings(s, {
-                    board: boards.at(-1)!, weaponId, targetLevel: 100, tankNames: opts.tankNames, supplierName: potionCarrier(opts.supplierName, opts.tankNames),
+                    board: boards.at(-1)!, weaponId: boardWeapon(boards.at(-1)!, weaponId, nextWeaponId), targetLevel: 100, tankNames: opts.tankNames, supplierName: potionCarrier(opts.supplierName, opts.tankNames),
                     place, shouldStop: stop, ownedNames, until: () => !inDuelPit(posOf(s)),
                 });
             }
@@ -3013,7 +3037,7 @@ export async function runMeleePvpSpecialist(
             exitFalls: true,
             keepAlive: true,
             protectMelee: true,
-            tombHoldIds: [weaponId],
+            tombHoldIds: [weaponId, ...(nextWeaponId === null ? [] : [nextWeaponId])],
             looseRailing: true,
             superEnergy: true,
         });
@@ -3023,7 +3047,7 @@ export async function runMeleePvpSpecialist(
             onEnergy: ensureRunAndEnergy,
             // goToDuelLobby rubs the ring of dueling, and the server lets it work in the chalice room.
             exitFalls: place !== 'duel',
-            ...(weaponId === DEFAULT_MELEE_WEAPON_ID ? {} : { extraTombDropIds: [weaponId] }),
+            ...(weaponId === DEFAULT_MELEE_WEAPON_ID ? {} : { extraTombDropIds: [weaponId, ...(nextWeaponId === null ? [] : [nextWeaponId])] }),
             ...(opts.afterGolrie ? { afterGolrie: opts.afterGolrie } : {}),
         })).phases;
     }

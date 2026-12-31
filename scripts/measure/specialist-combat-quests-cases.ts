@@ -30,6 +30,7 @@ import {
     KEEP_POTION_KIT,
     KEEP_SPECIALIST_POST,
     MELEE_PVP_SCIM_KIT,
+    MELEE_PVP_SCIM_WHIP_KIT,
     MELEE_PVP_WHIP_KIT,
     SCIMITAR_MELEE_WEAPON_ID,
     SPECIALIST_TARGETS,
@@ -61,7 +62,7 @@ import { takeSpareAmulet, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND
 import type { BenchCase } from './bench-case-types';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
-import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_RANGED_ENV } from '../../packages/planner/src/specialists';
+import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV } from '../../packages/planner/src/specialists';
 
 const SELF = 'scripts/measure/specialist-combat-quests-cases.ts';
 
@@ -178,6 +179,7 @@ export type CombatBenchMode =
     | 'three-boards'
     | 'duel-boards'
     | 'duel-hitpoints'
+    | 'duel-hitpoints-whip'
     | 'duel-defence'
     | 'swing-probe'
     | 'swing-killer'
@@ -209,6 +211,7 @@ export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec
     'three-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000' }, swingMode: 'normal' },
     'duel-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000', SWING_PLACE: 'duel' }, swingMode: 'normal', place: 'duel' },
     'duel-hitpoints': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_KIT, env: DUEL_MELEE_ENV, swingMode: 'normal', place: 'duel' },
+    'duel-hitpoints-whip': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_WHIP_KIT, env: DUEL_MELEE_WHIP_ENV, swingMode: 'normal', place: 'duel' },
     'duel-defence': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_WHIP_KIT, env: DUEL_DEFENCE_ENV, swingMode: 'normal', place: 'duel' },
     'swing-probe': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     'swing-killer': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },

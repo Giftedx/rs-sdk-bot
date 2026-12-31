@@ -21,6 +21,7 @@ import {
     FISHING_SPECIALIST_KIT,
     FLETCHING_SPECIALIST_LIVE_KIT,
     MELEE_PVP_SCIM_KIT,
+    MELEE_PVP_SCIM_WHIP_KIT,
     MELEE_PVP_WHIP_KIT,
     MAGIC_BANK_SPECIALIST_KIT,
     RANGED_DUEL_KIT,
@@ -72,6 +73,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'BigSwinger',
         'FullBlooded',
         'HaggisMelee',
+        'HaggisStr',
         'HaggisDef',
         'HaggisRange',
         'HaggisMagic',
@@ -99,6 +101,7 @@ test('all ready specialists construct valid --specialist segments matching board
         BigSwinger: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         FullBlooded: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMelee: MELEE_PVP_SCIM_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisStr: MELEE_PVP_SCIM_WHIP_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisDef: MELEE_PVP_WHIP_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisRange: RANGED_DUEL_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMagic: MAGIC_BANK_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -126,13 +129,14 @@ test('all ready specialists construct valid --specialist segments matching board
         BigSwinger: 3222,
         FullBlooded: 5263,
         HaggisMelee: 15532,
+        HaggisStr: 12296,
         HaggisDef: 6855,
         HaggisRange: 4391,
         HaggisMagic: 1297,
         HaggisAttack: 2607,
     };
 
-    const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisDef', 'HaggisRange']);
+    const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisDef', 'HaggisRange']);
 
     for (const account of READY_SPECIALIST_ACCOUNTS) {
         const seg = resolveSpecialistSegment(account);
@@ -239,7 +243,7 @@ test('account lookup is case-insensitive and rejects unknown accounts or invalid
     expect(resolveSpecialistSegment('FullBlooded').suppliers).toHaveLength(3);
 
     const byId = (rows: readonly (readonly number[])[]) => [...rows].sort((a, b) => a[0]! - b[0]!);
-    for (const [name, kit] of [['HaggisMelee', MELEE_PVP_SCIM_KIT], ['HaggisDef', MELEE_PVP_WHIP_KIT], ['HaggisRange', RANGED_DUEL_KIT], ['HaggisMagic', MAGIC_BANK_SPECIALIST_KIT], ['HaggisAttack', ATTACK_QUESTS_KIT]] as const) {
+    for (const [name, kit] of [['HaggisMelee', MELEE_PVP_SCIM_KIT], ['HaggisStr', MELEE_PVP_SCIM_WHIP_KIT], ['HaggisDef', MELEE_PVP_WHIP_KIT], ['HaggisRange', RANGED_DUEL_KIT], ['HaggisMagic', MAGIC_BANK_SPECIALIST_KIT], ['HaggisAttack', ATTACK_QUESTS_KIT]] as const) {
         const duel = resolveSpecialistSegment(name);
         const spec = SPECIALIST_SPECS_BY_ACCOUNT.get(name.toLowerCase())!;
         expect(duel.suppliers).toHaveLength(name === 'HaggisMagic' || name === 'HaggisAttack' ? 1 : 2);
