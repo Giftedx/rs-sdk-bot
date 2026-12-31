@@ -46,6 +46,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisRange',
     'HaggisMagic',
     'HaggisAttack',
+    'HaggisHerb',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -220,6 +221,15 @@ interface SpecialistSpecDefinition {
     };
 }
 
+const herbloreSuppliers = (): readonly SpecialistSupplierDef[] => [{
+    script: 'scripts/aio-logistics.ts',
+    args: ['specialist-supplier', '{ACTOR}', '--kit=herblore', '3000'],
+    save: () => ({
+        position: { x: 3223, z: 3222, level: 0 },
+        inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('herblore').legs[0]!.kit),
+    }),
+}];
+
 const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
     {
         account: 'StickyFinger',
@@ -383,31 +393,10 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         id: 'grindmyherb-herblore',
         script: 'scripts/herblore-specialist.ts',
         env: { CAP: '600' },
-        suppliers: () => {
-            const { HERBLORE_NOTED_SUPPLIES, HERBLORE_STARTER_BATCH } = loadMod<typeof import('../herblore-specialist')>('../herblore-specialist');
-            return [
-                {
-                    script: 'scripts/aio-logistics.ts',
-                    args: ['specialist-supplier', '{ACTOR}', '--kit=herblore', '--batch=0', '1000'],
-                    save: () => ({
-                        position: { x: 3223, z: 3222, level: 0 },
-                        inventory: expandKitToSave(HERBLORE_STARTER_BATCH.give),
-                    }),
-                },
-                {
-                    script: 'scripts/aio-logistics.ts',
-                    args: ['specialist-supplier', '{ACTOR}', '--kit=herblore', '--batch=1', '1000'],
-                    save: () => ({
-                        position: { x: 3094, z: 3491, level: 0 },
-                        inventory: [],
-                        bank: aggregateKitBank(HERBLORE_NOTED_SUPPLIES),
-                    }),
-                },
-            ];
-        },
-        planTicks: 383,
-        planSource: 'hosted rehearsal GrindMyHerb 383t (<=384t vs #1 392t)',
-        targetCap: 384,
+        suppliers: herbloreSuppliers,
+        planTicks: 367,
+        planSource: 'hosted rehearse-specialist-cli HaggisHerb board 364/363/363t, logout 366/365/365t (<=372t vs #1 380t)',
+        targetCap: 372,
     },
     {
         account: 'CastMyLoad',
@@ -681,6 +670,16 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planTicks: 2440,
         planSource: 'hosted rehearse-specialist-cli HaggisAttack 2437/2457/2359t (<=2607t vs #1 2661t)',
         targetCap: 2607,
+    },
+    {
+        account: 'HaggisHerb',
+        id: 'haggisherb-herblore',
+        script: 'scripts/herblore-specialist.ts',
+        env: { CAP: '600' },
+        suppliers: herbloreSuppliers,
+        planTicks: 367,
+        planSource: 'hosted rehearse-specialist-cli HaggisHerb board 364/363/363t, logout 366/365/365t (<=372t vs #1 380t)',
+        targetCap: 372,
     },
 ];
 
