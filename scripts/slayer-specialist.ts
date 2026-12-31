@@ -1,4 +1,4 @@
-// Fresh-clock Slayer 99 specialist. One account plays the legs below in order. Each leg is a process with its own login.
+// Fresh-clock Slayer 99 specialist. One account plays the legs below in order on one login.
 // Usage: bun scripts/slayer-specialist.ts <account>            plays every leg that the account still lacks
 //        bun scripts/slayer-specialist.ts <account> <leg>      plays one leg
 // Env: SUPPLIER  the tank that holds the kit slayer-melee, TANKS  the two duel tanks,
@@ -13,6 +13,7 @@ import { depositPack } from '../packages/core/src/deposit';
 import type { Session } from '../packages/core/src/inprocess';
 import { countById } from '../packages/core/src/inventory-count';
 import { hasStopFile } from '../packages/core/src/practice-paths';
+import { formatStep } from '../packages/core/src/chain-step';
 import { runChild } from '../packages/core/src/run-child';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { SLAYER_MELEE_ENV } from '../packages/planner/src/specialists';
@@ -25,9 +26,11 @@ import { fastTradeExternalReceive, skillLevel } from './fast-skills-lib';
 import { enchantHeldRings } from './magic-specialist';
 import { buryAllBones } from './prayer-specialist';
 import { walkWaypointsSafe } from './gathering-specialist-lib';
+import { holdAccount } from './held-legs';
+import { resolveInProcessStep } from './ironman-live-run/plan-row-live';
 
 const ROOT = resolve(import.meta.dir, '..');
-export const SLAYER_LEGS = ['melee', 'kit', 'logs', 'lost-city', 'key-pack', 'key', 'cannon', 'slayer'] as const;
+export const SLAYER_LEGS = ['melee', 'kit', 'logs', 'lost-city', 'key-pack', 'key', 'slayer'] as const;
 export type SlayerLeg = (typeof SLAYER_LEGS)[number];
 
 type Item = { id: number; amount: number };
@@ -159,25 +162,26 @@ export function childOf(leg: SlayerLeg, account: string): { args: string[]; env:
         case 'logs': return { args: ['scripts/generated/woodcutting.ts', account], env: { TARGET: String(SLAYER_LEG_LEVELS.Woodcutting), CAP: '900', WC_SITE: 'lumbridge', WC_BURY: '0' } };
         case 'lost-city': return { args: ['scripts/aio-quester.ts', account, 'zanaris'], env: {} };
         case 'key': return { args: ['scripts/aio-quester.ts', account, 'dusty-key'], env: {} };
-        case 'cannon': return { args: ['scripts/aio-quester.ts', account, 'sweep', 'dwarfcannon'], env: { QUEST_SWEEP_STRICT_SOURCES: '1' } };
-        case 'slayer': return { args: ['scripts/route/slayer-training.ts', account, '99', 'CAP=150000'], env: { SLAYER_CANNON: '1' } };
+        case 'slayer': return { args: ['scripts/route/slayer-training.ts', account, '99', 'CAP=150000'], env: {} };
         default: return { args: ['scripts/slayer-specialist.ts', account, leg], env: {} };
     }
 }
 
-async function runLegs(account: string): Promise<string> {
-    const done = readDone(account).slice(), until = process.env.SLAYER_UNTIL ?? 'slayer';
+/** Plays the legs that the account still lacks on one login. */
+async function runLegs(account: string): Promise<void> {
+    const done = readDone(account).slice(), until = process.env.SLAYER_UNTIL ?? 'slayer', held = holdAccount(account);
     for (const leg of nextLegs(done)) {
-        if (hasStopFile(account, ROOT)) return 'RESULT fail stop file';
+        if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
         const { args, env } = childOf(leg, account);
-        const result = await runChild(args, { ...process.env, ...env });
+        const step = await resolveInProcessStep(formatStep({ script: args[0]!, args: args.slice(2), env }));
+        const result = await held.run(step);
         console.log(`SLAYER_LEG ${leg} ${result.slice(0, 260)}`);
-        if (!/^RESULT ok\b/.test(result)) return `RESULT fail leg ${leg}: ${result.replace(/^RESULT fail\s*/, '')}`;
+        if (!/^RESULT ok\b/.test(result)) return held.end(false, `leg ${leg}: ${result.replace(/^RESULT fail\s*/, '')}`);
         done.push(leg);
         writeDone(account, done);
-        if (leg === until && leg !== 'slayer') return `RESULT ok Slayer legs to ${leg}`;
+        if (leg === until && leg !== 'slayer') return held.end(true, `Slayer legs to ${leg}`);
     }
-    return 'RESULT ok Slayer 99 legs=' + done.length;
+    return held.end(true, 'Slayer 99 legs=' + done.length);
 }
 
 if (import.meta.main) {
@@ -193,9 +197,5 @@ if (import.meta.main) {
         const result = await runChild(args, { ...process.env, ...env });
         console.log(result);
         process.exit(/^RESULT ok\b/.test(result) ? 0 : 1);
-    } else {
-        const result = await runLegs(account);
-        console.log(result);
-        process.exit(result.startsWith('RESULT ok') ? 0 : 1);
-    }
+    } else await runLegs(account);
 }

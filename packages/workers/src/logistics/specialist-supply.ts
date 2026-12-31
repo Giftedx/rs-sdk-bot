@@ -831,8 +831,6 @@ export const SLAYER_KIT_GIVE: readonly { id: number; certId?: number; count: num
     { id: 1540, count: 1 }, { id: 3853, certId: 3854, count: 8 },
     // Prayer 90. At Prayer 43 the row made 71 to 79 altar trips (hosted run 52914588968).
     { id: 536, certId: 537, count: 290 },
-    // The cannon: Slayer in fewer swings.
-    { id: 6, count: 1 }, { id: 8, count: 1 }, { id: 10, count: 1 }, { id: 12, count: 1 }, { id: 2, count: 8_000 },
 ];
 export const SLAYER_SPECIALIST_KIT: readonly KitSpecItem[] = SLAYER_KIT_GIVE.map(({ id, count }) => ({
     id, name: STATIC_KIT_ITEM_NAMES[id] ?? catalogItemsById().get(id)?.name ?? `Item ${id}`, count, stackable: STACKABLE_IDS.has(id),
