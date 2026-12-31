@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { clickLanding, dropSlots, isBesideTree, knightComes, logChance, nextSwings, OBJ_LOGS, OBJ_WILLOW_LOGS, outOfGuardReach, rankStands, wantsPrayer, TWIN_TREES, WOODCUTTING_SPECIALIST_SUPPLIES } from './woodcutting-specialist';
+import { callTile, clickLanding, dropSlots, isBesideTree, knightComes, logChance, nextSwings, OBJ_LOGS, OBJ_WILLOW_LOGS, outOfGuardReach, rankStands, wantsPrayer, TWIN_TREES, WOODCUTTING_SPECIALIST_SUPPLIES } from './woodcutting-specialist';
 
 const NEAR_OAKS = { x: 3117, z: 3242 };
 
@@ -65,4 +65,11 @@ test('a tree in the straight way stops the knight', () => {
     const blocked = (x: number, z: number) => x >= 3092 && x <= 3095 && z >= 3220 && z <= 3223 && !(x >= 3094 && z <= 3221);
     expect(knightComes({ x: 3094, z: 3220 }, { x: 3089, z: 3231 }, blocked)).toBe(false);
     expect(knightComes({ x: 3101, z: 3226 }, { x: 3089, z: 3231 }, blocked)).toBe(true);
+});
+
+test('the player walks to a tile that the held knight can reach', () => {
+    const blocked = (x: number, z: number) => x >= 3092 && x <= 3095 && z >= 3220 && z <= 3223 && !(x >= 3094 && z <= 3221);
+    const tile = callTile({ x: 3094, z: 3220 }, { x: 3089, z: 3231 }, blocked, () => true)!;
+    expect(knightComes({ x: 3094, z: 3220 }, tile, blocked)).toBe(true);
+    expect(callTile({ x: 3094, z: 3220 }, { x: 3089, z: 3231 }, blocked, () => false)).toBeUndefined();
 });

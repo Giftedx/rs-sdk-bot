@@ -169,6 +169,16 @@ export function knightComes(from: { x: number; z: number }, to: { x: number; z: 
     return false;
 }
 
+/** The nearest tile from which a knight behind a tree or a wall can come to the player, or undefined. */
+export function callTile(knight: { x: number; z: number }, from: { x: number; z: number }, blocked: (x: number, z: number) => boolean, usable: (x: number, z: number) => boolean): { x: number; z: number } | undefined {
+    const far = (c: { x: number; z: number }) => Math.max(Math.abs(c.x - from.x), Math.abs(c.z - from.z));
+    const tiles: { x: number; z: number }[] = [];
+    for (let x = knight.x - 7; x <= knight.x + 7; x++) for (let z = knight.z - 7; z <= knight.z + 7; z++) {
+        if (!blocked(x, z) && knightComes(knight, { x, z }, blocked)) tiles.push({ x, z });
+    }
+    return tiles.sort((a, b) => far(a) - far(b)).find(c => usable(c.x, c.z));
+}
+
 export interface TreeStand {
     tree: Tree;
     x: number;
@@ -278,6 +288,8 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
     let target: TreeStand | undefined;
     let walkSent = -99, lastTag = -99, buriedAt = -99, clickedAt = -99, drankAt = -99, level = 0, levelAt = -99;
     let tagged = -1, tagRunes = -1, farOak = false;
+    // The walk to a knight that a tree or a wall holds back, and the wait beside it until it swings.
+    let call: { x: number; z: number; from: number; cast: number } | undefined;
 
     const hitsUpTo = (): Set<number> => {
         const hits = new Set<number>();
@@ -390,11 +402,36 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             if (acts.length === 0) acts.push({ type: 'useItemOnItem', sourceSlot: slotOfId(s, OBJ_RUNE_AXE)!, targetSlot: slotOfId(s, OBJ_AIR_RUNE)!, reason: 'SDK' });
         };
 
+        const knights = wood === WILLOW_WOOD ? st.nearbyNpcs.filter(n => /^black knight$/i.test(n.name) && n.hp !== 0).sort((a, b) => a.distance - b.distance) : [];
+        const beside = knights.some(n => n.distance <= 2);
+        if (call && (beside && attacked || now - call.from > 40 || (call.cast > 0 && now - call.cast > 14))) { lastTag = now; call = undefined; }
+        // A swing with no knight beside the player comes from a dark wizard. The prayer does not stop it.
+        if (!call && knights[0] && !beside && tagRunes < 0 && now - lastTag > 14 && guarded && beat.delay < t && itemQty(s, OBJ_MIND_RUNE) > 0
+            && (attacked || !knightComes(knights[0], pos, blockedTile))) {
+            const tile = callTile(knights[0], pos, blockedTile, (x, z) => { const path = s.sdk.findPath(x, z); return path.success && path.reachedDestination === true; });
+            if (tile) { call = { ...tile, from: now, cast: 0 }; walkSent = -99; stats.moves++; }
+        }
+
         const cast = tagRunes >= 0 && itemQty(s, OBJ_MIND_RUNE) < tagRunes;
         if (cast || now - lastTag > 9) tagRunes = -1;
         if (tagRunes >= 0) {
             // The server walks the player into range of the spell. A click or a step in this time ends the spell before it leaves.
             beat = { delay: t + 5, chopping: false };
+        } else if (call) {
+            const near = Math.max(Math.abs(call.x - pos.x), Math.abs(call.z - pos.z));
+            const knight = knights[0];
+            input = 'clear';
+            if (call.cast === 0 && knight && !attacked && knight.distance <= 9 && inView(pos, knight) && knightComes(knight, pos, blockedTile)) {
+                acts.push({ type: 'spellOnNpc', npcIndex: knight.index, spellComponent: WIND_STRIKE, reason: 'SDK' });
+                call.cast = lastTag = now;
+                tagged = knight.index;
+                stats.tags++;
+            } else if (call.cast === 0 && near > 0 && now - walkSent > 5) {
+                walkSent = now;
+                acts.push({ type: 'walkTo', x: call.x, z: call.z, running: true, reason: 'SDK' });
+            } else drop(3);
+            beat = { delay: Math.max(beat.delay, call.cast === now ? t + 5 : beat.delay), chopping: false };
+            if (acts.length === 0) input = 'none';
         } else if (!target || !tree) {
             stats.noTree++;
             const far = wood === WILLOW_WOOD && Math.max(Math.abs(KNIGHT_VIEW.x - pos.x), Math.abs(KNIGHT_VIEW.z - pos.z)) > 5 && pos.x > KNIGHT_VIEW.x;
