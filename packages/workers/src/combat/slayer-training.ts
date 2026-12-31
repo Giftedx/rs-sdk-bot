@@ -48,6 +48,7 @@ import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { reclaimAntiDragonShieldFromDuke } from './ranged-dragons';
 import { slayerBones } from './slayer-bones';
+import { slayerCannon, type SlayerCannon } from './slayer-cannon';
 import { woundBoardOf } from './slayer-escort';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
@@ -2820,7 +2821,21 @@ export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, c
     };
 }
 
-async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean; food?: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
+const cannons = new WeakMap<Session, SlayerCannon>();
+const cannonOf = (s: Session): SlayerCannon => {
+    const c = cannons.get(s) ?? slayerCannon(s);
+    cannons.set(s, c);
+    return c;
+};
+async function hunt(...args: Parameters<typeof huntCamp>): Promise<number> {
+    try {
+        return await huntCamp(...args);
+    } finally {
+        const [s, , , stop] = args;
+        if (!stop() && cannonOf(s).near()) await cannonOf(s).pickUp();
+    }
+}
+async function huntCamp(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean; food?: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
     const bones = slayerBones(s);
     const eater = s as { eatAtHp?: number };
     let site: Camp = task.name === 'blue dragons' && bones.pay() ? GROWN_DRAGON_CAMP : crowd.site;
@@ -2937,6 +2952,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     try {
         await enterSite();
         if (stop()) return 0;
+        const cannon = cannonOf(s);
+        await cannon.place(site);
         // The fight ticks by cause for each task (swing-gaps.ts). A bank, altar or food trip is `away`.
         fightTicks = watchFightTicks(s, { ids: new Set(site.ids), speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
             away: () => !near(s, site, 45) });
@@ -2988,7 +3005,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         let victimSince = -1, victimLastProgress = -1, victimLastHp: number | undefined, lastRefusalTick = -1;
         let lastPosX: number | undefined, lastPosZ: number | undefined;
         let lastRepositionAt = -99, lastPatrolAt = -99, emptySince: number | undefined;
-        let lastLevelClick = -99;
+        let lastLevelClick = -99, leastGain = Infinity;
         let crowdBox = slayerSiteBox(site);
         let campFrom = s.tick(), ownDamage = 0, damageAt = s.tick(), victimHit = false, victimBeside = false;
         const skipNpcUntil = new Map<number, number>();
@@ -3011,6 +3028,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             };
             if (xp() > last) {
                 if (board) { board.stats[board.wounds.has(victim ?? -1) ? 'taken' : 'fresh']++; console.log('WOUND_KILL ' + JSON.stringify({ xp: xp() - last, ticks: s.tick() - victimSince, at: s.tick(), dealt: board.wounds.get(victim ?? -1)?.dealt ?? 0 })); board.drop(victim); }
+                // The cannon can end a second monster in the tick of the victim's death.
+                const gain = xp() - last;
+                leastGain = Math.min(leastGain, gain);
+                if (cannon.placed() && gain > leastGain && gain % leastGain === 0) credited += gain / leastGain - 1;
                 last = xp();
                 since = s.tick();
                 lastRepositionAt = -99;
@@ -3047,7 +3068,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                         countById(invNow, 995) + countById(s.bankView?.() ?? [], 995));
                     if (coins && (invNow.length < 28 || countById(invNow, 995) > 0)) await s.bot.pickupItem(coins);
                 }
-                if (credited === task.left || done()) {
+                if (credited >= task.left || done()) {
                     await bones.last();
                     return credited;
                 }
@@ -3216,6 +3237,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             const noFight = victim === undefined && !state.nearbyNpcs.some(n => site.ids.includes(n.id) && n.hp !== 0);
             if (await bones.take(noFight)) continue;
             if (bones.bury(noFight)) {
+                await waitTicks(s, 1);
+                continue;
+            }
+            if (!isInputDelayed(s, s.tick()) && await cannon.tick()) {
                 await waitTicks(s, 1);
                 continue;
             }
