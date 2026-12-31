@@ -43,8 +43,8 @@ const HARPOON_SPAWN = { x: 2605, z: 3396 }, ROACHEY = { x: 2597, z: 3400 }, DOCK
 const RIVER = { x: 2566, z: 3370 };
 /** Logs that Firemaking 30 burns, and those that stay for the knife. */
 export const BURN_LOGS = 8, KNIFE_LOGS = 2;
-/** The fly fishing XP that one feather gives, a little below the mean of levels 75 to 99 (trout 1,250 and salmon 1,750). */
-export const XP_PER_FEATHER = 1_430;
+/** The fly fishing XP that one feather gives, a little below the mean of levels 75 to 99 (measured 1,479). */
+export const XP_PER_FEATHER = 1_450;
 
 /** What the shop asks for the next `count` feathers with `stock` on the shelf (shop.rs2 calc_shop_value, base 2, delta 1%). */
 export function featherCost(count: number, stock: number, base = 1_500): number {
@@ -238,12 +238,14 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     const driver = createFishingDriver(s, stop);
     const fish = [ID.rawSwordfish, ID.rawTuna];
     const left = () => cap - (s.tick() - t0);
-    const shelves = { feathers: 1_500, swordfish: 0, tuna: 0 };
+    const shelves = { feathers: 1_500, swordfish: 0, tuna: 0, tick: s.tick() };
+    // The shop puts one feather back each tick (fishing_guild.inv); the raw fish leave the shelf much slower. 30 ticks of margin.
+    const feathersNow = () => Math.min(1_500, shelves.feathers + Math.max(0, s.tick() - shelves.tick - 30));
     for (let trip = 1; feathersShort(xp(), held(ID.feather)) > 0; trip++) {
         if (trip > 8) throw Error('eight loads of fish did not pay the feathers');
         await go(DOCK, 'guild dock');
-        // A load ends when it pays the feathers that are short, or when the pack is full. The shelves count as the last visit left them.
-        const short = () => featherCost(feathersShort(xp(), held(ID.feather)), shelves.feathers) - held(ID.coins)
+        // A load ends when it pays the feathers that are short, or when the pack is full. The fish shelves count as the last visit left them.
+        const short = () => featherCost(feathersShort(xp(), held(ID.feather)), feathersNow()) - held(ID.coins)
             - saleValue(held(ID.rawSwordfish), 200, shelves.swordfish) - saleValue(held(ID.rawTuna), 100, shelves.tuna);
         while (inv().length < 28 && short() > 0) {
             await runStagedFishing(driver, {
@@ -266,6 +268,7 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
             await waitUntil(s, () => held(ID.feather) > had, { timeoutTicks: 3 });
         }
         shelves.feathers = shelf(ID.feather)?.count ?? shelves.feathers;
+        shelves.tick = s.tick();
         shelves.swordfish = shelf(ID.rawSwordfish)?.count ?? 0;
         shelves.tuna = shelf(ID.rawTuna)?.count ?? 0;
         await s.direct({ type: 'closeShop', reason: 'SDK' });
