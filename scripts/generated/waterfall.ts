@@ -42,6 +42,7 @@ const LOC = {
     giantDoor: { id: 2002, x: 2568, z: 9893 },
     puzzleDoor: { id: 2002, x: 2566, z: 9901 },
     pillar: 2004,
+    raisedDoor: { id: 2002, x: 2604, z: 9900 },
     statue: { id: 2006, x: 2565, z: 9916 },
     chalice: { id: 2014, x: 2603, z: 9910 },
 };
@@ -1444,7 +1445,16 @@ try {
     // with few left the prayer waits for the open door, and with none the account runs.
     const exitFalls = async (): Promise<void> => {
         goOnInFalls(s);
-        if (inBox(...WATERFALL_RAISED_ROOM)) await step('raised room key exit', () => useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }), () => inBox(2562,9894,2572,9901), 20, 4);
+        // The reward opens a page for the Attack level and one for the Strength level, and the server keeps the door shut while a page is
+        // open. The step below clicks a page away only after its 20 ticks, so all twelve plays of hosted runs 52953241451 and 52953245704
+        // lost 35 ticks here. No monster is in this room.
+        for (let i = 0, sent = false; i < 24 && inBox(...WATERFALL_RAISED_ROOM) && !died; i++) {
+            const page: any = s.sdk.getDialog();
+            if (page?.isOpen) { sent = false; if (!page.isWaiting) void s.sdk.sendClickDialog(0); }
+            else if (!sent) { sent = true; void useOnLoc(ITEM.baxKey, LOC.raisedDoor); }
+            await waitTicks(s, 1);
+        }
+        if (inBox(...WATERFALL_RAISED_ROOM)) await step('raised room key exit', () => useOnLoc(ITEM.baxKey, LOC.raisedDoor), () => inBox(2562,9894,2572,9901), 20, 4);
         console.log(`MILESTONE return-crossing ${T()} ${prayerHp()}`);
         const cover = (): void => { if (prayerMax() >= 43 && prayerPoints() > 0 && process.env.PRAYER_GUARD !== '0') giantCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady'); };
         if (canPfm()) {

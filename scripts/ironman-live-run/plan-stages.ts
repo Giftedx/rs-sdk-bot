@@ -2189,17 +2189,21 @@ const FIRST_LOGS_KIT = 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,
 /** The Attack XP before the reward of Fight Arena (304,375) that makes level 99 with it. */
 export const ARENA_LAST_XP = xpForLevel(99) - 304_375;
 
-/** The rows of an order that trains one melee skill on the rock crabs. `crabs`: the words of scripts/iron-crabs.ts. */
-const crabBoard = (crabs: string, skill: 'Defence' | 'Strength'): Readonly<Record<string, (spec: StepRow) => StepRow>> => ({
+/**
+ * The rows of an order that trains one melee skill on the rock crabs. `crabs`: the words of scripts/iron-crabs.ts. `quick`: a full pack of
+ * kebabs, no stop at the Draynor bank, and whole talks in one input for Ned and the two boats.
+ */
+const crabBoard = (crabs: string, skill: 'Defence' | 'Strength', quick = false): Readonly<Record<string, (spec: StepRow) => StepRow>> => ({
     'restless-ghost': spec => ({ ...spec, steps: [
         // The quest first: he has full hitpoints and the food of the tutorial then. After the thief stage the swamp was closed to
         // him at 9 hitpoints (hosted run 52931134222, seed 12).
         { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' },
-        { text: 'scripts/iron-thief.ts -- BUY=scimitar CAP=2500', skipIfOwnedIds: [1329] },
+        { text: `scripts/iron-thief.ts -- BUY=scimitar CAP=2500${quick ? ' MEALS=21' : ''}`, skipIfOwnedIds: [1329] },
     ] }),
     waterfall: spec => {
         const paid = PAID_START.waterfall!(spec);
-        return { ...paid, steps: [...paid.steps!.map(step => step.text.endsWith(' betty') ? { ...step, text: `${step.text} rope` } : step),
+        return { ...paid, steps: [...paid.steps!.map(step => step.text.endsWith(' betty') ? { ...step, text: `${step.text} rope${quick ? ' quick' : ''}` }
+            : quick && step.text.includes(' sweep waterfall') ? { ...step, text: `${step.text} WALK_TALK_PLANS=1` } : step),
             // No meals from the stall: with Defence as the trained skill the account never fell below 10 hitpoints in the east half
             // (hosted runs 52928558764 and 52929857929). The bank trip cost 250 to 520 ticks and left the scimitar in the bank.
             { text: `scripts/iron-crabs.ts -- ${crabs}`, trains: { skill, level: 99 } },
@@ -2252,7 +2256,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // crabs. For Defence, Merlin's Crystal and Holy Grail give 382,500 XP in 5,216 ticks (hosted run 52925523528), and the crabs give
     // that in 2,800.
     'defence-board': crabBoard('SKILL=defence CAP=10000', 'Defence'),
-    'strength-board': crabBoard('SKILL=strength DEFENCE=25 CAP=7000', 'Strength'),
+    'strength-board': crabBoard('SKILL=strength DEFENCE=25 CAP=7000', 'Strength', true),
     // A new account that plays for Attack 99 alone: four quests, and the fights of the last one bring Attack to the XP that its reward lacks.
     // The order walks to Almera and pays no boat, and the rune sale to Betty pays for its kit, so no man is robbed first (fundsRest).
     // Tree Gnome Village needs six logs, and no fire moves the Attack board, so this row cuts the logs alone. The knife

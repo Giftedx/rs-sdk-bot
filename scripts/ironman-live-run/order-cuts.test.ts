@@ -1005,14 +1005,15 @@ describe('the cuts of an account order', () => {
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('thieving-board')).map(([name]) => name)).toEqual(['SneakOnly']);
     });
     test.each([
-        ['defence-board', 'DefenceOnly', ['SKILL=defence', 'CAP=10000']],
-        ['strength-board', 'StrengthOnly', ['SKILL=strength', 'DEFENCE=25', 'CAP=7000']],
-    ] as const)('%s buys the scimitar, plays two quests that pay for their own kit, then the rock crabs to 99, for %s alone', (cut, order, crabs) => {
+        ['defence-board', 'DefenceOnly', ['SKILL=defence', 'CAP=10000'], []],
+        ['strength-board', 'StrengthOnly', ['SKILL=strength', 'DEFENCE=25', 'CAP=7000'], ['MEALS=21']],
+    ] as const)('%s buys the scimitar, plays two quests that pay for their own kit, then the rock crabs to 99, for %s alone', (cut, order, crabs, food) => {
         const rows = loadIronmanAccountOrder(order)!.slice(0, 2), cuts = loadIronmanAccountCuts(order), steps = rows.flatMap(row => texts(row, cuts));
         expect(rows).toEqual(['restless-ghost', 'waterfall']);
         expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['quest-priest.ts', 'iron-thief.ts', 'sell-goods.ts', 'aio-quester.ts', 'iron-crabs.ts']);
         // The scripts read their words, not the environment: without the -- the step loses its options (hosted run 52925523528).
-        expect([steps[1]!, steps.at(-1)!].map(t => parseStep(t).args)).toEqual([['BUY=scimitar', 'CAP=2500'], [...crabs]]);
+        expect([steps[1]!, steps.at(-1)!].map(t => parseStep(t).args)).toEqual([['BUY=scimitar', 'CAP=2500', ...food], [...crabs]]);
+        expect([parseStep(steps[2]!).args.at(-1), parseStep(steps[3]!).env.WALK_TALK_PLANS]).toEqual(food.length ? ['quick', '1'] : ['rope', undefined]);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes(cut)).map(([name]) => name)).toEqual([order]);
     });
     test('mining-board plays one script to Mining 99 in the start stage and in its row, for MineOnly alone', () => {
