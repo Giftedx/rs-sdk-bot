@@ -118,6 +118,45 @@ test('a fresh login is refused when 11 others are online, and allowed at 10', as
     await takeLiveAccountPlace('bot11', { ...deps, online: async () => names.slice(0, 10) });
 });
 
+test('an Iron Man run waits for a place in place of ending, and the next free place is its own', async () => {
+    const dir = slots(), lines: string[] = []; let t = Date.now(), looks = 0; const online = ['ann', 'bob'];
+    const settle = await takeLiveAccountPlace('HaggisLuck', { owned: new Set([...owned, 'haggisluck']), dir, cap: 2, now: () => t, log: l => lines.push(l), online: async () => [...online], sleep: async ms => {
+        t += ms; looks++;
+        // Bob leaves, and Cat wants the place at the same moment: the run that waits counts for her.
+        if (looks === 3) { online.pop(); await expect(takeLiveAccountPlace('cat', { owned: new Set([...owned, 'haggisluck']), dir, cap: 2, now: () => t, online: async () => ['ann'] })).rejects.toThrow('2 fleet accounts'); }
+    } });
+    expect(looks).toBe(3);
+    expect(lines.at(-1)).toContain('has a place after 15000 ms');
+    expect(readFileSync(join(dir, 'haggisluck'), 'utf8')).toStartWith('login ');
+    settle();
+    expect(readdirSync(dir)).toEqual([]);
+});
+
+test('of two runs that wait for one place, the first one gets it and the second one waits on', async () => {
+    const names = new Set([...owned, 'haggisluck', 'haggisironsl']), dir = slots(), online = ['ann', 'bob']; let t = Date.now();
+    let release = () => {}; const step = () => new Promise<void>(done => { release = done; });
+    let gate = step(); const got: string[] = [];
+    const go = (name: string) => takeLiveAccountPlace(name, { owned: names, dir, cap: 2, now: () => t, log: () => {}, online: async () => [...online], sleep: () => gate }).then(() => got.push(name));
+    const tick = async () => { t += 5_000; const open = release; gate = step(); open(); await Bun.sleep(5); };
+    const first = go('HaggisLuck'); await Bun.sleep(5); t += 1_000; const second = go('HaggisIronSl'); await Bun.sleep(5);
+    online.pop(); await tick();
+    expect(got).toEqual(['HaggisLuck']);
+    await tick();
+    expect(got).toEqual(['HaggisLuck']);
+    online.splice(0, 1, 'HaggisLuck'); await tick();
+    expect(got).toEqual(['HaggisLuck', 'HaggisIronSl']);
+    await Promise.all([first, second]);
+});
+
+test('the wait of an Iron Man run ends after 15 minutes, and an account of the team does not wait', async () => {
+    let t = Date.now(), slept = 0; const dir = slots(), deps = { owned: new Set([...owned, 'haggisluck']), dir, cap: 2, now: () => t, log: () => {}, online: async () => ['ann', 'bob'], sleep: async (ms: number) => { t += ms; slept++; } };
+    await expect(takeLiveAccountPlace('cat', deps)).rejects.toThrow('2 fleet accounts are online');
+    expect(slept).toBe(0);
+    await expect(takeLiveAccountPlace('HaggisLuck', deps)).rejects.toThrow('2 fleet accounts are online');
+    expect(slept).toBe(180);
+    expect(readdirSync(dir)).toEqual([]);
+});
+
 test('a live session renews its place, so a crashed process leaves a fresh one', async () => {
     const dir = slots();
     (await takeLiveAccountPlace('Ann', { owned, dir, online: async () => [], renewMs: 10 }))({ ended: new Promise(() => {}) });
