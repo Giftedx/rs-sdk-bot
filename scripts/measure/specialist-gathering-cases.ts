@@ -272,7 +272,8 @@ const routeCase = (key: string, presetConfig: SaveConfig, extra: string[] = []):
     companions: [
         { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { ...helperBesideLumbridge({ ...KNOCKOUT_THIEF_KIT, ...SUPPLIER_CAST_KIT }), skills: { Magic: 99, Hitpoints: 99 } } },
         ...['k', 'l'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge' as const, presetConfig: marketFighter(i) })),
-        ...[...BANDIT_HELPERS, ...KNOCKOUT_HELPERS.slice(0, 4)].map(([x, z], i) => ({ suffix: 'cdefghij'[i]!, preset: 'fresh_lumbridge' as const, presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
+        // All eight log in where they were parked, in the street by the house of the Menaphites.
+        ...Array.from({ length: 8 }, (_, i) => [3351 + (i & 1), 2961 + ((i >> 1) & 1)] as const).map(([x, z], i) => ({ suffix: 'cdefghij'[i]!, preset: 'fresh_lumbridge' as const, presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
     ],
     pass: specialistPass, timeoutMs: 1_200_000, output: /\bscored=(\d+)/,
 });

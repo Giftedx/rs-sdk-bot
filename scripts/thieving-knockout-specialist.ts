@@ -8,17 +8,17 @@ import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
 import {
-    closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
+    closeWithin, drinkEnergyIfLow, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
     rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
 import { BANDIT_DEN, KnockoutCrew, MENAPHITE_DEN, passCurtain, pickSleepers, type Den } from './thieving-knockout-lib';
 import { MarketWatch, robChest, stealMarket } from './thieving-market-lib';
 import { runArdougneStunRelogThieving, walkDirectNoDetour } from './thieving-specialist';
 
-const BEER = 1917, SHANTAY_PASS = 1854, WATERSKIN_4 = 1823;
-/** The kit of the thief: 15 places. A drink from a waterskin is the only thing that stops the thirst (up to 10 hitpoints a time). The camels cost 500, the rest of the quest under 60. */
+const SUPER_ENERGY_4 = 3016, RUN_ON = 153, RUN_VARP = 173, BEER = 1917, SHANTAY_PASS = 1854, WATERSKIN_4 = 1823;
+/** The kit of the thief: 19 places. The route runs for about 550 ticks, and one tick of it takes about 0.8% of the energy. A drink from a waterskin is the only thing that stops the thirst (up to 10 hitpoints a time). The camels cost 500, the rest of the quest under 60. */
 export const KNOCKOUT_THIEF_KIT: Readonly<Record<number, number>> = {
-    [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [BEER]: 3, [WATERSKIN_4]: 3, [OBJ_SHARK]: 6,
+    [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [BEER]: 3, [WATERSKIN_4]: 3, [OBJ_SHARK]: 6, [SUPER_ENERGY_4]: 4,
 };
 /** Two casts of Teleother Camelot: 2 soul runes and 1 law rune each. */
 export const SUPPLIER_CAST_KIT: Readonly<Record<number, number>> = { 566: 4, 563: 2 };
@@ -96,6 +96,19 @@ if (import.meta.main) {
         console.log(`CREW ${JSON.stringify(crew.stats)}`);
     };
 
+    /** Keeps the thief running, and drinks when a dose fits in. A page or a window comes first, because a drink closes it. */
+    const keepRunning = (s: Session): (() => void) => {
+        let drank = -99, clicked = -99;
+        return s.onTick(() => {
+            const p = s.sdk.getState()?.player, t = s.tick(), client = s.client as unknown as { mainModalId?: number; var?: number[] };
+            if (!p) return;
+            if (client.var?.[RUN_VARP] !== 1 && p.runEnergy >= 5 && t - clicked >= 3) { clicked = t; void s.direct({ type: 'clickComponent', componentId: RUN_ON, reason: 'SDK' }); }
+            if (p.runEnergy > 78 || t - drank < 4 || s.sdk.getDialog()?.isOpen || (client.mainModalId ?? -1) !== -1) return;
+            drank = t;
+            void drinkEnergyIfLow(s, 78);
+        });
+    };
+
     /** The supplier casts Teleother Camelot on the thief, who accepts it. */
     const teleotherCamelot = async (mage: Session) => {
         const there = () => { const p = main.sdk.getState()?.player; return !!p && p.worldX >= 2740 && p.worldX <= 2775 && p.worldZ >= 3465 && p.worldZ <= 3490; };
@@ -118,7 +131,7 @@ if (import.meta.main) {
         }
     };
 
-    let ok = false, detail = '';
+    let ok = false, detail = '', stopRunning = () => {};
     const inProcess = fromQuest ? undefined : await openBot(supplierName);
     let supplierDone: Promise<void> | undefined;
     const settleSupplier = () => supplierDone ??= settleHelper(inProcess).catch(err => { console.log(`WARN supplier settle: ${String(err)}`); });
@@ -133,7 +146,7 @@ if (import.meta.main) {
         const thugCrew = await openCrew(MENAPHITE_DEN, thugs);
         main = await openMain();
         sessStart = main.tick();
-        if (fromQuest) { banditCrew.start(); }
+        if (fromQuest) { stopRunning = keepRunning(main); banditCrew.start(); }
         else {
             let ready = false;
             const arm = startHelperTradeArm(inProcess, main.name, stopped, () => ready, new Set(Object.keys(KNOCKOUT_THIEF_KIT).map(Number)));
@@ -152,6 +165,7 @@ if (import.meta.main) {
             };
             await steal(5);
             phase('men');
+            stopRunning = keepRunning(main);
             await teleotherCamelot(inProcess!);
             void settleSupplier();
             phase('camelot');
@@ -184,6 +198,7 @@ if (import.meta.main) {
         void banditCrew.retire(s => logoutSession(s)).catch(err => { console.log(`WARN bandit crew: ${String(err)}`); });
         await walkDirectNoDetour(main, [[3350, 2960, 2]], stopped);
         if (!await passCurtain(main, thugCrew, 'in')) throw Error('no way into the house of the Menaphites');
+        stopRunning();
         phase('thugs');
         await pickUntil(thugCrew, 99);
         thugCrew.stop();

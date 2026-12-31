@@ -39,6 +39,8 @@ export interface Den {
     away: Tile;
     /** A thug who follows catches on the walls of this door, so npc-lead.ts finds each tile of his leader. */
     narrow?: boolean;
+    /** The shut curtain opens by itself after 200 ticks. */
+    reopens?: boolean;
     /** Where the leader of the first and of the second thug stops. */
     deep: readonly [Tile, Tile];
     /** Where the leader of the first thug waits for him, straight behind the curtain. From there he leads him aside. */
@@ -69,7 +71,7 @@ export const BANDIT_DEN: Den = {
     min: at(3356, 3000), max: at(3359, 3004),
     curtain: at(3358, 2999), within: at(3358, 3000),
     approach: [at(3357, 2997), at(3358, 2998), at(3358, 2999)],
-    away: at(3361, 2997), narrow: true,
+    away: at(3361, 2997), narrow: true, reopens: true,
     deep: [at(3356, 3004), at(3359, 3002)], straight: at(3357, 3001),
     hidden: [at(3356, 3003), at(3356, 3004), at(3357, 3004), at(3358, 3004)],
     furniture: [at(3356, 3000), at(3358, 3001), at(3357, 3002), at(3358, 3002), at(3357, 3003), at(3358, 3003)],
@@ -138,6 +140,8 @@ export class Sleepers {
 /** KNOCKOUT_TRACE=1 prints the steps of the helpers and, for each tick, what the thief sees. */
 const TRACE = process.env.KNOCKOUT_TRACE === '1' || process.argv.includes('KNOCKOUT_TRACE=1');
 const TRACE_LINES = 4000;
+/** A curtain goes back to its first state after so many ticks (misc_locs.rs2). */
+const CURTAIN_TICKS = 200;
 /** A thug beside his leader is in the house after about 5 ticks. */
 const LEAD_TICKS = 10;
 /** The curtain opens this many ticks before the end of a sleep: the next blow then comes while the second thug is still in the street. */
@@ -162,6 +166,8 @@ export class KnockoutCrew {
     guest = false;
     private evicting = false;
     private leaving = false;
+    /** The tick in which the curtain was last seen going shut. */
+    private shutAt: number | undefined;
     private closed = false;
     private bothAwake = 0;
     private lines = 0;
@@ -321,7 +327,7 @@ export class KnockoutCrew {
             if (!den.narrow) { walk(slot === 0 ? den.straight : den.deep[1]); return; }
             if (s.tick() === moved) return;
             const others = seen.filter(n => n.index !== mine!.index).map(npcTile), wall = isShut() ? undefined : den.curtain;
-            const to = outside ? leadStep(npcTile(mine), me(), p => inDen(den, p), stepMap(wall, others), stepMap(wall))?.to ?? den.within : den.straight;
+            const to = outside ? leadStep(npcTile(mine), me(), (p, l) => inDen(den, p) && inDen(den, l), stepMap(wall, others), stepMap(wall))?.to ?? den.within : den.straight;
             moved = s.tick();
             if (far(me(), to) > 0) void s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
         };
@@ -352,7 +358,17 @@ export class KnockoutCrew {
                 shown = line;
             }
             if (i === 2) this.direct(t, a, b, seen, inside, tileOf);
-            if (i === 2 && inDen(den, me()) && pull(den.curtain, this.wanted(a, b, inside))) return;
+            if (i === 2) {
+                if (!isShut()) this.shutAt = undefined; else this.shutAt ??= t;
+                const want = this.wanted(a, b, inside);
+                if (inDen(den, me()) && pull(den.curtain, want)) return;
+                // It would open by itself in the tick of a blow. So he opens and shuts it before that, in two ticks without a blow.
+                if (den.reopens && want === 'shut' && this.shutAt !== undefined && t - this.shutAt >= CURTAIN_TICKS - 40) {
+                    if (far(me(), den.within) > 0) { walk(den.within); return; }
+                    if (![a, b].some(x => x !== undefined && (sleep.endsIn(x, t + 1) || sleep.endsIn(x, t + 2)))) pull(den.curtain, 'open');
+                    return;
+                }
+            }
             // A curtain goes back to its first state after 200 ticks (misc_locs.rs2), and the inner one starts open.
             if (i === 3 && den.inner && inDen(den, me()) && !seen.some(n => far(npcTile(n), den.inner!) === 0) && pull(den.inner, 'shut')) return;
 
@@ -364,6 +380,8 @@ export class KnockoutCrew {
                     if (i === evictor) following = undefined;
                     return;
                 }
+                // He was outside when the thug came in.
+                if (inDen(den, npcTile(n)) && !inDen(den, me())) { this.evicting = true; if (!isShut()) walk(den.within); else pull(den.curtain, 'open'); return; }
                 this.evicting = lured(n);
                 // He steps straight at his leader, so the leader waits in front of the curtain until the thug stands in the way out.
                 if (this.evicting) walk(npcTile(n).x === den.curtain.x || !inDen(den, npcTile(n)) ? den.away : den.approach[1]!);
@@ -375,7 +393,7 @@ export class KnockoutCrew {
             }
             // The first one has to lie where nobody in the street sees him before the second one comes in: his leader takes him back there.
             const shift = this.evict === undefined && !inside(b) && this.leading[1] && this.go === undefined && inside(a) && !this.hides(tileOf(a)!);
-            if (i === 0 && inside(a) && !inside(b)) {
+            if (i === 0 && inside(a) && !inside(b) && inDen(den, me())) {
                 if (following === a && this.leading[0]) {
                     if (far(me(), den.deep[0]) > 0) walk(den.deep[0]);
                     else if (this.hides(tileOf(a)!) || s.tick() - ledAt > LEAD_TICKS) { this.leading[0] = false; following = undefined; }

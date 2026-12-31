@@ -49,7 +49,7 @@ function reach(from: Tile, can: CanStep): Tile[] {
 }
 
 /** The next tile of the leader on the shortest way that brings the npc to `goal`, and the ticks until then. */
-export function leadStep(npc: Tile, leader: Tile, goal: (t: Tile) => boolean, canNpc: CanStep, canLead: CanStep, depth = 14): { to: Tile; ticks: number } | undefined {
+export function leadStep(npc: Tile, leader: Tile, goal: (npc: Tile, leader: Tile) => boolean, canNpc: CanStep, canLead: CanStep, depth = 14): { to: Tile; ticks: number } | undefined {
     type Node = { npc: Tile; leader: Tile; first?: Tile };
     const id = (n: Node) => `${key(n.npc)},${key(n.leader)}`;
     let edge: Node[] = [{ npc, leader }];
@@ -58,8 +58,8 @@ export function leadStep(npc: Tile, leader: Tile, goal: (t: Tile) => boolean, ca
         const next: Node[] = [];
         for (const n of edge) {
             const at = followStep(n.npc, n.leader, canNpc);
-            if (goal(at)) return { to: n.first ?? n.leader, ticks };
             for (const to of reach(n.leader, canLead)) {
+                if (goal(at, to)) return { to: n.first ?? to, ticks };
                 const m: Node = { npc: at, leader: to, first: n.first ?? to };
                 if (!seen.has(id(m))) { seen.add(id(m)); next.push(m); }
             }
