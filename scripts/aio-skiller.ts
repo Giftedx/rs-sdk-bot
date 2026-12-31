@@ -290,7 +290,7 @@ export const SKILLER_ROUTES: readonly SkillerRouteSpec[] = [
  // Prayer
  {skill:'prayer',method:'bury',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','prayer','bury'],description:'Bury bones / big bones / dragon bones to target Prayer level'},
  {skill:'prayer',method:'flick',script:'scripts/aio-skiller.ts',defaultArgs:['combat','prayer-flick'],description:'1-tick prayer flicking upkeep'},
- {skill:'prayer',method:'specialist',script:'scripts/prayer-specialist.ts',description:'Fresh-clock 1-to-99 Prayer via Draynor Bank dragon-bone runners and Lumbridge burying'},
+ {skill:'prayer',method:'specialist',script:'scripts/prayer-specialist.ts',description:'Fresh-clock 1-to-99 Prayer via Amulet of glory to Edgeville Bank, 1-tick blind bank reload, and 555 dragon bones'},
  // Agility
  {skill:'agility',method:'order',script:'scripts/aio-skiller.ts',defaultArgs:['agility','order'],description:'Gnome Stronghold / Barbarian / Wilderness / Brimhaven agility course order'},
  {skill:'agility',method:'specialist',script:'scripts/agility-specialist.ts',description:'Fresh-clock 1 to 99 Agility specialist route (Tourist Trap + boosted Wilderness course)'},
