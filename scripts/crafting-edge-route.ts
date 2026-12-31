@@ -232,6 +232,7 @@ export async function craftAtEdgevilleBank(
    const kept = new Set(inv.filter(i => !deposits.some(d => d.id === i.id)).map(i => i.slot));
    const free = Array.from({ length: 28 }, (_, s) => s).filter(s => !kept.has(s)).slice(0, row.count);
    const slots = [...held.map(h => h.slot), ...free].slice(0, USER_EVENTS - 2 - deposits.length);
+   console.log(`EDGE_BANK ${spec.tick()} lvl=${skillLevel(spec, 'Crafting')} xp=${xp} held=${held.length} row=${row.count} dep=${deposits.length} slots=${slots.join()} boxes=${boxes}`);
    for (const d of deposits) await spec.direct({ type: 'bankDeposit', slot: d.slot, amount: -1, reason: 'SDK' });
    await spec.direct({ type: 'bankWithdraw', slot: row.slot, amount: -1, reason: 'SDK' });
    await ownTileWalk(spec);
@@ -246,6 +247,7 @@ export async function craftAtEdgevilleBank(
   const gems = [...held.map(h => h.xp), ...Array.from({ length: banked }, () => DRAGONSTONE.xp)];
   const plan = planEdgeCuts(xp, goal, gems, held.length, boxes);
   const now = held.slice(0, plan.cuts);
+  console.log(`EDGE_TICK ${spec.tick()} lvl=${skillLevel(spec, 'Crafting')} xp=${xp} held=${held.length} banked=${banked} boxes=${boxes} dlg=${st?.dialog?.isOpen ? 1 : 0} plan=${plan.cuts}${plan.bank ? '+bank' : ''} left=${plan.ticks} inv=${inv.length}`);
   await cut(spec, chisel, now.map(h => h.slot));
   if (plan.bank) {
    await clickBooth(spec);
