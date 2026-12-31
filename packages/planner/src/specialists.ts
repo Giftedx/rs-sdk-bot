@@ -138,7 +138,7 @@ const SLAYER_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
     [558, 'Mind rune', 25], [563, 'Law rune', 250], [564, 'Cosmic rune', 40], [946, 'Knife', 1], [954, 'Rope', 1], [995, 'Coins', 60_000], [1359, 'Rune axe', 1],
     [145, 'Super attack(3)', 24], [379, 'Lobster', 6], [1540, 'Anti-dragon shield', 1], [1623, 'Uncut sapphire', 9],
     [1625, 'Uncut opal', 18], [1637, 'Sapphire ring', 12], [1639, 'Emerald ring', 20], [1725, 'Amulet of strength', 1], [1755, 'Chisel', 1],
-    [2434, 'Prayer potion(4)', 4], [2440, 'Super strength(4)', 20], [2552, 'Ring of dueling(8)', 1], [3853, 'Games necklace(8)', 8], [4151, 'Abyssal whip', 1],
+    [2434, 'Prayer potion(4)', 62], [2440, 'Super strength(4)', 20], [2552, 'Ring of dueling(8)', 1], [3853, 'Games necklace(8)', 8], [4151, 'Abyssal whip', 1],
 ] as const).map(([id, name, count]) => supply(id, name, count, 'Slayer'));
 /** One supplier with notes and the Castle Wars chest (scripts/magic-specialist.ts). */
 export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;

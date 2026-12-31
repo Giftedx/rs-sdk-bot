@@ -836,7 +836,7 @@ export const SLAYER_KIT_GIVE: readonly { id: number; certId?: number; count: num
     { id: 1755, count: 1 }, { id: 1625, certId: 1626, count: 18 }, { id: 1623, certId: 1624, count: 9 },
     { id: 1637, certId: 1638, count: 12 }, { id: 1639, certId: 1640, count: 20 }, { id: 564, count: 40 },
     // Woodcutting 36, Lost City and the dusty key.
-    { id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 2434, certId: 2435, count: 2 }, { id: 379, certId: 380, count: 6 },
+    { id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 2434, certId: 2435, count: 60 }, { id: 379, certId: 380, count: 6 },
     { id: 995, count: 60_000 }, { id: 563, count: 250 }, { id: 556, count: 1_300 }, { id: 555, count: 250 }, { id: 557, count: 250 }, { id: 554, count: 250 },
     { id: 385, certId: 386, count: 120 }, { id: 145, certId: 146, count: 24 }, { id: 2440, certId: 2441, count: 18 },
     { id: 1540, count: 1 }, { id: 3853, certId: 3854, count: 8 },
