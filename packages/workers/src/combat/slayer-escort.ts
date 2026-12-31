@@ -58,7 +58,12 @@ export async function runWoundHelper(s: Session, board: WoundBoard, o: { maxHit:
     };
     const halt = () => {
         const p = s.sdk.getState()?.player;
-        if (p && !stopped) void s.direct({ type: 'walkTo', x: p.worldX, z: p.worldZ, running: true, reason: 'SDK' });
+        // A step ends the attack. A walk to the own tile sends no path, and the helper went on to the kill.
+        if (p && !stopped) {
+            const to = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => ({ x: p.worldX + x!, z: p.worldZ + z! }))
+                .find(t => s.sdk.getState()?.nearbyNpcs.every(n => n.x !== t.x || n.z !== t.z)) ?? { x: p.worldX + 1, z: p.worldZ };
+            void s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+        }
         stopped = true;
     };
     let over = false;
@@ -87,6 +92,9 @@ export async function runWoundHelper(s: Session, board: WoundBoard, o: { maxHit:
                     w.stage++;
                     w.quietFrom = board.now();
                     board.stats.wounds++;
+                } else if (!w.working && st.player.combat?.targetType === 'npc' && st.player.combat.targetIndex === mine) {
+                    stopped = false;
+                    halt();
                 } else if (w.working && st.player.combat?.targetIndex !== mine && s.tick() - sentAt >= 2) swing(npc);
             }
             if (mine === undefined) {

@@ -1904,7 +1904,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         // Temple of Ikov accepts any owned yew or magic bow when Magic shortbow (861) is not owned yet.
         const melee = fireQuestMelee(quest, baseLevel);
         const fireKit = (bank: readonly { id: number; count: number }[]) => {
-            const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
+            // A whip has no Strength style: at Strength 1 the captain took 220 ticks and won (hosted run 52912177102).
+            const strength = quest === 'desertrescue' && process.env.TOURIST_TRAP_STRENGTH === '1';
+            const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()].filter(i => !strength || i.id !== 4151);
             if (TOOL_HANDED_QUESTS.has(quest)) return toolHandedKit(quest, fireMeleeWeapon(owned, baseLevel, { oneHanded: true }));
             if (quest === 'ikov') return ikovWornKit(owned, baseLevel('Ranged'));
             const armed = armedStage(quest, resumed?.stage);

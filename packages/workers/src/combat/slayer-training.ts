@@ -947,7 +947,7 @@ export function slayerTarget(
     const board = woundBoardOf(s);
     const candidates = st.nearbyNpcs.flatMap(n => {
         const defending = isNpcTargetingMe(st, n, self), wounded = !!board?.ready(n.index);
-        if (board?.busy(n.index)) return [];
+        if (board?.busy(n.index) && !defending) return [];
         if (n.reachable === false || !site.ids.includes(n.id) || n.hp === 0 || findAttackOp(n) === undefined ||
             (!wounded && (isNpcTargetingOtherPlayer(st, n, self) || (n.inCombat && !defending))) ||
             (!defending && excluded && (excluded.get(n.index) ?? -Infinity) > now)) return [];
@@ -958,7 +958,7 @@ export function slayerTarget(
         const limit = plan && (pursuing || defending) ? 2 * radius : radius;
         if (Math.max(Math.abs(to.x - site.x), Math.abs(to.z - site.z)) > limit) return [];
         return [{ n, defending, pursuing, wounded, to }];
-    }).sort((a,b) => Number(b.defending) - Number(a.defending) || Number(b.wounded) - Number(a.wounded) ||
+    }).sort((a,b) => Number(b.defending && b.wounded) - Number(a.defending && a.wounded) || Number(b.defending) - Number(a.defending) || Number(b.wounded) - Number(a.wounded) ||
         Number(b.pursuing) - Number(a.pursuing) ||
         Number(!a.defending && !!site.spare?.includes(a.n.id)) - Number(!b.defending && !!site.spare?.includes(b.n.id)) ||
         Number(site.first?.includes(b.n.id) ?? false) - Number(site.first?.includes(a.n.id) ?? false) || a.n.distance - b.n.distance);
