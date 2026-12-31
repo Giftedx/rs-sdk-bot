@@ -38,6 +38,7 @@ export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
  'scripts/generated/thieve300.ts': 'practice measurement of 300 ticks from a preset thieving recording',
  'scripts/generated/thieveguards.ts': 'practice measurement of 300 ticks from a preset guard thieving recording',
  'scripts/generated/thieveknights.ts': 'practice measurement of 300 ticks from a preset knight thieving recording',
+ 'scripts/generated/waterfall-spiders.ts': 'helper of scripts/generated/waterfall.ts: the way between the shadow spiders of the hall',
  'scripts/haggis-gate.ts': 'the launch gate of the main account',
  'scripts/iron-crabs.ts': 'Iron Man orders DefenceOnly and StrengthOnly: the live-runner starts it as the last step of the row waterfall, for a new account alone',
  'scripts/iron-ranged-crabs.ts': 'Iron Man order RangeOnly: the live-runner starts it twice in the row ranged-dragons, at the cows and at the rock crabs, for a new account alone',

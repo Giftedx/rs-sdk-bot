@@ -9,7 +9,7 @@ import type { Session } from '../packages/core/src/inprocess';
 import { accountOf, finish, getWorld, openBot } from '../packages/core/src/bot';
 import { KEBAB } from './iron-thief-lib';
 import { goTo } from '../packages/core/src/walk';
-import { holdSessionPrayer } from '../packages/core/src/prayer-guard/hold';
+import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
 import { gateSoloWorker } from '../packages/core/src/ironman-ground';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
@@ -95,7 +95,6 @@ if (import.meta.main) {
             const close = !!current && current.distance <= 2;
             if (skill !== 'Strength') return;
             if (stranger()) { hold?.release(); hold = undefined; return; }
-            hold ??= holdSessionPrayer(s.sdk);
             const prayers = st()?.prayers, points = prayers?.prayerPoints ?? 0;
             const on = STRENGTH_PRAYERS.find(p => prayers?.activePrayers?.[p.index])?.index;
             // A hit shows one tick after its swing (player_melee.rs2: npc_queue), and an input counts in the next tick. So the button for the
@@ -103,6 +102,8 @@ if (import.meta.main) {
             const due = close && !shielding && points > 0 && swings.lastSwingTick() >= 0 && swings.cooldownRemaining(now) === 2;
             const want = due ? swingPrayer(level(), goal, points, prayers?.prayerLevel ?? 1, bonus) : undefined;
             if (due && (want ?? -1) !== said) { said = want ?? -1; console.log(`CRAB_PRAYER ${said} tick=${elapsed()} level=${level()} points=${points} swings=${prayed}`); }
+            // The guard sends no button while this script sends its own.
+            hold ??= holdSessionPrayer(s.sdk);
             const send = on ?? want;
             if (send === undefined || (on !== undefined && on === want)) return;
             // The state can be a tick late, and a second input for the same prayer would undo the first.
