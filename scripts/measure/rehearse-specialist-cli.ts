@@ -1011,6 +1011,9 @@ async function runSingleSeedRehearsal(
     const seedOk = exitCode === 0 && summary.ok && summary.wholeClock && targetOk;
     log(`HOSTED_REHEARSAL_SUMMARY ${JSON.stringify({ ...(seed !== undefined ? { seed } : {}), ...summary, targetOk })}`);
 
+    // A receipt needs each held tick at or under 400 ms, so the slowest ones show what held them.
+    const acks = join(outAbs, `${seg.id}.ack.log`), held = (line: string) => Number(/\bheld=([\d.]+)ms/.exec(line)?.[1] ?? 0);
+    if (existsSync(acks)) for (const line of readFileSync(acks, 'utf8').split(/\r?\n/).filter(l => held(l) > 250).sort((a, b) => held(b) - held(a)).slice(0, 8)) log(`SLOW_${line.slice(0, 400)}`);
     if (!seedOk) {
         const exts = ['log', 'err'];
         if (seg.suppliers && seg.suppliers.length > 1) {
