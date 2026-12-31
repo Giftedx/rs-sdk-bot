@@ -75,7 +75,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(specKeys).toEqual(boardKeys);
         expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(24);
         expect(RETIRED_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(4);
-        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(27);
+        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(28);
 
         for (const name of RESERVED_ACCOUNTS) {
             expect(isReservedSpecialistAccount(name)).toBe(true);
@@ -215,7 +215,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
         // Haggis plus the active specialists: a recycled specialist (it has logged in) gets no specialist campaign.
         expect(manifests).toHaveLength(1 + Object.keys(SPECIALIST_BOARDS).length - RECYCLED_SPECIALISTS.length);
-        expect(manifests).toHaveLength(20);
+        expect(manifests).toHaveLength(21);
         for (const name of RECYCLED_SPECIALISTS) expect(manifests.some((c) => c.account === name)).toBe(false);
 
         const blood = manifests.find((c) => c.account === 'fullblooded')!;
