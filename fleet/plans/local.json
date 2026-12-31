@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798721502738,
+ "at": 1798722122022,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -776,21 +776,6 @@
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 8 of 8",
    "role": "specialist-supplier"
-  },
-  {
-   "account": "Familyjewel",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=40 --",
-    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=campaign:haggismaxxed:item:377 BATCH_UNITS=27 -- fishing cage cage"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggismaxxed:item:377",
-   "role": "auto"
   }
  ],
  "army": [
