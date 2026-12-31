@@ -871,7 +871,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly', 'AttackOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly', 'AttackOnly', 'SneakOnly']);
     });
     test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
         const cuts = loadIronmanAccountCuts('SlayOnly'), steps = texts('slayer-99', cuts), at = (part: string) => steps.findIndex(t => t.includes(part));
@@ -943,6 +943,12 @@ describe('the cuts of an account order', () => {
         expect(row).toBe('fish-3t-shilo');
         expect(steps).toEqual(['scripts/iron-fishing-specialist.ts CAP=4067']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('fishing-board')).map(([name]) => name)).toEqual(['FishOnly']);
+    });
+    test('thieving-board plays one script to Thieving 99, for SneakOnly alone', () => {
+        const row = loadIronmanAccountOrder('SneakOnly')![0]!, steps = texts(row, loadIronmanAccountCuts('SneakOnly'));
+        expect(row).toBe('thieve-knights');
+        expect(steps.map(t => t.split(' ')[0])).toEqual(['scripts/iron-thief.ts']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('thieving-board')).map(([name]) => name)).toEqual(['SneakOnly']);
     });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);
