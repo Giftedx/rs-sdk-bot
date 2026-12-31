@@ -1432,7 +1432,7 @@ async function serveFastBatch(
     t0: number,
     CAP: number,
     stop: () => boolean,
-    opts?: { allowedReturnIds?: readonly number[]; exitAfterAbsenceTicks?: number; insideCheck?: () => boolean; primeOnArrival?: boolean },
+    opts?: { allowedReturnIds?: readonly number[]; exitAfterAbsenceTicks?: number; insideCheck?: () => boolean; primeOnArrival?: boolean; seen?: boolean },
 ): Promise<'ok' | 'finished' | 'aborted'> {
     const specLower = specialist.toLowerCase();
     const specReqRe = new RegExp('^' + specialist.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+wishes to trade', 'i');
@@ -1441,7 +1441,7 @@ async function serveFastBatch(
         allowedReturns.size === 0 ? offer.length === 0 : offer.every(o => allowedReturns.has(o.baseId ?? resolveBaseId(o.id)));
     const getMsgs = () => s.sdk.getState()?.gameMessages ?? [];
     const startObsId = getMsgs().reduce((mx, m) => Math.max(mx, m.observationId ?? 0), 0);
-    let tradeObsBaseline = startObsId, tradeStartTick = s.tick(), lastReqObsId = startObsId, lastReplyTick = -10, sawConfirm = false, closedAfterConfirmTicks = 0, sawSpecialist = false, lastSeenSpecTick = s.tick(), primeRemaining = opts?.primeOnArrival ? 2 : 0, lastPrimeTick = -10;
+    let tradeObsBaseline = startObsId, tradeStartTick = s.tick(), lastReqObsId = startObsId, lastReplyTick = -10, sawConfirm = false, closedAfterConfirmTicks = 0, sawSpecialist = opts?.seen ?? false, lastSeenSpecTick = s.tick(), primeRemaining = opts?.primeOnArrival ? 2 : 0, lastPrimeTick = -10;
     const startCounts = new Map(batch.map(k => [k.id, countById(s.sdk.getInventory(), k.id)]));
     const hasTradeMsg = (re: RegExp) => getMsgs().some(m => re.test(m.text) && (m.observationId !== undefined ? m.observationId > tradeObsBaseline : m.tick > tradeStartTick));
 
@@ -1773,7 +1773,8 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
                     const batchCount = Math.min(26, countById(s.sdk.getInventory(), SPECIALIST_ITEM_IDS.blankrune));
                     const res = await serveFastBatch(s, specialist, [invSpec(SPECIALIST_ITEM_IDS.blankrune, batchCount)], t0, CAP, stop, {
                         // The specialist can be offline while the runners bank (RC_BURSTS).
-                        exitAfterAbsenceTicks: 600, insideCheck: insideBody, primeOnArrival: trips > 0,
+                        // A runner that comes back after the last trade never sees it again, so an earlier trade counts too.
+                        exitAfterAbsenceTicks: 600, insideCheck: insideBody, primeOnArrival: trips > 0, seen: trips > 0,
                     });
                     if (res === 'ok') { sawSpecialist = true; trips++; await exitPortal(s, stop, insideBody); }
                     else if (res === 'finished') { sawSpecialist = true; break; }
