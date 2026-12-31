@@ -315,13 +315,26 @@ const cntId = (s: Session, id: number) => countRowsById(invOf(s), id);
 const cntIds = (s: Session, ids: readonly number[]) => countWhere(invOf(s), i => ids.includes(i.id));
 const cheb = (a: { worldX: number; worldZ: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.worldX - b.x), Math.abs(a.worldZ - b.z));
 
-// AGI_TRACE=1 prints the tick of each phase and of each obstacle. AGI_TRACE=2 also prints each tick of the first laps.
+// AGI_TRACE=1 prints the tick of each phase and of each obstacle. AGI_TRACE=2 also prints each tick until 6 laps are done.
 const TRACE = /^[12]$/.test(process.env.AGI_TRACE ?? '');
 const TRACE_TICKS = process.env.AGI_TRACE === '2';
 function trace(s: Session, label: string): void {
     if (!TRACE) return;
     const p = posOf(s);
     console.log(`AGI_T ${s.tick()} ${label} at=${p?.worldX},${p?.worldZ},${p?.level} hp=${skillCur(s, 'Hitpoints')} pray=${skillCur(s, 'Prayer')}`);
+}
+
+let tickTraceOff: (() => void) | undefined;
+function traceTicks(s: Session): void {
+    if (!TRACE_TICKS) return;
+    let last = '';
+    tickTraceOff = s.onTick(() => {
+        const p = posOf(s), d: any = s.sdk.getDialog();
+        const page = d?.isOpen ? `${d.isWaiting ? 'wait ' : ''}${(d.options ?? []).length}:${String((d.allComponents ?? []).map((c: any) => c.text).filter(Boolean).at(-1) ?? d.text ?? '').slice(0, 40)}` : '-';
+        const msg = String((s.sdk.getState()?.gameMessages ?? []).at(0)?.text ?? '').slice(0, 50);
+        trace(s, `tick anim=${p?.animId} run=${p?.runEnergy} dlg=${page}${msg !== last ? ` msg=${msg}` : ''}`);
+        last = msg;
+    });
 }
 
 async function clearDialogTick(s: Session): Promise<void> {
@@ -1923,7 +1936,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             const p = posOf(s);
             if (!p || p.isDead) continue;
             energyMin = Math.min(energyMin, p.runEnergy ?? 100);
-            if (TRACE_TICKS && laps < 6) trace(s, `tick step=${WILDERNESS_STEPS[i]!.name} xp=${skillXp(s, 'Agility')} anim=${p.animId} energy=${p.runEnergy}`);
+            if (laps >= 6) tickTraceOff?.();
             if (skillCur(s, 'Hitpoints') <= 5) await maybeEat();
             const key = `${p.worldX},${p.worldZ},${p.level}`;
             const moved = key !== lastPos;
@@ -2206,6 +2219,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         }
 
         const t0 = spec.tick();
+        traceTicks(spec);
         if (cfg.route === 'laps') {
             const lapStats = await runWildernessCourseTo99(spec, cfg, stop);
             return await finish([spec], !stop() && skillLvl(spec, 'Agility') >= 99, `route=laps agility=${skillLvl(spec, 'Agility')} xp=${skillXp(spec, 'Agility')} ` +
