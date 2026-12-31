@@ -2449,7 +2449,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'herb-board': {
         'druidic-ritual': spec => ({ ...spec, steps: [
             { text: 'scripts/route/herb-board.ts meats', quest: 'Druidic Ritual' },
-            { text: 'scripts/generated/quest-druid.ts DRUID_CABBAGES=6', quest: 'Druidic Ritual' },
+            { text: 'scripts/generated/quest-druid.ts DRUID_CABBAGES=8', quest: 'Druidic Ritual' },
         ] }),
         'herb-druids': spec => ({ ...spec, steps: [
             { text: 'scripts/route/herb-board.ts coast', skipIfQuest: 'Jungle Potion' },

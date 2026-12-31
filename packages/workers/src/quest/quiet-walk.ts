@@ -4,26 +4,46 @@
 import type { CanStep, KiteTile } from './kite';
 
 export interface QuietFoe extends KiteTile { /** huntrange of the npc. */ range: number }
-
-/** The danger of a tile: its distance to the hunted square of a monster that can step meanwhile. */
-export function quietDanger(tile: KiteTile, foes: readonly QuietFoe[]): number {
-    let worst = 0;
-    for (const f of foes) {
-        const past = Math.max(Math.abs(tile.x - f.x), Math.abs(tile.z - f.z)) - f.range;
-        worst = Math.max(worst, past <= 0 ? 40 : past === 1 ? 20 : past === 2 ? 4 : 0);
-    }
-    return worst;
-}
-
-/** A tile that a monster hunts now or after its next step. */
-export const quietUnsafe = (tile: KiteTile, foes: readonly QuietFoe[]): boolean => quietDanger(tile, foes) >= 20;
+export type Danger = (tile: KiteTile) => number;
 
 const STEPS = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
+const key = (x: number, z: number) => x * 16384 + z;
+
+/** The cost of a tile by its steps past the hunted square: inside it, beside it, and the two tiles after that. */
+const DANGER = [80, 30, 10, 3] as const;
+/** A tile that a monster hunts now, and one that it hunts after its next step. */
+const HUNTED = DANGER[0], NEXT = DANGER[1];
+
+/** The danger of each tile by the steps that a monster walks to it: one behind a wall does not count. */
+export function quietDanger(foes: readonly QuietFoe[], canStep: CanStep): Danger {
+    const cost = new Map<number, number>();
+    for (const f of foes) {
+        const seen = new Set([key(f.x, f.z)]);
+        let edge: KiteTile[] = [f];
+        for (let n = 0; edge.length && n < f.range + DANGER.length; n++) {
+            const at = DANGER[Math.max(0, n - f.range)]!, next: KiteTile[] = [];
+            for (const t of edge) {
+                const k = key(t.x, t.z);
+                cost.set(k, Math.max(cost.get(k) ?? 0, at));
+                for (const [dx, dz] of STEPS) {
+                    const to = key(t.x + dx, t.z + dz);
+                    if (seen.has(to) || !canStep(t.x, t.z, dx, dz)) continue;
+                    seen.add(to);
+                    next.push({ x: t.x + dx, z: t.z + dz });
+                }
+            }
+            edge = next;
+        }
+    }
+    return tile => cost.get(key(tile.x, tile.z)) ?? 0;
+}
+
+/** Whether a monster hunts the tile now or after its next step. */
+export const quietUnsafe = (tile: KiteTile, danger: Danger): boolean => danger(tile) >= NEXT;
 
 /** The cheapest way from `me` to within `tol` of `goal`, without `me`: one a step plus the danger of its tile. */
-export function quietPath(o: { me: KiteTile; goal: KiteTile; tol: number; foes: readonly QuietFoe[]; canStep: CanStep }): KiteTile[] | null {
+export function quietPath(o: { me: KiteTile; goal: KiteTile; tol: number; danger: Danger; canStep: CanStep }): KiteTile[] | null {
     type Node = KiteTile & { cost: number; from: Node | null };
-    const key = (x: number, z: number) => x * 16384 + z;
     const best = new Map<number, number>([[key(o.me.x, o.me.z), 0]]);
     // The costs are whole numbers, so a list for each cost is the queue.
     const queue: Node[][] = [[{ ...o.me, cost: 0, from: null }]];
@@ -36,7 +56,7 @@ export function quietPath(o: { me: KiteTile; goal: KiteTile; tol: number; foes: 
         }
         for (const [dx, dz] of STEPS) {
             if (!o.canStep(n.x, n.z, dx, dz)) continue;
-            const x = n.x + dx, z = n.z + dz, to = cost + 1 + quietDanger({ x, z }, o.foes), k = key(x, z);
+            const x = n.x + dx, z = n.z + dz, to = cost + 1 + o.danger({ x, z }), k = key(x, z);
             if (to >= (best.get(k) ?? Infinity)) continue;
             best.set(k, to);
             (queue[to] ??= []).push({ x, z, cost: to, from: n });
@@ -45,16 +65,19 @@ export function quietPath(o: { me: KiteTile; goal: KiteTile; tol: number; foes: 
     return null;
 }
 
-/** The steps that the account looks ahead: a monster in the way there holds the walk, or shortens the click. */
-const LOOK_STEPS = 6;
+/** The steps that the account looks ahead: a hunted tile there holds the walk. */
+const LOOK_STEPS = 4;
 /** A click with no monster near: far enough that a late click costs no tick. */
 const FAR_STEPS = 10;
 
-/** The next click of the walk, or null to stand and let the monster pass. */
-export function quietClick(me: KiteTile, path: readonly KiteTile[], foes: readonly QuietFoe[], mayHold: boolean): KiteTile | null {
-    const near = path.slice(0, LOOK_STEPS);
-    if (mayHold && !quietUnsafe(me, foes) && near.some(t => quietUnsafe(t, foes))) return null;
+/**
+ * The next click of the walk, or null to stand and let the monster pass. A longer look ahead costs ticks and saves no hit
+ * (a simulation of 500 ways through the jogre cave): the monster comes to the account that waits.
+ */
+export function quietClick(o: { me: KiteTile; path: readonly KiteTile[]; foes: readonly QuietFoe[]; danger: Danger; mayHold: boolean }): KiteTile | null {
+    const { me, path, danger } = o;
+    if (o.mayHold && !quietUnsafe(me, danger) && path.slice(0, LOOK_STEPS).some(t => danger(t) >= HUNTED)) return null;
     // The client finds its own way to a far tile, so beside a monster the click goes only two steps on.
-    const calm = foes.every(f => Math.max(Math.abs(me.x - f.x), Math.abs(me.z - f.z)) > f.range + 10);
+    const calm = o.foes.every(f => Math.max(Math.abs(me.x - f.x), Math.abs(me.z - f.z)) > f.range + 10);
     return path[Math.min(path.length, calm ? FAR_STEPS : 2) - 1] ?? null;
 }
