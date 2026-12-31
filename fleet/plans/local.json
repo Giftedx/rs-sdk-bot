@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798757197087,
+ "at": 1798757815095,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -913,40 +913,6 @@
    "repeat": false,
    "goal": "Slayer specialist haggisslayer: hand over the slayer-run kit",
    "role": "specialist-supplier"
-  },
-  {
-   "account": "TackleBox",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "woodcutting",
-    "yews"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:haggis:item:1515",
-    "BATCH_UNITS": "28"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:1515",
-   "role": "helper",
-   "resources": [
-    "edgeville-yews"
-   ]
-  },
-  {
-   "account": "Dipstick",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=900 -- fire-giant"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
   }
  ],
  "army": [
@@ -962,6 +928,7 @@
   "UnderMyKilt",
   "ballspinner",
   "bowbeforeme",
+  "dipstick",
   "fatstack",
   "fingerblastr",
   "fingersmith",
