@@ -60,7 +60,8 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
     for (; i < ops.length; i++) {
         if (opt.stop?.()) return fail('stopped');
         const o = ops[i]!;
-        while (s.tick() + 1 < free) await beat();
+        // A Jogre fire can come one tick after a log fire, so its wait starts at once.
+        while (o.op !== 'jogre' && s.tick() + 1 < free) await beat();
         if (o.op === 'take') {
             const me = pos();
             void s.direct({ type: 'interactGroundItem', x: me.x, z: me.z, itemId: o.id, optionIndex: 3, reason: 'SDK' });
