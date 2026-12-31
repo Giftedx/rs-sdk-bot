@@ -180,6 +180,9 @@ export class IronBeatCaster {
         if (!at) return;
         if (xp > this.xp) { this.xp = xp; this.landed = true; }
         await eat(this.s);
+        // An open level message blocks a cast. The server then walks the helper to the miner and out of its squares. Two levels open two messages.
+        const st = this.s.sdk.getState();
+        if (st?.modalOpen || st?.dialog?.isOpen) await this.s.direct({ type: 'closeModal', reason: 'SDK' });
         // A miner that still walks does not turn to the helper, so the first cast waits until it stands.
         const stands = !!t && !!this.was && cheb(t, this.was) === 0;
         this.was = t && { x: t.x, z: t.z };
