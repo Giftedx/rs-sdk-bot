@@ -56,7 +56,7 @@ const LONG_WALKS = [[[3222, 3219], [3259, 3382]], [[3222, 3219], [2749, 3497, 1]
 const RUNES = ['airrune', 'firerune', 'waterrune', 'staff_of_fire'], KEYS = ['dramen_staff', 'lawrune', 'airrune', 'firerune', 'dusty_key'];
 const LATE = { magic: 99, ranged: 99, strength: 60, agility: 99, mining: 99, fishing: 99 };
 const WALK_PACKS: readonly { from: readonly number[]; items: readonly string[]; coins: number; skills?: Record<string, number>; drained?: boolean }[] = [
-    { from: [3222, 3092], items: RUNES, coins: 0, skills: { magic: 99, ranged: 99 }, drained: true }, { from: [3308], items: [], coins: 0 }, { from: [3308], items: [], coins: 60_000 },
+    { from: [3222, 3092], items: RUNES, coins: 0, skills: { magic: 99, ranged: 99 } }, { from: [3308], items: [], coins: 0 }, { from: [3308], items: [], coins: 60_000 },
     { from: [2884], items: KEYS, coins: 0, skills: LATE, drained: true }, { from: [2931, 2442], items: KEYS, coins: 15_000, skills: LATE },
 ];
 const tile = ([x, z, level = 0]: readonly [number, number, number?]) => ({ x, z, level });
@@ -211,9 +211,9 @@ async function runLegs(account: string): Promise<void> {
     const done = readDone(account).slice(), held = holdAccount(account, { danger });
     await warmSlayerTrips(LATE);
     const walks = LONG_WALKS.map(([a, b]) => [tile(a), tile(b)] as const);
-    // Combat 80 to 88 with Hitpoints 74 to 92: the levels from the end of the Ranged leg to the first Slayer task.
-    for (const w of WALK_PACKS) for (const prayer of w.drained ? [90, 0] : [90]) for (const who of monsterGroups([88, 80], [92, 74], prayer)) {
-        await warmRoutePlans(walks.filter(([from]) => w.from.some(x => x === from.x)), w.items, { ...who, coins: w.coins, prayer, skills: w.skills });
+    // The key trip ends with no Prayer points. Combat 80 to 90 with Hitpoints 60 to 96: the levels from the end of the Ranged leg to the first Slayer task.
+    for (const w of WALK_PACKS) for (const who of w.drained ? monsterGroups([90, 85], [92, 78], 0) : monsterGroups([88, 80], [96, 60])) {
+        await warmRoutePlans(walks.filter(([from]) => w.from.some(x => x === from.x)), w.items, { ...who, coins: w.coins, prayer: w.drained ? 0 : 90, skills: w.skills });
     }
     let total = 0;
     for (const leg of MAXED_LEGS.slice(MAXED_LEGS.findIndex(l => l.name === from)).filter(l => !done.includes(l.name))) {

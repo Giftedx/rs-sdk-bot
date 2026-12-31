@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SupplyRequirement } from '../packages/core/src/launch-evidence';
 import { practiceRoot } from '../packages/core/src/practice-paths';
-import { stallTicksOf, findHolderStatusFile, isPlainRecord, loadHolderBankSnapshot, normalizeItemRows, sumItemId, type CompanionJob } from './specialist-companions';
+import { isMaxed, stallTicksOf, findHolderStatusFile, isPlainRecord, loadHolderBankSnapshot, normalizeItemRows, sumItemId, type CompanionJob } from './specialist-companions';
 
 export interface HolderPlan {
     readonly name: string;
@@ -78,9 +78,11 @@ export function holderPlans(o: {
     const plans = suppliers.map((s, i): HolderPlan => {
         const name = o.holders[i]!, save = isPlainRecord(s.save) ? s.save : {};
         const owned = partOf(s);
+        // The Maxed runners bring spare essence. A script supplier of another board brings the exact count.
+        const spare = s.openedBy === 'worker' || isMaxed(o.board);
         const lines: SupplyRequirement[] = [];
         for (const [itemId, count] of owned) {
-            const take = Math.min(count, left.get(itemId) ?? 0);
+            const take = spare ? Math.min(count, left.get(itemId) ?? 0) : lineOf.has(itemId) ? count : 0;
             if (take === 0) continue;
             left.set(itemId, left.get(itemId)! - take);
             lines.push({ item: lineOf.get(itemId)!, itemId, count: take });

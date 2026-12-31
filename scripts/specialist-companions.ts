@@ -191,7 +191,7 @@ export const COMPANION_STALL_TICKS = '3000';
 const swingBoardOf = (board: string): string => (board.toLowerCase() === 'slayer' ? 'defence' : board.toLowerCase());
 
 /** The two tanks of the Ranged leg of the Maxed run come after the altars, about tick 2,600. */
-const isMaxed = (board: string): boolean => board.toLowerCase() === 'overall';
+export const isMaxed = (board: string): boolean => board.toLowerCase() === 'overall';
 const MAXED_STALL_TICKS = '6000';
 export const stallTicksOf = (board: string): string => (isMaxed(board) ? MAXED_STALL_TICKS : COMPANION_STALL_TICKS);
 
