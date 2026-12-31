@@ -300,6 +300,9 @@ export const KNOCKOUT_CASES: BenchCase[] = [
         pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 600_000, output: /\bticks=(\d+)/,
     },
     routeCase('extra:thieving-knockout-route', FRESH_TUTORIAL_START),
+    // The start with Tribal Totem: the whole route, and only to the reward of the quest.
+    routeCase('extra:thieving-knockout-totem', FRESH_TUTORIAL_START, ['WAY=totem']),
+    { ...routeCase('extra:thieving-knockout-start', FRESH_TUTORIAL_START, ['WAY=totem', 'UNTIL=totem']), pass: (s: string) => /^RESULT ok /m.test(s) },
     routeCase('extra:thieving-knockout-from-quest', { position: { x: 3315, z: 3235, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 },
         inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) }, ['FROM=quest']),
 ];
