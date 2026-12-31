@@ -22,6 +22,7 @@ import {
     MELEE_PVP_SCIM_KIT,
     MELEE_PVP_SCIM_WHIP_KIT,
     MELEE_PVP_WHIP_KIT,
+    MAGIC_ARENA_SPECIALIST_KIT,
     MAGIC_BANK_SPECIALIST_KIT,
     SMITHING_SPECIALIST_KIT,
     RANGED_DUEL_KIT,
@@ -78,6 +79,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisRange',
         'HaggisMagic',
         'HaggisAttack',
+        'HaggisMage',
         'HaggisHerb',
         'HaggisSmith',
     ]);
@@ -108,6 +110,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisRange: RANGED_DUEL_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMagic: MAGIC_BANK_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisAttack: ATTACK_QUESTS_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisMage: MAGIC_ARENA_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisSmith: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
     };
@@ -138,6 +141,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisRange: 4391,
         HaggisMagic: 1297,
         HaggisAttack: 2607,
+        HaggisMage: 862,
         HaggisHerb: 372,
         HaggisSmith: 1056,
     };
@@ -257,10 +261,10 @@ test('account lookup is case-insensitive and rejects unknown accounts or invalid
     expect(resolveSpecialistSegment('FullBlooded').suppliers).toHaveLength(3);
 
     const byId = (rows: readonly (readonly number[])[]) => [...rows].sort((a, b) => a[0]! - b[0]!);
-    for (const [name, kit] of [['HaggisMelee', MELEE_PVP_SCIM_KIT], ['HaggisStr', MELEE_PVP_SCIM_WHIP_KIT], ['HaggisDef', MELEE_PVP_WHIP_KIT], ['HaggisRange', RANGED_DUEL_KIT], ['HaggisMagic', MAGIC_BANK_SPECIALIST_KIT], ['HaggisAttack', ATTACK_QUESTS_KIT]] as const) {
+    for (const [name, kit] of [['HaggisMelee', MELEE_PVP_SCIM_KIT], ['HaggisStr', MELEE_PVP_SCIM_WHIP_KIT], ['HaggisDef', MELEE_PVP_WHIP_KIT], ['HaggisRange', RANGED_DUEL_KIT], ['HaggisMagic', MAGIC_BANK_SPECIALIST_KIT], ['HaggisAttack', ATTACK_QUESTS_KIT], ['HaggisMage', MAGIC_ARENA_SPECIALIST_KIT]] as const) {
         const duel = resolveSpecialistSegment(name);
         const spec = SPECIALIST_SPECS_BY_ACCOUNT.get(name.toLowerCase())!;
-        expect(duel.suppliers).toHaveLength(name === 'HaggisMagic' || name === 'HaggisAttack' ? 1 : 2);
+        expect(duel.suppliers).toHaveLength(['HaggisMagic', 'HaggisAttack', 'HaggisMage'].includes(name) ? 1 : 2);
         // The launch plays what the rehearsal played.
         expect([duel.script, duel.env, duel.plan!.ticks] as unknown[]).toEqual([spec.script, spec.defaultEnv, spec.planTicks]);
         expect(byId(spec.requiredSupplies.map(s => [s.itemId!, s.count]))).toEqual(byId(kit.map(k => [k.id, k.count])));
