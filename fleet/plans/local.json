@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798719028988,
+ "at": 1798720265229,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -636,6 +636,25 @@
    "repeat": false,
    "goal": "Crafting specialist haggiscraft: hand over the crafting-edge-206 kit",
    "role": "specialist-supplier"
+  },
+  {
+   "account": "DropMyLoad",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "woodcutting",
+    "yews"
+   ],
+   "env": {
+    "DEMAND_ID": "campaign:haggis:item:1515",
+    "BATCH_UNITS": "28"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:1515",
+   "role": "helper",
+   "resources": [
+    "edgeville-yews"
+   ]
   }
  ],
  "army": [
