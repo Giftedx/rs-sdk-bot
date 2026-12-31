@@ -23,6 +23,7 @@ import {
     MELEE_PVP_SCIM_KIT,
     MELEE_PVP_SCIM_WHIP_KIT,
     MELEE_PVP_WHIP_KIT,
+    SLAYER_MELEE_KIT,
     MAGIC_ARENA_SPECIALIST_KIT,
     MAGIC_BANK_SPECIALIST_KIT,
     RANGED_DUEL_KIT,
@@ -81,6 +82,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisAttack',
         'HaggisMage',
         'HaggisHerb',
+        'HaggisSlayer',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -111,6 +113,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisAttack: ATTACK_QUESTS_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMage: MAGIC_ARENA_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
+        HaggisSlayer: SLAYER_MELEE_KIT.map(k => ({ id: k.id, count: k.count })),
     };
 
     const expectedTargets: Record<string, number> = {
@@ -141,6 +144,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisAttack: 2607,
         HaggisMage: 862,
         HaggisHerb: 372,
+        HaggisSlayer: 78_645,
     };
 
     const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisDef', 'HaggisRange']);

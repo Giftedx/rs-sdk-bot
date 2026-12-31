@@ -128,6 +128,16 @@ export const DUEL_MELEE_WHIP_ENV = { ...DUEL_MELEE_ENV, NEXT_WEAPON_ID: '4151', 
 export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, WEAPON_ID: '4151', CAP: '7500' } as const;
 /** The opening of the Slayer run: Waterfall, then Defence and Hitpoints from the duels to Defence 60. */
 export const SLAYER_MELEE_ENV = { ...DUEL_DEFENCE_ENV, SWING_TARGET: '60', MELEE_KIT: 'slayer' } as const;
+/** The clock of seed 8 in hosted run 52915529870: Slayer 99 on seeds 7, 8 and 9 in 69,955, 66,701 and 65,471 ticks. */
+export const SLAYER_PLAN_TICKS = 66_701;
+/** The kit slayer-run of packages/workers/src/logistics/specialist-supply.ts. */
+const SLAYER_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
+    [385, 'Shark', 123], [536, 'Dragon bones', 301], [554, 'Fire rune', 250], [555, 'Water rune', 256], [556, 'Air rune', 1_340], [557, 'Earth rune', 256],
+    [558, 'Mind rune', 25], [563, 'Law rune', 250], [564, 'Cosmic rune', 40], [946, 'Knife', 1], [954, 'Rope', 1], [995, 'Coins', 60_000], [1359, 'Rune axe', 1],
+    [145, 'Super attack(3)', 24], [157, 'Super strength(3)', 24], [379, 'Lobster', 6], [1540, 'Anti-dragon shield', 1], [1623, 'Uncut sapphire', 9],
+    [1625, 'Uncut opal', 18], [1637, 'Sapphire ring', 12], [1639, 'Emerald ring', 20], [1725, 'Amulet of strength', 1], [1755, 'Chisel', 1],
+    [2434, 'Prayer potion(4)', 4], [2440, 'Super strength(4)', 2], [2552, 'Ring of dueling(8)', 1], [3853, 'Games necklace(8)', 8], [4151, 'Abyssal whip', 1],
+] as const).map(([id, name, count]) => supply(id, name, count, 'Slayer'));
 /** One supplier with notes and the Castle Wars chest (scripts/magic-specialist.ts). */
 export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
 /** One supplier, casts on the walk to the Mage Arena, and Gundai's bank (scripts/mage-specialist.ts). */
@@ -636,6 +646,21 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_WHIP_SPECIALIST_SUPPLIES('Defence'),
+    },
+    {
+        account: 'haggisslayer',
+        board: SPECIALIST_BOARDS.haggisslayer!.name,
+        category: SPECIALIST_BOARDS.haggisslayer!.category,
+        skill: 'slayer',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/slayer-specialist.ts',
+        defaultEnv: SLAYER_MELEE_ENV,
+        planTicks: SLAYER_PLAN_TICKS,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: SLAYER_SPECIALIST_SUPPLIES,
     },
     {
         account: 'haggisrange',

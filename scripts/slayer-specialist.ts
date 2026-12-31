@@ -169,6 +169,9 @@ export function childOf(leg: SlayerLeg, account: string): { args: string[]; env:
 
 /** Plays the legs that the account still lacks on one login. */
 async function runLegs(account: string): Promise<void> {
+    // A rehearsal names the holder among the tanks. The holder takes no duel.
+    const holder = (process.env.PRACTICE_SUPPLIER ?? '').split(',')[0]!, tanks = (process.env.PRACTICE_TANKS ?? '').split(',').filter(Boolean);
+    if (holder && tanks.length > 2) process.env.PRACTICE_TANKS = tanks.filter(t => t !== holder).join(',');
     // The melee leg gets its own settings back in childOf; the other legs keep their defaults.
     for (const key of [...Object.keys(SLAYER_MELEE_ENV), 'CAP']) delete process.env[key];
     const done = readDone(account).slice(), until = process.env.SLAYER_UNTIL ?? 'slayer', held = holdAccount(account);

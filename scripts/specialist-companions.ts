@@ -184,10 +184,13 @@ const MELEE_BOARD_NAMES: readonly string[] = ['attack', 'strength', 'defence', '
  *  The default stall limit is 900. */
 const COMPANION_STALL_TICKS = '3000';
 
+/** The Slayer run opens with the Defence leg of the duels, so it takes the same tanks. */
+const swingBoardOf = (board: string): string => (board.toLowerCase() === 'slayer' ? 'defence' : board.toLowerCase());
+
 /** The place of the normal swings of a rehearsed environment, or null for a route with no such swings. */
 export function swingPlaceOf(board: string, env: Readonly<Record<string, string>>): SwingPlace | null {
     if (board.toLowerCase() === 'ranged') return env.SWING_PLACE === 'duel' ? 'duel' : null;
-    if (!MELEE_BOARD_NAMES.includes(board.toLowerCase())) return null;
+    if (!MELEE_BOARD_NAMES.includes(swingBoardOf(board))) return null;
     if (resolveSwingMode(resolveMeleeWeaponId(env.WEAPON_ID ?? ''), env.SWING_MODE ?? '') !== 'normal') return null;
     return resolveSwingPlace(env.SWING_PLACE ?? '');
 }
@@ -197,10 +200,10 @@ export function assertSwingTanks(root: string, board: string, tanks: string | un
     const place = swingPlaceOf(board, env);
     if (!place) return;
     const names = tanks ? tanks.split(',') : [];
-    const whipDefence = place === 'duel' && board.toLowerCase() === 'defence' && Number(env.WEAPON_ID) === WHIP_MELEE_WEAPON_ID;
+    const whipDefence = place === 'duel' && swingBoardOf(board) === 'defence' && Number(env.WEAPON_ID) === WHIP_MELEE_WEAPON_ID;
     const need = whipDefence ? { ...SWING_TANKS[place], minHitpoints: DEFENCE_DUEL_TANK_HITPOINTS } : SWING_TANKS[place];
     if (names.length < need.count) throw Error(`the ${place} needs ${need.count} tanks, got ${names.length}: name them with --tanks`);
-    const kits = resolveSwingPotions(env.SWING_POTIONS ?? '') ? swingKitsNeeded(resolveBoardOrder(board.toLowerCase() as MeleeBoard, env), place) : 0;
+    const kits = resolveSwingPotions(env.SWING_POTIONS ?? '') ? swingKitsNeeded(resolveBoardOrder(swingBoardOf(board) as MeleeBoard, env), place) : 0;
     for (const [post, name] of names.entries()) {
         const stock = loadHolderBankSnapshot(root, name, name, now);
         const status = JSON.parse(readFileSync(findHolderStatusFile(root, name)!, 'utf8')) as { skills?: Array<{ name: string; level: number }> };
