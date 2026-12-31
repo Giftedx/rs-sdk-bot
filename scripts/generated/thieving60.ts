@@ -18,6 +18,8 @@ import { walkPath, sessionWalker } from '../../packages/core/src/walk';
 import { approach } from '../../packages/workers/src/logistics';
 import { isSafePickpocketLowHp } from '../../packages/workers/src/gather/thieving';
 import { countById } from '../../packages/core/src/inventory-count';
+import { KARAMJA } from '../../packages/workers/src/quest/sweep-plan';
+import { walkCorridor } from '../../packages/workers/src/quest/sweep-travel';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
 const MARKET = { x: 2654, z: 3304 };
@@ -358,8 +360,8 @@ try {
     // The Brimhaven leg uses the shared danger-aware walker: the client rejects the fixed waypoint 2850,3175 from Musa
     // Point (2854,3178).
     const toBrimhaven = async (): Promise<void> => {
-        const r = await approach(s, { ...BRIMHAVEN_DOCK, level: 0 }, () => died || left() <= 0);
-        if (!r.ok) await end(false, `walk to Brimhaven: ${r.reason} ${r.detail}`);
+        const r = await walkCorridor(await sessionWalker(s), [...KARAMJA].reverse().concat([[2772, 3231, 2]]), (d, pts) => walkPath(d, pts, { stop: () => died || left() <= 0 }));
+        if (!r.ok) await end(false, `walk to Brimhaven: corridor at ${JSON.stringify(r.at)}`);
     };
     if (karamjaStart) {
         if (pos()?.level === 1 && !(await disembark())) await end(false, 'Karamja gangplank');
