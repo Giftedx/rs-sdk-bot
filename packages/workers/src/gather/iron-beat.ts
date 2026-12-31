@@ -10,6 +10,8 @@
 //   queues the retaliation at delay 0 (pvp_magic.rs2 pvp_spell_fail). A cast takes 5 ticks, so the hits are at least 5 ticks apart.
 // - The server plays the players in a random order, new each 100 to 150 ticks (PlayerLoop.ts). A helper before the runner casts on the tick
 //   after the roll (lead 1). A helper after the runner casts on the tick of the roll (lead 2), because its hit waits for the next tick.
+// - A click that comes before the roll swings, and the server repeats it each tick until %action_delay = map_clock (mining_continue). After the
+//   knife the click on the rock goes out one tick early, so it can reach the server a tick late.
 // The planner looks some ores ahead over all tiles beside the rocks and gives the next roll of the line with the lowest end tick.
 export interface Spot { readonly x: number; readonly z: number }
 /** `cast` is the tick of the next cast of the helper in the plan, for a roll or to hold the monsters off. */

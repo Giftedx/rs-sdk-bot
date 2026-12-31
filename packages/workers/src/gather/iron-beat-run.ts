@@ -296,18 +296,29 @@ export interface IronBeatOptions {
     readonly link?: CasterLink;
     readonly trace?: number;
     readonly respawn?: number;
+    /** The rocks of another mine, and the tiles beside them where nobody can stand. */
+    readonly rocks?: readonly Spot[];
+    readonly blocked?: ReadonlySet<string>;
+    /** The ids of the full rocks, for another ore than iron. */
+    readonly rockIds?: readonly number[];
+    /** The ticks of a swing with a pickaxe that is slower than the rune pickaxe (pickaxes.obj mining_rate): 7 for bronze. */
+    readonly swing?: number;
 }
-export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number>; sendMs: string }
+/** From this level on, each roll at iron gives ore (mine.dbrow, stat_random). */
+const SURE_LEVEL = 63;
+export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number>; earlies: number; sendMs: string }
 
 export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronBeatResult> {
-    const ROCKS = IRON_BEAT_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
-    let respawn = o.respawn ?? 13, plan = new IronBeatPlan(ROCKS, respawn);
+    const ROCKS = o.rocks ?? IRON_BEAT_ROCKS, rockIds = o.rockIds ?? IRON_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
+    let respawn = o.respawn ?? 13, plan = new IronBeatPlan(ROCKS, respawn, o.blocked);
     const back = ROCKS.map(() => -Infinity), wasUp = ROCKS.map(() => true), downAt = ROCKS.map(() => -Infinity);
     const dropAt = new Map<number, number>(), gaps: Record<number, number> = {}, backs: Record<number, number> = {};
     // `delay` is the tick on which %action_delay lets a click roll. A click goes out one tick before.
     let delay = -Infinity, last = begin, clickAt = Infinity, walkEnd = -Infinity, first = -1;
     let made = 0, damage = 0, misses = 0, pairs = 0, minHp = 99, flips = 0;
-    let silent = 0, silentAt = -Infinity;
+    let silent = 0, silentAt = -Infinity, early = -1, cutAt = -1, cutFor = -1, earlies = 0, dry = 0, blank = false;
+    /** The tick of the last roll without ore, and the tick on which a swing that goes on rolls. */
+    let rolled = -1, waitSwing = -1, aimed = -1;
     let left: { tick: number; at: Spot } | undefined;
     /** The tick of the next cast in the plan. */
     let castAt: number | undefined;
@@ -324,7 +335,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     while (!o.stop() && !o.done(made)) {
         const n = s.tick(), st = s.sdk.getState(), at = pos(s);
         if (!st || !at) { await waitTicks(s, 1); continue; }
-        const locs = ROCKS.map(r => st.nearbyLocs.find(l => l.x === r.x && l.z === r.z && IRON_ROCKS.includes(l.id)));
+        const locs = ROCKS.map(r => st.nearbyLocs.find(l => l.x === r.x && l.z === r.z && rockIds.includes(l.id)));
         ROCKS.forEach((_, i) => {
             const up = !!locs[i];
             if (wasUp[i] && !up) { downAt[i] = n; back[i] = n + respawn; }
@@ -333,7 +344,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 if (took > 0 && took < 40) {
                     backs[took] = (backs[took] ?? 0) + 1;
                     // The number of players online sets the time of each rock (player_count.rs2).
-                    if (took !== respawn && took >= 8 && took <= 20) { respawn = took; plan = new IronBeatPlan(ROCKS, respawn); }
+                    if (took !== respawn && took >= 8 && took <= 20) { respawn = took; plan = new IronBeatPlan(ROCKS, respawn, o.blocked); }
                 }
                 back[i] = -Infinity;
             }
@@ -343,10 +354,18 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         const xp = s.sdk.getSkillXp('Mining') ?? 0;
         let ore = false, failed = false;
         // The walk and the knife go out together. No step on the next tick: both reach the server one tick late.
-        if (left && n === left.tick + 1 && cheb(at, left.at) === 0) { delay++; walkEnd++; }
+        if (left && n === left.tick + 1 && cheb(at, left.at) === 0) {
+            delay++;
+            walkEnd++;
+            // The window of a new level can take both inputs away, so they go out again.
+            if (o.swing !== undefined && st.gameMessages?.some(m => m.tick >= n - 1 && /advanced a mining level/i.test(m.text))) { delay = n; rolled = n; }
+        }
         left = undefined;
         if (xp > lastXp) {
             ore = true;
+            dry = 0;
+            blank = false;
+            waitSwing = -1;
             made++;
             if (first < 0) first = n;
             else { gaps[n - last] = (gaps[n - last] ?? 0) + 1; if (n - last === 2) pairs++; }
@@ -354,12 +373,25 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
             delay = n;
         } else if (n >= clickAt) {
             misses++;
-            failed = true;
+            dry++;
+            const swung = st.gameMessages?.some(m => (m.tick === n || (early === n && m.tick === n - 1)) && /swing your pick/i.test(m.text));
+            const gem = st.gameMessages?.some(m => m.tick === n && /you just found/i.test(m.text)), waited = waitSwing === n;
+            // A swing without ore was a roll without luck, or one of the gem rolls (1 of 256), of which 70 of 128 give nothing and no message. The
+            // knife goes out at once, before the next swing starts its long timer. A click without a swing was late, and then the server plays this
+            // knife after it, or it has started the long timer, in which the knife changes nothing. The next swing tells: without ore it waits for
+            // its own roll. So does a row of swings that is longer than bad luck.
+            const late = o.swing !== undefined && !gem && aimed >= 0 && !!locs[aimed] && (waited || (swung && blank) || dry >= ((s.sdk.getSkill('Mining')?.baseLevel ?? 1) >= SURE_LEVEL ? 3 : 7));
+            blank = !swung && !late;
+            failed = o.swing === undefined || late;
+            if (late) { delay = waitSwing = n + o.swing! + 2; }
+            else if (o.swing !== undefined) { delay = n; rolled = n; waitSwing = -1; }
+            else
             // The swing goes on after a miss, and the knife changes nothing while its delay runs (cut_logs.rs2). A swing without ore was a roll
             // without luck, or the knife was late and the ore comes on the next tick. Without a swing the delay was over, or the click is late.
-            delay = st.gameMessages?.some(m => m.tick === n && /swing your pick/i.test(m.text)) ? n + 3 : n + 2;
+            delay = st.gameMessages?.some(m => (m.tick === n || (early === n && m.tick === n - 1)) && /swing your pick/i.test(m.text)) ? n + 3 : n + 2;
         }
         if (n >= clickAt) clickAt = Infinity;
+        if (waitSwing > n) clickAt = waitSwing;
         lastXp = xp;
         // The miner turns to the helper on the tick of the hit. With the delay over, the hit sets the delay to the next tick.
         const face = st.player?.combat?.targetType === 'player', hit = face && !facing;
@@ -391,12 +423,27 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         const aim = () => { waitTo = n + 2; silent++; silentAt = n; cast(); };
         const beside = (r: Spot) => Math.abs(r.x - at.x) + Math.abs(r.z - at.z) === 1;
         let note = '';
-        if (delay === n + 1 && n >= walkEnd) {
-            const i = ROCKS.map((_, i) => i).filter(i => locs[i] && beside(ROCKS[i]!)).sort((a, b) => downAt[a]! - downAt[b]!)[0];
+        const oldest = () => ROCKS.map((_, i) => i).filter(i => locs[i] && beside(ROCKS[i]!)).sort((a, b) => downAt[a]! - downAt[b]!)[0];
+        const mine = (loc: NonNullable<typeof locs[number]>) => send({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: loc.optionsWithIndex.find(o => /^mine$/i.test(o.text))?.opIndex ?? 1 });
+        // The timer of the knife runs, so this swing waits for its roll. Any other input in between would end it.
+        const ahead = o.swing !== undefined && delay === n + 2 && cutAt === n - 1 && n >= walkEnd && pack.length < 26 && locs[cutFor] && beside(ROCKS[cutFor]!) ? cutFor : undefined;
+        if (waitSwing > n) note = ' swing';
+        else if (ahead !== undefined) {
+            mine(locs[ahead]!);
+            aimed = ahead;
+            early = clickAt = n + 2;
+            earlies++;
+            note = ` early ${ROCKS[ahead]!.x},${ROCKS[ahead]!.z}`;
+        } else if (delay === n + 1 && n >= walkEnd) {
+            const i = oldest();
             if (i !== undefined) {
-                const loc = locs[i]!;
-                if (pack.length >= 26) drop(1);
-                send({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: loc.optionsWithIndex.find(o => /^mine$/i.test(o.text))?.opIndex ?? 1 });
+                aimed = i;
+                const loc = locs[i]!, open = st.modalOpen || st.dialog?.isOpen;
+                if (early !== n + 1 || open) {
+                    if (pack.length >= 26) drop(1);
+                    if (open && early === n + 1) send({ type: 'closeModal' });
+                    mine(loc);
+                }
                 clickAt = n + 1;
                 facing = false;
                 note = ` click ${loc.x},${loc.z}`;
@@ -410,7 +457,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 }
             }
         } else if (delay <= n) {
-            const from = ore ? n : Math.max(last, n - 1);
+            const from = ore || (n === rolled && o.swing !== undefined) ? n : Math.max(last, n - 1);
             const next = plan.next(from, at, back, casts(lead === 1 && ore));
             castAt = next?.cast;
             if (next?.hit) { aim(); drop(3); note = ' cast1'; }
@@ -427,6 +474,8 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                     send({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log });
                     send({ type: 'clickComponent', componentId: makeOne });
                     delay = n + 3;
+                    cutAt = n;
+                    cutFor = next.rock;
                 }
                 if (cut) send({ type: 'closeModal' });
                 if (!cut) drop(2);
@@ -444,7 +493,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         await waitTicks(s, 1);
     }
     clock.stop();
-    return { made, ticks: s.tick() - begin, rate: (last - first) / Math.max(1, made - 1), misses, pairs, flips, damage, minHp, gaps, backs, sendMs: clock.text() };
+    return { made, ticks: s.tick() - begin, rate: (last - first) / Math.max(1, made - 1), misses, pairs, flips, damage, minHp, gaps, backs, earlies, sendMs: clock.text() };
 }
 
 /** The pack of the helper: runes for one run, bronze armour (magic attack -65) and food for the wait. */
