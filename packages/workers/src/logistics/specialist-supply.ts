@@ -883,7 +883,7 @@ export const FIREMAKING_SPECIALIST_KIT: readonly KitSpecItem[] = [
 /** The supplies of scripts/slayer-specialist.ts: gems, rings and runes for the quest levels, and the stock of the Slayer row. */
 export const SLAYER_KIT_GIVE: readonly { id: number; certId?: number; count: number }[] = [
     // Crafting 31 and Magic 45 at the chest of the Duel Arena.
-    { id: 1755, count: 1 }, { id: 1625, certId: 1626, count: 24 }, { id: 1623, certId: 1624, count: 9 },
+    { id: 1755, count: 1 }, { id: 1625, certId: 1626, count: 18 }, { id: 1627, certId: 1628, count: 6 }, { id: 1623, certId: 1624, count: 9 },
     { id: 1637, certId: 1638, count: 12 }, { id: 1639, certId: 1640, count: 20 }, { id: 564, count: 40 },
     // Woodcutting 36, Lost City and the dusty key.
     { id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 2434, certId: 2435, count: 60 }, { id: 379, certId: 380, count: 6 },

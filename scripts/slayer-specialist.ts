@@ -39,8 +39,11 @@ export type SlayerLeg = (typeof SLAYER_LEGS)[number];
 
 type Item = { id: number; amount: number };
 const CHISEL = 1755, BONES = 536, WHIP = 4151, AMULET = 1725;
-/** Up to 14 of 18 opals broke in rehearsal. The rest of the opals is for a second round. */
-const GEM_ROUND: readonly Item[] = [{ id: CHISEL, amount: 1 }, { id: 1625, amount: 18 }, { id: 1623, amount: 9 }];
+/** Up to 14 of 18 opals broke in rehearsal, and Crafting stopped at 19. The jade brings it to the sapphires then. */
+const GEM_ROUNDS: readonly (readonly Item[])[] = [
+    [{ id: CHISEL, amount: 1 }, { id: 1625, amount: 18 }, { id: 1623, amount: 9 }],
+    [{ id: CHISEL, amount: 1 }, { id: 1627, amount: 6 }, { id: 1623, amount: 9 }],
+];
 const RING_RUNES: readonly Item[] = [{ id: 564, amount: 40 }, { id: 555, amount: 20 }, { id: 556, amount: 100 }];
 const RING_ROUNDS: readonly (readonly Item[])[] = [[{ id: 1637, amount: 12 }, { id: 1639, amount: 13 }], [{ id: 1639, amount: 7 }]];
 /** Woodcutting 36 and Lost City: the axe and the knife, two restores, food and the runes of three teleports. */
@@ -128,8 +131,9 @@ async function kitLeg(s: Session, courier: string, stop: () => boolean): Promise
         await depositEverything(s);
     }
     console.log(`SLAYER_PRAYER level=${skillLevel(s, 'Prayer')} ticks=${s.tick() - prayerStart}`);
-    for (let round = 0; round < 2 && skillLevel(s, 'Crafting') < SLAYER_LEG_LEVELS.Crafting; round++) {
-        await take(s, GEM_ROUND.map(i => ({ id: i.id, amount: Math.min(i.amount, bankCount(s, i.id)) })).filter(i => i.amount > 0), stop);
+    for (const round of GEM_ROUNDS) {
+        if (skillLevel(s, 'Crafting') >= SLAYER_LEG_LEVELS.Crafting) break;
+        await take(s, round.map(i => ({ id: i.id, amount: Math.min(i.amount, bankCount(s, i.id)) })).filter(i => i.amount > 0), stop);
         await cutUnlockedGems(s, SLAYER_LEG_LEVELS.Crafting, s.tick() + 120);
         await depositEverything(s);
     }
