@@ -257,4 +257,10 @@ export const IRON_THIEF_CASES: BenchCase[] = [
     ironThiefCase('extra:iron-thief-quest', { position: { x: 3293, z: 3174, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 },
         inventory: [{ id: 995, count: 560 }, ...Array.from({ length: 3 }, () => ({ id: 1971, count: 1 }))] }, ['FROM=quest', 'GOAL=46'], /\bscored=(\d+)/),
     ironThiefCase('extra:iron-thief-route', FRESH_TUTORIAL_START, [], /\bscored=(\d+)/),
+    // The row of the live order SneakOnly. Its thief has no clock account, so play it with --wall-clock: the world runs on while he is offline.
+    {
+        key: 'extra:iron-thief-row', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', presetConfig: FRESH_TUTORIAL_START, timeoutMs: 2_400_000, output: /\bscored=(\d+)/,
+        scriptArgs: ['scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row thieve-knights IRONMAN_PLAN_ACCOUNT=SneakOnly IRONMAN_ELIGIBLE=1'],
+        pass: stdout => /\bRESULT ok level=99 /.test(stdout) && /^\s*\|?\s*PLAN_ROW_DONE /m.test(stdout),
+    },
 ];

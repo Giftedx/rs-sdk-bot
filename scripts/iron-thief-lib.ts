@@ -332,7 +332,9 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
             if (following === undefined && pages === 0 && inDen(den, here)) { if (!isOpen()) pull(den.curtain, 'open'); else walk(den.approach[0]!); break step; }
             if (!lured(n)) break step;
             if (stop >= den.approach.length || inDen(den, here)) {
-                if (far(here, den.straight) > 0) walk(den.straight);
+                // He steps sideways before he steps in. So the leader stays in line with the door until he stands in it.
+                const outside = !inDen(den, npcTile(n)) && far(npcTile(n), den.curtain) > 0, spot = outside ? den.within : den.straight;
+                if (far(here, spot) > 0) walk(spot);
                 if (t - stopSince > 10) { note('left outside'); following = undefined; stop = 0; stopSince = t; }
                 break step;
             }
@@ -350,7 +352,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
                 break step;
             }
             stopSince = t;
-            walk(den.approach[++stop] ?? den.straight);
+            walk(den.approach[++stop] ?? den.within);
         }
         await waitTicks(s, 1);
     }

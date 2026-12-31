@@ -7,6 +7,8 @@ import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { closeWithin, finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
 import { BREAD, buyKebabs, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
+import { RELOG_GATE_WAIT, RELOG_RETRY } from '../packages/core/src/bot/relog';
+import { setLoginWait } from '../packages/core/src/relog-chain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { waitUntil } from '../packages/core/src/ticks';
@@ -41,21 +43,24 @@ export function parseIronThiefArgs(argv: readonly string[]): IronThiefArgs {
 }
 
 if (import.meta.main) {
+    // The gate of the client that refuses each packet that ends Iron Man status (ironman-loss-gate.ts), on practice as well.
+    process.env.IRONMAN_ELIGIBLE ??= '1';
     process.env.EAT_GUARD ??= '0';
     process.env.FLEE_GUARD ??= '0';
     process.env.PRAYER_GUARD ??= '0';
     const { account, cap, from, goal, ticks, clock: clockName } = parseIronThiefArgs(process.argv.slice(2));
-    let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, paused = 0;
+    let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, leaving = false, paused = 0;
     let main!: Session, clock: Session | undefined;
     const elapsed = () => past + Math.max(0, main.tick() - sessStart);
-    const stopped = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || elapsed() >= cap;
+    const stopRequested = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
+    const stopped = () => stopRequested() || elapsed() >= cap;
     const hp = () => main.sdk.getState()?.player?.hp ?? 99;
     const check = () => { lowest = Math.min(lowest, hp()); if (stopped()) throw Error('stopped'); };
     const level = () => main.sdk.getSkill('Thieving')?.baseLevel ?? 1;
     const xp = () => main.sdk.getSkillXp('Thieving') ?? 0;
     const coins = () => main.sdk.getInventory().find(i => i.id === OBJ_COINS)?.count ?? 0;
     const phase = (name: string) => console.log(`PHASE ${name} tick=${elapsed()} level=${level()} xp=${xp()} hp=${hp()} coins=${coins()} relogs=${relogs}`);
-    const guardFloor = (s: Session) => hpFloorOf(s)?.configure({ plannedLowHp: () => planned && mealsLeft(s) > 0 });
+    const guardFloor = (s: Session) => hpFloorOf(s)?.configure({ plannedLowHp: () => leaving || (planned && mealsLeft(s) > 0) });
     const openMain = async () => {
         const mine = ++token;
         const s = await openBot(account, {
@@ -87,11 +92,13 @@ if (import.meta.main) {
                 await closeWithin([main], 5000);
                 await pauseOffline(away * LIVE_TICK_MS);
                 for (let attempt = 0; ; attempt++) {
-                    await paceLogin();
                     try { main = await openMain(); break; } catch (err) {
-                        const limit = /attempts exceeded/i.test(String(err));
-                        if (attempt >= 5 || !(limit || /already logged in|try again|econnreset|timeout/i.test(String(err)))) throw err;
-                        await Bun.sleep(!limit ? 100 : attempt < 2 ? 16_000 : 61_000);
+                        // The thief is offline, so a wait costs no tick: for the server's login limit, for a place under the
+                        // fleet's cap that another login took, and for the release gate.
+                        const text = String(err), limit = /attempts exceeded/i.test(text), place = /fleet accounts are online/i.test(text) || RELOG_GATE_WAIT.test(text);
+                        if (attempt >= (place ? 36 : 6) || stopRequested() || !(limit || place || RELOG_RETRY.test(text))) throw err;
+                        console.log(`WARN login ${attempt + 1} waits: ${text.slice(0, 160)}`);
+                        await Bun.sleep(limit ? (attempt < 2 ? 16_000 : 61_000) : place ? 5_000 : 500 * (attempt + 1));
                     }
                 }
                 sessStart = main.tick();
@@ -119,11 +126,12 @@ if (import.meta.main) {
         }
     };
 
+    // It runs after the fleet's claim and straight before the connection, so the gaps are those that the server sees.
+    setLoginWait(account, paceLogin);
     let ok = false, detail = '', stageTicks = 0, stageXp = 0;
     const stats = { men: thiefStats(), warriors: thiefStats(), bandits: thiefStats(), thugs: thiefStats() };
     try {
         if (clockName) { clock = await openBot(clockName); void keepClock(clock).catch(() => {}); }
-        await paceLogin();
         main = await openMain();
         sessStart = main.tick();
         if (from === 'start') {
@@ -134,6 +142,8 @@ if (import.meta.main) {
             await pickAwake(owner, /^(man|woman)$/i, 1, () => (level() >= LEVEL_WARRIORS && coins() >= GATE_COINS + KEBABS) || (starved() && coins() >= GATE_COINS + 8), stats.men);
             if (coins() < GATE_COINS) throw Error('no meal left, and no coins for the gate');
             planned = false;
+            // Out of meals after many failures: nobody of Lumbridge attacks him, and the kebabs stand 80 tiles away.
+            leaving = starved();
             phase('men');
             for (let i = 0; i < 6; i++) {
                 const junk = main.sdk.getInventory().filter(x => ![OBJ_COINS, BREAD, SHRIMPS, KEBAB].includes(x.id)).slice(0, 5);
@@ -145,6 +155,7 @@ if (import.meta.main) {
             await passTollGate(main, check);
             await walkCorners(main, TO_KARIM, 2, stopped);
             await buyKebabs(main, Math.min(KEBABS, coins()), check);
+            leaving = false;
             // Bad luck with the first men: those of Al Kharid give the rest, beside the kebabs.
             if (level() < LEVEL_WARRIORS) {
                 planned = true;
