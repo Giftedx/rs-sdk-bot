@@ -1,6 +1,7 @@
 // BenchCase definitions for the 6 fresh-clock fast-skill specialist Rank #1 winners.
 import type { SaveConfig } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { CRAFTING_CW_BATCH, CRAFTING_CW_NOTED_SUPPLIES } from '../crafting-specialist';
+import { MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED } from '../../packages/workers/src/logistics/specialist-supply';
 import { ITEM_IDS } from '../fast-skills-lib';
 import {
  HERBLORE_KIT_BATCH,
@@ -23,9 +24,11 @@ const STACKABLE_IDS = new Set<number>([
  ITEM_IDS.lawrune,
  ITEM_IDS.bloodrune,
  ITEM_IDS.bodyrune,
+ 561,
  995,
  ...HERBLORE_NOTED_SUPPLIES.map(s => s.certId),
  ...CRAFTING_CW_NOTED_SUPPLIES.map(s => s.certId),
+ ...MAGIC_ARENA_NOTED.map(s => s.certId),
 ]);
 
 export function expandInventory(items: readonly { id: number; count: number }[]): { id: number; count: number }[] {
@@ -256,6 +259,26 @@ export const SPECIALIST_FAST_SKILLS_EXTERNAL_CASES: readonly BenchCase[] = [
      bank: [{ id: ITEM_IDS.blankrune, count: 500 }],
     },
    })),
+  ],
+ },
+ {
+  key: 'skiller:magic:specialist-arena',
+  script: 'scripts/measure/specialist-bench.ts',
+  preset: 'fresh_lumbridge',
+  presetConfig: freshTutorialStart(),
+  scriptArgs: [helperArg(1).slice('HELPERS='.length), 'scripts/mage-specialist.ts', 'SUPPLIER_KIT=magic-arena', 'CAP=1300'],
+  pass: stdout => {
+   const result = stdout.match(/^RESULT ok\b.*$/m)?.[0] ?? '';
+   const ticks = Number(/\bticks=(\d+)/.exec(result)?.[1] ?? NaN);
+   return !!result && /\blevel=99\b/.test(result) && !/\bRESULT fail\b/.test(stdout) && ticks <= 862;
+  },
+  output: /ticks=(\d+)/,
+  timeoutMs: 600_000,
+  companions: [
+   staticCompanion(0, { x: 3222, z: 3223, level: 0 }, [
+    ...MAGIC_ARENA_GIVE,
+    ...MAGIC_ARENA_NOTED.map(n => ({ id: n.certId, count: n.count })),
+   ]),
   ],
  },
 ];
