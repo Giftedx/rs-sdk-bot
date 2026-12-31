@@ -129,6 +129,7 @@ class Caster {
   const drink = magicDrink(inv, base);
   if (drink && opts.doses?.some(level => doseOpens(base, boosted(spec), drink.adds, level))) return [this.drink(drink.item.slot)];
   const spell = bestItemSpell(inv, boosted(spec), opts.maxHold);
+  console.log(`TRC ${spec.tick()} b${base} c${boosted(spec)} x${skillXp(spec, 'Magic')} s${spell?.component} bombs${countItem(inv, ITEM_IDS.wizards_mind_bomb)} r${countItem(inv, ITEM_IDS.sapphire_ring)}`);
   if (!spell) return [];
   this.freeAt = spec.tick() + spell.hold;
   const acts: Promise<unknown>[] = [];
