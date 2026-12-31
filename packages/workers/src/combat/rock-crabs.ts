@@ -1,4 +1,5 @@
 import type { Session } from '../../../core/src/inprocess';
+import { countById } from '../../../core/src/inventory-count';
 import { waitTicks } from '../../../core/src/ticks';
 import { equipBatchFastOrBot } from './tick-combat';
 
@@ -153,7 +154,7 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         if (gained > xp) { xp = gained; xpAt = now; }
         const npcs = (state.nearbyNpcs ?? []).map(n => ({ index: n.index, id: n.id, hp: n.hp, shut: n.reachable === false, x: n.tileX ?? n.x, z: n.tileZ ?? n.z }));
         const crabs = npcs.filter(n => field.ids.has(n.id) && n.hp !== 0 && field.holds(n) && !(o.field && n.shut && n.index !== target)), rocks = npcs.filter(n => CRAB_ROCKS.has(n.id) && inCrabField(n));
-        const all = count + s.sdk.getInventory().filter(i => o.arrows.includes(i.id)).reduce((n, i) => n + (i.count ?? 1), 0);
+        const all = count + countById(s.sdk.getInventory(), o.arrows);
         if (all > held) refused.clear();
         held = all;
         const piles = (state.groundItems ?? []).filter(g => o.arrows.includes(g.id) && field.holds(g) && (refused.get(pileKey(g)) ?? 0) < MOST_TAKES).map(g => ({ id: g.id, x: g.x, z: g.z, count: g.count ?? 1 }));

@@ -1800,7 +1800,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
     // The nails and the axe from the mine under the Grand Tree in place of the Mining Guild.
     'gnome-mine': {},
-    // An account for the Ranged board alone: Hazeel Cult pays the arrows, and the rock crabs give the rest (extra:iron-crabs-full).
+    // An account for the Ranged board alone: Hazeel Cult pays the arrows, the cows give Hitpoints 43, and the rock crabs give the rest (extra:iron-ranged-crabs-full-def30-cows).
     'ranged-board': { rows: {
         // The row after the crabs. The job of the account ends before it.
         'knight-coins': ({ coins: _, minLevel: _levels, ...row }) => ({ ...row, requires: [] }),

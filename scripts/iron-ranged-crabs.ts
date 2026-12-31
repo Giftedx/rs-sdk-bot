@@ -7,6 +7,7 @@ import { finish, openBot } from '../packages/core/src/bot';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { ensureRangedRapidStyle } from '../packages/workers/src/combat/ranged-dragons';
+import { countById } from '../packages/core/src/inventory-count';
 import { mealIds } from '../packages/core/src/meals';
 import { eatToFull } from './eat-to-full';
 import { BEFORE_WOLF, COW_FIELD, CRAB_BEACH, IdleZones, shootCrabs, WOLF_ROAD_HITPOINTS } from '../packages/workers/src/combat/rock-crabs';
@@ -21,7 +22,7 @@ let stopped = false;
 const s = await openBot(account, { onStop: async () => { stopped = true; } });
 try {
     const start = s.tick(), level = () => s.sdk.getSkill('Ranged')?.baseLevel ?? 1, xp = () => s.sdk.getSkillXp('Ranged') ?? 0, hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
-    const owned = (id: number) => [...s.sdk.getInventory(), ...s.sdk.getEquipment()].filter(i => i.id === id).reduce((n, i) => n + (i.count ?? 1), 0);
+    const owned = (id: number) => countById([...s.sdk.getInventory(), ...s.sdk.getEquipment()], id);
     const arrows = () => ARROWS.reduce((n, id) => n + owned(id), 0);
     const over = () => stopped || s.tick() - start >= CAP;
     const zones = new IdleZones();
