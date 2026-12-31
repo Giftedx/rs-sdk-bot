@@ -20,7 +20,7 @@ import { leaveBank, openBankOrChest, type ChestBankSession } from '../../../core
 import { isGameText } from '../../../core/src/game-messages';
 import { kitItems, kitOf, kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { itemId } from '../../../core/src/pk-kits/model';
-import { objPack, objPackIds } from '../../../core/src/obj-pack';
+import { wearForms } from '../../../core/src/obj-pack';
 import { PLANNED_WAIT_MAX_TICKS } from '../../../core/src/planned-wait';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { declarePlannedWait } from '../../../core/src/status';
@@ -47,14 +47,6 @@ const FIGHT_CAP = 6000;
 
 type Stack = { id: number; count: number };
 const DOSED: readonly (readonly number[])[] = Object.values(ITEMS).filter(ids => typeof ids !== 'number');
-/**
- * The ids that do the work of `id`, the best first. Barrows armour changes its id as it wears out (barrows_gear_wear.rs2)
- * and stays as good until it is broken. The broken id is not in the list.
- */
-export function formsOf(id: number): readonly number[] {
-    const name = objPack().get(id), ids = objPackIds();
-    return name?.startsWith('barrows_') ? [id, ...['_100', '_75', '_50', '_25'].flatMap(end => ids.get(name + end) ?? [])] : [id];
-}
 /** The doses that can stand in for a full potion, down to two. */
 const bottlesOf = (id: number): readonly number[] => DOSED.find(ids => ids[0] === id)?.slice(0, 3) ?? [id];
 const countOf = (rows: readonly Stack[] | undefined, id: number) => (rows ?? []).reduce((n, r) => n + (r.id === id ? r.count : 0), 0);
@@ -85,7 +77,7 @@ export function duelNeeds(plan: DuelPlan, pack: readonly Stack[], worn: readonly
         }
     };
     for (const w of plan.worn) {
-        const forms = formsOf(w.id), have = countAny(pack, forms) + countAny(worn, forms);
+        const forms = wearForms(w.id), have = countAny(pack, forms) + countAny(worn, forms);
         // The most used piece first: the wear stays on one piece.
         if (w.count > 1 ? have < w.count / 3 : have < 1) take([...forms].reverse(), w.count - have);
     }
@@ -101,7 +93,7 @@ export function duelNeeds(plan: DuelPlan, pack: readonly Stack[], worn: readonly
 export function duelGearLost(plan: DuelPlan, had: ReadonlySet<number>, pack: readonly Stack[], worn: readonly Stack[]): number[] {
     const recoil = itemId('ring_of_recoil');
     const gear = [...plan.worn.filter(w => w.count === 1 && w.id !== recoil), ...plan.carried.filter(c => c.count === 1)].map(g => g.id);
-    return [...new Set(gear)].filter(id => { const forms = formsOf(id); return forms.some(f => had.has(f)) && !countAny(pack, forms) && !countAny(worn, forms); });
+    return [...new Set(gear)].filter(id => { const forms = wearForms(id); return forms.some(f => had.has(f)) && !countAny(pack, forms) && !countAny(worn, forms); });
 }
 
 export type DuelProfile = { label: string; json: string };
@@ -174,7 +166,7 @@ const packOp = (s: Session, ids: readonly number[], verb: RegExp) => {
 /** Wears each piece of the kit that lies in the pack: a duel puts the arrows that were shot back in the pack. */
 const wearKit = (s: Session, plan: DuelPlan) => useAll(s, () => {
     const worn = s.sdk.getState()?.equipment ?? [];
-    return plan.worn.filter(w => !countAny(worn, formsOf(w.id)) || w.slot === 13).flatMap(w => packOp(s, formsOf(w.id), /^(Wield|Wear)$/i) ?? []);
+    return plan.worn.filter(w => !countAny(worn, wearForms(w.id)) || w.slot === 13).flatMap(w => packOp(s, wearForms(w.id), /^(Wield|Wear)$/i) ?? []);
 }, 6);
 
 async function openChest(s: Session): Promise<string | null> {
@@ -215,7 +207,7 @@ async function refit(s: Session, plan: DuelPlan, log: (line: string) => void): P
         shut = await openChest(s);
         if (shut) return shut;
     }
-    const keep = new Set([...plan.carried.map(c => c.id), ...plan.worn.flatMap(w => formsOf(w.id)), ...plan.foods]);
+    const keep = new Set([...plan.carried.map(c => c.id), ...plan.worn.flatMap(w => wearForms(w.id)), ...plan.foods]);
     const waste = [...new Set(state().inventory.map(i => i.id))].filter(id => !keep.has(id) || id === VIAL);
     if (waste.length) await depositAllFast(bankS, waste.map(id => ({ id })) as never);
     const need = duelNeeds(plan, state().inventory, state().equipment, bank());
@@ -224,7 +216,7 @@ async function refit(s: Session, plan: DuelPlan, log: (line: string) => void): P
     await wearKit(s, plan);
     const food = countAny(state().inventory, plan.foods);
     if (food < Math.ceil(plan.food / 2)) return `only ${food} food for a duel`;
-    const bare = plan.worn.filter(w => w.slot !== 12 && !countAny(state().equipment, formsOf(w.id)));
+    const bare = plan.worn.filter(w => w.slot !== 12 && !countAny(state().equipment, wearForms(w.id)));
     if (bare.length) log(`DUEL not worn: ${bare.map(b => b.id).join(',')}`);
     return null;
 }

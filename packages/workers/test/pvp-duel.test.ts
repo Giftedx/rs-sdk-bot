@@ -3,7 +3,7 @@ import { itemId } from '../../core/src/pk-kits/model';
 import { objPackIds } from '../../core/src/obj-pack';
 import { CHAMPION_PROFILE, duelGearLost, duelNeeds, duelPlan, readDuelProfile, readDuelScreen } from '../src/pvp/duel';
 import { arenaOptions, DUEL_OPTIONS_VARP, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, NOTHING_STAKED, pitMiddle } from '../src/pvp/duel-rules';
-import { bestFood, fightPlayer, type FightOptions } from '../src/pvp/fight';
+import { bestFood, fightPlayer, heldKit, meleeWeaponDelay, type FightOptions } from '../src/pvp/fight';
 
 test('the end of a duel comes from the arena texts about this rival', () => {
     expect(duelEnd('Well done! You have defeated Some Rival!', 'some_rival')).toBe('kill');
@@ -140,4 +140,15 @@ test('the same place with no duel ends the fight at once', async () => {
     const r = await arenaFight({});
     expect(r.outcome).toBe('lost');
     expect(r.attacks).toBe(0);
+});
+
+test('the switch kit follows a Barrows weapon to its used id', () => {
+    const flail = itemId('barrows_verac_weapon'), used = objPackIds().get('barrows_verac_weapon_100')!, bow = itemId('magic_shortbow');
+    const kit = { melee: [flail], ranged: [bow] };
+    expect(heldKit(kit, id => id === flail || id === bow)).toBe(kit);
+    const now = heldKit(kit, id => id === used || id === bow);
+    expect(now).toEqual({ melee: [used], ranged: [bow] });
+    expect(heldKit(now, id => id === objPackIds().get('barrows_verac_weapon_75') || id === bow).melee).toEqual([objPackIds().get('barrows_verac_weapon_75')!]);
+    expect(meleeWeaponDelay([used])).toBe(5);
+    expect(meleeWeaponDelay([itemId('barrows_dharok_weapon')])).toBe(7);
 });

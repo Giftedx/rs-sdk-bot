@@ -9,7 +9,7 @@
 import { arenaOptions, duelEnd } from './duel-rules';
 import { loadGear } from '../../../knowledge/src/gear-query';
 import { gearByDebugname, itemsById } from '../../../knowledge/src/runtime-catalog';
-import { objPack } from '../../../core/src/obj-pack';
+import { objPack, wearForms } from '../../../core/src/obj-pack';
 import { isGameText, TELEPORT_REFUSED } from '../../../core/src/game-messages';
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -625,12 +625,24 @@ export const meleeWeaponDelay = (ids: readonly number[] | undefined, names = get
     let maxDelay = 4;
     for (const id of ids ?? []) {
         const n = names.get(id) ?? '';
-        if (/(2h_sword|halberd)/.test(n)) maxDelay = Math.max(maxDelay, 7);
-        else if (/(spear|battleaxe|warhammer)/.test(n)) maxDelay = Math.max(maxDelay, 6);
-        else if (/(longsword|mace)/.test(n)) maxDelay = Math.max(maxDelay, 5);
+        if (/(2h_sword|halberd|_maul|dharok_weapon)/.test(n)) maxDelay = Math.max(maxDelay, 7);
+        else if (/(spear|battleaxe|warhammer|ahrim_weapon)/.test(n)) maxDelay = Math.max(maxDelay, 6);
+        else if (/(longsword|mace|barrows_(verac|guthan|torag)_weapon)/.test(n)) maxDelay = Math.max(maxDelay, 5);
     }
     return maxDelay;
 };
+
+/**
+ * The switch kit by the ids that the account holds now. A Barrows weapon changes its id at its first hit, and a kit with
+ * the old id would never wield it again. Returns `kit` itself when nothing changed.
+ */
+export function heldKit(kit: Kit, held: (id: number) => boolean): Kit {
+    let changed = false;
+    const now = (id: number) => { const form = held(id) ? id : wearForms(id).find(held) ?? id; changed ||= form !== id; return form; };
+    const next: Kit = {};
+    for (const [style, ids] of Object.entries(kit) as [Style, number[] | undefined][]) if (ids) next[style] = ids.map(now);
+    return changed ? next : kit;
+}
 
 // Food best first by heal; any other item with an Eat option comes after these.
 export const FOOD_ORDER = [/^manta ray$/i, /^sea turtle$/i, /^shark$/i, /^cooked karambwan$/i, /^swordfish$/i, /^lobster$/i, /^bass$/i, /^tuna$/i, /^salmon$/i, /^trout$/i, /^pike$/i];
@@ -1102,6 +1114,7 @@ export async function fightPlayer(s: Session, targetName: string, o: FightOption
 async function fightLoop(s: Session, targetName: string, o: FightOptions, guardFoodReady: number, holdPrayers: () => void): Promise<FightResult> {
     const log = o.log ?? ((line: string) => console.log(line));
     const rotation = kitRotation(o.rotation, o.kit);
+    const wears = Object.values(o.kit).some(ids => ids?.some(id => wearForms(id).length > 1));
     const eatAt = o.eatAt ?? 50, restoreAt = o.restorePrayerAt ?? 20, cap = o.cap ?? 600;
     const result: FightResult = { outcome: 'timeout', ticks: 0, dealt: 0, taken: 0, eaten: 0, attacks: { magic: 0, ranged: 0, melee: 0 }, freezes: 0, specs: 0 };
     const sdk = s.sdk, start = s.tick(), want = targetName.toLowerCase(), heads = o.heads ?? new Map<string, KillHead>();
@@ -1429,6 +1442,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         }
         if (result.ticks >= cap) { log(`PK timeout against ${targetName}`); return result; }
         const inv = state.inventory, slotOf = (ids: readonly number[]) => inv.find(i => ids.includes(i.id));
+        if (wears) { const kit = heldKit(o.kit, id => inv.some(i => i.id === id) || state.equipment.some(e => e.id === id)); if (kit !== o.kit) o = { ...o, kit }; }
         const oppCombat = Math.max(target?.combatLevel ?? 0, ...state.nearbyPlayers.filter(p => hits.some(h => h.src === p.index && now - h.tick <= 10)).map(p => p.combatLevel));
         const oppMax = estMaxHit(oppCombat || me.combatLevel);
         const danger = dangerReason({ hp: me.hp, maxHp: me.maxHp, food: !!bestFood(inv), prayer: state.prayers.prayerPoints, oppMax, hits, dealt: dealtLog, now, window: o.raceWindow, race: o.raceExit, noFoodAt: o.noFoodAt });
