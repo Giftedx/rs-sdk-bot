@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798677447405,
+ "at": 1798678066356,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -392,7 +392,7 @@
     "FLEET_RUN_ID": "specialist-haggismelee-1798675639",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Hitpoints specialist haggismelee: hand over the attack-pvp-scim kit",
    "role": "specialist-supplier"
