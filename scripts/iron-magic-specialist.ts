@@ -57,7 +57,7 @@ export const WAIT_DEPTH = 150;
 /** Ticks until a rune shop gets one unit of a rune back (port_sarim.inv). */
 export const UNIT_TICKS = 10;
 /** The Magic XP of a mean cast at the zoo, and its water runes: nearly all casts are Curse, the others Weaken. */
-export const XP_PER_CAST = 685, WATER_PER_CAST = 2.18;
+export const XP_PER_CAST = 680, WATER_PER_CAST = 2.22;
 /** Casts to buy above the mean: a second trip for runes costs about 900 ticks. */
 export const SPARE_CASTS = 25;
 /** The coins that no shelf gets: two ships to the zoo, two back and two more after one more purchase. */
