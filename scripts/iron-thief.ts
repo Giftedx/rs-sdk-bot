@@ -33,7 +33,8 @@ const FAIL_COVER_TICKS = 9;
 const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const, TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
 /** About 20 picks of a warrior fail on the way to level 45, 2 hitpoints each, and a kebab gives 4 or 5. The desert takes some more. */
 const KEBABS = 16, DESERT_MEALS = 7, TOWN_MEALS = 11, THUG_MEALS = 20;
-const WARRIOR_DAMAGE = 2;
+/** A failure with a warrior costs 2. Without a meal he robs only above 6 hitpoints, so a failure leaves 5, above the 4 of the HP floor. */
+const WARRIOR_DAMAGE = 2, PALACE_SPARE = 6;
 /**
  * A production server refuses the 5th login of one device in a row with less than 15 seconds between them, unless its owner set another limit
  * (engine World.ts loginDeviceAttempts). The live server took 15 in a row, so the thief pauses after 12. Time offline costs nothing on the board.
@@ -197,7 +198,7 @@ if (import.meta.main) {
             phase('palace');
             planned = true;
             const toKarim = () => walkCorners(main, [...[...TO_PALACE].reverse(), [3274, 3183]], 2, stopped);
-            while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors)) {
+            while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors, PALACE_SPARE)) {
                 // Nobody attacks him on the way to the kebabs, and without them he cannot go on.
                 leaving = true;
                 await toKarim();
