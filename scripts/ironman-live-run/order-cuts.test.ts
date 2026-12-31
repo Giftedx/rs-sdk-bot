@@ -13,7 +13,7 @@ import { deathLawFarm, SLAYER_DAGGER_COINS, type AccountView, afterFailure, alch
 import {
     ARROWS_OWN_GOAL, HUNT_PICKUP_ARROWS, IRON_ARROW_NEED, FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LAW_FLOOR, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, laterQuestHerbs, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, resumableQuestOf, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
+    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, laterQuestHerbs, legendsPrayerPickMinShortXp, lundailRowBuy, orderRefusal, planCuts, planHolds, planOrder, planOrderFor, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, resumableQuestOf, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { mostShopPrice } from '../../packages/workers/src/market/shop-price';
@@ -909,6 +909,8 @@ describe('the cuts of an account order', () => {
     test('attack-board plays four quests, and Fight Arena fights until its reward makes level 99', () => {
         const rows = loadIronmanAccountOrder('AttackOnly')!.slice(0, 4), cuts = loadIronmanAccountCuts('AttackOnly'), steps = rows.flatMap(row => texts(row, cuts));
         expect(rows).toEqual(['restless-ghost', 'waterfall', 'tree-gnome-village', 'fight-arena']);
+        expect(planOrderFor('AttackOnly').slice(0, 4)).toEqual(rows);
+        expect(orderRefusal('AttackOnly', false)).toBeNull();
         expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['aio-skiller.ts', 'quest-priest.ts', 'sell-goods.ts', 'aio-quester.ts', 'aio-quester.ts', 'aio-quester.ts']);
         expect(parseStep(steps.at(-1)!).env.ARENA_ATTACK_XP).toBe('694083');
         expect(texts('fight-arena', loadIronmanAccountCuts('PrayOnly')).some(t => t.includes('ARENA_ATTACK_XP'))).toBe(false);
