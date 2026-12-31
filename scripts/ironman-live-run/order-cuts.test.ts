@@ -888,7 +888,7 @@ describe('the cuts of an account order', () => {
         const rows = loadIronmanAccountOrder('HerbOnly')!.slice(0, 2), cuts = loadIronmanAccountCuts('HerbOnly');
         expect(rows).toEqual(['druidic-ritual', 'herb-druids']);
         const steps = rows.flatMap(row => texts(row, cuts));
-        expect([' sweep druid', ' sweep junglepotion', 'herb-purse.ts 99'].map(part => steps.findIndex(t => t.includes(part)))).toEqual([0, 1, 2]);
+        expect(['herb-board.ts meats', 'quest-druid.ts', 'herb-board.ts coast', 'quest-junglepotion.ts', 'herb-purse.ts 99'].map(part => steps.findIndex(t => t.includes(part)))).toEqual([0, 1, 2, 3, 4]);
         expect(parseStep(steps.at(-1)!).env.EXIT ?? steps.at(-1)).toContain('stay');
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('herb-board')).map(([name]) => name)).toEqual(['HerbOnly']);
     });

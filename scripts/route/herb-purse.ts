@@ -92,7 +92,7 @@ export async function runHerbPurse(account: string, level: number, cap: number, 
     // The wall loop ended on low Hitpoints with no food in the pack: the next way takes food first.
     let wantFood = false, banked = false;
     const kitReady = () => purseSlots(pack()) >= PURSE_SLOTS && (!wantFood || !!q.meal())
-        && (inCave() || (inKaramja() ? countById(pack(), COINS) >= KARAMJA_SHIP_FARE : countById(pack(), COINS) >= BOAT_COINS && (banked || !exits.length || exitPlan({}).ok)));
+        && (inCave() || (stay && inKaramja()) || (inKaramja() ? countById(pack(), COINS) >= KARAMJA_SHIP_FARE : countById(pack(), COINS) >= BOAT_COINS && (banked || !exits.length || exitPlan({}).ok)));
     const toPothole = () => q.travel('to the Pothole', { x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }, { reserve: purseExitKeep(exitPlan({})) });
     const way = async (): Promise<PurseRun> => {
         if (!kitReady()) {

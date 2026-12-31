@@ -1,0 +1,133 @@
+// The two ways of a new account that plays for the Herblore board alone (plan-stages.ts herb-board).
+//   meats: the rat and the bear west of Lumbridge, the chicken and the cow south of Falador, then Kaqemeex in Taverley. The
+//          bear (level 21) beats an account of 10 Hitpoints, so the account shoots it and steps away between the shots.
+//   coast: the runes that are left go to Betty for the boat, then by boat to Trufitus on Karamja.
+// Usage: bun scripts/route/herb-board.ts <account> <meats|coast>
+import { countById } from '../../packages/core/src/inventory-count';
+import { componentId } from '../../packages/core/src/logout';
+import { canStepLocal } from '../../packages/core/src/reach';
+import { KARAMJA_SHIP_FARE } from '../../packages/core/src/walk';
+import { kiteGap, kiteMove, kiteShotSafe, type CanStep } from '../../packages/workers/src/quest/kite';
+import { openQuest } from '../generated/quest-lib';
+
+const BOW = 841, ARROWS = 882, COINS = 995, SCENE = 104;
+/** A bow shoots every 3 ticks on Rapid, and a spell goes every 5. */
+const BOW_TICKS = 3, SPELL_TICKS = 5, BOW_RANGE = 7;
+const MIND = 558, AIR = 556, WATER = 555, EARTH = 557, FIRE = 554, BODY = 559;
+/** The strike spells, best first. The level comes fast: a cast at Magic 1 gives 137 XP. */
+export const STRIKES = [
+    { spell: 'magic:fire_strike', level: 13, runes: { [MIND]: 1, [FIRE]: 3, [AIR]: 2 } },
+    { spell: 'magic:earth_strike', level: 9, runes: { [MIND]: 1, [EARTH]: 2, [AIR]: 1 } },
+    { spell: 'magic:water_strike', level: 5, runes: { [MIND]: 1, [WATER]: 1, [AIR]: 1 } },
+    { spell: 'magic:wind_strike', level: 1, runes: { [MIND]: 1, [AIR]: 1 } },
+] as const;
+export const strikeFor = (magic: number, held: (id: number) => number) =>
+    STRIKES.find(s => s.level <= magic && Object.entries(s.runes).every(([id, n]) => held(Number(id)) >= n));
+
+interface Prey { drop: number; npcs: readonly number[]; at: { x: number; z: number }; kite?: true; cast?: true }
+/** maps/m49_50.jm2 (rats and bears), m47_51.jm2 (chickens and cows): each stands beside the walk to Taverley. */
+export const MEATS: readonly Prey[] = [
+    { drop: 2134, npcs: [86, 87, 446], at: { x: 3197, z: 3205 } },
+    { drop: 2136, npcs: [105, 106], at: { x: 3176, z: 3226 }, kite: true, cast: true },
+    { drop: 2138, npcs: [41, 1017], at: { x: 3019, z: 3287 } },
+    { drop: 2132, npcs: [81], at: { x: 3031, z: 3305 } },
+];
+const KAQEMEEX = { x: 2924, z: 3484 }, BETTY = { x: 3012, z: 3259 }, TRUFITUS = { x: 2809, z: 3086 };
+/** The way after the ritual casts no spell. */
+const SPARE_RUNES = [AIR, WATER, EARTH, MIND, BODY];
+const HUNT_TICKS = 500;
+
+type Quest = Awaited<ReturnType<typeof openQuest>>;
+
+async function hunt(q: Quest, prey: Prey): Promise<void> {
+    const s = q.s, held = (id: number) => countById(s.sdk.getInventory(), id);
+    if (held(prey.drop)) return;
+    const start = s.tick(), level = (name: string) => s.sdk.getSkill(name)?.level ?? 1;
+    const canStep: CanStep = (x, z, dx, dz) => {
+        const c = s.client as any, map = c?.collision?.[c.minusedlevel ?? 0];
+        const flags = (lx: number, lz: number): number | null => lx >= 0 && lz >= 0 && lx < SCENE && lz < SCENE ? map?.flags?.[lx * SCENE + lz] ?? null : null;
+        return canStepLocal(flags, x - c.mapBuildBaseX, z - c.mapBuildBaseZ, dx, dz);
+    };
+    const npcs = () => (q.st()?.nearbyNpcs ?? []).filter(n => prey.npcs.includes(n.id) && n.healthPercent !== 0);
+    const tile = (n: { x: number; z: number; tileX?: number; tileZ?: number }) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
+    const me = () => { const p = q.pos()!; return { x: p.worldX, z: p.worldZ }; };
+    const ammo = () => (s.sdk.getEquipment?.() ?? []).filter(Boolean).find(i => i.id === ARROWS)?.count ?? 0;
+    await q.walk(`to ${prey.drop}`, [{ ...prey.at, tol: 6 }]);
+    let target = -1, lastShot = -99, speed = BOW_TICKS, arrows = ammo(), minds = held(MIND), clicked = -99, shots = 0, hpMin = 99;
+    let moves = 0;
+    while (!held(prey.drop)) {
+        const now = s.tick();
+        if (now - start > HUNT_TICKS) await q.fail(`no ${prey.drop} in ${HUNT_TICKS} ticks`);
+        hpMin = Math.min(hpMin, level('Hitpoints'));
+        const a = ammo(), m = held(MIND);
+        if (a < arrows || m < minds) { lastShot = now; speed = m < minds ? SPELL_TICKS : BOW_TICKS; shots++; }
+        arrows = a; minds = m;
+        const meat = (q.st()?.groundItems ?? []).filter(g => g.id === prey.drop).sort((g, h) => g.distance - h.distance)[0];
+        if (meat) {
+            if (now - clicked >= 3) { clicked = now; await s.direct({ type: 'pickupItem', x: meat.x, z: meat.z, itemId: meat.id, reason: 'SDK' }); }
+            await q.waitTicks(1);
+            continue;
+        }
+        const seen = npcs(), here = me();
+        const foe = seen.find(n => n.index === target) ?? seen.filter(n => !n.inCombat).sort((n, o) => n.distance - o.distance)[0];
+        if (!foe) {
+            if (!q.near(prey.at.x, prey.at.z, 3) && now - clicked >= 3) { clicked = now; await s.direct({ type: 'walkTo', x: prey.at.x, z: prey.at.z, running: true, reason: 'SDK' }); }
+            await q.waitTicks(1);
+            continue;
+        }
+        if (foe.index !== target) { target = foe.index; clicked = -99; }
+        const at = tile(foe), size = foe.size ?? 1, ready = Math.max(0, lastShot + speed - now);
+        const strike = prey.cast ? strikeFor(level('Magic'), held) : undefined;
+        const shoot = async () => {
+            if (strike) await s.direct({ type: 'spellOnNpc', npcIndex: foe.index, spellComponent: componentId(strike.spell), reason: 'SDK' });
+            else await s.direct({ type: 'interactNpc', npcIndex: foe.index, optionIndex: (foe.optionsWithIndex ?? []).find(o => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+        };
+        if (!prey.kite) {
+            if (now - clicked >= 6 || clicked < 0) { clicked = now; await shoot(); }
+        } else if (ready <= 0 && (shots === 0 || kiteShotSafe({ me: here, foe: at, size, canStep }) || kiteGap(here, at, size) > BOW_RANGE)) {
+            await shoot();
+        } else {
+            const to = kiteMove({ me: here, foe: at, size, ready, range: BOW_RANGE - 1, canStep });
+            if (to.x !== here.x || to.z !== here.z) await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+            moves++;
+        }
+        if (process.env.HUNT_TRACE) console.log(`HUNT_T ${now} me=${here.x},${here.z} foe=${at.x},${at.z} gap=${kiteGap(here, at, size)} ready=${ready} hp=${level('Hitpoints')} foeHp=${foe.hp} ${strike?.spell ?? 'bow'} shots=${shots}`);
+        await q.waitTicks(1);
+    }
+    console.log(`HUNT ${JSON.stringify({ drop: prey.drop, ticks: s.tick() - start, shots, moves, hpMin, ranged: level('Ranged'), magic: level('Magic'), hitpoints: level('Hitpoints') })}`);
+}
+
+if (import.meta.main) {
+    const part = process.argv[3];
+    if (part !== 'meats' && part !== 'coast') { console.log('RESULT fail usage: bun scripts/route/herb-board.ts <account> <meats|coast>'); process.exit(2); }
+    const q = await openQuest({ cap: 2_500, burst: true });
+    try {
+        const s = q.s, held = (id: number) => countById(s.sdk.getInventory(), id);
+        if (part === 'meats') {
+            for (const id of [BOW, ARROWS]) {
+                const item = s.sdk.getInventory().find(i => i.id === id);
+                if (item) await s.bot.equipItem(item);
+            }
+            await s.direct({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
+            for (const prey of MEATS) await hunt(q, prey);
+            await q.travel('to Kaqemeex', { ...KAQEMEEX, tol: 3 });
+            await q.end(MEATS.every(m => held(m.drop) > 0), 'meats');
+        } else {
+            if (held(COINS) < KARAMJA_SHIP_FARE) {
+                await q.travel('to Betty', { ...BETTY, tol: 3 });
+                const open = await s.bot.openShop(/^betty$/i);
+                if (open.success) for (const id of SPARE_RUNES) for (let left = held(id); left > 0;) {
+                    const before = left;
+                    if (!(await s.bot.sellToShop(s.sdk.getInventory().find(i => i.id === id)!, left >= 10 ? 10 : left >= 5 ? 5 : 1)).success) break;
+                    left = held(id);
+                    if (left >= before) break;
+                }
+                await s.bot.closeShop();
+                console.log(`COAST_COINS ${held(COINS)}`);
+                if (held(COINS) < KARAMJA_SHIP_FARE) await q.fail(`the boat costs ${KARAMJA_SHIP_FARE} coins, the runes gave ${held(COINS)}`);
+            }
+            await q.travel('to Trufitus', { ...TRUFITUS, tol: 5 });
+            await q.end(q.near(TRUFITUS.x, TRUFITUS.z, 8), `coins=${held(COINS)}`);
+        }
+    } catch (e) { await q.fail(String(e)); }
+}
