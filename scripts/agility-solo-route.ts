@@ -24,27 +24,33 @@ import {
 } from '../packages/workers/src/gather/bow-money';
 import type { WildWatch } from './agility-wild-watch';
 import {
+    BRIMHAVEN_ARENA_EDGES,
     BRIMHAVEN_PILLAR_CYCLE_TICKS,
     DESERTED_KEEP_TO_WILDY_WAY,
     SOLO_COINS,
     SOLO_ITEMS,
+    SOLO_PRE_ARENA_FOOD_TARGET_HP,
+    SOLO_PRE_ARENA_MAX_SLOTS,
     SOLO_STARTER_RUNES,
     SOLO_TILES,
     SOLO_WILDY_FOOD_TARGET_HP,
     WILDY_ENTRY_LEVEL,
+    brimhavenEdgeKey,
     brimhavenRedeemClicks,
     brimhavenTargetMet,
-    chooseBrimhavenIdleActivity,
+    chooseBrimhavenStep,
     chooseSoloFoodToEat,
     chooseSoloPhase,
     estimateBettyRuneValue,
     foodHpInPack,
+    isBrimhavenSafeOnlyHp,
     longbowsNeededForCoins,
+    planBrimhavenPath,
     soloRegionOf,
     soloShopCoinsNeeded,
     type SoloAccountState,
 } from './agility-solo-plan';
-import { bfsNextPlatform, brimhavenOnDestSide, settleBrimhavenTrapLanding } from './route/tbwt-agility-potion';
+import { brimhavenOnDestSide, settleBrimhavenTrapLanding } from './route/tbwt-agility-potion';
 
 export interface SoloTools {
     ensureRunOn: (s: Session) => Promise<void>;
@@ -69,8 +75,9 @@ const BRIMHAVEN_COINS = [
 ] as const;
 
 const LOW_WALL_ID = 3565;
+const ROPESWING_ID = 3566;
+const TIMED_BLADE_LOC_ID = 3567;
 const PLANK_IDS = new Set([3570, 3571, 3572]);
-const TIMED_BLADE_EDGES = new Set(['0,3-0,4', '2,0-2,1', '2,3-3,3']);
 const TRAP_TRIGGERS: Readonly<Record<string, { readonly a: { x: number; z: number }; readonly b: { x: number; z: number } }>> = {
     '0,2-0,3': { a: { x: 2761, z: 9573 }, b: { x: 2761, z: 9574 } },
     '1,0-1,1': { a: { x: 2772, z: 9551 }, b: { x: 2772, z: 9552 } },
@@ -85,14 +92,8 @@ const TRAP_TRIGGERS: Readonly<Record<string, { readonly a: { x: number; z: numbe
     '2,1-3,1': { a: { x: 2788, z: 9557 }, b: { x: 2789, z: 9557 } },
     '3,2-3,3': { a: { x: 2794, z: 9573 }, b: { x: 2794, z: 9574 } },
 };
-const LOW_WALL_ANCHORS = [
-    { gx: 2, gz: 2, x: 2783, z: 9562 },
-    { gx: 4, gz: 2, x: 2805, z: 9562 },
-    { gx: 2, gz: 4, x: 2777, z: 9590 },
-] as const;
 
-const edgeKey = (ax: number, az: number, bx: number, bz: number) =>
-    ax < bx || (ax === bx && az < bz) ? `${ax},${az}-${bx},${bz}` : `${bx},${bz}-${ax},${az}`;
+const edgeKey = brimhavenEdgeKey;
 
 export function readSoloAccountState(s: Session): SoloAccountState {
     const st = s.sdk.getState();
@@ -120,6 +121,9 @@ async function maybeEatSolo(s: Session): Promise<boolean> {
     const food = chooseSoloFoodToEat(inv, curHp, maxHp);
     if (!food) return false;
     await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
+    if (curHp <= 6) {
+        await waitUntil(s, () => (s.sdk.getSkill('Hitpoints')?.level ?? curHp) > curHp, { timeoutTicks: 2 });
+    }
     return true;
 }
 
@@ -184,7 +188,8 @@ async function earnCoinsInLumbridge(s: Session, tools: SoloTools, stop: () => bo
         agilityXp: s.sdk.getSkillXp('Agility') ?? 0,
         tickets: 0,
         brimhavenPaid: brimhavenPaid(s),
-        includeWydinFood: true,
+        includePreArenaCakes: true,
+        includeWydinFood: false,
     });
     const keepWhileChopping = new Set<number>([
         SOLO_ITEMS.coins,
@@ -197,8 +202,9 @@ async function earnCoinsInLumbridge(s: Session, tools: SoloTools, stop: () => bo
         SOLO_ITEMS.bread,
         ...SOLO_STARTER_RUNES,
     ]);
-    // 2 shafts + 5 shortbows(u) + 6 longbows(u) = 13 logs -> ~152 gp + ~34 gp starter items + ~73 gp Betty runes + 6 gp axe >= 265 gp.
-    let wantLogs = SHAFT_LOGS + SHORTBOW_LOGS + 6;
+    // Round 1 fills 14 log slots (2 shafts + 5 shortbows(u) + 7 longbows(u) = 199 gp + 73 gp Betty runes = 272 gp);
+    // round 2 chops exact remaining longbows(u) (+ optional Bronze axe 6 gp) to reach >= 320 gp (4x30 boat fares + 200 arena fee).
+    let wantLogs = SHAFT_LOGS + SHORTBOW_LOGS + 7;
     for (let round = 0; round < 4 && !stop(); round++) {
         const curInv = s.sdk.getInventory();
         const effective = countById(curInv, SOLO_ITEMS.coins) + estimateBettyRuneValue(curInv);
@@ -218,21 +224,27 @@ async function earnCoinsInLumbridge(s: Session, tools: SoloTools, stop: () => bo
         const finalInv = s.sdk.getInventory();
         const stillShort = targetTotal - (countById(finalInv, SOLO_ITEMS.coins) + estimateBettyRuneValue(finalInv));
         if (stillShort <= 0) break;
-        wantLogs = longbowsNeededForCoins(stillShort, shelf) + 1;
+        wantLogs = Math.min(14, longbowsNeededForCoins(stillShort, shelf) + 1);
     }
-    // Free shaft slot once coin goal is met so Ardougne cake stealing has maximum pack space.
-    const shafts = s.sdk.getInventory().find(i => i.id === SOLO_ITEMS.shafts);
-    if (shafts) {
-        await s.direct({ type: 'dropItem', slot: shafts.slot, reason: 'SDK' });
-        await waitTicks(s, 1);
+    // Free shaft and bronze axe slots once coin goal is met so Ardougne cake stealing has maximum pack space.
+    for (const dropId of [SOLO_ITEMS.shafts, BRONZE_AXE]) {
+        const item = s.sdk.getInventory().find(i => i.id === dropId);
+        if (item) {
+            await s.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' });
+            await waitTicks(s, 1);
+        }
     }
 }
 
 async function travelMainlandToBrimhaven(s: Session, tools: SoloTools, stop: () => boolean): Promise<void> {
     const p = s.sdk.getState()!.player!;
     if (soloRegionOf(p) === 'ardougne') {
-        await tools.walkNear(s, { x: 2683, z: 3275, level: 0 }, 2, 160, { stop });
-        await sailShip(s, /^captain barnaby$/i, [/^yes please/i], { x: 2772, z: 3234 }, SAILOR_PLAN, stop);
+        // Emergency coin recovery after a mid-arena restock if boat fare is short: pickpocket Ardougne Men (3 gp each).
+        if (countById(s.sdk.getInventory(), SOLO_ITEMS.coins) < SOLO_COINS.boatFare) {
+            await thieveArdougneMen(s, tools, () => countById(s.sdk.getInventory(), SOLO_ITEMS.coins) >= SOLO_COINS.boatFare, stop);
+        }
+        await tools.walkNear(s, SOLO_TILES.ardougneDock, 2, 160, { stop });
+        await sailShip(s, /^captain barnaby$/i, [/^yes please/i], SOLO_TILES.brimhavenDeck, SAILOR_PLAN, stop);
         return;
     }
     // Safe northern road past Draynor (avoids jail guards and dark wizards).
@@ -261,15 +273,18 @@ async function travelMainlandToBrimhaven(s: Session, tools: SoloTools, stop: () 
         }
         await s.direct({ type: 'closeModal', reason: 'SDK' });
     }
-    // Optional cheap food at Wydin (3 cheese + 3 bananas = 18 gp, 18 HP) for Brimhaven floor spikes safety.
-    const reserveForBoatsAndArena = SOLO_COINS.boatFare * 2 + (brimhavenPaid(s) ? 0 : SOLO_COINS.brimhavenFee);
-    if (countById(s.sdk.getInventory(), SOLO_ITEMS.coins) >= reserveForBoatsAndArena + SOLO_COINS.wydinFoodReserve
+    // Skip Wydin when carrying enough coins for the pre-arena Ardougne cake boat trip (saves ~34t and 18 gp).
+    const needForPreArenaArdy = SOLO_COINS.boatFare * 3 + (brimhavenPaid(s) ? 0 : SOLO_COINS.brimhavenFee);
+    const reserveLegacy = SOLO_COINS.boatFare * 2 + (brimhavenPaid(s) ? 0 : SOLO_COINS.brimhavenFee);
+    const curCoins = countById(s.sdk.getInventory(), SOLO_ITEMS.coins);
+    if (curCoins < needForPreArenaArdy
+        && curCoins >= reserveLegacy + SOLO_COINS.wydinFoodReserve
         && foodHpInPack(s.sdk.getInventory()) < 24) {
         await tools.walkNear(s, SOLO_TILES.wydinShop, 2, 60, { stop });
         await openShop(s, /^wydin$/i, stop);
         for (const buyId of [SOLO_ITEMS.cheese, SOLO_ITEMS.banana]) {
             for (let k = 0; k < 3; k++) {
-                if (countById(s.sdk.getInventory(), SOLO_ITEMS.coins) <= reserveForBoatsAndArena + 4) break;
+                if (countById(s.sdk.getInventory(), SOLO_ITEMS.coins) <= reserveLegacy + 4) break;
                 const line = s.sdk.getState()?.shop?.shopItems.find(i => i.id === buyId && i.count > 0);
                 if (!line) break;
                 await s.direct({ type: 'shopBuy', slot: line.slot, amount: 1, reason: 'SDK' });
@@ -294,95 +309,272 @@ function brimhavenGridOf(wx: number, wz: number): { gx: number; gz: number; cx: 
     return { gx, gz, cx: xs[gx]!, cz: zs[gz]! };
 }
 
-async function stepBrimhavenEdge(
-    s: Session,
-    tx: number,
-    tz: number,
-    brokenPlanks: Set<string>,
-    edgeCooldownUntil: Map<string, number>,
-): Promise<void> {
-    const xs = BRIMHAVEN_ARENA.platformX;
-    const zs = BRIMHAVEN_ARENA.platformZ;
-    const p = s.sdk.getState()!.player!;
-    if ((p as { delayed?: boolean }).delayed) {
-        await waitUntil(s, () => !(s.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed, { timeoutTicks: 8 });
-    }
-    const { gx, gz, cx, cz } = brimhavenGridOf(s.sdk.getState()!.player!.worldX, s.sdk.getState()!.player!.worldZ);
+function onBrimhavenPlatform(p: { worldX: number; worldZ: number }, gx: number, gz: number): boolean {
+    return Math.abs(p.worldX - BRIMHAVEN_ARENA.platformX[gx]!) <= 2
+        && Math.abs(p.worldZ - BRIMHAVEN_ARENA.platformZ[gz]!) <= 2;
+}
+
+function activeEdgeBlocks(edgeCooldownUntil: Map<string, number>, now: number): Set<string> {
     const blocked = new Set<string>();
-    const now = s.tick();
     for (const [k, until] of edgeCooldownUntil) {
         if (until > now) blocked.add(k);
         else edgeCooldownUntil.delete(k);
     }
-    const next = bfsNextPlatform(gx, gz, tx, tz, blocked) ?? bfsNextPlatform(gx, gz, tx, tz);
-    if (!next) {
-        edgeCooldownUntil.clear();
+    return blocked;
+}
+
+async function waitBrimhavenNotDelayed(s: Session): Promise<void> {
+    if ((s.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed) {
+        await waitUntil(s, () => !(s.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed, { timeoutTicks: 10 });
+    }
+}
+
+async function climbOutBrimhavenPit(s: Session): Promise<boolean> {
+    const p = s.sdk.getState()!.player!;
+    if (!inBrimhavenPit(p)) return false;
+    const rope = (s.sdk.getState()?.nearbyLocs ?? [])
+        .filter(l => l.id === BRIMHAVEN_ARENA.climbRopeId && l.reachable !== false)
+        .sort((a, b) => a.distance - b.distance)[0];
+    if (rope) {
+        await s.direct({ type: 'interactLoc', x: rope.x, z: rope.z, locId: rope.id, optionIndex: 1, reason: 'SDK' });
+        await waitUntil(s, () => inBrimhavenArena(s.sdk.getState()!.player!), { timeoutTicks: 12 });
+    } else {
+        await waitTicks(s, 1);
+    }
+    return true;
+}
+
+async function stepBrimhavenAdjacentEdge(
+    s: Session,
+    nx: number,
+    nz: number,
+    brokenPlanks: Set<string>,
+    edgeCooldownUntil: Map<string, number>,
+    inPlace = false,
+): Promise<void> {
+    const xs = BRIMHAVEN_ARENA.platformX;
+    const zs = BRIMHAVEN_ARENA.platformZ;
+    await waitBrimhavenNotDelayed(s);
+    const p0 = s.sdk.getState()!.player!;
+    const { gx, gz, cx, cz } = brimhavenGridOf(p0.worldX, p0.worldZ);
+    if (Math.abs(nx - gx) + Math.abs(nz - gz) !== 1) {
         await waitTicks(s, 1);
         return;
     }
-    const { nx, nz } = next;
     const ncx = xs[nx]!;
     const ncz = zs[nz]!;
     const dx = nx - gx;
     const dz = nz - gz;
     const ek = edgeKey(gx, gz, nx, nz);
-    if (TIMED_BLADE_EDGES.has(ek)) {
+    const kind = BRIMHAVEN_ARENA_EDGES[ek];
+
+    if (kind === 'timedblade') {
+        // Timed blade spawns at t%7==0 for 5 ticks (despawns end of t%7==4) and hits players on the 2 blade tiles
+        // at t%7==0 before processPlayers runs. Standing at (cx+dx*4, cz+dz*4) and starting on the true->false
+        // transition crosses both blade tiles on t%7==5..6 with 0 damage.
         const midX = (cx + ncx) >> 1;
         const midZ = (cz + ncz) >> 1;
+        const nearX = cx + dx * 4;
+        const nearZ = cz + dz * 4;
+        const entryX = ncx - dx * 2;
+        const entryZ = ncz - dz * 2;
         const bladeUp = () => (s.sdk.getState()?.nearbyLocs ?? []).some(
-            l => l.id === 3567 && Math.abs(l.x - midX) <= 1 && Math.abs(l.z - midZ) <= 1,
+            l => l.id === TIMED_BLADE_LOC_ID && Math.abs(l.x - midX) <= 1 && Math.abs(l.z - midZ) <= 1,
         );
-        for (let b = 0; b < 5 && bladeUp(); b++) await waitTicks(s, 1);
-        await s.direct({ type: 'walkTo', x: ncx - dx * 2, z: ncz - dz * 2, running: true, reason: 'SDK' });
+        let sawUp = bladeUp();
+        if (Math.abs(p0.worldX - nearX) + Math.abs(p0.worldZ - nearZ) > 0) {
+            await s.direct({ type: 'walkTo', x: nearX, z: nearZ, running: true, reason: 'SDK' });
+            await waitUntil(s, () => {
+                if (bladeUp()) sawUp = true;
+                const cur = s.sdk.getState()!.player!;
+                return (cur.worldX === nearX && cur.worldZ === nearZ) || cur.level < 3;
+            }, { timeoutTicks: 6 });
+        }
+        // If we did not witness the blade up yet, wait up to 3t for it to rise so we never step onto it on t%7==5.
+        for (let w = 0; w < 3 && !sawUp && !bladeUp(); w++) {
+            await waitTicks(s, 1);
+            if (bladeUp()) sawUp = true;
+        }
+        for (let b = 0; b < 6 && bladeUp(); b++) {
+            sawUp = true;
+            await waitTicks(s, 1);
+        }
+        await waitBrimhavenNotDelayed(s);
+        await s.direct({ type: 'walkTo', x: entryX, z: entryZ, running: true, reason: 'SDK' });
         await waitUntil(s, () => {
             const cur = s.sdk.getState()!.player!;
             return brimhavenOnDestSide(cur, ncx, ncz, dx, dz) || cur.level < 3;
         }, { timeoutTicks: 10 });
-        return;
-    }
-    const trap = TRAP_TRIGGERS[ek];
-    if (trap) {
-        const target = dx > 0 || dz > 0 ? trap.a : trap.b;
-        const xp0 = s.sdk.getSkillXp('Agility') ?? 0;
-        await s.direct({ type: 'walkTo', x: target.x, z: target.z, running: true, reason: 'SDK' });
-        await waitUntil(s, () => {
-            const cur = s.sdk.getState()!.player!;
-            return brimhavenOnDestSide(cur, ncx, ncz, dx, dz) || cur.level < 3 || (s.sdk.getSkillXp('Agility') ?? 0) > xp0;
-        }, { timeoutTicks: 12 });
-        await settleBrimhavenTrapLanding(s, xp0);
         if (!brimhavenOnDestSide(s.sdk.getState()!.player!, ncx, ncz, dx, dz)) {
-            edgeCooldownUntil.set(ek, s.tick() + 20);
+            edgeCooldownUntil.set(ek, s.tick() + 14);
+        } else {
+            edgeCooldownUntil.delete(ek);
         }
         return;
     }
+
+    const trap = TRAP_TRIGGERS[ek];
+    if (trap) {
+        const target = dx > 0 || dz > 0 ? trap.a : trap.b;
+        let xp0 = s.sdk.getSkillXp('Agility') ?? 0;
+        await s.direct({ type: 'walkTo', x: target.x, z: target.z, running: true, reason: 'SDK' });
+        let lastX = p0.worldX;
+        let lastZ = p0.worldZ;
+        let movedTick = s.tick();
+        let retried = false;
+        const endTick = s.tick() + 14;
+        while (s.tick() < endTick) {
+            const hit = await waitUntil(s, () => {
+                const cur = s.sdk.getState()!.player!;
+                if (!brimhavenOnDestSide(cur, ncx, ncz, dx, dz)) {
+                    xp0 = s.sdk.getSkillXp('Agility') ?? xp0;
+                }
+                const delayed = Boolean((cur as { delayed?: boolean }).delayed);
+                if (cur.worldX !== lastX || cur.worldZ !== lastZ || cur.animId !== -1 || delayed) movedTick = s.tick();
+                lastX = cur.worldX;
+                lastZ = cur.worldZ;
+                if (brimhavenOnDestSide(cur, ncx, ncz, dx, dz) || cur.level < 3) return true;
+                return !retried && s.tick() - movedTick >= 2 && cur.animId === -1 && !delayed;
+            }, { timeoutTicks: Math.max(1, endTick - s.tick()) });
+            const cur = s.sdk.getState()!.player!;
+            if (brimhavenOnDestSide(cur, ncx, ncz, dx, dz) || cur.level < 3) break;
+            if (!retried && s.tick() - movedTick >= 2 && cur.animId === -1 && !(cur as { delayed?: boolean }).delayed) {
+                retried = true;
+                await s.direct({ type: 'walkTo', x: target.x, z: target.z, running: true, reason: 'SDK' });
+                continue;
+            }
+            if (!hit) break;
+        }
+        await settleBrimhavenTrapLanding(s, xp0);
+        const pAfter = s.sdk.getState()!.player!;
+        if (brimhavenOnDestSide(pAfter, ncx, ncz, dx, dz)) {
+            edgeCooldownUntil.delete(ek);
+        } else if (!inPlace) {
+            edgeCooldownUntil.set(ek, s.tick() + 10);
+        }
+        return;
+    }
+
+    const pNow = s.sdk.getState()!.player!;
     const locs = s.sdk.getState()?.nearbyLocs ?? [];
     const minX = Math.min(cx, ncx), maxX = Math.max(cx, ncx);
     const minZ = Math.min(cz, ncz), maxZ = Math.max(cz, ncz);
     const broken = locs.filter(l => l.id === 3576 && (dx !== 0 ? l.x > minX && l.x < maxX : l.z > minZ && l.z < maxZ));
-    const agilLv = s.sdk.getSkill('Agility')?.baseLevel ?? 1;
+    const curAgilLv = s.sdk.getSkill('Agility')?.level ?? 1;
+    const isRopeSwing = kind === 'ropeswing';
     const obs = locs
         .filter(l => BRIMHAVEN_ARENA.obstacleIds.has(l.id)
-            && l.reachable !== false
-            && agilLv >= (BRIMHAVEN_ARENA.obstacleMinLevel.get(l.id) ?? 1)
+            && (isRopeSwing && l.id === ROPESWING_ID ? true : l.reachable !== false)
+            && curAgilLv >= (BRIMHAVEN_ARENA.obstacleMinLevel.get(l.id) ?? 1)
             && !brokenPlanks.has(`${l.id}:${l.x},${l.z}`)
             && !(PLANK_IDS.has(l.id) && broken.some(b => (dx !== 0 ? b.z === l.z : b.x === l.x)))
             && (dx !== 0
                 ? l.x >= minX + 2 && l.x <= maxX - 2 && Math.abs(l.z - cz) <= 2
                 : l.z >= minZ + 2 && l.z <= maxZ - 2 && Math.abs(l.x - cx) <= 2))
-        .sort((a, b) => a.distance - b.distance)[0];
+        .sort((a, b) => {
+            // Each ropeswing edge has two opposing 3566 locs; the one closer to our start platform swings forward.
+            if (isRopeSwing) {
+                const da = dx > 0 ? a.x - cx : dx < 0 ? cx - a.x : dz > 0 ? a.z - cz : cz - a.z;
+                const db = dx > 0 ? b.x - cx : dx < 0 ? cx - b.x : dz > 0 ? b.z - cz : cz - b.z;
+                return da - db;
+            }
+            return (Math.abs(a.x - pNow.worldX) + Math.abs(a.z - pNow.worldZ))
+                - (Math.abs(b.x - pNow.worldX) + Math.abs(b.z - pNow.worldZ));
+        })[0];
     if (!obs) {
+        edgeCooldownUntil.set(ek, s.tick() + 20);
+        await waitTicks(s, 1);
+        return;
+    }
+
+    // Step cardinal-adjacent for oploc1 obstacles (skip for aploc1 ropeswing whose loc hangs over the pit).
+    if (obs.id === LOW_WALL_ID) {
+        // Low wall (loc 3565) has length=2 along the bridge axis: approach tiles are obs-1 (positive dir) and obs+2 (negative dir).
+        const ax = dx > 0 ? obs.x - 1 : dx < 0 ? obs.x + 2 : obs.x;
+        const az = dz > 0 ? obs.z - 1 : dz < 0 ? obs.z + 2 : obs.z;
+        if (pNow.worldX !== ax || pNow.worldZ !== az) {
+            await s.direct({ type: 'walkTo', x: ax, z: az, running: true, reason: 'SDK' });
+            await waitUntil(s, () => {
+                const cur = s.sdk.getState()!.player!;
+                return (cur.worldX === ax && cur.worldZ === az) || cur.level < 3;
+            }, { timeoutTicks: 6 });
+        }
+    } else if (obs.id !== ROPESWING_ID) {
+        const dObs = Math.abs(pNow.worldX - obs.x) + Math.abs(pNow.worldZ - obs.z);
+        if (dObs === 0 || dObs > 2) {
+            await s.direct({ type: 'walkTo', x: obs.x - dx, z: obs.z - dz, running: true, reason: 'SDK' });
+            await waitUntil(s, () => {
+                const cur = s.sdk.getState()!.player!;
+                const d = Math.abs(cur.worldX - obs.x) + Math.abs(cur.worldZ - obs.z);
+                return (d >= 1 && d <= 2) || cur.level < 3;
+            }, { timeoutTicks: 6 });
+        }
+    } else if (Math.abs(pNow.worldX - (cx + dx * 2)) + Math.abs(pNow.worldZ - (cz + dz * 2)) > 2) {
+        await s.direct({ type: 'walkTo', x: cx + dx * 2, z: cz + dz * 2, running: true, reason: 'SDK' });
+        await waitTicks(s, 2);
+    }
+
+    const cantReach = gameTextWatch(() => s.sdk.getState()?.gameMessages, /can't reach that|can't use that rope swing/i);
+    const clickObs = () => s.direct({ type: 'interactLoc', x: obs.x, z: obs.z, locId: obs.id, optionIndex: 1, reason: 'SDK' }) as Promise<{ success?: boolean; data?: { routed?: boolean } } | undefined>;
+    const reply = await clickObs();
+    if (reply?.success === false || reply?.data?.routed === false || cantReach()) {
         edgeCooldownUntil.set(ek, s.tick() + 25);
         await waitTicks(s, 1);
         return;
     }
-    const xp0 = s.sdk.getSkillXp('Agility') ?? 0;
-    await s.direct({ type: 'interactLoc', x: obs.x, z: obs.z, locId: obs.id, optionIndex: 1, reason: 'SDK' });
-    await waitUntil(s, () => {
+
+    const pClick = s.sdk.getState()!.player!;
+    let xp0 = s.sdk.getSkillXp('Agility') ?? 0;
+    const arrivedDest = (cur: { worldX: number; worldZ: number; animId?: number }) => {
+        if (cur.animId !== -1) return false;
+        if (onBrimhavenPlatform(cur, nx, nz)) return true;
+        return brimhavenOnDestSide(cur, ncx, ncz, dx, dz);
+    };
+    const isStuckIdle = (cur: { worldX: number; worldZ: number; animId?: number; delayed?: boolean }) =>
+        cur.worldX === pClick.worldX && cur.worldZ === pClick.worldZ && cur.animId === -1 && !cur.delayed;
+    const waitEnd = s.tick() + 20;
+    let movedTick = s.tick();
+    let started = false;
+    let retriedClick = false;
+    while (s.tick() < waitEnd) {
+        const done = await waitUntil(s, () => {
+            const cur = s.sdk.getState()!.player!;
+            if (!brimhavenOnDestSide(cur, ncx, ncz, dx, dz)) {
+                xp0 = s.sdk.getSkillXp('Agility') ?? xp0;
+            }
+            const curState = cur as { worldX: number; worldZ: number; animId?: number; delayed?: boolean };
+            if (!isStuckIdle(curState)) {
+                started = true;
+                movedTick = s.tick();
+            }
+            return cantReach()
+                || arrivedDest(cur)
+                || cur.level < 3
+                || (s.sdk.getSkillXp('Agility') ?? 0) > xp0
+                || (started && isStuckIdle(curState) && s.tick() - movedTick >= 1)
+                || (!retriedClick && s.tick() - movedTick >= 2 && isStuckIdle(curState))
+                || (s.tick() - movedTick >= 6 && isStuckIdle(curState));
+        }, { timeoutTicks: Math.max(1, waitEnd - s.tick()) });
         const cur = s.sdk.getState()!.player!;
-        return cur.level < 3 || (brimhavenOnDestSide(cur, ncx, ncz, dx, dz) && cur.animId === -1) || (s.sdk.getSkillXp('Agility') ?? 0) > xp0;
-    }, { timeoutTicks: 16 });
-    if (inBrimhavenPit(s.sdk.getState()!.player!) && PLANK_IDS.has(obs.id)) {
+        const curState = cur as { worldX: number; worldZ: number; animId?: number; delayed?: boolean };
+        if (cantReach() || arrivedDest(cur) || cur.level < 3 || (s.sdk.getSkillXp('Agility') ?? 0) > xp0) break;
+        if (started && isStuckIdle(curState) && s.tick() - movedTick >= 1) break;
+        if (!retriedClick && s.tick() - movedTick >= 2 && isStuckIdle(curState)) {
+            retriedClick = true;
+            await clickObs();
+            continue;
+        }
+        if (!done) break;
+    }
+    const pEnd = s.sdk.getState()!.player!;
+    if (inBrimhavenPit(pEnd) && PLANK_IDS.has(obs.id)) {
         brokenPlanks.add(`${obs.id}:${obs.x},${obs.z}`);
+    }
+    if (pEnd.level === 3 && (arrivedDest(pEnd) || (s.sdk.getSkillXp('Agility') ?? 0) > xp0)) {
+        edgeCooldownUntil.delete(ek);
+        await settleBrimhavenTrapLanding(s, xp0);
+    } else if (pEnd.level === 3 && !inPlace) {
+        edgeCooldownUntil.set(ek, s.tick() + 20);
     }
 }
 
@@ -402,12 +594,32 @@ async function runBrimhavenTo52(s: Session, tools: SoloTools, stop: () => boolea
 
     const brokenPlanks = new Set<string>();
     const edgeCooldownUntil = new Map<string, number>();
+    const arenaStartTick = s.tick();
+    let lastArenaLog = -Infinity;
     let taggedHint = '';
     let lastHintKey = '';
     let lastHintAt = s.tick();
-    const firstTagMsg = gameTextWatch(() => s.sdk.getState()?.gameMessages, /tag the next/i);
-    const stepEdge = (tx: number, tz: number) => stepBrimhavenEdge(s, tx, tz, brokenPlanks, edgeCooldownUntil);
+    let eligible = false;
+    let pillarsTagged = 0;
+    const tagMsgWatch = gameTextWatch(
+        () => s.sdk.getState()?.gameMessages,
+        /more than one pillar|tag the next|received an Agility Arena Ticket|only get one ticket at a time/i,
+    );
     const toGrid = (wx = s.sdk.getState()!.player!.worldX, wz = s.sdk.getState()!.player!.worldZ) => brimhavenGridOf(wx, wz);
+
+    const logArena = (force = false) => {
+        const now = s.tick();
+        if (!force && now - lastArenaLog < 100) return;
+        lastArenaLog = now;
+        const p = s.sdk.getState()?.player;
+        const xp = s.sdk.getSkillXp('Agility') ?? 0;
+        const lvl = s.sdk.getSkill('Agility')?.level ?? 1;
+        const hp = s.sdk.getSkill('Hitpoints')?.level ?? 10;
+        const maxHp = s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
+        const food = foodHpInPack(s.sdk.getInventory());
+        const tickets = countById(s.sdk.getInventory(), SOLO_ITEMS.ticket);
+        console.log(`SOLO_ARENA t=${now} arenaTicks=${now - arenaStartTick} lvl=${lvl} xp=${xp} hp=${hp}/${maxHp} food=${food} tickets=${tickets} pillars=${pillarsTagged} pos=${p?.worldX ?? 0},${p?.worldZ ?? 0},${p?.level ?? 0}`);
+    };
 
     const doneArena = () => {
         const xp = s.sdk.getSkillXp('Agility') ?? 0;
@@ -415,22 +627,13 @@ async function runBrimhavenTo52(s: Session, tools: SoloTools, stop: () => boolea
         return (s.sdk.getSkill('Agility')?.baseLevel ?? 1) >= WILDY_ENTRY_LEVEL || brimhavenTargetMet(xp, tickets);
     };
 
+    logArena(true);
     for (let iter = 0; iter < 1500 && !stop() && !doneArena(); iter++) {
         await tools.ensureRunOn(s);
         await maybeEatSolo(s);
+        logArena(false);
         const p = s.sdk.getState()!.player!;
-        if (inBrimhavenPit(p)) {
-            const rope = (s.sdk.getState()?.nearbyLocs ?? [])
-                .filter(l => l.id === BRIMHAVEN_ARENA.climbRopeId)
-                .sort((a, b) => a.distance - b.distance)[0];
-            if (rope) {
-                await s.direct({ type: 'interactLoc', x: rope.x, z: rope.z, locId: rope.id, optionIndex: 1, reason: 'SDK' });
-                await waitUntil(s, () => inBrimhavenArena(s.sdk.getState()!.player!), { timeoutTicks: 12 });
-            } else {
-                await waitTicks(s, 1);
-            }
-            continue;
-        }
+        if (await climbOutBrimhavenPit(s)) continue;
         if (!inBrimhavenArena(p)) break;
         if (s.sdk.getState()?.dialog?.isOpen) {
             await s.direct({ type: 'closeModal', reason: 'SDK' });
@@ -442,92 +645,107 @@ async function runBrimhavenTo52(s: Session, tools: SoloTools, stop: () => boolea
             : undefined;
         const hintKey = hint ? `${hint.x},${hint.z}` : '';
         if (hintKey && hintKey !== lastHintKey) {
+            if (lastHintKey && taggedHint !== lastHintKey) eligible = false;
             lastHintKey = hintKey;
             lastHintAt = s.tick();
+            brokenPlanks.clear(); // agilityarena_clerk.rs2:86 rebuilds planks on every 98-tick rotation.
         }
+
         const { gx, gz } = toGrid(p.worldX, p.worldZ);
-        if (hint && hintKey !== taggedHint) {
-            const tg = toGrid(hint.x, hint.z);
-            if (gx === tg.gx && gz === tg.gz) {
-                const pillar = (s.sdk.getState()?.nearbyLocs ?? []).find(
-                    l => BRIMHAVEN_ARENA.pillarLocIds.includes(l.id) && l.x === hint.x && l.z === hint.z,
+        const tg = hint ? toGrid(hint.x, hint.z) : null;
+        const inv = s.sdk.getInventory();
+        const decision = chooseBrimhavenStep({
+            gx,
+            gz,
+            agilityLevel: s.sdk.getSkill('Agility')?.level ?? 1,
+            hp: s.sdk.getSkill('Hitpoints')?.level ?? 10,
+            foodHp: foodHpInPack(inv),
+            currentXp: s.sdk.getSkillXp('Agility') ?? 0,
+            tickets: countById(inv, SOLO_ITEMS.ticket),
+            eligible,
+            currentTagged: Boolean(hintKey && hintKey === taggedHint),
+            pillar: tg ? { gx: tg.gx, gz: tg.gz } : null,
+            ticksToNextPillar: Math.max(0, BRIMHAVEN_PILLAR_CYCLE_TICKS - (s.tick() - lastHintAt)),
+            blocked: activeEdgeBlocks(edgeCooldownUntil, s.tick()),
+            idleMode: 'spikes_at_20',
+        });
+
+        if (decision.kind === 'leave_for_food') {
+            logArena(true);
+            return;
+        }
+        if (decision.kind === 'tag_pillar' && hint && tg) {
+            const pillar = (s.sdk.getState()?.nearbyLocs ?? [])
+                .filter(l => BRIMHAVEN_ARENA.pillarLocIds.includes(l.id) && Math.abs(l.x - hint.x) <= 1 && Math.abs(l.z - hint.z) <= 1)
+                .sort((a, b) => (a.reachable === false ? 1 : 0) - (b.reachable === false ? 1 : 0))[0];
+            if (pillar && pillar.reachable !== false && (onBrimhavenPlatform(p, tg.gx, tg.gz) || pillar.distance <= 3)) {
+                const tBefore = countById(s.sdk.getInventory(), SOLO_ITEMS.ticket);
+                const cantReach = gameTextWatch(() => s.sdk.getState()?.gameMessages, /can't reach that/i);
+                tagMsgWatch();
+                await s.direct({ type: 'interactLoc', x: pillar.x, z: pillar.z, locId: pillar.id, optionIndex: 1, reason: 'SDK' });
+                const tagged = await waitUntil(
+                    s,
+                    () => countById(s.sdk.getInventory(), SOLO_ITEMS.ticket) > tBefore
+                        || tagMsgWatch()
+                        || !!s.sdk.getState()?.dialog?.isOpen
+                        || cantReach(),
+                    { timeoutTicks: 8 },
                 );
-                if (pillar) {
-                    const tBefore = countById(s.sdk.getInventory(), SOLO_ITEMS.ticket);
-                    await s.direct({ type: 'interactLoc', x: pillar.x, z: pillar.z, locId: pillar.id, optionIndex: 1, reason: 'SDK' });
-                    const tagged = await waitUntil(
-                        s,
-                        () => countById(s.sdk.getInventory(), SOLO_ITEMS.ticket) > tBefore || firstTagMsg() || !!s.sdk.getState()?.dialog?.isOpen,
-                        { timeoutTicks: 8 },
-                    );
-                    if (tagged) taggedHint = hintKey;
-                    if (s.sdk.getState()?.dialog?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+                if (s.sdk.getState()?.dialog?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+                if (tagged && !cantReach()) {
+                    taggedHint = hintKey;
+                    pillarsTagged++;
+                    eligible = true;
                     continue;
                 }
             }
-            await stepEdge(tg.gx, tg.gz);
+            // Step onto a walkable tile beside the pillar before interacting so bridge-stub positions never trigger cant_reach.
+            await s.direct({ type: 'walkTo', x: tg.cx, z: Math.max(9545, tg.cz - 1), running: true, reason: 'SDK' });
+            await waitTicks(s, 2);
             continue;
         }
-
-        // Between pillar rotations: farm floor spikes (600 XP / ~4.5t) at L20+ when healthy, else zero-damage low wall (200 XP / ~5t).
-        const tickets = countById(s.sdk.getInventory(), SOLO_ITEMS.ticket);
-        const activity = chooseBrimhavenIdleActivity({
-            agilityLevel: s.sdk.getSkill('Agility')?.baseLevel ?? 1,
-            hp: s.sdk.getSkill('Hitpoints')?.level ?? 10,
-            foodHp: foodHpInPack(s.sdk.getInventory()),
-            currentXp: s.sdk.getSkillXp('Agility') ?? 0,
-            tickets,
-            ticksToNextPillar: Math.max(0, BRIMHAVEN_PILLAR_CYCLE_TICKS - (s.tick() - lastHintAt)),
-        });
-        if (activity === 'wait_pillar') {
-            if (gx !== 2 || gz !== 2) await stepEdge(2, 2);
-            else await waitTicks(s, 1);
+        if (decision.kind === 'step_edge') {
+            await stepBrimhavenAdjacentEdge(s, decision.nx, decision.nz, brokenPlanks, edgeCooldownUntil, decision.inPlace);
             continue;
         }
-        if (activity === 'spikes') {
-            if ((gx === 3 && gz === 2) || (gx === 4 && gz === 2)) {
-                await stepEdge(gx === 3 ? 4 : 3, 2);
-            } else {
-                await stepEdge(3, 2);
-            }
-            continue;
-        }
-        const nearWall = (s.sdk.getState()?.nearbyLocs ?? [])
-            .filter(l => l.id === LOW_WALL_ID && l.reachable !== false && l.distance <= 5)
-            .sort((a, b) => a.distance - b.distance)[0];
-        if (nearWall) {
-            const xp0 = s.sdk.getSkillXp('Agility') ?? 0;
-            await s.direct({ type: 'interactLoc', x: nearWall.x, z: nearWall.z, locId: nearWall.id, optionIndex: 1, reason: 'SDK' });
-            await waitUntil(s, () => (s.sdk.getSkillXp('Agility') ?? 0) > xp0, { timeoutTicks: 7 });
-            continue;
-        }
-        const anchor = [...LOW_WALL_ANCHORS].sort((a, b) => (Math.abs(a.gx - gx) + Math.abs(a.gz - gz)) - (Math.abs(b.gx - gx) + Math.abs(b.gz - gz)))[0]!;
-        await stepEdge(anchor.gx, anchor.gz);
+        await waitTicks(s, 2);
     }
+    logArena(true);
 }
 
 async function leaveBrimhavenAndRedeem(s: Session, tools: SoloTools, stop: () => boolean): Promise<void> {
     const brokenPlanks = new Set<string>();
     const edgeCooldownUntil = new Map<string, number>();
-    for (let t = 0; t < 160 && !stop() && (inBrimhavenArena(s.sdk.getState()!.player!) || inBrimhavenPit(s.sdk.getState()!.player!)); t++) {
+    for (let t = 0; t < 180 && !stop() && (inBrimhavenArena(s.sdk.getState()!.player!) || inBrimhavenPit(s.sdk.getState()!.player!)); t++) {
         await maybeEatSolo(s);
+        if (await climbOutBrimhavenPit(s)) continue;
         const p = s.sdk.getState()!.player!;
-        if (inBrimhavenPit(p)) {
-            const rope = (s.sdk.getState()?.nearbyLocs ?? [])
-                .filter(l => l.id === BRIMHAVEN_ARENA.climbRopeId)
-                .sort((a, b) => a.distance - b.distance)[0];
-            if (rope) await s.direct({ type: 'interactLoc', x: rope.x, z: rope.z, locId: rope.id, optionIndex: 1, reason: 'SDK' });
-            await waitTicks(s, 3);
-            continue;
-        }
+        if (!inBrimhavenArena(p)) break;
         const { gx, gz } = brimhavenGridOf(p.worldX, p.worldZ);
         if (gx === 4 && gz === 4) {
-            const up = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === BRIMHAVEN_ARENA.ladderUp.id) ?? BRIMHAVEN_ARENA.ladderUp;
-            await s.direct({ type: 'interactLoc', x: up.x, z: up.z, locId: up.id, optionIndex: 1, reason: 'SDK' });
-            await waitUntil(s, () => !inBrimhavenArena(s.sdk.getState()!.player!), { timeoutTicks: 10 });
+            const up = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.id === BRIMHAVEN_ARENA.ladderUp.id);
+            if (up && up.reachable !== false && onBrimhavenPlatform(p, 4, 4)) {
+                await s.direct({ type: 'interactLoc', x: up.x, z: up.z, locId: up.id, optionIndex: 1, reason: 'SDK' });
+                await waitUntil(s, () => !inBrimhavenArena(s.sdk.getState()!.player!), { timeoutTicks: 10 });
+                continue;
+            }
+            await s.direct({ type: 'walkTo', x: BRIMHAVEN_ARENA.ladderUp.x, z: BRIMHAVEN_ARENA.ladderUp.z - 1, running: true, reason: 'SDK' });
+            await waitTicks(s, 2);
             continue;
         }
-        await stepBrimhavenEdge(s, 4, 4, brokenPlanks, edgeCooldownUntil);
+        const curAgil = s.sdk.getSkill('Agility')?.level ?? 1;
+        const hp = s.sdk.getSkill('Hitpoints')?.level ?? 10;
+        const foodHp = foodHpInPack(s.sdk.getInventory());
+        const safeOnly = isBrimhavenSafeOnlyHp(hp, foodHp);
+        const blocked = activeEdgeBlocks(edgeCooldownUntil, s.tick());
+        const plan = planBrimhavenPath(gx, gz, 4, 4, { agilityLevel: curAgil, hp, foodHp, safeOnly, damageWeight: 30, blocked })
+            ?? (hp >= 7 ? planBrimhavenPath(gx, gz, 4, 4, { agilityLevel: curAgil, hp, foodHp, safeOnly: false, damageWeight: 40, blocked }) : undefined);
+        if (!plan) {
+            // Below 7 HP with 0 food and no zero-damage exit edge: wait safely for natural HP regen instead of risking HP_FLOOR.
+            await waitTicks(s, 4);
+            continue;
+        }
+        await stepBrimhavenAdjacentEdge(s, plan.next.nx, plan.next.nz, brokenPlanks, edgeCooldownUntil, false);
     }
     const tickets = countById(s.sdk.getInventory(), SOLO_ITEMS.ticket);
     if (tickets <= 0 || (s.sdk.getSkill('Agility')?.baseLevel ?? 1) >= WILDY_ENTRY_LEVEL) return;
@@ -549,7 +767,7 @@ async function leaveBrimhavenAndRedeem(s: Session, tools: SoloTools, stop: () =>
         await waitTicks(s, 1);
     }
     await s.direct({ type: 'closeModal', reason: 'SDK' });
-    await waitUntil(s, () => (s.sdk.getSkill('Agility')?.baseLevel ?? 1) >= WILDY_ENTRY_LEVEL, { timeoutTicks: 4 });
+    await waitUntil(s, () => countById(s.sdk.getInventory(), SOLO_ITEMS.ticket) < tickets, { timeoutTicks: 4 });
 }
 
 async function travelKaramjaToArdougne(s: Session, tools: SoloTools, stop: () => boolean): Promise<void> {
@@ -560,7 +778,7 @@ async function travelKaramjaToArdougne(s: Session, tools: SoloTools, stop: () =>
             await takeGroundItem(s, SOLO_ITEMS.coins, at, 6, stop);
         }
     }
-    await tools.walkNear(s, SOLO_TILES.brimhavenDock, 2, 80, { ignoreHunters: true, stop });
+    await tools.walkNear(s, SOLO_TILES.brimhavenDock, 2, 200, { ignoreHunters: true, stop });
     await sailShip(
         s,
         /^customs officer$/i,
@@ -571,12 +789,12 @@ async function travelKaramjaToArdougne(s: Session, tools: SoloTools, stop: () =>
     );
 }
 
-async function thieveMenTo5(s: Session, tools: SoloTools, stop: () => boolean): Promise<void> {
+async function thieveArdougneMen(s: Session, tools: SoloTools, done: () => boolean, stop: () => boolean): Promise<void> {
     await tools.walkNear(s, { x: 2662, z: 3305, level: 0 }, 3, 60, { stop });
     const stunWatch = () => gameTextWatch(() => s.sdk.getState()?.gameMessages, /you've been stunned/i);
     let stunned = stunWatch();
     let stunUntil = -1;
-    for (let t = 0; t < 80 && !stop() && (s.sdk.getSkill('Thieving')?.baseLevel ?? 1) < 5; t++) {
+    for (let t = 0; t < 160 && !stop() && !done(); t++) {
         await maybeEatSolo(s);
         if (stunned()) {
             stunned = stunWatch();
@@ -601,14 +819,26 @@ async function thieveMenTo5(s: Session, tools: SoloTools, stop: () => boolean): 
     }
 }
 
+async function thieveMenTo5(s: Session, tools: SoloTools, stop: () => boolean): Promise<void> {
+    await thieveArdougneMen(s, tools, () => (s.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= 5, stop);
+}
+
 async function stockCakesAtArdougne(s: Session, tools: SoloTools, stop: () => boolean): Promise<void> {
     if (countById(s.sdk.getInventory(), SOLO_ITEMS.bronzeSword) > 0) {
         await tools.wearItem(s, SOLO_ITEMS.bronzeSword);
     }
+    const preArena = (s.sdk.getSkill('Agility')?.baseLevel ?? 1) < WILDY_ENTRY_LEVEL;
+    const targetHp = preArena ? SOLO_PRE_ARENA_FOOD_TARGET_HP : SOLO_WILDY_FOOD_TARGET_HP;
+    const maxSlots = preArena ? SOLO_PRE_ARENA_MAX_SLOTS : 28;
+    const hasSwapFood = () => s.sdk.getInventory().some(i => i.id === SOLO_ITEMS.bread || i.id === SOLO_ITEMS.chocSlice);
     await tools.walkNear(s, SOLO_TILES.bakerTuck, 2, 60, { stop });
     await stealAtBakerTuck(s, {
-        done: () => stop() || foodHpInPack(s.sdk.getInventory()) >= SOLO_WILDY_FOOD_TARGET_HP || s.sdk.getInventory().length >= 28,
-        deadline: s.tick() + 450,
+        done: () => stop()
+            || foodHpInPack(s.sdk.getInventory()) >= targetHp
+            || (s.sdk.getInventory().length >= maxSlots && !hasSwapFood()),
+        // Swap 5-HP bread/chocolate slices for 12-HP cakes during the 8t respawn if pack nears the slot cap.
+        keep: id => id === SOLO_ITEMS.cake || s.sdk.getInventory().length < maxSlots - 2,
+        deadline: s.tick() + 550,
         hpLow: () => (s.sdk.getSkill('Hitpoints')?.level ?? 10) <= 5,
         eat: () => maybeEatSolo(s),
         walkTo: async dest => tools.walkNear(s, dest, 1, 60, { stop }),
