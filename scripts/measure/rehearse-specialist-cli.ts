@@ -890,7 +890,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = withSecondNa
         env: MAXED_RUN_ENV,
         suppliers: maxedSuppliers,
         planTicks: MAXED_PLAN_TICKS,
-        planSource: 'estimate: hosted haggis-stage-seq --isolated-overall 90543t without Prayer potions (<=90892t vs #1 92747t)',
+        planSource: 'mean of 12 whole hosted practice runs of this route (#4283); limit 90892t, #1 92749t',
         targetCap: 90_892,
     },
 ], (row, second) => {
