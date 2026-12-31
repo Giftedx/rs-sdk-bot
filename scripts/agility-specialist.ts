@@ -493,7 +493,7 @@ async function walkNear(
     target: { x: number; z: number; level?: number },
     tol = 2,
     maxTicks = 200,
-    opts?: { ignoreHunters?: boolean; preDrinkAgility?: boolean; stop?: () => boolean; /** Closes an open page in the tick of the first step. */ quick?: boolean },
+    opts?: { ignoreHunters?: boolean; preDrinkAgility?: boolean; stop?: () => boolean; /** Closes an open page in the tick of the first step. */ quick?: boolean; /** The pack is the kit of another account: nothing of it is drunk or eaten. */ keepKit?: boolean },
 ): Promise<void> {
     const t0 = s.tick();
     const at = () => {
@@ -509,16 +509,18 @@ async function walkNear(
         let lastEat = -10;
         let lastPot = -10;
         const off = s.onTick(() => {
+            if (canClickRunOn(s)) {
+                lastRunClick.set(s, s.tick());
+                void s.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+            }
+            // A helper without prayer points drank the player's potion on the way to its post, and the first trade had none.
+            if (opts?.keepKit) return;
             if (s.tick() - lastDrink >= 3 && (posOf(s)?.runEnergy ?? 100) < 78) {
                 const pot = invOf(s).find(i => ITEMS.superEnergy.includes(i.id));
                 if (pot) {
                     lastDrink = s.tick();
                     void s.direct({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' });
                 }
-            }
-            if (canClickRunOn(s)) {
-                lastRunClick.set(s, s.tick());
-                void s.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
             }
             if (opts?.preDrinkAgility && s.tick() - lastPot >= 3 && skillCur(s, 'Agility') < 52) {
                 const pNow = posOf(s);

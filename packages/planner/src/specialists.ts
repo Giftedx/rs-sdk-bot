@@ -199,9 +199,9 @@ const AGILITY_CAMP = {
         supply(1837, 'Desert boots', 1, 'Agility'),
         supply(1712, 'Amulet of glory(4)', 2, 'Agility'),
         supply(3853, 'Games necklace(8)', 1, 'Agility'),
-        supply(2434, 'Prayer potion(4)', 2, 'Agility'),
-        supply(1897, 'Chocolate cake', 6, 'Agility'),
-        supply(3032, 'Agility potion(4)', 6, 'Agility'),
+        supply(2434, 'Prayer potion(4)', 3, 'Agility'),
+        supply(1897, 'Chocolate cake', 5, 'Agility'),
+        supply(385, 'Shark', 8, 'Agility'),
     ],
 } satisfies Omit<SpecialistSpec, 'account' | 'board' | 'category'>;
 

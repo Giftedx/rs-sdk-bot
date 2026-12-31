@@ -150,7 +150,8 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         for (const account of ['polevaulter', 'haggisagile', 'haggisrunner']) {
             const agility = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get(account)!;
             expect(agility.planTicks).toBe(5034);
-            expect(agility.requiredSupplies.find((s) => s.itemId === 3032)?.count).toBe(6);
+            // Nobody sells an Agility potion(4), so the third trade holds sharks and prayer in its place.
+            expect([3032, 385, 1897, 2434].map((id) => agility.requiredSupplies.find((s) => s.itemId === id)?.count)).toEqual([undefined, 8, 5, 3]);
         }
 
         const lochnessrod = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('lochnessrod')!;
