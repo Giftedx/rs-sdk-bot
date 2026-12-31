@@ -15,8 +15,8 @@ const guards = new MercenaryKiller(guardName);
 let ok = false, note = '';
 try {
     await Promise.all([captain.start(), guards.start()]);
-    const q = await openQuest({ session: s, burst: true, cap: 1500, eatAt: 4, lumbridgeOk: true });
-    if (!await waitUntil(s, () => captain.holds() && guards.wounded(), { timeoutTicks: 400 })) throw Error(`not held: captain hp=${captain.hp} guards ${guards.state()} ${captain.lastError()?.message ?? ''} ${guards.lastError()?.message ?? ''}`);
+    const q = await openQuest({ session: s, burst: true, cap: 2000, eatAt: 4, lumbridgeOk: true });
+    if (!await waitUntil(s, () => captain.holds() && guards.wounded(), { timeoutTicks: 800 })) throw Error(`not held: captain hp=${captain.hp} guards ${guards.state()} ${captain.lastError()?.message ?? ''} ${guards.lastError()?.message ?? ''}`);
     const t0 = s.tick();
     guards.startKills();
     const talks = await challengeCaptain(s, q, captain);

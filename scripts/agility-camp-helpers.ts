@@ -3,7 +3,7 @@
 //     spell flies when the player ends the challenge, so the captain dies while he fights the player and the player gets
 //     the metal key (mercenary_captain.rs2 ai_queue3).
 //   MercenaryKiller: an account with the quest complete (the camp guards leave it alone) and a metal key, inside the camp.
-//     It kills the two mercenaries who jail a player that fails at the slave's lock (mining_slave.rs2:116).
+//     It kills the three mercenaries who jail a player that fails at the slave's lock (mining_slave.rs2:116).
 import { openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
@@ -24,6 +24,11 @@ async function retaliateOff(s: Session): Promise<void> {
         await waitTicks(s, 1);
     }
 }
+
+type Spell = 'magic:fire_wave' | 'magic:fire_strike' | 'magic:wind_strike';
+/** The spell that brings a target near 2 hitpoints without a kill: the largest hits are 20, 8 and 2. Null at 2 or fewer. */
+export const woundSpell = (hp: number | null): Spell | null =>
+    hp === null || hp > 22 ? 'magic:fire_wave' : hp > 10 ? 'magic:fire_strike' : hp > 2 ? 'magic:wind_strike' : null;
 
 abstract class CampHelper {
     protected session: Session | null = null;
@@ -76,7 +81,7 @@ abstract class CampHelper {
 
     protected castReady(s: Session): boolean { return s.tick() - this.lastCast >= 5; }
 
-    protected async cast(s: Session, npcIndex: number, spell: 'magic:fire_wave' | 'magic:wind_strike'): Promise<void> {
+    protected async cast(s: Session, npcIndex: number, spell: Spell): Promise<void> {
         this.lastCast = s.tick();
         const n = s.sdk.getNearbyNpcs().find(m => m.index === npcIndex), p = posOf(s);
         if (process.env.AGI_TRACE) console.log(`CAST ${this.name} t=${s.tick()} ${spell} hp=${n?.hp} at=${n?.tileX},${n?.tileZ} me=${p?.worldX},${p?.worldZ} blood=${count(s, BLOOD_RUNE)} last=${s.sdk.getState()?.gameMessages?.at(-1)?.text ?? ''}`);
@@ -132,16 +137,16 @@ export class CaptainHelper extends CampHelper {
             else if (n.hp !== null && this.hits > 0) this.hp = n.hp;
             // After the last spell the captain fights the player for up to 8 ticks (player_combat.rs2:122).
             if (await this.ready(s) && n && this.castReady(s) && !(this.fireAt !== null && s.tick() - this.fireAt < 9)) {
-                if (this.hp === null || this.hp > 22) { this.hits++; await this.cast(s, n.index, 'magic:fire_wave'); }
-                else if (this.hp > 2) { this.hits++; await this.cast(s, n.index, 'magic:wind_strike'); }
+                const spell = woundSpell(this.hp);
+                if (spell) { this.hits++; await this.cast(s, n.index, spell); }
             }
             await waitTicks(s, 1);
         }
     }
 }
 
-/** The two mercenaries within 10 tiles of the slave at (3302,3016) (m51_47.jm2); each wanders 3 tiles. */
-const SLAVE_GUARDS = [{ x: 3296, z: 3018 }, { x: 3301, z: 3022 }];
+/** The mercenaries that can come within 10 tiles of the slave at (3302,3016) (m51_47.jm2); each wanders 3 tiles. */
+const SLAVE_GUARDS = [{ x: 3288, z: 3018 }, { x: 3296, z: 3018 }, { x: 3301, z: 3022 }];
 
 export class MercenaryKiller extends CampHelper {
     private readonly index: (number | null)[] = SLAVE_GUARDS.map(() => null);
@@ -149,14 +154,14 @@ export class MercenaryKiller extends CampHelper {
     private readonly deadAt = SLAVE_GUARDS.map(() => -9999);
     private kill = false;
 
-    constructor(name: string) { super(name, { x: 3299, z: 3020 }); }
+    constructor(name: string) { super(name, { x: 3295, z: 3020 }); }
 
-    /** Before this the helper only wounds the two mercenaries, so that the kills are quick. */
+    /** Before this the helper only wounds the three mercenaries, so that the kills are quick. */
     startKills(): void { this.kill = true; }
     stopKills(): void { this.kill = false; }
-    /** Both have 20 hitpoints or fewer (one spell can kill) or are dead. */
-    wounded(): boolean { return this.hp.every((hp, i) => this.gone(i) || hp !== null && hp <= 20); }
-    /** Both are dead; each comes back after 100 ticks. */
+    /** Each has 2 hitpoints or fewer (one spell kills) or is dead. */
+    wounded(): boolean { return this.hp.every((hp, i) => this.gone(i) || hp !== null && hp <= 2); }
+    /** All are dead; each comes back after 100 ticks. */
     done(): boolean { return this.hp.every((_, i) => this.gone(i)); }
     state(): string { return `hp=${this.hp.join()} gone=${this.hp.map((_, i) => this.gone(i)).join()}`; }
     private gone(i: number): boolean { return !!this.session && this.session.tick() - this.deadAt[i]! < 95; }
@@ -180,8 +185,8 @@ export class MercenaryKiller extends CampHelper {
             if (await this.ready(s) && this.castReady(s)) {
                 // In the single combat area the other mercenary must wait 8 ticks after the last hit, so finish one first.
                 const i = SLAVE_GUARDS.findIndex((_, k) => all.some(m => m.index === this.index[k])
-                    && (this.hp[k] === null || this.hp[k]! > 20 || this.kill && this.hp[k]! > 0));
-                if (i >= 0) await this.cast(s, this.index[i]!, 'magic:fire_wave');
+                    && this.hp[k] !== 0 && (this.kill || woundSpell(this.hp[k]!) !== null));
+                if (i >= 0) await this.cast(s, this.index[i]!, this.kill ? 'magic:fire_wave' : woundSpell(this.hp[i]!)!);
             }
             await waitTicks(s, 1);
         }
