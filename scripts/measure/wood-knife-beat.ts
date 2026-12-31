@@ -2,7 +2,7 @@
 // Usage: bun scripts/measure/wood-knife-beat.ts <woodcutter> <helper> [ROLLS=n] [LEVEL=n] [CAP=ticks] [BEAT_TRACE=ticks]
 import { waitTicks } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { KnifeThrower, missilesOn, readyChopper, readyThrower, runOakBeat } from '../../packages/workers/src/gather/oak-beat';
+import { KnifeThrower, readyChopper, readyThrower, runOakBeat } from '../../packages/workers/src/gather/oak-beat';
 import { finish, openHelperAndMain } from '../gathering-specialist-lib';
 
 const [name, helperName] = process.argv.slice(2);
@@ -17,15 +17,12 @@ if (!helper) throw Error('wood-knife-beat needs the helper in this process');
 let ok = false, detail = '';
 try {
     await Promise.all([readyChopper(main), readyThrower(helper)]);
-    const thrower = new KnifeThrower(helper, main.name, () => missilesOn(main)), end = main.tick() + CAP;
-    const begin = main.tick();
-    const off = helper.onTick(() => void thrower.step());
-    const res = await runOakBeat(main, { stop: () => stopped() || main.tick() >= end, done: (rolls, xp) => rolls >= ROLLS || xp >= GOAL, trace: Number(args.BEAT_TRACE ?? 0) });
-    off();
-    console.log(`THROWS ${thrower.at.map(t => t - begin).join(' ')}\nCLICKS ${thrower.clicks.map(t => t - begin).join(' ')}`);
+    const thrower = new KnifeThrower(helper, main.name), begin = main.tick(), end = begin + CAP;
+    const res = await runOakBeat(main, { thrower, stop: () => stopped() || main.tick() >= end, done: (rolls, xp) => rolls >= ROLLS || xp >= GOAL, trace: Number(args.BEAT_TRACE ?? 0) });
+    console.log(`THROWS ${thrower.throwsAt.map(t => t - begin).join(' ')}`);
     const ranged = helper.sdk.getSkill('Ranged'), xp = main.sdk.getSkillXp('Woodcutting') ?? 0;
     ok = (res.rolls >= ROLLS || xp >= GOAL) && res.damage === 0 && ranged?.baseLevel === 1;
-    detail = `beatTicks=${res.ticks} perRoll=${(res.ticks / Math.max(1, res.rolls)).toFixed(3)} xp=${xp} throws=${thrower.throws} holds=${thrower.holds} helperRangedXp=${ranged?.experience} hp=${main.sdk.getState()?.player?.hp} pray=${main.sdk.getSkill('Prayer')?.level} ${JSON.stringify(res)}`;
+    detail = `beatTicks=${res.ticks} perRoll=${(res.ticks / Math.max(1, res.rolls)).toFixed(3)} xp=${xp} throws=${thrower.throwsAt.length} holds=${thrower.holds} helperRangedXp=${ranged?.experience} hp=${main.sdk.getState()?.player?.hp} pray=${main.sdk.getSkill('Prayer')?.level} ${JSON.stringify(res)}`;
     await Promise.all([main, helper].map(s => s.direct({ type: 'walkTo', x: 3006, z: 3531, running: true, reason: 'SDK' })));
     await waitTicks(main, 18);
 } catch (e) {

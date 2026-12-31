@@ -175,11 +175,11 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
             skills: { Prayer: 40, ...(mode === 'short' ? { Woodcutting: 62 } : {}) },
             inventory: expandSupplyInventory({ 1359: 1, 946: 1, 1511: 1, 841: 1, 1059: 1, 1063: 1, 2434: 12 }),
         },
-        scriptArgs: ['{bot:b}', ...(mode === 'short' ? ['ROLLS=50', 'CAP=250', 'BEAT_TRACE=250'] : ['BEAT_TRACE=3200'])],
+        scriptArgs: ['{bot:b}', ...(mode === 'short' ? ['ROLLS=120', 'CAP=400', 'BEAT_TRACE=400'] : ['BEAT_TRACE=3200'])],
         companions: [{
             suffix: 'b',
             preset: 'fresh_lumbridge',
-            presetConfig: { position: { x: 3008, z: 3537, level: 0 }, skills: { Prayer: 40 }, inventory: [{ id: 864, count: 2_000 }] },
+            presetConfig: { position: { x: 3008, z: 3537, level: 0 }, skills: { Prayer: 40 }, inventory: [{ id: 864, count: 2_000 }, { id: 1059, count: 1 }, { id: 1063, count: 1 }] },
         }],
         engineEnv: { SIM_LIVE_CROWD: '1' },
         pass: stdout => /^RESULT ok /m.test(stdout),
