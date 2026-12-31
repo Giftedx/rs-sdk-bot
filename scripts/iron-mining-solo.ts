@@ -9,6 +9,7 @@ import { finish, openBot } from '../packages/core/src/bot';
 import { countById } from '../packages/core/src/inventory-count';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { runIronBeat } from '../packages/workers/src/gather/iron-beat-run';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
@@ -37,12 +38,21 @@ const t0 = s.tick(), over = () => s.tick() - t0 >= CAP || existsSync(`.practice/
 const held = (id: number) => countById(s.sdk.getInventory(), id);
 const level = () => s.sdk.getSkill('Mining')?.baseLevel ?? 1;
 const marks: string[] = [];
+let minHp = 99;
+s.onTick(() => { minHp = Math.min(minHp, s.sdk.getSkill('Hitpoints')?.level ?? 99); });
 const mark = (name: string) => {
     marks.push(`${name}=${s.tick() - t0}`);
     const p = s.sdk.getState()?.player;
-    console.log(`MARK ${name} t=${s.tick() - t0} at=${p?.worldX},${p?.worldZ} mining=${level()} hp=${s.sdk.getSkill('Hitpoints')?.level} coins=${held(COINS)}`);
+    console.log(`MARK ${name} t=${s.tick() - t0} at=${p?.worldX},${p?.worldZ} mining=${level()} hp=${s.sdk.getSkill('Hitpoints')?.level} minHp=${minHp} coins=${held(COINS)}`);
 };
 const walk = (...points: [number, number, number][]) => walkWaypointsSafe(s, points, over);
+/** Run straight, also past the scorpions of Karamja: a way round them swings with their steps and costs 40 to 60 ticks. */
+async function runStraight(...points: [number, number, number][]): Promise<void> {
+    const goal = points.at(-1)!;
+    const there = () => { const p = s.sdk.getState()?.player; return !!p && Math.max(Math.abs(p.worldX - goal[0]), Math.abs(p.worldZ - goal[1])) <= goal[2] + 1; };
+    for (let i = 0; i < 2 && !there() && !over(); i++) await walkPath({ ...await sessionWalker(s), hunters: undefined }, points.map(([x, z, tol]) => ({ x, z, tol })), { maxTicks: 200, stop: over });
+    if (!there()) await walk(...points);
+}
 const send = (a: Record<string, unknown>) => s.direct({ ...a, reason: 'SDK' } as never);
 
 /** Sell all items that the run does not need. The store takes 5 clicks a tick, and a click of 10 sells all units of one kind that it pays for. */
@@ -118,7 +128,7 @@ try {
     if (held(COINS) < FARE) await sellKit(FARE);
     if (held(COINS) < FARE) throw Error(`no fare to Ardougne: ${held(COINS)} coins`);
     mark('knife');
-    await walk(...TO_BRIMHAVEN);
+    await runStraight(...TO_BRIMHAVEN);
     mark('brimhaven');
     await boat(/^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], { x: 2683, z: 3268 });
     mark('ardougne');
@@ -141,4 +151,4 @@ try {
 }
 const total = s.tick() - t0;
 guard();
-await finish([s], ok, `level=${level()} xp=${s.sdk.getSkillXp('Mining')} ticks=${total} ${marks.join(' ')} ${detail}`);
+await finish([s], ok, `level=${level()} xp=${s.sdk.getSkillXp('Mining')} ticks=${total} minHp=${minHp} ${marks.join(' ')} ${detail}`);
