@@ -1903,6 +1903,15 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             }
         };
 
+        // A drink holds the player for 3 ticks, but a walk that started before it goes on. So the walk to the pipe comes first.
+        const startLap = async () => {
+            await clickStep(WILDERNESS_STEPS[0]!);
+            await sipAgilityPot();
+            await maintainEnergy(s, 78);
+            await syncPrayer(0);
+            await maybeEat();
+        };
+
         // Top-of-course potion, energy, prayer & HP prep before clicking Pipe.
         await sipAgilityPot();
         await maintainEnergy(s, 78);
@@ -1939,15 +1948,12 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 i = (i + 1) % WILDERNESS_STEPS.length;
                 weave.needsReclick = false;
                 if (i === 0) {
-                    await sipAgilityPot();
-                    await maintainEnergy(s, 78);
-                    await syncPrayer(0);
-                    await maybeEat();
+                    await startLap();
                 } else {
                     await syncPrayer(i);
                     await maybeEat();
+                    await clickStep(WILDERNESS_STEPS[i]!);
                 }
-                await clickStep(WILDERNESS_STEPS[i]!);
                 still = 0;
                 continue;
             }
@@ -1961,11 +1967,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                     i = 0;
                         weave.needsReclick = false;
                     stepXp = skillXp(s, 'Agility');
-                    await sipAgilityPot();
-                    await maintainEnergy(s, 78);
-                    await syncPrayer(0);
-                    await maybeEat();
-                    await clickStep(WILDERNESS_STEPS[0]!);
+                    await startLap();
                     still = 0;
                     continue;
                 }
