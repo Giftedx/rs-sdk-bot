@@ -15,6 +15,8 @@ import { skipTutorialFast } from './gathering-specialist-lib';
 const TINDERBOX = 590, RELOG_TICKS = 6, GOAL = 99;
 /** The north staircase of Lumbridge castle (stairs.loc): spiralstairs on the ground floor, spiralstairsmiddle above it, each with its Climb-up option. */
 const STAIRS = { x: 3204, z: 3229 };
+/** The two doors on the way from the Lumbridge spawn to that staircase, in order. */
+const DOORS = [{ x: 3217, z: 3219 }, { x: 3215, z: 3225 }] as const;
 const CLIMB_UP = [{ locId: 1738, optionIndex: 1 }, { locId: 1739, optionIndex: 2 }] as const;
 /** A round with no fire means that somebody else burns these logs. After this many in a row the run stops. */
 const EMPTY_LIMIT = 40;
@@ -42,12 +44,25 @@ const level = () => s.sdk.getSkill('Firemaking')?.baseLevel ?? 1;
 const xp = () => s.sdk.getSkillXp('Firemaking') ?? 0;
 const at = (): Tile => { const p = s.sdk.getState()?.player; lowest = Math.min(lowest, p?.hp ?? 99); return [p?.worldX ?? 0, p?.worldZ ?? 0]; };
 
+/** Opens each door from where the player stands, so the click walks to it. A door that stands open has no Open option. */
+async function openDoors(): Promise<void> {
+    for (const door of DOORS) {
+        const closed = () => (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.x === door.x && l.z === door.z && l.optionsWithIndex?.some(o => /^open$/i.test(o.text)));
+        const loc = closed(), op = loc?.optionsWithIndex?.find(o => /^open$/i.test(o.text))?.opIndex;
+        if (!loc || op === undefined || stop()) continue;
+        await s.direct({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: op, reason: 'SDK' });
+        await waitUntil(s, () => !closed(), { timeoutTicks: 20 });
+        console.log(`MARK door=${door.x},${door.z} open=${!closed()} t=${elapsed()} at=${at().join(',')}`);
+    }
+}
+
 /**
  * Climbs both flights of the castle with one click on each staircase: the click walks there, so the way is one run with no stop.
  * A start on the top floor, as after a lost login, does nothing.
  */
 async function climbToTop(): Promise<void> {
     const floor = () => s.sdk.getState()?.player?.level ?? 0;
+    if (floor() === 0) await openDoors();
     for (let i = 0; i < 6 && floor() < CASTLE_LEVEL && !stop(); i++) {
         const from = floor(), stairs = CLIMB_UP[from]!;
         await s.direct({ type: 'interactLoc', x: STAIRS.x, z: STAIRS.z, ...stairs, reason: 'SDK' });
