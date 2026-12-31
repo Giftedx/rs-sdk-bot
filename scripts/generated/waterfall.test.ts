@@ -385,7 +385,7 @@ test('without WATERFALL_QUIET=1 the falls are played as before, and with it by t
     const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8'), line = "const QUIET = process.env.WATERFALL_QUIET === '1';";
     expect(src.split(line)).toHaveLength(2);
     const played = (quiet: boolean) => {
-        const js = new Bun.Transpiler({ loader: 'ts', target: 'bun', deadCodeElimination: true, minify: { syntax: true, whitespace: false, identifiers: false }, define: { QUIET: String(quiet) } }).transformSync(src.replace(line, ''));
+        const js = new Bun.Transpiler({ loader: 'ts', target: 'bun', deadCodeElimination: true, define: { QUIET: String(quiet) } }).transformSync(src.replace(line, ''));
         // From the raft to the end of the quest, without the helpers that a player may leave unused.
         const calls = [...js.matchAll(/await (dash|quietRun|ratShield|quietShield|openHallDoor|leadRat)\(("[^"]*")?/g)].map(m => m[1] + (m[2] ?? ''));
         return { js, calls: calls.filter(c => !['dash', 'quietRun'].includes(c)) };
