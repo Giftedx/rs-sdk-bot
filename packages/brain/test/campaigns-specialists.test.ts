@@ -198,15 +198,16 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(pouchstuffed.requiredSupplies.find((s) => s.itemId === 1436)?.count).toBe(5355);
 
         const lightmylog = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('lightmylog')!;
-        expect(lightmylog.planTicks).toBe(749);
+        expect(lightmylog.planTicks).toBe(592);
         expect(lightmylog.defaultEnv).toEqual({ CAP: '900' });
         const fmCounts = new Map(lightmylog.requiredSupplies.map((r) => [r.itemId, r.count]));
         expect(fmCounts.get(1511)).toBe(2);
         expect(fmCounts.get(1521)).toBe(4);
-        expect(fmCounts.get(1519)).toBe(7);
-        expect(fmCounts.get(1517)).toBe(13);
-        expect(fmCounts.get(1515)).toBe(24);
-        expect(fmCounts.get(1513)).toBeGreaterThanOrEqual(107);
+        expect(fmCounts.get(1519)).toBe(6);
+        expect(fmCounts.get(1517)).toBe(10);
+        expect(fmCounts.get(1515)).toBe(21);
+        expect(fmCounts.get(1513)).toBe(100);
+        expect(fmCounts.get(3125)).toBe(96);
 
         const retiredFletch = getSpecialistCampaignSpec('justthetip')!;
         expect(retiredFletch.status).toBe('retired');

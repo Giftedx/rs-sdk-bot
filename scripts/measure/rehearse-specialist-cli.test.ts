@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildJogreRoute } from '../firemaking-jogre';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -17,7 +18,6 @@ import {
     AGILITY_SPECIALIST_KIT,
     ATTACK_QUESTS_KIT,
     COOKING_SPECIALIST_LIVE_KIT,
-    FIREMAKING_SPECIALIST_KIT,
     FISHING_SPECIALIST_KIT,
     FLETCHING_SPECIALIST_LIVE_KIT,
     MELEE_PVP_SCIM_KIT,
@@ -87,7 +87,7 @@ test('all ready specialists construct valid --specialist segments matching board
         StickyFinger: THIEVING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         TipMyShaft: FLETCHING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         Saltysausage: COOKING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
-        Lightmylog: FIREMAKING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        Lightmylog: Object.entries(buildJogreRoute().counts).map(([id, count]) => ({ id: Number(id), count })),
         Morningwood: WOODCUTTING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         Lochnessrod: FISHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         Shaftshooter: RANGED_PVP_GLORY_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -117,7 +117,7 @@ test('all ready specialists construct valid --specialist segments matching board
         StickyFinger: 2221,
         TipMyShaft: 54,
         Saltysausage: 20,
-        Lightmylog: 646,
+        Lightmylog: 618,
         Morningwood: 2818,
         Lochnessrod: 2924,
         Shaftshooter: 1663,
@@ -156,7 +156,7 @@ test('all ready specialists construct valid --specialist segments matching board
         expect(seg.expect.skills).toEqual({ [expectedBoard]: 99 });
         expect(seg.plan!.ticks).toBeGreaterThan(0);
         // Empirical whole-clock baselines above strict targetCap stay offline while targetCap tracks the 2% record margin.
-        const maxPlanTicks = ({ Lightmylog: 760, Morningwood: 3300, PouchStuffed: 2200, BigBoner: 1250, Mineshafted: 3850 } as Record<string, number>)[account] ?? expectedTargets[account]!;
+        const maxPlanTicks = ({ Morningwood: 3300, PouchStuffed: 2200, BigBoner: 1250, Mineshafted: 3850 } as Record<string, number>)[account] ?? expectedTargets[account]!;
         expect(seg.plan!.ticks).toBeLessThanOrEqual(maxPlanTicks);
         expect(resolveSpecialistTargetCap(account)).toBe(expectedTargets[account]!);
         expect(seg.timeoutMs).toBeGreaterThanOrEqual(seg.plan!.ticks * 400 + 120_000);
@@ -171,6 +171,9 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toContain('{ACTOR}');
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
+            } else if (account === 'Lightmylog') {
+                expect(sup.script).toBe('scripts/firemaking-jogre.ts');
+                expect(sup.args).toEqual(['{ACTOR}', '--supplier', `--load=${sups.indexOf(sup)}`]);
             } else {
                 expect(sup.script).toBe('scripts/aio-logistics.ts');
                 expect(['specialist-supplier', 'gathering-supplier']).toContain(sup.args?.[0] ?? '');

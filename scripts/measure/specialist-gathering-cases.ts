@@ -40,7 +40,8 @@ const specialistPass = (stdout: string): boolean =>
     && /^RESULT ok .*?\blevel=99\b/m.test(stdout)
     && !/^RESULT fail\b/m.test(stdout);
 
-export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
+/** The Jogre bone route of Firemaking, and its timer on 12 logs without helpers. */
+export const FIREMAKING_JOGRE_CASES: BenchCase[] = [
     {
         key: 'extra:fm-jogre-specialist',
         script: 'scripts/firemaking-jogre.ts',
@@ -66,6 +67,9 @@ export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
         timeoutMs: 180_000,
         output: /\bticks=(\d+)/,
     },
+];
+
+export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     {
         key: 'skiller:fletching:specialist',
         script: 'scripts/aio-skiller.ts',

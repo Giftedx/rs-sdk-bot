@@ -107,7 +107,7 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
 }
 
 /** The ticks between a drop and its fire: 100 until other players see it, 300 until it goes. */
-const DROP_AHEAD = 140;
+const DROP_AHEAD = 155;
 /** The ticks from the login to the first click. */
 const TO_LINE_TICKS = 15;
 /** An external helper writes this file when the player can log in. An older file is from another run, and the items of
