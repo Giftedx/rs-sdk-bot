@@ -190,7 +190,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(bigboner.defaultEnv).toEqual({ CAP: '1500' });
         expect(bigboner.requiredSupplies).toEqual([
             { itemId: 536, itemName: 'Dragon bones', count: 555, stage: 'Prayer' },
-            { itemId: 1712, itemName: 'Amulet of glory(4)', count: 1, stage: 'Prayer' },
+            { itemId: 1706, itemName: 'Amulet of glory(1)', count: 1, stage: 'Prayer' },
         ]);
 
         const castmyload = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('castmyload')!;

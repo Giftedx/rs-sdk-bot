@@ -26,7 +26,7 @@ import {
     findEdgevilleBanker,
     firstFreeBankSlot,
     GLORY_3_ID,
-    GLORY_4_ID,
+    KIT_GLORY_ID,
     GLORY_EDGEVILLE_COM,
     hasEdgevilleKit,
     INITIAL_DIG_CURSOR,
@@ -235,7 +235,7 @@ function runSimulatedEdgevilleRun(faults: SimFaults = {}): {
     spec.modalMain = PLAYER_KIT_MODAL;
 
     const helper = makeSimPlayer('BigBonerb', LUMBRIDGE_HELPER_STAND.x, LUMBRIDGE_HELPER_STAND.z);
-    invAddItem(helper.inv, GLORY_4_ID, 1, false);
+    invAddItem(helper.inv, KIT_GLORY_ID, 1, false);
     invAddItem(helper.inv, CERT_DRAGON_BONES_ID, PRAYER_BONES_NEEDED, true);
 
     let pendingBurySlot: number | null = null;
@@ -402,7 +402,7 @@ function runSimulatedEdgevilleRun(faults: SimFaults = {}): {
                 closeSimModal(p, other);
                 if (pkt.op === 5) {
                     p.inv[pkt.slot] = null;
-                } else if (pkt.op === 4 && pkt.objId === GLORY_4_ID) {
+                } else if (pkt.op === 4 && pkt.objId === KIT_GLORY_ID) {
                     p.dialogOpen = true;
                     p.dialogHasEdgeville = true;
                     addMsg(p, serverTick, 'You rub the amulet...');
@@ -474,8 +474,8 @@ function runSimulatedEdgevilleRun(faults: SimFaults = {}): {
                 p.x = EDGEVILLE_GLORY_LANDING.x;
                 p.z = EDGEVILLE_GLORY_LANDING.z;
                 p.animId = -1;
-                const gSlot = p.inv.findIndex(x => x?.id === GLORY_4_ID);
-                if (gSlot >= 0) p.inv[gSlot] = { id: GLORY_3_ID, slot: gSlot, count: 1 };
+                const gSlot = p.inv.findIndex(x => x?.id === KIT_GLORY_ID);
+                if (gSlot >= 0) p.inv[gSlot] = { id: 1704, slot: gSlot, count: 1 };
             }
         }
         if (isSpec && specRequestModalClose) {
@@ -881,7 +881,7 @@ describe('pure decision helpers', () => {
         );
         expect(overlap.helperPackets).toEqual([{ kind: 'ifButton', componentId: TRADE_CONFIRM_ACCEPT_COM }]);
         expect(overlap.specPackets).toEqual([
-            { kind: 'opHeld', op: 4, objId: GLORY_4_ID, slot: 0, comId: INVENTORY_COM },
+            { kind: 'opHeld', op: 4, objId: KIT_GLORY_ID, slot: 0, comId: INVENTORY_COM },
             { kind: 'ifButton', componentId: GLORY_EDGEVILLE_COM },
         ]);
         expect(overlap.specPackets.some(p => p.kind === 'opHeld' && p.op === 5)).toBe(false);
@@ -1056,7 +1056,7 @@ describe('pure decision helpers', () => {
         ).toBe(11);
         expect(
             hasEdgevilleKit([
-                { id: GLORY_4_ID, slot: 0, count: 1 },
+                { id: KIT_GLORY_ID, slot: 0, count: 1 },
                 { id: CERT_DRAGON_BONES_ID, slot: 1, count: 555 },
             ]),
         ).toBe(true);
@@ -1222,7 +1222,7 @@ describe('bench case wiring in scripts/measure/specialist-fast-skills-cases.ts',
         expect(src).toContain('staticCompanion(0, { x: 3222, z: 3223, level: 0 }, PRAYER_EDGEVILLE_KIT.give)');
         expect(PRAYER_HELPER_COUNT).toBe(1);
         expect(PRAYER_EDGEVILLE_KIT.give).toEqual([
-            { id: GLORY_4_ID, count: 1 },
+            { id: KIT_GLORY_ID, count: 1 },
             { id: CERT_DRAGON_BONES_ID, count: 555 },
         ]);
     });

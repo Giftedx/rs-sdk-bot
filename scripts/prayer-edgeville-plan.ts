@@ -1,5 +1,5 @@
 // Pure route constants, wire encoders, and 1-tick look-ahead state machine for the normal 1-to-99 Prayer route:
-// Tutorial Island skip -> Lumbridge ordinary trade (Glory(4) + 555 noted dragon bones) -> Edgeville Bank bank reloads of one tick.
+// Tutorial Island skip -> Lumbridge ordinary trade (Glory(1) + 555 noted dragon bones) -> Edgeville Bank bank reloads of one tick.
 // Zero vendor/ or packages/workers/ imports so unit tests run standalone without a game server.
 
 // Engine & content truth (server/engine/src/engine/entity/Player.ts:79-89, WorldConfig.ts:103, bones.obj:83, bury_bone.rs2:10).
@@ -17,6 +17,8 @@ export const GLORY_4_ID = 1712;
 export const GLORY_3_ID = 1710;
 export const GLORY_2_ID = 1708;
 export const GLORY_1_ID = 1706;
+/** The kit needs one teleport, so the amulet with one charge does the job. */
+export const KIT_GLORY_ID = GLORY_1_ID;
 export const CHARGED_GLORY_IDS: readonly number[] = [GLORY_4_ID, GLORY_3_ID, GLORY_2_ID, GLORY_1_ID];
 export const COINS_ID = 995; // 25 coins placed in bank slot 0 by tutorial.rs2:360
 export const DEFAULT_BANK_BONE_SLOT = 1; // Slot 0 holds 25 coins; deposited dragon bones land in slot 1
@@ -96,7 +98,7 @@ export interface PrayerKitPlan {
 
 export const PRAYER_EDGEVILLE_KIT: PrayerKitPlan = {
     give: [
-        { id: GLORY_4_ID, count: 1 },
+        { id: KIT_GLORY_ID, count: 1 },
         { id: CERT_DRAGON_BONES_ID, count: PRAYER_BONES_NEEDED },
     ],
     returnIds: [],
@@ -547,7 +549,7 @@ export function hasEdgevilleKit(inv: readonly SlotItem[], minBones = PRAYER_BONE
  * Pure 1-tick planner for the Lumbridge ordinary trade between specialist and helper.
  * - Rejects any trade whose partner name does not match the named helper/specialist (zero stranger risk).
  * - Tick 3: spec drops up to 4 starter items + raw OpPlayer4(helper); helper sends raw OpPlayer4(spec) -> opens regardless of PID.
- * - Tick 4: helper offers Glory(4) + 555 noted bones + accepts main + confirm; spec accepts main + confirm.
+ * - Tick 4: helper offers Glory(1) + 555 noted bones + accepts main + confirm; spec accepts main + confirm.
  * - Tick 5 (Helper PID): helper sends confirm -> completes trade; spec overlaps ONLY OpHeld4(glory, freeSlot) + IfButton(2494)
  *   (no OpHeld5 drops on this tick so a PID reroll cannot close the trade).
  */
@@ -629,12 +631,12 @@ export function planInProcessTradeTick(
 
         // Helper PID detected: spec's main+confirm both landed on the prior tick, so helper decodes first on this tick.
         // Send ONLY Glory rub + Edgeville choice (never OpHeld5): if PID rerolls on this exact tick, OpHeld4 checks
-        // inv.hasAt(freeSlot, 1712) BEFORE clearPendingAction() and safely no-ops without declining the trade.
+        // inv.hasAt(freeSlot, 1706) BEFORE clearPendingAction() and safely no-ops without declining the trade.
         if (!specNeedsConfirm && st.myAccepted && helperNeedsConfirm) {
             const expectedGlorySlot = predictFirstFreeSlot(obs.specInv);
             if (expectedGlorySlot >= 0) {
                 specPackets.push(
-                    { kind: 'opHeld', op: 4, objId: GLORY_4_ID, slot: expectedGlorySlot, comId: INVENTORY_COM },
+                    { kind: 'opHeld', op: 4, objId: KIT_GLORY_ID, slot: expectedGlorySlot, comId: INVENTORY_COM },
                     { kind: 'ifButton', componentId: GLORY_EDGEVILLE_COM },
                 );
                 return {
@@ -652,7 +654,7 @@ export function planInProcessTradeTick(
     const helperPackets: PlannedPacket[] = [];
     const specPackets: PlannedPacket[] = [];
     const offeredIds = new Set(ht.myOffer.map(o => o.id));
-    const gloryItem = !offeredIds.has(GLORY_4_ID)
+    const gloryItem = !CHARGED_GLORY_IDS.some(id => offeredIds.has(id))
         ? obs.helperInv.find(i => CHARGED_GLORY_IDS.includes(i.id))
         : undefined;
     const bonesItem = !offeredIds.has(CERT_DRAGON_BONES_ID)

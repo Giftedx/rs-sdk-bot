@@ -39,7 +39,7 @@ import {
     EDGEVILLE_BANK_STAND,
     EDGEVILLE_BOOTH_TILE,
     findEdgevilleBanker,
-    GLORY_4_ID,
+    KIT_GLORY_ID,
     hasEdgevilleKit,
     INITIAL_DIG_CURSOR,
     INITIAL_TRADE_PAIR_STATE,
@@ -82,7 +82,7 @@ export const PRAYER_SUPPLY_BILL: readonly SupplyEntry[] = [
 ];
 
 export const PRAYER_EDGEVILLE_SUPPLY_BILL: readonly SupplyEntry[] = [
-    { itemId: ITEM_IDS.amulet_of_glory_4, item: 'Amulet of glory(4)', count: 1 },
+    { itemId: KIT_GLORY_ID, item: 'Amulet of glory(1)', count: 1 },
     { itemId: ITEM_IDS.dragon_bones, item: 'Dragon bones', count: PRAYER_BONES_NEEDED },
 ];
 
@@ -651,7 +651,7 @@ export async function runPrayerExternal(
     while (!hasEdgevilleKit(readInv(spec), minBones) && spec.tick() < deadline) {
         await fastTradeExternalReceive(spec, supplierNames, {
             acceptOffer: offer => {
-                const hasGlory = offer.some(o => CHARGED_GLORY_IDS.includes(o.id)) || countItem(spec.sdk.getInventory(), GLORY_4_ID) > 0;
+                const hasGlory = offer.some(o => CHARGED_GLORY_IDS.includes(o.id)) || countItem(spec.sdk.getInventory(), KIT_GLORY_ID) > 0;
                 const hasNotes = offer.some(o => o.id === CERT_DRAGON_BONES_ID && o.count >= minBones);
                 return hasGlory && hasNotes;
             },
@@ -670,7 +670,7 @@ export async function runPrayerExternal(
         });
     }
     if (!hasEdgevilleKit(readInv(spec), minBones)) {
-        throw Error('prayer external supplier did not deliver Glory(4) + noted dragon bones');
+        throw Error('prayer external supplier did not deliver a charged glory and noted dragon bones');
     }
     logPhase(spec, start, 'prayer_kit_received');
 
@@ -687,7 +687,8 @@ export async function runPrayerExternal(
 
 /**
  * Plays both sides of the trade in one program. The worker log holds the START, LOGOUT and RESULT of the account alone
- * (successfulWorkerLog reads them), and the account logs out before its supplier, which costs it no tick.
+ * (successfulWorkerLog reads them). Both log out at the same tick: one after the other cost the account up to 9 ticks
+ * (hosted run 53028147339).
  */
 async function runPrayerWithSupplier(account: string, supplier: string, opts: { cap: number; target?: number }): Promise<never> {
     const supplierLog = (line: string): void => { if (!/^START |^RELEASE |^LOGOUT |^RESULT /.test(line)) console.log(`SUPPLIER ${line}`); };
@@ -701,9 +702,10 @@ async function runPrayerWithSupplier(account: string, supplier: string, opts: { 
         detail = error instanceof Error ? error.message : String(error);
         console.log(`SPECIALIST_ERROR ${detail}`);
     } finally {
+        const helperOut = settle([helper], true, 'supplier complete', { log: supplierLog });
         if (spec) final = await settle([spec], ok, detail);
         else console.log(`RESULT fail ${detail}`);
-        await settle([helper], true, 'supplier complete', { log: supplierLog });
+        await helperOut;
     }
     process.exit(final ? 0 : 1);
 }
