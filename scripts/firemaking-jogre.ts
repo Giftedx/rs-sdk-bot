@@ -118,6 +118,9 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
 
 /** The ticks between a drop and its fire: 100 until other players see it, 300 until it goes. */
 const DROP_AHEAD = 155;
+/** The same for load 0. No failed roll comes before its first fire, so a shorter wait is enough. It leaves 30 more ticks for a
+ * bad start before the first items go. */
+const FIRST_DROP_AHEAD = 125;
 /** The ticks from the login to the first click. */
 const TO_LINE_TICKS = 15;
 /** Files between the processes of an external run. A helper renews its stand file while it waits at its place. The process
@@ -143,7 +146,7 @@ export function jogreLoads(route = buildJogreRoute()): JogreLoad[] {
     const loads: JogreLoad[] = [];
     for (const t of route.tiles) for (const id of t.ids) {
         let load = loads.at(-1);
-        if (!load || load.ids.length === LOAD) loads.push(load = { index: loads.length, tiles: [], ids: [], dropTick: Math.round(useTick(t) - DROP_AHEAD) });
+        if (!load || load.ids.length === LOAD) loads.push(load = { index: loads.length, tiles: [], ids: [], dropTick: Math.round(useTick(t) - (loads.length ? DROP_AHEAD : FIRST_DROP_AHEAD)) });
         load.ids.push(id);
         const last = load.tiles.at(-1);
         if (last && last.x === t.x && last.z === t.z) last.ids.push(id);
