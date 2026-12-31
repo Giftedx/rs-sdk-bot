@@ -133,7 +133,7 @@ if (import.meta.main) {
         if (fromQuest) { banditCrew.start(); }
         else {
             let ready = false;
-            const arm = startHelperTradeArm(inProcess, main.name, stopped, () => ready);
+            const arm = startHelperTradeArm(inProcess, main.name, stopped, () => ready, new Set(Object.keys(KNOCKOUT_THIEF_KIT).map(Number)));
             try {
                 await skipTutorialFast(main, stopped);
                 await dropTutorialJunk(main, stopped, 18);

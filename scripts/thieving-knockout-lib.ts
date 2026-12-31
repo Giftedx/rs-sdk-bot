@@ -8,6 +8,8 @@
 import type { Session } from '../packages/core/src/bot';
 import { plannedWait } from '../packages/core/src/session-stand';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
+import { leadStep, stepMap } from './npc-lead';
 
 export const SLEEP_TICKS = 5;
 /** A failed blow costs two delays of one tick, and then ~npc_retaliate(8) wakes a sleeper. */
@@ -35,7 +37,7 @@ export interface Den {
     approach: readonly Tile[];
     /** A free tile down the street, for a thug that has to go. */
     away: Tile;
-    /** He follows with one dumb step a tick, first aslant and then along x: the leader waits on `within` until he stands on the tile of the curtain. The open curtain shuts the west side of that tile, so a leader in the west pulls him in. */
+    /** A thug who follows catches on the walls of this door, so npc-lead.ts finds each tile of his leader. */
     narrow?: boolean;
     /** Where the leader of the first and of the second thug stops. */
     deep: readonly [Tile, Tile];
@@ -172,6 +174,7 @@ export class KnockoutCrew {
     constructor(readonly den: Den, readonly helpers: readonly Session[]) {}
 
     start(): void {
+        if (this.den.narrow) initPathfinding();
         this.helpers.forEach((s, i) => {
             const step = this.helper(s, i);
             let failed = false;
@@ -316,8 +319,11 @@ export class KnockoutCrew {
             if (slot === 1 && this.go === undefined) { ledAt = s.tick(); return; }
             if (isShut() && !inDen(den, me())) return;
             if (!den.narrow) { walk(slot === 0 ? den.straight : den.deep[1]); return; }
-            const goal = outside && far(npcTile(mine), den.curtain) > 0 ? den.within : den.straight;
-            if (far(me(), goal) > 0) void s.direct({ type: 'walkTo', x: goal.x, z: goal.z, running: true, reason: 'SDK' });
+            if (s.tick() === moved) return;
+            const others = seen.filter(n => n.index !== mine!.index).map(npcTile), wall = isShut() ? undefined : den.curtain;
+            const to = outside ? leadStep(npcTile(mine), me(), p => inDen(den, p), stepMap(wall, others), stepMap(wall))?.to ?? den.within : den.straight;
+            moved = s.tick();
+            if (far(me(), to) > 0) void s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
         };
 
         return () => {

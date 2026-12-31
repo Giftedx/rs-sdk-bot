@@ -90,7 +90,7 @@ export async function robChest(s: Session, goal: number, stopped: () => boolean)
         const walk = (x: number, z: number) => { if (step !== 'walk' || t - last >= 4) { step = 'walk'; last = t; void s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }); } };
         if (p.level === 1) click('chest', CHEST, /^search/i, 12);
         else if (inside) click('stairs', CHEST_STAIRS, /^climb-up/i, 5);
-        else if (far(me, { x: 2674, z: 3305 }) > 0) walk(2674, 3305);
+        else if (far(me, CHEST_DOOR) > 0) walk(CHEST_DOOR.x, CHEST_DOOR.z);
         else click('door', CHEST_DOOR, /^pick/i, 1);
         return false;
     }, { timeoutTicks: 120 });
