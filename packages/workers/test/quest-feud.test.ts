@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { prayerWanted } from '../src/quest/sweep-plan';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_VARP, feudNeeds, feudState, feudStep, feudWords, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudState, urchinToHire, feudWeak } from '../src/quest/feud';
+import { FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_VARP, feudArmed, feudNeeds, feudState, feudStep, feudWords, quietVillagers, villagerLook, wantsDung, wantsSnake, type FeudState, urchinToHire, feudWeak } from '../src/quest/feud';
 
 const at = (stage: number, over: Partial<FeudState> = {}): FeudState => ({ ...feudState(stage, 0), ...over });
 const holds = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -39,6 +39,14 @@ test('the talk for a lost receipt never sends the clicks that bought the camels'
     expect(plans[label('camels')!]).toContain(2497);
     expect(label('lost receipt')).toBeDefined();
     expect(plans[label('lost receipt')!]).toBeUndefined();
+});
+
+test('the blackjack counts from the stage that shows Lure and Knock-Out, and only in the hand', () => {
+    const wears = (...ids: number[]) => (id: number) => ids.includes(id);
+    expect([8, 9, 28].map(n => feudArmed(at(n), wears(I.oakBlackjack)))).toEqual([false, true, true]);
+    expect([feudArmed(at(9), wears(I.willowBlackjack)), feudArmed(at(9), wears())]).toEqual([true, false]);
+    // feud_npc_multi (main_feud_var bits 11 and 12) is 2 at that stage and 1 before it.
+    expect([8, 9].map(n => (feudWords({ stage: n })[0] >> 11) & 3)).toEqual([1, 2]);
 });
 
 test('the bits and the pack pick the step inside a stage', () => {

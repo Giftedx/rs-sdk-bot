@@ -105,6 +105,7 @@ const OWN_LISTS: Readonly<Record<string, number>> = {
     'packages/practice/src/quest-sweep-proof/checks.ts': 1,
     'packages/practice/src/quest-sweep-proof/fixtures.ts': 1,
     'packages/practice/src/ranged-progression-case.ts': 1,
+    'scripts/measure/desert-quest-cases.ts': 1,
     'scripts/measure/fleet-practice.ts': 1,
     'scripts/measure/quest-sweep-cases.ts': 15,
     'scripts/measure/skiller-bench-cases.ts': 5,

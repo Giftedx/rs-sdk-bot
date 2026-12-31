@@ -2,10 +2,13 @@ import { existsSync } from 'node:fs';
 import type { BotAction } from '../vendor/rs-sdk/sdk/types';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/planner/src/curve';
-import { finish } from '../packages/core/src/bot';
+import { finish, openBot } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { miningProfiles, MINING_SITES, incidentalMiningGems, runRotationMining, siteTiles } from '../packages/workers/src/gather';
+import { dialCaster, enterMine, IronBeatCaster, leaveMine, localCaster, MEET, readyMiner, runIronBeat, watchTurn, type CasterLink } from '../packages/workers/src/gather/iron-beat-run';
+import { wearCasterArmour } from './companion-caster';
 import {
+    externalSupplierName,
     openHelperAndMain,
     skipTutorialFast,
     dropTutorialJunk,
@@ -74,6 +77,38 @@ export const MINING_SPECIALIST_LIVE_SUPPLIES: Readonly<Record<number, number>> =
     [OBJ_GLORY_4]: 1,
     [OBJ_DUELING_8]: 1,
 };
+
+/** IRON_BEAT=1: the hobgoblin mine with a helper that casts (packages/workers/src/gather/iron-beat-run.ts). The bow makes the hit set a delay of 1 tick. */
+export const OBJ_SHORTBOW = 841;
+export const MINING_BEAT_SUPPLIES: Readonly<Record<number, number>> = {
+    [OBJ_RUNE_PICKAXE]: 1,
+    [OBJ_KNIFE]: 1,
+    [OBJ_LOGS]: 2,
+    [OBJ_CLAY]: 6,
+    [OBJ_COPPER_ORE]: 4,
+    [OBJ_IRON_ORE]: 2,
+    [OBJ_GLORY_4]: 1,
+    [OBJ_SHORTBOW]: 1,
+};
+export const isIronBeat = (): boolean => process.env.IRON_BEAT === '1';
+
+async function mineWithCaster(main: Session, link: CasterLink, isStopped: () => boolean): Promise<{ made: number; note: string }> {
+    await rubTeleport(main, MINING_GLORY_IDS, 1, p => p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, isStopped);
+    await readyMiner(main);
+    const turned = watchTurn(main);
+    await walkWaypointsSafe(main, [[3112, 3560, 4], [3126, 3650, 4], [MEET.x, 3745, 1], [MEET.x, MEET.z, 0]], isStopped);
+    const from = main.tick(), hit = await enterMine(main, isStopped, turned);
+    turned.stop();
+    console.log(`IRON_BEAT_ENTER helper=${hit} ticks=${main.tick() - from}`);
+    if (!hit) throw Error('the helper did not cast at the meeting tile');
+    const res = await runIronBeat(main, {
+        stop: isStopped,
+        done: () => (main.sdk.getSkill('Mining')?.baseLevel ?? 0) >= 99,
+        link,
+        trace: Number(process.env.BEAT_TRACE ?? 0),
+    });
+    return { made: res.made, note: ` rate=${res.rate.toFixed(3)} beat=${JSON.stringify(res)}` };
+}
 
 async function exitGamesRoomToBurthorpe(main: Awaited<ReturnType<typeof openHelperAndMain>>['main'], stop: () => boolean): Promise<void> {
     let lastClickLvl = -1;
@@ -154,11 +189,19 @@ async function completeDoricQuest(main: Awaited<ReturnType<typeof openHelperAndM
 }
 
 if (import.meta.main) {
+    for (const a of process.argv.slice(3)) if (/^[A-Z_]+=/.test(a)) process.env[a.slice(0, a.indexOf('='))] = a.slice(a.indexOf('=') + 1);
     const account = process.argv[2];
     const helperName = process.argv.slice(3).find(a => !a.includes('=') && !a.startsWith('-')) ?? process.env.HELPER ?? `${account}b`;
     const cap = Number(process.env.CAP ?? 4400);
     if (!account) throw Error('usage: bun scripts/mining-specialist.ts <account> [helperAccount]');
 
+    // CASTER=<account>: the bench plays the helper in this process. A live run has it in its own process (scripts/companion-caster.ts).
+    let caster: Session | undefined;
+    if (isIronBeat() && process.env.CASTER) {
+        process.env.STALL_TICKS ??= '3000';
+        caster = await openBot(process.env.CASTER, {});
+        await wearCasterArmour(caster);
+    }
     const { main, helper, stopped } = await openHelperAndMain(account, helperName);
     const t0 = main.tick();
     const isStopped = () => stopped() || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || main.tick() - t0 >= cap;
@@ -166,14 +209,16 @@ if (import.meta.main) {
     let ok = false;
     let detail = '';
 
-    const supplies = isLiveSupplyVariant() ? MINING_SPECIALIST_LIVE_SUPPLIES : MINING_SPECIALIST_SUPPLIES;
+    const supplies = isIronBeat() ? MINING_BEAT_SUPPLIES : isLiveSupplyVariant() ? MINING_SPECIALIST_LIVE_SUPPLIES : MINING_SPECIALIST_SUPPLIES;
     let readyForTrade = false;
     const arm = startHelperTradeArm(helper, main.name, isStopped, () => readyForTrade);
     try {
         const tutTicks = await skipTutorialFast(main, isStopped);
         await dropTutorialJunk(main, isStopped, 13);
         readyForTrade = true;
-        const tradeTicks = await receiveTradeFast(main, helper, supplies, isStopped, arm, { [OBJ_GLORY_4]: MINING_GLORY_IDS });
+        const tradeTicks = await receiveTradeFast(main, helper, supplies, isStopped, arm, { [OBJ_GLORY_4]: MINING_GLORY_IDS },
+            // A rehearsal names every helper. The first one holds the kit.
+            helper?.name ?? externalSupplierName()?.split(',')[0]);
         helperDone = settleHelper(helper).catch(err => {
             console.log(`WARN helper settle: ${String(err)}`);
         });
@@ -208,6 +253,18 @@ if (import.meta.main) {
         await completeDoricQuest(main, isStopped);
         const doricTicks = main.tick() - t0;
 
+        if (isIronBeat()) {
+            const local = caster && new IronBeatCaster(caster, main.name);
+            if (local) caster!.onTick(() => void local.step());
+            const link = local ? localCaster(local) : dialCaster(main.name);
+            const res = await mineWithCaster(main, link, isStopped);
+            const lvl = main.sdk.getSkill('Mining')?.baseLevel ?? 0;
+            ok = lvl >= 99;
+            detail = `level=${lvl} xp=${main.sdk.getSkillXp('Mining') ?? 0} ticks=${main.tick() - t0} tut=${tutTicks} trade=${tradeTicks} doric=${doricTicks} ores=${res.made}${res.note}${local ? ` casts=${local.casts} casterMagic=${caster!.sdk.getSkill('Magic')?.baseLevel}` : ''}`;
+            console.log(`MINING_DONE ${detail}`);
+            link.close();
+            await leaveMine(main);
+        } else {
         const useDueling = RING_OF_DUELING_IDS.some(id => itemQty(main, id) > 0);
         if (useDueling) {
             await rubTeleport(
@@ -288,6 +345,7 @@ if (import.meta.main) {
         const xp = main.sdk.getSkillXp('Mining') ?? 0;
         ok = lvl >= 99;
         detail = `level=${lvl} xp=${xp} ticks=${totalTicks} tut=${tutTicks} trade=${tradeTicks} doric=${doricTicks} mineStart=${mineStart} ores=${rot.made}`;
+        }
     } catch (error) {
         detail = String(error);
     } finally {
@@ -295,5 +353,5 @@ if (import.meta.main) {
     }
 
     await helperDone;
-    await finish(helper ? [main, helper] : [main], ok, detail);
+    await finish([main, ...(helper ? [helper] : []), ...(caster ? [caster] : [])], ok, detail);
 }

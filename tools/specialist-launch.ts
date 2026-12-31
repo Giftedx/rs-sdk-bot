@@ -1,5 +1,5 @@
 // Deterministic specialist launch CLI: refreshes hiscores, validates a hosted rehearsal receipt against WORKER_RELEASE and 2% margin, builds exact staging JSON from live holder bank/inventory, and writes .practice/specialist-launch/<acct>.json and .go.json.
-// Usage: bun tools/specialist-launch.ts <account> --holder <holder> [--tanks <tank1,tank2,...>] [--dry-run] [--launch] [--receipt <path>] [--bank <path>] [--delivery <path>] [--run-id <id>] [--skip-hiscores]
+// Usage: bun tools/specialist-launch.ts <account> --holder <holder[,holder2,...]> [--tanks <tank1,tank2,...>] [--dry-run] [--launch] [--receipt <path>] [--bank <path>] [--delivery <path>] [--run-id <id>] [--skip-hiscores]
 import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { freemem } from 'node:os';
@@ -23,6 +23,7 @@ import {
 import { capabilityRevision, releaseFiles, workerEntries } from '../packages/core/src/worker-release';
 import { FLEET } from '../scripts/fleet';
 import { isPlainRecord, toRepoRel, type ItemEntry, normalizeItemRows, sumItemId, loadHolderBankSnapshot, type CompanionJob, planLaunchCompanions } from '../scripts/specialist-companions';
+import { assertHolders, assertHoldersNamed, holderPlans, logMarks, waitForHolders, type HolderPlan } from '../scripts/specialist-holders';
 
 const HOUR_MS = 3_600_000;
 const REHEARSAL_MAX_AGE_MS = 7 * 86_400_000;
@@ -114,7 +115,7 @@ export function parseSpecialistLaunchArgs(argv: readonly string[]): SpecialistLa
     }
 
     if (!account) {
-        throw Error('usage: bun tools/specialist-launch.ts <account> --holder <holder> [--dry-run] [--launch]');
+        throw Error('usage: bun tools/specialist-launch.ts <account> --holder <holder[,holder2,...]> [--dry-run] [--launch]');
     }
     const lower = account.toLowerCase();
     if (!Object.hasOwn(SPECIALIST_BOARDS, lower) || !getSpecialistCampaignSpec(lower)) {
@@ -124,8 +125,15 @@ export function parseSpecialistLaunchArgs(argv: readonly string[]): SpecialistLa
         throw Error(`specialist-launch: ${account} has logged in and is recycled (RECYCLED_SPECIALISTS); its board needs a new account`);
     }
     if (holder !== undefined) {
-        if (!ACCOUNT_NAME_RE.test(holder)) throw Error(`specialist-launch: invalid --holder "${holder}"`);
-        if (isReservedSpecialistAccount(holder)) throw Error(`specialist-launch: --holder "${holder}" is a reserved account`);
+        const names = holder.split(',').map((n) => n.trim());
+        for (const name of names) {
+            if (!ACCOUNT_NAME_RE.test(name)) throw Error(`specialist-launch: invalid --holder "${name}"`);
+            if (isReservedSpecialistAccount(name)) throw Error(`specialist-launch: --holder "${name}" is a reserved account`);
+        }
+        // The order gives each holder its rehearsed part, so a repeated name is an error and not a duplicate to drop.
+        if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) throw Error(`specialist-launch: --holder names one account twice: ${holder}`);
+        if (names.length > 1 && bankPath !== undefined) throw Error('specialist-launch: --bank is the bank of one holder; leave it out with several holders');
+        holder = names.join(',');
     }
     let tanks: string | undefined;
     if (tanksRaw !== undefined) {
@@ -620,27 +628,33 @@ export interface StagingBuildResult {
     readonly holders: readonly string[];
 }
 
-export function buildStagingManifest(
+interface StagingOptions {
+    readonly dryRun: boolean;
+    readonly bankPath?: string;
+    readonly deliveryPath?: string;
+}
+
+interface StagedAllocation {
+    readonly item: string;
+    readonly itemId: number;
+    readonly count: number;
+    readonly holder: string;
+    readonly recipient: string;
+    readonly bank: Binding;
+    readonly delivery: Binding;
+}
+
+/** The supply lines that one holder brings, proved by its bank and by the deliveries to it. */
+function allocateHolder(
     root: string,
     account: string,
-    holder: string | undefined,
+    holder: string,
     requirements: readonly SupplyRequirement[],
-    context: string,
     now: number,
-    opts: {
-        readonly dryRun: boolean;
-        readonly bankPath?: string;
-        readonly deliveryPath?: string;
-    },
-): StagingBuildResult {
-    const owned = collectOwnedAccountNames(root, holder ?? '');
-    if (requirements.length === 0) {
-        return { holders: owned.filter(Boolean) };
-    }
-    if (!holder) {
-        throw Error(`specialist ${account} requires ${requirements.length} staged supply lines; pass --holder <holder>`);
-    }
-
+    opts: StagingOptions,
+    ownBankFile: string,
+): { readonly allocations: StagedAllocation[]; readonly bankPath: string; readonly holders: string[] } {
+    const owned = collectOwnedAccountNames(root, holder);
     const bankSnap = loadHolderBankSnapshot(root, account, holder, now, opts.bankPath);
     const missingFromBank: string[] = [];
     for (const req of requirements) {
@@ -663,7 +677,7 @@ export function buildStagingManifest(
 
     let bankRel = bankSnap.sourcePath;
     if (!bankRel) {
-        bankRel = `.practice/specialist-launch/${account}.bank.json`;
+        bankRel = ownBankFile;
         if (!opts.dryRun) {
             writeJsonAtomic(join(root, bankRel), {
                 name: bankSnap.name,
@@ -686,6 +700,7 @@ export function buildStagingManifest(
         for (const p of [
             `.practice/specialist-launch/${account}/delivery.json`,
             `.practice/specialist-launch/${account}.delivery.json`,
+            `.practice/specialist-launch/${account}/${holder.toLowerCase()}/delivery.json`,
         ]) {
             if (existsSync(join(root, p))) candidateRelPaths.add(p);
         }
@@ -748,15 +763,7 @@ export function buildStagingManifest(
         return b;
     };
 
-    const allocations: Array<{
-        item: string;
-        itemId: number;
-        count: number;
-        holder: string;
-        recipient: string;
-        bank: Binding;
-        delivery: Binding;
-    }> = [];
+    const allocations: StagedAllocation[] = [];
 
     for (const req of requirements) {
         const itemId = req.itemId!;
@@ -784,6 +791,36 @@ export function buildStagingManifest(
         }
     }
 
+    return {
+        allocations,
+        bankPath: bankRel,
+        holders: [...owned, ...deliveryCandidates.map((c) => String(c.data.from ?? ''))],
+    };
+}
+
+export function buildStagingManifest(
+    root: string,
+    account: string,
+    holder: string | undefined,
+    requirements: readonly SupplyRequirement[],
+    context: string,
+    now: number,
+    opts: StagingOptions,
+    /** With several holders: the part of each one. The parts add up to the requirements. */
+    parts?: readonly HolderPlan[],
+): StagingBuildResult {
+    if (requirements.length === 0) {
+        return { holders: collectOwnedAccountNames(root, holder ?? '').filter(Boolean) };
+    }
+    if (!holder) {
+        throw Error(`specialist ${account} requires ${requirements.length} staged supply lines; pass --holder <holder>`);
+    }
+    const base = `.practice/specialist-launch/${account}.bank`;
+    const staged = parts
+        ? parts.filter((p) => p.lines.length > 0).map((p) => allocateHolder(root, account, p.name, p.lines, now, opts, `${base}.${p.name.toLowerCase()}.json`))
+        : [allocateHolder(root, account, holder, requirements, now, opts, `${base}.json`)];
+    const allocations = staged.flatMap((s) => s.allocations);
+
     const stagingRel = `.practice/specialist-launch/${account}.staging.json`;
     const stagingDoc = {
         version: 2,
@@ -798,14 +835,11 @@ export function buildStagingManifest(
         ? { path: stagingRel, sha256: sha(JSON.stringify(stagingDoc, null, 2) + '\n') }
         : bindRepoFile(root, stagingRel);
 
-    const extraHolders = deliveryCandidates
-        .map((c) => String(c.data.from ?? ''))
-        .filter(Boolean);
     return {
         stagingPath: stagingRel,
         stagingBinding,
-        bankPath: bankRel,
-        holders: [...new Set([...owned, ...extraHolders])].filter(Boolean),
+        bankPath: staged[0]!.bankPath,
+        holders: [...new Set(staged.flatMap((s) => s.holders))].filter(Boolean),
     };
 }
 
@@ -829,17 +863,14 @@ function resolveRunId(root: string, account: string, explicitRunId: string | und
     return `specialist-${account}-${Math.floor(now / 1000)}`;
 }
 
-function activateLaunchInController(
-    root: string,
-    account: string,
-    holder: string | undefined,
-    tanks: string | undefined,
-    rehearsal: ValidatedRehearsal,
-    runId: string,
-    now: number,
-    companions: readonly CompanionJob[],
-): void {
-    const spec = getSpecialistCampaignSpec(account)!;
+interface LaunchRun {
+    readonly root: string;
+    readonly account: string;
+    readonly rehearsal: ValidatedRehearsal;
+    readonly runId: string;
+}
+
+function writeRunOwner({ root, rehearsal, runId }: LaunchRun, now: number): void {
     writeJsonAtomic(join(liveRoot(root), 'fleet-runs', runId, 'owner.json'), {
         runId,
         controller: 'swarm',
@@ -847,6 +878,47 @@ function activateLaunchInController(
         source: rehearsal.source,
         at: now,
     });
+}
+
+/** Puts the jobs in swarm.json, each in place of the older job of its account. */
+function putSwarmJobs(root: string, added: readonly (Omit<CompanionJob, 'args' | 'enabled'> & { readonly args?: readonly string[]; readonly enabled: boolean })[]): void {
+    const swarmPath = join(root, 'swarm.json');
+    if (!existsSync(swarmPath)) return;
+    const swarm = JSON.parse(readFileSync(swarmPath, 'utf8')) as { maxBots?: number; minFreeGB?: number; jobs?: Array<Record<string, unknown>> };
+    const jobs = Array.isArray(swarm.jobs) ? [...swarm.jobs] : [];
+    for (const job of added) {
+        const idx = jobs.findIndex((j) => typeof j.account === 'string' && j.account.toLowerCase() === job.account.toLowerCase());
+        if (idx >= 0) jobs[idx] = { ...job };
+        else jobs.push({ ...job });
+    }
+    writeJsonAtomic(swarmPath, { ...swarm, jobs });
+}
+
+const stopHolders = (root: string, jobs: readonly CompanionJob[]) => putSwarmJobs(root, jobs.map((j) => ({ ...j, enabled: false })));
+
+/** Starts the holders and waits until each one is ready. A holder that is not ready ends all holder jobs, and the specialist does not start. */
+function startHolders(run: LaunchRun, jobs: readonly CompanionJob[], now: number, sleep: (ms: number) => void): void {
+    const { root, account } = run;
+    if (!existsSync(join(root, 'swarm.json'))) throw Error('several holders need swarm.json: the swarm starts their jobs');
+    const marks = logMarks(root, jobs.map((j) => j.account));
+    writeRunOwner(run, now);
+    putSwarmJobs(root, jobs);
+    const missing = waitForHolders(root, account, marks, sleep);
+    if (missing.length === 0) return;
+    stopHolders(root, jobs);
+    throw Error(`${missing.join(', ')} printed no SUPPLIER_READY: the holder jobs are off and ${account} did not start`);
+}
+
+function activateLaunchInController(
+    run: LaunchRun,
+    holder: string | undefined,
+    tanks: string | undefined,
+    now: number,
+    companions: readonly CompanionJob[],
+): void {
+    const { root, account, rehearsal, runId } = run;
+    const spec = getSpecialistCampaignSpec(account)!;
+    writeRunOwner(run, now);
     const cmdId = `launch-${account}-${now}`;
     const cmdDir = operatorCommandsDir(root);
     mkdirSync(cmdDir, { recursive: true });
@@ -869,11 +941,8 @@ function activateLaunchInController(
         { ensureDir: true },
     );
 
-    const swarmPath = join(root, 'swarm.json');
-    if (existsSync(swarmPath)) {
-        const swarm = JSON.parse(readFileSync(swarmPath, 'utf8')) as { maxBots?: number; minFreeGB?: number; jobs?: Array<Record<string, unknown>> };
-        const jobs = Array.isArray(swarm.jobs) ? [...swarm.jobs] : [];
-        const newJob = {
+    putSwarmJobs(root, [
+        {
             account: spec.account,
             script: rehearsal.script,
             role: 'specialist',
@@ -887,14 +956,9 @@ function activateLaunchInController(
                 ...(tanks ? { TANKS: tanks } : {}),
                 FLEET_RUN_ID: runId,
             },
-        };
-        for (const job of [newJob, ...companions]) {
-            const idx = jobs.findIndex((j) => typeof j.account === 'string' && j.account.toLowerCase() === job.account.toLowerCase());
-            if (idx >= 0) jobs[idx] = { ...job };
-            else jobs.push({ ...job });
-        }
-        writeJsonAtomic(swarmPath, { ...swarm, jobs });
-    }
+        },
+        ...companions,
+    ]);
 }
 
 export interface SpecialistLaunchResult {
@@ -936,6 +1000,7 @@ export function runSpecialistLaunch(
         readonly checkMaster?: boolean;
         readonly log?: (line: string) => void;
         readonly freeGB?: number;
+        readonly sleep?: (ms: number) => void;
     } = {},
 ): SpecialistLaunchResult {
     const root = resolve(opts.root ?? resolve(import.meta.dir, '..'));
@@ -979,6 +1044,13 @@ export function runSpecialistLaunch(
         spawn,
     });
 
+    const holders = parsed.holder?.split(',') ?? [];
+    if (holders.length === 0 && !parsed.tanks) assertHoldersNamed(root, account);
+    const parts = holders.length > 1
+        ? holderPlans({ root, account, board: board.name, holders, requirements: rehearsal.requirements, runId })
+        : undefined;
+    if (parts) assertHolders(root, account, parts, now);
+
     const staging = buildStagingManifest(
         root,
         account,
@@ -991,6 +1063,7 @@ export function runSpecialistLaunch(
             bankPath: parsed.bankPath,
             deliveryPath: parsed.deliveryPath,
         },
+        parts,
     );
 
     const evidenceRel = `.practice/specialist-launch/${account}.json`;
@@ -1015,6 +1088,7 @@ export function runSpecialistLaunch(
             account,
             board: board.name,
             holder: parsed.holder,
+            holderJobs: parts?.map((p) => p.job),
             tanks: parsed.tanks,
             requirements: rehearsal.requirements,
             env: rehearsal.env,
@@ -1025,7 +1099,7 @@ export function runSpecialistLaunch(
         : [];
     if (!parsed.dryRun) {
         writeJsonAtomic(join(root, evidenceRel), evidenceDoc);
-        const token = evaluateSpecialist(
+        const evaluate = () => evaluateSpecialist(
             root,
             account,
             runId,
@@ -1034,6 +1108,20 @@ export function runSpecialistLaunch(
             [...staging.holders],
             now,
         );
+        const run: LaunchRun = { root, account, rehearsal, runId };
+        if (parsed.launch && parts) {
+            // The gate must pass before a holder starts. The ticket is written when all are ready, so its login window starts then.
+            evaluate();
+            startHolders(run, parts.map((p) => p.job), now, opts.sleep ?? Bun.sleepSync);
+            now = opts.now ?? Date.now();
+        }
+        let token: ReturnType<typeof evaluate>;
+        try {
+            token = evaluate();
+        } catch (error) {
+            if (parsed.launch && parts) stopHolders(root, parts.map((p) => p.job));
+            throw error;
+        }
         const fullToken = {
             ...token,
             mission: rehearsal.jobMissionHash,
@@ -1043,7 +1131,7 @@ export function runSpecialistLaunch(
         expiresAt = token.expiresAt;
 
         if (parsed.launch) {
-            activateLaunchInController(root, account, parsed.holder, parsed.tanks, rehearsal, runId, now, companions);
+            activateLaunchInController(run, parsed.holder, parsed.tanks, now, companions);
         }
     }
 
@@ -1074,7 +1162,7 @@ export function runSpecialistLaunch(
 
 if (import.meta.main) {
     if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
-        console.log('Usage: bun tools/specialist-launch.ts <account> --holder <holder> [--tanks <tank1,tank2,...>] [--dry-run] [--launch] [--receipt <path>] [--bank <path>] [--delivery <path>] [--run-id <id>] [--skip-hiscores]');
+        console.log('Usage: bun tools/specialist-launch.ts <account> --holder <holder[,holder2,...]> [--tanks <tank1,tank2,...>] [--dry-run] [--launch] [--receipt <path>] [--bank <path>] [--delivery <path>] [--run-id <id>] [--skip-hiscores]');
         process.exit(0);
     }
     try {
