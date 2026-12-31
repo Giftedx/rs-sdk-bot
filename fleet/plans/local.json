@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798728377152,
+ "at": 1798728994129,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -651,9 +651,9 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 2 of 8",
    "role": "specialist-supplier"
@@ -671,9 +671,9 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 3 of 8",
    "role": "specialist-supplier"
@@ -691,9 +691,9 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 4 of 8",
    "role": "specialist-supplier"
@@ -711,9 +711,9 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 5 of 8",
    "role": "specialist-supplier"
@@ -731,9 +731,9 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 6 of 8",
    "role": "specialist-supplier"
@@ -751,9 +751,9 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 7 of 8",
    "role": "specialist-supplier"
@@ -771,9 +771,9 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggisfire-1798721189"
+    "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 8 of 8",
    "role": "specialist-supplier"
