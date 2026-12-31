@@ -67,6 +67,9 @@ describe('hosted route', () => {
     expect(typo).toContain('did you mean ironman-plan-stages');
     expect(routeArgsError('ironman-plan-stages', '--from 01-fm-30-unlock', routes)).toContain('bare segment id fm-30-unlock');
     expect(routeArgsError('ironman-plan-stages', '--to nope', routes)).toContain('segments: start, fm-30-unlock, druidic-ritual');
+    const login = { 'ironman-plan-stages': { segments: [{ id: 'start', rows: ['start', 'wc-3t-draynor', 'restless-ghost'] }] } };
+    expect(routeArgsError('ironman-plan-stages', '--to wc-3t-draynor', login)).toBeNull();
+    expect(routeArgsError('ironman-plan-stages', '--to wc-3t-dranyor', login)).toContain('has no segment');
     expect(routeArgsError('ironman-plan-stages', '--to', routes)).toContain('--to needs a segment id');
     expect(routeArgsError('ironman-plan-stages', '--from=start', routes)).toContain('with a space');
     // The real route table: every route name passes, and a typo lists the names.
