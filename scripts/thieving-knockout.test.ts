@@ -1,0 +1,218 @@
+import { expect, test } from 'bun:test';
+import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
+import { deputy, BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, planPocket, PlayerOrder, Sleepers, townBase } from './thieving-knockout-lib';
+import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
+import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
+import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
+import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
+
+const A = 1, B = 2;
+
+test('A sleep ends five ticks after the blow, and the next blow counts from that tick', () => {
+    const s = new Sleepers();
+    expect(s.awake(A, 0)).toBe(true);
+    s.blow(A, 10);
+    expect([10, 11, 14, 15].map(t => s.safe(A, t))).toEqual([false, true, true, false]);
+    expect(s.awake(A, 10 + SLEEP_TICKS)).toBe(true);
+});
+
+test('A blow does not take back the end of an earlier failed blow', () => {
+    const s = new Sleepers();
+    s.glance(A, 10); // he gets up at 20
+    s.blow(A, 17);
+    expect(s.until(A)).toBe(20);
+    s.blow(A, 20); // the blow of 17 still ends at 22
+    expect(s.until(A)).toBe(22);
+    s.blow(A, 22);
+    expect(s.until(A)).toBe(25);
+});
+
+test('Two sleeps never end in one tick or in two ticks that follow each other', () => {
+    for (let first = 0; first < SLEEP_TICKS; first++) {
+        const s = new Sleepers();
+        s.blow(B, 100);
+        const blows: Record<number, number[]> = { [A]: [], [B]: [100] };
+        for (let t = 100 + first; t < 140; t++) for (const [x, y] of [[A, B], [B, A]] as const) {
+            if (s.due(x, y, t)) { s.blow(x, t); blows[x]!.push(t); }
+        }
+        const late = blows[A]!.filter(t => t > 110);
+        expect(late.length).toBeGreaterThan(3);
+        for (const t of late) for (const o of blows[B]!) expect(Math.abs(t - o)).toBeGreaterThan(1);
+        for (let t = 112; t < 135; t++) expect(s.awake(A, 200) && blows[A]!.concat(blows[B]!).some(k => k < t && t < k + SLEEP_TICKS)).toBe(true);
+    }
+});
+
+test('An npc that follows takes one straight step and stops at a wall', () => {
+    const open: CanStep = () => true, wall: CanStep = () => false;
+    initPathfinding();
+    expect(followStep({ x: 3300, z: 3100 }, { x: 3304, z: 3104 }, open)).toEqual({ x: 3301, z: 3101 });
+    expect(followStep({ x: 3300, z: 3100 }, { x: 3304, z: 3104 }, wall)).toEqual({ x: 3300, z: 3100 });
+});
+
+test('The leader finds a way through the door of the bandits for both of them', () => {
+    initPathfinding();
+    const wall = stepMap(BANDIT_DEN.curtain);
+    let npc = { x: 3357, z: 2998 }, leader = { x: 3358, z: 2999 };
+    for (let i = 0; i < 14 && !(inDen(BANDIT_DEN, npc) && inDen(BANDIT_DEN, leader)); i++) {
+        const step = leadStep(npc, leader, (n, l) => inDen(BANDIT_DEN, n) && inDen(BANDIT_DEN, l), wall, wall);
+        expect(step).toBeDefined();
+        npc = followStep(npc, leader, wall);
+        leader = step!.to;
+    }
+    expect(inDen(BANDIT_DEN, npc) && inDen(BANDIT_DEN, leader)).toBe(true);
+});
+
+test('A leader brings a thug on who is caught on a fence of the street', () => {
+    initPathfinding();
+    const goal = MENAPHITE_DEN.approach[0]!, can = stepMap(undefined), left = stepsFrom(goal, can, 30);
+    for (const start of [{ x: 3350, z: 2964 }, { x: 3345, z: 2964 }, { x: 3354, z: 2962 }]) {
+        let npc = start, leader = goal, ticks = 0;
+        for (; ticks < 30 && left(npc) > 2; ticks++) {
+            const from = left(npc), to = leadStep(npc, leader, n => left(n) <= Math.max(1, from - 2), can, can, 5)?.to ?? npc;
+            npc = followStep(npc, leader, can);
+            leader = to;
+        }
+        expect(left(npc)).toBeLessThanOrEqual(2);
+    }
+});
+
+test('The thief plans his pockets and needs about two ticks for each, wherever the two sleep', () => {
+    const can = (from: { x: number; z: number }, dx: number, dz: number) => from.x + dx >= 3348 && from.x + dx <= 3351 && from.z + dz >= 2953 && from.z + dz <= 2956;
+    const run = (tiles: [{ x: number; z: number }, { x: number; z: number }], ends: [number, number], ticks: number) => {
+        let me = { x: 3349, z: 2955 }, picks = 0;
+        for (let t = 0; t < ticks;) {
+            const move = planPocket(me, t, tiles.map((tile, i) => ({ index: i, tile, worth: 1, safe: (k: number) => (k - ends[i]! + 50) % 5 !== 0 })), can);
+            if (!move) { t++; continue; }
+            if ('step' in move) { me = move.step; t++; continue; }
+            const tile = tiles[move.pick]!;
+            me = clickTile(me, tile, can)!.to; picks++; t += 2;
+        }
+        return ticks / picks;
+    };
+    for (const ends of [[0, 2], [0, 3], [1, 3]] as [number, number][]) {
+        expect(run([{ x: 3348, z: 2955 }, { x: 3348, z: 2956 }], ends, 200)).toBeLessThan(2.3);
+        expect(run([{ x: 3349, z: 2956 }, { x: 3350, z: 2956 }], ends, 200)).toBe(2);
+        expect(run([{ x: 3348, z: 2956 }, { x: 3351, z: 2956 }], ends, 200)).toBe(2);
+    }
+    expect(planPocket({ x: 3348, z: 2956 }, 0, [{ index: 1, tile: { x: 3348, z: 2956 }, worth: 1, safe: () => true }], can)).toEqual({ pick: 1 });
+    expect(planPocket({ x: 3348, z: 2956 }, 0, [], can)).toBeUndefined();
+});
+
+test('The people with a name give the place of each thug in the list of the town', () => {
+    expect(townBase([{ name: 'Menaphite Thug', index: 4358 }, { name: 'Ali the Camel Man', index: 4360 }, { name: 'Drunken Ali', index: 4380 }])).toBe(4341);
+    expect(townBase([{ name: 'Ali the Camel Man', index: 4360 }, { name: 'Drunken Ali', index: 4381 }])).toBeUndefined();
+    expect(townBase([{ name: 'Menaphite Thug', index: 4358 }])).toBeUndefined();
+});
+
+test('The next stall is the one of the best round, and a bare stall waits', () => {
+    const near = (x: number): Stop['from'] => t => Math.abs(t.x - x);
+    const stops: Stop[] = [
+        { stall: 0, xp: 400, ready: 0, from: near(0), tile: { x: 0, z: 0 }, respawn: 8 },
+        { stall: 1, xp: 400, ready: 0, from: near(4), tile: { x: 4, z: 0 }, respawn: 8 },
+    ];
+    expect(nextStop({ x: 0, z: 0 }, 0, stops, 2)?.stall).toBe(0);
+    expect(nextStop({ x: 0, z: 0 }, 0, [{ ...stops[0]!, ready: 40 }, stops[1]!], 2)?.stall).toBe(1);
+    expect(nextStop({ x: 0, z: 0 }, 0, [], 2)).toBeUndefined();
+});
+
+test('The steps of the market go round a wall', () => {
+    const goal = { x: 2660, z: 3300 }, steps = stepsTo(goal, (x, z) => x !== 2662 || z > 3305);
+    expect(steps.get(2660 * 4096 + 3300)).toBe(0);
+    expect(steps.get(2664 * 4096 + 3300)!).toBeGreaterThan(4);
+});
+
+test('The arguments need four helpers for the two houses and one part for each account', () => {
+    const crew = ['CREW=a,b,c,d'];
+    expect(parseKnockoutArgs(['thief', 'supplier', ...crew])).toMatchObject({ account: 'thief', supplier: 'supplier', crew: ['a', 'b', 'c', 'd'] });
+    expect(() => parseKnockoutArgs(['thief', 'supplier', 'CREW=a,b,c'])).toThrow('usage');
+    expect(() => parseKnockoutArgs(['a', 'supplier', ...crew])).toThrow('one part');
+});
+
+test('The kit of the thief leaves five places for Tribal Totem', () => {
+    const places = Object.entries(KNOCKOUT_THIEF_KIT).reduce((n, [id, count]) => n + (Number(id) === 995 ? 1 : count), 0);
+    expect(places).toBeLessThanOrEqual(23);
+});
+
+test('A rehearsal gives the names of the helpers in the order of their saves', () => {
+    const made = Array.from({ length: 9 }, (_, i) => `n${i}`);
+    const args = parseKnockoutArgs(['Thief'], { PRACTICE_SUPPLIER: made.join(), CAP: '1700' });
+    expect([args.supplier, args.guards, args.crew, args.cap]).toEqual(['n0', ['n1', 'n2', 'n3', 'n4'], ['n5', 'n6', 'n7', 'n8'], 1700]);
+    expect(parseKnockoutArgs(['Thief'], { SUPPLIER: 's', GUARDS: 'a,b', CREW: 'c,d,e,f' }).supplier).toBe('s');
+    expect(knockoutHelperSaves()).toHaveLength(9);
+});
+
+test('The last helper of the crew does the job of one who left or is not there yet', () => {
+    expect(deputy(2, 4, new Set())).toBe(2);
+    expect(deputy(0, 4, new Set([0]))).toBe(3);
+    expect(deputy(3, 4, new Set([3]))).toBe(2);
+    expect(deputy(1, 4, new Set([1, 3]))).toBe(2);
+});
+
+test('The thief takes the way round the furniture to a bandit in the far corner', () => {
+    const { min, max, furniture } = BANDIT_DEN, sleep = new Sleepers();
+    sleep.blow(1, 100, true);
+    const room = (from: { x: number; z: number }, dx: number, dz: number) => {
+        const free = (x: number, z: number) => x >= min.x && x <= max.x && z >= min.z && z <= max.z && !furniture.some(f => f.x === x && f.z === z);
+        return free(from.x + dx, from.z + dz) && (!dx || !dz || (free(from.x + dx, from.z) && free(from.x, from.z + dz)));
+    };
+    expect(planPocket({ x: 3358, z: 3000 }, 101, [{ index: 1, tile: { x: 3356, z: 3004 }, worth: 1, safe: t => sleep.sleeps(1, t, 102) }], room)).toEqual({ pick: 1 });
+});
+
+test('A pocket in the tick of the next blow counts only with the race', () => {
+    const sleep = new Sleepers(), end = 10 + SLEEP_TICKS;
+    sleep.blow(1, 10, true);
+    expect([false, true].map(race => sleep.sleeps(1, end, end, race))).toEqual([false, true]);
+    // The blow did not come: he is awake.
+    expect(sleep.sleeps(1, end + 1, end + 1, true)).toBe(false);
+    // A later end counts as a new blow in both cases, and its own tick only with the race.
+    expect([false, true].map(race => sleep.sleeps(1, end + SLEEP_TICKS, end + 1, race))).toEqual([false, true]);
+});
+
+test('A pocket in the tick of a blow is safe with a helper who was seen before the thief', () => {
+    const order = new PlayerOrder();
+    order.struck(0, 5, true); order.struck(1, 5, false);
+    expect(order.safe([0, 1])).toBe(false);
+    // The word of the thief can come before that of the striker, or after it.
+    order.probed(10); order.struck(1, 10, true);
+    expect(order.safe([1])).toBe(true);
+    // Helper 0 comes before helper 1, so he comes before the thief too. Nobody knows that of helper 2.
+    expect(order.safe([0])).toBe(true);
+    expect(order.safe([2])).toBe(false);
+    // Helper 2 struck in place of the others, and the pocket failed: that says nothing about them.
+    order.struck(2, 15, true); order.lost(15);
+    expect(order.safe([0, 1])).toBe(true);
+    order.struck(1, 20, true); order.lost(20);
+    expect(order.safe([0, 1])).toBe(false);
+});
+
+test('A new order of the helpers makes the thief ask again', () => {
+    const order = new PlayerOrder();
+    order.struck(0, 5, true); order.struck(1, 5, false); order.probed(5);
+    expect(order.safe([0])).toBe(true);
+    order.struck(0, 10, false); order.struck(1, 10, true);
+    expect(order.safe([0, 1])).toBe(false);
+});
+
+test('Two ends within one sleep: the next blow waits for the second one', () => {
+    const sleep = new Sleepers();
+    sleep.blow(1, 10);
+    sleep.up(1, 13);
+    // The end of the first sleep comes at 15. A blow at 13 would last until 15 only.
+    expect(sleep.due(1, undefined, 13)).toBe(false);
+    expect(sleep.nextBlow(1)).toBe(15);
+    expect(sleep.due(1, undefined, 15)).toBe(true);
+    expect(sleep.sleeps(1, 14, 13)).toBe(false);
+    expect(sleep.sleeps(1, 15, 13)).toBe(false);
+    expect(sleep.sleeps(1, 15, 13, true)).toBe(true);
+    expect(sleep.sleeps(1, 16, 13)).toBe(true);
+});
+
+test('With an end three ticks away the blow comes at once', () => {
+    const sleep = new Sleepers();
+    sleep.blow(1, 10);
+    sleep.up(1, 12);
+    expect(sleep.due(1, undefined, 12)).toBe(true);
+    sleep.blow(1, 12);
+    expect(sleep.until(1)).toBe(15);
+    expect(sleep.nextBlow(1)).toBe(17);
+});

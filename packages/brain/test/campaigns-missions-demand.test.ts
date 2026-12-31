@@ -85,9 +85,9 @@ afterEach(() => {
 describe('Campaigns, Missions & DemandEngine', () => {
     test('loads Haggis and all active (never-logged-in) Specialist campaigns cleanly', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
-        expect(Object.keys(SPECIALIST_BOARDS)).toHaveLength(40);
+        expect(Object.keys(SPECIALIST_BOARDS)).toHaveLength(42);
         const active = Object.keys(SPECIALIST_BOARDS).filter(isActiveSpecialist);
-        expect(active).toHaveLength(40 - RECYCLED_SPECIALISTS.length);
+        expect(active).toHaveLength(42 - RECYCLED_SPECIALISTS.length);
         expect(manifests).toHaveLength(1 + active.length);
         // A recycled specialist (it has logged in) gets no specialist campaign.
         for (const name of RECYCLED_SPECIALISTS) expect(manifests.some((c) => c.account === name)).toBe(false);

@@ -27,6 +27,8 @@ export const FEUD_COINS = 560;
 export const GATE_COINS = 10;
 const LEVEL_WARRIORS = 25, LEVEL_BANDITS = 45, LEVEL_THUGS = 65;
 const RELOG_TICKS = 6;
+/** A bandit whom he leads out goes with him to this tile. The helpers of scripts/thieving-knockout-lib.ts take a longer way. */
+const HIS_BANDIT_DEN = { ...BANDIT_DEN, away: { x: 3359, z: 2995 } };
 /** A man hits 1 at most, and a logout ends his attack, so a thief without meals still works among them down to this. */
 const MEN_LINE = 2;
 /** The logout after a failed blow, or the stun of a failed pick. */
@@ -254,7 +256,7 @@ if (import.meta.main) {
             await walkDirectNoDetour(main, [[3357, 2997, 2]], stopped);
             phase('bandits');
             planned = true;
-            await knockOutAlone(owner, BANDIT_DEN, () => level() >= Math.min(goal, LEVEL_THUGS) || limit(), stats.bandits);
+            await knockOutAlone(owner, HIS_BANDIT_DEN, () => level() >= Math.min(goal, LEVEL_THUGS) || limit(), stats.bandits);
             planned = false;
             phase('bandits done');
         }

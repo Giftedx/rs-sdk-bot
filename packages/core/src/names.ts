@@ -9,7 +9,7 @@
 import { SPECIALIST_BOARDS } from './specialist-boards';
 
 export const NAMES = {
-    thieving: ['Pocketrocket', 'Pocketpython', 'Quickhandjob', 'TrouserSnake', 'TheFullMonty', 'UnderMyKilt', 'Fingerblastr', 'Kiltlifter', 'Knightstick', 'PocketPool', 'SporranDip', 'FullSporran', 'Fingersmith', 'Dipstick', 'KnightRider', 'DipYourWick', 'HalfInch', 'StickyFinger'],
+    thieving: ['Pocketrocket', 'Pocketpython', 'Quickhandjob', 'TrouserSnake', 'TheFullMonty', 'UnderMyKilt', 'Fingerblastr', 'Kiltlifter', 'Knightstick', 'PocketPool', 'SporranDip', 'FullSporran', 'Fingersmith', 'Dipstick', 'KnightRider', 'DipYourWick', 'HalfInch', 'StickyFinger', 'HaggisThief', 'HaggisSwipe'],
     runecraft: ['Wandwaver', 'Woodenstaff', 'Magicwanda', 'Rubmyrunes', 'ChaosInPants', 'Staffstiffy', 'PouchStuffed'],
     mining: ['Shaftsinker', 'HardRockCafe', 'Stonedboner', 'Mineshafted', 'HaggisMining', 'HaggisMiner', 'HaggisPick'],
     woodcutting: ['Woodpecker', 'Bigchopper', 'Morningwood', 'YewGotWood', 'WoodInMyKilt', 'HaggisWood', 'HaggisTimber'],

@@ -42,6 +42,7 @@ const FIRST_NAMES: Readonly<Record<string, {name:string; category:number}>> = {
     haggisherb: {name:'Herblore', category:16},
     haggisslayer: {name:'Slayer', category:19},
     haggissmith: {name:'Smithing', category:14},
+    haggisthief: {name:'Thieving', category:18},
     // The board and the route of polevaulter, with Haggis in the name.
     haggisagile: {name:'Agility', category:17},
 };
@@ -51,7 +52,7 @@ const FIRST_NAMES: Readonly<Record<string, {name:string; category:number}>> = {
  * release. The plan (packages/planner/src/specialists.ts) and the rehearsal (scripts/measure/rehearse-specialist-cli.ts) copy the row of the
  * first account.
  */
-export const SECOND_NAMES = { haggistimber: 'haggiswood', haggispick: 'haggisminer', haggisrunner: 'haggisagile', haggisgems: 'haggiscraft', haggisslays: 'haggisslayer' } as const;
+export const SECOND_NAMES = { haggistimber: 'haggiswood', haggispick: 'haggisminer', haggisrunner: 'haggisagile', haggisgems: 'haggiscraft', haggisslays: 'haggisslayer', haggisswipe: 'haggisthief' } as const;
 
 /** Adds a copy of the row of each first account under its second name. */
 export function withSecondNames<T extends { readonly account: string }>(rows: readonly T[], rename: (row: T, second: string) => T): T[] {

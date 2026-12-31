@@ -54,6 +54,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisHerb',
     'HaggisSlayer',
     'HaggisSmith',
+    'HaggisThief',
     'HaggisWood',
     'HaggisAgile',
     'HaggisTimber',
@@ -61,6 +62,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisRunner',
     'HaggisGems',
     'HaggisSlays',
+    'HaggisSwipe',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -136,7 +138,7 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
 }
 
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/agility-camp-route.ts' | 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
+    readonly script: 'scripts/agility-camp-route.ts' | 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts' | 'scripts/thieving-knockout-specialist.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
     readonly save: () => SaveConfig;
@@ -290,6 +292,12 @@ const herbloreSuppliers = (): readonly SpecialistSupplierDef[] => [{
         inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('herblore').legs[0]!.kit),
     }),
 }];
+
+// The worker logs all of them in itself: the supplier, two fighters for the market, four helpers for the bandits and four for the thugs.
+const knockoutSuppliers = (): readonly SpecialistSupplierDef[] => {
+    const saves = () => loadMod<typeof import('./specialist-gathering-cases')>('./specialist-gathering-cases').knockoutHelperSaves();
+    return saves().map((_, i) => ({ script: 'scripts/thieving-knockout-specialist.ts', args: [], openedBy: 'worker', save: () => saves()[i]! }));
+};
 
 const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = withSecondNames<SpecialistSpecDefinition>([
     {
@@ -853,6 +861,16 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = withSecondNa
         planTicks: 1015,
         planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1005/1005/1019t, logout 1010/1010/1024t (<=1056t vs #1 1078t)',
         targetCap: 1056,
+    },
+    {
+        account: 'HaggisThief',
+        id: 'haggisthief-thieving',
+        script: 'scripts/thieving-knockout-specialist.ts',
+        env: { CAP: '1900' },
+        suppliers: knockoutSuppliers,
+        planTicks: 1416,
+        planSource: 'mean of all 24 hosted runs of extra:thieving-knockout-route on this code, board ticks with relogs: seeds 7-18 1371-1451t (52939153130), seeds 7-18 with late clicks 1352-1522t (52939156097); #1 1490t',
+        targetCap: 1460,
     },
 ], (row, second) => {
     const account = READY_SPECIALIST_ACCOUNTS.find(n => n.toLowerCase() === second);
