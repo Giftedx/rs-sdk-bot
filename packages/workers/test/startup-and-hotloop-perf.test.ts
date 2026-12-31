@@ -316,7 +316,7 @@ test('lazy catalog, cooking, presets, specialist kits, and microbot-pvp preserve
     registerQuestPresets({ [firstKey]: { quest: 'custom-override' } as never });
     expect(presetConfig(firstKey)).toEqual({ quest: 'custom-override' } as never);
 
-    expect(HERBLORE_SPECIALIST_KIT.some(i => i.id === 221 && i.name === 'Eye of newt')).toBe(true);
+    expect(HERBLORE_SPECIALIST_KIT.some(i => i.id === 1975 && i.name === 'Chocolate dust')).toBe(true);
     expect(MAGIC_SPECIALIST_KIT.some(i => i.id === 385 && i.name === 'Shark')).toBe(true);
 
     expect(nativePvpSpell('fire_wave').maximum).toBeGreaterThan(0);

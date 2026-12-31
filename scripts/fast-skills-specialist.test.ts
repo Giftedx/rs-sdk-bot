@@ -18,7 +18,15 @@ import {
     pickEligibleExternalSupplier,
     type SupplyEntry,
 } from './fast-skills-lib';
-import { HERBLORE_BANK_HELPER_SPOT, HERBLORE_DROP_SUPPLY_BILL, HERBLORE_SUPPLY_BILL } from './herblore-specialist';
+import {
+    HERBLORE_CARRIED_PAIRS,
+    HERBLORE_KIT_BATCH,
+    HERBLORE_POTIONS,
+    HERBLORE_SUPPLY_BILL,
+    HERBLORE_TRIPS,
+    pairsUpTo,
+    planBankActs,
+} from './herblore-specialist';
 import { arenaJunk, bestRing, magicDrink, MAGIC_SUPPLY_BILL, ringRound } from './magic-specialist';
 import { SPECIALIST_FAST_SKILLS_CASES, SPECIALIST_FAST_SKILLS_EXTERNAL_CASES } from './measure/specialist-fast-skills-cases';
 import { buryAllBones, PRAYER_BONES_NEEDED, PRAYER_SUPPLY_BILL } from './prayer-specialist';
@@ -76,7 +84,6 @@ test('all 6 fast-skill specialist supply bills use tradeable cataloged base IDs 
         RUNECRAFT_SUPPLY_BILL,
         CRAFTING_SUPPLY_BILL,
         HERBLORE_SUPPLY_BILL,
-        HERBLORE_DROP_SUPPLY_BILL,
         MAGIC_SUPPLY_BILL,
     ];
     const now = 1_000_000;
@@ -140,17 +147,24 @@ test('supply bill quantities cover 1-to-99 XP and Smithing runner queue totals m
     const rcEss = RUNECRAFT_SUPPLY_BILL.find(b => b.itemId === ITEM_IDS.blankrune);
     expect(rcEss?.count).toBe(25 + 22 * 26 + 177 * 27);
 
-    const dropCounts = new Map(HERBLORE_DROP_SUPPLY_BILL.map(b => [b.itemId, b.count]));
-    const dropXp =
-        6250 +
-        (dropCounts.get(ITEM_IDS.harralandervial) ?? 0) * 1687.5 +
-        (dropCounts.get(ITEM_IDS.iritvial) ?? 0) * 2500 +
-        (dropCounts.get(ITEM_IDS.limpwurt_root) ?? 0) * 3125 +
-        (dropCounts.get(ITEM_IDS.dragon_scale_dust) ?? 0) * 3437.5 +
-        (dropCounts.get(ITEM_IDS.cadantinevial) ?? 0) * 3750 +
-        (dropCounts.get(ITEM_IDS.dwarfweedvial) ?? 0) * 4062.5;
-    expect(dropXp).toBeGreaterThanOrEqual(goalXp());
-    expect(SPECIALIST_FAST_SKILLS_EXTERNAL_CASES.find(c => c.key === 'extra:herblore-drop')?.companions?.length).toBe(2);
+    // The trips mix all pairs up to level 99, and each potion has its level when the player mixes it.
+    const loaded = HERBLORE_TRIPS.reduce((n, t) => n + t.load, HERBLORE_CARRIED_PAIRS);
+    expect(HERBLORE_TRIPS.reduce((n, t) => n + t.brew, HERBLORE_CARRIED_PAIRS)).toBe(loaded);
+    let herbXp = 6250;
+    pairsUpTo(loaded).forEach((n, k) => {
+        const potion = HERBLORE_POTIONS[k]!;
+        expect(herbXp).toBeGreaterThanOrEqual(xpForLevel(potion.level));
+        expect(n).toBeLessThanOrEqual(potion.count);
+        herbXp += n * potion.xp;
+    });
+    expect(herbXp).toBeGreaterThanOrEqual(goalXp());
+    let held = 0;
+    for (const trip of HERBLORE_TRIPS) {
+        held += trip.load;
+        expect(held).toBeLessThanOrEqual(14);
+        held -= trip.brew;
+        expect(held).toBeGreaterThanOrEqual(0);
+    }
 });
 
 test('parseSpecialistArgs and parseExternalSuppliers handle positional settings and external supplier env', () => {
@@ -188,10 +202,9 @@ test('specialist-supplier kits, parseKitArg, and resolveBaseId cert mapping work
     expect(kitSlotTotal(PRAYER_SPECIALIST_KIT)).toBe(PRAYER_BONES_NEEDED);
 
     const herbPlan = resolveSupplierKitPlan('herblore');
-    expect(herbPlan.legs).toHaveLength(2);
+    expect(herbPlan.legs).toHaveLength(1);
     expect(herbPlan.legs[0]!.handoff).toEqual(LUMBRIDGE_HANDOFF);
-    expect(herbPlan.legs[1]!.handoff).toEqual(HERBLORE_BANK_HELPER_SPOT);
-    expect(herbPlan.legs[1]!.noted).toBe(true);
+    expect(herbPlan.legs[0]!.kit.map(k => ({ id: k.id, count: k.count }))).toEqual(HERBLORE_KIT_BATCH.give.map(g => ({ id: g.id, count: g.count })));
 
     // Base IDs remain unchanged; cert_<name> IDs from obj.pack map back to base IDs.
     expect(resolveBaseId(ITEM_IDS.dragon_bones)).toBe(ITEM_IDS.dragon_bones);
@@ -275,7 +288,6 @@ test('multi-supplier runecraft role parsing, cooldown partner selection, and ext
 
     expect(SPECIALIST_FAST_SKILLS_EXTERNAL_CASES.map(c => c.key)).toEqual([
         'extra:specialist-runecraft',
-        'extra:herblore-drop',
     ]);
     const rcExt = SPECIALIST_FAST_SKILLS_EXTERNAL_CASES[0]!;
     expect(rcExt.companions).toHaveLength(23);
@@ -430,4 +442,32 @@ test('the run drops finished rings and glasses before the cape, and keeps runes,
  const ringOfLife = 2570, beerGlass = 1919;
  const inv = [...keep, ringOfLife, beerGlass].map((id, slot) => ({ id, slot }));
  expect(arenaJunk(inv)).toEqual([4, 5]);
+});
+
+test('planBankActs fills the pack for a Herblore trip within the packets of a tick', () => {
+    const [energy, defence, ranging] = HERBLORE_POTIONS;
+    const bank = [
+        { id: energy!.unf, slot: 0, count: 30 },
+        { id: energy!.sec, slot: 1, count: 30 },
+        { id: defence!.unf, slot: 2, count: 12 },
+        { id: defence!.sec, slot: 3, count: 12 },
+        { id: ranging!.unf, slot: 4, count: 210 },
+        { id: ranging!.sec, slot: 5, count: 210 },
+    ];
+    // One deposit, Withdraw X with its count, and Withdraw All: 4 packets, so the closing walk fits in the tick.
+    const potions = Array.from({ length: 14 }, (_, slot) => ({ id: 169, slot, count: 1 }));
+    expect(planBankActs(potions, bank, [0, 0, 14])).toEqual([
+        { kind: 'deposit', slot: 0, packets: 1 },
+        { kind: 'withdraw', id: ranging!.unf, slot: 4, amount: 14, packets: 2 },
+        { kind: 'withdraw', id: ranging!.sec, slot: 5, amount: -1, packets: 1 },
+    ]);
+    // A pair from the last trip stays in the pack.
+    const pair = [{ id: ranging!.unf, slot: 20, count: 1 }, { id: ranging!.sec, slot: 21, count: 1 }];
+    expect(planBankActs([...potions, ...pair], bank, [0, 0, 11]).map(a => a.packets)).toEqual([1, 1, 1]);
+    // The notes of the trip go to the bank first.
+    const notes = [{ id: ranging!.unf + 1, slot: 0, count: 210 }, { id: energy!.unf + 1, slot: 1, count: 55 }];
+    expect(planBankActs(notes, [], [12, 0, 0])).toEqual([
+        { kind: 'deposit', slot: 1, packets: 1 },
+        { kind: 'deposit', slot: 0, packets: 1 },
+    ]);
 });

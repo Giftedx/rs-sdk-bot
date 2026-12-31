@@ -78,6 +78,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisRange',
         'HaggisMagic',
         'HaggisAttack',
+        'HaggisHerb',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -106,6 +107,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisRange: RANGED_DUEL_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMagic: MAGIC_BANK_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisAttack: ATTACK_QUESTS_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
     };
 
     const expectedTargets: Record<string, number> = {
@@ -118,7 +120,7 @@ test('all ready specialists construct valid --specialist segments matching board
         Shaftshooter: 1663,
         PouchStuffed: 1845,
         CutMyJewels: 134,
-        GrindMyHerb: 384,
+        GrindMyHerb: 372,
         CastMyLoad: 1236,
         BigBoner: 1143,
         SteelRod: 1255,
@@ -134,6 +136,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisRange: 4391,
         HaggisMagic: 1297,
         HaggisAttack: 2607,
+        HaggisHerb: 372,
     };
 
     const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisDef', 'HaggisRange']);
@@ -202,11 +205,12 @@ test('all ready specialists construct valid --specialist segments matching board
     expect(crafting.suppliers).toHaveLength(1);
     expect(crafting.suppliers![0]!.args).toContain('--kit=crafting-cw');
 
-    const herb = resolveSpecialistSegment('GrindMyHerb');
-    expect(herb.suppliers).toHaveLength(2);
-    expect(herb.suppliers![0]!.args).toContain('--batch=0');
-    expect(herb.suppliers![1]!.args).toContain('--batch=1');
-    expect(herb.suppliers![1]!.save.position).toEqual({ x: 3094, z: 3491, level: 0 });
+    for (const account of ['GrindMyHerb', 'HaggisHerb']) {
+        const herb = resolveSpecialistSegment(account);
+        expect(herb.suppliers).toHaveLength(1);
+        expect(herb.suppliers![0]!.args).toContain('--kit=herblore');
+        expect(herb.suppliers![0]!.save.inventory!.reduce((n, i) => n + (i.count > 7 ? 1 : i.count), 0)).toBeLessThanOrEqual(28);
+    }
 
     const magic = resolveSpecialistSegment('CastMyLoad');
     expect(magic.suppliers).toHaveLength(7);

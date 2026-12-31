@@ -132,6 +132,22 @@ export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
 export const ATTACK_QUESTS_ENV = { VARIANT: 'quests', CAP: '3500' } as const;
 export const DUEL_RANGED_ENV = { VARIANT: 'duel', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0', CAP: '5000' } as const;
 
+const HERBLORE_SPECIALIST_SUPPLIES = [
+    supply(97, 'Harralander potion (unf)', 62, 'Herblore'),
+    supply(107, 'Cadantine potion (unf)', 12, 'Herblore'),
+    supply(109, 'Dwarf weed potion (unf)', 210, 'Herblore'),
+    supply(239, 'White berries', 12, 'Herblore'),
+    supply(245, 'Wine of zamorak', 210, 'Herblore'),
+    supply(1712, 'Amulet of glory(4)', 1, 'Herblore'),
+    supply(1891, 'Cake', 2, 'Herblore'),
+    supply(1975, 'Chocolate dust', 62, 'Herblore'),
+    supply(2132, 'Raw beef', 1, 'Herblore'),
+    supply(2134, 'Raw rat meat', 1, 'Herblore'),
+    supply(2136, 'Raw bear meat', 1, 'Herblore'),
+    supply(2138, 'Raw chicken', 1, 'Herblore'),
+    supply(3853, 'Games necklace(8)', 1, 'Herblore'),
+];
+
 export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
     {
         account: 'hiltsdeep',
@@ -465,27 +481,10 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/herblore-specialist.ts',
         defaultEnv: { CAP: '600' },
-        planTicks: 383,
+        planTicks: 367,
         weight: 1.0,
         defaultStagingHolder: null,
-        requiredSupplies: [
-            supply(97, 'Harralander potion (unf)', 10, 'Herblore'),
-            supply(101, 'Irit potion (unf)', 10, 'Herblore'),
-            supply(105, 'Kwuarm potion (unf)', 30, 'Herblore'),
-            supply(111, 'Torstol potion (unf)', 170, 'Herblore'),
-            supply(221, 'Eye of newt', 10, 'Herblore'),
-            supply(225, 'Limpwurt root', 10, 'Herblore'),
-            supply(241, 'Dragon scale dust', 50, 'Herblore'),
-            supply(247, 'Jangerberries', 170, 'Herblore'),
-            supply(1712, 'Amulet of glory(4)', 1, 'Herblore'),
-            supply(1975, 'Chocolate dust', 10, 'Herblore'),
-            supply(2132, 'Raw beef', 1, 'Herblore'),
-            supply(2134, 'Raw rat meat', 1, 'Herblore'),
-            supply(2136, 'Raw bear meat', 1, 'Herblore'),
-            supply(2138, 'Raw chicken', 1, 'Herblore'),
-            supply(2483, 'Lantadyme potion (unf)', 30, 'Herblore'),
-            supply(3853, 'Games necklace(8)', 1, 'Herblore'),
-        ],
+        requiredSupplies: HERBLORE_SPECIALIST_SUPPLIES,
     },
     {
         account: 'polevaulter',
@@ -576,6 +575,21 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_SCIM_WHIP_SPECIALIST_SUPPLIES('Hitpoints'),
+    },
+    {
+        account: 'haggisherb',
+        board: SPECIALIST_BOARDS.haggisherb!.name,
+        category: SPECIALIST_BOARDS.haggisherb!.category,
+        skill: 'herblore',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/herblore-specialist.ts',
+        defaultEnv: { CAP: '600' },
+        planTicks: 367,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: HERBLORE_SPECIALIST_SUPPLIES,
     },
     {
         account: 'haggisattack',
