@@ -19,7 +19,7 @@ export const MENAPHITE_DEN: Den = {
     npc: /^menaphite thug$/i,
     min: { x: 3348, z: 2953 }, max: { x: 3351, z: 2956 },
     curtain: { x: 3350, z: 2957 }, inner: { x: 3350, z: 2952 }, within: { x: 3350, z: 2956 }, outside: { x: 3350, z: 2957 },
-    stage: { x: 3350, z: 2961 }, deep: { x: 3350, z: 2953 }, reach: 16,
+    stage: { x: 3351, z: 2958 }, deep: { x: 3350, z: 2953 }, reach: 16,
 };
 
 type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
