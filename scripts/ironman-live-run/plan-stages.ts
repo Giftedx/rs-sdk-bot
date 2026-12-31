@@ -2228,13 +2228,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // stall. The coins buy the arrows that the crabs break, and the starting bow is enough for them.
     'ranged-board': {
         'ranged-dragons': spec => ({ ...spec, stockBank: undefined, steps: [
-            // Betty pays the two boats for the runes of the start, and two men give Thieving 5 for the stall.
+            // Betty pays the two boats for the runes of the start. The evil side has no fight for the 10 Hitpoints of a new account, and
+            // its Thieving XP opens the cake stall.
             { text: 'scripts/route/sell-goods.ts betty', quest: 'Hazeel Cult', skipIfOwnedIds: [557], skipIfOwnedMin: 6, fundsRest: true },
-            { text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 2 20 600 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1', quest: 'Hazeel Cult', skipAtLevel: { skill: 'Thieving', level: 5 } },
-            { text: 'scripts/aio-logistics.ts walk-to 2655 3303 0', quest: 'Hazeel Cult', skipIfOwnedIds: [1891], skipIfOwnedMin: 4 },
-            // Alomone takes about 20 Hitpoints from an account that has 10.
-            { text: 'scripts/route/stall-cakes.ts 4', quest: 'Hazeel Cult', skipIfOwnedIds: [1891], skipIfOwnedMin: 4 },
-            sweep('hazeelcult', 'Hazeel Cult'),
+            sweep('hazeelcult', 'Hazeel Cult', ['HAZEEL_SIDE=evil']),
             { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES} BANK_PACK=1`, trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: CRAB_CAKES },
             crabArrows(884, 'Iron', CRAB_IRON_ARROWS), crabArrows(882, 'Bronze', CRAB_BRONZE_ARROWS),
             { text: 'scripts/iron-crabs.ts DEFENCE=20 CAP=12000', trains: { skill: 'Ranged', level: 99 } },

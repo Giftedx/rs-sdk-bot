@@ -925,6 +925,12 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage === 60 ? 50 : stage},`, 'm').test(s) } as BenchCase)),
     // Hazeel Cult from a started journal: Ceril's answer gives the stage (quest-hazeelcult.ts cerilStage). At 4 Clivet
     // took the raft, at 6 Alomone is dead and his armour is lost, at 7 only the cupboard is left. The valves stand right.
+    // The evil side from 10 Hitpoints with the pack of a new account: no fight, and 2,000 coins at the end. The rest starts at each stage.
+    ...([0, 4, 5, 6, 7] as const).map(stage => ({ key: `extra:sweep-hazeelcult-evil${stage ? `-${stage}` : ''}`, script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'hazeelcult', 'HAZEEL_SIDE=evil', ...STRICT_SWEEP_CASE_ENV], output: / ticks=(\d+)/,
+      presetConfig: { position: { x: 2655, z: 3303, level: 0 }, skills: { Hitpoints: 10 }, varps: stage ? { 223: stage, 224: 31, 225: 1 } : {},
+        inventory: [{ id: 1351, count: 1 }, { id: 590, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 25 }, { id: 995, count: 10 }] },
+      pass: (s: string) => ok(s) && /^MILESTONE 7 /m.test(s) === (stage < 7) && !/^MILESTONE armour/m.test(s) } as BenchCase)),
     ...([4, 6, 7] as const).map(stage => ({ key: `extra:sweep-hazeelcult-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_hazeelcult',
       timeoutMs: 600_000, scriptArgs: ['sweep', 'hazeelcult', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_hazeelcult!, varps: { ...PRESETS.quest_hazeelcult!.varps, 223: stage, 224: 31 } },
