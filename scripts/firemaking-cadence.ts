@@ -22,9 +22,11 @@ export interface FmFire { op: 'pack-log' | 'ground-log' | 'jogre'; tick: number;
 export interface FmRunResult { ok: boolean; reason: string; fires: FmFire[]; skipped: number }
 
 const LOG_CLOCK = 4, TIMER = 3, PACK_SLOTS = 28;
+/** From this level each roll of a fire succeeds (stat_random(firemaking, 64, 512)). */
+const SURE_LEVEL = 43;
 /** At level 1 a roll fails 3 times in 4, so 12 failed rolls in a row are normal. */
 const MAX_MISSES = 60;
-/** Each roll of a fire succeeds from level 43 (stat_random(firemaking, 64, 512)). The log fire between the start of the timer
+/** The timer can start a little before the level of sure rolls. The log fire between the start of the timer
  * and the bone fire gives the last levels. */
 const ARM_LEVEL = 40;
 
@@ -140,11 +142,9 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
         }
 
         const planned: number = o.id;
-        const id = o.op === 'ground-log' ? [planned, ...KINDS].find(q => usable(q) && ground(q, at)) : undefined;
-        const fromPack = id === undefined;
-        const log = id ?? packLog(planned);
-        if (log === undefined) { skip(o, `no log ${planned}`); owed = []; continue; }
-        const n = held(log);
+        const lying = () => (o.op === 'ground-log' ? [planned, ...KINDS].find(q => usable(q) && ground(q, at)) : undefined);
+        let id = lying(), fromPack = id === undefined, log = id ?? packLog(planned) ?? 0, n = held(log);
+        if (!log) { skip(o, `no log ${planned}`); owed = []; continue; }
         const send = () => { if (fromPack) useOn(log); else { boneDue = 0; click(log, at, 4); } };
         if (fromPack && !on(at)) await walk(at);
         while (s.tick() + 1 < (fromPack ? Math.max(free, due) : free) && !stop()) await beat();
@@ -165,7 +165,7 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
             fire = bone ? 'jogre' : fromPack ? 'pack-log' : 'ground-log';
             return true;
         };
-        while (misses < MAX_MISSES && !stop() && !await burned()) {
+        while (misses < (level() < SURE_LEVEL ? MAX_MISSES : 4) && !stop() && !await burned()) {
             if (!stood) { if (s.tick() - start > 12) break; continue; }
             if (due < start) due = start + LOG_CLOCK - 1;
             if (s.tick() < due) continue;
@@ -174,6 +174,14 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
             due += LOG_CLOCK;
             trace(`MISS t=${s.tick()} ${o.op} level=${level()}`);
             if (await burned()) break;
+            if (!fromPack && (id = lying()) !== log) {
+                // A second click for a pickup can take the log of this tile. It is in the pack then.
+                fromPack = id === undefined;
+                log = id ?? packLog(planned) ?? 0;
+                n = held(log);
+                if (!log) break;
+                if (fromPack) { send(); start = s.tick() + 1; due = start + LOG_CLOCK - 1; continue; }
+            }
             if (fromPack) {
                 if (await burned()) break;
                 if (held(log) === n) { send(); start = s.tick() + 1; due = start + LOG_CLOCK - 1; }
