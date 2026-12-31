@@ -319,7 +319,7 @@ describe('the cuts of an account order', () => {
         expect([pickaxe([]), pickaxe(['slayer-scimitar'])]).toEqual([true, false]);
         const [buy, poison] = steps(['slayer-scimitar']);
         const runs = (step: RowStep, at: AccountView) => stepDecision(step, at).run;
-        expect([runs(buy!, rich(0, [])), runs(buy!, { ...rich(0, []), coins: 105_999 }), runs(buy!, { ...rich(0, []), completeQuests: new Set() })]).toEqual([true, false, false]);
+        expect([runs(buy!, rich(0, [])), runs(buy!, { ...rich(0, []), coins: DRAGON_SCIMITAR_COINS - 1 }), runs(buy!, { ...rich(0, []), completeQuests: new Set() })]).toEqual([true, false, false]);
         const weak = { ...rich(0, []), skills: { Slayer: 0, Attack: xpForLevel(59) } };
         expect(runs(buy!, weak)).toBe(false);
         expect([runs(buy!, rich(0, [[4587, 1]])), runs(buy!, rich(0, [[1215, 1]])), runs(buy!, rich(xpForLevel(85), []))]).toEqual([false, false, false]);

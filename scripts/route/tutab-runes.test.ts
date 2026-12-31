@@ -14,13 +14,13 @@ describe('Tutab rune trip', () => {
     });
 
     test('buys one dragon scimitar when the account owns none and holds its price', () => {
-        expect(scimitarOrder(own({}), 106_000)).toEqual([{ id: 4587, count: 1 }]);
-        expect(scimitarOrder(own({}), 105_999)).toEqual([]);
+        expect(scimitarOrder(own({}), 102_000)).toEqual([{ id: 4587, count: 1 }]);
+        expect(scimitarOrder(own({}), 101_999)).toEqual([]);
         expect(scimitarOrder(own({ 4587: 1 }), 200_000)).toEqual([]);
         // 17 laws cost 741 coins. The laws stay out when they could take the coins of the scimitar.
         const blade = [{ id: 4587, count: 1 }], laws = [{ id: 563, count: 17 }], trip = (coins: number, scimitar = blade) => tripOrder(own({ 563: 164 }), coins, { laws: 180, held: {} }, scimitar);
-        expect(trip(106_000 + 741)).toEqual([...blade, ...laws]);
-        expect(trip(105_999 + 741)).toEqual(blade);
+        expect(trip(102_000 + 741)).toEqual([...blade, ...laws]);
+        expect(trip(101_999 + 741)).toEqual(blade);
         expect(trip(5_000, [])).toEqual(laws);
         // Each one that others took adds 2,000 coins, and an empty shelf sells none.
         expect([tutabAffordable(4587, 1, 4, 100_000, 100_000), tutabAffordable(4587, 1, 3, 102_000, 101_999), tutabAffordable(4587, 1, 0, 0, 200_000)]).toEqual([1, 0, 0]);
